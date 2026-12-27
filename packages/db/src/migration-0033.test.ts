@@ -1,0 +1,137 @@
+/**
+ * La migración "cache_stale_and_refresh" (tarea 31, ADR 0111) le agrega al dataset la opción de
+ * servir lo vencido (`cache_stale_seconds`) y a la consulta larga la llave de su refresco
+ * (`refresh_key`) con su índice único. Se aplica sobre una base vacía y sobre una con datasets y
+ * consultas largas, dos veces seguidas: lo que había no cambia, queda sin opción y sin llave (el
+ * refresco de lo vencido es opt-in), y desde entonces valen sus restricciones.
+ */
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { uuidv7 } from "@mixto/core";
+import { sql } from "drizzle-orm";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Database } from "./client";
+import { MIGRATIONS_DIR, runMigrations } from "./migrate";
+import { createTestDatabase, type TestDatabase } from "./test-database";
+
+const TAG = "cache_stale_and_refresh";
+
+interface Journal {
+  entries: { idx: number; tag: string; when: number }[];
+}
+
+/** Copia de la carpeta de migraciones con solo las anteriores a esta, buscada por su nombre. */
+function migrationsBefore(): string {
+  const folder = mkdtempSync(join(tmpdir(), "mixto-migrations-"));
+  mkdirSync(join(folder, "meta"));
+  const journal: Journal = JSON.parse(
+    readFileSync(join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8"),
+  );
+  const cut = journal.entries.findIndex((entry) => entry.tag.endsWith(`_${TAG}`));
+  if (cut < 0) throw new Error(`No está la migración ${TAG} en el diario`);
+  const entries = journal.entries.slice(0, cut);
+  for (const entry of entries) {
+    cpSync(join(MIGRATIONS_DIR, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`));
+  }
+  writeFileSync(join(folder, "meta", "_journal.json"), JSON.stringify({ ...journal, entries }));
+  return folder;
+}
+
+async function columnsOf(db: Database, table: string): Promise<string[]> {
+  const result = await db.execute(sql`
+    select column_name from information_schema.columns
+    where table_name = ${table} order by column_name`);
+  return (result.rows as { column_name: string }[]).map((r) => r.column_name);
+}
+
+/** Un espacio con una conexión, un dataset y una consulta larga, escritos antes de la migración. */
+async function seed(db: Database, slug: string) {
+  const workspaceId = uuidv7();
+  const userId = uuidv7();
+  const connectionId = uuidv7();
+  const datasetId = uuidv7();
+  const jobId = uuidv7();
+  await db.execute(sql`
+    insert into workspace (id, slug, name, timezone, locale, currency, week_start)
+    values (${workspaceId}, ${slug}, 'Prueba', 'Etc/UTC', 'es', 'XXX', 1)`);
+  await db.execute(sql`
+    insert into "user" (id, name, email, email_verified)
+    values (${userId}, 'Pide', ${`pide-${userId}@ejemplo.test`}, true)`);
+  await db.execute(sql`
+    insert into connection (id, workspace_id, name, connector_id, settings_version, config)
+    values (${connectionId}, ${workspaceId}, 'Fuente', 'files', 1, '{}'::jsonb)`);
+  await db.execute(sql`
+    insert into dataset (id, workspace_id, connection_id, name, cache_policy, cache_seconds)
+    values (${datasetId}, ${workspaceId}, ${connectionId}, 'Ventas', 'duration', 600)`);
+  await db.execute(sql`
+    insert into query_job (id, workspace_id, user_id, origin, connection_id, status, request, request_version)
+    values (${jobId}, ${workspaceId}, ${userId}, 'editor', ${connectionId}, 'queued', 'sellado', 3)`);
+  return { workspaceId, userId, connectionId, datasetId, jobId };
+}
+
+let t: TestDatabase | undefined;
+let folder: string | undefined;
+
+afterEach(async () => {
+  await t?.drop();
+  if (folder) rmSync(folder, { recursive: true, force: true });
+  t = undefined;
+  folder = undefined;
+});
+
+describe("migración de servir lo vencido y del refresco", { timeout: 30_000 }, () => {
+  it("sobre una base vacía: agrega las dos columnas y se puede aplicar otra vez", async () => {
+    folder = migrationsBefore();
+    t = await createTestDatabase({ migrate: false });
+    const db = t.db;
+    await runMigrations(db, folder);
+    expect(await columnsOf(db, "dataset")).not.toContain("cache_stale_seconds");
+    expect(await columnsOf(db, "query_job")).not.toContain("refresh_key");
+
+    await runMigrations(db);
+    await runMigrations(db);
+    expect(await columnsOf(db, "dataset")).toContain("cache_stale_seconds");
+    expect(await columnsOf(db, "query_job")).toContain("refresh_key");
+  });
+
+  it("sobre una base con datasets y consultas largas: nada cambia y todo queda sin servir lo vencido", async () => {
+    folder = migrationsBefore();
+    t = await createTestDatabase({ migrate: false });
+    const db = t.db;
+    await runMigrations(db, folder);
+    const { workspaceId, datasetId, jobId } = await seed(db, "conv-0033");
+    const datasetBefore = await db.execute(sql`select * from dataset where id = ${datasetId}`);
+    const jobBefore = await db.execute(sql`select * from query_job where id = ${jobId}`);
+
+    await runMigrations(db);
+    await runMigrations(db);
+    const datasetAfter = await db.execute(sql`
+      select cache_stale_seconds, cache_policy, cache_seconds from dataset where id = ${datasetId}`);
+    expect(datasetAfter.rows).toEqual([
+      { cache_stale_seconds: null, cache_policy: "duration", cache_seconds: 600 },
+    ]);
+    const jobAfter = await db.execute(sql`
+      select refresh_key, status, request, request_version from query_job where id = ${jobId}`);
+    expect(jobAfter.rows).toEqual([
+      { refresh_key: null, status: "queued", request: "sellado", request_version: 3 },
+    ]);
+    // Lo demás de cada fila queda como estaba.
+    const strip = (rows: unknown[], drop: string[]) =>
+      (rows as Record<string, unknown>[]).map((row) =>
+        Object.fromEntries(Object.entries(row).filter(([key]) => !drop.includes(key))),
+      );
+    expect(
+      strip((await db.execute(sql`select * from dataset where id = ${datasetId}`)).rows, [
+        "cache_stale_seconds",
+      ]),
+    ).toEqual(datasetBefore.rows);
+    // `runMigrations` aplica también las migraciones que vinieron después de esta. La 0034 le suma
+    // a `query_job` la columna `claimed_at` (ADR 0114): se saca de la comparación, y se comprueba
+    // aparte que quedó vacía en una fila que ya estaba.
+    const jobNow = (await db.execute(sql`select * from query_job where id = ${jobId}`)).rows;
+    expect((jobNow as Record<string, unknown>[]).map((row) => row.claimed_at)).toEqual([null]);
+    expect(strip(jobNow, ["refresh_key", "claimed_at"])).toEqual(jobBefore.rows);
+    expect(workspaceId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});

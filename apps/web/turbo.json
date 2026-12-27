@@ -1,0 +1,55 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "conectores": {
+      "cache": false,
+      "env": ["MIXTO_BUILD_TEST_WIDGETS"]
+    },
+    "typecheck": {
+      "dependsOn": ["^typecheck", "conectores"],
+      "env": ["MIXTO_BUILD_TEST_WIDGETS"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.pnpmfile.cjs",
+        "$TURBO_ROOT$/scripts/connectors-installed.cjs",
+        "$TURBO_ROOT$/scripts/generar-conectores.mjs",
+        "$TURBO_ROOT$/scripts/compuerta/lado-de-pruebas.mjs",
+        "$TURBO_ROOT$/deploy/llamado-directo.mjs",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "!$TURBO_ROOT$/packages/*/node_modules/**"
+      ]
+    },
+    "test": {
+      "dependsOn": ["^typecheck", "conectores"],
+      "env": ["MIXTO_BUILD_TEST_WIDGETS"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.pnpmfile.cjs",
+        "$TURBO_ROOT$/scripts/connectors-installed.cjs",
+        "$TURBO_ROOT$/scripts/generar-conectores.mjs",
+        "$TURBO_ROOT$/scripts/compuerta/lado-de-pruebas.mjs",
+        "$TURBO_ROOT$/deploy/llamado-directo.mjs",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "!$TURBO_ROOT$/packages/*/node_modules/**"
+      ]
+    },
+    "build": {
+      "dependsOn": ["^build", "conectores"],
+      "env": ["MIXTO_BUILD_TEST_WIDGETS"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.pnpmfile.cjs",
+        "$TURBO_ROOT$/scripts/connectors-installed.cjs",
+        "$TURBO_ROOT$/scripts/generar-conectores.mjs",
+        "$TURBO_ROOT$/scripts/compuerta/lado-de-pruebas.mjs",
+        "$TURBO_ROOT$/deploy/llamado-directo.mjs",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "!$TURBO_ROOT$/packages/*/node_modules/**"
+      ]
+    }
+  }
+}

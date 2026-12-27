@@ -1,0 +1,399 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "xLine": {
+        "default": "average",
+        "type": "string",
+        "enum": ["average", "median", "value", "none"]
+      },
+      "yLine": {
+        "default": "average",
+        "type": "string",
+        "enum": ["average", "median", "value", "none"]
+      },
+      "xValue": {
+        "default": null,
+        "type": ["number", "null"]
+      },
+      "yValue": {
+        "default": null,
+        "type": ["number", "null"]
+      },
+      "topRight": {
+        "default": null,
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 30
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "topLeft": {
+        "default": null,
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 30
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "bottomLeft": {
+        "default": null,
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 30
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "bottomRight": {
+        "default": null,
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 30
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "showCounts": {
+        "default": true,
+        "type": "boolean"
+      },
+      "showLegend": {
+        "default": true,
+        "type": "boolean"
+      },
+      "xDecimals": {
+        "default": null,
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "yDecimals": {
+        "default": null,
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "maxPoints": {
+        "default": 500,
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 2000
+      },
+      "maxGroups": {
+        "default": 6,
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 12
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "xLine": {
+        "defaultValue": "average",
+        "innerType": {
+          "entries": {
+            "average": "average",
+            "median": "median",
+            "value": "value",
+            "none": "none"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "yLine": {
+        "defaultValue": "average",
+        "innerType": {
+          "entries": {
+            "average": "average",
+            "median": "median",
+            "value": "value",
+            "none": "none"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "xValue": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [],
+            "type": "number"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "yValue": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [],
+            "type": "number"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "topRight": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [
+              {
+                "check": "max_length",
+                "maximum": 30
+              }
+            ],
+            "type": "string"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "topLeft": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [
+              {
+                "check": "max_length",
+                "maximum": 30
+              }
+            ],
+            "type": "string"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "bottomLeft": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [
+              {
+                "check": "max_length",
+                "maximum": 30
+              }
+            ],
+            "type": "string"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "bottomRight": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [
+              {
+                "check": "max_length",
+                "maximum": 30
+              }
+            ],
+            "type": "string"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "showCounts": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "showLegend": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "xDecimals": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [
+              {
+                "abort": false,
+                "check": "number_format",
+                "format": "safeint",
+                "type": "number"
+              },
+              {
+                "check": "greater_than",
+                "inclusive": true,
+                "value": 0
+              },
+              {
+                "check": "less_than",
+                "inclusive": true,
+                "value": 10
+              }
+            ],
+            "type": "number"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "yDecimals": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [
+              {
+                "abort": false,
+                "check": "number_format",
+                "format": "safeint",
+                "type": "number"
+              },
+              {
+                "check": "greater_than",
+                "inclusive": true,
+                "value": 0
+              },
+              {
+                "check": "less_than",
+                "inclusive": true,
+                "value": 10
+              }
+            ],
+            "type": "number"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "maxPoints": {
+        "defaultValue": 500,
+        "innerType": {
+          "checks": [
+            {
+              "abort": false,
+              "check": "number_format",
+              "format": "safeint",
+              "type": "number"
+            },
+            {
+              "check": "greater_than",
+              "inclusive": true,
+              "value": 10
+            },
+            {
+              "check": "less_than",
+              "inclusive": true,
+              "value": 2000
+            }
+          ],
+          "type": "number"
+        },
+        "type": "default"
+      },
+      "maxGroups": {
+        "defaultValue": 6,
+        "innerType": {
+          "checks": [
+            {
+              "abort": false,
+              "check": "number_format",
+              "format": "safeint",
+              "type": "number"
+            },
+            {
+              "check": "greater_than",
+              "inclusive": true,
+              "value": 2
+            },
+            {
+              "check": "less_than",
+              "inclusive": true,
+              "value": 12
+            }
+          ],
+          "type": "number"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": true,
+    "compare": false,
+    "slots": {
+      "x": {
+        "min": 1,
+        "max": 1,
+        "roles": ["measure"],
+        "types": ["integer", "decimal", "float"]
+      },
+      "y": {
+        "min": 1,
+        "max": 1,
+        "roles": ["measure"],
+        "types": ["integer", "decimal", "float"]
+      },
+      "label": {
+        "min": 0,
+        "max": 1,
+        "roles": ["dimension"],
+        "types": ["text", "integer", "boolean", "date", "datetime"]
+      },
+      "group": {
+        "min": 0,
+        "max": 1,
+        "roles": ["dimension"],
+        "types": ["text", "integer", "boolean", "date", "datetime"]
+      }
+    },
+    "extra": {}
+  },
+  "events": {
+    "select": {
+      "point": true,
+      "value": ["field"]
+    }
+  },
+  "areas": null
+}

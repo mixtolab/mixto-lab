@@ -1,0 +1,28 @@
+{
+  "name": "@mixto/chart-gallery",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Prueba visual de librerías de gráficos (F2 tarea 1). No es parte del producto: nadie la importa y no entra a la imagen de la app",
+  "type": "module",
+  "scripts": {
+    "gallery": "tsx scripts/build.ts && tsx scripts/serve.ts",
+    "build": "tsx scripts/build.ts",
+    "captures": "tsx scripts/build.ts && tsx scripts/captures.ts",
+    "measure": "tsx scripts/build.ts && tsx scripts/measure.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "echarts": "6.1.0",
+    "vega": "6.4.0",
+    "vega-interpreter": "2.3.2",
+    "vega-lite": "6.5.0",
+    "vega-tooltip": "1.1.0"
+  },
+  "devDependencies": {
+    "@mixto/core": "workspace:*",
+    "@playwright/test": "1.63.0",
+    "esbuild": "0.25.12"
+  }
+}

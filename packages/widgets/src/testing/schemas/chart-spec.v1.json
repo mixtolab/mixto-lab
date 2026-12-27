@@ -1,0 +1,462 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "spec": {
+        "type": "object",
+        "properties": {
+          "layers": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mark": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["line", "bar", "area", "point", "rule"]
+                    }
+                  },
+                  "required": ["type"],
+                  "additionalProperties": false
+                },
+                "encoding": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "datum": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "value"
+                            },
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["kind", "value"],
+                          "additionalProperties": false
+                        },
+                        "axis": {
+                          "type": "object",
+                          "properties": {
+                            "format": {
+                              "type": "object",
+                              "properties": {
+                                "style": {
+                                  "type": "string",
+                                  "enum": ["number", "currency", "percent"]
+                                },
+                                "digits": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 6
+                                }
+                              },
+                              "required": ["style", "digits"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "y": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "datum": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "value"
+                            },
+                            "value": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["kind", "value"],
+                          "additionalProperties": false
+                        },
+                        "axis": {
+                          "type": "object",
+                          "properties": {
+                            "format": {
+                              "type": "object",
+                              "properties": {
+                                "style": {
+                                  "type": "string",
+                                  "enum": ["number", "currency", "percent"]
+                                },
+                                "digits": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 6
+                                }
+                              },
+                              "required": ["style", "digits"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": ["mark", "encoding"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["layers"],
+        "additionalProperties": false
+      }
+    },
+    "required": ["spec"],
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "spec": {
+        "catchall": {
+          "type": "never"
+        },
+        "shape": {
+          "layers": {
+            "checks": [
+              {
+                "check": "min_length",
+                "minimum": 1
+              },
+              {
+                "check": "max_length",
+                "maximum": 10
+              }
+            ],
+            "element": {
+              "catchall": {
+                "type": "never"
+              },
+              "shape": {
+                "encoding": {
+                  "catchall": {
+                    "type": "never"
+                  },
+                  "shape": {
+                    "x": {
+                      "innerType": {
+                        "catchall": {
+                          "type": "never"
+                        },
+                        "shape": {
+                          "axis": {
+                            "innerType": {
+                              "catchall": {
+                                "type": "never"
+                              },
+                              "shape": {
+                                "format": {
+                                  "innerType": {
+                                    "catchall": {
+                                      "type": "never"
+                                    },
+                                    "shape": {
+                                      "digits": {
+                                        "checks": [
+                                          {
+                                            "abort": false,
+                                            "check": "number_format",
+                                            "format": "safeint",
+                                            "type": "number"
+                                          },
+                                          {
+                                            "check": "greater_than",
+                                            "inclusive": true,
+                                            "value": 0
+                                          },
+                                          {
+                                            "check": "less_than",
+                                            "inclusive": true,
+                                            "value": 6
+                                          }
+                                        ],
+                                        "type": "number"
+                                      },
+                                      "style": {
+                                        "entries": {
+                                          "currency": "currency",
+                                          "number": "number",
+                                          "percent": "percent"
+                                        },
+                                        "type": "enum"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "optional"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "optional"
+                          },
+                          "datum": {
+                            "innerType": {
+                              "catchall": {
+                                "type": "never"
+                              },
+                              "shape": {
+                                "kind": {
+                                  "type": "literal",
+                                  "values": ["value"]
+                                },
+                                "value": {
+                                  "options": [
+                                    {
+                                      "checks": [],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "checks": [
+                                        {
+                                          "check": "max_length",
+                                          "maximum": 200
+                                        }
+                                      ],
+                                      "type": "string"
+                                    }
+                                  ],
+                                  "type": "union"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "optional"
+                          },
+                          "field": {
+                            "innerType": {
+                              "checks": [
+                                {
+                                  "check": "min_length",
+                                  "minimum": 1
+                                },
+                                {
+                                  "check": "max_length",
+                                  "maximum": 200
+                                }
+                              ],
+                              "type": "string"
+                            },
+                            "type": "optional"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "optional"
+                    },
+                    "y": {
+                      "innerType": {
+                        "catchall": {
+                          "type": "never"
+                        },
+                        "shape": {
+                          "axis": {
+                            "innerType": {
+                              "catchall": {
+                                "type": "never"
+                              },
+                              "shape": {
+                                "format": {
+                                  "innerType": {
+                                    "catchall": {
+                                      "type": "never"
+                                    },
+                                    "shape": {
+                                      "digits": {
+                                        "checks": [
+                                          {
+                                            "abort": false,
+                                            "check": "number_format",
+                                            "format": "safeint",
+                                            "type": "number"
+                                          },
+                                          {
+                                            "check": "greater_than",
+                                            "inclusive": true,
+                                            "value": 0
+                                          },
+                                          {
+                                            "check": "less_than",
+                                            "inclusive": true,
+                                            "value": 6
+                                          }
+                                        ],
+                                        "type": "number"
+                                      },
+                                      "style": {
+                                        "entries": {
+                                          "currency": "currency",
+                                          "number": "number",
+                                          "percent": "percent"
+                                        },
+                                        "type": "enum"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "optional"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "optional"
+                          },
+                          "datum": {
+                            "innerType": {
+                              "catchall": {
+                                "type": "never"
+                              },
+                              "shape": {
+                                "kind": {
+                                  "type": "literal",
+                                  "values": ["value"]
+                                },
+                                "value": {
+                                  "options": [
+                                    {
+                                      "checks": [],
+                                      "type": "number"
+                                    },
+                                    {
+                                      "checks": [
+                                        {
+                                          "check": "max_length",
+                                          "maximum": 200
+                                        }
+                                      ],
+                                      "type": "string"
+                                    }
+                                  ],
+                                  "type": "union"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "optional"
+                          },
+                          "field": {
+                            "innerType": {
+                              "checks": [
+                                {
+                                  "check": "min_length",
+                                  "minimum": 1
+                                },
+                                {
+                                  "check": "max_length",
+                                  "maximum": 200
+                                }
+                              ],
+                              "type": "string"
+                            },
+                            "type": "optional"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "optional"
+                    }
+                  },
+                  "type": "object"
+                },
+                "mark": {
+                  "catchall": {
+                    "type": "never"
+                  },
+                  "shape": {
+                    "type": {
+                      "entries": {
+                        "area": "area",
+                        "bar": "bar",
+                        "line": "line",
+                        "point": "point",
+                        "rule": "rule"
+                      },
+                      "type": "enum"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": true,
+    "compare": false,
+    "slots": {
+      "x": {
+        "min": 1,
+        "max": 1,
+        "roles": ["dimension", "measure"],
+        "types": ["text", "integer", "decimal", "float", "boolean", "date", "datetime", "time"]
+      },
+      "y": {
+        "min": 1,
+        "max": 4,
+        "roles": ["dimension", "measure"],
+        "types": ["text", "integer", "decimal", "float", "boolean", "date", "datetime", "time"]
+      }
+    },
+    "extra": {}
+  },
+  "events": {},
+  "areas": null
+}

@@ -1,0 +1,619 @@
+import { describe, expect, it } from "vitest";
+import {
+  checkDatasetDefinition,
+  type DatasetDefinition,
+  type DatasetParameter,
+  datasetDefinitionDocument,
+  emptyDatasetDefinition,
+  normalizeDatasetFolder,
+  plainColumn,
+  queryParameterOf,
+} from "./datasets";
+import { compareDatasetContents, type DatasetContent } from "./datasets-compare";
+
+const text = (name: string, over: Partial<Extract<DatasetParameter, { type: "text" }>> = {}) =>
+  ({
+    name,
+    label: null,
+    required: false,
+    type: "text",
+    default: null,
+    validation: { minLength: null, maxLength: null },
+    ...over,
+  }) satisfies DatasetParameter;
+
+const defOf = (...parameters: DatasetParameter[]): DatasetDefinition => ({
+  parameters,
+  columns: [],
+});
+
+const problemsOf = (...parameters: DatasetParameter[]) =>
+  checkDatasetDefinition(defOf(...parameters)).map((p) => `${p.path}:${p.problem}`);
+
+/** Una columna como la guardaban las versiones 2 y 3, sin moneda ni unidad. */
+const oldColumn = (...args: Parameters<typeof plainColumn>) => {
+  const { currency: _currency, unit: _unit, ...column } = plainColumn(...args);
+  return column;
+};
+
+describe("dataset-definition: de la versión 1 a la 2", () => {
+  it("las columnas de la 1 parten sin ajustes, con el rol que da el tipo", () => {
+    const opened = datasetDefinitionDocument.parse({
+      schemaVersion: 1,
+      parameters: [],
+      columns: [
+        { name: "region", type: "text" },
+        { name: "ventas", type: "decimal" },
+      ],
+    });
+    expect(opened.upgradedFrom).toBe(1);
+    expect(opened.value.columns).toEqual([
+      {
+        name: "region",
+        type: "text",
+        label: null,
+        format: null,
+        decimals: null,
+        currency: null,
+        unit: null,
+        role: "dimension",
+      },
+      {
+        name: "ventas",
+        type: "decimal",
+        label: null,
+        format: null,
+        decimals: null,
+        currency: null,
+        unit: null,
+        role: "measure",
+      },
+    ]);
+    // Pasa por la 2 y llega a la de hoy.
+    expect(datasetDefinitionDocument.serialize(opened.value).schemaVersion).toBe(4);
+  });
+
+  it("un formato que no calza con el tipo, o decimales sin formato de número, no se guardan como versión", () => {
+    const problems = checkDatasetDefinition({
+      parameters: [],
+      columns: [
+        { ...plainColumn("region", "text"), format: "currency" },
+        { ...plainColumn("ventas", "decimal"), decimals: 2 },
+        { ...plainColumn("dia", "date"), format: "date" },
+        { ...plainColumn("total", "integer"), format: "number", decimals: 0 },
+      ],
+    }).map((p) => `${p.path}:${p.problem}`);
+    expect(problems).toEqual([
+      "columns[0].format:format_mismatch",
+      "columns[1].decimals:decimals_without_number",
+    ]);
+  });
+
+  it("una columna de la versión 2 sin ajustes se rechaza", () => {
+    expect(() =>
+      datasetDefinitionDocument.parse({
+        schemaVersion: 2,
+        parameters: [],
+        columns: [{ name: "a", type: "text" }],
+      }),
+    ).toThrow();
+  });
+});
+
+describe("dataset-definition: de la versión 2 a la 3", () => {
+  const rangeV2 = {
+    name: "periodo",
+    label: "Período",
+    required: true,
+    type: "date_range",
+    default: { kind: "relative", preset: "this_month", days: null, previous: false },
+    validation: { maxDays: 400 },
+  };
+  const savedV2 = {
+    schemaVersion: 2,
+    parameters: [
+      rangeV2,
+      { ...rangeV2, name: "alta", required: false, default: null },
+      {
+        name: "tienda",
+        label: null,
+        required: false,
+        type: "text",
+        default: null,
+        validation: { minLength: null, maxLength: null },
+      },
+    ],
+    columns: [oldColumn("fecha_compra", "date"), oldColumn("venta", "decimal")],
+  };
+
+  it("un dataset guardado en la 2 sigue abriendo, y cada rango queda sin columna", () => {
+    const opened = datasetDefinitionDocument.parse(savedV2);
+    expect(opened.upgradedFrom).toBe(2);
+    expect(opened.value.parameters).toEqual([
+      { ...rangeV2, column: null },
+      { ...rangeV2, name: "alta", required: false, default: null, column: null },
+      savedV2.parameters[2],
+    ]);
+    // Lo demás no cambia: ni las columnas ni el resto de cada parámetro.
+    expect(opened.value.columns).toEqual([
+      plainColumn("fecha_compra", "date"),
+      plainColumn("venta", "decimal"),
+    ]);
+    // Sin columna no hay nada que revisar: sigue pudiendo guardarse como versión.
+    expect(checkDatasetDefinition(opened.value)).toEqual([]);
+    const again = datasetDefinitionDocument.serialize(opened.value);
+    expect(again.schemaVersion).toBe(4);
+    expect(datasetDefinitionDocument.parse(again)).toEqual({
+      value: opened.value,
+      upgradedFrom: null,
+    });
+  });
+
+  it("la 3 exige la columna de cada rango: un rango sin ella no se guarda", () => {
+    const { schemaVersion: _version, ...withoutColumn } = savedV2;
+    expect(() => datasetDefinitionDocument.serialize(withoutColumn as never)).toThrow();
+    // Y la 2 no admite la columna: la conversión es de un solo sentido.
+    expect(() =>
+      datasetDefinitionDocument.parse({
+        ...savedV2,
+        parameters: [{ ...rangeV2, column: "fecha_compra" }],
+      }),
+    ).toThrow();
+  });
+
+  it("la columna de un rango tiene que ser una fecha medida, una sola vez", () => {
+    const range = (column: string | null) =>
+      ({ ...rangeV2, column }) as Extract<DatasetParameter, { type: "date_range" }>;
+    const columns = [
+      plainColumn("fecha_compra", "date"),
+      plainColumn("momento", "datetime"),
+      plainColumn("tienda", "text"),
+      plainColumn("dia", "date"),
+      plainColumn("dia", "date"),
+    ];
+    const problems = (column: string | null, measured = columns) =>
+      checkDatasetDefinition({ parameters: [range(column)], columns: measured }).map(
+        (p) => `${p.path}:${p.problem}`,
+      );
+    expect(problems("fecha_compra")).toEqual([]);
+    expect(problems("momento")).toEqual([]);
+    expect(problems(null)).toEqual([]);
+    expect(problems("fecha_alta")).toEqual(["parameters[0].column:range_column_missing"]);
+    expect(problems("tienda")).toEqual(["parameters[0].column:range_column_not_date"]);
+    expect(problems("dia")).toEqual(["parameters[0].column:range_column_ambiguous"]);
+    // Sin un resultado medido no hay de dónde elegirla.
+    expect(problems("fecha_compra", [])).toEqual(["parameters[0].column:range_column_missing"]);
+  });
+
+  it("el motor lee el rango sin la columna", () => {
+    const range = { ...rangeV2, column: "fecha_compra" } as Extract<
+      DatasetParameter,
+      { type: "date_range" }
+    >;
+    expect(queryParameterOf(range)).toEqual(rangeV2);
+    const plain = text("tienda");
+    expect(queryParameterOf(plain)).toBe(plain);
+  });
+});
+
+describe("dataset-definition: de la versión 3 a la 4 (ADR 0223)", () => {
+  const amount = { ...oldColumn("venta", "decimal"), label: "Venta", format: "currency" };
+  const savedV3 = { schemaVersion: 3, parameters: [], columns: [{ ...amount, decimals: 0 }] };
+
+  it("un dataset guardado en la 3 sigue abriendo, sin moneda ni unidad en sus columnas", () => {
+    const opened = datasetDefinitionDocument.parse(savedV3);
+    expect(opened.upgradedFrom).toBe(3);
+    expect(opened.value.columns).toEqual([{ ...amount, decimals: 0, currency: null, unit: null }]);
+    expect(checkDatasetDefinition(opened.value)).toEqual([]);
+  });
+
+  it("la 3 no admite lo nuevo: la conversión es de un solo sentido", () => {
+    for (const column of [
+      { ...amount, currency: "USD" },
+      { ...oldColumn("peso", "decimal"), format: "number", unit: "kg" },
+      { ...oldColumn("anio", "integer"), format: "plain" },
+    ]) {
+      expect(() => datasetDefinitionDocument.parse({ ...savedV3, columns: [column] })).toThrow();
+    }
+  });
+
+  it("la moneda es de un monto y la unidad, de un número", () => {
+    const column = (over: Partial<DatasetDefinition["columns"][number]>) => ({
+      ...plainColumn("valor", "decimal"),
+      ...over,
+    });
+    const problems = (over: Partial<DatasetDefinition["columns"][number]>) =>
+      checkDatasetDefinition({ parameters: [], columns: [column(over)] }).map(
+        (p) => `${p.path}:${p.problem}`,
+      );
+    expect(problems({ format: "currency", currency: "USD" })).toEqual([]);
+    expect(problems({ format: "number", unit: "kg", decimals: 1 })).toEqual([]);
+    expect(problems({ format: "plain", decimals: 0 })).toEqual([]);
+    expect(problems({ format: "number", currency: "USD" })).toEqual([
+      "columns[0].currency:currency_without_amount",
+    ]);
+    expect(problems({ format: "currency", unit: "kg" })).toEqual([
+      "columns[0].unit:unit_without_number",
+    ]);
+    expect(problems({ format: "number", unit: "k\ng" })).toEqual([
+      "columns[0].unit:unit_without_number",
+    ]);
+    // Un código ISO 4217 son tres letras mayúsculas.
+    expect(() =>
+      datasetDefinitionDocument.serialize({
+        parameters: [],
+        columns: [column({ format: "currency", currency: "usd" })],
+      }),
+    ).toThrow();
+  });
+});
+
+describe("documento del dataset", () => {
+  it("se guarda con su versión de esquema y se lee igual", () => {
+    const saved = datasetDefinitionDocument.serialize(defOf(text("region")));
+    expect(saved).toMatchObject({ schemaVersion: 4 });
+    expect(datasetDefinitionDocument.parse(saved)).toEqual({
+      value: defOf(text("region")),
+      upgradedFrom: null,
+    });
+  });
+
+  it("rechaza lo que no es un parámetro de esta versión", () => {
+    const unknownType = { parameters: [{ ...text("a"), type: "regex" }], columns: [] };
+    expect(() => datasetDefinitionDocument.serialize(unknownType as never)).toThrow();
+    const extra = { ...emptyDatasetDefinition(), extra: 1 };
+    expect(() => datasetDefinitionDocument.serialize(extra as never)).toThrow();
+    for (const name of ["Region", "1a", "con espacio", "a-b", "", "x".repeat(41)]) {
+      expect(() => datasetDefinitionDocument.serialize(defOf(text(name)))).toThrow();
+    }
+    expect(() => datasetDefinitionDocument.serialize(defOf(text("x".repeat(40))))).not.toThrow();
+  });
+});
+
+describe("checkDatasetDefinition", () => {
+  it("no hay problemas en una definición vacía ni en una bien armada", () => {
+    expect(checkDatasetDefinition(emptyDatasetDefinition())).toEqual([]);
+    expect(problemsOf(text("a"), text("b"))).toEqual([]);
+  });
+
+  it("nombres repetidos o reservados", () => {
+    expect(problemsOf(text("a"), text("a"))).toEqual(["parameters[1].name:duplicate_name"]);
+    expect(problemsOf(text("user"), text("now"), text("workspace"))).toEqual([
+      "parameters[0].name:reserved_name",
+      "parameters[1].name:reserved_name",
+      "parameters[2].name:reserved_name",
+    ]);
+  });
+
+  it("el valor por defecto de un texto cumple el largo", () => {
+    const base = { minLength: 3, maxLength: 5 };
+    expect(problemsOf(text("a", { default: "ab", validation: base }))).toEqual([
+      "parameters[0].default:default_invalid",
+    ]);
+    expect(problemsOf(text("a", { default: "abcdef", validation: base }))).toEqual([
+      "parameters[0].default:default_invalid",
+    ]);
+    expect(problemsOf(text("a", { default: "abcd", validation: base }))).toEqual([]);
+    expect(problemsOf(text("a", { validation: { minLength: 9, maxLength: 2 } }))).toEqual([
+      "parameters[0].validation:min_above_max",
+    ]);
+  });
+
+  it("números: entero, mínimo y máximo", () => {
+    const n = (over: Record<string, unknown>) =>
+      ({
+        name: "n",
+        label: null,
+        required: true,
+        type: "number",
+        default: null,
+        validation: { min: null, max: null, integer: false },
+        ...over,
+      }) as DatasetParameter;
+    expect(
+      problemsOf(n({ default: 1.5, validation: { min: null, max: null, integer: true } })),
+    ).toEqual(["parameters[0].default:default_invalid"]);
+    expect(problemsOf(n({ default: 11, validation: { min: 0, max: 10, integer: false } }))).toEqual(
+      ["parameters[0].default:default_invalid"],
+    );
+    expect(problemsOf(n({ validation: { min: 5, max: 1, integer: false } }))).toEqual([
+      "parameters[0].validation:min_above_max",
+    ]);
+    expect(problemsOf(n({ default: 10, validation: { min: 0, max: 10, integer: true } }))).toEqual(
+      [],
+    );
+  });
+
+  it("fechas: reales, en orden, dentro de los límites", () => {
+    const d = (over: Record<string, unknown>) =>
+      ({
+        name: "d",
+        label: null,
+        required: false,
+        type: "date",
+        default: null,
+        validation: { min: null, max: null },
+        ...over,
+      }) as DatasetParameter;
+    expect(problemsOf(d({ default: { kind: "fixed", value: "2026-02-30" } }))).toEqual([
+      "parameters[0].default:invalid_date",
+    ]);
+    expect(problemsOf(d({ validation: { min: "2026-05-01", max: "2026-01-01" } }))).toEqual([
+      "parameters[0].validation:min_above_max",
+    ]);
+    expect(
+      problemsOf(
+        d({
+          default: { kind: "fixed", value: "2026-12-01" },
+          validation: { min: null, max: "2026-06-30" },
+        }),
+      ),
+    ).toEqual(["parameters[0].default:default_invalid"]);
+    expect(problemsOf(d({ default: { kind: "relative", preset: "today" } }))).toEqual([]);
+  });
+
+  it("rangos de fechas: orden, largo máximo y los días de últimos N días", () => {
+    const r = (over: Record<string, unknown>) =>
+      ({
+        name: "r",
+        label: null,
+        required: false,
+        type: "date_range",
+        default: null,
+        validation: { maxDays: null },
+        column: null,
+        ...over,
+      }) as DatasetParameter;
+    expect(
+      problemsOf(r({ default: { kind: "fixed", from: "2026-03-10", to: "2026-03-01" } })),
+    ).toEqual(["parameters[0].default:default_invalid"]);
+    expect(
+      problemsOf(
+        r({
+          default: { kind: "fixed", from: "2026-01-01", to: "2026-03-01" },
+          validation: { maxDays: 30 },
+        }),
+      ),
+    ).toEqual(["parameters[0].default:default_invalid"]);
+    expect(
+      problemsOf(
+        r({ default: { kind: "relative", preset: "last_days", days: null, previous: false } }),
+      ),
+    ).toEqual(["parameters[0].default.days:days_mismatch"]);
+    expect(
+      problemsOf(
+        r({ default: { kind: "relative", preset: "this_month", days: 5, previous: false } }),
+      ),
+    ).toEqual(["parameters[0].default.days:days_mismatch"]);
+    expect(
+      problemsOf(
+        r({ default: { kind: "relative", preset: "last_days", days: 7, previous: true } }),
+      ),
+    ).toEqual([]);
+    // Un defecto de más días que el máximo no sirve: fallaría cada vez que se use.
+    const lastDays = (days: number) =>
+      r({
+        default: { kind: "relative", preset: "last_days", days, previous: false },
+        validation: { maxDays: 30 },
+      });
+    expect(problemsOf(lastDays(31))).toEqual(["parameters[0].default:default_invalid"]);
+    expect(problemsOf(lastDays(30))).toEqual([]);
+  });
+
+  it("listas y opciones", () => {
+    const list = (over: Record<string, unknown>) =>
+      ({
+        name: "l",
+        label: null,
+        required: false,
+        type: "list",
+        itemType: "text",
+        default: null,
+        validation: { maxItems: null },
+        ...over,
+      }) as DatasetParameter;
+    expect(problemsOf(list({ default: ["a", 2] }))).toEqual([
+      "parameters[0].default:default_invalid",
+    ]);
+    expect(problemsOf(list({ itemType: "number", default: [1, 2] }))).toEqual([]);
+    expect(problemsOf(list({ default: ["a", "b", "c"], validation: { maxItems: 2 } }))).toEqual([
+      "parameters[0].default:default_invalid",
+    ]);
+    const choice = (over: Record<string, unknown>) =>
+      ({
+        name: "c",
+        label: null,
+        required: false,
+        type: "choice",
+        options: [
+          { value: "a", label: null },
+          { value: "b", label: "Be" },
+        ],
+        default: null,
+        ...over,
+      }) as DatasetParameter;
+    expect(problemsOf(choice({ default: "z" }))).toEqual(["parameters[0].default:default_invalid"]);
+    expect(
+      problemsOf(
+        choice({
+          options: [
+            { value: "a", label: null },
+            { value: "a", label: null },
+          ],
+        }),
+      ),
+    ).toEqual(["parameters[0].options:duplicate_option"]);
+    expect(problemsOf(choice({ default: "b" }))).toEqual([]);
+  });
+
+  it("junta todos los problemas, no solo el primero", () => {
+    expect(
+      problemsOf(text("user"), text("b", { validation: { minLength: 5, maxLength: 1 } })),
+    ).toHaveLength(2);
+  });
+});
+
+describe("normalizeDatasetFolder", () => {
+  it("limpia los espacios y los segmentos vacíos", () => {
+    expect(normalizeDatasetFolder(" Ventas // Mensual / ")).toBe("Ventas/Mensual");
+    expect(normalizeDatasetFolder("   ")).toBeNull();
+    expect(normalizeDatasetFolder("/")).toBeNull();
+    expect(normalizeDatasetFolder(null)).toBeNull();
+  });
+
+  it("rechaza lo demasiado profundo, largo o con caracteres de control", () => {
+    expect(normalizeDatasetFolder("a/b/c/d")).toBe("a/b/c/d");
+    expect(normalizeDatasetFolder("a/b/c/d/e")).toBeUndefined();
+    expect(normalizeDatasetFolder("x".repeat(61))).toBeUndefined();
+    expect(normalizeDatasetFolder("a\u0000b")).toBeUndefined();
+    expect(normalizeDatasetFolder("a b")).toBeUndefined();
+    expect(normalizeDatasetFolder("a\u0085b")).toBeUndefined();
+  });
+});
+
+describe("compareDatasetContents", () => {
+  const content = (query: string, definition = emptyDatasetDefinition()): DatasetContent => ({
+    query,
+    definition,
+  });
+
+  it("dos contenidos iguales son idénticos", () => {
+    const same = compareDatasetContents(content("select 1"), content("select 1"));
+    expect(same).toMatchObject({ identical: true, query: { changed: false, lines: null } });
+  });
+
+  it("marca las líneas quitadas y agregadas, con las que siguen igual", () => {
+    const diff = compareDatasetContents(content("a\nb\nc\nd"), content("a\nB\nc\nd\ne"));
+    expect(diff.query.lines).toEqual([
+      { kind: "same", text: "a" },
+      { kind: "removed", text: "b" },
+      { kind: "added", text: "B" },
+      { kind: "same", text: "c" },
+      { kind: "same", text: "d" },
+      { kind: "added", text: "e" },
+    ]);
+  });
+
+  it("un texto que se vació o que se llenó", () => {
+    expect(compareDatasetContents(content(""), content("x")).query.lines).toEqual([
+      { kind: "removed", text: "" },
+      { kind: "added", text: "x" },
+    ]);
+  });
+
+  it("con textos enormes y distintos no calcula el detalle, pero dice que cambió", () => {
+    const a = Array.from({ length: 3000 }, (_, i) => `a${i}`).join("\n");
+    const b = Array.from({ length: 3000 }, (_, i) => `b${i}`).join("\n");
+    const diff = compareDatasetContents(content(a), content(b));
+    expect(diff.query).toEqual({ changed: true, lines: null });
+    expect(diff.identical).toBe(false);
+  });
+
+  it("parámetros agregados, quitados, cambiados y reordenados", () => {
+    const from = defOf(text("a"), text("b"), text("c"));
+    const to = defOf(text("c"), text("a", { label: "A" }), text("d"));
+    const diff = compareDatasetContents(content("q", from), content("q", to));
+    expect(diff.parameters).toEqual({
+      added: ["d"],
+      removed: ["b"],
+      changed: [{ name: "a", fields: ["label"] }],
+      reordered: true,
+    });
+    expect(diff.identical).toBe(false);
+    // Mismo orden, ninguno cambia.
+    expect(
+      compareDatasetContents(
+        content("q", defOf(text("a"), text("b"))),
+        content("q", defOf(text("a"), text("b"))),
+      ).parameters.reordered,
+    ).toBe(false);
+  });
+
+  it("columnas agregadas, quitadas y con otro tipo", () => {
+    const from: DatasetDefinition = {
+      parameters: [],
+      columns: [plainColumn("a", "text"), plainColumn("b", "integer")],
+    };
+    const to: DatasetDefinition = {
+      parameters: [],
+      columns: [plainColumn("a", "decimal"), plainColumn("c", "date")],
+    };
+    const diff = compareDatasetContents(content("q", from), content("q", to));
+    expect(diff.columns).toEqual({
+      added: [plainColumn("c", "date")],
+      removed: [plainColumn("b", "integer")],
+      changed: [{ name: "a", from: "text", to: "decimal" }],
+      adjusted: [{ name: "a", fields: ["role"] }],
+      reordered: false,
+    });
+  });
+
+  it("los ajustes de una columna cuentan como cambio, y se dice cuáles", () => {
+    const from: DatasetDefinition = { parameters: [], columns: [plainColumn("ventas", "decimal")] };
+    const to: DatasetDefinition = {
+      parameters: [],
+      columns: [{ ...plainColumn("ventas", "decimal"), label: "Ventas", format: "currency" }],
+    };
+    const diff = compareDatasetContents(content("q", from), content("q", to));
+    expect(diff.identical).toBe(false);
+    expect(diff.columns.adjusted).toEqual([{ name: "ventas", fields: ["label", "format"] }]);
+    expect(diff.columns.changed).toEqual([]);
+  });
+
+  it("las mismas columnas en otro orden no son idénticas: las filas van por posición", () => {
+    const columns = (...names: string[]): DatasetDefinition => ({
+      parameters: [],
+      columns: names.map((name) => plainColumn(name, "integer")),
+    });
+    const diff = compareDatasetContents(
+      content("q", columns("a", "b")),
+      content("q", columns("b", "a")),
+    );
+    expect(diff.identical).toBe(false);
+    expect(diff.columns).toEqual({
+      added: [],
+      removed: [],
+      changed: [],
+      adjusted: [],
+      reordered: true,
+    });
+    expect(
+      compareDatasetContents(content("q", columns("a", "b")), content("q", columns("a", "b", "c")))
+        .columns.reordered,
+    ).toBe(false);
+  });
+
+  it("dos columnas con el mismo nombre no se pisan", () => {
+    const from: DatasetDefinition = { parameters: [], columns: [plainColumn("x", "integer")] };
+    const to: DatasetDefinition = {
+      parameters: [],
+      columns: [plainColumn("x", "integer"), plainColumn("x", "text")],
+    };
+    const diff = compareDatasetContents(content("q", from), content("q", to));
+    expect(diff.identical).toBe(false);
+    expect(diff.columns).toEqual({
+      added: [plainColumn("x", "text")],
+      removed: [],
+      changed: [],
+      adjusted: [],
+      reordered: false,
+    });
+    // La segunda cambia de tipo, la primera no.
+    const retyped: DatasetDefinition = {
+      parameters: [],
+      columns: [plainColumn("x", "integer"), plainColumn("x", "date")],
+    };
+    expect(compareDatasetContents(content("q", to), content("q", retyped)).columns.changed).toEqual(
+      [{ name: "x", from: "text", to: "date" }],
+    );
+  });
+
+  it("idéntico es exacto, aunque el resumen por nombre no vea la diferencia", () => {
+    // Un borrador a medias puede traer dos parámetros con el mismo nombre.
+    const from = defOf(text("a"));
+    const to = defOf(text("a", { label: "otra" }), text("a"));
+    const diff = compareDatasetContents(content("q", from), content("q", to));
+    expect(diff.parameters).toEqual({ added: [], removed: [], changed: [], reordered: false });
+    expect(diff.identical).toBe(false);
+  });
+});

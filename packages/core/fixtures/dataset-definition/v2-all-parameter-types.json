@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 2,
+  "parameters": [
+    {
+      "name": "customer",
+      "label": "Cliente",
+      "required": false,
+      "type": "text",
+      "default": null,
+      "validation": {
+        "minLength": 2,
+        "maxLength": 60
+      }
+    },
+    {
+      "name": "min_amount",
+      "label": null,
+      "required": true,
+      "type": "number",
+      "default": 100,
+      "validation": {
+        "min": 0,
+        "max": 100000,
+        "integer": false
+      }
+    },
+    {
+      "name": "only_active",
+      "label": "Solo activos",
+      "required": false,
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "name": "since",
+      "label": "Desde",
+      "required": false,
+      "type": "date",
+      "default": {
+        "kind": "relative",
+        "preset": "yesterday"
+      },
+      "validation": {
+        "min": "2020-01-01",
+        "max": null
+      }
+    },
+    {
+      "name": "period",
+      "label": "Período",
+      "required": true,
+      "type": "date_range",
+      "default": {
+        "kind": "relative",
+        "preset": "last_days",
+        "days": 30,
+        "previous": false
+      },
+      "validation": {
+        "maxDays": 366
+      }
+    },
+    {
+      "name": "codes",
+      "label": "Códigos",
+      "required": false,
+      "type": "list",
+      "itemType": "text",
+      "default": [
+        "A1",
+        "B2"
+      ],
+      "validation": {
+        "maxItems": 20
+      }
+    },
+    {
+      "name": "segment",
+      "label": "Segmento",
+      "required": false,
+      "type": "choice",
+      "options": [
+        {
+          "value": "retail",
+          "label": "Minorista"
+        },
+        {
+          "value": "wholesale",
+          "label": null
+        }
+      ],
+      "default": "retail"
+    }
+  ],
+  "columns": [
+    {
+      "name": "customer_name",
+      "type": "text",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "role": "dimension"
+    },
+    {
+      "name": "amount",
+      "type": "decimal",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "role": "measure"
+    },
+    {
+      "name": "sold_at",
+      "type": "datetime",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "role": "dimension"
+    }
+  ]
+}

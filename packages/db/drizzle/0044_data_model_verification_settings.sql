@@ -1,0 +1,2 @@
+ALTER TABLE "data_model_verification" ADD COLUMN "workspace_settings" jsonb;--> statement-breakpoint
+ALTER TABLE "data_model_verification" ADD CONSTRAINT "data_model_verification_settings_check" CHECK ("data_model_verification"."workspace_settings" is null or jsonb_typeof("data_model_verification"."workspace_settings") = 'object');

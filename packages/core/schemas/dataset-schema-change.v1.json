@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "versionNumber": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "detectedAt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "changes": {
+      "minItems": 1,
+      "maxItems": 2000,
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "added"
+              },
+              "column": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "integer",
+                  "decimal",
+                  "float",
+                  "boolean",
+                  "date",
+                  "datetime",
+                  "time",
+                  "json",
+                  "binary"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "column",
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "removed"
+              },
+              "column": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "integer",
+                  "decimal",
+                  "float",
+                  "boolean",
+                  "date",
+                  "datetime",
+                  "time",
+                  "json",
+                  "binary"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "column",
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "retyped"
+              },
+              "column": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "from": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "integer",
+                  "decimal",
+                  "float",
+                  "boolean",
+                  "date",
+                  "datetime",
+                  "time",
+                  "json",
+                  "binary"
+                ]
+              },
+              "to": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "integer",
+                  "decimal",
+                  "float",
+                  "boolean",
+                  "date",
+                  "datetime",
+                  "time",
+                  "json",
+                  "binary"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "column",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "moved"
+              },
+              "column": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              }
+            },
+            "required": [
+              "kind",
+              "column",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "versionNumber",
+    "detectedAt",
+    "changes"
+  ],
+  "additionalProperties": false
+}

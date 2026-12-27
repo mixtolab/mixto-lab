@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "parameters": [],
+  "columns": [
+    { "name": "region", "type": "text" },
+    { "name": "ventas", "type": "decimal" },
+    { "name": "fecha", "type": "date" }
+  ]
+}

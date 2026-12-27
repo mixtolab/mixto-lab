@@ -1,0 +1,162 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "orientation": {
+        "default": "vertical",
+        "type": "string",
+        "enum": ["vertical", "horizontal"]
+      },
+      "stacked": {
+        "default": false,
+        "type": "boolean"
+      },
+      "annotations": {
+        "default": [],
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": ["at", "label"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "annotations": {
+        "defaultValue": [],
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 50
+            }
+          ],
+          "element": {
+            "catchall": {
+              "type": "never"
+            },
+            "shape": {
+              "at": {
+                "checks": [
+                  {
+                    "check": "min_length",
+                    "minimum": 1
+                  },
+                  {
+                    "check": "max_length",
+                    "maximum": 200
+                  }
+                ],
+                "type": "string"
+              },
+              "label": {
+                "checks": [
+                  {
+                    "check": "min_length",
+                    "minimum": 1
+                  },
+                  {
+                    "check": "max_length",
+                    "maximum": 200
+                  }
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      },
+      "orientation": {
+        "defaultValue": "vertical",
+        "innerType": {
+          "entries": {
+            "horizontal": "horizontal",
+            "vertical": "vertical"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "stacked": {
+        "defaultValue": false,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": true,
+    "compare": true,
+    "slots": {
+      "axis": {
+        "min": 1,
+        "max": 1,
+        "roles": ["dimension"],
+        "types": ["date", "datetime", "text", "integer"]
+      },
+      "values": {
+        "min": 1,
+        "max": 8,
+        "roles": ["measure"],
+        "types": ["integer", "decimal", "float"]
+      },
+      "series": {
+        "min": 0,
+        "max": 1,
+        "roles": ["dimension"],
+        "types": ["text"]
+      }
+    },
+    "extra": {
+      "totals": {
+        "required": false,
+        "compare": false,
+        "slots": {
+          "values": {
+            "min": 1,
+            "max": 20,
+            "roles": ["measure"],
+            "types": ["integer", "decimal", "float"]
+          }
+        }
+      }
+    }
+  },
+  "events": {
+    "select": {
+      "point": true,
+      "value": []
+    },
+    "open": {
+      "point": true,
+      "value": []
+    }
+  },
+  "areas": null
+}

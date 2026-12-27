@@ -1,0 +1,167 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "labels": {
+        "default": "value",
+        "type": "string",
+        "enum": ["value", "share", "name"]
+      },
+      "maxItems": {
+        "default": 30,
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "format": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "number", "percent", "currency"]
+      },
+      "decimals": {
+        "default": null,
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "abbreviate": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "always", "never"]
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "labels": {
+        "defaultValue": "value",
+        "innerType": {
+          "entries": {
+            "value": "value",
+            "share": "share",
+            "name": "name"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "maxItems": {
+        "defaultValue": 30,
+        "innerType": {
+          "checks": [
+            {
+              "abort": false,
+              "check": "number_format",
+              "format": "safeint",
+              "type": "number"
+            },
+            {
+              "check": "greater_than",
+              "inclusive": true,
+              "value": 2
+            },
+            {
+              "check": "less_than",
+              "inclusive": true,
+              "value": 200
+            }
+          ],
+          "type": "number"
+        },
+        "type": "default"
+      },
+      "format": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "number": "number",
+            "percent": "percent",
+            "currency": "currency"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "decimals": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [
+              {
+                "abort": false,
+                "check": "number_format",
+                "format": "safeint",
+                "type": "number"
+              },
+              {
+                "check": "greater_than",
+                "inclusive": true,
+                "value": 0
+              },
+              {
+                "check": "less_than",
+                "inclusive": true,
+                "value": 10
+              }
+            ],
+            "type": "number"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "abbreviate": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "always": "always",
+            "never": "never"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": true,
+    "compare": false,
+    "slots": {
+      "category": {
+        "min": 1,
+        "max": 2,
+        "roles": ["dimension"],
+        "types": ["text", "integer", "boolean", "date", "datetime"]
+      },
+      "value": {
+        "min": 1,
+        "max": 1,
+        "roles": ["measure"],
+        "types": ["integer", "decimal", "float"]
+      }
+    },
+    "extra": {}
+  },
+  "events": {
+    "select": {
+      "point": true,
+      "value": ["field"]
+    }
+  },
+  "areas": null
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@mixto/connectors",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Contrato del conector: manifiesto, métodos, tipos comunes y clases de error",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./conformance": "./src/conformance/index.ts",
+    "./formula": "./src/formula-sql.ts",
+    "./network": "./src/network/index.ts",
+    "./testing": "./src/testing/index.ts",
+    "./testing/services": "./src/testing/services.ts",
+    "./testing/services-env": "./src/testing/services-env.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "conformance": "tsx src/conformance/main.ts"
+  },
+  "dependencies": {
+    "@mixto/core": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

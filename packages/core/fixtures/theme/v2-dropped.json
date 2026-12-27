@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 2,
+  "light": {
+    "primary": "#0f766e"
+  },
+  "radius": 2,
+  "fontMono": "'Letra Fija', monospace"
+}

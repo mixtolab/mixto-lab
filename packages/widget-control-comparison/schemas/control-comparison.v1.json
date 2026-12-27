@@ -1,0 +1,71 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "choices": {
+        "default": ["none", "previous_period", "previous_year"],
+        "minItems": 1,
+        "maxItems": 3,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["none", "previous_period", "previous_year"]
+        }
+      },
+      "showLabel": {
+        "default": true,
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "choices": {
+        "defaultValue": ["none", "previous_period", "previous_year"],
+        "innerType": {
+          "checks": [
+            {
+              "check": "min_length",
+              "minimum": 1
+            },
+            {
+              "check": "max_length",
+              "maximum": 3
+            }
+          ],
+          "element": {
+            "entries": {
+              "none": "none",
+              "previous_period": "previous_period",
+              "previous_year": "previous_year"
+            },
+            "type": "enum"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      },
+      "showLabel": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": null,
+  "events": {
+    "change": {
+      "point": false,
+      "value": ["comparison"]
+    }
+  },
+  "areas": null
+}

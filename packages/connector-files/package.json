@@ -1,0 +1,25 @@
+{
+  "name": "@mixto/connector-files",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Conector de referencia de la familia archivos: lee un CSV, un libro de Excel o un JSON que sube una persona",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/core": "workspace:*",
+    "@mixto/source-kit": "workspace:*"
+  },
+  "mixto": {
+    "factory": "createFilesConnector",
+    "conformance": "src/testing/harness.ts#filesHarness"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@mixto/query",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Motor de consultas: parámetros, bloques opcionales, variables de contexto y ejecución con límites",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./formula": "./src/formula-source.ts",
+    "./model": "./src/model/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/core": "workspace:*"
+  }
+}

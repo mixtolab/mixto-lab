@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "light": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "foreground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "surfaceForeground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "muted": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "mutedForeground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "primary": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "primaryForeground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "accentForeground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "ring": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "danger": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "dangerForeground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "warning": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "success": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart1": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart2": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart3": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart4": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart5": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart6": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        }
+      },
+      "required": [
+        "background",
+        "foreground",
+        "surface",
+        "surfaceForeground",
+        "muted",
+        "mutedForeground",
+        "primary",
+        "primaryForeground",
+        "accent",
+        "accentForeground",
+        "border",
+        "ring",
+        "danger",
+        "dangerForeground",
+        "warning",
+        "success",
+        "chart1",
+        "chart2",
+        "chart3",
+        "chart4",
+        "chart5",
+        "chart6"
+      ],
+      "additionalProperties": false
+    },
+    "dark": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "foreground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "surfaceForeground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "muted": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "mutedForeground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "primary": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "primaryForeground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "accentForeground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "ring": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "danger": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "dangerForeground": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "warning": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "success": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart1": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart2": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart3": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart4": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart5": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        },
+        "chart6": {
+          "type": "string",
+          "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|oklch\\(\\s*[\\d.]+%?\\s+[\\d.]+\\s+[\\d.]+(\\s*\\/\\s*[\\d.]+%?)?\\s*\\))$"
+        }
+      },
+      "required": [
+        "background",
+        "foreground",
+        "surface",
+        "surfaceForeground",
+        "muted",
+        "mutedForeground",
+        "primary",
+        "primaryForeground",
+        "accent",
+        "accentForeground",
+        "border",
+        "ring",
+        "danger",
+        "dangerForeground",
+        "warning",
+        "success",
+        "chart1",
+        "chart2",
+        "chart3",
+        "chart4",
+        "chart5",
+        "chart6"
+      ],
+      "additionalProperties": false
+    },
+    "radius": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 32
+    },
+    "fontSans": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "fontMono": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "light",
+    "dark",
+    "radius",
+    "fontSans",
+    "fontMono"
+  ],
+  "additionalProperties": false
+}

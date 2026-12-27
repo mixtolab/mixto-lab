@@ -1,0 +1,14 @@
+# Lo que no entra a la imagen: dependencias y builds locales, secretos y respaldos.
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+!**/.env.example
+.git
+deploy/server/backups
+playwright-report
+test-results

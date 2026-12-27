@@ -1,0 +1,36 @@
+{
+  "$comment": "Regla de agnosticismo. 'blockedHashes' son SHA-256 de palabras prohibidas en todo el repo que pueden ser públicas. Los nombres de clientes o productos ajenos no van aquí, porque una huella de una palabra corta se adivina: van en MIXTO_BLOCKED_HASHES o en scripts/agnostic.local.json, fuera de git (ADR 0216). Huella de una palabra: node scripts/check-agnostic.mjs --hash palabra. 'platforms' son nombres de plataformas que el producto ('productDirs') no puede nombrar, ni en su texto ni en sus rutas; un nombre con símbolos, como 'fly.io', se busca tal cual. 'platformAllowedDirs' son las carpetas donde sí se pueden nombrar: ejemplos de despliegue por plataforma, documentación y la carpeta de una letra cuya licencia nombra a una como titular del derecho de autor, que tiene que viajar tal cual (ADR 0222). Un conector (packages/connector-*) nombra las direcciones públicas de su propia fuente declarando sus plataformas en su package.json (\"mixto\": { \"platforms\": [...] }), no en esta lista (ADR 0044).",
+  "blockedHashes": [],
+  "productName": {
+    "short": "Mixto",
+    "rest": "Lab",
+    "allowedIn": [
+      "docs/marca/logo/",
+      "docs/porque/marca.md",
+      "docs/plan/marca-y-diseno.md",
+      "docs/adr/0230-el-producto-se-llama-mixto-lab.md",
+      "scripts/agnostic.config.json",
+      "scripts/check-agnostic.test.mjs"
+    ]
+  },
+  "platforms": [
+    "vercel",
+    "netlify",
+    "heroku",
+    "railway",
+    "cloudflare",
+    "supabase",
+    "firebase",
+    "neon",
+    "aws",
+    "amazonaws",
+    "gcp",
+    "googleapis",
+    "azure",
+    "flyio",
+    "fly.io",
+    "digitalocean"
+  ],
+  "productDirs": ["apps", "packages", "deploy"],
+  "platformAllowedDirs": ["deploy/examples", "apps/web/src/fonts/geist", "docs"]
+}

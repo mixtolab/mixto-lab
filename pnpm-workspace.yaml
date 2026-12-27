@@ -1,0 +1,15 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+overrides:
+  "@esbuild-kit/core-utils>esbuild": 0.25.12
+
+# La librería de gráficos usaba objetos comunes como diccionario de textos: un nombre
+# `__proto__` contaminaba Object.prototype (ADR 0218).
+# Next guardaba cada trozo del cuerpo de una petición tal como llegaba: sin sesión, unos MiB de a
+# un byte ocupaban gigas (ADR 0231).
+patchedDependencies:
+  echarts@6.1.0: patches/echarts@6.1.0.patch
+  next@16.4.6: patches/next@16.4.6.patch
+  zrender@6.1.0: patches/zrender@6.1.0.patch

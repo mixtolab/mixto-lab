@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 4,
+  "parameters": [],
+  "columns": [
+    {
+      "name": "region",
+      "type": "text",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "dimension"
+    },
+    {
+      "name": "ventas",
+      "type": "decimal",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "measure"
+    },
+    {
+      "name": "fecha",
+      "type": "date",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "dimension"
+    }
+  ]
+}

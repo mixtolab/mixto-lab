@@ -1,0 +1,187 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "totals": {
+        "default": false,
+        "type": "boolean"
+      },
+      "pageSize": {
+        "default": 50,
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 500
+      },
+      "columns": {
+        "default": [],
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "field"
+                },
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": ["kind", "field"],
+              "additionalProperties": false,
+              "widgetReference": "field"
+            },
+            "width": {
+              "type": "string",
+              "enum": ["narrow", "wide"]
+            }
+          },
+          "required": ["field", "width"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "totals": {
+        "defaultValue": false,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "pageSize": {
+        "defaultValue": 50,
+        "innerType": {
+          "checks": [
+            {
+              "abort": false,
+              "check": "number_format",
+              "format": "safeint",
+              "type": "number"
+            },
+            {
+              "check": "greater_than",
+              "inclusive": true,
+              "value": 10
+            },
+            {
+              "check": "less_than",
+              "inclusive": true,
+              "value": 500
+            }
+          ],
+          "type": "number"
+        },
+        "type": "default"
+      },
+      "columns": {
+        "defaultValue": [],
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 50
+            }
+          ],
+          "element": {
+            "catchall": {
+              "type": "never"
+            },
+            "shape": {
+              "field": {
+                "catchall": {
+                  "type": "never"
+                },
+                "meta": {
+                  "widgetReference": "field"
+                },
+                "shape": {
+                  "kind": {
+                    "type": "literal",
+                    "values": ["field"]
+                  },
+                  "field": {
+                    "checks": [
+                      {
+                        "check": "min_length",
+                        "minimum": 1
+                      },
+                      {
+                        "check": "max_length",
+                        "maximum": 200
+                      }
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "width": {
+                "entries": {
+                  "narrow": "narrow",
+                  "wide": "wide"
+                },
+                "type": "enum"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": true,
+    "compare": true,
+    "slots": {
+      "rows": {
+        "min": 1,
+        "max": 10,
+        "roles": ["dimension"],
+        "types": ["text", "integer", "decimal", "float", "boolean", "date", "datetime", "time"]
+      },
+      "values": {
+        "min": 0,
+        "max": 20,
+        "roles": ["measure"],
+        "types": ["integer", "decimal", "float"]
+      }
+    },
+    "extra": {
+      "totals": {
+        "required": false,
+        "compare": false,
+        "slots": {
+          "values": {
+            "min": 1,
+            "max": 20,
+            "roles": ["measure"],
+            "types": ["integer", "decimal", "float"]
+          }
+        }
+      }
+    }
+  },
+  "events": {
+    "select": {
+      "point": true,
+      "value": []
+    }
+  },
+  "areas": null
+}

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "resources": [
+    {
+      "path": ["almacen", "existencias"],
+      "kind": "table",
+      "description": "Unidades por bodega",
+      "rowCount": 1200,
+      "columnCount": 2,
+      "columns": [
+        { "name": "bodega", "type": "text", "sourceType": "text", "nullable": false },
+        { "name": "unidades", "type": "integer", "sourceType": "integer", "nullable": null }
+      ]
+    },
+    {
+      "path": ["resumen"],
+      "kind": "view",
+      "description": null,
+      "rowCount": null,
+      "columnCount": 3,
+      "columns": [{ "name": "total", "type": "decimal", "sourceType": null, "nullable": true }]
+    }
+  ],
+  "truncated": true
+}

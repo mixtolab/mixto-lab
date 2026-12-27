@@ -1,0 +1,2 @@
+ALTER TABLE "dataset" ADD COLUMN "schema_change" jsonb;--> statement-breakpoint
+ALTER TABLE "dataset" ADD CONSTRAINT "dataset_schema_change_check" CHECK ("dataset"."schema_change" is null or coalesce(jsonb_typeof("dataset"."schema_change") = 'object' and jsonb_typeof("dataset"."schema_change" -> 'schemaVersion') = 'number', false));

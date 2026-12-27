@@ -1,0 +1,356 @@
+/**
+ * Invitaciones a un espacio. Un administrador invita un correo con un rol; la persona recibe un
+ * enlace que sirve una sola vez y vence a los 7 días. En la base se guarda solo el hash del
+ * token: quien lea la base no puede usar los enlaces.
+ *
+ * Una invitación vale mientras quien la hizo siga pudiendo invitar con ese rol. Si a esa persona
+ * la quitaron del espacio o le bajaron el rol, sus invitaciones pendientes dejan de servir: así
+ * quitar a alguien no le deja un enlace guardado para volver a entrar.
+ *
+ * Cada cambio deja su fila de auditoría (tarea 10) en la misma transacción. En las filas va el
+ * correo y el rol, nunca el token ni su hash.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { type Actor, AppError, assertAllowed, decideMemberChange, isUuid } from "@mixto/core";
+import {
+  type Database,
+  type DatabaseExecutor,
+  findActor,
+  invitation,
+  member,
+  recordAudit,
+  user,
+  workspace,
+} from "@mixto/db";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+
+export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+export function newToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+export interface PendingInvitation {
+  id: string;
+  email: string;
+  role: string;
+  expiresAt: Date;
+  createdAt: Date;
+}
+
+/** ¿Quien hizo la invitación todavía puede invitar con ese rol en ese espacio? */
+async function inviterStillAllowed(
+  db: DatabaseExecutor,
+  inv: { workspaceId: string; role: string; invitedBy: string | null },
+): Promise<boolean> {
+  if (!inv.invitedBy) return false;
+  const inviter = await findActor(db, { userId: inv.invitedBy, workspaceId: inv.workspaceId });
+  return decideMemberChange(inviter, inv.workspaceId, { kind: "invite", role: inv.role }).allowed;
+}
+
+/**
+ * Invitaciones vigentes de un espacio: no aceptadas, sin vencer y hechas por alguien que todavía
+ * puede invitar con ese rol.
+ */
+export async function listPendingInvitations(
+  db: DatabaseExecutor,
+  workspaceId: string,
+  now = new Date(),
+): Promise<PendingInvitation[]> {
+  const rows = await db
+    .select({
+      id: invitation.id,
+      email: invitation.email,
+      role: invitation.role,
+      expiresAt: invitation.expiresAt,
+      createdAt: invitation.createdAt,
+      invitedBy: invitation.invitedBy,
+    })
+    .from(invitation)
+    .where(
+      and(
+        eq(invitation.workspaceId, workspaceId),
+        isNull(invitation.acceptedAt),
+        gt(invitation.expiresAt, now),
+      ),
+    )
+    .orderBy(asc(invitation.createdAt));
+  const pending: PendingInvitation[] = [];
+  for (const { invitedBy, ...row } of rows) {
+    if (await inviterStillAllowed(db, { workspaceId, role: row.role, invitedBy })) {
+      pending.push(row);
+    }
+  }
+  return pending;
+}
+
+export interface CreatedInvitation {
+  /** El token va solo en el enlace; no se guarda ni se vuelve a mostrar. */
+  token: string;
+  invitation: PendingInvitation;
+  /** Invitaciones anteriores al mismo correo que esta reemplaza. */
+  replaced: string[];
+}
+
+/**
+ * Invita un correo con un rol. Si el correo ya es miembro, se rechaza. Si ya tenía una
+ * invitación pendiente, esta la reemplaza: el enlace anterior deja de servir.
+ */
+export async function createInvitation(
+  db: Database,
+  actor: Actor,
+  input: { workspaceId: string; email: string; role: string },
+  now = new Date(),
+): Promise<CreatedInvitation> {
+  assertAllowed(
+    decideMemberChange(actor, input.workspaceId, { kind: "invite", role: input.role }),
+    "invitation.create",
+  );
+  return db.transaction(async (tx) => {
+    const already = await tx
+      .select({ id: member.id })
+      .from(member)
+      .innerJoin(user, eq(user.id, member.userId))
+      .where(and(eq(member.workspaceId, input.workspaceId), eq(user.email, input.email)));
+    if (already.length > 0) {
+      throw new AppError("conflict", "Already a member", { details: { reason: "alreadyMember" } });
+    }
+    const replaced = await tx
+      .delete(invitation)
+      .where(
+        and(
+          eq(invitation.workspaceId, input.workspaceId),
+          eq(invitation.email, input.email),
+          isNull(invitation.acceptedAt),
+        ),
+      )
+      .returning({ id: invitation.id });
+    const token = newToken();
+    const [row] = await tx
+      .insert(invitation)
+      .values({
+        workspaceId: input.workspaceId,
+        email: input.email,
+        role: input.role,
+        tokenHash: hashToken(token),
+        expiresAt: new Date(now.getTime() + INVITATION_TTL_MS),
+        invitedBy: actor.userId,
+      })
+      .returning({
+        id: invitation.id,
+        email: invitation.email,
+        role: invitation.role,
+        expiresAt: invitation.expiresAt,
+        createdAt: invitation.createdAt,
+      });
+    if (!row) throw new AppError("internal", "Invitation not created");
+    await recordAudit(tx, {
+      workspaceId: input.workspaceId,
+      actorId: actor.userId,
+      action: "invitation.created",
+      entityType: "invitation",
+      entityId: row.id,
+      before: null,
+      after: {
+        email: row.email,
+        role: row.role,
+        expiresAt: row.expiresAt,
+        replacedInvitations: replaced.map((r) => r.id),
+      },
+    });
+    return { token, invitation: row, replaced: replaced.map((r) => r.id) };
+  });
+}
+
+/** Anula una invitación pendiente. Pide el mismo permiso que invitar con ese rol. */
+export async function revokeInvitation(
+  db: Database,
+  actor: Actor,
+  input: { workspaceId: string; invitationId: string },
+): Promise<{ before: PendingInvitation }> {
+  // Un identificador mal formado no es de ninguna invitación.
+  if (!isUuid(input.invitationId)) throw new AppError("not_found", "Invitation not found");
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        id: invitation.id,
+        email: invitation.email,
+        role: invitation.role,
+        expiresAt: invitation.expiresAt,
+        createdAt: invitation.createdAt,
+      })
+      .from(invitation)
+      .where(
+        and(
+          eq(invitation.id, input.invitationId),
+          eq(invitation.workspaceId, input.workspaceId),
+          isNull(invitation.acceptedAt),
+        ),
+      )
+      .for("update");
+    if (!row) throw new AppError("not_found", "Invitation not found");
+    assertAllowed(
+      decideMemberChange(actor, input.workspaceId, { kind: "invite", role: row.role }),
+      "invitation.revoke",
+    );
+    await tx.delete(invitation).where(eq(invitation.id, row.id));
+    await recordAudit(tx, {
+      workspaceId: input.workspaceId,
+      actorId: actor.userId,
+      action: "invitation.revoked",
+      entityType: "invitation",
+      entityId: row.id,
+      before: { email: row.email, role: row.role, expiresAt: row.expiresAt },
+      after: null,
+    });
+    return { before: row };
+  });
+}
+
+export interface InvitationView {
+  id: string;
+  email: string;
+  role: string;
+  workspaceId: string;
+  workspaceSlug: string;
+  workspaceName: string;
+  /** Ya existe una cuenta con ese correo: para aceptar, tiene que entrar con ella. */
+  hasAccount: boolean;
+}
+
+/**
+ * Busca una invitación vigente por su token. Usada, vencida, inexistente o hecha por alguien que
+ * ya no puede invitar con ese rol: nada.
+ */
+export async function findInvitationByToken(
+  db: DatabaseExecutor,
+  token: string,
+  now = new Date(),
+): Promise<InvitationView | null> {
+  if (!token || token.length > 200) return null;
+  const rows = await db
+    .select({
+      id: invitation.id,
+      email: invitation.email,
+      role: invitation.role,
+      workspaceId: workspace.id,
+      workspaceSlug: workspace.slug,
+      workspaceName: workspace.name,
+      invitedBy: invitation.invitedBy,
+      userId: user.id,
+    })
+    .from(invitation)
+    .innerJoin(workspace, eq(workspace.id, invitation.workspaceId))
+    .leftJoin(user, eq(user.email, invitation.email))
+    .where(
+      and(
+        eq(invitation.tokenHash, hashToken(token)),
+        isNull(invitation.acceptedAt),
+        gt(invitation.expiresAt, now),
+        isNull(workspace.deletedAt),
+      ),
+    );
+  const row = rows[0];
+  if (!row || !(await inviterStillAllowed(db, row))) return null;
+  return {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    workspaceId: row.workspaceId,
+    workspaceSlug: row.workspaceSlug,
+    workspaceName: row.workspaceName,
+    hasAccount: row.userId !== null,
+  };
+}
+
+export interface AcceptResult {
+  userId: string;
+  workspaceSlug: string;
+  member: { userId: string; role: string };
+}
+
+/**
+ * Acepta una invitación dentro de una transacción que bloquea su fila, así un enlace no sirve dos
+ * veces aunque se use desde dos pestañas a la vez. Ahí mismo se vuelve a comprobar que quien
+ * invitó todavía puede hacerlo.
+ *
+ * - Sin cuenta con ese correo: `newAccount` crea la cuenta (con su contraseña).
+ * - Con cuenta: solo la puede aceptar esa misma persona, ya dentro (`signedInUserId`).
+ */
+export async function acceptInvitation(
+  db: Database,
+  input: {
+    token: string;
+    signedInUserId: string | null;
+    newAccount: ((tx: DatabaseExecutor, email: string) => Promise<{ id: string }>) | null;
+  },
+  now = new Date(),
+): Promise<AcceptResult> {
+  return db.transaction(async (tx) => {
+    const [inv] = await tx
+      .select({
+        id: invitation.id,
+        email: invitation.email,
+        role: invitation.role,
+        workspaceId: invitation.workspaceId,
+        invitedBy: invitation.invitedBy,
+      })
+      .from(invitation)
+      .innerJoin(workspace, eq(workspace.id, invitation.workspaceId))
+      .where(
+        and(
+          eq(invitation.tokenHash, hashToken(input.token)),
+          isNull(invitation.acceptedAt),
+          gt(invitation.expiresAt, now),
+          isNull(workspace.deletedAt),
+        ),
+      )
+      .for("update", { of: invitation });
+    if (!inv || !(await inviterStillAllowed(tx, inv))) {
+      throw new AppError("not_found", "Invitation not valid");
+    }
+
+    const [existing] = await tx.select({ id: user.id }).from(user).where(eq(user.email, inv.email));
+    let userId: string;
+    if (existing) {
+      if (input.signedInUserId !== existing.id) {
+        throw new AppError("forbidden", "Sign in as the invited person", {
+          details: { reason: "signInRequired" },
+        });
+      }
+      userId = existing.id;
+    } else {
+      if (!input.newAccount) {
+        throw new AppError("validation_failed", "Account details required");
+      }
+      userId = (await input.newAccount(tx, inv.email)).id;
+    }
+
+    const joined = await tx
+      .insert(member)
+      .values({ workspaceId: inv.workspaceId, userId, role: inv.role })
+      .onConflictDoNothing()
+      .returning({ userId: member.userId });
+    await tx.update(invitation).set({ acceptedAt: sql`now()` }).where(eq(invitation.id, inv.id));
+    // Quien acepta es el autor: la cuenta nueva ya existe dentro de esta transacción.
+    await recordAudit(tx, {
+      workspaceId: inv.workspaceId,
+      actorId: userId,
+      action: "invitation.accepted",
+      entityType: "invitation",
+      entityId: inv.id,
+      before: null,
+      // Si ya era miembro, el rol no cambia: la fila lo dice para no mentir sobre el rol.
+      after: { email: inv.email, role: inv.role, userId, alreadyMember: joined.length === 0 },
+    });
+    const [ws] = await tx
+      .select({ slug: workspace.slug })
+      .from(workspace)
+      .where(eq(workspace.id, inv.workspaceId));
+    return { userId, workspaceSlug: ws?.slug ?? "", member: { userId, role: inv.role } };
+  });
+}

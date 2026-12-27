@@ -1,0 +1,65 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "showLabel": {
+        "default": true,
+        "type": "boolean"
+      },
+      "allowAll": {
+        "default": true,
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "showLabel": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "allowAll": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": false,
+    "compare": false,
+    "slots": {
+      "value": {
+        "min": 1,
+        "max": 1,
+        "roles": ["dimension"],
+        "types": ["text", "integer", "decimal", "boolean", "date"]
+      },
+      "label": {
+        "min": 0,
+        "max": 1,
+        "roles": ["dimension"],
+        "types": ["text"]
+      }
+    },
+    "extra": {}
+  },
+  "events": {
+    "change": {
+      "point": false,
+      "value": ["choice", "text", "number", "field", "boolean"]
+    }
+  },
+  "areas": null
+}

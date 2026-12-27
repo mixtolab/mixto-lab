@@ -1,0 +1,31 @@
+{
+  "name": "@mixto/connector-bigquery",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Conector de referencia de la familia bodega en la nube con costo por lectura",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/core": "workspace:*",
+    "@mixto/source-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@mixto/query": "workspace:*"
+  },
+  "mixto": {
+    "factory": "createBigQueryConnector",
+    "platforms": [
+      "googleapis"
+    ],
+    "conformance": "src/testing/harness.ts#bigQueryHarness"
+  }
+}

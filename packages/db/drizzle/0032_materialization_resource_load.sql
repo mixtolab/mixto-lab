@@ -1,0 +1,2 @@
+ALTER TABLE "materialization" ADD COLUMN "resource_load" jsonb;--> statement-breakpoint
+ALTER TABLE "materialization" ADD CONSTRAINT "materialization_resource_load_check" CHECK ("materialization"."resource_load" is null or ("materialization"."refreshed_at" is not null and coalesce(jsonb_typeof("materialization"."resource_load") = 'object' and jsonb_typeof("materialization"."resource_load" -> 'schemaVersion') = 'number', false)));

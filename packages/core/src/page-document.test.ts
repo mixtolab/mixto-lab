@@ -1,0 +1,1798 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { MAX_DOCUMENT_PROBLEMS } from "./documents-problems";
+import {
+  codeKindOf,
+  optionProblems,
+  PAGE_MAX_BYTES,
+  PAGE_MAX_DEPTH,
+  PAGE_OPTION_LIST_MAX,
+  PAGE_OPTION_TEXT_MAX,
+  PAGE_OPTIONS_MAX_DEPTH,
+  PAGE_PROBLEM_REASONS,
+  type PageProblem,
+  pageWidgetSchema,
+  scanForCode,
+  validatePage,
+} from "./page-document";
+
+type Json = Record<string, unknown>;
+
+const fixture = (name: string): Json =>
+  JSON.parse(
+    readFileSync(fileURLToPath(new URL(`../fixtures/page/${name}.json`, import.meta.url)), "utf8"),
+  );
+
+/** Un widget enlazado a las medidas de un modelo, con su alias declarado. */
+function withModel(d: Json, change: (data: Json) => void = () => {}): void {
+  const modelData: Json = {
+    model: "ventas",
+    measures: ["venta", "unidades"],
+    by: [{ dimension: "region" }],
+    filters: [{ field: "region", op: "ne", value: { kind: "value", value: "Sur" } }],
+    sort: [{ field: "venta", direction: "desc" }],
+    slots: { columns: ["region", "venta", "unidades"] },
+  };
+  change(modelData);
+  d.schemaVersion = 2;
+  d.models = { ventas: { id: otherPage } };
+  const w = widget(d, 1);
+  delete w.data;
+  delete w.interactions;
+  w.options = {};
+  w.modelData = modelData;
+}
+
+/** Una copia del ejemplo de cinco widgets, cambiada por `change`. */
+function page(change: (doc: Json) => void = () => {}): Json {
+  const doc = structuredClone(fixture("v1-five-widgets"));
+  change(doc);
+  return doc;
+}
+
+// Accesos tipados a la copia, sin `any` ni `!`.
+function obj(value: unknown): Json {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("expected an object");
+  }
+  return value as Json;
+}
+function list(value: unknown): unknown[] {
+  if (!Array.isArray(value)) throw new Error("expected a list");
+  return value;
+}
+const widget = (doc: Json, i: number) => obj(list(doc.widgets)[i]);
+const data = (doc: Json, i: number) => obj(widget(doc, i).data);
+const shape = (doc: Json, i: number) => obj(data(doc, i).shape);
+const box = (doc: Json, i: number, bp: string) => obj(obj(widget(doc, i).layout)[bp]);
+
+function problems(raw: unknown): readonly PageProblem[] {
+  const result = validatePage(raw);
+  if (result.ok) throw new Error("expected the document to be rejected");
+  return result.problems;
+}
+
+const pathAndReason = (raw: unknown) => problems(raw).map((p) => [p.path, p.reason]);
+
+/** `levels` objetos anidados, uno dentro de otro, con un texto al fondo. */
+function nest(levels: number): unknown {
+  let node: unknown = "fin";
+  for (let i = 0; i < levels; i += 1) node = { a: node };
+  return node;
+}
+
+/** Una variable de campo (el selector de métrica) entre dos medidas de la tabla por tienda. */
+function withMetric(d: Json): void {
+  obj(d.variables).metrica = {
+    type: "field",
+    label: "Métrica",
+    choices: [{ field: "venta_neta", label: "Venta neta" }, { field: "unidades" }],
+    default: "venta_neta",
+  };
+  shape(d, 1).measures = [
+    { name: "venta_neta", agg: "sum", field: "venta_neta" },
+    { name: "unidades", agg: "sum", field: "unidades" },
+  ];
+}
+const metric = { kind: "variable", name: "metrica" };
+const otherPage = "0195f3a0-7c1e-7a12-a4e5-f60718293a4b";
+
+describe("documentos válidos", () => {
+  // Las páginas de la versión 1 ya guardadas: valen, y convertidas son iguales a su ejemplo de la 2.
+  it.each(["v1-five-widgets", "v1-all-parts", "v1-empty"])("%s valida", (name) => {
+    const result = validatePage(fixture(name));
+    expect(result.ok && result.upgradedFrom).toBe(1);
+    // La página ya leída no lleva la versión: se compara con su ejemplo sin ella.
+    const { schemaVersion, ...converted } = fixture(name.replace("v1", "v2"));
+    expect(schemaVersion).toBe(2);
+    expect(result.ok && result.page).toEqual(converted);
+  });
+
+  it.each(["v2-five-widgets", "v2-all-parts", "v2-empty"])("%s valida", (name) => {
+    const result = validatePage(fixture(name));
+    expect(result.ok && result.upgradedFrom).toBe(null);
+  });
+
+  it("un widget enlazado a un modelo valida", () => {
+    expect(validatePage(page((d) => withModel(d))).ok).toBe(true);
+  });
+});
+
+describe("lo que parece un error y no lo es", () => {
+  it("cajas en áreas distintas de un contenedor no se cruzan", () => {
+    const doc = page((d) => {
+      obj(widget(d, 3).layout).parent = { widget: "w1", area: "a" };
+      obj(widget(d, 4).layout).parent = { widget: "w1", area: "b" };
+      box(d, 4, "desktop").y = 6;
+    });
+    expect(validatePage(doc).ok).toBe(true);
+  });
+
+  it("una forma solo con calculados trabaja sobre las columnas del dataset", () => {
+    const doc = page((d) => {
+      data(d, 3).shape = { calculated: [{ name: "acum", op: "cumulative", field: "venta" }] };
+      data(d, 3).slots = { axis: ["fecha"], values: ["acum"] };
+    });
+    expect(validatePage(doc).ok).toBe(true);
+  });
+
+  it("un calculado puede usar otro calculado anterior", () => {
+    const doc = page((d) => {
+      shape(d, 3).calculated = [
+        { name: "parte", op: "share", field: "venta_neta" },
+        { name: "parte_acum", op: "cumulative", field: "parte" },
+      ];
+    });
+    expect(validatePage(doc).ok).toBe(true);
+  });
+});
+
+/**
+ * Un documento inválido por cada regla, con la ruta y la razón exactas. Cada caso cambia una
+ * sola cosa del ejemplo de cinco widgets, así que es el único problema.
+ */
+const CASES: [string, (doc: Json) => void, string, string, Record<string, unknown>?][] = [
+  // Estructura.
+  ["falta un campo", (d) => delete d.title, "/title", "required"],
+  [
+    "tipo equivocado",
+    (d) => (d.title = 5),
+    "/title",
+    "wrong_type",
+    { expected: ["string"], received: "integer" },
+  ],
+  ["clave desconocida", (d) => (widget(d, 0).sql = "x"), "/widgets/0/sql", "unknown_key"],
+  [
+    "valor fuera de la lista",
+    (d) => (shape(d, 1).sort = [{ field: "venta_neta", direction: "down" }]),
+    "/widgets/1/data/shape/sort/0/direction",
+    "not_allowed",
+    { allowed: ["asc", "desc"] },
+  ],
+  [
+    "discriminador desconocido",
+    (d) => (obj(d.variables).periodo = { type: "fecha", default: null }),
+    "/variables/periodo/type",
+    "not_allowed",
+  ],
+  ["texto vacío", (d) => (d.title = ""), "/title", "too_short", { minimum: 1, inclusive: true }],
+  ["texto largo", (d) => (d.title = "x".repeat(201)), "/title", "too_long", { maximum: 200 }],
+  ["número chico", (d) => (box(d, 0, "desktop").w = 0), "/widgets/0/layout/desktop/w", "too_small"],
+  [
+    "número grande",
+    (d) => (box(d, 0, "desktop").w = 13),
+    "/widgets/0/layout/desktop/w",
+    "too_large",
+    { maximum: 12 },
+  ],
+  [
+    "no entero",
+    (d) => (box(d, 0, "desktop").h = 1.5),
+    "/widgets/0/layout/desktop/h",
+    "wrong_type",
+    { expected: ["integer"] },
+  ],
+  [
+    "lista vacía",
+    (d) => (data(d, 0).slots = { value: [] }),
+    "/widgets/0/data/slots/value",
+    "too_few",
+  ],
+  [
+    "lista larga",
+    (d) => (shape(d, 1).groupBy = Array.from({ length: 11 }, (_, i) => `c${i}`)),
+    "/widgets/1/data/shape/groupBy",
+    "too_many",
+  ],
+  [
+    "forma de texto",
+    (d) => (obj(obj(d.datasets).ventas_diarias).id = "ventas"),
+    "/datasets/ventas_diarias/id",
+    "bad_format",
+  ],
+  [
+    "nombre de clave inválido, con / escapado",
+    (d) => (obj(d.variables)["mi/periodo"] = { type: "text", default: null }),
+    "/variables/mi~1periodo",
+    "bad_name",
+  ],
+  [
+    "unión llana con otro tipo",
+    (d) => (obj(data(d, 0).params).canal = { kind: "value", value: { a: 1 } }),
+    "/widgets/0/data/params/canal/value",
+    "wrong_type",
+    { expected: ["string", "number", "boolean", "null", "array"], received: "object" },
+  ],
+  [
+    "falta la disposición de un punto de quiebre",
+    (d) => delete obj(widget(d, 0).layout).phone,
+    "/widgets/0/layout/phone",
+    "required",
+  ],
+  // Reglas cruzadas.
+  ["identificador repetido", (d) => (widget(d, 1).id = "w1"), "/widgets/1/id", "duplicate_id"],
+  [
+    "dataset no declarado",
+    (d) => (data(d, 2).dataset = "ventas_mensuales"),
+    "/widgets/2/data/dataset",
+    "unknown_dataset",
+    { name: "ventas_mensuales" },
+  ],
+  [
+    "variable no declarada",
+    (d) => (obj(data(d, 3).params).rango = { kind: "variable", name: "periodo_x" }),
+    "/widgets/3/data/params/rango/name",
+    "unknown_variable",
+    { name: "periodo_x" },
+  ],
+  [
+    "variable de otro tipo",
+    (d) => (data(d, 0).compare = { against: { kind: "variable", name: "periodo" } }),
+    "/widgets/0/data/compare/against/name",
+    "wrong_variable_type",
+    { name: "periodo", expected: ["comparison"], actual: "date_range" },
+  ],
+  [
+    "se sale de la grilla",
+    (d) => (box(d, 4, "tablet").x = 6),
+    "/widgets/4/layout/tablet",
+    "outside_grid",
+    { columns: 12 },
+  ],
+  [
+    "se cruza con otro",
+    (d) => (box(d, 2, "desktop").y = 4),
+    "/widgets/2/layout/desktop",
+    "overlap",
+    { widget: "w2", breakpoint: "desktop" },
+  ],
+  [
+    "contenedor que no existe",
+    (d) => (obj(widget(d, 4).layout).parent = { widget: "pestanas", area: "uno" }),
+    "/widgets/4/layout/parent/widget",
+    "unknown_widget",
+  ],
+  [
+    "contenedor de sí mismo",
+    (d) => (obj(widget(d, 4).layout).parent = { widget: "w5", area: "uno" }),
+    "/widgets/4/layout/parent/widget",
+    "parent_cycle",
+  ],
+  [
+    "campo que la forma no entrega",
+    (d) => (data(d, 1).slots = { rows: ["tienda"], values: ["venta_bruta"] }),
+    "/widgets/1/data/slots/values/0",
+    "unknown_field",
+    { name: "venta_bruta" },
+  ],
+  [
+    "orden por un campo que la forma no entrega",
+    (d) => (shape(d, 3).sort = [{ field: "dia", direction: "asc" }]),
+    "/widgets/3/data/shape/sort/0/field",
+    "unknown_field",
+  ],
+  [
+    "calculado sobre una medida que no existe",
+    (d) => (shape(d, 0).calculated = [{ name: "parte", op: "share", field: "venta" }]),
+    "/widgets/0/data/shape/calculated/0/field",
+    "unknown_field",
+  ],
+  [
+    "medida repetida",
+    (d) =>
+      (shape(d, 1).measures = [
+        { name: "venta_neta", agg: "sum", field: "venta_neta" },
+        { name: "venta_neta", agg: "max", field: "venta_neta" },
+      ]),
+    "/widgets/1/data/shape/measures/1/name",
+    "duplicate_name",
+  ],
+  [
+    "rango al revés",
+    (d) =>
+      (obj(obj(d.variables).periodo).default = {
+        kind: "fixed",
+        from: "2026-03-10",
+        to: "2026-03-01",
+      }),
+    "/variables/periodo/default/to",
+    "range_reversed",
+  ],
+  [
+    "días sin last_days",
+    (d) =>
+      (obj(obj(d.variables).periodo).default = {
+        kind: "relative",
+        preset: "this_week",
+        days: 3,
+        previous: false,
+      }),
+    "/variables/periodo/default/days",
+    "days_mismatch",
+  ],
+  [
+    "fecha que no existe",
+    (d) =>
+      (obj(d.variables).corte = { type: "date", default: { kind: "fixed", value: "2026-02-30" } }),
+    "/variables/corte/default/value",
+    "invalid_date",
+  ],
+  [
+    "lista con elementos de otro tipo",
+    (d) => (obj(d.variables).tiendas = { type: "list", itemType: "number", default: ["a"] }),
+    "/variables/tiendas/default/0",
+    "item_type_mismatch",
+  ],
+  [
+    "demasiadas opciones",
+    (d) =>
+      (widget(d, 3).options = Object.fromEntries(
+        Array.from({ length: 101 }, (_, i) => [`o${i}`, i]),
+      )),
+    "/widgets/3/options",
+    "too_many",
+  ],
+  [
+    "demasiados datasets",
+    (d) =>
+      (d.datasets = Object.fromEntries(
+        ["ventas_diarias", ...Array.from({ length: 50 }, (_, i) => `d${i}`)].map((k) => [
+          k,
+          { id: "0195f3a0-7c1e-7a10-8b2c-4d5e6f708192" },
+        ]),
+      )),
+    "/datasets",
+    "too_many",
+    { maximum: 50 },
+  ],
+  [
+    "demasiadas variables",
+    (d) => {
+      for (let i = 0; i < 50; i += 1) obj(d.variables)[`v${i}`] = { type: "text", default: null };
+    },
+    "/variables",
+    "too_many",
+  ],
+  [
+    "demasiados parámetros",
+    (d) =>
+      (data(d, 0).params = Object.fromEntries(
+        Array.from({ length: 51 }, (_, i) => [`p${i}`, { kind: "value", value: i }]),
+      )),
+    "/widgets/0/data/params",
+    "too_many",
+  ],
+  [
+    "demasiadas ranuras",
+    (d) =>
+      (data(d, 3).slots = Object.fromEntries(
+        Array.from({ length: 21 }, (_, i) => [`r${i}`, ["fecha"]]),
+      )),
+    "/widgets/3/data/slots",
+    "too_many",
+  ],
+  [
+    "variable no declarada en la visibilidad",
+    (d) => (widget(d, 2).visibleWhen = [{ kind: "variable_set", name: "nada" }]),
+    "/widgets/2/visibleWhen/0/name",
+    "unknown_variable",
+  ],
+  [
+    "variable no declarada al escribir",
+    (d) =>
+      (widget(d, 4).interactions = [{ on: "select", action: "set_variable", variable: "tienda" }]),
+    "/widgets/4/interactions/0/variable",
+    "unknown_variable",
+  ],
+  [
+    "variable no declarada al limpiar",
+    (d) =>
+      (widget(d, 4).interactions = [
+        { on: "reset", action: "clear_variables", variables: ["periodo", "nada"] },
+      ]),
+    "/widgets/4/interactions/0/variables/1",
+    "unknown_variable",
+  ],
+  [
+    "variable no declarada en un filtro",
+    (d) =>
+      (shape(d, 1).filters = [
+        { field: "tienda", op: "eq", value: { kind: "variable", name: "tienda" } },
+      ]),
+    "/widgets/1/data/shape/filters/0/value/name",
+    "unknown_variable",
+  ],
+  [
+    "variable no declarada al pasar a otra página",
+    (d) =>
+      (widget(d, 4).interactions = [
+        {
+          on: "open",
+          action: "open_page",
+          page: "0195f3a0-7c1e-7a12-a4e5-f60718293a4b",
+          pass: { periodo: { kind: "variable", name: "rango" } },
+        },
+      ]),
+    "/widgets/4/interactions/0/pass/periodo/name",
+    "unknown_variable",
+  ],
+  [
+    "columna repetida al agrupar",
+    (d) => (shape(d, 1).groupBy = ["tienda", "tienda"]),
+    "/widgets/1/data/shape/groupBy/1",
+    "duplicate_name",
+  ],
+  [
+    "calculado con el nombre de una medida",
+    (d) => (shape(d, 0).calculated = [{ name: "venta_neta", op: "share", field: "venta_neta" }]),
+    "/widgets/0/data/shape/calculated/0/name",
+    "duplicate_name",
+  ],
+  [
+    "calculado sobre una columna de agrupación",
+    (d) => (shape(d, 1).calculated = [{ name: "acum", op: "cumulative", field: "tienda" }]),
+    "/widgets/1/data/shape/calculated/0/field",
+    "unknown_field",
+  ],
+  // Las formas que el motor de forma no puede aplicar con ningún dataset (ADR 0163).
+  [
+    "calculado que nombra a uno declarado después",
+    (d) =>
+      (shape(d, 1).calculated = [
+        { name: "parte_acum", op: "share", field: "acum" },
+        { name: "acum", op: "cumulative", field: "venta_neta" },
+      ]),
+    "/widgets/1/data/shape/calculated/0/field",
+    "unknown_field",
+    { name: "acum" },
+  ],
+  [
+    "sin groupBy ni measures, calculado que nombra a uno declarado después",
+    (d) =>
+      (data(d, 3).shape = {
+        calculated: [
+          { name: "parte_acum", op: "share", field: "acum" },
+          { name: "acum", op: "cumulative", field: "venta" },
+        ],
+      }),
+    "/widgets/3/data/shape/calculated/0/field",
+    "unknown_field",
+    { name: "acum" },
+  ],
+  [
+    "sin groupBy ni measures, calculado que se nombra a sí mismo",
+    (d) =>
+      (data(d, 3).shape = { calculated: [{ name: "venta", op: "cumulative", field: "venta" }] }),
+    "/widgets/3/data/shape/calculated/0/field",
+    "unknown_field",
+    { name: "venta" },
+  ],
+  [
+    "sin groupBy ni measures, razón cuyo divisor es ella misma",
+    (d) =>
+      (data(d, 3).shape = {
+        calculated: [{ name: "margen", op: "ratio", numerator: "venta", denominator: "margen" }],
+      }),
+    "/widgets/3/data/shape/calculated/0/denominator",
+    "unknown_field",
+    { name: "margen" },
+  ],
+  [
+    "sin groupBy ni measures, forma adicional con un calculado que nombra a uno declarado después",
+    (d) =>
+      (data(d, 0).extra = {
+        trend: {
+          shape: {
+            calculated: [
+              { name: "margen", op: "ratio", numerator: "venta", denominator: "acum" },
+              { name: "acum", op: "cumulative", field: "costo" },
+            ],
+          },
+          slots: { values: ["margen"] },
+        },
+      }),
+    "/widgets/0/data/extra/trend/shape/calculated/0/denominator",
+    "unknown_field",
+    { name: "acum" },
+  ],
+  // La cuarta forma, de la revisión: el campo de un filtro es una columna del dataset.
+  [
+    "sin groupBy ni measures, calculado con el nombre del campo de un filtro",
+    (d) =>
+      (data(d, 3).shape = {
+        filters: [{ field: "margen", op: "not_null" }],
+        calculated: [{ name: "margen", op: "share", field: "venta" }],
+      }),
+    "/widgets/3/data/shape/calculated/0/name",
+    "duplicate_name",
+    { name: "margen" },
+  ],
+  [
+    "sin groupBy ni measures, calculado con el nombre del campo de un filtro por variable",
+    (d) =>
+      (data(d, 3).shape = {
+        filters: [
+          { field: "venta", op: "gt", value: { kind: "value", value: 0 } },
+          { field: "acum", op: "between", value: { kind: "variable", name: "periodo" } },
+        ],
+        calculated: [
+          { name: "parte", op: "share", field: "venta" },
+          { name: "acum", op: "cumulative", field: "venta" },
+        ],
+      }),
+    "/widgets/3/data/shape/calculated/1/name",
+    "duplicate_name",
+    { name: "acum" },
+  ],
+  [
+    "sin groupBy ni measures, calculado con el nombre del campo de un filtro, en una forma adicional",
+    (d) =>
+      (data(d, 0).extra = {
+        trend: {
+          shape: {
+            filters: [{ field: "acum", op: "gt", value: { kind: "value", value: 0 } }],
+            calculated: [{ name: "acum", op: "cumulative", field: "costo" }],
+          },
+          slots: { values: ["acum"] },
+        },
+      }),
+    "/widgets/0/data/extra/trend/shape/calculated/0/name",
+    "duplicate_name",
+    { name: "acum" },
+  ],
+  [
+    "resto sin groupBy ni measures",
+    (d) => (data(d, 3).shape = { limit: { count: 5, rest: true } }),
+    "/widgets/3/data/shape/limit/rest",
+    "rest_needs_measures",
+  ],
+  [
+    "resto sin groupBy ni measures, en una forma adicional",
+    (d) =>
+      (data(d, 0).extra = {
+        top: { shape: { limit: { count: 5, rest: true } }, slots: { values: ["venta"] } },
+      }),
+    "/widgets/0/data/extra/top/shape/limit/rest",
+    "rest_needs_measures",
+  ],
+  [
+    "orden por un acumulado",
+    (d) => {
+      shape(d, 1).calculated = [{ name: "acum", op: "cumulative", field: "venta_neta" }];
+      shape(d, 1).sort = [{ field: "acum", direction: "desc" }];
+    },
+    "/widgets/1/data/shape/sort/0/field",
+    "sort_by_cumulative",
+    { name: "acum" },
+  ],
+  [
+    "orden por un calculado que sale de un acumulado",
+    (d) => {
+      shape(d, 1).calculated = [
+        { name: "acum", op: "cumulative", field: "venta_neta" },
+        { name: "avance", op: "ratio", numerator: "acum", denominator: "venta_neta" },
+        { name: "parte_avance", op: "share", field: "avance" },
+      ];
+      shape(d, 1).sort = [
+        { field: "tienda", direction: "asc" },
+        { field: "parte_avance", direction: "desc" },
+      ];
+    },
+    "/widgets/1/data/shape/sort/1/field",
+    "sort_by_cumulative",
+    { name: "parte_avance" },
+  ],
+  [
+    "sin groupBy ni measures, orden por un acumulado",
+    (d) =>
+      (data(d, 3).shape = {
+        calculated: [{ name: "acum", op: "cumulative", field: "venta" }],
+        sort: [{ field: "acum", direction: "asc" }],
+      }),
+    "/widgets/3/data/shape/sort/0/field",
+    "sort_by_cumulative",
+    { name: "acum" },
+  ],
+  [
+    "orden por una variable de campo con un candidato acumulado",
+    (d) => {
+      obj(d.variables).metrica = {
+        type: "field",
+        choices: [{ field: "venta_neta" }, { field: "acum" }],
+        default: "venta_neta",
+      };
+      shape(d, 1).calculated = [{ name: "acum", op: "cumulative", field: "venta_neta" }];
+      shape(d, 1).sort = [{ field: { kind: "variable", name: "metrica" }, direction: "desc" }];
+    },
+    "/widgets/1/data/shape/sort/0/field",
+    "sort_by_cumulative",
+    { name: "acum", variable: "metrica" },
+  ],
+  [
+    "orden por un acumulado, en una forma adicional",
+    (d) =>
+      (data(d, 0).extra = {
+        trend: {
+          shape: {
+            groupBy: ["fecha"],
+            measures: [{ name: "venta", agg: "sum", field: "venta" }],
+            calculated: [{ name: "acum", op: "cumulative", field: "venta" }],
+            sort: [{ field: "acum", direction: "asc" }],
+          },
+          slots: { values: ["acum"] },
+        },
+      }),
+    "/widgets/0/data/extra/trend/shape/sort/0/field",
+    "sort_by_cumulative",
+    { name: "acum" },
+  ],
+  [
+    "comparación con una medida que la forma no entrega",
+    (d) => (data(d, 0).compare = { against: { kind: "measure", field: "meta" } }),
+    "/widgets/0/data/compare/against/field",
+    "unknown_field",
+  ],
+  [
+    "fecha que no existe en un rango",
+    (d) =>
+      (obj(obj(d.variables).periodo).default = {
+        kind: "fixed",
+        from: "2026-02-30",
+        to: "2026-03-01",
+      }),
+    "/variables/periodo/default/from",
+    "invalid_date",
+  ],
+  [
+    "fecha que no existe al final de un rango",
+    (d) =>
+      (obj(obj(d.variables).periodo).default = {
+        kind: "fixed",
+        from: "2026-02-01",
+        to: "2026-02-29",
+      }),
+    "/variables/periodo/default/to",
+    "invalid_date",
+  ],
+  [
+    "last_days sin días",
+    (d) =>
+      (obj(obj(d.variables).periodo).default = {
+        kind: "relative",
+        preset: "last_days",
+        days: null,
+        previous: true,
+      }),
+    "/variables/periodo/default/days",
+    "days_mismatch",
+  ],
+  [
+    "tabulador en el título de la página",
+    (d) => (d.title = "Ven\ttas"),
+    "/title",
+    "control_character",
+  ],
+  [
+    "separador de línea en una etiqueta",
+    (d) => (obj(obj(d.variables).periodo).label = "Per\u2028íodo"),
+    "/variables/periodo/label",
+    "control_character",
+  ],
+  [
+    "se cruza con otro dentro del mismo contenedor y área",
+    (d) => {
+      obj(widget(d, 3).layout).parent = { widget: "w1", area: "a" };
+      obj(widget(d, 4).layout).parent = { widget: "w1", area: "a" };
+      box(d, 4, "desktop").y = 6;
+    },
+    "/widgets/4/layout/desktop",
+    "overlap",
+    { widget: "w4", breakpoint: "desktop" },
+  ],
+  [
+    "salto de línea en un título",
+    (d) => (widget(d, 1).title = "Por\ntienda"),
+    "/widgets/1/title",
+    "control_character",
+  ],
+  // De la revisión (ADR 0151, «Cambios de la revisión»).
+  [
+    "lista de números con un texto: la ruta es la del elemento que no calza",
+    (d) => (obj(d.variables).tiendas = { type: "list", itemType: "number", default: [1, "a"] }),
+    "/variables/tiendas/default/1",
+    "item_type_mismatch",
+    { expected: "number" },
+  ],
+  [
+    "between con un valor suelto",
+    (d) =>
+      (shape(d, 1).filters = [
+        { field: "tienda", op: "between", value: { kind: "value", value: 5 } },
+      ]),
+    "/widgets/1/data/shape/filters/0/value/value",
+    "wrong_type",
+    { expected: ["array"], received: "integer" },
+  ],
+  [
+    "between con tres valores",
+    (d) =>
+      (shape(d, 1).filters = [
+        { field: "tienda", op: "between", value: { kind: "value", value: [1, 2, 3] } },
+      ]),
+    "/widgets/1/data/shape/filters/0/value/value",
+    "too_many",
+    { maximum: 2 },
+  ],
+  [
+    "eq con una lista",
+    (d) =>
+      (shape(d, 1).filters = [
+        { field: "tienda", op: "eq", value: { kind: "value", value: ["a", "b"] } },
+      ]),
+    "/widgets/1/data/shape/filters/0/value/value",
+    "wrong_type",
+    { expected: ["string", "number", "boolean"], received: "array" },
+  ],
+  [
+    "in con un valor suelto",
+    (d) =>
+      (shape(d, 1).filters = [{ field: "tienda", op: "in", value: { kind: "value", value: "a" } }]),
+    "/widgets/1/data/shape/filters/0/value/value",
+    "wrong_type",
+    { expected: ["array"], received: "string" },
+  ],
+  [
+    "in con una variable que no es una lista",
+    (d) =>
+      (shape(d, 1).filters = [
+        { field: "tienda", op: "in", value: { kind: "variable", name: "periodo" } },
+      ]),
+    "/widgets/1/data/shape/filters/0/value/name",
+    "wrong_variable_type",
+    { name: "periodo", expected: ["list"], actual: "date_range" },
+  ],
+  [
+    "eq con una variable de rango",
+    (d) =>
+      (shape(d, 1).filters = [
+        { field: "fecha", op: "eq", value: { kind: "variable", name: "periodo" } },
+      ]),
+    "/widgets/1/data/shape/filters/0/value/name",
+    "wrong_variable_type",
+    { actual: "date_range" },
+  ],
+  [
+    "U+0000 en la descripción",
+    (d) => (d.description = "a\u0000b"),
+    "/description",
+    "unstorable_text",
+  ],
+  [
+    "medio par sustituto en una opción",
+    (d) => (widget(d, 0).options = { nota: "a\ud800b" }),
+    "/widgets/0/options/nota",
+    "unstorable_text",
+  ],
+  // La reserva del resumen (ADR 0151, «Cambios después de la revisión (reserva)»).
+  // 1. Otra forma del mismo dataset.
+  [
+    "un total que nombra un campo que su forma no entrega",
+    (d) =>
+      (data(d, 1).extra = {
+        totals: {
+          shape: { measures: [{ name: "ticket", agg: "avg", field: "ticket" }] },
+          slots: { values: ["venta_neta"] },
+        },
+      }),
+    "/widgets/1/data/extra/totals/slots/values/0",
+    "unknown_field",
+    { name: "venta_neta" },
+  ],
+  [
+    "una forma adicional sin forma",
+    (d) => (data(d, 1).extra = { totals: { slots: { values: ["venta_neta"] } } }),
+    "/widgets/1/data/extra/totals/shape",
+    "required",
+  ],
+  [
+    "una forma adicional con una variable de filtro de otro tipo",
+    (d) =>
+      (data(d, 1).extra = {
+        totals: {
+          shape: {
+            filters: [{ field: "tienda", op: "in", value: { kind: "variable", name: "periodo" } }],
+            measures: [{ name: "venta_neta", agg: "sum", field: "venta_neta" }],
+          },
+          slots: { values: ["venta_neta"] },
+        },
+      }),
+    "/widgets/1/data/extra/totals/shape/filters/0/value/name",
+    "wrong_variable_type",
+  ],
+  [
+    "demasiadas formas adicionales",
+    (d) =>
+      (data(d, 1).extra = Object.fromEntries(
+        Array.from({ length: 11 }, (_, i) => [
+          `f${i}`,
+          { shape: { measures: [{ name: "n", agg: "count_rows" }] }, slots: { values: ["n"] } },
+        ]),
+      )),
+    "/widgets/1/data/extra",
+    "too_many",
+    { maximum: 10 },
+  ],
+  // 2. Contar filas.
+  [
+    "contar filas no lleva columna",
+    (d) => (shape(d, 1).measures = [{ name: "venta_neta", agg: "count_rows", field: "venta" }]),
+    "/widgets/1/data/shape/measures/0/field",
+    "unknown_key",
+  ],
+  [
+    "las demás agregaciones piden su columna",
+    (d) => (shape(d, 1).measures = [{ name: "venta_neta", agg: "count" }]),
+    "/widgets/1/data/shape/measures/0/field",
+    "required",
+  ],
+  // 3. Una variable en el lugar de un campo.
+  [
+    "un candidato de la variable de campo que la forma no entrega",
+    (d) => {
+      withMetric(d);
+      shape(d, 1).measures = [{ name: "venta_neta", agg: "sum", field: "venta_neta" }];
+      data(d, 1).slots = { rows: ["tienda"], values: [metric] };
+    },
+    "/widgets/1/data/slots/values/0",
+    "unknown_field",
+    { name: "unidades", variable: "metrica" },
+  ],
+  [
+    "una variable que no es de campo en el lugar de un campo",
+    (d) =>
+      (data(d, 1).slots = { rows: ["tienda"], values: [{ kind: "variable", name: "periodo" }] }),
+    "/widgets/1/data/slots/values/0/name",
+    "wrong_variable_type",
+    { expected: ["field"], actual: "date_range" },
+  ],
+  [
+    "ordenar por una variable de campo con un candidato que la forma no entrega",
+    (d) => {
+      withMetric(d);
+      shape(d, 2).sort = [{ field: metric, direction: "desc" }];
+    },
+    "/widgets/2/data/shape/sort/0/field",
+    "unknown_field",
+    { name: "unidades", variable: "metrica" },
+  ],
+  [
+    "el valor por defecto de una variable de campo no es un candidato",
+    (d) => {
+      withMetric(d);
+      obj(obj(d.variables).metrica).default = "margen";
+    },
+    "/variables/metrica/default",
+    "not_allowed",
+    { allowed: ["venta_neta", "unidades"] },
+  ],
+  [
+    "un candidato repetido",
+    (d) => {
+      withMetric(d);
+      obj(obj(d.variables).metrica).choices = [{ field: "venta_neta" }, { field: "venta_neta" }];
+    },
+    "/variables/metrica/choices/1/field",
+    "duplicate_name",
+  ],
+  [
+    "una variable de campo sin valor por defecto",
+    (d) => {
+      withMetric(d);
+      obj(obj(d.variables).metrica).default = null;
+    },
+    "/variables/metrica/default",
+    "wrong_type",
+    { expected: ["string"], received: "null" },
+  ],
+  [
+    "salto de línea en la etiqueta de un candidato",
+    (d) => {
+      withMetric(d);
+      obj(obj(d.variables).metrica).choices = [{ field: "venta_neta", label: "Venta\nneta" }];
+    },
+    "/variables/metrica/choices/0/label",
+    "control_character",
+  ],
+  // 4. El punto elegido.
+  [
+    "pasar un campo del punto que la forma no entrega",
+    (d) =>
+      (widget(d, 1).interactions = [
+        {
+          on: "select",
+          action: "open_page",
+          page: otherPage,
+          pass: { tienda: { kind: "point", field: "marca" } },
+        },
+      ]),
+    "/widgets/1/interactions/0/pass/tienda/field",
+    "unknown_field",
+    { name: "marca" },
+  ],
+  [
+    "pasar un campo del punto desde un widget sin datos",
+    (d) => {
+      delete widget(d, 4).data;
+      widget(d, 4).interactions = [
+        {
+          on: "select",
+          action: "open_page",
+          page: otherPage,
+          pass: { tienda: { kind: "point", field: "tienda" } },
+        },
+      ];
+    },
+    "/widgets/4/interactions/0/pass/tienda/field",
+    "unknown_field",
+  ],
+  [
+    "la selección cruzada toma un campo que la forma no entrega",
+    (d) => {
+      obj(d.variables).tienda = { type: "choice", default: null };
+      widget(d, 1).interactions = [
+        {
+          on: "select",
+          action: "set_variable",
+          variable: "tienda",
+          from: { kind: "point", field: "marca" },
+        },
+      ];
+    },
+    "/widgets/1/interactions/0/from/field",
+    "unknown_field",
+  ],
+  [
+    "un punto en un parámetro de dataset",
+    (d) => (obj(data(d, 1).params).tienda = { kind: "point", field: "tienda" }),
+    "/widgets/1/data/params/tienda/kind",
+    "not_allowed",
+    { allowed: ["variable", "value"] },
+  ],
+  // 5. Niveles de `options`.
+  [
+    "un nivel más que el tope de options",
+    (d) => (widget(d, 3).options = { a: nest(PAGE_OPTIONS_MAX_DEPTH) }),
+    `/widgets/3/options${"/a".repeat(PAGE_OPTIONS_MAX_DEPTH)}`,
+    "too_deep",
+    { maximum: PAGE_OPTIONS_MAX_DEPTH },
+  ],
+  // Menores del informe de la revisión.
+  [
+    "K10: una fecha del año 0",
+    (d) =>
+      (obj(d.variables).corte = { type: "date", default: { kind: "fixed", value: "0000-01-01" } }),
+    "/variables/corte/default/value",
+    "invalid_date",
+  ],
+  [
+    "K10: 40 niveles en options son un solo problema",
+    (d) => (widget(d, 0).options = { a: nest(40) }),
+    `/widgets/0/options${"/a".repeat(PAGE_OPTIONS_MAX_DEPTH)}`,
+    "too_deep",
+    { maximum: PAGE_OPTIONS_MAX_DEPTH },
+  ],
+  [
+    "K8: demasiados valores en pass",
+    (d) =>
+      (widget(d, 4).interactions = [
+        {
+          on: "open",
+          action: "open_page",
+          page: otherPage,
+          pass: Object.fromEntries(
+            Array.from({ length: 51 }, (_, i) => [`v${i}`, { kind: "value", value: i }]),
+          ),
+        },
+      ]),
+    "/widgets/4/interactions/0/pass",
+    "too_many",
+    { maximum: 50 },
+  ],
+  [
+    "K9: Infinity (1e999 en JSON) no es un número de JSON",
+    (d) => (obj(d.variables).tope = JSON.parse('{"type":"number","default":1e999}')),
+    "/variables/tope/default",
+    "wrong_type",
+    { expected: ["number"], received: "non_finite_number" },
+  ],
+  [
+    "K9: NaN tampoco",
+    (d) => (box(d, 0, "desktop").h = Number.NaN),
+    "/widgets/0/layout/desktop/h",
+    "wrong_type",
+    { expected: ["number"], received: "non_finite_number" },
+  ],
+  // El enlace con un modelo (versión 2).
+  [
+    "modelo que no se declaró",
+    (d) =>
+      withModel(d, (m) => {
+        m.model = "compras";
+      }),
+    "/widgets/1/modelData/model",
+    "unknown_model",
+    { name: "compras" },
+  ],
+  [
+    "datos de un dataset y de un modelo a la vez",
+    (d) => {
+      const kept = structuredClone(widget(d, 1).data);
+      withModel(d);
+      widget(d, 1).data = kept;
+    },
+    "/widgets/1/modelData",
+    "two_data_sources",
+  ],
+  [
+    "una ranura con algo que la pregunta no pide",
+    (d) =>
+      withModel(d, (m) => {
+        m.slots = { columns: ["margen"] };
+      }),
+    "/widgets/1/modelData/slots/columns/0",
+    "unknown_field",
+    { name: "margen" },
+  ],
+  [
+    "la misma medida dos veces",
+    (d) =>
+      withModel(d, (m) => {
+        m.measures = ["venta", "venta"];
+        m.slots = { columns: ["venta"] };
+      }),
+    "/widgets/1/modelData/measures/1",
+    "duplicate_name",
+  ],
+  [
+    "un filtro con una variable que no existe",
+    (d) =>
+      withModel(d, (m) => {
+        m.filters = [{ field: "region", op: "eq", value: { kind: "variable", name: "zona" } }];
+      }),
+    "/widgets/1/modelData/filters/0/value/name",
+    "unknown_variable",
+  ],
+  [
+    "clave de modelos en una página de la versión 1",
+    (d) => (d.models = {}),
+    "/models",
+    "unknown_key",
+  ],
+];
+
+describe("un documento inválido devuelve la ruta y la razón de cada error", () => {
+  it.each(CASES)("%s", (_name, change, path, reason, params) => {
+    const found = problems(page(change));
+    expect(found.map((p) => [p.path, p.reason])).toEqual([[path, reason]]);
+    if (params) expect(found[0]?.params).toMatchObject(params);
+  });
+
+  it("cada razón propia de la página tiene su caso", () => {
+    const covered = new Set(CASES.map((c) => c[3]));
+    // Estas se prueban aparte, con documentos que no salen del ejemplo.
+    // `code_not_allowed` es un aviso: se prueba en «el detector avisa y no rechaza».
+    for (const reason of ["document_too_large", "too_deep", "not_json", "code_not_allowed"]) {
+      covered.add(reason);
+    }
+    expect(PAGE_PROBLEM_REASONS.filter((r) => !covered.has(r))).toEqual([]);
+  });
+
+  it("between con un rango o una lista, y eq con un valor suelto, validan", () => {
+    const doc = page((d) => {
+      obj(d.variables).marcas = { type: "list", itemType: "text", default: null };
+      shape(d, 1).filters = [
+        { field: "fecha", op: "between", value: { kind: "variable", name: "periodo" } },
+        { field: "venta", op: "between", value: { kind: "value", value: [10, 20] } },
+        { field: "marca", op: "not_in", value: { kind: "variable", name: "marcas" } },
+        { field: "marca", op: "in", value: { kind: "value", value: ["a", "b"] } },
+        { field: "tienda", op: "ne", value: { kind: "value", value: "<Sin asignar>" } },
+      ];
+    });
+    expect(validatePage(doc).ok).toBe(true);
+  });
+
+  // `JSON.parse` crea `__proto__` como clave propia, y un mapa de Zod la descarta sin avisar.
+  it.each([
+    ["en un mapa (variables)", '"variables":{', "/variables/__proto__"],
+    ["en las opciones", '"options":{', "/widgets/0/options/__proto__"],
+    ["en un objeto estricto, una sola vez", '{"schemaVersion"', "/__proto__"],
+  ])("la clave __proto__ %s da error con su ruta", (_name, anchor, path) => {
+    const text = JSON.stringify(page());
+    expect(text).toContain(anchor);
+    const extra = anchor.endsWith("{") ? '"__proto__":{"type":"text","default":null},' : "";
+    const doc: unknown = JSON.parse(
+      extra
+        ? text.replace(anchor, anchor + extra)
+        : text.replace(anchor, '{"__proto__":1,"schemaVersion"'),
+    );
+    expect(pathAndReason(doc)).toEqual([[path, "unknown_key"]]);
+  });
+
+  it("un ciclo a través de otro widget se dice en los dos", () => {
+    const doc = page((d) => {
+      obj(widget(d, 3).layout).parent = { widget: "w5", area: "a" };
+      obj(widget(d, 4).layout).parent = { widget: "w4", area: "a" };
+    });
+    expect(pathAndReason(doc)).toEqual([
+      ["/widgets/3/layout/parent/widget", "parent_cycle"],
+      ["/widgets/4/layout/parent/widget", "parent_cycle"],
+    ]);
+  });
+
+  it("junta todos los problemas de la misma vuelta", () => {
+    const doc = page((d) => {
+      d.title = "";
+      box(d, 0, "desktop").w = 13;
+      widget(d, 2).extra = true;
+    });
+    expect(pathAndReason(doc)).toEqual([
+      ["/title", "too_short"],
+      ["/widgets/0/layout/desktop/w", "too_large"],
+      ["/widgets/2/extra", "unknown_key"],
+    ]);
+  });
+
+  it("las reglas cruzadas esperan a que la estructura pase", () => {
+    const doc = page((d) => {
+      d.title = 5;
+      widget(d, 1).id = "w1";
+    });
+    expect(pathAndReason(doc)).toEqual([["/title", "wrong_type"]]);
+    doc.title = "Ventas";
+    expect(pathAndReason(doc)).toEqual([["/widgets/1/id", "duplicate_id"]]);
+  });
+
+  it("corta en el tope y lo dice", () => {
+    const doc = page((d) => {
+      d.widgets = Array.from({ length: 150 }, () => ({}));
+    });
+    const found = problems(doc);
+    expect(found).toHaveLength(MAX_DOCUMENT_PROBLEMS + 1);
+    expect(found.at(-1)).toEqual({
+      path: "",
+      reason: "too_many_problems",
+      params: { shown: MAX_DOCUMENT_PROBLEMS },
+    });
+  });
+});
+
+describe("versión del esquema", () => {
+  it("una versión más nueva que la app no se acepta, y se dice", () => {
+    expect(problems(page((d) => (d.schemaVersion = 3)))).toEqual([
+      {
+        path: "/schemaVersion",
+        reason: "newer_version",
+        params: { schemaVersion: 3, currentVersion: 2 },
+      },
+    ]);
+  });
+
+  it.each([
+    ["sin versión", (d: Json) => delete d.schemaVersion],
+    ["versión cero", (d: Json) => (d.schemaVersion = 0)],
+    ["versión en texto", (d: Json) => (d.schemaVersion = "1")],
+  ])("%s: missing_version", (_name, change) => {
+    expect(pathAndReason(page(change))).toEqual([["/schemaVersion", "missing_version"]]);
+  });
+
+  it("lo que no es objeto", () => {
+    expect(pathAndReason([])).toEqual([["", "not_an_object"]]);
+  });
+});
+
+describe("tamaño y forma del JSON", () => {
+  it("un documento demasiado grande", () => {
+    const doc = page((d) => (d.description = "x".repeat(PAGE_MAX_BYTES)));
+    expect(problems(doc)).toEqual([
+      { path: "", reason: "document_too_large", params: { maximum: PAGE_MAX_BYTES } },
+    ]);
+  });
+
+  // Fuera de `options`, que tiene su propio tope (más corto): una clave que el esquema no conoce.
+  it("un documento que anida demasiado se corta en la profundidad máxima", () => {
+    const found = problems(page((d) => (widget(d, 0).extra = nest(PAGE_MAX_DEPTH + 5))));
+    expect(found.map((p) => [p.path.split("/").length - 1, p.reason, p.params])).toEqual([
+      [3, "unknown_key", {}],
+      [PAGE_MAX_DEPTH, "too_deep", { maximum: PAGE_MAX_DEPTH }],
+    ]);
+  });
+
+  it("un objeto con un ciclo no es JSON", () => {
+    const doc = page();
+    obj(widget(doc, 0).options).yo = doc;
+    expect(pathAndReason(doc)).toEqual([["", "not_json"]]);
+  });
+});
+
+describe("sin código ni SQL", () => {
+  const SQL = "x'; DROP TABLE ventas; --";
+  it.each<[string, (d: Json) => void, string]>([
+    ["título", (d) => (d.title = SQL), "/title"],
+    ["descripción", (d) => (d.description = SQL), "/description"],
+    [
+      "etiqueta de variable",
+      (d) => (obj(obj(d.variables).periodo).label = SQL),
+      "/variables/periodo/label",
+    ],
+    ["título de widget", (d) => (widget(d, 2).title = SQL), "/widgets/2/title"],
+    [
+      "opción anidada",
+      (d) => (widget(d, 3).options = { series: [{ formatter: "(v) => v * 2" }] }),
+      "/widgets/3/options/series/0/formatter",
+    ],
+    [
+      "valor de parámetro",
+      (d) => (obj(data(d, 0).params).tienda = { kind: "value", value: SQL }),
+      "/widgets/0/data/params/tienda/value",
+    ],
+    [
+      "nombre de campo",
+      (d) => (data(d, 3).slots = { axis: ["fecha"], values: ["1; DELETE FROM ventas"] }),
+      "/widgets/3/data/slots/values/0",
+    ],
+    [
+      "clave que el esquema no conoce",
+      (d) => (data(d, 1).query = "select * from ventas"),
+      "/widgets/1/data/query",
+    ],
+  ])("en %s se avisa con su ruta", (_name, change, path) => {
+    expect(scanForCode(page(change)).map((p) => [p.path, p.reason])).toEqual([
+      [path, "code_not_allowed"],
+    ]);
+  });
+
+  describe("el detector avisa y no rechaza", () => {
+    it("una página con SQL en un título valida, y el aviso lleva la ruta y el tipo", () => {
+      const result = validatePage(
+        page((d) => (widget(d, 1).title = "SELECT tienda, SUM(venta) FROM ventas GROUP BY tienda")),
+      );
+      expect(result.ok && result.warnings).toEqual([
+        { path: "/widgets/1/title", reason: "code_not_allowed", params: { kind: "sql" } },
+      ]);
+    });
+
+    it("una página sin textos con forma de código no trae avisos", () => {
+      const result = validatePage(page());
+      expect(result.ok && result.warnings).toEqual([]);
+    });
+
+    // Textos corrientes que el detector marca. Ninguno puede impedir guardar una página.
+    it.each([
+      "Ventas => Margen (%)",
+      "Ventas (netas) => Margen",
+      "<Todas las tiendas>",
+      "Ventas <mes anterior> contra <mes actual>",
+      "Evaluación: eval (desempeño) por área",
+      "JavaScript: uso por equipo",
+      "See the document. Write your comments below.",
+      "Close the window. Open the report.",
+      "Select a store from above",
+      "Select a store from the list where sales fell",
+      "Import sales from 'Q3' sheet",
+      "Create user account (admin)",
+    ])("el título «%s» no rechaza la página", (text) => {
+      expect(codeKindOf(text)).not.toBe(null);
+      expect(validatePage(page((d) => (d.title = text))).ok).toBe(true);
+    });
+
+    it("un valor que tiene que igualar un dato no se puede reescribir, y vale", () => {
+      const doc = page((d) => {
+        obj(d.variables).categoria = { type: "choice", default: "<Sin categoría>" };
+        obj(data(d, 0).params).categoria = { kind: "value", value: "Fetch (dog toy)" };
+      });
+      expect(validatePage(doc).ok).toBe(true);
+    });
+  });
+
+  it.each<[string, string]>([
+    ["SELECT tienda, SUM(venta) FROM ventas GROUP BY tienda", "sql"],
+    ["select * from ventas", "sql"],
+    ["SELECT venta FROM ventas", "sql"],
+    ["select v.monto from public.ventas v where v.monto > 0", "sql"],
+    ["x'; DROP TABLE ventas; --", "sql"],
+    ["DELETE FROM ventas WHERE 1=1", "sql"],
+    ["UPDATE ventas SET monto = 0", "sql"],
+    ["INSERT INTO ventas VALUES (1)", "sql"],
+    ["insert into ventas (monto) values (1)", "sql"],
+    ["CREATE TABLE copia AS SELECT 1", "sql"],
+    ["ALTER TABLE ventas ADD COLUMN x int", "sql"],
+    ["GRANT SELECT ON ventas TO todos", "sql"],
+    ["WITH t AS (SELECT 1) SELECT * FROM t", "sql"],
+    ["1 UNION SELECT clave", "sql"],
+    ["function f(v) { return v }", "script"],
+    ["(v) => v * 2", "script"],
+    ["v => v.toFixed(2)", "script"],
+    ["eval('1')", "script"],
+    ["fetch('/api')", "script"],
+    ["import('modulo')", "script"],
+    ["document.cookie", "script"],
+    ["Total: $" + "{total}", "script"],
+    ["javascript:alert(1)", "script"],
+    ["<script>alert(1)</script>", "markup"],
+    ['<img src=x onerror="alert(1)">', "markup"],
+    ["Venta <b>neta</b>", "markup"],
+  ])("%s es %s", (text, kind) => {
+    expect(codeKindOf(text)).toBe(kind);
+  });
+
+  // Sin juntar los espacios, "function" seguido de 5.000 espacios tardaba 22 s: sin el arreglo,
+  // estas pruebas caen por el plazo del corredor.
+  it.each([
+    ["select", "select".padEnd(19_996)],
+    ["import", "import".padEnd(19_996)],
+    ["function", "function".padEnd(19_996)],
+    ["select con tabs y saltos", "select \t\n ".repeat(1_999)],
+  ])("una tira larga de espacios tras «%s» se revisa sin volver atrás", (_name, text) => {
+    expect(codeKindOf(text)).toBe(null);
+  });
+
+  it("el SQL con muchos espacios se sigue viendo", () => {
+    expect(codeKindOf("SELECT   *\n\n\t  FROM      ventas")).toBe("sql");
+  });
+
+  it.each([
+    "Select a store from the list",
+    "Selecciona una tienda de la lista",
+    "Venta neta por tienda, últimos 7 días",
+    "Update the filters to see more",
+    "Delete the filters and start again",
+    "Create a new page for each region",
+    "Drop the old view? No, keep it",
+    "With the new stores, sales grew",
+    "Ventas => Margen",
+    "Margen < 5 % y > 2 %",
+    "Ver documento.pdf en la carpeta",
+    "Precio en $ y en unidades",
+    "Grant all access on weekends to staff",
+    "Truncate long names",
+    "Las metas del trimestre se revisan el primer lunes de cada mes.",
+  ])("la prosa «%s» pasa", (text) => {
+    expect(codeKindOf(text)).toBe(null);
+  });
+});
+
+/**
+ * La reserva del resumen aprobado (ADR 0151, «Cambios después de la revisión (reserva)»): lo que
+ * las dos primeras tandas piden y la v1 tiene que dejar nombrar. Cada una tiene aquí su documento
+ * válido; los inválidos, con su ruta y su razón, están en `CASES`.
+ */
+describe("la reserva: lo que la v1 deja nombrar", () => {
+  const valid = (change: (d: Json) => void) => {
+    const result = validatePage(page(change));
+    expect(result.ok ? [] : result.problems).toEqual([]);
+  };
+
+  it("1. una tabla con su fila de totales, con un promedio que no se suma", () => {
+    valid((d) => {
+      const totalsShape = {
+        filters: [{ field: "canal", op: "eq", value: { kind: "value", value: "tienda" } }],
+        measures: [
+          { name: "venta_neta", agg: "sum", field: "venta_neta" },
+          { name: "ticket", agg: "avg", field: "ticket" },
+        ],
+      };
+      shape(d, 1).filters = totalsShape.filters;
+      shape(d, 1).measures = totalsShape.measures;
+      data(d, 1).slots = { rows: ["tienda"], values: ["venta_neta", "ticket"] };
+      data(d, 1).extra = {
+        totals: { shape: totalsShape, slots: { values: ["venta_neta", "ticket"] } },
+      };
+    });
+  });
+
+  it("1. una tarjeta con su minigráfico, cada uno con su forma y su comparación", () => {
+    valid((d) => {
+      data(d, 0).extra = {
+        trend: {
+          shape: {
+            groupBy: ["fecha"],
+            measures: [{ name: "venta_neta", agg: "sum", field: "venta_neta" }],
+            sort: [{ field: "fecha", direction: "asc" }],
+          },
+          slots: { axis: ["fecha"], values: ["venta_neta"] },
+          compare: { against: { kind: "previous_year" }, rangeParam: "rango" },
+        },
+      };
+    });
+  });
+
+  it("2. contar filas sin nombrar una columna, también en un calculado", () => {
+    valid((d) => {
+      shape(d, 1).measures = [
+        { name: "venta_neta", agg: "sum", field: "venta_neta" },
+        { name: "tickets", agg: "count_rows" },
+      ];
+      shape(d, 1).calculated = [
+        { name: "por_ticket", op: "ratio", numerator: "venta_neta", denominator: "tickets" },
+      ];
+      data(d, 1).slots = { rows: ["tienda"], values: ["tickets", "por_ticket"] };
+    });
+  });
+
+  it("3. el selector de métrica: una variable de campo en una ranura y en el orden", () => {
+    valid((d) => {
+      withMetric(d);
+      data(d, 1).slots = { rows: ["tienda"], values: [metric] };
+      shape(d, 1).sort = [{ field: metric, direction: "desc" }];
+    });
+  });
+
+  it("3. sin groupBy ni measures los candidatos quedan para el guardado", () => {
+    valid((d) => {
+      withMetric(d);
+      data(d, 3).shape = { calculated: [{ name: "acum", op: "cumulative", field: "venta" }] };
+      data(d, 3).slots = { axis: ["fecha"], values: [metric] };
+    });
+  });
+
+  it("4. el punto elegido pasa a otra página y escribe una variable", () => {
+    valid((d) => {
+      obj(d.variables).tienda = { type: "choice", default: null };
+      widget(d, 1).interactions = [
+        {
+          on: "select",
+          action: "set_variable",
+          variable: "tienda",
+          from: { kind: "point", field: "tienda" },
+        },
+        {
+          on: "open",
+          action: "open_page",
+          page: otherPage,
+          pass: {
+            tienda: { kind: "point", field: "tienda" },
+            venta: { kind: "point", field: "venta_neta" },
+            periodo: { kind: "variable", name: "periodo" },
+          },
+        },
+      ];
+    });
+  });
+
+  it("5. options con el tope justo de niveles, con objetos y listas", () => {
+    valid((d) => {
+      widget(d, 3).options = { a: nest(PAGE_OPTIONS_MAX_DEPTH - 1) };
+      // options, layers, capa, encoding, y, axis, format: siete niveles, uno de ellos una lista.
+      widget(d, 4).options = {
+        layers: [{ encoding: { y: { axis: { format: { style: "currency" } } } } }],
+      };
+    });
+  });
+
+  it("5. una lista de más en el borde de options es el mismo too_deep", () => {
+    const doc = page((d) => (widget(d, 3).options = { a: nest(PAGE_OPTIONS_MAX_DEPTH - 1) }));
+    // Al fondo (el nivel 16), en vez del texto, una lista: el nivel 17.
+    let node = obj(obj(widget(doc, 3).options).a);
+    for (let i = 0; i < PAGE_OPTIONS_MAX_DEPTH - 2; i += 1) node = obj(node.a);
+    node.a = ["x"];
+    expect(problems(doc)).toEqual([
+      {
+        path: `/widgets/3/options${"/a".repeat(PAGE_OPTIONS_MAX_DEPTH)}`,
+        reason: "too_deep",
+        params: { maximum: PAGE_OPTIONS_MAX_DEPTH },
+      },
+    ]);
+  });
+
+  describe("6. dos widgets en la misma caja con visibilidad opuesta", () => {
+    /** w3 en la caja de escritorio de w2, cada uno con sus condiciones. */
+    const sameBox = (d: Json, second: unknown[], third: unknown[]) => {
+      obj(d.variables).tienda = { type: "choice", default: null };
+      obj(d.variables).marcas = { type: "list", itemType: "text", default: null };
+      obj(d.variables).canal = { type: "choice", default: null };
+      obj(widget(d, 2).layout).desktop = { ...box(d, 1, "desktop") };
+      widget(d, 1).visibleWhen = second;
+      widget(d, 2).visibleWhen = third;
+    };
+    const set = (name: string) => ({ kind: "variable_set", name });
+    const empty = (name: string) => ({ kind: "variable_empty", name });
+    const isIn = (name: string, values: unknown[]) => ({ kind: "variable_in", name, values });
+    const notIn = (name: string, values: unknown[]) => ({ kind: "variable_not_in", name, values });
+    const group = { kind: "group", groups: ["0195f3a0-7c1e-7a13-b5f6-0718293a4b5c"] };
+
+    it.each<[string, unknown[], unknown[]]>([
+      ["con valor y vacía", [set("tienda")], [empty("tienda")]],
+      [
+        "vacía y con valor, en otro orden y con otras condiciones",
+        [empty("tienda"), group],
+        [set("canal"), set("tienda")],
+      ],
+      ["en una lista y vacía", [isIn("tienda", ["a"])], [empty("tienda")]],
+      [
+        "en una lista y fuera de otra que la contiene",
+        [isIn("tienda", ["a", "b"])],
+        [notIn("tienda", ["c", "b", "a"])],
+      ],
+      [
+        "en una lista y fuera de ella, con una variable de lista",
+        [isIn("marcas", ["a"])],
+        [notIn("marcas", ["a"])],
+      ],
+      [
+        "en dos listas sin valores en común",
+        [isIn("tienda", ["a", 1])],
+        [isIn("tienda", ["b", "1", true])],
+      ],
+      [
+        "dos condiciones de uno dejan un valor que el otro no admite",
+        [isIn("tienda", ["a", "b"]), isIn("tienda", ["b", "c"])],
+        [isIn("tienda", ["a", "c"])],
+      ],
+      [
+        "en una lista que cubren, juntas, dos listas de fuera",
+        [isIn("marcas", ["a", "b"])],
+        [notIn("marcas", ["a"]), notIn("marcas", ["b"])],
+      ],
+    ])("%s: no se cruzan", (_name, second, third) => {
+      expect(validatePage(page((d) => sameBox(d, second, third))).ok).toBe(true);
+    });
+
+    // Lo que no se sabe sin evaluar se trata como si pudieran verse juntos.
+    it.each<[string, unknown[], unknown[]]>([
+      [
+        "dos listas con un valor en común",
+        [isIn("tienda", ["a", "b"])],
+        [isIn("tienda", ["b", "c"])],
+      ],
+      [
+        "una variable de lista en dos listas distintas",
+        [isIn("marcas", ["a"])],
+        [isIn("marcas", ["b"])],
+      ],
+      ["null en la lista, contra vacía", [isIn("tienda", [null])], [empty("tienda")]],
+      ["texto vacío en la lista, contra vacía", [isIn("tienda", [""])], [empty("tienda")]],
+      ["variables distintas", [set("tienda")], [empty("canal")]],
+      ["grupos", [group], [{ kind: "group", groups: ["0195f3a0-7c1e-7a14-86a7-18293a4b5c6d"] }]],
+      ["fuera de dos listas", [notIn("tienda", ["a"])], [notIn("tienda", ["b"])]],
+      ["solo uno tiene condiciones", [set("tienda")], []],
+    ])("%s: se cruzan", (_name, second, third) => {
+      const doc = page((d) => {
+        sameBox(d, second, third);
+        if (third.length === 0) delete widget(d, 2).visibleWhen;
+      });
+      expect(problems(doc)).toEqual([
+        {
+          path: "/widgets/2/layout/desktop",
+          reason: "overlap",
+          params: { widget: "w2", breakpoint: "desktop" },
+        },
+      ]);
+    });
+
+    it("el primer cruce es opuesto y el segundo no: se dice el segundo", () => {
+      const doc = page((d) => {
+        sameBox(d, [isIn("tienda", ["a"])], [isIn("tienda", ["b", "c"])]);
+        obj(widget(d, 3).layout).desktop = { ...box(d, 1, "desktop") };
+        widget(d, 3).visibleWhen = [isIn("tienda", ["b"])];
+      });
+      expect(problems(doc)).toEqual([
+        {
+          path: "/widgets/3/layout/desktop",
+          reason: "overlap",
+          params: { widget: "w3", breakpoint: "desktop" },
+        },
+      ]);
+    });
+  });
+});
+
+describe("menores del informe de la revisión", () => {
+  it("K10: una fecha de un año menor que 100 existe", () => {
+    const doc = page((d) => {
+      obj(d.variables).corte = { type: "date", default: { kind: "fixed", value: "0099-01-01" } };
+      obj(obj(d.variables).periodo).default = {
+        kind: "fixed",
+        from: "0004-02-29",
+        to: "0099-12-31",
+      };
+    });
+    expect(validatePage(doc).ok).toBe(true);
+  });
+
+  it.each([
+    ["el 29 de febrero de un año que no es bisiesto", "0100-02-29"],
+    ["un mes 13", "2026-13-01"],
+    ["un día 0", "2026-01-00"],
+  ])("K10: %s no existe", (_name, value) => {
+    const doc = page((d) => {
+      obj(d.variables).corte = { type: "date", default: { kind: "fixed", value } };
+    });
+    expect(pathAndReason(doc)).toEqual([["/variables/corte/default/value", "invalid_date"]]);
+  });
+
+  it("K6b: los atributos de una etiqueta se miran hasta 400 caracteres", () => {
+    expect(codeKindOf(`<img ${"a".repeat(400)}>`)).toBe("markup");
+    expect(codeKindOf(`<img ${"a".repeat(401)}>`)).toBe(null);
+  });
+});
+
+describe("las opciones se revisan igual que el esquema", () => {
+  // `optionProblems` revisa a mano, por costo, lo mismo que dice el esquema de `options`. Valor por
+  // valor, los dos aceptan y rechazan lo mismo.
+  const schema = pageWidgetSchema.shape.options;
+  const long = (n: number) => "x".repeat(n);
+  const list = (n: number) => Array.from({ length: n }, () => 1);
+  const chain = (levels: number): unknown => {
+    let node: unknown = 1;
+    for (let i = 0; i < levels; i += 1) node = [node];
+    return node;
+  };
+  const bare = Object.create(null) as Record<string, unknown>;
+  bare.a = 1;
+  // Cada valor va en `options.v`: `options` es el primer nivel.
+  it.each<[string, unknown, boolean]>([
+    ["texto", "x", true],
+    ["texto en el tope", long(PAGE_OPTION_TEXT_MAX), true],
+    ["texto largo", long(PAGE_OPTION_TEXT_MAX + 1), false],
+    ["números", [0, -1.5, 1e308, -0], true],
+    ["Infinity", Number.POSITIVE_INFINITY, false],
+    ["NaN", Number.NaN, false],
+    ["booleanos y null", [true, false, null], true],
+    ["lista y objeto vacíos", [[], {}], true],
+    ["lista en el tope", list(PAGE_OPTION_LIST_MAX), true],
+    ["lista larga", list(PAGE_OPTION_LIST_MAX + 1), false],
+    ["lista larga adentro", { a: [list(PAGE_OPTION_LIST_MAX + 1)] }, false],
+    ["niveles en el tope", nest(PAGE_OPTIONS_MAX_DEPTH - 1), true],
+    ["un nivel de más", nest(PAGE_OPTIONS_MAX_DEPTH), false],
+    ["listas en el tope", chain(PAGE_OPTIONS_MAX_DEPTH - 1), true],
+    ["una lista de más", chain(PAGE_OPTIONS_MAX_DEPTH), false],
+    ["claves válidas", { aB_9: 1, [`a${long(63)}`]: 2, constructor: { prototype: 1 } }, true],
+    ["clave que empieza con número", { "9a": 1 }, false],
+    ["clave con guion", { "a-b": 1 }, false],
+    ["clave vacía", { "": 1 }, false],
+    ["clave larga", { [`a${long(64)}`]: 1 }, false],
+    ["clave mala adentro", [{ a: { "b c": 1 } }], false],
+    ["objeto sin prototipo", bare, true],
+    ["fecha", new Date(0), false],
+    ["mapa", new Map(), false],
+    ["función", () => 1, false],
+    ["indefinido", undefined, false],
+  ])("%s", (_name, value, valid) => {
+    const options = { v: value };
+    const byHand = optionProblems({ widgets: [{ options }] });
+    expect(schema.safeParse(options).success).toBe(valid);
+    expect(!byHand.rejected.has(0)).toBe(valid);
+    // Lo que se aparta dice por qué: `validatePage` no devuelve nunca opciones vaciadas.
+    expect(byHand.problems.length > 0).toBe(!valid);
+  });
+
+  it("__proto__: el esquema lo descarta sin avisar, y aquí se dice, como en scanDocument", () => {
+    const options = JSON.parse('{"v":{"a":{"__proto__":1}}}');
+    expect(schema.safeParse(options).success).toBe(true);
+    expect(optionProblems({ widgets: [{ options }] }).problems).toEqual([
+      { path: "/widgets/0/options/v/a/__proto__", reason: "unknown_key", params: {} },
+    ]);
+  });
+
+  // 125.000 objetos con una clave inválida caben en 1 MiB. Antes, Zod juntaba un problema por cada
+  // uno y `push(...lista)` pasaba el tope de argumentos: la validación caía con RangeError.
+  it("125.000 claves inválidas no hacen caer la validación y paran en el tope", () => {
+    const rows = Array.from({ length: 250 }, () => Array.from({ length: 500 }, () => ({ "1": 1 })));
+    const found = problems(page((d) => (widget(d, 0).options = { t: rows })));
+    expect(found).toHaveLength(MAX_DOCUMENT_PROBLEMS + 1);
+    expect(found[0]).toEqual({
+      path: "/widgets/0/options/t/0/0/1",
+      reason: "bad_name",
+      params: { pattern: "^[a-zA-Z][a-zA-Z0-9_]{0,63}$" },
+    });
+    expect(found.at(-1)?.reason).toBe("too_many_problems");
+  });
+
+  it("las opciones que no pasan no esconden los problemas del resto", () => {
+    const doc = page((d) => {
+      widget(d, 0).options = { "9": 1 };
+      d.title = "";
+    });
+    expect(pathAndReason(doc)).toEqual([
+      ["/title", "too_short"],
+      ["/widgets/0/options/9", "bad_name"],
+    ]);
+  });
+});
+
+describe("muchos problemas en una sola parte no hacen caer la validación", () => {
+  // Zod agrega los problemas de cada parte con `push(...lista)`: con más de unos 125.000 en una
+  // sola parte lanzaba RangeError. Los mapas no tienen tope en el esquema, y la lista por defecto
+  // de una variable no lo tenía: los dos se acotan antes de que el esquema mire adentro.
+  const many = <T>(n: number, value: T): T[] => Array.from({ length: n }, () => value);
+
+  it("un widget con 9.000 ranuras de 50 campos malos dice el tope de ranuras", () => {
+    const doc = page((d) => {
+      data(d, 1).slots = Object.fromEntries(
+        Array.from({ length: 9000 }, (_, i) => [`s${i}`, many(50, 1)]),
+      );
+    });
+    expect(problems(doc)).toEqual([
+      { path: "/widgets/1/data/slots", reason: "too_many", params: { maximum: 20 } },
+    ]);
+  });
+
+  it("una lista por defecto con 340.000 elementos malos dice el tope de la lista", () => {
+    const doc = page((d) => {
+      obj(d.variables).marcas = { type: "list", itemType: "text", default: many(340_000, []) };
+    });
+    expect(problems(doc)).toEqual([
+      {
+        path: "/variables/marcas/default",
+        reason: "too_many",
+        params: { maximum: 100, inclusive: true },
+      },
+    ]);
+  });
+
+  it("la lista por defecto admite 100 elementos y no 101", () => {
+    const withDefault = (n: number) =>
+      page((d) => {
+        obj(d.variables).marcas = { type: "list", itemType: "number", default: many(n, 1) };
+      });
+    expect(validatePage(withDefault(100)).ok).toBe(true);
+    expect(pathAndReason(withDefault(101))).toEqual([["/variables/marcas/default", "too_many"]]);
+  });
+
+  const bad = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, 1]));
+  it.each<[string, (d: Json) => void, string, number]>([
+    ["datasets", (d) => (d.datasets = bad(51)), "/datasets", 50],
+    ["variables", (d) => (d.variables = bad(51)), "/variables", 50],
+    ["parámetros", (d) => (data(d, 1).params = bad(51)), "/widgets/1/data/params", 50],
+    ["formas adicionales", (d) => (data(d, 1).extra = bad(11)), "/widgets/1/data/extra", 10],
+    [
+      "ranuras de una forma adicional",
+      (d) => (data(d, 1).extra = { totals: { shape: {}, slots: bad(21) } }),
+      "/widgets/1/data/extra/totals/slots",
+      20,
+    ],
+    [
+      "valores de pass",
+      (d) =>
+        (widget(d, 1).interactions = [
+          { on: "select", action: "open_page", page: otherPage, pass: bad(51) },
+        ]),
+      "/widgets/1/interactions/0/pass",
+      50,
+    ],
+  ])(
+    "un mapa de %s con valores malos y sobre su tope se dice sin mirar adentro, y lo demás también",
+    (_name, change, path, maximum) => {
+      const doc = page((d) => {
+        change(d);
+        d.title = "";
+      });
+      // Las reglas cruzadas esperan: con el mapa vacío inventarían problemas (un dataset que falta).
+      expect(problems(doc)).toEqual([
+        { path: "/title", reason: "too_short", params: { minimum: 1, inclusive: true } },
+        { path, reason: "too_many", params: { maximum } },
+      ]);
+    },
+  );
+});

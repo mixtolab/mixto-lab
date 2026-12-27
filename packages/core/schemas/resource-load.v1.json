@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "settingsVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "options": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 1000
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          }
+        ]
+      }
+    },
+    "typeOverrides": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 63
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "text",
+          "integer",
+          "decimal",
+          "float",
+          "boolean",
+          "date",
+          "datetime",
+          "time",
+          "json",
+          "binary"
+        ]
+      }
+    }
+  },
+  "required": [
+    "settingsVersion",
+    "options",
+    "typeOverrides"
+  ],
+  "additionalProperties": false
+}

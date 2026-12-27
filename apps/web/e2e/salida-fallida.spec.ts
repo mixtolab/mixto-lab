@@ -1,0 +1,83 @@
+import type { Page } from "@playwright/test";
+import { sql } from "drizzle-orm";
+import { resetInstallation, withDatabase } from "./db";
+import { expect, test } from "./fixtures";
+import { completarPrimerArranque, ESPACIO } from "./helpers";
+
+/**
+ * Una salida que no pudo borrar la sesión no dice que salió (ADR 0245).
+ *
+ * La tabla de sesiones cambia de nombre mientras se pide salir: la app no la puede leer ni borrar,
+ * que es lo que pasa si la base falla justo ahí. Después vuelve, y el mismo navegador sale.
+ */
+
+test.beforeEach(async () => {
+  await resetInstallation();
+});
+
+async function sinTablaDeSesiones(use: () => Promise<void>): Promise<void> {
+  await withDatabase((db) => db.execute(sql`alter table session rename to session_fuera`));
+  try {
+    await use();
+  } finally {
+    await withDatabase((db) => db.execute(sql`alter table session_fuera rename to session`));
+  }
+}
+
+const sesiones = () =>
+  withDatabase(async (db) => {
+    const found = await db.execute<{ total: number }>(
+      sql`select count(*)::int as total from session`,
+    );
+    return found.rows[0]?.total;
+  });
+
+const tieneCookieDeSesion = async (page: Page) =>
+  (await page.context().cookies()).some((cookie) => cookie.name === "mixto.session_token");
+
+async function salidaQueFalla(page: Page, pedirSalir: () => Promise<void>): Promise<void> {
+  await sinTablaDeSesiones(async () => {
+    await pedirSalir();
+    await page.waitForURL("**/sign-out-failed");
+    await expect(page.getByRole("heading", { name: "No pudimos cerrar tu sesión" })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(
+      "Tu sesión sigue abierta",
+    );
+  });
+  // La sesión sigue en la base y el navegador conserva su cookie: nada quedó a medias.
+  expect(await sesiones()).toBe(1);
+  expect(await tieneCookieDeSesion(page)).toBe(true);
+}
+
+async function reintentarYSalir(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Intentar salir de nuevo" }).click();
+  await page.waitForURL("**/login**");
+  expect(await sesiones()).toBe(0);
+  expect(await tieneCookieDeSesion(page)).toBe(false);
+  await page.goto(`/w/${ESPACIO.direccion}`);
+  await expect(page).toHaveURL(/\/login/);
+}
+
+test("con la base fallando, salir lo dice y deja volver a intentarlo", async ({ page }) => {
+  await completarPrimerArranque(page);
+  await salidaQueFalla(page, async () => {
+    await page.getByRole("button", { name: "Menú de la cuenta" }).click();
+    await page.getByRole("menuitem", { name: "Salir" }).click();
+  });
+  await reintentarYSalir(page);
+});
+
+test("en el teléfono, el aviso de que no se pudo salir se ve entero", async ({ page }) => {
+  await completarPrimerArranque(page);
+  await page.goto("/account");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const salir = page.getByRole("button", { name: "Salir", exact: true });
+  await expect(salir).toBeVisible();
+  await salidaQueFalla(page, () => salir.click());
+  await page.goto("/sign-out-failed");
+  const boton = page.getByRole("button", { name: "Intentar salir de nuevo" });
+  await expect(boton).toBeInViewport();
+  const ancho = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(ancho).toBeLessThanOrEqual(390);
+  await reintentarYSalir(page);
+});

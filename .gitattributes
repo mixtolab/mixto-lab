@@ -1,0 +1,15 @@
+# Todo archivo de texto sale con fin de línea LF en toda máquina, tenga la conversión que tenga
+# (core.autocrlf). Con CRLF los guiones de deploy/server no corren, ni en la máquina ni dentro de
+# los contenedores, que son Linux. La regla es para todo el repositorio y no una lista: un guion
+# nuevo queda cubierto sin acordarse de anotarlo. Lo binario (imágenes) lo reconoce git y no lo toca.
+* text=auto eol=lf
+
+# Las migraciones se comparan por su huella, que sale de los bytes del archivo (ADR 0061). Tienen
+# que salir iguales en toda máquina: con CRLF tendrían otra huella y una base buena dejaría de
+# calzar. Van como texto siempre, sin dejarlo a lo que git reconozca.
+packages/db/drizzle/*.sql text eol=lf
+
+# Un parche de dependencias (ADR 0218) se aplica byte a byte sobre el paquete publicado, y ese paquete
+# puede traer retornos de carro (`echarts/i18n/langSV-obj.js` los mezcla). Convertirlo a LF lo
+# rompería: git no lo convierte.
+patches/*.patch -text

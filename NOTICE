@@ -1,0 +1,20 @@
+Mixto Lab
+Copyright 2026 Mixto Lab
+
+Licensed under the Apache License, Version 2.0. See the LICENSE file.
+
+Third-party files kept in this repository under their own licenses:
+
+- Outfit font (SIL Open Font License 1.1); its OFL.txt sits next to each copy.
+- Geist and Geist Mono fonts (SIL Open Font License 1.1), Copyright (c) 2023 Vercel, in
+  collaboration with basement.studio; apps/web/src/fonts/geist/OFL.txt.
+- The colors, corners and type scale of the factory theme come from GR8 Studio (MIT),
+  Copyright (c) 2026 Gr8r Studio; apps/web/src/licenses/gr8/LICENSE.txt.
+- patches/next@16.4.6.patch changes files of Next.js (MIT), Copyright (c) 2025 Vercel, Inc.
+- apps/web/src/server/auth/common-passwords.ts is derived from SecLists (MIT); the notice is in
+  its header.
+- patches/echarts@6.1.0.patch changes files of Apache ECharts 6.1.0 (Apache License 2.0).
+  Apache ECharts, Copyright 2017-2026 The Apache Software Foundation. This product includes
+  software developed at The Apache Software Foundation (https://www.apache.org/).
+- patches/zrender@6.1.0.patch changes files of ZRender 6.1.0, Copyright (c) 2017, Baidu Inc.
+  (BSD 3-Clause); its license is in docs/licencias/zrender-BSD-3-Clause.txt.

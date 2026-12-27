@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 2,
+  "light": {
+    "mutedForeground": "#71717a",
+    "danger": "#dc2626",
+    "warning": "#d97706",
+    "success": "#16a34a"
+  },
+  "dark": {
+    "primaryForeground": "#ffffff",
+    "danger": "#ef4444",
+    "dangerForeground": "#ffffff"
+  }
+}

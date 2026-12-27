@@ -1,0 +1,301 @@
+import { readFileSync } from "node:fs";
+import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import KpiRow from "./component";
+
+type Language = "es" | "en";
+
+/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+const messages = (language: Language): Record<string, unknown> =>
+  JSON.parse(
+    readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
+  );
+
+const result = (overrides: Partial<WidgetResult> = {}): WidgetResult => ({
+  columns: [
+    { name: "ventas", type: "decimal", role: "measure", format: "currency", decimals: 0 },
+    { name: "tickets", type: "integer", role: "measure" },
+    { name: "ventas_antes", type: "decimal", role: "measure", format: "currency", decimals: 0 },
+    { name: "tickets_antes", type: "integer", role: "measure" },
+  ],
+  rows: [["1500", "80", "1000", "100"]],
+  slots: { values: ["ventas", "tickets"], against: ["ventas_antes", "tickets_antes"] },
+  restRow: null,
+  rowsBeforeLimit: 1,
+  truncated: false,
+  ...overrides,
+});
+
+/** Lo que el visor le pasa a un widget cuya página le da interacciones a `select`. */
+const selecting = (value: string): WidgetInteractions => ({
+  events: { select: { writes: ["metrica"], selects: [], clears: [], opens: false } },
+  variables: {
+    metrica: {
+      name: "metrica",
+      label: "Métrica",
+      type: "field",
+      itemType: null,
+      value,
+      isDefault: false,
+      choices: [
+        { field: "ventas", label: "Ventas" },
+        { field: "tickets", label: "Tickets" },
+        { field: "total", label: "Total" },
+      ],
+    },
+  },
+  emit: () => undefined,
+});
+
+function render(
+  language: Language,
+  main: WidgetResult,
+  options: unknown = {},
+  problems: string[] = [],
+  interactions?: WidgetInteractions,
+  extra: Record<string, WidgetResult> = {},
+): string {
+  const props: WidgetViewProps<ReactNode> = {
+    id: "a",
+    type: "kpi-row",
+    options,
+    data: { main, extra },
+    locale: language,
+    format: {
+      environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
+      reasonText: (reason) => `(${reason})`,
+    },
+    areas: {},
+    interactions,
+  };
+  return renderToStaticMarkup(
+    <NextIntlClientProvider
+      locale={language}
+      messages={messages(language)}
+      timeZone="UTC"
+      onError={(error) => problems.push(error.message)}
+    >
+      <KpiRow {...props} />
+    </NextIntlClientProvider>,
+  ).replace(/\s/g, " ");
+}
+
+const plain = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+
+describe("la fila de indicadores", () => {
+  it("un promedio sin decimales elegidos se escribe corto, con los que elija, esos (ADR 0261)", () => {
+    const main = result({
+      columns: [{ name: "promedio", type: "decimal", role: "measure", divided: true }],
+      rows: [["15189.660119047619047619"]],
+      slots: { values: ["promedio"] },
+    });
+    expect(plain(render("es", main))).toContain("15.189,66 ");
+    expect(plain(render("es", main))).not.toContain("15.189,660");
+    expect(plain(render("es", main, { indicators: [{ decimals: 4 }] }))).toContain("15.189,6601 ");
+  });
+
+  it("sin otra medida, compara con el otro período que trae la forma", () => {
+    const main = result({
+      slots: { values: ["ventas", "tickets"] },
+      comparison: {
+        measures: ["ventas"],
+        values: [["1200"]],
+        against: { kind: "previous_period" },
+        periods: {
+          current: { from: "2031-03-01", to: "2031-03-31" },
+          comparison: { from: "2031-02-01", to: "2031-02-28" },
+          inProgress: false,
+        },
+      },
+    });
+    const problems: string[] = [];
+    const text = plain(render("es", main, {}, problems));
+    expect(text).toContain("+25,0 %");
+    expect(text).toContain("vs 1200");
+    expect(text).toContain("Comparado con 1 feb 2031 a 28 feb 2031");
+    // Lo que no se comparó no muestra variación.
+    expect(text.split("vs ").length).toBe(2);
+    expect(problems).toEqual([]);
+  });
+
+  it("dice cuando la comparación no se pudo calcular, y la cifra llega igual", () => {
+    const main = result({ slots: { values: ["ventas"] }, comparison: { failed: true } });
+    const text = plain(render("es", main));
+    expect(text).toContain("1500");
+    expect(text).toContain("No se pudo comparar.");
+  });
+
+  it("con la forma de tendencia, cada indicador dibuja la suya", () => {
+    const trend = result({
+      columns: [
+        { name: "dia", type: "date", role: "dimension" },
+        { name: "ventas", type: "decimal", role: "measure" },
+        { name: "tickets", type: "integer", role: "measure" },
+      ],
+      rows: [
+        ["2030-01-02", "900", "7"],
+        ["2030-01-01", "600", "9"],
+      ],
+      slots: { axis: ["dia"], values: ["ventas", "tickets"] },
+    });
+    const html = render("es", result(), {}, [], undefined, { trend });
+    expect(html.match(/role="img"/g)).toHaveLength(2);
+    // De lo más antiguo a lo más nuevo, y cada una con las cifras de su indicador.
+    expect(html).toContain("Tendencia de 600 a 900, entre 600 y 900");
+    expect(html).toContain("Tendencia de 9 a 7");
+    const off = render("es", result(), { showTrend: false }, [], undefined, { trend });
+    expect(off).not.toContain('role="img" aria-label="Tendencia');
+  });
+
+  it("dibuja un indicador por columna, con su nombre, su cifra y su variación", () => {
+    const problems: string[] = [];
+    const html = render("es", result(), {}, problems);
+    expect([...html.matchAll(/<dt[^>]*>([^<]*)<\/dt>/g)].map((m) => m[1])).toEqual([
+      "ventas",
+      "tickets",
+    ]);
+    const text = plain(html);
+    expect(text).toContain("1500 €");
+    // (1500 − 1000) / 1000 y (80 − 100) / 100
+    expect(text).toContain("+50,0 %");
+    expect(text).toContain("-20,0 %");
+    expect(text).toContain("vs 1000 €");
+    expect(html).toContain('data-direction="up"');
+    expect(html).toContain('data-direction="down"');
+    expect(problems).toEqual([]);
+  });
+
+  it("sin nombre propio lleva el de la columna o la métrica, no el técnico", () => {
+    const columns = result().columns.map((column) =>
+      column.name === "ventas" ? { ...column, label: "Venta neta" } : column,
+    );
+    const html = render("es", result({ columns }), { indicators: [{}, { label: "Boletas" }] });
+    expect([...html.matchAll(/<dt[^>]*>([^<]*)<\/dt>/g)].map((m) => m[1])).toEqual([
+      "Venta neta",
+      "Boletas",
+    ]);
+  });
+
+  it("cada indicador lleva los ajustes de su lugar: nombre, qué es bueno, forma y decimales", () => {
+    const html = render("es", result(), {
+      indicators: [
+        { label: "Venta neta", goodWhen: "down", format: "number", decimals: 2 },
+        { label: "", goodWhen: "down" },
+      ],
+    });
+    // Un nombre vacío deja el de la columna.
+    expect([...html.matchAll(/<dt[^>]*>([^<]*)<\/dt>/g)].map((m) => m[1])).toEqual([
+      "Venta neta",
+      "tickets",
+    ]);
+    expect(html).toMatch(/data-direction="up"[^>]*text-trend-down/);
+    expect(html).toMatch(/data-direction="down"[^>]*text-trend-up/);
+    expect(plain(html)).toContain("1500,00 ");
+    expect(plain(html)).not.toContain("1500 €");
+    // Sin ajustes, lo bueno es subir.
+    const plainRow = render("es", result());
+    expect(plainRow).toMatch(/data-direction="up"[^>]*text-trend-up/);
+    expect(plainRow).toMatch(/data-direction="down"[^>]*text-trend-down/);
+  });
+
+  it("la línea entre indicadores y la variación se pueden apagar", () => {
+    expect(render("es", result())).toContain("before:bg-border");
+    expect(render("es", result(), { dividers: false })).not.toContain("before:bg-border");
+    const off = render("es", result(), { showChange: false });
+    expect(off).not.toContain("data-direction");
+    expect(plain(off)).not.toContain("vs ");
+  });
+
+  it("en inglés cambian los textos y no los números del espacio", () => {
+    const problems: string[] = [];
+    const text = plain(render("en", result(), {}, problems));
+    expect(text).toContain("vs 1000 €");
+    expect(text).toContain("Down");
+    expect(text).toContain("1500 €");
+    expect(problems).toEqual([]);
+  });
+
+  it("un indicador sin su medida de comparación solo muestra el valor", () => {
+    const html = render(
+      "es",
+      result({ slots: { values: ["ventas", "tickets"], against: ["ventas_antes"] } }),
+    );
+    expect([...html.matchAll(/data-direction/g)]).toHaveLength(1);
+    expect(plain(html)).toContain("80");
+  });
+
+  it("un campo repetido en la ranura dibuja los dos indicadores", () => {
+    const html = render("es", result({ slots: { values: ["ventas", "ventas"] } }));
+    expect([...html.matchAll(/<dt/g)]).toHaveLength(2);
+  });
+
+  it("sin indicadores dice que no hay", () => {
+    expect(plain(render("es", result({ slots: {} })))).toContain("no tiene indicadores");
+  });
+
+  it("una comparación contra cero o contra nada no inventa una variación", () => {
+    const html = render("es", result({ rows: [["1500", null, "0", "100"]] }));
+    expect(html).toContain('data-direction="missing"');
+    expect(plain(html)).toContain("Sin comparación");
+    expect(plain(html)).toContain("(missing)");
+  });
+
+  it("entre dos porcentajes, una variación que se escribe 0,0 pp no sube", () => {
+    const rates = result({
+      columns: [
+        { name: "tasa", type: "decimal", role: "measure", format: "percent", decimals: 1 },
+        { name: "antes", type: "decimal", role: "measure", format: "percent", decimals: 1 },
+      ],
+      rows: [["0.2440001", "0.244"]],
+      slots: { values: ["tasa"], against: ["antes"] },
+    });
+    const html = render("es", rates);
+    expect(plain(html)).toContain("0,0 pp");
+    expect(html).toContain('data-direction="flat"');
+    expect(html).not.toContain("text-trend-up");
+  });
+
+  it("si la variación es buena o mala se dice con una palabra, por indicador", () => {
+    // Las ventas suben (bueno) y los tickets bajan; con «bueno al bajar» la baja de tickets es buena.
+    const text = plain(render("es", result(), { indicators: [{}, { goodWhen: "down" }] }));
+    expect(text).toMatch(/Sube \+50,0 % mejor/);
+    expect(text).toMatch(/Baja -20,0 % mejor/);
+    expect(plain(render("es", result()))).toMatch(/Baja -20,0 % peor/);
+  });
+
+  it("el nombre largo de un indicador se lee entero: se parte en renglones, no se corta", () => {
+    const long = "Venta neta acumulada del trimestre en las tiendas del centro";
+    expect(long).toHaveLength(60);
+    const html = render("es", result(), { indicators: [{ label: long }] });
+    const name = /<dt class="([^"]*)">([^<]*)<\/dt>/.exec(html);
+    expect(name?.[2]).toBe(long);
+    const classes = (name?.[1] ?? "").split(" ");
+    expect(classes).toContain("break-words");
+    expect(classes).not.toContain("truncate");
+    expect(
+      classes.filter((c) =>
+        /^(line-clamp|text-ellipsis|overflow-hidden|whitespace-nowrap)/.test(c),
+      ),
+    ).toEqual([]);
+  });
+  it("con interacciones en `select` cada indicador es un botón, y la métrica elegida se marca", () => {
+    for (const language of ["es", "en"] as const) {
+      const problems: string[] = [];
+      const html = render(language, result(), {}, problems, selecting("tickets"));
+      expect(problems).toEqual([]);
+      expect(
+        [...html.matchAll(/<button type="button" aria-pressed="(true|false)"[^>]*>([^<]*)</g)].map(
+          (m) => [m[2], m[1]],
+        ),
+      ).toEqual([
+        ["ventas", "false"],
+        ["tickets", "true"],
+      ]);
+    }
+    // Sin interacciones (o en la versión 1) no hay nada que tocar.
+    expect(render("es", result())).not.toContain("<button");
+  });
+});

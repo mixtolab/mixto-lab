@@ -1,0 +1,202 @@
+/**
+ * La fila de indicadores (ADR 0173): varios valores lado a lado, cada uno con su variación frente
+ * a otra medida del mismo resultado.
+ */
+import type {
+  DataDeclaration,
+  LocalizedText,
+  SlotDeclaration,
+  WidgetDefinition,
+  WidgetVersion,
+} from "@mixto/widgets";
+import { ABBREVIATE, ACCENTS, FORMATS, GOOD_WHEN, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
+import {
+  CHANGE_OPTION_LABELS,
+  CHANGE_OPTIONS,
+  VALUE_OPTION_LABELS,
+  VALUE_OPTIONS,
+} from "@mixto/widgets-kit/comparison-schema";
+import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
+import { z } from "zod";
+import { load } from "./client";
+import { MAX_INDICATORS, MAX_LABEL_LENGTH } from "./options";
+
+const t = (es: string, en: string): LocalizedText => ({ es, en });
+const NUMERIC = ["integer", "decimal", "float"] as const;
+const measures = (label: LocalizedText, min: number): SlotDeclaration => ({
+  label,
+  min,
+  max: MAX_INDICATORS,
+  roles: ["measure"],
+  types: NUMERIC,
+});
+
+const INDICATOR = z.strictObject({
+  label: z.string().max(MAX_LABEL_LENGTH).default(""),
+  goodWhen: z.enum(GOOD_WHEN).default("up"),
+  format: z.enum(FORMATS).default("auto"),
+  decimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
+});
+const indicatorsOf = <T extends z.ZodType>(indicator: T) =>
+  z.array(indicator).max(MAX_INDICATORS).default([]);
+
+const OPTIONS = z.strictObject({
+  indicators: indicatorsOf(INDICATOR),
+  abbreviate: z.enum(ABBREVIATE).default("auto"),
+  showChange: z.boolean().default(true),
+  dividers: z.boolean().default(true),
+});
+const OPTIONS_V3 = OPTIONS.extend({
+  // Desde la 3 cada indicador tiene minitendencia, y su color.
+  indicators: indicatorsOf(INDICATOR.extend({ accent: z.enum(ACCENTS).default("chart1") })),
+  showTrend: z.boolean().default(true),
+  ...CHANGE_OPTIONS,
+  ...VALUE_OPTIONS,
+});
+
+const DATA: DataDeclaration = {
+  required: true,
+  // La comparación de período es de la tarea 7: aquí se compara contra otras medidas.
+  compare: false,
+  slots: {
+    values: measures(t("Valores, uno por indicador", "Values, one per indicator"), 1),
+    against: measures(
+      t(
+        "Medidas de comparación, en el mismo orden que los valores",
+        "Comparison measures, in the same order as the values",
+      ),
+      0,
+    ),
+  },
+  extra: {},
+};
+
+/** La versión 1: sin eventos. Su copia congelada no cambia. */
+const v1: WidgetVersion = {
+  size: {
+    // Una fila de la grilla mide 100 px en el tema de fábrica, y el alto de una celda es un
+    // mínimo (0166): la celda crece hasta su contenido, que depende de cuántos indicadores
+    // trae y de en cuántos renglones se parten. Con una fila de alto no queda hueco debajo.
+    phone: { min: { w: 12, h: 1 }, recommended: { w: 12, h: 1 } },
+    tablet: { min: { w: 6, h: 1 }, recommended: { w: 12, h: 1 } },
+    desktop: { min: { w: 6, h: 1 }, recommended: { w: 12, h: 1 } },
+  },
+  data: DATA,
+  events: {},
+  areas: null,
+  options: OPTIONS,
+  optionLabels: {
+    indicators: t(
+      "Ajustes de cada indicador, en el orden de los valores",
+      "Settings for each indicator, in the order of the values",
+    ),
+    "indicators.*.label": t("Nombre (vacío: el de la columna)", "Name (empty: the column's)"),
+    "indicators.*.goodWhen": t("Qué variación es buena", "Which change is good"),
+    "indicators.*.format": t("Formato del valor", "Value format"),
+    "indicators.*.decimals": t(
+      "Decimales (vacío: los de la columna)",
+      "Decimals (empty: the column's)",
+    ),
+    abbreviate: t("Abreviar los valores", "Abbreviate the values"),
+    showChange: t("Mostrar la variación", "Show the change"),
+    dividers: t("Línea entre indicadores", "Line between indicators"),
+  },
+  valueLabels: {
+    "indicators.*.goodWhen": {
+      up: t("Que suba", "Going up"),
+      down: t("Que baje", "Going down"),
+      neither: t("Ninguna", "Neither"),
+    },
+    "indicators.*.format": {
+      auto: t("El de la columna", "The column's"),
+      number: t("Número", "Number"),
+      percent: t("Porcentaje", "Percent"),
+      currency: t("Moneda", "Currency"),
+    },
+    abbreviate: {
+      auto: t("Desde un millón", "From one million"),
+      always: t("Siempre", "Always"),
+      never: t("Nunca", "Never"),
+    },
+  },
+};
+
+/** La versión 3: cada indicador puede decir cuánto cambió frente a otro período y cómo viene. */
+const v3: WidgetVersion = {
+  ...v1,
+  events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
+  data: {
+    required: true,
+    compare: true,
+    slots: DATA.slots,
+    extra: {
+      trend: {
+        label: t("Minitendencia", "Sparkline"),
+        required: false,
+        compare: false,
+        slots: {
+          axis: {
+            label: t("Eje de fechas", "Date axis"),
+            min: 1,
+            max: 1,
+            roles: ["dimension"],
+            types: ["date", "datetime"],
+          },
+          values: measures(
+            t("Valores, en el mismo orden que los indicadores", "Values, in the indicators' order"),
+            1,
+          ),
+        },
+      },
+    },
+  },
+  options: OPTIONS_V3,
+  optionLabels: {
+    ...v1.optionLabels,
+    showTrend: t("Mostrar la minitendencia", "Show the sparkline"),
+    ...CHANGE_OPTION_LABELS,
+    ...VALUE_OPTION_LABELS,
+    "indicators.*.accent": t("Color de la minitendencia", "Sparkline color"),
+  },
+  valueLabels: {
+    ...v1.valueLabels,
+    "indicators.*.accent": {
+      chart1: t("Color 1 del tema", "Theme color 1"),
+      chart2: t("Color 2 del tema", "Theme color 2"),
+      chart3: t("Color 3 del tema", "Theme color 3"),
+      chart4: t("Color 4 del tema", "Theme color 4"),
+      chart5: t("Color 5 del tema", "Theme color 5"),
+      chart6: t("Color 6 del tema", "Theme color 6"),
+    },
+  },
+  askOnAdd: {
+    compare: ["indicators.*.goodWhen", "judgeOpenPeriod", "showComparedValue", "showPeriods"],
+    trend: ["indicators.*.accent"],
+  },
+};
+
+export const widget: WidgetDefinition = {
+  manifest: {
+    contract: 1,
+    type: "kpi-row",
+    version: 3,
+    name: t("Fila de indicadores", "Indicator row"),
+    description: t(
+      "Varios valores lado a lado, cada uno con su variación frente a otra medida.",
+      "Several values side by side, each with its change against another measure.",
+    ),
+    icon: "layout-panel-top",
+    category: "indicators",
+    exports: [],
+  },
+  versions: {
+    1: v1,
+    // La versión 2 (ADR 0195) solo suma el evento `select`: el toque en un indicador.
+    2: { ...v1, events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION } },
+    // La versión 3 (ADR 0264) admite comparar con otro período y la minitendencia de cada valor.
+    3: v3,
+  },
+  // Nada de una versión anterior deja de valer: la conversión deja el widget como estaba.
+  upgrades: { 1: (previous) => previous, 2: (previous) => previous },
+  load,
+};

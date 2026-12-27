@@ -1,0 +1,30 @@
+{
+  "name": "@mixto/widget-treemap",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Árbol de rectángulos: las partes de un total, en uno o dos niveles (ADR 0193)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/charts": "workspace:*",
+    "@mixto/core": "workspace:*",
+    "@mixto/widgets": "workspace:*",
+    "@mixto/widgets-kit": "workspace:*",
+    "next-intl": "4.15.1",
+    "react": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "react-dom": "19.3.1"
+  }
+}

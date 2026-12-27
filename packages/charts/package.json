@@ -1,0 +1,24 @@
+{
+  "name": "@mixto/charts",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "La capa de gráficos: la única puerta del producto a la librería de gráficos (ADR 0142)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./share": "./src/share.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@mixto/core": "workspace:*",
+    "echarts": "6.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.63.0"
+  }
+}

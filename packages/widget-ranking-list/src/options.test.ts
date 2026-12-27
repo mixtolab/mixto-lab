@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { widget } from "./index";
+import { DEFAULT_OPTIONS, MAX_LIMIT, MIN_LIMIT, readOptions } from "./options";
+
+const schema = widget.versions[1]?.options;
+
+describe("las opciones de la lista de ranking", () => {
+  it("la lectura del navegador da lo mismo que el esquema, con sus valores de fábrica", () => {
+    expect(schema).toBeDefined();
+    for (const given of [
+      {},
+      { limit: MIN_LIMIT, showPosition: false, showBar: false, showChange: false },
+      { limit: MAX_LIMIT, format: "currency", decimals: 0, abbreviate: "never" },
+      { goodWhen: "down", accent: "chart4" },
+    ]) {
+      expect(readOptions(given)).toEqual(schema?.parse(given));
+    }
+    expect(readOptions({})).toEqual(DEFAULT_OPTIONS);
+  });
+
+  it("lo que no es de la lista cae al valor de fábrica y el esquema lo rechaza", () => {
+    expect(
+      readOptions({ limit: 2.5, showBar: "no", goodWhen: "sideways", accent: "#ff0000" }),
+    ).toEqual(DEFAULT_OPTIONS);
+    expect(readOptions(null)).toEqual(DEFAULT_OPTIONS);
+    for (const limit of [MIN_LIMIT - 1, MAX_LIMIT + 1, 2.5, "10"]) {
+      expect(readOptions({ limit }).limit).toBe(DEFAULT_OPTIONS.limit);
+      expect(schema?.safeParse({ limit }).success).toBe(false);
+    }
+    expect(schema?.safeParse({ accent: "#ff0000" }).success).toBe(false);
+    expect(schema?.safeParse({ color: "red" }).success).toBe(false);
+  });
+});

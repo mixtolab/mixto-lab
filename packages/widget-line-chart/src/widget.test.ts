@@ -1,0 +1,84 @@
+import { readFileSync } from "node:fs";
+import type { PageWidget } from "@mixto/core";
+import { checkWidgetContract } from "@mixto/widgets";
+import { describe, expect, it } from "vitest";
+import { widget } from "./index";
+
+const frozenOf = (version: number): unknown =>
+  JSON.parse(
+    readFileSync(new URL(`../schemas/line-chart.v${version}.json`, import.meta.url), "utf8"),
+  );
+
+type Data = NonNullable<PageWidget["data"]>;
+type Examples = Parameters<typeof checkWidgetContract>[1]["examples"];
+
+const data: Data = {
+  dataset: "ventas",
+  params: {},
+  shape: { groupBy: ["dia"], measures: [{ name: "total", agg: "sum", field: "venta" }] },
+  slots: { axis: ["dia"], values: ["total"] },
+};
+
+/** La versión 2 (ADR 0264): los ejemplos de la 1 y uno que compara con otro período. */
+const withComparison = (examples: Examples): Examples => ({
+  ...examples,
+  2: {
+    // Lo que la conversión hace con cada uno: sin relleno elegido, sigue sin.
+    ...Object.fromEntries(
+      Object.entries(examples[1] ?? {}).map(([name, example]) => [
+        name,
+        {
+          ...example,
+          parts: { ...example.parts, options: { area: "none", ...example.parts.options } },
+        },
+      ]),
+    ),
+    compared: {
+      parts: {
+        options: {},
+        data: { ...data, compare: { against: { kind: "previous_period" } } },
+      },
+    },
+  },
+});
+
+describe("line-chart", () => {
+  it("pasa la suite del contrato de widget", async () => {
+    const report = await checkWidgetContract(widget, {
+      frozen: { 1: frozenOf(1), 2: frozenOf(2) },
+      examples: withComparison({
+        1: {
+          basic: { parts: { options: {}, data } },
+          complete: {
+            parts: {
+              options: {
+                area: "filled",
+                names: ["Venta neta"],
+                showLegend: false,
+                format: "currency",
+                decimals: 0,
+                abbreviate: "always",
+                references: [{ label: "Meta", kind: "value", value: 100 }],
+                valueBands: [{ label: "Sano", from: 10, to: 20 }],
+                periodBands: [{ label: "Feria", from: "2026-03-02", to: "2026-03-04" }],
+                annotations: [{ label: "Pico", at: "2026-03-03", series: 0 }],
+              },
+              data: {
+                ...data,
+                shape: {
+                  groupBy: ["dia"],
+                  measures: [
+                    { name: "total", agg: "sum", field: "venta" },
+                    { name: "plan", agg: "sum", field: "meta" },
+                  ],
+                },
+                slots: { axis: ["dia"], values: ["total"], projection: ["plan"] },
+              },
+            },
+          },
+        },
+      }),
+    });
+    expect(report).toEqual([]);
+  });
+});

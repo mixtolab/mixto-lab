@@ -1,0 +1,31 @@
+{
+  "name": "@mixto/connector-online-spreadsheet",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Conector de planilla en línea: una hoja y su rango como tabla, con un adaptador por proveedor",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/core": "workspace:*",
+    "@mixto/source-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@mixto/reference-data": "workspace:*"
+  },
+  "mixto": {
+    "factory": "createOnlineSpreadsheetConnector",
+    "platforms": [
+      "googleapis"
+    ],
+    "conformance": "src/testing/harness.ts#onlineSpreadsheetHarness"
+  }
+}

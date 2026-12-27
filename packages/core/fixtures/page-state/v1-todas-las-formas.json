@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "variables": {
+    "periodo": { "kind": "relative", "preset": "last_days", "days": 30, "previous": false },
+    "corte": { "kind": "fixed", "value": "2026-03-31" },
+    "busqueda": "martillo",
+    "minimo": 12.5,
+    "solo_activas": false,
+    "region": null,
+    "marcas": ["Alfa", "Beta"],
+    "comparacion": { "kind": "shift", "amount": 4, "unit": "week" }
+  }
+}

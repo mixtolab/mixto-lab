@@ -1,0 +1,33 @@
+{
+  "name": "@mixto/connector-remote-file",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Conector de archivo remoto: un CSV que entrega un enlace, una carpeta en la nube o un almacén de objetos, leído como un archivo subido",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/core": "workspace:*",
+    "@mixto/source-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@mixto/reference-data": "workspace:*"
+  },
+  "mixto": {
+    "factory": "createRemoteFileConnector",
+    "platforms": [
+      "amazonaws",
+      "aws",
+      "googleapis"
+    ],
+    "conformance": "src/testing/harness.ts#remoteFileHarness"
+  }
+}

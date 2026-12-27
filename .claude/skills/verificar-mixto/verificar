@@ -1,0 +1,5 @@
+#!/bin/sh
+# Las órdenes de la habilidad verificar-mixto. Se puede llamar desde cualquier carpeta de la copia.
+raiz=$(cd "$(dirname "$0")/../../.." && pwd) || exit 1
+cd "$raiz/apps/web" || exit 1
+exec node --import tsx e2e/verificar/cli.ts "$@"

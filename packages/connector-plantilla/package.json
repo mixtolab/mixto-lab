@@ -1,0 +1,25 @@
+{
+  "name": "@mixto/connector-plantilla",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Plantilla para escribir un conector nuevo: pasa la suite de conformidad con una fuente de mentira",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/core": "workspace:*"
+  },
+  "mixto": {
+    "template": true,
+    "factory": "createPlantillaConnector",
+    "conformance": "src/testing/harness.ts#plantillaHarness"
+  }
+}

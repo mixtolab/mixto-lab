@@ -1,0 +1,109 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "tabs": {
+        "minItems": 1,
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,39}$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": ["id", "label"],
+          "additionalProperties": false
+        }
+      },
+      "sticky": {
+        "default": false,
+        "type": "boolean"
+      }
+    },
+    "required": ["tabs"],
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "tabs": {
+        "checks": [
+          {
+            "check": "min_length",
+            "minimum": 1
+          },
+          {
+            "check": "max_length",
+            "maximum": 20
+          }
+        ],
+        "element": {
+          "catchall": {
+            "type": "never"
+          },
+          "shape": {
+            "id": {
+              "checks": [
+                {
+                  "check": "string_format",
+                  "format": "regex",
+                  "pattern": {
+                    "regex": "^[a-z][a-z0-9_]{0,39}$",
+                    "flags": ""
+                  }
+                }
+              ],
+              "type": "string"
+            },
+            "label": {
+              "checks": [
+                {
+                  "check": "min_length",
+                  "minimum": 1
+                },
+                {
+                  "check": "max_length",
+                  "maximum": 200
+                }
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "sticky": {
+        "defaultValue": false,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": null,
+  "events": {
+    "change": {
+      "point": false,
+      "value": ["text", "choice"]
+    }
+  },
+  "areas": {
+    "kind": "option",
+    "option": "tabs",
+    "key": "id"
+  }
+}

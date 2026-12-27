@@ -1,0 +1,74 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "grains": {
+        "default": ["hour", "day", "week", "month"],
+        "minItems": 1,
+        "maxItems": 6,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["hour", "day", "week", "month", "quarter", "year"]
+        }
+      },
+      "showLabel": {
+        "default": true,
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "grains": {
+        "defaultValue": ["hour", "day", "week", "month"],
+        "innerType": {
+          "checks": [
+            {
+              "check": "min_length",
+              "minimum": 1
+            },
+            {
+              "check": "max_length",
+              "maximum": 6
+            }
+          ],
+          "element": {
+            "entries": {
+              "hour": "hour",
+              "day": "day",
+              "week": "week",
+              "month": "month",
+              "quarter": "quarter",
+              "year": "year"
+            },
+            "type": "enum"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      },
+      "showLabel": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": null,
+  "events": {
+    "change": {
+      "point": false,
+      "value": ["granularity"]
+    }
+  },
+  "areas": null
+}

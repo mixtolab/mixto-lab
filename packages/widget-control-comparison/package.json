@@ -1,0 +1,29 @@
+{
+  "name": "@mixto/widget-control-comparison",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Alternador de comparación: con qué período se compara la página (ADR 0195)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/core": "workspace:*",
+    "@mixto/widgets": "workspace:*",
+    "@mixto/widgets-kit": "workspace:*",
+    "next-intl": "4.15.1",
+    "react": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "react-dom": "19.3.1"
+  }
+}

@@ -1,0 +1,120 @@
+/**
+ * La lista de ranking (ADR 0191): los primeros de un resultado, uno por renglón, con su lugar, su
+ * nombre, su valor, la barra contra el mayor y su variación. El orden es el del resultado: lo
+ * decide la forma de datos (orden y límite), no el widget.
+ */
+import type { LocalizedText, WidgetDefinition } from "@mixto/widgets";
+import { ABBREVIATE, ACCENTS, FORMATS, GOOD_WHEN, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
+import { z } from "zod";
+import { load } from "./client";
+import { DEFAULT_LIMIT, MAX_LIMIT, MIN_LIMIT } from "./options";
+
+const t = (es: string, en: string): LocalizedText => ({ es, en });
+const NUMERIC = ["integer", "decimal", "float"] as const;
+
+export const widget: WidgetDefinition = {
+  manifest: {
+    contract: 1,
+    type: "ranking-list",
+    version: 1,
+    name: t("Lista de ranking", "Ranking list"),
+    description: t(
+      "Los primeros de un resultado, en orden, con su valor, su barra y su variación.",
+      "The top entries of a result, in order, with their value, bar and change.",
+    ),
+    icon: "list-ordered",
+    category: "tables",
+    exports: [],
+  },
+  versions: {
+    1: {
+      size: {
+        // Diez renglones de fábrica: el alto es un mínimo (0166) y la celda crece con la lista.
+        phone: { min: { w: 12, h: 2 }, recommended: { w: 12, h: 4 } },
+        tablet: { min: { w: 4, h: 2 }, recommended: { w: 6, h: 4 } },
+        desktop: { min: { w: 3, h: 2 }, recommended: { w: 4, h: 4 } },
+      },
+      data: {
+        required: true,
+        // La comparación de período es de la tarea 7: aquí se compara contra otra medida.
+        compare: false,
+        slots: {
+          label: {
+            label: t("Qué se ordena", "What is ranked"),
+            min: 1,
+            max: 1,
+            roles: ["dimension"],
+            types: ["text", "integer", "decimal", "float", "boolean", "date", "datetime"],
+          },
+          value: {
+            label: t("Valor", "Value"),
+            min: 1,
+            max: 1,
+            roles: ["measure"],
+            types: NUMERIC,
+          },
+          against: {
+            label: t("Medida de comparación", "Comparison measure"),
+            min: 0,
+            max: 1,
+            roles: ["measure"],
+            types: NUMERIC,
+          },
+        },
+        extra: {},
+      },
+      events: {},
+      areas: null,
+      options: z.strictObject({
+        limit: z.number().int().min(MIN_LIMIT).max(MAX_LIMIT).default(DEFAULT_LIMIT),
+        format: z.enum(FORMATS).default("auto"),
+        decimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
+        abbreviate: z.enum(ABBREVIATE).default("auto"),
+        showPosition: z.boolean().default(true),
+        showBar: z.boolean().default(true),
+        showChange: z.boolean().default(true),
+        goodWhen: z.enum(GOOD_WHEN).default("up"),
+        accent: z.enum(ACCENTS).default("chart1"),
+      }),
+      optionLabels: {
+        limit: t("Cuántos renglones se muestran", "How many entries are shown"),
+        format: t("Formato del valor", "Value format"),
+        decimals: t("Decimales (vacío: los de la columna)", "Decimals (empty: the column's)"),
+        abbreviate: t("Abreviar los valores", "Abbreviate the values"),
+        showPosition: t("Mostrar el lugar", "Show the position"),
+        showBar: t("Mostrar la barra", "Show the bar"),
+        showChange: t("Mostrar la variación", "Show the change"),
+        goodWhen: t("Qué variación es buena", "Which change is good"),
+        accent: t("Color de la barra", "Bar color"),
+      },
+      valueLabels: {
+        format: {
+          auto: t("El de la columna", "The column's"),
+          number: t("Número", "Number"),
+          percent: t("Porcentaje", "Percent"),
+          currency: t("Moneda", "Currency"),
+        },
+        abbreviate: {
+          auto: t("Desde un millón", "From one million"),
+          always: t("Siempre", "Always"),
+          never: t("Nunca", "Never"),
+        },
+        goodWhen: {
+          up: t("Que suba", "Going up"),
+          down: t("Que baje", "Going down"),
+          neither: t("Ninguna", "Neither"),
+        },
+        accent: {
+          chart1: t("Color 1 de la paleta", "Palette color 1"),
+          chart2: t("Color 2 de la paleta", "Palette color 2"),
+          chart3: t("Color 3 de la paleta", "Palette color 3"),
+          chart4: t("Color 4 de la paleta", "Palette color 4"),
+          chart5: t("Color 5 de la paleta", "Palette color 5"),
+          chart6: t("Color 6 de la paleta", "Palette color 6"),
+        },
+      },
+    },
+  },
+  upgrades: {},
+  load,
+};

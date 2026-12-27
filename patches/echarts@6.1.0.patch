@@ -1,0 +1,1103 @@
+diff --git a/extension/bmap/BMapView.js b/extension/bmap/BMapView.js
+index 9b3f6a4..4b64714 100644
+--- a/extension/bmap/BMapView.js
++++ b/extension/bmap/BMapView.js
+@@ -45,7 +45,7 @@ import { extendComponentView, util as zrUtil } from 'echarts';
+ import { COMPONENT_MAIN_TYPE_BMAP } from './BMapModel.js';
+ function isEmptyObject(obj) {
+   for (var key in obj) {
+-    if (obj.hasOwnProperty(key)) {
++    if (Object.prototype.hasOwnProperty.call(obj, key)) {
+       return false;
+     }
+   }
+diff --git a/i18n/langAR-obj.js b/i18n/langAR-obj.js
+index 0496eaf..fa95702 100644
+--- a/i18n/langAR-obj.js
++++ b/i18n/langAR-obj.js
+@@ -170,7 +170,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langCS-obj.js b/i18n/langCS-obj.js
+index 96b32f9..91bd563 100644
+--- a/i18n/langCS-obj.js
++++ b/i18n/langCS-obj.js
+@@ -167,7 +167,7 @@
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langDE-obj.js b/i18n/langDE-obj.js
+index baaf156..e7e63ba 100644
+--- a/i18n/langDE-obj.js
++++ b/i18n/langDE-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langEL-obj.js b/i18n/langEL-obj.js
+index 73bf194..28cd112 100644
+--- a/i18n/langEL-obj.js
++++ b/i18n/langEL-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langEN-obj.js b/i18n/langEN-obj.js
+index 0e73b79..777c548 100644
+--- a/i18n/langEN-obj.js
++++ b/i18n/langEN-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langES-obj.js b/i18n/langES-obj.js
+index 912216c..9905874 100644
+--- a/i18n/langES-obj.js
++++ b/i18n/langES-obj.js
+@@ -163,7 +163,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langFA-obj.js b/i18n/langFA-obj.js
+index 9dda3e9..b83d636 100644
+--- a/i18n/langFA-obj.js
++++ b/i18n/langFA-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langFI-obj.js b/i18n/langFI-obj.js
+index 82d5b1f..1d5e403 100644
+--- a/i18n/langFI-obj.js
++++ b/i18n/langFI-obj.js
+@@ -163,7 +163,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langFR-obj.js b/i18n/langFR-obj.js
+index e754461..0e9459e 100644
+--- a/i18n/langFR-obj.js
++++ b/i18n/langFR-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langHU-obj.js b/i18n/langHU-obj.js
+index db45596..d3a163a 100644
+--- a/i18n/langHU-obj.js
++++ b/i18n/langHU-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langIT-obj.js b/i18n/langIT-obj.js
+index 131c5fc..7643189 100644
+--- a/i18n/langIT-obj.js
++++ b/i18n/langIT-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langJA-obj.js b/i18n/langJA-obj.js
+index c8c82bb..297d421 100644
+--- a/i18n/langJA-obj.js
++++ b/i18n/langJA-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langKO-obj.js b/i18n/langKO-obj.js
+index 99c13d5..76bb22d 100644
+--- a/i18n/langKO-obj.js
++++ b/i18n/langKO-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langLV-obj.js b/i18n/langLV-obj.js
+index dd02da4..e880bb2 100644
+--- a/i18n/langLV-obj.js
++++ b/i18n/langLV-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langNL-obj.js b/i18n/langNL-obj.js
+index 71e2c6b..416dbe9 100644
+--- a/i18n/langNL-obj.js
++++ b/i18n/langNL-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langPL-obj.js b/i18n/langPL-obj.js
+index d51e454..d7f0935 100644
+--- a/i18n/langPL-obj.js
++++ b/i18n/langPL-obj.js
+@@ -167,7 +167,7 @@
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langPT-br-obj.js b/i18n/langPT-br-obj.js
+index 775366e..a4922ff 100644
+--- a/i18n/langPT-br-obj.js
++++ b/i18n/langPT-br-obj.js
+@@ -168,7 +168,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langRO-obj.js b/i18n/langRO-obj.js
+index ebee843..2ae0eb4 100644
+--- a/i18n/langRO-obj.js
++++ b/i18n/langRO-obj.js
+@@ -167,7 +167,7 @@
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langRU-obj.js b/i18n/langRU-obj.js
+index 566a42d..888b5ce 100644
+--- a/i18n/langRU-obj.js
++++ b/i18n/langRU-obj.js
+@@ -168,7 +168,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langSI-obj.js b/i18n/langSI-obj.js
+index 3d81f0c..702ad86 100644
+--- a/i18n/langSI-obj.js
++++ b/i18n/langSI-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langSV-obj.js b/i18n/langSV-obj.js
+index 8de9c52..477ea01 100644
+--- a/i18n/langSV-obj.js
++++ b/i18n/langSV-obj.js
+@@ -166,7 +166,7 @@ var localeObj = {
+     },
+   };
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langTH-obj.js b/i18n/langTH-obj.js
+index 0218fbe..4975d64 100644
+--- a/i18n/langTH-obj.js
++++ b/i18n/langTH-obj.js
+@@ -163,7 +163,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langTR-obj.js b/i18n/langTR-obj.js
+index 9b3b849..af6e98c 100644
+--- a/i18n/langTR-obj.js
++++ b/i18n/langTR-obj.js
+@@ -167,7 +167,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langUK-obj.js b/i18n/langUK-obj.js
+index df92e44..d4fde62 100644
+--- a/i18n/langUK-obj.js
++++ b/i18n/langUK-obj.js
+@@ -168,7 +168,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langVI-obj.js b/i18n/langVI-obj.js
+index 5e970ef..63bdce0 100644
+--- a/i18n/langVI-obj.js
++++ b/i18n/langVI-obj.js
+@@ -192,7 +192,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langZH-obj.js b/i18n/langZH-obj.js
+index 9a2204a..9279a10 100644
+--- a/i18n/langZH-obj.js
++++ b/i18n/langZH-obj.js
+@@ -163,7 +163,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/i18n/langnb-NO-obj.js b/i18n/langnb-NO-obj.js
+index 83df067..44bce06 100644
+--- a/i18n/langnb-NO-obj.js
++++ b/i18n/langnb-NO-obj.js
+@@ -166,7 +166,7 @@ var localeObj = {
+ };
+ 
+     for (var key in localeObj) {
+-        if (localeObj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(localeObj, key)) {
+             exports[key] = localeObj[key];
+         }
+     }
+diff --git a/lib/chart/line/LineView.js b/lib/chart/line/LineView.js
+index 3a5abc1..18a4e56 100644
+--- a/lib/chart/line/LineView.js
++++ b/lib/chart/line/LineView.js
+@@ -332,7 +332,7 @@ function getIsIgnoreFunc(seriesModel, data, coordSys) {
+     }
+   });
+   return function (dataIndex) {
+-    return !labelMap.hasOwnProperty(data.get(categoryDataDim, dataIndex));
++    return !Object.prototype.hasOwnProperty.call(labelMap, data.get(categoryDataDim, dataIndex));
+   };
+ }
+ function canShowAllSymbolForCategory(categoryAxis, data) {
+diff --git a/lib/chart/themeRiver/ThemeRiverSeries.js b/lib/chart/themeRiver/ThemeRiverSeries.js
+index 24dae28..0c5c44a 100644
+--- a/lib/chart/themeRiver/ThemeRiverSeries.js
++++ b/lib/chart/themeRiver/ThemeRiverSeries.js
+@@ -88,7 +88,7 @@ var ThemeRiverSeriesModel = /** @class */function (_super) {
+     var timeValueKeys = {};
+     // grouped data by name
+     var groupResult = groupData(data, function (item) {
+-      if (!timeValueKeys.hasOwnProperty(item[0] + '')) {
++      if (!Object.prototype.hasOwnProperty.call(timeValueKeys, item[0] + '')) {
+         timeValueKeys[item[0] + ''] = -1;
+       }
+       return item[2];
+@@ -108,7 +108,7 @@ var ThemeRiverSeriesModel = /** @class */function (_super) {
+         timeValueKeys[timeValue] = k;
+       }
+       for (var timeValue in timeValueKeys) {
+-        if (timeValueKeys.hasOwnProperty(timeValue) && timeValueKeys[timeValue] !== k) {
++        if (Object.prototype.hasOwnProperty.call(timeValueKeys, timeValue) && timeValueKeys[timeValue] !== k) {
+           timeValueKeys[timeValue] = k;
+           data[rawDataLength] = [timeValue, 0, name_1];
+           rawDataLength++;
+diff --git a/lib/component/brush/BrushModel.js b/lib/component/brush/BrushModel.js
+index e178b58..af040b1 100644
+--- a/lib/component/brush/BrushModel.js
++++ b/lib/component/brush/BrushModel.js
+@@ -71,7 +71,7 @@ var BrushModel = /** @class */function (_super) {
+     thisOption.outOfBrush = thisOption.outOfBrush || {
+       color: this.option.defaultOutOfBrushColor
+     };
+-    if (!inBrush.hasOwnProperty('liftZ')) {
++    if (!Object.prototype.hasOwnProperty.call(inBrush, 'liftZ')) {
+       // Bigger than the highlight z lift, otherwise it will
+       // be effected by the highlight z when brush.
+       inBrush.liftZ = 5;
+diff --git a/lib/component/brush/preprocessor.js b/lib/component/brush/preprocessor.js
+index e78c147..1c23a6f 100644
+--- a/lib/component/brush/preprocessor.js
++++ b/lib/component/brush/preprocessor.js
+@@ -51,7 +51,7 @@ export default function brushPreprocessor(option, isNew) {
+   }
+   var brushComponentSpecifiedBtns = [];
+   zrUtil.each(brushComponents, function (brushOpt) {
+-    var tbs = brushOpt.hasOwnProperty('toolbox') ? brushOpt.toolbox : [];
++    var tbs = Object.prototype.hasOwnProperty.call(brushOpt, 'toolbox') ? brushOpt.toolbox : [];
+     if (tbs instanceof Array) {
+       brushComponentSpecifiedBtns = brushComponentSpecifiedBtns.concat(tbs);
+     }
+diff --git a/lib/component/dataZoom/DataZoomModel.js b/lib/component/dataZoom/DataZoomModel.js
+index fe23a51..c7754ec 100644
+--- a/lib/component/dataZoom/DataZoomModel.js
++++ b/lib/component/dataZoom/DataZoomModel.js
+@@ -244,7 +244,7 @@ var DataZoomModel = /** @class */function (_super) {
+   };
+   DataZoomModel.prototype._setDefaultThrottle = function (inputRawOption) {
+     // When first time user set throttle, auto throttle ends.
+-    if (inputRawOption.hasOwnProperty('throttle')) {
++    if (Object.prototype.hasOwnProperty.call(inputRawOption, 'throttle')) {
+       this._autoThrottle = false;
+     }
+     if (this._autoThrottle) {
+@@ -419,7 +419,7 @@ var DataZoomModel = /** @class */function (_super) {
+ function retrieveRawOption(option) {
+   var ret = {};
+   each(['start', 'end', 'startValue', 'endValue', 'throttle'], function (name) {
+-    option.hasOwnProperty(name) && (ret[name] = option[name]);
++    Object.prototype.hasOwnProperty.call(option, name) && (ret[name] = option[name]);
+   });
+   return ret;
+ }
+diff --git a/lib/component/helper/cursorHelper.js b/lib/component/helper/cursorHelper.js
+index 2b84bdf..50bf60d 100644
+--- a/lib/component/helper/cursorHelper.js
++++ b/lib/component/helper/cursorHelper.js
+@@ -54,7 +54,7 @@ var IRRELEVANT_EXCLUDES = {
+  */
+ export function onIrrelevantElement(e, api, targetComponent) {
+   var eventElComponent = api.getComponentByElement(e.topTarget);
+-  if (!eventElComponent || eventElComponent === targetComponent || IRRELEVANT_EXCLUDES.hasOwnProperty(eventElComponent.mainType)) {
++  if (!eventElComponent || eventElComponent === targetComponent || Object.prototype.hasOwnProperty.call(IRRELEVANT_EXCLUDES, eventElComponent.mainType)) {
+     return false;
+   }
+   // At present the `true` return is conservative. That is, the caller, such as a RoamController,
+diff --git a/lib/component/legend/LegendModel.js b/lib/component/legend/LegendModel.js
+index a6ab5ea..430e15a 100644
+--- a/lib/component/legend/LegendModel.js
++++ b/lib/component/legend/LegendModel.js
+@@ -187,21 +187,21 @@ var LegendModel = /** @class */function (_super) {
+     if (selectedMode === 'single') {
+       var data = this._data;
+       zrUtil.each(data, function (dataItem) {
+-        selected[dataItem.get('name')] = false;
++        setOwnKey(selected, dataItem.get('name'), false);
+       });
+     }
+-    selected[name] = true;
++    setOwnKey(selected, name, true);
+   };
+   LegendModel.prototype.unSelect = function (name) {
+     if (this.get('selectedMode') !== 'single') {
+-      this.option.selected[name] = false;
++      setOwnKey(this.option.selected, name, false);
+     }
+   };
+   LegendModel.prototype.toggleSelected = function (name) {
+     var selected = this.option.selected;
+     // Default is true
+-    if (!selected.hasOwnProperty(name)) {
+-      selected[name] = true;
++    if (!Object.prototype.hasOwnProperty.call(selected, name)) {
++      setOwnKey(selected, name, true);
+     }
+     this[selected[name] ? 'unSelect' : 'select'](name);
+   };
+@@ -209,7 +209,7 @@ var LegendModel = /** @class */function (_super) {
+     var data = this._data;
+     var selected = this.option.selected;
+     zrUtil.each(data, function (dataItem) {
+-      selected[dataItem.get('name', true)] = true;
++      setOwnKey(selected, dataItem.get('name', true), true);
+     });
+   };
+   LegendModel.prototype.inverseSelect = function () {
+@@ -218,15 +218,13 @@ var LegendModel = /** @class */function (_super) {
+     zrUtil.each(data, function (dataItem) {
+       var name = dataItem.get('name', true);
+       // Initially, default value is true
+-      if (!selected.hasOwnProperty(name)) {
+-        selected[name] = true;
+-      }
+-      selected[name] = !selected[name];
++      var isSelected = Object.prototype.hasOwnProperty.call(selected, name) ? selected[name] : true;
++      setOwnKey(selected, name, !isSelected);
+     });
+   };
+   LegendModel.prototype.isSelected = function (name) {
+     var selected = this.option.selected;
+-    return !(selected.hasOwnProperty(name) && !selected[name]) && zrUtil.indexOf(this._availableNames, name) >= 0;
++    return !(Object.prototype.hasOwnProperty.call(selected, name) && !selected[name]) && zrUtil.indexOf(this._availableNames, name) >= 0;
+   };
+   LegendModel.prototype.getOrient = function () {
+     return this.get('orient') === 'vertical' ? {
+@@ -315,4 +313,16 @@ var LegendModel = /** @class */function (_super) {
+   };
+   return LegendModel;
+ }(ComponentModel);
+-export default LegendModel;
+\ No newline at end of file
++export default LegendModel;
++/**
++ * The legend selection is keyed by a series or a data name, which is free text: `__proto__` is
++ * defined as a plain own key instead of being ignored (or replacing the prototype).
++ */
++function setOwnKey(obj, key, value) {
++  Object.defineProperty(obj, key, {
++    value: value,
++    writable: true,
++    enumerable: true,
++    configurable: true
++  });
++}
+\ No newline at end of file
+diff --git a/lib/component/legend/legendAction.js b/lib/component/legend/legendAction.js
+index de6418a..cadd63b 100644
+--- a/lib/component/legend/legendAction.js
++++ b/lib/component/legend/legendAction.js
+@@ -89,12 +89,14 @@ function makeSelectedMap(legendModel, out) {
+       return;
+     }
+     var isItemSelected = legendModel.isSelected(name);
+-    if (hasOwn(selectedMap, name)) {
+-      // Unselected if any legend is unselected
+-      selectedMap[name] = selectedMap[name] && isItemSelected;
+-    } else {
+-      selectedMap[name] = isItemSelected;
+-    }
++    // A series name is free text: `__proto__` is defined as a plain own key.
++    var value = hasOwn(selectedMap, name) ? selectedMap[name] && isItemSelected : isItemSelected;
++    Object.defineProperty(selectedMap, name, {
++      value: value,
++      writable: true,
++      enumerable: true,
++      configurable: true
++    });
+   });
+   return selectedMap;
+ }
+diff --git a/lib/component/marker/markerHelper.js b/lib/component/marker/markerHelper.js
+index b085b46..4d303fd 100644
+--- a/lib/component/marker/markerHelper.js
++++ b/lib/component/marker/markerHelper.js
+@@ -70,12 +70,13 @@ function markerTypeCalculatorWithExtent(markerType, data, axisDim, otherDataDim,
+   return [coordArr, coordArrValue];
+ }
+ // TODO Specified percent
+-var markerTypeCalculator = {
+-  min: curry(markerTypeCalculatorWithExtent, 'min'),
+-  max: curry(markerTypeCalculatorWithExtent, 'max'),
+-  average: curry(markerTypeCalculatorWithExtent, 'average'),
+-  median: curry(markerTypeCalculatorWithExtent, 'median')
+-};
++// Looked up by a mark coordinate, which may be a category (free text): no prototype, so `constructor`
++// is not taken for a calculated type.
++var markerTypeCalculator = Object.create(null);
++markerTypeCalculator.min = curry(markerTypeCalculatorWithExtent, 'min');
++markerTypeCalculator.max = curry(markerTypeCalculatorWithExtent, 'max');
++markerTypeCalculator.average = curry(markerTypeCalculatorWithExtent, 'average');
++markerTypeCalculator.median = curry(markerTypeCalculatorWithExtent, 'median');
+ /**
+  * Transform markPoint data item to format used in List by do the following
+  * 1. Calculate statistic like `max`, `min`, `average`
+diff --git a/lib/component/timeline/preprocessor.js b/lib/component/timeline/preprocessor.js
+index de7863a..9c6987e 100644
+--- a/lib/component/timeline/preprocessor.js
++++ b/lib/component/timeline/preprocessor.js
+@@ -109,5 +109,5 @@ function transferItem(opt) {
+   }
+ }
+ function has(obj, attr) {
+-  return obj.hasOwnProperty(attr);
++  return Object.prototype.hasOwnProperty.call(obj, attr);
+ }
+\ No newline at end of file
+diff --git a/lib/component/visualMap/PiecewiseModel.js b/lib/component/visualMap/PiecewiseModel.js
+index 247027d..6bfebb5 100644
+--- a/lib/component/visualMap/PiecewiseModel.js
++++ b/lib/component/visualMap/PiecewiseModel.js
+@@ -105,7 +105,7 @@ var PiecewiseModel = /** @class */function (_super) {
+     var isCategory = this.isCategory();
+     zrUtil.each(option.pieces, function (piece) {
+       zrUtil.each(visualTypes, function (visualType) {
+-        if (piece.hasOwnProperty(visualType)) {
++        if (Object.prototype.hasOwnProperty.call(piece, visualType)) {
+           visualTypesInPieces[visualType] = 1;
+         }
+       });
+@@ -120,7 +120,7 @@ var PiecewiseModel = /** @class */function (_super) {
+       });
+     }, this);
+     function has(obj, state, visualType) {
+-      return obj && obj[state] && obj[state].hasOwnProperty(visualType);
++      return obj && obj[state] && Object.prototype.hasOwnProperty.call(obj[state], visualType);
+     }
+     _super.prototype.completeVisualOption.apply(this, arguments);
+   };
+@@ -133,7 +133,7 @@ var PiecewiseModel = /** @class */function (_super) {
+     // Consider 'not specified' means true.
+     zrUtil.each(pieceList, function (piece, index) {
+       var key = this.getSelectedMapKey(piece);
+-      if (!selected.hasOwnProperty(key)) {
++      if (!Object.prototype.hasOwnProperty.call(selected, key)) {
+         selected[key] = true;
+       }
+     }, this);
+@@ -381,7 +381,7 @@ var resetMethods = {
+       if (pieceListItem.label != null) {
+         item.text = pieceListItem.label;
+       }
+-      if (pieceListItem.hasOwnProperty('value')) {
++      if (Object.prototype.hasOwnProperty.call(pieceListItem, 'value')) {
+         var value = item.value = pieceListItem.value;
+         item.interval = [value, value];
+         item.close = [1, 1];
+diff --git a/lib/component/visualMap/VisualMapModel.js b/lib/component/visualMap/VisualMapModel.js
+index 46cdf18..ff5e89c 100644
+--- a/lib/component/visualMap/VisualMapModel.js
++++ b/lib/component/visualMap/VisualMapModel.js
+@@ -332,7 +332,7 @@ var VisualMapModel = /** @class */function (_super) {
+             // Compatibable with ec2:
+             // Only inactive color to rgba(0,0,0,0) can not
+             // make label transparent, so use opacity also.
+-            if (visualType === 'color' && !optAbsent.hasOwnProperty('opacity') && !optAbsent.hasOwnProperty('colorAlpha')) {
++            if (visualType === 'color' && !Object.prototype.hasOwnProperty.call(optAbsent, 'opacity') && !Object.prototype.hasOwnProperty.call(optAbsent, 'colorAlpha')) {
+               optAbsent.opacity = [0, 0];
+             }
+           }
+diff --git a/lib/component/visualMap/preprocessor.js b/lib/component/visualMap/preprocessor.js
+index 69080cc..6059c6d 100644
+--- a/lib/component/visualMap/preprocessor.js
++++ b/lib/component/visualMap/preprocessor.js
+@@ -88,5 +88,5 @@ export default function visualMapPreprocessor(option) {
+   });
+ }
+ function has(obj, name) {
+-  return obj && obj.hasOwnProperty && obj.hasOwnProperty(name);
++  return obj && obj.hasOwnProperty && Object.prototype.hasOwnProperty.call(obj, name);
+ }
+\ No newline at end of file
+diff --git a/lib/coord/axisHelper.js b/lib/coord/axisHelper.js
+index 4afce77..16d2b5c 100644
+--- a/lib/coord/axisHelper.js
++++ b/lib/coord/axisHelper.js
+@@ -201,7 +201,8 @@ export function shouldShowAllLabels(axis) {
+ }
+ export function getDataDimensionsOnAxis(data, axisDim) {
+   // Remove duplicated dat dimensions caused by `getStackedDimension`.
+-  var dataDimMap = {};
++  // Keyed by dimension name, which is free text: no prototype, so `__proto__` is a plain key.
++  var dataDimMap = Object.create(null);
+   // Currently `mapDimensionsAll` will contain stack result dimension ('__\0ecstackresult').
+   // PENDING: is it reasonable? Do we need to remove the original dim from "coord dim" since
+   // there has been stacked result dim?
+diff --git a/lib/coord/geo/GeoSVGResource.js b/lib/coord/geo/GeoSVGResource.js
+index 48455e5..f489486 100644
+--- a/lib/coord/geo/GeoSVGResource.js
++++ b/lib/coord/geo/GeoSVGResource.js
+@@ -323,7 +323,7 @@ function createRegions(named) {
+ //     for (let i = 0; i < named.length; i++) {
+ //         let regionGraphic = named[i];
+ //         const name = regionGraphic.name;
+-//         if (nameMap && nameMap.hasOwnProperty(name)) {
++//         if (nameMap && Object.prototype.hasOwnProperty.call(nameMap, name)) {
+ //             regionGraphic = extend({}, regionGraphic);
+ //             regionGraphic.name = name;
+ //         }
+diff --git a/lib/coord/parallel/ParallelModel.js b/lib/coord/parallel/ParallelModel.js
+index 530d643..77e68b5 100644
+--- a/lib/coord/parallel/ParallelModel.js
++++ b/lib/coord/parallel/ParallelModel.js
+@@ -71,7 +71,7 @@ var ParallelModel = /** @class */function (_super) {
+   };
+   ParallelModel.prototype.setAxisExpand = function (opt) {
+     zrUtil.each(['axisExpandable', 'axisExpandCenter', 'axisExpandCount', 'axisExpandWidth', 'axisExpandWindow'], function (name) {
+-      if (opt.hasOwnProperty(name)) {
++      if (Object.prototype.hasOwnProperty.call(opt, name)) {
+         // @ts-ignore FIXME: why "never" inferred in this.option[name]?
+         this.option[name] = opt[name];
+       }
+diff --git a/lib/core/echarts.js b/lib/core/echarts.js
+index e4d4c86..d24496c 100644
+--- a/lib/core/echarts.js
++++ b/lib/core/echarts.js
+@@ -823,7 +823,7 @@ var ECharts = /** @class */function (_super) {
+       }
+     }
+     var data = seriesModel.getData();
+-    var dataIndexInside = parsedFinder.hasOwnProperty('dataIndexInside') ? parsedFinder.dataIndexInside : parsedFinder.hasOwnProperty('dataIndex') ? data.indexOfRawIndex(parsedFinder.dataIndex) : null;
++    var dataIndexInside = Object.prototype.hasOwnProperty.call(parsedFinder, 'dataIndexInside') ? parsedFinder.dataIndexInside : Object.prototype.hasOwnProperty.call(parsedFinder, 'dataIndex') ? data.indexOfRawIndex(parsedFinder.dataIndex) : null;
+     return dataIndexInside != null ? getItemVisualFromData(data, dataIndexInside, visualType) : getVisualFromData(data, visualType);
+   };
+   /**
+diff --git a/lib/data/SeriesData.js b/lib/data/SeriesData.js
+index c92a07b..a01a083 100644
+--- a/lib/data/SeriesData.js
++++ b/lib/data/SeriesData.js
+@@ -123,9 +123,10 @@ var SeriesData = /** @class */function () {
+       dimensions = dimensionsInput;
+     }
+     dimensions = dimensions || ['x', 'y'];
+-    var dimensionInfos = {};
++    // Keyed by dimension name, which is free text: no prototype, so `__proto__` is a plain key.
++    var dimensionInfos = Object.create(null);
+     var dimensionNames = [];
+-    var invertedIndicesMap = {};
++    var invertedIndicesMap = Object.create(null);
+     var needsHasOwn = false;
+     var emptyObj = {};
+     for (var i = 0; i < dimensions.length; i++) {
+@@ -274,7 +275,7 @@ var SeriesData = /** @class */function () {
+   SeriesData.prototype._initGetDimensionInfo = function (needsHasOwn) {
+     var dimensionInfos = this._dimInfos;
+     this._getDimInfo = needsHasOwn ? function (dimName) {
+-      return dimensionInfos.hasOwnProperty(dimName) ? dimensionInfos[dimName] : undefined;
++      return Object.prototype.hasOwnProperty.call(dimensionInfos, dimName) ? dimensionInfos[dimName] : undefined;
+     } : function (dimName) {
+       return dimensionInfos[dimName];
+     };
+@@ -332,7 +333,7 @@ var SeriesData = /** @class */function () {
+     // Reset
+     this._nameList = (nameList || []).slice();
+     this._idList = [];
+-    this._nameRepeatCount = {};
++    this._nameRepeatCount = Object.create(null);
+     this._doInit(0, store.count());
+     // Cache summary info for fast visit. See "dimensionHelper".
+     // Needs to be initialized after store is prepared.
+@@ -444,7 +445,9 @@ var SeriesData = /** @class */function () {
+    * be erased because of the filtering.
+    */
+   SeriesData.prototype.getApproximateExtent = function (dim, filter) {
+-    return this._approximateExtent[dim] || this._store.getDataExtent(this._getStoreDimIndex(dim), filter);
++    // Keyed by dimension name, which is free text: only an own entry counts (`toString` is not one).
++    var approximate = Object.prototype.hasOwnProperty.call(this._approximateExtent, dim) ? this._approximateExtent[dim] : null;
++    return approximate || this._store.getDataExtent(this._getStoreDimIndex(dim), filter);
+   };
+   /**
+    * NOTICE: `_approximateExtent` does not support filter. Callers must ensure the input extent
+@@ -455,7 +458,7 @@ var SeriesData = /** @class */function () {
+    */
+   SeriesData.prototype.setApproximateExtent = function (extent, dim) {
+     dim = this.getDimension(dim);
+-    this._approximateExtent[dim] = extent.slice();
++    Object.defineProperty(this._approximateExtent, dim, { value: extent.slice(), writable: true, enumerable: true, configurable: true });
+   };
+   SeriesData.prototype.getCalculationInfo = function (key) {
+     return this._calculationInfo[key];
+@@ -942,7 +945,7 @@ var SeriesData = /** @class */function () {
+     };
+     transferProperties = function (target, source) {
+       zrUtil.each(TRANSFERABLE_PROPERTIES.concat(source.__wrappedMethods || []), function (propName) {
+-        if (source.hasOwnProperty(propName)) {
++        if (Object.prototype.hasOwnProperty.call(source, propName)) {
+           target[propName] = source[propName];
+         }
+       });
+diff --git a/lib/data/helper/dimensionHelper.js b/lib/data/helper/dimensionHelper.js
+index e4af571..0908fa3 100644
+--- a/lib/data/helper/dimensionHelper.js
++++ b/lib/data/helper/dimensionHelper.js
+@@ -144,7 +144,7 @@ export function summarizeDimensions(data, schema) {
+   return summary;
+ }
+ function getOrCreateEncodeArr(encode, dim) {
+-  if (!encode.hasOwnProperty(dim)) {
++  if (!Object.prototype.hasOwnProperty.call(encode, dim)) {
+     encode[dim] = [];
+   }
+   return encode[dim];
+diff --git a/lib/label/labelStyle.js b/lib/label/labelStyle.js
+index fb9036d..236b871 100644
+--- a/lib/label/labelStyle.js
++++ b/lib/label/labelStyle.js
+@@ -260,7 +260,7 @@ function setTextStyleCommon(textStyle, textStyleModel, opt, isNotNormal, isAttac
+     var richInheritPlainLabelOptionName = 'richInheritPlainLabel';
+     var richInheritPlainLabel = retrieve2(textStyleModel.get(richInheritPlainLabelOptionName), ecModel ? ecModel.get(richInheritPlainLabelOptionName) : undefined);
+     for (var name_1 in richItemNames) {
+-      if (richItemNames.hasOwnProperty(name_1)) {
++      if (Object.prototype.hasOwnProperty.call(richItemNames, name_1)) {
+         // Cascade is supported in rich.
+         var richTextStyle = textStyleModel.getModel(['rich', name_1]);
+         // In rich, never `disableBox`.
+diff --git a/lib/layout/barGrid.js b/lib/layout/barGrid.js
+index c83f262..0943c4f 100644
+--- a/lib/layout/barGrid.js
++++ b/lib/layout/barGrid.js
+@@ -146,7 +146,7 @@ function calcBarWidthAndOffset(seriesInfoOnAxis) {
+   var barCategoryGapOption;
+   var barGapOption;
+   var stackIdList = [];
+-  var stackMap = {};
++  var stackMap = Object.create(null);
+   each(seriesInfoOnAxis.seriesInfo, function (seriesInfo, idx) {
+     if (!idx) {
+       barGapOption = seriesInfo.defaultBarGap || 0;
+@@ -244,7 +244,7 @@ function calcBarWidthAndOffset(seriesInfoOnAxis) {
+   if (lastColumn) {
+     widthSum -= lastColumn.width * barGapPercent;
+   }
+-  var result = {};
++  var result = Object.create(null);
+   var offset = -widthSum / 2;
+   each(stackIdList, function (stackId) {
+     var column = stackMap[stackId];
+diff --git a/lib/model/Global.js b/lib/model/Global.js
+index 94998c5..27c1bcc 100644
+--- a/lib/model/Global.js
++++ b/lib/model/Global.js
+@@ -733,7 +733,7 @@ function queryByIdOrName(attr, idOrName, cmpts) {
+ function filterBySubType(components, condition) {
+   // Using hasOwnProperty for restrict. Consider
+   // subType is undefined in user payload.
+-  return condition.hasOwnProperty('subType') ? filter(components, function (cmpt) {
++  return Object.prototype.hasOwnProperty.call(condition, 'subType') ? filter(components, function (cmpt) {
+     return cmpt && cmpt.subType === condition.subType;
+   }) : components;
+ }
+diff --git a/lib/model/Series.js b/lib/model/Series.js
+index 4ac4d10..4a341b4 100644
+--- a/lib/model/Series.js
++++ b/lib/model/Series.js
+@@ -406,8 +406,8 @@ var SeriesModel = /** @class */function (_super) {
+     for (var i = 0; i < innerDataIndices.length; i++) {
+       var dataIndex = innerDataIndices[i];
+       var nameOrId = getSelectionKey(data, dataIndex);
+-      selectedMap[nameOrId] = false;
+-      this._selectedDataIndicesMap[nameOrId] = -1;
++      setOwnKey(selectedMap, nameOrId, false);
++      setOwnKey(this._selectedDataIndicesMap, nameOrId, -1);
+     }
+   };
+   SeriesModel.prototype.toggleSelect = function (innerDataIndices, dataType) {
+@@ -438,7 +438,8 @@ var SeriesModel = /** @class */function (_super) {
+       return false;
+     }
+     var data = this.getData(dataType);
+-    return (selectedMap === 'all' || selectedMap[getSelectionKey(data, dataIndex)]) && !data.getItemModel(dataIndex).get(['select', 'disabled']);
++    var selectionKey = getSelectionKey(data, dataIndex);
++    return (selectedMap === 'all' || zrUtil.hasOwn(selectedMap, selectionKey) && selectedMap[selectionKey]) && !data.getItemModel(dataIndex).get(['select', 'disabled']);
+   };
+   SeriesModel.prototype.isUniversalTransitionEnabled = function () {
+     if (this[SERIES_UNIVERSAL_TRANSITION_PROP]) {
+@@ -474,14 +475,14 @@ var SeriesModel = /** @class */function (_super) {
+         var dataIndex = innerDataIndices[i];
+         // TODO different types of data share same object.
+         var nameOrId = getSelectionKey(data, dataIndex);
+-        selectedMap[nameOrId] = true;
+-        this._selectedDataIndicesMap[nameOrId] = data.getRawIndex(dataIndex);
++        setOwnKey(selectedMap, nameOrId, true);
++        setOwnKey(this._selectedDataIndicesMap, nameOrId, data.getRawIndex(dataIndex));
+       }
+     } else if (selectedMode === 'single' || selectedMode === true) {
+       var lastDataIndex = innerDataIndices[len - 1];
+       var nameOrId = getSelectionKey(data, lastDataIndex);
+-      option.selectedMap = (_a = {}, _a[nameOrId] = true, _a);
+-      this._selectedDataIndicesMap = (_b = {}, _b[nameOrId] = data.getRawIndex(lastDataIndex), _b);
++      option.selectedMap = setOwnKey({}, nameOrId, true);
++      this._selectedDataIndicesMap = setOwnKey({}, nameOrId, data.getRawIndex(lastDataIndex));
+     }
+   };
+   SeriesModel.prototype._initSelectedMapFromData = function (data) {
+@@ -593,4 +594,17 @@ function getCurrentTask(seriesModel) {
+     return task;
+   }
+ }
+-export default SeriesModel;
+\ No newline at end of file
++export default SeriesModel;
++/**
++ * A selection is keyed by a data name, which is free text: `__proto__` is defined as a plain own
++ * key instead of replacing the prototype.
++ */
++function setOwnKey(obj, key, value) {
++  Object.defineProperty(obj, key, {
++    value: value,
++    writable: true,
++    enumerable: true,
++    configurable: true
++  });
++  return obj;
++}
+diff --git a/lib/model/mixin/palette.js b/lib/model/mixin/palette.js
+index c96962c..631c7d8 100644
+--- a/lib/model/mixin/palette.js
++++ b/lib/model/mixin/palette.js
+@@ -80,10 +80,11 @@ function getFromPalette(that, inner, defaultPalette, layeredPalette, name, scope
+   scope = scope || that;
+   var scopeFields = inner(scope);
+   var paletteIdx = scopeFields.paletteIdx || 0;
+-  var paletteNameMap = scopeFields.paletteNameMap = scopeFields.paletteNameMap || {};
+-  // Use `hasOwnProperty` to avoid conflict with Object.prototype.
+-  if (paletteNameMap.hasOwnProperty(name)) {
+-    return paletteNameMap[name];
++  // A Map, not a plain object: a name is free text and may be any key of Object.prototype.
++  var paletteNameMap = scopeFields.paletteNameMap = scopeFields.paletteNameMap || new Map();
++  var nameKey = name + '';
++  if (paletteNameMap.has(nameKey)) {
++    return paletteNameMap.get(nameKey);
+   }
+   var palette = requestNum == null || !layeredPalette ? defaultPalette : getNearestPalette(layeredPalette, requestNum);
+   // In case can't find in layered color palette.
+@@ -93,13 +94,13 @@ function getFromPalette(that, inner, defaultPalette, layeredPalette, name, scope
+   }
+   var pickedPaletteItem = palette[paletteIdx];
+   if (name) {
+-    paletteNameMap[name] = pickedPaletteItem;
++    paletteNameMap.set(nameKey, pickedPaletteItem);
+   }
+   scopeFields.paletteIdx = (paletteIdx + 1) % palette.length;
+   return pickedPaletteItem;
+ }
+ function clearPalette(that, inner) {
+   inner(that).paletteIdx = 0;
+-  inner(that).paletteNameMap = {};
++  inner(that).paletteNameMap = new Map();
+ }
+ export { PaletteMixin };
+\ No newline at end of file
+diff --git a/lib/preprocessor/helper/compatStyle.js b/lib/preprocessor/helper/compatStyle.js
+index eafc7a3..64cda19 100644
+--- a/lib/preprocessor/helper/compatStyle.js
++++ b/lib/preprocessor/helper/compatStyle.js
+@@ -138,7 +138,7 @@ function compatTextStyle(opt, propName) {
+     }
+     for (var i = 0, len = modelUtil.TEXT_STYLE_OPTIONS.length; i < len; i++) {
+       var textPropName = modelUtil.TEXT_STYLE_OPTIONS[i];
+-      if (textStyle.hasOwnProperty(textPropName)) {
++      if (Object.prototype.hasOwnProperty.call(textStyle, textPropName)) {
+         labelOptSingle[textPropName] = textStyle[textPropName];
+       }
+     }
+diff --git a/lib/util/ECEventProcessor.js b/lib/util/ECEventProcessor.js
+index 0bf7321..0d2de58 100644
+--- a/lib/util/ECEventProcessor.js
++++ b/lib/util/ECEventProcessor.js
+@@ -98,7 +98,7 @@ var ECEventProcessor = /** @class */function () {
+             }
+           }
+         }
+-        if (dataKeys_1.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(dataKeys_1, key)) {
+           dataQuery[key] = val;
+           reserved = true;
+         }
+diff --git a/lib/util/graphic.js b/lib/util/graphic.js
+index eb542aa..4ffea46 100644
+--- a/lib/util/graphic.js
++++ b/lib/util/graphic.js
+@@ -140,7 +140,7 @@ export function registerShape(name, ShapeClass) {
+  * @return The shape class. If not found, return nothing.
+  */
+ export function getShapeClass(name) {
+-  if (_customShapeMap.hasOwnProperty(name)) {
++  if (Object.prototype.hasOwnProperty.call(_customShapeMap, name)) {
+     return _customShapeMap[name];
+   }
+ }
+diff --git a/lib/util/model.js b/lib/util/model.js
+index a924186..8a3bde1 100644
+--- a/lib/util/model.js
++++ b/lib/util/model.js
+@@ -84,7 +84,7 @@ export function defaultEmphasis(opt, key, subOpts) {
+     // Default emphasis option from normal
+     for (var i = 0, len = subOpts.length; i < len; i++) {
+       var subOptName = subOpts[i];
+-      if (!opt.emphasis[key].hasOwnProperty(subOptName) && opt[key].hasOwnProperty(subOptName)) {
++      if (!Object.prototype.hasOwnProperty.call(opt.emphasis[key], subOptName) && Object.prototype.hasOwnProperty.call(opt[key], subOptName)) {
+         opt.emphasis[key][subOptName] = opt[key][subOptName];
+       }
+     }
+@@ -456,7 +456,7 @@ export function compressBatches(batchA, batchB) {
+   function mapToArray(map, isData) {
+     var result = [];
+     for (var i in map) {
+-      if (map.hasOwnProperty(i) && map[i] != null) {
++      if (Object.prototype.hasOwnProperty.call(map, i) && map[i] != null) {
+         if (isData) {
+           result.push(+i);
+         } else {
+diff --git a/lib/util/vendor.js b/lib/util/vendor.js
+index 8d61abf..1a698c3 100644
+--- a/lib/util/vendor.js
++++ b/lib/util/vendor.js
+@@ -67,7 +67,7 @@ export function tryEnsureTypedArray(tyArr,
+ // Do not consider `capacity` as the data length.
+ capacity) {
+   if (process.env.NODE_ENV !== 'production') {
+-    assert(capacity != null && isFinite(capacity) && capacity >= 0 && tyArr.hasOwnProperty('ctor'));
++    assert(capacity != null && isFinite(capacity) && capacity >= 0 && Object.prototype.hasOwnProperty.call(tyArr, 'ctor'));
+   }
+   var existingArr = tyArr.arr;
+   var ctor = tyArr.ctor;
+diff --git a/lib/visual/VisualMapping.js b/lib/visual/VisualMapping.js
+index 8706d00..f5a1038 100644
+--- a/lib/visual/VisualMapping.js
++++ b/lib/visual/VisualMapping.js
+@@ -100,7 +100,7 @@ var VisualMapping = /** @class */function () {
+    * @public
+    */
+   VisualMapping.isValidType = function (visualType) {
+-    return VisualMapping.visualHandlers.hasOwnProperty(visualType);
++    return Object.prototype.hasOwnProperty.call(VisualMapping.visualHandlers, visualType);
+   };
+   /**
+    * Convenient method.
+@@ -129,7 +129,7 @@ var VisualMapping = /** @class */function () {
+     var ret = {};
+     var hasVisual;
+     obj && each(VisualMapping.visualHandlers, function (h, visualType) {
+-      if (obj.hasOwnProperty(visualType)) {
++      if (Object.prototype.hasOwnProperty.call(obj, visualType)) {
+         ret[visualType] = obj[visualType];
+         hasVisual = true;
+       }
+@@ -375,7 +375,7 @@ function normalizeVisualRange(thisOption, isCategory) {
+     color: 1,
+     symbol: 1
+   };
+-  if (!isCategory && visualArr.length === 1 && !doNotNeedPair.hasOwnProperty(thisOption.type)) {
++  if (!isCategory && visualArr.length === 1 && !Object.prototype.hasOwnProperty.call(doNotNeedPair, thisOption.type)) {
+     // Do not care visualArr.length === 0, which is illegal.
+     visualArr[1] = visualArr[0];
+   }
+diff --git a/lib/visual/tokens.js b/lib/visual/tokens.js
+index 0611e7a..b6eaeb4 100644
+--- a/lib/visual/tokens.js
++++ b/lib/visual/tokens.js
+@@ -117,7 +117,7 @@ extend(color, {
+   axisMinorSplitLine: color.neutral05
+ });
+ for (var key in color) {
+-  if (color.hasOwnProperty(key)) {
++  if (Object.prototype.hasOwnProperty.call(color, key)) {
+     var hex = color[key];
+     if (key === 'theme') {
+       // Don't modify theme colors.
+diff --git a/lib/visual/visualSolution.js b/lib/visual/visualSolution.js
+index 0a27a45..daff543 100644
+--- a/lib/visual/visualSolution.js
++++ b/lib/visual/visualSolution.js
+@@ -51,7 +51,7 @@ var each = zrUtil.each;
+ function hasKeys(obj) {
+   if (obj) {
+     for (var name_1 in obj) {
+-      if (obj.hasOwnProperty(name_1)) {
++      if (Object.prototype.hasOwnProperty.call(obj, name_1)) {
+         return true;
+       }
+     }
+@@ -97,12 +97,12 @@ export function replaceVisualOption(thisOption, newOption, keys) {
+   // will be reset. Otherwise, all keys remain.
+   var has;
+   zrUtil.each(keys, function (key) {
+-    if (newOption.hasOwnProperty(key) && hasKeys(newOption[key])) {
++    if (Object.prototype.hasOwnProperty.call(newOption, key) && hasKeys(newOption[key])) {
+       has = true;
+     }
+   });
+   has && zrUtil.each(keys, function (key) {
+-    if (newOption.hasOwnProperty(key) && hasKeys(newOption[key])) {
++    if (Object.prototype.hasOwnProperty.call(newOption, key) && hasKeys(newOption[key])) {
+       thisOption[key] = zrUtil.clone(newOption[key]);
+     } else {
+       delete thisOption[key];
+diff --git a/ssr/client/lib/index.js b/ssr/client/lib/index.js
+index 79ebb8c..987db67 100644
+--- a/ssr/client/lib/index.js
++++ b/ssr/client/lib/index.js
+@@ -37,7 +37,7 @@ export function hydrate(dom, options) {
+   }
+   var listeners = options.on || {};
+   var _loop_1 = function (rawEvtName) {
+-    if (!listeners.hasOwnProperty(rawEvtName)) {
++    if (!Object.prototype.hasOwnProperty.call(listeners, rawEvtName)) {
+       return "continue";
+     }
+     var eventName = rawEvtName;

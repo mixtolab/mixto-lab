@@ -1,0 +1,441 @@
+"use client";
+
+import { DATASET_COLUMN_LABEL_MAX_LENGTH, DATASET_COLUMN_MAX_DECIMALS } from "@mixto/core";
+import {
+  DATA_MODEL_UNIT_MAX_LENGTH,
+  type DataModel,
+  type DataModelMeasure,
+  isFormulaMeasure,
+} from "@mixto/core/data-model";
+import { printFormula } from "@mixto/core/formula";
+import { Button, Dialog, Select, TextArea, TextField } from "@mixto/ui";
+import { Sigma } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import {
+  askedNames,
+  isDateColumn,
+  isNumberColumn,
+  nameFor,
+  removeMeasure,
+  usesOfMeasure,
+} from "@/lib/model-editor/document";
+import {
+  AGGREGATIONS,
+  type Aggregation,
+  buildMeasure,
+  columnKey,
+  emptyMeasureForm,
+  type FormatKind,
+  formulaTakesCurrency,
+  type MeasureForm,
+  type MoneyFrom,
+  measureForm,
+  needsOverTime,
+  OVER_TIME,
+  type OverTime,
+  openedMeasureForm,
+  withColumnMoney,
+} from "@/lib/model-editor/measure-form";
+import {
+  columnName,
+  columnTitle,
+  datasetOf,
+  Empty,
+  ListTable,
+  Part,
+  type PartProps,
+  titleOf,
+  titlesOf,
+} from "./shared";
+
+/** «Métricas»: los números con nombre que todos calculan igual. */
+export function MeasuresPanel({
+  model,
+  datasets,
+  onChange,
+  currency,
+}: PartProps & { currency: string | undefined }) {
+  const t = useTranslations("models.measures");
+  const [editing, setEditing] = useState<{ name: string | null; form: MeasureForm } | null>(null);
+  const tables = Object.keys(model.tables);
+
+  const summary = (measure: DataModelMeasure): string => {
+    if (isFormulaMeasure(measure)) return printFormula(measure.value.formula);
+    const table = titleOf(measure.table, model.tables[measure.table]);
+    if (measure.value.agg === "count_rows") return t("summaryRows", { table });
+    const owner = "columnTable" in measure.value ? measure.value.columnTable : undefined;
+    return t("summaryOf", {
+      operation: t(measure.value.agg),
+      table,
+      column: columnTitle(datasetOf(datasets, model, owner ?? measure.table), measure.value.column),
+    });
+  };
+
+  /** Cómo se ve la cifra, con su moneda si la métrica la fija. */
+  const shownAs = (measure: DataModelMeasure): string => {
+    const format = measure.format;
+    if (format === undefined) return t("auto");
+    // Una fórmula lleva su moneda en el valor; un resumen, en el formato.
+    const money = isFormulaMeasure(measure)
+      ? measure.value.currency
+      : "currency" in format
+        ? format.currency
+        : undefined;
+    // Una fórmula guarda la moneda de sus montos aunque se muestre como otra cosa.
+    return format.kind === "currency" && money?.kind === "fixed"
+      ? `${t(format.kind)} · ${money.currency}`
+      : t(format.kind);
+  };
+
+  return (
+    <>
+      <Part
+        title={t("title")}
+        intro={t("intro")}
+        actions={
+          <Button
+            disabled={tables.length === 0}
+            onClick={() => setEditing({ name: null, form: emptyMeasureForm(model, currency) })}
+          >
+            {t("add")}
+          </Button>
+        }
+      >
+        {Object.keys(model.measures).length === 0 ? (
+          <Empty>{tables.length === 0 ? t("needTables") : t("empty")}</Empty>
+        ) : (
+          <ListTable
+            label={t("title")}
+            icon={Sigma}
+            columns={[t("label"), t("how"), t("format")]}
+            blockedKey="measures"
+            rows={Object.entries(model.measures).map(([name, measure]) => ({
+              key: name,
+              name: titleOf(name, measure),
+              note: measure.description,
+              cells: [summary(measure), shownAs(measure)],
+              blockedBy: titlesOf(model, usesOfMeasure(model, name)),
+              onRemove: () => onChange(removeMeasure(model, name)),
+              actions: (
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    setEditing({ name, form: measureForm(model, name, measure, currency) })
+                  }
+                >
+                  {t("edit")}
+                </Button>
+              ),
+            }))}
+          />
+        )}
+      </Part>
+
+      {editing ? (
+        <MeasureDialog
+          name={editing.name}
+          initial={editing.form}
+          model={model}
+          datasets={datasets}
+          currency={currency}
+          onClose={() => setEditing(null)}
+          onSave={(name, measure) => {
+            onChange({ ...model, measures: { ...model.measures, [name]: measure } });
+            setEditing(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function MeasureDialog({
+  name,
+  initial,
+  model,
+  datasets,
+  currency,
+  onClose,
+  onSave,
+}: {
+  name: string | null;
+  initial: MeasureForm;
+  model: DataModel;
+  datasets: PartProps["datasets"];
+  currency: string | undefined;
+  onClose: () => void;
+  onSave: (name: string, measure: DataModelMeasure) => void;
+}) {
+  const t = useTranslations("models.measures");
+  const columnOf = (of: MeasureForm) =>
+    datasetOf(datasets, model, of.table)?.columns.find((one) => one.name === of.column);
+  const [form, setForm] = useState(() => openedMeasureForm(initial, columnOf(initial)));
+  const [badAt, setBadAt] = useState<number | null>(null);
+  const before = name === null ? undefined : model.measures[name];
+  const set = (part: Partial<MeasureForm>) => {
+    const chosen = "moneyFrom" in part || "moneyCode" in part || "moneyColumn" in part;
+    const next = { ...form, ...part, ...(chosen ? { moneyByHand: true } : {}) };
+    setForm(withColumnMoney(next, columnOf(next), currency));
+    setBadAt(null);
+  };
+
+  const tables = Object.entries(model.tables);
+  const columns = datasetOf(datasets, model, form.table)?.columns ?? [];
+  const usable =
+    form.agg === "sum" || form.agg === "avg" ? columns.filter(isNumberColumn) : columns;
+  // Una columna de otra tabla (ya guardada) no está en la lista de la tabla: se muestra igual.
+  const elsewhere = form.column !== "" && !usable.some((one) => one.name === form.column);
+  const savedName = name ?? nameFor(form.label, askedNames(model));
+  // Un resumen de una columna lo dice su tabla; una fórmula, lo que lee.
+  const overSnapshots =
+    form.mode === "simple"
+      ? model.tables[form.table]?.kind === "snapshot"
+      : usesSnapshot(model, savedName, form, before);
+
+  const readColumn = (table: string, column: string) =>
+    datasetOf(datasets, model, table)?.columns.find((one) => one.name === column);
+
+  const build = buildMeasure(form, before, overSnapshots, readColumn);
+
+  const save = () => {
+    if (!build.ok) {
+      if (build.reason === "formula") setBadAt(build.at);
+      return;
+    }
+    onSave(savedName, build.measure);
+  };
+
+  /** Lo que se puede meter en una fórmula, escrito como ella lo nombra. */
+  const references = [
+    ...Object.entries(model.measures)
+      .filter(([other]) => other !== name)
+      .map(([other, measure]) => ({ value: `[${other}]`, label: titleOf(other, measure) })),
+    ...tables.map(([table, piece]) => ({
+      value: `COUNTROWS([${table}])`,
+      label: t("countRowsOf", { table: titleOf(table, piece) }),
+    })),
+    ...tables.flatMap(([table, piece]) =>
+      (datasetOf(datasets, model, table)?.columns ?? []).map((column) => ({
+        value: `[${table}].[${column.name.replaceAll("]", "]]")}]`,
+        label: `${titleOf(table, piece)} · ${columnName(column)}`,
+      })),
+    ),
+  ];
+
+  const moneyColumns = tables.flatMap(([table, piece]) =>
+    (datasetOf(datasets, model, table)?.columns ?? [])
+      .filter((column) => column.type === "text" && !isDateColumn(column))
+      .map((column) => ({
+        value: columnKey(table, column.name),
+        label: `${titleOf(table, piece)} · ${columnName(column)}`,
+      })),
+  );
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={name === null ? t("newTitle") : t("editTitle")}
+      closeLabel={t("close")}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("cancel")}
+          </Button>
+          <Button onClick={save} disabled={!build.ok && build.reason === "incomplete"}>
+            {t("save")}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 overflow-y-auto">
+        <TextField
+          label={t("label")}
+          value={form.label}
+          maxLength={DATASET_COLUMN_LABEL_MAX_LENGTH}
+          onChange={(e) => set({ label: e.target.value })}
+        />
+        <TextArea
+          label={t("description")}
+          rows={2}
+          value={form.description}
+          maxLength={1000}
+          onChange={(e) => set({ description: e.target.value })}
+        />
+        <Select
+          label={t("how")}
+          value={form.mode}
+          onChange={(e) => set({ mode: e.target.value === "formula" ? "formula" : "simple" })}
+        >
+          <option value="simple">{t("simple")}</option>
+          <option value="formula">{t("formula")}</option>
+        </Select>
+
+        {form.mode === "simple" ? (
+          <>
+            <Select
+              label={t("table")}
+              value={form.table}
+              onChange={(e) => set({ table: e.target.value, column: "" })}
+            >
+              {tables.map(([table, piece]) => (
+                <option key={table} value={table}>
+                  {titleOf(table, piece)}
+                </option>
+              ))}
+            </Select>
+            <Select
+              label={t("operation")}
+              value={form.agg}
+              onChange={(e) => set({ agg: e.target.value as Aggregation })}
+            >
+              {AGGREGATIONS.map((agg) => (
+                <option key={agg} value={agg}>
+                  {t(agg)}
+                </option>
+              ))}
+            </Select>
+            {form.agg === "count_rows" ? null : (
+              <Select
+                label={t("column")}
+                value={form.column}
+                onChange={(e) => set({ column: e.target.value })}
+              >
+                <option value="" />
+                {usable.map((column) => (
+                  <option key={column.name} value={column.name}>
+                    {columnName(column)}
+                  </option>
+                ))}
+                {elsewhere ? <option value={form.column}>{form.column}</option> : null}
+              </Select>
+            )}
+          </>
+        ) : (
+          <>
+            <TextArea
+              label={t("formulaLabel")}
+              hint={t("formulaHint")}
+              error={badAt === null ? undefined : t("formulaBad", { at: badAt })}
+              rows={3}
+              value={form.formula}
+              spellCheck={false}
+              onChange={(e) => set({ formula: e.target.value })}
+            />
+            <Select
+              label={t("insert")}
+              value=""
+              onChange={(e) => set({ formula: `${form.formula}${e.target.value}` })}
+            >
+              <option value="">{t("insertChoose")}</option>
+              {references.map((one) => (
+                <option key={one.value} value={one.value}>
+                  {one.label}
+                </option>
+              ))}
+            </Select>
+          </>
+        )}
+
+        {overSnapshots ? (
+          <Select
+            label={t("overTime")}
+            hint={t("overTimeHint")}
+            value={form.overTime}
+            onChange={(e) => set({ overTime: e.target.value as OverTime })}
+          >
+            {OVER_TIME.map((one) => (
+              <option key={one} value={one}>
+                {t(one)}
+              </option>
+            ))}
+          </Select>
+        ) : null}
+
+        <Select
+          label={t("format")}
+          value={form.format}
+          onChange={(e) => set({ format: e.target.value as FormatKind })}
+        >
+          <option value="auto">{t("auto")}</option>
+          <option value="number">{t("number")}</option>
+          <option value="percent">{t("percent")}</option>
+          <option value="currency">{t("currency")}</option>
+        </Select>
+        {form.format === "auto" ? null : (
+          <Select
+            label={t("decimals")}
+            value={form.decimals}
+            onChange={(e) => set({ decimals: e.target.value })}
+          >
+            <option value="">{t("decimalsAuto")}</option>
+            {Array.from({ length: DATASET_COLUMN_MAX_DECIMALS + 1 }, (_, at) => String(at)).map(
+              (one) => (
+                <option key={one} value={one}>
+                  {one}
+                </option>
+              ),
+            )}
+          </Select>
+        )}
+        {form.format === "number" ? (
+          <TextField
+            label={t("unit")}
+            value={form.unit}
+            maxLength={DATA_MODEL_UNIT_MAX_LENGTH}
+            onChange={(e) => set({ unit: e.target.value })}
+          />
+        ) : null}
+        {form.format === "currency" &&
+        (form.mode === "simple" || formulaTakesCurrency(form.formula, readColumn)) ? (
+          <>
+            <Select
+              label={t("moneyFrom")}
+              value={form.moneyFrom}
+              onChange={(e) => set({ moneyFrom: e.target.value as MoneyFrom })}
+            >
+              <option value="workspace">{t("moneyWorkspace")}</option>
+              <option value="fixed">{t("moneyFixed")}</option>
+              <option value="column">{t("moneyColumn")}</option>
+            </Select>
+            {form.moneyFrom === "fixed" ? (
+              <TextField
+                label={t("moneyCode")}
+                value={form.moneyCode}
+                maxLength={3}
+                onChange={(e) => set({ moneyCode: e.target.value.toUpperCase() })}
+              />
+            ) : null}
+            {form.moneyFrom === "column" ? (
+              <Select
+                label={t("column")}
+                value={form.moneyColumn}
+                onChange={(e) => set({ moneyColumn: e.target.value })}
+              >
+                <option value="" />
+                {moneyColumns.map((one) => (
+                  <option key={one.value} value={one.value}>
+                    {one.label}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
+function usesSnapshot(
+  model: DataModel,
+  name: string,
+  form: MeasureForm,
+  before: DataModelMeasure | undefined,
+): boolean {
+  const bare = buildMeasure(form, before, false);
+  return bare.ok && needsOverTime(model, name, bare.measure);
+}

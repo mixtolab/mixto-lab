@@ -1,0 +1,178 @@
+/**
+ * Cada evento del registro de seguridad nace en un solo punto, y ningún 403 ni pantalla de "sin
+ * permiso" se escapa de él (SR-07, ADR 0122). Estas pruebas leen el código de la app: si alguien
+ * suma una ruta, una acción o una pantalla que muestre un permiso negado sin pasar por
+ * `registerDenied` / `Forbidden`, o escribe a mano una línea de seguridad, fallan.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { SECURITY_LOG_LIMITS } from "./policy";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const src = join(here, "..", "..");
+
+function walk(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return walk(path);
+    return /\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+  });
+}
+
+const files = walk(src).map((path) => ({
+  path,
+  name: relative(src, path),
+  text: readFileSync(path, "utf8"),
+}));
+const only = (pattern: RegExp) => files.filter((file) => pattern.test(file.text));
+
+describe("cada evento nace en un solo punto", () => {
+  it("los nombres de los eventos de seguridad solo se escriben en security-log.ts y en su política", () => {
+    for (const event of Object.keys(SECURITY_LOG_LIMITS)) {
+      const where = only(new RegExp(`["'\`]${event.replace(".", "\\.")}["'\`]`)).map(
+        (file) => file.name,
+      );
+      expect(where.sort(), event).toEqual(
+        ["server/auth/policy.ts", "server/auth/security-log.ts"].sort(),
+      );
+    }
+  });
+});
+
+describe("ninguna acción del servidor traga un 403 sin anotarlo", () => {
+  /**
+   * Cada archivo "use server" de la app. Los que pueden recibir un `403` de lo que llaman anotan
+   * con `registerActionDenied`. Los demás dicen por qué no: no llaman a nada que lance `forbidden`.
+   * Un archivo nuevo no está en ninguna lista y la prueba falla hasta que se decida.
+   */
+  const REGISTERING = [
+    "app/(public)/invite/[token]/actions.ts",
+    "app/w/[slug]/settings/actions.ts",
+  ];
+  const WITHOUT_PERMISSION_CHECKS: Record<string, string> = {
+    "app/actions/preferences.ts":
+      "guarda las preferencias de quien tiene sesión; no decide permisos",
+    "app/(public)/setup/actions.ts":
+      "primer arranque: sin sesión ni permisos; su rechazo es un 404",
+    "app/(public)/forgot-password/actions.ts": "pide un enlace sin sesión; no decide permisos",
+    "app/(public)/reset-password/[token]/actions.ts":
+      "usa un enlace de un solo uso; no decide permisos",
+    "app/account/actions.ts":
+      "actúa solo sobre la cuenta de quien tiene sesión; no decide permisos",
+    "server/auth/actions.ts": "entrar y confirmar un enlace; sus rechazos son fallos de entrada",
+  };
+
+  const actions = files.filter((file) => /^\s*["']use server["']/.test(file.text));
+
+  it("cada archivo de acciones está en una de las dos listas", () => {
+    expect(actions.map((file) => file.name).sort()).toEqual(
+      [...REGISTERING, ...Object.keys(WITHOUT_PERMISSION_CHECKS)].sort(),
+    );
+  });
+
+  it("los que reciben un 403 llaman a registerActionDenied", () => {
+    for (const name of REGISTERING) {
+      expect(actions.find((file) => file.name === name)?.text, name).toMatch(
+        /registerActionDenied\(/,
+      );
+    }
+  });
+
+  it("en esos archivos, ningún catch devuelve un resultado sin anotar el 403 antes", () => {
+    for (const name of REGISTERING) {
+      const text = actions.find((file) => file.name === name)?.text ?? "";
+      const blocks = text.split("catch (error) {").slice(1);
+      expect(blocks.length, name).toBeGreaterThan(0);
+      for (const block of blocks) {
+        expect(block.slice(0, 400), name).toMatch(/errorKey\(|registerActionDenied\(|noteDenied\(/);
+      }
+    }
+    const settings = actions.find((file) => file.name === REGISTERING[1])?.text ?? "";
+    expect(settings).toMatch(/async function errorKey\([^)]*\)[^{]*\{\s*await noteDenied\(/);
+  });
+
+  it("los demás no llaman a nada que decida permisos ni lancen forbidden", () => {
+    for (const name of Object.keys(WITHOUT_PERMISSION_CHECKS)) {
+      const text = actions.find((file) => file.name === name)?.text ?? "";
+      expect(text, name).not.toMatch(
+        /assertCan|assertAllowed|getWorkspaceContext|createInvitation|acceptInvitation|setMemberRole|removeMember|"forbidden"/,
+      );
+    }
+  });
+});
+
+describe("ningún 403 se escapa", () => {
+  it("quien convierte un `forbidden` en respuesta o en aviso pasa por registerDenied", () => {
+    // Quien compara un código con "forbidden" lo está tratando: lo anota o es el punto mismo.
+    const treating = only(/(?:===|!==|==|case)\s*"forbidden"/).filter(
+      (file) => !file.name.startsWith("components/") && !file.name.startsWith("lib/"),
+    );
+    expect(treating.length).toBeGreaterThan(0);
+    for (const file of treating) {
+      expect(file.text, file.name).toMatch(/registerActionDenied|registerDenied/);
+    }
+  });
+
+  it("toda ruta de la API de un espacio corre dentro de handleApi, que anota el 403", () => {
+    const routes = files.filter(
+      (file) => file.name.startsWith("app/api/w/") && file.name.endsWith("route.ts"),
+    );
+    expect(routes.length).toBeGreaterThan(20);
+    for (const route of routes) expect(route.text, route.name).toMatch(/handleApi\(/);
+    const api = files.find((file) => file.name === "server/api.ts");
+    expect(api?.text).toMatch(/getSecurityLog\(\)\.registerDenied\(/);
+  });
+
+  it("las rutas que no usan handleApi no devuelven un 403 por su cuenta", () => {
+    const outside = files.filter(
+      (file) =>
+        file.name.startsWith("app/api/") &&
+        file.name.endsWith("route.ts") &&
+        !file.name.startsWith("app/api/w/"),
+    );
+    expect(outside.map((file) => file.name).sort()).toEqual([
+      "app/api/auth/oidc/callback/route.ts",
+      "app/api/auth/oidc/start/route.ts",
+      "app/api/auth/sign-out/route.ts",
+      "app/api/health/route.ts",
+      "app/api/internal/tick/route.ts",
+      // La puerta de los agentes. Su único 403 es el de otro sitio, que ya anota el paso previo;
+      // un permiso negado a una herramienta lo anota `server/agent-door/door.ts`.
+      "app/api/mcp/route.ts",
+    ]);
+    for (const route of outside) {
+      expect(route.text, route.name).not.toMatch(/forbidden|status:\s*403|errorResponse/);
+    }
+  });
+
+  it("errorResponse solo se llama desde api.ts, junto a handleApi", () => {
+    const callers = only(/\berrorResponse\(/).map((file) => file.name);
+    expect(callers).toEqual(["server/api.ts"]);
+  });
+
+  it("el único lugar donde se dibuja 'sin permiso' es Forbidden, y anota antes de dibujar", () => {
+    const keys = only(/forbiddenTitle|forbiddenBody|states\.forbidden/).map((file) => file.name);
+    expect(keys).toEqual(["components/forbidden.tsx"]);
+    const forbidden = files.find((file) => file.name === "components/forbidden.tsx");
+    expect(forbidden?.text).toMatch(/await registerPageDenied\([\s\S]*getTranslations/);
+  });
+
+  it("cada página que muestra Forbidden dice quién pide y qué permiso le faltó", () => {
+    const uses = files.flatMap((file) =>
+      [...file.text.matchAll(/<Forbidden\b[^>]*\/>/g)].map((match) => ({
+        name: file.name,
+        tag: match[0],
+      })),
+    );
+    expect(uses.length).toBeGreaterThanOrEqual(11);
+    for (const use of uses) {
+      expect(use.tag, use.name).toMatch(/\bctx=\{ctx\}/);
+      expect(use.tag, use.name).toMatch(/\bpermission="[a-z]+\.[a-z]+"/);
+    }
+    // Y no hay otra forma de importarlo y dibujarlo sin esas propiedades.
+    const bare = only(/<Forbidden\s*\/>/).map((file) => file.name);
+    expect(bare).toEqual([]);
+  });
+});

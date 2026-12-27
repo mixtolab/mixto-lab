@@ -1,0 +1,5068 @@
+/**
+ * El motor de un modelo de datos (F5a tarea 2, ADR 0237) contra un Postgres de verdad, con los
+ * datos de referencia (inventados). Cada cifra del motor se compara con la misma cuenta hecha
+ * aquí, a mano, sobre las filas en memoria: este archivo no usa nada del compilador para saber
+ * qué tiene que dar.
+ */
+import { createPostgresConnector, POSTGRES_MANIFEST } from "@mixto/connector-postgres";
+import { createReaderAccount, type ReaderAccount } from "@mixto/connector-postgres/testing";
+import type { ConnectorSession, SqlDialect } from "@mixto/connectors";
+import { createTestContext } from "@mixto/connectors/testing";
+import type { AccessSubject, DataAccessPolicy, DatasetColumn } from "@mixto/core";
+import {
+  type DataModel,
+  type DataModelAnswer,
+  serializeDataModel,
+  validateDataModel,
+} from "@mixto/core/data-model";
+import { parseFormula } from "@mixto/core/formula";
+import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
+import { compileQuery, executeQuery, parseTemplate, resolveParameters } from "@mixto/query";
+import {
+  answerModelQuestion,
+  type ModelDataset,
+  type ModelEngineInput,
+  type ModelStatement,
+} from "@mixto/query/model";
+import { loadIntoPostgres, TABLES, type TableName } from "@mixto/reference-data";
+import { type Run, runInMemory, SHORT_CONFIG } from "@mixto/reference-data/testing";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const MODEL_ID = "11111111-1111-4111-8111-111111111111";
+const LOCALE = "es";
+
+let t: TestDatabase;
+let session: ConnectorSession;
+/** La cuenta con que consulta el conector: la que administra el servidor no sirve (ADR 0234). */
+let reader: ReaderAccount;
+let data: Run;
+/** Las sentencias que corrió la última pregunta. */
+let statements: ModelStatement[] = [];
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  reader = await createReaderAccount(t.url);
+  data = await runInMemory(SHORT_CONFIG);
+  await loadIntoPostgres(SHORT_CONFIG, { connectionString: t.url, schema: "ref" });
+  const url = new URL(t.url);
+  const connector = createPostgresConnector();
+  session = await connector.open(
+    {
+      host: "base",
+      port: Number(url.port || 5432),
+      database: url.pathname.slice(1),
+      user: reader.user,
+      password: reader.password,
+      sslMode: "disable",
+    },
+    createTestContext({
+      hosts: { base: url.hostname === "localhost" ? "127.0.0.1" : url.hostname },
+    }),
+  );
+}, 180_000);
+
+afterAll(async () => {
+  await session?.close();
+  await t?.drop();
+  await reader?.drop();
+});
+
+// ── Los datasets ───────────────────────────────────────────────────────────────────────
+
+const uuidOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+const SOURCES = [
+  "ventas",
+  "venta_lineas",
+  "tiendas",
+  "tiendas_cadena",
+  "cadenas",
+  "marcas",
+  "clientes",
+  "calendario",
+  "presupuestos",
+  "inventario",
+  "pedidos_exterior",
+  "sucursales_exterior",
+  "tipos_cambio",
+] as const satisfies readonly TableName[];
+type Source = (typeof SOURCES)[number];
+const idOf = (source: Source) => uuidOf(SOURCES.indexOf(source) + 1);
+
+function columnsOf(source: Source): DatasetColumn[] {
+  return TABLES[source].columns.map((column) => ({
+    name: column.name,
+    type: column.type === "numeric" ? "decimal" : column.type,
+    label: null,
+    format: null,
+    decimals: null,
+    currency: null,
+    unit: null,
+    role: "dimension",
+  }));
+}
+
+const NO_POLICY: DataAccessPolicy = { rows: [], columns: [] };
+
+interface Setup {
+  policies?: Partial<Record<Source, DataAccessPolicy>>;
+  /** El texto de la consulta de un dataset, si no es «todas las filas». */
+  queries?: Partial<Record<Source, string>>;
+  /** Columnas que la consulta suma a las de la tabla. */
+  extra?: Partial<Record<Source, DatasetColumn[]>>;
+  /** Lo que el dataset dice de sus columnas (moneda, unidad). */
+  said?: Partial<Record<Source, Record<string, Partial<DatasetColumn>>>>;
+  /** El dialecto de la fuente, si no es el de la app: una que no sabe todo lo que sabe Postgres. */
+  dialect?: SqlDialect;
+}
+
+function datasets(setup: Setup = {}): Map<string, ModelDataset> {
+  return new Map(
+    SOURCES.map((source) => {
+      const text = setup.queries?.[source] ?? `select * from ref.${source} -- todas`;
+      const dataset: ModelDataset = {
+        definition: {
+          columns: [...columnsOf(source), ...(setup.extra?.[source] ?? [])].map((column) => ({
+            ...column,
+            ...setup.said?.[source]?.[column.name],
+          })),
+          parameters: [],
+        },
+        policy: setup.policies?.[source] ?? NO_POLICY,
+        location: "una-conexion",
+        dialect: setup.dialect ?? POSTGRES_MANIFEST.dialect,
+        compile: (firstParameter) => {
+          const template = parseTemplate(text, POSTGRES_MANIFEST.dialect);
+          const declarations = text.includes("{{")
+            ? [
+                {
+                  name: "minimo",
+                  label: null,
+                  type: "number" as const,
+                  required: true,
+                  default: null,
+                  validation: { min: null, max: null, integer: true },
+                },
+              ]
+            : [];
+          const context = {
+            user: { email: "a@b.test", groups: [] },
+            workspace: { timezone: "UTC", weekStart: 1 },
+            now: new Date("2026-10-01T00:00:00Z"),
+          };
+          return compileQuery({
+            template,
+            declarations,
+            values: resolveParameters(
+              declarations,
+              text.includes("{{") ? { minimo: 0 } : {},
+              context,
+            ),
+            context,
+            dialect: POSTGRES_MANIFEST.dialect,
+            firstParameter,
+          });
+        },
+      };
+      return [idOf(source), dataset];
+    }),
+  );
+}
+
+// ── El modelo ──────────────────────────────────────────────────────────────────────────
+
+interface Config {
+  zone: string;
+  weekStart: number;
+  yearStartMonth: number;
+  currency: string;
+}
+
+const A: Config = { zone: "Europe/Madrid", weekStart: 1, yearStartMonth: 4, currency: "XAA" };
+const B: Config = { zone: "Asia/Kolkata", weekStart: 7, yearStartMonth: 1, currency: "XQB" };
+
+const local = (column: string, grain = "day") => ({ column, kind: "local" as const, grain });
+const relation = (
+  from: string,
+  to: string,
+  on: readonly (readonly [string, string])[],
+  byDefault = false,
+) => ({
+  from,
+  to,
+  on: on.map(([a, b]) => ({ from: a, to: b })),
+  cardinality: "many_to_one" as const,
+  default: byDefault,
+});
+
+function model(config: Config = A, change: (model: DataModel) => void = () => {}): DataModel {
+  const table = (source: Source) => ({ kind: "rows" as const, datasetId: idOf(source) });
+  const sum = (on: string, column: string, currency?: string) => ({
+    table: on,
+    value: { kind: "aggregate" as const, agg: "sum" as const, column },
+    ...(currency === undefined
+      ? {}
+      : { format: { kind: "currency" as const, currency: { kind: "fixed" as const, currency } } }),
+  });
+  const stock = (overTime: "last" | "first" | "average") => ({
+    ...sum("inventario", "existencias"),
+    overTime,
+  });
+  const built: DataModel = {
+    tables: {
+      ventas: {
+        ...table("ventas"),
+        key: ["venta_id"],
+        date: local("fecha_negocio"),
+        otherDates: { momento: { column: "vendido_en", kind: "instant", grain: "day" } },
+      },
+      lineas: {
+        ...table("venta_lineas"),
+        key: ["venta_id", "linea"],
+        date: local("fecha_negocio"),
+      },
+      tiendas: { ...table("tiendas"), key: ["tienda_id"] },
+      asignaciones: table("tiendas_cadena"),
+      cadenas: table("cadenas"),
+      marcas: table("marcas"),
+      clientes: table("clientes"),
+      calendario: table("calendario"),
+      presupuestos: { ...table("presupuestos"), date: local("mes", "month") },
+      inventario: {
+        kind: "snapshot",
+        datasetId: idOf("inventario"),
+        key: ["tienda_id", "variante_id"],
+        date: local("fecha"),
+        gaps: "none",
+      },
+      pedidos: { ...table("pedidos_exterior"), date: local("fecha_local") },
+      sucursales: table("sucursales_exterior"),
+      tasas: table("tipos_cambio"),
+    },
+    relations: {
+      linea_venta: relation("lineas", "ventas", [["venta_id", "venta_id"]]),
+      linea_tienda: relation("lineas", "tiendas", [["tienda_id", "tienda_id"]], true),
+      venta_tienda: relation("ventas", "tiendas", [["tienda_id", "tienda_id"]]),
+      venta_cliente: relation("ventas", "clientes", [["cliente_id", "cliente_id"]]),
+      linea_marca: relation("lineas", "marcas", [["marca_id", "marca_id"]]),
+      linea_cadena: {
+        ...relation("lineas", "asignaciones", [["tienda_id", "tienda_id"]]),
+        validity: {
+          since: "desde",
+          until: "hasta",
+          kind: "local",
+          at: { column: "fecha_negocio", kind: "local" },
+        },
+      },
+      asignacion_cadena: relation("asignaciones", "cadenas", [["cadena_id", "cadena_id"]]),
+      inventario_tienda: relation("inventario", "tiendas", [["tienda_id", "tienda_id"]]),
+      presupuesto_marca: relation("presupuestos", "marcas", [["marca", "nombre"]]),
+      pedido_sucursal: relation("pedidos", "sucursales", [["sucursal_codigo", "codigo"]]),
+    },
+    dimensions: {
+      region: { table: "tiendas", column: "region" },
+      tienda: { table: "tiendas", column: "nombre" },
+      cadena: { table: "cadenas", column: "nombre" },
+      marca: { table: "marcas", column: "nombre" },
+      canal: { table: "lineas", column: "canal_id" },
+      evento: { table: "calendario", column: "evento" },
+      cliente: { table: "clientes", column: "nombre" },
+    },
+    hierarchies: {},
+    measures: {
+      venta: sum("lineas", "importe_neto", "XAA"),
+      unidades: {
+        ...sum("lineas", "unidades"),
+        format: { kind: "number", unit: "un" },
+      },
+      lineas: { table: "lineas", value: { kind: "aggregate", agg: "count_rows" } },
+      boletas: {
+        table: "lineas",
+        value: { kind: "aggregate", agg: "count_distinct", column: "venta_id" },
+      },
+      compradores: {
+        table: "lineas",
+        value: {
+          kind: "aggregate",
+          agg: "count_distinct",
+          column: "cliente_id",
+          columnTable: "ventas",
+        },
+      },
+      promedio: {
+        table: "lineas",
+        value: { kind: "aggregate", agg: "avg", column: "importe_neto" },
+      },
+      mayor: { table: "lineas", value: { kind: "aggregate", agg: "max", column: "importe_neto" } },
+      boletas_total: sum("ventas", "total", "XAA"),
+      presupuesto: sum("presupuestos", "importe", "XAA"),
+      existencias: stock("last"),
+      iniciales: stock("first"),
+      existencias_medias: stock("average"),
+      variantes: {
+        table: "inventario",
+        value: { kind: "aggregate", agg: "count_distinct", column: "variante_id" },
+        overTime: "average",
+      },
+      pedidos: {
+        table: "pedidos",
+        value: { kind: "aggregate", agg: "sum", column: "importe" },
+        format: {
+          kind: "currency",
+          currency: {
+            kind: "column",
+            columns: [
+              { table: "pedidos", column: "moneda" },
+              { table: "sucursales", column: "moneda" },
+            ],
+          },
+        },
+      },
+    },
+    time: {
+      dimension: "fecha",
+      zone: config.zone,
+      weekStart: config.weekStart,
+      yearStartMonth: config.yearStartMonth,
+      calendar: {
+        table: "calendario",
+        dayColumn: "fecha",
+        levels: [
+          { name: "anio_comercial", column: "anio_comercial" },
+          { name: "periodo_comercial", column: "periodo_comercial" },
+        ],
+      },
+    },
+    rates: {
+      table: "tasas",
+      dateColumn: "fecha",
+      dateKind: "local",
+      currencyColumn: "moneda",
+      valueColumn: "por_unidad",
+      baseCurrency: "XAA",
+      maxAgeDays: 7,
+    },
+    openTables: [],
+  };
+  change(built);
+  const read = validateDataModel(serializeDataModel(built));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  return read.model;
+}
+
+// ── Preguntar ──────────────────────────────────────────────────────────────────────────
+
+const EVERYTHING: AccessSubject = { grants: new Map(), seesSensitive: true };
+
+interface Ask {
+  model?: DataModel;
+  setup?: Setup;
+  subject?: AccessSubject;
+  currency?: string | null;
+  /** Corre antes de cada sentencia: así cambian los datos a mitad de una pregunta. */
+  before?: (statement: ModelStatement) => Promise<void>;
+  now?: string;
+  /** Las reglas de comparación guardadas en el espacio. */
+  rule?: ModelEngineInput["comparisonRule"];
+}
+
+async function ask(question: Record<string, unknown>, options: Ask = {}): Promise<DataModelAnswer> {
+  statements = [];
+  return answerModelQuestion({
+    model: options.model ?? model(),
+    question: { model: MODEL_ID, ...question },
+    datasets: datasets(options.setup),
+    subject: options.subject ?? EVERYTHING,
+    workspace: {
+      currency: options.currency === undefined ? "XAA" : options.currency,
+      locale: LOCALE,
+      timezone: "UTC",
+      weekStart: 1,
+    },
+    now: new Date(options.now ?? "2026-10-01T00:00:00Z"),
+    comparisonRule: options.rule ?? (async () => null),
+    run: async (statement) => {
+      statements.push(statement);
+      await options.before?.(statement);
+      const result = await executeQuery({
+        session,
+        capabilities: POSTGRES_MANIFEST.capabilities,
+        query: statement.query,
+        limits: {
+          maxRows: 50_000,
+          timeoutMs: 60_000,
+          maxResultBytes: 64 * 1024 * 1024,
+          maxBytesRead: 10 ** 12,
+        },
+        access: null,
+        appliedAccess: statement.access,
+      });
+      return { rows: result.rows, truncated: result.truncated };
+    },
+  });
+}
+
+const reasonOf = async (promise: Promise<unknown>) => {
+  try {
+    await promise;
+  } catch (error) {
+    return (error as { details?: { reason?: string } }).details?.reason ?? String(error);
+  }
+  return "no falló";
+};
+
+// ── La cuenta a mano ───────────────────────────────────────────────────────────────────
+
+type Value = string | number | null;
+
+function dayOfInstant(instant: string, zone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(instant));
+}
+
+const utc = (day: string) => new Date(`${day}T00:00:00Z`);
+const iso = (date: Date) => date.toISOString().slice(0, 10);
+const plus = (day: string, days: number) => {
+  const date = utc(day);
+  date.setUTCDate(date.getUTCDate() + days);
+  return iso(date);
+};
+
+function period(day: string, level: string, config: Config): string {
+  if (level === "day") return day;
+  if (level === "week") {
+    let at = day;
+    while (((utc(at).getUTCDay() + 6) % 7) + 1 !== config.weekStart) at = plus(at, -1);
+    return at;
+  }
+  const year = Number(day.slice(0, 4));
+  const month = Number(day.slice(5, 7));
+  if (level === "month") return `${day.slice(0, 7)}-01`;
+  const size = level === "quarter" ? 3 : 12;
+  let months = year * 12 + month - 1;
+  while ((((months % 12) - (config.yearStartMonth - 1) + 12) % 12) % size !== 0) months -= 1;
+  return `${Math.floor(months / 12)}-${String((months % 12) + 1).padStart(2, "0")}-01`;
+}
+
+const cents = (value: unknown) => Math.round(Number(value) * 100);
+
+interface Line {
+  venta_id: string;
+  day: string;
+  moment: string;
+  region: string | null;
+  tienda: string | null;
+  cadena: string | null;
+  marca: string | null;
+  canal: number;
+  cliente: number | null;
+  cents: number;
+  unidades: number;
+}
+
+function lines(): Line[] {
+  const index = <K extends Value>(table: TableName, key: string) =>
+    new Map(data.records(table).map((row) => [row[key] as K, row]));
+  const sales = index<string>("ventas", "venta_id");
+  const stores = index<number>("tiendas", "tienda_id");
+  const chains = index<number>("cadenas", "cadena_id");
+  const brands = index<number>("marcas", "marca_id");
+  const assigned = data.records("tiendas_cadena");
+  return data.records("venta_lineas").map((row) => {
+    const sale = sales.get(row.venta_id as string);
+    const store = stores.get(row.tienda_id as number);
+    const day = row.fecha_negocio as string;
+    const link = assigned.find(
+      (one) =>
+        one.tienda_id === row.tienda_id &&
+        (one.desde as string) <= day &&
+        (one.hasta === null || (one.hasta as string) >= day),
+    );
+    return {
+      venta_id: row.venta_id as string,
+      day,
+      moment: sale?.vendido_en as string,
+      region: (store?.region as string | undefined) ?? null,
+      tienda: (store?.nombre as string | undefined) ?? null,
+      cadena: (chains.get(link?.cadena_id as number)?.nombre as string | undefined) ?? null,
+      marca: (brands.get(row.marca_id as number)?.nombre as string | undefined) ?? null,
+      canal: row.canal_id as number,
+      cliente: (sale?.cliente_id as number | null | undefined) ?? null,
+      cents: cents(row.importe_neto),
+      unidades: row.unidades as number,
+    };
+  });
+}
+
+const MEASURES: Record<string, (rows: readonly Line[]) => number | null> = {
+  venta: (rows) => rows.reduce((sum, row) => sum + row.cents, 0),
+  unidades: (rows) => rows.reduce((sum, row) => sum + row.unidades, 0),
+  lineas: (rows) => rows.length,
+  boletas: (rows) => new Set(rows.map((row) => row.venta_id)).size,
+  compradores: (rows) => new Set(rows.flatMap((row) => row.cliente ?? [])).size,
+  promedio: (rows) => rows.reduce((sum, row) => sum + row.cents, 0) / rows.length / 100,
+  mayor: (rows) => Math.max(...rows.map((row) => row.cents)),
+};
+
+/** La cifra del motor en la misma unidad que la de `MEASURES`. */
+function figure(measure: string, value: unknown): number | null {
+  if (value === null) return null;
+  if (measure === "venta" || measure === "mayor") return cents(value);
+  return Number(value);
+}
+
+interface Cut {
+  dimension: string;
+  level?: string;
+}
+
+function cutOf(row: Line, cut: Cut, config: Config, byMoment: boolean): Value {
+  if (cut.dimension === "fecha") {
+    const day = byMoment ? dayOfInstant(row.moment, config.zone) : row.day;
+    return period(day, cut.level ?? "day", config);
+  }
+  return row[cut.dimension as "region" | "tienda" | "cadena" | "marca" | "canal"];
+}
+
+interface Filter {
+  field: string;
+  op: string;
+  value?: unknown;
+}
+
+function passes(row: Line, filter: Filter, config: Config, byMoment: boolean): boolean {
+  const got: Value =
+    filter.field === "fecha"
+      ? byMoment
+        ? dayOfInstant(row.moment, config.zone)
+        : row.day
+      : row[filter.field as "region" | "marca" | "canal"];
+  const value = filter.value as Value & Value[];
+  switch (filter.op) {
+    case "eq":
+      return got === value;
+    case "ne":
+      return got !== null && got !== value;
+    case "in":
+      return got !== null && (value as Value[]).includes(got);
+    case "between":
+      return (
+        got !== null && got >= must((value as Value[])[0]) && got <= must((value as Value[])[1])
+      );
+    case "gte":
+      return got !== null && got >= (value as string);
+    case "is_null":
+      return got === null;
+    default:
+      throw new Error(filter.op);
+  }
+}
+
+function expected(
+  rows: readonly Line[],
+  measures: readonly string[],
+  by: readonly Cut[],
+  filters: readonly Filter[],
+  config: Config,
+  byMoment = false,
+): Map<string, (number | null)[]> {
+  const groups = new Map<string, Line[]>();
+  for (const row of rows) {
+    if (!filters.every((filter) => passes(row, filter, config, byMoment))) continue;
+    const key = JSON.stringify(by.map((cut) => cutOf(row, cut, config, byMoment)));
+    const list = groups.get(key);
+    if (list === undefined) groups.set(key, [row]);
+    else list.push(row);
+  }
+  if (by.length === 0 && groups.size === 0) groups.set("[]", []);
+  return new Map(
+    [...groups].map(([key, list]) => [
+      key,
+      measures.map((name) => {
+        const empty = list.length === 0 && (name === "venta" || name === "unidades");
+        if (empty || (list.length === 0 && (name === "promedio" || name === "mayor"))) return null;
+        return must(MEASURES[name])(list);
+      }),
+    ]),
+  );
+}
+
+function got(answer: DataModelAnswer, cuts: number): Map<string, (number | null)[]> {
+  return new Map(
+    answer.rows.map((row) => [
+      JSON.stringify(row.slice(0, cuts)),
+      row.slice(cuts).map((value, i) => figure(must(answer.columns[cuts + i]).name, value)),
+    ]),
+  );
+}
+
+function expectSame(
+  found: Map<string, (number | null)[]>,
+  wanted: Map<string, (number | null)[]>,
+  note = "",
+): void {
+  expect([...found.keys()].sort(), note).toEqual([...wanted.keys()].sort());
+  for (const [key, values] of wanted) {
+    const mine = must(found.get(key));
+    values.forEach((value, i) => {
+      if (value === null) expect(mine[i], `${note} ${key} #${i}`).toBeNull();
+      else expect(mine[i], `${note} ${key} #${i}`).toBeCloseTo(value, 6);
+    });
+  }
+}
+
+/** Azar con semilla: la misma corrida cada vez. */
+function random(seed: number) {
+  let state = seed;
+  const next = () => {
+    state = (state * 48271) % 2147483647;
+    return state / 2147483647;
+  };
+  const pick = <T>(list: readonly T[]) => must(list[Math.floor(next() * list.length)]);
+  const some = <T>(list: readonly T[], most: number) => {
+    const rest = [...list];
+    const out: T[] = [];
+    const count = Math.floor(next() * (most + 1));
+    while (out.length < count && rest.length > 0) {
+      out.push(...rest.splice(Math.floor(next() * rest.length), 1));
+    }
+    return out;
+  };
+  return { next, pick, some };
+}
+
+const regions = () => [...new Set(data.records("tiendas").map((row) => row.region as string))];
+
+// ── Las pruebas ────────────────────────────────────────────────────────────────────────
+
+describe("cortes y filtros al azar", () => {
+  const cases = async (config: Config, seed: number, subject?: AccessSubject, only?: string) => {
+    const dice = random(seed);
+    const all = lines().filter((row) => only === undefined || row.region === only);
+    const brands = data.records("marcas").map((row) => row.nombre as string);
+    const the = model(config);
+    let compared = 0;
+    for (let i = 0; i < 60; i += 1) {
+      const measures = dice.some(Object.keys(MEASURES), 3);
+      if (measures.length === 0) measures.push("venta");
+      const dimensions = dice.some(["region", "tienda", "marca", "cadena", "canal", "fecha"], 3);
+      const by: Cut[] = dimensions.map((dimension) =>
+        dimension === "fecha"
+          ? { dimension, level: dice.pick(["day", "week", "month", "quarter", "year"]) }
+          : { dimension },
+      );
+      const filters = dice.some<Filter>(
+        [
+          { field: "region", op: "eq", value: dice.pick(regions()) },
+          { field: "region", op: "ne", value: dice.pick(regions()) },
+          { field: "marca", op: "in", value: [dice.pick(brands), dice.pick(brands)] },
+          { field: "fecha", op: "between", value: ["2026-08-10", "2026-09-05"] },
+          { field: "fecha", op: "gte", value: "2026-09-01" },
+          { field: "canal", op: "eq", value: 1 },
+        ],
+        2,
+      );
+      const byMoment = dice.next() < 0.3;
+      const question = {
+        measures,
+        by,
+        filters,
+        relations: byMoment ? ["momento"] : [],
+      };
+      // `momento` es la otra fecha de las ventas, no de las líneas: las líneas siguen en la suya.
+      const answer = await ask(question, {
+        model: the,
+        ...(subject === undefined ? {} : { subject }),
+      });
+      const wanted = expected(all, measures, by, filters, config);
+      compared += wanted.size;
+      expectSame(got(answer, by.length), wanted, `caso ${i} ${JSON.stringify(question)}`);
+    }
+    // Que las preguntas al azar comparen de verdad, y no respuestas vacías.
+    expect(compared).toBeGreaterThan(500);
+  };
+
+  it("dan lo mismo que la cuenta a mano", { timeout: 300_000 }, async () => {
+    await cases(A, 7);
+  });
+
+  it("con otra zona, otra semana y otro año dan lo suyo", { timeout: 300_000 }, async () => {
+    await cases(B, 11);
+  });
+});
+
+// ── Relaciones y datos rotos ───────────────────────────────────────────────────────────
+
+describe("relaciones", () => {
+  it("un camino ambiguo se rechaza nombrándolo, y el que se pide vale", async () => {
+    const the = model(A, (m) => {
+      must(m.relations.linea_tienda).default = false;
+    });
+    await expect(
+      ask({ measures: ["venta"], by: [{ dimension: "region" }] }, { model: the }),
+    ).rejects.toMatchObject({ details: { reason: "ambiguous_path" } });
+    const answer = await ask(
+      { measures: ["venta"], by: [{ dimension: "region" }], relations: ["venta_tienda"] },
+      { model: the },
+    );
+    expectSame(got(answer, 1), expected(lines(), ["venta"], [{ dimension: "region" }], [], A));
+  });
+
+  const repeated: readonly [Source, string, string, string][] = [
+    [
+      "marcas",
+      "select * from ref.marcas union all select * from ref.marcas where marca_id = 1",
+      "marca",
+      "linea_marca",
+    ],
+    [
+      "tiendas_cadena",
+      `select * from ref.tiendas_cadena union all
+       select tienda_id, cadena_id, desde + 3, hasta from ref.tiendas_cadena where tienda_id = 1`,
+      "cadena",
+      "linea_cadena",
+    ],
+    [
+      "calendario",
+      "select * from ref.calendario union all select * from ref.calendario where fecha = '2026-08-03'",
+      "evento",
+      "calendario",
+    ],
+  ];
+  it.each(repeated)(
+    "una llave repetida en %s no entrega una suma inflada",
+    async (source, query, dimension, name) => {
+      const asked = ask(
+        { measures: ["venta"], by: [{ dimension }] },
+        { setup: { queries: { [source]: query } } },
+      );
+      await expect(asked).rejects.toMatchObject({
+        details: { reason: "relation_key_not_unique", name },
+      });
+    },
+  );
+
+  it("una foto con la llave repetida en una fecha tampoco", async () => {
+    const asked = ask(
+      { measures: ["existencias"] },
+      {
+        setup: {
+          queries: {
+            inventario: `select * from ref.inventario union all
+              (select * from ref.inventario order by fecha desc, tienda_id, variante_id limit 1)`,
+          },
+        },
+      },
+    );
+    await expect(asked).rejects.toMatchObject({ details: { reason: "relation_key_not_unique" } });
+  });
+
+  it("una fecha declarada local que trae zona no se usa", async () => {
+    const the = model(A, (m) => {
+      const table = must(m.tables.ventas);
+      if (table.kind === "rows") {
+        table.otherDates = { momento: { column: "vendido_en", kind: "local", grain: "day" } };
+      }
+    });
+    const asked = ask(
+      {
+        measures: ["boletas_total"],
+        by: [{ dimension: "fecha", level: "month" }],
+        relations: ["momento"],
+      },
+      { model: the },
+    );
+    await expect(asked).rejects.toMatchObject({ details: { reason: "date_type_mismatch" } });
+  });
+});
+
+describe("una fuente que redondea los números aproximados", () => {
+  it("no calcula ahí: pide una copia, sin mandarle nada", async () => {
+    const { dialect } = POSTGRES_MANIFEST;
+    const rounds = { ...dialect, grouping: { ...dialect.grouping, textRoundsFloats: true } };
+    const asked = ask({ measures: ["venta"] }, { setup: { dialect: rounds } });
+    await expect(asked).rejects.toMatchObject({ details: { reason: "needs_saved_copy" } });
+    expect(statements).toEqual([]);
+  });
+});
+
+describe("fechas", () => {
+  it.each([
+    ["la primera configuración", A],
+    ["la segunda", B],
+  ])("un instante cae en el día de la zona del modelo, con %s", async (_, config) => {
+    const sales = data.records("ventas");
+    for (const level of ["day", "week", "month", "quarter", "year"]) {
+      const answer = await ask(
+        {
+          measures: ["boletas_total"],
+          by: [{ dimension: "fecha", level }],
+          filters: [{ field: "fecha", op: "between", value: ["2026-08-03", "2026-09-20"] }],
+          relations: ["momento"],
+        },
+        { model: model(config) },
+      );
+      const wanted = new Map<string, number>();
+      for (const sale of sales) {
+        const day = dayOfInstant(sale.vendido_en as string, config.zone);
+        if (day < "2026-08-03" || day > "2026-09-20") continue;
+        const key = JSON.stringify([period(day, level, config)]);
+        wanted.set(key, (wanted.get(key) ?? 0) + cents(sale.total));
+      }
+      const found = new Map(answer.rows.map((row) => [JSON.stringify([row[0]]), cents(row[1])]));
+      expect(found, level).toEqual(wanted);
+    }
+  });
+});
+
+describe("detalle distinto", () => {
+  const budget = () => data.records("presupuestos");
+  const names = () => new Set(data.records("marcas").map((row) => row.nombre as string));
+
+  it("cada tabla se agrega sola: venta y presupuesto por marca y por mes", async () => {
+    const by = [{ dimension: "marca" }, { dimension: "fecha", level: "month" }];
+    const answer = await ask({ measures: ["venta", "presupuesto"], by });
+    const wanted = new Map<string, [number | null, number | null]>();
+    const at = (key: string) => {
+      const found = wanted.get(key) ?? [null, null];
+      wanted.set(key, found);
+      return found;
+    };
+    for (const line of lines()) {
+      const found = at(JSON.stringify([line.marca, period(line.day, "month", A)]));
+      found[0] = (found[0] ?? 0) + line.cents;
+    }
+    for (const row of budget()) {
+      const brand = names().has(row.marca as string) ? (row.marca as string) : null;
+      const found = at(JSON.stringify([brand, row.mes]));
+      found[1] = (found[1] ?? 0) + cents(row.importe);
+    }
+    const found = new Map(
+      answer.rows.map((row) => [
+        JSON.stringify([row[0], row[1]]),
+        [row[2] === null ? null : cents(row[2]), row[3] === null ? null : cents(row[3])],
+      ]),
+    );
+    expect(found).toEqual(wanted);
+    expect(answer.notices).toContainEqual(
+      expect.objectContaining({ code: "unmatched_rows", measure: "presupuesto" }),
+    );
+  });
+
+  it("el presupuesto mensual no se reparte por día: va vacío y se avisa", async () => {
+    const by = [{ dimension: "fecha", level: "day" }];
+    const answer = await ask({ measures: ["venta", "presupuesto"], by });
+    expect(answer.rows.every((row) => row[2] === null)).toBe(true);
+    expect(answer.notices).toContainEqual({
+      code: "measure_not_available",
+      measure: "presupuesto",
+      reason: "grain_not_available",
+      name: "fecha",
+    });
+    expect(await reasonOf(ask({ measures: ["presupuesto"], by }))).toBe("grain_not_available");
+  });
+
+  it("un filtro que parte el mes, o una dimensión a la que no llega, tampoco", async () => {
+    const half = [{ field: "fecha", op: "between", value: ["2026-08-01", "2026-08-15"] }];
+    expect(await reasonOf(ask({ measures: ["presupuesto"], filters: half }))).toBe(
+      "grain_not_available",
+    );
+    const whole = [{ field: "fecha", op: "between", value: ["2026-08-01", "2026-08-31"] }];
+    const answer = await ask({ measures: ["presupuesto"], filters: whole });
+    const august = budget().filter((row) => row.mes === "2026-08-01");
+    expect(cents(answer.rows[0]?.[0])).toBe(august.reduce((n, row) => n + cents(row.importe), 0));
+    expect(await reasonOf(ask({ measures: ["presupuesto"], by: [{ dimension: "region" }] }))).toBe(
+      "grain_not_available",
+    );
+  });
+});
+
+describe("los primeros y el resto", () => {
+  it("el resto se calcula desde el detalle, también lo que no se suma", async () => {
+    const measures = ["venta", "boletas", "compradores", "promedio"];
+    const answer = await ask({
+      measures,
+      by: [{ dimension: "tienda" }],
+      sort: [{ field: "venta", direction: "desc" }],
+      limit: { count: 3, rest: true },
+    });
+    const whole = expected(lines(), measures, [{ dimension: "tienda" }], [], A);
+    const ordered = [...whole].sort((a, b) => (b[1][0] ?? 0) - (a[1][0] ?? 0));
+    const top = new Set(ordered.slice(0, 3).map(([key]) => JSON.parse(key)[0] as string));
+    expect(answer.restRow).toBe(3);
+    expect(answer.rows.slice(0, 3).map((row) => row[0])).toEqual([...top]);
+    const others = lines().filter((row) => !top.has(row.tienda as string));
+    const rest = must(answer.rows[3]);
+    expect(rest[0]).toBeNull();
+    measures.forEach((name, i) => {
+      expect(figure(name, rest[i + 1]), name).toBeCloseTo(must(must(MEASURES[name])(others)), 6);
+    });
+  });
+});
+
+// ── Fotos ──────────────────────────────────────────────────────────────────────────────
+
+interface Stock {
+  day: string;
+  key: string;
+  variant: number;
+  region: string | null;
+  units: number;
+}
+
+/** Lo que la prueba da por hecho que existe: si falta, falla con un mensaje claro. */
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error("falta un valor en la prueba");
+  return value;
+}
+
+function stock(): Stock[] {
+  const stores = new Map(data.records("tiendas").map((row) => [row.tienda_id, row]));
+  return data.records("inventario").map((row) => ({
+    day: row.fecha as string,
+    key: `${row.tienda_id} ${row.variante_id}`,
+    variant: row.variante_id as number,
+    region: (stores.get(row.tienda_id)?.region as string | undefined) ?? null,
+    units: row.existencias as number,
+  }));
+}
+
+/** Lo que dan las tres medidas de existencias por mes y región, a mano. */
+function stockByMonth(rows: readonly Stock[], dates: readonly string[], allowed?: string) {
+  const months = new Map<string, string[]>();
+  for (const day of [...new Set(dates)].sort()) {
+    const month = `${day.slice(0, 7)}-01`;
+    months.set(month, [...(months.get(month) ?? []), day]);
+  }
+  const wanted = new Map<string, (number | null)[]>();
+  for (const [month, days] of months) {
+    const inMonth = rows.filter(
+      (row) => days.includes(row.day) && (allowed === undefined || row.region === allowed),
+    );
+    for (const region of new Set(inMonth.map((row) => row.region))) {
+      const mine = inMonth.filter((row) => row.region === region);
+      const on = (day: string) => {
+        const found = mine.filter((row) => row.day === day);
+        return found.length === 0 ? null : found.reduce((n, row) => n + row.units, 0);
+      };
+      const perDay = days.map(
+        (day) => new Set(mine.filter((r) => r.day === day).map((r) => r.variant)).size,
+      );
+      wanted.set(JSON.stringify([month, region]), [
+        on(must(days.at(-1))),
+        on(must(days[0])),
+        mine.reduce((n, row) => n + row.units, 0) / days.length,
+        perDay.reduce((n, size) => n + size, 0) / days.length,
+      ]);
+    }
+  }
+  return wanted;
+}
+
+const STOCK = ["existencias", "iniciales", "existencias_medias", "variantes"];
+const stockQuestion = {
+  measures: STOCK,
+  by: [{ dimension: "fecha", level: "month" }, { dimension: "region" }],
+};
+const stockFound = (answer: DataModelAnswer) =>
+  new Map(
+    answer.rows.map((row) => [
+      JSON.stringify([row[0], row[1]]),
+      row.slice(2).map((value) => (value === null ? null : Number(value))),
+    ]),
+  );
+
+describe("fotos", () => {
+  it("no se suman en el tiempo: la última, la primera y el promedio de cada mes", async () => {
+    const answer = await ask(stockQuestion);
+    const rows = stock();
+    const dates = rows.map((row) => row.day);
+    expectSame(stockFound(answer), stockByMonth(rows, dates));
+    expect(answer.notices).toContainEqual({
+      code: "photo_date",
+      measure: "existencias",
+      period: "2026-08-01",
+      date: "2026-08-31",
+    });
+  });
+
+  it("sin corte de tiempo vale la última foto, y con un filtro, la última de lo filtrado", async () => {
+    const rows = stock();
+    const sumOn = (day: string) =>
+      rows.filter((row) => row.day === day).reduce((n, row) => n + row.units, 0);
+    const last = must(
+      rows
+        .map((row) => row.day)
+        .sort()
+        .at(-1),
+    );
+    const all = await ask({ measures: ["existencias"] });
+    expect(Number(all.rows[0]?.[0])).toBe(sumOn(last));
+    const until = await ask({
+      measures: ["existencias"],
+      filters: [{ field: "fecha", op: "lte", value: "2026-08-20" }],
+    });
+    expect(Number(until.rows[0]?.[0])).toBe(sumOn("2026-08-20"));
+  });
+
+  it("lo que no está en la foto elegida se cuenta", async () => {
+    const answer = await ask(
+      { measures: ["existencias"] },
+      {
+        setup: {
+          queries: {
+            inventario: `select * from ref.inventario
+              where not (fecha = (select max(fecha) from ref.inventario) and tienda_id = 2)`,
+          },
+        },
+      },
+    );
+    const rows = stock();
+    const last = must(
+      rows
+        .map((row) => row.day)
+        .sort()
+        .at(-1),
+    );
+    const gone = new Set(rows.filter((row) => row.key.startsWith("2 ")).map((row) => row.key));
+    expect(answer.notices).toContainEqual({
+      code: "photo_missing",
+      measure: "existencias",
+      date: last,
+      keys: gone.size,
+    });
+  });
+
+  it("anotando solo los cambios vale lo último de cada llave", async () => {
+    const the = model(A, (m) => {
+      const table = must(m.tables.inventario);
+      if (table.kind === "snapshot") table.gaps = "carry";
+    });
+    const changes = `select fecha, tienda_id, variante_id, existencias, cargado_en from (
+        select *, lag(existencias) over (partition by tienda_id, variante_id order by fecha) as p
+        from ref.inventario) as x where p is distinct from existencias`;
+    const answer = await ask(stockQuestion, {
+      model: the,
+      setup: { queries: { inventario: changes } },
+    });
+    // A mano: cada día, desde el primer cambio hasta el último, lo último de cada llave.
+    const rows = stock().sort((a, b) => a.day.localeCompare(b.day));
+    const previous = new Map<string, number>();
+    const changed = rows.filter((row) => {
+      const same = previous.get(row.key) === row.units;
+      previous.set(row.key, row.units);
+      return !same;
+    });
+    const first = must(changed[0]).day;
+    const last = must(
+      changed
+        .map((row) => row.day)
+        .sort()
+        .at(-1),
+    );
+    const state = new Map<string, Stock>();
+    const daily: Stock[] = [];
+    for (let day = first; day <= last; day = plus(day, 1)) {
+      for (const row of changed) if (row.day === day) state.set(row.key, row);
+      for (const row of state.values()) daily.push({ ...row, day });
+    }
+    expectSame(
+      stockFound(answer),
+      stockByMonth(
+        daily,
+        daily.map((row) => row.day),
+      ),
+    );
+  });
+});
+
+// ── Monedas ────────────────────────────────────────────────────────────────────────────
+
+interface Order {
+  day: string;
+  currency: string | null;
+  amount: number;
+}
+
+function orders(): Order[] {
+  const branches = new Map(data.records("sucursales_exterior").map((row) => [row.codigo, row]));
+  return data.records("pedidos_exterior").map((row) => ({
+    day: row.fecha_local as string,
+    currency:
+      (row.moneda as string | null) ||
+      (branches.get(row.sucursal_codigo)?.moneda as string | undefined) ||
+      null,
+    amount: Number(row.importe),
+  }));
+}
+
+/** La conversión hecha a mano: por moneda, cuánto queda convertido y cuántas filas sin tasa. */
+function converted(
+  target: string,
+  gone: (currency: string, day: string) => boolean = () => false,
+  list: readonly Order[] = orders(),
+) {
+  const rates = data
+    .records("tipos_cambio")
+    .filter((row) => !gone(row.moneda as string, row.fecha as string));
+  const rateOf = (currency: string, day: string) => {
+    if (currency === "XAA") return { value: 1, day };
+    const found = rates
+      .filter(
+        (row) =>
+          row.moneda === currency &&
+          (row.fecha as string) <= day &&
+          (row.fecha as string) >= plus(day, -7),
+      )
+      .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
+    return found === undefined
+      ? null
+      : { value: Number(found.por_unidad), day: found.fecha as string };
+  };
+  let total = 0;
+  const missing = new Map<string, number>();
+  const older = new Map<string, number>();
+  let none = 0;
+  for (const order of list) {
+    const { currency, day, amount } = order;
+    if (currency === null) {
+      none += 1;
+      continue;
+    }
+    if (currency === target) {
+      total += amount;
+      continue;
+    }
+    const from = rateOf(currency, day);
+    const to = rateOf(target, day);
+    if (from === null || to === null) {
+      missing.set(currency, (missing.get(currency) ?? 0) + 1);
+      continue;
+    }
+    if (from.day !== day || to.day !== day) older.set(currency, (older.get(currency) ?? 0) + 1);
+    total += (amount * from.value) / to.value;
+  }
+  return { total, missing, older, none };
+}
+
+const noticed = (answer: DataModelAnswer, code: "rate_missing" | "rate_fallback") =>
+  new Map(
+    answer.notices.flatMap((one) => (one.code === code ? [[one.currency, one.rows] as const] : [])),
+  );
+
+describe("monedas", () => {
+  it("sin moneda elegida las cifras salen separadas", async () => {
+    const answer = await ask({ measures: ["pedidos"] });
+    const wanted = new Map<string, number>();
+    for (const { currency, amount } of orders()) {
+      if (currency !== null) wanted.set(currency, (wanted.get(currency) ?? 0) + amount);
+    }
+    expect(answer.columns.map((column) => column.currency)).toEqual([...wanted.keys()].sort());
+    answer.columns.forEach((column, i) => {
+      expect(Number(answer.rows[0]?.[i])).toBeCloseTo(must(wanted.get(column.currency ?? "")), 6);
+    });
+  });
+
+  it.each(["XAA", "XQB", "XCC"])("convierte fila por fila a %s", async (target) => {
+    const answer = await ask({ measures: ["pedidos"], currency: target });
+    const wanted = converted(target);
+    expect(answer.columns[0]?.currency).toBe(target);
+    expect(Number(answer.rows[0]?.[0]) / wanted.total).toBeCloseTo(1, 9);
+    expect(noticed(answer, "rate_fallback")).toEqual(wanted.older);
+    expect(noticed(answer, "rate_missing")).toEqual(wanted.missing);
+  });
+
+  it("lo que no tiene tasa queda fuera del total y se informa", async () => {
+    const answer = await ask(
+      { measures: ["pedidos"], currency: "XCC" },
+      {
+        setup: {
+          queries: {
+            tipos_cambio: `select * from ref.tipos_cambio
+              where not (moneda = 'XQB' and fecha between '2026-08-05' and '2026-08-30')`,
+          },
+        },
+      },
+    );
+    const wanted = converted(
+      "XCC",
+      (currency, day) => currency === "XQB" && day >= "2026-08-05" && day <= "2026-08-30",
+    );
+    expect(wanted.missing.get("XQB")).toBeGreaterThan(0);
+    expect(Number(answer.rows[0]?.[0]) / wanted.total).toBeCloseTo(1, 9);
+    expect(noticed(answer, "rate_missing")).toEqual(wanted.missing);
+  });
+
+  describe("con qué fecha se toma la tasa al cortar por otra", () => {
+    // Cada pedido con una segunda fecha, la de entrega, doce días después de la venta.
+    const delivered: Setup = {
+      queries: {
+        pedidos_exterior: `select pedido_id, sucursal_codigo, vendido_en, fecha_local, hora_local,
+          moneda, producto_codigo, unidades, importe,
+          vendido_en + interval '12 days' as cargado_en from ref.pedidos_exterior`,
+      },
+    };
+    const withDelivery = (dateUsed?: "default" | "asked") =>
+      model(A, (m) => {
+        if (m.rates && dateUsed) m.rates.dateUsed = dateUsed;
+        const table = must(m.tables.pedidos);
+        if (table.kind === "rows") {
+          table.otherDates = { entrega: { column: "cargado_en", kind: "instant", grain: "day" } };
+        }
+      });
+    const deliveryDays = () => {
+      const sold = data.records("pedidos_exterior").map((row) => row.vendido_en as string);
+      const list = orders();
+      return list.map((order, i) => {
+        const moment = new Date(Date.parse(must(sold[i])) + 12 * 86_400_000).toISOString();
+        return { ...order, day: dayOfInstant(moment, A.zone) };
+      });
+    };
+    const total = (answer: DataModelAnswer) =>
+      answer.rows.reduce((sum, row) => sum + Number(row.at(-1)), 0);
+    const byMonth = {
+      measures: ["pedidos"],
+      currency: "XCC",
+      by: [{ dimension: "fecha", level: "month" }],
+      relations: ["entrega"],
+    };
+
+    it.each([
+      ["sin decir nada, la de la tabla", undefined, false],
+      ["pidiendo la de la tabla", "default" as const, false],
+      ["pidiendo la de la pregunta", "asked" as const, true],
+    ])("%s, y el total es la suma de los cortes", async (_, dateUsed, asked) => {
+      const options = { model: withDelivery(dateUsed), setup: delivered };
+      const wanted = converted("XCC", undefined, asked ? deliveryDays() : orders());
+      const cuts = await ask(byMonth, options);
+      const whole = await ask({ ...byMonth, by: [] }, options);
+      expect(total(whole) / wanted.total).toBeCloseTo(1, 9);
+      expect(total(cuts) / total(whole)).toBeCloseTo(1, 9);
+      expect(noticed(whole, "rate_fallback")).toEqual(wanted.older);
+      expect(noticed(whole, "rate_missing")).toEqual(wanted.missing);
+    });
+
+    it("las dos fechas dan cifras distintas, y sin pedir otra fecha da igual", async () => {
+      const usual = converted("XCC");
+      const later = converted("XCC", undefined, deliveryDays());
+      expect(later.total).not.toBeCloseTo(usual.total, 0);
+      const answer = await ask(
+        { measures: ["pedidos"], currency: "XCC" },
+        { model: withDelivery("asked"), setup: delivered },
+      );
+      expect(total(answer) / usual.total).toBeCloseTo(1, 9);
+    });
+  });
+
+  it("una tasa repetida en un día no convierte nada", async () => {
+    const asked = ask(
+      { measures: ["pedidos"], currency: "XAA" },
+      {
+        setup: {
+          queries: {
+            tipos_cambio:
+              "select * from ref.tipos_cambio union all select * from ref.tipos_cambio where moneda = 'XQB'",
+          },
+        },
+      },
+    );
+    await expect(asked).rejects.toMatchObject({ details: { reason: "relation_key_not_unique" } });
+  });
+});
+
+// ── Permisos ───────────────────────────────────────────────────────────────────────────
+
+const rule = (column: string, attribute: string) => ({
+  column,
+  attribute,
+  attributeType: "text" as const,
+  operator: "in" as const,
+});
+const BY_REGION: Setup = {
+  policies: { tiendas: { rows: [rule("region", "region")], columns: [] } },
+};
+const holding = (values: readonly string[] | "all", seesSensitive = true): AccessSubject => ({
+  grants: new Map([
+    ["region", values === "all" ? { all: true } : { all: false, values: [...values] }],
+  ]),
+  seesSensitive,
+});
+
+describe("lo que dicen las columnas de su moneda y su unidad", () => {
+  const money = (currency: string | null) => ({ format: "currency" as const, currency });
+  const unit = (name: string) => ({ format: "number" as const, unit: name });
+  const net = (said: Partial<DatasetColumn>): Setup => ({
+    said: { venta_lineas: { importe_neto: said } },
+  });
+  const columnsFor = async (measure: string, setup: Setup, rest: Record<string, unknown> = {}) =>
+    (await ask({ measures: [measure], ...rest }, { setup })).columns.map(
+      ({ currency, unit: own }) => [currency, own],
+    );
+
+  it("la medida que no dice nada toma la de la columna, y contar no toma ninguna", async () => {
+    expect(await columnsFor("mayor", net(money("XQB")))).toEqual([["XQB", undefined]]);
+    expect(await columnsFor("promedio", net(money(null)))).toEqual([["XAA", undefined]]);
+    expect(await columnsFor("promedio", net(unit("kg")))).toEqual([[undefined, "kg"]]);
+    const counted = { said: { venta_lineas: { venta_id: unit("kg") } } };
+    expect(await columnsFor("boletas", counted)).toEqual([[undefined, undefined]]);
+  });
+
+  it("y con la moneda de la columna se convierte igual que si la dijera la medida", async () => {
+    const asked = { measures: ["mayor"], currency: "XCC" };
+    const fixed = model(A, (m) => {
+      must(m.measures.mayor).format = {
+        kind: "currency",
+        currency: { kind: "fixed", currency: "XAA" },
+      };
+    });
+    const bySaying = await ask(asked, { model: fixed });
+    const byColumn = await ask(asked, { setup: net(money("XAA")) });
+    expect(byColumn.rows).toEqual(bySaying.rows);
+    expect(byColumn.rows).not.toEqual((await ask({ measures: ["mayor"] })).rows);
+  });
+
+  it.each([
+    ["la medida dice otra moneda", "venta", net(money("XQB")), "importe_neto"],
+    ["la medida dice plata y la columna, kilos", "venta", net(unit("kg")), "importe_neto"],
+    [
+      "cada una dice otra unidad",
+      "unidades",
+      { said: { venta_lineas: { unidades: unit("kg") } } },
+      "unidades",
+    ],
+    [
+      "la medida dice unidad y la columna, plata",
+      "unidades",
+      { said: { venta_lineas: { unidades: money(null) } } },
+      "unidades",
+    ],
+    [
+      "la moneda va por fila y la columna nombra una",
+      "pedidos",
+      { said: { pedidos_exterior: { importe: money("XAA") } } },
+      "importe",
+    ],
+  ])("si %s, no se entrega la cifra", async (_, measure, setup: Setup, column) => {
+    // Al lado de una que sí se puede dar: la otra sale vacía y dice por qué.
+    const answer = await ask({ measures: [measure, "lineas"] }, { setup });
+    expect(answer.notices).toContainEqual({
+      code: "measure_not_available",
+      measure,
+      reason: "mixed_units",
+      name: column,
+    });
+    expect(await reasonOf(ask({ measures: [measure] }, { setup }))).toBe("mixed_units");
+  });
+
+  it("lo que coincide, o no nombra moneda, no contradice", async () => {
+    expect(await columnsFor("venta", net(money("XAA")))).toEqual([["XAA", undefined]]);
+    expect(await columnsFor("venta", net(money(null)))).toEqual([["XAA", undefined]]);
+    const units = { said: { venta_lineas: { unidades: unit("un") } } };
+    expect(await columnsFor("unidades", units)).toEqual([[undefined, "un"]]);
+    const rows = { said: { pedidos_exterior: { importe: money(null) } } };
+    expect((await columnsFor("pedidos", rows)).length).toBeGreaterThan(1);
+  });
+
+  it.each([
+    ["moneda", money("XQB")],
+    ["unidad", unit("kg")],
+  ])("la %s de una columna que no se ve tampoco se entrega", async (_, said) => {
+    for (const hidden of ["hidden", "sensitive"] as const) {
+      const setup: Setup = {
+        ...net(said),
+        policies: {
+          venta_lineas: { rows: [], columns: [{ column: "importe_neto", class: hidden }] },
+        },
+      };
+      const subject = { grants: new Map(), seesSensitive: false };
+      const answer = await ask({ measures: ["mayor", "lineas"] }, { setup, subject });
+      expect(answer.notices).toContainEqual({ code: "restricted", measure: "mayor" });
+      expect(answer.columns[0]).not.toHaveProperty("currency");
+      expect(answer.columns[0]).not.toHaveProperty("unit");
+    }
+  });
+});
+
+describe("cómo se escribe cada columna de la respuesta", () => {
+  const money = { format: "currency" as const, currency: "XAA", decimals: 0 };
+  const net = (said: Partial<DatasetColumn>): Setup => ({
+    said: { venta_lineas: { importe_neto: said } },
+  });
+  const shapes = async (question: Record<string, unknown>, options: Ask = {}) =>
+    (await ask(question, options)).columns.map(({ format, decimals }) => [format, decimals]);
+
+  it("la medida que no dice nada toma la forma de su columna, y contar no toma ninguna", async () => {
+    expect(await shapes({ measures: ["mayor"] }, { setup: net(money) })).toEqual([["currency", 0]]);
+    for (const said of [
+      { format: "plain" as const, decimals: 1 },
+      { format: "percent" as const, decimals: 3 },
+    ]) {
+      expect(await shapes({ measures: ["mayor"] }, { setup: net(said) })).toEqual([
+        [said.format, said.decimals],
+      ]);
+    }
+    const counted = {
+      said: { venta_lineas: { venta_id: { format: "plain" as const, decimals: 1 } } },
+    };
+    expect(await shapes({ measures: ["boletas"] }, { setup: counted })).toEqual([
+      [undefined, undefined],
+    ]);
+  });
+
+  it("lo que dice el modelo manda, y lo que no dice lo pone la columna", async () => {
+    const own = (decimals?: number) =>
+      model(A, (m) => {
+        must(m.measures.mayor).format = {
+          kind: "currency",
+          currency: { kind: "fixed", currency: "XAA" },
+          ...(decimals === undefined ? {} : { decimals }),
+        };
+      });
+    const setup = net(money);
+    expect(await shapes({ measures: ["mayor"] }, { setup, model: own() })).toEqual([
+      ["currency", 0],
+    ]);
+    expect(await shapes({ measures: ["mayor"] }, { setup, model: own(3) })).toEqual([
+      ["currency", 3],
+    ]);
+  });
+
+  it("al convertir, los decimales de la columna no pasan a la otra moneda", async () => {
+    const options = { setup: net(money) };
+    expect(await shapes({ measures: ["mayor"], currency: "XCC" }, options)).toEqual([
+      ["currency", undefined],
+    ]);
+  });
+
+  it("al comparar, la diferencia se escribe como la cifra y la variación como una razón", async () => {
+    const answer = await ask(
+      {
+        measures: ["mayor"],
+        filters: [{ field: "fecha", op: "between", value: ["2026-09-01", "2026-09-30"] }],
+        compare: { kind: "previous_period" },
+      },
+      { setup: net(money) },
+    );
+    expect(answer.columns.map(({ part, format }) => [part, format])).toEqual([
+      [undefined, "currency"],
+      ["comparison", "currency"],
+      ["difference", "currency"],
+      ["change", undefined],
+    ]);
+  });
+
+  it("un corte toma la de su columna, y una fecha cortada por un nivel no", async () => {
+    const setup: Setup = {
+      said: {
+        tiendas: { region: { unit: "zona" } },
+        ventas: { fecha_negocio: { format: "date" } },
+      },
+    };
+    const answer = await ask({ measures: ["venta"], by: [{ dimension: "region" }] }, { setup });
+    expect(answer.columns[0]).toMatchObject({ name: "region", unit: "zona" });
+    const byLevel = await ask(
+      { measures: ["venta"], by: [{ dimension: "fecha", level: "month" }] },
+      { setup },
+    );
+    expect(byLevel.columns[0]).not.toHaveProperty("format");
+  });
+
+  it("la forma de una columna que no se ve no se entrega", async () => {
+    for (const hidden of ["hidden", "sensitive"] as const) {
+      const setup: Setup = {
+        ...net(money),
+        policies: {
+          venta_lineas: { rows: [], columns: [{ column: "importe_neto", class: hidden }] },
+        },
+      };
+      const subject = { grants: new Map(), seesSensitive: false };
+      const answer = await ask({ measures: ["mayor", "lineas"] }, { setup, subject });
+      expect(answer.columns[0]).not.toHaveProperty("format");
+      expect(answer.columns[0]).not.toHaveProperty("decimals");
+    }
+  });
+});
+
+describe("permisos", () => {
+  it("un permiso por número sobre un `oid` deja las mismas filas que sobre un entero", async () => {
+    const by = (column: string): Setup => ({
+      queries: { tiendas: "select *, tienda_id::oid as llave_oid from ref.tiendas -- oid" },
+      extra: {
+        tiendas: [
+          {
+            name: "llave_oid",
+            type: "integer",
+            label: null,
+            format: null,
+            decimals: null,
+            currency: null,
+            unit: null,
+            role: "dimension",
+          },
+        ],
+      },
+      policies: {
+        tiendas: {
+          rows: [{ ...rule(column, "tienda"), attributeType: "number" }],
+          columns: [],
+        },
+      },
+    });
+    const subject: AccessSubject = {
+      grants: new Map([["tienda", { all: false, values: ["1"] }]]),
+      seesSensitive: true,
+    };
+    const asked = { measures: ["venta"], by: [{ dimension: "tienda" }] };
+    const byInteger = await ask(asked, { setup: by("tienda_id"), subject });
+    expect(byInteger.rows).toHaveLength(1);
+    expect((await ask(asked, { setup: by("llave_oid"), subject })).rows).toEqual(byInteger.rows);
+  });
+
+  const mine = () => must(regions()[0]);
+
+  it("la política de tiendas sigue las relaciones, se corte o no por tienda", async () => {
+    const measures = ["venta", "boletas", "compradores"];
+    for (const by of [[], [{ dimension: "marca" }], [{ dimension: "fecha", level: "week" }]]) {
+      const answer = await ask({ measures, by }, { setup: BY_REGION, subject: holding([mine()]) });
+      const rows = lines().filter((row) => row.region === mine());
+      expectSame(got(answer, by.length), expected(rows, measures, by, [], A));
+      expect(answer.notices).toContainEqual({ code: "restricted", measure: "venta" });
+    }
+  });
+
+  it("al azar, nadie recibe una cifra de otra región", { timeout: 300_000 }, async () => {
+    const region = mine();
+    const dice = random(23);
+    const rows = lines().filter((row) => row.region === region);
+    for (let i = 0; i < 40; i += 1) {
+      const measures = dice.some(Object.keys(MEASURES), 3);
+      if (measures.length === 0) measures.push("unidades");
+      const by: Cut[] = dice
+        .some(["region", "tienda", "marca", "cadena", "canal"], 3)
+        .map((dimension) => ({ dimension }));
+      const filters = dice.some<Filter>(
+        [
+          { field: "region", op: "ne", value: region },
+          { field: "region", op: "in", value: regions() },
+          { field: "canal", op: "eq", value: 1 },
+        ],
+        1,
+      );
+      const answer = await ask(
+        { measures, by, filters },
+        { setup: BY_REGION, subject: holding([region]) },
+      );
+      expectSame(
+        got(answer, by.length),
+        expected(rows, measures, by, filters, A),
+        `caso ${i} ${JSON.stringify({ measures, by, filters })}`,
+      );
+    }
+  });
+
+  it("sin valor en el atributo no llega ninguna fila, y con el comodín, todas", async () => {
+    const question = { measures: ["venta"], by: [{ dimension: "tienda" }] };
+    const nobody = await ask(question, { setup: BY_REGION, subject: holding([]) });
+    expect(nobody.rows).toEqual([]);
+    const all = await ask(question, { setup: BY_REGION, subject: holding("all") });
+    expectSame(got(all, 1), expected(lines(), ["venta"], question.by, [], A));
+    expect(all.notices).not.toContainEqual(expect.objectContaining({ code: "restricted" }));
+  });
+
+  it("lo que no se puede limitar se niega, salvo que se haya declarado abierto", async () => {
+    const question = { measures: ["venta", "presupuesto"] };
+    const closed = await ask(question, { setup: BY_REGION, subject: holding([mine()]) });
+    expect(closed.rows[0]?.[1]).toBeNull();
+    expect(closed.notices).toContainEqual({ code: "restricted", measure: "presupuesto" });
+    const open = model(A, (m) => {
+      m.openTables = [{ table: "presupuestos", attribute: "region" }];
+    });
+    const answer = await ask(question, {
+      model: open,
+      setup: BY_REGION,
+      subject: holding([mine()]),
+    });
+    const whole = data.records("presupuestos").reduce((n, row) => n + cents(row.importe), 0);
+    expect(cents(answer.rows[0]?.[1])).toBe(whole);
+  });
+
+  it("elegir otra relación nunca muestra más: se exigen las dos", async () => {
+    // Las líneas dicen una tienda y su venta otra: solo pasa lo que las dos dejan ver.
+    const moved = `select venta_id, linea, tipo, canal_id,
+        case when linea = 2 then 1 + (tienda_id % 9) else tienda_id end as tienda_id,
+        fecha_negocio, variante_id, producto_id, marca_id, unidades, precio_unitario,
+        descuento_linea, descuento_boleta, importe_neto, cargado_en from ref.venta_lineas`;
+    const setup: Setup = { ...BY_REGION, queries: { venta_lineas: moved } };
+    const stores = new Map(data.records("tiendas").map((row) => [row.tienda_id, row.region]));
+    const sales = new Map(data.records("ventas").map((row) => [row.venta_id, row.tienda_id]));
+    const wanted = data
+      .records("venta_lineas")
+      .filter((row) => {
+        const own =
+          row.linea === 2 ? 1 + ((row.tienda_id as number) % 9) : (row.tienda_id as number);
+        const through = sales.get(row.venta_id) as number;
+        return stores.get(own) === mine() && stores.get(through) === mine();
+      })
+      .reduce((n, row) => n + cents(row.importe_neto), 0);
+    const answer = await ask(
+      { measures: ["venta"], by: [{ dimension: "tienda" }], relations: ["venta_tienda"] },
+      { setup, subject: holding([mine()]) },
+    );
+    expect(answer.rows.reduce((n, row) => n + cents(row[1]), 0)).toBe(wanted);
+  });
+
+  it("una columna oculta no existe y una sensible llega vacía", async () => {
+    const hidden: Setup = {
+      policies: { marcas: { rows: [], columns: [{ column: "nombre", class: "hidden" }] } },
+    };
+    expect(
+      await reasonOf(ask({ measures: ["venta"], by: [{ dimension: "marca" }] }, { setup: hidden })),
+    ).toBe("unknown_name");
+    const sensitive: Setup = {
+      policies: { clientes: { rows: [], columns: [{ column: "nombre", class: "sensitive" }] } },
+    };
+    const subject = { grants: new Map(), seesSensitive: false };
+    const answer = await ask(
+      { measures: ["venta"], by: [{ dimension: "cliente" }] },
+      { setup: sensitive, subject },
+    );
+    expect(answer.columns[0]?.masked).toBe(true);
+    expect(answer.rows).toHaveLength(1);
+    expect(answer.rows[0]?.[0]).toBeNull();
+    const filtered = ask(
+      { measures: ["venta"], filters: [{ field: "cliente", op: "eq", value: "x" }] },
+      { setup: sensitive, subject },
+    );
+    await expect(filtered).rejects.toMatchObject({ details: { problem: "field_masked" } });
+  });
+
+  it("las dos puntas de una relación llevan la clase más estricta", async () => {
+    const the = model(A, (m) => {
+      m.dimensions.numero_cliente = { table: "ventas", column: "cliente_id" };
+    });
+    const setup: Setup = {
+      policies: {
+        clientes: { rows: [], columns: [{ column: "cliente_id", class: "sensitive" }] },
+      },
+    };
+    const subject = { grants: new Map(), seesSensitive: false };
+    const answer = await ask(
+      { measures: ["venta"], by: [{ dimension: "numero_cliente" }] },
+      { model: the, setup, subject },
+    );
+    expect(answer.columns[0]?.masked).toBe(true);
+    expect(answer.rows).toEqual([[null, expect.anything()]]);
+  });
+
+  it("quien no ve la fecha tampoco la ve por el calendario", async () => {
+    const the = model(A, (m) => {
+      m.dimensions.dia = { table: "calendario", column: "fecha" };
+    });
+    const closed = (kind: "sensitive" | "hidden"): Setup => ({
+      policies: { venta_lineas: { rows: [], columns: [{ column: "fecha_negocio", class: kind }] } },
+    });
+    const subject = { grants: new Map(), seesSensitive: false };
+    const by = [{ dimension: "dia" }];
+    const setup = closed("sensitive");
+    const answer = await ask({ measures: ["venta"], by }, { model: the, setup, subject });
+    expect(answer.columns[0]?.masked).toBe(true);
+    expect(answer.rows).toEqual([[null, expect.anything()]]);
+    const filters = [{ field: "dia", op: "eq" as const, value: "2026-08-01" }];
+    await expect(
+      ask({ measures: ["venta"], filters }, { model: the, setup, subject }),
+    ).rejects.toMatchObject({ details: { problem: "field_masked" } });
+    await expect(
+      ask({ measures: ["venta"], by }, { model: the, setup: closed("hidden"), subject }),
+    ).rejects.toMatchObject({ details: { reason: "unknown_name" } });
+    // Y al revés: la fecha se ve, pero no ese dato del calendario.
+    const level = await ask(
+      { measures: ["venta"], by: [{ dimension: "fecha", level: "periodo_comercial" }] },
+      {
+        model: the,
+        setup: {
+          policies: {
+            calendario: {
+              rows: [],
+              columns: [{ column: "periodo_comercial", class: "sensitive" }],
+            },
+          },
+        },
+        subject,
+      },
+    );
+    expect(level.columns[0]?.masked).toBe(true);
+    expect(level.rows).toEqual([[null, expect.anything()]]);
+    // Con permiso, el corte sigue.
+    const open = await ask({ measures: ["venta"], by }, { model: the, setup });
+    expect(open.rows.length).toBeGreaterThan(1);
+  });
+
+  it("una medida sobre una columna sensible no se entrega", async () => {
+    const setup: Setup = {
+      policies: {
+        venta_lineas: { rows: [], columns: [{ column: "importe_neto", class: "sensitive" }] },
+      },
+    };
+    const subject = { grants: new Map(), seesSensitive: false };
+    const answer = await ask({ measures: ["venta", "unidades"] }, { setup, subject });
+    expect(answer.rows[0]?.[0]).toBeNull();
+    expect(answer.notices).toContainEqual({ code: "restricted", measure: "venta" });
+  });
+
+  it("en una foto el día es el mismo para todos y las filas, las propias", async () => {
+    const answer = await ask(stockQuestion, { setup: BY_REGION, subject: holding([mine()]) });
+    const rows = stock();
+    expectSame(
+      stockFound(answer),
+      stockByMonth(
+        rows,
+        rows.map((row) => row.day),
+        mine(),
+      ),
+    );
+  });
+
+  it("el filtro va dentro de la sentencia y sus valores, como parámetros", async () => {
+    await ask({ measures: ["venta"] }, { setup: BY_REGION, subject: holding([mine()]) });
+    const [statement] = statements.slice(-1);
+    expect(statement?.governed).toBe(true);
+    expect(statement?.access?.rows.kind).toBe("filtered");
+    expect(statement?.query.sql).not.toContain(mine());
+    expect(statement?.query.params.map((param) => param.value)).toContain(mine());
+  });
+});
+
+it("una consulta con sus propios parámetros convive con las marcas del motor", async () => {
+  const setup: Setup = {
+    queries: { venta_lineas: "select * from ref.venta_lineas where unidades >= {{minimo}}" },
+  };
+  const answer = await ask(
+    {
+      measures: ["venta"],
+      by: [{ dimension: "region" }],
+      filters: [{ field: "canal", op: "eq", value: 1 }],
+    },
+    { setup },
+  );
+  expectSame(
+    got(answer, 1),
+    expected(
+      lines().filter((row) => row.unidades >= 0),
+      ["venta"],
+      [{ dimension: "region" }],
+      [{ field: "canal", op: "eq", value: 1 }],
+      A,
+    ),
+  );
+});
+
+/** Corre en la base de la prueba, por fuera del motor. */
+const write = async (text: string) => (await t.db.$client.query(text)).rows;
+
+/** Corre `text` una sola vez, justo antes de la sentencia número `nth` que tiene `mark`. */
+function beforeSum(text: string, nth = 1, mark = "SUM(") {
+  let seen = 0;
+  return async (statement: ModelStatement) => {
+    if (!statement.query.sql.includes(mark)) return;
+    seen += 1;
+    if (seen === nth) await write(text);
+  };
+}
+
+/** Una tabla propia de la prueba, con las filas de `ref.<from>` que cumplen `where`. */
+async function copyOf(from: TableName, name: string, where: string) {
+  await write(`drop table if exists ref.${name}`);
+  await write(`create table ref.${name} as select * from ref.${from} where ${where}`);
+  return `select * from ref.${name} -- copia`;
+}
+
+describe("datos que llegan mientras se calcula", () => {
+  /** Un día más de inventario, igual al último. */
+  const nextPhoto = `insert into ref.inv_nuevo
+    select (select max(fecha) from ref.inv_nuevo) + 1, tienda_id, variante_id, existencias, cargado_en
+    from ref.inv_nuevo where fecha = (select max(fecha) from ref.inv_nuevo)`;
+  const inventory = async (days: number): Promise<Setup> => ({
+    queries: {
+      inventario: await copyOf(
+        "inventario",
+        "inv_nuevo",
+        `fecha < (select min(fecha) + ${days} from ref.inventario)`,
+      ),
+    },
+  });
+  const byDay = async () =>
+    (
+      await write(
+        "select sum(existencias)::int as n from ref.inv_nuevo group by fecha order by fecha",
+      )
+    ).map((row) => row.n as number);
+
+  it("una foto que llega no se suma con la elegida ni entra en el promedio", async () => {
+    for (const [days, measure] of [
+      [1, "existencias"],
+      [5, "existencias_medias"],
+    ] as const) {
+      const setup = await inventory(days);
+      const rows = await byDay();
+      const before =
+        measure === "existencias"
+          ? must(rows.at(-1))
+          : rows.reduce((a, b) => a + b, 0) / rows.length;
+      const answer = await ask({ measures: [measure] }, { setup, before: beforeSum(nextPhoto) });
+      expect(await byDay()).toHaveLength(days + 1);
+      expect(Number(answer.rows[0]?.[0]), measure).toBeCloseTo(before, 6);
+    }
+  });
+
+  it("la fila del resto sale de la misma foto que las primeras", async () => {
+    const setup = await inventory(1);
+    const [total] = await byDay();
+    const answer = await ask(
+      {
+        measures: ["existencias"],
+        by: [{ dimension: "region" }],
+        sort: [{ field: "existencias", direction: "desc" }],
+        limit: { count: 1, rest: true },
+      },
+      { setup, before: beforeSum(nextPhoto, 2) },
+    );
+    expect(await byDay()).toHaveLength(2);
+    expect(answer.rows.reduce((sum, row) => sum + Number(row[1]), 0)).toBe(total);
+  });
+
+  it("un pedido de un día nuevo no queda «sin tasa»: se calcula de nuevo", async () => {
+    const setup: Setup = {
+      queries: {
+        pedidos_exterior: await copyOf(
+          "pedidos_exterior",
+          "ped_nuevo",
+          "fecha_local <= (select min(fecha_local) + 30 from ref.pedidos_exterior)",
+        ),
+      },
+    };
+    const question = { measures: ["pedidos"], currency: "XAA" };
+    const before = await ask(question, { setup });
+    const during = await ask(question, {
+      setup,
+      before: beforeSum(`insert into ref.ped_nuevo
+        (pedido_id, sucursal_codigo, vendido_en, fecha_local, hora_local, moneda, unidades, importe, cargado_en)
+        select 'nuevo', sucursal_codigo, vendido_en, (select max(fecha_local) + 3 from ref.ped_nuevo),
+          hora_local, 'XQB', 1, 1000000, cargado_en from ref.ped_nuevo limit 1`),
+    });
+    expect(during.rows).toEqual((await ask(question, { setup })).rows);
+    expect(Number(during.rows[0]?.[0])).toBeGreaterThan(Number(before.rows[0]?.[0]));
+    expect(during.notices.filter((one) => one.code === "rate_missing")).toEqual([]);
+  });
+
+  it("con una vigencia contra un momento, una venta nueva no cae en «sin dato»", async () => {
+    const setup: Setup = {
+      queries: {
+        ventas: await copyOf(
+          "ventas",
+          "ven_nueva",
+          "vendido_en < (select min(vendido_en) + interval '30 days' from ref.ventas)",
+        ),
+      },
+    };
+    const the = model(A, (m) => {
+      m.relations.venta_cadena = {
+        ...relation("ventas", "asignaciones", [["tienda_id", "tienda_id"]]),
+        validity: {
+          since: "desde",
+          until: "hasta",
+          kind: "local",
+          at: { column: "vendido_en", kind: "instant" },
+        },
+      };
+    });
+    const question = { measures: ["boletas_total"], by: [{ dimension: "cadena" }] };
+    const during = await ask(question, {
+      model: the,
+      setup,
+      before: beforeSum(`insert into ref.ven_nueva
+        (venta_id, tienda_id, cliente_id, vendido_en, fecha_negocio, total)
+        select 'nueva', tienda_id, cliente_id, (select max(vendido_en) + interval '5 days' from ref.ven_nueva),
+          (select max(fecha_negocio) + 5 from ref.ven_nueva), 1000000 from ref.ven_nueva limit 1`),
+    });
+    expect(during.rows).toEqual((await ask(question, { model: the, setup })).rows);
+  });
+
+  it("una vigencia recorrida al revés da lo mismo, también con filas nuevas", async () => {
+    // Una venta por tienda, y la asignación que valía ese momento la encuentra.
+    const copy = await copyOf(
+      "ventas",
+      "ven_una",
+      "venta_id in (select distinct on (tienda_id) venta_id from ref.ventas where tienda_id = 1 order by tienda_id, vendido_en)",
+    );
+    const setup: Setup = { queries: { ventas: copy } };
+    const the = model(A, (m) => {
+      m.relations.venta_cadena = {
+        ...relation("ventas", "asignaciones", [["tienda_id", "tienda_id"]]),
+        cardinality: "one_to_one",
+        validity: {
+          since: "desde",
+          until: "hasta",
+          kind: "local",
+          at: { column: "vendido_en", kind: "instant" },
+        },
+      };
+      // Con la vuelta, a la venta se llega también por la asignación: manda la directa.
+      must(m.relations.linea_venta).default = true;
+      m.dimensions.venta_de_tienda = { table: "ventas", column: "venta_id" };
+      m.measures.asignadas = {
+        table: "asignaciones",
+        value: { kind: "aggregate", agg: "count_rows" },
+      };
+    });
+    const question = { measures: ["asignadas"], by: [{ dimension: "venta_de_tienda" }] };
+    const byHand = async () => {
+      const sales = await write("select venta_id, tienda_id, vendido_en from ref.ven_una");
+      const out = new Map<string | null, number>();
+      for (const row of data.records("tiendas_cadena")) {
+        const found = sales.find((sale) => {
+          const day = dayOfInstant((sale.vendido_en as Date).toISOString(), A.zone);
+          return (
+            sale.tienda_id === row.tienda_id &&
+            (row.desde as string) <= day &&
+            (row.hasta === null || (row.hasta as string) >= day)
+          );
+        });
+        const key = (found?.venta_id as string | undefined) ?? null;
+        out.set(key, (out.get(key) ?? 0) + 1);
+      }
+      return out;
+    };
+    const during = await ask(question, {
+      model: the,
+      setup,
+      before: beforeSum(
+        `insert into ref.ven_una (venta_id, tienda_id, vendido_en, fecha_negocio, total)
+        select 'otra', 2, (select max(vendido_en) + interval '40 days' from ref.ven_una),
+          (select max(fecha_negocio) + 40 from ref.ven_una), 1 from ref.ven_una limit 1`,
+        1,
+        // Esta medida cuenta filas: la sentencia que las une es la que hay que alcanzar.
+        "LEFT JOIN",
+      ),
+    });
+    const wanted = await byHand();
+    expect([...wanted.keys()]).toContain("otra");
+    expect(new Map(during.rows.map((row) => [row[0], Number(row[1])]))).toEqual(wanted);
+  });
+});
+
+describe("bordes", () => {
+  it("la foto por hora se convierte con la tasa del día en la zona del modelo", async () => {
+    // Las 20:00 UTC del 1 son las 01:30 del 2 en esa zona.
+    const setup: Setup = {
+      queries: {
+        pedidos_exterior: `select 'p' as pedido_id, 'x' as sucursal_codigo,
+          timestamptz '2026-08-01T20:00:00Z' as vendido_en, date '2026-08-02' as fecha_local,
+          0 as hora_local, 'XQB' as moneda, cast(null as text) as producto_codigo, 1 as unidades,
+          numeric '100' as importe, timestamptz '2026-08-02T00:00:00Z' as cargado_en -- uno`,
+        tipos_cambio: `select date '2026-08-01' as fecha, 'XQB' as moneda, numeric '2' as por_unidad
+          union all select date '2026-08-02', 'XQB', numeric '3' -- dos`,
+      },
+    };
+    const the = model(B, (m) => {
+      m.tables.pedidos = {
+        kind: "snapshot",
+        datasetId: idOf("pedidos_exterior"),
+        key: ["pedido_id"],
+        date: { column: "vendido_en", kind: "instant", grain: "hour" },
+        gaps: "none",
+      };
+      must(m.measures.pedidos).overTime = "last";
+    });
+    const answer = await ask({ measures: ["pedidos"], currency: "XAA" }, { model: the, setup });
+    expect(Number(answer.rows[0]?.[0])).toBe(300);
+    expect(answer.notices.map((one) => one.code)).toEqual(["photo_date"]);
+  });
+
+  it("un promedio de fotos no informa lo que falta sumando días", async () => {
+    const setup: Setup = {
+      queries: {
+        pedidos_exterior: `select p as pedido_id, 'x' as sucursal_codigo, m as vendido_en,
+          cast(m as date) as fecha_local, 0 as hora_local, 'XZZ' as moneda,
+          cast(null as text) as producto_codigo, 1 as unidades, numeric '50' as importe, m as cargado_en
+          from (values ('p', timestamptz '2026-08-01T10:00:00Z'), ('p', timestamptz '2026-08-02T10:00:00Z')) as v(p, m) -- dos`,
+      },
+    };
+    const the = model(A, (m) => {
+      m.tables.pedidos = {
+        kind: "snapshot",
+        datasetId: idOf("pedidos_exterior"),
+        key: ["pedido_id"],
+        date: { column: "vendido_en", kind: "instant", grain: "day" },
+        gaps: "none",
+      };
+      must(m.measures.pedidos).overTime = "average";
+    });
+    const answer = await ask({ measures: ["pedidos"], currency: "XAA" }, { model: the, setup });
+    expect(answer.notices).toContainEqual({
+      code: "rate_missing",
+      measure: "pedidos",
+      currency: "XZZ",
+      rows: 2,
+      amount: null,
+    });
+  });
+
+  it("una tabla sin ninguna fila no rompe los cortes por fecha", async () => {
+    const none = async (from: TableName) => copyOf(from, `${from}_vacia`, "false");
+    const setup: Setup = {
+      queries: {
+        presupuestos: await none("presupuestos"),
+        inventario: await none("inventario"),
+        pedidos_exterior: await none("pedidos_exterior"),
+        ventas: await none("ventas"),
+      },
+    };
+    const byMonth = [{ dimension: "fecha", level: "month" }];
+    const answer = await ask({ measures: ["venta", "presupuesto"], by: byMonth }, { setup });
+    expect(answer.rows.length).toBeGreaterThan(0);
+    expect(answer.rows.every((row) => row[1] !== null && row[2] === null)).toBe(true);
+    for (const question of [
+      { measures: ["pedidos"], by: byMonth, currency: "XAA" },
+      { measures: ["existencias", "existencias_medias"], by: byMonth },
+      { measures: ["boletas_total"], by: byMonth, relations: ["momento"] },
+    ]) {
+      expect((await ask(question, { setup })).rows).toEqual([]);
+    }
+  });
+
+  it("un promedio en el tiempo de un sí o no se niega", async () => {
+    const the = model(A, (m) => {
+      m.measures.hubo = {
+        table: "inventario",
+        value: { kind: "aggregate", agg: "max", column: "hay" },
+        overTime: "average",
+      };
+    });
+    const setup: Setup = {
+      queries: { inventario: "select *, existencias > 0 as hay from ref.inventario -- hay" },
+      extra: {
+        inventario: [
+          {
+            name: "hay",
+            type: "boolean",
+            label: null,
+            format: null,
+            decimals: null,
+            currency: null,
+            unit: null,
+            role: "dimension",
+          },
+        ],
+      },
+    };
+    expect(await reasonOf(ask({ measures: ["hubo"] }, { model: the, setup }))).toBe(
+      "not_additive_over_time",
+    );
+  });
+
+  it("a quien no ve la fecha de la foto ningún aviso se la dice", async () => {
+    const setup: Setup = {
+      queries: {
+        inventario: `select * from ref.inventario
+          where not (fecha = (select max(fecha) from ref.inventario) and tienda_id = 2) -- falta una`,
+      },
+      policies: { inventario: { rows: [], columns: [{ column: "fecha", class: "sensitive" }] } },
+    };
+    const subject = { grants: new Map(), seesSensitive: false };
+    const answer = await ask({ measures: ["existencias"] }, { setup, subject });
+    expect(answer.rows).toHaveLength(1);
+    expect(answer.notices).toEqual([]);
+  });
+
+  it("y si corta por ella, la columna llega vacía con la cifra de siempre", async () => {
+    const setup: Setup = {
+      policies: { inventario: { rows: [], columns: [{ column: "fecha", class: "sensitive" }] } },
+    };
+    const subject = { grants: new Map(), seesSensitive: false };
+    for (const measure of ["existencias", "iniciales", "existencias_medias", "variantes"]) {
+      const whole = await ask({ measures: [measure] }, { setup, subject });
+      expect(whole.rows).toEqual([[expect.anything()]]);
+      for (const level of ["day", "month", "periodo_comercial"]) {
+        const by = [{ dimension: "fecha", level }];
+        const answer = await ask({ measures: [measure], by }, { setup, subject });
+        expect(answer.columns[0]?.masked, `${measure} ${level}`).toBe(true);
+        expect(answer.rows, `${measure} ${level}`).toEqual([[null, whole.rows[0]?.[0]]]);
+        expect(answer.notices, `${measure} ${level}`).toEqual([]);
+      }
+      // Con otro corte que sí ve, cada línea es la de siempre.
+      const by = [{ dimension: "tienda" }];
+      const stores = await ask({ measures: [measure], by }, { setup, subject });
+      const both = await ask(
+        { measures: [measure], by: [{ dimension: "fecha", level: "month" }, ...by] },
+        { setup, subject },
+      );
+      expect(both.rows).toEqual(stores.rows.map((row) => [null, ...row]));
+    }
+  });
+});
+
+// ── Medidas por fórmula (ADR 0251) ─────────────────────────────────────────────────────
+
+type FormulaMeasure = Extract<DataModel["measures"][string], { value: { kind: "formula" } }>;
+
+function formulaMeasure(
+  text: string,
+  {
+    currency,
+    ...rest
+  }: Omit<FormulaMeasure, "value"> & { currency?: FormulaMeasure["value"]["currency"] } = {},
+): FormulaMeasure {
+  const parsed = parseFormula(text, { kind: "model" });
+  if (!parsed.ok) throw new Error(`${text}: ${JSON.stringify(parsed.problem)}`);
+  const value = { kind: "formula" as const, formula: parsed.formula };
+  return { ...rest, value: currency === undefined ? value : { ...value, currency } };
+}
+
+/** El modelo de siempre con estas medidas de más. */
+const withFormulas = (
+  measures: Record<string, string | FormulaMeasure>,
+  config: Config = A,
+  change: (model: DataModel) => void = () => {},
+) =>
+  model(config, (m) => {
+    for (const [name, one] of Object.entries(measures)) {
+      m.measures[name] = typeof one === "string" ? formulaMeasure(one) : one;
+    }
+    change(m);
+  });
+
+/** Una línea con lo que las fórmulas leen de más. */
+interface Detail extends Line {
+  price: number;
+  discount: number;
+}
+function details(): Detail[] {
+  const raw = data.records("venta_lineas");
+  return lines().map((line, i) => {
+    const row = must(raw[i]);
+    return {
+      ...line,
+      price: cents(row.precio_unitario),
+      discount: cents(row.descuento_linea) + cents(row.descuento_boleta),
+    };
+  });
+}
+
+const total = <T>(rows: readonly T[], of: (row: T) => number) =>
+  rows.reduce((sum, row) => sum + of(row), 0);
+const ratio = (a: number, b: number) => (b === 0 ? null : a / b);
+
+describe("medidas por fórmula", () => {
+  /** Los presupuestos escriben la marca a su manera: aquí, con el nombre que tiene en `marcas`. */
+  const brandOf = () => {
+    const names = data.records("marcas").map((row) => row.nombre as string);
+    const letters = (text: string) =>
+      text
+        .normalize("NFD")
+        .replace(/[^a-z]/giu, "")
+        .toLowerCase();
+    return (written: unknown) =>
+      must(names.find((name) => letters(name).startsWith(letters(String(written)).slice(0, 4))));
+  };
+  const matched = (): NonNullable<Setup["queries"]> => {
+    const written = [...new Set(data.records("presupuestos").map((row) => String(row.marca)))];
+    const cases = written.map((one) => `when '${one}' then '${brandOf()(one)}'`).join(" ");
+    return {
+      presupuestos: `select mes, cadena, case marca ${cases} end as marca, importe, unidades,
+        cargado_en from ref.presupuestos`,
+    };
+  };
+
+  const weekends = () =>
+    new Set(
+      data
+        .records("calendario")
+        .flatMap((row) => (Number(row.dia_semana) > 5 ? [row.fecha as string] : [])),
+    );
+  const north = () => must(regions()[0]);
+  const texts = (): Record<string, string> => ({
+    bruto: "SUM([lineas].[unidades] * [lineas].[precio_unitario])",
+    por_boleta: "[venta] / [boletas]",
+    descontado: "SUM([lineas].[descuento_linea] + [lineas].[descuento_boleta]) / [bruto]",
+    varias: "COUNTROWS([lineas], [lineas].[unidades] > 1)",
+    del_norte: `SUM([lineas].[unidades], [tiendas].[region] = "${north()}")`,
+    participacion: "[venta] / TOTAL([venta])",
+    en_la_region: "[venta] / TOTAL([venta], [region])",
+    del_promedio: "[promedio] / TOTAL([promedio])",
+    por_unidad: "AVERAGE([lineas].[importe_neto] / [lineas].[unidades])",
+    si_vende: "IF([lineas] > 3, [unidades], 0 - [lineas])",
+    en_finde: "SUM([lineas].[unidades], [calendario].[dia_semana] > 5)",
+  });
+  type Reference = (
+    rows: readonly Detail[],
+    /** Las filas de la pregunta, sin el corte: todas, o las que comparten la región. */
+    all: readonly Detail[],
+    region: readonly Detail[],
+  ) => number | null;
+  const gross = (rows: readonly Detail[]) => total(rows, (row) => row.unidades * row.price) / 100;
+  const net = (rows: readonly Detail[]) => total(rows, (row) => row.cents) / 100;
+  const REFERENCE: Record<string, Reference> = {
+    bruto: gross,
+    por_boleta: (rows) => ratio(net(rows), new Set(rows.map((row) => row.venta_id)).size),
+    descontado: (rows) => ratio(total(rows, (row) => row.discount) / 100, gross(rows)),
+    varias: (rows) => rows.filter((row) => row.unidades > 1).length,
+    del_norte: (rows) => {
+      const those = rows.filter((row) => row.region === north());
+      return those.length === 0 ? null : total(those, (row) => row.unidades);
+    },
+    participacion: (rows, all) => ratio(net(rows), net(all)),
+    en_la_region: (rows, _, region) => ratio(net(rows), net(region)),
+    del_promedio: (rows, all) => ratio(net(rows) / rows.length, net(all) / all.length),
+    por_unidad: (rows) => {
+      const some = rows.filter((row) => row.unidades !== 0);
+      return some.length === 0
+        ? null
+        : total(some, (row) => row.cents / row.unidades) / 100 / some.length;
+    },
+    si_vende: (rows) => (rows.length > 3 ? total(rows, (row) => row.unidades) : -rows.length),
+    en_finde: (rows) => {
+      const those = rows.filter((row) => weekends().has(row.day));
+      return those.length === 0 ? null : total(those, (row) => row.unidades);
+    },
+  };
+
+  /** Lo mismo que `expected`, con fórmulas. */
+  function wantedOf(
+    rows: readonly Detail[],
+    measures: readonly string[],
+    by: readonly Cut[],
+    filters: readonly Filter[],
+    config: Config,
+  ) {
+    const kept = rows.filter((row) => filters.every((one) => passes(row, one, config, false)));
+    const groups = new Map<string, Detail[]>();
+    for (const row of kept) {
+      const key = JSON.stringify(by.map((cut) => cutOf(row, cut, config, false)));
+      groups.set(key, [...(groups.get(key) ?? []), row]);
+    }
+    const byRegion = by.some((cut) => cut.dimension === "region");
+    return new Map(
+      [...groups].map(([key, list]) => {
+        const region = byRegion ? kept.filter((row) => row.region === list[0]?.region) : kept;
+        return [key, measures.map((name) => must(REFERENCE[name])(list, kept, region))];
+      }),
+    );
+  }
+  const found = (answer: DataModelAnswer, cuts: number) =>
+    new Map(
+      answer.rows.map((row) => [
+        JSON.stringify(row.slice(0, cuts)),
+        row.slice(cuts).map((value) => (value === null ? null : Number(value))),
+      ]),
+    );
+
+  const cases = async (config: Config, seed: number, options: Ask = {}, only?: string) => {
+    const dice = random(seed);
+    const all = details().filter((row) => only === undefined || row.region === only);
+    const the = withFormulas(texts(), config);
+    let compared = 0;
+    for (let i = 0; i < 50; i += 1) {
+      const measures = dice.some(Object.keys(REFERENCE), 4);
+      if (measures.length === 0) measures.push("participacion");
+      const by: Cut[] = dice
+        .some(["region", "tienda", "marca", "cadena", "canal", "fecha"], 3)
+        .map((dimension) =>
+          dimension === "fecha"
+            ? { dimension, level: dice.pick(["week", "month", "quarter"]) }
+            : { dimension },
+        );
+      if (by.length === 0) by.push({ dimension: "region" });
+      const filters = dice.some<Filter>(
+        [
+          { field: "region", op: "ne", value: dice.pick(regions()) },
+          { field: "fecha", op: "between", value: ["2026-08-10", "2026-09-05"] },
+          { field: "canal", op: "eq", value: 1 },
+        ],
+        2,
+      );
+      const question = { measures, by, filters };
+      const answer = await ask(question, { ...options, model: the });
+      const wanted = wantedOf(all, measures, by, filters, config);
+      compared += wanted.size;
+      expectSame(found(answer, by.length), wanted, `caso ${i} ${JSON.stringify(question)}`);
+    }
+    expect(compared).toBeGreaterThan(only === undefined ? 300 : 200);
+  };
+
+  it("dan lo mismo que la cuenta a mano", { timeout: 300_000 }, async () => {
+    await cases(A, 31);
+  });
+  it("con otra zona y otra semana dan lo suyo", { timeout: 300_000 }, async () => {
+    await cases(B, 37);
+  });
+  it("con una política, nada de lo que no se ve entra, tampoco en un TOTAL", {
+    timeout: 300_000,
+  }, async () => {
+    const region = north();
+    await cases(A, 41, { setup: BY_REGION, subject: holding([region]) }, region);
+  });
+
+  it("una medida y su fórmula salen de las mismas sentencias", async () => {
+    const the = withFormulas(texts());
+    const by = [{ dimension: "marca" }];
+    await ask({ measures: ["venta", "boletas"], by }, { model: the });
+    const before = statements.length;
+    await ask({ measures: ["venta", "boletas", "por_boleta"], by }, { model: the });
+    expect(statements.length).toBe(before);
+  });
+
+  it("una fórmula que solo pide un total sale en cada fila", async () => {
+    const the = withFormulas({ de_todos: "TOTAL([venta])" });
+    const answer = await ask(
+      { measures: ["de_todos"], by: [{ dimension: "marca" }] },
+      { model: the },
+    );
+    expect(new Set(answer.rows.map((row) => row[0])).size).toBe(
+      new Set(lines().map((row) => row.marca)).size,
+    );
+    expect(new Set(answer.rows.map((row) => Number(row[1])))).toEqual(new Set([net(details())]));
+  });
+
+  it("se ordena por una fórmula, y la fila del resto se calcula desde el detalle", async () => {
+    const measures = ["por_boleta", "participacion", "en_la_region", "descontado"];
+    const answer = await ask(
+      {
+        measures,
+        by: [{ dimension: "tienda" }],
+        sort: [{ field: "por_boleta", direction: "desc" }],
+        limit: { count: 3, rest: true },
+      },
+      { model: withFormulas(texts()) },
+    );
+    const all = details();
+    const ordered = [...wantedOf(all, measures, [{ dimension: "tienda" }], [], A)].sort(
+      (a, b) => (b[1][0] ?? 0) - (a[1][0] ?? 0),
+    );
+    const top = ordered.slice(0, 3).map(([key]) => JSON.parse(key)[0] as string);
+    expect(answer.rows.slice(0, 3).map((row) => row[0])).toEqual(top);
+    const others = all.filter((row) => !top.includes(row.tienda as string));
+    const rest = must(answer.rows[3]);
+    measures.forEach((name, i) => {
+      const wanted = must(must(REFERENCE[name])(others, all, all));
+      expect(Number(rest[i + 1]), name).toBeCloseTo(wanted, 9);
+    });
+  });
+
+  describe("dos tablas de hechos", () => {
+    const the = () =>
+      withFormulas({
+        cumplimiento: "[venta] / [presupuesto]",
+        del_plan: "[venta] / TOTAL([presupuesto])",
+      });
+    it("cada una se agrega sola y se dividen los totales", async () => {
+      const answer = await ask(
+        { measures: ["cumplimiento", "del_plan"], by: [{ dimension: "marca" }] },
+        { model: the(), setup: { queries: matched() } },
+      );
+      const budget = (brand?: string) =>
+        total(
+          data
+            .records("presupuestos")
+            .filter((row) => brand === undefined || brandOf()(row.marca) === brand),
+          (row) => cents(row.importe),
+        );
+      expect(answer.rows.length).toBeGreaterThan(3);
+      for (const [brand, done, share] of answer.rows) {
+        const sold = total(
+          lines().filter((row) => row.marca === brand),
+          (row) => row.cents,
+        );
+        expect(Number(done)).toBeCloseTo(must(ratio(sold, budget(brand as string))), 9);
+        expect(Number(share)).toBeCloseTo(must(ratio(sold, budget())), 9);
+      }
+    });
+    it("si una no llega a ese corte la medida tampoco, salvo que solo pida su total", async () => {
+      const answer = await ask(
+        { measures: ["cumplimiento", "del_plan"], by: [{ dimension: "tienda" }] },
+        { model: the() },
+      );
+      expect(answer.rows.every((row) => row[1] === null && row[2] !== null)).toBe(true);
+      expect(answer.notices).toContainEqual({
+        code: "measure_not_available",
+        measure: "cumplimiento",
+        reason: "grain_not_available",
+        name: "tienda",
+      });
+    });
+  });
+
+  describe("el acumulado", () => {
+    const texts = {
+      razon: "[venta] / [boletas]",
+      va: "RUNNING([venta])",
+      cuantas: "RUNNING([boletas])",
+      razones: "RUNNING([venta] / [boletas])",
+      curva: "RUNNING([venta]) / TOTAL([venta])",
+      partes: "RUNNING([venta] / TOTAL([venta]))",
+      doble: "RUNNING(RUNNING([venta]))",
+      mezcla: "[venta] / RUNNING([venta])",
+      usada: "[va] / 2",
+    };
+    const the = () => withFormulas(texts);
+    const names = ["venta", "boletas", ...Object.keys(texts)];
+
+    /** Cada acumulado, contra sus sumandos en la misma respuesta. */
+    const check = (answer: DataModelAnswer, whole: number): void => {
+      const at = (name: string) => answer.columns.findIndex((one) => one.name === name);
+      const sums = { venta: 0, boletas: 0, razon: 0, va: 0 };
+      answer.rows.forEach((row, i) => {
+        const of = (name: string) => Number(row[at(name)] ?? 0);
+        sums.venta += of("venta");
+        sums.boletas += of("boletas");
+        sums.razon += of("razon");
+        sums.va += sums.venta;
+        const wanted: Record<string, number> = {
+          va: sums.venta,
+          cuantas: sums.boletas,
+          razones: sums.razon,
+          curva: sums.venta / whole,
+          partes: sums.venta / whole,
+          doble: sums.va,
+          mezcla: of("venta") / sums.venta,
+          usada: sums.venta / 2,
+        };
+        for (const [name, value] of Object.entries(wanted)) {
+          expect(of(name) / value, `${name}, fila ${i}`).toBeCloseTo(1, 9);
+        }
+      });
+    };
+
+    it("suma las filas como quedaron, con el orden, el corte y la fila del resto", async () => {
+      const whole = net(details());
+      const month = { dimension: "fecha", level: "month" };
+      const byDay = { dimension: "fecha", level: "day" };
+      const store = { dimension: "tienda" };
+      const best = [{ field: "venta", direction: "desc" as const }];
+      const questions: { limit?: { count: number; rest: boolean }; [key: string]: unknown }[] = [
+        {},
+        { by: [month] },
+        { by: [byDay] },
+        { by: [store, month] },
+        { by: [month], sort: [{ field: "fecha", direction: "desc" }] },
+        { by: [store], sort: best },
+        { by: [store], sort: best, limit: { count: 3, rest: false } },
+        { by: [store], sort: best, limit: { count: 3, rest: true } },
+      ];
+      for (const question of questions) {
+        const answer = await ask({ measures: names, ...question }, { model: the() });
+        expect(answer.rows.length).toBeGreaterThan(0);
+        // Solo las ventas de una tienda que no está en su tabla.
+        expect(answer.notices.filter((one) => one.code !== "unmatched_rows")).toEqual([]);
+        check(answer, whole);
+        const last = answer.rows.at(-1);
+        // Con todas las filas, o con la del resto, la curva termina justo en uno.
+        if (question.limit?.rest !== false) {
+          for (const name of ["curva", "partes"]) {
+            const column = answer.columns.findIndex((one) => one.name === name);
+            expect(last?.[column], name).toBe(1);
+          }
+        }
+      }
+    });
+
+    it("no se ordena por él, ni por lo que sale de él", async () => {
+      for (const field of ["va", "usada"]) {
+        await expect(
+          ask(
+            {
+              measures: [field],
+              by: [{ dimension: "tienda" }],
+              sort: [{ field, direction: "desc" }],
+            },
+            { model: the() },
+          ),
+        ).rejects.toMatchObject({ details: { reason: "sort_by_running" } });
+      }
+    });
+
+    it("una fila sin dato no suma: antes del primero va vacío, y después sigue", async () => {
+      const model = withFormulas({
+        solo: `SUM([lineas].[importe_neto], [lineas].[unidades] > 1)`,
+        va: `RUNNING(SUM([lineas].[importe_neto], [lineas].[unidades] > 1))`,
+      });
+      const answer = await ask(
+        {
+          measures: ["solo", "va"],
+          by: [{ dimension: "fecha", level: "day" }, { dimension: "tienda" }],
+        },
+        { model },
+      );
+      let sum: number | null = null;
+      let empty = 0;
+      for (const [, , one, running] of answer.rows) {
+        if (one === null) empty += 1;
+        else sum = (sum ?? 0) + Number(one);
+        if (sum === null) expect(running).toBeNull();
+        else expect(Number(running)).toBeCloseTo(sum, 6);
+      }
+      expect(empty).toBeGreaterThan(0);
+    });
+
+    it("sin moneda pedida va por moneda, y sigue donde un mes no tuvo filas en esa", async () => {
+      const model = withFormulas({
+        va: "RUNNING([pedidos])",
+        curva: "RUNNING([pedidos]) / TOTAL([pedidos])",
+        por_uno: "[pedidos] / COUNTROWS([pedidos])",
+        por_unidad: "RUNNING([pedidos] / COUNTROWS([pedidos]))",
+      });
+      const measures = ["pedidos", "por_uno", "va", "curva", "por_unidad"];
+      const answer = await ask({ measures, by: [{ dimension: "fecha", level: "day" }] }, { model });
+      const codes = [
+        ...new Set(
+          answer.columns.flatMap((one) => (one.name === "pedidos" ? (one.currency ?? []) : [])),
+        ),
+      ];
+      expect(codes.length).toBeGreaterThan(2);
+      let holes = 0;
+      codes.forEach((code, i) => {
+        const at = (name: string) => answer.columns.findIndex((one) => one.name === name) + i;
+        expect(answer.columns[at("va")]).toMatchObject({ name: "va", currency: code });
+        expect(answer.columns[at("curva")]).toMatchObject({ name: "curva", splitCurrency: code });
+        const whole = total(answer.rows, (row) => Number(row[at("pedidos")] ?? 0));
+        let sum: number | null = null;
+        let ratios = 0;
+        for (const row of answer.rows) {
+          const own = row[at("pedidos")];
+          if (own !== null) {
+            sum = (sum ?? 0) + Number(own);
+            ratios += Number(row[at("por_uno")]);
+          } else if (sum !== null) holes += 1;
+          if (sum === null) {
+            for (const name of ["va", "curva", "por_unidad"]) expect(row[at(name)]).toBeNull();
+            continue;
+          }
+          expect(Number(row[at("va")]) / sum).toBeCloseTo(1, 9);
+          expect(Number(row[at("curva")]) / (sum / whole)).toBeCloseTo(1, 9);
+          expect(Number(row[at("por_unidad")]) / ratios).toBeCloseTo(1, 9);
+        }
+      });
+      expect(holes).toBeGreaterThan(0);
+      expect(answer.notices.filter((one) => one.code === "empty_operands")).toEqual([]);
+    });
+
+    it("no suma fotos de fechas distintas, y sí tiendas de una misma foto", async () => {
+      const model = withFormulas({
+        va: "RUNNING([existencias])",
+        curva: "RUNNING([existencias]) / TOTAL([existencias])",
+      });
+      const month = { dimension: "fecha", level: "month" };
+      await expect(ask({ measures: ["va"], by: [month] }, { model })).rejects.toMatchObject({
+        details: { reason: "not_additive_over_time" },
+      });
+      const answer = await ask(
+        { measures: ["existencias", "va", "curva"], by: [{ dimension: "tienda" }] },
+        { model },
+      );
+      let sum = 0;
+      for (const [, one, running] of answer.rows) {
+        sum += Number(one);
+        expect(Number(running)).toBe(sum);
+      }
+      expect(answer.rows.length).toBeGreaterThan(1);
+      expect(answer.rows.at(-1)?.[3]).toBe(1);
+    });
+  });
+
+  describe("el calendario", () => {
+    const text = (table: string) => `COUNTROWS([${table}], [calendario].[dia_semana] > 5)`;
+
+    it("se llega a él por la fecha que se pide", async () => {
+      const the = withFormulas({ en_finde: text("ventas") });
+      const sales = data.records("ventas");
+      const count = (day: (row: (typeof sales)[number]) => string) =>
+        sales.filter((row) => weekends().has(day(row))).length;
+      const own = await ask({ measures: ["en_finde"] }, { model: the });
+      const other = await ask({ measures: ["en_finde"], relations: ["momento"] }, { model: the });
+      const wanted = [
+        count((row) => row.fecha_negocio as string),
+        count((row) => dayOfInstant(row.vendido_en as string, A.zone)),
+      ];
+      expect([own.rows[0]?.[0], other.rows[0]?.[0]]).toEqual(wanted);
+      expect(wanted[0]).toBeGreaterThan(0);
+    });
+
+    it("también una medida que junta una columna suya", async () => {
+      const the = model(A, (m) => {
+        m.measures.periodos = {
+          table: "lineas",
+          value: {
+            kind: "aggregate",
+            agg: "count_distinct",
+            column: "periodo_comercial",
+            columnTable: "calendario",
+          },
+        };
+      });
+      const periods = new Map(
+        data.records("calendario").map((row) => [row.fecha, row.periodo_comercial]),
+      );
+      const wanted = new Set(lines().map((row) => periods.get(row.day)));
+      expect(wanted.size).toBeGreaterThan(1);
+      const answer = await ask({ measures: ["periodos"] }, { model: the });
+      expect(answer.rows).toEqual([[wanted.size]]);
+    });
+
+    it("en una foto, por el día de la foto", async () => {
+      const change = (gaps: "none" | "carry") => (m: DataModel) => {
+        const table = m.tables.inventario;
+        if (table?.kind === "snapshot") table.gaps = gaps;
+      };
+      const quiet = (gaps: "none" | "carry") =>
+        withFormulas(
+          {
+            entre_semana: formulaMeasure(
+              `COUNTROWS([inventario], [calendario].[dia_semana] <= 5)`,
+              {
+                overTime: "last",
+              },
+            ),
+          },
+          A,
+          change(gaps),
+        );
+      const rows = stock();
+      const last = must(
+        rows
+          .map((row) => row.day)
+          .sort()
+          .at(-1),
+      );
+      const expected = weekends().has(last) ? 0 : rows.filter((row) => row.day === last).length;
+      const none = await ask({ measures: ["entre_semana"] }, { model: quiet("none") });
+      expect(none.rows).toEqual([[expected]]);
+      const carried = await ask({ measures: ["entre_semana"] }, { model: quiet("carry") });
+      expect(Number(carried.rows[0]?.[0])).toBeGreaterThanOrEqual(expected);
+
+      // Una fecha de otra tabla que se llama igual que la de la foto no es la de la foto.
+      const opened = withFormulas(
+        {
+          abiertas: formulaMeasure("COUNTROWS([inventario], YEAR([tiendas].[fecha]) = 2020)", {
+            overTime: "last",
+          }),
+          todas: formulaMeasure("COUNTROWS([inventario])", { overTime: "last" }),
+        },
+        A,
+        (m) => {
+          change("carry")(m);
+          m.dimensions.apertura = { table: "tiendas", column: "fecha", date: "instant" };
+        },
+      );
+      const setup: Setup = {
+        queries: { tiendas: "select *, timestamptz '2020-06-01' as fecha from ref.tiendas" },
+        extra: {
+          tiendas: [
+            {
+              name: "fecha",
+              type: "datetime",
+              label: null,
+              format: null,
+              decimals: null,
+              currency: null,
+              unit: null,
+              role: "dimension",
+            },
+          ],
+        },
+      };
+      const both = await ask({ measures: ["abiertas", "todas"] }, { model: opened, setup });
+      expect(Number(both.rows[0]?.[0])).toBeGreaterThan(0);
+      expect(both.rows[0]?.[0]).toBe(both.rows[0]?.[1]);
+    });
+
+    it("si la tabla no dice el día, la medida no sale y las demás sí", async () => {
+      const the = withFormulas({ en_finde: text("presupuestos") });
+      const answer = await ask({ measures: ["en_finde", "venta"] }, { model: the });
+      expect(answer.rows[0]?.[0]).toBeNull();
+      expect(Number(answer.rows[0]?.[1])).toBeCloseTo(net(details()), 6);
+      expect(answer.notices).toEqual([
+        {
+          code: "measure_not_available",
+          measure: "en_finde",
+          reason: "grain_not_available",
+          name: "dia_semana",
+        },
+      ]);
+    });
+
+    it.each([
+      ["calendario", "dia_semana"],
+      // Lo que el calendario dice de un día dice algo de la fecha.
+      ["venta_lineas", "fecha_negocio"],
+    ] as const)("quien no ve %s.%s no recibe la medida", async (source, column) => {
+      const the = withFormulas({ en_finde: text("lineas") });
+      const setup: Setup = {
+        policies: { [source]: { rows: [], columns: [{ column, class: "sensitive" }] } },
+      };
+      const subject = { grants: new Map(), seesSensitive: false };
+      const answer = await ask({ measures: ["en_finde", "venta"] }, { model: the, setup, subject });
+      expect(answer.rows[0]?.[0]).toBeNull();
+      expect(answer.rows[0]?.[1]).not.toBeNull();
+      expect(answer.notices).toEqual([{ code: "restricted", measure: "en_finde" }]);
+    });
+  });
+
+  describe("fotos", () => {
+    const stockOf = (text: string, overTime: "last" | "first" | "average") =>
+      formulaMeasure(text, { overTime });
+    const the = () =>
+      withFormulas({
+        doble: stockOf("SUM([inventario].[existencias] * 2)", "last"),
+        doble_medio: stockOf("SUM([inventario].[existencias] * 2)", "average"),
+        con_stock: stockOf("COUNTUNIQUE([inventario].[variante_id])", "average"),
+        rotacion: "[unidades] / [doble_medio]",
+        parte: "[existencias] / TOTAL([existencias])",
+        parte_del_mes: "[existencias] / TOTAL([existencias], [fecha])",
+      });
+
+    it("cada resumen se junta en el tiempo como dice su medida", async () => {
+      const answer = await ask(
+        { ...stockQuestion, measures: ["doble", "doble_medio", "con_stock", "rotacion"] },
+        { model: the() },
+      );
+      const rows = stock();
+      const wanted = stockByMonth(
+        rows,
+        rows.map((row) => row.day),
+      );
+      const sold = expected(lines(), ["unidades"], stockQuestion.by, [], A);
+      const got = stockFound(answer);
+      expect(wanted.size).toBeGreaterThan(5);
+      for (const [key, [last, , mean, variants]] of wanted) {
+        const [double, average, count, turns] = must(got.get(key));
+        expect(double).toBe(last === null ? null : must(last) * 2);
+        expect(average).toBeCloseTo(must(mean) * 2, 6);
+        expect(count).toBeCloseTo(must(variants), 6);
+        expect(turns).toBeCloseTo(must(sold.get(key)?.[0]) / (must(mean) * 2), 9);
+      }
+      expect(answer.notices).toContainEqual({
+        code: "photo_date",
+        measure: "doble",
+        period: "2026-08-01",
+        date: "2026-08-31",
+      });
+    });
+
+    it("un TOTAL no suma fotos de varios días", async () => {
+      const asked = { measures: ["parte", "parte_del_mes"], by: stockQuestion.by };
+      const answer = await ask(asked, { model: the() });
+      expect(answer.notices).toContainEqual({
+        code: "measure_not_available",
+        measure: "parte",
+        reason: "not_additive_over_time",
+        name: null,
+      });
+      const byMonth = new Map<string, number>();
+      for (const [month, , none, share] of answer.rows) {
+        expect(none).toBeNull();
+        byMonth.set(month as string, (byMonth.get(month as string) ?? 0) + Number(share));
+      }
+      for (const sum of byMonth.values()) expect(sum).toBeCloseTo(1, 9);
+      // Sin cortar por tiempo es la participación en la última foto.
+      const now = await ask(
+        { measures: ["parte"], by: [{ dimension: "region" }] },
+        { model: the() },
+      );
+      expect(total(now.rows, (row) => Number(row[1]))).toBeCloseTo(1, 9);
+    });
+
+    it.each([
+      ["la fecha de la foto, con otro nombre", "dia"],
+      ["una columna del calendario", "periodo"],
+    ])("tampoco si el corte que se quita es %s", async (_, dimension) => {
+      const named = the();
+      named.dimensions.dia = { table: "inventario", column: "fecha" };
+      named.dimensions.periodo = { table: "calendario", column: "periodo_comercial" };
+      const asked = { measures: ["parte"], by: [{ dimension }] };
+      expect(await reasonOf(ask(asked, { model: named }))).toBe("not_additive_over_time");
+    });
+
+    it("la medida dice cómo se junta la foto, y lo que no es foto se suma", async () => {
+      const answer = await ask(
+        { measures: ["junto", "unidades", "existencias_medias"] },
+        {
+          model: withFormulas({
+            junto: stockOf("SUM([lineas].[unidades]) / SUM([inventario].[existencias])", "average"),
+          }),
+        },
+      );
+      const [together, units, mean] = must(answer.rows[0]).map(Number);
+      expect(together).toBeCloseTo(must(units) / must(mean), 9);
+    });
+
+    it("contar donde no hay ninguna foto no da cero: no se sabe", async () => {
+      const region = north();
+      const answer = await ask(
+        { measures: ["venta", "contado", "variantes"], by: [{ dimension: "region" }] },
+        {
+          model: withFormulas({
+            contado: stockOf("COUNTROWS([inventario]) + 1", "last"),
+          }),
+          setup: {
+            queries: {
+              inventario: `select i.* from ref.inventario i join ref.tiendas t using (tienda_id)
+                where t.region <> '${region}'`,
+            },
+          },
+        },
+      );
+      const row = must(answer.rows.find((one) => one[0] === region));
+      expect(row[1]).not.toBeNull();
+      expect(row.slice(2)).toEqual([null, null]);
+      expect(answer.rows.filter((one) => one[2] !== null).length).toBeGreaterThan(1);
+    });
+
+    it("un promedio en el tiempo del mayor de una fecha se niega", async () => {
+      const named = withFormulas({
+        dias: stockOf(
+          'DATEDIFF(MIN([inventario].[cargado_en]), MAX([inventario].[cargado_en]), "day")',
+          "average",
+        ),
+      });
+      named.dimensions.cargado = { table: "inventario", column: "cargado_en", date: "instant" };
+      expect(await reasonOf(ask({ measures: ["dias"] }, { model: named }))).toBe(
+        "not_additive_over_time",
+      );
+    });
+
+    it("con solo los cambios anotados, la fecha de una fila no se puede leer si era un momento", async () => {
+      const named = withFormulas({
+        del_anio: stockOf("COUNTROWS([inventario], YEAR([inventario].[fecha]) = 2026)", "last"),
+      });
+      const table = must(named.tables.inventario);
+      if (table.kind === "snapshot") {
+        table.gaps = "carry";
+        table.date = { column: "fecha", kind: "instant", grain: "day" };
+      }
+      const setup: Setup = {
+        queries: {
+          inventario: `select fecha::timestamp at time zone 'UTC' as fecha, tienda_id, variante_id,
+            existencias, cargado_en from ref.inventario`,
+        },
+        said: { inventario: { fecha: { type: "datetime" } } },
+      };
+      await expect(ask({ measures: ["del_anio"] }, { model: named, setup })).rejects.toMatchObject({
+        details: { reason: "grain_not_available", name: "fecha" },
+      });
+    });
+
+    it("la fila del resto no tiene cifra si suma fotos de varios días, y el resto sí", async () => {
+      const answer = await ask(
+        {
+          measures: ["rotacion", "unidades"],
+          by: [{ dimension: "fecha", level: "month" }],
+          limit: { count: 1, rest: true },
+        },
+        { model: the() },
+      );
+      expect(answer.rows[1]?.[1]).toBeNull();
+      expect(answer.rows[1]?.[2]).not.toBeNull();
+      expect(answer.notices).toContainEqual({
+        code: "measure_not_available",
+        measure: "rotacion",
+        reason: "not_additive_over_time",
+        name: null,
+      });
+    });
+
+    it("anotando solo los cambios, la cuenta se hace sobre lo que valía cada día", async () => {
+      const changes = `select fecha, tienda_id, variante_id, existencias, cargado_en from (
+        select *, lag(existencias) over (partition by tienda_id, variante_id order by fecha) as p
+        from ref.inventario) as x where p is distinct from existencias`;
+      const carried = the();
+      const table = must(carried.tables.inventario);
+      if (table.kind === "snapshot") table.gaps = "carry";
+      const answer = await ask(
+        {
+          ...stockQuestion,
+          measures: ["existencias", "doble", "existencias_medias", "doble_medio"],
+        },
+        { model: carried, setup: { queries: { inventario: changes } } },
+      );
+      expect(answer.rows.length).toBeGreaterThan(5);
+      for (const [, , last, double, mean, average] of answer.rows) {
+        expect(Number(double)).toBe(Number(last) * 2);
+        expect(Number(average)).toBeCloseTo(Number(mean) * 2, 6);
+      }
+    });
+  });
+
+  describe("monedas", () => {
+    const perOrder = {
+      kind: "column" as const,
+      columns: [
+        { table: "pedidos", column: "moneda" },
+        { table: "sucursales", column: "moneda" },
+      ],
+    };
+    const money: Setup = {
+      said: { pedidos_exterior: { importe: { format: "currency" } } },
+    };
+    const the = (change?: (model: DataModel) => void) =>
+      withFormulas(
+        {
+          doble: formulaMeasure("SUM([pedidos].[importe] * 2)", { currency: perOrder }),
+          grandes: formulaMeasure("COUNTROWS([pedidos], [pedidos].[importe] > 0)", {
+            currency: perOrder,
+          }),
+          por_pedido: "[doble] / COUNTROWS([pedidos])",
+          razon: "[doble] / [pedidos]",
+          parte: "[pedidos] / TOTAL([pedidos])",
+          por_plata: formulaMeasure("AVERAGE([pedidos].[unidades] / [pedidos].[importe])", {
+            currency: perOrder,
+          }),
+          junta: "[pedidos] + [venta]",
+        },
+        A,
+        change,
+      );
+
+    it.each(["XAA", "XQB", "XCC"])(
+      "se convierte el resultado de cada fila a %s",
+      async (target) => {
+        const measures = ["doble", "por_pedido", "razon", "junta"];
+        const answer = await ask({ measures, currency: target }, { model: the(), setup: money });
+        const wanted = converted(target);
+        const [double, each, two] = must(answer.rows[0]).map(Number);
+        expect(must(double) / (wanted.total * 2)).toBeCloseTo(1, 9);
+        expect(must(each) / ((wanted.total * 2) / orders().length)).toBeCloseTo(1, 9);
+        expect(two).toBeCloseTo(2, 9);
+        expect(answer.columns.map((column) => column.currency)).toEqual([
+          target,
+          target,
+          undefined,
+          target,
+        ]);
+        const both = await ask({ measures: ["pedidos", "venta"], currency: target });
+        const sum = total(must(both.rows[0]), Number);
+        expect(Number(answer.rows[0]?.[3]) / sum).toBeCloseTo(1, 9);
+        const fallback = answer.notices.flatMap((one) =>
+          one.code === "rate_fallback" && one.measure === "doble"
+            ? [[one.currency, one.rows] as const]
+            : [],
+        );
+        expect(new Map(fallback)).toEqual(wanted.older);
+      },
+    );
+
+    it("lo que va dividido por un monto se divide por la tasa", async () => {
+      const target = "XCC";
+      const answer = await ask(
+        { measures: ["por_plata"], currency: target },
+        { model: the(), setup: money },
+      );
+      const units = data.records("pedidos_exterior").map((row) => Number(row.unidades));
+      const each = orders().flatMap((order, i) => {
+        const { total: amount, missing } = converted(target, undefined, [order]);
+        return order.currency === null || missing.size > 0 ? [] : [must(units[i]) / amount];
+      });
+      const wanted = total(each, (one) => one) / each.length;
+      expect(Number(answer.rows[0]?.[0]) / wanted).toBeCloseTo(1, 9);
+      expect(answer.columns[0]?.currency).toBeUndefined();
+    });
+
+    it("sin moneda elegida la fórmula también sale separada, y su TOTAL va por moneda", async () => {
+      const answer = await ask(
+        { measures: ["doble", "parte", "pedidos"], by: [{ dimension: "fecha", level: "month" }] },
+        { model: the(), setup: money },
+      );
+      const codes = [...new Set(orders().flatMap((one) => one.currency ?? []))].sort();
+      // La participación no es plata: dice de qué moneda son sus filas, no que ella lo sea.
+      expect(
+        answer.columns.slice(1).map((one) => [one.name, one.currency, one.splitCurrency]),
+      ).toEqual(
+        ["doble", "parte", "pedidos"].flatMap((name) =>
+          codes.map((code) =>
+            name === "parte" ? [name, undefined, code] : [name, code, undefined],
+          ),
+        ),
+      );
+      codes.forEach((_, i) => {
+        const [doubles, shares, plain] = [0, 1, 2].map((n) => 1 + n * codes.length + i);
+        for (const row of answer.rows) {
+          const amount = row[must(plain)];
+          if (amount === null) expect(row[must(doubles)]).toBeNull();
+          else expect(Number(row[must(doubles)])).toBeCloseTo(Number(amount) * 2, 6);
+        }
+        expect(total(answer.rows, (row) => Number(row[must(shares)] ?? 0))).toBeCloseTo(1, 9);
+      });
+    });
+
+    it("sin moneda elegida, lo que no es plata cuenta solo las filas de cada moneda", async () => {
+      const the = withFormulas(
+        {
+          por_pedido: "[pedidos] / COUNTROWS([pedidos])",
+          por_unidad: "[piezas] / [pedidos]",
+          de_todos: "[pedidos] / TOTAL([cuantos])",
+          repartido: "[pedidos] / TOTAL([cuantos], [fecha])",
+        },
+        A,
+        (m) => {
+          m.measures.piezas = {
+            table: "pedidos",
+            value: { kind: "aggregate", agg: "sum", column: "unidades" },
+          };
+          m.measures.cuantos = {
+            table: "pedidos",
+            value: { kind: "aggregate", agg: "count_rows" },
+          };
+        },
+      );
+      const names = ["por_pedido", "por_unidad", "de_todos", "repartido"];
+      const by = [{ dimension: "fecha", level: "month" }];
+      const units = data.records("pedidos_exterior").map((row) => Number(row.unidades));
+      const rows = orders().map((order, i) => ({ ...order, units: must(units[i]) }));
+      const codes = [...new Set(rows.flatMap((one) => one.currency ?? []))].sort();
+      expect(codes.length).toBeGreaterThan(2);
+      const check = (answer: DataModelAnswer, cuts: number, left: (month: string) => boolean) => {
+        let compared = 0;
+        const from = answer.columns.findIndex((one) => one.name === "por_pedido");
+        answer.rows.forEach((row, at) => {
+          codes.forEach((code, i) => {
+            const all = rows.filter((one) => one.currency === code);
+            const here = all.filter((one) => {
+              const month = period(one.day, "month", A);
+              return at === answer.restRow ? left(month) : cuts === 0 || month === row[0];
+            });
+            const amount = total(here, (one) => one.amount);
+            const wanted = [
+              ratio(amount, here.length),
+              ratio(
+                total(here, (one) => one.units),
+                amount,
+              ),
+              here.length === 0 ? null : amount / all.length,
+              // Conserva todos los cortes: es la cuenta de la misma fila, también en la del resto.
+              ratio(amount, here.length),
+            ];
+            wanted.forEach((value, n) => {
+              const got = row[from + n * codes.length + i];
+              if (value === null) expect(got, `${names[n]} ${code}`).toBeNull();
+              else expect(Number(got) / value, `${names[n]} ${code}`).toBeCloseTo(1, 9);
+              compared += 1;
+            });
+          });
+        });
+        return compared;
+      };
+      const whole = await ask({ measures: names }, { model: the });
+      check(whole, 0, () => false);
+      // Ni una fila sin moneda, y que falten no es que a la cuenta le falte una parte.
+      const without = rows.filter((one) => one.currency === null).length;
+      expect(without).toBeGreaterThan(0);
+      expect(whole.notices).toEqual(
+        names.map((measure) => ({ code: "currency_missing", measure, rows: without })),
+      );
+
+      const each = await ask({ measures: names, by }, { model: the });
+      expect(check(each, 1, () => false)).toBeGreaterThan(40);
+      expect(each.notices.filter((one) => one.code === "empty_operands")).toEqual([]);
+
+      const first = each.rows[0]?.[0];
+      const rest = await ask(
+        { measures: names, by, limit: { count: 1, rest: true } },
+        { model: the },
+      );
+      expect(rest.restRow).toBe(1);
+      check(rest, 1, (month) => month !== first);
+
+      // La misma cuenta, sola, sigue siendo la de todas las filas.
+      const beside = await ask({ measures: ["cuantos", "por_pedido"] }, { model: the });
+      expect(beside.rows[0]?.[0]).toBe(rows.length);
+      check(
+        await ask(
+          { measures: names, filters: [{ field: "fecha", op: "gte", value: "2026-01-01" }] },
+          { model: the },
+        ),
+        0,
+        () => false,
+      );
+    });
+
+    it("una cuenta de otra tabla se separa por la misma columna, si llega a ella", async () => {
+      const branch = {
+        kind: "column" as const,
+        columns: [{ table: "sucursales", column: "moneda" }],
+      };
+      const the = withFormulas({
+        por_sucursal: formulaMeasure("SUM([pedidos].[importe]) / COUNTROWS([sucursales])", {
+          currency: branch,
+        }),
+        por_linea: "[pedidos] / COUNTROWS([lineas])",
+      });
+      const answer = await ask({ measures: ["por_sucursal"] }, { model: the, setup: money });
+      const branches = data.records("sucursales_exterior");
+      const home = new Map(branches.map((row) => [row.codigo, row.moneda as string | null]));
+      for (const [i, { currency }] of answer.columns.entries()) {
+        const amount = total(
+          data
+            .records("pedidos_exterior")
+            .filter((row) => home.get(row.sucursal_codigo) === currency),
+          (row) => Number(row.importe),
+        );
+        const there = branches.filter((row) => row.moneda === currency).length;
+        const got = answer.rows[0]?.[i];
+        if (amount === 0) expect(got === null || Number(got) === 0).toBe(true);
+        else expect(Number(got)).toBeCloseTo(amount / there, 6);
+      }
+      expect(answer.columns.length).toBeGreaterThan(1);
+
+      // Una línea de venta no dice en qué moneda va: no hay por qué dividir.
+      const measures = ["por_linea", "venta"];
+      const lost = await ask({ measures }, { model: the, setup: money });
+      expect(lost.rows[0]?.[0]).toBeNull();
+      expect(lost.rows[0]?.[1]).not.toBeNull();
+      expect(lost.notices).toContainEqual({
+        code: "measure_not_available",
+        measure: "por_linea",
+        reason: "mixed_units",
+        name: null,
+      });
+      const asked = await ask({ measures, currency: "XCC" }, { model: the, setup: money });
+      expect(asked.rows[0]?.[0]).not.toBeNull();
+    });
+
+    it("una columna que no está marcada como monto no se suma callando la moneda declarada", async () => {
+      const the = withFormulas({
+        suelta: formulaMeasure("SUM([pedidos].[importe])", { currency: perOrder }),
+      });
+      const answer = await ask(
+        { measures: ["suelta", "pedidos"], currency: "XAA" },
+        { model: the },
+      );
+      expect(answer.rows[0]?.[0]).toBeNull();
+      expect(answer.notices).toContainEqual({
+        code: "measure_not_available",
+        measure: "suelta",
+        reason: "unknown_name",
+        name: null,
+      });
+      const marked = await ask(
+        { measures: ["suelta", "pedidos"], currency: "XAA" },
+        { model: the, setup: money },
+      );
+      expect(Number(marked.rows[0]?.[0])).toBeCloseTo(Number(marked.rows[0]?.[1]), 6);
+    });
+
+    it("sin moneda elegida, dos montos en monedas distintas no se juntan", async () => {
+      const answer = await ask({ measures: ["junta", "venta"] }, { model: the(), setup: money });
+      expect(answer.rows[0]?.[0]).toBeNull();
+      expect(answer.notices).toContainEqual({
+        code: "measure_not_available",
+        measure: "junta",
+        reason: "mixed_units",
+        name: null,
+      });
+    });
+
+    it("ni se dividen si salen de partes distintas: no hay columna donde poner el resultado", async () => {
+      const crossed = withFormulas({
+        cruzada: "[pedidos] / [venta]",
+        // La venta sigue en su moneda, y lo que decide si sale va en otras.
+        elegida: "IF([pedidos] > 0, [venta], 0)",
+        propia: "[pedidos] / COUNTROWS([pedidos])",
+      });
+      const measures = ["cruzada", "elegida", "propia"];
+      const answer = await ask({ measures }, { model: crossed });
+      expect(answer.rows[0]?.slice(0, 2)).toEqual([null, null]);
+      expect(answer.rows[0]?.slice(2).every((value) => value !== null)).toBe(true);
+      for (const measure of ["cruzada", "elegida"]) {
+        expect(answer.notices).toContainEqual({
+          code: "measure_not_available",
+          measure,
+          reason: "mixed_units",
+          name: null,
+        });
+      }
+      const converted = await ask({ measures, currency: "XCC" }, { model: crossed });
+      expect(converted.rows[0]?.every((value) => value !== null)).toBe(true);
+    });
+
+    it("el mismo resumen con otra moneda declarada es otro total", async () => {
+      const text = "SUM([pedidos].[importe] * 2)";
+      const fixed = { kind: "fixed" as const, currency: "XQB" };
+      const the = withFormulas({
+        cada_una: formulaMeasure(text, { currency: perOrder }),
+        toda_xqb: formulaMeasure(text, { currency: fixed }),
+      });
+      const answer = await ask(
+        { measures: ["cada_una", "toda_xqb"], currency: "XCC" },
+        { model: the, setup: money },
+      );
+      const same = orders().map((order) => ({ ...order, currency: "XQB" }));
+      const [own, all] = must(answer.rows[0]).map(Number);
+      expect(must(own) / (converted("XCC").total * 2)).toBeCloseTo(1, 9);
+      expect(must(all) / (converted("XCC", undefined, same).total * 2)).toBeCloseTo(1, 9);
+    });
+
+    it("lo dividido por un monto y vuelto a multiplicar por otro no queda en ninguna", async () => {
+      const crossed = the();
+      crossed.measures.vuelta = formulaMeasure("[por_plata] * [pedidos]");
+      crossed.measures.por_plata = formulaMeasure(
+        "SUM([pedidos].[unidades] / [pedidos].[importe])",
+        { currency: perOrder },
+      );
+      const answer = await ask(
+        { measures: ["por_plata", "pedidos", "vuelta"], currency: "XCC" },
+        { model: crossed, setup: money },
+      );
+      const [each, amount, back] = must(answer.rows[0]).map(Number);
+      expect(back).toBeCloseTo(must(each) * must(amount), 6);
+      expect(answer.columns.map((one) => [one.type, one.currency])).toEqual([
+        ["float", undefined],
+        ["decimal", "XCC"],
+        ["float", undefined],
+      ]);
+    });
+
+    it("sin moneda en el espacio, o sin filas que digan la suya, la columna no nombra ninguna", async () => {
+      const plain = withFormulas({
+        media: "SUM([lineas].[importe_neto]) / [boletas]",
+        doble: formulaMeasure("SUM([pedidos].[importe] * 2)", { currency: perOrder }),
+      });
+      const setup: Setup = {
+        said: {
+          venta_lineas: { importe_neto: { format: "currency" } },
+          pedidos_exterior: { importe: { format: "currency" } },
+        },
+      };
+      const without = await ask({ measures: ["media"] }, { model: plain, setup, currency: null });
+      expect(without.rows[0]?.[0]).not.toBeNull();
+      expect(without.columns[0]).toEqual({ name: "media", role: "measure", type: "float" });
+      const asked = await ask({ measures: ["media"] }, { model: plain, setup });
+      expect(asked.columns[0]?.currency).toBe("XAA");
+      const nobody = await ask(
+        {
+          measures: ["doble"],
+          filters: [{ field: "fecha", op: "lt", value: "2000-01-01" }],
+        },
+        { model: plain, setup },
+      );
+      expect(nobody.columns).toEqual([{ name: "doble", role: "measure", type: "decimal" }]);
+      expect(nobody.rows).toEqual([[null]]);
+    });
+
+    it("lo que no tiene tasa queda fuera y se dice de la fórmula, sin monto", async () => {
+      const setup: Setup = {
+        ...money,
+        queries: {
+          tipos_cambio: `select * from ref.tipos_cambio
+            where not (moneda = 'XQB' and fecha between '2026-08-05' and '2026-08-30')`,
+        },
+      };
+      const asked = { measures: ["razon"], currency: "XCC" };
+      const answer = await ask(asked, { model: the(), setup });
+      const wanted = converted(
+        "XCC",
+        (currency, day) => currency === "XQB" && day >= "2026-08-05" && day <= "2026-08-30",
+      );
+      expect(answer.notices.filter((one) => one.code === "rate_missing")).toEqual(
+        [...wanted.missing].map(([currency, rows]) => ({
+          code: "rate_missing",
+          measure: "razon",
+          currency,
+          rows,
+          amount: null,
+        })),
+      );
+    });
+  });
+
+  describe("permisos", () => {
+    const sensitive = (name: string, kind: "sensitive" | "hidden"): Setup => ({
+      policies: {
+        venta_lineas: { rows: [], columns: [{ column: name, class: kind }] },
+      },
+    });
+    const nobody: AccessSubject = { grants: new Map(), seesSensitive: false };
+
+    it.each(["sensitive", "hidden"] as const)(
+      "con una columna %s en cualquier parte, la medida no se entrega",
+      async (kind) => {
+        const the = withFormulas({
+          bruto: "SUM([lineas].[unidades] * [lineas].[precio_unitario])",
+          caras: "COUNTROWS([lineas], [lineas].[precio_unitario] > 100)",
+          indirecta: "[unidades] / [bruto]",
+          libre: "[unidades] / [boletas]",
+        });
+        const answer = await ask(
+          { measures: ["bruto", "caras", "indirecta", "libre"] },
+          { model: the, setup: sensitive("precio_unitario", kind), subject: nobody },
+        );
+        const [gross, dear, indirect, free] = must(answer.rows[0]);
+        expect([gross, dear, indirect]).toEqual([null, null, null]);
+        expect(free).not.toBeNull();
+        for (const measure of ["bruto", "caras", "indirecta"]) {
+          expect(answer.notices).toContainEqual({ code: "restricted", measure });
+        }
+        for (const { query } of statements) expect(query.sql).not.toContain("precio_unitario");
+      },
+    );
+
+    it("un TOTAL mira las mismas filas que su medida, también con otra relación elegida", async () => {
+      const region = north();
+      const moved = `select venta_id, linea, tipo, canal_id,
+          case when linea = 2 then 1 + (tienda_id % 9) else tienda_id end as tienda_id,
+          fecha_negocio, variante_id, producto_id, marca_id, unidades, precio_unitario,
+          descuento_linea, descuento_boleta, importe_neto, cargado_en from ref.venta_lineas`;
+      const options = {
+        model: withFormulas({
+          de_todos: "TOTAL([venta])",
+          de_alguna: 'SUM([lineas].[importe_neto], [tiendas].[region] <> "")',
+        }),
+        setup: { ...BY_REGION, queries: { venta_lineas: moved } },
+        subject: holding([region]),
+      };
+      const relations = ["venta_tienda"];
+      const by = [{ dimension: "tienda" }];
+      const usual = await ask({ measures: ["venta"], by, relations }, options);
+      const allowed = total(usual.rows, (row) => cents(row[1]));
+      const answer = await ask({ measures: ["de_todos", "venta"], by, relations }, options);
+      expect(answer.rows.length).toBeGreaterThan(0);
+      for (const row of answer.rows) expect(cents(row[1])).toBe(allowed);
+      const alone = await ask({ measures: ["de_alguna"], relations }, options);
+      expect(cents(alone.rows[0]?.[0])).toBe(allowed);
+    });
+
+    // Una fila que hace fallar la cuenta: multiplicada por diez no cabe en un aproximado.
+    const explosive = (where: string): Setup => ({
+      queries: {
+        venta_lineas: `select l.*, case when ${where} then 1e308 else 1 end::float8 as peso
+          from ref.venta_lineas l join ref.tiendas t using (tienda_id)`.replace(
+          "l.*",
+          "l.venta_id, l.linea, l.tipo, l.canal_id, l.tienda_id, l.fecha_negocio, l.variante_id, l.producto_id, l.marca_id, l.unidades, l.precio_unitario, l.descuento_linea, l.descuento_boleta, l.importe_neto, l.cargado_en",
+        ),
+      },
+      extra: {
+        venta_lineas: [
+          {
+            name: "peso",
+            type: "float",
+            label: null,
+            format: null,
+            decimals: null,
+            currency: null,
+            unit: null,
+            role: "dimension",
+          },
+        ],
+      },
+    });
+    const heavy = () => withFormulas({ peso: "SUM([lineas].[peso] * 10)" });
+
+    it("una fila que no se ve no hace fallar la cuenta", async () => {
+      const region = north();
+      const setup = explosive(`t.region <> '${region}'`);
+      const question = { measures: ["peso"], by: [{ dimension: "marca" }] };
+      await expect(ask(question, { model: heavy(), setup })).rejects.toThrow();
+      const answer = await ask(question, {
+        model: heavy(),
+        setup: { ...setup, ...BY_REGION },
+        subject: holding([region]),
+      });
+      const mine = lines().filter((row) => row.region === region);
+      expect(total(answer.rows, (row) => Number(row[1]))).toBe(mine.length * 10);
+    });
+
+    it("ni una que la pregunta dejó fuera", async () => {
+      const setup = explosive("l.fecha_negocio < '2026-09-01'");
+      const answer = await ask(
+        { measures: ["peso"], filters: [{ field: "fecha", op: "gte", value: "2026-09-01" }] },
+        { model: heavy(), setup },
+      );
+      const later = lines().filter((row) => row.day >= "2026-09-01" && row.region !== null);
+      expect(Number(answer.rows[0]?.[0])).toBe(later.length * 10);
+    });
+  });
+
+  describe("vacíos", () => {
+    it("dice en cuántas filas faltaba una parte y cuál, y en cuántos grupos", async () => {
+      const setup: Setup = {
+        queries: {
+          venta_lineas: `select venta_id, linea, tipo, canal_id, tienda_id, fecha_negocio,
+            variante_id, producto_id, marca_id, unidades, precio_unitario,
+            case when linea = 2 then null else descuento_linea end as descuento_linea,
+            descuento_boleta, importe_neto, cargado_en from ref.venta_lineas`,
+        },
+      };
+      const the = withFormulas({
+        neto: "SUM([lineas].[importe_neto] - [lineas].[descuento_linea])",
+        cubierto: "SUM([lineas].[importe_neto] - IFEMPTY([lineas].[descuento_linea], 0))",
+        falta: `SUM([lineas].[unidades], [tiendas].[region] = "${north()}") - [unidades]`,
+      });
+      const answer = await ask(
+        { measures: ["neto", "cubierto", "falta"], by: [{ dimension: "region" }] },
+        { model: the, setup },
+      );
+      const empty = data.records("venta_lineas").filter((row) => row.linea === 2);
+      expect(empty.length).toBeGreaterThan(0);
+      expect(answer.notices.filter((one) => one.code === "empty_operands")).toEqual([
+        {
+          code: "empty_operands",
+          measure: "neto",
+          of: "rows",
+          count: empty.length,
+          columns: [{ table: "lineas", column: "descuento_linea" }],
+        },
+        // Una venta sin tienda no tiene región: si es o no de esa no se sabe.
+        {
+          code: "empty_operands",
+          measure: "falta",
+          of: "rows",
+          count: lines().filter((row) => row.region === null).length,
+          columns: [{ table: "tiendas", column: "region" }],
+        },
+        {
+          code: "empty_operands",
+          measure: "falta",
+          of: "groups",
+          count: answer.rows.length - 1,
+        },
+      ]);
+    });
+  });
+
+  it("dos partes con vacíos en las mismas filas avisan una vez, con la que cuenta más", async () => {
+    const setup: Setup = {
+      queries: {
+        venta_lineas: `select venta_id, linea, tipo, canal_id, tienda_id, fecha_negocio,
+          variante_id, producto_id, marca_id, unidades, precio_unitario,
+          case when linea <= 2 then null else descuento_linea end as descuento_linea,
+          descuento_boleta, importe_neto, cargado_en from ref.venta_lineas`,
+      },
+    };
+    const net = "[lineas].[importe_neto] - [lineas].[descuento_linea]";
+    const the = withFormulas({ dos: `SUM(${net}, [lineas].[linea] = 2) + SUM(${net})` });
+    const answer = await ask({ measures: ["dos"] }, { model: the, setup });
+    const counts = answer.notices.flatMap((one) =>
+      one.code === "empty_operands" && one.of === "rows" ? [one.count] : [],
+    );
+    expect(counts).toEqual([
+      data.records("venta_lineas").filter((row) => (row.linea as number) <= 2).length,
+    ]);
+  });
+
+  it("contar donde no hubo filas vale cero también dentro de una fórmula", async () => {
+    const { marca_id, nombre: name } = must(data.records("marcas")[0]);
+    const setup: Setup = {
+      queries: {
+        ...matched(),
+        venta_lineas: `select * from ref.venta_lineas where marca_id <> ${marca_id}`,
+      },
+    };
+    const the = withFormulas({ mas_una: "[lineas] + 1", mas_plata: "[venta] * 2" });
+    const answer = await ask(
+      { measures: ["presupuesto", "mas_una", "mas_plata"], by: [{ dimension: "marca" }] },
+      { model: the, setup },
+    );
+    const row = must(answer.rows.find((one) => one[0] === name));
+    expect(row[1]).not.toBeNull();
+    expect(row.slice(2)).toEqual([1, null]);
+  });
+
+  it("en la fila del resto, un TOTAL que conserva un corte es el de toda la pregunta", async () => {
+    const answer = await ask(
+      {
+        measures: ["en_la_region", "venta"],
+        by: [{ dimension: "region" }, { dimension: "tienda" }],
+        limit: { count: 2, rest: true },
+      },
+      { model: withFormulas(texts()) },
+    );
+    const [share, amount] = must(answer.rows[2]).slice(2).map(Number);
+    expect(share).toBeCloseTo(must(amount) / net(details()), 9);
+  });
+
+  it("si entre todas piden demasiados totales, se dice cuál es el tope", async () => {
+    const many = (from: number) =>
+      Array.from({ length: 60 }, (_, i) => `SUM([lineas].[unidades] * ${from + i})`).join(" + ");
+    const the = withFormulas({ unas: many(1), otras: many(100) });
+    expect((await ask({ measures: ["unas"] }, { model: the })).rows[0]?.[0]).not.toBeNull();
+    await expect(ask({ measures: ["unas", "otras"] }, { model: the })).rejects.toMatchObject({
+      details: { reason: "formula_too_large", maximum: 100 },
+    });
+  });
+
+  it("una fuente que no calcula fórmulas igual entrega las medidas de siempre", async () => {
+    const { formulas: _, ...dialect } = POSTGRES_MANIFEST.dialect as SqlDialect;
+    const answer = await ask(
+      { measures: ["venta", "por_boleta", "bruto"] },
+      { model: withFormulas(texts()), setup: { dialect } },
+    );
+    expect(Number(answer.rows[0]?.[0])).toBeCloseTo(net(details()), 6);
+    // La cuenta entre totales la hace el servidor: esa no le pide nada a la fuente.
+    expect(answer.rows[0]?.[1]).not.toBeNull();
+    expect(answer.rows[0]?.[2]).toBeNull();
+    expect(answer.notices).toContainEqual({
+      code: "measure_not_available",
+      measure: "bruto",
+      reason: "formula_not_available",
+      name: "sum",
+    });
+  });
+
+  it("una fecha declarada local que trae zona no se usa en una fórmula", async () => {
+    const the = withFormulas(
+      { de_manana: "COUNTROWS([ventas], HOUR([ventas].[vendido_en]) < 12)" },
+      A,
+      (m) => {
+        const table = must(m.tables.ventas);
+        if (table.kind === "rows") {
+          table.otherDates = { momento: { column: "vendido_en", kind: "local", grain: "day" } };
+        }
+      },
+    );
+    expect(await reasonOf(ask({ measures: ["de_manana"] }, { model: the }))).toBe(
+      "date_type_mismatch",
+    );
+  });
+
+  it("las fechas de una fórmula van en la zona y la semana del modelo", async () => {
+    for (const config of [A, B]) {
+      const the = withFormulas(
+        {
+          de_manana: "COUNTROWS([ventas], HOUR([ventas].[vendido_en]) < 12)",
+          primer_dia: "COUNTROWS([ventas], WEEKDAY([ventas].[vendido_en]) = 1)",
+          desde_hoy:
+            'COUNTROWS([ventas], [ventas].[fecha_negocio] >= DATEADD(TODAY(), -30, "day"))',
+        },
+        config,
+      );
+      const answer = await ask(
+        { measures: ["de_manana", "primer_dia", "desde_hoy"] },
+        { model: the },
+      );
+      const sales = data.records("ventas");
+      const moments = sales.map((row) => row.vendido_en as string);
+      const hour = (moment: string) =>
+        Number(
+          new Intl.DateTimeFormat("en-GB", {
+            timeZone: config.zone,
+            hour: "2-digit",
+            hourCycle: "h23",
+          }).format(new Date(moment)),
+        );
+      const weekday = (moment: string) =>
+        ((utc(dayOfInstant(moment, config.zone)).getUTCDay() + 6) % 7) + 1;
+      expect(answer.rows[0]).toEqual([
+        moments.filter((one) => hour(one) < 12).length,
+        moments.filter((one) => weekday(one) === config.weekStart).length,
+        sales.filter((row) => (row.fecha_negocio as string) >= "2026-09-01").length,
+      ]);
+    }
+  });
+
+  it("la unidad que nombra una medida vale para la que la usa", async () => {
+    const the = withFormulas(
+      {
+        ritmo: formulaMeasure("[unidades] / [cajas]", {
+          format: { kind: "number", unit: "un por caja" },
+        }),
+        mas: "[ritmo] + [ritmo]",
+        sin_nombre: "[unidades] / [cajas]",
+        doble: "[unidades] + [unidades]",
+      },
+      A,
+      (m) => {
+        m.measures.cajas = {
+          table: "lineas",
+          value: { kind: "aggregate", agg: "count_rows" },
+          format: { kind: "number", unit: "caja" },
+        };
+      },
+    );
+    const answer = await ask({ measures: ["ritmo", "mas", "sin_nombre", "doble"] }, { model: the });
+    const all = details();
+    const pace = must(
+      ratio(
+        total(all, (row) => row.unidades),
+        all.length,
+      ),
+    );
+    const [one, two, three] = must(answer.rows[0]).map(Number);
+    expect(one).toBeCloseTo(pace, 9);
+    expect(two).toBeCloseTo(pace * 2, 9);
+    expect(three).toBeCloseTo(pace, 9);
+    expect(answer.columns.map((column) => column.unit)).toEqual([
+      "un por caja",
+      "un por caja",
+      undefined,
+      "un",
+    ]);
+  });
+});
+
+// ── Comparar con otro período (ADR 0162 y 0255) ────────────────────────────────────────
+
+describe("comparar con otro período", () => {
+  type Rule =
+    | { kind: "shift"; amount: number; unit: "day" | "week" | "month" | "year" }
+    | { kind: "previous_period" };
+  const between = (from: string, to: string) => ({
+    field: "fecha",
+    op: "between",
+    value: [from, to],
+  });
+  const september = between("2026-09-01", "2026-09-30");
+  const oneMonth: Rule = { kind: "shift", amount: 1, unit: "month" };
+  const sevenDays: Rule = { kind: "shift", amount: 7, unit: "day" };
+
+  /** La fecha con que se compara un día, contada aparte. `null`: ese mes no tiene ese día. */
+  function pairOf(day: string, rule: Exclude<Rule, { kind: "previous_period" }>): string | null {
+    if (rule.unit === "day" || rule.unit === "week") {
+      return plus(day, -rule.amount * (rule.unit === "week" ? 7 : 1));
+    }
+    const date = utc(`${day.slice(0, 7)}-01`);
+    date.setUTCMonth(date.getUTCMonth() - rule.amount * (rule.unit === "year" ? 12 : 1));
+    const found = `${iso(date).slice(0, 7)}-${day.slice(8)}`;
+    return Number.isNaN(utc(found).getTime()) || iso(utc(found)) !== found ? null : found;
+  }
+  const lastOfMonth = (day: string) => {
+    const date = utc(`${day.slice(0, 7)}-01`);
+    date.setUTCMonth(date.getUTCMonth() + 1);
+    return plus(iso(date), -1);
+  };
+
+  /** Qué días del otro período se piden, y con qué día actual se junta cada uno. */
+  function other(from: string, to: string, rule: Rule) {
+    const days: string[] = [];
+    for (let day = from; day <= to; day = plus(day, 1)) days.push(day);
+    const whole = from.endsWith("-01") && lastOfMonth(to) === to;
+    const months =
+      Number(to.slice(0, 4)) * 12 +
+      Number(to.slice(5, 7)) -
+      Number(from.slice(0, 4)) * 12 -
+      Number(from.slice(5, 7)) +
+      1;
+    const shift =
+      rule.kind === "shift"
+        ? rule
+        : whole
+          ? { kind: "shift" as const, amount: months, unit: "month" as const }
+          : { kind: "shift" as const, amount: days.length, unit: "day" as const };
+    const exact = new Map<string, string>();
+    for (const day of days) {
+      const pair = pairOf(day, shift);
+      if (pair !== null) exact.set(pair, day);
+    }
+    const asked = [...exact.keys()].sort();
+    let last = must(asked.at(-1));
+    if (whole && (shift.unit === "month" || shift.unit === "year")) last = lastOfMonth(last);
+    return { first: must(asked[0]), last, exact };
+  }
+
+  type Kind = "exact" | "month";
+  /** El día actual que le toca a un día del otro período en ese corte. */
+  const placeOf = (day: string, exact: ReadonlyMap<string, string>, kind: Kind) => {
+    const pair = exact.get(day);
+    if (pair !== undefined || kind === "exact") return pair ?? null;
+    for (let at = day; at.slice(0, 7) === day.slice(0, 7); at = plus(at, -1)) {
+      const found = exact.get(at);
+      if (found !== undefined) return found;
+    }
+    return null;
+  };
+
+  /** Quien pide solo ve algunos días de la semana del calendario. */
+  const byWeekday: DataAccessPolicy = {
+    rows: [{ column: "dia_semana", attribute: "dias", attributeType: "number", operator: "in" }],
+    columns: [],
+  };
+  const weekdays = (...values: string[]): AccessSubject => ({
+    grants: new Map([["dias", { all: false as const, values }]]),
+    seesSensitive: true,
+  });
+
+  const plusYear = (day: unknown, years: number) =>
+    `${Number(String(day).slice(0, 4)) + years}${String(day).slice(4)}`;
+
+  const calendarDay = () =>
+    new Map(data.records("calendario").map((row) => [row.fecha as string, row]));
+  const withDays = (config: Config) =>
+    model(config, (m) => {
+      m.dimensions.dia = { table: "calendario", column: "dia_semana" };
+    });
+
+  const cases = async (config: Config, seed: number) => {
+    const dice = random(seed);
+    const all = lines();
+    const calendar = calendarDay();
+    const the = withDays(config);
+    const seen = { both: 0, before: 0, after: 0 };
+    for (let i = 0; i < 60; i += 1) {
+      const measures = dice.some(Object.keys(MEASURES), 3);
+      if (measures.length === 0) measures.push("venta");
+      const by: Cut[] = dice
+        .some(["region", "marca", "canal", "dia", "fecha"], 2)
+        .map((dimension) =>
+          dimension === "fecha"
+            ? {
+                dimension,
+                level: dice.pick(["day", "week", "month", "quarter", "year", "periodo_comercial"]),
+              }
+            : { dimension },
+        );
+      const [from, to] = dice.pick([
+        ["2026-09-01", "2026-09-30"],
+        ["2026-08-20", "2026-09-12"],
+        ["2026-09-10", "2026-09-10"],
+        ["2026-08-15", "2026-10-15"],
+      ] as const);
+      const compare = dice.pick<Rule>([
+        oneMonth,
+        sevenDays,
+        { kind: "shift", amount: 3, unit: "week" },
+        { kind: "shift", amount: 11, unit: "day" },
+        { kind: "previous_period" },
+      ]);
+      const filters = dice.some<Filter>(
+        [
+          { field: "region", op: "ne", value: dice.pick(regions()) },
+          { field: "canal", op: "eq", value: 1 },
+          { field: "dia", op: "between", value: [2, 5] },
+        ],
+        2,
+      );
+      const question = { measures, by, compare, filters: [between(from, to), ...filters] };
+      const note = `caso ${i} ${JSON.stringify(question)}`;
+      const answer = await ask(question, { model: the });
+
+      const { first, last, exact } = other(from, to, compare);
+      expect(answer.comparison?.compared, note).toEqual({ from: first, to: last });
+      const byDay = by.some(
+        (cut) =>
+          cut.dimension === "dia" ||
+          ["day", "week", "periodo_comercial"].includes(cut.level ?? "month"),
+      );
+      const only = byDay || filters.some((one) => one.field === "dia");
+      const fits = (row: Line, day: string) =>
+        filters.every((one) => {
+          if (one.field !== "dia") return passes(row, one, config, false);
+          const at = Number(calendar.get(day)?.dia_semana);
+          return at >= 2 && at <= 5;
+        });
+      const keyOf = (row: Line, place: (kind: Kind) => string) =>
+        JSON.stringify(
+          by.map((cut) => {
+            if (cut.dimension === "dia") return calendar.get(place("exact"))?.dia_semana;
+            if (cut.level === "periodo_comercial") {
+              return calendar.get(place("exact"))?.periodo_comercial;
+            }
+            if (cut.dimension !== "fecha") return cutOf(row, cut, config, false);
+            const day = place(["day", "week"].includes(must(cut.level)) ? "exact" : "month");
+            return period(day, must(cut.level), config);
+          }),
+        );
+      const now = new Map<string, Line[]>();
+      const before = new Map<string, Line[]>();
+      const add = (to: Map<string, Line[]>, key: string, row: Line) =>
+        to.set(key, [...(to.get(key) ?? []), row]);
+      for (const row of all) {
+        if (row.day >= from && row.day <= to && fits(row, row.day)) {
+          add(
+            now,
+            keyOf(row, () => row.day),
+            row,
+          );
+        }
+        if (row.day < first || row.day > last) continue;
+        const pair = exact.get(row.day);
+        if (only && (pair === undefined || !fits(row, pair))) continue;
+        if (!only && !fits(row, row.day)) continue;
+        const key = keyOf(row, (kind) => must(placeOf(row.day, exact, kind) ?? undefined));
+        add(before, key, row);
+      }
+      if (by.length === 0 && now.size === 0) now.set("[]", []);
+
+      const wide = answer.columns.length - by.length;
+      expect(wide, note).toBe(measures.length * 4);
+      const keys = answer.rows.map((row) => JSON.stringify(row.slice(0, by.length)));
+      expect([...keys].sort(), note).toEqual(
+        [...new Set([...now.keys(), ...before.keys()])].sort(),
+      );
+      answer.rows.forEach((row, r) => {
+        const key = must(keys[r]);
+        const [mine, theirs] = [now.get(key) ?? [], before.get(key) ?? []];
+        if (mine.length > 0 && theirs.length > 0) seen.both += 1;
+        else if (mine.length > 0) seen.after += 1;
+        else seen.before += 1;
+        measures.forEach((name, m) => {
+          const at = by.length + m * 4;
+          expect(answer.columns.slice(at, at + 4).map((one) => [one.name, one.part])).toEqual([
+            [name, undefined],
+            [name, "comparison"],
+            [name, "difference"],
+            [name, "change"],
+          ]);
+          const counts = ["lineas", "boletas", "compradores"].includes(name);
+          const of = (rows: Line[]) =>
+            rows.length === 0 ? (counts ? 0 : null) : must(MEASURES[name])(rows);
+          const [a, b] = [of(mine), of(theirs)];
+          const money = name === "venta" || name === "mayor" ? 100 : 1;
+          const wanted = [
+            a,
+            b,
+            a === null || b === null ? null : a - b,
+            a === null || b === null || b === 0 ? null : (a - b) / Math.abs(b),
+          ];
+          wanted.forEach((value, k) => {
+            const got = row[at + k];
+            const text = `${note} ${key} ${name} ${k}`;
+            if (value === null) expect(got, text).toBeNull();
+            else expect(Number(got) * (k < 3 ? money : 1), text).toBeCloseTo(value, 6);
+          });
+        });
+      });
+    }
+    // Que haya de las tres: filas con las dos cifras, solo con la de antes y solo con la de ahora.
+    expect(seen.both).toBeGreaterThan(200);
+    expect(seen.before).toBeGreaterThan(20);
+    expect(seen.after).toBeGreaterThan(10);
+  };
+
+  it("da lo mismo que la cuenta a mano", { timeout: 300_000 }, async () => {
+    await cases(A, 53);
+  });
+  it("con otra zona, otra semana y otro año da lo suyo", { timeout: 300_000 }, async () => {
+    await cases(B, 59);
+  });
+
+  it("un mes se compara entero, y el día que sobra solo falta donde se corta por día", async () => {
+    const question = { measures: ["lineas"], compare: oneMonth, filters: [september] };
+    const count = (from: string, to: string) =>
+      lines().filter((row) => row.day >= from && row.day <= to).length;
+    const august = count("2026-08-01", "2026-08-31");
+    const whole = await ask(question);
+    expect(whole.rows[0]?.slice(0, 2)).toEqual([count("2026-09-01", "2026-09-30"), august]);
+    expect(whole.comparison).toEqual({
+      current: { from: "2026-09-01", to: "2026-09-30" },
+      compared: { from: "2026-08-01", to: "2026-08-31" },
+      inProgress: false,
+      unpaired: { current: [], compared: ["2026-08-31"] },
+    });
+    const by = (level: string) => ({ ...question, by: [{ dimension: "fecha", level }] });
+    const month = await ask(by("month"));
+    expect(month.rows.map((row) => row.slice(0, 3))).toEqual([
+      ["2026-09-01", count("2026-09-01", "2026-09-30"), august],
+    ]);
+    const days = await ask(by("day"));
+    expect(total(days.rows, (row) => Number(row[2]))).toBe(count("2026-08-01", "2026-08-30"));
+    // Septiembre todavía no termina el día 15.
+    const early = await ask(question, { now: "2026-09-15T00:00:00Z" });
+    expect(early.comparison?.inProgress).toBe(true);
+  });
+
+  it("un día sin pareja no cuenta cero: no tiene con qué compararse", async () => {
+    const compare: Rule = { kind: "shift", amount: 2, unit: "month" };
+    const by = [{ dimension: "fecha", level: "day" }];
+    const august = between("2026-08-01", "2026-08-31");
+    const answer = await ask(
+      { measures: ["lineas", "cuenta"], by, compare, filters: [august] },
+      { model: withFormulas({ cuenta: "COUNTROWS([lineas])" }) },
+    );
+    expect(answer.comparison?.unpaired).toEqual({ current: ["2026-08-31"], compared: [] });
+    for (const [day, , before, , , , again] of answer.rows) {
+      const none = day === "2026-08-31" ? null : 0;
+      expect([before, again], String(day)).toEqual([none, none]);
+    }
+    // Y si ninguno la tiene, no se pregunta nada por el otro período.
+    const alone = { by, compare, filters: [between("2026-08-31", "2026-08-31")] };
+    const nothing = await ask({ measures: ["lineas"], ...alone });
+    expect(nothing.comparison?.compared).toBeNull();
+    expect(nothing.rows.map((row) => row.slice(2))).toEqual([[null, null, null]]);
+    expect(statements).toHaveLength(1);
+  });
+
+  /** Las medidas de todas las clases, y lo que se pregunta de cada período por separado. */
+  const everything = [
+    "venta",
+    "promedio",
+    "compradores",
+    "existencias",
+    "iniciales",
+    "existencias_medias",
+    "variantes",
+    "pedidos",
+    "por_boleta",
+    "ticket_exterior",
+    "ultimo_corte",
+    "corte_medio",
+  ];
+  const all = (gaps: "none" | "carry" = "none") =>
+    withFormulas(
+      {
+        por_boleta: "[venta] / [boletas]",
+        ticket_exterior: "[pedidos] / COUNTROWS([pedidos])",
+      },
+      A,
+      (m) => {
+        const stock = must(m.tables.inventario);
+        if (stock.kind === "snapshot") stock.gaps = gaps;
+        // Una foto por hora, con su momento.
+        m.tables.cortes = {
+          kind: "snapshot",
+          datasetId: idOf("pedidos_exterior"),
+          key: ["pedido_id"],
+          date: { column: "vendido_en", kind: "instant", grain: "hour" },
+          gaps: "none",
+        };
+        const value = { kind: "aggregate" as const, agg: "sum" as const, column: "unidades" };
+        m.measures.ultimo_corte = { table: "cortes", value, overTime: "last" };
+        m.measures.corte_medio = { table: "cortes", value, overTime: "average" };
+      },
+    );
+
+  it("cada cifra es la que da el otro período al preguntarlo solo", {
+    timeout: 300_000,
+  }, async () => {
+    const north = must(regions()[0]);
+    const settings: [string, Ask, Record<string, unknown>][] = [
+      ["en su moneda", {}, {}],
+      ["con solo los cambios de la foto", { model: all("carry") }, {}],
+      ["en otra moneda", {}, { currency: "XQB" }],
+      ["con política", { setup: BY_REGION, subject: holding([north]) }, {}],
+      [
+        "con política en el calendario",
+        {
+          setup: { policies: { calendario: byWeekday } },
+          subject: weekdays("1", "2", "6"),
+        },
+        {},
+      ],
+    ];
+    for (const [title, options, more] of settings) {
+      for (const by of [[], [{ dimension: "fecha", level: "day" }]]) {
+        for (const name of everything) {
+          const ours = { measures: [name], by, ...more };
+          const now = between("2026-09-08", "2026-09-26");
+          const answer = await ask(
+            { ...ours, filters: [now], compare: sevenDays },
+            { model: all(), ...options },
+          );
+          const alone = await ask(
+            { ...ours, filters: [between("2026-09-01", "2026-09-19")] },
+            { model: all(), ...options },
+          );
+          const note = `${title} ${name} ${by.length}`;
+          const read = (from: DataModelAnswer, part: string | undefined, days: number) => {
+            const columns = from.columns.flatMap((one, at) =>
+              one.role === "measure" && one.part === part ? [{ one, at }] : [],
+            );
+            return from.rows.flatMap((row) =>
+              columns.flatMap(({ one, at }) =>
+                row[at] === null
+                  ? []
+                  : [
+                      [
+                        by.length === 0 ? "" : plus(String(row[0]), days),
+                        one.currency ?? one.splitCurrency ?? "",
+                        row[at],
+                      ],
+                    ],
+              ),
+            );
+          };
+          const zero = (list: unknown[][]) => list.filter(([, , value]) => value !== 0);
+          const wanted = zero(read(alone, undefined, 0));
+          // Los pedidos no llegan a las tiendas: con su política no se entregan.
+          const denied = title === "con política" && alone.notices[0]?.code === "restricted";
+          if (!denied) expect(wanted.length, note).toBeGreaterThan(0);
+          expect(zero(read(answer, "comparison", -7)), note).toEqual(wanted);
+          // Los avisos del otro período dicen que son de él, y son los suyos.
+          const theirs = answer.notices.flatMap((one) =>
+            "compared" in one && one.compared === true ? [one] : [],
+          );
+          const said = alone.notices.filter((one) => one.code !== "restricted");
+          const sorted = (list: object[]) => list.map((one) => JSON.stringify(one)).sort();
+          const back = theirs.map(({ compared: _, ...one }) =>
+            "period" in one && one.period !== null ? { ...one, period: plus(one.period, -7) } : one,
+          );
+          expect(sorted(back), note).toEqual(sorted(said));
+        }
+      }
+    }
+  });
+
+  it("el año pasado es la misma fecha, y el 29 de febrero no la tiene", async () => {
+    const compare = { kind: "previous_year" };
+    const leap = await ask({
+      measures: ["lineas"],
+      compare,
+      filters: [between("2028-02-01", "2028-02-29")],
+    });
+    expect(leap.comparison).toEqual({
+      current: { from: "2028-02-01", to: "2028-02-29" },
+      compared: { from: "2027-02-01", to: "2027-02-28" },
+      inProgress: false,
+      unpaired: { current: ["2028-02-29"], compared: [] },
+    });
+    const next = await ask({
+      measures: ["venta", "presupuesto"],
+      by: [{ dimension: "fecha", level: "month" }],
+      compare,
+      filters: [between("2027-08-01", "2027-09-30")],
+    });
+    const months = await ask({
+      measures: ["venta", "presupuesto"],
+      by: [{ dimension: "fecha", level: "month" }],
+      filters: [between("2026-08-01", "2026-09-30")],
+    });
+    expect(next.rows.map((row) => [plusYear(row[0], -1), row[2], row[6]])).toEqual(months.rows);
+    expect(months.rows).toHaveLength(2);
+  });
+
+  it("del calendario no sale un día que no se ve, tampoco como el día con que se compara", async () => {
+    const answer = await ask(
+      {
+        measures: ["lineas"],
+        by: [{ dimension: "dia" }],
+        compare: { kind: "shift", amount: 1, unit: "day" },
+        filters: [between("2026-09-14", "2026-09-27")],
+      },
+      {
+        model: withDays(A),
+        setup: { policies: { calendario: byWeekday } },
+        subject: weekdays("2", "3", "6"),
+      },
+    );
+    const count = (from: string, to: string, ...days: number[]) =>
+      lines().filter(
+        (row) =>
+          row.day >= from &&
+          row.day <= to &&
+          days.includes(Number(calendarDay().get(row.day)?.dia_semana)),
+      ).length;
+    // El martes y el sábado se comparan con el lunes y el viernes, que no se ven.
+    expect(answer.rows.map((row) => row.slice(0, 3))).toEqual([
+      [2, count("2026-09-14", "2026-09-27", 2), 0],
+      [3, count("2026-09-14", "2026-09-27", 3), count("2026-09-13", "2026-09-26", 2)],
+      [6, count("2026-09-14", "2026-09-27", 6), 0],
+    ]);
+  });
+
+  it("un momento cae en el día de la zona del modelo, también en el otro período", async () => {
+    for (const config of [A, B]) {
+      const options = { model: model(config) };
+      const ours = {
+        measures: ["boletas_total"],
+        relations: ["momento"],
+        by: [{ dimension: "fecha", level: "day" }],
+      };
+      const answer = await ask(
+        { ...ours, filters: [between("2026-09-08", "2026-09-26")], compare: sevenDays },
+        options,
+      );
+      const sums = new Map<string, number>();
+      for (const row of data.records("ventas")) {
+        const day = dayOfInstant(row.vendido_en as string, config.zone);
+        if (day < "2026-09-01" || day > "2026-09-19") continue;
+        sums.set(plus(day, 7), (sums.get(plus(day, 7)) ?? 0) + cents(row.total));
+      }
+      const got = answer.rows.flatMap((row) =>
+        row[2] === null ? [] : [[String(row[0]), cents(row[2])] as const],
+      );
+      expect(new Map(got)).toEqual(sums);
+      expect(sums.size).toBeGreaterThan(15);
+    }
+  });
+
+  it("comparar no escribe una condición por cada día del rango", { timeout: 300_000 }, async () => {
+    // Una expresión con miles de ramas se copia en cada lugar que la usa, y la fuente tarda más en
+    // prepararla que en sumar: con un año por día, medio minuto.
+    const branches = async (question: Record<string, unknown>) => {
+      await ask(question, { model: withDays(A) });
+      return total(statements, ({ query }) => query.sql.split("CASE WHEN").length - 1);
+    };
+    const added = async (question: Record<string, unknown>, filters: unknown[]) =>
+      (await branches({ ...question, filters, compare: oneMonth })) -
+      (await branches({ ...question, filters }));
+    const cuts: { dimension: string; level?: string }[] = [
+      ...["day", "week", "month", "periodo_comercial"].map((level) => ({
+        dimension: "fecha",
+        level,
+      })),
+      { dimension: "dia" },
+    ];
+    const days = 80;
+    const long = between("2026-08-12", "2026-10-31");
+    const decades = between("1970-01-01", "2059-12-31");
+    for (const relations of [[], ["momento"]]) {
+      const measures = [relations.length === 0 ? "lineas" : "boletas_total"];
+      for (const by of cuts) {
+        const question = { measures, relations, by: [by] };
+        const short = await added(question, [between("2026-09-10", "2026-09-10")]);
+        // El día de un momento lo dicen sus bordes, igual que sin comparar: una rama por día, y dentro
+        // la guarda del dato. Con fechas, o por semana o mes, basta una por cada tramo.
+        const byInstant = relations.length > 0 && by.level !== "week" && by.level !== "month";
+        const most = byInstant ? 2 * days : 40;
+        const more = (await added(question, [long])) - short;
+        expect(more, JSON.stringify(question)).toBeLessThan(most);
+        // Los días que se piden y no tienen filas no se escriben.
+        const wide = (await added(question, [decades])) - short;
+        expect(wide, JSON.stringify(question)).toBeLessThan(5 * most);
+      }
+    }
+  });
+
+  it("al comparar, una venta de un día que no había al preguntar no se pierde", {
+    timeout: 300_000,
+  }, async () => {
+    const [first] = (await write("select min(fecha_negocio)::text as d from ref.venta_lineas")) as {
+      d: string;
+    }[];
+    const start = must(first).d;
+    const setup = async (): Promise<Setup> => ({
+      queries: {
+        venta_lineas: await copyOf(
+          "venta_lineas",
+          "lin_nueva",
+          `fecha_negocio < date '${start}' + 5`,
+        ),
+      },
+    });
+    const arrives = `insert into ref.lin_nueva select * from ref.venta_lineas
+      where fecha_negocio = date '${start}' + 8`;
+    for (const level of ["day", "week", "month"]) {
+      const question = {
+        measures: ["lineas"],
+        by: [{ dimension: "fecha", level }],
+        filters: [between(plus(start, 7), plus(start, 7 + 9))],
+        compare: sevenDays,
+      };
+      const options = { setup: await setup(), model: withDays(A) };
+      const before = await ask(question, options);
+      const during = await ask(question, {
+        ...options,
+        before: beforeSum(arrives, 1, "COUNT("),
+      });
+      expect(during.rows, level).toEqual((await ask(question, options)).rows);
+      expect(during.rows, level).not.toEqual(before.rows);
+    }
+    // Una regla que salta días: el que llega no es pareja de ninguno, y no se suma al total.
+    const rule = async () => ({
+      kind: "calendar" as const,
+      alignment: {
+        pairs: new Map([[plus(start, 15), plus(start, 1)]]),
+        range: { from: plus(start, 1), to: plus(start, 9) },
+        contiguous: false,
+      },
+    });
+    const only = {
+      measures: ["lineas"],
+      filters: [between(plus(start, 15), plus(start, 15))],
+      compare: { kind: "rule", name: "la_mia" },
+    };
+    for (const days of [1, 2, 5]) {
+      const queries = {
+        venta_lineas: await copyOf(
+          "venta_lineas",
+          "lin_nueva",
+          `fecha_negocio < date '${start}' + ${days}`,
+        ),
+      };
+      const options = { setup: { queries }, rule };
+      const before = await ask(only, options);
+      // Después de la primera cuenta, cuando ya se sabe qué días hay.
+      const late = beforeSum(arrives, 2, "COUNT(");
+      expect((await ask(only, { ...options, before: late })).rows, `${days}`).toEqual(before.rows);
+    }
+  });
+
+  it("una tabla por mes se compara por meses, y si no calza dice por qué sin frenar su cifra", async () => {
+    const months = await ask({
+      measures: ["presupuesto"],
+      compare: oneMonth,
+      filters: [september],
+    });
+    const of = (month: string) =>
+      total(
+        data.records("presupuestos").filter((row) => row.mes === month),
+        (row) => cents(row.importe),
+      );
+    expect(months.rows[0]?.slice(0, 2).map(cents)).toEqual([of("2026-09-01"), of("2026-08-01")]);
+    const week = await ask({
+      measures: ["presupuesto"],
+      compare: sevenDays,
+      filters: [september],
+    });
+    expect(cents(week.rows[0]?.[0])).toBe(of("2026-09-01"));
+    expect(week.rows[0]?.slice(1)).toEqual([null, null, null]);
+    expect(week.notices).toEqual([
+      {
+        code: "measure_not_available",
+        measure: "presupuesto",
+        reason: "grain_not_available",
+        name: "fecha",
+        compared: true,
+      },
+    ]);
+  });
+
+  it("una tabla por mes no se compara con dos meses que caen repartidos, y contar ahí no da cero", async () => {
+    // Agosto y septiembre son 61 días, como junio y julio: calzan los bordes, pero no cada mes con uno.
+    const counted = model(A, (m) => {
+      m.measures.metas = { table: "presupuestos", value: { kind: "aggregate", agg: "count_rows" } };
+    });
+    const asked = { compare: { kind: "shift", amount: 61, unit: "day" } };
+    const answer = await ask(
+      { measures: ["metas"], ...asked, filters: [between("2026-08-01", "2026-09-30")] },
+      { model: counted },
+    );
+    expect(answer.comparison?.compared).toEqual({ from: "2026-06-01", to: "2026-07-31" });
+    const count = data
+      .records("presupuestos")
+      .filter((row) => ["2026-08-01", "2026-09-01"].includes(String(row.mes))).length;
+    expect(count).toBeGreaterThan(0);
+    expect(answer.rows).toEqual([[count, null, null, null]]);
+    expect(answer.notices).toMatchObject([{ reason: "grain_not_available", compared: true }]);
+  });
+
+  it("lo que no se puede dar en ningún período, o no se ve entero, se dice una vez", async () => {
+    const byDay = await ask({
+      measures: ["lineas", "presupuesto"],
+      by: [{ dimension: "fecha", level: "day" }],
+      compare: oneMonth,
+      filters: [september],
+    });
+    expect(byDay.notices).toEqual([
+      {
+        code: "measure_not_available",
+        measure: "presupuesto",
+        reason: "grain_not_available",
+        name: "fecha",
+      },
+    ]);
+    const some = await ask(
+      { measures: ["venta"], compare: oneMonth, filters: [september] },
+      { setup: BY_REGION, subject: holding([must(regions()[0])]) },
+    );
+    expect(some.notices.filter((one) => one.code === "restricted")).toHaveLength(1);
+  });
+
+  it("de lo que no es un número sale la cifra de antes, y ninguna resta", async () => {
+    const dated = model(A, (m) => {
+      const value = { kind: "aggregate" as const, agg: "max" as const, column: "fecha_negocio" };
+      m.measures.ultima = { table: "lineas", value };
+    });
+    const answer = await ask(
+      { measures: ["ultima"], compare: oneMonth, filters: [september] },
+      { model: dated },
+    );
+    const last = (from: string, to: string) =>
+      lines().reduce((max, { day }) => (day >= from && day <= to && day > max ? day : max), "");
+    expect(answer.columns.map((one) => [one.name, one.type, one.part])).toEqual([
+      ["ultima", "date", undefined],
+      ["ultima", "date", "comparison"],
+    ]);
+    expect(answer.rows).toEqual([
+      [last("2026-09-01", "2026-09-30"), last("2026-08-01", "2026-08-31")],
+    ]);
+  });
+
+  it("varios filtros de la fecha se juntan, en cualquier orden", async () => {
+    const day = { field: "fecha", op: "eq", value: "2026-09-09" };
+    const wanted = {
+      current: { from: "2026-09-09", to: "2026-09-09" },
+      compared: { from: "2026-09-02", to: "2026-09-02" },
+    };
+    for (const filters of [
+      [day, september],
+      [september, day],
+    ]) {
+      const answer = await ask({ measures: ["lineas"], compare: sevenDays, filters });
+      expect(answer.comparison).toMatchObject(wanted);
+    }
+  });
+
+  it("un filtro del calendario deja fuera el día que sobra, y el que no se ve", async () => {
+    const without = await ask(
+      {
+        measures: ["lineas"],
+        compare: oneMonth,
+        filters: [september, { field: "dia", op: "is_null" }],
+      },
+      { model: withDays(A) },
+    );
+    // El 31 de agosto no se compara con ninguno: no es que su día de la semana esté vacío.
+    expect(without.rows[0]?.slice(0, 2)).toEqual([0, 0]);
+    const answer = await ask(
+      {
+        measures: ["lineas"],
+        compare: oneMonth,
+        filters: [september, { field: "dia", op: "between", value: [2, 5] }],
+      },
+      {
+        model: withDays(A),
+        setup: { policies: { calendario: byWeekday } },
+        subject: weekdays("1", "2", "4", "6"),
+      },
+    );
+    const of = (day: string) => Number(calendarDay().get(day)?.dia_semana);
+    const seen = (day: string) => [1, 2, 4, 6].includes(of(day));
+    const inside = (day: string) => seen(day) && of(day) >= 2 && of(day) <= 5;
+    const before = lines().filter(({ day }) => {
+      if (day < "2026-08-01" || day > "2026-08-30") return false;
+      return seen(day) && inside(`2026-09-${day.slice(8)}`);
+    });
+    const now = lines().filter(
+      ({ day }) => day >= "2026-09-01" && day <= "2026-09-30" && inside(day),
+    );
+    expect(before.length).toBeGreaterThan(0);
+    expect(answer.rows[0]?.slice(0, 2)).toEqual([now.length, before.length]);
+  });
+
+  it("los primeros, el resto y la cifra de antes de cada uno salen del detalle", async () => {
+    const answer = await ask({
+      measures: ["compradores", "venta"],
+      by: [{ dimension: "tienda" }],
+      compare: oneMonth,
+      filters: [september],
+      sort: [{ field: "venta", direction: "desc" }],
+      limit: { count: 3, rest: true },
+    });
+    const august = lines().filter((row) => row.day < "2026-09-01");
+    const now = lines().filter((row) => row.day >= "2026-09-01" && row.day <= "2026-09-30");
+    const top = answer.rows.slice(0, 3).map((row) => row[0]);
+    const best = [...new Set(now.map((row) => row.tienda))]
+      .map((one) => ({
+        one,
+        sum: total(
+          now.filter((row) => row.tienda === one),
+          (r) => r.cents,
+        ),
+      }))
+      .sort((a, b) => b.sum - a.sum);
+    expect(top).toEqual(best.slice(0, 3).map(({ one }) => one));
+    answer.rows.forEach((row, i) => {
+      const own = august.filter((one) =>
+        i === answer.restRow ? !top.includes(one.tienda) : one.tienda === row[0],
+      );
+      expect(row[2]).toBe(must(MEASURES.compradores)(own));
+      expect(cents(row[6])).toBe(must(MEASURES.venta)(own));
+    });
+    expect(answer.restRow).toBe(3);
+  });
+
+  describe("dentro de una fórmula", () => {
+    const texts = {
+      antes: "COMPARED([venta])",
+      sube: "CHANGE([venta])",
+      sube_ticket: "CHANGE([venta] / [boletas])",
+      va_antes: "RUNNING(COMPARED([venta]))",
+      usa: "[antes] * 2",
+    };
+    const names = Object.keys(texts);
+
+    it("COMPARED y CHANGE dan la cuenta a mano, y no se comparan otra vez", async () => {
+      const answer = await ask(
+        {
+          measures: ["venta", ...names, "parte"],
+          by: [{ dimension: "tienda" }],
+          compare: oneMonth,
+          filters: [september],
+        },
+        { model: withFormulas({ ...texts, parte: "[venta] / TOTAL([venta])" }) },
+      );
+      expect(answer.columns.map((one) => one.name)).toEqual([
+        "tienda",
+        "venta",
+        "venta",
+        "venta",
+        "venta",
+        ...names,
+        ...Array(4).fill("parte"),
+      ]);
+      const rows = details();
+      const august = rows.filter((row) => row.day < "2026-09-01");
+      const now = rows.filter((row) => row.day >= "2026-09-01" && row.day <= "2026-09-30");
+      const net = (list: readonly Detail[]) => total(list, (row) => row.cents) / 100;
+      const tickets = (list: readonly Detail[]) => new Set(list.map((row) => row.venta_id)).size;
+      let sum = 0;
+      for (const row of answer.rows) {
+        const [a, b] = [now, august].map((list) => list.filter((one) => one.tienda === row[0]));
+        const [mine = [], theirs = []] = [a, b];
+        const [x, y] = [net(mine), net(theirs)];
+        sum += y;
+        const [p, q] = [x / tickets(mine), y / tickets(theirs)];
+        const wanted = [y, (x - y) / Math.abs(y), (p - q) / Math.abs(q), sum, y * 2];
+        wanted.forEach((value, i) => {
+          expect(Number(row[5 + i]), `${row[0]} ${names[i]}`).toBeCloseTo(value, 6);
+        });
+        expect(row[4]).toBeCloseTo(Number(row[6]), 9);
+        // Una participación se compara con la de antes, sobre el total de antes.
+        const parts = [x / net(now), y / net(august)] as const;
+        const share = [...parts, parts[0] - parts[1], (parts[0] - parts[1]) / parts[1]];
+        share.forEach((value, i) => {
+          expect(Number(row[5 + names.length + i]), `parte ${i}`).toBeCloseTo(value, 9);
+        });
+      }
+      expect(answer.rows.length).toBeGreaterThan(5);
+    });
+
+    it("sola, trae también las filas que solo tienen cifra ahora", async () => {
+      // Septiembre 10 no tiene ventas: el 17 no tiene antes, y el 10 sí.
+      const answer = await ask(
+        {
+          measures: ["antes"],
+          by: [{ dimension: "fecha", level: "day" }],
+          compare: sevenDays,
+          filters: [between("2026-09-10", "2026-09-17")],
+        },
+        { model: withFormulas(texts) },
+      );
+      expect(answer.rows).toHaveLength(8);
+      expect(answer.rows.at(-1)).toEqual(["2026-09-17", null]);
+      expect(answer.rows[0]?.[1]).not.toBeNull();
+    });
+
+    it("sin un período con que comparar, se dice y no frena lo demás", async () => {
+      const the = withFormulas(texts);
+      const answer = await ask({ measures: ["antes", "sube", "venta"] }, { model: the });
+      expect(answer.rows[0]?.slice(0, 2)).toEqual([null, null]);
+      expect(answer.rows[0]?.[2]).not.toBeNull();
+      expect(answer.comparison).toBeNull();
+      expect(answer.notices).toEqual(
+        ["antes", "sube"].map((measure) => ({
+          code: "measure_not_available",
+          measure,
+          reason: "comparison_required",
+          name: null,
+        })),
+      );
+      await expect(ask({ measures: ["usa"] }, { model: the })).rejects.toMatchObject({
+        details: { reason: "comparison_required" },
+      });
+    });
+
+    it("sin moneda pedida va por moneda, y trae las que solo hubo antes", async () => {
+      const gone = must(
+        data
+          .records("pedidos_exterior")
+          .map((row) => row.moneda as string | null)
+          .find((one) => one !== null),
+      );
+      const setup: Setup = {
+        queries: {
+          pedidos_exterior: `select * from ref.pedidos_exterior
+            where fecha_local < '2026-09-01' or moneda <> '${gone}'`,
+        },
+      };
+      const answer = await ask(
+        { measures: ["pedidos", "sube"], compare: oneMonth, filters: [september] },
+        { setup, model: withFormulas({ sube: "CHANGE([pedidos])" }) },
+      );
+      const at = (name: string, part?: string) =>
+        answer.columns.findIndex(
+          (one) =>
+            one.name === name && one.part === part && (one.currency ?? one.splitCurrency) === gone,
+        );
+      const [row = []] = answer.rows;
+      expect(row[at("pedidos", "comparison")]).not.toBeNull();
+      expect(answer.columns[at("pedidos", "change")]).toEqual({
+        name: "pedidos",
+        role: "measure",
+        type: "float",
+        part: "change",
+        splitCurrency: gone,
+      });
+      answer.columns.forEach((one, i) => {
+        if (one.name !== "pedidos" || one.part !== "change") return;
+        const same = answer.columns.findIndex(
+          (two) => two.name === "sube" && two.splitCurrency === one.splitCurrency,
+        );
+        if (row[i] === null) expect(row[same]).toBeNull();
+        else expect(Number(row[same])).toBeCloseTo(Number(row[i]), 9);
+      });
+    });
+  });
+
+  it("una moneda que solo hubo antes no impide ordenar por la cifra de ahora", async () => {
+    const codes = [
+      ...new Set(data.records("pedidos_exterior").flatMap((row) => (row.moneda as string) ?? [])),
+    ].sort();
+    expect(codes.length).toBeGreaterThan(1);
+    const setup: Setup = {
+      queries: {
+        pedidos_exterior: `select * from ref.pedidos_exterior
+          where fecha_local < '2026-09-01' or moneda = '${codes[0]}'`,
+      },
+    };
+    const by = [{ dimension: "fecha", level: "week" }];
+    const formulas = { doble: "[pedidos] * 2", cambio: "CHANGE([pedidos])" };
+    for (const name of ["pedidos", "doble", "cambio"]) {
+      const question = {
+        measures: [name],
+        by,
+        filters: [september],
+        sort: [{ field: name, direction: "desc" }],
+        limit: { count: 3, rest: false },
+      };
+      const options = { setup, model: withFormulas(formulas) };
+      if (name === "cambio") {
+        // Lo de antes está dentro de la fórmula, y en la moneda que ya no hay sale vacía.
+        const answer = await ask({ ...question, compare: oneMonth }, options);
+        const { rows } = await ask(
+          { ...question, sort: [], limit: undefined, compare: oneMonth },
+          options,
+        );
+        const mine = answer.columns.findIndex((one) => one.splitCurrency === codes[0]);
+        const values = rows.map((row) => row[mine] as number | null);
+        const some = values.filter((value) => value !== null).sort((a, b) => b - a);
+        expect(some.length).toBeGreaterThan(2);
+        expect(answer.rows.map((row) => row[mine])).toEqual(some.slice(0, 3));
+        continue;
+      }
+      const alone = await ask(question, options);
+      expect(alone.rows).toHaveLength(3);
+      const answer = await ask({ ...question, compare: oneMonth }, options);
+      const mine = answer.columns.findIndex(
+        (one) => one.name === name && one.part === undefined && one.currency === codes[0],
+      );
+      expect(answer.rows.map((row) => [row[0], row[mine]])).toEqual(alone.rows);
+      expect(answer.columns.some((one) => one.currency === codes[1])).toBe(true);
+      // Con dos monedas en el período de la pregunta sigue sin haber un orden.
+      expect(
+        await reasonOf(ask({ ...question, compare: oneMonth }, { model: options.model })),
+      ).toBe("mixed_units");
+    }
+  });
+
+  describe("una regla guardada", () => {
+    const compare = { kind: "rule", name: "la_mia" };
+    const question = {
+      measures: ["lineas"],
+      compare,
+      filters: [between("2026-09-14", "2026-09-16")],
+    };
+    const count = (...days: string[]) => lines().filter((row) => days.includes(row.day)).length;
+
+    it("un desplazamiento vale como uno escrito, y se pide con el rango ya resuelto", async () => {
+      const calls: unknown[] = [];
+      const answer = await ask(question, {
+        rule: async (...args) => {
+          calls.push(args);
+          return { kind: "shift", amount: 7, unit: "day" };
+        },
+      });
+      expect(calls).toEqual([["la_mia", { from: "2026-09-14", to: "2026-09-16" }]]);
+      expect(answer.rows[0]?.[1]).toBe(count("2026-09-07", "2026-09-08", "2026-09-09"));
+    });
+
+    it("un calendario propio compara cada día con el que dice, y con ninguno más", async () => {
+      const pairs = new Map([
+        ["2026-09-14", "2026-08-03"],
+        ["2026-09-15", "2026-08-20"],
+        ["2026-09-16", "2026-08-05"],
+      ]);
+      const rule = async () => ({
+        kind: "calendar" as const,
+        alignment: {
+          pairs,
+          range: { from: "2026-08-03", to: "2026-08-20" },
+          contiguous: false,
+        },
+      });
+      const whole = await ask(question, { rule });
+      expect(whole.rows[0]?.[1]).toBe(count(...pairs.values()));
+      expect(whole.comparison?.unpaired).toEqual({ current: [], compared: [] });
+      const month = await ask(
+        { ...question, by: [{ dimension: "fecha", level: "month" }] },
+        { rule },
+      );
+      expect(month.rows.map((row) => row.slice(0, 3))).toEqual([
+        ["2026-09-01", count(...pairs.keys()), count(...pairs.values())],
+      ]);
+      const days = await ask({ ...question, by: [{ dimension: "fecha", level: "day" }] }, { rule });
+      expect(days.rows.map((row) => row.slice(0, 3))).toEqual(
+        [...pairs].map(([day, pair]) => [day, count(day), count(pair)]),
+      );
+      // La última foto es la del último día que es pareja, no la del último del rango.
+      const stock = await ask({ ...question, measures: ["existencias"] }, { rule });
+      const alone = await ask({
+        measures: ["existencias"],
+        filters: [between("2026-08-20", "2026-08-20")],
+      });
+      expect(stock.rows[0]?.[1]).toBe(alone.rows[0]?.[0]);
+    });
+
+    it("una que no existe se dice", async () => {
+      await expect(ask(question)).rejects.toMatchObject({
+        details: { reason: "rule_not_found", name: "la_mia" },
+      });
+    });
+  });
+
+  it("el rango sale de los filtros de la fecha común, con principio y fin", async () => {
+    const compare = sevenDays;
+    const rangeOf = async (...filters: Record<string, unknown>[]) =>
+      (await ask({ measures: ["lineas"], compare, filters })).comparison?.current;
+    const date = (op: string, value: unknown) => ({ field: "fecha", op, value });
+    const wanted = { from: "2026-09-02", to: "2026-09-09" };
+    expect(await rangeOf(date("gte", "2026-09-02"), date("lte", "2026-09-09"))).toEqual(wanted);
+    expect(await rangeOf(date("gt", "2026-09-01"), date("lt", "2026-09-10"))).toEqual(wanted);
+    expect(await rangeOf(september, date("eq", "2026-09-09"))).toEqual({
+      from: "2026-09-09",
+      to: "2026-09-09",
+    });
+    // Un rango al revés no tiene días: no compara nada, y no falla.
+    expect(await rangeOf(date("gte", "2026-09-09"), date("lte", "2026-09-02"))).toEqual({
+      from: "2026-09-09",
+      to: "2026-09-02",
+    });
+    for (const filters of [[], [date("gte", "2026-09-02")], [date("lt", "2026-09-02")]]) {
+      expect(await reasonOf(rangeOf(...filters))).toBe("range_not_chosen");
+    }
+    for (const filter of [
+      date("in", ["2026-09-02", "2026-09-04"]),
+      date("ne", "2026-09-04"),
+      date("gte", "2026-09-04T10:00:00"),
+      { field: "fecha", op: "not_null" },
+    ]) {
+      expect(await reasonOf(rangeOf(september, filter))).toBe("date_filter_not_comparable");
+    }
+  });
+
+  it("la fecha de la tabla con otro nombre también mira el día con que se compara", async () => {
+    const named = model(A, (m) => {
+      m.dimensions.dia_venta = {
+        table: "lineas",
+        column: "fecha_negocio",
+        date: "local",
+      };
+      m.dimensions.vendida = { table: "ventas", column: "vendido_en", date: "instant" };
+      m.measures.cuantas = { table: "ventas", value: { kind: "aggregate", agg: "count_rows" } };
+    });
+    const answer = await ask(
+      {
+        measures: ["lineas"],
+        by: [{ dimension: "dia_venta" }],
+        compare: sevenDays,
+        filters: [september, { field: "dia_venta", op: "lte", value: "2026-09-03" }],
+      },
+      { model: named },
+    );
+    const count = (day: string) => lines().filter((row) => row.day === day).length;
+    expect(answer.rows.map((row) => row.slice(0, 3))).toEqual(
+      ["2026-09-01", "2026-09-02", "2026-09-03"].map((day) => [
+        day,
+        count(day),
+        count(plus(day, -7)),
+      ]),
+    );
+    // El otro lado: las filas de antes son anteriores al día que se pide, y cuentan igual.
+    const late = await ask(
+      {
+        measures: ["lineas"],
+        by: [{ dimension: "fecha", level: "day" }],
+        compare: sevenDays,
+        filters: [september, { field: "dia_venta", op: "gte", value: "2026-09-20" }],
+      },
+      { model: named },
+    );
+    expect(late.rows.slice(0, 2).map((row) => row.slice(0, 3))).toEqual(
+      ["2026-09-20", "2026-09-21"].map((day) => [day, count(day), count(plus(day, -7))]),
+    );
+    // Un momento suelto no tiene con cuál compararse.
+    const moment = await ask(
+      {
+        measures: ["cuantas"],
+        relations: ["momento"],
+        by: [{ dimension: "vendida" }],
+        compare: sevenDays,
+        filters: [between("2026-09-08", "2026-09-08")],
+      },
+      { model: named },
+    );
+    expect(moment.notices).toEqual([
+      {
+        code: "measure_not_available",
+        measure: "cuantas",
+        reason: "grain_not_available",
+        name: "vendida",
+        compared: true,
+      },
+    ]);
+    const exact = { field: "vendida", op: "lte", value: "2026-09-08T10:00:00Z" };
+    expect(
+      await reasonOf(
+        ask(
+          {
+            measures: ["cuantas"],
+            relations: ["momento"],
+            compare: sevenDays,
+            filters: [between("2026-09-08", "2026-09-08"), exact],
+          },
+          { model: named },
+        ),
+      ),
+    ).toBe("date_filter_not_comparable");
+  });
+});
+
+describe("tablas grandes", () => {
+  const range = (from: string, to: string) => ({
+    field: "fecha",
+    op: "between",
+    value: [from, to],
+  });
+  const week = range("2026-09-07", "2026-09-13");
+
+  /** Una sentencia con sus valores escritos. De la última marca a la primera: `$1` también empieza `$10`. */
+  const withValues = ({ query }: ModelStatement): string =>
+    query.params.reduceRight(
+      (sql, { value }, i) => sql.replaceAll(`$${i + 1}`, `'${String(value)}'`),
+      query.sql,
+    );
+
+  /** El plan de una sentencia, con la lectura de la tabla entera como último recurso. */
+  async function planOf(statement: ModelStatement): Promise<string> {
+    const client = await t.db.$client.connect();
+    try {
+      await client.query("set enable_seqscan = off");
+      const { rows } = await client.query(`explain (costs off) ${withValues(statement)}`);
+      return rows.map((row) => String(Object.values(row)[0])).join("\n");
+    } finally {
+      await client.query("reset enable_seqscan");
+      client.release();
+    }
+  }
+
+  /** Si la fuente encuentra las filas por el índice de esa columna, sin leer el resto de la tabla. */
+  const searches = (plan: string, column: string) =>
+    plan.split("\n").some((line) => line.includes("Index Cond") && line.includes(column));
+
+  let setup: Setup;
+  beforeAll(async () => {
+    setup = {
+      queries: {
+        venta_lineas: await copyOf("venta_lineas", "lineas_indice", "true"),
+        inventario: await copyOf("inventario", "inventario_indice", "true"),
+        ventas: await copyOf("ventas", "ventas_indice", "true"),
+      },
+    };
+    await write("create index on ref.lineas_indice (fecha_negocio)");
+    await write("create index on ref.inventario_indice (fecha)");
+    await write("create index on ref.ventas_indice (vendido_en)");
+    for (const name of ["lineas", "inventario", "ventas"])
+      await write(`analyze ref.${name}_indice`);
+  });
+
+  const formulas = {
+    neta: "SUM([lineas].[importe_neto] / [lineas].[unidades])",
+    acumulada: "RUNNING([venta])",
+  };
+
+  it("una pregunta con sus días lee por el índice de la fecha, y nada más que eso", async () => {
+    const the = withFormulas(formulas);
+    const asks: { question: Record<string, unknown>; options: Ask }[] = [];
+    for (const level of ["day", "week", "month", "year", "periodo_comercial"]) {
+      for (const measure of ["venta", "neta", "acumulada", "promedio"]) {
+        const by = [{ dimension: "fecha", level }];
+        asks.push({ question: { measures: [measure], by, filters: [week] }, options: {} });
+      }
+    }
+    // Con un permiso por fila, con el rango en dos filtros, y pidiendo otra moneda.
+    const by = [{ dimension: "marca" }];
+    const sides = [
+      { field: "fecha", op: "gt", value: "2026-09-06" },
+      { field: "fecha", op: "lt", value: "2026-09-14" },
+    ];
+    asks.push(
+      {
+        question: { measures: ["neta"], by, filters: [week] },
+        options: { setup: BY_REGION, subject: holding([must(regions()[0])]) },
+      },
+      { question: { measures: ["venta"], by, filters: sides }, options: {} },
+      { question: { measures: ["venta"], by, filters: [week], currency: "XQB" }, options: {} },
+    );
+    for (const { question, options } of asks) {
+      const what = JSON.stringify(question);
+      const own = { ...options.setup, ...setup };
+      const answer = await ask(question, { ...options, model: the, setup: own });
+      const read = statements.filter(({ query }) => query.sql.includes("lineas_indice"));
+      expect(read.length, what).toBeGreaterThan(0);
+      for (const one of read) {
+        expect(one.query.sql, what).not.toContain("MIN(");
+        expect(searches(await planOf(one), "fecha_negocio"), one.query.sql).toBe(true);
+        // Los dos días van una vez cada uno: repetidos, la fuente espera menos filas de las que hay.
+        const days = one.query.params.filter(({ value }) => String(value).startsWith("2026-09"));
+        expect(days, what).toHaveLength(2);
+      }
+      expect(answer.rows, what).toEqual((await ask(question, { ...options, model: the })).rows);
+      expect(answer.rows.length, what).toBeGreaterThan(0);
+    }
+  });
+
+  it("al comparar, los dos períodos leen por el índice", async () => {
+    const question = {
+      measures: ["venta"],
+      by: [{ dimension: "fecha", level: "day" }],
+      filters: [week],
+      compare: { kind: "previous_period" },
+    };
+    const answer = await ask(question, { setup });
+    expect(statements).toHaveLength(2);
+    for (const one of statements) {
+      expect(searches(await planOf(one), "fecha_negocio"), one.query.sql).toBe(true);
+    }
+    expect(answer.rows).toEqual((await ask(question)).rows);
+  });
+
+  it("una foto se busca por su fecha, al elegirla y al sumarla", async () => {
+    for (const measures of [
+      ["existencias"],
+      ["iniciales"],
+      ["existencias_medias"],
+      ["variantes"],
+    ]) {
+      const question = { measures, by: [{ dimension: "fecha", level: "month" }], filters: [week] };
+      const answer = await ask(question, { setup });
+      expect(statements.length).toBeGreaterThan(1);
+      for (const one of statements) {
+        expect(searches(await planOf(one), "fecha"), one.query.sql).toBe(true);
+      }
+      expect(answer).toEqual(await ask(question));
+    }
+    // Sin días en la pregunta, las que se eligen igual se buscan una por una.
+    const last = { measures: ["existencias"], by: [{ dimension: "tienda" }] };
+    const latest = await ask(last, { setup });
+    const summed = must(statements.find(({ query }) => query.sql.includes("SUM(")));
+    expect(searches(await planOf(summed), "fecha"), summed.query.sql).toBe(true);
+    expect(latest).toEqual(await ask(last));
+  });
+
+  it("filtrar una foto por otra de sus fechas no esconde una llave repetida", async () => {
+    const twice: Setup = {
+      queries: {
+        inventario: `select * from ref.inventario_indice union all
+          select fecha, tienda_id, variante_id, existencias, timestamptz '2020-01-01T00:00:00Z'
+          from ref.inventario_indice -- dos veces`,
+      },
+    };
+    const the = model(A, (m) => {
+      m.dimensions.cargado = { table: "inventario", column: "cargado_en", date: "instant" };
+    });
+    const loaded = { field: "cargado", op: "gte", value: "2021-01-01" };
+    const question = { measures: ["existencias"], filters: [week, loaded] };
+    expect(await reasonOf(ask(question, { model: the, setup: twice }))).toBe(
+      "relation_key_not_unique",
+    );
+    expect(await reasonOf(ask(question, { model: the }))).toBe("no falló");
+  });
+
+  it("el día de una foto tomada en un momento es el de la zona del modelo", async () => {
+    // Las 20:00 UTC del 1 son la madrugada del 2 en esa zona.
+    const moments: Setup = {
+      queries: {
+        pedidos_exterior: `select 'p' as pedido_id, 'x' as sucursal_codigo, m as vendido_en,
+          cast(m as date) as fecha_local, 0 as hora_local, 'XQB' as moneda,
+          cast(null as text) as producto_codigo, u as unidades, numeric '100' as importe, m as cargado_en
+          from (values (timestamptz '2026-08-01T10:00:00Z', 1), (timestamptz '2026-08-01T20:00:00Z', 2),
+            (timestamptz '2026-08-02T20:00:00Z', 4)) as v(m, u) -- tres`,
+      },
+    };
+    const the = model(B, (m) => {
+      m.tables.pedidos = {
+        kind: "snapshot",
+        datasetId: idOf("pedidos_exterior"),
+        key: ["pedido_id"],
+        date: { column: "vendido_en", kind: "instant", grain: "day" },
+        gaps: "none",
+      };
+      must(m.measures.pedidos).overTime = "last";
+      m.measures.cuantas = {
+        table: "pedidos",
+        value: { kind: "aggregate", agg: "sum", column: "unidades" },
+        overTime: "last",
+      };
+    });
+    for (const [day, units] of [
+      ["2026-08-01", 1],
+      ["2026-08-02", 2],
+      ["2026-08-03", 4],
+    ] as const) {
+      const question = { measures: ["cuantas"], filters: [range(day, day)] };
+      const answer = await ask(question, { model: the, setup: moments });
+      expect(Number(answer.rows[0]?.[0]), day).toBe(units);
+    }
+  });
+
+  it("los valores del dataset, los de la fecha y los demás van cada uno en su lugar", async () => {
+    const own: Setup = {
+      queries: {
+        venta_lineas: "select * from ref.lineas_indice where linea >= {{minimo}}",
+        inventario: "select * from ref.inventario_indice where variante_id >= {{minimo}}",
+        tiendas: "select * from ref.tiendas where tienda_id >= {{minimo}}",
+      },
+    };
+    const region = { field: "region", op: "eq", value: must(regions()[0]) };
+    const by = [{ dimension: "tienda" }];
+    for (const measures of [["venta"], ["existencias"]]) {
+      const question = { measures, by, filters: [region, week] };
+      const answer = await ask(question, { setup: own });
+      expect(answer.rows.length).toBeGreaterThan(0);
+      expect(answer.rows).toEqual((await ask(question)).rows);
+    }
+  });
+
+  it("los días de una fecha no son los de otra que se llama igual", async () => {
+    const the = model(A, (m) => {
+      m.dimensions.dia_boleta = { table: "ventas", column: "fecha_negocio", date: "local" };
+    });
+    // La boleta, cuarenta días después que sus líneas.
+    const columns = Object.keys(must(data.records("ventas")[0]))
+      .map((name) => (name === "fecha_negocio" ? `${name} + 40 as ${name}` : name))
+      .join(", ");
+    const later: Setup = { queries: { ventas: `select ${columns} from ref.ventas -- después` } };
+    const answer = await ask(
+      {
+        measures: ["lineas"],
+        by: [{ dimension: "fecha", level: "month" }],
+        filters: [{ field: "dia_boleta", op: "between", value: ["2026-10-11", "2026-10-20"] }],
+      },
+      { model: the, setup: later },
+    );
+    const count = lines().filter(({ day }) => day >= "2026-09-01" && day <= "2026-09-10").length;
+    expect(answer.rows).toEqual([["2026-09-01", count]]);
+  });
+
+  it("sin días en la pregunta, el primero y el último salen del índice", async () => {
+    const question = { measures: ["venta"], by: [{ dimension: "fecha", level: "month" }] };
+    const answer = await ask(question, { setup });
+    expect(statements).toHaveLength(2);
+    expect(await planOf(must(statements[0]))).toMatch(/Limit[\s\S]*Index[\s\S]*Limit[\s\S]*Index/);
+    expect(answer.rows).toEqual((await ask(question)).rows);
+    // De un momento hay que leer uno para saber si trae zona: también por el índice.
+    const moment = {
+      measures: ["boletas_total"],
+      relations: ["momento"],
+      by: [{ dimension: "fecha", level: "month" }],
+      filters: [week],
+    };
+    const instants = await ask(moment, { setup });
+    expect(statements).toHaveLength(2);
+    expect(await planOf(must(statements[0]))).toMatch(/Limit[\s\S]*Index[\s\S]*Limit[\s\S]*Index/);
+    expect(searches(await planOf(must(statements[1])), "vendido_en")).toBe(true);
+    expect(instants.rows).toEqual((await ask(moment)).rows);
+  });
+
+  it("pedir días en los bordes del calendario contesta vacío, y no falla", async () => {
+    const levels: [string, string[]][] = [
+      ["lineas", ["day", "week", "month", "quarter", "year", "periodo_comercial"]],
+      ["existencias", ["day", "week", "month", "quarter", "year"]],
+      ["presupuesto", ["month", "quarter", "year"]],
+    ];
+    for (const config of [A, B]) {
+      for (const [from, to] of [
+        ["9999-12-01", "9999-12-31"],
+        ["9998-01-01", "9998-01-31"],
+        ["9997-12-01", "9997-12-31"],
+        ["0001-01-01", "0001-01-31"],
+        ["0002-01-01", "0002-01-31"],
+      ] as const) {
+        for (const [measure, cuts] of levels) {
+          for (const level of cuts) {
+            const by = [{ dimension: "fecha", level }];
+            const question = { measures: [measure], by, filters: [range(from, to)] };
+            const answer = await ask(question, { model: model(config) });
+            expect(answer.rows, JSON.stringify(question)).toEqual([]);
+          }
+        }
+        // Una tasa se busca hasta varios días antes del que se pide.
+        const converted = { measures: ["venta"], currency: "XQB", filters: [range(from, to)] };
+        expect((await ask(converted, { model: model(config) })).rows).toEqual([[null]]);
+      }
+    }
+  });
+
+  it("un rango de siglos no se escribe entero: se mira antes qué días tienen filas", async () => {
+    const all = { measures: ["venta"], by: [{ dimension: "fecha", level: "month" }] };
+    const question = { ...all, filters: [range("0001-01-01", "9999-12-31")] };
+    const answer = await ask(question, { setup });
+    expect(statements).toHaveLength(2);
+    expect(answer.rows).toEqual((await ask(all)).rows);
+  });
+
+  it("cada fórmula por fila se calcula una vez, la usen cuántos la usen", async () => {
+    // Una división que cuenta cuántas veces se hizo. Dice que siempre da lo mismo, para que la fuente
+    // la trate como cualquier cuenta y la copie donde le convenga.
+    await write("create sequence ref.cuentas");
+    await write(`create function ref.contada(a float8, b float8) returns float8 immutable language plpgsql
+      as $$ begin perform nextval('ref.cuentas'); return a / nullif(b, 0); end $$`);
+    const { dialect } = POSTGRES_MANIFEST;
+    const counting: SqlDialect = {
+      ...dialect,
+      formulas: {
+        ...dialect.formulas,
+        divide: "ref.contada(CAST({0} AS float8), CAST({1} AS float8))",
+      },
+    };
+    const the = withFormulas({
+      neta: "SUM([lineas].[importe_neto] / [lineas].[unidades])",
+      mayor_neta: "MAX(ROUND([lineas].[importe_neto] / [lineas].[unidades], 2))",
+    });
+    const { n } = must(
+      (
+        await write(`select count(*)::int as n from ref.lineas_indice
+          where fecha_negocio between '2026-09-07' and '2026-09-13'`)
+      )[0],
+    );
+    expect(n).toBeGreaterThan(20);
+    for (const measure of ["neta", "mayor_neta"]) {
+      const question = { measures: [measure], by: [{ dimension: "marca" }], filters: [week] };
+      // La cuenta del conector no puede escribir en la secuencia: la sentencia se corre aparte.
+      await ask(question, { model: the, setup: { ...setup, dialect: counting } }).catch(() => null);
+      await write("alter sequence ref.cuentas restart");
+      await write(withValues(must(statements[0])));
+      const [{ last_value: times }] = await write("select last_value from ref.cuentas");
+      expect(Number(times), measure).toBe(n);
+    }
+  });
+
+  it("una fecha sin fin, o de antes de los años que se escriben, no cuenta en ningún rango", async () => {
+    const columns = Object.keys(must(data.records("venta_lineas")[0]))
+      .map((name) => (name === "fecha_negocio" ? "v.d as fecha_negocio" : `l.${name}`))
+      .join(", ");
+    const odd: Setup = {
+      queries: {
+        venta_lineas: `select * from ref.lineas_indice union all
+          select ${columns} from (select * from ref.lineas_indice limit 1) as l
+          cross join (values (date 'infinity'), (date '-infinity'), (date '0044-03-15 BC'),
+            (date '12026-01-05'), (cast(null as date))) as v(d) -- raras`,
+      },
+    };
+    for (const level of [null, "day", "month"]) {
+      const by = level === null ? [] : [{ dimension: "fecha", level }];
+      for (const [op, value] of [
+        ["gte", "2026-09-01"],
+        ["gt", "2026-09-01"],
+        ["lte", "2026-09-01"],
+        ["lt", "2026-09-01"],
+        ["ne", "2026-09-01"],
+        ["not_null", undefined],
+      ]) {
+        const filter = { field: "fecha", op, ...(value === undefined ? {} : { value }) };
+        const question = { measures: ["lineas"], by, filters: [filter] };
+        const answer = await ask(question, { setup: odd });
+        expect(answer.rows, JSON.stringify(question)).toEqual((await ask(question)).rows);
+      }
+      const empty = { field: "fecha", op: "is_null" };
+      const without = await ask({ measures: ["lineas"], by, filters: [empty] }, { setup: odd });
+      expect(without.rows).toEqual([level === null ? [5] : [null, 5]]);
+      // Sin filtro van al grupo sin fecha, las cinco.
+      const count = (rows: DataModelAnswer["rows"]) => total(rows, (row) => Number(row.at(-1)));
+      const whole = await ask({ measures: ["lineas"], by }, { setup: odd });
+      const usual = await ask({ measures: ["lineas"], by });
+      expect(count(whole.rows)).toBe(count(usual.rows) + 5);
+      expect(whole.rows).toHaveLength(usual.rows.length + (by.length === 0 ? 0 : 1));
+    }
+  });
+});

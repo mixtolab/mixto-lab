@@ -1,0 +1,51 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 20000
+      }
+    },
+    "required": ["text"],
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "text": {
+        "checks": [
+          {
+            "check": "min_length",
+            "minimum": 1
+          },
+          {
+            "check": "max_length",
+            "maximum": 20000
+          }
+        ],
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": false,
+    "compare": false,
+    "slots": {
+      "values": {
+        "min": 0,
+        "max": 20,
+        "roles": ["dimension", "measure"],
+        "types": ["text", "integer", "decimal", "float", "boolean", "date", "datetime", "time"]
+      }
+    },
+    "extra": {}
+  },
+  "events": {},
+  "areas": null
+}

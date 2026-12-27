@@ -1,0 +1,439 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  agnostic:
+    name: Regla de agnosticismo
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Las pruebas de `scripts/` incluyen la del rastro de un paquete colgado de la compuerta
+    # (ADR 0129), que mira lo que espera una base de verdad: exige `TEST_DATABASE_URL` y falla si
+    # falta (ADR 0107). Imagen fija, la misma que usa el trabajo de pruebas.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # La prueba de scripts/generate-migration.test.mjs corre drizzle-kit de verdad: necesita las
+      # dependencias instaladas (ADR 0062).
+      - run: pnpm install --frozen-lockfile
+      - run: node --test scripts/*.test.mjs deploy/*.test.mjs
+      - run: node scripts/check-agnostic.mjs
+        env:
+          # La lista privada de palabras prohibidas (ADR 0216). Un PR desde un fork no la recibe.
+          MIXTO_BLOCKED_HASHES: ${{ secrets.MIXTO_BLOCKED_HASHES }}
+          # En un push a main del repo (no de un fork) la lista es obligatoria: es la corrida que
+          # vigila lo que los PR de afuera no pudieron (ADR 0260).
+          MIXTO_REQUIRE_BLOCKED_HASHES: ${{ github.event_name == 'push' && github.event.repository.fork == false }}
+
+  lint:
+    name: Lint y formato
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+
+  supply:
+    name: Cadena de dependencias
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:supply
+      - run: pnpm sbom
+
+  typecheck:
+    name: Tipos
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+
+  test:
+    name: Pruebas
+    runs-on: ubuntu-latest
+    # Las pruebas, la compuerta (que las corre otra vez) y la conformidad. En una máquina de 4
+    # núcleos la compuerta sola tarda 35 minutos; con el repo privado son 2 (ADR 0260).
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # Servicio real de Redis para la suite de conformidad de la caché (tarea 29). Imagen fija, sin
+      # "latest". Las pruebas usan un prefijo de claves propio y nunca vacían la base.
+      redis:
+        image: redis:7.4.12-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # Un Postgres 17 aparte, solo para las pruebas de `transaction_timeout` del conector de Postgres
+      # (ese ajuste existe desde el 17; el de arriba es el 16). Imagen fija, sin "latest" (ADR 0119).
+      pg17:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5417:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # MySQL y MariaDB de verdad para el conector de MySQL (F1b tarea 2, ADR 0233). Imagen fija,
+      # sin "latest". Cada prueba crea su propia base y sus cuentas, y las borra.
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: mixto-prueba
+        ports: ["3306:3306"]
+        # Por TCP: mientras la imagen prepara la base solo atiende por el socket local.
+        options: >-
+          --health-cmd "mysql -h 127.0.0.1 -uroot -pmixto-prueba -e 'SELECT 1'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: mixto-prueba
+        ports: ["3307:3306"]
+        options: >-
+          --health-cmd "mariadb -h 127.0.0.1 -uroot -pmixto-prueba -e 'SELECT 1'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+      # Servicio real con protocolo S3 para la suite de conformidad de archivos (tarea 12).
+      # Imagen fija, sin "latest".
+      s3:
+        image: bitnamilegacy/minio:2025.7.23-debian-12-r5
+        env:
+          MINIO_ROOT_USER: mixto-prueba
+          MINIO_ROOT_PASSWORD: mixto-prueba-secreto
+          MINIO_DEFAULT_BUCKETS: mixto-prueba
+        ports: ["9000:9000"]
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      TEST_REDIS_URL: redis://localhost:6379
+      TEST_PG17_URL: postgres://postgres:postgres@localhost:5417/postgres
+      TEST_MYSQL_URL: mysql://root:mixto-prueba@127.0.0.1:3306
+      TEST_MARIADB_URL: mysql://root:mixto-prueba@127.0.0.1:3307
+      # Ninguna suite de un servicio real puede saltarse calladas si falta su variable (ADR 0107,
+      # ADR 0119). La compuerta de pruebas falla si esta lista no los trae todos.
+      MIXTO_TEST_REQUIRE_SERVICES: postgres,redis,s3,pg17,mysql,mariadb
+      # Un paquete a la vez: cada vitest ya usa todos los núcleos. Varios juntos se reparten una
+      # máquina de 4 y una prueba de medio segundo pasa los 5 de su plazo (ADR 0260). La segunda
+      # variable es lo mismo para la compuerta.
+      TURBO_CONCURRENCY: "1"
+      COMPUERTA_PARALELO: "1"
+      TEST_S3_ENDPOINT: http://localhost:9000
+      TEST_S3_REGION: us-east-1
+      TEST_S3_BUCKET: mixto-prueba
+      TEST_S3_ACCESS_KEY_ID: mixto-prueba
+      TEST_S3_SECRET_ACCESS_KEY: mixto-prueba-secreto
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          # La compuerta compara con el commit base del PR: necesita la historia.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Esperar el servicio S3
+        run: |
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:9000/minio/health/ready && exit 0
+            sleep 2
+          done
+          echo "El servicio S3 no respondió" >&2
+          exit 1
+      # La prueba de los textos hostiles de la capa de gráficos abre un Chromium (ADR 0218).
+      - name: Instalar el navegador de las pruebas de gráficos
+        run: pnpm --filter @mixto/charts exec playwright-core install --with-deps chromium
+      - run: pnpm test
+      # La compuerta de pruebas (ADR 0119). Se saca del commit base del PR con `git show`, no
+      # del árbol del PR: un PR no puede cambiar la compuerta que lo revisa. El cuerpo del PR llega
+      # por una variable de entorno y se escribe a un archivo: nunca se interpola dentro del `run`.
+      # En un push a main no hay cuerpo ni PR: no corre.
+      - name: Compuerta de pruebas (desde la copia de main)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_CUERPO: ${{ github.event.pull_request.body }}
+        run: |
+          if ! git cat-file -e "$PR_BASE:scripts/compuerta/lanzador.sh" 2>/dev/null; then
+            echo "main todavía no trae la compuerta de pruebas: no corre."
+            exit 0
+          fi
+          git show "$PR_BASE:scripts/compuerta/lanzador.sh" > "$RUNNER_TEMP/lanzador.sh"
+          # La compuerta que corre es la de main y rechaza un servicio que no conoce: se le pasa la
+          # lista que ella exige, no la de arriba. Así puede entrar un PR que suma un servicio, y
+          # ningún PR puede achicar lo exigido cambiando este archivo.
+          git show "$PR_BASE:scripts/compuerta/servicios.mjs" > "$RUNNER_TEMP/servicios-base.mjs"
+          MIXTO_TEST_REQUIRE_SERVICES=$(node -e 'import(require("node:url").pathToFileURL(process.argv[1]).href).then((m) => console.log(Object.keys(m.SERVICIOS).join(",")))' "$RUNNER_TEMP/servicios-base.mjs")
+          export MIXTO_TEST_REQUIRE_SERVICES
+          printf '%s' "$PR_CUERPO" > "$RUNNER_TEMP/cuerpo.md"
+          sh "$RUNNER_TEMP/lanzador.sh" "$GITHUB_WORKSPACE" "$PR_BASE" --cuerpo "$RUNNER_TEMP/cuerpo.md"
+      - name: Suite de conformidad de todos los conectores, por comando
+        # Los arneses salen del package.json de cada conector (ADR 0044): sumar uno no toca este archivo.
+        run: pnpm conformance:connectors
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Sin MIXTO_BUILD_TEST_WIDGETS, como la imagen y un despliegue: ni un widget de prueba (ADR 0166).
+      - run: node scripts/widgets-de-prueba-en-armado.mjs apps/web/.next
+
+  migrations:
+    name: Migraciones
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          # La copia de un solo commit no trae el commit base que el paso de abajo necesita.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Las migraciones de main no se tocan (ADR 0048)
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_ANTES: ${{ github.event.before }}
+        run: |
+          base="$PR_BASE"
+          if [ -z "$base" ]; then
+            base="$PUSH_ANTES"
+            # Primer push de una rama o ref nueva: no hay commit anterior. Se compara contra el
+            # árbol vacío, donde todo es agregado; el guion sigue fallando si algo no existe.
+            if [ "$base" = "0000000000000000000000000000000000000000" ]; then
+              base=$(git hash-object -t tree /dev/null)
+            fi
+          fi
+          node scripts/check-migrations-fixed.mjs "$base"
+      - name: El esquema y las migraciones coinciden
+        run: node scripts/check-migrations.mjs
+      - name: Las migraciones se aplican sobre una base vacía, dos veces
+        run: |
+          pnpm --filter @mixto/db db:migrate
+          pnpm --filter @mixto/db db:migrate
+
+  imagen:
+    name: Imagen del servidor
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          # El guion compara la base con la punta: necesita los dos commits.
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      # Qué cambios afectan la imagen lo decide `scripts/imagen-afectada.mjs`, el mismo guion
+      # del control local: aquí no se repite la lista. Lo que no sea exactamente `no` corre la prueba.
+      - name: ¿El cambio afecta la imagen?
+        id: decide
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_PUNTA: ${{ github.event.pull_request.head.sha }}
+          PUSH_ANTES: ${{ github.event.before }}
+          PUSH_DESPUES: ${{ github.sha }}
+        run: |
+          base="$PR_BASE"
+          punta="$PR_PUNTA"
+          if [ -z "$base" ]; then
+            base="$PUSH_ANTES"
+            punta="$PUSH_DESPUES"
+          fi
+          respuesta=$(node scripts/imagen-afectada.mjs "$base" "$punta" || true)
+          if [ "$respuesta" = "no" ]; then
+            echo "corre=no" >> "$GITHUB_OUTPUT"
+            echo "Nada de lo que cambió afecta la imagen: no se construye."
+          else
+            echo "corre=si" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Construir la imagen y correr el caso de cada conector
+        if: steps.decide.outputs.corre == 'si'
+        run: node --test deploy/server/image-connectors.test.mjs
+
+  flows:
+    name: Flujos
+    runs-on: ubuntu-latest
+    # En 4 núcleos, solo los recorridos tardan unos 13 minutos; faltan instalar, armar y bajar la
+    # imagen del navegador, y con el repo privado son 2 núcleos (ADR 0260).
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # Servicio real de Redis para la suite de conformidad de la caché (tarea 29). Imagen fija, sin
+      # "latest". Las pruebas usan un prefijo de claves propio y nunca vacían la base.
+      redis:
+        image: redis:7.4.12-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # El recorrido de consultas largas en modo serverless guarda sus resultados en un servicio
+      # con protocolo S3, el mismo de la suite de conformidad de archivos.
+      s3:
+        image: bitnamilegacy/minio:2025.7.23-debian-12-r5
+        env:
+          MINIO_ROOT_USER: mixto-prueba
+          MINIO_ROOT_PASSWORD: mixto-prueba-secreto
+          MINIO_DEFAULT_BUCKETS: mixto-prueba
+        ports: ["9000:9000"]
+    env:
+      FLOWS_ADMIN_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      TEST_REDIS_URL: redis://localhost:6379
+      # Ningún recorrido de un servicio real puede saltarse calladas si falta su variable (ADR 0107,
+      # ADR 0119).
+      MIXTO_TEST_REQUIRE_SERVICES: postgres,redis,s3
+      TEST_S3_ENDPOINT: http://localhost:9000
+      TEST_S3_REGION: us-east-1
+      TEST_S3_BUCKET: mixto-prueba
+      TEST_S3_ACCESS_KEY_ID: mixto-prueba
+      TEST_S3_SECRET_ACCESS_KEY: mixto-prueba-secreto
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Esperar el servicio S3
+        run: |
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:9000/minio/health/ready && exit 0
+            sleep 2
+          done
+          echo "El servicio S3 no respondió" >&2
+          exit 1
+      # Los recorridos usan los widgets de prueba: solo este armado los lleva (ADR 0166).
+      - run: pnpm build
+        env:
+          MIXTO_BUILD_TEST_WIDGETS: "1"
+      # El navegador corre en la imagen oficial de Playwright, fijada: las capturas de referencia se
+      # comparan contra lo que dibuja esa imagen y no la máquina del día (ADR 0260).
+      - name: Levantar el navegador de las pruebas
+        run: node scripts/navegador-de-recorridos.mjs
+      - name: Recorridos de punta a punta
+        run: pnpm --filter @mixto/web test:e2e
+      - name: Guardar el informe si algo falla
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: informe-de-flujos
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7

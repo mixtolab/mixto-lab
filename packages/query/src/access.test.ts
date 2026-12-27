@@ -1,0 +1,535 @@
+/**
+ * La puerta de acceso a datos del motor (ADR 0032): lo que `executeQuery` devuelve cuando recibe
+ * la decisión de quien pide. Corre contra sesiones hechas a mano, para ver qué se le pide a la
+ * fuente y qué se lee de ella. Las ventas, regiones y sueldos son inventados.
+ */
+import type {
+  ColumnInfo,
+  ConnectorSession,
+  ExecuteRequest,
+  ResultCursor,
+  Row,
+} from "@mixto/connectors";
+import {
+  type AccessDecision,
+  type AccessSubject,
+  type AttributeGrant,
+  type DataAccessPolicy,
+  decideAccess,
+  isAppError,
+} from "@mixto/core";
+import { describe, expect, it } from "vitest";
+import { openAccessGate } from "./access";
+import { executeQuery, type QueryLimits } from "./execute";
+
+const LIMITS: QueryLimits = {
+  maxRows: 1000,
+  timeoutMs: 5000,
+  maxResultBytes: 1024 * 1024,
+  maxBytesRead: 10 ** 9,
+};
+
+const COLUMNS: readonly ColumnInfo[] = [
+  { name: "id", type: "integer" },
+  { name: "region", type: "text" },
+  { name: "sucursal", type: "integer" },
+  { name: "sueldo", type: "decimal" },
+  { name: "costo", type: "decimal" },
+];
+
+const ROWS: readonly Row[] = [
+  [1, "norte", 10, "900.50", "1.5"],
+  [2, "sur", 20, "800.00", "2.5"],
+  [3, "norte", 20, "700.25", "3.5"],
+  [4, null, 10, "600.00", "4.5"],
+  [5, "centro", 30, "500.75", "5.5"],
+  [6, "sur", 10, "400.00", "6.5"],
+];
+
+/** Una sesión que entrega las filas en lotes y anota lo que se le pidió y lo que se leyó. */
+function source(
+  options: {
+    columns?: readonly ColumnInfo[];
+    rows?: readonly Row[];
+    batchRows?: number;
+    /** Después de entregar todo, el lote siguiente no llega nunca. */
+    stuckAtEnd?: boolean;
+  } = {},
+) {
+  const seen = { requests: [] as ExecuteRequest[], batchesRead: 0, rowsRead: 0, closed: 0 };
+  const columns = options.columns ?? COLUMNS;
+  const all = options.rows ?? ROWS;
+  const size = options.batchRows ?? 2;
+  const session: ConnectorSession = {
+    async close() {},
+    async execute(request): Promise<ResultCursor> {
+      seen.requests.push(request);
+      let at = 0;
+      return {
+        columns,
+        next() {
+          if (at >= all.length) {
+            return options.stuckAtEnd ? new Promise(() => {}) : Promise.resolve(null);
+          }
+          const batch = all.slice(at, at + size);
+          at += batch.length;
+          seen.batchesRead += 1;
+          seen.rowsRead += batch.length;
+          return Promise.resolve(batch);
+        },
+        stats: () => ({}),
+        async close() {
+          seen.closed += 1;
+        },
+      };
+    },
+  };
+  return { session, seen };
+}
+
+const run = (
+  session: ConnectorSession,
+  access: AccessDecision | null,
+  limits: Partial<QueryLimits> = {},
+) =>
+  executeQuery({
+    session,
+    capabilities: [],
+    query: { sql: "select 1", params: [] },
+    limits: { ...LIMITS, ...limits },
+    access,
+  });
+
+async function failure(promise: Promise<unknown>) {
+  try {
+    await promise;
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+    return { code: error.code, details: error.details };
+  }
+  throw new Error("expected an error");
+}
+
+const values = (...list: string[]): AttributeGrant => ({ all: false, values: list });
+const ALL: AttributeGrant = { all: true };
+const who = (
+  grants: Record<string, AttributeGrant> = {},
+  seesSensitive = false,
+): AccessSubject => ({
+  grants: new Map(Object.entries(grants)),
+  seesSensitive,
+});
+
+const BY_REGION: DataAccessPolicy = {
+  rows: [{ column: "region", attribute: "region", attributeType: "text", operator: "in" }],
+  columns: [],
+};
+const BY_BRANCH: DataAccessPolicy = {
+  rows: [{ column: "sucursal", attribute: "sucursales", attributeType: "number", operator: "in" }],
+  columns: [],
+};
+const CLASSES: DataAccessPolicy = {
+  rows: [],
+  columns: [
+    { column: "sueldo", class: "sensitive" },
+    { column: "costo", class: "hidden" },
+  ],
+};
+
+function decide(policy: DataAccessPolicy, subject: AccessSubject): AccessDecision {
+  const decision = decideAccess(policy, subject);
+  if (decision === null) throw new Error("expected a decision");
+  return decision;
+}
+
+const ids = (rows: readonly (readonly unknown[])[]) => rows.map((row) => row[0]);
+
+describe("sin decisión de acceso", () => {
+  it("el resultado sale entero y al conector se le pide lo de siempre", async () => {
+    const { session, seen } = source();
+    const result = await run(session, null, { maxRows: 4 });
+    expect(result.columns).toEqual(COLUMNS);
+    expect(result.rows).toEqual(ROWS.slice(0, 4));
+    expect(result).toMatchObject({ truncated: true, truncatedBy: "rows" });
+    expect(seen.requests[0]?.limits).toMatchObject({ maxRows: 5, maxBatchRows: 5 });
+  });
+
+  it("quien ejecuta tiene que decir la decisión: olvidarla no compila ni corre", async () => {
+    const { session, seen } = source();
+    const forgotten = {
+      session,
+      capabilities: [],
+      query: { sql: "select 1", params: [] },
+      limits: LIMITS,
+    };
+    // @ts-expect-error Falta `access`: "sin política" se dice con `null`, no callando.
+    const error = await failure(executeQuery(forgotten));
+    expect(error).toEqual({ code: "internal", details: { reason: "access_decision_missing" } });
+    // No se llegó a pedirle nada a la fuente.
+    expect(seen.requests).toHaveLength(0);
+  });
+});
+
+describe("política de fila", () => {
+  it("entrega solo las filas de los valores de la persona", async () => {
+    const { session } = source();
+    const norte = await run(session, decide(BY_REGION, who({ region: values("norte") })));
+    expect(ids(norte.rows)).toEqual([1, 3]);
+    expect(norte.columns).toEqual(COLUMNS);
+    const dos = await run(session, decide(BY_REGION, who({ region: values("sur", "centro") })));
+    expect(ids(dos.rows)).toEqual([2, 5, 6]);
+    expect(dos).toMatchObject({ truncated: false, truncatedBy: null, stats: { rows: 3 } });
+  });
+
+  it("un valor nulo no pasa nunca; con el comodín pasan todas, también la del nulo", async () => {
+    const { session } = source();
+    const some = await run(session, decide(BY_REGION, who({ region: values("norte", "sur") })));
+    expect(ids(some.rows)).not.toContain(4);
+    const all = await run(session, decide(BY_REGION, who({ region: ALL })));
+    expect(ids(all.rows)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("un número se compara por su valor, venga como entero o como decimal", async () => {
+    const { session } = source();
+    const result = await run(session, decide(BY_BRANCH, who({ sucursales: values("20.0", "30") })));
+    expect(ids(result.rows)).toEqual([2, 3, 5]);
+    const decimals = source({
+      columns: [
+        { name: "id", type: "integer" },
+        { name: "sucursal", type: "decimal" },
+      ],
+      rows: [
+        [1, "20.00"],
+        [2, "20.5"],
+        [3, "9007199254740993"],
+      ],
+    });
+    const exact = decide(BY_BRANCH, who({ sucursales: values("20", "9007199254740993") }));
+    expect(ids((await run(decimals.session, exact)).rows)).toEqual([1, 3]);
+  });
+
+  it("varias políticas se suman", async () => {
+    const both: DataAccessPolicy = { rows: [...BY_REGION.rows, ...BY_BRANCH.rows], columns: [] };
+    const { session } = source();
+    const result = await run(
+      session,
+      decide(both, who({ region: values("norte", "sur"), sucursales: values("10") })),
+    );
+    expect(ids(result.rows)).toEqual([1, 6]);
+  });
+
+  it("sin valor en el atributo no recibe ni lee ninguna fila, pero sí las columnas", async () => {
+    const { session, seen } = source();
+    const result = await run(session, decide(BY_REGION, who()));
+    expect(result.rows).toEqual([]);
+    expect(result.columns).toEqual(COLUMNS);
+    expect(result).toMatchObject({ truncated: false, stats: { rows: 0 } });
+    expect(seen.batchesRead).toBe(0);
+    expect(seen.closed).toBe(1);
+  });
+
+  it("los límites cuentan solo lo que la persona recibe", async () => {
+    // Veinte filas del sur y, al final, dos del norte.
+    const rows = [
+      ...Array.from({ length: 20 }, (_, n) => [n + 1, "sur", 10, "1", "1"]),
+      [21, "norte", 10, "1", "1"],
+      [22, "norte", 10, "1", "1"],
+    ];
+    const norte = decide(BY_REGION, who({ region: values("norte") }));
+
+    // Con un tope de dos filas llegan las dos del norte, y el resultado no sale cortado: que
+    // haya veinte filas que no ve no cambia nada.
+    const exact = source({ rows });
+    const two = await run(exact.session, norte, { maxRows: 2 });
+    expect(ids(two.rows)).toEqual([21, 22]);
+    expect(two).toMatchObject({ truncated: false, truncatedBy: null });
+
+    // Con un tope de una, sale cortado porque hay otra fila que sí ve.
+    const one = await run(source({ rows }).session, norte, { maxRows: 1 });
+    expect(ids(one.rows)).toEqual([21]);
+    expect(one).toMatchObject({ truncated: true, truncatedBy: "rows" });
+
+    // El tope de filas del conector cuenta antes de filtrar: con un filtro no se le pone.
+    expect(exact.seen.requests[0]?.limits.maxRows).toBe(Number.MAX_SAFE_INTEGER);
+    expect(exact.seen.requests[0]?.limits.maxBatchRows).toBe(1000);
+  });
+
+  it("un resultado no sale cortado por filas que la persona no ve", async () => {
+    // Las dos del norte vienen primero y después hay veinte del sur. Con un tope de dos, quien
+    // solo ve el norte ya tiene todo lo suyo: decirle "hay más" sería contarle que existen.
+    const rows = [
+      [1, "norte", 10, "1", "1"],
+      [2, "norte", 10, "1", "1"],
+      ...Array.from({ length: 20 }, (_, n) => [n + 3, "sur", 10, "1", "1"]),
+    ];
+    const { session, seen } = source({ rows });
+    const result = await run(session, decide(BY_REGION, who({ region: values("norte") })), {
+      maxRows: 2,
+    });
+    expect(ids(result.rows)).toEqual([1, 2]);
+    expect(result).toMatchObject({ truncated: false, truncatedBy: null });
+    // Para saberlo hubo que leer hasta el final.
+    expect(seen.rowsRead).toBe(rows.length);
+
+    // Lo mismo con el tamaño: una fila ajena que no cabría no corta el resultado.
+    const wide = [
+      [1, "norte", 10, "1", "1"],
+      [2, "sur", 10, "x".repeat(2000), "1"],
+    ];
+    const bySize = await run(
+      source({
+        rows: wide,
+        columns: COLUMNS.map((c) => ({ ...c, type: c.type === "decimal" ? "text" : c.type })),
+      }).session,
+      decide(BY_REGION, who({ region: values("norte") })),
+      { maxResultBytes: 400 },
+    );
+    expect(ids(bySize.rows)).toEqual([1]);
+    expect(bySize.truncated).toBe(false);
+  });
+
+  it("el tamaño del resultado cuenta solo las filas que salen", async () => {
+    const rows = [
+      ...Array.from({ length: 50 }, (_, n) => [n + 1, "sur", 10, "1", "1"]),
+      [51, "norte", 10, "1", "1"],
+    ];
+    const { session } = source({ rows });
+    const result = await run(session, decide(BY_REGION, who({ region: values("norte") })), {
+      maxResultBytes: 400,
+    });
+    expect(ids(result.rows)).toEqual([51]);
+    expect(result.truncated).toBe(false);
+  });
+
+  it("sin filtro que deje filas afuera, el conector recibe el tope de siempre", async () => {
+    const { session, seen } = source();
+    await run(session, decide(BY_REGION, who({ region: ALL })), { maxRows: 3 });
+    await run(session, decide(CLASSES, who()), { maxRows: 3 });
+    expect(seen.requests.map((request) => request.limits.maxRows)).toEqual([4, 4]);
+  });
+
+  it("el tiempo sigue cortando mientras se leen filas que no salen", async () => {
+    const { session, seen } = source({ stuckAtEnd: true });
+    const error = await failure(
+      run(session, decide(BY_REGION, who({ region: values("nadie") })), { timeoutMs: 80 }),
+    );
+    expect(error.details).toMatchObject({ errorClass: "timeout", limit: "time", max: 80 });
+    expect(seen.rowsRead).toBe(ROWS.length);
+    expect(seen.closed).toBe(1);
+  });
+});
+
+describe("clase de columna", () => {
+  it("la oculta no llega a nadie; la sensible llega vacía a quien no tiene el permiso", async () => {
+    const { session } = source();
+    const plain = await run(session, decide(CLASSES, who()));
+    expect(plain.columns).toEqual([
+      { name: "id", type: "integer" },
+      { name: "region", type: "text" },
+      { name: "sucursal", type: "integer" },
+      { name: "sueldo", type: "decimal", nullable: true, masked: true },
+    ]);
+    expect(plain.rows[0]).toEqual([1, "norte", 10, null]);
+    expect(plain.rows.every((row) => row.length === 4 && row[3] === null)).toBe(true);
+    expect(JSON.stringify(plain)).not.toMatch(/900\.50|1\.5"|costo/);
+
+    const cleared = await run(session, decide(CLASSES, who({}, true)));
+    expect(cleared.columns.map((column) => column.name)).toEqual([
+      "id",
+      "region",
+      "sucursal",
+      "sueldo",
+    ]);
+    expect(cleared.columns.some((column) => column.masked)).toBe(false);
+    expect(cleared.rows[0]).toEqual([1, "norte", 10, "900.50"]);
+    expect(JSON.stringify(cleared)).not.toMatch(/costo/);
+  });
+
+  it("una política de fila puede mirar una columna oculta o sensible sin entregarla", async () => {
+    const policy: DataAccessPolicy = {
+      rows: BY_REGION.rows,
+      columns: [
+        { column: "region", class: "hidden" },
+        { column: "sucursal", class: "sensitive" },
+      ],
+    };
+    const { session } = source();
+    const result = await run(session, decide(policy, who({ region: values("sur") })));
+    expect(result.columns.map((column) => column.name)).toEqual([
+      "id",
+      "sucursal",
+      "sueldo",
+      "costo",
+    ]);
+    expect(result.rows).toEqual([
+      [2, null, "800.00", "2.5"],
+      [6, null, "400.00", "6.5"],
+    ]);
+  });
+
+  it("dos columnas con el mismo nombre se tratan igual", async () => {
+    const columns: ColumnInfo[] = [
+      { name: "id", type: "integer" },
+      { name: "sueldo", type: "decimal" },
+      { name: "region", type: "text" },
+      { name: "sueldo", type: "decimal" },
+      { name: "region", type: "text" },
+    ];
+    const rows = [
+      [1, "10", "norte", "11", "norte"],
+      [2, "20", "norte", "21", "sur"],
+    ];
+    const policy: DataAccessPolicy = {
+      rows: BY_REGION.rows,
+      columns: [{ column: "sueldo", class: "sensitive" }],
+    };
+    const { session } = source({ columns, rows });
+    const result = await run(session, decide(policy, who({ region: values("norte") })));
+    // La segunda fila tiene una región que no es la suya en una de las dos columnas.
+    expect(result.rows).toEqual([[1, null, "norte", null, "norte"]]);
+    expect(result.columns.filter((column) => column.masked)).toHaveLength(2);
+  });
+
+  it("el tamaño del resultado se cuenta sobre lo que sale, no sobre lo que se leyó", async () => {
+    const wide = "x".repeat(500);
+    const columns: ColumnInfo[] = [
+      { name: "id", type: "integer" },
+      { name: "costo", type: "text" },
+    ];
+    const rows = Array.from({ length: 5 }, (_, n) => [n + 1, wide]);
+    const { session } = source({ columns, rows });
+    const result = await run(session, decide(CLASSES_ONLY_COST, who()), { maxResultBytes: 200 });
+    expect(result.rows).toEqual([[1], [2], [3], [4], [5]]);
+    expect(result.truncated).toBe(false);
+    expect(result.stats.resultBytes).toBeLessThan(200);
+  });
+});
+
+const CLASSES_ONLY_COST: DataAccessPolicy = {
+  rows: [],
+  columns: [{ column: "costo", class: "hidden" }],
+};
+
+describe("una política que no calza con el resultado no entrega nada", () => {
+  it("falta una columna que la política nombra", async () => {
+    const renamed = COLUMNS.map((column) =>
+      column.name === "sueldo" ? { ...column, name: "pago" } : column,
+    );
+    for (const subject of [who(), who({}, true)]) {
+      const { session, seen } = source({ columns: renamed });
+      const error = await failure(run(session, decide(CLASSES, subject)));
+      expect(error).toEqual({
+        code: "conflict",
+        details: {
+          reason: "access_policy_not_applicable",
+          problem: "column_missing",
+          columns: ["sueldo"],
+        },
+      });
+      expect(seen.batchesRead).toBe(0);
+      expect(seen.closed).toBe(1);
+    }
+  });
+
+  it("el nombre se busca exacto: otra forma de escribirlo es otra columna", async () => {
+    const upper = COLUMNS.map((column) =>
+      column.name === "region" ? { ...column, name: "Region" } : column,
+    );
+    const { session } = source({ columns: upper });
+    const error = await failure(run(session, decide(BY_REGION, who({ region: ALL }))));
+    expect(error.details).toMatchObject({ problem: "column_missing", columns: ["region"] });
+  });
+
+  it("la columna de una política de fila tiene un tipo que no se compara, también con el comodín", async () => {
+    const cases: [DataAccessPolicy, ColumnInfo["type"]][] = [
+      [BY_REGION, "integer"],
+      [BY_REGION, "json"],
+      [BY_BRANCH, "text"],
+      [BY_BRANCH, "float"],
+      [BY_BRANCH, "date"],
+    ];
+    for (const [policy, type] of cases) {
+      const column = policy.rows[0]?.column ?? "";
+      const columns = COLUMNS.map((c) => (c.name === column ? { ...c, type } : c));
+      for (const subject of [
+        who({ region: values("norte"), sucursales: values("10") }),
+        who({ region: ALL, sucursales: ALL }),
+      ]) {
+        const { session, seen } = source({ columns, rows: [] });
+        const error = await failure(run(session, decide(policy, subject)));
+        expect(error.details).toEqual({
+          reason: "access_policy_not_applicable",
+          problem: "column_type",
+          columns: [column],
+        });
+        expect(seen.batchesRead).toBe(0);
+      }
+    }
+  });
+});
+
+describe("la puerta, sola", () => {
+  it("dice si deja filas afuera y si hay algo que leer", () => {
+    const filtered = openAccessGate(decide(BY_REGION, who({ region: values("norte") })), COLUMNS);
+    expect(filtered).toMatchObject({ readsRows: true, filtersRows: true });
+    const all = openAccessGate(decide(BY_REGION, who({ region: ALL })), COLUMNS);
+    expect(all).toMatchObject({ readsRows: true, filtersRows: false });
+    const none = openAccessGate(decide(BY_REGION, who()), COLUMNS);
+    expect(none).toMatchObject({ readsRows: false, filtersRows: false });
+    expect(none.admit([1, "norte", 10, "1", "1"])).toBeNull();
+  });
+
+  it("sin clases, la fila que pasa sale tal cual", () => {
+    const gate = openAccessGate(decide(BY_REGION, who({ region: values("norte") })), COLUMNS);
+    const row = [1, "norte", 10, "1", "1"];
+    expect(gate.admit(row)).toBe(row);
+    expect(gate.admit([2, "sur", 10, "1", "1"])).toBeNull();
+  });
+
+  it("una decisión que usa una columna que el resultado no trae no deja pasar nada, aunque no la exija", () => {
+    // La decisión siempre sale de `decideAccess`, que exige cada columna que nombra. La puerta no
+    // se fía: si alguien arma una decisión a mano y se le olvida, un filtro sobre una columna
+    // que no está no puede quedar sin aplicar.
+    const bare = { masked: [], hidden: [], required: [], compared: [] };
+    const forgetful: AccessDecision[] = [
+      {
+        ...bare,
+        rows: { kind: "filtered", filters: [{ column: "zona", type: "text", values: ["norte"] }] },
+      },
+      { ...bare, rows: { kind: "all" }, masked: ["salario"] },
+      { ...bare, rows: { kind: "all" }, hidden: ["margen"] },
+    ];
+    for (const decision of forgetful) {
+      let thrown: unknown;
+      try {
+        openAccessGate(decision, COLUMNS);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(isAppError(thrown) && thrown.details).toMatchObject({
+        reason: "access_policy_not_applicable",
+        problem: "column_missing",
+      });
+    }
+    // Lo mismo con el tipo: un filtro de texto sobre una columna de números.
+    let mistyped: unknown;
+    try {
+      openAccessGate(
+        {
+          ...bare,
+          rows: {
+            kind: "filtered",
+            filters: [{ column: "sucursal", type: "text", values: ["10"] }],
+          },
+        },
+        COLUMNS,
+      );
+    } catch (error) {
+      mistyped = error;
+    }
+    expect(isAppError(mistyped) && mistyped.details).toMatchObject({
+      problem: "column_type",
+      columns: ["sucursal"],
+    });
+  });
+});

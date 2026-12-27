@@ -1,0 +1,2 @@
+ALTER TABLE "password_reset" DROP CONSTRAINT "password_reset_origin_check";--> statement-breakpoint
+ALTER TABLE "password_reset" ADD CONSTRAINT "password_reset_origin_check" CHECK ("password_reset"."origin" in ('email', 'admin', 'operator'));

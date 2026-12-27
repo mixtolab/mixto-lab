@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "advisories": [],
+  "licenses": [
+    {
+      "package": "@img/sharp-libvips-*",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Biblioteca nativa precompilada (libvips) enlazada dinámicamente por sharp para optimización de imágenes en next, sin modificaciones nuestras. Compatible con uso sin modificar si se mantiene enlace dinámico y aviso de licencia al distribuir la imagen; se revisa en la tarea legal L3 y en F6."
+    },
+    {
+      "package": "lightningcss",
+      "license": "MPL-2.0",
+      "reason": "Copyleft débil por archivo usada sin modificar solo en compilación y pruebas (vía @tailwindcss/postcss y vite). No se modifica ni se distribuye en el servidor de producción."
+    },
+    {
+      "package": "lightningcss-*",
+      "license": "MPL-2.0",
+      "reason": "Binarios nativos por plataforma de lightningcss (MPL-2.0), usados sin modificar solo en compilación y pruebas."
+    },
+    {
+      "package": "caniuse-lite",
+      "license": "CC-BY-4.0",
+      "reason": "Tabla de datos de soporte de navegadores requerida por next. No es código con copyleft; solo exige mantener atribución."
+    }
+  ]
+}

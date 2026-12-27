@@ -1,0 +1,651 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "blocks": {
+        "minItems": 1,
+        "maxItems": 200,
+        "type": "array",
+        "items": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "paragraph"
+                },
+                "content": {
+                  "minItems": 1,
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "text"
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          },
+                          "bold": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "italic": {
+                            "default": false,
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["kind", "text"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "value"
+                          },
+                          "field": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "field"
+                              },
+                              "field": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": ["kind", "field"],
+                            "additionalProperties": false,
+                            "widgetReference": "field"
+                          }
+                        },
+                        "required": ["kind", "field"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": ["kind", "content"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "heading"
+                },
+                "content": {
+                  "minItems": 1,
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "text"
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          },
+                          "bold": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "italic": {
+                            "default": false,
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["kind", "text"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "value"
+                          },
+                          "field": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "field"
+                              },
+                              "field": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": ["kind", "field"],
+                            "additionalProperties": false,
+                            "widgetReference": "field"
+                          }
+                        },
+                        "required": ["kind", "field"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": ["kind", "content"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "list"
+                },
+                "ordered": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "items": {
+                  "minItems": 1,
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "text"
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2000
+                            },
+                            "bold": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "italic": {
+                              "default": false,
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["kind", "text"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "value"
+                            },
+                            "field": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "field"
+                                },
+                                "field": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": ["kind", "field"],
+                              "additionalProperties": false,
+                              "widgetReference": "field"
+                            }
+                          },
+                          "required": ["kind", "field"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "required": ["kind", "items"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    "required": ["blocks"],
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "blocks": {
+        "checks": [
+          {
+            "check": "min_length",
+            "minimum": 1
+          },
+          {
+            "check": "max_length",
+            "maximum": 200
+          }
+        ],
+        "element": {
+          "discriminator": "kind",
+          "inclusive": false,
+          "options": [
+            {
+              "catchall": {
+                "type": "never"
+              },
+              "shape": {
+                "kind": {
+                  "type": "literal",
+                  "values": ["paragraph"]
+                },
+                "content": {
+                  "checks": [
+                    {
+                      "check": "min_length",
+                      "minimum": 1
+                    },
+                    {
+                      "check": "max_length",
+                      "maximum": 100
+                    }
+                  ],
+                  "element": {
+                    "discriminator": "kind",
+                    "inclusive": false,
+                    "options": [
+                      {
+                        "catchall": {
+                          "type": "never"
+                        },
+                        "shape": {
+                          "kind": {
+                            "type": "literal",
+                            "values": ["text"]
+                          },
+                          "text": {
+                            "checks": [
+                              {
+                                "check": "min_length",
+                                "minimum": 1
+                              },
+                              {
+                                "check": "max_length",
+                                "maximum": 2000
+                              }
+                            ],
+                            "type": "string"
+                          },
+                          "bold": {
+                            "defaultValue": false,
+                            "innerType": {
+                              "type": "boolean"
+                            },
+                            "type": "default"
+                          },
+                          "italic": {
+                            "defaultValue": false,
+                            "innerType": {
+                              "type": "boolean"
+                            },
+                            "type": "default"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "catchall": {
+                          "type": "never"
+                        },
+                        "shape": {
+                          "kind": {
+                            "type": "literal",
+                            "values": ["value"]
+                          },
+                          "field": {
+                            "catchall": {
+                              "type": "never"
+                            },
+                            "meta": {
+                              "widgetReference": "field"
+                            },
+                            "shape": {
+                              "kind": {
+                                "type": "literal",
+                                "values": ["field"]
+                              },
+                              "field": {
+                                "checks": [
+                                  {
+                                    "check": "min_length",
+                                    "minimum": 1
+                                  },
+                                  {
+                                    "check": "max_length",
+                                    "maximum": 200
+                                  }
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    ],
+                    "type": "union"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "catchall": {
+                "type": "never"
+              },
+              "shape": {
+                "kind": {
+                  "type": "literal",
+                  "values": ["heading"]
+                },
+                "content": {
+                  "checks": [
+                    {
+                      "check": "min_length",
+                      "minimum": 1
+                    },
+                    {
+                      "check": "max_length",
+                      "maximum": 100
+                    }
+                  ],
+                  "element": {
+                    "discriminator": "kind",
+                    "inclusive": false,
+                    "options": [
+                      {
+                        "catchall": {
+                          "type": "never"
+                        },
+                        "shape": {
+                          "kind": {
+                            "type": "literal",
+                            "values": ["text"]
+                          },
+                          "text": {
+                            "checks": [
+                              {
+                                "check": "min_length",
+                                "minimum": 1
+                              },
+                              {
+                                "check": "max_length",
+                                "maximum": 2000
+                              }
+                            ],
+                            "type": "string"
+                          },
+                          "bold": {
+                            "defaultValue": false,
+                            "innerType": {
+                              "type": "boolean"
+                            },
+                            "type": "default"
+                          },
+                          "italic": {
+                            "defaultValue": false,
+                            "innerType": {
+                              "type": "boolean"
+                            },
+                            "type": "default"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "catchall": {
+                          "type": "never"
+                        },
+                        "shape": {
+                          "kind": {
+                            "type": "literal",
+                            "values": ["value"]
+                          },
+                          "field": {
+                            "catchall": {
+                              "type": "never"
+                            },
+                            "meta": {
+                              "widgetReference": "field"
+                            },
+                            "shape": {
+                              "kind": {
+                                "type": "literal",
+                                "values": ["field"]
+                              },
+                              "field": {
+                                "checks": [
+                                  {
+                                    "check": "min_length",
+                                    "minimum": 1
+                                  },
+                                  {
+                                    "check": "max_length",
+                                    "maximum": 200
+                                  }
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    ],
+                    "type": "union"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "catchall": {
+                "type": "never"
+              },
+              "shape": {
+                "kind": {
+                  "type": "literal",
+                  "values": ["list"]
+                },
+                "ordered": {
+                  "defaultValue": false,
+                  "innerType": {
+                    "type": "boolean"
+                  },
+                  "type": "default"
+                },
+                "items": {
+                  "checks": [
+                    {
+                      "check": "min_length",
+                      "minimum": 1
+                    },
+                    {
+                      "check": "max_length",
+                      "maximum": 100
+                    }
+                  ],
+                  "element": {
+                    "checks": [
+                      {
+                        "check": "min_length",
+                        "minimum": 1
+                      },
+                      {
+                        "check": "max_length",
+                        "maximum": 100
+                      }
+                    ],
+                    "element": {
+                      "discriminator": "kind",
+                      "inclusive": false,
+                      "options": [
+                        {
+                          "catchall": {
+                            "type": "never"
+                          },
+                          "shape": {
+                            "kind": {
+                              "type": "literal",
+                              "values": ["text"]
+                            },
+                            "text": {
+                              "checks": [
+                                {
+                                  "check": "min_length",
+                                  "minimum": 1
+                                },
+                                {
+                                  "check": "max_length",
+                                  "maximum": 2000
+                                }
+                              ],
+                              "type": "string"
+                            },
+                            "bold": {
+                              "defaultValue": false,
+                              "innerType": {
+                                "type": "boolean"
+                              },
+                              "type": "default"
+                            },
+                            "italic": {
+                              "defaultValue": false,
+                              "innerType": {
+                                "type": "boolean"
+                              },
+                              "type": "default"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        {
+                          "catchall": {
+                            "type": "never"
+                          },
+                          "shape": {
+                            "kind": {
+                              "type": "literal",
+                              "values": ["value"]
+                            },
+                            "field": {
+                              "catchall": {
+                                "type": "never"
+                              },
+                              "meta": {
+                                "widgetReference": "field"
+                              },
+                              "shape": {
+                                "kind": {
+                                  "type": "literal",
+                                  "values": ["field"]
+                                },
+                                "field": {
+                                  "checks": [
+                                    {
+                                      "check": "min_length",
+                                      "minimum": 1
+                                    },
+                                    {
+                                      "check": "max_length",
+                                      "maximum": 200
+                                    }
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      ],
+                      "type": "union"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "type": "union"
+        },
+        "type": "array"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": false,
+    "compare": false,
+    "slots": {
+      "values": {
+        "min": 1,
+        "max": 20,
+        "roles": ["dimension", "measure"],
+        "types": [
+          "text",
+          "integer",
+          "decimal",
+          "float",
+          "boolean",
+          "date",
+          "datetime",
+          "time",
+          "json",
+          "binary"
+        ]
+      }
+    },
+    "extra": {}
+  },
+  "events": {},
+  "areas": null
+}

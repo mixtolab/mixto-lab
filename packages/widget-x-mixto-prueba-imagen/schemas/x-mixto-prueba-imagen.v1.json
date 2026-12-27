@@ -1,0 +1,97 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "photo": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "field"
+          },
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": ["kind", "field"],
+        "additionalProperties": false,
+        "widgetReference": "field"
+      },
+      "logo": {
+        "default": "",
+        "type": "string",
+        "maxLength": 2048
+      }
+    },
+    "required": ["photo"],
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "photo": {
+        "catchall": {
+          "type": "never"
+        },
+        "meta": {
+          "widgetReference": "field"
+        },
+        "shape": {
+          "kind": {
+            "type": "literal",
+            "values": ["field"]
+          },
+          "field": {
+            "checks": [
+              {
+                "check": "min_length",
+                "minimum": 1
+              },
+              {
+                "check": "max_length",
+                "maximum": 200
+              }
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "logo": {
+        "defaultValue": "",
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 2048
+            }
+          ],
+          "type": "string"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": true,
+    "compare": false,
+    "slots": {
+      "values": {
+        "min": 1,
+        "max": 5,
+        "roles": ["dimension"],
+        "types": ["text"]
+      }
+    },
+    "extra": {}
+  },
+  "events": {},
+  "areas": null,
+  "images": ["logo", "photo"]
+}

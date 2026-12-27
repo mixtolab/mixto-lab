@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "table": "pedidos_semana",
+  "settingsVersion": 1,
+  "options": { "delimiter": "semicolon", "header": true, "decimalSeparator": "comma", "nullText": "NA" },
+  "typeOverrides": {
+    "nombre": "text",
+    "unidades": "integer",
+    "precio": "decimal",
+    "peso": "float",
+    "activo": "boolean",
+    "dia": "date",
+    "registrado": "datetime",
+    "apertura": "time",
+    "detalle": "json",
+    "firma": "binary"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "name": "@mixto/platform",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Adaptadores (caché, archivos, tareas, almacén de materialización) y sus suites de conformidad",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts",
+    "./testing/smtp": "./src/testing/fake-smtp-server.ts",
+    "./testing/services": "./src/testing/services-env.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/core": "workspace:*",
+    "@mixto/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "ioredis": "6.0.0",
+    "nodemailer": "10.6.0",
+    "pg": "8.23.1",
+    "pg-connection-string": "2.14.1"
+  },
+  "devDependencies": {
+    "@mixto/query": "workspace:*",
+    "@types/pg": "8.23.1"
+  }
+}

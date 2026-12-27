@@ -1,0 +1,31 @@
+{
+  "name": "@mixto/connector-postgres",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Conector de referencia de la familia SQL sobre servidor: una base relacional Postgres",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/core": "workspace:*",
+    "pg": "8.23.1",
+    "pg-cursor": "2.22.1"
+  },
+  "devDependencies": {
+    "@mixto/db": "workspace:*",
+    "@types/pg": "8.23.1",
+    "@types/pg-cursor": "2.7.2"
+  },
+  "mixto": {
+    "factory": "createPostgresConnector",
+    "conformance": "src/testing/harness.ts#postgresHarness"
+  }
+}

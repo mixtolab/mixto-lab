@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "settingsVersion": 1,
+  "options": {
+    "path": "/pedidos",
+    "query": "estado=abierto",
+    "recordsPath": "datos",
+    "pagination": "cursor",
+    "pageSize": 50,
+    "nextPath": "siguiente",
+    "maxPages": 100,
+    "flattenDepth": 3
+  },
+  "typeOverrides": { "monto": "decimal", "abierto": "boolean" }
+}

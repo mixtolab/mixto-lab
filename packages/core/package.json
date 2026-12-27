@@ -1,0 +1,23 @@
+{
+  "name": "@mixto/core",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Contrato: esquemas, permisos, errores, cifrado, configuración",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./data-model": "./src/data-model-entry.ts",
+    "./exact": "./src/exact.ts",
+    "./format": "./src/format.ts",
+    "./formula": "./src/formula/index.ts",
+    "./formula/random": "./src/formula/random-formulas.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

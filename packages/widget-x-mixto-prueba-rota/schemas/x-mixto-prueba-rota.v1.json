@@ -1,0 +1,38 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "modo": {
+        "default": "dibujo",
+        "type": "string",
+        "enum": ["dibujo", "espera", "efecto", "bucle"]
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "modo": {
+        "defaultValue": "dibujo",
+        "innerType": {
+          "entries": {
+            "dibujo": "dibujo",
+            "espera": "espera",
+            "efecto": "efecto",
+            "bucle": "bucle"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": null,
+  "events": {},
+  "areas": null
+}

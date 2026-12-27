@@ -1,0 +1,25 @@
+{
+  "name": "@mixto/connector-api",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Conector de referencia de la familia API: un servicio HTTP genérico que responde JSON",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/core": "workspace:*",
+    "@mixto/source-kit": "workspace:*"
+  },
+  "mixto": {
+    "factory": "createApiConnector",
+    "conformance": "src/testing/harness.ts#apiHarness"
+  }
+}

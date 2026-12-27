@@ -1,0 +1,253 @@
+/**
+ * La prueba del ADR 0056, con la base y el almacén de verdad. Usa solo lo que ya
+ * existía en main antes del arreglo: sobre main FALLA (el dataset entra a mitad del borrado y las
+ * tablas ya no están), y con el arreglo pasa. Las cifras y los nombres son inventados.
+ *
+ * Lo que se promete: nunca queda una conexión o un dataset sin sus tablas ni sus trozos. O el
+ * borrado se rechaza y todo sigue intacto, o la conexión se borra entera.
+ */
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createFilesConnector } from "@mixto/connector-files";
+import { type ConnectorRegistry, createConnectorRegistry } from "@mixto/connectors";
+import { createMemorySqlConnector, createTestContext } from "@mixto/connectors/testing";
+import {
+  type Actor,
+  createLogger,
+  createSecretBox,
+  isAppError,
+  OWNER_ROLE,
+  secretKeyringFrom,
+  uuidv7,
+} from "@mixto/core";
+import {
+  closeDatabase,
+  connection,
+  createDatabase,
+  type Database,
+  dataset,
+  fileUpload,
+  materialization,
+} from "@mixto/db";
+import { createTestDatabase, type TestDatabase, testDatabaseAdminUrl } from "@mixto/db/testing";
+import {
+  createDiskFileStore,
+  createPostgresMaterializationStore,
+  type FileStore,
+  type MaterializationStore,
+  type PostgresMaterializationStore,
+} from "@mixto/platform";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createConnection, deleteConnection } from "./connections";
+import { createDataset } from "./datasets";
+import { completeUpload, type FileDeps, loadUpload, putPart, startUpload } from "./files";
+import { STORED_SECRETS_PURPOSE } from "./secrets";
+import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
+
+const box = createSecretBox({
+  keyring: secretKeyringFrom(`k1:${randomBytes(32).toString("base64")}`),
+  purpose: STORED_SECRETS_PURPOSE,
+});
+
+let t: TestDatabase;
+let db: Database;
+let store: PostgresMaterializationStore;
+let folder: string;
+let files: FileStore;
+let registry: ConnectorRegistry;
+let deps: FileDeps;
+let workspaceId: string;
+let owner: Actor;
+let target: { workspaceId: string; connectionId: string };
+const roles = new Set<string>();
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  db = t.db;
+  store = createPostgresMaterializationStore({
+    pool: db.$client,
+    databaseUrl: t.url,
+    roleSecret: new Uint8Array(randomBytes(32)),
+    readerPoolMax: 2,
+    logger: createLogger({ sink: () => {} }),
+  });
+  folder = await mkdtemp(join(tmpdir(), "mixto-borrado-"));
+  files = createDiskFileStore(folder);
+});
+
+afterAll(async () => {
+  await store?.close();
+  await t?.drop();
+  const admin = createDatabase(testDatabaseAdminUrl(), { poolMax: 1 });
+  for (const role of roles) await admin.execute(sql.raw(`drop role if exists "${role}"`));
+  await closeDatabase(admin);
+  await rm(folder, { recursive: true, force: true });
+});
+
+beforeEach(async () => {
+  registry = createConnectorRegistry();
+  registry.register(createFilesConnector());
+  registry.register(createMemorySqlConnector([]));
+  deps = {
+    db,
+    box,
+    registry,
+    network: createTestContext().network,
+    logger: createLogger({ sink: () => {} }),
+    files,
+    store,
+    limits: { maxUploadBytes: 50 * 1024 * 1024, maxRows: 1_000_000 },
+  };
+  workspaceId = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
+  const ana = await insertUser(db, `ana-${uuidv7()}@ejemplo.test`, "Ana");
+  owner = await addMember(db, workspaceId, ana.id, OWNER_ROLE);
+  const created = await createConnection(roomy(deps), owner, {
+    workspaceId,
+    name: "Archivos de ventas",
+    connectorId: "files",
+    config: {},
+  });
+  target = { workspaceId, connectionId: created.id };
+  // El rol de lectura de cada conexión es del servidor entero: se borra al final.
+  for (const id of [target.connectionId])
+    roles.add((await store.placeOf({ workspaceId, connectionId: id })).role);
+});
+
+// ── Ayudas ─────────────────────────────────────────────────────────────────────────────
+
+/** Sube un archivo entero (cabe en un trozo). */
+async function upload(text: string, connectionId = target.connectionId) {
+  const bytes = new TextEncoder().encode(text);
+  const where = { workspaceId, connectionId };
+  const { upload: announced } = await startUpload(deps, owner, {
+    ...where,
+    fileName: "cifras.csv",
+    size: bytes.byteLength,
+  });
+  for (let index = 0; index < announced.partCount; index += 1) {
+    await putPart(deps, owner, {
+      ...where,
+      uploadId: announced.id,
+      index,
+      body: bytes.subarray(index * announced.partSize, (index + 1) * announced.partSize),
+    });
+  }
+  return (await completeUpload(deps, owner, { ...where, uploadId: announced.id })).upload;
+}
+
+/** Una conexión con dos tablas cargadas y una subida sin cargar. */
+async function populate(prefix = "") {
+  for (const name of [`${prefix}cifras_a`, `${prefix}cifras_b`]) {
+    const stored = await upload("n\n1\n2\n");
+    await loadUpload(deps, owner, {
+      workspaceId,
+      connectionId: target.connectionId,
+      uploadId: stored.id,
+      table: name,
+      options: {},
+      typeOverrides: {},
+    });
+  }
+  await upload("n\n3\n");
+}
+
+async function failure(run: Promise<unknown>) {
+  try {
+    await run;
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+async function _appFailure(run: Promise<unknown>) {
+  const error = await failure(run);
+  if (!isAppError(error)) throw error ?? new Error("expected an error");
+  return error;
+}
+
+const connectionRows = () =>
+  db.select().from(connection).where(eq(connection.id, target.connectionId));
+const datasetRows = () =>
+  db.select().from(dataset).where(eq(dataset.connectionId, target.connectionId));
+const tableRows = () =>
+  db.select().from(materialization).where(eq(materialization.connectionId, target.connectionId));
+const uploadRows = () =>
+  db.select().from(fileUpload).where(eq(fileUpload.connectionId, target.connectionId));
+const objectKeys = async () => (await files.list(`uploads/${workspaceId}/`)).map((f) => f.key);
+
+/** Las tablas que de verdad existen en el almacén, en el lugar de la conexión. */
+async function storeTables(): Promise<string[]> {
+  const place = await store.placeOf(target);
+  const result = await db.execute(
+    sql`select table_name from information_schema.tables where table_schema = ${place.schema} order by 1`,
+  );
+  return (result.rows as { table_name: string }[]).map((r) => r.table_name);
+}
+
+/** Un almacén cuyo `dropTable` corre primero un gancho (una sola vez). */
+function withHook(hook: () => Promise<void>): MaterializationStore {
+  let spent = false;
+  return {
+    ...store,
+    async dropTable(...args) {
+      if (!spent) {
+        spent = true;
+        await hook();
+      }
+      return store.dropTable(...args);
+    },
+  };
+}
+
+function newDataset() {
+  return createDataset({ db }, owner, {
+    workspaceId,
+    connectionId: target.connectionId,
+    name: "Cifras",
+    query: "select n from cifras_a",
+    definition: { parameters: [], columns: [] },
+  });
+}
+
+// ── La carrera del issue ───────────────────────────────────────────────────────────────
+
+describe("quitar una conexión mientras alguien le crea un dataset", () => {
+  it("nunca deja una conexión o un dataset sin sus tablas ni sus trozos", async () => {
+    await populate();
+    expect(await tableRows()).toHaveLength(2);
+    const keysBefore = await objectKeys();
+    expect(keysBefore.length).toBe(3);
+
+    // El gancho crea un dataset sobre la conexión justo cuando el borrado va a quitar la
+    // primera tabla: después de la primera revisión y antes del borrado de la conexión.
+    let created: unknown;
+    const hooked = withHook(async () => {
+      created = await failure(newDataset());
+    });
+    const outcome = await failure(deleteConnection({ ...deps, store: hooked }, owner, target));
+
+    const datasets = await datasetRows();
+    const alive = (await connectionRows()).length > 0;
+    if (datasets.length > 0) {
+      // El dataset entró: el borrado se rechaza y todo sigue intacto.
+      expect(outcome).toBeDefined();
+      expect(alive).toBe(true);
+      expect(await tableRows()).toHaveLength(2);
+      expect(await storeTables()).toEqual(["cifras_a", "cifras_b"]);
+      expect(await objectKeys()).toEqual(keysBefore);
+    } else {
+      // El dataset se rechazó: la conexión se borra entera.
+      expect(created).toBeDefined();
+      expect(outcome).toBeUndefined();
+      expect(alive).toBe(false);
+      expect(await tableRows()).toEqual([]);
+      expect(await uploadRows()).toEqual([]);
+      expect(await storeTables()).toEqual([]);
+      expect(await objectKeys()).toEqual([]);
+    }
+  });
+});

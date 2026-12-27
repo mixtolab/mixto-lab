@@ -1,0 +1,167 @@
+import { readFileSync } from "node:fs";
+import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import RankingList from "./component";
+
+type Language = "es" | "en";
+
+/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+const messages = (language: Language): Record<string, unknown> =>
+  JSON.parse(
+    readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
+  );
+
+/** Tiendas inventadas, ya en orden: así las entrega la forma de datos. */
+const result = (overrides: Partial<WidgetResult> = {}): WidgetResult => ({
+  columns: [
+    { name: "tienda", type: "text", role: "dimension" },
+    { name: "ventas", type: "decimal", role: "measure", format: "currency", decimals: 0 },
+    { name: "ventas_antes", type: "decimal", role: "measure", format: "currency", decimals: 0 },
+  ],
+  rows: [
+    ["Plaza Norte", "2000", "1600"],
+    ["Alameda", "1500", "1500"],
+    ["Puerto Viejo", "500", "1000"],
+    ["Los Olivos", "-250", null],
+  ],
+  slots: { label: ["tienda"], value: ["ventas"], against: ["ventas_antes"] },
+  restRow: null,
+  rowsBeforeLimit: 4,
+  truncated: false,
+  ...overrides,
+});
+
+function render(
+  language: Language,
+  main: WidgetResult,
+  options: unknown = {},
+  problems: string[] = [],
+): string {
+  const props: WidgetViewProps<ReactNode> = {
+    id: "a",
+    type: "ranking-list",
+    options,
+    data: { main, extra: {} },
+    locale: language,
+    format: {
+      environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
+      reasonText: (reason) => `(${reason})`,
+    },
+    areas: {},
+  };
+  return renderToStaticMarkup(
+    <NextIntlClientProvider
+      locale={language}
+      messages={messages(language)}
+      timeZone="UTC"
+      onError={(error) => problems.push(error.message)}
+    >
+      <RankingList {...props} />
+    </NextIntlClientProvider>,
+  ).replace(/\s/g, " ");
+}
+
+const plain = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+const items = (html: string) =>
+  [...html.matchAll(/<li[^>]*>(.*?)<\/li>/g)].map((m) => plain(m[1] ?? "").trim());
+const shares = (html: string) => [...html.matchAll(/data-share="([^"]*)"/g)].map((m) => m[1]);
+
+describe("la lista de ranking", () => {
+  it("dibuja un renglón por fila, en el orden en que llegan, con lugar, nombre, valor y variación", () => {
+    const problems: string[] = [];
+    const html = render("es", result(), {}, problems);
+    const lines = items(html);
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toMatch(/^1 Plaza Norte 2000 €/);
+    // (2000 − 1600) / 1600
+    expect(lines[0]).toContain("+25,0 %");
+    expect(lines[1]).toMatch(/^2 Alameda 1500 €/);
+    expect(lines[1]).toContain("0,0 %");
+    expect(lines[2]).toContain("-50,0 %");
+    expect(lines[3]).toMatch(/^4 Los Olivos -250 €/);
+    expect(html).toContain('aria-label="Ranking"');
+    expect(html).not.toContain("style=");
+    expect(problems).toEqual([]);
+  });
+
+  it("la barra mide cada valor contra el mayor de los que se muestran, sin signo", () => {
+    expect(shares(render("es", result()))).toEqual(["100", "75", "25", "12.5"]);
+    // Con solo tres a la vista, el mayor sigue siendo el primero.
+    expect(shares(render("es", result(), { limit: 3 }))).toEqual(["100", "75", "25"]);
+  });
+
+  it("muestra los primeros del tope y dice cuántos quedan fuera, en es y en en", () => {
+    const problems: string[] = [];
+    const es = render("es", result(), { limit: 3 }, problems);
+    expect(items(es)).toHaveLength(3);
+    expect(plain(es)).toContain("Y 1 más que no se muestra.");
+    const en = render("en", result(), { limit: 3 }, problems);
+    expect(plain(en)).toContain("And 1 more not shown.");
+    // Los números siguen con el idioma del espacio.
+    expect(plain(en)).toContain("2000 €");
+    expect(plain(render("es", result(), {}, problems))).not.toContain("más que no se");
+    expect(problems).toEqual([]);
+  });
+
+  it("la fila del resto va al final, sin lugar ni barra, y no cuenta para el mayor", () => {
+    const html = render(
+      "es",
+      result({
+        rows: [
+          ["Plaza Norte", "2000", "1600"],
+          ["Otras", "9000", "9000"],
+          ["Alameda", "1000", "1500"],
+        ],
+        restRow: 1,
+      }),
+    );
+    expect(items(html).map((line) => line.split(" ").slice(0, 2).join(" "))).toEqual([
+      "1 Plaza",
+      "2 Alameda",
+    ]);
+    expect(shares(html)).toEqual(["100", "50"]);
+    expect(html).toMatch(/data-rest=""[^>]*>.*Otras.*9000 €/);
+  });
+
+  it("las opciones esconden el lugar, la barra y la variación", () => {
+    const html = render("es", result(), {
+      showPosition: false,
+      showBar: false,
+      showChange: false,
+    });
+    expect(items(html)[0]).toBe("Plaza Norte 2000 €");
+    expect(shares(html)).toEqual([]);
+  });
+
+  it("sin la ranura de comparación no hay variación, y sin la de valor lo dice", () => {
+    const alone = render("es", result({ slots: { label: ["tienda"], value: ["ventas"] } }));
+    expect(items(alone)[0]).toBe("1 Plaza Norte 2000 €");
+    const problems: string[] = [];
+    expect(plain(render("es", result({ slots: { label: ["tienda"] } }), {}, problems))).toContain(
+      "Esta lista no tiene qué ordenar.",
+    );
+    expect(plain(render("en", result({ slots: {} }), {}, problems))).toContain(
+      "This list has nothing to rank.",
+    );
+    expect(problems).toEqual([]);
+  });
+
+  it("un valor que Number redondearía se escribe como llegó", () => {
+    const html = render(
+      "es",
+      result({
+        columns: [
+          { name: "tienda", type: "text", role: "dimension" },
+          { name: "ventas", type: "integer", role: "measure" },
+        ],
+        rows: [["Plaza Norte", "9007199254740993"]],
+        slots: { label: ["tienda"], value: ["ventas"] },
+      }),
+      { abbreviate: "never" },
+    );
+    expect(plain(html)).toContain("9.007.199.254.740.993");
+  });
+});

@@ -1,0 +1,156 @@
+/**
+ * La tarjeta de indicador (ADR 0173): un valor, su variación frente a otra medida del mismo
+ * resultado, su meta y un minigráfico.
+ */
+import type {
+  DataDeclaration,
+  LocalizedText,
+  SlotDeclaration,
+  WidgetDefinition,
+  WidgetVersion,
+} from "@mixto/widgets";
+import { ABBREVIATE, ACCENTS, FORMATS, GOOD_WHEN, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
+import {
+  CHANGE_OPTION_LABELS,
+  CHANGE_OPTIONS,
+  VALUE_OPTION_LABELS,
+  VALUE_OPTIONS,
+} from "@mixto/widgets-kit/comparison-schema";
+import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
+import { z } from "zod";
+import { load } from "./client";
+
+const t = (es: string, en: string): LocalizedText => ({ es, en });
+const NUMERIC = ["integer", "decimal", "float"] as const;
+const measure = (label: LocalizedText, min: number): SlotDeclaration => ({
+  label,
+  min,
+  max: 1,
+  roles: ["measure"],
+  types: NUMERIC,
+});
+
+const DATA: DataDeclaration = {
+  required: true,
+  // La comparación de período es de la tarea 7: aquí se compara contra otra medida.
+  compare: false,
+  slots: {
+    value: measure(t("Valor", "Value"), 1),
+    against: measure(t("Medida de comparación", "Comparison measure"), 0),
+    goal: measure(t("Meta", "Goal"), 0),
+  },
+  extra: {
+    trend: {
+      label: t("Minigráfico", "Sparkline"),
+      required: false,
+      compare: false,
+      slots: {
+        axis: {
+          label: t("Eje de fechas", "Date axis"),
+          min: 1,
+          max: 1,
+          roles: ["dimension"],
+          types: ["date", "datetime"],
+        },
+        values: measure(t("Valores", "Values"), 1),
+      },
+    },
+  },
+};
+
+const OPTIONS = z.strictObject({
+  format: z.enum(FORMATS).default("auto"),
+  decimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
+  abbreviate: z.enum(ABBREVIATE).default("auto"),
+  goodWhen: z.enum(GOOD_WHEN).default("up"),
+  showChange: z.boolean().default(true),
+  showGoal: z.boolean().default(true),
+  showTrend: z.boolean().default(true),
+  accent: z.enum(ACCENTS).default("chart1"),
+});
+
+/** La versión 1: sin eventos. Su copia congelada no cambia. */
+const v1: WidgetVersion = {
+  size: {
+    // Una fila de la grilla mide 100 px en el tema de fábrica: en dos cabe la tarjeta entera.
+    phone: { min: { w: 6, h: 2 }, recommended: { w: 6, h: 2 } },
+    tablet: { min: { w: 4, h: 2 }, recommended: { w: 4, h: 2 } },
+    desktop: { min: { w: 3, h: 2 }, recommended: { w: 3, h: 2 } },
+  },
+  data: DATA,
+  events: {},
+  areas: null,
+  options: OPTIONS,
+  optionLabels: {
+    format: t("Formato del valor", "Value format"),
+    decimals: t("Decimales (vacío: los de la columna)", "Decimals (empty: the column's)"),
+    abbreviate: t("Abreviar el valor", "Abbreviate the value"),
+    goodWhen: t("Qué variación es buena", "Which change is good"),
+    showChange: t("Mostrar la variación", "Show the change"),
+    showGoal: t("Mostrar la meta", "Show the goal"),
+    showTrend: t("Mostrar el minigráfico", "Show the sparkline"),
+    accent: t("Color de acento", "Accent color"),
+  },
+  valueLabels: {
+    format: {
+      auto: t("El de la columna", "The column's"),
+      number: t("Número", "Number"),
+      percent: t("Porcentaje", "Percent"),
+      currency: t("Moneda", "Currency"),
+    },
+    abbreviate: {
+      auto: t("Desde un millón", "From one million"),
+      always: t("Siempre", "Always"),
+      never: t("Nunca", "Never"),
+    },
+    goodWhen: {
+      up: t("Que suba", "Going up"),
+      down: t("Que baje", "Going down"),
+      neither: t("Ninguna", "Neither"),
+    },
+    accent: {
+      chart1: t("Color 1 del tema", "Theme color 1"),
+      chart2: t("Color 2 del tema", "Theme color 2"),
+      chart3: t("Color 3 del tema", "Theme color 3"),
+      chart4: t("Color 4 del tema", "Theme color 4"),
+      chart5: t("Color 5 del tema", "Theme color 5"),
+      chart6: t("Color 6 del tema", "Theme color 6"),
+    },
+  },
+};
+
+export const widget: WidgetDefinition = {
+  manifest: {
+    contract: 1,
+    type: "kpi-card",
+    version: 3,
+    name: t("Tarjeta de indicador", "Indicator card"),
+    description: t(
+      "Un valor con su variación frente a otra medida, su meta y su minigráfico.",
+      "A value with its change against another measure, its goal and a sparkline.",
+    ),
+    icon: "gauge",
+    category: "indicators",
+    exports: [],
+  },
+  versions: {
+    1: v1,
+    // La versión 2 (ADR 0195) solo suma el evento `select`: el toque en un indicador.
+    2: { ...v1, events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION } },
+    // La versión 3 (ADR 0264) compara con otro período y deja elegir qué se dice de esa comparación.
+    3: {
+      ...v1,
+      events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
+      data: { ...DATA, compare: true },
+      options: OPTIONS.extend({ ...CHANGE_OPTIONS, ...VALUE_OPTIONS }),
+      optionLabels: { ...v1.optionLabels, ...CHANGE_OPTION_LABELS, ...VALUE_OPTION_LABELS },
+      askOnAdd: {
+        compare: ["goodWhen", "judgeOpenPeriod", "showComparedValue", "showPeriods"],
+        trend: ["accent"],
+      },
+    },
+  },
+  // Nada de una versión anterior deja de valer: la conversión deja el widget como estaba.
+  upgrades: { 1: (previous) => previous, 2: (previous) => previous },
+  load,
+};

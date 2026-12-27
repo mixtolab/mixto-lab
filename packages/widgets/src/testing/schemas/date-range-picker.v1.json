@@ -1,0 +1,57 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "shortcuts": {
+        "default": [],
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["today", "last_7_days", "this_month", "last_month", "this_year"]
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "shortcuts": {
+        "defaultValue": [],
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 20
+            }
+          ],
+          "element": {
+            "entries": {
+              "last_7_days": "last_7_days",
+              "last_month": "last_month",
+              "this_month": "this_month",
+              "this_year": "this_year",
+              "today": "today"
+            },
+            "type": "enum"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": null,
+  "events": {
+    "change": {
+      "point": false,
+      "value": ["date_range"]
+    }
+  },
+  "areas": null
+}

@@ -1,0 +1,1274 @@
+/**
+ * Modelos de datos guardados (F5a tarea 3, ADR 0239): borradores, versiones publicadas que no
+ * cambian, vuelta a una anterior y marcas de verificada en sus medidas.
+ *
+ * - El documento es `data-model` (ADR 0225). Una métrica con nombre es una medida suya, así que
+ *   se versiona y se devuelve con el modelo, entera o de a una.
+ * - Cada persona tiene su **borrador**. Publicar una versión no toca el borrador de nadie.
+ * - Ver y editar pide `query.edit` en cada dataset que el modelo nombra. Publicar y borrar piden
+ *   además ver todo lo que hay en las conexiones de esos datasets, los de antes y los de ahora.
+ *   Cambiar `openTables` pide `data_access.manage`, y queda en la auditoría.
+ * - La marca de verificada no se apaga a mano cuando algo cambia: al leer se compara lo que se
+ *   verificó con lo publicado hoy, y si la medida calcula otra cosa queda «por revisar».
+ */
+import type { SqlDialect } from "@mixto/connectors";
+import {
+  type Actor,
+  AppError,
+  assertCan,
+  can,
+  type DatasetDefinition,
+  datasetDefinitionDocument,
+  isUuid,
+} from "@mixto/core";
+import {
+  checkDataModelDatasets,
+  DATA_MODEL_DESCRIPTION_MAX_LENGTH,
+  DATA_MODEL_NAME_MAX_LENGTH,
+  DATA_MODEL_NOTE_MAX_LENGTH,
+  type DataModel,
+  type DataModelMeasure,
+  type DataModelMeasureSettings,
+  type DataModelProblem,
+  dataModelDatasetIds,
+  dataModelDocument,
+  dataModelMeasureBasis,
+  dataModelMeasureSettings,
+  dataModelMeasureTables,
+  dataModelOpened,
+  emptyDataModel,
+  serializeDataModel,
+  validateDataModel,
+} from "@mixto/core/data-model";
+import {
+  connection,
+  type Database,
+  type DatabaseExecutor,
+  dataModel,
+  dataModelDraft,
+  dataModelVerification,
+  dataModelVersion,
+  dataset,
+  datasetVersion,
+  findActor,
+  page,
+  pageVersion,
+  recordAudit,
+  user,
+  workspace,
+} from "@mixto/db";
+import { parseTemplate } from "@mixto/query";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { assertFullConnectionAccess } from "./data-access";
+import type { DatasetUsageProvider } from "./datasets";
+import { isUniqueViolation } from "./db-errors";
+import { versionDeclaresModel } from "./page-models";
+import { stable } from "./query-cache";
+
+export interface DataModelDeps {
+  db: Database;
+  /** El dialecto en que se escribe la consulta de un dataset de este conector; `null` si no se sabe. */
+  dialectOf: (connectorId: string) => SqlDialect | null;
+}
+
+export interface DataModelTarget {
+  workspaceId: string;
+  modelId: string;
+}
+
+export interface DataModelSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  published: { versionId: string; number: number; at: Date } | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface DataModelDraftState {
+  modelId: string;
+  document: DataModel;
+  baseVersionId: string | null;
+  revision: number;
+  /** Difiere de su versión base (o no tiene ninguna). */
+  dirty: boolean;
+  /** Lo que hoy impide guardarlo como versión, mirando los datasets publicados. */
+  problems: readonly DataModelProblem[];
+  updatedAt: Date;
+}
+
+export interface DataModelVersionSummary {
+  id: string;
+  number: number;
+  authorName: string | null;
+  note: string | null;
+  createdAt: Date;
+  published: boolean;
+}
+
+export interface DataModelVersionDetail extends DataModelVersionSummary {
+  document: DataModel;
+}
+
+export type MeasureVerificationStatus = "verified" | "needs_review";
+
+export interface MeasureSummary {
+  name: string;
+  measure: DataModelMeasure;
+  /** La versión publicada de cada dataset del que depende. Verificar la devuelve tal cual. */
+  datasetVersions: Record<string, string | null>;
+  /** Los ajustes del espacio con que se calcula hoy. Verificar los devuelve tal cual. */
+  workspaceSettings: DataModelMeasureSettings;
+  /** `null`: nadie la ha verificado. */
+  verification: {
+    status: MeasureVerificationStatus;
+    verifiedByName: string | null;
+    verifiedAt: Date;
+    /** La versión del modelo que se miró al verificar. */
+    versionNumber: number;
+  } | null;
+}
+
+export interface MeasureHistoryEntry {
+  versionId: string;
+  number: number;
+  authorName: string | null;
+  note: string | null;
+  createdAt: Date;
+  /** `null`: desde esta versión la medida ya no está. */
+  measure: DataModelMeasure | null;
+}
+
+const notFound = () => new AppError("not_found", "Data model not found");
+const versionNotFound = () => new AppError("not_found", "Version not found");
+const measureNotFound = () => new AppError("not_found", "Measure not found");
+
+function invalid(field: string, problem: string, message: string): AppError {
+  return new AppError("validation_failed", message, {
+    details: { reason: "invalid_fields", problems: [{ field, problem }] },
+  });
+}
+
+function invalidModel(problems: readonly DataModelProblem[]): AppError {
+  return new AppError("validation_failed", "The data model is not valid", {
+    details: { reason: "invalid_model", problems },
+  });
+}
+
+function staleDraft(revision?: number): AppError {
+  return new AppError("conflict", "The draft changed since it was loaded", {
+    details: { reason: "stale_draft", ...(revision === undefined ? {} : { revision }) },
+  });
+}
+
+// ── Permisos ───────────────────────────────────────────────────────────────────────────
+
+/** Vuelve a leer a quien pide y comprueba que puede editar consultas. Devuelve su actor de hoy. */
+async function assertEditor(
+  db: DatabaseExecutor,
+  actor: Actor,
+  workspaceId: string,
+): Promise<Actor> {
+  const current = await findActor(db, { userId: actor.userId, workspaceId: actor.workspaceId });
+  assertCan(current, "query.edit", { type: "query", workspaceId });
+  if (current === null) throw new AppError("forbidden", "Not allowed: query.edit");
+  return current;
+}
+
+/** Quien ve o cambia un modelo puede editar consultas en cada dataset que nombra. */
+function assertOverDatasets(actor: Actor, workspaceId: string, model: DataModel): void {
+  for (const id of dataModelDatasetIds(model)) {
+    assertCan(actor, "query.edit", { type: "query", workspaceId, id });
+  }
+}
+
+export interface ModelDatasetRow {
+  id: string;
+  connectionId: string;
+  connectorId: string;
+  /** `null`: sin versión publicada. */
+  published: { versionId: string; query: string; definition: DatasetDefinition } | null;
+}
+
+/** Los datasets del espacio entre los pedidos, con lo que tienen publicado. */
+export async function datasetsOf(
+  db: DatabaseExecutor,
+  workspaceId: string,
+  ids: readonly string[],
+): Promise<Map<string, ModelDatasetRow>> {
+  const wanted = [...new Set(ids.filter(isUuid))];
+  if (wanted.length === 0) return new Map();
+  const rows = await db
+    .select({
+      id: dataset.id,
+      connectionId: dataset.connectionId,
+      connectorId: connection.connectorId,
+      versionId: datasetVersion.id,
+      query: datasetVersion.queryText,
+      definition: datasetVersion.definition,
+    })
+    .from(dataset)
+    .innerJoin(connection, eq(connection.id, dataset.connectionId))
+    .leftJoin(datasetVersion, eq(datasetVersion.id, dataset.publishedVersionId))
+    .where(and(eq(dataset.workspaceId, workspaceId), inArray(dataset.id, wanted)));
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        id: row.id,
+        connectionId: row.connectionId,
+        connectorId: row.connectorId,
+        published:
+          row.versionId === null || row.query === null
+            ? null
+            : {
+                versionId: row.versionId,
+                query: row.query,
+                definition: datasetDefinitionDocument.parse(row.definition).value,
+              },
+      },
+    ]),
+  );
+}
+
+/** Exige ver todo lo que hay en las conexiones de los datasets de estos modelos. */
+async function assertFullAccessTo(
+  db: DatabaseExecutor,
+  actor: Actor,
+  workspaceId: string,
+  models: readonly DataModel[],
+): Promise<void> {
+  const found = await datasetsOf(db, workspaceId, models.flatMap(dataModelDatasetIds));
+  for (const connectionId of new Set([...found.values()].map((one) => one.connectionId))) {
+    await assertFullConnectionAccess(db, actor, { workspaceId, connectionId });
+  }
+}
+
+/**
+ * Las tablas cuyo dataset filtra por quien pregunta (`{{user.*}}`): en un modelo no sirven (ADR
+ * 0225, punto 1). Si no se sabe leer la consulta, cuenta como que sí.
+ */
+export function personTables(
+  deps: Pick<DataModelDeps, "dialectOf">,
+  model: DataModel,
+  datasets: ReadonlyMap<string, ModelDatasetRow>,
+): string[] {
+  return Object.entries(model.tables)
+    .filter(([, table]) => {
+      const found = datasets.get(table.datasetId);
+      if (!found?.published) return false;
+      const dialect = deps.dialectOf(found.connectorId);
+      if (dialect === null) return true;
+      const template = parseTemplate(found.published.query, dialect);
+      return template.contextVariables.some((name) => name.startsWith("user."));
+    })
+    .map(([name]) => name)
+    .sort();
+}
+
+function assertNoPersonTables(
+  deps: Pick<DataModelDeps, "dialectOf">,
+  model: DataModel,
+  datasets: ReadonlyMap<string, ModelDatasetRow>,
+): void {
+  const tables = personTables(deps, model, datasets);
+  if (tables.length === 0) return;
+  throw new AppError("validation_failed", "A dataset of the model filters by who is asking", {
+    details: { reason: "dataset_uses_person_variables", tables },
+  });
+}
+
+/** Lo que impide guardar este modelo como versión, contra lo publicado de sus datasets. */
+async function datasetProblems(
+  db: DatabaseExecutor,
+  workspaceId: string,
+  model: DataModel,
+  datasets: ReadonlyMap<string, ModelDatasetRow>,
+): Promise<readonly DataModelProblem[]> {
+  // Un monto que no dice su moneda está en la del espacio: una fórmula puede juntarlo con otro.
+  const [space] = await db
+    .select({ currency: workspace.currency })
+    .from(workspace)
+    .where(eq(workspace.id, workspaceId));
+  const definitions = new Map(
+    [...datasets.values()].flatMap((one) =>
+      one.published ? [[one.id, one.published.definition] as const] : [],
+    ),
+  );
+  return checkDataModelDatasets(model, definitions, space?.currency ?? null).problems;
+}
+
+// ── Filas ──────────────────────────────────────────────────────────────────────────────
+
+async function findRow(db: DatabaseExecutor, target: DataModelTarget, lock = false) {
+  if (!isUuid(target.modelId) || !isUuid(target.workspaceId)) throw notFound();
+  const query = db
+    .select()
+    .from(dataModel)
+    .where(and(eq(dataModel.id, target.modelId), eq(dataModel.workspaceId, target.workspaceId)));
+  const [row] = lock ? await query.for("update") : await query;
+  if (!row) throw notFound();
+  return row;
+}
+
+type ModelRow = Awaited<ReturnType<typeof findRow>>;
+
+async function versionRow(db: DatabaseExecutor, modelId: string, versionId: string) {
+  if (!isUuid(versionId)) throw versionNotFound();
+  const [row] = await db
+    .select()
+    .from(dataModelVersion)
+    .where(and(eq(dataModelVersion.modelId, modelId), eq(dataModelVersion.id, versionId)));
+  if (!row) throw versionNotFound();
+  return row;
+}
+
+async function publishedModel(db: DatabaseExecutor, row: ModelRow): Promise<DataModel | null> {
+  if (row.publishedVersionId === null) return null;
+  return read((await versionRow(db, row.id, row.publishedVersionId)).document);
+}
+
+/**
+ * Lo publicado de un modelo del espacio; `null` si no tiene versión publicada. No mira permisos:
+ * lo hace quien llama.
+ */
+export async function publishedDataModel(
+  db: DatabaseExecutor,
+  target: DataModelTarget,
+): Promise<{ versionId: string; model: DataModel } | null> {
+  const row = await findRow(db, target);
+  const model = await publishedModel(db, row);
+  if (model === null || row.publishedVersionId === null) return null;
+  return { versionId: row.publishedVersionId, model };
+}
+
+/**
+ * Lo publicado de cada modelo del espacio entre los pedidos: `null` si no tiene versión publicada;
+ * el que no está en el espacio no aparece. Con `lock`, sus filas quedan tomadas hasta el fin de la
+ * transacción, en orden de id: borrar uno espera. No mira permisos: lo hace quien llama.
+ */
+export async function publishedDataModels(
+  db: DatabaseExecutor,
+  workspaceId: string,
+  ids: readonly string[],
+  lock = false,
+): Promise<Map<string, DataModel | null>> {
+  const wanted = [...new Set(ids.filter(isUuid))];
+  if (wanted.length === 0) return new Map();
+  const query = db
+    .select()
+    .from(dataModel)
+    .where(and(eq(dataModel.workspaceId, workspaceId), inArray(dataModel.id, wanted)))
+    .orderBy(asc(dataModel.id));
+  const rows = lock ? await query.for("share") : await query;
+  const found = new Map<string, DataModel | null>();
+  for (const row of rows) found.set(row.id, await publishedModel(db, row));
+  return found;
+}
+
+/** Lee un documento guardado, en la versión de hoy. Una versión más nueva se rechaza. */
+const read = (raw: unknown): DataModel => dataModelDocument.parse(raw).value;
+
+const same = (a: unknown, b: unknown): boolean =>
+  JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+
+async function draftRow(db: DatabaseExecutor, modelId: string, userId: string, lock = false) {
+  const query = db
+    .select()
+    .from(dataModelDraft)
+    .where(and(eq(dataModelDraft.modelId, modelId), eq(dataModelDraft.userId, userId)));
+  const [row] = lock ? await query.for("update") : await query;
+  return row;
+}
+
+async function namesOf(
+  db: DatabaseExecutor,
+  ids: readonly (string | null)[],
+): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (wanted.length === 0) return new Map();
+  const rows = await db
+    .select({ id: user.id, name: user.name })
+    .from(user)
+    .where(inArray(user.id, wanted));
+  return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+// ── Modelos ────────────────────────────────────────────────────────────────────────────
+
+function cleanName(name: string): string {
+  const clean = name.trim();
+  if (clean === "") throw invalid("name", "required", "A name is required");
+  if ([...clean].length > DATA_MODEL_NAME_MAX_LENGTH) {
+    throw invalid("name", "too_long", "The name is too long");
+  }
+  return clean;
+}
+
+function cleanText(field: string, value: string | null | undefined, max: number): string | null {
+  const clean = value?.trim() ?? "";
+  if ([...clean].length > max) throw invalid(field, "too_long", `The ${field} is too long`);
+  return clean === "" ? null : clean;
+}
+
+function nameTaken(error: unknown): unknown {
+  return isUniqueViolation(error, "data_model_workspace_name_idx")
+    ? new AppError("conflict", "A data model with that name already exists", {
+        details: { reason: "name_taken" },
+      })
+    : error;
+}
+
+async function summaries(
+  db: DatabaseExecutor,
+  workspaceId: string,
+  modelId?: string,
+): Promise<DataModelSummary[]> {
+  const rows = await db
+    .select({
+      id: dataModel.id,
+      name: dataModel.name,
+      description: dataModel.description,
+      createdAt: dataModel.createdAt,
+      updatedAt: dataModel.updatedAt,
+      versionId: dataModelVersion.id,
+      number: dataModelVersion.number,
+      at: dataModelVersion.createdAt,
+    })
+    .from(dataModel)
+    .leftJoin(dataModelVersion, eq(dataModelVersion.id, dataModel.publishedVersionId))
+    .where(
+      and(
+        eq(dataModel.workspaceId, workspaceId),
+        ...(modelId === undefined ? [] : [eq(dataModel.id, modelId)]),
+      ),
+    )
+    .orderBy(asc(sql`lower(${dataModel.name})`), asc(dataModel.id));
+  return rows.map(({ versionId, number, at, ...row }) => ({
+    ...row,
+    published:
+      versionId === null || number === null || at === null ? null : { versionId, number, at },
+  }));
+}
+
+export async function listDataModels(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  workspaceId: string,
+): Promise<DataModelSummary[]> {
+  await assertEditor(deps.db, actor, workspaceId);
+  return summaries(deps.db, workspaceId);
+}
+
+export async function getDataModel(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  target: DataModelTarget,
+): Promise<DataModelSummary> {
+  await assertEditor(deps.db, actor, target.workspaceId);
+  await findRow(deps.db, target);
+  const [found] = await summaries(deps.db, target.workspaceId, target.modelId);
+  if (!found) throw notFound();
+  return found;
+}
+
+export async function createDataModel(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  input: { workspaceId: string; name: string; description?: string | null | undefined },
+): Promise<DataModelSummary> {
+  const name = cleanName(input.name);
+  const description = cleanText(
+    "description",
+    input.description,
+    DATA_MODEL_DESCRIPTION_MAX_LENGTH,
+  );
+  try {
+    return await deps.db.transaction(async (tx) => {
+      await assertEditor(tx, actor, input.workspaceId);
+      const [row] = await tx
+        .insert(dataModel)
+        .values({ workspaceId: input.workspaceId, name, description, createdBy: actor.userId })
+        .returning();
+      if (!row) throw new AppError("internal", "The data model was not saved");
+      await recordAudit(tx, {
+        workspaceId: row.workspaceId,
+        actorId: actor.userId,
+        action: "data_model.created",
+        entityType: "data_model",
+        entityId: row.id,
+        after: { name },
+      });
+      const [summary] = await summaries(tx, row.workspaceId, row.id);
+      if (!summary) throw new AppError("internal", "The data model was not saved");
+      return summary;
+    });
+  } catch (error) {
+    throw nameTaken(error);
+  }
+}
+
+export async function updateDataModel(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  change: DataModelTarget & { name?: string; description?: string | null },
+): Promise<DataModelSummary> {
+  const name = change.name === undefined ? undefined : cleanName(change.name);
+  const description =
+    change.description === undefined
+      ? undefined
+      : cleanText("description", change.description, DATA_MODEL_DESCRIPTION_MAX_LENGTH);
+  try {
+    return await deps.db.transaction(async (tx) => {
+      await assertEditor(tx, actor, change.workspaceId);
+      const row = await findRow(tx, change, true);
+      const next = {
+        name: name ?? row.name,
+        description: description === undefined ? row.description : description,
+      };
+      if (next.name !== row.name || next.description !== row.description) {
+        await tx.update(dataModel).set(next).where(eq(dataModel.id, row.id));
+        await recordAudit(tx, {
+          workspaceId: row.workspaceId,
+          actorId: actor.userId,
+          action: "data_model.updated",
+          entityType: "data_model",
+          entityId: row.id,
+          before: { name: row.name, description: row.description },
+          after: next,
+        });
+      }
+      const [summary] = await summaries(tx, row.workspaceId, row.id);
+      if (!summary) throw notFound();
+      return summary;
+    });
+  } catch (error) {
+    throw nameTaken(error);
+  }
+}
+
+/** Borra el modelo con sus versiones, borradores y marcas. */
+export async function deleteDataModel(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  target: DataModelTarget,
+): Promise<void> {
+  await deps.db.transaction(async (tx) => {
+    const current = await assertEditor(tx, actor, target.workspaceId);
+    const row = await findRow(tx, target, true);
+    // Lo que se publicó lo usan otros: no lo borra quien no ve todo lo que hay detrás.
+    const published = await publishedModel(tx, row);
+    if (published) {
+      assertOverDatasets(current, row.workspaceId, published);
+      await assertFullAccessTo(tx, current, row.workspaceId, [published]);
+    }
+    // Una página publicada que lo usa dejaría de mostrar sus cifras. Se mira con el candado del
+    // modelo tomado: publicar una página lo toma para compartir.
+    const using = await tx
+      .select({ id: page.id })
+      .from(page)
+      .innerJoin(pageVersion, eq(pageVersion.id, page.publishedVersionId))
+      .where(
+        and(
+          eq(page.workspaceId, row.workspaceId),
+          // Una página borrada no retiene nada (ADR 0252).
+          isNull(page.deletedAt),
+          versionDeclaresModel(row.id),
+        ),
+      );
+    if (using.length > 0) {
+      throw new AppError("conflict", "Published pages use the data model", {
+        details: { reason: "model_in_use", pages: using.length },
+      });
+    }
+    await tx.delete(dataModel).where(eq(dataModel.id, row.id));
+    await recordAudit(tx, {
+      workspaceId: row.workspaceId,
+      actorId: actor.userId,
+      action: "data_model.deleted",
+      entityType: "data_model",
+      entityId: row.id,
+      before: { name: row.name },
+      after: null,
+    });
+  });
+}
+
+// ── Borrador ───────────────────────────────────────────────────────────────────────────
+
+async function draftState(
+  db: DatabaseExecutor,
+  row: ModelRow,
+  draft: NonNullable<Awaited<ReturnType<typeof draftRow>>>,
+): Promise<DataModelDraftState> {
+  const document = read(draft.document);
+  const base =
+    draft.baseVersionId === null
+      ? null
+      : read((await versionRow(db, row.id, draft.baseVersionId)).document);
+  const datasets = await datasetsOf(db, row.workspaceId, dataModelDatasetIds(document));
+  return {
+    modelId: row.id,
+    document,
+    baseVersionId: draft.baseVersionId,
+    revision: draft.revision,
+    dirty: base === null || !same(document, base),
+    problems: await datasetProblems(db, row.workspaceId, document, datasets),
+    updatedAt: draft.updatedAt,
+  };
+}
+
+/** El borrador de quien pregunta; si no tiene, se arma con lo publicado, la última versión o vacío. */
+async function ensureDraft(db: DatabaseExecutor, row: ModelRow, userId: string) {
+  const existing = await draftRow(db, row.id, userId, true);
+  if (existing) return existing;
+  const [base] =
+    row.publishedVersionId === null
+      ? await db
+          .select()
+          .from(dataModelVersion)
+          .where(eq(dataModelVersion.modelId, row.id))
+          .orderBy(desc(dataModelVersion.number))
+          .limit(1)
+      : [await versionRow(db, row.id, row.publishedVersionId)];
+  const document = serializeDataModel(base ? read(base.document) : emptyDataModel());
+  await db
+    .insert(dataModelDraft)
+    .values({
+      workspaceId: row.workspaceId,
+      modelId: row.id,
+      userId,
+      baseVersionId: base?.id ?? null,
+      schemaVersion: document.schemaVersion,
+      document,
+      revision: 1,
+    })
+    .onConflictDoNothing();
+  const draft = await draftRow(db, row.id, userId, true);
+  if (!draft) throw new AppError("internal", "The draft was not saved");
+  return draft;
+}
+
+export async function openDataModelDraft(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  target: DataModelTarget,
+): Promise<DataModelDraftState> {
+  return deps.db.transaction(async (tx) => {
+    const current = await assertEditor(tx, actor, target.workspaceId);
+    const row = await findRow(tx, target);
+    const state = await draftState(tx, row, await ensureDraft(tx, row, actor.userId));
+    assertOverDatasets(current, row.workspaceId, state.document);
+    return state;
+  });
+}
+
+async function writeDraft(
+  db: DatabaseExecutor,
+  draft: NonNullable<Awaited<ReturnType<typeof draftRow>>>,
+  change: { model: DataModel; baseVersionId?: string | null },
+) {
+  const document = serializeDataModel(change.model);
+  const [updated] = await db
+    .update(dataModelDraft)
+    .set({
+      document,
+      schemaVersion: document.schemaVersion,
+      revision: draft.revision + 1,
+      ...(change.baseVersionId === undefined ? {} : { baseVersionId: change.baseVersionId }),
+    })
+    .where(and(eq(dataModelDraft.modelId, draft.modelId), eq(dataModelDraft.userId, draft.userId)))
+    .returning();
+  if (!updated) throw new AppError("internal", "The draft was not saved");
+  return updated;
+}
+
+/** Guarda el borrador de quien pregunta. No crea versión: es la copia de trabajo. */
+/**
+ * Lo que entra nuevo al borrador tiene que ser un dataset de este espacio. Uno que ya estaba y se
+ * borró después se queda, y sale como problema del borrador.
+ */
+async function assertKnownDatasets(
+  db: DatabaseExecutor,
+  workspaceId: string,
+  before: DataModel,
+  after: DataModel,
+): Promise<void> {
+  const kept = new Set(dataModelDatasetIds(before));
+  const ids = dataModelDatasetIds(after);
+  const here = await datasetsOf(db, workspaceId, ids);
+  // La revisión solo mira qué ids están: las columnas de cada uno no importan aquí.
+  const none: Pick<DatasetDefinition, "columns" | "parameters"> = { columns: [], parameters: [] };
+  const known = new Map(
+    ids.filter((id) => kept.has(id) || here.has(id)).map((id) => [id, none] as const),
+  );
+  const foreign = checkDataModelDatasets(after, known).problems.filter(
+    (problem) => problem.reason === "unknown_dataset",
+  );
+  if (foreign.length > 0) throw invalidModel(foreign);
+}
+
+export async function saveDataModelDraft(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  change: DataModelTarget & { document: unknown; expectedRevision: number },
+): Promise<DataModelDraftState> {
+  const checked = validateDataModel(change.document);
+  if (!checked.ok) throw invalidModel(checked.problems);
+  return deps.db.transaction(async (tx) => {
+    const current = await assertEditor(tx, actor, change.workspaceId);
+    assertOverDatasets(current, change.workspaceId, checked.model);
+    const row = await findRow(tx, change);
+    const draft = await draftRow(tx, row.id, actor.userId, true);
+    if (!draft) throw new AppError("not_found", "Draft not found");
+    if (draft.revision !== change.expectedRevision) throw staleDraft(draft.revision);
+    // Un borrador escrito por una versión más nueva de la app no se guarda encima.
+    const before = read(draft.document);
+    await assertKnownDatasets(tx, row.workspaceId, before, checked.model);
+    return draftState(tx, row, await writeDraft(tx, draft, { model: checked.model }));
+  });
+}
+
+// ── Versiones ──────────────────────────────────────────────────────────────────────────
+
+type VersionRow = Awaited<ReturnType<typeof versionRow>>;
+
+function versionSummary(
+  version: VersionRow,
+  names: ReadonlyMap<string, string>,
+  publishedId: string | null,
+): DataModelVersionSummary {
+  return {
+    id: version.id,
+    number: version.number,
+    authorName: version.authorId === null ? null : (names.get(version.authorId) ?? null),
+    note: version.note,
+    createdAt: version.createdAt,
+    published: version.id === publishedId,
+  };
+}
+
+/** Todas las versiones, de la más nueva a la más vieja. */
+export async function listDataModelVersions(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  target: DataModelTarget,
+): Promise<DataModelVersionSummary[]> {
+  await assertEditor(deps.db, actor, target.workspaceId);
+  const row = await findRow(deps.db, target);
+  const rows = await deps.db
+    .select()
+    .from(dataModelVersion)
+    .where(eq(dataModelVersion.modelId, row.id))
+    .orderBy(desc(dataModelVersion.number));
+  const names = await namesOf(
+    deps.db,
+    rows.map((one) => one.authorId),
+  );
+  return rows.map((one) => versionSummary(one, names, row.publishedVersionId));
+}
+
+export async function getDataModelVersion(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  target: DataModelTarget & { versionId: string },
+): Promise<DataModelVersionDetail> {
+  const current = await assertEditor(deps.db, actor, target.workspaceId);
+  const row = await findRow(deps.db, target);
+  const version = await versionRow(deps.db, row.id, target.versionId);
+  const document = read(version.document);
+  assertOverDatasets(current, row.workspaceId, document);
+  const names = await namesOf(deps.db, [version.authorId]);
+  return { ...versionSummary(version, names, row.publishedVersionId), document };
+}
+
+/**
+ * Publica una versión: desde ahora es la que responde preguntas. Publicar una más vieja que la
+ * actual es volver a ella, y queda anotado así.
+ */
+async function publishRow(
+  tx: DatabaseExecutor,
+  deps: Pick<DataModelDeps, "dialectOf">,
+  actor: Actor,
+  row: ModelRow,
+  version: VersionRow,
+): Promise<void> {
+  const model = read(version.document);
+  const previousVersion =
+    row.publishedVersionId === null ? null : await versionRow(tx, row.id, row.publishedVersionId);
+  const previous = previousVersion === null ? null : read(previousVersion.document);
+  const models = previous === null ? [model] : [model, previous];
+  for (const one of models) assertOverDatasets(actor, row.workspaceId, one);
+  await assertFullAccessTo(tx, actor, row.workspaceId, models);
+  // Un dataset pudo cambiar desde que se guardó la versión: se mira otra vez.
+  assertNoPersonTables(
+    deps,
+    model,
+    await datasetsOf(tx, row.workspaceId, dataModelDatasetIds(model)),
+  );
+  const before = previous === null ? [] : dataModelOpened(previous);
+  const after = dataModelOpened(model);
+  if (!same(before, after)) {
+    assertCan(actor, "data_access.manage", { type: "workspace", workspaceId: row.workspaceId });
+    await recordAudit(tx, {
+      workspaceId: row.workspaceId,
+      actorId: actor.userId,
+      action: "data_model.open_tables_changed",
+      entityType: "data_model",
+      entityId: row.id,
+      before: { open: before },
+      after: { open: after },
+    });
+  }
+  await tx
+    .update(dataModel)
+    .set({ publishedVersionId: version.id })
+    .where(eq(dataModel.id, row.id));
+  await recordAudit(tx, {
+    workspaceId: row.workspaceId,
+    actorId: actor.userId,
+    action: "data_model.published",
+    entityType: "data_model",
+    entityId: row.id,
+    before:
+      previousVersion === null ? null : { id: previousVersion.id, number: previousVersion.number },
+    after: {
+      versionId: version.id,
+      number: version.number,
+      rollback: previousVersion !== null && version.number < previousVersion.number,
+    },
+  });
+}
+
+/** Guarda el borrador de quien pregunta como una versión nueva, y si se pide la publica. */
+export async function saveDataModelVersion(
+  deps: DataModelDeps,
+  actor: Actor,
+  input: DataModelTarget & {
+    expectedRevision?: number | undefined;
+    note?: string | null | undefined;
+    publish?: boolean | undefined;
+  },
+): Promise<{ version: DataModelVersionSummary; created: boolean; published: boolean }> {
+  const note = cleanText("note", input.note, DATA_MODEL_NOTE_MAX_LENGTH);
+  return deps.db.transaction(async (tx) => {
+    const current = await assertEditor(tx, actor, input.workspaceId);
+    // El candado del modelo ordena los números de versión y las publicaciones.
+    const row = await findRow(tx, input, true);
+    const draft = await draftRow(tx, row.id, actor.userId, true);
+    if (!draft) throw new AppError("not_found", "Draft not found");
+    if (input.expectedRevision !== undefined && draft.revision !== input.expectedRevision) {
+      throw staleDraft(draft.revision);
+    }
+    const model = read(draft.document);
+    assertOverDatasets(current, row.workspaceId, model);
+    const base =
+      draft.baseVersionId === null ? null : await versionRow(tx, row.id, draft.baseVersionId);
+
+    let created = true;
+    let version: VersionRow;
+    if (base !== null && same(model, read(base.document))) {
+      created = false;
+      version = base;
+    } else {
+      const datasets = await datasetsOf(tx, row.workspaceId, dataModelDatasetIds(model));
+      const problems = await datasetProblems(tx, row.workspaceId, model, datasets);
+      if (problems.length > 0) throw invalidModel(problems);
+      assertNoPersonTables(deps, model, datasets);
+      const [latest] = await tx
+        .select({ number: dataModelVersion.number })
+        .from(dataModelVersion)
+        .where(eq(dataModelVersion.modelId, row.id))
+        .orderBy(desc(dataModelVersion.number))
+        .limit(1);
+      const number = (latest?.number ?? 0) + 1;
+      const document = serializeDataModel(model);
+      const [inserted] = await tx
+        .insert(dataModelVersion)
+        .values({
+          workspaceId: row.workspaceId,
+          modelId: row.id,
+          number,
+          schemaVersion: document.schemaVersion,
+          document,
+          datasetIds: dataModelDatasetIds(model),
+          authorId: actor.userId,
+          note,
+        })
+        .returning();
+      if (!inserted) throw new AppError("internal", "The version was not saved");
+      version = inserted;
+      await tx
+        .update(dataModelDraft)
+        .set({ baseVersionId: version.id })
+        .where(and(eq(dataModelDraft.modelId, row.id), eq(dataModelDraft.userId, actor.userId)));
+      await recordAudit(tx, {
+        workspaceId: row.workspaceId,
+        actorId: actor.userId,
+        action: "data_model.version_saved",
+        entityType: "data_model",
+        entityId: row.id,
+        after: { versionId: version.id, number, note },
+      });
+    }
+    let published = row.publishedVersionId === version.id;
+    if (input.publish === true && !published) {
+      await publishRow(tx, deps, current, row, version);
+      published = true;
+    }
+    const names = await namesOf(tx, [version.authorId]);
+    return {
+      version: versionSummary(version, names, published ? version.id : row.publishedVersionId),
+      created,
+      published,
+    };
+  });
+}
+
+export async function publishDataModelVersion(
+  deps: DataModelDeps,
+  actor: Actor,
+  target: DataModelTarget & { versionId: string },
+): Promise<DataModelVersionSummary> {
+  return deps.db.transaction(async (tx) => {
+    const current = await assertEditor(tx, actor, target.workspaceId);
+    const row = await findRow(tx, target, true);
+    const version = await versionRow(tx, row.id, target.versionId);
+    if (row.publishedVersionId !== version.id) await publishRow(tx, deps, current, row, version);
+    const names = await namesOf(tx, [version.authorId]);
+    return versionSummary(version, names, version.id);
+  });
+}
+
+/**
+ * Pone una versión en el borrador de quien pregunta, entera o solo una medida. No cambia lo
+ * publicado. Entera, si el borrador tiene cambios sin guardar, se pide `force` para pisarlos; una
+ * medida sola deja lo demás del borrador como está.
+ */
+export async function restoreDataModelVersion(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  target: DataModelTarget & {
+    versionId: string;
+    measure?: string | undefined;
+    force?: boolean | undefined;
+  },
+): Promise<DataModelDraftState> {
+  return deps.db.transaction(async (tx) => {
+    const current = await assertEditor(tx, actor, target.workspaceId);
+    const row = await findRow(tx, target);
+    const version = await versionRow(tx, row.id, target.versionId);
+    const old = read(version.document);
+    assertOverDatasets(current, row.workspaceId, old);
+    const draft = await ensureDraft(tx, row, actor.userId);
+    const model = read(draft.document);
+    if (target.measure === undefined) {
+      const state = await draftState(tx, row, draft);
+      // Un borrador sin versión base tiene cambios solo si ya no está vacío.
+      const changed = draft.baseVersionId === null ? !same(model, emptyDataModel()) : state.dirty;
+      if (changed && target.force !== true) {
+        throw new AppError("conflict", "The draft has changes that were not saved as a version", {
+          details: { reason: "draft_has_changes" },
+        });
+      }
+      return draftState(
+        tx,
+        row,
+        await writeDraft(tx, draft, { model: old, baseVersionId: version.id }),
+      );
+    }
+    const measure = Object.hasOwn(old.measures, target.measure)
+      ? old.measures[target.measure]
+      : undefined;
+    if (measure === undefined) throw measureNotFound();
+    // La medida de antes puede nombrar tablas o relaciones que el borrador ya no tiene.
+    const checked = validateDataModel(
+      serializeDataModel({
+        ...model,
+        measures: { ...model.measures, [target.measure]: measure },
+      }),
+    );
+    if (!checked.ok) throw invalidModel(checked.problems);
+    assertOverDatasets(current, row.workspaceId, checked.model);
+    return draftState(tx, row, await writeDraft(tx, draft, { model: checked.model }));
+  });
+}
+
+// ── Medidas ────────────────────────────────────────────────────────────────────────────
+
+/** La versión publicada de cada dataset del que puede depender una medida. */
+function datasetVersionsOf(
+  model: DataModel,
+  measure: string,
+  datasets: ReadonlyMap<string, ModelDatasetRow>,
+): Record<string, string | null> {
+  const ids = (dataModelMeasureTables(model, measure) ?? []).flatMap((name) => {
+    const table = model.tables[name];
+    return table ? [table.datasetId] : [];
+  });
+  return Object.fromEntries(
+    [...new Set(ids)].sort().map((id) => [id, datasets.get(id)?.published?.versionId ?? null]),
+  );
+}
+
+/** Los ajustes del espacio que pueden cambiar la cifra de una medida. */
+async function settingsReader(db: DatabaseExecutor, workspaceId: string) {
+  const [row] = await db
+    .select({
+      timezone: workspace.timezone,
+      weekStart: workspace.weekStart,
+      currency: workspace.currency,
+    })
+    .from(workspace)
+    .where(eq(workspace.id, workspaceId));
+  if (!row) throw new AppError("not_found", "Workspace not found");
+  return (model: DataModel, measure: string): DataModelMeasureSettings => {
+    const settings = dataModelMeasureSettings(model, measure, row);
+    if (settings === null) throw measureNotFound();
+    return settings;
+  };
+}
+
+/** Las medidas de la versión publicada, con su marca. */
+export async function listDataModelMeasures(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  target: DataModelTarget,
+): Promise<{ versionId: string | null; measures: MeasureSummary[] }> {
+  const current = await assertEditor(deps.db, actor, target.workspaceId);
+  const row = await findRow(deps.db, target);
+  const model = await publishedModel(deps.db, row);
+  if (model === null) return { versionId: null, measures: [] };
+  assertOverDatasets(current, row.workspaceId, model);
+  const datasets = await datasetsOf(deps.db, row.workspaceId, dataModelDatasetIds(model));
+  const settingsOf = await settingsReader(deps.db, row.workspaceId);
+  const marks = await deps.db
+    .select({
+      measure: dataModelVerification.measure,
+      datasetVersions: dataModelVerification.datasetVersions,
+      workspaceSettings: dataModelVerification.workspaceSettings,
+      verifiedBy: dataModelVerification.verifiedBy,
+      verifiedAt: dataModelVerification.verifiedAt,
+      number: dataModelVersion.number,
+      document: dataModelVersion.document,
+    })
+    .from(dataModelVerification)
+    .innerJoin(dataModelVersion, eq(dataModelVersion.id, dataModelVerification.versionId))
+    .where(eq(dataModelVerification.modelId, row.id));
+  const names = await namesOf(
+    deps.db,
+    marks.map((mark) => mark.verifiedBy),
+  );
+  const byMeasure = new Map(marks.map((mark) => [mark.measure, mark]));
+  const measures = Object.entries(model.measures)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([name, measure]): MeasureSummary => {
+      const mark = byMeasure.get(name);
+      const datasetVersions = datasetVersionsOf(model, name, datasets);
+      const workspaceSettings = settingsOf(model, name);
+      const seen = { name, measure, datasetVersions, workspaceSettings };
+      if (!mark) return { ...seen, verification: null };
+      const holds =
+        same(
+          dataModelMeasureBasis(model, name),
+          dataModelMeasureBasis(read(mark.document), name),
+        ) &&
+        same(mark.datasetVersions, datasetVersions) &&
+        same(mark.workspaceSettings, workspaceSettings);
+      return {
+        ...seen,
+        verification: {
+          status: holds ? "verified" : "needs_review",
+          verifiedByName: mark.verifiedBy === null ? null : (names.get(mark.verifiedBy) ?? null),
+          verifiedAt: mark.verifiedAt,
+          versionNumber: mark.number,
+        },
+      };
+    });
+  return { versionId: row.publishedVersionId, measures };
+}
+
+async function assertVerifier(db: DatabaseExecutor, actor: Actor, workspaceId: string) {
+  const current = await assertEditor(db, actor, workspaceId);
+  assertCan(current, "content.verify", { type: "workspace", workspaceId });
+  return current;
+}
+
+/**
+ * Marca como verificada una medida de lo publicado. `versionId`, `datasetVersions` y
+ * `workspaceSettings` son lo que quien verifica tiene a la vista: si ya se publicó otra versión
+ * del modelo o de alguno de sus datasets, o cambiaron los ajustes del espacio, se rechaza, para no
+ * marcar algo que nadie miró.
+ */
+export async function verifyDataModelMeasure(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  target: DataModelTarget & {
+    measure: string;
+    versionId: string;
+    datasetVersions: Readonly<Record<string, string | null>>;
+    workspaceSettings: DataModelMeasureSettings;
+  },
+): Promise<void> {
+  await deps.db.transaction(async (tx) => {
+    const current = await assertVerifier(tx, actor, target.workspaceId);
+    const row = await findRow(tx, target, true);
+    const model = await publishedModel(tx, row);
+    if (model === null || row.publishedVersionId !== target.versionId) {
+      throw new AppError("conflict", "That is not the published version", {
+        details: { reason: "stale_version" },
+      });
+    }
+    const measure = Object.hasOwn(model.measures, target.measure)
+      ? model.measures[target.measure]
+      : undefined;
+    if (measure === undefined) throw measureNotFound();
+    if (measure.description === undefined) {
+      throw invalid("description", "required", "A measure needs a description to be verified");
+    }
+    assertOverDatasets(current, row.workspaceId, model);
+    // Quien dice que la cifra está bien tiene que poder verla entera.
+    await assertFullAccessTo(tx, current, row.workspaceId, [model]);
+    const datasets = await datasetsOf(tx, row.workspaceId, dataModelDatasetIds(model));
+    const datasetVersions = datasetVersionsOf(model, target.measure, datasets);
+    if (!same(datasetVersions, target.datasetVersions)) {
+      throw new AppError("conflict", "A dataset of the measure was published again", {
+        details: { reason: "stale_version" },
+      });
+    }
+    const workspaceSettings = (await settingsReader(tx, row.workspaceId))(model, target.measure);
+    if (!same(workspaceSettings, target.workspaceSettings)) {
+      throw new AppError("conflict", "The workspace settings changed", {
+        details: { reason: "stale_version" },
+      });
+    }
+    const mark = {
+      versionId: target.versionId,
+      datasetVersions,
+      workspaceSettings,
+      verifiedBy: actor.userId,
+      verifiedAt: new Date(),
+    };
+    await tx
+      .insert(dataModelVerification)
+      .values({
+        workspaceId: row.workspaceId,
+        modelId: row.id,
+        measure: target.measure,
+        ...mark,
+      })
+      .onConflictDoUpdate({
+        target: [dataModelVerification.modelId, dataModelVerification.measure],
+        set: mark,
+      });
+    await recordAudit(tx, {
+      workspaceId: row.workspaceId,
+      actorId: actor.userId,
+      action: "data_model.measure_verified",
+      entityType: "data_model",
+      entityId: row.id,
+      after: { measure: target.measure, versionId: target.versionId },
+    });
+  });
+}
+
+export async function unverifyDataModelMeasure(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  target: DataModelTarget & { measure: string },
+): Promise<void> {
+  await deps.db.transaction(async (tx) => {
+    await assertVerifier(tx, actor, target.workspaceId);
+    const row = await findRow(tx, target, true);
+    const removed = await tx
+      .delete(dataModelVerification)
+      .where(
+        and(
+          eq(dataModelVerification.modelId, row.id),
+          eq(dataModelVerification.measure, target.measure),
+        ),
+      )
+      .returning({ versionId: dataModelVerification.versionId });
+    const [mark] = removed;
+    if (!mark) return;
+    await recordAudit(tx, {
+      workspaceId: row.workspaceId,
+      actorId: actor.userId,
+      action: "data_model.measure_unverified",
+      entityType: "data_model",
+      entityId: row.id,
+      before: { measure: target.measure, versionId: mark.versionId },
+      after: null,
+    });
+  });
+}
+
+/** Las versiones en que cambió lo que calcula una medida, de la más nueva a la más vieja. */
+export async function dataModelMeasureHistory(
+  deps: Pick<DataModelDeps, "db">,
+  actor: Actor,
+  target: DataModelTarget & { measure: string },
+): Promise<MeasureHistoryEntry[]> {
+  const current = await assertEditor(deps.db, actor, target.workspaceId);
+  const row = await findRow(deps.db, target);
+  const rows = await deps.db
+    .select()
+    .from(dataModelVersion)
+    .where(eq(dataModelVersion.modelId, row.id))
+    .orderBy(asc(dataModelVersion.number));
+  const names = await namesOf(
+    deps.db,
+    rows.map((one) => one.authorId),
+  );
+  const out: MeasureHistoryEntry[] = [];
+  let last = "null";
+  for (const version of rows) {
+    const model = read(version.document);
+    assertOverDatasets(current, row.workspaceId, model);
+    const basis = JSON.stringify(stable(dataModelMeasureBasis(model, target.measure)));
+    if (basis === last) continue;
+    last = basis;
+    const summary = versionSummary(version, names, row.publishedVersionId);
+    out.push({
+      versionId: summary.id,
+      number: summary.number,
+      authorName: summary.authorName,
+      note: summary.note,
+      createdAt: summary.createdAt,
+      measure: Object.hasOwn(model.measures, target.measure)
+        ? (model.measures[target.measure] ?? null)
+        : null,
+    });
+  }
+  if (out.length === 0) throw measureNotFound();
+  return out.reverse();
+}
+
+// ── Dónde se usa un dataset ────────────────────────────────────────────────────────────
+
+/** Los modelos que usan un dataset en lo publicado o en su última versión. */
+export const dataModelDatasetUsages: DatasetUsageProvider = async (db, target) => {
+  const latest = sql`${dataModelVersion.number} = (select max(v.number) from data_model_version v where v.model_id = ${dataModel.id})`;
+  const declares = sql`${dataModelVersion.datasetIds} @> array[${target.datasetId.toLowerCase()}]::uuid[]`;
+  const rows = await db
+    .selectDistinct({ id: dataModel.id, name: dataModel.name })
+    .from(dataModel)
+    .innerJoin(dataModelVersion, eq(dataModelVersion.modelId, dataModel.id))
+    .where(
+      and(
+        eq(dataModel.workspaceId, target.workspaceId),
+        declares,
+        sql`(${dataModelVersion.id} = ${dataModel.publishedVersionId} or ${latest})`,
+      ),
+    )
+    .orderBy(asc(dataModel.name), asc(dataModel.id));
+  const visible = can(target.actor, "query.edit", {
+    type: "query",
+    workspaceId: target.workspaceId,
+  });
+  return rows.map((row) => ({
+    kind: "data_model",
+    id: visible ? row.id : "",
+    name: visible ? row.name : "",
+  }));
+};

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "alignment": {
+    "kind": "calendar",
+    "datasetId": "0190aaaa-0000-7000-8000-000000000001",
+    "dateColumn": "dia",
+    "compareColumn": "se_compara_con"
+  }
+}

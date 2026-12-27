@@ -1,0 +1,34 @@
+{
+  "name": "mixto",
+  "private": true,
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "biome check . && node scripts/check-deps.mjs",
+    "format": "biome format --write .",
+    "typecheck": "turbo run typecheck",
+    "test": "node --test scripts/*.test.mjs deploy/*.test.mjs && turbo run test",
+    "build": "turbo run build",
+    "capturas:linux": "node scripts/capturas-linux.mjs",
+    "check:agnostic": "node scripts/check-agnostic.mjs",
+    "check:locks": "node scripts/check-advisory-locks.mjs",
+    "check:deps": "node scripts/check-deps.mjs",
+    "check:supply": "node scripts/check-supply.mjs",
+    "sbom": "node scripts/sbom.mjs",
+    "conformance": "pnpm --filter @mixto/connectors conformance",
+    "conformance:connectors": "node scripts/conformance-connectors.mjs",
+    "connector:new": "node scripts/new-connector.mjs",
+    "test:server-image": "node --test deploy/server/image-connectors.test.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@types/node": "24.19.2",
+    "tsx": "4.23.15",
+    "turbo": "2.11.11",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
+}

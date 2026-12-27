@@ -1,0 +1,20 @@
+{
+  "name": "@mixto/tools",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "El contrato de herramienta de los agentes: manifiesto, registro, ejecución de una llamada y suite de contrato (ADR 0258)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/core": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

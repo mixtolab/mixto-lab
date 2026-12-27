@@ -1,0 +1,28 @@
+node_modules/
+.turbo/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+playwright-report/
+test-results/
+next-env.d.ts
+
+# Respaldos de una instalación en modo servidor (deploy/server)
+deploy/server/backups/
+
+# La lista propia de palabras prohibidas del control agnóstico: privada (ADR 0216)
+scripts/agnostic.local.json
+
+# Lo que se genera en cada build, prueba y arranque de desarrollo (ADR 0081)
+apps/web/src/server/connectors.generated.ts
+# Su borrador, mientras se escribe: dura un instante
+apps/web/src/server/connectors.generated.ts.*.tmp
+# Los registros de widgets, que genera el mismo guion (ADR 0166), y sus borradores
+apps/web/src/widgets-generated/
+# El de las herramientas de los agentes (ADR 0262)
+apps/web/src/agent-tools-generated/

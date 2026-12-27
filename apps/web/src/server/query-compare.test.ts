@@ -1,0 +1,1222 @@
+/**
+ * La comparación de período de punta a punta (tarea 7 de F2, ADR 0162): el motor de consultas y
+ * su caché de verdad, el conector de Postgres y un Postgres de verdad, que filtra el rango que se
+ * le pide. Lo que se prueba:
+ *
+ * - se pide el mismo dataset con el rango desplazado y las series quedan alineadas;
+ * - el rango relativo se resuelve una vez, con la zona del espacio;
+ * - contra otra medida no hay segunda consulta;
+ * - un calendario propio se lee con el acceso de quien pide, aunque esté en otra conexión;
+ * - nada se lee de otro espacio ni de una conexión que nadie nombró;
+ * - si el dataset o el acceso cambian entre las dos consultas, no se compara.
+ *
+ * Las tiendas y las ventas son inventadas. Las cifras van calculadas a mano.
+ */
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createPostgresConnector, POSTGRES_MANIFEST } from "@mixto/connector-postgres";
+import { createReaderAccount, type ReaderAccount } from "@mixto/connector-postgres/testing";
+import {
+  type AnyConnector,
+  type Connector,
+  type ConnectorSession,
+  createConnectorRegistry,
+} from "@mixto/connectors";
+import { createGuardedNetwork, DEFAULT_NETWORK_POLICY } from "@mixto/connectors/network";
+import {
+  type Actor,
+  type ComparisonAlignment,
+  createLogger,
+  createSecretBox,
+  type DatasetParameter,
+  emptyDatasetDefinition,
+  isAppError,
+  OWNER_ROLE,
+  plainColumn,
+  secretKeyringFrom,
+  uuidv7,
+} from "@mixto/core";
+import { comparisonRule, type Database, datasetVersion, queryRun, workspace } from "@mixto/db";
+import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
+import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
+import type { PageCompare } from "@mixto/query";
+import { comparedName } from "@mixto/widget-line-chart/compared-name";
+import { mockRegistry } from "@mixto/widgets/testing";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { setDatasetCachePolicy } from "./cache-settings";
+import { createComparisonRule } from "./comparison-rules";
+import { createConnection } from "./connections";
+import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
+import {
+  createDataset,
+  deleteDataset,
+  openDraft,
+  publishVersion,
+  saveDraft,
+  saveVersion,
+} from "./datasets";
+import { pageDataProvider } from "./page-data";
+import { openPageData } from "./page-viewer";
+import { createPage, publishPageVersion } from "./pages";
+import { runBodySchema } from "./query-api";
+import {
+  type ComparedOutcome,
+  type ComparedQueryDeps,
+  type ComparedQueryRequest,
+  type ComparedShapeRequest,
+  runComparedQuery,
+} from "./query-compare";
+import { fingerprintKey, runQuery } from "./query-run";
+import { STORED_SECRETS_PURPOSE } from "./secrets";
+import { ShapeRunner, shapePoolOf } from "./shape-runner";
+import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
+import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
+
+// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+const COMPILED = await compiledWorker(SHAPE_WORKER);
+/** La comparación corre en el hilo de formas (ADR 0264): las pruebas le pasan uno propio. */
+const runner = new ShapeRunner({
+  ...shapePoolOf({ INSTALLATION_SIZE: "small" }),
+  workerOptions: COMPILED,
+});
+afterAll(() => runner.close());
+
+const box = createSecretBox({
+  keyring: secretKeyringFrom(`k1:${randomBytes(32).toString("base64")}`),
+  purpose: STORED_SECRETS_PURPOSE,
+});
+const LIMITS = {
+  maxRows: 1000,
+  timeoutMs: 10_000,
+  maxResultBytes: 1024 * 1024,
+  maxBytesRead: 10 ** 9,
+};
+
+/** La zona del espacio de la prueba, cinco o más horas detrás de UTC. Es un dato de la prueba. */
+const ZONE = "America/Lima";
+/** El 1 de abril en UTC; todavía 31 de marzo en la zona del espacio. */
+const NOW = new Date("2031-04-01T02:00:00Z");
+
+/** Un esquema por origen: la misma tabla con datos distintos. */
+const SCHEMAS = { main: "cmp_principal", second: "cmp_segundo", foreign: "cmp_ajeno" } as const;
+
+let t: TestDatabase;
+let db: Database;
+let dir: string;
+let workspaceId: string;
+let otherWorkspaceId: string;
+let ana: Actor;
+let beto: Actor;
+let carla: Actor;
+/** Lo que la fuente hace la próxima vez que ejecuta, antes de responder. */
+let duringNextQuery: (() => Promise<void>) | null = null;
+
+/** El conector de Postgres, con un gancho al ejecutar: así una prueba cambia algo entre dos consultas. */
+function hookedConnector(): AnyConnector {
+  const real = createPostgresConnector() as unknown as Connector;
+  return {
+    ...real,
+    manifest: POSTGRES_MANIFEST,
+    open: async (...args: Parameters<Connector["open"]>) => {
+      const session = (await real.open(...args)) as ConnectorSession;
+      const execute = session.execute?.bind(session);
+      if (execute === undefined) return session;
+      // La sesión viene congelada: se copia en vez de envolverla.
+      return {
+        ...session,
+        execute: async (...call: Parameters<typeof execute>) => {
+          const hook = duringNextQuery;
+          duringNextQuery = null;
+          await hook?.();
+          return execute(...call);
+        },
+      };
+    },
+  } as unknown as AnyConnector;
+}
+
+/** Lo que llega al registro de seguridad. */
+const denials: { reason: unknown; userId: unknown; workspaceId: unknown }[] = [];
+
+function makeDeps(): ComparedQueryDeps {
+  const registry = createConnectorRegistry();
+  registry.register(hookedConnector());
+  const cache = createPostgresCache(db);
+  return {
+    db,
+    securityLog: {
+      registerDenied: (error, who) => {
+        if (!isAppError(error)) throw error;
+        denials.push({
+          reason: error.details.reason,
+          userId: who.userId,
+          workspaceId: who.workspaceId,
+        });
+      },
+    },
+    box,
+    registry,
+    network: createGuardedNetwork({ policy: DEFAULT_NETWORK_POLICY }),
+    logger: createLogger({ level: "error", sink: () => undefined }),
+    limits: LIMITS,
+    fingerprintKey: fingerprintKey("secreto-de-la-instalacion-para-pruebas-123456"),
+    concurrency: { maxConcurrent: 4, maxWaiting: 8, maxWaitMs: 2000 },
+    now: () => NOW,
+    queryCache: {
+      results: createResultCache({
+        cache,
+        files: createDiskFileStore(dir),
+        inlineMaxBytes: 256 * 1024,
+        maxAgeMs: 24 * 3600_000,
+        now: () => NOW,
+        pollMs: { min: 10, max: 50 },
+      }),
+      cache,
+      installation: { kind: "none" },
+      maxAgeMs: 24 * 3600_000,
+      now: () => NOW,
+    },
+  };
+}
+
+/** La cuenta con que consulta el conector. */
+let reader: ReaderAccount;
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  db = t.db;
+  reader = await createReaderAccount(t.url);
+  dir = await mkdtemp(join(tmpdir(), "mixto-comparacion-"));
+  for (const [source, schema] of Object.entries(SCHEMAS)) {
+    // `main`: marzo suma 100 + 50 + 7 = 157; febrero, 80 + 20 = 100. Las otras, cifras que se notan.
+    const factor = source === "main" ? 1 : source === "second" ? 1000 : 1_000_000;
+    await db.$client.query(
+      `create schema ${schema};
+       create table ${schema}.ventas (dia date, tienda text, region text, monto numeric(14,2), meta numeric(14,2));
+       insert into ${schema}.ventas values
+         ('2031-03-01','alfa','norte',${100 * factor},90),
+         ('2031-03-28','beta','sur',${50 * factor},100),
+         ('2031-03-31','alfa','norte',${7 * factor},0),
+         ('2031-02-01','alfa','norte',${80 * factor},1),
+         ('2031-02-28','beta','sur',${20 * factor},1),
+         ('2031-01-31','alfa','norte',${5 * factor},1),
+         ('2030-04-22','alfa','norte',${40 * factor},1),
+         ('2030-04-23','alfa','norte',${999 * factor},1),
+         ('2030-04-24','alfa','norte',${10 * factor},1);
+       create table ${schema}.calendario (dia date, contra date, region text);
+       insert into ${schema}.calendario values
+         ('2031-03-28','2030-04-22','norte'),
+         ('2031-03-29','2030-04-24','sur')`,
+    );
+  }
+});
+afterAll(async () => {
+  await t?.drop();
+  await reader?.drop();
+  await rm(dir, { recursive: true, force: true });
+});
+
+const PERIOD: Extract<DatasetParameter, { type: "date_range" }> = {
+  name: "periodo",
+  label: null,
+  required: true,
+  type: "date_range",
+  default: { kind: "relative", preset: "this_month", days: null, previous: false },
+  validation: { maxDays: null },
+  // La consulta filtra el rango por `dia` (ADR 0176).
+  column: "dia",
+};
+
+const salesQuery = (schema: string) =>
+  `select dia, tienda, region, monto, meta from ${schema}.ventas
+   where dia between {{periodo.from}} and {{periodo.to}} order by dia`;
+
+interface Made {
+  readonly datasetId: string;
+  readonly connectionId: string;
+}
+
+async function connectionFor(actor: Actor, space: string, name: string): Promise<string> {
+  const url = new URL(t.url);
+  const created = await createConnection(roomy(makeDeps()), actor, {
+    workspaceId: space,
+    name,
+    connectorId: POSTGRES_MANIFEST.id,
+    config: {
+      host: url.hostname,
+      port: Number(url.port || 5432),
+      database: url.pathname.slice(1),
+      user: reader.user,
+      password: reader.password,
+      sslMode: "disable",
+    },
+  });
+  return created.id;
+}
+
+async function dataset(
+  actor: Actor,
+  space: string,
+  connectionId: string,
+  query: string,
+  parameters: DatasetParameter[],
+  columns: ReturnType<typeof plainColumn>[],
+): Promise<string> {
+  const created = await createDataset({ db }, actor, {
+    workspaceId: space,
+    connectionId,
+    name: `Datos ${uuidv7().slice(-10)}`,
+    query,
+    definition: { ...emptyDatasetDefinition(), parameters, columns },
+  });
+  await saveVersion({ db }, actor, { workspaceId: space, datasetId: created.id, publish: true });
+  await setDatasetCachePolicy(
+    { db, installation: { kind: "none" } },
+    actor,
+    { workspaceId: space, datasetId: created.id },
+    { kind: "duration", seconds: 3600 },
+  );
+  return created.id;
+}
+
+const salesColumns = () => [
+  plainColumn("dia", "date"),
+  plainColumn("tienda", "text"),
+  plainColumn("region", "text"),
+  plainColumn("monto", "decimal"),
+  plainColumn("meta", "decimal"),
+];
+const calendarColumns = () => [
+  plainColumn("dia", "date"),
+  plainColumn("contra", "date"),
+  plainColumn("region", "text"),
+];
+
+async function sales(
+  actor: Actor,
+  space: string,
+  source: keyof typeof SCHEMAS,
+  parameter: DatasetParameter = PERIOD,
+): Promise<Made> {
+  const connectionId = await connectionFor(actor, space, `Fuente ${source} ${uuidv7().slice(-6)}`);
+  const datasetId = await dataset(
+    actor,
+    space,
+    connectionId,
+    salesQuery(SCHEMAS[source]),
+    [parameter],
+    salesColumns(),
+  );
+  return { datasetId, connectionId };
+}
+
+async function calendarDataset(
+  actor: Actor,
+  space: string,
+  connectionId: string,
+  source: keyof typeof SCHEMAS = "main",
+): Promise<string> {
+  return dataset(
+    actor,
+    space,
+    connectionId,
+    `select dia, contra, region from ${SCHEMAS[source]}.calendario order by dia`,
+    [],
+    calendarColumns(),
+  );
+}
+
+let main: Made;
+
+beforeEach(async () => {
+  duringNextQuery = null;
+  denials.length = 0;
+  await db.execute(sql`truncate query_job, query_slot, cache_entry`);
+  workspaceId = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
+  otherWorkspaceId = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
+  await db.update(workspace).set({ timezone: ZONE }).where(eq(workspace.id, workspaceId));
+  const person = async (space: string, name: string, role: string) =>
+    addMember(db, space, (await insertUser(db, `${name}-${uuidv7()}@ejemplo.test`)).id, role);
+  ana = await person(workspaceId, "ana", OWNER_ROLE);
+  beto = await person(workspaceId, "beto", "editor");
+  carla = await person(otherWorkspaceId, "carla", OWNER_ROLE);
+  main = await sales(ana, workspaceId, "main");
+});
+
+// ── Pedidos ────────────────────────────────────────────────────────────────────────────
+
+const PATH = "/widgets/0/data/compare";
+const SUM = { name: "total", agg: "sum", field: "monto" } as const;
+const kpi = (against?: PageCompare["against"], path = PATH): ComparedShapeRequest => ({
+  shape: { shape: { measures: [SUM] }, slots: { value: ["total"] } },
+  ...(against === undefined ? {} : { compare: { spec: { against }, path } }),
+});
+const byDay = (against: PageCompare["against"]): ComparedShapeRequest => ({
+  shape: {
+    shape: { groupBy: ["dia"], measures: [SUM], sort: [{ field: "dia", direction: "asc" }] },
+    slots: { x: ["dia"], y: ["total"] },
+  },
+  compare: { spec: { against }, path: PATH },
+});
+
+const MARCH = { kind: "fixed", from: "2031-03-01", to: "2031-03-31" };
+const FEBRUARY = { kind: "fixed", from: "2031-02-01", to: "2031-02-28" };
+const monthBefore = { kind: "shift", amount: 1, unit: "month" } as const;
+
+function ask(
+  results: Record<string, ComparedShapeRequest>,
+  over: Partial<ComparedQueryRequest> = {},
+  who: Actor = ana,
+  space = workspaceId,
+) {
+  return runComparedQuery(makeDeps(), who, space, {
+    runner,
+    datasetId: main.datasetId,
+    params: { periodo: MARCH },
+    results: new Map(Object.entries(results)),
+    variables: {},
+    pageRules: new Set(["comercial"]),
+    ...over,
+  });
+}
+
+function summary(outcome: ComparedOutcome | undefined) {
+  if (outcome === undefined || !outcome.ok) {
+    return { error: outcome?.ok === false ? outcome.error.details : "sin resultado" };
+  }
+  const comparison = outcome.comparison;
+  return {
+    rows: outcome.result.rows,
+    ...(comparison === null
+      ? { comparison: null }
+      : comparison.ok
+        ? {
+            compared: comparison.comparison.values.map((row) => row[0]),
+          }
+        : {
+            failed: {
+              code: comparison.error.code,
+              problems: comparison.error.details.problems,
+            },
+          }),
+  };
+}
+
+const failedWith = (code: string, path: string, reason: string, params: object = {}) => ({
+  code,
+  problems: [{ path, reason, params }],
+});
+
+const runs = async () =>
+  (await db.select().from(queryRun).where(eq(queryRun.workspaceId, workspaceId))).length;
+
+const rule = (alignment: ComparisonAlignment, name = "comercial") =>
+  createComparisonRule({ db }, ana, { workspaceId, name, alignment });
+const calendarRule = (datasetId: string): ComparisonAlignment => ({
+  kind: "calendar",
+  datasetId,
+  dateColumn: "dia",
+  compareColumn: "contra",
+});
+const COMMERCIAL = { kind: "rule", name: "comercial" } as const;
+const TWO_DAYS = { periodo: { kind: "fixed", from: "2031-03-28", to: "2031-03-29" } };
+
+describe("contra otro período", () => {
+  it("pide el mismo dataset con el rango desplazado y compara total y serie", async () => {
+    const response = await ask({ total: kpi(monthBefore), dias: byDay(monthBefore) });
+    // Marzo: 100 + 50 + 7. Febrero entero: 80 + 20; el 31 de enero queda fuera.
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["157.00"]],
+      compared: ["100.00"],
+    });
+    expect(summary(response.results.get("dias"))).toEqual({
+      rows: [
+        ["2031-03-01", "100.00"],
+        ["2031-03-28", "50.00"],
+        ["2031-03-31", "7.00"],
+      ],
+      compared: ["80.00", "20.00", null],
+    });
+    const total = response.results.get("total");
+    expect(total?.ok && total.comparison?.ok && total.comparison.comparison.periods).toEqual({
+      current: { from: "2031-03-01", to: "2031-03-31" },
+      comparison: { from: "2031-02-01", to: "2031-02-28" },
+      inProgress: true,
+    });
+    // Dos formas con la misma comparación: una consulta por período.
+    expect(await runs()).toBe(2);
+  });
+
+  it("un dataset guardado en la versión 2 sigue abriendo: compara el total y niega la serie", async () => {
+    const old = await sales(ana, workspaceId, "main");
+    // Lo que dejó guardado la versión 2: el rango sin columna.
+    const rangeV2 = {
+      name: "periodo",
+      label: null,
+      required: true,
+      type: "date_range",
+      default: { kind: "relative", preset: "this_month", days: null, previous: false },
+      validation: { maxDays: null },
+    };
+    // Una versión guardada no se cambia: se escribe otra, como la dejó la app de antes, y se
+    // publica por la app.
+    const [row] = await db
+      .insert(datasetVersion)
+      .values({
+        workspaceId,
+        datasetId: old.datasetId,
+        number: 2,
+        queryText: salesQuery(SCHEMAS.main),
+        definition: {
+          schemaVersion: 2,
+          parameters: [rangeV2],
+          // Las columnas de entonces no decían moneda ni unidad.
+          columns: salesColumns().map(({ currency: _currency, unit: _unit, ...column }) => column),
+        },
+      })
+      .returning();
+    await publishVersion({ db }, ana, {
+      workspaceId,
+      datasetId: old.datasetId,
+      versionId: row?.id ?? "",
+    });
+    const response = await ask(
+      { total: kpi(monthBefore), dias: byDay(monthBefore) },
+      { datasetId: old.datasetId },
+    );
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["157.00"]],
+      compared: ["100.00"],
+    });
+    // La serie sale igual, sin comparación: no se puede probar que `dia` es lo que filtra.
+    expect(summary(response.results.get("dias"))).toEqual({
+      rows: [
+        ["2031-03-01", "100.00"],
+        ["2031-03-28", "50.00"],
+        ["2031-03-31", "7.00"],
+      ],
+      failed: failedWith("validation_failed", PATH, "date_dimension_unproven", { name: "dia" }),
+    });
+  });
+
+  it("«este mes» se resuelve una vez, con la zona del espacio, y viaja fijo", async () => {
+    // En UTC ya es abril; en la zona del espacio todavía es 31 de marzo.
+    const response = await ask({ total: kpi({ kind: "previous_period" }) }, { params: {} });
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["157.00"]],
+      compared: ["100.00"],
+    });
+  });
+
+  it("si la medianoche pasa en medio del pedido, las dos consultas siguen hablando del mismo mes", async () => {
+    // La primera lectura del reloj es todavía marzo en la zona del espacio; las demás, ya abril.
+    let reads = 0;
+    const deps = makeDeps();
+    const response = await runComparedQuery(
+      { ...deps, now: () => (reads++ === 0 ? NOW : new Date("2031-04-01T12:00:00Z")) },
+      ana,
+      workspaceId,
+      {
+        runner,
+        datasetId: main.datasetId,
+        params: {},
+        results: new Map([["total", kpi({ kind: "previous_period" })]]),
+        variables: {},
+        pageRules: new Set(),
+      },
+    );
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["157.00"]],
+      compared: ["100.00"],
+    });
+  });
+
+  it("la variable de comparación decide, y sin elegir no hay segunda consulta", async () => {
+    const toggle = { kind: "variable", name: "alternador" } as const;
+    const off = await ask({ total: kpi(toggle) }, { variables: { alternador: null } });
+    expect(summary(off.results.get("total"))).toEqual({ rows: [["157.00"]], comparison: null });
+    expect(await runs()).toBe(1);
+  });
+
+  it("contra otra medida del mismo resultado no hay segunda consulta", async () => {
+    const request: ComparedShapeRequest = {
+      shape: {
+        shape: {
+          measures: [SUM, { name: "metas", agg: "sum", field: "meta" }],
+        },
+        slots: { value: ["total"] },
+        compare: { against: { kind: "measure", field: "metas" } },
+      },
+      compare: { spec: { against: { kind: "measure", field: "metas" } }, path: PATH },
+    };
+    const response = await ask({ total: request });
+    // Metas de marzo: 90 + 100 + 0 = 190.
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["157.00", "190.00"]],
+      compared: ["190.00"],
+    });
+    expect(await runs()).toBe(1);
+  });
+
+  it("un rango que el dataset no admite es un error de la comparación, y lo actual llega igual", async () => {
+    const limited = await sales(ana, workspaceId, "main", {
+      ...PERIOD,
+      validation: { maxDays: 28 },
+    });
+    // Febrero (28 días) entra; contra enero entero (31) no.
+    const response = await ask(
+      { total: kpi(monthBefore) },
+      { datasetId: limited.datasetId, params: { periodo: FEBRUARY } },
+    );
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["100.00"]],
+      failed: failedWith("validation_failed", PATH, "comparison_range_rejected", {
+        problem: "range_too_long",
+        from: "2031-01-01",
+        to: "2031-01-31",
+      }),
+    });
+  });
+
+  it("sin un parámetro de rango no se adivina qué desplazar", async () => {
+    const connectionId = await connectionFor(ana, workspaceId, "Sin rango");
+    const flat = await dataset(
+      ana,
+      workspaceId,
+      connectionId,
+      `select dia, tienda, region, monto, meta from ${SCHEMAS.main}.ventas`,
+      [],
+      salesColumns(),
+    );
+    const response = await ask({ total: kpi(monthBefore) }, { datasetId: flat, params: {} });
+    expect(summary(response.results.get("total"))).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "range_param_missing"),
+    });
+    expect(await runs()).toBe(1);
+  });
+});
+
+describe("el rango tiene que llegar a la fuente", () => {
+  const ZONE_PARAM: DatasetParameter = {
+    name: "zona",
+    label: null,
+    required: false,
+    type: "text",
+    default: null,
+    validation: { minLength: null, maxLength: null },
+  };
+  /** Un dataset de ventas cuya consulta no aplica el rango que declara. */
+  const unapplied = async (where: string, parameters: DatasetParameter[]) => {
+    const connectionId = await connectionFor(ana, workspaceId, `Rango ${uuidv7().slice(-6)}`);
+    return dataset(
+      ana,
+      workspaceId,
+      connectionId,
+      `select dia, tienda, region, monto, meta from ${SCHEMAS.main}.ventas
+       where dia >= '2031-02-01' ${where}`,
+      parameters,
+      salesColumns(),
+    );
+  };
+  const NOT_APPLIED = failedWith("validation_failed", PATH, "range_param_not_applied", {
+    name: "periodo",
+  });
+
+  // Sin la guarda, las dos consultas eran la misma: 257 contra 257, «0 %, ok».
+  it("una consulta que no nombra el rango no se compara, y lo actual llega igual", async () => {
+    const id = await unapplied("-- and dia between {{periodo.from}} and {{periodo.to}}", [PERIOD]);
+    const response = await ask({ total: kpi(monthBefore) }, { datasetId: id });
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["257.00"]],
+      failed: NOT_APPLIED,
+    });
+  });
+
+  it("un bloque que queda fuera por otro parámetro vacío tampoco aplica el rango", async () => {
+    const id = await unapplied(
+      "[[ and dia between {{periodo.from}} and {{periodo.to}} and region = {{zona}} ]]",
+      [PERIOD, ZONE_PARAM],
+    );
+    const response = await ask({ total: kpi(monthBefore) }, { datasetId: id });
+    expect(summary(response.results.get("total"))).toMatchObject({ failed: NOT_APPLIED });
+    // Con el otro parámetro elegido el bloque entra, y el rango con él: norte, marzo contra febrero.
+    const chosen = await ask(
+      { total: kpi(monthBefore) },
+      { datasetId: id, params: { periodo: MARCH, zona: "norte" } },
+    );
+    expect(summary(chosen.results.get("total"))).toEqual({
+      rows: [["107.00"]],
+      compared: ["80.00"],
+    });
+  });
+
+  it("con la caché caliente tampoco: lo guardado de esa consulta no aplicó el rango", async () => {
+    const id = await unapplied("-- {{periodo.from}}", [PERIOD]);
+    // La consulta del otro período ya quedó en la caché, pedida sin la guarda.
+    const february = () =>
+      runQuery(makeDeps(), ana, workspaceId, {
+        target: { kind: "dataset", datasetId: id, source: "published" },
+        params: { periodo: FEBRUARY },
+        origin: "page",
+      });
+    await february();
+    expect((await february()).origin).toBe("cache");
+    const response = await ask({ total: kpi(monthBefore) }, { datasetId: id });
+    expect(summary(response.results.get("total"))).toMatchObject({ failed: NOT_APPLIED });
+  });
+
+  it("la guarda es solo del servidor: la ruta de consultas no la toma de una petición", () => {
+    const body = { datasetId: main.datasetId, source: "published", params: {} };
+    expect(runBodySchema.safeParse(body).success).toBe(true);
+    expect(runBodySchema.safeParse({ ...body, requireParameters: [] }).success).toBe(false);
+  });
+});
+
+describe("con reglas guardadas y calendario propio", () => {
+  it("una regla de desplazamiento guardada", async () => {
+    await rule(monthBefore);
+    const response = await ask({ total: kpi(COMMERCIAL) });
+    expect(summary(response.results.get("total"))).toMatchObject({
+      compared: ["100.00"],
+    });
+  });
+
+  it("sin la regla, un error con su ruta: nunca otra comparación", async () => {
+    const response = await ask({ total: kpi(COMMERCIAL), otra: kpi(monthBefore) });
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["157.00"]],
+      failed: failedWith("validation_failed", `${PATH}/against`, "rule_not_found", {
+        name: "comercial",
+      }),
+    });
+    expect(summary(response.results.get("otra"))).toMatchObject({
+      compared: ["100.00"],
+    });
+  });
+
+  it("el calendario puede estar en otra conexión del espacio, y de ella solo sale el calendario", async () => {
+    const other = await connectionFor(ana, workspaceId, "Calendarios");
+    await rule(calendarRule(await calendarDataset(ana, workspaceId, other)));
+    const response = await ask({ dias: byDay(COMMERCIAL) }, { params: TWO_DAYS });
+    // El 28 de marzo se compara con el 22 de abril de 2030 (40). El 29 no tiene ventas. El 23,
+    // que cae entre las dos parejas y vale 999, no entra.
+    expect(summary(response.results.get("dias"))).toEqual({
+      rows: [["2031-03-28", "50.00"]],
+      compared: ["40.00"],
+    });
+  });
+
+  it("un total con parejas salteadas es un error, no una suma con días de más", async () => {
+    await rule(calendarRule(await calendarDataset(ana, workspaceId, main.connectionId)));
+    const response = await ask({ total: kpi(COMMERCIAL) }, { params: TWO_DAYS });
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["50.00"]],
+      failed: failedWith("validation_failed", PATH, "calendar_not_contiguous"),
+    });
+  });
+
+  it("un calendario al que le faltan fechas dice cuáles, con su ruta", async () => {
+    await rule(calendarRule(await calendarDataset(ana, workspaceId, main.connectionId)));
+    const response = await ask(
+      { dias: byDay(COMMERCIAL) },
+      {
+        params: { periodo: { kind: "fixed", from: "2031-03-29", to: "2031-03-30" } },
+      },
+    );
+    expect(summary(response.results.get("dias"))).toMatchObject({
+      failed: failedWith(
+        "validation_failed",
+        `${PATH}/against/calendar/dates/2031-03-30`,
+        "missing_date",
+        { date: "2031-03-30" },
+      ),
+    });
+  });
+
+  it("un calendario borrado deja la regla con un error con ruta, no una comparación vacía", async () => {
+    const calendarId = await calendarDataset(ana, workspaceId, main.connectionId);
+    await rule(calendarRule(calendarId));
+    await deleteDataset({ db }, ana, { workspaceId, datasetId: calendarId });
+    const response = await ask({ dias: byDay(COMMERCIAL) }, { params: TWO_DAYS });
+    expect(summary(response.results.get("dias"))).toEqual({
+      rows: [["2031-03-28", "50.00"]],
+      failed: failedWith("validation_failed", `${PATH}/against/calendar`, "calendar_not_found"),
+    });
+  });
+
+  /** beto ve todas las ventas; del calendario, lo que se le conceda. */
+  async function restrictCalendar(calendarId: string, values: readonly string[]) {
+    const region = await createUserAttribute({ db }, ana, {
+      workspaceId,
+      key: "region",
+      type: "text",
+    });
+    for (const [actor, grant] of [
+      [ana, { all: true }],
+      [beto, { all: false, values: [...values] }],
+    ] as const) {
+      await setAttributeGrant({ db }, ana, {
+        workspaceId,
+        attributeId: region.id,
+        subject: { userId: actor.userId },
+        grant,
+      });
+    }
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId: calendarId,
+      rows: [{ column: "region", attributeId: region.id }],
+      columns: [],
+    });
+  }
+
+  for (const [what, values] of [
+    ["no ve nada del calendario", []],
+    ["ve solo una parte", ["norte"]],
+  ] as const) {
+    it(`quien ${what} recibe sin permiso, aunque otra persona ya lo dejara en la caché`, async () => {
+      const calendarId = await calendarDataset(ana, workspaceId, main.connectionId);
+      await rule(calendarRule(calendarId));
+      await restrictCalendar(calendarId, values);
+      const full = await ask({ dias: byDay(COMMERCIAL) }, { params: TWO_DAYS });
+      expect(summary(full.results.get("dias"))).toMatchObject({
+        compared: ["40.00"],
+      });
+      const limited = await ask({ dias: byDay(COMMERCIAL) }, { params: TWO_DAYS }, beto);
+      expect(summary(limited.results.get("dias"))).toEqual({
+        rows: [["2031-03-28", "50.00"]],
+        failed: failedWith("forbidden", `${PATH}/against/calendar`, "calendar_forbidden"),
+      });
+    });
+  }
+
+  it("lo negado queda en el registro de seguridad, una línea por motivo y por pedido", async () => {
+    const calendarId = await calendarDataset(ana, workspaceId, main.connectionId);
+    await rule(calendarRule(calendarId));
+    await restrictCalendar(calendarId, []);
+    await ask({ dias: byDay(COMMERCIAL) }, { params: TWO_DAYS });
+    // Quien puede verlo no deja ninguna línea.
+    expect(denials).toEqual([]);
+    await ask({ dias: byDay(COMMERCIAL), otra: byDay(COMMERCIAL) }, { params: TWO_DAYS }, beto);
+    expect(denials).toEqual([{ reason: "calendar_forbidden", userId: beto.userId, workspaceId }]);
+  });
+
+  it("un calendario con una columna oculta para quien pide es sin permiso", async () => {
+    const calendarId = await calendarDataset(ana, workspaceId, main.connectionId);
+    await rule(calendarRule(calendarId));
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId: calendarId,
+      rows: [],
+      columns: [{ column: "contra", class: "hidden" }],
+    });
+    const limited = await ask({ dias: byDay(COMMERCIAL) }, { params: TWO_DAYS }, beto);
+    expect(summary(limited.results.get("dias"))).toMatchObject({
+      failed: failedWith("forbidden", `${PATH}/against/calendar`, "calendar_forbidden"),
+    });
+  });
+});
+
+const codeOf = async (promise: Promise<unknown>): Promise<string> => {
+  try {
+    await promise;
+  } catch (error) {
+    if (isAppError(error)) return error.code;
+    throw error;
+  }
+  return "no error";
+};
+
+describe("la comparación no lee datos de otro espacio ni de otra conexión", () => {
+  it("la misma consulta en otra conexión y en otro espacio no se mezcla, con la caché llena", async () => {
+    const second = await sales(ana, workspaceId, "second");
+    const foreign = await sales(carla, otherWorkspaceId, "foreign");
+    const total = { total: kpi(monthBefore) };
+    // Las tres quedan en la caché, con los mismos parámetros.
+    const theirs = await ask(total, { datasetId: foreign.datasetId }, carla, otherWorkspaceId);
+    expect(summary(theirs.results.get("total"))).toMatchObject({ rows: [["157000000.00"]] });
+    const other = await ask(total, { datasetId: second.datasetId });
+    expect(summary(other.results.get("total"))).toEqual({
+      rows: [["157000.00"]],
+      compared: ["100000.00"],
+    });
+    const own = await ask(total);
+    expect(summary(own.results.get("total"))).toEqual({
+      rows: [["157.00"]],
+      compared: ["100.00"],
+    });
+  });
+
+  it("un dataset de otro espacio no existe, tampoco para comparar", async () => {
+    const foreign = await sales(carla, otherWorkspaceId, "foreign");
+    await ask(
+      { total: kpi(monthBefore) },
+      { datasetId: foreign.datasetId },
+      carla,
+      otherWorkspaceId,
+    );
+    const request = { total: kpi(monthBefore) };
+    expect(await codeOf(ask(request, { datasetId: foreign.datasetId }))).toBe("not_found");
+    expect(
+      await codeOf(ask(request, { datasetId: foreign.datasetId }, ana, otherWorkspaceId)),
+    ).toBe("forbidden");
+  });
+
+  it("una regla de otro espacio con el mismo nombre no se usa", async () => {
+    await createComparisonRule({ db }, carla, {
+      workspaceId: otherWorkspaceId,
+      name: "comercial",
+      alignment: monthBefore,
+    });
+    const response = await ask({ total: kpi(COMMERCIAL) });
+    expect(summary(response.results.get("total"))).toMatchObject({
+      failed: failedWith("validation_failed", `${PATH}/against`, "rule_not_found", {
+        name: "comercial",
+      }),
+    });
+  });
+
+  it("una regla que apunta a un calendario de otro espacio no lo lee, aunque esté en la caché", async () => {
+    const theirConnection = await connectionFor(carla, otherWorkspaceId, "Ajena");
+    const theirs = await calendarDataset(carla, otherWorkspaceId, theirConnection, "foreign");
+    // El servicio no deja guardarla así: se escribe a mano, como si algo la hubiera dejado.
+    await db.insert(comparisonRule).values({
+      workspaceId,
+      name: "comercial",
+      schemaVersion: 1,
+      document: { schemaVersion: 1, alignment: calendarRule(theirs) },
+    });
+    const response = await ask({ dias: byDay(COMMERCIAL) }, { params: TWO_DAYS });
+    expect(summary(response.results.get("dias"))).toEqual({
+      rows: [["2031-03-28", "50.00"]],
+      failed: failedWith("validation_failed", `${PATH}/against/calendar`, "calendar_not_found"),
+    });
+    const read = await db.select().from(queryRun).where(eq(queryRun.datasetId, theirs));
+    expect(read).toEqual([]);
+  });
+
+  it("si el dataset cambia de conexión entre las dos consultas, no se compara", async () => {
+    const other = await connectionFor(ana, workspaceId, "Destino");
+    duringNextQuery = async () => {
+      await db.execute(
+        sql`update dataset set connection_id = ${other} where id = ${main.datasetId}`,
+      );
+    };
+    const response = await ask({ total: kpi(monthBefore) });
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["157.00"]],
+      failed: failedWith("validation_failed", PATH, "dataset_changed"),
+    });
+  });
+
+  it("si se publica otra versión entre las dos consultas, no se compara", async () => {
+    let published = 0;
+    duringNextQuery = async () => {
+      const target = { workspaceId, datasetId: main.datasetId };
+      const draft = await openDraft({ db }, ana, target);
+      // La versión nueva duplica cada monto: compararla con la anterior daría una caída inventada.
+      await saveDraft({ db }, ana, {
+        ...target,
+        query: salesQuery(SCHEMAS.main).replace("monto,", "monto * 2 as monto,"),
+        definition: { ...emptyDatasetDefinition(), parameters: [PERIOD], columns: salesColumns() },
+        expectedRevision: draft.revision,
+      });
+      published = (await saveVersion({ db }, ana, { ...target, publish: true })).version.number;
+    };
+    const response = await ask({ total: kpi(monthBefore) });
+    expect(published).toBe(2);
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["157.00"]],
+      failed: failedWith("validation_failed", PATH, "dataset_changed"),
+    });
+  });
+
+  it("si el acceso de quien pide cambia entre las dos consultas, no se compara", async () => {
+    duringNextQuery = async () => {
+      await setDatasetAccess({ db }, ana, {
+        workspaceId,
+        datasetId: main.datasetId,
+        rows: [],
+        columns: [{ column: "meta", class: "hidden" }],
+      });
+    };
+    const response = await ask({ total: kpi(monthBefore) }, {}, beto);
+    expect(summary(response.results.get("total"))).toEqual({
+      rows: [["157.00"]],
+      failed: failedWith("validation_failed", PATH, "access_changed"),
+    });
+  });
+
+  it("cada consulta lleva la decisión de acceso de quien pide", async () => {
+    const region = await createUserAttribute({ db }, ana, {
+      workspaceId,
+      key: "region",
+      type: "text",
+    });
+    await setAttributeGrant({ db }, ana, {
+      workspaceId,
+      attributeId: region.id,
+      subject: { userId: beto.userId },
+      grant: { all: false, values: ["norte"] },
+    });
+    await setAttributeGrant({ db }, ana, {
+      workspaceId,
+      attributeId: region.id,
+      subject: { userId: ana.userId },
+      grant: { all: true },
+    });
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId: main.datasetId,
+      rows: [{ column: "region", attributeId: region.id }],
+      columns: [],
+    });
+    await ask({ total: kpi(monthBefore) });
+    const limited = await ask({ total: kpi(monthBefore) }, {}, beto);
+    // Solo el norte: marzo 100 + 7; febrero 80.
+    expect(summary(limited.results.get("total"))).toMatchObject({
+      rows: [["107.00"]],
+      compared: ["80.00"],
+    });
+  });
+
+  const hideAmount = (kind: "hidden" | "sensitive") =>
+    setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId: main.datasetId,
+      rows: [],
+      columns: [{ column: "monto", class: kind }],
+    });
+
+  it("una columna sensible para quien pide no llega ni en lo actual ni en la comparación", async () => {
+    await hideAmount("sensitive");
+    // Quien sí la ve deja las dos consultas en la caché.
+    const full = await ask({ total: kpi(monthBefore) });
+    expect(summary(full.results.get("total"))).toMatchObject({
+      rows: [["157.00"]],
+      compared: ["100.00"],
+    });
+    const limited = await ask({ total: kpi(monthBefore) }, {}, beto);
+    expect(summary(limited.results.get("total"))).toEqual({
+      rows: [[null]],
+      compared: [null],
+    });
+  });
+
+  it("una columna oculta del dataset no existe para la forma que la mide", async () => {
+    await hideAmount("hidden");
+    const response = await ask({ total: kpi(monthBefore) }, {}, beto);
+    expect(summary(response.results.get("total"))).toEqual({
+      error: { reason: "shape_not_applicable", problem: "unknown_field", field: "monto" },
+    });
+  });
+});
+
+describe("una serie de instantes, contra Postgres de verdad", () => {
+  /** Un dato por hora en una columna con zona, y un dataset que corta los días como diga `day`. */
+  async function hourly(day: string): Promise<string> {
+    const schema = SCHEMAS.main;
+    await db.$client.query(
+      `create table if not exists ${schema}.eventos as
+         select momento, 1::bigint as monto
+         from generate_series(timestamptz '2031-03-19 00:00Z', timestamptz '2031-03-30 00:00Z',
+                              interval '1 hour') as momento`,
+    );
+    return dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select momento, monto from ${schema}.eventos
+       where ${day} between {{periodo.from}} and {{periodo.to}} order by momento`,
+      [{ ...PERIOD, column: "momento" }],
+      [plainColumn("momento", "datetime"), plainColumn("monto", "integer")],
+    );
+  }
+  const askHours = async (day: string) => {
+    const datasetId = await hourly(day);
+    const response = await ask(
+      {
+        horas: {
+          shape: {
+            shape: { groupBy: ["momento"], measures: [SUM] },
+            slots: { x: ["momento"], y: ["total"] },
+          },
+          compare: {
+            spec: { against: { kind: "shift", amount: 1, unit: "week" } },
+            path: PATH,
+          },
+        },
+      },
+      { datasetId, params: { periodo: { kind: "fixed", from: "2031-03-28", to: "2031-03-28" } } },
+    );
+    const outcome = response.results.get("horas");
+    if (!outcome?.ok || outcome.comparison === null) throw new Error("sin comparación");
+    return { rows: outcome.result.rows, comparison: outcome.comparison };
+  };
+
+  it("filtrada sin zona, la sesión corta en UTC: no se compara, y lo actual llega igual", async () => {
+    const { rows, comparison } = await askHours("momento::date");
+    expect(rows).toHaveLength(24);
+    // La primera hora del día UTC es la víspera en la zona del espacio.
+    expect(rows[0]?.[0]).toBe("2031-03-28T00:00:00Z");
+    expect(comparison.ok ? "comparó" : comparison.error.details.problems).toEqual([
+      {
+        path: PATH,
+        reason: "date_dimension_other_zone",
+        params: { name: "momento", from: "2031-03-28", to: "2031-03-28" },
+      },
+    ]);
+  });
+
+  it("cortada en la zona del espacio, cada hora tiene su pareja", async () => {
+    const { rows, comparison } = await askHours(`(momento at time zone '${ZONE}')::date`);
+    expect(rows).toHaveLength(24);
+    expect(
+      comparison.ok ? comparison.comparison.values.filter((row) => row[0] !== null).length : 0,
+    ).toBe(24);
+  });
+});
+
+describe("una página compara con los permisos de quien la mira (ADR 0264)", () => {
+  const box3 = { x: 0, y: 0, w: 3, h: 2 };
+  const total = {
+    id: "total",
+    type: "kpi-card",
+    typeVersion: 1,
+    layout: { phone: box3, tablet: box3, desktop: box3 },
+    options: {},
+    data: {
+      dataset: "ventas",
+      params: {},
+      shape: { measures: [SUM] },
+      slots: { value: ["total"] },
+      compare: { against: monthBefore },
+    },
+  };
+
+  /** Lo que recibe el widget, ya por la ruta de datos de la página. */
+  async function received(who: Actor, widget: object, maxRows?: number) {
+    const deps = { db, widgets: mockRegistry(), reviewer: runner };
+    const made = await createPage(deps, ana, {
+      workspaceId,
+      name: `Tablero ${uuidv7().slice(-6)}`,
+      slug: `tablero-${uuidv7().slice(-12)}`,
+      document: {
+        schemaVersion: 1,
+        title: "Ventas del mes",
+        datasets: { ventas: { id: main.datasetId } },
+        variables: {},
+        widgets: [widget],
+      },
+    });
+    const target = { workspaceId, pageId: made.page.id };
+    await publishPageVersion(deps, ana, { ...target, versionId: made.version.id });
+    const open = await openPageData(deps, who, target, {
+      versionId: made.version.id,
+      widgets: ["total"],
+    });
+    const reader = makeDeps();
+    const limits = maxRows === undefined ? reader.limits : { ...reader.limits, maxRows };
+    const provide = pageDataProvider({ ...reader, limits }, who, workspaceId, {
+      parallel: 4,
+      registerDenied: () => undefined,
+      runner,
+    });
+    for await (const part of provide(open)) {
+      return part.status === "ok" ? part.data.main : part.status;
+    }
+    return "nada";
+  }
+
+  async function read(who: Actor, maxRows?: number) {
+    const got = await received(who, total, maxRows);
+    if (typeof got === "string") return got;
+    const { rows, comparison } = got;
+    return comparison === undefined || "failed" in comparison
+      ? { rows, comparison }
+      : { rows, compared: comparison.values.map((row) => row[0]), periods: comparison.periods };
+  }
+
+  it.each([
+    ["el año anterior", { kind: "previous_year" }, false, "previous_year", ""],
+    ["el período anterior", { kind: "previous_period" }, false, "previous_period", ""],
+    ["un año justo atrás", { kind: "shift", amount: 1, unit: "year" }, false, "previous_year", ""],
+    ["un mes atrás, con fechas", monthBefore, true, "shift", ""],
+    ["un mes atrás, sin fechas", monthBefore, false, "other", ""],
+    ["otra medida sin rótulo", { kind: "measure", field: "tope" }, false, "measure", "tope"],
+  ] as const)(
+    "la línea comparada se nombra por lo que es: %s",
+    async (_, against, showPeriods, kind, name) => {
+      const data = {
+        ...total.data,
+        shape: { measures: [SUM, { name: "tope", agg: "max", field: "monto" }] },
+        compare: { against },
+      };
+      const found = await received(ana, { ...total, data });
+      if (typeof found === "string") throw new Error(found);
+      const { comparison } = found;
+      if (comparison === undefined || "failed" in comparison) throw new Error("sin comparación");
+      expect(comparedName(comparison, found, showPeriods)).toEqual({ kind, name });
+    },
+  );
+
+  it("con más filas que el tope, la cifra se calcula igual y solo la comparación falla", async () => {
+    // El total se pide a la fuente, como sin comparar: comparar no puede quitar el dato.
+    expect(await read(ana, 2)).toEqual({ rows: [["157.00"]], comparison: { failed: true } });
+  });
+
+  it("quien solo ve recibe el total y el del otro período, cada uno con sus filas", async () => {
+    const viewer = await addMember(
+      db,
+      workspaceId,
+      (await insertUser(db, `vera-${uuidv7()}@ejemplo.test`)).id,
+      "viewer",
+    );
+    // Marzo: 157. Febrero: 100. El norte: 107 y 80.
+    // Las fechas viajan al widget, con que el mes todavía no termina: la pantalla lo dice.
+    const periods = {
+      current: { from: "2031-03-01", to: "2031-03-31" },
+      comparison: { from: "2031-02-01", to: "2031-02-28" },
+      inProgress: true,
+    };
+    expect(await read(viewer)).toEqual({ rows: [["157.00"]], compared: ["100.00"], periods });
+
+    const region = await createUserAttribute({ db }, ana, {
+      workspaceId,
+      key: "region",
+      type: "text",
+    });
+    for (const [person, grant] of [
+      [ana, { all: true as const }],
+      [viewer, { all: false as const, values: ["norte"] }],
+    ] as const) {
+      await setAttributeGrant({ db }, ana, {
+        workspaceId,
+        attributeId: region.id,
+        subject: { userId: person.userId },
+        grant,
+      });
+    }
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId: main.datasetId,
+      rows: [{ column: "region", attributeId: region.id }],
+      columns: [],
+    });
+    // La consulta sin parámetros de la página usa el período por defecto: este mes (marzo).
+    expect(await read(viewer)).toEqual({ rows: [["107.00"]], compared: ["80.00"], periods });
+
+    // Y la columna que no puede ver no llega ni en lo actual ni en la comparación.
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId: main.datasetId,
+      rows: [],
+      columns: [{ column: "monto", class: "hidden" }],
+    });
+    const hidden = await read(viewer);
+    expect(JSON.stringify(hidden)).not.toMatch(/157|100|107|80/);
+  });
+});

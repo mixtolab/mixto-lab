@@ -1,0 +1,53 @@
+{
+  "name": "@mixto/widgets-kit",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Las piezas que comparten los widgets: las listas de las opciones, los números, la cifra, la variación, el nombre de una parte, el minigráfico, el gráfico y su leyenda, la barra y el menú de casillas, lo común de los controles y lo que comparten los widgets de series (ADR 0184, 0191, 0192, 0194 y 0195)",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./bar": "./src/bar.tsx",
+    "./chart": "./src/chart.tsx",
+    "./chart-shape": "./src/chart-shape.ts",
+    "./chart-theme": "./src/chart-theme.ts",
+    "./chart-tokens": "./src/chart-tokens.tsx",
+    "./check-menu": "./src/check-menu.tsx",
+    "./choice-group": "./src/choice-group.tsx",
+    "./choices": "./src/choices.ts",
+    "./comparison-note": "./src/comparison-note.tsx",
+    "./comparison-schema": "./src/comparison-schema.ts",
+    "./control": "./src/control.ts",
+    "./control-text": "./src/control-text.ts",
+    "./delta": "./src/delta.tsx",
+    "./figure": "./src/figure.tsx",
+    "./legend": "./src/legend.tsx",
+    "./name": "./src/name.ts",
+    "./numbers": "./src/numbers.ts",
+    "./parts": "./src/parts.ts",
+    "./option-labels": "./src/option-labels.ts",
+    "./series": "./src/series.ts",
+    "./series-schema": "./src/series-schema.ts",
+    "./spark": "./src/spark.ts",
+    "./sparkline": "./src/sparkline.tsx"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/charts": "workspace:*",
+    "@mixto/core": "workspace:*",
+    "@mixto/ui": "workspace:*",
+    "@mixto/widgets": "workspace:*",
+    "@radix-ui/react-dropdown-menu": "2.2.1",
+    "react": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "react-dom": "19.3.1",
+    "typescript": "7.0.2"
+  }
+}

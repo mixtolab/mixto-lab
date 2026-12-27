@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "parameters": [],
+  "columns": [
+    {
+      "name": "region",
+      "type": "text",
+      "label": "Región",
+      "format": null,
+      "decimals": null,
+      "role": "dimension"
+    },
+    {
+      "name": "ventas",
+      "type": "decimal",
+      "label": "Ventas del período",
+      "format": "currency",
+      "decimals": 2,
+      "role": "measure"
+    },
+    {
+      "name": "avance",
+      "type": "float",
+      "label": null,
+      "format": "percent",
+      "decimals": 1,
+      "role": "measure"
+    },
+    {
+      "name": "fecha",
+      "type": "date",
+      "label": null,
+      "format": "date",
+      "decimals": null,
+      "role": "dimension"
+    }
+  ]
+}

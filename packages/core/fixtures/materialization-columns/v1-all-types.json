@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "columns": [
+    { "name": "nombre", "type": "text", "sourceType": "text" },
+    { "name": "unidades", "type": "integer", "sourceType": "bigint" },
+    { "name": "precio", "type": "decimal", "sourceType": "numeric" },
+    { "name": "peso", "type": "float", "sourceType": "double precision" },
+    { "name": "activo", "type": "boolean", "sourceType": "boolean" },
+    { "name": "dia", "type": "date", "sourceType": "date" },
+    { "name": "registrado", "type": "datetime", "sourceType": "timestamp with time zone" },
+    { "name": "hora local", "type": "datetime", "sourceType": "timestamp without time zone" },
+    { "name": "apertura", "type": "time", "sourceType": "time without time zone" },
+    { "name": "detalle", "type": "json", "sourceType": "jsonb" },
+    { "name": "firma", "type": "binary", "sourceType": "bytea" }
+  ]
+}

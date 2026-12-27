@@ -1,0 +1,301 @@
+diff --git a/lib/core/GestureMgr.js b/lib/core/GestureMgr.js
+index 562ddf4..0d13cb9 100644
+--- a/lib/core/GestureMgr.js
++++ b/lib/core/GestureMgr.js
+@@ -32,7 +32,7 @@ var GestureMgr = (function () {
+     };
+     GestureMgr.prototype._recognize = function (event) {
+         for (var eventName in recognizers) {
+-            if (recognizers.hasOwnProperty(eventName)) {
++            if (Object.prototype.hasOwnProperty.call(recognizers, eventName)) {
+                 var gestureInfo = recognizers[eventName](this._track, event);
+                 if (gestureInfo) {
+                     return gestureInfo;
+diff --git a/lib/core/LRU.js b/lib/core/LRU.js
+index b4e9789..dd8f60f 100644
+--- a/lib/core/LRU.js
++++ b/lib/core/LRU.js
+@@ -58,20 +58,20 @@ var LRU = (function () {
+     function LRU(maxSize) {
+         this._list = new LinkedList();
+         this._maxSize = 10;
+-        this._map = {};
++        this._map = new Map();
+         this._maxSize = maxSize;
+     }
+     LRU.prototype.put = function (key, value) {
+         var list = this._list;
+         var map = this._map;
+         var removed = null;
+-        if (map[key] == null) {
++        if (map.get(key) == null) {
+             var len = list.len();
+             var entry = this._lastRemovedEntry;
+             if (len >= this._maxSize && len > 0) {
+                 var leastUsedEntry = list.head;
+                 list.remove(leastUsedEntry);
+-                delete map[leastUsedEntry.key];
++                map.delete(leastUsedEntry.key);
+                 removed = leastUsedEntry.value;
+                 this._lastRemovedEntry = leastUsedEntry;
+             }
+@@ -83,12 +83,12 @@ var LRU = (function () {
+             }
+             entry.key = key;
+             list.insertEntry(entry);
+-            map[key] = entry;
++            map.set(key, entry);
+         }
+         return removed;
+     };
+     LRU.prototype.get = function (key) {
+-        var entry = this._map[key];
++        var entry = this._map.get(key);
+         var list = this._list;
+         if (entry != null) {
+             if (entry !== list.tail) {
+@@ -100,7 +100,7 @@ var LRU = (function () {
+     };
+     LRU.prototype.clear = function () {
+         this._list.clear();
+-        this._map = {};
++        this._map = new Map();
+     };
+     LRU.prototype.len = function () {
+         return this._list.len();
+diff --git a/lib/core/fourPointsTransform.js b/lib/core/fourPointsTransform.js
+index 95765d1..e250d96 100644
+--- a/lib/core/fourPointsTransform.js
++++ b/lib/core/fourPointsTransform.js
+@@ -2,7 +2,7 @@ var LN2 = Math.log(2);
+ function determinant(rows, rank, rowStart, rowMask, colMask, detCache) {
+     var cacheKey = rowMask + '-' + colMask;
+     var fullRank = rows.length;
+-    if (detCache.hasOwnProperty(cacheKey)) {
++    if (Object.prototype.hasOwnProperty.call(detCache, cacheKey)) {
+         return detCache[cacheKey];
+     }
+     if (rank === 1) {
+diff --git a/lib/core/platform.js b/lib/core/platform.js
+index efaff1c..22bf13e 100644
+--- a/lib/core/platform.js
++++ b/lib/core/platform.js
+@@ -68,7 +68,7 @@ export var platformApi = {
+ };
+ export function setPlatformAPI(newPlatformApis) {
+     for (var key in platformApi) {
+-        if (platformApi.hasOwnProperty(key) && newPlatformApis[key]) {
++        if (Object.prototype.hasOwnProperty.call(platformApi, key) && newPlatformApis[key]) {
+             platformApi[key] = newPlatformApis[key];
+         }
+     }
+diff --git a/lib/core/util.js b/lib/core/util.js
+index d1f344c..200c70f 100644
+--- a/lib/core/util.js
++++ b/lib/core/util.js
+@@ -83,8 +83,8 @@ export function clone(source) {
+     else if (!BUILTIN_OBJECT[typeStr] && !isPrimitive(source) && !isDom(source)) {
+         result = {};
+         for (var key in source) {
+-            if (source.hasOwnProperty(key) && key !== protoKey) {
+-                result[key] = clone(source[key]);
++            if (hasOwn(source, key)) {
++                setOwn(result, key, clone(source[key]));
+             }
+         }
+     }
+@@ -95,8 +95,9 @@ export function merge(target, source, overwrite) {
+         return overwrite ? clone(source) : target;
+     }
+     for (var key in source) {
+-        if (source.hasOwnProperty(key) && key !== protoKey) {
+-            var targetProp = target[key];
++        if (hasOwn(source, key)) {
++            // Only an own value is merged into: an inherited one (`constructor`) is Object.prototype's.
++            var targetProp = hasOwn(target, key) ? target[key] : undefined;
+             var sourceProp = source[key];
+             if (isObject(sourceProp)
+                 && isObject(targetProp)
+@@ -110,8 +111,8 @@ export function merge(target, source, overwrite) {
+                 && !isPrimitive(targetProp)) {
+                 merge(targetProp, sourceProp, overwrite);
+             }
+-            else if (overwrite || !(key in target)) {
+-                target[key] = clone(source[key]);
++            else if (overwrite || !hasOwn(target, key)) {
++                setOwn(target, key, clone(source[key]));
+             }
+         }
+     }
+@@ -125,18 +126,31 @@ export function mergeAll(targetAndSources, overwrite) {
+     return result;
+ }
+ export function extend(target, source) {
+-    if (Object.assign) {
++    // `Object.assign` would set an own `__proto__` key as the prototype: then it goes key by key.
++    if (Object.assign && !(source != null && hasOwn(source, protoKey))) {
+         Object.assign(target, source);
+     }
+     else {
+         for (var key in source) {
+-            if (source.hasOwnProperty(key) && key !== protoKey) {
+-                target[key] = source[key];
++            if (hasOwn(source, key)) {
++                setOwn(target, key, source[key]);
+             }
+         }
+     }
+     return target;
+ }
++/**
++ * Writes an own property. A key is often free text (a series or a data name): `__proto__` is
++ * defined as a plain own key instead of replacing the prototype.
++ */
++function setOwn(target, key, value) {
++    if (key === protoKey) {
++        Object.defineProperty(target, key, { value: value, writable: true, enumerable: true, configurable: true });
++    }
++    else {
++        target[key] = value;
++    }
++}
+ export function assignProps(tar, src, props) {
+     tar = (tar || {});
+     for (var idx = 0; idx < props.length; idx++) {
+@@ -175,7 +189,7 @@ export function inherits(clazz, baseClazz) {
+     F.prototype = baseClazz.prototype;
+     clazz.prototype = new F();
+     for (var prop in clazzPrototype) {
+-        if (clazzPrototype.hasOwnProperty(prop)) {
++        if (Object.prototype.hasOwnProperty.call(clazzPrototype, prop)) {
+             clazz.prototype[prop] = clazzPrototype[prop];
+         }
+     }
+@@ -223,7 +237,7 @@ export function each(arr, cb, context) {
+     }
+     else {
+         for (var key in arr) {
+-            if (arr.hasOwnProperty(key)) {
++            if (Object.prototype.hasOwnProperty.call(arr, key)) {
+                 cb.call(context, arr[key], key, arr);
+             }
+         }
+@@ -295,7 +309,7 @@ export function keys(obj) {
+     }
+     var keyList = [];
+     for (var key in obj) {
+-        if (obj.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(obj, key)) {
+             keyList.push(key);
+         }
+     }
+@@ -446,7 +460,7 @@ var MapPolyfill = (function () {
+         return existed;
+     };
+     MapPolyfill.prototype.has = function (key) {
+-        return this.data.hasOwnProperty(key);
++        return Object.prototype.hasOwnProperty.call(this.data, key);
+     };
+     MapPolyfill.prototype.get = function (key) {
+         return this.data[key];
+@@ -461,7 +475,7 @@ var MapPolyfill = (function () {
+     MapPolyfill.prototype.forEach = function (callback) {
+         var data = this.data;
+         for (var key in data) {
+-            if (data.hasOwnProperty(key)) {
++            if (Object.prototype.hasOwnProperty.call(data, key)) {
+                 callback(data[key], key);
+             }
+         }
+@@ -548,7 +562,7 @@ export function disableUserSelect(dom) {
+     domStyle['-webkit-touch-callout'] = 'none';
+ }
+ export function hasOwn(own, prop) {
+-    return own.hasOwnProperty(prop);
++    return Object.prototype.hasOwnProperty.call(own, prop);
+ }
+ export function noop() { }
+ export var RADIAN_TO_DEGREE = 180 / Math.PI;
+diff --git a/lib/debug/showDebugDirtyRect.js b/lib/debug/showDebugDirtyRect.js
+index 0b79375..b101e29 100644
+--- a/lib/debug/showDebugDirtyRect.js
++++ b/lib/debug/showDebugDirtyRect.js
+@@ -10,7 +10,7 @@ var DebugRect = (function () {
+         });
+         dom.style.cssText = "\nposition: absolute;\nopacity: 0;\ntransition: opacity 0.5s linear;\npointer-events: none;\n";
+         for (var key in style) {
+-            if (style.hasOwnProperty(key)) {
++            if (Object.prototype.hasOwnProperty.call(style, key)) {
+                 dom.style[key] = style[key];
+             }
+         }
+diff --git a/lib/dom/HandlerProxy.js b/lib/dom/HandlerProxy.js
+index a570638..bb945bc 100644
+--- a/lib/dom/HandlerProxy.js
++++ b/lib/dom/HandlerProxy.js
+@@ -18,7 +18,7 @@ var localNativeListenerNames = (function () {
+     };
+     var pointerHandlerNames = zrUtil.map(mouseHandlerNames, function (name) {
+         var nm = name.replace('mouse', 'pointer');
+-        return pointerEventNameMap.hasOwnProperty(nm) ? nm : name;
++        return Object.prototype.hasOwnProperty.call(pointerEventNameMap, nm) ? nm : name;
+     });
+     return {
+         mouse: mouseHandlerNames,
+@@ -238,7 +238,7 @@ function mountSingleDOMEventListener(scope, nativeEventName, listener, opt) {
+ function unmountDOMEventListeners(scope) {
+     var mounted = scope.mounted;
+     for (var nativeEventName in mounted) {
+-        if (mounted.hasOwnProperty(nativeEventName)) {
++        if (Object.prototype.hasOwnProperty.call(mounted, nativeEventName)) {
+             removeEventListener(scope.domTarget, nativeEventName, mounted[nativeEventName], scope.listenerOpts[nativeEventName]);
+         }
+     }
+diff --git a/lib/svg-legacy/helper/ClippathManager.js b/lib/svg-legacy/helper/ClippathManager.js
+index d99b65a..d1a7030 100644
+--- a/lib/svg-legacy/helper/ClippathManager.js
++++ b/lib/svg-legacy/helper/ClippathManager.js
+@@ -20,7 +20,7 @@ var ClippathManager = (function (_super) {
+         _super.prototype.markAllUnused.call(this);
+         var refGroups = this._refGroups;
+         for (var key in refGroups) {
+-            if (refGroups.hasOwnProperty(key)) {
++            if (Object.prototype.hasOwnProperty.call(refGroups, key)) {
+                 this.markDomUnused(refGroups[key]);
+             }
+         }
+@@ -104,7 +104,7 @@ var ClippathManager = (function (_super) {
+         var newRefGroupsMap = {};
+         var refGroups = this._refGroups;
+         for (var key in refGroups) {
+-            if (refGroups.hasOwnProperty(key)) {
++            if (Object.prototype.hasOwnProperty.call(refGroups, key)) {
+                 var group = refGroups[key];
+                 if (!this.isDomUnused(group)) {
+                     newRefGroupsMap[key] = group;
+diff --git a/lib/svg-legacy/helper/ShadowManager.js b/lib/svg-legacy/helper/ShadowManager.js
+index ed0e0bc..f3f71a9 100644
+--- a/lib/svg-legacy/helper/ShadowManager.js
++++ b/lib/svg-legacy/helper/ShadowManager.js
+@@ -78,7 +78,7 @@ var ShadowManager = (function (_super) {
+         var shadowDomsPool = this._shadowDomPool;
+         var shadowDomMap = this._shadowDomMap;
+         for (var key in shadowDomMap) {
+-            if (shadowDomMap.hasOwnProperty(key)) {
++            if (Object.prototype.hasOwnProperty.call(shadowDomMap, key)) {
+                 shadowDomsPool.push(shadowDomMap[key]);
+             }
+         }
+diff --git a/lib/zrender.js b/lib/zrender.js
+index 964c25f..aa0c76e 100644
+--- a/lib/zrender.js
++++ b/lib/zrender.js
+@@ -316,7 +316,7 @@ export function dispose(zr) {
+ }
+ export function disposeAll() {
+     for (var key in instances) {
+-        if (instances.hasOwnProperty(key)) {
++        if (Object.prototype.hasOwnProperty.call(instances, key)) {
+             instances[key].dispose();
+         }
+     }

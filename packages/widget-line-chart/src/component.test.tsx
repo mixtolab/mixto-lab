@@ -1,0 +1,221 @@
+import { readFileSync } from "node:fs";
+import { checkChartOption } from "@mixto/charts";
+import { factoryTheme } from "@mixto/core";
+import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
+import { seriesFields, seriesOption } from "@mixto/widgets-kit/series";
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import LineChart, { linePlan } from "./component";
+import { readOptions } from "./options";
+
+type Language = "es" | "en";
+
+/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+const messages = (language: Language): Record<string, unknown> =>
+  JSON.parse(
+    readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
+  );
+
+const main = (projection: boolean): WidgetResult => ({
+  columns: [
+    { name: "dia", type: "date", role: "dimension" },
+    { name: "venta", type: "decimal", role: "measure" },
+    { name: "tickets", type: "integer", role: "measure" },
+    { name: "plan", type: "decimal", role: "measure" },
+  ],
+  rows: [
+    ["2026-03-01", "10", 3, null],
+    ["2026-03-02", "20", 4, "22"],
+    ["2026-03-03", null, null, "30"],
+  ],
+  slots: {
+    axis: ["dia"],
+    values: ["venta", "tickets"],
+    ...(projection ? { projection: ["plan"] } : {}),
+  },
+  restRow: null,
+  rowsBeforeLimit: 3,
+  truncated: false,
+});
+
+function render(
+  language: Language,
+  data: WidgetViewProps<ReactNode>["data"],
+  options: unknown = {},
+  problems: string[] = [],
+  interactions?: WidgetInteractions,
+): string {
+  const props: WidgetViewProps<ReactNode> = {
+    id: "a",
+    type: "line-chart",
+    options,
+    data,
+    locale: language,
+    format: {
+      environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
+      reasonText: (reason) => `(${reason})`,
+    },
+    areas: {},
+    interactions,
+  };
+  return renderToStaticMarkup(
+    <NextIntlClientProvider
+      locale={language}
+      messages={messages(language)}
+      timeZone="UTC"
+      onError={(error) => problems.push(error.message)}
+    >
+      <ChartThemeProvider tokens={factoryTheme}>
+        <LineChart {...props} />
+      </ChartThemeProvider>
+    </NextIntlClientProvider>,
+  );
+}
+
+const plain = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+describe("la línea", () => {
+  it("con interacciones en `select`, su nombre dice que se elige con un clic o un toque", () => {
+    const interactions: WidgetInteractions = {
+      events: { select: { writes: ["metrica"], selects: [], clears: [], opens: false } },
+      variables: {},
+      emit: () => {},
+    };
+    const problems: string[] = [];
+    const chosen = render("es", { main: main(true), extra: {} }, {}, problems, interactions);
+    const label = /aria-label="([^"]*)"/.exec(chosen)?.[1] ?? "";
+    expect(problems).toEqual([]);
+    expect(label).toMatch(
+      /\. Se elige un punto o una categoría con un clic o un toque; con el teclado, todavía no\.$/,
+    );
+    const english = render("en", { main: main(true), extra: {} }, {}, problems, interactions);
+    expect(/aria-label="([^"]*)"/.exec(english)?.[1]).toMatch(/not with the keyboard yet\.$/);
+    // Sin interacciones no dice nada de elegir.
+    expect(render("es", { main: main(true), extra: {} })).not.toContain("Se elige");
+  });
+
+  it("dice qué dibuja, con la leyenda arriba y el nombre que puso la persona, en es y en en", () => {
+    for (const [language, label, note] of [
+      ["es", "Gráfico de líneas de Venta neta, tickets", "Punteada: proyección."],
+      ["en", "Line chart of Venta neta, tickets", "Dashed: projection."],
+    ] as const) {
+      const problems: string[] = [];
+      const html = render(
+        language,
+        { main: main(true), extra: {} },
+        { names: ["Venta neta"] },
+        problems,
+      );
+      expect(problems).toEqual([]);
+      expect(html).toContain(`aria-label="${label}"`);
+      expect(plain(html)).toBe(`Venta neta tickets ${note}`);
+    }
+  });
+
+  it("sin proyección no dice que hay una; con una sola serie o sin leyenda, no la pone", () => {
+    expect(plain(render("es", { main: main(false), extra: {} }))).toBe("venta tickets");
+    expect(plain(render("es", { main: main(false), extra: {} }, { showLegend: false }))).toBe("");
+    const one = { ...main(false), slots: { axis: ["dia"], values: ["venta"] } };
+    expect(plain(render("es", { main: one, extra: {} }))).toBe("");
+  });
+
+  it("sin series lo dice, y sin datos no dibuja nada (el estado es del visor)", () => {
+    const none = { ...main(false), slots: { axis: ["dia"], values: [] } };
+    expect(plain(render("es", { main: none, extra: {} }))).toBe("Este gráfico no tiene series.");
+    expect(render("es", null)).toBe("");
+  });
+
+  it("con el otro período, cada serie lleva detrás la suya, apagada y con su nombre", () => {
+    const compared: WidgetResult = {
+      ...main(false),
+      comparison: {
+        measures: ["venta", "tickets"],
+        values: ["8", "15", "9"].map((value) => [value, null]),
+        against: { kind: "previous_period" },
+        periods: {
+          current: { from: "2031-03-01", to: "2031-03-31" },
+          comparison: { from: "2031-02-01", to: "2031-02-28" },
+          inProgress: true,
+        },
+      },
+    };
+    const chosen = readOptions({});
+    const plan = linePlan(compared, chosen);
+    const named = {
+      ...plan,
+      series: plan.series.map((part) => ({ ...part, compared: `${part.name} antes` })),
+    };
+    const option = seriesOption(compared, named, "EUR");
+    checkChartOption(option);
+    const series = option.series as unknown as readonly {
+      name: string;
+      compared?: boolean;
+      data: unknown[];
+    }[];
+    expect(series.map((one) => [one.name, one.compared === true])).toEqual([
+      ["venta", false],
+      ["venta antes", true],
+      ["tickets", false],
+      ["tickets antes", true],
+    ]);
+    expect(series[1]?.data).toEqual([
+      { value: 8, row: 0 },
+      { value: 15, row: 1 },
+      { value: 9, row: 2 },
+    ]);
+    // Un clic en la anterior elige la misma medida que su serie.
+    expect(seriesFields(compared, named)).toEqual(["venta", "venta", "tickets", "tickets"]);
+    expect(plain(render("es", { main: compared, extra: {} }))).toContain("Período en curso");
+    const html = plain(
+      render("es", { main: { ...main(false), comparison: { failed: true } }, extra: {} }),
+    );
+    expect(html).toContain("No se pudo comparar");
+  });
+
+  it("apila y rellena, y empareja cada proyección con su valor por el lugar", () => {
+    const plan = linePlan(main(true), readOptions({ area: "stacked" }));
+    expect(plan.series.map((part) => [part.name, part.stack, part.area, part.projection])).toEqual([
+      ["venta", "values", true, "projection"],
+      ["tickets", "values", true, null],
+    ]);
+    const flat = linePlan(main(false), readOptions({ area: "none" }));
+    expect(flat.series.map((part) => [part.stack, part.area, part.projection])).toEqual([
+      [null, false, null],
+      [null, false, null],
+    ]);
+  });
+});
+
+describe("las marcas de la línea (ADR 0194, punto 4)", () => {
+  type Dict = Record<string, unknown>;
+  const marked = {
+    references: [
+      { label: "Meta", kind: "value", value: 1.234567 },
+      { label: "Promedio", kind: "average" },
+    ],
+    valueBands: [{ label: "Sano", from: 10, to: 20 }],
+    annotations: [{ label: "Pico", at: "2026-03-02", series: 0 }],
+  };
+
+  it("la meta que escribió la persona dice que es puesta; el promedio lo calcula la librería", () => {
+    const option = seriesOption(main(true), linePlan(main(true), readOptions(marked)));
+    const [first] = option.series;
+    const lines = (first?.markLine as Dict | undefined)?.data;
+    expect(lines).toEqual([
+      { name: "Meta", yAxis: 1.234567, valueIs: "entered" },
+      { name: "Promedio", type: "average" },
+    ]);
+    // La banda solo dice su nombre y la anotación va sobre un dato: no declaran de dónde sale.
+    const said = JSON.stringify([first?.markArea, first?.markPoint]);
+    expect(said).not.toContain("valueIs");
+    expect(said).toContain("Pico");
+    expect(() => checkChartOption(option)).not.toThrow();
+  });
+});

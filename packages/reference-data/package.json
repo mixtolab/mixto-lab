@@ -1,0 +1,26 @@
+{
+  "name": "@mixto/reference-data",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Generador con semilla fija de los datos de referencia: una empresa de retail inventada, cargable en las familias de conectores",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "generate": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "fflate": "0.8.3",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/db": "workspace:*",
+    "@types/pg": "8.23.1"
+  }
+}

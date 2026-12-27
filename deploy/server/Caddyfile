@@ -1,0 +1,49 @@
+# Caddy delante de las instancias de la app.
+# - SITE_ADDRESS: el nombre con que se llega a la app (por ejemplo bi.ejemplo.test). Con un
+#   nombre público, Caddy saca y renueva solo su certificado.
+# - TLS_MODE: auto (certificado público) o internal (autoridad propia de Caddy, para redes
+#   internas o pruebas; los navegadores piden confiar en ella).
+
+(tls-auto) {
+}
+
+(tls-internal) {
+	tls internal
+}
+
+# Reparto entre las instancias: se buscan por nombre en la red interna cada 10 segundos, así
+# que sumar o quitar instancias no exige tocar este archivo. Si una no responde, la petición
+# se reintenta en otra y esa queda fuera 30 segundos.
+(app-upstreams) {
+	dynamic a {
+		name app
+		port 3000
+		refresh 10s
+	}
+	lb_policy round_robin
+	lb_try_duration 5s
+	fail_duration 30s
+}
+
+{$SITE_ADDRESS} {
+	import tls-{$TLS_MODE:auto}
+	encode zstd gzip
+
+	# El punto de entrada de tareas no se ofrece hacia afuera: lo llama el programador por la
+	# red interna (ver más abajo).
+	@internal path /api/internal/*
+	respond @internal 404
+
+	reverse_proxy {
+		import app-upstreams
+		# La dirección de quien pide, pisando cualquier valor que traiga la petición.
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+# Solo para la red interna del compose: este puerto no se publica.
+:8080 {
+	reverse_proxy {
+		import app-upstreams
+	}
+}

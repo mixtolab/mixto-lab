@@ -1,0 +1,128 @@
+diff --git a/dist/esm/server/body-streams.js b/dist/esm/server/body-streams.js
+index 89344fc1f023913c339c906c98bba51942d27cf2..e13fa717899ae5661d137f32854800a8665ebac3 100644
+--- a/dist/esm/server/body-streams.js
++++ b/dist/esm/server/body-streams.js
+@@ -65,6 +65,37 @@ export function getCloneableBody(readable, sizeLimit) {
+             let bytesRead = 0;
+             const bodySizeLimit = sizeLimit ?? DEFAULT_BODY_CLONE_SIZE_LIMIT;
+             let limitExceeded = false;
++            // Parche de Mixto Lab (ADR 0231): los trozos se copian a bloques fijos. Guardar cada uno
++            // tal como llega cuesta cientos de bytes por trozo, y su tamaño lo elige quien manda.
++            const BLOCK_BYTES = 64 * 1024;
++            let block = null;
++            let used = 0;
++            const emit = (piece)=>{
++                p1.push(piece);
++                p2.push(piece);
++            };
++            const collect = (chunk)=>{
++                let at = 0;
++                while(at < chunk.length){
++                    block ??= Buffer.allocUnsafe(BLOCK_BYTES);
++                    const copied = chunk.copy(block, used, at);
++                    at += copied;
++                    used += copied;
++                    if (used === BLOCK_BYTES) {
++                        emit(block);
++                        block = null;
++                        used = 0;
++                    }
++                }
++            };
++            const close = ()=>{
++                // Lo último va en un arreglo de su tamaño, para no retener el bloque entero.
++                if (used > 0) emit(Buffer.from(block.subarray(0, used)));
++                block = null;
++                used = 0;
++                p1.push(null);
++                p2.push(null);
++            };
+             input.on('data', (chunk)=>{
+                 if (limitExceeded) return;
+                 bytesRead += chunk.length;
+@@ -73,18 +104,13 @@ export function getCloneableBody(readable, sizeLimit) {
+                     const urlInfo = readable.url ? ` for ${readable.url}` : '';
+                     console.warn(// TODO(jiwon): Update this document link
+                     `Request body exceeded ${bytes.format(bodySizeLimit)}${urlInfo}. Only the first ${bytes.format(bodySizeLimit)} will be available unless configured. See https://nextjs.org/docs/app/api-reference/config/next-config-js/middlewareClientMaxBodySize for more details.`);
+-                    p1.push(null);
+-                    p2.push(null);
++                    close();
+                     return;
+                 }
+-                p1.push(chunk);
+-                p2.push(chunk);
++                collect(chunk);
+             });
+             input.on('end', ()=>{
+-                if (!limitExceeded) {
+-                    p1.push(null);
+-                    p2.push(null);
+-                }
++                if (!limitExceeded) close();
+             });
+             buffered = p2;
+             return p1;
+diff --git a/dist/server/body-streams.js b/dist/server/body-streams.js
+index 0f2d2e93a08d9be66a3a0a651b4a36878339fe44..6c344e23b2e4cbc223ba2f54eee915fb2105be94 100644
+--- a/dist/server/body-streams.js
++++ b/dist/server/body-streams.js
+@@ -92,6 +92,37 @@ function getCloneableBody(readable, sizeLimit) {
+             let bytesRead = 0;
+             const bodySizeLimit = sizeLimit ?? DEFAULT_BODY_CLONE_SIZE_LIMIT;
+             let limitExceeded = false;
++            // Parche de Mixto Lab (ADR 0231): los trozos se copian a bloques fijos. Guardar cada uno
++            // tal como llega cuesta cientos de bytes por trozo, y su tamaño lo elige quien manda.
++            const BLOCK_BYTES = 64 * 1024;
++            let block = null;
++            let used = 0;
++            const emit = (piece)=>{
++                p1.push(piece);
++                p2.push(piece);
++            };
++            const collect = (chunk)=>{
++                let at = 0;
++                while(at < chunk.length){
++                    block ??= Buffer.allocUnsafe(BLOCK_BYTES);
++                    const copied = chunk.copy(block, used, at);
++                    at += copied;
++                    used += copied;
++                    if (used === BLOCK_BYTES) {
++                        emit(block);
++                        block = null;
++                        used = 0;
++                    }
++                }
++            };
++            const close = ()=>{
++                // Lo último va en un arreglo de su tamaño, para no retener el bloque entero.
++                if (used > 0) emit(Buffer.from(block.subarray(0, used)));
++                block = null;
++                used = 0;
++                p1.push(null);
++                p2.push(null);
++            };
+             input.on('data', (chunk)=>{
+                 if (limitExceeded) return;
+                 bytesRead += chunk.length;
+@@ -100,18 +131,13 @@ function getCloneableBody(readable, sizeLimit) {
+                     const urlInfo = readable.url ? ` for ${readable.url}` : '';
+                     console.warn(// TODO(jiwon): Update this document link
+                     `Request body exceeded ${_bytes.default.format(bodySizeLimit)}${urlInfo}. Only the first ${_bytes.default.format(bodySizeLimit)} will be available unless configured. See https://nextjs.org/docs/app/api-reference/config/next-config-js/middlewareClientMaxBodySize for more details.`);
+-                    p1.push(null);
+-                    p2.push(null);
++                    close();
+                     return;
+                 }
+-                p1.push(chunk);
+-                p2.push(chunk);
++                collect(chunk);
+             });
+             input.on('end', ()=>{
+-                if (!limitExceeded) {
+-                    p1.push(null);
+-                    p2.push(null);
+-                }
++                if (!limitExceeded) close();
+             });
+             buffered = p2;
+             return p1;

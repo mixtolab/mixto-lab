@@ -1,0 +1,242 @@
+# Mixto Lab en modo servidor: una máquina con Docker. Se levanta con ./install.sh, que crea el
+# archivo .env de esta carpeta con los secretos y corre `docker compose up`.
+#
+# Servicios:
+# - db         Postgres de la instalación.
+# - migrate    aplica las migraciones pendientes y termina. La app espera a que termine bien.
+# - app        la app, en INSTANCE_COUNT instancias (dos por defecto) sin estado propio.
+# - proxy      Caddy: HTTPS con certificado automático y reparto entre las instancias.
+# - scheduler  llama al punto de entrada de tareas por la red interna, cada 20 segundos.
+# - backup     respaldo diario de la base y de los archivos en ./backups.
+# - redis      opcional, apagado de fábrica: la caché compartida, si CACHE_DRIVER=redis. Se enciende
+#              con COMPOSE_PROFILES=redis en .env (docs/despliegue/servidor.md).
+#
+# Ningún puerto de la app ni de la base queda abierto hacia afuera: solo el del proxy.
+
+name: mixto
+
+x-mixto-image: &mixto-image
+  image: ${MIXTO_IMAGE:-mixto:local}
+  build:
+    context: ../..
+    dockerfile: deploy/server/Dockerfile
+    args:
+      NODE_IMAGE: ${NODE_IMAGE:-node:24.22.3-bookworm-slim}
+
+x-database-url: &database-url postgres://mixto:${POSTGRES_PASSWORD:?run ./install.sh first}@db:5432/mixto
+
+services:
+  db:
+    # Sin sockets crudos (ADR 0120): con ellos, un contenedor comprometido podría escuchar o
+    # suplantar a los demás en la red interna. Ningún servicio los usa.
+    cap_drop: [NET_RAW]
+    image: postgres:16.16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mixto
+      POSTGRES_DB: mixto
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./install.sh first}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mixto -d mixto"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    cap_drop: [NET_RAW]
+    <<: *mixto-image
+    command: ["node", "ops/migrate.mjs"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    environment:
+      DATABASE_URL: *database-url
+      # La base del compose va por la red interna, sin cifrar: se declara (ADR 0120).
+      PLAINTEXT_NETWORKS: db,${PLAINTEXT_NETWORKS:-}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    cap_drop: [NET_RAW]
+    <<: *mixto-image
+    restart: unless-stopped
+    deploy:
+      replicas: ${INSTANCE_COUNT:-2}
+    environment:
+      RUN_MODE: server
+      INSTANCE_COUNT: ${INSTANCE_COUNT:-2}
+      DATABASE_URL: *database-url
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      # Los plazos del pool de la base, en segundos (ADR 0088). Vacíos, valen los de la app.
+      DATABASE_CONNECT_TIMEOUT_SECONDS: ${DATABASE_CONNECT_TIMEOUT_SECONDS:-}
+      DATABASE_QUERY_TIMEOUT_SECONDS: ${DATABASE_QUERY_TIMEOUT_SECONDS:-}
+      DATABASE_LONG_QUERY_TIMEOUT_SECONDS: ${DATABASE_LONG_QUERY_TIMEOUT_SECONDS:-}
+      DATABASE_KEEPALIVE_SECONDS: ${DATABASE_KEEPALIVE_SECONDS:-}
+      APP_URL: ${APP_URL:?run ./install.sh first}
+      AUTH_SECRET: ${AUTH_SECRET:?run ./install.sh first}
+      TICK_SECRET: ${TICK_SECRET:?run ./install.sh first}
+      MASTER_KEY: ${MASTER_KEY:?run ./install.sh first}
+      MASTER_KEY_READ_ONLY: ${MASTER_KEY_READ_ONLY:-}
+      # La pone el proxy con la dirección de quien pide, pisando lo que traiga la petición.
+      CLIENT_IP_HEADER: x-real-ip
+      # Con dos instancias o más, la caché va compartida: en la base (por defecto) o en Redis.
+      CACHE_DRIVER: ${CACHE_DRIVER:-postgres}
+      REDIS_URL: ${REDIS_URL:-}
+      # Con quién se acepta hablar sin cifrar, además de esta máquina (ADR 0120 y 0131). La base del
+      # compose (`db`) va siempre; lo de .env se suma. Con el Redis del compose, `redis` va en .env
+      # junto a REDIS_URL: sin eso la app no arranca.
+      PLAINTEXT_NETWORKS: db,${PLAINTEXT_NETWORKS:-}
+      # Los plazos del cliente de Redis, en segundos (ADR 0097). Vacíos, valen los de la app.
+      REDIS_CONNECT_TIMEOUT_SECONDS: ${REDIS_CONNECT_TIMEOUT_SECONDS:-}
+      REDIS_COMMAND_TIMEOUT_SECONDS: ${REDIS_COMMAND_TIMEOUT_SECONDS:-}
+      REDIS_KEEPALIVE_SECONDS: ${REDIS_KEEPALIVE_SECONDS:-}
+      FILES_DRIVER: disk
+      FILES_DIR: /data/files
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_NAME: ${OIDC_NAME:-}
+      OIDC_SCOPES: ${OIDC_SCOPES:-}
+      # Envío de correo (opcional). Sin él, el enlace para cambiar una contraseña lo genera
+      # quien administra el espacio.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURITY: ${SMTP_SECURITY:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      # A qué redes llegan los conectores: allow (por defecto), deny o una lista de rangos.
+      CONNECTOR_PRIVATE_NETWORKS: ${CONNECTOR_PRIVATE_NETWORKS:-}
+      CONNECTOR_BLOCKED_NETWORKS: ${CONNECTOR_BLOCKED_NETWORKS:-}
+      # Los servicios de esta instalación no se alcanzan nunca desde una conexión (ADR 0121). La
+      # base (db), Redis, APP_URL y el puerto de la app salen solos de su configuración; aquí van
+      # los que ninguna variable nombra: las réplicas de la app y el proxy, enteros. Si sumas un
+      # servicio al compose, súmalo aquí.
+      CONNECTOR_INSTALLATION_SERVICES: app,proxy
+      # Los que sí se alcanzan, a propósito: database (tus datos en esta misma base), files, cache
+      # o app. Vacío de fábrica. Ver docs/instalacion.md.
+      CONNECTOR_INSTALLATION_ALLOW: ${CONNECTOR_INSTALLATION_ALLOW:-}
+      QUERY_MAX_ROWS: ${QUERY_MAX_ROWS:-}
+      QUERY_TIMEOUT_SECONDS: ${QUERY_TIMEOUT_SECONDS:-}
+      QUERY_MAX_RESULT_MB: ${QUERY_MAX_RESULT_MB:-}
+      QUERY_MAX_READ_GB: ${QUERY_MAX_READ_GB:-}
+      UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-}
+      MATERIALIZATION_MAX_ROWS: ${MATERIALIZATION_MAX_ROWS:-}
+      SAVED_DATASET_MAX_ROWS: ${SAVED_DATASET_MAX_ROWS:-}
+      SAVED_DATASET_MAX_MB: ${SAVED_DATASET_MAX_MB:-}
+      SAVED_DATASETS_WORKSPACE_MAX_MB: ${SAVED_DATASETS_WORKSPACE_MAX_MB:-}
+      QUERY_MAX_CONCURRENT: ${QUERY_MAX_CONCURRENT:-}
+      QUERY_QUEUE_MAX: ${QUERY_QUEUE_MAX:-}
+      QUERY_QUEUE_WAIT_SECONDS: ${QUERY_QUEUE_WAIT_SECONDS:-}
+      QUERY_JOB_TIMEOUT_SECONDS: ${QUERY_JOB_TIMEOUT_SECONDS:-}
+      QUERY_JOB_RESULT_HOURS: ${QUERY_JOB_RESULT_HOURS:-}
+      INSTALLATION_SIZE: ${INSTALLATION_SIZE:-}
+      SHAPE_WORKERS: ${SHAPE_WORKERS:-}
+      SHAPE_WORKER_MEMORY_MB: ${SHAPE_WORKER_MEMORY_MB:-}
+      SHAPE_ROWS_MB: ${SHAPE_ROWS_MB:-}
+      QUERY_CACHE_DEFAULT_SECONDS: ${QUERY_CACHE_DEFAULT_SECONDS:-}
+      QUERY_CACHE_MAX_AGE_HOURS: ${QUERY_CACHE_MAX_AGE_HOURS:-}
+      QUERY_CACHE_INLINE_MAX_KB: ${QUERY_CACHE_INLINE_MAX_KB:-}
+      QUERY_RUN_RETENTION_DAYS: ${QUERY_RUN_RETENTION_DAYS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - files:/data/files
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # Opcional: no arranca salvo que .env pida el perfil (COMPOSE_PROFILES=redis). La app no depende
+  # de él (con CACHE_DRIVER=postgres no lo usa) y, si lo usa, abre la conexión sola y la reabre
+  # cuando Redis vuelve. Sin puertos hacia afuera: solo lo alcanza la red interna, con clave.
+  redis:
+    cap_drop: [NET_RAW]
+    image: redis:7.4.12-alpine
+    profiles: ["redis"]
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-256mb}
+    # Es una caché: nada a disco, y al llegar al tope expulsa lo menos usado. Sin clave no arranca.
+    command:
+      - sh
+      - -c
+      - >-
+        [ -n "$$REDIS_PASSWORD" ] || { echo "REDIS_PASSWORD is empty: set it in .env" >&2; exit 1; };
+        exec redis-server --requirepass "$$REDIS_PASSWORD" --save "" --appendonly no
+        --maxmemory "$$REDIS_MAXMEMORY" --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD-SHELL", 'redis-cli --no-auth-warning -a "$$REDIS_PASSWORD" ping | grep -q PONG']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  proxy:
+    cap_drop: [NET_RAW]
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?run ./install.sh first}
+      # auto: certificado público (la dirección debe llegar a esta máquina desde internet).
+      # internal: certificado de una autoridad propia de Caddy, para redes internas o pruebas.
+      TLS_MODE: ${TLS_MODE:-auto}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+  scheduler:
+    cap_drop: [NET_RAW]
+    <<: *mixto-image
+    command: ["node", "ops/scheduler.mjs"]
+    restart: unless-stopped
+    # La imagen revisa la app; el programador no atiende peticiones.
+    healthcheck:
+      disable: true
+    environment:
+      # Por la red interna: el proxy no deja llegar a este punto de entrada desde afuera.
+      TICK_URL: http://proxy:8080/api/internal/tick
+      TICK_SECRET: ${TICK_SECRET:?run ./install.sh first}
+      TICK_INTERVAL_SECONDS: ${TICK_INTERVAL_SECONDS:-20}
+    depends_on:
+      - proxy
+
+  backup:
+    cap_drop: [NET_RAW]
+    image: postgres:16.16-alpine
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/usr/local/bin/mixto-backup"]
+    command: ["loop"]
+    environment:
+      PGHOST: db
+      PGUSER: mixto
+      PGDATABASE: mixto
+      PGPASSWORD: ${POSTGRES_PASSWORD:?run ./install.sh first}
+      # Hora del respaldo diario, HH:MM, en la zona de BACKUP_TIMEZONE.
+      BACKUP_TIME: ${BACKUP_TIME:-03:00}
+      TZ: ${BACKUP_TIMEZONE:-UTC}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      MIXTO_VERSION: ${MIXTO_VERSION:-unknown}
+    volumes:
+      - ./backup.sh:/usr/local/bin/mixto-backup:ro
+      - files:/data/files:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db:
+  files:
+  caddy_data:
+  caddy_config:

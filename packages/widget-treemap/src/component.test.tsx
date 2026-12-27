@@ -1,0 +1,279 @@
+import { readFileSync } from "node:fs";
+import { checkChartOption } from "@mixto/charts";
+import { factoryTheme } from "@mixto/core";
+import type { WidgetInteractions, WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { treemapOption } from "./chart";
+import Treemap from "./component";
+import { readTreemap } from "./model";
+import { LABELS } from "./options";
+
+type Language = "es" | "en";
+
+/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+const messages = (language: Language): Record<string, unknown> =>
+  JSON.parse(
+    readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
+  );
+
+const one = (rows: unknown[][]): WidgetResult => ({
+  columns: [
+    { name: "canal", type: "text", role: "dimension" },
+    { name: "ventas", type: "decimal", role: "measure", format: "currency", decimals: 0 },
+  ],
+  rows,
+  slots: { category: ["canal"], value: ["ventas"] },
+  restRow: null,
+  rowsBeforeLimit: rows.length,
+  truncated: false,
+});
+
+const two = (rows: unknown[][]): WidgetResult => ({
+  columns: [
+    { name: "zona", type: "text", role: "dimension" },
+    { name: "canal", type: "text", role: "dimension" },
+    { name: "ventas", type: "decimal", role: "measure", format: "currency", decimals: 0 },
+  ],
+  rows,
+  slots: { category: ["zona", "canal"], value: ["ventas"] },
+  restRow: null,
+  rowsBeforeLimit: rows.length,
+  truncated: false,
+});
+
+const rows = [
+  ["Tienda", "600"],
+  ["Web", "300"],
+  ["Teléfono", "100"],
+];
+
+function render(
+  language: Language,
+  main: WidgetResult,
+  options: unknown = {},
+  interactions?: WidgetInteractions,
+) {
+  const problems: string[] = [];
+  const props: WidgetViewProps<ReactNode> = {
+    id: "a",
+    type: "treemap",
+    options,
+    data: { main, extra: {} },
+    locale: language,
+    format: {
+      environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
+      reasonText: (reason) => `(${reason})`,
+    },
+    areas: {},
+    ...(interactions ? { interactions } : {}),
+  };
+  const html = renderToStaticMarkup(
+    <NextIntlClientProvider
+      locale={language}
+      messages={messages(language)}
+      timeZone="UTC"
+      onError={(error) => problems.push(error.message)}
+    >
+      <ChartThemeProvider tokens={factoryTheme}>
+        <Treemap {...props} />
+      </ChartThemeProvider>
+    </NextIntlClientProvider>,
+  );
+  return { html, text: html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "), problems };
+}
+
+const MONEY = { kind: "currency", decimals: 0, compact: false } as const;
+
+/** Lo que el widget le pasa al gráfico, para mirar qué nombres le da (ADR 0193). */
+const drawn = vi.hoisted(() => [] as unknown[]);
+vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mixto/widgets-kit/chart")>();
+  return {
+    ...actual,
+    WidgetChart: (props: Parameters<typeof actual.WidgetChart>[0]) => {
+      drawn.push(props.option);
+      return actual.WidgetChart(props);
+    },
+  };
+});
+
+/** La columna `from` con el nombre técnico `ventas_netas` y, si se da, un rótulo. */
+function technical(main: WidgetResult, from: string, label?: string): WidgetResult {
+  const rename = (name: string) => (name === from ? "ventas_netas" : name);
+  return {
+    ...main,
+    columns: main.columns.map((column) =>
+      column.name === from
+        ? { ...column, name: "ventas_netas", ...(label === undefined ? {} : { label }) }
+        : column,
+    ),
+    slots: Object.fromEntries(
+      Object.entries(main.slots).map(([slot, fields]) => [slot, fields.map(rename)]),
+    ),
+  };
+}
+
+/** Lo que el widget dibuja: su HTML y la opción que le pasó al gráfico, como texto. */
+function seen(language: Language, main: WidgetResult, options: unknown = {}): string {
+  drawn.length = 0;
+  const { html, problems } = render(language, main, options);
+  expect(problems).toEqual([]);
+  return html + JSON.stringify(drawn);
+}
+
+const twoRows = [
+  ["Norte", "Tienda", "600"],
+  ["Norte", "Web", "300"],
+  ["Sur", "Tienda", "200"],
+];
+
+describe("el árbol de rectángulos", () => {
+  it("dibuja el gráfico con su nombre en es y en en", () => {
+    const es = render("es", one(rows));
+    expect(es.html).toContain('<figure aria-label="Las partes de un total, en rectángulos"');
+    const en = render("en", one(rows));
+    expect(en.html).toContain('<figure aria-label="The parts of a whole, as rectangles"');
+    expect([...es.problems, ...en.problems]).toEqual([]);
+  });
+
+  it("lo que no es mayor que cero se dice, y sin ninguna parte no dibuja", () => {
+    const es = render("es", one([...rows, ["Feria", "0"], ["Correo", null]]));
+    expect(es.text).toContain("2 filas sin un valor mayor que cero no se dibujan.");
+    const en = render("en", one([...rows, ["Feria", "-4"]]));
+    expect(en.text).toContain("1 row without a value above zero is not drawn.");
+    const empty = render("es", one([["Tienda", "0"]]));
+    expect(empty.html).not.toContain("<figure");
+    expect(empty.text).toContain("No hay ninguna parte mayor que cero.");
+    expect([...es.problems, ...en.problems, ...empty.problems]).toEqual([]);
+  });
+
+  it("con un nivel, cada parte es un rectángulo y «Otros» junta lo que pasa del tope", () => {
+    const model = readTreemap(one(rows), 2);
+    const option = treemapOption(
+      model,
+      { groups: [""], leaves: [["Tienda", "Otros"]] },
+      { label: "Ventas", value: "Valor" },
+      "value",
+      MONEY,
+    );
+    const series = option.series[0];
+    // Cada hoja de una fila la declara (ADR 0205); «Otros» junta varias y no tiene.
+    expect(series?.data).toEqual([
+      { name: "Tienda", value: 600, row: 0 },
+      { name: "Otros", value: 400 },
+    ]);
+    expect(series?.upperLabel).toBeUndefined();
+  });
+
+  it("con dos niveles, cada grupo lleva sus partes y «Otros» va suelto al final", () => {
+    const model = readTreemap(
+      two([
+        ["Norte", "Tienda", "600"],
+        ["Norte", "Web", "300"],
+        ["Sur", "Tienda", "200"],
+        ["Sur", "Web", "100"],
+        ["Este", "Web", "50"],
+      ]),
+      4,
+    );
+    const option = treemapOption(
+      model,
+      { groups: ["Norte", "Sur", "Otros"], leaves: [["Tienda", "Web"], ["Tienda"], ["Otros"]] },
+      { label: "Ventas", value: "Valor" },
+      "share",
+      MONEY,
+    );
+    const series = option.series[0];
+    // Solo las hojas declaran su fila: un grupo no es una fila, y «Otros» junta dos (ADR 0205).
+    expect(series?.data).toEqual([
+      {
+        name: "Norte",
+        value: 900,
+        children: [
+          { name: "Tienda", value: 600, row: 0 },
+          { name: "Web", value: 300, row: 1 },
+        ],
+      },
+      { name: "Sur", value: 200, children: [{ name: "Tienda", value: 200, row: 2 }] },
+      { name: "Otros", value: 150 },
+    ]);
+    expect(series?.upperLabel).toEqual({ show: true });
+    // El clic elige, no acerca el grupo.
+    expect(series?.nodeClick).toBe(false);
+  });
+
+  it("dice a la capa qué lleva cada rectángulo, y la capa acepta cada opción", () => {
+    const model = readTreemap(one(rows), 30);
+    for (const labels of LABELS) {
+      const option = treemapOption(
+        model,
+        { groups: [""], leaves: [["Tienda", "Web", "Teléfono"]] },
+        { label: "Ventas", value: "Valor" },
+        labels,
+        MONEY,
+      );
+      expect(option.series[0]?.labelShows).toBe(labels);
+      expect(() => checkChartOption(option)).not.toThrow();
+    }
+  });
+});
+
+describe("el árbol de rectángulos: el nombre de una columna (ADR 0193)", () => {
+  it("sin rótulo no dibuja el nombre técnico: dice la clave neutra", () => {
+    const es = seen("es", technical(two(twoRows), "ventas"), {});
+    expect(es).not.toContain("ventas_netas");
+    expect(es).toContain("Valor");
+    const en = seen("en", technical(two(twoRows), "ventas"), {});
+    expect(en).not.toContain("ventas_netas");
+    expect(en).toContain("Value");
+  });
+
+  it("con rótulo, el rótulo", () => {
+    const es = seen("es", technical(two(twoRows), "ventas", "Ventas netas"), {});
+    expect(es).not.toContain("ventas_netas");
+    expect(es).toContain("Ventas netas");
+  });
+
+  it("con dos niveles y sin rótulo, la raíz no lleva encabezado ni franja vacía", () => {
+    const bare = treemapOption(
+      readTreemap(two(twoRows), 4),
+      { groups: ["Norte", "Sur"], leaves: [["Tienda", "Web"], ["Tienda"]] },
+      { label: null, value: "Valor" },
+      "value",
+      MONEY,
+    );
+    expect(bare.series[0]?.name).toBe("Valor");
+    expect(bare.series[0]?.levels).toEqual([{ upperLabel: { show: false } }, {}]);
+    expect(() => checkChartOption(bare)).not.toThrow();
+    const named = treemapOption(
+      readTreemap(two(twoRows), 4),
+      { groups: ["Norte", "Sur"], leaves: [["Tienda", "Web"], ["Tienda"]] },
+      { label: "Ventas netas", value: "Valor" },
+      "value",
+      MONEY,
+    );
+    expect(named.series[0]?.name).toBe("Ventas netas");
+    expect(named.series[0]?.levels).toBeUndefined();
+  });
+});
+
+describe("el árbol de rectángulos: el nombre del gráfico dice cómo se elige (ADR 0205)", () => {
+  it("con interacciones en `select`, dice que se elige con un clic o un toque", () => {
+    const interactions: WidgetInteractions = {
+      events: { select: { writes: ["metrica"], selects: [], clears: [], opens: false } },
+      variables: {},
+      emit: () => {},
+    };
+    const label = (language: Language) =>
+      /<figure aria-label="([^"]*)"/.exec(render(language, one(rows), {}, interactions).html)?.[1];
+    expect(label("es")).toMatch(
+      /\. Se elige un punto o una categoría con un clic o un toque; con el teclado, todavía no\.$/,
+    );
+    expect(label("en")).toMatch(/not with the keyboard yet\.$/);
+    expect(render("es", one(rows)).html).not.toContain("Se elige");
+  });
+});

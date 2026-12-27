@@ -1,0 +1,492 @@
+/**
+ * El catálogo de componentes en la app (tarea 25 de F2, ADR 0161): capturas de referencia de cada
+ * componente en claro y en oscuro, su teclado, y que todo lo pintado salga del tema.
+ */
+
+import { THEME_MODES, type ThemeMode } from "@mixto/core";
+import { UI_COMPONENT_IDS } from "@mixto/ui/catalog";
+import type { Locator } from "@playwright/test";
+import { expect, type Page, test } from "./fixtures";
+import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { letrasDibujadas } from "./letra";
+import { lupaDentroDelCampo } from "./lupa";
+import { guardarTema, rgb } from "./temas";
+import { ABSURDO, ajenos, coloresPintados, delModo } from "./tokens";
+
+const RUTA = `/w/${ESPACIO.direccion}/settings/appearance/components`;
+
+/** Alto de la ventana con la que se capturan las secciones: ninguna llega a llenarlo. */
+export const ALTO_DE_CAPTURA = 2600;
+
+const seccion = (page: Page, id: string) => page.locator(`[data-ui="${id}"]`);
+const muestra = (page: Page, id: string, marca: string) => seccion(page, id).locator(marca);
+
+/** Lo que se monta fuera de la pantalla al abrirse, y cómo se abre. */
+const CAPAS = [
+  { nombre: "dialogo", abrir: "Abrir diálogo", rol: "dialog" },
+  { nombre: "confirmacion", abrir: "Abrir confirmación", rol: "alertdialog" },
+  { nombre: "panel", abrir: "Abrir panel", rol: "dialog" },
+  { nombre: "hoja", abrir: "Abrir hoja", rol: "dialog" },
+  { nombre: "menu", abrir: "Acciones", rol: "menu" },
+] as const;
+
+/**
+ * Abre el catálogo con la letra del tema en uso ya puesta. Con `font-display: optional` (ADR 0144)
+ * un documento cuya letra llega tarde se queda con la de respaldo, aunque la cara figure como
+ * cargada: se pregunta al motor de dibujo con qué letra pintó, y si no es la de la app se carga el
+ * documento de nuevo, que ya la tiene en la caché.
+ */
+async function abrirCatalogo(page: Page): Promise<void> {
+  await page.goto(RUTA);
+  await expect(page.getByRole("heading", { name: "Catálogo de componentes" })).toBeVisible();
+  await expect
+    .poll(
+      async () => {
+        await page.evaluate(() => document.fonts.ready);
+        const letras = await letrasDibujadas(page, "[data-ui='button'] h3");
+        if (letras.join() !== "Geist de la app") await page.reload();
+        return letras;
+      },
+      { message: "el catálogo se dibuja con la letra de fábrica" },
+    )
+    .toEqual(["Geist de la app"]);
+}
+
+/** Deja puesto el modo de la persona para todo el sitio, antes de abrir la pantalla. */
+async function fijarModo(page: Page, modo: ThemeMode): Promise<void> {
+  const domain = new URL(page.url()).hostname;
+  await page.context().addCookies([{ name: "mixto-mode", value: modo, domain, path: "/" }]);
+  await page.goto(RUTA);
+  await expect(page.locator("html")).toHaveAttribute("data-mode", modo);
+}
+
+/** Elige el modo como una persona, desde el menú de la cuenta. */
+async function elegirModo(page: Page, modo: ThemeMode): Promise<void> {
+  await page.getByRole("button", { name: "Menú de la cuenta" }).first().click();
+  const opcion = modo === "light" ? "Claro" : "Oscuro";
+  await page.getByRole("menuitemradio", { name: opcion }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-mode", modo);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
+/** Espera a que el navegador haya pasado por dos cuadros, con sus eventos ya despachados. */
+async function dosCuadros(page: Page): Promise<void> {
+  await page.evaluate(
+    () => new Promise((listo) => requestAnimationFrame(() => requestAnimationFrame(listo))),
+  );
+}
+
+/** Llega con el Tab al botón que tiene la ayuda, desde el panel de las pestañas, que va antes. */
+async function llegarALaAyuda(page: Page): Promise<void> {
+  await seccion(page, "tabs").getByRole("tabpanel").focus();
+  await dosCuadros(page);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Qué es esto" })).toBeFocused();
+}
+
+/** Saca el foco y el cursor de donde estén: una captura no depende de lo último que se tocó. */
+async function enReposo(page: Page): Promise<void> {
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+
+/**
+ * La ventana de cada tamaño: la de siempre y la alta con la que se capturan las secciones. Los
+ * anchos van escritos en cada `.spec.ts`: de ahí lee `check-page-walks` cuál es el de teléfono.
+ */
+export interface Ventanas {
+  normal: (page: Page) => Promise<void>;
+  alta: (page: Page) => Promise<void>;
+}
+
+export function recorridosDeComponentes(
+  donde: string,
+  ventanas: Ventanas,
+  medir: (page: Page) => Promise<void>,
+): void {
+  // En el catálogo cada muestra va en una columna: las barras de listas y tablas, en una fila.
+  test(`componentes${donde}: la lupa del buscador queda dentro del campo`, async ({ page }) => {
+    await completarPrimerArranque(page);
+    await abrirCatalogo(page);
+    const campos = seccion(page, "searchField").getByRole("searchbox");
+    await expect(campos).toHaveCount(2);
+    for (const campo of await campos.all()) await lupaDentroDelCampo(campo);
+  });
+
+  for (const modo of THEME_MODES) {
+    test(`componentes${donde}, modo ${modo}: cada uno se ve como su captura de referencia`, async ({
+      page,
+    }) => {
+      await completarPrimerArranque(page);
+      await fijarModo(page, modo);
+      await abrirCatalogo(page);
+      await medir(page);
+      // Con una ventana alta y cada sección al centro, las barras fijas del armazón no caen
+      // encima: una captura con la barra en medio no vería lo que queda detrás.
+      await ventanas.alta(page);
+      for (const id of UI_COMPONENT_IDS) {
+        await enReposo(page);
+        await seccion(page, id).evaluate((e) => e.scrollIntoView({ block: "center" }));
+        const caja = await seccion(page, id).boundingBox();
+        expect(caja?.height ?? ALTO_DE_CAPTURA, id).toBeLessThan(ALTO_DE_CAPTURA - 400);
+        await expect.soft(seccion(page, id)).toHaveScreenshot(`${id}-${modo}.png`);
+      }
+      await ventanas.normal(page);
+      for (const capa of CAPAS) {
+        const abridor = page.getByRole("button", { name: capa.abrir, exact: true }).first();
+        await abridor.click();
+        const abierta = page.getByRole(capa.rol);
+        await expect(abierta).toBeVisible();
+        await page.mouse.move(0, 0);
+        await expect.soft(page).toHaveScreenshot(`abierto-${capa.nombre}-${modo}.png`);
+        await medir(page);
+        await page.keyboard.press("Escape");
+        await expect(abierta).toHaveCount(0);
+        // El foco vuelve un instante después de cerrar: lo que sigue lo espera.
+        await expect(abridor).toBeFocused();
+      }
+      await enReposo(page);
+      await llegarALaAyuda(page);
+      await expect(page.getByRole("tooltip")).toBeVisible();
+      await expect.soft(page).toHaveScreenshot(`abierto-ayuda-${modo}.png`);
+    });
+  }
+
+  test(`componentes${donde}: con un tema absurdo, todo lo pintado sale del tema, también con foco, cursor y capas abiertas`, async ({
+    page,
+  }) => {
+    await completarPrimerArranque(page);
+    await guardarTema(ESPACIO.direccion, ABSURDO);
+    for (const modo of THEME_MODES) {
+      await fijarModo(page, modo);
+      await abrirCatalogo(page);
+      const permitidos = delModo(modo);
+      const revisar = async (selector: string, cuando: string) => {
+        const pintado = await coloresPintados(page, selector);
+        expect(Object.keys(pintado).length, cuando).toBeGreaterThan(1);
+        await expect
+          .poll(async () => ajenos(await coloresPintados(page, selector), permitidos), {
+            message: `${modo}, ${cuando}`,
+          })
+          .toEqual([]);
+      };
+      await revisar("[data-ui]", "en reposo, deshabilitado, con error y cargando");
+
+      // El foco, con teclado: cada control del catálogo, uno por uno.
+      const controles = page.locator(
+        "[data-ui] :is(button, input, select, textarea, a, [tabindex='0']):not([disabled])",
+      );
+      const total = await controles.count();
+      expect(total).toBeGreaterThan(30);
+      await page.locator("[data-ui='button'] button").first().focus();
+      for (let n = 0; n < total; n++) {
+        const anillo = await page.evaluate(() => {
+          const activo = document.activeElement;
+          if (!activo) return null;
+          const estilo = getComputedStyle(activo);
+          return { tipo: estilo.outlineStyle, color: estilo.outlineColor };
+        });
+        expect(anillo?.tipo, `${modo}, foco ${n}`).not.toBe("none");
+        expect(anillo?.color, `${modo}, foco ${n}`).toBe(rgb(ABSURDO[modo].ring));
+        // En una barra de pestañas el Tab sale a su panel.
+        await page.keyboard.press("Tab");
+        if (!(await page.evaluate(() => Boolean(document.activeElement?.closest("[data-ui]"))))) {
+          break;
+        }
+      }
+
+      // El cursor encima de un botón de cada variante.
+      for (const variante of ["primary", "secondary", "ghost", "danger"]) {
+        await muestra(page, "button", `[data-variant="${variante}"] button`).hover();
+        await revisar(`[data-ui="button"]`, `cursor sobre ${variante}`);
+      }
+
+      for (const capa of CAPAS) {
+        const abridor = page.getByRole("button", { name: capa.abrir, exact: true }).first();
+        await abridor.click();
+        await expect(page.getByRole(capa.rol)).toBeVisible();
+        if (capa.rol === "menu") await page.keyboard.press("ArrowDown");
+        await revisar(`[role="${capa.rol}"], [data-overlay]`, capa.nombre);
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole(capa.rol)).toHaveCount(0);
+        // El foco vuelve un instante después de cerrar: lo que sigue lo espera.
+        await expect(abridor).toBeFocused();
+      }
+      await llegarALaAyuda(page);
+      await expect(page.getByRole("tooltip")).toBeVisible();
+      await revisar("[data-tooltip-content]", "ayuda emergente");
+    }
+  });
+
+  test(`componentes${donde}: cambiar el tema y el modo cambia todo el catálogo sin recargar`, async ({
+    page,
+  }) => {
+    await completarPrimerArranque(page);
+    await elegirDesdeLaApp(page);
+    await page.evaluate(() => {
+      (window as unknown as { mixtoMarca: boolean }).mixtoMarca = true;
+    });
+    const boton = muestra(page, "button", `[data-variant="primary"] button`);
+    const antes = await boton.evaluate((e) => getComputedStyle(e).backgroundColor);
+    await guardarTema(ESPACIO.direccion, ABSURDO);
+    // Elegir un modo pide la pantalla de nuevo: llegan los colores nuevos y el modo.
+    for (const modo of ["dark", "light"] as const) {
+      await elegirModo(page, modo);
+      await expect(boton).toHaveCSS("background-color", rgb(ABSURDO[modo].primary));
+      expect(antes).not.toBe(rgb(ABSURDO[modo].primary));
+      await expect
+        .poll(async () => ajenos(await coloresPintados(page, "[data-ui]"), delModo(modo)))
+        .toEqual([]);
+    }
+    expect(
+      await page.evaluate(() => (window as unknown as { mixtoMarca?: boolean }).mixtoMarca),
+    ).toBe(true);
+  });
+
+  recorridosDeTeclado(donde);
+}
+
+/** Llega al catálogo como una persona: Ajustes, Apariencia y el enlace. */
+async function elegirDesdeLaApp(page: Page): Promise<void> {
+  await page.goto(`/w/${ESPACIO.direccion}/settings/appearance`);
+  await page.getByRole("link", { name: "Ver los componentes" }).click();
+  await page.waitForURL(`**${RUTA}`);
+  await expect(page.getByRole("heading", { name: "Catálogo de componentes" })).toBeVisible();
+}
+
+/** El foco está dentro de lo que dice el localizador. */
+async function focoDentro(lugar: Locator): Promise<boolean> {
+  return lugar.evaluate((e) => e.contains(document.activeElement));
+}
+
+function recorridosDeTeclado(donde: string): void {
+  test.describe(`componentes${donde}, solo con teclado`, () => {
+    test.beforeEach(async ({ page }) => {
+      await completarPrimerArranque(page);
+      await abrirCatalogo(page);
+    });
+
+    test("botón: Enter y Espacio actúan; deshabilitado no recibe foco y cargando no actúa", async ({
+      page,
+    }) => {
+      const cuenta = seccion(page, "button").getByRole("status").filter({ hasText: "actuó" });
+      const principal = muestra(page, "button", `[data-variant="primary"] button`);
+      await principal.focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Space");
+      await expect(cuenta).toHaveText("Veces que actuó: 2");
+      const cargando = muestra(page, "button", `[data-state="loading"] button`);
+      await cargando.focus();
+      await expect(cargando).toBeFocused();
+      await expect(cargando).toHaveAttribute("aria-busy", "true");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Space");
+      await expect(cuenta).toHaveText("Veces que actuó: 2");
+      const apagado = muestra(page, "button", `[data-state="disabled"] button`);
+      await apagado.evaluate((e) => (e as HTMLElement).focus());
+      await expect(apagado).not.toBeFocused();
+      const soloIcono = muestra(page, "button", `[data-state="icon"] button`);
+      // El dibujo se ve: con relleno de lado quedaba sin ancho.
+      await expect
+        .poll(async () => (await soloIcono.locator("svg").boundingBox())?.width ?? 0)
+        .toBeGreaterThan(10);
+      await soloIcono.focus();
+      await page.keyboard.press("Enter");
+      await expect(cuenta).toHaveText("Veces que actuó: 3");
+    });
+
+    test("campos y selector: se escriben y eligen con teclado, y el error se anuncia", async ({
+      page,
+    }) => {
+      const campo = muestra(page, "textField", `[data-state="rest"] input`);
+      await campo.focus();
+      await page.keyboard.type("Informe");
+      await expect(campo).toHaveValue("Informe");
+      await expect(campo).toHaveAccessibleDescription("Lo ven las personas del espacio.");
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("Nota");
+      await expect(muestra(page, "textField", "textarea")).toHaveValue("Nota");
+      const conError = muestra(page, "textField", `[data-state="error"] input`);
+      await expect(conError).toHaveAttribute("aria-invalid", "true");
+      await expect(conError).toHaveAccessibleDescription("Falta este dato.");
+      const lista = muestra(page, "select", `[data-state="rest"] select`);
+      await lista.focus();
+      await page.keyboard.type("Sur");
+      await expect(lista).toHaveValue("south");
+      await expect(muestra(page, "select", `[data-state="loading"] select`)).toBeDisabled();
+    });
+
+    test("casilla e interruptor: Espacio los marca; deshabilitado y guardando no cambian", async ({
+      page,
+    }) => {
+      const casilla = muestra(page, "checkbox", `[data-state="rest"] input`);
+      await casilla.focus();
+      await page.keyboard.press("Space");
+      await expect(casilla).toBeChecked();
+      await page.keyboard.press("Space");
+      await expect(casilla).not.toBeChecked();
+      const media = muestra(page, "checkbox", `[data-state="indeterminate"] input`);
+      await expect(media).toBeChecked({ indeterminate: true });
+      const interruptor = muestra(page, "switch", `[data-state="rest"] input`);
+      await expect(interruptor).toHaveRole("switch");
+      await interruptor.focus();
+      await page.keyboard.press("Space");
+      await expect(interruptor).toBeChecked();
+      const guardando = muestra(page, "switch", `[data-state="loading"] input`);
+      await guardando.focus();
+      await page.keyboard.press("Space");
+      await expect(guardando).toBeFocused();
+      await expect(guardando).not.toBeChecked();
+    });
+
+    test("diálogo y panel: encierran el foco, Escape los cierra y el foco vuelve", async ({
+      page,
+    }) => {
+      for (const capa of CAPAS.filter((c) => c.rol !== "menu")) {
+        const abrir = page.getByRole("button", { name: capa.abrir, exact: true });
+        await abrir.focus();
+        await page.keyboard.press("Enter");
+        const abierta = page.getByRole(capa.rol);
+        await expect(abierta).toBeVisible();
+        await expect.poll(() => focoDentro(abierta), { message: capa.nombre }).toBe(true);
+        // Da más de una vuelta: nunca sale.
+        for (let n = 0; n < 8; n++) {
+          await page.keyboard.press("Tab");
+          expect(await focoDentro(abierta), `${capa.nombre}, Tab ${n}`).toBe(true);
+        }
+        await page.keyboard.press("Shift+Tab");
+        expect(await focoDentro(abierta), `${capa.nombre}, Shift+Tab`).toBe(true);
+        await page.keyboard.press("Escape");
+        await expect(abierta).toHaveCount(0);
+        await expect(abrir).toBeFocused();
+      }
+    });
+
+    test("el diálogo traba el desplazamiento con una etiqueta de estilo que lleva el nonce (ADR 0058)", async ({
+      page,
+    }) => {
+      const sinNonce = () =>
+        page.evaluate(() => {
+          const nonce = [...document.querySelectorAll("script")].find((s) => s.nonce)?.nonce;
+          const estilos = [...document.querySelectorAll("style")];
+          return {
+            nonce: Boolean(nonce),
+            ajenos: estilos.filter((s) => s.nonce !== nonce).length,
+            traba: estilos.filter((s) => s.textContent?.includes("data-scroll-locked")).length,
+          };
+        });
+      expect(await sinNonce()).toEqual({ nonce: true, ajenos: 0, traba: 0 });
+      await page.getByRole("button", { name: "Abrir diálogo" }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await expect.poll(sinNonce).toEqual({ nonce: true, ajenos: 0, traba: 1 });
+      await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
+    });
+
+    test("menú: se recorre con flechas, salta lo deshabilitado y devuelve el foco", async ({
+      page,
+    }) => {
+      const abrir = muestra(page, "menu", `[data-state="rest"] button`);
+      await abrir.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("menuitem", { name: "Duplicar" })).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("menuitem", { name: "Borrar" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await expect(abrir).toBeFocused();
+      await expect(seccion(page, "menu").getByRole("status")).toHaveText("Última acción: Borrar");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await expect(abrir).toBeFocused();
+    });
+
+    test("pestañas: flechas, Inicio y Fin, saltando la deshabilitada; Tab va al panel", async ({
+      page,
+    }) => {
+      const tab = (name: string) => seccion(page, "tabs").getByRole("tab", { name });
+      await tab("Resumen").focus();
+      for (const [tecla, nombre] of [
+        ["ArrowRight", "Historial"],
+        ["ArrowRight", "Resumen"],
+        ["ArrowLeft", "Historial"],
+        ["Home", "Resumen"],
+        ["End", "Historial"],
+      ] as const) {
+        await page.keyboard.press(tecla);
+        await expect(tab(nombre), tecla).toBeFocused();
+        await expect(tab(nombre), tecla).toHaveAttribute("aria-selected", "true");
+      }
+      await page.keyboard.press("Tab");
+      const panel = seccion(page, "tabs").getByRole("tabpanel");
+      await expect(panel).toBeFocused();
+      await expect(panel).toHaveText("Cambios anteriores.");
+    });
+
+    test("ayuda emergente: se abre con el foco, también si el Tab tiene que desplazar, y Escape la cierra", async ({
+      page,
+    }) => {
+      const boton = page.getByRole("button", { name: "Qué es esto" });
+      // El panel de las pestañas queda al borde de abajo, con el botón de la ayuda fuera de la
+      // vista: quien desplaza la página es el propio Tab, como al recorrerla con teclado.
+      await seccion(page, "tabs")
+        .getByRole("tabpanel")
+        .evaluate((panel) => {
+          (panel as HTMLElement).focus({ preventScroll: true });
+          panel.scrollIntoView({ block: "end" });
+        });
+      await dosCuadros(page);
+      await expect(boton).not.toBeInViewport();
+      await page.keyboard.press("Tab");
+      await expect(boton).toBeFocused();
+      await expect(boton).toBeInViewport();
+      // Los eventos de desplazamiento ya llegaron: lo que quede abierto, queda.
+      await dosCuadros(page);
+      await expect(page.getByRole("tooltip")).toHaveText("Se calcula con los datos del período.");
+      await expect(boton).toHaveAccessibleDescription("Se calcula con los datos del período.");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("tooltip")).toHaveCount(0);
+      await expect(boton).toBeFocused();
+    });
+
+    test("aviso, tabla, paginación y reintento se operan con teclado", async ({ page }) => {
+      const cerrar = page.getByRole("button", { name: "Cerrar aviso" });
+      await cerrar.focus();
+      await page.keyboard.press("Enter");
+      const volver = page.getByRole("button", { name: "Mostrar el aviso de nuevo" });
+      await volver.focus();
+      await page.keyboard.press("Enter");
+      await expect(cerrar).toBeVisible();
+
+      const tabla = seccion(page, "table");
+      const orden = tabla.getByRole("button", { name: "Pedidos" });
+      const columna = tabla.getByRole("columnheader", { name: "Pedidos" });
+      await expect(columna).toHaveAttribute("aria-sort", "none");
+      await orden.focus();
+      await page.keyboard.press("Enter");
+      await expect(columna).toHaveAttribute("aria-sort", "ascending");
+      await expect(tabla.getByRole("row").nth(1)).toContainText("Sur");
+      await page.keyboard.press("Space");
+      await expect(columna).toHaveAttribute("aria-sort", "descending");
+      await expect(tabla.getByRole("row").nth(1)).toContainText("Centro");
+      const caja = tabla.getByRole("region", { name: "Pedidos por zona" });
+      await caja.focus();
+      await expect(caja).toBeFocused();
+
+      const paginas = muestra(page, "pagination", `[data-state="rest"] nav`);
+      const siguiente = paginas.getByRole("button", { name: "Siguiente" });
+      await siguiente.focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter");
+      await expect(paginas).toContainText("Página 3 de 3");
+      await expect(siguiente).toBeFocused();
+      await expect(siguiente).toHaveAttribute("aria-disabled", "true");
+
+      const estados = seccion(page, "dataState");
+      await estados.getByRole("button", { name: "Intentar de nuevo" }).focus();
+      await page.keyboard.press("Enter");
+      await expect(estados).toContainText("Veces que actuó: 1");
+    });
+  });
+}

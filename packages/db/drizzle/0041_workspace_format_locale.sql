@@ -1,0 +1,2 @@
+ALTER TABLE "workspace" ADD COLUMN "format_locale" text;--> statement-breakpoint
+ALTER TABLE "workspace" ADD CONSTRAINT "workspace_format_locale_check" CHECK ("workspace"."format_locale" ~ '^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$');

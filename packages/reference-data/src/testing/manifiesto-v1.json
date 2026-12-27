@@ -1,0 +1,316 @@
+{
+  "schemaVersion": 1,
+  "config": {
+    "seed": "referencia",
+    "from": "2026-08-01",
+    "cutoff": "2026-10-01T14:30:00Z",
+    "clock": {
+      "offsetMinutes": 60,
+      "daylight": {
+        "offsetMinutes": 120,
+        "starts": {
+          "month": 3,
+          "week": -1,
+          "weekday": 6,
+          "hour": 2
+        },
+        "ends": {
+          "month": 10,
+          "week": -1,
+          "weekday": 6,
+          "hour": 3
+        }
+      }
+    },
+    "currencyDecimals": 2,
+    "size": {
+      "stores": 10,
+      "products": 20,
+      "ticketsPerStoreDay": 1,
+      "stockedVariants": 1,
+      "customers": 25
+    },
+    "missingDay": "2026-09-10"
+  },
+  "fiscalEndMonth": 12,
+  "missingDay": "2026-09-10",
+  "tables": {
+    "calendario": {
+      "rows": 153,
+      "sha256": "5ecb0e63f2bd9b86bab6976eaad2307fd58e4e6bce0bc5fa73d31c522bd35fbf"
+    },
+    "cadenas": {
+      "rows": 3,
+      "sha256": "6e223201d578493c2e5aa54360ed5a48cf46f96eee5728a1f3968b682be051dd"
+    },
+    "marcas": {
+      "rows": 6,
+      "sha256": "397aadd497fff8955d0854ae937b233f9c8da9f8657505fb14035519cff48bdc"
+    },
+    "tiendas": {
+      "rows": 9,
+      "sha256": "b9fdec13cf8028ca04ce04149a6d480d428c5249ee83b59201533ef63c8361f1"
+    },
+    "tiendas_cadena": {
+      "rows": 9,
+      "sha256": "088e38912156116f35df0512e6450690840d897baf5790079547ae0a9e75b2da"
+    },
+    "remodelaciones": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "canales": {
+      "rows": 4,
+      "sha256": "d07edf70fcf4a9e1ea2703e5525b38f01d9d056278a261cf985aa643339f1cc5"
+    },
+    "subcategorias": {
+      "rows": 16,
+      "sha256": "4a8a45cfa7850a8327d1c941ba38800e59e530ecad8ad99f7d92a03a33ef85a7"
+    },
+    "productos": {
+      "rows": 20,
+      "sha256": "7bcd90b357f11df79de1068e5e4e5565615a5e1d1b233756f139e9af38649f4d"
+    },
+    "variantes": {
+      "rows": 93,
+      "sha256": "78f6761422ce51f948cd39a28755ea45312a030e97da677a13890a10b2b8cbca"
+    },
+    "colecciones": {
+      "rows": 6,
+      "sha256": "fb7e84b3b2a494683e24cf0124a99c4c814be7a49d5a57e9c9082cb79e9bebce"
+    },
+    "productos_coleccion": {
+      "rows": 20,
+      "sha256": "63af421c39be77ead6acafc02af4d9bde911a08e74f33dc2f354c6d8f4125ae5"
+    },
+    "clientes": {
+      "rows": 25,
+      "sha256": "f27632e0fbbb781fcc282da18a1c074c040218ec98dd8f17a02208088d274196"
+    },
+    "empleados": {
+      "rows": 60,
+      "sha256": "4358211429528dea00cda0041efcd209c70e94ef956f8961dbbdcc0e8a3e994a"
+    },
+    "ventas": {
+      "rows": 773,
+      "sha256": "8117b5b6ab51aaf0a00dfb8492f7427ba4df9b2eb8f0e597c709b8e7edc1ea29"
+    },
+    "venta_lineas": {
+      "rows": 1407,
+      "sha256": "51af0903be9a3059813b500a29414c858c5be6e88c033bc2966c11df795c6482"
+    },
+    "presupuestos": {
+      "rows": 90,
+      "sha256": "39ddaaa2bf2b64e4822a6a838975353b4792242d6727500fea519569f3c4437c"
+    },
+    "trafico": {
+      "rows": 6696,
+      "sha256": "1691e0dcaf3c5e16b5cdeab39a1806577dba1c42b71de6f92436161948bd3811"
+    },
+    "dotacion": {
+      "rows": 6264,
+      "sha256": "c6377b94eb0f31a696000ac7efec7cc1910cfe57ea62d57bd27500a0427fa8d5"
+    },
+    "inventario": {
+      "rows": 549,
+      "sha256": "2ef764b10b76f68ca8442c3a27b15288346df9a4f00b993cbd9791fa271b8c77"
+    },
+    "cargas": {
+      "rows": 248,
+      "sha256": "9f5305489b51ed34a2b83e43c80b93afc677efa245828ca02100fe193b67c7ec"
+    },
+    "usuarios_prueba": {
+      "rows": 6,
+      "sha256": "8cb4e37c5fc63681370170a455f2ab733b94bf49899105a3d66a04cad3d4f15a"
+    },
+    "permisos_prueba": {
+      "rows": 12,
+      "sha256": "774606445794e990b8cc5e46ac7155b3567c38243fea46e8f81f9980331a1593"
+    }
+  },
+  "totals": {
+    "sales": {
+      "documents": 773,
+      "all": {
+        "lines": 1407,
+        "units": 1958,
+        "net": "306684.57",
+        "lineDiscount": "7237.38",
+        "ticketDiscount": "2274.38"
+      },
+      "byKind": {
+        "correccion": {
+          "lines": 4,
+          "units": -4,
+          "net": "-728.92",
+          "lineDiscount": "-12.69",
+          "ticketDiscount": "-14.99"
+        },
+        "devolucion": {
+          "lines": 32,
+          "units": -35,
+          "net": "-5384.66",
+          "lineDiscount": "-470.96",
+          "ticketDiscount": "-36.88"
+        },
+        "nota_credito": {
+          "lines": 5,
+          "units": 0,
+          "net": "-149.62",
+          "lineDiscount": "0.00",
+          "ticketDiscount": "0.00"
+        },
+        "venta": {
+          "lines": 1366,
+          "units": 1997,
+          "net": "312947.77",
+          "lineDiscount": "7721.03",
+          "ticketDiscount": "2326.25"
+        }
+      },
+      "byChannel": {
+        "Mercado de terceros": {
+          "lines": 108,
+          "units": 121,
+          "net": "21272.57",
+          "lineDiscount": "697.33",
+          "ticketDiscount": "0.00"
+        },
+        "Sitio propio": {
+          "lines": 212,
+          "units": 231,
+          "net": "39687.30",
+          "lineDiscount": "816.81",
+          "ticketDiscount": "435.79"
+        },
+        "Tienda": {
+          "lines": 1053,
+          "units": 1141,
+          "net": "197010.70",
+          "lineDiscount": "4374.99",
+          "ticketDiscount": "1838.59"
+        },
+        "Venta a empresas": {
+          "lines": 34,
+          "units": 465,
+          "net": "48714.00",
+          "lineDiscount": "1348.25",
+          "ticketDiscount": "0.00"
+        }
+      },
+      "byMonth": {
+        "2026-08": {
+          "lines": 671,
+          "units": 893,
+          "net": "140245.00",
+          "lineDiscount": "3267.58",
+          "ticketDiscount": "1009.78"
+        },
+        "2026-09": {
+          "lines": 731,
+          "units": 1061,
+          "net": "165810.97",
+          "lineDiscount": "3969.80",
+          "ticketDiscount": "1264.60"
+        },
+        "2026-10": {
+          "lines": 5,
+          "units": 4,
+          "net": "628.60",
+          "lineDiscount": "0.00",
+          "ticketDiscount": "0.00"
+        }
+      },
+      "byFiscalYear": {
+        "2026": {
+          "lines": 1407,
+          "units": 1958,
+          "net": "306684.57",
+          "lineDiscount": "7237.38",
+          "ticketDiscount": "2274.38"
+        }
+      },
+      "byBrand": {
+        "Aldaviento": {
+          "lines": 245,
+          "units": 296,
+          "net": "53493.43",
+          "lineDiscount": "1769.48",
+          "ticketDiscount": "174.54"
+        },
+        "Brisa Tarkán": {
+          "lines": 221,
+          "units": 313,
+          "net": "45440.53",
+          "lineDiscount": "1054.85",
+          "ticketDiscount": "423.40"
+        },
+        "Cobre Ulmen": {
+          "lines": 201,
+          "units": 250,
+          "net": "35419.89",
+          "lineDiscount": "612.49",
+          "ticketDiscount": "302.96"
+        },
+        "Peñón Mirlo": {
+          "lines": 245,
+          "units": 393,
+          "net": "40776.98",
+          "lineDiscount": "1337.37",
+          "ticketDiscount": "269.51"
+        },
+        "Zarvelo": {
+          "lines": 116,
+          "units": 211,
+          "net": "25737.23",
+          "lineDiscount": "680.37",
+          "ticketDiscount": "338.75"
+        },
+        "Ñimbo & Hijas": {
+          "lines": 379,
+          "units": 495,
+          "net": "105816.51",
+          "lineDiscount": "1782.82",
+          "ticketDiscount": "765.22"
+        }
+      },
+      "byChain": {
+        "Casa Lumbra": {
+          "lines": 316,
+          "units": 354,
+          "net": "61372.39",
+          "lineDiscount": "1176.67",
+          "ticketDiscount": "636.06"
+        },
+        "Punto Velario": {
+          "lines": 362,
+          "units": 374,
+          "net": "63042.44",
+          "lineDiscount": "1431.64",
+          "ticketDiscount": "705.38"
+        },
+        "Quorva": {
+          "lines": 375,
+          "units": 413,
+          "net": "72595.87",
+          "lineDiscount": "1766.68",
+          "ticketDiscount": "497.15"
+        }
+      }
+    },
+    "traffic": {
+      "visitsAsLoaded": 9976,
+      "visits": 9815
+    },
+    "staffing": {
+      "personHours": 28216
+    },
+    "inventory": {
+      "stockUnits": 9956
+    },
+    "budgets": {
+      "amount": "561676.50"
+    }
+  },
+  "checksum": "27a9bd2ec5ca8fa806f99a21de102681cfda4c22baffc2504c2fc7181b328b42"
+}

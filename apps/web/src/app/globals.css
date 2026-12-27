@@ -1,0 +1,200 @@
+@import "tailwindcss";
+
+/* Las clases de las piezas base viven en su paquete: Tailwind tiene que leerlas (ADR 0161). */
+@source "../../../../packages/ui/src";
+/* Los widgets, todos por un patrón: sumar uno no toca este archivo (ADR 0166). */
+@source "../../../../packages/widget-*/src/**/*";
+/* Lo que los widgets comparten: la cifra, la variación, el nombre de una parte (ADR 0184). */
+@source "../../../../packages/widgets-kit/src";
+
+/*
+ * Colores, tamaños, pesos, radios, sombras y movimiento salen solo del tema (ADR 0141). Las
+ * escalas propias de Tailwind se borran para que ningún componente pueda usar un valor que no
+ * esté en el tema: las únicas clases que existen son las de abajo, y cada una apunta a una
+ * variable que escribe el servidor (ver src/lib/theme-css.ts). Una prueba compara esta lista
+ * con las variables que se compilan (src/lib/theme-tailwind.test.ts).
+ */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --font-weight-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --ease-*: initial;
+
+  /* Una consulta @media no puede leer variables: estos repiten `breakpointScale` de core. */
+  --breakpoint-*: initial;
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+  --breakpoint-xl: 80rem;
+
+  /*
+   * Los puntos de quiebre de una celda (`@cell-sm:`, `@cell-md:`, `@cell-lg:`): tampoco una consulta
+   * @container puede leer variables. Repiten `cellBreakpointScale` de core (ADR 0186).
+   */
+  --container-cell-sm: 10rem;
+  --container-cell-md: 16rem;
+  --container-cell-lg: 28rem;
+}
+
+@theme inline {
+  --color-background: var(--mx-background);
+  --color-foreground: var(--mx-foreground);
+  --color-surface: var(--mx-surface);
+  --color-surface-foreground: var(--mx-surface-foreground);
+  --color-muted: var(--mx-muted);
+  --color-muted-foreground: var(--mx-muted-foreground);
+  --color-primary: var(--mx-primary);
+  --color-primary-foreground: var(--mx-primary-foreground);
+  --color-accent: var(--mx-accent);
+  --color-accent-foreground: var(--mx-accent-foreground);
+  --color-border: var(--mx-border);
+  --color-ring: var(--mx-ring);
+  --color-danger: var(--mx-danger);
+  --color-danger-foreground: var(--mx-danger-foreground);
+  --color-warning: var(--mx-warning);
+  --color-success: var(--mx-success);
+  --color-trend-up: var(--mx-trend-up);
+  --color-trend-down: var(--mx-trend-down);
+  --color-chart-track: var(--mx-chart-track);
+  --color-input-border: var(--mx-input-border);
+  --color-sidebar: var(--mx-sidebar);
+  --color-sidebar-active: var(--mx-sidebar-active);
+  --color-sidebar-active-border: var(--mx-sidebar-active-border);
+  --color-chart-1: var(--mx-chart-1);
+  --color-chart-2: var(--mx-chart-2);
+  --color-chart-3: var(--mx-chart-3);
+  --color-chart-4: var(--mx-chart-4);
+  --color-chart-5: var(--mx-chart-5);
+  --color-chart-6: var(--mx-chart-6);
+  /* Los pasos de un solo tono, para cantidades y rangos (ADR 0209; la base del 0198 los pide). */
+  --color-chart-sequential-1: var(--mx-chart-sequential-1);
+  --color-chart-sequential-2: var(--mx-chart-sequential-2);
+  --color-chart-sequential-3: var(--mx-chart-sequential-3);
+  --color-chart-sequential-4: var(--mx-chart-sequential-4);
+  --color-chart-sequential-5: var(--mx-chart-sequential-5);
+  --color-table-header: var(--mx-table-header);
+  --color-table-header-foreground: var(--mx-table-header-foreground);
+  --color-menu: var(--mx-menu);
+  --color-menu-foreground: var(--mx-menu-foreground);
+  --color-card: var(--mx-card);
+  --color-card-foreground: var(--mx-card-foreground);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --text-caption: var(--mx-text-caption);
+  --text-caption--line-height: var(--mx-text-caption-line);
+  --text-support: var(--mx-text-support);
+  --text-support--line-height: var(--mx-text-support-line);
+  --text-body: var(--mx-text-body);
+  --text-body--line-height: var(--mx-text-body-line);
+  --text-body-large: var(--mx-text-body-large);
+  --text-body-large--line-height: var(--mx-text-body-large-line);
+  --text-subtitle: var(--mx-text-subtitle);
+  --text-subtitle--line-height: var(--mx-text-subtitle-line);
+  --text-subtitle--letter-spacing: var(--mx-text-subtitle-tracking);
+  --text-heading: var(--mx-text-heading);
+  --text-heading--line-height: var(--mx-text-heading-line);
+  --text-heading--letter-spacing: var(--mx-text-heading-tracking);
+  --text-title: var(--mx-text-title);
+  --text-title--line-height: var(--mx-text-title-line);
+  --text-title--letter-spacing: var(--mx-text-title-tracking);
+  --text-display-small: var(--mx-text-display-small);
+  --text-display-small--line-height: var(--mx-text-display-small-line);
+  --text-display-small--letter-spacing: var(--mx-text-display-small-tracking);
+  --text-display: var(--mx-text-display);
+  --text-display--line-height: var(--mx-text-display-line);
+  --text-display--letter-spacing: var(--mx-text-display-tracking);
+
+  --font-weight-figure: var(--mx-weight-figure);
+  --font-weight-regular: var(--mx-weight-regular);
+  --font-weight-emphasis: var(--mx-weight-emphasis);
+  --font-weight-strong: var(--mx-weight-strong);
+
+  --font-sans: var(--mx-font-sans);
+  --font-mono: var(--mx-font-mono);
+  --font-heading: var(--mx-font-heading);
+
+  /* Todo `p-4`, `gap-2` o `h-10` es un múltiplo de la unidad del tema. */
+  --spacing: var(--mx-space-unit);
+  --spacing-control: var(--mx-control-height);
+  --spacing-control-x: var(--mx-control-padding-x);
+  --spacing-touch: var(--mx-touch-height);
+  --spacing-nav-bar: var(--mx-nav-bar-height);
+  --spacing-tab: var(--mx-tab-height);
+  --spacing-table-row: var(--mx-table-row-height);
+  --spacing-cell-x: var(--mx-table-cell-padding-x);
+  --spacing-card: var(--mx-card-padding);
+  /* El alto de una barra de avance y de su carril. */
+  --spacing-track: var(--mx-chart-track-height);
+
+  --radius-theme: var(--mx-radius);
+  --radius-theme-small: var(--mx-radius-small);
+  --radius-theme-large: var(--mx-radius-large);
+  --radius-pill: var(--mx-radius-pill);
+  --radius-panel: var(--mx-radius-panel);
+
+  --shadow-raised: var(--mx-shadow-raised);
+  --shadow-floating: var(--mx-shadow-floating);
+
+  --ease-standard: var(--mx-ease-standard);
+  --ease-enter: var(--mx-ease-enter);
+  --ease-exit: var(--mx-ease-exit);
+  --default-transition-duration: var(--mx-duration-base);
+  --default-transition-timing-function: var(--mx-ease-standard);
+  --animate-pulse: pulse var(--mx-duration-pulse) var(--mx-ease-pulse) infinite;
+}
+
+@utility layer-sticky {
+  z-index: var(--mx-layer-sticky);
+}
+@utility layer-nav {
+  z-index: var(--mx-layer-nav);
+}
+@utility layer-overlay {
+  z-index: var(--mx-layer-overlay);
+}
+@utility layer-popover {
+  z-index: var(--mx-layer-popover);
+}
+@utility numeric {
+  font-variant-numeric: var(--mx-numeric);
+}
+/* Tanto alto como quepa en el contenedor, en filas de tabla enteras: ninguna queda cortada. */
+@utility max-h-whole-rows {
+  max-height: calc(
+    round(down, 100% - 2 * var(--mx-border-thin), var(--mx-table-row-height)) +
+    2 *
+    var(--mx-border-thin)
+  );
+}
+@utility border-b-thick {
+  border-bottom-style: var(--tw-border-style, solid);
+  border-bottom-width: var(--mx-border-thick);
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--mx-border);
+  }
+
+  body {
+    background-color: var(--mx-background);
+    color: var(--mx-foreground);
+    font-family: var(--mx-font-sans);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--mx-font-heading);
+  }
+
+  :focus-visible {
+    outline: var(--mx-border-focus-width) solid var(--mx-ring);
+    outline-offset: var(--mx-border-focus-offset);
+  }
+}
