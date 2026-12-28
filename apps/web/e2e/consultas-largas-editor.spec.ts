@@ -56,7 +56,11 @@ async function datasetConConsulta(
   expect(creado.status()).toBe(201);
   const { id } = (await creado.json()) as { id: string };
   const guardado = await page.request.put(`${API}/datasets/${id}/draft`, {
-    data: { query: consulta, definition: { parameters: [], columns: [] }, expectedRevision: 1 },
+    data: {
+      query: consulta,
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
+      expectedRevision: 1,
+    },
   });
   expect(guardado.status()).toBe(200);
   return id;

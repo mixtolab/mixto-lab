@@ -14,19 +14,20 @@
  * Nada de aquí abre la fuente: eso lo hace el motor (`copyDataset` en `query-run.ts`), con su
  * permiso, sus límites y su historial.
  */
-import { type ColumnInfo, type SqlDialect, sourceErrorClass } from "@mixto/connectors";
+import { type ColumnInfo, sourceErrorClass } from "@mixto/connectors";
 import {
   type Actor,
   AppError,
   assertCan,
-  datasetDefinitionDocument,
   isAppError,
   isUuid,
   type Logger,
   materializationColumnsDocument,
   SAVED_DATASET_FALLBACKS,
   type SavedDatasetFallback,
+  savedCopyInputsDocument,
   savedPositionColumn,
+  upstreamOf,
   uuidv7,
 } from "@mixto/core";
 import {
@@ -36,19 +37,12 @@ import {
   dataset,
   datasetCopy,
   datasetSaved,
-  datasetVersion,
   findActor,
   recordAudit,
   workspace,
 } from "@mixto/db";
 import type { MaterializationStore, ReplaceTableResult } from "@mixto/platform";
-import {
-  type ParsedTemplate,
-  parseTemplate,
-  type ResultStream,
-  rowsHeldBack,
-  usedContext,
-} from "@mixto/query";
+import { type ResultStream, rowsHeldBack } from "@mixto/query";
 import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import {
   assertFullConnectionAccess,
@@ -57,24 +51,32 @@ import {
   hasFullConnectionAccess,
 } from "./data-access";
 import {
+  assertSeesSources,
+  assertSeesWhole,
+  type ChainDeps,
+  fingerprintToday,
+  type PublishedQuery,
+  publishedDependencies,
+  publishedQuery,
+  sourcesSight,
+} from "./dataset-chain";
+import {
   type CopySource,
   copyDataset,
-  currentConnectionStamp,
   isReadConfirmationRequired,
   type QueryRunDeps,
-  queryContextOf,
   SLOT_MARGIN_MS,
 } from "./query-run";
 import {
   type CopyBlockers,
   copyBlockers,
-  copyContext,
-  copyFingerprint,
   copyTableOf,
   isLate,
   newCopyId,
+  readCopyInputs,
   savedBlockedError,
   savedPlaceOf,
+  sourcesState,
 } from "./saved-copy";
 
 /** Lo que la instalación deja guardar: ningún dataset pide más. */
@@ -156,7 +158,10 @@ export interface SavedDatasetView {
      * zona horaria del espacio (`source`). `null`: es la que se lee.
      */
     readonly outdated: "version" | "source" | null;
+    /** Pasó de su frescura, o la de algo de lo que salió. */
     readonly late: boolean;
+    /** Alguna de las copias de las que salió ya tiene una más nueva. */
+    readonly behindSources: boolean;
   } | null;
   readonly refreshing: { readonly startedAt: Date } | null;
   readonly failure: (SavedFailure & { readonly failedAt: Date }) | null;
@@ -191,62 +196,8 @@ const settingsOf = (
 
 // ── Lo que se va a guardar ─────────────────────────────────────────────────────────────
 
-interface PublishedQuery {
-  connectionId: string;
-  versionId: string | null;
-  number: number | null;
-  /** `null` si no hay versión publicada o su texto no se puede leer con el conector de hoy. */
-  template: ParsedTemplate | null;
-  parameters: readonly { name: string }[];
-}
-
-/** El dialecto en que está escrita la consulta: el de su conector o, si copia filas, el del almacén. */
-function dialectOf(
-  deps: Pick<SavedDatasetDeps, "registry" | "store">,
-  connectorId: string,
-): SqlDialect | null {
-  const manifest = deps.registry.get(connectorId)?.manifest;
-  if (manifest === undefined) return null;
-  return manifest.family === "sql" ? manifest.dialect : deps.store.dialect;
-}
-
-async function publishedQuery(
-  deps: Pick<SavedDatasetDeps, "registry" | "store">,
-  db: DatabaseExecutor,
-  target: Target,
-): Promise<PublishedQuery> {
-  const [row] = await db
-    .select({
-      connectionId: dataset.connectionId,
-      connectorId: connection.connectorId,
-      versionId: datasetVersion.id,
-      number: datasetVersion.number,
-      text: datasetVersion.queryText,
-      definition: datasetVersion.definition,
-    })
-    .from(dataset)
-    .innerJoin(connection, eq(connection.id, dataset.connectionId))
-    .leftJoin(datasetVersion, eq(datasetVersion.id, dataset.publishedVersionId))
-    .where(and(eq(dataset.id, target.datasetId), eq(dataset.workspaceId, target.workspaceId)));
-  if (!row) throw notFound();
-  const { connectionId, versionId, number, text } = row;
-  if (versionId === null || text === null) {
-    return { connectionId, versionId: null, number: null, template: null, parameters: [] };
-  }
-  const { parameters } = datasetDefinitionDocument.parse(row.definition).value;
-  const dialect = dialectOf(deps, row.connectorId);
-  let template: ParsedTemplate | null = null;
-  try {
-    if (dialect !== null) template = parseTemplate(text, dialect);
-  } catch (error) {
-    // El texto no se lee con el conector de hoy: correrla lo va a decir con su propio error.
-    if (!isAppError(error)) throw error;
-  }
-  return { connectionId, versionId, number, template, parameters };
-}
-
 const blockersOf = (query: PublishedQuery): CopyBlockers =>
-  copyBlockers(query.parameters, query.template ?? { contextVariables: [] });
+  copyBlockers(query.definition?.parameters ?? [], query.template ?? { contextVariables: [] });
 
 const isBlocked = (blockers: CopyBlockers): boolean =>
   blockers.parameters.length > 0 || blockers.variables.length > 0;
@@ -271,56 +222,94 @@ async function bytesInUse(
   return Number(row?.bytes ?? 0);
 }
 
-/** Si quien pide recibe hoy menos filas que las que tiene el dataset. Si no se puede saber, sí. */
-const heldBack = (db: Database, actor: Actor, target: Target): Promise<boolean> =>
-  datasetAccessDecision(db, actor, target).then(rowsHeldBack, () => true);
+/** Las fuentes de lo publicado, si el dataset lee de otros; `null` si consulta una conexión. */
+const sourcesOf = (query: PublishedQuery) =>
+  query.connectionId === null ? (query.definition?.references ?? []) : null;
+
+/**
+ * Lo que pide cambiar cómo se guarda o refrescar: ver todo lo que se copia. En un dataset de una
+ * conexión, la conexión entera; en uno que lee de otros, enteros sus orígenes y él mismo, como
+ * para publicarlo o borrarlo.
+ */
+async function assertSeesAll(
+  db: DatabaseExecutor,
+  actor: Actor,
+  target: Target,
+  query: PublishedQuery,
+): Promise<void> {
+  const { workspaceId } = target;
+  if (query.connectionId !== null) {
+    await assertFullConnectionAccess(db, actor, {
+      workspaceId,
+      connectionId: query.connectionId,
+    });
+    return;
+  }
+  await assertSeesSources(db, actor, workspaceId, query.definition?.references ?? []);
+  await assertSeesWhole(db, actor, target);
+}
+
+/** Lo mismo como pregunta, para decir en pantalla si puede cambiarlo sin que sea un rechazo. */
+async function seesAll(
+  db: DatabaseExecutor,
+  actor: Actor,
+  target: Target,
+  query: PublishedQuery,
+): Promise<boolean> {
+  const { workspaceId } = target;
+  if (query.connectionId !== null) {
+    return hasFullConnectionAccess(db, actor, { workspaceId, connectionId: query.connectionId });
+  }
+  const references = query.definition?.references ?? [];
+  if ((await sourcesSight(db, actor, workspaceId, references)).sees !== "all") return false;
+  const access = await datasetAccessDecision(db, actor, target);
+  return access === null || (access.rows.kind === "all" && access.masked.length === 0);
+}
+
+/**
+ * Si quien pide recibe hoy menos filas que las que tiene el dataset, o no ve enteros los orígenes
+ * de uno que lee de otros. Si no se puede saber, sí.
+ */
+async function heldBack(
+  deps: ChainDeps & { db: Database },
+  actor: Actor,
+  target: Target,
+): Promise<boolean> {
+  try {
+    if (rowsHeldBack(await datasetAccessDecision(deps.db, actor, target))) return true;
+    const sources = sourcesOf(await publishedQuery(deps, deps.db, target));
+    if (sources !== null) await assertSeesSources(deps.db, actor, target.workspaceId, sources);
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 /** Si alguna copia en uso del espacio tiene filas que quien pide no recibe. */
-async function someCopyHeldBack(db: Database, actor: Actor, workspaceId: string): Promise<boolean> {
+async function someCopyHeldBack(
+  deps: ChainDeps & { db: Database },
+  actor: Actor,
+  workspaceId: string,
+): Promise<boolean> {
+  const { db } = deps;
+  const restricted = await datasetsWithRowPolicy(db, workspaceId);
   const found = await db
     .select({ datasetId: datasetCopy.datasetId })
     .from(datasetCopy)
+    .innerJoin(dataset, eq(dataset.id, datasetCopy.datasetId))
     .where(
       and(
         eq(datasetCopy.workspaceId, workspaceId),
         isNull(datasetCopy.retiredAt),
-        inArray(datasetCopy.datasetId, await datasetsWithRowPolicy(db, workspaceId)),
+        // Los de una conexión con política de filas, y los que leen de otros.
+        or(inArray(datasetCopy.datasetId, restricted), isNull(dataset.connectionId)),
       ),
     );
   for (const { datasetId } of found) {
-    if (datasetId !== null && (await heldBack(db, actor, { workspaceId, datasetId }))) return true;
+    if (datasetId !== null && (await heldBack(deps, actor, { workspaceId, datasetId })))
+      return true;
   }
   return false;
-}
-
-/**
- * La huella que tendría hoy una copia de lo publicado, o `null` si no hay nada que guardar. Es con
- * lo que se compara la de una copia para saber si vale.
- */
-async function fingerprintToday(
-  { now }: Pick<SavedDatasetDeps, "now">,
-  db: DatabaseExecutor,
-  actor: Actor,
-  workspaceId: string,
-  query: PublishedQuery,
-): Promise<string | null> {
-  if (query.versionId === null) return null;
-  const { connectionId, versionId, template } = query;
-  const connectionStamp = await currentConnectionStamp(db, { workspaceId, connectionId });
-  if (connectionStamp === null) return null;
-  const context =
-    template === null
-      ? {}
-      : usedContext(
-          template,
-          await queryContextOf({ db, ...(now ? { now } : {}) }, actor, workspaceId),
-        );
-  return copyFingerprint({
-    connectionId,
-    connectionStamp,
-    versionId,
-    context: copyContext(context),
-  });
 }
 
 // ── Leer y elegir ──────────────────────────────────────────────────────────────────────
@@ -369,18 +358,20 @@ export async function getSavedDataset(
       outdated = "source";
     }
   }
-  const held = copy !== null && (await heldBack(deps.db, current, target));
+  const held = copy !== null && (await heldBack(deps, current, target));
+  const sources = await sourcesState(
+    deps.db,
+    target.workspaceId,
+    readCopyInputs(copy?.inputs ?? null),
+  );
   const settings = settingsOf(saved);
   return {
     settings,
     ceilings: deps.ceilings,
-    workspaceBytesUsed: (await someCopyHeldBack(deps.db, current, target.workspaceId))
+    workspaceBytesUsed: (await someCopyHeldBack(deps, current, target.workspaceId))
       ? null
       : await bytesInUse(deps.db, target.workspaceId, null),
-    mayChange: await hasFullConnectionAccess(deps.db, current, {
-      workspaceId: target.workspaceId,
-      connectionId: query.connectionId,
-    }),
+    mayChange: await seesAll(deps.db, current, target, query),
     published: query.versionId !== null,
     blockers: blockersOf(query),
     copy:
@@ -394,9 +385,10 @@ export async function getSavedDataset(
             sizesWithheld: held,
             outdated,
             late: isLate(
-              { readAt: copy.readAt, expectedSeconds: settings.expectedSeconds },
+              { readAt: copy.readAt, expectedSeconds: settings.expectedSeconds, sources },
               deps.now?.() ?? new Date(),
             ),
+            behindSources: sources.behind,
           },
     refreshing:
       row?.loading === true && saved?.loadStartedAt ? { startedAt: saved.loadStartedAt } : null,
@@ -454,15 +446,12 @@ export async function setSavedDataset(
     const current = await assertEditor(tx, actor, target);
     // Primero el dataset y después lo suyo: el mismo orden que quien pone una copia.
     const [row] = await tx
-      .select({ id: dataset.id, connectionId: dataset.connectionId })
+      .select({ id: dataset.id })
       .from(dataset)
       .where(and(eq(dataset.id, target.datasetId), eq(dataset.workspaceId, target.workspaceId)))
       .for("update");
     if (!row) throw notFound();
-    await assertFullConnectionAccess(tx, current, {
-      workspaceId: target.workspaceId,
-      connectionId: row.connectionId,
-    });
+    await assertSeesAll(tx, current, target, await publishedQuery(deps, tx, target));
     const [saved] = await tx
       .select()
       .from(datasetSaved)
@@ -559,10 +548,7 @@ export async function refreshSavedDataset(
   const target = { workspaceId: request.workspaceId, datasetId: request.datasetId };
   const current = await assertEditor(deps.db, actor, target);
   const query = await publishedQuery(deps, deps.db, target);
-  await assertFullConnectionAccess(deps.db, current, {
-    workspaceId: target.workspaceId,
-    connectionId: query.connectionId,
-  });
+  await assertSeesAll(deps.db, current, target, query);
   if (query.versionId === null) {
     throw new AppError("not_found", "The dataset has no published version", {
       details: { reason: "not_published" },
@@ -782,11 +768,30 @@ async function putCopy(
     .from(workspace)
     .where(eq(workspace.id, workspaceId))
     .for("share");
-  await tx
-    .select({ id: connection.id })
-    .from(connection)
-    .where(eq(connection.id, copy.source.connectionId))
-    .for("share");
+  // En un dataset que lee de otros, los de arriba y sus conexiones: lo que entra en la huella.
+  const upstream =
+    copy.source.connectionId === null
+      ? upstreamOf(await publishedDependencies(tx, workspaceId), datasetId)
+      : [];
+  const connections =
+    copy.source.connectionId === null
+      ? upstream.length === 0
+        ? []
+        : (
+            await tx
+              .select({ id: dataset.connectionId })
+              .from(dataset)
+              .where(and(eq(dataset.workspaceId, workspaceId), inArray(dataset.id, upstream)))
+          ).flatMap((found) => (found.id === null ? [] : [found.id]))
+      : [copy.source.connectionId];
+  if (connections.length > 0) {
+    await tx
+      .select({ id: connection.id })
+      .from(connection)
+      .where(inArray(connection.id, connections))
+      .orderBy(connection.id)
+      .for("share");
+  }
   const [row] = await tx
     .select({ id: dataset.id })
     .from(dataset)
@@ -798,6 +803,14 @@ async function putCopy(
     .where(eq(datasetSaved.datasetId, datasetId))
     .for("update");
   if (!row || !saved?.enabled || saved.loadId !== copy.loadId) throw superseded();
+  if (upstream.length > 0) {
+    await tx
+      .select({ id: dataset.id })
+      .from(dataset)
+      .where(and(eq(dataset.workspaceId, workspaceId), inArray(dataset.id, upstream)))
+      .orderBy(dataset.id)
+      .for("share");
+  }
   const query = await publishedQuery(deps, tx, target);
   if ((await fingerprintToday(deps, tx, actor, workspaceId, query)) !== copy.source.fingerprint) {
     throw outdatedRefresh();
@@ -824,6 +837,8 @@ async function putCopy(
     rowCount: copy.loaded.rowCount,
     bytes,
     readAt: copy.source.readAt,
+    inputs:
+      copy.source.inputs === null ? null : savedCopyInputsDocument.serialize(copy.source.inputs),
     createdBy: actor.userId,
   });
   if (saved.copyId !== null) await retireCopy(tx, saved.copyId);
@@ -858,9 +873,9 @@ const retireCopy = (tx: DatabaseExecutor, copyId: string) =>
 type CleanupDeps = Pick<SavedDatasetDeps, "db" | "store" | "logger">;
 
 /**
- * Quita del almacén una copia retirada, y su fila con ella. Si alguien la está leyendo, la base
- * espera un momento y desiste: la limpieza la vuelve a intentar. Nunca lanza: la copia nueva ya
- * está puesta, y que la vieja siga ocupando lugar no es una falla de quien refrescó.
+ * Quita del almacén una copia retirada, y su fila con ella. Si alguien la está leyendo no la
+ * espera (el almacén dice `table_busy`): la limpieza la vuelve a intentar. Nunca lanza: la copia
+ * nueva ya está puesta, y que la vieja siga ocupando lugar no es una falla de quien refrescó.
  */
 async function dropCopy(
   deps: CleanupDeps,
@@ -874,11 +889,9 @@ async function dropCopy(
     });
     return true;
   } catch (error) {
-    deps.logger.warn("dataset.saved.drop_failed", {
-      workspaceId: copy.workspaceId,
-      copyId: copy.id,
-      error,
-    });
+    const context = { workspaceId: copy.workspaceId, copyId: copy.id };
+    if (hasReason(error, "table_busy")) deps.logger.info("dataset.saved.drop_postponed", context);
+    else deps.logger.warn("dataset.saved.drop_failed", { ...context, error });
     return false;
   }
 }
@@ -907,5 +920,40 @@ export async function sweepSavedCopies(
     if (await dropCopy(deps, copy)) removed += 1;
     else failed += 1;
   }
+  if (!options.signal?.aborted && !(await sweepReadings(deps))) failed += 1;
   return { removed, failed };
+}
+
+/**
+ * Las credenciales con que se lee un dataset encadenado (ADR 0275): las de datasets borrados y las
+ * que ya no leen nada. `false`: no se pudo, y se intenta en la pasada siguiente.
+ */
+async function sweepReadings(deps: {
+  db: Database;
+  store: MaterializationStore;
+  logger: Logger;
+}): Promise<boolean> {
+  try {
+    const readings = await deps.store.listReading();
+    if (readings.length > 0) {
+      const rows = await deps.db
+        .select({ id: dataset.id })
+        .from(dataset)
+        .where(
+          inArray(
+            dataset.id,
+            readings.map((reading) => reading.datasetId),
+          ),
+        );
+      const alive = new Set(rows.map((row) => row.id));
+      for (const reading of readings) {
+        if (!alive.has(reading.datasetId)) await deps.store.dropReading(reading);
+      }
+      await deps.store.dropIdleReadings();
+    }
+    return true;
+  } catch (error) {
+    deps.logger.warn("dataset.saved.readings_not_swept", { error });
+    return false;
+  }
 }

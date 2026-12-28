@@ -6,11 +6,13 @@ import { documentErrorReason } from "./documents";
 import { isAppError } from "./errors";
 import {
   chartTheme,
+  customTheme,
   defaultThemeTokensV1,
   factoryTheme,
   factoryThemeV2,
   factoryThemeV3,
   readStoredTheme,
+  resolveStoredTheme,
   resolveTheme,
   THEME_COLOR_TOKENS,
   THEME_MODES,
@@ -19,106 +21,36 @@ import {
   themeDocument,
   tolerantThemeReader,
 } from "./theme";
+import { contrastRatio, MIN_TEXT_CONTRAST, TEXT_BACKGROUND_PAIRS } from "./theme-contrast";
 import { componentColors } from "./theme-scales";
 
 const FIXTURES = fileURLToPath(new URL("../fixtures/theme", import.meta.url));
 const fixture = (name: string): Record<string, unknown> =>
   JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), "utf8"));
 
-const WCAG_AA_NORMAL_TEXT = 4.5;
-
-/**
- * Luminancia relativa según WCAG 2.1 (sRGB, IEC 61966-2-1). Acepta solo colores hexadecimales
- * opacos (#rgb, #rrggbb o #rrggbbff); cualquier otro formato falla para que no pase en silencio.
- */
-function relativeLuminance(hex: string): number {
-  if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(hex)) {
-    throw new Error(`expected opaque hex color, got ${hex}`);
-  }
-  const raw = hex.slice(1);
-  if (raw.length === 8 && raw.slice(6).toLowerCase() !== "ff") {
-    throw new Error(`translucent color cannot be measured without compositing: ${hex}`);
-  }
-  const full = raw.length === 3 ? [...raw].map((c) => c + c).join("") : raw.slice(0, 6);
-  const channels = [0, 2, 4].map((offset) => {
-    const srgb = Number.parseInt(full.slice(offset, offset + 2), 16) / 255;
-    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-  });
-  const [r = 0, g = 0, b = 0] = channels;
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** Razón de contraste WCAG entre dos colores hexadecimales opacos (entre 1 y 21). */
-function contrastRatio(a: string, b: string): number {
-  const la = relativeLuminance(a);
-  const lb = relativeLuminance(b);
-  const lighter = Math.max(la, lb);
-  const darker = Math.min(la, lb);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-/**
- * Pares de texto sobre fondo tal como los usa la app:
- * - cada XForeground sobre su X;
- * - el texto principal sobre fondo, superficie y atenuado (cajas de estado en miembros);
- * - el texto atenuado sobre fondo, superficie, atenuado y acento (hover de filas y tarjetas);
- * - los colores semánticos que la app usa como texto (primary, danger, warning, success) sobre
- *   fondo y superficie, más danger y success sobre acento (hover de la lista de conexiones).
- */
-const TEXT_BACKGROUND_PAIRS: ReadonlyArray<readonly [ThemeColorToken, ThemeColorToken]> = [
-  ["foreground", "background"],
-  ["foreground", "surface"],
-  ["foreground", "muted"],
-  ["surfaceForeground", "surface"],
-  ["mutedForeground", "background"],
-  ["mutedForeground", "surface"],
-  ["mutedForeground", "muted"],
-  ["mutedForeground", "accent"],
-  ["primaryForeground", "primary"],
-  ["accentForeground", "accent"],
-  // La barra lateral: su texto, la sección elegida y lo que dice la persona y el espacio.
-  ["surfaceForeground", "sidebar"],
-  ["mutedForeground", "sidebar"],
-  ["accentForeground", "sidebarActive"],
-  ["dangerForeground", "danger"],
-  ["primary", "background"],
-  ["primary", "surface"],
-  ["danger", "background"],
-  ["danger", "surface"],
-  ["danger", "accent"],
-  ["warning", "background"],
-  ["warning", "surface"],
-  ["success", "background"],
-  ["success", "surface"],
-  ["success", "accent"],
-  // Texto de un gráfico: etiquetas de los ejes sobre la página y sobre una tarjeta, y el aviso.
-  ["chartAxisLabel", "background"],
-  ["chartAxisLabel", "surface"],
-  ["chartTooltipForeground", "chartTooltip"],
-];
-
 describe("tema", () => {
   it("el tema por defecto es un documento válido de la versión actual", () => {
-    const stored = themeDocument.serialize(defaultThemeTokensV1);
+    const custom = customTheme(defaultThemeTokensV1);
+    const stored = themeDocument.serialize(custom);
     expect(stored.schemaVersion).toBe(themeDocument.currentVersion);
-    expect(themeDocument.parse(stored).value).toEqual(defaultThemeTokensV1);
+    expect(themeDocument.parse(stored).value).toEqual(custom);
   });
 
   it("acepta hexadecimal en mayúsculas o minúsculas y oklch()", () => {
     for (const primary of ["#2563EB", "#2563eb", "#fff", "#2563eb80", "oklch(62% 0.19 260)"]) {
-      const tokens = {
+      const tokens = customTheme({
         ...defaultThemeTokensV1,
         light: { ...defaultThemeTokensV1.light, primary },
-      };
+      });
       expect(themeDocument.parse(themeDocument.serialize(tokens)).value).toEqual(tokens);
     }
   });
 
   it("rechaza colores inválidos y claves desconocidas", () => {
-    const bad = {
+    const bad = customTheme({
       ...defaultThemeTokensV1,
       light: { ...defaultThemeTokensV1.light, primary: "azul" },
-    };
+    });
     expect(() => themeDocument.serialize(bad)).toThrow(/does not match/);
     expect(() =>
       themeDocument.parse({ schemaVersion: 1, ...defaultThemeTokensV1, extra: 1 }),
@@ -137,8 +69,13 @@ describe("contraste del tema de fábrica", () => {
     expect(contrastRatio("#777777", "#ffffff")).toBeCloseTo(4.48, 2);
     expect(contrastRatio("#0000ff", "#ffffff")).toBeCloseTo(8.59, 2);
     expect(contrastRatio("#ff0000", "#ffffff")).toBeCloseTo(4.0, 2);
-    expect(() => contrastRatio("#00000080", "#ffffff")).toThrow(/translucent/);
-    expect(() => contrastRatio("oklch(62% 0.19 260)", "#ffffff")).toThrow(/opaque hex/);
+    // Con transparencia se mide lo que se ve: el negro al 50 % sobre blanco es un gris medio.
+    expect(contrastRatio("#00000080", "#ffffff")).toBeCloseTo(3.98, 1);
+    expect(contrastRatio("#000000", "#00000080", "#ffffff")).toBeCloseTo(5.28, 1);
+    // Si la pantalla también es transparente, no se sabe qué hay debajo.
+    expect(contrastRatio("#000000", "#ffffff80", "#ffffff80")).toBeNull();
+    expect(contrastRatio("#000000", "#ffffff80")).toBeNull();
+    expect(contrastRatio("oklch(0 0 0)", "oklch(100% 0 0)")).toBeCloseTo(21, 5);
   });
 
   it("cubre cada token XForeground del tema sobre su fondo X", () => {
@@ -169,8 +106,8 @@ describe("contraste del tema de fábrica", () => {
         const ratio = contrastRatio(colors[fg], colors[bg]);
         expect(
           ratio,
-          `${variant}: ${fg} (${colors[fg]}) sobre ${bg} (${colors[bg]}) = ${ratio.toFixed(2)}`,
-        ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT);
+          `${variant}: ${fg} (${colors[fg]}) sobre ${bg} (${colors[bg]}) = ${ratio?.toFixed(2)}`,
+        ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       }
     }
   });
@@ -237,12 +174,14 @@ describe("un tema guardado es solo diferencias sobre el de fábrica", () => {
 
   it("un espacio que cambió algunos colores conserva los suyos y ve el de fábrica en lo demás", () => {
     // `#2563eb` es el primario de la fábrica anterior: escrito en el documento, es del espacio.
-    const stored = themeDocument.serialize({
-      light: { primary: "#2563eb", border: "#222222" },
-      dark: { background: "#101010" },
-      radius: 12,
-    });
-    const tokens = resolveTheme(readStoredTheme(stored).overrides);
+    const stored = themeDocument.serialize(
+      customTheme({
+        light: { primary: "#2563eb", border: "#222222" },
+        dark: { background: "#101010" },
+        radius: 12,
+      }),
+    );
+    const tokens = resolveStoredTheme(readStoredTheme(stored).theme);
     expect(tokens).toEqual({
       ...factoryTheme,
       radius: 12,
@@ -408,9 +347,8 @@ describe("la versión 2 es más estricta que la 1", () => {
 
   it.each(FONTS_BOTH)("la letra %j vale en las dos", (font) => {
     expect(schemaOf(1).safeParse(v1With({ fontSans: font })).success).toBe(true);
-    expect(themeDocument.parse(themeDocument.serialize({ fontSans: font })).value).toEqual({
-      fontSans: font,
-    });
+    const custom = customTheme({ fontSans: font });
+    expect(themeDocument.parse(themeDocument.serialize(custom)).value).toEqual(custom);
   });
 
   it("una letra vale hasta los 200 caracteres", () => {
@@ -452,10 +390,10 @@ describe("temas guardados con la versión 1", () => {
     expect(read.ignored.sort()).toEqual(dropped);
     expect(read.error === null).toBe(dropped.length === 0);
     // Lo mismo que da la conversión del documento, y sin tocar lo guardado.
-    expect(read.overrides).toEqual(themeDocument.parse(raw).value);
+    expect(read.theme).toEqual(themeDocument.parse(raw).value);
     expect(raw).toEqual(before);
 
-    const tokens = resolveTheme(read.overrides);
+    const tokens = resolveStoredTheme(read.theme);
     const { schemaVersion: _version, light, dark, ...settings } = raw;
     const expected: {
       [setting: string]: unknown;
@@ -470,7 +408,7 @@ describe("temas guardados con la versión 1", () => {
     // tema sin ningún cambio, eso sigue a lo de fábrica de hoy. En uno con algún cambio, se queda
     // en Tinta, que era lo de fábrica cuando se convirtió a la versión 2: así conserva su aspecto
     // entero (ADR 0213). Lo distinto se conserva siempre.
-    const now = Object.keys(read.overrides).length === 0 ? factoryTheme : tinta;
+    const now = Object.keys(read.theme).length === 0 ? factoryTheme : tinta;
     const follow = (
       values: Record<string, unknown>,
       then: Record<string, unknown>,
@@ -505,7 +443,7 @@ describe("temas guardados con la versión 1", () => {
     );
 
     const read = readStoredTheme(raw);
-    expect(read.overrides).toEqual(parsed.value);
+    expect(read.theme).toEqual(parsed.value);
     expect(read.ignored.sort()).toEqual(["dark.border", "fontSans", "light.ring"]);
     // El registro recibe por qué y cuáles; no es un error de la app.
     expect(documentErrorReason(read.error)).toBeNull();
@@ -525,7 +463,7 @@ describe("temas guardados con la versión 1", () => {
       fontMono: 5,
       radius: 4,
     });
-    expect(read.overrides).toEqual(fromV2({ light: { surface: "#101010" }, radius: 4 }));
+    expect(read.theme).toEqual(fromV2({ light: { surface: "#101010" }, radius: 4 }));
     expect(read.ignored.sort()).toEqual(["fontMono", "fontSans", "light.primary", "light.x"]);
     expect(documentErrorReason(read.error)).toBe("schema_mismatch");
   });
@@ -536,7 +474,7 @@ describe("temas guardados con la versión 1", () => {
       const raw = { schemaVersion: 1, ...defaultThemeTokensV1, fontMono: font, radius: 3 };
       expect(themeDocument.parse(raw).value).toEqual(fromV2({ radius: 3 }));
       const read = readStoredTheme(raw);
-      expect(read.overrides).toEqual(fromV2({ radius: 3 }));
+      expect(read.theme).toEqual(fromV2({ radius: 3 }));
       expect(read.ignored).toEqual(["fontMono"]);
       expect(documentErrorReason(read.error)).toBeNull();
       expect(isAppError(read.error) && read.error.code).toBe("validation_failed");
@@ -562,19 +500,21 @@ describe("cada versión se lee con su propia forma", () => {
   it("un token que solo existe en la versión 2 no se lee en un tema de la 1, y al revés sí", () => {
     const token = { light: { shadow: "#000000" } };
     expect(readStoredTheme({ schemaVersion: 1, ...token }).ignored).toEqual(["light.shadow"]);
-    expect(readStoredTheme({ schemaVersion: 2, ...token, x: 1 }).overrides).toEqual(fromV2(token));
+    expect(readStoredTheme({ schemaVersion: 2, ...token, x: 1 }).theme).toEqual(fromV2(token));
   });
 
   it("un token que solo existe en la versión 3 no se lee en un tema de la 2, y al revés sí", () => {
     const token = { light: { trendUp: "#000000" } };
     expect(readStoredTheme({ schemaVersion: 2, ...token }).ignored).toEqual(["light.trendUp"]);
-    expect(readStoredTheme({ schemaVersion: 3, ...token, x: 1 }).overrides).toEqual(fromV3(token));
+    expect(readStoredTheme({ schemaVersion: 3, ...token, x: 1 }).theme).toEqual(fromV3(token));
   });
 
   it("un token que solo existe en la versión 4 no se lee en un tema de la 3, y al revés sí", () => {
     const token = { light: { inputBorder: "#000000" } };
     expect(readStoredTheme({ schemaVersion: 3, ...token }).ignored).toEqual(["light.inputBorder"]);
-    expect(readStoredTheme({ schemaVersion: 4, ...token, x: 1 }).overrides).toEqual(token);
+    expect(readStoredTheme({ schemaVersion: 4, ...token, x: 1 }).theme).toEqual(
+      customTheme(token, 4),
+    );
   });
 
   it.each([versions.length + 1, 0, 1.5, "1", "constructor", undefined])(
@@ -599,7 +539,7 @@ describe("lectura de un tema incompleto o con tokens desconocidos", () => {
   it("un tema incompleto se completa con el de fábrica", () => {
     const read = readStoredTheme({ schemaVersion: 4, dark: { primary: "#0f766e" } });
     expect(read.ignored).toEqual([]);
-    expect(resolveTheme(read.overrides).dark).toMatchObject({
+    expect(resolveStoredTheme(read.theme).dark).toMatchObject({
       primary: "#0f766e",
       background: factoryTheme.dark.background,
     });
@@ -608,7 +548,7 @@ describe("lectura de un tema incompleto o con tokens desconocidos", () => {
   it("un tema incompleto de la versión 3 se completa con la base, su tema de fábrica", () => {
     const read = readStoredTheme({ schemaVersion: 3, dark: { primary: "#0f766e" } });
     expect(read.ignored).toEqual([]);
-    expect(resolveTheme(read.overrides).dark).toMatchObject({
+    expect(resolveStoredTheme(read.theme).dark).toMatchObject({
       primary: "#0f766e",
       background: factoryThemeV3.dark.background,
     });
@@ -617,7 +557,7 @@ describe("lectura de un tema incompleto o con tokens desconocidos", () => {
   it("un tema incompleto de la versión 2 se completa con Tinta, su tema de fábrica", () => {
     const read = readStoredTheme({ schemaVersion: 2, dark: { primary: "#0f766e" } });
     expect(read.ignored).toEqual([]);
-    expect(resolveTheme(read.overrides).dark).toMatchObject({
+    expect(resolveStoredTheme(read.theme).dark).toMatchObject({
       primary: "#0f766e",
       background: tinta.dark.background,
     });
@@ -632,7 +572,9 @@ describe("lectura de un tema incompleto o con tokens desconocidos", () => {
       density: "compact",
       fontSans: "Source Sans 3, sans-serif",
     });
-    expect(read.overrides).toEqual({ light: { primary: "#0f766e" }, density: "compact" });
+    expect(read.theme).toEqual(
+      customTheme({ light: { primary: "#0f766e" }, density: "compact" }, 4),
+    );
     expect(read.ignored.sort()).toEqual([
       "fontSans",
       "glow",
@@ -646,7 +588,7 @@ describe("lectura de un tema incompleto o con tokens desconocidos", () => {
 
   it("un modo que no es un objeto deja fuera ese modo y conserva el resto", () => {
     const read = readStoredTheme({ schemaVersion: 4, light: "roto", radius: 3 });
-    expect(read.overrides).toEqual({ radius: 3 });
+    expect(read.theme).toEqual(customTheme({ radius: 3 }, 4));
     expect(read.ignored).toEqual(["light"]);
   });
 
@@ -657,14 +599,14 @@ describe("lectura de un tema incompleto o con tokens desconocidos", () => {
       radius: 4,
       extra: true,
     });
-    expect(read.overrides).toEqual(fromV2({ light: { primary: "#0f766e" }, radius: 4 }));
+    expect(read.theme).toEqual(fromV2({ light: { primary: "#0f766e" }, radius: 4 }));
     expect(read.ignored.sort()).toEqual(["extra", "light.x"]);
   });
 
   it("los nombres heredados de un objeto no pasan por tokens", () => {
     const raw = JSON.parse('{"schemaVersion":2,"constructor":1,"light":{"__proto__":"#fff"}}');
     const read = readStoredTheme(raw);
-    expect(resolveTheme(read.overrides)).toEqual(factoryTheme);
+    expect(resolveStoredTheme(read.theme)).toEqual(factoryTheme);
   });
 
   it.each([
@@ -674,7 +616,7 @@ describe("lectura de un tema incompleto o con tokens desconocidos", () => {
     ["nulo", null],
   ])("un documento %s no se adivina: se ve el de fábrica", (_name, raw) => {
     const read = readStoredTheme(raw);
-    expect(read.overrides).toEqual({});
+    expect(read.theme).toEqual({});
     expect(read.ignored).toEqual(["*"]);
   });
 });
@@ -701,7 +643,7 @@ describe("la letra de fábrica", () => {
   it("un tema guardado sin ningún cambio pasa a Geist, venga de la versión que venga", () => {
     const stored = [{ schemaVersion: 4 }, { schemaVersion: 3 }, { schemaVersion: 2 }];
     for (const theme of [...stored, fixture("v1-factory")]) {
-      expect(resolveTheme(readStoredTheme(theme).overrides)).toMatchObject({
+      expect(resolveStoredTheme(readStoredTheme(theme).theme)).toMatchObject({
         fontSans: GEIST,
         fontHeading: GEIST,
       });
@@ -713,7 +655,7 @@ describe("la letra de fábrica", () => {
       [2, OUTFIT],
       [3, SYSTEM],
     ] as const) {
-      const tokens = resolveTheme(readStoredTheme({ schemaVersion, radius: 3 }).overrides);
+      const tokens = resolveStoredTheme(readStoredTheme({ schemaVersion, radius: 3 }).theme);
       expect(tokens).toMatchObject({ fontSans: font, fontHeading: font, chartFont: font });
     }
   });
@@ -722,7 +664,7 @@ describe("la letra de fábrica", () => {
     for (const schemaVersion of [2, 3, 4]) {
       for (const font of ["serif", SYSTEM_V1]) {
         const stored = { schemaVersion, fontSans: font };
-        expect(resolveTheme(readStoredTheme(stored).overrides)).toMatchObject({
+        expect(resolveStoredTheme(readStoredTheme(stored).theme)).toMatchObject({
           fontSans: font,
           fontHeading: font,
         });
@@ -753,7 +695,7 @@ describe("temas guardados con la versión 3", () => {
       const parsed = themeDocument.parse(stored);
       expect(parsed.upgradedFrom).toBe(3);
       expect(parsed.value).toEqual({});
-      expect(resolveTheme(parsed.value)).toEqual(factoryTheme);
+      expect(resolveStoredTheme(parsed.value)).toEqual(factoryTheme);
     }
   });
 
@@ -764,7 +706,7 @@ describe("temas guardados con la versión 3", () => {
     ["un color que otros seguían", { dark: { border: "#222222", surface: "#333333" } }],
     ["un color de gráfico", { light: { chartTrack: "#abcdef", chartTooltip: "#fedcba" } }],
   ] as const)("con %s, se ve igual que se veía", (_name, overrides) => {
-    const seen = resolveTheme(fromV3(overrides));
+    const seen = resolveStoredTheme(fromV3(overrides));
     const own: Record<string, unknown> = overrides;
     const { light: _light, dark: _dark, ...factorySettings } = factoryThemeV3;
     const { light: _l, dark: _d, ...changedSettings } = own;
@@ -780,17 +722,12 @@ describe("temas guardados con la versión 3", () => {
     expect(seenDark).toEqual(baseColors("dark", (own.dark ?? {}) as Record<string, string>));
   });
 
-  it("la conversión lo guarda entero, así no depende del tema de fábrica de hoy", () => {
-    const converted = fromV3({ light: { background: factoryTheme.light.background } });
-    expect(converted.light?.background).toBe(factoryTheme.light.background);
-    expect(converted.light?.foreground).toBe(factoryThemeV3.light.foreground);
-    expect(converted.dark?.background).toBe(factoryThemeV3.dark.background);
-    expect(converted).toMatchObject({
-      radius: factoryThemeV3.radius,
-      fontSans: factoryThemeV3.fontSans,
-      chartFontSize: factoryThemeV3.chartFontSize,
+  it("queda sobre la base del ADR 0198 con lo suyo, así no depende del tema de fábrica de hoy", () => {
+    // También un color que coincide con el de fábrica de hoy: no es el de su base.
+    const background = factoryTheme.light.background;
+    expect(fromV3({ light: { background } })).toEqual({
+      custom: { base: 3, light: { background } },
     });
-    expect(converted.light).not.toHaveProperty("chartTooltip");
   });
 });
 
@@ -805,7 +742,7 @@ describe("temas guardados con la versión 2", () => {
       const parsed = themeDocument.parse(stored);
       expect(parsed.upgradedFrom).toBe(2);
       expect(parsed.value).toEqual({});
-      expect(resolveTheme(parsed.value)).toEqual(factoryTheme);
+      expect(resolveStoredTheme(parsed.value)).toEqual(factoryTheme);
     }
   });
 
@@ -820,7 +757,7 @@ describe("temas guardados con la versión 2", () => {
     ],
     ["la letra de los títulos", { fontHeading: "Georgia, serif" }],
   ] as const)("con %s, se ve igual que se veía sobre Tinta", (_name, overrides) => {
-    const seen = resolveTheme(themeDocument.parse({ schemaVersion: 2, ...overrides }).value);
+    const seen = resolveStoredTheme(themeDocument.parse({ schemaVersion: 2, ...overrides }).value);
     // Lo que se veía: lo guardado sobre Tinta, con las reglas de la versión 2.
     const own: Record<string, unknown> = overrides;
     const fontSans = (own.fontSans as string | undefined) ?? tinta.fontSans;
@@ -854,27 +791,12 @@ describe("temas guardados con la versión 2", () => {
     }
   });
 
-  it("la conversión guarda todo, también lo que coincide con el diseño nuevo: no depende del tema de fábrica de hoy", () => {
-    const converted = themeDocument.parse({
-      schemaVersion: 2,
-      light: { background: factoryTheme.light.background },
-    }).value;
-    // El color que coincide con el de fábrica de hoy queda escrito igual: si mañana cambia el de
-    // fábrica, este tema no cambia con él.
-    expect(converted.light?.background).toBe(factoryTheme.light.background);
-    // Y lo demás es Tinta entera: colores de los dos modos y ajustes.
-    expect(converted.light?.foreground).toBe(factoryThemeV2.light.foreground);
-    expect(converted.dark?.background).toBe(factoryThemeV2.dark.background);
-    expect(converted).toMatchObject({
-      radius: factoryThemeV2.radius,
-      spacingUnit: factoryThemeV2.spacingUnit,
-      density: factoryThemeV2.density,
-      fontSans: factoryThemeV2.fontSans,
-      fontMono: factoryThemeV2.fontMono,
-      chartFontSize: factoryThemeV2.chartFontSize,
+  it("queda sobre Tinta con lo suyo, así no depende del tema de fábrica de hoy", () => {
+    // También un color que coincide con el de fábrica de hoy: no es el de Tinta.
+    const background = factoryTheme.light.background;
+    expect(fromV2({ light: { background } })).toEqual({
+      custom: { base: 2, light: { background } },
     });
-    // Los colores que en la versión 3 siguen a otro no se escriben si el tema no los había tocado.
-    expect(converted.light).not.toHaveProperty("chartTooltip");
   });
 
   it("la foto de Tinta trae todos los colores de la versión 2 que no seguían a otro, y nada más", () => {

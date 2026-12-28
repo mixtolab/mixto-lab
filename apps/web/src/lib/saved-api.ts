@@ -45,6 +45,8 @@ export const savedDatasetDto = z.strictObject({
       /** Por qué ya no se lee: se publicó otra versión, o cambió la conexión o el espacio. */
       outdated: z.enum(["version", "source"]).nullable(),
       late: z.boolean(),
+      /** Alguna de las copias de las que salió ya tiene una más nueva (ADR 0275). */
+      behindSources: z.boolean(),
     })
     .nullable(),
   refreshing: z.strictObject({ startedAt: z.string() }).nullable(),

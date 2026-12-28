@@ -37,6 +37,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          # Con la historia: el último paso mira los commits del PR o de la subida.
+          fetch-depth: 0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -52,6 +54,13 @@ jobs:
           MIXTO_BLOCKED_HASHES: ${{ secrets.MIXTO_BLOCKED_HASHES }}
           # En un push a main del repo (no de un fork) la lista es obligatoria: es la corrida que
           # vigila lo que los PR de afuera no pudieron (ADR 0260).
+          MIXTO_REQUIRE_BLOCKED_HASHES: ${{ github.event_name == 'push' && github.event.repository.fork == false }}
+      # Lo que un commit dice fuera de sus archivos: nombres, correos y mensaje (ADR 0277).
+      - run: node scripts/check-commits.mjs "$DESDE" "$HASTA"
+        env:
+          DESDE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HASTA: ${{ github.event.pull_request.head.sha || github.sha }}
+          MIXTO_BLOCKED_HASHES: ${{ secrets.MIXTO_BLOCKED_HASHES }}
           MIXTO_REQUIRE_BLOCKED_HASHES: ${{ github.event_name == 'push' && github.event.repository.fork == false }}
 
   lint:

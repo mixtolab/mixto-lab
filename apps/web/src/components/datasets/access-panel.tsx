@@ -256,7 +256,8 @@ export function AccessForm({
 
   // Lo pedido de más vale solo para la ficha con que se pidió: una ficha nueva parte de su
   // primera página.
-  const first = sheet.connection.open;
+  const connection = sheet.connection;
+  const first = connection?.open ?? { total: 0, datasets: [], next: null };
   const open: OpenDatasetsDto =
     more !== null && more.of === sheet
       ? { ...more.page, datasets: [...first.datasets, ...more.page.datasets] }
@@ -354,7 +355,8 @@ export function AccessForm({
   );
   const confirmingNow = confirming && ask !== null;
   // Los datasets sin política importan cuando la conexión ya protege algo o está por hacerlo.
-  const openMatters = sheet.connection.governed || toSave.length > 0;
+  // Un dataset que lee de otros no tiene conexión, y nada de esto le toca.
+  const openMatters = connection !== null && (connection.governed || toSave.length > 0);
 
   return (
     <>
@@ -505,9 +507,9 @@ export function AccessForm({
             className="flex flex-col gap-3 rounded-theme border border-warning px-3 py-3 text-body"
           >
             <p className="font-emphasis">{t("confirm.title")}</p>
-            {ask.firstProtection ? (
+            {ask.firstProtection && connection !== null ? (
               <>
-                <p>{t("confirm.first", { connection: sheet.connection.name })}</p>
+                <p>{t("confirm.first", { connection: connection.name })}</p>
                 <p>{sheet.viewer.seesSensitive ? t("confirm.youKeep") : t("confirm.youLose")}</p>
                 {openList}
               </>
@@ -601,9 +603,9 @@ export function AccessForm({
         )}
       </form>
 
-      {sheet.connection.governed ? (
+      {connection?.governed ? (
         <p className="text-body text-muted-foreground">
-          {t("governed", { connection: sheet.connection.name })}
+          {t("governed", { connection: connection.name })}
         </p>
       ) : null}
       {openMatters && !(confirmingNow && ask.firstProtection) ? openList : null}

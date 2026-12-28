@@ -14,6 +14,7 @@
 import { z } from "zod";
 import { defineDocument } from "./documents";
 import { DATASET_COLUMN_MAX_DECIMALS } from "./format";
+import { isKnownTimeZone, isZoneName } from "./zone-clock";
 
 // ── Límites ────────────────────────────────────────────────────────────────────────────
 
@@ -336,13 +337,116 @@ const datasetDefinitionV3Schema = z.strictObject({
 
 /**
  * Versión 4 (ADR 0223): cada columna dice su moneda o su unidad, y suma el número sin separador de
- * miles. Si más adelante suma un formato `duration` (ADR 0164), va en una versión 5 con su
- * conversión.
+ * miles.
+ */
+const datasetDefinitionV4Schema = z.strictObject({
+  parameters: z.array(datasetParameterSchema).max(DATASET_MAX_PARAMETERS),
+  /** Columnas del último resultado medido. Vacío mientras no se haya medido ninguno. */
+  columns: z.array(datasetColumnSchema).max(DATASET_MAX_COLUMNS),
+});
+
+// ── Datasets que leen de otros (F4 tarea 4, ADR 0275) ──────────────────────────────────
+
+export const DATASET_MAX_REFERENCES = 50;
+/** El largo de un nombre de tabla en el almacén, en bytes: es el de la base. */
+export const DATASET_REFERENCE_NAME_MAX_BYTES = 63;
+
+/**
+ * El nombre con que la consulta lee otro dataset: se escribe como una tabla, sin comillas, con
+ * las letras de cualquier idioma. Sin mayúsculas, porque la base las pasa a minúsculas. El
+ * documento guardado admite lo que la base toma como nombre; lo que se puede elegir lo mira
+ * `checkDatasetDefinition` al guardar (un documento no puede guardar reglas con marcas Unicode).
+ */
+export const DATASET_REFERENCE_NAME_PATTERN = /^[a-z_\u0080-\uFFFF][a-z0-9_\u0080-\uFFFF]{0,62}$/;
+const REFERENCE_NAME_LETTERS = /^[\p{Ll}\p{Lm}\p{Lo}_][\p{Ll}\p{Lm}\p{Lo}\p{M}\p{Nd}_]*$/u;
+
+const datasetIdSchema = z
+  .string()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+const columnNameSchema = z.string().min(1).max(DATASET_COLUMN_NAME_MAX_LENGTH);
+
+export const datasetReferenceSchema = z.strictObject({
+  name: z.string().regex(DATASET_REFERENCE_NAME_PATTERN, "must be a plain lowercase name"),
+  datasetId: datasetIdSchema,
+});
+export type DatasetReference = z.output<typeof datasetReferenceSchema>;
+
+/** La zona con que se cortó un instante, por su nombre; `null` si era una fecha o una hora de reloj. */
+const cutZoneSchema = z.string().min(1).max(64).nullable();
+
+/**
+ * Cómo se cortó la fecha de una columna de un resumen: el nivel y el calendario con que se cortó.
+ * Nada se da por supuesto, porque otra semana u otro año fiscal dan otras cifras. El valor de la
+ * columna es el primer día del período (con `hour`, la hora).
+ */
+export const datasetSummaryCutSchema = z.discriminatedUnion("grain", [
+  z.strictObject({ grain: z.literal("hour"), zone: cutZoneSchema }),
+  z.strictObject({ grain: z.literal("day"), zone: cutZoneSchema }),
+  z.strictObject({
+    grain: z.literal("week"),
+    /** 1 lunes ... 7 domingo. */
+    weekStart: z.number().int().min(1).max(7),
+    zone: cutZoneSchema,
+  }),
+  z.strictObject({ grain: z.literal("month"), zone: cutZoneSchema }),
+  z.strictObject({
+    grain: z.literal("quarter"),
+    /** Mes en que parte el año, 1 a 12: de él salen los trimestres. */
+    yearStartMonth: z.number().int().min(1).max(12),
+    zone: cutZoneSchema,
+  }),
+  z.strictObject({
+    grain: z.literal("year"),
+    yearStartMonth: z.number().int().min(1).max(12),
+    zone: cutZoneSchema,
+  }),
+]);
+export type DatasetSummaryCut = z.output<typeof datasetSummaryCutSchema>;
+
+/**
+ * Qué trae una columna de un resumen. `group`: una columna del detalle por la que se agrupa (una
+ * fecha, además, con cómo se cortó; `null`, tal cual). Lo demás es una cuenta sobre una columna
+ * del detalle. El promedio no se guarda: se guardan la suma y el conteo. `count` sin columna del
+ * detalle cuenta las filas de cada grupo.
+ */
+export const datasetSummaryColumnSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("group"),
+    column: columnNameSchema,
+    source: columnNameSchema,
+    cut: datasetSummaryCutSchema.nullable(),
+  }),
+  z.strictObject({ kind: z.literal("sum"), column: columnNameSchema, source: columnNameSchema }),
+  z.strictObject({ kind: z.literal("min"), column: columnNameSchema, source: columnNameSchema }),
+  z.strictObject({ kind: z.literal("max"), column: columnNameSchema, source: columnNameSchema }),
+  z.strictObject({
+    kind: z.literal("count"),
+    column: columnNameSchema,
+    source: columnNameSchema.nullable(),
+  }),
+]);
+export type DatasetSummaryColumn = z.output<typeof datasetSummaryColumnSchema>;
+
+/** Qué dataset resume este, y qué trae cada columna. Las columnas que no se nombran no dicen nada. */
+export const datasetSummaryOfSchema = z.strictObject({
+  datasetId: datasetIdSchema,
+  columns: z.array(datasetSummaryColumnSchema).min(1).max(DATASET_MAX_COLUMNS),
+});
+export type DatasetSummaryOf = z.output<typeof datasetSummaryOfSchema>;
+
+/**
+ * Versión 5 (F4 tarea 4, ADR 0275): el dataset puede leer de otros datasets guardados
+ * (`references`, cada uno con el nombre de tabla con que se escribe en la consulta) y declararse
+ * resumen de uno (`summaryOf`). Si más adelante suma un formato `duration` (ADR 0164), va en una
+ * versión 6 con su conversión.
  */
 export const datasetDefinitionSchema = z.strictObject({
   parameters: z.array(datasetParameterSchema).max(DATASET_MAX_PARAMETERS),
   /** Columnas del último resultado medido. Vacío mientras no se haya medido ninguno. */
   columns: z.array(datasetColumnSchema).max(DATASET_MAX_COLUMNS),
+  /** Vacío en un dataset que consulta una conexión. */
+  references: z.array(datasetReferenceSchema).max(DATASET_MAX_REFERENCES),
+  summaryOf: datasetSummaryOfSchema.nullable(),
 });
 
 export type DatasetDefinition = z.output<typeof datasetDefinitionSchema>;
@@ -379,20 +483,32 @@ function upgradeDefinitionV3(previous: unknown): unknown {
   return { ...old, columns: old.columns.map((c) => ({ ...c, currency: null, unit: null })) };
 }
 
+/** De la 4 a la 5: todo dataset de antes consulta su conexión y no se declara resumen de nada. */
+function upgradeDefinitionV4(previous: unknown): unknown {
+  const old = datasetDefinitionV4Schema.parse(previous);
+  return { ...old, references: [], summaryOf: null };
+}
+
 export const datasetDefinitionDocument = defineDocument({
   kind: "dataset-definition",
   versions: {
     1: datasetDefinitionV1Schema,
     2: datasetDefinitionV2Schema,
     3: datasetDefinitionV3Schema,
-    4: datasetDefinitionSchema,
+    4: datasetDefinitionV4Schema,
+    5: datasetDefinitionSchema,
   },
   current: datasetDefinitionSchema,
-  upgrades: { 1: upgradeDefinitionV1, 2: upgradeDefinitionV2, 3: upgradeDefinitionV3 },
+  upgrades: {
+    1: upgradeDefinitionV1,
+    2: upgradeDefinitionV2,
+    3: upgradeDefinitionV3,
+    4: upgradeDefinitionV4,
+  },
 });
 
 export function emptyDatasetDefinition(): DatasetDefinition {
-  return { parameters: [], columns: [] };
+  return { parameters: [], columns: [], references: [], summaryOf: null };
 }
 
 // ── Revisión de lo que el esquema no dice ──────────────────────────────────────────────
@@ -541,10 +657,77 @@ function checkRangeColumn(
   else if (!DATE_TYPES.includes(found.type)) out.push({ path, problem: "range_column_not_date" });
 }
 
+/** Los nombres de tabla no se repiten: con dos iguales la consulta no sabría cuál lee. */
+function checkReferences(references: readonly DatasetReference[], out: DatasetProblem[]): void {
+  const seen = new Set<string>();
+  references.forEach((reference, index) => {
+    const { name } = reference;
+    const bytes = new TextEncoder().encode(name).length;
+    if (!REFERENCE_NAME_LETTERS.test(name) || bytes > DATASET_REFERENCE_NAME_MAX_BYTES) {
+      out.push({ path: `references[${index}].name`, problem: "bad_name" });
+    }
+    if (seen.has(reference.name)) {
+      out.push({
+        path: `references[${index}].name`,
+        problem: "duplicate_name",
+      });
+    }
+    seen.add(reference.name);
+  });
+}
+
+const isNumeric = (type: DatasetColumnType) => NUMERIC_TYPES.includes(type);
+
+/**
+ * Lo que un resumen declara calza con sus propias columnas medidas: cada una existe una sola vez,
+ * una vez nombrada no se repite, el nivel de fecha va sobre una fecha, una suma o un conteo es un
+ * número y hay al menos un conteo de filas. Que las columnas del detalle existan lo comprueba
+ * quien publica, que puede leerlas.
+ */
+function checkSummaryColumns(
+  summary: DatasetSummaryOf,
+  columns: readonly DatasetColumn[],
+  out: DatasetProblem[],
+): void {
+  const named = new Set<string>();
+  let countsRows = false;
+  summary.columns.forEach((rule, index) => {
+    const at = `summaryOf.columns[${index}]`;
+    const bad = (field: string, problem: string) => out.push({ path: `${at}.${field}`, problem });
+    const [own, again] = columns.filter((c) => c.name === rule.column);
+    if (own === undefined) bad("column", "summary_column_missing");
+    else if (again !== undefined) bad("column", "summary_column_ambiguous");
+    if (named.has(rule.column)) bad("column", "duplicate_name");
+    named.add(rule.column);
+    if (rule.kind === "count") {
+      if (rule.source === null) countsRows = true;
+      if (own !== undefined && !isNumeric(own.type)) bad("column", "summary_not_a_number");
+    }
+    if (rule.kind === "sum" && own !== undefined && !isNumeric(own.type)) {
+      bad("column", "summary_not_a_number");
+    }
+    if (rule.kind === "group" && rule.cut !== null) {
+      if (own !== undefined && !DATE_TYPES.includes(own.type)) {
+        bad("cut", "summary_grain_not_date");
+      }
+      const { zone } = rule.cut;
+      if (zone !== null && !(isZoneName(zone) && isKnownTimeZone(zone))) {
+        bad("cut.zone", "summary_zone_unknown");
+      }
+    }
+  });
+  if (!countsRows)
+    out.push({
+      path: "summaryOf.columns",
+      problem: "summary_without_row_count",
+    });
+}
+
 /**
  * Lo que un esquema llano no puede comprobar de la definición: lo de `checkQueryParameters`, la
- * columna de cada rango de fechas y los ajustes de cada columna. Devuelve todos los problemas, no
- * solo el primero. Un parámetro obligatorio no necesita valor por defecto.
+ * columna de cada rango de fechas, los ajustes de cada columna, los nombres de tabla y lo que
+ * declara un resumen. Devuelve todos los problemas, no solo el primero. Un parámetro obligatorio no
+ * necesita valor por defecto.
  */
 export function checkDatasetDefinition(definition: DatasetDefinition): DatasetProblem[] {
   const out = checkQueryParameters(definition.parameters);
@@ -568,6 +751,10 @@ export function checkDatasetDefinition(definition: DatasetDefinition): DatasetPr
       out.push({ path: `${at}.unit`, problem: "unit_without_number" });
     }
   });
+  checkReferences(definition.references, out);
+  if (definition.summaryOf !== null) {
+    checkSummaryColumns(definition.summaryOf, definition.columns, out);
+  }
   return out;
 }
 

@@ -40,6 +40,7 @@ import {
   type DatasetSchemaChangeDocument,
   datasetDefinitionDocument,
   emptyDatasetDefinition,
+  isAppError,
   isUuid,
   normalizeDatasetFolder,
 } from "@mixto/core";
@@ -53,6 +54,7 @@ import {
   findActor,
   recordAudit,
   user,
+  workspace,
 } from "@mixto/db";
 import {
   and,
@@ -69,6 +71,13 @@ import {
   sql,
 } from "drizzle-orm";
 import { assertFullConnectionAccess } from "./data-access";
+import {
+  assertNoCycle,
+  assertPublishableChain,
+  assertSeesSources,
+  assertSeesWhole,
+  assertSummaryMatches,
+} from "./dataset-chain";
 import { currentSchemaChange } from "./dataset-schema";
 import { isConnectionDeleting, isUniqueViolation } from "./db-errors";
 
@@ -136,9 +145,10 @@ export interface DatasetSummary {
   name: string;
   description: string | null;
   folder: string | null;
-  connectionId: string;
-  connectionName: string;
-  connectorId: string;
+  /** `null` en un dataset que lee de otros datasets guardados (ADR 0275). */
+  connectionId: string | null;
+  connectionName: string | null;
+  connectorId: string | null;
   published: { id: string; number: number; at: Date } | null;
   /** El número de la última versión guardada, o nada si no hay. */
   latestNumber: number | null;
@@ -165,7 +175,8 @@ export interface DatasetListFilter {
 
 export interface NewDataset {
   workspaceId: string;
-  connectionId: string;
+  /** `null`: lee de otros datasets guardados, no de una conexión. */
+  connectionId: string | null;
   name: string;
   description?: string | null;
   folder?: string | null;
@@ -463,8 +474,8 @@ async function draftState(
 
 interface SummaryRow {
   d: DatasetRow;
-  connectionName: string;
-  connectorId: string;
+  connectionName: string | null;
+  connectorId: string | null;
 }
 
 /** El orden en que se listan los datasets: por carpeta y, dentro, por nombre. */
@@ -483,7 +494,7 @@ function summaryRows(
   return db
     .select({ d: dataset, connectionName: connection.name, connectorId: connection.connectorId })
     .from(dataset)
-    .innerJoin(
+    .leftJoin(
       connection,
       and(eq(connection.id, dataset.connectionId), eq(connection.workspaceId, dataset.workspaceId)),
     )
@@ -773,7 +784,9 @@ export async function createDataset(
   try {
     const row = await deps.db.transaction(async (tx) => {
       await assertEditor(tx, actor, input.workspaceId);
-      await assertConnection(tx, input.workspaceId, input.connectionId);
+      if (input.connectionId !== null) {
+        await assertConnection(tx, input.workspaceId, input.connectionId);
+      }
       const [created] = await tx
         .insert(dataset)
         .values({
@@ -825,9 +838,17 @@ export async function updateDataset(
       const current = await assertEditor(tx, actor, change.workspaceId, change.datasetId);
       const row = await findRow(tx, change, true);
       if (change.connectionId !== undefined) {
+        // Uno que lee de otros no pasa a una conexión: su consulta está escrita sobre sus orígenes.
+        if (row.connectionId === null) {
+          throw invalid("connectionId", "not_a_connection_dataset", "It reads from other datasets");
+        }
         await assertConnection(tx, row.workspaceId, change.connectionId);
       }
-      if (change.connectionId !== undefined && change.connectionId !== row.connectionId) {
+      if (
+        change.connectionId !== undefined &&
+        row.connectionId !== null &&
+        change.connectionId !== row.connectionId
+      ) {
         // Mover un dataset cambia qué protege cada conexión: pide ver las dos enteras.
         for (const connectionId of [row.connectionId, change.connectionId]) {
           await assertFullConnectionAccess(tx, current, {
@@ -895,10 +916,7 @@ export async function deleteDataset(
     const current = await assertEditor(tx, actor, target.workspaceId, target.datasetId);
     const row = await findRow(tx, target, true);
     // Borrar un dataset se lleva su política: no lo hace quien esa política limita.
-    await assertFullConnectionAccess(tx, current, {
-      workspaceId: row.workspaceId,
-      connectionId: row.connectionId,
-    });
+    await assertSeesDataset(tx, current, row);
     if (target.confirm !== true) {
       const asker = { ...target, actor: current };
       const lists = await Promise.all((deps.usageProviders ?? []).map((p) => p(tx, asker)));
@@ -1108,6 +1126,7 @@ export async function saveVersion(
   const note = cleanNote(input.note);
   return deps.db.transaction(async (tx) => {
     const current = await assertEditor(tx, actor, input.workspaceId, input.datasetId);
+    await lockChainPublications(tx, input);
     // El candado del dataset ordena los números de versión y las publicaciones.
     const row = await findRow(tx, input, true);
     const draft = await draftOf(tx, row.id, actor.userId, true);
@@ -1127,8 +1146,21 @@ export async function saveVersion(
       created = false;
       version = await versionRow(tx, row.id, draft.baseVersionId);
     } else {
-      const connectionRow = await assertConnection(tx, row.workspaceId, row.connectionId);
-      const manifest = deps.registry?.get(connectionRow.connectorId)?.manifest;
+      // Un dataset que lee de otros no tiene conector: corre en el almacén.
+      const connectionRow =
+        row.connectionId === null
+          ? null
+          : await assertConnection(tx, row.workspaceId, row.connectionId);
+      if (connectionRow === null) {
+        const target = { workspaceId: row.workspaceId, datasetId: row.id };
+        await assertNoCycle(tx, target, content.definition.references);
+      } else if (content.definition.references.length > 0) {
+        throw referencesWithConnection();
+      }
+      const manifest =
+        connectionRow === null
+          ? undefined
+          : deps.registry?.get(connectionRow.connectorId)?.manifest;
       const number = (await latestNumberOf(tx, row.id)) + 1;
       const [inserted] = await tx
         .insert(datasetVersion)
@@ -1138,7 +1170,7 @@ export async function saveVersion(
           number,
           queryText: content.query,
           definition: serializeDefinition(content.definition),
-          connectorId: connectionRow.connectorId,
+          connectorId: connectionRow?.connectorId ?? null,
           connectorVersion: manifest?.version ?? null,
           authorId: actor.userId,
           note,
@@ -1173,6 +1205,46 @@ export async function saveVersion(
   });
 }
 
+const referencesWithConnection = () =>
+  invalid("definition", "references_with_connection", "A connection query reads no dataset");
+
+/** Ver todo lo que entrega el dataset: la conexión entera, o sus orígenes y él mismo. */
+async function assertSeesDataset(
+  db: DatabaseExecutor,
+  actor: Actor,
+  row: DatasetRow,
+): Promise<void> {
+  const { workspaceId, connectionId } = row;
+  if (connectionId !== null) {
+    await assertFullConnectionAccess(db, actor, { workspaceId, connectionId });
+    return;
+  }
+  if (row.publishedVersionId !== null) {
+    const version = await versionRow(db, row.id, row.publishedVersionId);
+    const { references } = readDefinition(version.definition);
+    // Con un origen que ya no está, borrar el que quedó roto no puede quedar prohibido.
+    await assertSeesSources(db, actor, workspaceId, references).catch((error: unknown) => {
+      if (!isAppError(error) || error.details.reason !== "source_missing") throw error;
+    });
+  }
+  await assertSeesWhole(db, actor, { workspaceId, datasetId: row.id });
+}
+
+/**
+ * Publicar lo que lee de otros ordena las publicaciones del espacio, para que dos a la vez no
+ * cierren un ciclo que ninguna ve. Se toma antes que el dataset, en el mismo orden que quien pone
+ * una copia: el espacio y después lo suyo. Que un dataset lea de una conexión o de otros no cambia.
+ */
+async function lockChainPublications(db: DatabaseExecutor, target: DatasetTarget): Promise<void> {
+  const row = await findRow(db, target);
+  if (row.connectionId !== null) return;
+  await db
+    .select({ id: workspace.id })
+    .from(workspace)
+    .where(eq(workspace.id, row.workspaceId))
+    .for("no key update");
+}
+
 /**
  * Publica una versión. `actor` es el de hoy, ya vuelto a leer. Lo que se publica lo leen todos
  * los que pueden leer el dataset, así que publicar pide ver toda la conexión (ADR 0032).
@@ -1183,10 +1255,18 @@ async function publishRow(
   row: DatasetRow,
   version: VersionRow,
 ): Promise<void> {
-  await assertFullConnectionAccess(tx, actor, {
-    workspaceId: row.workspaceId,
-    connectionId: row.connectionId,
-  });
+  const target = { workspaceId: row.workspaceId, datasetId: row.id };
+  const definition = readDefinition(version.definition);
+  if (row.connectionId === null) {
+    await assertPublishableChain(tx, actor, target, definition);
+  } else {
+    await assertFullConnectionAccess(tx, actor, {
+      workspaceId: row.workspaceId,
+      connectionId: row.connectionId,
+    });
+    if (definition.references.length > 0) throw referencesWithConnection();
+  }
+  await assertSummaryMatches(tx, target, definition);
   let previous: { id: string; number: number } | null = null;
   if (row.publishedVersionId !== null) {
     const p = await versionRow(tx, row.id, row.publishedVersionId);
@@ -1221,6 +1301,7 @@ export async function publishVersion(
 ): Promise<VersionSummary> {
   return deps.db.transaction(async (tx) => {
     const current = await assertEditor(tx, actor, target.workspaceId, target.datasetId);
+    await lockChainPublications(tx, target);
     const row = await findRow(tx, target, true);
     const version = await versionRow(tx, row.id, target.versionId);
     if (row.publishedVersionId !== version.id) await publishRow(tx, current, row, version);
@@ -1331,7 +1412,8 @@ export async function compareVersions(
 
 export interface ResolvedDataset {
   datasetId: string;
-  connectionId: string;
+  /** `null` en un dataset que lee de otros. */
+  connectionId: string | null;
   /** `null` cuando se resuelve el borrador. */
   versionId: string | null;
   number: number | null;

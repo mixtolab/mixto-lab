@@ -70,7 +70,7 @@ export function AgentOutputForm({
 
   return (
     <form
-      className="flex flex-col gap-4"
+      className="@container flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
@@ -99,7 +99,7 @@ export function AgentOutputForm({
         </select>
       </Field>
       {level === "aggregates" ? (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 @xl:grid-cols-2">
           <Field
             id="agent-min-rows"
             label={t("minRows")}

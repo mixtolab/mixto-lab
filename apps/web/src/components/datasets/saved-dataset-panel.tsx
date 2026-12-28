@@ -1,11 +1,13 @@
 "use client";
 
-import { SAVED_DATASET_FALLBACKS } from "@mixto/core";
+import { REFRESH_SCOPES, type RefreshScope, SAVED_DATASET_FALLBACKS } from "@mixto/core";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { inputClass } from "@/components/forms/field";
 import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import { DURATION_UNITS, type DurationUnit } from "@/lib/cache-api";
+import type { ChainDatasetDto } from "@/lib/dataset-api";
+import { refreshPlan } from "@/lib/dataset-chain";
 import {
   type ApiFailure,
   type DatasetClient,
@@ -22,6 +24,7 @@ import {
   savedFromForm,
 } from "@/lib/saved-form";
 import { useAppFormat } from "@/lib/use-format";
+import { ChainRefresh } from "./chain-refresh";
 import { ReadConfirmNotice } from "./estimate-notice";
 import { RunFailureList } from "./run-info";
 
@@ -36,9 +39,18 @@ const WATCH_MS = 3000;
 export function SavedDatasetPanel({
   client,
   datasetId,
+  chain,
+  derived,
+  onSettingsSaved,
 }: {
   client: DatasetClient;
   datasetId: string;
+  /** Los datasets del espacio y qué lee cada uno. `null`: todavía no se sabe. */
+  chain: readonly ChainDatasetDto[] | null;
+  /** Lee de otros datasets, no de una conexión (ADR 0275). */
+  derived: boolean;
+  /** Cambiar el modo cambia qué datasets entran en una cadena. */
+  onSettingsSaved: () => void;
 }) {
   const t = useTranslations("datasets.saved");
   const [saved, setSaved] = useState<SavedDatasetDto | null>(null);
@@ -69,7 +81,7 @@ export function SavedDatasetPanel({
         <h3 id="saved-title" className="text-body font-strong">
           {t("title")}
         </h3>
-        <p className="text-body text-muted-foreground">{t("intro")}</p>
+        <p className="text-body text-muted-foreground">{t(derived ? "introDerived" : "intro")}</p>
       </div>
       {saved === null && !failed ? (
         <p role="status" className="text-body text-muted-foreground">
@@ -90,10 +102,19 @@ export function SavedDatasetPanel({
         <>
           {saved.mayChange ? null : (
             <p role="note" className="text-body text-muted-foreground">
-              {t("restricted")}
+              {t(derived ? "restrictedDerived" : "restricted")}
             </p>
           )}
-          <SavedForm client={client} datasetId={datasetId} saved={saved} onSaved={setSaved} />
+          <SavedForm
+            client={client}
+            datasetId={datasetId}
+            saved={saved}
+            onSaved={(next) => {
+              setSaved(next);
+              onSettingsSaved();
+            }}
+            derived={derived}
+          />
           {saved.settings.enabled ? (
             <SavedCopyState
               client={client}
@@ -102,6 +123,7 @@ export function SavedDatasetPanel({
               onChange={setSaved}
               onRunning={setMine}
               reload={load}
+              chain={chain}
             />
           ) : null}
         </>
@@ -134,11 +156,13 @@ function SavedForm({
   datasetId,
   saved,
   onSaved,
+  derived,
 }: {
   client: DatasetClient;
   datasetId: string;
   saved: SavedDatasetDto;
   onSaved: (saved: SavedDatasetDto) => void;
+  derived: boolean;
 }) {
   const t = useTranslations("datasets.saved");
   const errors = useTranslations("datasets.errors");
@@ -211,7 +235,15 @@ function SavedForm({
               <span className="flex flex-col">
                 <span>{t(enabled ? "mode.saved" : "mode.live")}</span>
                 <span className="text-caption text-muted-foreground">
-                  {t(enabled ? "mode.savedHint" : "mode.liveHint")}
+                  {t(
+                    derived
+                      ? enabled
+                        ? "mode.savedHintDerived"
+                        : "mode.liveHintDerived"
+                      : enabled
+                        ? "mode.savedHint"
+                        : "mode.liveHint",
+                  )}
                 </span>
               </span>
             </label>
@@ -267,7 +299,9 @@ function SavedForm({
               </div>
             </div>
             <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1.5 text-body font-emphasis">{t("fallback.label")}</legend>
+              <legend className="mb-1.5 text-body font-emphasis">
+                {t(derived ? "fallback.labelDerived" : "fallback.label")}
+              </legend>
               {SAVED_DATASET_FALLBACKS.map((fallback) => (
                 <label key={fallback} className="flex items-start gap-2 text-body">
                   <input
@@ -315,6 +349,7 @@ function SavedCopyState({
   onChange,
   onRunning,
   reload,
+  chain,
 }: {
   client: DatasetClient;
   datasetId: string;
@@ -322,7 +357,10 @@ function SavedCopyState({
   onChange: (saved: SavedDatasetDto) => void;
   onRunning: (running: boolean) => void;
   reload: () => Promise<void>;
+  chain: readonly ChainDatasetDto[] | null;
 }) {
+  const scopes = useTranslations("datasets.chain.refresh");
+  const [scope, setScope] = useState<RefreshScope>("all");
   const t = useTranslations("datasets.saved");
   const errors = useTranslations("datasets.errors");
   const format = useAppFormat();
@@ -336,6 +374,11 @@ function SavedCopyState({
   // La de antes se sigue leyendo solo si todavía vale; si no, el aviso de la copia dice qué pasa.
   const kept = copy !== null && copy.outdated === null;
   const elsewhere = progress === null ? saved.refreshing : null;
+  // Elegir el alcance solo tiene sentido si este dataset lee de otros o alguno lee de él.
+  const linked = chain !== null && refreshPlan(chain, datasetId, "all").length > 1;
+  const order = chain === null || !linked ? [] : refreshPlan(chain, datasetId, scope);
+  const chained = order.length > 1;
+  const blockedHere = elsewhere !== null || !saved.published || blocked || !saved.mayChange;
 
   const refresh = async (input: SavedRefreshInput) => {
     const controller = new AbortController();
@@ -407,6 +450,11 @@ function SavedCopyState({
           {t(`copy.outdated.${copy.outdated}`)} {t(`copy.meanwhile.${settings.fallback}`)}
         </p>
       ) : null}
+      {copy !== null && copy.outdated === null && copy.behindSources ? (
+        <p role="note" className="text-body text-warning">
+          {t("copy.behindSources")}
+        </p>
+      ) : null}
       {copy !== null && copy.outdated === null && copy.late ? (
         <p role="note" className="text-body text-warning">
           {t("copy.late")}
@@ -452,35 +500,72 @@ function SavedCopyState({
       {!saved.published ? (
         <p className="text-body text-muted-foreground">{t("refresh.unpublished")}</p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className={buttonSecondary}
-          disabled={
-            progress !== null ||
-            elsewhere !== null ||
-            !saved.published ||
-            blocked ||
-            !saved.mayChange
-          }
-          onClick={() => void refresh({})}
-        >
-          {progress !== null ? t("refresh.running") : t("refresh.now")}
-        </button>
-        {progress !== null ? (
-          <button type="button" className={buttonSecondary} onClick={() => stop.current?.abort()}>
-            {t("refresh.stop")}
-          </button>
-        ) : null}
-        {done ? (
-          <span role="status" className="text-body text-muted-foreground">
-            {t("refresh.done")}
-          </span>
-        ) : null}
-      </div>
-      {progress !== null ? (
-        <p className="text-caption text-muted-foreground">{t("refresh.keepOpen")}</p>
+      {linked ? (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="saved-scope" className="text-body font-emphasis">
+            {scopes("scope")}
+          </label>
+          <select
+            id="saved-scope"
+            value={scope}
+            onChange={(event) => {
+              const next = REFRESH_SCOPES.find((item) => item === event.target.value);
+              if (next) setScope(next);
+            }}
+            className={inputClass}
+          >
+            {REFRESH_SCOPES.map((item) => (
+              <option key={item} value={item}>
+                {scopes(`scopes.${item}`)}
+              </option>
+            ))}
+          </select>
+        </div>
       ) : null}
+      {chained && chain !== null ? (
+        <ChainRefresh
+          // Con otro alcance, la lista de antes no dice nada.
+          key={scope}
+          client={client}
+          datasetId={datasetId}
+          chain={chain}
+          order={order}
+          disabled={blockedHere}
+          onSaved={onChange}
+          onRunning={onRunning}
+          reload={reload}
+        />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className={buttonSecondary}
+              disabled={progress !== null || blockedHere}
+              onClick={() => void refresh({})}
+            >
+              {progress !== null ? t("refresh.running") : t("refresh.now")}
+            </button>
+            {progress !== null ? (
+              <button
+                type="button"
+                className={buttonSecondary}
+                onClick={() => stop.current?.abort()}
+              >
+                {t("refresh.stop")}
+              </button>
+            ) : null}
+            {done ? (
+              <span role="status" className="text-body text-muted-foreground">
+                {t("refresh.done")}
+              </span>
+            ) : null}
+          </div>
+          {progress !== null ? (
+            <p className="text-caption text-muted-foreground">{t("refresh.keepOpen")}</p>
+          ) : null}
+        </>
+      )}
     </section>
   );
 }

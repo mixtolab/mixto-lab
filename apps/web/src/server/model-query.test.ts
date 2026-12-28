@@ -293,7 +293,12 @@ beforeAll(async () => {
     })
   ).id;
 
-  const plain = (table: TableName) => ({ parameters: [], columns: columnsOf(table) });
+  const plain = (table: TableName) => ({
+    parameters: [],
+    columns: columnsOf(table),
+    references: [],
+    summaryOf: null,
+  });
   const lines = await publishedDataset(
     "Líneas",
     "select * from ref.venta_lineas",
@@ -315,6 +320,8 @@ beforeAll(async () => {
         },
       ],
       columns: columnsOf("venta_lineas"),
+      references: [],
+      summaryOf: null,
     },
   );
   const view = await publishedDataset("Vista", "select * from prueba.tiendas", plain("tiendas"));
@@ -540,6 +547,8 @@ describe("el calendario no muestra una fecha que no se puede ver", () => {
     const calendar = await publishedDataset("Calendario", "select * from ref.calendario", {
       parameters: [],
       columns: columnsOf("calendario"),
+      references: [],
+      summaryOf: null,
     });
     const dated = await publishedModelOf("Ventas por día", {
       schemaVersion: 2,
@@ -630,7 +639,12 @@ describe("el calendario no muestra una fecha que no se puede ver", () => {
       "Semana contra semana",
       `select d::date as fecha, (d - interval '7 days')::date as comparada
          from generate_series(date '2026-08-01', date '2026-08-31', interval '1 day') as g(d)`,
-      { parameters: [], columns: [column("fecha"), column("comparada")] },
+      {
+        parameters: [],
+        columns: [column("fecha"), column("comparada")],
+        references: [],
+        summaryOf: null,
+      },
     );
     const dated = await publishedModelOf("Ventas comparadas", {
       schemaVersion: 2,

@@ -3,7 +3,11 @@
 // reintenta su conexión hasta agotar su plazo y la corrida se queda esperando.
 import { connect } from "node:net";
 
-/** Los servicios que toda corrida de la compuerta tiene que exigir, y sus variables. */
+/**
+ * Los servicios que toda corrida de la compuerta tiene que exigir, y sus variables. Uno nuevo se suma
+ * en el mismo PR a `KNOWN_TEST_SERVICES`, `ci.yml` y `turbo.json`: `servicios-de-prueba.test.mjs`
+ * falla si falta en alguno.
+ */
 export const SERVICIOS = {
   postgres: ["TEST_DATABASE_URL"],
   redis: ["TEST_REDIS_URL"],
@@ -17,10 +21,18 @@ export const SERVICIOS = {
   pg17: ["TEST_PG17_URL"],
   mysql: ["TEST_MYSQL_URL"],
   mariadb: ["TEST_MARIADB_URL"],
+  sqlserver: ["TEST_SQLSERVER_URL"],
 };
 
 /** El puerto de una dirección que no lo dice, según con qué empieza. */
-const PUERTOS = { "redis:": 6379, "rediss:": 6379, "mysql:": 3306 };
+const PUERTOS = {
+  "postgres:": 5432,
+  "postgresql:": 5432,
+  "redis:": 6379,
+  "rediss:": 6379,
+  "mysql:": 3306,
+  "sqlserver:": 1433,
+};
 
 export const VARIABLE_LISTA = "MIXTO_TEST_REQUIRE_SERVICES";
 
@@ -55,9 +67,16 @@ function tcp(host, puerto, enviar, plazoMs) {
   });
 }
 
-function direccion(valor) {
+/**
+ * A dónde hay que llamar para saber si un servicio está. Sin puerto escrito va el de su protocolo; si
+ * no se conoce, lanza: probar otro puerto diría que responde un servicio que nadie levantó.
+ */
+export function direccion(valor) {
   const url = new URL(valor);
-  const puerto = url.port === "" ? (PUERTOS[url.protocol] ?? 5432) : Number(url.port);
+  const puerto = url.port === "" ? PUERTOS[url.protocol] : Number(url.port);
+  if (puerto === undefined) {
+    throw new Error(`la dirección no dice el puerto y no se sabe cuál usa ${url.protocol}//`);
+  }
   return { host: url.hostname, puerto };
 }
 

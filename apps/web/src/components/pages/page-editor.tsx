@@ -398,14 +398,8 @@ export function PageEditor({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* En teléfono no hay encabezado con la ruta: el regreso a la lista va aquí. */}
-      <Link
-        className="self-start text-caption text-muted-foreground hover:underline md:hidden"
-        href={workspaceHref(slug, "/pages")}
-      >
-        ← {t("back")}
-      </Link>
       <PageHeader
+        back={{ href: workspaceHref(slug, "/pages"), label: t("back") }}
         title={page.name}
         subtitle={
           <span className="flex flex-wrap items-center gap-1.5">

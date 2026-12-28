@@ -75,6 +75,8 @@ export const AUDIT_ACTIONS = [
   // Datasets guardados (F4, tarea 3, ADR 0269).
   "dataset.saved_changed",
   "dataset.saved_refreshed",
+  // Un tema con cambios pasa al tema de fábrica de hoy (ADR 0276).
+  "theme.factory_accepted",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

@@ -13,6 +13,7 @@ import { fileLoadDocument } from "./file-uploads";
 import { materializationColumnsDocument, resourceLoadDocument } from "./materializations";
 import { pageDocument } from "./page-document";
 import { pageStateDocument } from "./page-state";
+import { savedCopyInputsDocument } from "./saved-datasets";
 import { themeDocument } from "./theme";
 
 export const DOCUMENTS: readonly DocumentDefinition<unknown>[] = [
@@ -27,4 +28,5 @@ export const DOCUMENTS: readonly DocumentDefinition<unknown>[] = [
   comparisonRuleDocument,
   pageStateDocument,
   dataModelDocument,
+  savedCopyInputsDocument,
 ];

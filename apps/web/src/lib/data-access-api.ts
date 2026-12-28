@@ -76,14 +76,17 @@ export const datasetAccessDto = z.strictObject({
         .nullable(),
     })
     .nullable(),
-  connection: z.strictObject({
-    id: uuid,
-    name: z.string(),
-    /** Algún dataset de la conexión, este incluido, ya tiene una política de fila o una clase. */
-    governed: z.boolean(),
-    /** La primera página de los datasets de la conexión que siguen sin política. */
-    open: openDatasetsDto,
-  }),
+  /** `null` en un dataset que lee de otros y no de una conexión (ADR 0275). */
+  connection: z
+    .strictObject({
+      id: uuid,
+      name: z.string(),
+      /** Algún dataset de la conexión, este incluido, ya tiene una política de fila o una clase. */
+      governed: z.boolean(),
+      /** La primera página de los datasets de la conexión que siguen sin política. */
+      open: openDatasetsDto,
+    })
+    .nullable(),
   /** Quien mira: si tiene el permiso de ver datos sensibles. */
   viewer: z.strictObject({ seesSensitive: z.boolean() }),
 });

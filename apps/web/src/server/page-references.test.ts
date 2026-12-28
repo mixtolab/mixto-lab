@@ -40,6 +40,8 @@ const definition: DatasetDefinition = {
     plainColumn("doble", "integer"),
     plainColumn("doble", "integer"),
   ],
+  references: [],
+  summaryOf: null,
 };
 
 const facts = (published: DatasetDefinition | null = definition): PageFacts => ({

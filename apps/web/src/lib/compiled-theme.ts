@@ -1,5 +1,5 @@
 /**
- * Compilar un tema guardado: combinarlo con el de fábrica y armar sus variables CSS, con caché
+ * Compilar un tema guardado: combinarlo con su tema de fábrica y armar sus variables CSS, con caché
  * por versión (ADR 0141).
  *
  * La **versión** de un tema es su contenido: la clave es el resumen SHA-256 de lo guardado. Así
@@ -8,7 +8,7 @@
  * se ahorra es validar y compilar.
  */
 import { createHash } from "node:crypto";
-import { readStoredTheme, resolveTheme, type ThemeTokens } from "@mixto/core";
+import { readStoredTheme, resolveStoredTheme, type ThemeTokens } from "@mixto/core";
 import { themeCss } from "./theme-css";
 
 export interface CompiledTheme {
@@ -38,13 +38,18 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
+/** La versión de un tema guardado: el resumen de su contenido. */
+export function themeVersion(stored: unknown): string {
+  return createHash("sha256")
+    .update(JSON.stringify(stored) ?? "")
+    .digest("hex");
+}
+
 export function createThemeCompiler(limit = THEME_CACHE_LIMIT): Compiler {
   const cache = new Map<string, CompiledTheme>();
   return {
     compile(stored, onUnreadable) {
-      const key = createHash("sha256")
-        .update(JSON.stringify(stored) ?? "")
-        .digest("hex");
+      const key = themeVersion(stored);
       const hit = cache.get(key);
       if (hit) {
         // Un `Map` recuerda el orden de entrada: volver a ponerla la deja como la más reciente.
@@ -54,7 +59,7 @@ export function createThemeCompiler(limit = THEME_CACHE_LIMIT): Compiler {
       }
       const read = readStoredTheme(stored);
       if (read.ignored.length > 0) onUnreadable?.(read.ignored, read.error);
-      const tokens = resolveTheme(read.overrides);
+      const tokens = resolveStoredTheme(read.theme);
       // Todas las peticiones comparten este objeto: nadie lo puede cambiar.
       const compiled = deepFreeze({ tokens, css: themeCss(tokens), ignored: read.ignored });
       cache.set(key, compiled);

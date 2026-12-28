@@ -4,7 +4,9 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { ConnectionForm } from "@/components/connections/connection-form";
 import { ConnectorIcon } from "@/components/connections/connector-icon";
 import { Forbidden } from "@/components/forbidden";
-import { StatePanel } from "@/components/state-panel";
+import { FormPanel } from "@/components/form-panel";
+import { PageHeader } from "@/components/page-header";
+import { buttonSecondary, StatePanel } from "@/components/state-panel";
 import { workspaceHref } from "@/lib/nav";
 import { getWorkspaceContext } from "@/server/access";
 import { toFormDefinition } from "@/server/connector-form";
@@ -34,28 +36,31 @@ export default async function NewConnectionPage({
     definitions.find((d) => d.connectorId === asked) ??
     (asked === undefined && definitions.length === 1 ? definitions[0] : undefined);
 
-  const back = (
-    <Link href={base} className="text-body text-muted-foreground hover:text-foreground">
-      {t("back")}
-    </Link>
-  );
+  const back = { href: base, label: t("back") };
 
   if (definitions.length === 0) {
     return (
-      <StatePanel role="status" title={t("newTitle")} body={t("noConnectors")} action={back} />
+      <StatePanel
+        role="status"
+        title={t("newTitle")}
+        body={t("noConnectors")}
+        action={
+          <Link href={back.href} className={buttonSecondary}>
+            {back.label}
+          </Link>
+        }
+      />
     );
   }
 
   if (!chosen) {
     return (
-      <div className="flex flex-col gap-6">
-        {back}
-        <header>
-          <h1 className="text-title font-strong">{t("chooseConnector")}</h1>
-          <p className="text-body text-muted-foreground">
-            {asked === undefined ? t("chooseIntro") : t("unknownConnector")}
-          </p>
-        </header>
+      <div className="flex flex-col gap-4">
+        <PageHeader
+          back={back}
+          title={t("chooseConnector")}
+          subtitle={asked === undefined ? t("chooseIntro") : t("unknownConnector")}
+        />
         <ul className="grid gap-3 sm:grid-cols-2">
           {definitions.map((d) => {
             const manifest = registry.get(d.connectorId)?.manifest;
@@ -63,7 +68,7 @@ export default async function NewConnectionPage({
               <li key={d.connectorId}>
                 <Link
                   href={`${base}/new?connector=${encodeURIComponent(d.connectorId)}`}
-                  className="flex h-full items-start gap-3 rounded-theme border bg-surface p-4 text-surface-foreground hover:bg-accent hover:text-accent-foreground"
+                  className="flex h-full items-start gap-3 rounded-theme-large border bg-card p-4 text-card-foreground hover:bg-accent hover:text-accent-foreground"
                 >
                   <ConnectorIcon svg={manifest?.icon} />
                   <span className="min-w-0">
@@ -82,20 +87,22 @@ export default async function NewConnectionPage({
   }
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
-      {back}
-      <header className="flex items-center gap-3">
-        <ConnectorIcon svg={chosen.icon} />
-        <div>
-          <h1 className="text-title font-strong">{t("newTitle")}</h1>
-          <p className="text-body text-muted-foreground">{chosen.name}</p>
-        </div>
-      </header>
-      <ConnectionForm
-        slug={ctx.workspace.slug}
-        definition={chosen}
-        nameMaxLength={CONNECTION_NAME_MAX_LENGTH}
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        back={back}
+        icon={<ConnectorIcon svg={chosen.icon} />}
+        title={t("newTitle")}
+        subtitle={chosen.name}
       />
+      <div className="w-full max-w-2xl">
+        <FormPanel title={t("form.title")}>
+          <ConnectionForm
+            slug={ctx.workspace.slug}
+            definition={chosen}
+            nameMaxLength={CONNECTION_NAME_MAX_LENGTH}
+          />
+        </FormPanel>
+      </div>
     </div>
   );
 }

@@ -29,6 +29,8 @@ const column = (
 });
 const definition: DatasetDefinition = {
   parameters: [],
+  references: [],
+  summaryOf: null,
   columns: [
     column("venta", "decimal", { format: "currency", currency: "XTS" }),
     column("flete", "decimal", { format: "currency", currency: "XQB" }),

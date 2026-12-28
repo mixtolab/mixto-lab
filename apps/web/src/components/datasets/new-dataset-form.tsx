@@ -15,7 +15,10 @@ import type { ConnectionChoiceDto } from "@/lib/dataset-api";
 import { createDatasetClient, datasetPageHref, errorKey } from "@/lib/dataset-client";
 import { workspaceHref } from "@/lib/nav";
 
-/** Crea un dataset sobre una conexión y abre su editor. */
+/** El valor del selector para leer de datasets guardados: ninguna conexión tiene ese número. */
+const SAVED_SOURCES = "saved-datasets";
+
+/** Crea un dataset, sobre una conexión o sobre otros datasets guardados, y abre su editor. */
 export function NewDatasetForm({
   slug,
   connections,
@@ -40,13 +43,13 @@ export function NewDatasetForm({
 
   return (
     <form
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-4 rounded-theme-large border bg-card p-4 text-card-foreground md:p-5"
       onSubmit={async (event) => {
         event.preventDefault();
         setBusy(true);
         setProblem(null);
         const response = await client.create({
-          connectionId,
+          connectionId: connectionId === SAVED_SOURCES ? null : connectionId,
           name,
           description: description.trim() === "" ? null : description,
           folder: folder.trim() === "" ? null : folder,
@@ -115,7 +118,11 @@ export function NewDatasetForm({
               {c.name}
             </option>
           ))}
+          <option value={SAVED_SOURCES}>{t("savedSources")}</option>
         </select>
+        {connectionId === SAVED_SOURCES ? (
+          <p className="text-caption text-muted-foreground">{t("savedSourcesHint")}</p>
+        ) : null}
       </div>
       {problem ? (
         <p role="alert" className="text-body text-danger">

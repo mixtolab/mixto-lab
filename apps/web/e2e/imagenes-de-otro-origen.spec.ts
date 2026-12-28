@@ -103,6 +103,8 @@ test("la imagen de otro origen se ve, y el navegador solo llama al propio", asyn
       definition: {
         parameters: [],
         columns: [plainColumn("tienda", "text"), plainColumn("foto", "text")],
+        references: [],
+        summaryOf: null,
       },
       expectedRevision: 1,
     },

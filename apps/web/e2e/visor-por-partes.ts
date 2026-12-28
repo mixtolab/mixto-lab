@@ -34,7 +34,7 @@ export async function publicarDataset(
   const borrador = await page.request.put(`${API}/datasets/${id}/draft`, {
     data: {
       query: `select tienda, venta from ${tabla}`,
-      definition: { parameters: [], columns: COLUMNAS },
+      definition: { parameters: [], columns: COLUMNAS, references: [], summaryOf: null },
       expectedRevision: 1,
     },
   });

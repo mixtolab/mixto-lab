@@ -25,6 +25,7 @@ export default async function DatasetEditorPage({
         slug={slug}
         initial={initial}
         currentUserId={ctx.actor.userId}
+        cutDefaults={{ timezone: ctx.workspace.timezone, weekStart: ctx.workspace.weekStart }}
         canManageAccess={ctx.allowed("data_access.manage")}
       />
     );

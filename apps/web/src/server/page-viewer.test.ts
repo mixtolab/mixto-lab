@@ -173,7 +173,12 @@ beforeAll(async () => {
     connectionId: source.id,
     name: "ventas",
     query: "select 1",
-    definition: { parameters: [], columns: [plainColumn("tienda", "text")] },
+    definition: {
+      parameters: [],
+      columns: [plainColumn("tienda", "text")],
+      references: [],
+      summaryOf: null,
+    },
   });
   dataset = created.id;
   await saveVersion(datasets, owner, { workspaceId, datasetId: dataset, publish: true });

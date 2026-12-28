@@ -30,6 +30,7 @@ import { isUniqueViolation, violatesConstraint } from "@/server/db-errors";
 import { createInvitation, revokeInvitation } from "@/server/invitations";
 import { getMailer } from "@/server/mail";
 import { closeMemberSessions, removeMember, setMemberRole } from "@/server/members";
+import { acceptFactoryTheme } from "@/server/theme";
 import { updateWorkspaceSettings } from "@/server/workspaces";
 
 export interface FormState {
@@ -60,6 +61,7 @@ const KNOWN_REASONS = new Set([
   "member_of_other_workspace",
   "mail_configured",
   "signs_in_with_provider",
+  "theme_changed",
 ]);
 
 /** Anota un `403` de una acción en el registro de seguridad (ADR 0122). */
@@ -117,6 +119,26 @@ export async function updateGeneralAction(
   }
   if (newSlug !== ctx.workspace.slug) redirect(workspaceHref(newSlug, "/settings/general"));
   revalidatePath(workspaceHref(newSlug), "layout");
+  return { errors: {}, saved: true };
+}
+
+/** Pasa el tema del espacio al de fábrica de hoy, si sigue siendo el que la persona miró (ADR 0276). */
+export async function acceptFactoryThemeAction(
+  slug: string,
+  _prev: FormState,
+  form: FormData,
+): Promise<FormState> {
+  const ctx = await getWorkspaceContext(slug);
+  try {
+    await acceptFactoryTheme(getDb(), ctx.actor, {
+      workspaceId: ctx.workspace.id,
+      version: text(form, "version"),
+      target: Number(text(form, "target")),
+    });
+  } catch (error) {
+    return { errors: { form: await errorKey(error, "theme.accept", ctx) } };
+  }
+  revalidatePath(workspaceHref(slug), "layout");
   return { errors: {}, saved: true };
 }
 

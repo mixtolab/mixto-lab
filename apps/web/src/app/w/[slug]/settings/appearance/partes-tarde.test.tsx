@@ -13,7 +13,7 @@
 
 import { PassThrough } from "node:stream";
 import { text } from "node:stream/consumers";
-import { factoryTheme } from "@mixto/core";
+import { factoryTheme, resolveTheme } from "@mixto/core";
 import Link from "next/link";
 import {
   type ComponentType,
@@ -27,6 +27,7 @@ import {
 } from "react";
 import { renderToPipeableStream } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { FactoryThemeOffer } from "@/components/appearance/factory-theme-offer";
 import { ColorSwatch } from "@/components/color-swatch";
 import TokenCatalogPage from "./catalog/page";
 import AppearanceSettings from "./page";
@@ -38,7 +39,23 @@ vi.mock("@/server/access", () => ({
   }),
 }));
 vi.mock("@/server/db", () => ({ getDb: () => ({}) }));
-vi.mock("@/server/theme", () => ({ workspaceTheme: async () => factoryTheme }));
+// Con un tema de fábrica por aceptar: su aviso también lleva muestras de color.
+vi.mock("@/server/theme", () => ({
+  workspaceTheme: async () => factoryTheme,
+  factoryThemeOffer: async () => ({
+    version: "una",
+    target: 4,
+    now: resolveTheme({ radius: 3 }, 2),
+    next: resolveTheme({ radius: 3 }),
+  }),
+}));
+vi.mock("../actions", () => ({ acceptFactoryThemeAction: async () => ({ errors: {} }) }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+  useMessages: () => ({ forms: { errors: {} } }),
+  useLocale: () => "es",
+  useTimeZone: () => "Etc/UTC",
+}));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
   getLocale: async () => "es",
@@ -46,7 +63,7 @@ vi.mock("next-intl/server", () => ({
 }));
 
 /** Los componentes de cliente de estas páginas: al navegador y al HTML llegan enteros. */
-const DE_CLIENTE: ReadonlySet<unknown> = new Set([Link, ColorSwatch]);
+const DE_CLIENTE: ReadonlySet<unknown> = new Set([Link, ColorSwatch, FactoryThemeOffer]);
 
 /** Lo que falta por llegar. */
 type Pendientes = Array<() => void>;

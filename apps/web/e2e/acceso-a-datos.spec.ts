@@ -76,7 +76,11 @@ test("dos personas piden el mismo dataset y cada una recibe solo lo suyo, por cu
   expect(creado.status()).toBe(201);
   const { id: dataset } = (await creado.json()) as { id: string };
   const borrador = await page.request.put(`${API}/datasets/${dataset}/draft`, {
-    data: { query: CONSULTA, definition: { parameters: [], columns: [] }, expectedRevision: 1 },
+    data: {
+      query: CONSULTA,
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
+      expectedRevision: 1,
+    },
   });
   expect(borrador.status()).toBe(200);
   const version = await page.request.post(`${API}/datasets/${dataset}/versions`, {
@@ -179,7 +183,11 @@ test("dos personas piden el mismo dataset y cada una recibe solo lo suyo, por cu
   });
   const { id: rodeo } = (await otro.json()) as { id: string };
   await beto.put(`${API}/datasets/${rodeo}/draft`, {
-    data: { query: CONSULTA, definition: { parameters: [], columns: [] }, expectedRevision: 1 },
+    data: {
+      query: CONSULTA,
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
+      expectedRevision: 1,
+    },
   });
   const publicar = await beto.post(`${API}/datasets/${rodeo}/versions`, {
     data: { publish: true },
@@ -283,7 +291,7 @@ test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más
     const borrador = await ana.put(`${API}/datasets/${id}/draft`, {
       data: {
         query: consulta,
-        definition: { parameters: parametros, columns: [] },
+        definition: { parameters: parametros, columns: [], references: [], summaryOf: null },
         expectedRevision: 1,
       },
     });

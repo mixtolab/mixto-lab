@@ -17,6 +17,7 @@ import type { ApiContext } from "./api";
 import { comparisonRuleDatasetUsages } from "./comparison-rules";
 import { getConnectorRegistry } from "./connectors";
 import { dataModelDatasetUsages } from "./data-models";
+import { chainDatasetUsages } from "./dataset-chain";
 import {
   type CompareRef,
   type ConnectionChoice,
@@ -45,11 +46,12 @@ import {
 import { getDb } from "./db";
 import { pageDatasetUsages } from "./pages";
 
-/** Quién usa un dataset, según cada fase que lo consume: páginas, reglas y modelos de datos. */
+/** Quién usa un dataset: páginas, reglas, modelos de datos y otros datasets. */
 const usageProviders: NonNullable<DatasetDeps["usageProviders"]> = [
   pageDatasetUsages,
   comparisonRuleDatasetUsages,
   dataModelDatasetUsages,
+  chainDatasetUsages,
 ];
 
 export function getDatasetDeps(): DatasetDeps {
@@ -135,7 +137,7 @@ export async function datasetCreate(
   deps: DatasetDeps,
   ctx: ApiContext,
   input: {
-    connectionId: string;
+    connectionId: string | null;
     name: string;
     description?: string | null | undefined;
     folder?: string | null | undefined;

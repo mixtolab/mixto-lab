@@ -68,6 +68,36 @@ export interface SavedDatasetsOwner {
 /** De quién es un lugar del almacén: una conexión, o los datasets guardados de un espacio. */
 export type StorePlaceOwner = StoreOwner | SavedDatasetsOwner;
 
+/** Una copia que lee un dataset encadenado, y las columnas que puede ver de ella. */
+export interface ReadingSource {
+  /** El dataset de la copia. */
+  readonly datasetId: string;
+  /** La tabla de la copia en el lugar de los datasets guardados. */
+  readonly table: string;
+  readonly columns: readonly string[];
+}
+
+/**
+ * Lo que lee un dataset que lee de otros (ADR 0275): esas columnas de esas copias, y nada más del
+ * lugar de los datasets guardados. No es un lugar propio: es una credencial de lectura más
+ * angosta sobre él, una por dataset y por conjunto de columnas. Solo sirve para abrir una sesión.
+ */
+export interface SavedReadingOwner {
+  readonly workspaceId: string;
+  /** El dataset que lee. */
+  readonly readingOf: string;
+  readonly sources: readonly ReadingSource[];
+}
+
+/** De quién es una sesión de lectura del almacén. */
+export type SessionOwner = StorePlaceOwner | SavedReadingOwner;
+
+/** Un dataset que tiene credenciales de lectura en el almacén. */
+export interface ReadingRef {
+  readonly workspaceId: string;
+  readonly datasetId: string;
+}
+
 export type ReplaceTableRequest = StorePlaceOwner & TableLoad;
 
 export interface TableLoad {
@@ -182,10 +212,27 @@ export interface MaterializationStore {
   /**
    * Borra una tabla de la conexión. Borrar una que no existe no es un error. Con `account`, la
    * cuenta cambia en la misma transacción (ver `DropTableOptions`).
+   *
+   * En el lugar de los datasets guardados no espera a quien lee la tabla: quien lee una copia
+   * para armar otra necesita, con la lectura abierta, el mismo candado con que aquí se quita. Si
+   * la están leyendo, falla (`table_busy`), nada cambia y quien llama lo intenta después.
    */
   dropTable(owner: StorePlaceOwner, table: string, options?: DropTableOptions): Promise<void>;
-  /** Abre una sesión que solo lee las tablas de ese lugar. */
-  openSession(owner: StorePlaceOwner, options?: OpenSessionOptions): Promise<StoreSession>;
+  /**
+   * Abre una sesión que solo lee las tablas de ese lugar. Con un `SavedReadingOwner`, solo las
+   * columnas que nombra; si una de esas copias ya no está, falla (`saved_copy_gone`, con la
+   * tabla en `table`).
+   */
+  openSession(owner: SessionOwner, options?: OpenSessionOptions): Promise<StoreSession>;
+  /** Borra las credenciales de lectura de un dataset que lee de otros. Se puede repetir. */
+  dropReading(reading: ReadingRef): Promise<void>;
+  /** Los datasets que tienen credenciales de lectura, para quitar las de los que ya no están. */
+  listReading(): Promise<ReadingRef[]>;
+  /**
+   * Quita las credenciales de lectura que ya no leen nada: las de columnas u orígenes que el
+   * dataset dejó de nombrar, cuando se borraron las copias que leían. Devuelve cuántas quitó.
+   */
+  dropIdleReadings(): Promise<number>;
   /**
    * Borra todo lo de la conexión en el almacén: sus tablas y su credencial de lectura. Desde que
    * termina, nada vuelve a abrir ni a crear el lugar de esa conexión: una sesión que se pide

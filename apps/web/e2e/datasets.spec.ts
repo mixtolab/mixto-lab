@@ -83,7 +83,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
     pregunta = dialog.message();
     void dialog.dismiss();
   });
-  await page.getByRole("link", { name: "← Datasets" }).click();
+  await page.getByRole("link", { name: "Todos los datasets" }).click();
   expect(pregunta).toContain("Hay cambios sin guardar");
   await expect(page).toHaveURL(/\/datasets\/[0-9a-f-]+$/);
   await expect(consulta(page)).toContainText("{{desde}}");

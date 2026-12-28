@@ -151,6 +151,8 @@ async function seed(
                 },
               ],
         columns,
+        references: [],
+        summaryOf: null,
       },
     });
     const target = { workspaceId, datasetId: created.id };

@@ -52,7 +52,7 @@ async function prepararDataset(page: Page, nombre: string, umbralMb?: number) {
   await page.request.put(`${API}/datasets/${id}/draft`, {
     data: {
       query: `select id, total from ${ESQUEMA}.ventas order by id`,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
       expectedRevision: 1,
     },
   });

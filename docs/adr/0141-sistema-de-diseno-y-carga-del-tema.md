@@ -181,3 +181,8 @@ Tres escalas nuevas en `theme-scales.ts`, sin cambiar el documento guardado (pun
 `cellBreakpointScale`, los puntos de quiebre de una celda. Estos, como los de la ventana (punto 7),
 no pueden ser variables: `globals.css` los repite como `--container-cell-*` y una prueba los compara.
 Ver el [ADR 0186](0186-grosor-de-la-chispa-y-medidas-de-disposicion.md).
+
+## Nota del 28-dic-2026
+
+Un tema con cambios ya no toma en lo demás los valores del tema de fábrica de hoy: guarda sobre cuál
+se hizo y se queda en ese hasta que alguien acepta el nuevo. El documento es la versión 5. Ver el [ADR 0276](0276-un-tema-guardado-recuerda-su-tema-de-fabrica.md).

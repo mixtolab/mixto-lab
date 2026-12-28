@@ -272,3 +272,11 @@ que el aviso que una prueba deja al caer se perdía justo dentro de la compuerta
 salida de vitest de cada paquete, que se guarda cuando cae (ADR 0206). Lo mismo con los errores que
 no son de ninguna prueba: salen al final, una línea cada uno y recortada, porque la compuerta muestra
 ese final. Si lo que se lanzó no es un `Error`, la línea dice qué fue.
+
+**Nota (2026-12-28).** La compuerta exige también `sqlserver` (`TEST_SQLSERVER_URL`), y un servicio
+nuevo entra completo en un solo PR: `SERVICIOS`, `KNOWN_TEST_SERVICES`, la lista y las variables de
+`ci.yml`, y `passThroughEnv` de `turbo.json`. `scripts/servicios-de-prueba.test.mjs` falla si alguno
+queda atrás. Ese PR lo juzga la compuerta de main, que todavía no conoce el servicio: `ci.yml`
+le pasa la lista de ella, y quien la corra a mano tiene que hacer lo mismo (la orden está en
+el registro interno). Una dirección sin puerto y de un protocolo que la compuerta no conoce es rojo;
+antes suponía el puerto de Postgres y podía dar por levantado un servicio que no estaba.

@@ -144,7 +144,7 @@ beforeEach(async () => {
     connectionId: protegida,
     name: "Pedidos por región",
     query: 'select * from "tienda"."pedidos"',
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
   });
   await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
   regionId = (await createUserAttribute({ db }, ana, { workspaceId, key: "region", type: "text" }))
@@ -292,7 +292,7 @@ describe("quien no puede, no recibe ningún nombre", () => {
       connectionId: abierta,
       name: "Con columna protegida",
       query: 'select * from "tienda"."clientes"',
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
     await setDatasetAccess({ db }, ana, {

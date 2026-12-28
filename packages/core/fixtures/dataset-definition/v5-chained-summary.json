@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 5,
+  "parameters": [],
+  "columns": [
+    {
+      "name": "semana",
+      "type": "date",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "dimension"
+    },
+    {
+      "name": "venta",
+      "type": "decimal",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "measure"
+    },
+    {
+      "name": "filas",
+      "type": "integer",
+      "label": null,
+      "format": null,
+      "decimals": null,
+      "currency": null,
+      "unit": null,
+      "role": "measure"
+    }
+  ],
+  "references": [{ "name": "detalle", "datasetId": "0198c2a1-7b10-7c32-9f4e-1d2a3b4c5d6e" }],
+  "summaryOf": {
+    "datasetId": "0198c2a1-7b10-7c32-9f4e-1d2a3b4c5d6e",
+    "columns": [
+      {
+        "kind": "group",
+        "column": "semana",
+        "source": "vendido_en",
+        "cut": { "grain": "week", "weekStart": 7, "zone": "America/Bogota" }
+      },
+      { "kind": "sum", "column": "venta", "source": "venta" },
+      { "kind": "count", "column": "filas", "source": null }
+    ]
+  }
+}

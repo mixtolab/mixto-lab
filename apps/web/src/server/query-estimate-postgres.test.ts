@@ -129,7 +129,7 @@ beforeAll(async () => {
     connectionId,
     name: "Ventas por cliente",
     query: `select id, region, cliente, monto from ${SCHEMA}.ventas where cliente = {{cliente}}`,
-    definition: { parameters: [CLIENT], columns: [] },
+    definition: { parameters: [CLIENT], columns: [], references: [], summaryOf: null },
   });
   datasetId = created.id;
   await saveVersion({ db }, ana, { workspaceId, datasetId, publish: true });

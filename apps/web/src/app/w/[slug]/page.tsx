@@ -213,7 +213,7 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-emphasis">{dataset.name}</span>
                         <span className="block truncate text-caption text-muted-foreground">
-                          {dataset.connectionName}
+                          {dataset.connectionName ?? t("recent.savedSources")}
                         </span>
                       </span>
                       <span className="shrink-0 text-caption text-muted-foreground">

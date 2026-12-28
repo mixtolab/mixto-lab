@@ -1,6 +1,7 @@
 ^packages/connectors/src/
 ^packages/core/src/(permissions|data-access|agent-output|data-model|secrets|documents)
 ^packages/core/schemas/
+^packages/core/factory-themes/
 ^packages/core/src/page-document
 ^packages/core/src/widget-option-patterns
 ^packages/widgets/src/
@@ -36,6 +37,7 @@
 ^apps/web/src/server/shape-[^/]*\.ts$
 ^apps/web/src/app/api/w/\[slug\]/pages/
 ^apps/web/src/server/saved-[^/]*\.ts$
+^apps/web/src/server/(dataset-chain|chain-view)[^/]*\.ts$
 ^apps/web/src/server/data-model[^/]*\.ts$
 ^apps/web/src/server/(model-query|page-models)[^/]*\.ts$
 ^apps/web/src/app/api/w/\[slug\]/models/

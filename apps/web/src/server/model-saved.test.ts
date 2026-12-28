@@ -309,7 +309,12 @@ beforeAll(async () => {
       connectionId,
       name: `${source} ${name}`,
       query: `select * from ref.${source} -- todas`,
-      definition: { parameters: [], columns: columnsOf(source) },
+      definition: {
+        parameters: [],
+        columns: columnsOf(source),
+        references: [],
+        summaryOf: null,
+      },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
     return created.id;
@@ -407,6 +412,8 @@ const calendarRule = async (name: string) => {
       columns: columnsOf("calendario").flatMap((column) =>
         column.name === "fecha" ? [column, { ...column, name: "comparada" }] : [],
       ),
+      references: [],
+      summaryOf: null,
     },
   });
   const target = { workspaceId, datasetId: calendar.id };

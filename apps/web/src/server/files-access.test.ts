@@ -206,7 +206,7 @@ beforeEach(async () => {
       connectionId: protectedConnection,
       name: "Ventas por región",
       query: "select * from ventas_protegidas",
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     })
   ).id;
   await saveVersion({ db }, ana, { workspaceId, datasetId: protectedDataset, publish: true });
@@ -307,7 +307,7 @@ describe("archivos de una conexión con política", () => {
       connectionId: plainConnection,
       name: "Una vista cualquiera",
       query: "select * from ventas_protegidas",
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     // La ve entera: publica. Lo que publica no lee la tabla de la otra conexión, para nadie.
     const saved = await saveVersion({ db }, beto, {
@@ -348,7 +348,7 @@ describe("archivos de una conexión con política", () => {
       connectionId: sqlConnection,
       name: "Una consulta que se muda",
       query: "select * from ventas_protegidas",
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     const published = await saveVersion({ db }, beto, {
       workspaceId,
@@ -402,7 +402,7 @@ describe("archivos de una conexión con política", () => {
       connectionId: plainConnection,
       name: "Sin nada que proteger",
       query: "select 1 as uno",
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await deleteDataset({ db }, beto, { workspaceId, datasetId: plain.id, confirm: true });
   });
@@ -430,7 +430,7 @@ describe("archivos de una conexión con política", () => {
       connectionId: protectedConnection,
       name: "Productos",
       query: "select * from productos",
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: open.id, publish: true });
     const readOpen = () =>

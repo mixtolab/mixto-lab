@@ -151,7 +151,7 @@ describe("la tarea que deja atrás el formato anterior", () => {
           connectionId,
           name,
           query,
-          definition: { parameters: [], columns: [] },
+          definition: { parameters: [], columns: [], references: [], summaryOf: null },
         })
       ).id;
     const publish = (datasetId: string) =>

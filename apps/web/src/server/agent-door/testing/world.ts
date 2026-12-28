@@ -134,6 +134,8 @@ const definition = (label: string, parameters: readonly object[] = []) => ({
   schemaVersion: datasetDefinitionDocument.currentVersion,
   parameters,
   columns: [{ ...plainColumn("kilos", "decimal"), label }, plainColumn("parcela", "text")],
+  references: [],
+  summaryOf: null,
 });
 
 /** Uno que la página tiene que entregar, y uno que ya trae un valor: ese valor es dato. */

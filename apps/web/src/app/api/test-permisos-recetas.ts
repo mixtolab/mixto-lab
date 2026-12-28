@@ -54,7 +54,7 @@ export interface Recipe {
   readonly form?: string;
 }
 
-const definition = { parameters: [], columns: [] };
+const definition = { parameters: [], columns: [], references: [], summaryOf: null };
 const emptyPage = {
   schemaVersion: 1,
   title: "Página de prueba",
@@ -341,6 +341,9 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
       call: (ids) => ({ params: { datasetId: ids.datasetId }, body: { confirm: true } }),
       ok: 204,
     },
+  },
+  "api/w/[slug]/datasets/[datasetId]/chain": {
+    GET: shows200((ids) => ({ params: { datasetId: ids.datasetId } })),
   },
   "api/w/[slug]/datasets/[datasetId]/draft": {
     GET: plain200(

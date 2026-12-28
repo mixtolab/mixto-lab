@@ -137,6 +137,8 @@ async function newDataset(
           ? { ...plainColumn(name, type), label: "Monto vendido" }
           : plainColumn(name, type),
       ),
+      references: [],
+      summaryOf: null,
     },
   });
   if (options.publish !== false) {
@@ -286,9 +288,36 @@ describe("la ficha del acceso de un dataset", () => {
 
     // Por la ruta: la ficha trae la primera página, y su `next` sirve tal cual para la siguiente.
     const found = await sheet(ana);
-    expect(found.connection.open).toMatchObject({ total: 5, next: null });
-    expect(found.connection.open.datasets).toHaveLength(5);
+    expect(found.connection?.open).toMatchObject({ total: 5, next: null });
+    expect(found.connection?.open.datasets).toHaveLength(5);
     expect(OPEN_DATASETS_PAGE).toBeGreaterThanOrEqual(5);
+  });
+
+  it("la de un dataset que lee de otros no habla de ninguna conexión, y sus columnas se marcan igual", async () => {
+    const created = await createDataset({ db }, ana, {
+      workspaceId,
+      connectionId: null,
+      name: "Sobre las ventas",
+      query: 'select * from "ventas"',
+      definition: {
+        parameters: [],
+        columns: [],
+        references: [{ name: "ventas", datasetId: sales }],
+        summaryOf: null,
+      },
+    });
+    const before = await sheet(ana, created.id);
+    expect(before.connection).toBeNull();
+    const after = await change(
+      ana,
+      before.revision,
+      [{ column: "monto", class: "sensitive" }],
+      created.id,
+    );
+    expect(after).toMatchObject({
+      connection: null,
+      columns: [{ column: "monto", class: "sensitive" }],
+    });
   });
 
   it("la página que sigue se pide con el cursor que dio la anterior, y uno inventado no vale", async () => {
@@ -296,7 +325,8 @@ describe("la ficha del acceso de un dataset", () => {
       await newDataset(`Dataset ${String(i).padStart(3, "0")}`, shop);
     }
     const found = await sheet(ana);
-    const open = found.connection.open;
+    if (found.connection === null) throw new Error("expected a connection");
+    const { open } = found.connection;
     expect(open.total).toBe(OPEN_DATASETS_PAGE + 2);
     expect(open.datasets).toHaveLength(OPEN_DATASETS_PAGE);
     if (open.next === null) throw new Error("expected a second page");
@@ -335,8 +365,8 @@ describe("la ficha del acceso de un dataset", () => {
       columns: [],
     });
     const found = await sheet(ana);
-    expect(found.connection.open).toEqual({ total: 0, datasets: [], next: null });
-    expect(found.connection.governed).toBe(true);
+    expect(found.connection?.open).toEqual({ total: 0, datasets: [], next: null });
+    expect(found.connection?.governed).toBe(true);
   });
 });
 
@@ -349,7 +379,7 @@ describe("marcar y desmarcar una columna", () => {
     const marked = await change(ana, NO_POLICY, [{ column: "documento", class: "sensitive" }]);
     expect(marked.columns).toEqual([{ column: "documento", class: "sensitive" }]);
     expect(marked.revision).not.toBe(NO_POLICY);
-    expect(marked.connection.governed).toBe(true);
+    expect(marked.connection?.governed).toBe(true);
 
     const forBeto = await run(beto);
     expect(forBeto.columns.at(-1)).toEqual({ name: "documento", type: "text", masked: true });
@@ -361,7 +391,7 @@ describe("marcar y desmarcar una columna", () => {
 
     const unmarked = await change(ana, marked.revision, []);
     expect(unmarked).toMatchObject({ revision: NO_POLICY, columns: [] });
-    expect(unmarked.connection.governed).toBe(false);
+    expect(unmarked.connection?.governed).toBe(false);
     const after = await run(beto);
     expect(after.rows[0]).toEqual([1, "norte", "Rosa Paz", "100.00", "DOC-1001"]);
     expect(after.columns.some((column) => column.masked)).toBe(false);
@@ -433,7 +463,7 @@ describe("marcar y desmarcar una columna", () => {
       connectionId: shop,
       name: "Resumen por región",
       query: 'select * from "tienda"."resumen"',
-      definition: { parameters: [], columns: saved },
+      definition: { parameters: [], columns: saved, references: [], summaryOf: null },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
     expect((await run(beto, created.id)).rows).toHaveLength(2);

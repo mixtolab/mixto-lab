@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 5,
+  "custom": {
+    "light": {
+      "background": "#fef3c7",
+      "primary": "#0f766e"
+    },
+    "fontSans": "serif",
+    "base": 2
+  }
+}

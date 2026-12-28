@@ -15,7 +15,7 @@ import {
   type SourceErrorClass,
   sourceErrorClass,
 } from "@mixto/connectors";
-import { isAppError } from "@mixto/core";
+import { isAppError, uuidv7 } from "@mixto/core";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type {
@@ -790,6 +790,105 @@ export function describeMaterializationStoreConformance(
         rows: [],
       });
       expect(await appFailure(load)).toMatchObject({ reason: "invalid_place" });
+    });
+
+    it("quitar una copia que se está leyendo no espera: no cambia nada y lo dice", async () => {
+      const { store, newConnection, savedDatasetsOf } = await setup();
+      const { workspaceId } = await newConnection();
+      const saved = await savedDatasetsOf(workspaceId);
+      const columns: StoreColumn[] = [{ name: "n", type: "integer" }];
+      await store.replaceTable({ ...saved, table: "c_leida", columns, rows: [[[1], [2]]] });
+
+      const session = await store.openSession(saved);
+      try {
+        // Un cursor a medias tiene la tabla tomada hasta que se cierre.
+        const cursor = await session.execute(
+          { sql: 'select * from "c_leida"', params: [], limits: LIMITS },
+          live(),
+        );
+        let accounted = false;
+        const account = async () => {
+          accounted = true;
+        };
+        expect(await appFailure(store.dropTable(saved, "c_leida", { account }))).toMatchObject({
+          reason: "table_busy",
+        });
+        expect(accounted).toBe(false);
+        // El candado del lugar quedó libre: se puede poner otra copia mientras tanto.
+        await store.replaceTable({ ...saved, table: "c_siguiente", columns, rows: [[[3]]] });
+        await cursor.close();
+      } finally {
+        await session.close();
+      }
+      await store.dropTable(saved, "c_leida");
+      expect(await sourceFailure(queryStore(store, saved, 'select * from "c_leida"'))).toBe(
+        "syntax",
+      );
+    });
+
+    it("un dataset encadenado lee solo las columnas que se le nombran de cada copia", async () => {
+      const { store, newConnection, savedDatasetsOf } = await setup();
+      const connection = await newConnection();
+      const { workspaceId } = connection;
+      const saved = await savedDatasetsOf(workspaceId);
+      const columns: StoreColumn[] = [
+        { name: "producto", type: "text" },
+        { name: "Costo Interno", type: "text" },
+      ];
+      const rows = [[["Mate", "reservado"]]];
+      await store.replaceTable({ ...saved, table: "c_ventas", columns, rows });
+      await store.replaceTable({ ...saved, table: "c_otra", columns, rows });
+      await store.replaceTable({ ...connection, table: "propia", columns, rows });
+      const readingOf = uuidv7();
+      const datasetId = uuidv7();
+      const reading = (table: string) => ({
+        workspaceId,
+        readingOf,
+        sources: [{ datasetId, table, columns: ["producto"] }],
+      });
+      const run = async (sql: string, table = "c_ventas") => {
+        const session = await store.openSession(reading(table));
+        try {
+          return (await queryIn(session, sql)).rows;
+        } finally {
+          await session.close();
+        }
+      };
+
+      expect(await run('select producto from "c_ventas"')).toEqual([["Mate"]]);
+      for (const sql of [
+        'select * from "c_ventas"',
+        'select "Costo Interno" from "c_ventas"',
+        'select producto from "c_otra"',
+      ]) {
+        expect(await sourceFailure(run(sql)), sql).toBe("permission");
+      }
+      // La tabla de una conexión no está ni a la vista.
+      expect(await sourceFailure(run('select producto from "propia"'))).toBe("syntax");
+
+      // Un refresco pone otra copia y quita la anterior: la nueva se lee, la vieja se dice.
+      await store.replaceTable({ ...saved, table: "c_nueva", columns, rows: [[["Termo", "x"]]] });
+      expect(await run('select producto from "c_nueva"', "c_nueva")).toEqual([["Termo"]]);
+      await store.dropTable(saved, "c_ventas");
+      expect(await appFailure(store.openSession(reading("c_ventas")))).toMatchObject({
+        reason: "saved_copy_gone",
+        table: "c_ventas",
+      });
+
+      // Quitar las credenciales se puede repetir, y después se arman de nuevo.
+      const mine = { workspaceId, datasetId: readingOf };
+      expect(await store.listReading()).toContainEqual(mine);
+      await store.dropReading(mine);
+      await store.dropReading(mine);
+      expect(await store.listReading()).not.toContainEqual(mine);
+      expect(await run('select producto from "c_nueva"', "c_nueva")).toEqual([["Termo"]]);
+
+      // La que ya no lee nada (su copia se borró) se quita sola; la que lee algo se queda.
+      expect(await store.dropIdleReadings()).toBe(0);
+      expect(await store.listReading()).toContainEqual(mine);
+      await store.dropTable(saved, "c_nueva");
+      expect(await store.dropIdleReadings()).toBe(1);
+      expect(await store.listReading()).not.toContainEqual(mine);
     });
   });
 }

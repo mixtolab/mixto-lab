@@ -23,7 +23,8 @@ const isoDate = z.string().min(1).max(40);
 export const MAX_BODY_BYTES = 1_000_000;
 
 export const newDatasetInput = z.strictObject({
-  connectionId: uuid,
+  /** `null`: lee de otros datasets guardados, no de una conexión. */
+  connectionId: uuid.nullable(),
   name: z.string().max(500),
   description: z.string().max(5000).nullable().optional(),
   folder: z.string().max(1000).nullable().optional(),
@@ -67,9 +68,10 @@ export const datasetSummaryDto = z.strictObject({
   name: z.string(),
   description: z.string().nullable(),
   folder: z.string().nullable(),
-  connectionId: uuid,
-  connectionName: z.string(),
-  connectorId: z.string(),
+  /** `null` los tres: lee de otros datasets guardados (ADR 0275). */
+  connectionId: uuid.nullable(),
+  connectionName: z.string().nullable(),
+  connectorId: z.string().nullable(),
   published: z.strictObject({ id: uuid, number: z.number().int(), at: isoDate }).nullable(),
   latestNumber: z.number().int().nullable(),
   hasDraft: z.boolean(),
@@ -172,6 +174,19 @@ export const editorDto = z.strictObject({
   connections: z.array(connectionChoiceDto),
 });
 export type EditorDto = z.output<typeof editorDto>;
+
+/** Un dataset del espacio, visto desde la pantalla de otro que puede leer de él. */
+export const chainDatasetDto = z.strictObject({
+  datasetId: uuid,
+  /** `null`: quien pide no lo ve entero. */
+  name: z.string().nullable(),
+  published: z.boolean(),
+  saved: z.boolean(),
+  reads: z.array(uuid),
+  columns: z.array(z.strictObject({ name: z.string(), type: datasetColumnSchema.shape.type })),
+});
+export type ChainDatasetDto = z.output<typeof chainDatasetDto>;
+export const chainDto = z.array(chainDatasetDto);
 
 // ── Ejecución ──────────────────────────────────────────────────────────────────────────
 

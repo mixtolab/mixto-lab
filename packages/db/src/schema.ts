@@ -688,7 +688,7 @@ export function connectionSecretContext(
 // ── Datasets: consultas guardadas con versiones (F1) ──────────────────────────────────
 
 /**
- * Un dataset: una consulta guardada sobre una conexión. Lo que cambia con el tiempo (el texto,
+ * Un dataset: una consulta guardada sobre una conexión o sobre otros datasets guardados. Lo que cambia con el tiempo (el texto,
  * los parámetros, el esquema del resultado) vive en sus versiones. `published_version_id` es la
  * que usan las páginas y el agente; vacío mientras nadie publique. Borrar una conexión que tiene
  * datasets está prohibido (sin acción al borrar): primero se mueven o se borran. Se usa "sin
@@ -702,7 +702,11 @@ export const dataset = pgTable(
   {
     id: id(),
     workspaceId: workspaceId(),
-    connectionId: uuid("connection_id").notNull(),
+    /**
+     * Vacío en un dataset que no consulta una conexión sino otros datasets guardados (F4 tarea 4,
+     * ADR 0275): la llave compuesta no revisa nada mientras esté vacío.
+     */
+    connectionId: uuid("connection_id"),
     name: text("name").notNull(),
     description: text("description"),
     /** Ruta con `/` entre carpetas, ya normalizada; vacía si no está en ninguna. */
@@ -1597,8 +1601,16 @@ export const datasetCopy = pgTable(
     positionColumn: text("position_column").notNull(),
     rowCount: bigint("row_count", { mode: "number" }).notNull(),
     bytes: bigint("bytes", { mode: "number" }).notNull(),
-    /** Cuándo se empezó a leer la fuente: los datos son, a lo más, de ese momento. */
+    /**
+     * Cuándo se empezó a leer la fuente: los datos son, a lo más, de ese momento. En un dataset que
+     * lee de otros, el momento de la más vieja de las copias de las que salió.
+     */
     readAt: timestamp("read_at", { withTimezone: true }).notNull(),
+    /**
+     * Solo en un dataset que lee de otros: de qué copias salió, como el documento
+     * `saved-copy-inputs` con su versión de esquema. Con esto se sabe si quedó atrás.
+     */
+    inputs: jsonb("inputs"),
     retiredAt: timestamp("retired_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
@@ -1613,6 +1625,10 @@ export const datasetCopy = pgTable(
     check(
       "dataset_copy_position_check",
       sql`octet_length(${t.positionColumn}) between 1 and ${sql.raw(String(MATERIALIZATION_NAME_MAX_BYTES))}`,
+    ),
+    check(
+      "dataset_copy_inputs_check",
+      sql`${t.inputs} is null or coalesce(jsonb_typeof(${t.inputs}) = 'object' and jsonb_typeof(${t.inputs} -> 'schemaVersion') = 'number', false)`,
     ),
     check(
       "dataset_copy_columns_check",

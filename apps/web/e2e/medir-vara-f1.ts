@@ -278,7 +278,7 @@ async function main(): Promise<void> {
         const guardado = await contexto.request.put(`${API}/datasets/${id}/draft`, {
           data: {
             query: consulta,
-            definition: { parameters: [], columns: [] },
+            definition: { parameters: [], columns: [], references: [], summaryOf: null },
             expectedRevision: 1,
           },
         });

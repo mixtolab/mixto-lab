@@ -26,6 +26,7 @@ const VAULT_IMPORTERS = [
   "server/catalog.ts",
   "server/connections.ts",
   "server/files.ts",
+  "server/query-context.ts",
   "server/query-run.ts",
   "server/resource-load.ts",
 ];

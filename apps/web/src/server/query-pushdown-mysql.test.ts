@@ -233,7 +233,7 @@ for (const [service, server] of SERVERS) {
           connectionId: connection.id,
           name,
           query,
-          definition: { parameters: [], columns: [] },
+          definition: { parameters: [], columns: [], references: [], summaryOf: null },
         });
         await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
         return created.id;
@@ -439,7 +439,7 @@ for (const [service, server] of SERVERS) {
             connectionId: connection.id,
             name,
             query: queries[name],
-            definition: { parameters: [], columns: [] },
+            definition: { parameters: [], columns: [], references: [], summaryOf: null },
           });
           await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
           await setDatasetAccess({ db }, ana, {

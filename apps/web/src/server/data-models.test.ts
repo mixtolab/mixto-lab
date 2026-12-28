@@ -167,7 +167,7 @@ async function publishedDataset(
     connectionId: connectionId ?? (await newConnection()),
     name: `Datos ${uuidv7().slice(-8)}`,
     query,
-    definition: { parameters: [], columns },
+    definition: { parameters: [], columns, references: [], summaryOf: null },
   });
   await saveVersion(datasetDeps(), owner, { workspaceId, datasetId: created.id, publish: true });
   return created.id;

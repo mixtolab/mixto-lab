@@ -45,6 +45,8 @@ const names = Array.from({ length: 400 }, (_, i) => `c${i}`);
 const definition: DatasetDefinition = {
   parameters: [],
   columns: names.map((name, i) => plainColumn(name, i === 1 ? "text" : "decimal")),
+  references: [],
+  summaryOf: null,
 };
 const facts: PageFacts = {
   datasets: new Map([[DATASET, { published: definition }]]),

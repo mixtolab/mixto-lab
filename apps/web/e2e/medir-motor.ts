@@ -270,7 +270,7 @@ async function main(): Promise<void> {
         connectionId: conexion,
         name: `Ventas ${filas}`,
         query: consulta(filas),
-        definition: { parameters: [], columns: [] },
+        definition: { parameters: [], columns: [], references: [], summaryOf: null },
       });
       await saveVersion({ db }, ana, {
         workspaceId: espacio,

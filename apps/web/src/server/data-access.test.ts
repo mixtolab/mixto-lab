@@ -166,7 +166,7 @@ async function newDataset(
     connectionId,
     name,
     query,
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
   });
   await saveVersion({ db }, author, { workspaceId, datasetId: created.id, publish: true });
   return created.id;
@@ -503,7 +503,7 @@ describe("los rodeos", () => {
       connectionId: governed,
       name: "Todas las ventas, por si acaso",
       query: SALES_SQL,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     const target = { workspaceId, datasetId: created.id };
     const direct = await failure(saveVersion({ db }, beto, { ...target, publish: true }));
@@ -562,6 +562,8 @@ describe("los rodeos", () => {
           },
         ],
         columns: [],
+        references: [],
+        summaryOf: null,
       },
     });
     const second = await saveVersion({ db }, ana, { ...target, publish: true });
@@ -701,7 +703,7 @@ describe("sin política, todo es como antes", () => {
       connectionId: open,
       name: "Otro sin política",
       query: SALES_SQL,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, dani, { workspaceId, datasetId: created.id, publish: true });
     expect(await idsOf(dani, draft(created.id))).toEqual(ALL_IDS);
@@ -1120,7 +1122,7 @@ describe("revisión: los rodeos que la batería no probaba", () => {
       connectionId: governed,
       name,
       query,
-      definition: { parameters, columns: [] },
+      definition: { parameters, columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
     await setDatasetAccess({ db }, ana, {

@@ -113,7 +113,8 @@
     },
     "recent": {
       "title": "Recent datasets",
-      "empty": "No datasets yet."
+      "empty": "No datasets yet.",
+      "savedSources": "Saved data from other datasets"
     }
   },
   "states": {
@@ -183,7 +184,8 @@
       "wrongPassword": "The current password is not correct.",
       "passwordChangedMeanwhile": "Your password just changed somewhere else. Type the current one again.",
       "noLocalPassword": "Your account has no password here: you sign in with the identity provider.",
-      "ownSessions": "Your own sessions are signed out from your account."
+      "ownSessions": "Your own sessions are signed out from your account.",
+      "theme_changed": "The theme changed while you were looking at it. Reload the page and review it again."
     }
   },
   "connections": {
@@ -259,6 +261,7 @@
       "failed": "We couldn't save the change. Try again."
     },
     "form": {
+      "title": "Connection details",
       "name": "Connection name",
       "nameHint": "It is how you recognize it in the workspace.",
       "advanced": "Advanced options",
@@ -332,6 +335,8 @@
       "upgrade_failed": "The stored details could not be converted to today's version."
     },
     "delete": {
+      "title": "Delete",
+      "intro": "Removes the connection and its secrets. Not possible while a dataset uses it.",
       "button": "Delete connection",
       "confirm": "Delete “{name}”? Its stored secrets are deleted too and this cannot be undone.",
       "yes": "Yes, delete",
@@ -596,6 +601,40 @@
           "radiusLarge": "Large radius",
           "radiusPill": "Pill"
         }
+      },
+      "factoryOffer": {
+        "title": "There is a new default theme",
+        "body": "This workspace changed its theme and still uses the previous default: it stays that way until someone accepts the new one. When you accept, your changes are kept and everything else takes the new values.",
+        "accept": "Switch to the new default theme",
+        "accepted": "The workspace now uses the new default theme, with your changes.",
+        "change": "{now} → {next}",
+        "color": "{mode}: {name}",
+        "pixels": "{value} px",
+        "comfortable": "Comfortable",
+        "compact": "Compact",
+        "changes": "{count, plural, one {See the value that changes} other {See the # values that change}}",
+        "tones": {
+          "success": "Good",
+          "warning": "Warning"
+        },
+        "contrast": {
+          "passes": "With the new theme, all {total} text and background combinations are readable.",
+          "fails": "With the new theme, {count, plural, one {# of the {total} text and background combinations is hard to read} other {# of the {total} text and background combinations are hard to read}}.",
+          "now": "{count, plural, =0 {Today all of them are readable.} one {Today # is hard to read.} other {Today # are hard to read.}}",
+          "minimum": "The minimum contrast for readable text is {min}. You see today's value and the one it would have.",
+          "pair": "{mode}: {text} / {background}",
+          "unknown": "not measured"
+        },
+        "settings": {
+          "radius": "Corner radius",
+          "spacingUnit": "Spacing unit",
+          "density": "Density",
+          "fontSans": "Font",
+          "fontHeading": "Heading font",
+          "fontMono": "Fixed-width font",
+          "chartFont": "Chart font",
+          "chartFontSize": "Chart text size"
+        }
       }
     },
     "audit": {
@@ -674,7 +713,8 @@
         "agent_grant_revoked": "Agent key revoked",
         "agent_grant_all_revoked": "All agent keys revoked",
         "dataset_saved_changed": "Dataset saved mode changed",
-        "dataset_saved_refreshed": "Dataset saved copy refreshed"
+        "dataset_saved_refreshed": "Dataset saved copy refreshed",
+        "theme_factory_accepted": "New default theme accepted"
       }
     }
   },
@@ -853,10 +893,13 @@
       "publishedNumber": "Version {number}",
       "hasDraft": "Has a draft",
       "noFolder": "No folder",
-      "table": "Datasets in the workspace"
+      "table": "Datasets in the workspace",
+      "savedSources": "Saved data"
     },
     "new": {
+      "back": "All datasets",
       "title": "New dataset",
+      "intro": "A named query that pages and models can use later.",
       "name": "Name",
       "description": "Description",
       "folder": "Folder",
@@ -865,15 +908,18 @@
       "create": "Create and open the editor",
       "creating": "Creating…",
       "cancel": "Cancel",
-      "noConnections": "There are no connections yet. A dataset is written on a connection: add one first."
+      "noConnections": "There are no connections yet. A dataset is written on a connection: add one first.",
+      "savedSources": "Saved data from other datasets",
+      "savedSourcesHint": "The query reads the copies of datasets in saved mode, also from different connections. You pick which ones in the editor."
     },
     "header": {
-      "back": "← Datasets",
+      "back": "All datasets",
       "published": "Version {number} is published",
       "unpublished": "No published version",
       "unsaved": "Unsaved changes",
       "draftAhead": "Draft has changes compared with the last version",
       "saved": "Draft saved",
+      "savedSources": "Reads saved data from other datasets",
       "accessUnsaved": "Unsaved column classes"
     },
     "actions": {
@@ -952,7 +998,17 @@
       "too_many_rows": "The result has more rows than can be saved. Raise the dataset's limit or change the query to return fewer.",
       "saved_too_large": "The copy takes more space than the dataset is allowed. Raise its limit or change the query to return less.",
       "saved_space_full": "The saved datasets in this workspace already use all the space they are allowed. Switch one to live or ask for a higher limit.",
-      "saved_copy_missing": "This dataset is only read from its saved copy and has none that is current. Refresh it to see it again."
+      "saved_copy_missing": "This dataset is only read from its saved copy and has none that is current. Refresh it to see it again.",
+      "source_access_restricted": "You cannot see this dataset: it reads from one or more datasets you do not see in full. Ask whoever manages the space for access to all rows and columns of its sources.",
+      "source_missing": "One of the datasets it reads from is no longer available. Check its sources.",
+      "source_not_saved": "One of the datasets it reads from is not in saved mode. Switch it to saved or remove it from the sources.",
+      "source_copy_missing": "One of its sources has no valid copy yet. Refresh it first.",
+      "no_sources": "This dataset does not read from any other: pick at least one in “Sources”.",
+      "dataset_cycle": "It cannot be published: a dataset would end up reading itself.",
+      "chain_long_query": "A dataset that reads from others does not run in the background.",
+      "references_with_connection": "A dataset on a connection cannot read from other datasets.",
+      "summary_detail_missing": "The dataset it summarizes is not available or has no published version.",
+      "summary_mismatch": "The summary does not match the columns of the dataset it summarizes. Check “Summary of”."
     },
     "problems": {
       "title": "Details",
@@ -1067,7 +1123,9 @@
       "saved": "Saved copy",
       "runs": "Runs",
       "versions": "Versions",
-      "details": "Details"
+      "details": "Details",
+      "sources": "Sources",
+      "summary": "Summary of"
     },
     "grid": {
       "none": "Run the query to see its rows here.",
@@ -1406,6 +1464,7 @@
     "saved": {
       "title": "How it is queried",
       "intro": "Live, every query goes to the source. Saved, a copy is read, and it is refreshed whole in one step: useful for expensive queries or slow sources. It applies to the published version, and each person still sees only what they are allowed to.",
+      "introDerived": "Live, each query is computed over whatever copies its sources hold at that moment. Saved, the result is copied whole and read from there. It applies to the published version, and each person still sees only what they are allowed to.",
       "restricted": "Only someone who can see all the data in this connection can change this and refresh, because it changes what everyone gets.",
       "loading": "Reading how it is saved…",
       "loadFailed": "Could not read how this dataset is saved.",
@@ -1415,7 +1474,9 @@
         "live": "Live",
         "liveHint": "Queries the source every time, with whatever cache it has.",
         "saved": "Saved",
-        "savedHint": "Reads the latest copy, which is updated when refreshing. A data model that joins this dataset with one that has no copy can read both from the source: that is decided below."
+        "savedHint": "Reads the latest copy, which is updated when refreshing. A data model that joins this dataset with one that has no copy can read both from the source: that is decided below.",
+        "savedHintDerived": "Reads the latest copy, which is updated when refreshing. Data models cannot read yet from a dataset built on others.",
+        "liveHintDerived": "Computes every time over whatever copies its sources have at that moment."
       },
       "blockers": {
         "variables": "It cannot be saved: there is one copy for everyone, and the published query uses data about the person viewing ({names}). To show each person their own rows, use the dataset's row policies.",
@@ -1438,6 +1499,7 @@
       },
       "fallback": {
         "label": "If there is no valid copy, or a model joins it with a dataset that has none",
+        "labelDerived": "If there is no valid copy",
         "source": "Query the source live",
         "unavailable": "Show no data until it is refreshed"
       },
@@ -1463,7 +1525,8 @@
           "source": "Until it is refreshed, the source is queried live.",
           "unavailable": "Until it is refreshed, no data is shown."
         },
-        "late": "This copy is late: the time it was expected to be up to date has passed. It is still shown, marked as late."
+        "late": "This copy is late: the time it was expected to be up to date has passed. It is still shown, marked as late.",
+        "behindSources": "One of its sources already has newer data than this copy. It is still shown; refresh it to bring it up to date."
       },
       "failure": {
         "last": "The last refresh failed ({when}).",
@@ -1480,7 +1543,8 @@
         "done": "Copy up to date.",
         "keepOpen": "If you close this page it stops, and the previous copy stays.",
         "unpublished": "Publish a version to be able to refresh."
-      }
+      },
+      "restrictedDerived": "Only someone who sees this dataset and everything it reads in full can change it or refresh it, because it changes what everyone receives."
     },
     "runs": {
       "title": "Run history",
@@ -1547,7 +1611,8 @@
       "folderHint": "Up to {depth} levels separated by a slash, for example sales/monthly.",
       "connection": "Connection",
       "connectionHint": "Changing the connection changes what it runs against, including for the published version.",
-      "save": "Save details"
+      "save": "Save details",
+      "savedSources": "Reads saved data from other datasets, not from a connection."
     },
     "schemaChange": {
       "title": "The source changed: version {number} no longer matches what it returns",
@@ -1590,6 +1655,90 @@
       "askUnknown": "The source did not say how much it would read, so it was not run.",
       "run": "Run",
       "cancel": "Cancel"
+    },
+    "chain": {
+      "loading": "Reading the datasets of the space…",
+      "sources": {
+        "title": "Sources",
+        "intro": "The query reads the saved copy of each one as a table with the name you give it. Whoever looks at this dataset needs to see all its sources in full.",
+        "empty": "It does not read from any dataset yet.",
+        "dataset": "Dataset",
+        "table": "Name in the query",
+        "remove": "Remove",
+        "add": "Add source",
+        "unavailable": "A dataset you cannot see",
+        "unavailableHint": "It is not visible to you, is no longer saved or is unpublished. You will not be able to publish while it stays this way.",
+        "badName": "Use lowercase letters, numbers and underscores, not starting with a number and not repeating another name.",
+        "columns": "Columns: {names}",
+        "noCandidates": "There are no datasets to pick. They have to be published, in saved mode, and you have to see them in full.",
+        "noColumns": "Its columns show here when its published version was run in the editor first. The query can use them anyway.",
+        "defaultTable": "source"
+      },
+      "summary": {
+        "title": "Summary of",
+        "intro": "Declare that this dataset summarizes another, which columns it groups by and what each count brings. It does not change the query: it lets the summary be used instead of the detail when the answer is the same.",
+        "detail": "Summarizes",
+        "none": "It is not a summary",
+        "unavailable": "A dataset you cannot see",
+        "noColumns": "Run the query to learn its columns.",
+        "pending": "Say what each column brings, with at least one count of all rows. Until then the draft cannot be saved.",
+        "forColumn": "{label} of {column}",
+        "brings": "Brings",
+        "source": "Detail column",
+        "allRows": "All rows",
+        "cut": "Cut by",
+        "zone": "Time zone",
+        "zoneAsIs": "Do not convert",
+        "weekStart": "The week starts on",
+        "yearStart": "The year starts in",
+        "kinds": {
+          "none": "Not declared",
+          "group": "Groups by",
+          "sum": "Sum",
+          "min": "Minimum",
+          "max": "Maximum",
+          "count": "Count"
+        },
+        "grains": {
+          "none": "As is",
+          "hour": "Hour",
+          "day": "Day",
+          "week": "Week",
+          "month": "Month",
+          "quarter": "Quarter",
+          "year": "Year"
+        },
+        "problems": {
+          "summary_column_missing": "A column is declared that the result no longer has.",
+          "summary_column_ambiguous": "The result has repeated columns: give them different names in the query.",
+          "duplicate_name": "A column is declared twice.",
+          "summary_not_a_number": "A sum or a count has to be a numeric column.",
+          "summary_grain_not_date": "Only a date column can be cut by hour, day, week, month, quarter or year.",
+          "summary_zone_unknown": "The time zone is not recognized.",
+          "summary_without_row_count": "A row count is missing: add a count column over all rows.",
+          "unknown": "There is a problem in the summary."
+        }
+      },
+      "refresh": {
+        "scope": "What to refresh",
+        "scopes": {
+          "self": "Only this one",
+          "upstream": "This one and what it needs",
+          "all": "This one, what it needs and what depends on it"
+        },
+        "now": "Refresh {count} datasets",
+        "running": "Refreshing…",
+        "stop": "Stop",
+        "list": "Refresh progress",
+        "unnamed": "A dataset you cannot see",
+        "done": "Up to date.",
+        "failed": "Failed.",
+        "skipped": "Not refreshed: something it reads from failed.",
+        "pending": "Waiting",
+        "waiting": "Waiting for the source…",
+        "copying": "{rows} rows copied",
+        "keepOpen": "If you close this page it stops, and the previous copies remain."
+      }
     }
   },
   "files": {

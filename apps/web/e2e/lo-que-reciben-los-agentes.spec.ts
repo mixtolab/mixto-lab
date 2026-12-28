@@ -39,7 +39,7 @@ async function publicarDataset(page: Page, connectionId: string): Promise<string
   const borrador = await page.request.put(`${API}/datasets/${id}/draft`, {
     data: {
       query: "select parcela, kilos, encargado from cosecha order by kilos",
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
       expectedRevision: 1,
     },
   });

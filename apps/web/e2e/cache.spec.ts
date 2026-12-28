@@ -52,7 +52,7 @@ test("la política se elige por la ruta y por la pantalla, y lo guardado se entr
   await page.request.put(`${API}/datasets/${dataset}/draft`, {
     data: {
       query: `select id, total from ${ESQUEMA}.ventas order by id`,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
       expectedRevision: 1,
     },
   });
@@ -135,7 +135,7 @@ test("invalidar a mano por la pantalla y por la API, y precalentar por la cola, 
   await page.request.put(`${API}/datasets/${dataset}/draft`, {
     data: {
       query: `select id, total from ${ESQUEMA}.ventas order by id`,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
       expectedRevision: 1,
     },
   });

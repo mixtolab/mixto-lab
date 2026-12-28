@@ -283,7 +283,7 @@ async function newDataset(name: string, onConnection: string, query = SALES_SQL)
     connectionId: onConnection,
     name,
     query,
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
   });
   await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
   return created.id;
@@ -720,7 +720,7 @@ describe("qué cambia la llave", () => {
       workspaceId,
       datasetId: sales,
       query: NORTH_SQL,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
       expectedRevision: state.revision,
     });
     const saved = await saveVersion({ db }, ana, { workspaceId, datasetId: sales, publish: true });
@@ -740,7 +740,7 @@ describe("qué cambia la llave", () => {
       workspaceId,
       datasetId: sales,
       query: NORTH_SQL,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
       expectedRevision: state.revision,
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: sales, publish: true });
@@ -847,6 +847,8 @@ describe("qué cambia la llave", () => {
           },
         ],
         columns: [],
+        references: [],
+        summaryOf: null,
       },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: byRegion.id, publish: true });
@@ -984,7 +986,7 @@ describe("reglas de caché del contrato de acceso a datos (ADR 0032)", () => {
       connectionId,
       name: "Lo mío",
       query: `${SALES_SQL} where "vendedora" = {{user.email}}`,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: mine.id, publish: true });
     await policy(mine.id, { kind: "manual" });
@@ -1578,7 +1580,7 @@ describe("los que esperan reciben el cálculo que esperaban, también si dura m�
             workspaceId,
             datasetId: target,
             query: `${PAUSED_SQL}  `,
-            definition: { parameters: [], columns: [] },
+            definition: { parameters: [], columns: [], references: [], summaryOf: null },
             expectedRevision: state.revision,
           });
           const saved = await saveVersion({ db }, ana, {

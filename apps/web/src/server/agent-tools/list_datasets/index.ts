@@ -28,8 +28,9 @@ export const tool = defineTool<AgentToolServices>()({
         name: z.string(),
         description: z.string().nullable(),
         folder: z.string().nullable(),
-        connectionId: z.string(),
-        connectionName: z.string(),
+        /** `null` en los dos: el dataset lee de otros datasets guardados. */
+        connectionId: z.string().nullable(),
+        connectionName: z.string().nullable(),
         published: z.boolean(),
       }),
     ),

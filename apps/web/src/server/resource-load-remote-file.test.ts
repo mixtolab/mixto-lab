@@ -67,7 +67,14 @@ import {
   testConnectionDraft,
 } from "./connections";
 import { readsByOptions } from "./connector-form";
-import { completeUpload, type FileDeps, loadUpload, putPart, startUpload } from "./files";
+import {
+  completeUpload,
+  type FileDeps,
+  LOAD_BATCH_ROWS,
+  loadUpload,
+  putPart,
+  startUpload,
+} from "./files";
 import { fingerprintKey, type QueryRunDeps, type QueryRunRequest, runQuery } from "./query-run";
 import {
   listResourceTables,
@@ -411,9 +418,11 @@ describe("los mismos bytes dan la misma tabla, subidos o remotos", () => {
   it.each(["enlace", "almacén", "carpeta en la nube"] as const)(
     "un libro de Excel por %s: mismas columnas, mismos tipos y mismas filas con SQL",
     async (way) => {
-      const bytes = salesWorkbook(3000);
+      // Mil filas pasan por todos los valores: el ciclo más largo es de 97.
+      const rows = 1000;
+      const bytes = salesWorkbook(rows);
       const uploaded = await uploadAndLoad(bytes, "libro_subido", "ventas.xlsx");
-      expect(uploaded).toMatchObject({ status: "ready", rowCount: 3000 });
+      expect(uploaded).toMatchObject({ status: "ready", rowCount: rows });
 
       let remote: string;
       if (way === "enlace") {
@@ -427,7 +436,7 @@ describe("los mismos bytes dan la misma tabla, subidos o remotos", () => {
         remote = await cloudConnection();
       }
       const loaded = await loadRemote(remote, "libro_remoto", { file: "ventas.xlsx" });
-      expect(loaded).toMatchObject({ status: "ready", rowCount: 3000 });
+      expect(loaded).toMatchObject({ status: "ready", rowCount: rows });
 
       const columns = await columnsOf(loaded.id);
       expect(columns).toEqual(await columnsOf(uploaded.id));
@@ -443,7 +452,7 @@ describe("los mismos bytes dan la misma tabla, subidos o remotos", () => {
       ]);
       const all = (table: string) => `select * from ${table} order by id`;
       const fromUpload = await select(uploads, all("libro_subido"));
-      expect(fromUpload).toHaveLength(3000);
+      expect(fromUpload).toHaveLength(rows);
       expect(await select(remote, all("libro_remoto"))).toEqual(fromUpload);
     },
   );
@@ -526,26 +535,35 @@ describe("los mismos bytes dan la misma tabla, subidos o remotos", () => {
 
 describe("si el archivo cambia entre las dos descargas", () => {
   it("la carga falla y la tabla anterior queda entera, aunque ya se hubieran entregado filas", async () => {
-    // Más de un megabyte: varios bloques de la huella, y el cambio en el último.
-    const before = salesCsv(20_000);
-    expect(before.length).toBeGreaterThan(1024 * 1024);
-    links.put("ventas.csv", before);
+    // La tabla anterior es chica y distinta: lo que se mira de ella es que quede igual.
+    links.put("ventas.csv", salesCsv(20));
     const remote = await linkConnection();
     const first = await loadRemote(remote, "ventas", { file: "ventas.csv" });
-    expect(first.rowCount).toBe(20_000);
+    expect(first.rowCount).toBe(20);
+    const all = "select * from ventas order by id";
+    const previous = await select(remote, all);
+    expect(previous).toHaveLength(20);
 
+    // El que cambia sí es grande: varios bloques de la huella, y el cambio en el último. Los que no
+    // cambian llenan de sobra un lote de la carga (se comprueba abajo, en `delivered`).
+    const rows = 2 * LOAD_BATCH_ROWS + 1000;
+    const before = salesCsv(rows);
+    const after = salesCsv(rows, (index) => (index === rows ? " cambiado" : ""));
+    links.put("ventas.csv", before);
     // La próxima carga baja el archivo dos veces: entre una y otra, cambia la última fila.
-    const after = salesCsv(20_000, (index) => (index === 20_000 ? " cambiado" : ""));
-    expect(after.slice(0, 1024 * 1024)).toBe(before.slice(0, 1024 * 1024));
     const seen = links.stats.downloads.get("ventas.csv") ?? 0;
     links.onDownload = (name, delivered) => {
       if (name === "ventas.csv" && delivered === seen + 1) links.put("ventas.csv", after);
     };
+    let delivered = 0;
     const failed = await appFailure(
       refreshResource(deps, owner, {
         workspaceId,
         connectionId: remote,
         materializationId: first.id,
+        onProgress: (progress) => {
+          delivered = progress.rows;
+        },
       }),
     );
     expect(failed).toMatchObject({
@@ -553,21 +571,22 @@ describe("si el archivo cambia entre las dos descargas", () => {
       details: { errorClass: "unavailable" },
     });
     expect(links.stats.downloads.get("ventas.csv")).toBe(seen + 2);
+    // Ya había filas camino a la tabla cuando se notó el cambio.
+    expect(delivered).toBeGreaterThan(0);
+    expect(delivered).toBeLessThan(rows);
 
     // La tabla sigue con lo de la primera carga.
-    expect(await select(remote, "select count(*)::bigint from ventas")).toEqual([[20_000]]);
-    expect(await select(remote, "select producto from ventas where id = 20000")).toEqual([
-      ["producto 0"],
-    ]);
+    expect(await select(remote, all)).toEqual(previous);
 
-    // Con el archivo quieto, refrescar trae el cambio.
+    // Con el archivo quieto, refrescar lo trae entero, con el cambio.
     links.onDownload = null;
     await refreshResource(deps, owner, {
       workspaceId,
       connectionId: remote,
       materializationId: first.id,
     });
-    expect(await select(remote, "select producto from ventas where id = 20000")).toEqual([
+    expect(await select(remote, "select count(*)::bigint from ventas")).toEqual([[rows]]);
+    expect(await select(remote, `select producto from ventas where id = ${rows}`)).toEqual([
       ["producto 0 cambiado"],
     ]);
   });

@@ -781,6 +781,8 @@ describe("el agente responde con los permisos de quien pregunta", () => {
       definition: {
         parameters: [],
         columns: inApp.columns.map(({ name, type }) => plainColumn(name, type)),
+        references: [],
+        summaryOf: null,
       },
     });
     const target = { workspaceId, datasetId: created.id };
@@ -921,7 +923,7 @@ describe("lo que queda escrito", () => {
       connectionId,
       name: "Cosechas rotas",
       query: 'select * from "huerto"."tabla_reservada"',
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, owner, { workspaceId, datasetId: broken.id, publish: true });
     const agent = await agentOf(owner);

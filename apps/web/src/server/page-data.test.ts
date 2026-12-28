@@ -273,6 +273,8 @@ async function newDataset(
     definition: {
       parameters,
       columns,
+      references: [],
+      summaryOf: null,
     },
   });
   await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
@@ -439,7 +441,12 @@ describe("un widget que falla no tira a los demás", () => {
       workspaceId,
       datasetId: cambia,
       query: 'select * from "tienda"."regiones"',
-      definition: { parameters: [], columns: [plainColumn("region", "text")] },
+      definition: {
+        parameters: [],
+        columns: [plainColumn("region", "text")],
+        references: [],
+        summaryOf: null,
+      },
       expectedRevision: draft.revision,
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: cambia, publish: true });

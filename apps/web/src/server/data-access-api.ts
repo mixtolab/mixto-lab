@@ -82,6 +82,29 @@ function columnsOf(definition: unknown): PublishedColumns | null {
   }
 }
 
+/** Lo que la ficha dice de la conexión del dataset; `null` si lee de otros datasets. */
+async function connectionSheet(
+  deps: DataAccessDeps,
+  ctx: ApiContext,
+  datasetId: string,
+  row: { connectionId: string | null; connectionName: string | null },
+): Promise<DatasetAccessDto["connection"]> {
+  const { connectionId, connectionName } = row;
+  if (connectionId === null || connectionName === null) return null;
+  // La misma cuenta que usa el motor para negar el SQL libre: no hay dos formas de saber si una
+  // conexión tiene políticas.
+  const { governed } = await connectionAccess(deps.db, ctx.actor, {
+    workspaceId: ctx.workspaceId,
+    connectionId,
+  });
+  const open = await listOpenDatasets(deps, ctx.actor, {
+    workspaceId: ctx.workspaceId,
+    datasetId,
+    limit: OPEN_DATASETS_PAGE,
+  });
+  return { id: connectionId, name: connectionName, governed, open: openDto(open) };
+}
+
 async function sheetOf(
   deps: DataAccessDeps,
   ctx: ApiContext,
@@ -98,7 +121,8 @@ async function sheetOf(
       publishedDefinition: datasetVersion.definition,
     })
     .from(dataset)
-    .innerJoin(
+    // Un dataset que lee de otros no tiene conexión: su política vale sobre su propio resultado.
+    .leftJoin(
       connection,
       and(eq(connection.id, dataset.connectionId), eq(connection.workspaceId, dataset.workspaceId)),
     )
@@ -112,17 +136,7 @@ async function sheetOf(
     .where(and(eq(dataset.id, datasetId), eq(dataset.workspaceId, ctx.workspaceId)));
   if (!row) throw missing();
 
-  // La misma cuenta que usa el motor para negar el SQL libre: no hay dos formas de saber si una
-  // conexión tiene políticas.
-  const { governed } = await connectionAccess(deps.db, ctx.actor, {
-    workspaceId: ctx.workspaceId,
-    connectionId: row.connectionId,
-  });
-  const open = await listOpenDatasets(deps, ctx.actor, {
-    workspaceId: ctx.workspaceId,
-    datasetId,
-    limit: OPEN_DATASETS_PAGE,
-  });
+  const found = await connectionSheet(deps, ctx, datasetId, row);
 
   return {
     revision: datasetAccessRevision(access),
@@ -132,12 +146,7 @@ async function sheetOf(
       row.publishedNumber === null
         ? null
         : { number: row.publishedNumber, columns: columnsOf(row.publishedDefinition) },
-    connection: {
-      id: row.connectionId,
-      name: row.connectionName,
-      governed,
-      open: openDto(open),
-    },
+    connection: found,
     viewer: {
       seesSensitive: can(ctx.actor, "sensitive_data.view", {
         type: "query",

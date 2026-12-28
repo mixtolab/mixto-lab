@@ -3,13 +3,14 @@
  * sus colores; ningún componente escribe un color propio. Las escalas que un tema no cambia están
  * en `theme-scales.ts` (ADR 0141).
  *
- * Un tema guardado (versión 4) es **solo lo que cambia** respecto del de fábrica: lo que falta
- * toma el valor de fábrica, así que un tema incompleto no rompe nada. `resolveTheme` los combina.
+ * Un tema guardado (versión 5) es **solo lo que cambia** respecto de un tema de fábrica, y dice de
+ * cuál (`base`): lo que falta toma el valor de ese, así que un tema incompleto no rompe nada y uno
+ * con cambios no se mueve cuando la app trae otro tema de fábrica (ADR 0276). Un tema sin cambios no
+ * lleva base y sigue al de hoy. `resolveStoredTheme` los combina.
  *
- * El tema de fábrica es el del sistema de diseño aprobado el 26-dic-2026 (ADR 0222). Los de antes
- * quedan como fotos fijas: **Tinta** (versiones 1 y 2, `factoryThemeV2`, ADR 0146 y 0149) y la
- * **base** del ADR 0198 (versión 3, `factoryThemeV3`). Un tema guardado con una de esas versiones
- * que cambió algo conserva el aspecto que tenía (ADR 0213).
+ * El tema de fábrica de hoy es el del sistema de diseño aprobado el 26-dic-2026 (ADR 0222). Los de
+ * antes quedan como fotos fijas: **Tinta** (`factoryThemeV2`, ADR 0146 y 0149) y la **base** del
+ * ADR 0198 (`factoryThemeV3`).
  */
 import { z } from "zod";
 import { defineDocument, documentErrorReason, SCHEMA_VERSION_KEY } from "./documents";
@@ -337,7 +338,10 @@ export const themeTokensV3Schema = z
 /** Lo que guardaba la versión 3: lo que cambiaba respecto de la base del ADR 0198. */
 export type ThemeOverridesV3 = z.infer<typeof themeTokensV3Schema>;
 
-/** La versión 4: la 3 con el borde de los campos y la barra lateral. Su tema de fábrica es el del ADR 0222. */
+/**
+ * La versión 4: la 3 con el borde de los campos y la barra lateral. Su tema de fábrica es el del
+ * ADR 0222. Publicada: no cambia.
+ */
 export const themeTokensV4Schema = themeTokensV3Schema
   .extend({
     light: themeColorOverridesSchema.optional(),
@@ -345,8 +349,28 @@ export const themeTokensV4Schema = themeTokensV3Schema
   })
   .strict();
 
-/** Lo que se guarda: solo lo que cambia respecto del tema de fábrica. */
+/** Los cambios de un tema: solo lo que difiere del tema de fábrica sobre el que se hizo. */
 export type ThemeOverrides = z.infer<typeof themeTokensV4Schema>;
+
+/**
+ * La versión 5: los cambios van dentro de `custom`, junto con el número del tema de fábrica sobre el
+ * que se hicieron (`base`). Así no se puede guardar un cambio sin decir su base. Sin `custom`, nadie
+ * eligió nada y el tema sigue al de fábrica de hoy.
+ *
+ * El esquema no dice qué bases existen: agregar un tema de fábrica no cambia la forma del documento.
+ * Lo comprueba quien lo lee (`isFactoryThemeNumber`).
+ */
+export const themeTokensV5Schema = z
+  .object({
+    custom: themeTokensV4Schema
+      .extend({ base: z.number().int().min(1).max(1_000_000) })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+/** Lo que se guarda en la base. */
+export type StoredTheme = z.infer<typeof themeTokensV5Schema>;
 
 /** El tema completo, ya combinado con el de fábrica. */
 export interface ThemeTokens {
@@ -394,15 +418,18 @@ export const FONT_FOLLOWS = { fontHeading: "fontSans", chartFont: "fontSans" } a
 
 type BaseColorToken = Exclude<ThemeColorToken, keyof typeof COLOR_FOLLOWS>;
 
+const isFollower = (token: ThemeColorToken): token is keyof typeof COLOR_FOLLOWS =>
+  Object.hasOwn(COLOR_FOLLOWS, token);
+
 const { neutral, indigo, red, teal, orange, pink, amber, green, shade } = colorPrimitives;
 
 /**
- * Los colores de fábrica que no siguen a otro, tomados de la escala cruda (ADR 0222). El contenido
+ * Los colores del tema de fábrica 4 que no siguen a otro, tomados de la escala cruda (ADR 0222). El contenido
  * y las tarjetas van en blanco; `muted` es el neutro cálido de lo hundido, `accent` el velo de lo
  * que está bajo el cursor o elegido y `sidebar` el de la barra lateral, donde lo elegido es una
  * pieza blanca (en oscuro, la de una tarjeta) con su filo.
  */
-const factoryColors: Record<ThemeMode, Record<BaseColorToken, string>> = {
+const factoryColorsV4: Record<ThemeMode, Record<BaseColorToken, string>> = {
   light: {
     background: neutral[0],
     foreground: neutral[900],
@@ -495,7 +522,7 @@ const factoryColors: Record<ThemeMode, Record<BaseColorToken, string>> = {
   },
 };
 
-const factorySettings = {
+const factorySettingsV4 = {
   // El radio de un control; la hoja lleva 1,5 veces y una marca de dato, la mitad.
   radius: 6,
   // El espacio va en múltiplos de 4.
@@ -506,42 +533,6 @@ const factorySettings = {
   fontMono: "GeistMono, ui-monospace, monospace",
   chartFontSize: 12,
 } as const satisfies Omit<ThemeTokens, ThemeMode | keyof typeof FONT_FOLLOWS>;
-
-function resolveColors(mode: ThemeMode, overrides: ThemeOverrides[ThemeMode]): ThemeColors {
-  const own: NonNullable<ThemeOverrides[ThemeMode]> = overrides ?? {};
-  const base = factoryColors[mode];
-  const colors = {} as ThemeColors;
-  const isFollower = (t: ThemeColorToken): t is keyof typeof COLOR_FOLLOWS =>
-    Object.hasOwn(COLOR_FOLLOWS, t);
-  for (const token of THEME_COLOR_TOKENS) {
-    if (!isFollower(token)) colors[token] = own[token] ?? base[token];
-  }
-  // En una segunda vuelta: los que siguen a otro necesitan que ese ya esté.
-  for (const token of THEME_COLOR_TOKENS) {
-    if (isFollower(token)) colors[token] = own[token] ?? colors[COLOR_FOLLOWS[token]];
-  }
-  return colors;
-}
-
-/** Combina lo guardado con el tema de fábrica. */
-export function resolveTheme(overrides: ThemeOverrides = {}): ThemeTokens {
-  const fontSans = overrides.fontSans ?? factorySettings.fontSans;
-  return {
-    light: resolveColors("light", overrides.light),
-    dark: resolveColors("dark", overrides.dark),
-    radius: overrides.radius ?? factorySettings.radius,
-    spacingUnit: overrides.spacingUnit ?? factorySettings.spacingUnit,
-    density: overrides.density ?? factorySettings.density,
-    fontSans,
-    fontMono: overrides.fontMono ?? factorySettings.fontMono,
-    fontHeading: overrides.fontHeading ?? fontSans,
-    chartFont: overrides.chartFont ?? fontSans,
-    chartFontSize: overrides.chartFontSize ?? factorySettings.chartFontSize,
-  };
-}
-
-/** El tema de fábrica completo. */
-export const factoryTheme: ThemeTokens = resolveTheme();
 
 // ---------------------------------------------------------------------------------------------
 // Conversión 1 → 2
@@ -989,28 +980,236 @@ function upgradeV3(previous: unknown): ThemeOverrides {
   return convertV3(themeTokensV3Schema.parse(previous));
 }
 
+// ---------------------------------------------------------------------------------------------
+// Los temas de fábrica publicados y cómo se combinan con lo guardado
+
+/** Un tema de fábrica: un valor para todo lo que no sigue a otro. */
+export interface FactoryTheme extends Omit<ThemeTokens, ThemeMode | keyof typeof FONT_FOLLOWS> {
+  light: Record<BaseColorToken, string>;
+  dark: Record<BaseColorToken, string>;
+}
+
+/** Los colores de la base del ADR 0198 con lo que la versión 4 agregó, como lo hacía entonces. */
+function withV4Colors(colors: Record<BaseColorTokenV3, string>): Record<BaseColorToken, string> {
+  return {
+    ...colors,
+    inputBorder: colors.border,
+    sidebar: colors.surface,
+    sidebarActive: colors.accent,
+    sidebarActiveBorder: colors.accent,
+  };
+}
+
+/** Los colores de Tinta con lo que las versiones 3 y 4 agregaron, como lo hacía entonces. */
+function tintaColors(mode: ThemeMode): Record<BaseColorToken, string> {
+  const colors = factoryThemeV2[mode];
+  return withV4Colors({
+    ...colors,
+    chartAxis: colors[COLOR_FOLLOWS_V2.chartAxis],
+    chartAxisLabel: colors[COLOR_FOLLOWS_V2.chartAxisLabel],
+    chartGrid: colors[COLOR_FOLLOWS_V2.chartGrid],
+    trendUp: colors.success,
+    trendDown: colors.danger,
+    chartTrack: colors.muted,
+  });
+}
+
+/**
+ * Los temas de fábrica publicados, por su número. Un tema guardado con cambios nombra uno en `base`
+ * y se dibuja sobre ese hasta que alguien acepta otro (ADR 0276).
+ *
+ * El número es del tema de fábrica, no de la versión del documento: calzan hasta el 4 porque antes
+ * cada tema nuevo venía con una versión. El 1 no está porque ningún tema se quedó sobre él: la
+ * conversión de la versión 1 los pasaba a Tinta (ADR 0149).
+ *
+ * **Uno publicado no cambia nunca.** Para cambiar cualquier valor de fábrica se agrega un número,
+ * se deja el anterior escrito con literales y se sube `CURRENT_FACTORY_THEME`. Lo hace cumplir
+ * `theme-factory.test.ts`, que los compara con sus copias congeladas de `packages/core/factory-themes`.
+ */
+export const FACTORY_THEMES = {
+  2: { ...factoryThemeV2, light: tintaColors("light"), dark: tintaColors("dark") },
+  3: {
+    ...factoryThemeV3,
+    light: withV4Colors(factoryThemeV3.light),
+    dark: withV4Colors(factoryThemeV3.dark),
+  },
+  4: { ...factorySettingsV4, ...factoryColorsV4 },
+} as const satisfies Record<number, FactoryTheme>;
+
+export type FactoryThemeNumber = keyof typeof FACTORY_THEMES;
+
+/** El tema de fábrica de hoy: el que ve un espacio que no cambió nada. */
+export const CURRENT_FACTORY_THEME = 4 satisfies FactoryThemeNumber;
+
+/** Si esta app conoce ese tema de fábrica. Uno que no conoce lo guardó una app más nueva. */
+export function isFactoryThemeNumber(value: unknown): value is FactoryThemeNumber {
+  return typeof value === "number" && Object.hasOwn(FACTORY_THEMES, value);
+}
+
+function resolveColors(
+  mode: ThemeMode,
+  overrides: ThemeOverrides[ThemeMode],
+  factory: FactoryTheme,
+): ThemeColors {
+  const own: NonNullable<ThemeOverrides[ThemeMode]> = overrides ?? {};
+  const base = factory[mode];
+  const colors = {} as ThemeColors;
+  for (const token of THEME_COLOR_TOKENS) {
+    if (!isFollower(token)) colors[token] = own[token] ?? base[token];
+  }
+  // En una segunda vuelta: los que siguen a otro necesitan que ese ya esté.
+  for (const token of THEME_COLOR_TOKENS) {
+    if (isFollower(token)) colors[token] = own[token] ?? colors[COLOR_FOLLOWS[token]];
+  }
+  return colors;
+}
+
+/** Combina unos cambios con el tema de fábrica sobre el que se hicieron; sin decirlo, el de hoy. */
+export function resolveTheme(
+  overrides: ThemeOverrides = {},
+  base: FactoryThemeNumber = CURRENT_FACTORY_THEME,
+): ThemeTokens {
+  const factory: FactoryTheme = FACTORY_THEMES[base];
+  const fontSans = overrides.fontSans ?? factory.fontSans;
+  return {
+    light: resolveColors("light", overrides.light, factory),
+    dark: resolveColors("dark", overrides.dark, factory),
+    radius: overrides.radius ?? factory.radius,
+    spacingUnit: overrides.spacingUnit ?? factory.spacingUnit,
+    density: overrides.density ?? factory.density,
+    fontSans,
+    fontMono: overrides.fontMono ?? factory.fontMono,
+    fontHeading: overrides.fontHeading ?? fontSans,
+    chartFont: overrides.chartFont ?? fontSans,
+    chartFontSize: overrides.chartFontSize ?? factory.chartFontSize,
+  };
+}
+
+/** El tema de fábrica de hoy, completo. */
+export const factoryTheme: ThemeTokens = resolveTheme();
+
+/** Si unos cambios no cambian nada: ni un ajuste ni un color. Un modo vacío no es un cambio. */
+function isUntouched({ light, dark, ...settings }: ThemeOverrides): boolean {
+  return (
+    Object.keys(settings).length === 0 &&
+    Object.keys(light ?? {}).length === 0 &&
+    Object.keys(dark ?? {}).length === 0
+  );
+}
+
+/** Lo que se guarda para unos cambios hechos sobre un tema de fábrica; sin decirlo, el de hoy. */
+export function customTheme(
+  overrides: ThemeOverrides,
+  base: FactoryThemeNumber = CURRENT_FACTORY_THEME,
+): StoredTheme {
+  return isUntouched(overrides) ? {} : { custom: { base, ...overrides } };
+}
+
+/** El tema completo que corresponde a uno guardado: sus cambios sobre su propio tema de fábrica. */
+export function resolveStoredTheme(stored: StoredTheme): ThemeTokens {
+  if (!stored.custom) return factoryTheme;
+  const { base, ...overrides } = stored.custom;
+  if (!isFactoryThemeNumber(base)) {
+    // `readStoredTheme` no entrega una base así: llegar aquí es un error de quien llama.
+    throw new AppError("internal", `theme: unknown factory theme ${base}`, { details: { base } });
+  }
+  return resolveTheme(overrides, base);
+}
+
+/**
+ * El mismo tema sobre el tema de fábrica de hoy, con sus cambios intactos, o `null` si no hay nada
+ * que aceptar: no tiene cambios, ya está sobre el de hoy o se vería igual.
+ */
+export function onCurrentFactoryTheme(stored: StoredTheme): StoredTheme | null {
+  if (!stored.custom || stored.custom.base === CURRENT_FACTORY_THEME) return null;
+  const next: StoredTheme = { custom: { ...stored.custom, base: CURRENT_FACTORY_THEME } };
+  const same =
+    JSON.stringify(resolveStoredTheme(next)) === JSON.stringify(resolveStoredTheme(stored));
+  return same ? null : next;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Conversión 4 → 5
+
+const BASE_COLOR_TOKENS = THEME_COLOR_TOKENS.filter((token) => !isFollower(token));
+
+/** Los temas de fábrica sobre los que pudo hacerse un tema de la versión 4, del más nuevo al más viejo. */
+const V4_BASES = [4, 3, 2] as const satisfies readonly FactoryThemeNumber[];
+
+/** Lo que un tema entero de la versión 4 cambia respecto de un tema de fábrica. */
+function changesFrom(v4: ThemeOverrides, base: FactoryThemeNumber): ThemeOverrides {
+  const { light = {}, dark = {}, ...settings } = v4;
+  const { light: baseLight, dark: baseDark, ...baseSettings }: FactoryTheme = FACTORY_THEMES[base];
+  const changes: ThemeOverrides = differences<ThemeOverrides>(settings, baseSettings);
+  const lightChanges = differences<ThemeOverrides["light"] & object>(light, baseLight);
+  const darkChanges = differences<ThemeOverrides["dark"] & object>(dark, baseDark);
+  if (Object.keys(lightChanges).length > 0) changes.light = lightChanges;
+  if (Object.keys(darkChanges).length > 0) changes.dark = darkChanges;
+  return changes;
+}
+
+const countChanges = ({ light = {}, dark = {}, ...settings }: ThemeOverrides) =>
+  Object.keys(settings).length + Object.keys(light).length + Object.keys(dark).length;
+
+/**
+ * La versión 4 no decía sobre qué tema de fábrica se hizo cada tema. La 5 lo dice, y **se ve igual**
+ * en todos los casos: solo cambia qué se guarda.
+ *
+ * - Sin ningún cambio: sigue sin cambios.
+ * - Con algunos cambios: se hicieron sobre el tema de fábrica de la versión 4, el del ADR 0222.
+ * - Entero: lo escribieron las conversiones anteriores, que guardaban todo para no depender del tema
+ *   de fábrica del día. Con la base escrita ya no hace falta. Se busca de qué tema de fábrica salió,
+ *   el que deja menos cambios, y queda lo que difiere de él. Lo igual vuelve a ser de fábrica y no
+ *   una elección (la misma regla del ADR 0141), que es lo que permite aceptar después un tema nuevo.
+ *   Si la elección fuera otra, el tema se vería igual: cada base se completa con lo que falta.
+ */
+function convertV4(v4: ThemeOverrides): StoredTheme {
+  if (isUntouched(v4)) return {};
+  const complete =
+    PLAIN_SETTINGS.every((key) => v4[key] !== undefined) &&
+    THEME_MODES.every((mode) => BASE_COLOR_TOKENS.every((t) => v4[mode]?.[t] !== undefined));
+  if (!complete) return { custom: { base: 4, ...v4 } };
+  let closest: { base: FactoryThemeNumber; changes: ThemeOverrides } = {
+    base: V4_BASES[0],
+    changes: changesFrom(v4, V4_BASES[0]),
+  };
+  for (const base of V4_BASES.slice(1)) {
+    const changes = changesFrom(v4, base);
+    if (countChanges(changes) < countChanges(closest.changes)) closest = { base, changes };
+  }
+  // Aunque no quede ningún cambio, conserva su base: alguien había elegido algo, y sin ella pasaría
+  // al tema de fábrica de hoy.
+  return themeTokensV5Schema.parse({ custom: { base: closest.base, ...closest.changes } });
+}
+
+/** La conversión publicada de la versión 4 a la 5. */
+function upgradeV4(previous: unknown): StoredTheme {
+  return convertV4(themeTokensV4Schema.parse(previous));
+}
+
 /** El esquema de cada versión. Cada una tiene su lector tolerante en `tolerantReaders`. */
 const themeVersions = {
   1: themeTokensV1Schema,
   2: themeTokensV2Schema,
   3: themeTokensV3Schema,
   4: themeTokensV4Schema,
+  5: themeTokensV5Schema,
 } as const;
 
 /** El tema como documento guardado con versión de esquema. */
 export const themeDocument = defineDocument({
   kind: "theme",
   versions: themeVersions,
-  current: themeTokensV4Schema,
-  upgrades: { 1: upgradeV1, 2: upgradeV2, 3: upgradeV3 },
+  current: themeTokensV5Schema,
+  upgrades: { 1: upgradeV1, 2: upgradeV2, 3: upgradeV3, 4: upgradeV4 },
 });
 
 // ---------------------------------------------------------------------------------------------
 // Lectura tolerante
 
 export interface StoredThemeReading {
-  /** Lo que se pudo leer, en la versión actual. */
-  overrides: ThemeOverrides;
+  /** Lo que se pudo leer, en la versión actual. Su base es siempre una que esta app conoce. */
+  theme: StoredTheme;
   /**
    * Los tokens que se dejaron fuera, como `light.primary`: los que sobran o están mal en la
    * versión del documento y los que la conversión a la versión actual soltó. Vacío si el
@@ -1027,7 +1226,7 @@ export interface StoredThemeReading {
  */
 export type TolerantThemeReader = (
   body: Record<string, unknown>,
-) => { overrides: ThemeOverrides; ignored: string[] } | null;
+) => { theme: StoredTheme; ignored: string[] } | null;
 
 const readV1: TolerantThemeReader = (body) => {
   const ignored: string[] = [];
@@ -1043,7 +1242,10 @@ const readV1: TolerantThemeReader = (body) => {
   const checked = themeTokensV1Schema.safeParse(completed);
   if (!checked.success) return null;
   const { overrides, dropped } = convertV1(checked.data);
-  return { overrides: convertV3(convertV2(overrides)), ignored: [...ignored, ...dropped] };
+  return {
+    theme: convertV4(convertV3(convertV2(overrides))),
+    ignored: [...ignored, ...dropped],
+  };
 };
 
 const readV2: TolerantThemeReader = (body) => {
@@ -1055,7 +1257,7 @@ const readV2: TolerantThemeReader = (body) => {
     ignored,
   );
   const checked = themeTokensV2Schema.safeParse(kept);
-  return checked.success ? { overrides: convertV3(convertV2(checked.data)), ignored } : null;
+  return checked.success ? { theme: convertV4(convertV3(convertV2(checked.data))), ignored } : null;
 };
 
 const readV3: TolerantThemeReader = (body) => {
@@ -1067,7 +1269,7 @@ const readV3: TolerantThemeReader = (body) => {
     ignored,
   );
   const checked = themeTokensV3Schema.safeParse(kept);
-  return checked.success ? { overrides: convertV3(checked.data), ignored } : null;
+  return checked.success ? { theme: convertV4(convertV3(checked.data)), ignored } : null;
 };
 
 const readV4: TolerantThemeReader = (body) => {
@@ -1079,7 +1281,31 @@ const readV4: TolerantThemeReader = (body) => {
     ignored,
   );
   const checked = themeTokensV4Schema.safeParse(kept);
-  return checked.success ? { overrides: checked.data, ignored } : null;
+  return checked.success ? { theme: convertV4(checked.data), ignored } : null;
+};
+
+const readV5: TolerantThemeReader = (body) => {
+  const { custom, ...rest } = body;
+  const ignored = Object.keys(rest);
+  if (custom === undefined) return { theme: {}, ignored };
+  if (!isRecord(custom)) return { theme: {}, ignored: [...ignored, "custom"] };
+  const { base, ...changes } = custom;
+  const kept = keepTokens(
+    changes,
+    themeTokensV4Schema.shape,
+    themeColorOverridesSchema.shape,
+    ignored,
+  );
+  const checked = themeTokensV4Schema.safeParse(kept);
+  if (!checked.success) return null;
+  // Una base que falta, que está mal o que guardó una app más nueva: los cambios se ven sobre el
+  // tema de fábrica de hoy, y se avisa.
+  const known = isFactoryThemeNumber(base);
+  if (!known) ignored.push("base");
+  return {
+    theme: { custom: { base: known ? base : CURRENT_FACTORY_THEME, ...checked.data } },
+    ignored,
+  };
 };
 
 /**
@@ -1091,6 +1317,7 @@ const tolerantReaders: Record<keyof typeof themeVersions, TolerantThemeReader> =
   2: readV2,
   3: readV3,
   4: readV4,
+  5: readV5,
 };
 
 /**
@@ -1122,20 +1349,24 @@ export function tolerantThemeReader(version: unknown): TolerantThemeReader {
  */
 export function readStoredTheme(raw: unknown): StoredThemeReading {
   const nothing = (error: unknown): StoredThemeReading => ({
-    overrides: {},
+    theme: {},
     ignored: ["*"],
     error,
   });
   let mismatch: unknown = null;
   try {
     const parsed = themeDocument.parse(raw);
-    if (parsed.upgradedFrom === null) return { overrides: parsed.value, ignored: [], error: null };
+    const { custom } = parsed.value;
+    if (parsed.upgradedFrom === null && (!custom || isFactoryThemeNumber(custom.base))) {
+      return { theme: parsed.value, ignored: [], error: null };
+    }
   } catch (error) {
     if (documentErrorReason(error) !== "schema_mismatch") return nothing(error);
     mismatch = error;
   }
-  // Queda un documento de una versión conocida: uno que no calza con ella, o uno válido de una
-  // versión anterior, del que hay que saber qué soltó la conversión.
+  // Queda un documento de una versión conocida: uno que no calza con ella, uno válido de una versión
+  // anterior, del que hay que saber qué soltó la conversión, o uno sobre un tema de fábrica que esta
+  // app no conoce.
   if (!isRecord(raw)) return nothing(mismatch);
   const { [SCHEMA_VERSION_KEY]: version, ...body } = raw;
   let reader: TolerantThemeReader;
@@ -1147,16 +1378,14 @@ export function readStoredTheme(raw: unknown): StoredThemeReading {
   const read = reader(body);
   if (!read) return nothing(mismatch);
   if (mismatch === null && read.ignored.length === 0) {
-    return { overrides: read.overrides, ignored: [], error: null };
+    return { theme: read.theme, ignored: [], error: null };
   }
   const error =
     mismatch ??
-    new AppError(
-      "validation_failed",
-      `theme: version ${themeDocument.currentVersion} does not accept some tokens of this document`,
-      { details: { kind: themeDocument.kind, schemaVersion: version, tokens: read.ignored } },
-    );
-  return { overrides: read.overrides, ignored: read.ignored, error };
+    new AppError("validation_failed", `theme: this app cannot use some tokens of this document`, {
+      details: { kind: themeDocument.kind, schemaVersion: version, tokens: read.ignored },
+    });
+  return { theme: read.theme, ignored: read.ignored, error };
 }
 
 // ---------------------------------------------------------------------------------------------

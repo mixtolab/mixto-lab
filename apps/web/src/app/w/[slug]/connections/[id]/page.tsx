@@ -1,6 +1,5 @@
 import { isAppError } from "@mixto/core";
 import { CONNECTION_NAME_MAX_LENGTH } from "@mixto/db";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { InvalidateCacheByUrl } from "@/components/cache/invalidate-cache";
@@ -14,7 +13,10 @@ import { QueryLimitsForm } from "@/components/connections/query-limits-form";
 import { TestSaved } from "@/components/connections/test-saved";
 import { FilesPanel } from "@/components/files/files-panel";
 import { Forbidden } from "@/components/forbidden";
+import { FormPanel } from "@/components/form-panel";
+import { PageHeader } from "@/components/page-header";
 import { ResourcesPanel } from "@/components/resources/resources-panel";
+import { StatusChip } from "@/components/status-chip";
 import { cacheSettingsDto } from "@/lib/cache-api";
 import { overviewViewOf, resourceOverviewViewOf } from "@/lib/file-api";
 import { workspaceHref } from "@/lib/nav";
@@ -89,127 +91,138 @@ export default async function ConnectionPage({
   );
   const base = workspaceHref(ctx.workspace.slug, "/connections");
 
-  return (
-    <div className="flex max-w-2xl flex-col gap-8">
-      <Link href={base} className="text-body text-muted-foreground hover:text-foreground">
-        {t("back")}
-      </Link>
-      <header className="flex items-center gap-3">
-        <ConnectorIcon svg={manifest?.icon} />
-        <div className="min-w-0">
-          <h1 className="truncate text-title font-strong">{detail.name}</h1>
-          <p className="text-body text-muted-foreground">
-            {definition?.name ?? detail.connectorId}
-            {" · "}
-            {detail.lastTest ? (
-              <span className={detail.lastTest.ok ? "text-success" : "text-danger"}>
-                {detail.lastTest.ok ? t("testOk") : t("testFailed")} ·{" "}
-                {format.dateTime(detail.lastTest.at, "medium", "short")}
-              </span>
-            ) : (
-              t("neverTested")
-            )}
-          </p>
-        </div>
-      </header>
+  const lastTest = detail.lastTest;
 
-      {definition ? (
-        <>
-          {uploadForm && overview ? (
-            <section className="flex min-w-0 flex-col gap-3" aria-labelledby="files-title">
-              <h2 id="files-title" className="text-subtitle font-strong">
-                {tFiles("title")}
-              </h2>
-              <FilesPanel
-                slug={ctx.workspace.slug}
-                connectionId={detail.id}
-                extensions={uploadForm.extensions}
-                fields={uploadForm.fields}
-                initial={overview}
-              />
-            </section>
-          ) : null}
-          {resourceForm && resources ? (
-            <section className="flex min-w-0 flex-col gap-3" aria-labelledby="resources-title">
-              <h2 id="resources-title" className="text-subtitle font-strong">
-                {tResources("title")}
-              </h2>
-              <ResourcesPanel
-                slug={ctx.workspace.slug}
-                connectionId={detail.id}
-                fields={resourceForm.fields}
-                initial={resources}
-              />
-            </section>
-          ) : null}
-          <ConnectionForm
-            slug={ctx.workspace.slug}
-            definition={definition}
-            nameMaxLength={CONNECTION_NAME_MAX_LENGTH}
-            saved={{
-              id: detail.id,
-              name: detail.name,
-              config: detail.config,
-              storedSecrets: detail.storedSecrets,
-              problem: detail.problem,
-            }}
-          />
-          {/* Lo guardado que no se puede leer tampoco se puede probar: primero se corrige. */}
-          {detail.problem === null ? (
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        back={{ href: base, label: t("back") }}
+        icon={<ConnectorIcon svg={manifest?.icon} />}
+        title={detail.name}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {definition?.name ?? detail.connectorId}
+            {lastTest ? (
+              <>
+                <StatusChip tone={lastTest.ok ? "success" : "danger"}>
+                  {lastTest.ok ? t("testOk") : t("testFailed")}
+                </StatusChip>
+                <span className="text-caption">
+                  {format.dateTime(lastTest.at, "medium", "short")}
+                </span>
+              </>
+            ) : (
+              <StatusChip tone="neutral">{t("neverTested")}</StatusChip>
+            )}
+          </span>
+        }
+      />
+
+      <div
+        className={`grid items-start gap-4 ${definition ? "xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : ""}`}
+      >
+        <div className="flex min-w-0 flex-col gap-4">
+          {definition ? (
             <>
-              <section className="flex flex-col gap-3">
-                <h2 className="text-subtitle font-strong">{t("test.title")}</h2>
-                <TestSaved slug={ctx.workspace.slug} connectionId={detail.id} />
-              </section>
-              {manifest?.capabilities.includes("catalog") ? (
-                <section className="flex flex-col gap-3" aria-labelledby="catalog-title">
-                  <h2 id="catalog-title" className="text-subtitle font-strong">
-                    {t("catalog.title")}
-                  </h2>
-                  <CatalogExplorer slug={ctx.workspace.slug} connectionId={detail.id} />
-                </section>
+              {uploadForm && overview ? (
+                <FormPanel title={tFiles("title")} titleId="files-title">
+                  <FilesPanel
+                    slug={ctx.workspace.slug}
+                    connectionId={detail.id}
+                    extensions={uploadForm.extensions}
+                    fields={uploadForm.fields}
+                    initial={overview}
+                  />
+                </FormPanel>
               ) : null}
+              {resourceForm && resources ? (
+                <FormPanel title={tResources("title")} titleId="resources-title">
+                  <ResourcesPanel
+                    slug={ctx.workspace.slug}
+                    connectionId={detail.id}
+                    fields={resourceForm.fields}
+                    initial={resources}
+                  />
+                </FormPanel>
+              ) : null}
+              <FormPanel title={t("form.title")}>
+                <ConnectionForm
+                  slug={ctx.workspace.slug}
+                  definition={definition}
+                  nameMaxLength={CONNECTION_NAME_MAX_LENGTH}
+                  saved={{
+                    id: detail.id,
+                    name: detail.name,
+                    config: detail.config,
+                    storedSecrets: detail.storedSecrets,
+                    problem: detail.problem,
+                  }}
+                />
+              </FormPanel>
+              {/* Lo guardado que no se puede leer tampoco se puede probar: primero se corrige. */}
+              {detail.problem === null ? (
+                <>
+                  <FormPanel title={t("test.title")}>
+                    <TestSaved slug={ctx.workspace.slug} connectionId={detail.id} />
+                  </FormPanel>
+                  {manifest?.capabilities.includes("catalog") ? (
+                    <FormPanel title={t("catalog.title")} titleId="catalog-title">
+                      <CatalogExplorer slug={ctx.workspace.slug} connectionId={detail.id} />
+                    </FormPanel>
+                  ) : null}
+                </>
+              ) : null}
+              <FormPanel title={t("limits.title")}>
+                <QueryLimitsForm
+                  slug={ctx.workspace.slug}
+                  connectionId={detail.id}
+                  initial={detail.queryLimits}
+                />
+              </FormPanel>
+            </>
+          ) : (
+            <p role="status" className="text-body text-warning">
+              {t("problems.unknown_connector")}
+            </p>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          {definition ? (
+            <>
+              <FormPanel title={t("cache.title")}>
+                <ConnectionCachePolicyForm
+                  slug={ctx.workspace.slug}
+                  connectionId={detail.id}
+                  initial={cachePolicy}
+                />
+                <div className="border-t pt-4">
+                  <InvalidateCacheByUrl
+                    scope="connection"
+                    url={`/api/w/${encodeURIComponent(ctx.workspace.slug)}/connections/${encodeURIComponent(detail.id)}/cache/invalidate`}
+                  />
+                </div>
+              </FormPanel>
+              <FormPanel title={t("agentOutput.title")}>
+                <AgentOutputForm
+                  slug={ctx.workspace.slug}
+                  connectionId={detail.id}
+                  initial={{ level: detail.agentOutput, ...detail.agentSummary }}
+                  installation={getConfig().AGENT_DATA_OUTPUT_DEFAULT}
+                />
+              </FormPanel>
             </>
           ) : null}
-          <section className="flex flex-col gap-3">
-            <h2 className="text-subtitle font-strong">{t("cache.title")}</h2>
-            <ConnectionCachePolicyForm
-              slug={ctx.workspace.slug}
-              connectionId={detail.id}
-              initial={cachePolicy}
-            />
-            <InvalidateCacheByUrl
-              scope="connection"
-              url={`/api/w/${encodeURIComponent(ctx.workspace.slug)}/connections/${encodeURIComponent(detail.id)}/cache/invalidate`}
-            />
-          </section>
-          <section className="flex flex-col gap-3">
-            <h2 className="text-subtitle font-strong">{t("limits.title")}</h2>
-            <QueryLimitsForm
-              slug={ctx.workspace.slug}
-              connectionId={detail.id}
-              initial={detail.queryLimits}
-            />
-          </section>
-          <section className="flex flex-col gap-3">
-            <h2 className="text-subtitle font-strong">{t("agentOutput.title")}</h2>
-            <AgentOutputForm
-              slug={ctx.workspace.slug}
-              connectionId={detail.id}
-              initial={{ level: detail.agentOutput, ...detail.agentSummary }}
-              installation={getConfig().AGENT_DATA_OUTPUT_DEFAULT}
-            />
-          </section>
-        </>
-      ) : (
-        <p role="status" className="text-body text-warning">
-          {t("problems.unknown_connector")}
-        </p>
-      )}
-
-      <section>
-        <DeleteConnection slug={ctx.workspace.slug} connectionId={detail.id} name={detail.name} />
-      </section>
+          <FormPanel title={t("delete.title")} intro={t("delete.intro")}>
+            <div>
+              <DeleteConnection
+                slug={ctx.workspace.slug}
+                connectionId={detail.id}
+                name={detail.name}
+              />
+            </div>
+          </FormPanel>
+        </div>
+      </div>
     </div>
   );
 }

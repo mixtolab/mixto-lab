@@ -209,7 +209,7 @@ function newDataset() {
     connectionId: target.connectionId,
     name: "Cifras",
     query: "select n from cifras_a",
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
   });
 }
 

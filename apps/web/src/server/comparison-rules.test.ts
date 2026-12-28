@@ -161,7 +161,7 @@ async function publishedDataset(
     connectionId: c.id,
     name: `Datos ${uuidv7().slice(-8)}`,
     query: "select 1",
-    definition: { parameters, columns },
+    definition: { parameters, columns, references: [], summaryOf: null },
   });
   await saveVersion(datasetDeps(), actor, {
     workspaceId: space,

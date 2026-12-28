@@ -1,4 +1,4 @@
-import { factoryTheme, resolveTheme, themeDocument, uuidv7 } from "@mixto/core";
+import { factoryTheme, resolveStoredTheme, themeDocument, uuidv7 } from "@mixto/core";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDatabase, createDatabase, type Database } from "./client";
@@ -41,7 +41,7 @@ import { ensureDefaultTheme } from "./seed";
 import { createTestDatabase, type TestDatabase } from "./test-database";
 
 /** Migraciones versionadas en `packages/db/drizzle`. */
-const MIGRATION_COUNT = 43;
+const MIGRATION_COUNT = 44;
 
 let t: TestDatabase;
 let db: Database;
@@ -398,7 +398,7 @@ describe("tema semilla", () => {
     // Se siembra sin diferencias: el espacio sigue al tema de fábrica.
     const stored = themeDocument.parse(rows[0]?.tokens).value;
     expect(stored).toEqual({});
-    expect(resolveTheme(stored)).toEqual(factoryTheme);
+    expect(resolveStoredTheme(stored)).toEqual(factoryTheme);
   });
 
   it("la base no admite dos temas por defecto en un espacio", async () => {

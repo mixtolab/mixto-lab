@@ -35,6 +35,8 @@ export async function publicarVentas(page: Page, fuente: Fuente): Promise<void> 
           plainColumn("tienda", "text"),
           plainColumn("monto", "integer"),
         ],
+        references: [],
+        summaryOf: null,
       },
       expectedRevision: 1,
     },

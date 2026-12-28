@@ -21,7 +21,7 @@ export async function prepararDataset(
   await page.request.put(`${API}/datasets/${id}/draft`, {
     data: {
       query: consulta,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
       expectedRevision: 1,
     },
   });

@@ -135,10 +135,12 @@ export async function splitDatasetsOf(
   const datasets = await deps.db
     .select({
       id: dataset.id,
-      connectionId: dataset.connectionId,
+      connectionId: connection.id,
       publishedVersionId: dataset.publishedVersionId,
     })
     .from(dataset)
+    // Uno que lee de otros no tiene conexión ni tuvo tablas en el lugar del espacio.
+    .innerJoin(connection, eq(connection.id, dataset.connectionId))
     .where(eq(dataset.workspaceId, workspaceId));
   const connections = await connectorsOf(deps.db, workspaceId);
   const onStore = datasets.filter((row) => {

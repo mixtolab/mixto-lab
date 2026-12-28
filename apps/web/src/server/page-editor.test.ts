@@ -107,6 +107,8 @@ async function publishedDataset(): Promise<string> {
         },
       ],
       columns: DATASET_COLUMN_TYPES.map((type) => plainColumn(`col_${type}`, type)),
+      references: [],
+      summaryOf: null,
     },
   });
   await saveVersion(datasetDeps(), owner, { workspaceId, datasetId: created.id, publish: true });

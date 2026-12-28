@@ -6,6 +6,8 @@ persona.
 ## Qué incluye
 
 - `tema`: los valores del tema del espacio, en claro y en oscuro, de solo lectura.
+- `tema-de-fabrica`: el aviso de que hay un tema de fábrica nuevo, para un espacio que cambió el suyo
+  sobre uno anterior: qué textos dejarían de leerse, qué valores cambian y el botón para aceptarlo.
 - `catalogo`: todos los valores del sistema de diseño con ese tema.
 - `graficos`: gráficos de muestra, con datos inventados, con ese tema y con los números y la moneda del
   espacio. Uno es de tiempo: sus marcas caen en las medianoches de la zona del espacio.
@@ -34,7 +36,10 @@ persona.
 ## Trampas
 
 - Un color no se ve en `leer`: la prueba de un cambio de color es la captura. Mírala.
-- Hoy el tema no se edita desde la pantalla. Si tu tarea agrega esa edición, actualiza este mapa.
+- El aviso `@settings.appearance.factoryOffer.title` no sale en una instancia recién arrancada: su
+  tema no tiene cambios y sigue al de fábrica. Hace falta un tema guardado por una app anterior, y eso
+  no se produce desde la pantalla: lo cubre el recorrido `tema-de-fabrica.spec.ts`.
+- Hoy el tema no se edita desde la pantalla; solo se acepta uno de fábrica nuevo. Si tu tarea agrega esa edición, actualiza este mapa.
 - Los gráficos van en lienzo: de lo dibujado, `leer` solo da el nombre y el resumen para lector de
   pantalla (ahí se ven los valores escritos). Se dibujan cuando la letra del tema está cargada (como
   mucho unos segundos después): mira la captura.

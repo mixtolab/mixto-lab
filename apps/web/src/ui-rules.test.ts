@@ -2,6 +2,7 @@
  * Reglas de la interfaz que se comprueban leyendo el código:
  * - los dos idiomas tienen exactamente las mismas claves y ningún texto vacío;
  * - ningún componente escribe un color propio (todos salen del tema guardado);
+ * - ninguno arma un botón a mano: salen de `@mixto/ui` (ADR 0240);
  * - ninguna llamada a `Logo` le pasa un color (ADR 0143);
  * - ningún componente escribe texto visible fuera de las claves de idioma.
  */
@@ -80,6 +81,23 @@ describe("colores solo desde el tema", () => {
     expect(PALETTE_CLASS.test('className="bg-blue-500 p-2"')).toBe(true);
     expect(PALETTE_CLASS.test('className="text-white"')).toBe(true);
     expect(PALETTE_CLASS.test('className="bg-primary text-primary-foreground"')).toBe(false);
+  });
+});
+
+describe("botones solo desde las piezas comunes", () => {
+  // El alto de un control junto al relleno de un botón, en la misma cadena de clases.
+  const BOTON_A_MANO =
+    /(["'`])(?=[^"'`]*\bh-control\b)(?=[^"'`]*\bbg-(primary|danger)(?![\w/-]))[^"'`]*\1/;
+
+  it("ningún archivo copia las clases de un botón", () => {
+    const offenders = files.filter(({ text }) => BOTON_A_MANO.test(text)).map(({ file }) => file);
+    expect(offenders).toEqual([]);
+  });
+
+  it("la regla detecta un botón copiado y deja pasar un campo", () => {
+    expect(BOTON_A_MANO.test('className="inline-flex h-control bg-danger px-4"')).toBe(true);
+    expect(BOTON_A_MANO.test('className="h-control border bg-background"')).toBe(false);
+    expect(BOTON_A_MANO.test("className={buttonDanger}")).toBe(false);
   });
 });
 

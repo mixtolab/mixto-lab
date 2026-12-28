@@ -9,3 +9,4 @@ import { buttonClass } from "@mixto/ui";
 export { inputClass } from "@mixto/ui";
 export const buttonPrimary = buttonClass("primary");
 export const buttonSecondary = buttonClass("secondary");
+export const buttonDanger = buttonClass("danger");

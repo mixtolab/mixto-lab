@@ -238,7 +238,7 @@ describe("filtros", () => {
       connectionId: plain,
       name: "Clientes",
       query: 'select * from "tienda"."clientes"',
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     const day = (n: number) => new Date(Date.UTC(2026, 10, n, 12));
     const a = await insertRun({ datasetId: created.id, datasetVersion: 1, createdAt: day(10) });
@@ -507,7 +507,7 @@ describe("el campo error", () => {
         connectionId: protectedConnection,
         name: "Clientes protegidos",
         query: 'select * from "tienda"."clientes"',
-        definition: { parameters: [], columns: [] },
+        definition: { parameters: [], columns: [], references: [], summaryOf: null },
       });
       await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
       await setDatasetAccess({ db }, ana, {
@@ -576,7 +576,7 @@ describe("el campo error", () => {
       connectionId: protectedConnection,
       name: "Con política",
       query: 'select * from "tienda"."clientes"',
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await setDatasetAccess({ db }, ana, {
       workspaceId,
@@ -660,7 +660,7 @@ describe("las cifras de lo que leyó la fuente, con una restricción de filas (r
       connectionId: protectedConnection,
       name,
       query: CUSTOMERS,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
     return created.id;

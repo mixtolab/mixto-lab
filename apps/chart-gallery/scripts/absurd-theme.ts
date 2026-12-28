@@ -2,7 +2,13 @@
  * Un tema de colores absurdos: cada token tiene un color distinto y ninguno coincide con uno de
  * fábrica ni con los de las librerías. Lo que no cambie con él no sale del tema.
  */
-import { factoryTheme, resolveTheme, type ThemeTokens, themeDocument } from "@mixto/core";
+import {
+  customTheme,
+  factoryTheme,
+  resolveStoredTheme,
+  type ThemeTokens,
+  themeDocument,
+} from "@mixto/core";
 
 export function absurdTheme(): ThemeTokens {
   let next = 0;
@@ -14,10 +20,12 @@ export function absurdTheme(): ThemeTokens {
         return [token, `#${hex(next * 47 + 13)}${hex(next * 91 + 101)}${hex(next * 29 + 211)}`];
       }),
     ) as ThemeTokens["light"];
-  const stored = themeDocument.serialize({
-    ...factoryTheme,
-    light: paint(factoryTheme.light),
-    dark: paint(factoryTheme.dark),
-  });
-  return resolveTheme(themeDocument.parse(stored).value);
+  const stored = themeDocument.serialize(
+    customTheme({
+      ...factoryTheme,
+      light: paint(factoryTheme.light),
+      dark: paint(factoryTheme.dark),
+    }),
+  );
+  return resolveStoredTheme(themeDocument.parse(stored).value);
 }

@@ -1,16 +1,22 @@
 import { THEME_COLOR_TOKENS, type ThemeTokens } from "@mixto/core";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { FactoryThemeOffer } from "@/components/appearance/factory-theme-offer";
 import { ColorSwatch } from "@/components/color-swatch";
 import { Forbidden } from "@/components/forbidden";
 import { workspaceHref } from "@/lib/nav";
+import { compareThemes } from "@/lib/theme-comparison";
 import { getWorkspaceContext } from "@/server/access";
 import { getDb } from "@/server/db";
-import { workspaceTheme } from "@/server/theme";
+import { factoryThemeOffer, workspaceTheme } from "@/server/theme";
+import { acceptFactoryThemeAction } from "../actions";
 
 type Variant = "light" | "dark";
 
-/** Vista del tema del espacio, claro y oscuro. Solo lectura hasta el editor de tema (F3). */
+/**
+ * Vista del tema del espacio, claro y oscuro. Lo único que se cambia aquí es aceptar un tema de
+ * fábrica nuevo; editar llega con el editor de tema (F3).
+ */
 export default async function AppearanceSettings({
   params,
 }: {
@@ -22,10 +28,23 @@ export default async function AppearanceSettings({
     getTranslations("settings.appearance"),
   ]);
   if (!ctx.allowed("appearance.edit")) return <Forbidden ctx={ctx} permission="appearance.edit" />;
-  const tokens = await workspaceTheme(getDb(), ctx.workspace.id);
+  const [tokens, offer] = await Promise.all([
+    workspaceTheme(getDb(), ctx.workspace.id),
+    factoryThemeOffer(getDb(), ctx.workspace.id),
+  ]);
   return (
     <section className="flex flex-col gap-6">
       <p className="text-body text-muted-foreground">{t("intro")}</p>
+      <FactoryThemeOffer
+        action={acceptFactoryThemeAction.bind(null, ctx.workspace.slug)}
+        offer={
+          offer && {
+            version: offer.version,
+            target: offer.target,
+            comparison: compareThemes(offer.now, offer.next),
+          }
+        }
+      />
       <Link
         href={workspaceHref(ctx.workspace.slug, "/settings/appearance/catalog")}
         className="self-start text-body text-primary underline"

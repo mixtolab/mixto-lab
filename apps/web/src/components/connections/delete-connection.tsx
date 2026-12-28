@@ -3,11 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { buttonSecondary } from "@/components/state-panel";
+import { buttonDanger, buttonSecondary } from "@/components/state-panel";
 import { callApi } from "@/lib/api-client";
-
-const dangerButton =
-  "inline-flex h-control items-center justify-center rounded-theme bg-danger px-4 text-body font-emphasis text-danger-foreground hover:opacity-90 disabled:opacity-50";
 
 /** Eliminar una conexión. Pide una segunda confirmación en la pantalla antes de hacerlo. */
 export function DeleteConnection({
@@ -79,7 +76,7 @@ export function DeleteConnection({
           type="button"
           disabled={pending}
           onClick={() => void remove()}
-          className={dangerButton}
+          className={buttonDanger}
         >
           {pending ? t("delete.deleting") : t("delete.yes")}
         </button>

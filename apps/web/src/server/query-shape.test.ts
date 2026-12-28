@@ -178,7 +178,7 @@ async function setUp(actor: Actor, space: string, source: SourceName): Promise<v
     connectionId: connection.id,
     name: `Ventas ${source}`,
     query: QUERY,
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
   });
   await saveVersion({ db }, actor, { workspaceId: space, datasetId: created.id, publish: true });
   await setDatasetCachePolicy(

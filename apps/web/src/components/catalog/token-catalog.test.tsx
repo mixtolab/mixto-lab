@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as core from "@mixto/core";
-import { factoryTheme, THEME_MODES, themeDocument } from "@mixto/core";
+import { factoryTheme, THEME_MODES, themeTokensV5Schema } from "@mixto/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { type CatalogLabels, TokenCatalog } from "./token-catalog";
@@ -42,9 +42,10 @@ function shapeKeys(schema: unknown): string[] {
 }
 
 function schemaTokens(): string[] {
-  const schema = themeDocument.versions[themeDocument.currentVersion];
-  if (!schema || !("shape" in schema)) throw new Error("the theme schema is not an object");
-  return Object.entries(schema.shape as Record<string, unknown>).flatMap(([key, value]) =>
+  // Los valores del tema van en `custom`; `base` no es un valor: dice sobre cuál de fábrica se hizo.
+  const { custom } = themeTokensV5Schema.shape;
+  const { base: _base, ...shape } = custom.unwrap().shape;
+  return Object.entries(shape).flatMap(([key, value]) =>
     key === "light" || key === "dark"
       ? shapeKeys(value).map((color) => `color.${color}`)
       : [`setting.${key}`],

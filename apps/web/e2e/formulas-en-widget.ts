@@ -72,6 +72,8 @@ async function publicarVentas(page: Page): Promise<string> {
           plainColumn("venta", "integer"),
           plainColumn("costo", "integer"),
         ],
+        references: [],
+        summaryOf: null,
       },
       expectedRevision: 1,
     },

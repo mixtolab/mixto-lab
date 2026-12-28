@@ -46,6 +46,7 @@ const MARCADOS = {
     cambiado("packages/core/src/documents.ts"),
     cambiado("packages/core/src/documents-problems.test.ts"),
     cambiado("packages/core/schemas/theme.v2.json"),
+    cambiado("packages/core/factory-themes/v4.json"),
   ],
   "Los contratos de página y de widget": [
     cambiado("packages/core/src/page-document.ts"),
@@ -129,6 +130,8 @@ const MARCADOS = {
     cambiado("apps/web/src/server/prewarm.ts"),
     cambiado("apps/web/src/server/saved-copy.ts"),
     borrado("apps/web/src/server/saved-datasets.test.ts"),
+    cambiado("apps/web/src/server/dataset-chain.ts"),
+    agregado("apps/web/src/server/chain-view.ts"),
     cambiado("apps/web/src/server/query-jobs.test.ts"),
     cambiado("packages/platform/src/result-cache/result-cache.ts"),
     cambiado("packages/platform/src/cache/redis.ts"),

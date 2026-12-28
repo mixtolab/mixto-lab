@@ -4,7 +4,7 @@ import { Check, Copy } from "lucide-react";
 import { useMessages, useTranslations } from "next-intl";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { describedBy, Field, FormError, inputClass } from "@/components/forms/field";
-import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
+import { buttonDanger, buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import type { CloseSessionsState, FormState, InviteState, ResetLinkState } from "../actions";
 
 type Action<S> = (state: S, form: FormData) => Promise<S>;
@@ -23,9 +23,6 @@ export function RoleLabel({ role, inline = false }: { role: string; inline?: boo
     <span className="inline-flex h-8 items-center rounded-theme border px-3 text-body">{name}</span>
   );
 }
-
-const dangerButton =
-  "inline-flex h-control items-center justify-center rounded-theme bg-danger px-4 text-body font-emphasis text-danger-foreground hover:opacity-90 disabled:opacity-50";
 
 /**
  * Cambiar el rol, quitar a un miembro y cerrar sus sesiones. Quitar y cerrar las sesiones piden
@@ -104,7 +101,7 @@ export function MemberActions({
           confirming ? (
             <form action={removeAction} className="flex gap-2">
               <input type="hidden" name="userId" value={userId} />
-              <button type="submit" disabled={removePending} className={dangerButton}>
+              <button type="submit" disabled={removePending} className={buttonDanger}>
                 {t("removeConfirm", { name })}
               </button>
               <button
@@ -125,7 +122,7 @@ export function MemberActions({
           confirmingClose ? (
             <form action={closeAction} className="flex flex-wrap gap-2">
               <input type="hidden" name="userId" value={userId} />
-              <button type="submit" disabled={closePending} className={dangerButton}>
+              <button type="submit" disabled={closePending} className={buttonDanger}>
                 {t("closeSessionsConfirm", { name })}
               </button>
               <button

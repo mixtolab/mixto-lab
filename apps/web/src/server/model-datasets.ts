@@ -28,7 +28,7 @@ export async function listModelDatasets(
     .select({
       id: dataset.id,
       name: dataset.name,
-      connectionId: dataset.connectionId,
+      connectionId: connection.id,
       connectorId: connection.connectorId,
       query: datasetVersion.queryText,
       definition: datasetVersion.definition,

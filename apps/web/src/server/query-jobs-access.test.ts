@@ -218,7 +218,7 @@ async function newDataset(name: string, connectionId: string, query: string): Pr
     connectionId,
     name,
     query,
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
   });
   await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
   return created.id;
@@ -876,6 +876,8 @@ describe("los rodeos propios de la cola", () => {
         definition: {
           parameters: [],
           columns: SALES.columns.map((column) => plainColumn(column.name, column.type)),
+          references: [],
+          summaryOf: null,
         },
       });
       await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });

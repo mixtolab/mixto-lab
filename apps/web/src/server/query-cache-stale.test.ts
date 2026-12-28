@@ -370,7 +370,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       connectionId: onConnection,
       name,
       query: SALES_SQL,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
     return created.id;
@@ -912,59 +912,80 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       expect((await jobs()).every((job) => job.status === "succeeded")).toBe(true);
     });
 
-    it("una conexión no junta más refrescos pendientes que su tope, tampoco con dos procesos a la vez en el borde; pasado el tope responde 'unavailable' y sigue entregando lo vencido", async () => {
-      // El tope es `QUERY_QUEUE_MAX`: aquí, tres. Ocho llaves vencidas del mismo dataset.
-      const otherDb = createDatabase(t.url, { poolMax: 4 });
-      extra.push(otherDb);
-      const one = makeDeps(db, { maxWaiting: 3 });
-      const two = makeDeps(otherDb, { maxWaiting: 3 });
+    describe("el tope de refrescos pendientes de una conexión", () => {
+      // El tope es `QUERY_QUEUE_MAX`: aquí, tres.
       const withRows = (maxRows: number): QueryRunRequest => ({
         ...published(sales),
         limits: { maxRows },
       });
-      const keys = [1, 2, 3, 4, 5, 6, 7, 8];
-      for (const n of keys) {
-        expect((await runQuery(one, beto, workspaceId, withRows(n))).origin).toBe("source");
-      }
-      age(90_000);
-      // Las ocho a la vez, repartidas entre los dos procesos.
-      const burst = await Promise.all(
-        keys.map((n) => runQuery(n % 2 === 0 ? one : two, beto, workspaceId, withRows(n))),
-      );
-      // Todas reciben lo vencido, marcado; ninguna espera a la fuente.
-      for (const answer of burst) expect(answer.stale).toBe(true);
       const pending = async () =>
         (await jobs()).filter((job) => job.status === "queued" || job.status === "running");
-      // Nunca más de tres en la fila, y cada "started" dejó su trabajo.
-      expect((await pending()).length).toBeLessThanOrEqual(3);
-      expect(burst.filter((a) => a.refresh === "started")).toHaveLength((await pending()).length);
-      // De a una (sin nadie más en el candado) la fila se llena hasta el tope justo, y ni una más.
-      for (const n of keys) await runQuery(one, beto, workspaceId, withRows(n));
-      expect(await pending()).toHaveLength(3);
-      const full = await runQuery(two, caro, workspaceId, withRows(8));
-      const waiting = new Set((await pending()).map((job) => job.refreshKey));
-      expect(waiting.size).toBe(3);
-      expect(full.stale).toBe(true);
-      expect(["pending", "unavailable"]).toContain(full.refresh);
-      // El tope es de la conexión: otra conexión tiene su propia fila.
-      const elsewhere = await newDataset("Ventas en otra conexión", asyncConnectionId);
-      await policy(elsewhere, 60);
-      await stale(elsewhere, 600);
-      const serverMode = makeDeps(db, { maxWaiting: 3 });
-      expect((await read(beto, elsewhere, serverMode)).origin).toBe("source");
-      age(90_000);
-      expect(await read(beto, elsewhere, serverMode)).toMatchObject({
-        stale: true,
-        refresh: "started",
+      /** Una llave vencida del mismo dataset por cada tope de filas. */
+      const expireKeys = async (one: ReturnType<typeof makeDeps>, keys: readonly number[]) => {
+        for (const n of keys) {
+          expect((await runQuery(one, beto, workspaceId, withRows(n))).origin).toBe("source");
+        }
+        age(90_000);
+      };
+
+      it("no lo pasa ni con dos procesos a la vez en el borde; pasado el tope responde 'unavailable' y sigue entregando lo vencido", async () => {
+        const otherDb = createDatabase(t.url, { poolMax: 4 });
+        extra.push(otherDb);
+        const one = makeDeps(db, { maxWaiting: 3 });
+        const two = makeDeps(otherDb, { maxWaiting: 3 });
+        const keys = [1, 2, 3, 4, 5, 6, 7, 8];
+        await expireKeys(one, keys);
+        // Las ocho a la vez, repartidas entre los dos procesos.
+        const burst = await Promise.all(
+          keys.map((n) => runQuery(n % 2 === 0 ? one : two, beto, workspaceId, withRows(n))),
+        );
+        // Todas reciben lo vencido, marcado; ninguna espera a la fuente.
+        for (const answer of burst) expect(answer.stale).toBe(true);
+        // Nunca más de tres en la fila, y cada "started" dejó su trabajo.
+        expect((await pending()).length).toBeLessThanOrEqual(3);
+        expect(burst.filter((a) => a.refresh === "started")).toHaveLength((await pending()).length);
+        // De a una (sin nadie más en el candado) la fila se llena hasta el tope justo, y ni una más.
+        for (const n of keys) await runQuery(one, beto, workspaceId, withRows(n));
+        expect(await pending()).toHaveLength(3);
+        const full = await runQuery(two, caro, workspaceId, withRows(8));
+        const waiting = new Set((await pending()).map((job) => job.refreshKey));
+        expect(waiting.size).toBe(3);
+        expect(full.stale).toBe(true);
+        expect(["pending", "unavailable"]).toContain(full.refresh);
+        await closeDatabase(otherDb);
+        extra.length = 0;
       });
-      // Cuando la cola corre los tres, hay lugar otra vez para las llaves que quedaron fuera.
-      await drain(one);
-      const later = [];
-      for (const n of keys) later.push(await runQuery(one, beto, workspaceId, withRows(n)));
-      expect(later.filter((a) => a.refresh === "started")).toHaveLength(3);
-      expect(await pending()).toHaveLength(3);
-      await closeDatabase(otherDb);
-      extra.length = 0;
+
+      it("es de la conexión: otra conexión tiene su propia fila", async () => {
+        const one = makeDeps(db, { maxWaiting: 3 });
+        const keys = [1, 2, 3, 4];
+        await expireKeys(one, keys);
+        for (const n of keys) await runQuery(one, beto, workspaceId, withRows(n));
+        expect(await pending()).toHaveLength(3);
+        const elsewhere = await newDataset("Ventas en otra conexión", asyncConnectionId);
+        await policy(elsewhere, 60);
+        await stale(elsewhere, 600);
+        expect((await read(beto, elsewhere, one)).origin).toBe("source");
+        age(90_000);
+        expect(await read(beto, elsewhere, one)).toMatchObject({
+          stale: true,
+          refresh: "started",
+        });
+      });
+
+      it("cuando la cola corre los que tenía, hay lugar otra vez para las llaves que quedaron fuera", async () => {
+        const one = makeDeps(db, { maxWaiting: 3 });
+        // Siete: tres corren, tres entran después y una vuelve a quedar fuera.
+        const keys = [1, 2, 3, 4, 5, 6, 7];
+        await expireKeys(one, keys);
+        for (const n of keys) await runQuery(one, beto, workspaceId, withRows(n));
+        expect(await pending()).toHaveLength(3);
+        await drain(one);
+        const later = [];
+        for (const n of keys) later.push(await runQuery(one, beto, workspaceId, withRows(n)));
+        expect(later.filter((a) => a.refresh === "started")).toHaveLength(3);
+        expect(await pending()).toHaveLength(3);
+      });
     });
 
     it("el refresco se cuenta bajo el candado de su conexión: mientras otro lo tiene no se encola, y responde 'unavailable' sin esperar más que su tramo", async () => {
@@ -1210,9 +1231,9 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
   });
 
   describe("una invalidación, una versión nueva o un cambio de fuente cortan lo vencido", () => {
-    it("invalidar a mano (dataset, conexión o espacio) deja de entregar lo vencido", async () => {
-      for (const kind of ["dataset", "connection", "all"] as const) {
-        // Un dataset para cada alcance: lo guardado de uno no es de otro.
+    it.each(["dataset", "connection", "all"] as const)(
+      "invalidar a mano (%s) deja de entregar lo vencido",
+      async (kind) => {
         const own = await newDataset(`Ventas ${kind}`, connectionId);
         await policy(own, 60);
         await stale(own, 600);
@@ -1234,8 +1255,8 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
           stale: false,
           refresh: null,
         });
-      }
-    });
+      },
+    );
 
     it("un refresco que ya estaba calculando cuando se invalida guarda bajo la llave vieja: nadie lo ve", async () => {
       await expired();

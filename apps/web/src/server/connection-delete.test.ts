@@ -228,7 +228,7 @@ function newDataset() {
     connectionId: target.connectionId,
     name: "Cifras",
     query: "select n from cifras_a",
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
   });
 }
 
@@ -538,7 +538,7 @@ describe("la base rechaza lo nuevo sobre una conexión en borrado", () => {
       connectionId: other.id,
       name: "Mover",
       query: "select 1",
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await markDeleting();
     const where = { workspaceId, connectionId: target.connectionId };
@@ -953,7 +953,7 @@ describe("la reproducción: quitar una conexión de archivos no cambia lo que ve
       connectionId: b.id,
       name: "Lo de A visto desde B",
       query: "select n from cifras_a",
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     const queryDeps: QueryRunDeps = {
       ...deps,

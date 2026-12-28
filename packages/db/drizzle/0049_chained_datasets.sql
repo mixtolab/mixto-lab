@@ -1,0 +1,3 @@
+ALTER TABLE "dataset" ALTER COLUMN "connection_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "dataset_copy" ADD COLUMN "inputs" jsonb;--> statement-breakpoint
+ALTER TABLE "dataset_copy" ADD CONSTRAINT "dataset_copy_inputs_check" CHECK ("dataset_copy"."inputs" is null or coalesce(jsonb_typeof("dataset_copy"."inputs") = 'object' and jsonb_typeof("dataset_copy"."inputs" -> 'schemaVersion') = 'number', false));

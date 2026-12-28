@@ -201,7 +201,8 @@ export async function datasetsOf(
   const rows = await db
     .select({
       id: dataset.id,
-      connectionId: dataset.connectionId,
+      // Un dataset que lee de otros no tiene conexión y no entra a un modelo (ADR 0275).
+      connectionId: connection.id,
       connectorId: connection.connectorId,
       versionId: datasetVersion.id,
       query: datasetVersion.queryText,

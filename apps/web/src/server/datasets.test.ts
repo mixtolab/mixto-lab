@@ -737,6 +737,8 @@ describe("comparar", () => {
     await edit(ana, d.id, "select a, b\nfrom ventas\nwhere x = {{x}}", {
       parameters: [textParameter("x")],
       columns: [plainColumn("a", "integer")],
+      references: [],
+      summaryOf: null,
     });
     const v2 = await saveVersion(deps, ana, target);
 

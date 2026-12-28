@@ -5,7 +5,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ENV = {
   DATABASE_URL: "postgres://usuario:clave@localhost:5432/mixto",
@@ -23,6 +23,12 @@ async function proxyFor(appUrl: string, extra: Record<string, string> = {}) {
   }
   return (await import("./proxy")).proxy;
 }
+
+// La primera vez, importar el paso previo compila todo lo que trae: va fuera del plazo de una prueba.
+beforeAll(async () => {
+  await proxyFor("https://bi.ejemplo.test");
+  vi.unstubAllEnvs();
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();

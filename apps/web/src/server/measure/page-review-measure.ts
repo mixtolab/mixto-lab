@@ -136,6 +136,8 @@ function measure(scenario: Scenario, columns: number): string {
         ID,
         {
           published: {
+            references: [],
+            summaryOf: null,
             parameters: [],
             columns: names(columns).map((n) => plainColumn(n, scenario.odd?.[n] ?? scenario.type)),
           },

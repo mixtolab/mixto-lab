@@ -115,7 +115,9 @@ export default async function DatasetsPage({
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-2.5 text-muted-foreground">{d.connectionName}</td>
+                  <td className="px-4 py-2.5 text-muted-foreground">
+                    {d.connectionName ?? t("savedSources")}
+                  </td>
                   <td className="px-4 py-2.5 text-muted-foreground">{d.folder ?? t("noFolder")}</td>
                   <td className="px-4 py-2.5">
                     <span className="flex gap-1.5">

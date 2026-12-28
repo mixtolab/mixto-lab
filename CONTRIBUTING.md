@@ -58,6 +58,20 @@ Mac sin ese comando no toca las de Linux.
 - Los datos de prueba son siempre inventados.
 - No se copia código, diseño, textos ni nombres de otros productos.
 
+## Con qué correo salen tus commits
+
+El nombre y el correo de cada commit quedan a la vista de cualquiera. Si en tu equipo git usa un correo
+que no quieres publicar, elige otro solo para este clon:
+
+```sh
+node scripts/instalar-freno-de-autoria.mjs --nombre "<tu nombre>" --correo <tu correo>
+```
+
+Sirve el correo oculto que da GitHub en Settings > Emails. Además deja un freno: `git push` se corta si
+algún commit que el destino no tiene lleva otro correo
+([ADR 0277](docs/adr/0277-ningun-commit-sale-con-un-correo-que-no-va.md)). No cambia la configuración
+general de git.
+
 ## Decisiones
 
 Cada decisión técnica va como un documento corto en `docs/adr`, con su fila en

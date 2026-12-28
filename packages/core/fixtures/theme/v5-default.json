@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 5,
+  "custom": {
+    "light": {
+      "mutedForeground": "#71717a",
+      "danger": "#dc2626",
+      "warning": "#d97706",
+      "success": "#16a34a",
+      "chartAxisLabel": "#71717a",
+      "trendUp": "#16a34a",
+      "trendDown": "#dc2626"
+    },
+    "dark": {
+      "primaryForeground": "#ffffff",
+      "danger": "#ef4444",
+      "dangerForeground": "#ffffff",
+      "trendDown": "#ef4444"
+    },
+    "base": 2
+  }
+}

@@ -183,7 +183,7 @@ async function publishedDataset(parameters: DatasetParameter[]): Promise<string>
     connectionId,
     name: `Ventas ${uuidv7().slice(-6)}`,
     query: parameters.length > 0 ? BY_REGION : SALES_SQL,
-    definition: { parameters, columns: [] },
+    definition: { parameters, columns: [], references: [], summaryOf: null },
   });
   await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
   await setDatasetCachePolicy(

@@ -2,10 +2,10 @@
 
 import type { DatasetDefinition, DatasetParameter } from "@mixto/core";
 import { Play, Save, Square } from "lucide-react";
-import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inputClass } from "@/components/forms/field";
+import { PageHeader } from "@/components/page-header";
 import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import { StatusChip } from "@/components/status-chip";
 import { tabItemClass } from "@/components/tabs";
@@ -14,6 +14,7 @@ import { createCatalogLookup } from "@/lib/catalog-client";
 import { createDataAccessClient } from "@/lib/data-access-client";
 import { type AccessDraft, EMPTY_ACCESS_DRAFT, unsavedClasses } from "@/lib/data-access-form";
 import {
+  type ChainDatasetDto,
   type ConnectionChoiceDto,
   type DatasetSummaryDto,
   type EditorDto,
@@ -21,6 +22,7 @@ import {
   type RunResponseDto,
   type VersionSummaryDto,
 } from "@/lib/dataset-api";
+import { referenceCatalog } from "@/lib/dataset-chain";
 import {
   type ApiFailure,
   createDatasetClient,
@@ -56,13 +58,17 @@ import { RunParameters } from "./run-parameters";
 import { SaveVersionForm } from "./save-version-form";
 import { SavedDatasetPanel } from "./saved-dataset-panel";
 import { SchemaChangeNotice } from "./schema-change-notice";
+import { SourcesPanel } from "./sources-panel";
 import { SqlEditor } from "./sql-editor";
+import { type CutDefaults, SummaryPanel } from "./summary-panel";
 import { VersionsPanel } from "./versions-panel";
 
 const TABS = [
   "results",
+  "sources",
   "parameters",
   "columns",
+  "summary",
   "cache",
   "saved",
   "runs",
@@ -85,11 +91,6 @@ type Notice =
 const failureNotice = (key: ErrorKey, failure: Pick<ApiFailure, "run">): Notice =>
   failure.run ? { kind: "error", error: key, run: failure.run } : { kind: "error", error: key };
 
-const definitionOf = (parameters: DatasetParameter[], columns: DatasetDefinition["columns"]) => ({
-  parameters,
-  columns,
-});
-
 /**
  * La pestaña del acceso a datos (ADR 0273). No está en `TABS` porque no la ve todo el que edita:
  * solo quien administra el acceso. Va después de la de columnas, que es de lo que trata.
@@ -104,12 +105,15 @@ export function DatasetEditor({
   slug,
   initial,
   currentUserId,
+  cutDefaults,
   canManageAccess,
 }: {
   slug: string;
   initial: EditorDto;
   /** Quien edita: el historial dice "por ti" en sus ejecuciones y filtra las suyas. */
   currentUserId: string;
+  /** Con qué parte un corte de fecha nuevo en «Resumen de»: lo que dice el espacio. */
+  cutDefaults: CutDefaults;
   /** Quien edita administra además el acceso a datos: ve la pestaña de las clases de columna. */
   canManageAccess: boolean;
 }) {
@@ -117,7 +121,6 @@ export function DatasetEditor({
   const locale = useLocale();
   const client = useMemo(() => createDatasetClient(slug), [slug]);
   const accessClient = useMemo(() => createDataAccessClient(slug), [slug]);
-  const tabs: readonly EditorTab[] = canManageAccess ? TABS_WITH_ACCESS : TABS;
   const datasetId = initial.dataset.id;
 
   const [dataset, setDataset] = useState<DatasetSummaryDto>(initial.dataset);
@@ -134,9 +137,18 @@ export function DatasetEditor({
     dirty: initial.draft.dirty,
     publishedChanged: initial.draft.publishedChanged,
   });
-  const [tab, setTab] = useState<EditorTab>("results");
+  // Lee de otros datasets guardados y no de una conexión (ADR 0275).
+  const derived = initial.dataset.connectionId === null;
+  const [tab, setTab] = useState<EditorTab>(
+    derived && initial.draft.definition.references.length === 0 ? "sources" : "results",
+  );
   /** Cuántas veces la persona eligió una pestaña (ver `resultsUnlessMoved`). */
   const tabChoices = useRef(0);
+  const tabs: readonly EditorTab[] = (canManageAccess ? TABS_WITH_ACCESS : TABS).filter((id) =>
+    derived ? id !== "cache" : id !== "sources",
+  );
+  /** Los datasets del espacio y qué lee cada uno. `null`: todavía no llega. */
+  const [chain, setChain] = useState<ChainDatasetDto[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [staleDraft, setStaleDraft] = useState(false);
@@ -200,11 +212,30 @@ export function DatasetEditor({
     [query, definition.parameters],
   );
   // Las tablas y columnas de la conexión del dataset. Si la persona no ve toda la conexión, el
-  // servidor se niega y el editor no ofrece nombres (ADR 0111).
+  // servidor se niega y el editor no ofrece nombres (ADR 0111). Uno que lee de otros ofrece las
+  // tablas y columnas de los orígenes que nombra.
   const catalog = useMemo(
-    () => createCatalogLookup(slug, dataset.connectionId),
-    [slug, dataset.connectionId],
+    () =>
+      dataset.connectionId === null
+        ? referenceCatalog(definition.references, chain ?? [])
+        : createCatalogLookup(slug, dataset.connectionId),
+    [slug, dataset.connectionId, definition.references, chain],
   );
+  // Lo que se sabe de la cadena cambia al publicar, y se vuelve a pedir al abrir lo que lo usa.
+  const chainTab = tab === "sources" || tab === "summary" || tab === "saved" ? tab : null;
+  const chainVersion = dataset.published?.id ?? null;
+  /** Cuántas veces se cambió desde aquí cómo se guarda este dataset. */
+  const [savedChanges, setSavedChanges] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: publicar, guardar el modo o cambiar de pestaña lo renueva.
+  useEffect(() => {
+    let live = true;
+    void client.chain(datasetId).then((response) => {
+      if (live && response.ok) setChain(response.value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [client, datasetId, chainVersion, chainTab, savedChanges]);
   const sources = useMemo(
     () => ({
       parameters: definition.parameters.map((p) => ({ name: p.name, type: p.type })),
@@ -587,7 +618,7 @@ export function DatasetEditor({
       if (measured) {
         setRenamedColumns(measured.adjusted);
         if (JSON.stringify(measured.columns) !== JSON.stringify(definition.columns)) {
-          setDefinition((d) => definitionOf(d.parameters, measured.columns));
+          setDefinition((d) => ({ ...d, columns: measured.columns }));
         }
       }
       // Ejecutar la publicada puede marcar (o desmarcar) el cambio de esquema en el servidor.
@@ -665,50 +696,56 @@ export function DatasetEditor({
 
   return (
     <div className="flex flex-col gap-4">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 flex-col gap-1">
-          <Link
-            href={workspaceHref(slug, "/datasets")}
-            className="text-body text-muted-foreground hover:text-foreground"
-          >
-            {t("header.back")}
-          </Link>
-          <h1 className="truncate text-title font-strong">{dataset.name}</h1>
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-muted-foreground">
-            <span className="min-w-0 break-words">{dataset.connectionName}</span>
-            <span>{status}</span>
+      <PageHeader
+        back={{ href: workspaceHref(slug, "/datasets"), label: t("header.back") }}
+        title={dataset.name}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-0.5 min-w-0 break-words">
+              {dataset.connectionName ?? t("header.savedSources")}
+            </span>
+            <StatusChip tone={dataset.published ? "success" : "neutral"}>{status}</StatusChip>
             <span data-testid="draft-state">
-              {localDirty
-                ? t("header.unsaved")
-                : draftMeta.dirty
-                  ? t("header.draftAhead")
-                  : t("header.saved")}
+              <StatusChip
+                tone={localDirty ? "warning" : "neutral"}
+                reserve={[t("header.unsaved"), t("header.draftAhead"), t("header.saved")]}
+              >
+                {localDirty
+                  ? t("header.unsaved")
+                  : draftMeta.dirty
+                    ? t("header.draftAhead")
+                    : t("header.saved")}
+              </StatusChip>
             </span>
             {/* Aparte del borrador: las clases de columna se guardan en su pestaña. */}
-            {accessUnsaved > 0 ? <span>{t("header.accessUnsaved")}</span> : null}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={busy || running || !localDirty}
-            onClick={() => void onSaveDraft()}
-            className={`${buttonSecondary} gap-2`}
-          >
-            <Save aria-hidden className="size-4" />
-            {t("actions.saveDraft")}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setSavingVersion((v) => !v)}
-            aria-expanded={savingVersion}
-            className={buttonPrimary}
-          >
-            {t("actions.saveVersion")}
-          </button>
-        </div>
-      </header>
+            {accessUnsaved > 0 ? (
+              <StatusChip tone="warning">{t("header.accessUnsaved")}</StatusChip>
+            ) : null}
+          </span>
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              disabled={busy || running || !localDirty}
+              onClick={() => void onSaveDraft()}
+              className={`${buttonSecondary} gap-2`}
+            >
+              <Save aria-hidden className="size-4" />
+              {t("actions.saveDraft")}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setSavingVersion((v) => !v)}
+              aria-expanded={savingVersion}
+              className={buttonPrimary}
+            >
+              {t("actions.saveVersion")}
+            </button>
+          </>
+        }
+      />
 
       {notice ? (
         <div
@@ -778,7 +815,10 @@ export function DatasetEditor({
         <SchemaChangeNotice change={dataset.schemaChange} affected={affected} />
       ) : null}
 
-      <section aria-label={t("run.title")} className="flex flex-col gap-3 rounded-theme border p-4">
+      <section
+        aria-label={t("run.title")}
+        className="flex flex-col gap-3 rounded-theme-large border bg-card p-4 text-card-foreground"
+      >
         <RunParameters parameters={runParameters} inputs={inputs} onChange={setInputs} />
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1">
@@ -809,22 +849,26 @@ export function DatasetEditor({
             <Play aria-hidden className="size-4" />
             {running && !background ? t("run.running") : t("run.button")}
           </button>
-          <button
-            type="button"
-            disabled={running || busy}
-            onClick={() => void run("background")}
-            className={buttonSecondary}
-          >
-            {background ? t("run.backgroundRunning") : t("run.background")}
-          </button>
-          <button
-            type="button"
-            disabled={running || busy || estimate?.kind === "loading"}
-            onClick={() => void estimateCost()}
-            className={buttonSecondary}
-          >
-            {estimate?.kind === "loading" ? t("estimate.estimating") : t("estimate.button")}
-          </button>
+          {derived ? null : (
+            <>
+              <button
+                type="button"
+                disabled={running || busy}
+                onClick={() => void run("background")}
+                className={buttonSecondary}
+              >
+                {background ? t("run.backgroundRunning") : t("run.background")}
+              </button>
+              <button
+                type="button"
+                disabled={running || busy || estimate?.kind === "loading"}
+                onClick={() => void estimateCost()}
+                className={buttonSecondary}
+              >
+                {estimate?.kind === "loading" ? t("estimate.estimating") : t("estimate.button")}
+              </button>
+            </>
+          )}
           {running ? (
             <button
               type="button"
@@ -905,11 +949,43 @@ export function DatasetEditor({
               <p className="text-body text-muted-foreground">{t("grid.none")}</p>
             )
           ) : null}
+          {tab === "sources" ? (
+            chain === null ? (
+              <p role="status" className="text-body text-muted-foreground">
+                {t("chain.loading")}
+              </p>
+            ) : (
+              <SourcesPanel
+                chain={chain}
+                datasetId={datasetId}
+                references={definition.references}
+                problems={problems}
+                onChange={(references) => setDefinition((d) => ({ ...d, references }))}
+              />
+            )
+          ) : null}
+          {tab === "summary" ? (
+            chain === null ? (
+              <p role="status" className="text-body text-muted-foreground">
+                {t("chain.loading")}
+              </p>
+            ) : (
+              <SummaryPanel
+                chain={chain}
+                datasetId={datasetId}
+                columns={definition.columns}
+                summary={definition.summaryOf}
+                problems={problems.filter((p) => p.path.startsWith("summaryOf"))}
+                defaults={cutDefaults}
+                onChange={(summaryOf) => setDefinition((d) => ({ ...d, summaryOf }))}
+              />
+            )
+          ) : null}
           {tab === "parameters" ? (
             <ParametersPanel
               parameters={definition.parameters}
               columns={definition.columns}
-              onChange={(parameters) => setDefinition((d) => definitionOf(parameters, d.columns))}
+              onChange={(parameters) => setDefinition((d) => ({ ...d, parameters }))}
               undeclared={undeclared}
               problems={problems}
             />
@@ -923,7 +999,7 @@ export function DatasetEditor({
               ) : null}
               <ColumnsPanel
                 columns={definition.columns}
-                onChange={(columns) => setDefinition((d) => definitionOf(d.parameters, columns))}
+                onChange={(columns) => setDefinition((d) => ({ ...d, columns }))}
               />
             </div>
           ) : null}
@@ -944,7 +1020,15 @@ export function DatasetEditor({
               <CacheInfo last={last} />
             </div>
           ) : null}
-          {tab === "saved" ? <SavedDatasetPanel client={client} datasetId={datasetId} /> : null}
+          {tab === "saved" ? (
+            <SavedDatasetPanel
+              client={client}
+              datasetId={datasetId}
+              chain={chain}
+              derived={derived}
+              onSettingsSaved={() => setSavedChanges((count) => count + 1)}
+            />
+          ) : null}
           {tab === "runs" ? (
             <RunHistory
               client={client}

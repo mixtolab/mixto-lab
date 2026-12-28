@@ -59,7 +59,7 @@ async function publicarDataset(
   const borrador = await quien.put(`${API}/datasets/${id}/draft`, {
     data: {
       query: CONSULTA,
-      definition: { parameters: [], columns: COLUMNAS },
+      definition: { parameters: [], columns: COLUMNAS, references: [], summaryOf: null },
       expectedRevision: 1,
     },
   });
@@ -343,7 +343,7 @@ test("lo elegido sin guardar en «Acceso» sigue ahí al cambiar de pestaña o e
     pregunta = dialogo.message();
     void dialogo.dismiss();
   });
-  await page.getByRole("link", { name: "← Datasets" }).click();
+  await page.getByRole("link", { name: "Todos los datasets" }).click();
   expect(pregunta).toContain("Hay cambios sin guardar");
   await expect(page).toHaveURL(new RegExp(`/datasets/${dataset}$`));
   await acceso.click();
@@ -383,7 +383,7 @@ test("lo elegido sin guardar en «Acceso» sigue ahí al cambiar de pestaña o e
     preguntas += 1;
     void dialogo.accept();
   });
-  await page.getByRole("link", { name: "← Datasets" }).click();
+  await page.getByRole("link", { name: "Todos los datasets" }).click();
   await page.waitForURL(`**/w/${ESPACIO.direccion}/datasets`);
   expect(preguntas).toBe(0);
 });

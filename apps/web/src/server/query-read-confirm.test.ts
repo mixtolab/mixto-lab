@@ -320,7 +320,7 @@ describe("lo aceptado cubre hasta ese número, y no más", () => {
       connectionId: warned,
       name: "Lo que se vende",
       query: CUSTOMERS,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     const dataset = { workspaceId, datasetId: created.id };
     await saveVersion({ db }, owner, { ...dataset, publish: true });
@@ -337,7 +337,7 @@ describe("lo aceptado cubre hasta ese número, y no más", () => {
     await saveDraft({ db }, owner, {
       ...dataset,
       query: ORDERS,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
       expectedRevision: draft.revision,
     });
     await saveVersion({ db }, owner, { ...dataset, publish: true });
@@ -388,7 +388,7 @@ describe("con un filtro de filas de por medio", () => {
       connectionId: warned,
       name: "Clientes por región",
       query: CUSTOMERS,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, owner, { workspaceId, datasetId: created.id, publish: true });
     const regionId = (
@@ -468,7 +468,7 @@ describe("el precalentado, que no tiene quién confirme", () => {
       connectionId: warned,
       name: "Clientes precalentados",
       query: CUSTOMERS,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, owner, { workspaceId, datasetId: created.id, publish: true });
     const ran = await runQuery(deps, owner, workspaceId, {
@@ -515,7 +515,7 @@ describe("el precalentado, que no tiene quién confirme", () => {
       connectionId: warned,
       name: "Clientes que se precalientan",
       query: CUSTOMERS,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     const target = { workspaceId, datasetId: created.id };
     await saveVersion({ db }, owner, { ...target, publish: true });
@@ -588,7 +588,7 @@ describe("lo que sale de la caché no lee de la fuente", () => {
       connectionId: warned,
       name: "Clientes en caché",
       query: CUSTOMERS,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, owner, { workspaceId, datasetId: created.id, publish: true });
     const published = (confirmRead?: { bytesRead: number | null }): QueryRunRequest => ({

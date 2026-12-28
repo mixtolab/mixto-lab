@@ -14,6 +14,7 @@ import {
 } from "./cache-api";
 import {
   type ComparisonDto,
+  chainDto,
   comparisonDto,
   type DatasetSummaryDto,
   type DraftDto,
@@ -448,7 +449,7 @@ export function runErrorKey(
 
 export interface DatasetClient {
   create(input: {
-    connectionId: string;
+    connectionId: string | null;
     name: string;
     description: string | null;
     folder: string | null;
@@ -526,6 +527,8 @@ export interface DatasetClient {
   versions(datasetId: string): Promise<ApiResult<z.output<typeof versionsList>>>;
   /** Qué usa el dataset (páginas, agente). Sirve para decir qué afecta un cambio de esquema. */
   usages(datasetId: string): Promise<ApiResult<z.output<typeof usagesList>>>;
+  /** De qué datasets puede leer, cuáles resumir y qué se refresca con él (ADR 0275). */
+  chain(datasetId: string): Promise<ApiResult<z.output<typeof chainDto>>>;
 }
 
 const versionsList = z.array(versionSummaryDto);
@@ -679,6 +682,7 @@ export function createDatasetClient(slug: string, fetchImpl: Fetch = fetch): Dat
     versions: (id) =>
       callJson(fetchImpl, `${dataset(id)}/versions`, versionsList, { method: "GET" }),
     usages: (id) => callJson(fetchImpl, `${dataset(id)}/usages`, usagesList, { method: "GET" }),
+    chain: (id) => callJson(fetchImpl, `${dataset(id)}/chain`, chainDto, { method: "GET" }),
   };
 }
 

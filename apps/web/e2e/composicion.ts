@@ -59,6 +59,8 @@ async function prepararComposicion(page: Page): Promise<string> {
       definition: {
         parameters: [],
         columns: COLUMNAS.map(([nombre, tipo]) => plainColumn(nombre, tipo)),
+        references: [],
+        summaryOf: null,
       },
       expectedRevision: 1,
     },

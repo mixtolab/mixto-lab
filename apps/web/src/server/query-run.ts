@@ -56,6 +56,7 @@ import {
 import {
   type AccessDecision,
   type Actor,
+  AGENT_SUMMARY_INITIAL,
   type AgentAnswer,
   type AgentExtremes,
   type AgentOutputLevel,
@@ -67,37 +68,31 @@ import {
   can,
   checkQueryParameters,
   type DatasetColumn,
+  type DatasetReference,
   isAppError,
   isUuid,
   type Logger,
   type QueryParameter,
   queryParameterOf,
   type ResourceFor,
+  type SavedCopyInputs,
   type SecretBox,
   uuidv7,
 } from "@mixto/core";
 import {
   connection,
   type Database,
-  type DatabaseExecutor,
   dataset,
+  datasetCopy,
   findActor,
-  group,
-  groupMember,
   page,
   pageVersion,
   type QueryOrigin,
   type QueryRunOrigin,
   queryRun,
   recordAudit,
-  user,
-  workspace,
 } from "@mixto/db";
-import {
-  isStoreMissingTable,
-  type MaterializationStore,
-  type StorePlaceOwner,
-} from "@mixto/platform";
+import { isStoreMissingTable, type MaterializationStore, type SessionOwner } from "@mixto/platform";
 import {
   assertReadOnly,
   CLOSE_GRACE_MS,
@@ -112,7 +107,6 @@ import {
   parseTemplate,
   passReadConfirmation,
   prepareQuery,
-  type QueryContext,
   type QueryLimits,
   type QueryResult,
   type ReadConfirmation,
@@ -127,8 +121,9 @@ import {
   type TypedParameter,
   typedParameters,
   withinTime,
+  withoutSeparator,
 } from "@mixto/query";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { openConnectionSession, sealedSecretsStamp } from "./connection-vault";
 import {
   assertFullConnectionAccess,
@@ -136,10 +131,19 @@ import {
   datasetAccessDecision,
   hasFullConnectionAccess,
 } from "./data-access";
+import {
+  assertSeesSources,
+  type ChainSource,
+  chainAgentPolicy,
+  chainReading,
+  chainStamp,
+  chainStatement,
+} from "./dataset-chain";
 import { observeResultSchema } from "./dataset-schema";
 import { resolveDataset } from "./datasets";
 import { versionDeclaresModel } from "./page-models";
-import { connectionStamp, type QueryCacheDeps, storeStamp } from "./query-cache";
+import { type QueryCacheDeps, storeStamp } from "./query-cache";
+import { currentConnectionStamp, queryContextOf } from "./query-context";
 import { QueryRefreshSkipped } from "./query-refresh-skipped";
 import {
   peekCache,
@@ -156,6 +160,7 @@ import {
   copyContext,
   copyFingerprint,
   copyStatement,
+  copyTableOf,
   isLate,
   type SavedCopy,
   savedBlockedError,
@@ -202,7 +207,7 @@ export interface QueryRunDeps {
   agentOutput?: AgentOutputLevel;
 }
 
-export { QueryRefreshSkipped };
+export { currentConnectionStamp, QueryRefreshSkipped, queryContextOf };
 
 /**
  * Dónde corre una sentencia del modelo: en una conexión, o en el almacén sobre las copias guardadas
@@ -242,7 +247,8 @@ export type QueryRunTarget =
  * cola corra lo que se revisó y con la misma decisión de acceso que el camino directo.
  */
 export interface StoredTarget {
-  connectionId: string;
+  /** `null` en un dataset que lee de otros: se lee de las copias (ADR 0275). */
+  connectionId: string | null;
   text: string;
   parameters: readonly QueryParameter[];
   dataset: {
@@ -255,6 +261,8 @@ export interface StoredTarget {
     source: "draft" | "published";
     /** Solo con la versión publicada: lo que esa versión guardó, para avisar si la fuente cambió. */
     published: { versionId: string; columns: readonly DatasetColumn[] } | null;
+    /** Los datasets de los que lee. Sin ellos, lee de su conexión. */
+    references?: readonly DatasetReference[];
   } | null;
 }
 
@@ -632,34 +640,6 @@ function pushdownFingerprint(
     .digest("hex");
 }
 
-/** Lo que el servidor sabe de quien pide: no lo manda la petición. */
-export async function queryContextOf(
-  deps: Pick<QueryRunDeps, "now"> & { db: DatabaseExecutor },
-  actor: Actor,
-  workspaceId: string,
-): Promise<QueryContext> {
-  const [person] = await deps.db
-    .select({ email: user.email })
-    .from(user)
-    .where(eq(user.id, actor.userId));
-  const [space] = await deps.db
-    .select({ timezone: workspace.timezone, weekStart: workspace.weekStart })
-    .from(workspace)
-    .where(eq(workspace.id, workspaceId));
-  if (!person || !space) throw new AppError("not_found", "Workspace not found");
-  const groups = await deps.db
-    .select({ name: group.name })
-    .from(groupMember)
-    .innerJoin(group, eq(group.id, groupMember.groupId))
-    .where(and(eq(groupMember.workspaceId, workspaceId), eq(groupMember.userId, actor.userId)))
-    .orderBy(asc(group.name));
-  return {
-    user: { email: person.email, groups: groups.map((row) => row.name) },
-    workspace: { timezone: space.timezone, weekStart: space.weekStart },
-    now: deps.now?.() ?? new Date(),
-  };
-}
-
 /**
  * La huella de una decisión de acceso, sola: lo que se guarda con un resultado para entregarlo
  * después solo si la decisión de ese momento es la misma. Firmada con la llave del servidor: no
@@ -708,6 +688,7 @@ async function resolve(
           found.source === "published" && found.versionId !== null
             ? { versionId: found.versionId, columns: found.definition.columns }
             : null,
+        ...(found.connectionId === null ? { references: found.definition.references } : {}),
       },
     };
   }
@@ -804,8 +785,11 @@ type QuerySource =
       kind: "store";
       store: MaterializationStore;
       dialect: SqlDialect;
-      /** De quién es el lugar del almacén que se lee: la conexión, o los datasets del espacio. */
-      owner: StorePlaceOwner;
+      /**
+       * Con qué se lee el almacén: el lugar de la conexión, el de los datasets del espacio, o las
+       * copias que lee un dataset encadenado.
+       */
+      owner: SessionOwner;
     };
 
 /**
@@ -814,7 +798,40 @@ type QuerySource =
  * copiaron sus filas al almacén de materialización, y la consulta corre ahí, con el mismo motor,
  * los mismos límites y la misma decisión de acceso.
  */
-async function sourceOf(deps: QueryRunDeps, workspaceId: string, connectionId: string) {
+/**
+ * Lo que se sabe de la fuente de un dataset que lee de otros antes de saber qué copias: es el
+ * almacén, sin límites de conexión. Con qué se abre lo dice `chainReading`.
+ */
+function chainSourceOf(deps: QueryRunDeps, workspaceId: string) {
+  const { store } = deps;
+  if (store === undefined) {
+    throw new AppError("validation_failed", "This installation has no store", {
+      details: { reason: "not_a_query_source" },
+    });
+  }
+  const querySource: QuerySource = {
+    kind: "store",
+    store,
+    dialect: store.dialect,
+    owner: savedPlaceOf(workspaceId),
+  };
+  const row = {
+    queryMaxRows: null,
+    queryTimeoutSeconds: null,
+    queryMaxResultMb: null,
+    queryMaxReadGb: null,
+    queryMaxConcurrent: null,
+    queryConfirmReadMb: null,
+    // Cerrado mientras no se diga otra cosa: lo que vale sale de las conexiones de origen.
+    agentOutput: "structure" as const,
+    agentMinRows: AGENT_SUMMARY_INITIAL.minRows,
+    agentExtremes: AGENT_SUMMARY_INITIAL.extremes,
+  };
+  return { querySource, dialect: store.dialect, row };
+}
+
+async function sourceOf(deps: QueryRunDeps, workspaceId: string, connectionId: string | null) {
+  if (connectionId === null) return chainSourceOf(deps, workspaceId);
   if (!isUuid(connectionId)) throw new AppError("not_found", "Connection not found");
   const [row] = await deps.db
     .select({
@@ -873,14 +890,20 @@ async function sourceOf(deps: QueryRunDeps, workspaceId: string, connectionId: s
 async function openSource(
   deps: QueryRunDeps,
   source: QuerySource,
-  target: { workspaceId: string; connectionId: string },
+  target: { workspaceId: string; connectionId: string | null },
   time: { timeoutMs: number; signal: AbortSignal | undefined; elapsedMs?: number },
 ): Promise<{ session: ConnectorSession; capabilities: readonly Capability[] }> {
   if (source.kind === "connector") {
+    const { connectionId } = target;
+    if (connectionId === null) throw new AppError("internal", "A connector needs a connection");
     const opened = await withinTime(
       time.timeoutMs,
       time.signal,
-      (signal) => openConnectionSession({ ...deps, log: deps.logger }, { ...target, signal }),
+      (signal) =>
+        openConnectionSession(
+          { ...deps, log: deps.logger },
+          { workspaceId: target.workspaceId, connectionId, signal },
+        ),
       (late) => {
         void closeWithin(late.session, CLOSE_GRACE_MS);
       },
@@ -892,13 +915,13 @@ async function openSource(
 }
 
 /**
- * El almacén abre una sesión que solo lee las tablas de ese lugar, con su propia credencial de base
- * (ADR 0033 y 0064): ni con una consulta armada a propósito llega a otra cosa, tampoco a las
+ * El almacén abre una sesión que solo lee las tablas de ese lugar (o las copias que se le nombran,
+ * ADR 0275), con su propia credencial de base (ADR 0033 y 0064): ni con una consulta armada a propósito llega a otra cosa, tampoco a las
  * tablas de otra conexión de archivos del espacio.
  */
 async function openStore(
   store: MaterializationStore,
-  owner: StorePlaceOwner,
+  owner: SessionOwner,
   time: { timeoutMs: number; signal: AbortSignal | undefined; elapsedMs?: number },
 ): Promise<{ session: ConnectorSession; capabilities: readonly Capability[] }> {
   const session = await withinTime(
@@ -1176,8 +1199,8 @@ function answerError(
 /** Lo que se sabe de una ejecución aunque falle a mitad de los pasos 1 a 4, para el historial. */
 interface Progress {
   resolved?: Resolved;
-  /** La conexión, una vez que se sabe que es del espacio. */
-  connectionId?: string;
+  /** La conexión, una vez que se sabe que es del espacio. `null`: lee de copias. */
+  connectionId?: string | null;
   /** La decisión de acceso, una vez tomada. `null`: la consulta corre sin política. */
   access?: AccessDecision | null;
   /**
@@ -1217,6 +1240,10 @@ export interface Prepared {
   hash: string;
   /** La copia guardada que se lee en vez de la fuente. `null`: se consulta en vivo. */
   copy: SavedCopy | null;
+  /** Las copias que lee un dataset encadenado que se corre ahora; vacío en los demás. */
+  sources: readonly ChainSource[];
+  /** La huella de esas copias tal como se eligieron (`ChainReading.stamp`); `null` en los demás. */
+  sourcesStamp: string | null;
 }
 
 /**
@@ -1232,7 +1259,7 @@ async function decideRunAccess(
   current: Actor,
   workspaceId: string,
   resolved: Resolved,
-  statement: { governed: boolean } | null,
+  statement: { governed: boolean; connectionId: string } | null,
   reader: DataReader,
 ): Promise<{ access: AccessDecision | null; governed: boolean; stamp: AccessStamp }> {
   if (statement !== null) {
@@ -1240,10 +1267,17 @@ async function decideRunAccess(
     return {
       access: null,
       governed: statement.governed,
-      stamp: { kind: "connection", connectionId: resolved.connectionId },
+      stamp: { kind: "connection", connectionId: statement.connectionId },
     };
   }
   const target = resolved.dataset;
+  // Un dataset que lee de otros exige ver enteros todos sus orígenes, al leer y no solo al
+  // refrescar (ADR 0275). Sobre su resultado se aplica además su propia política, si es lo
+  // publicado; su borrador no es SQL libre sobre una conexión: solo llega a lo que se ve entero.
+  const chain =
+    resolved.connectionId === null
+      ? await assertSeesSources(deps.db, current, workspaceId, target?.references ?? [], reader)
+      : null;
   if (target !== null && target.source === "published") {
     const access = await datasetAccessDecision(
       deps.db,
@@ -1261,7 +1295,7 @@ async function decideRunAccess(
     if (!still) throw new AppError("not_found", "Dataset not found");
     return {
       access,
-      governed: access !== null,
+      governed: access !== null || chain?.governed === true,
       stamp: {
         kind: "dataset",
         datasetId: target.id,
@@ -1269,16 +1303,25 @@ async function decideRunAccess(
       },
     };
   }
+  const { connectionId } = resolved;
+  if (connectionId === null) {
+    if (target === null) throw new AppError("internal", "A query needs a connection");
+    return {
+      access: null,
+      governed: chain?.governed === true,
+      stamp: { kind: "dataset", datasetId: target.id, key: null },
+    };
+  }
   const found = await assertFullConnectionAccess(
     deps.db,
     current,
-    { workspaceId, connectionId: resolved.connectionId },
+    { workspaceId, connectionId },
     reader,
   );
   return {
     access: null,
     governed: found.governed,
-    stamp: { kind: "connection", connectionId: resolved.connectionId },
+    stamp: { kind: "connection", connectionId },
   };
 }
 
@@ -1352,21 +1395,43 @@ async function prepareRun(
 ): Promise<Prepared> {
   const resolved = await resolve(deps, current, workspaceId, request.target);
   progress.resolved = resolved;
-  const { querySource, dialect, row } = await sourceOf(deps, workspaceId, resolved.connectionId);
+  const source = await sourceOf(deps, workspaceId, resolved.connectionId);
+  const { querySource, dialect } = source;
+  // Un dataset que lee de otros da a un agente lo que den todas las conexiones de las que viene.
+  const chained =
+    resolved.connectionId === null && request.origin === "agent"
+      ? await chainAgentPolicy(
+          deps.db,
+          workspaceId,
+          resolved.dataset?.references ?? [],
+          deps.agentOutput ?? "structure",
+        )
+      : null;
+  const row =
+    chained === null
+      ? source.row
+      : {
+          ...source.row,
+          agentOutput: chained.level,
+          agentMinRows: chained.minRows,
+          agentExtremes: chained.extremes,
+        };
   progress.connectionId = resolved.connectionId;
   const { access, governed, stamp } = await decideRunAccess(
     deps,
     current,
     workspaceId,
     resolved,
-    request.target.kind === "model" ? request.target : null,
+    request.target.kind === "model" && resolved.connectionId !== null
+      ? { governed: request.target.governed, connectionId: resolved.connectionId }
+      : null,
     readerOf(request.origin),
   );
   progress.access = access;
   progress.governed = governed;
   const literal = querySource.kind === "connector" ? querySource.connector.literal : undefined;
   const { target } = request;
-  const prepared =
+  let prepared =
     target.kind === "model"
       ? statementAsPrepared(target.statement, dialect)
       : prepareQuery({
@@ -1391,7 +1456,7 @@ async function prepareRun(
   const chosen =
     saved.mode === "live"
       ? null
-      : await savedCopyOf(deps, workspaceId, resolved, prepared, saved.avoid);
+      : await savedCopyOf(deps, current, workspaceId, resolved, prepared, saved.avoid);
   if (chosen !== null) {
     const { store, copy } = chosen;
     const reading = statementAsPrepared(
@@ -1413,6 +1478,35 @@ async function prepareRun(
       stamp,
       hash: queryFingerprint(deps.fingerprintKey, reading, access),
       copy,
+      sources: [],
+      sourcesStamp: null,
+    };
+  }
+  let sources: readonly ChainSource[] = [];
+  let sourcesStamp: string | null = null;
+  let from: QuerySource = querySource;
+  if (resolved.connectionId === null && querySource.kind === "store") {
+    // Se lee de las copias de sus orígenes, con una credencial que solo llega a lo que se deja ver
+    // de ellas (ADR 0275). La consulta va envuelta: cada origen es una tabla con su nombre.
+    const datasetId = resolved.dataset?.id;
+    if (datasetId === undefined) throw new AppError("internal", "A query needs a connection");
+    const reading = await chainReading(
+      deps,
+      deps.db,
+      current,
+      { workspaceId, datasetId },
+      resolved.dataset?.references ?? [],
+      saved.avoid,
+      readerOf(request.origin),
+    );
+    sources = reading.sources;
+    sourcesStamp = reading.stamp;
+    from = { ...querySource, owner: reading.owner };
+    prepared = {
+      ...prepared,
+      sql: chainStatement(withoutSeparator(prepared.sql, dialect), sources, (name) =>
+        quoteIdentifier(dialect, name),
+      ),
     };
   }
   progress.typed = typedParameters(prepared, resolved.parameters, dialect);
@@ -1421,7 +1515,66 @@ async function prepareRun(
     prepared,
     target.kind === "model" ? target.access : access,
   );
-  return { resolved, row, querySource, prepared, access, governed, stamp, hash, copy: null };
+  return {
+    resolved,
+    row,
+    querySource: from,
+    prepared,
+    access,
+    governed,
+    stamp,
+    hash,
+    copy: null,
+    sources,
+    sourcesStamp,
+  };
+}
+
+/**
+ * De cuándo son los datos, si salen de copias: la copia del dataset o, en uno encadenado que corre
+ * ahora, las de sus orígenes (la más vieja, y atrasado si alguna lo está).
+ */
+function savedNote(
+  copy: SavedCopy | null,
+  sources: readonly ChainSource[],
+  now: Date,
+): { readAt: Date; expectedSeconds: number | null; late: boolean } | null {
+  if (copy !== null) {
+    return { readAt: copy.readAt, expectedSeconds: copy.expectedSeconds, late: isLate(copy, now) };
+  }
+  const [first, ...rest] = sources.map((source) => source.copy);
+  if (first === undefined) return null;
+  const oldest = rest.reduce((found, next) => (next.readAt < found.readAt ? next : found), first);
+  return {
+    readAt: oldest.readAt,
+    expectedSeconds: oldest.expectedSeconds,
+    late: [first, ...rest].some((each) => isLate(each, now)),
+  };
+}
+
+/**
+ * Las copias de origen que ya no están, si eso explica la falla: un refresco puso otra entre que se
+ * eligieron y se leyeron.
+ */
+async function goneCopies(
+  db: Database,
+  sources: readonly ChainSource[],
+  error: unknown,
+): Promise<string[]> {
+  if (sources.length === 0) return [];
+  const table =
+    isAppError(error) && error.details.reason === "saved_copy_gone" ? error.details.table : null;
+  if (table !== null) {
+    return sources.flatMap(({ copy }) => (copyTableOf(copy.id) === table ? [copy.id] : []));
+  }
+  if (!isStoreMissingTable(error)) return [];
+  const ids = sources.map((source) => source.copy.id);
+  const current = await db
+    .select({ id: datasetCopy.id })
+    .from(datasetCopy)
+    .where(and(inArray(datasetCopy.id, ids), isNull(datasetCopy.retiredAt)));
+  const still = new Set(current.map((row) => row.id));
+  return ids.filter((id) => !still.has(id));
 }
 
 /**
@@ -1431,6 +1584,7 @@ async function prepareRun(
  */
 async function savedCopyOf(
   deps: QueryRunDeps,
+  actor: Actor,
   workspaceId: string,
   resolved: Resolved,
   prepared: PreparedQuery,
@@ -1446,8 +1600,19 @@ async function savedCopyOf(
       connectionId: resolved.connectionId,
       versionId: target.published.versionId,
       context: prepared.context,
-      connectionStamp: () =>
-        currentConnectionStamp(deps.db, { workspaceId, connectionId: resolved.connectionId }),
+      connectionStamp: () => {
+        const { connectionId } = resolved;
+        return connectionId === null
+          ? chainStamp(
+              deps,
+              deps.db,
+              actor,
+              workspaceId,
+              target.references ?? [],
+              new Set([target.id]),
+            )
+          : currentConnectionStamp(deps.db, { workspaceId, connectionId });
+      },
     },
     avoid,
   );
@@ -1583,7 +1748,7 @@ export async function checkRunRequest(
   actor: Actor,
   workspaceId: string,
   request: Pick<QueryRunRequest, "target" | "params" | "origin" | "page">,
-): Promise<{ stored: StoredTarget }> {
+): Promise<{ stored: StoredTarget & { connectionId: string } }> {
   if (request.target.kind === "model") {
     // Lo del modelo se responde al momento: su sentencia ya lleva el acceso de quien pide y no
     // se guarda para correr después.
@@ -1594,7 +1759,13 @@ export async function checkRunRequest(
   const progress: Progress = {};
   try {
     const { resolved } = await prepareRun(deps, current, workspaceId, request, progress);
-    return { stored: resolved };
+    if (resolved.connectionId === null) {
+      // Lee de copias con la credencial de este momento: no se guarda para correr después.
+      throw new AppError("validation_failed", "This dataset cannot run as a long query", {
+        details: { reason: "chain_long_query" },
+      });
+    }
+    return { stored: { ...resolved, connectionId: resolved.connectionId } };
   } catch (error) {
     if (isAppError(error) && error.details.reason === "data_access_restricted") {
       await record(
@@ -1813,10 +1984,12 @@ async function runOnce(
   const signal = request.signal;
   const background = request.background === true;
   let copy: SavedCopy | null = null;
+  let sources: readonly ChainSource[] = [];
   try {
     const ready = await prepareRun(deps, current, workspaceId, request, progress, saved);
     const { resolved, row, querySource, prepared, access, stamp, hash } = ready;
     copy = ready.copy;
+    sources = ready.sources;
     // Una copia guardada no lanza trabajos en la fuente: se lee como cualquier tabla del almacén.
     const driver = copy === null ? request.driver : undefined;
     outcome.hash = hash;
@@ -1924,7 +2097,9 @@ async function runOnce(
       // Una copia guardada no toca la fuente: no ocupa un lugar de su conexión, y se puede leer
       // aunque la fuente esté llena o caída. Cuántas se leen a la vez lo cuida el almacén, por
       // espacio (ADR 0105).
-      if (copy !== null) return readSource(since);
+      // Un dataset encadenado tampoco: lee de las copias.
+      if (copy !== null || resolved.connectionId === null) return readSource(since);
+      const { connectionId } = resolved;
       // Un lugar en la conexión: las que no caben esperan su turno en una cola corta, y si la cola
       // está llena o el turno no llega a tiempo, la respuesta es "demasiadas peticiones". Va
       // después de la caché y solo lo toma quien calcula: lo que sale de ella no ocupa lugar, y
@@ -1934,7 +2109,7 @@ async function runOnce(
         request.slot ??
         (await acquireSlot(
           deps.db,
-          resolved.connectionId,
+          connectionId,
           slotPolicyFor(deps.concurrency, row.queryMaxConcurrent),
           {
             userId: current.userId,
@@ -1954,10 +2129,7 @@ async function runOnce(
       } finally {
         // El lugar que tomó el motor lo suelta el motor; el que trajo quien llama, quien llama.
         if (request.slot === undefined) {
-          await releaseOwnSlot(deps.logger, ownSlot, {
-            workspaceId,
-            connectionId: resolved.connectionId,
-          });
+          await releaseOwnSlot(deps.logger, ownSlot, { workspaceId, connectionId });
         }
       }
     };
@@ -1966,18 +2138,24 @@ async function runOnce(
     // guarde. La decisión de acceso ya está tomada (`prepareRun`) y entra en la llave por la
     // huella. Va igual para lo que corre directo y para lo que corre por la cola, que decide de
     // nuevo al correr.
+    const cacheConnection = resolved.connectionId;
+    // Un dataset encadenado no guarda en la caché: lo que lee cambia con cada copia de sus orígenes.
     const publishedVersion =
+      cacheConnection !== null &&
       resolved.dataset !== null &&
       resolved.dataset.source === "published" &&
       resolved.dataset.version !== null &&
       request.cache !== "off"
-        ? { datasetId: resolved.dataset.id, version: resolved.dataset.version }
+        ? {
+            datasetId: resolved.dataset.id,
+            version: resolved.dataset.version,
+            connectionId: cacheConnection,
+          }
         : null;
     const plan =
       publishedVersion === null
         ? null
         : await planCache(deps, workspaceId, {
-            connectionId: resolved.connectionId,
             ...publishedVersion,
             // Otra consulta sobre los mismos valores es otra llave.
             fingerprint:
@@ -2000,7 +2178,10 @@ async function runOnce(
                 deps.refresh?.asyncSourcesStore !== true
               ),
             secretsStamp: () =>
-              sealedSecretsStamp(deps.db, { workspaceId, connectionId: sourceId }),
+              sealedSecretsStamp(deps.db, {
+                workspaceId,
+                connectionId: publishedVersion.connectionId,
+              }),
             // Las tablas de una conexión de archivos son solo suyas (ADR 0064): recargar una
             // cambia lo que ven las consultas de esa conexión, no las de otra.
             // Una copia guardada no cambia nunca: su número basta.
@@ -2008,7 +2189,11 @@ async function runOnce(
               copy !== null
                 ? copyStampOf(copy)
                 : querySource.kind === "store"
-                  ? () => storeStamp(deps.db, { workspaceId, connectionId: sourceId })
+                  ? () =>
+                      storeStamp(deps.db, {
+                        workspaceId,
+                        connectionId: publishedVersion.connectionId,
+                      })
                   : null,
           });
     if (plan === null) {
@@ -2080,6 +2265,8 @@ async function runOnce(
       throw error;
     }
     if (copy !== null && isStoreMissingTable(error)) throw new SavedCopyGone([copy.id]);
+    const goneSources = await goneCopies(deps.db, sources, error);
+    if (goneSources.length > 0) throw new SavedCopyGone(goneSources);
     // Falta confirmar la lectura (ADR 0090): la fuente solo estimó. No es una ejecución ni una
     // falla: no deja fila en el historial, y quien pide decide con lo que dice el rechazo.
     if (isReadConfirmationRequired(error)) {
@@ -2178,45 +2365,21 @@ async function runOnce(
     durationMs,
     stale: outcome.stale !== undefined,
     refresh: outcome.stale?.refresh ?? null,
-    saved:
-      copy === null
-        ? null
-        : {
-            readAt: copy.readAt,
-            expectedSeconds: copy.expectedSeconds,
-            late: isLate(copy, deps.now?.() ?? new Date()),
-          },
+    saved: savedNote(copy, sources, deps.now?.() ?? new Date()),
   };
-}
-
-/** El estado de hoy de una conexión, para la huella. `null` si ya no está. */
-export async function currentConnectionStamp(
-  db: DatabaseExecutor,
-  target: { workspaceId: string; connectionId: string },
-): Promise<string | null> {
-  const [row] = await db
-    .select({
-      connectorId: connection.connectorId,
-      settingsVersion: connection.settingsVersion,
-      config: connection.config,
-    })
-    .from(connection)
-    .where(
-      and(eq(connection.id, target.connectionId), eq(connection.workspaceId, target.workspaceId)),
-    );
-  if (!row) return null;
-  return connectionStamp({ ...row, secrets: await sealedSecretsStamp(db, target) });
 }
 
 /** Lo que se va a copiar, para quien lo guarda. */
 export interface CopySource {
-  /** La conexión que se leyó. */
-  readonly connectionId: string;
+  /** La conexión que se leyó; `null` en un dataset que lee de otros. */
+  readonly connectionId: string | null;
+  /** De qué copias salió, en uno que lee de otros; `null` en los demás. */
+  readonly inputs: SavedCopyInputs | null;
   /** El número de la versión publicada que corre. */
   readonly version: number;
   /** De qué sale la copia (`copyFingerprint`): vale mientras eso siga igual. */
   readonly fingerprint: string;
-  /** Cuándo se empezó a leer la fuente. */
+  /** Cuándo se empezó a leer la fuente; en uno que lee de otros, la más vieja de sus copias. */
   readonly readAt: Date;
 }
 
@@ -2252,6 +2415,27 @@ export async function copyDataset<T>(
   request: DatasetCopyRequest,
   consume: (stream: ResultStream, source: CopySource) => Promise<T>,
 ): Promise<{ runId: string; value: T }> {
+  // Un origen refrescado justo entre que se eligió su copia y se leyó: se vuelve a empezar.
+  const gone = new Set<string>();
+  for (;;) {
+    try {
+      return await copyOnce(deps, actor, workspaceId, request, consume, gone);
+    } catch (error) {
+      if (!(error instanceof SavedCopyGone)) throw error;
+      for (const copyId of error.copyIds) gone.add(copyId);
+      deps.logger.info("query.run.saved_copy_gone", { workspaceId, copyIds: error.copyIds });
+    }
+  }
+}
+
+async function copyOnce<T>(
+  deps: QueryRunDeps,
+  actor: Actor,
+  workspaceId: string,
+  request: DatasetCopyRequest,
+  consume: (stream: ResultStream, source: CopySource) => Promise<T>,
+  gone: ReadonlySet<string>,
+): Promise<{ runId: string; value: T }> {
   const started = performance.now();
   const target = {
     kind: "dataset",
@@ -2264,18 +2448,29 @@ export async function copyDataset<T>(
   const outcome: Outcome = { hash: null };
   let columns: QueryResult["columns"] = [];
   let value: { readonly saved: T } | undefined;
+  let sources: readonly ChainSource[] = [];
   try {
-    const { resolved, row, querySource, prepared, hash } = await prepareRun(
+    const ready = await prepareRun(
       deps,
       current,
       workspaceId,
       { target, params: {}, origin: "refresh" },
       progress,
-      { mode: "live", avoid: new Set() },
+      {
+        mode: "live",
+        avoid: gone,
+      },
     );
+    const { resolved, row, querySource, prepared, hash } = ready;
+    sources = ready.sources;
     outcome.hash = hash;
-    const connectionTarget = { workspaceId, connectionId: resolved.connectionId };
-    await assertFullConnectionAccess(deps.db, current, connectionTarget);
+    const { connectionId } = resolved;
+    const connectionTarget = { workspaceId, connectionId };
+    // Copiarlo es llevarse todo lo que entrega la consulta: la conexión entera o, si lee de otros,
+    // sus orígenes enteros (ya lo exigió `prepareRun`).
+    if (connectionId !== null) {
+      await assertFullConnectionAccess(deps.db, current, { workspaceId, connectionId });
+    }
     const published = resolved.dataset?.published;
     const version = resolved.dataset?.version;
     if (!published || version === null || version === undefined) {
@@ -2294,30 +2489,43 @@ export async function copyDataset<T>(
     };
     const thresholdBytes = confirmReadBytesOf(row);
     // La huella se arma antes de abrir la fuente: si la conexión cambia entre medio, la copia queda
-    // con el estado de antes y no vale, en vez de pasar por una del estado nuevo.
-    const stamp = await currentConnectionStamp(deps.db, connectionTarget);
-    if (stamp === null) throw new AppError("not_found", "Connection not found");
+    // con el estado de antes y no vale, en vez de pasar por una del estado nuevo. En un dataset que
+    // lee de otros, las copias ya se eligieron: su huella es la de lo elegido. Averiguarla aquí
+    // anotaría un cambio que esas copias no traen.
+    const stamp =
+      connectionId === null
+        ? ready.sourcesStamp
+        : await currentConnectionStamp(deps.db, { workspaceId, connectionId });
+    if (stamp === null) {
+      throw new AppError("not_found", "A source of this dataset is not available");
+    }
     const fingerprint = copyFingerprint({
-      connectionId: resolved.connectionId,
+      connectionId,
       connectionStamp: stamp,
       versionId: published.versionId,
       context: copyContext(prepared.context),
     });
-    const slot = await acquireSlot(
-      deps.db,
-      resolved.connectionId,
-      slotPolicyFor(deps.concurrency, row.queryMaxConcurrent),
-      {
-        userId: current.userId,
-        holdMs: limits.timeoutMs + SLOT_MARGIN_MS,
-        wait: true,
-        background: true,
-        signal: request.signal,
-        logger: deps.logger,
-        afterRelease: deps.afterSlotRelease,
-      },
-    );
-    if (slot === null) throw new AppError("internal", "The slot was not taken");
+    // Las copias de los orígenes no ocupan un lugar en ninguna conexión.
+    const slot =
+      connectionId === null
+        ? null
+        : await acquireSlot(
+            deps.db,
+            connectionId,
+            slotPolicyFor(deps.concurrency, row.queryMaxConcurrent),
+            {
+              userId: current.userId,
+              holdMs: limits.timeoutMs + SLOT_MARGIN_MS,
+              wait: true,
+              background: true,
+              signal: request.signal,
+              logger: deps.logger,
+              afterRelease: deps.afterSlotRelease,
+            },
+          );
+    if (connectionId !== null && slot === null) {
+      throw new AppError("internal", "The slot was not taken");
+    }
     const begun = performance.now();
     try {
       const { session, capabilities } = await openSource(deps, querySource, connectionTarget, {
@@ -2325,7 +2533,18 @@ export async function copyDataset<T>(
         signal: request.signal,
       });
       try {
-        const readAt = deps.now?.() ?? new Date();
+        const now = deps.now?.() ?? new Date();
+        const readAt = new Date(
+          Math.min(now.getTime(), ...sources.map((source) => source.copy.readAt.getTime())),
+        );
+        const inputs: SavedCopyInputs | null =
+          connectionId !== null
+            ? null
+            : {
+                sources: [
+                  ...new Map(sources.map((source) => [source.datasetId, source.copy.id])),
+                ].map(([datasetId, copyId]) => ({ datasetId, copyId })),
+              };
         const read = await streamQuery(
           {
             session,
@@ -2347,8 +2566,7 @@ export async function copyDataset<T>(
           },
           (stream) => {
             columns = stream.columns;
-            const { connectionId } = resolved;
-            return consume(stream, { connectionId, version, fingerprint, readAt });
+            return consume(stream, { connectionId, inputs, version, fingerprint, readAt });
           },
         );
         outcome.copied = read.stats;
@@ -2357,11 +2575,15 @@ export async function copyDataset<T>(
         await closeWithin(session, CLOSE_GRACE_MS);
       }
     } finally {
-      await releaseOwnSlot(deps.logger, slot, connectionTarget);
+      if (slot !== null && connectionId !== null) {
+        await releaseOwnSlot(deps.logger, slot, { workspaceId, connectionId });
+      }
     }
   } catch (error) {
     // Falta confirmar la lectura: la fuente solo estimó. No es una falla ni una ejecución.
     if (isReadConfirmationRequired(error)) throw error;
+    const goneSources = await goneCopies(deps.db, sources, error);
+    if (goneSources.length > 0) throw new SavedCopyGone(goneSources);
     outcome.error = error;
   }
   const governed = progress.governed ?? false;
@@ -2507,11 +2729,12 @@ export async function estimateQuery(
       connectionId: resolved.connectionId,
       datasetId: resolved.dataset?.id ?? null,
     };
-    if (!declared.includes("estimate")) {
+    const sourceId = resolved.connectionId;
+    // Sobre las copias de un dataset encadenado no hay nada que estimar.
+    if (!declared.includes("estimate") || sourceId === null) {
       deps.logger.info("query.estimate", { ...line, kind: "unsupported" });
       return { kind: "unsupported" };
     }
-    const sourceId = resolved.connectionId;
     const started = performance.now();
     const slot = await acquireSlot(
       deps.db,
@@ -2643,10 +2866,11 @@ export async function sameAccessToday(
   // Se mira después de decidir, como al correr: si el dataset sigue, la decisión se tomó con su
   // política.
   const [still] = await deps.db
-    .select({ id: dataset.id })
+    .select({ id: dataset.id, connectionId: dataset.connectionId })
     .from(dataset)
     .where(and(eq(dataset.id, stamp.datasetId), eq(dataset.workspaceId, workspaceId)));
-  if (!still) return false;
+  // Lo de un dataset que lee de otros no se guarda para entregarlo después.
+  if (!still || still.connectionId === null) return false;
   return decisionKey(deps.fingerprintKey, today) === stamp.key;
 }
 

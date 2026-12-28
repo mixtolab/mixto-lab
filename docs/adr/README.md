@@ -263,3 +263,6 @@ cerrado después: manda el código.
 | 0272 | Los modelos de datos leen las copias guardadas            | F5a · 7             |
 | 0273 | Las clases de columna se marcan en la ficha del dataset   | F4 · 38             |
 | 0274 | Una fórmula escrita en un widget                          | F3 · 23             |
+| 0275 | Datasets que leen de otros datasets guardados             | F4 · 4              |
+| 0276 | Un tema guardado recuerda su tema de fábrica              | -                   |
+| 0277 | Ningún commit sale con un correo que no va                | Publicar            |

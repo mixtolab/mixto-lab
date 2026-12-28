@@ -82,6 +82,8 @@ export async function prepararDataset(page: Page): Promise<string> {
       definition: {
         parameters: [],
         columns: [plainColumn("tienda", "text"), plainColumn("venta", "integer")],
+        references: [],
+        summaryOf: null,
       },
       expectedRevision: 1,
     },

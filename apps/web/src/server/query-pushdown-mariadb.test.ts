@@ -132,7 +132,7 @@ serviceSuite("mariadb", ["TEST_MARIADB_URL"], "tablas grandes sobre mariadb", ()
       connectionId: connection.id,
       name: "V",
       query: "select * from v order by id",
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
     datasetId = created.id;

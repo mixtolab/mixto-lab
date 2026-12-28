@@ -202,15 +202,17 @@ describe("valores con que se corre", () => {
 
 describe("problemas de la definición", () => {
   const text = (name: string): DatasetParameter => newParameter("text", name);
+  /** Un dataset de una conexión: no lee de otros ni resume. */
+  const alone = { references: [], summaryOf: null };
 
   it("sin problemas no dice nada", () => {
-    expect(definitionProblems({ parameters: [text("tienda")], columns: [] })).toEqual([]);
+    expect(definitionProblems({ parameters: [text("tienda")], columns: [], ...alone })).toEqual([]);
   });
 
   it("lo que revisa el servicio sale con su lugar y su clave", () => {
-    expect(definitionProblems({ parameters: [text("a"), text("a")], columns: [] })).toEqual([
-      { path: "parameters[1].name", problem: "duplicate_name" },
-    ]);
+    expect(
+      definitionProblems({ parameters: [text("a"), text("a")], columns: [], ...alone }),
+    ).toEqual([{ path: "parameters[1].name", problem: "duplicate_name" }]);
   });
 
   it("lo que rechaza el esquema también dice en qué parámetro", () => {
@@ -226,6 +228,7 @@ describe("problemas de la definición", () => {
     const problems = definitionProblems({
       parameters: [text("Tienda"), fixedWithoutDate, noOptions],
       columns: [],
+      ...alone,
     });
     expect(problems).toEqual([
       { path: "parameters[0].name", problem: "invalid_name" },

@@ -92,7 +92,7 @@ beforeEach(async () => {
       connectionId,
       name: "Ventas",
       query: 'select * from "tienda"."clientes"',
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     })
   ).id;
 });

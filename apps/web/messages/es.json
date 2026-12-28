@@ -113,7 +113,8 @@
     },
     "recent": {
       "title": "Datasets recientes",
-      "empty": "Todavía no hay datasets."
+      "empty": "Todavía no hay datasets.",
+      "savedSources": "Datos guardados de otros datasets"
     }
   },
   "states": {
@@ -183,7 +184,8 @@
       "wrongPassword": "La contraseña actual no es correcta.",
       "passwordChangedMeanwhile": "Tu contraseña acaba de cambiar en otro lugar. Escribe la actual de nuevo.",
       "noLocalPassword": "Tu cuenta no tiene contraseña aquí: entras con el proveedor de identidad.",
-      "ownSessions": "Tus propias sesiones se cierran desde tu cuenta."
+      "ownSessions": "Tus propias sesiones se cierran desde tu cuenta.",
+      "theme_changed": "El tema cambió mientras lo mirabas. Recarga la página y revísalo de nuevo."
     }
   },
   "connections": {
@@ -259,6 +261,7 @@
       "failed": "No pudimos guardar el cambio. Inténtalo de nuevo."
     },
     "form": {
+      "title": "Datos de la conexión",
       "name": "Nombre de la conexión",
       "nameHint": "Con él la reconoces en el espacio.",
       "advanced": "Opciones avanzadas",
@@ -332,6 +335,8 @@
       "upgrade_failed": "No se pudieron convertir los datos guardados a la versión de hoy."
     },
     "delete": {
+      "title": "Eliminar",
+      "intro": "Se borra la conexión con sus secretos. Si un dataset la usa, no se puede.",
       "button": "Eliminar conexión",
       "confirm": "¿Eliminar «{name}»? Se borran también sus secretos guardados y no se puede deshacer.",
       "yes": "Sí, eliminar",
@@ -596,6 +601,40 @@
           "radiusLarge": "Radio grande",
           "radiusPill": "Píldora"
         }
+      },
+      "factoryOffer": {
+        "title": "Hay un tema de fábrica nuevo",
+        "body": "Este espacio cambió su tema y sigue sobre el de fábrica anterior: así se queda hasta que alguien acepte el nuevo. Al aceptar, tus cambios se conservan y lo demás toma los valores nuevos.",
+        "accept": "Pasar al tema de fábrica nuevo",
+        "accepted": "El espacio ya usa el tema de fábrica nuevo, con tus cambios.",
+        "change": "{now} → {next}",
+        "color": "{mode}: {name}",
+        "pixels": "{value} px",
+        "comfortable": "Cómoda",
+        "compact": "Compacta",
+        "changes": "{count, plural, one {Ver el valor que cambia} other {Ver los # valores que cambian}}",
+        "tones": {
+          "success": "Bien",
+          "warning": "Atención"
+        },
+        "contrast": {
+          "passes": "Con el tema nuevo se leen bien las {total} combinaciones de texto y fondo.",
+          "fails": "Con el tema nuevo, {count, plural, one {# de las {total} combinaciones de texto y fondo no se lee bien} other {# de las {total} combinaciones de texto y fondo no se leen bien}}.",
+          "now": "{count, plural, =0 {Hoy se leen bien todas.} one {Hoy hay # que no se lee bien.} other {Hoy hay # que no se leen bien.}}",
+          "minimum": "El contraste mínimo para leer un texto es {min}. Se muestra el de hoy y el que tendría.",
+          "pair": "{mode}: {text} / {background}",
+          "unknown": "sin medir"
+        },
+        "settings": {
+          "radius": "Radio de las esquinas",
+          "spacingUnit": "Unidad de espacio",
+          "density": "Densidad",
+          "fontSans": "Tipografía",
+          "fontHeading": "Tipografía de los títulos",
+          "fontMono": "Tipografía de ancho fijo",
+          "chartFont": "Tipografía de los gráficos",
+          "chartFontSize": "Tamaño del texto de los gráficos"
+        }
       }
     },
     "audit": {
@@ -674,7 +713,8 @@
         "agent_grant_revoked": "Llave de un agente revocada",
         "agent_grant_all_revoked": "Todas las llaves de agentes revocadas",
         "dataset_saved_changed": "Modo guardado de un dataset cambiado",
-        "dataset_saved_refreshed": "Copia guardada de un dataset refrescada"
+        "dataset_saved_refreshed": "Copia guardada de un dataset refrescada",
+        "theme_factory_accepted": "Tema de fábrica nuevo aceptado"
       }
     }
   },
@@ -853,10 +893,13 @@
       "publishedNumber": "Versión {number}",
       "hasDraft": "Con borrador",
       "noFolder": "Sin carpeta",
-      "table": "Datasets del espacio"
+      "table": "Datasets del espacio",
+      "savedSources": "Datos guardados"
     },
     "new": {
+      "back": "Todos los datasets",
       "title": "Nuevo dataset",
+      "intro": "Una consulta con nombre, que después usan las páginas y los modelos.",
       "name": "Nombre",
       "description": "Descripción",
       "folder": "Carpeta",
@@ -865,15 +908,18 @@
       "create": "Crear y abrir el editor",
       "creating": "Creando…",
       "cancel": "Cancelar",
-      "noConnections": "Aún no hay conexiones. Un dataset se escribe sobre una conexión: agrega una primero."
+      "noConnections": "Aún no hay conexiones. Un dataset se escribe sobre una conexión: agrega una primero.",
+      "savedSources": "Datos guardados de otros datasets",
+      "savedSourcesHint": "La consulta lee las copias de datasets en modo guardado, también de conexiones distintas. En el editor eliges de cuáles."
     },
     "header": {
-      "back": "← Datasets",
+      "back": "Todos los datasets",
       "published": "Publicada la versión {number}",
       "unpublished": "Sin versión publicada",
       "unsaved": "Cambios sin guardar",
       "draftAhead": "Borrador con cambios respecto de la última versión",
       "saved": "Borrador guardado",
+      "savedSources": "Lee datos guardados de otros datasets",
       "accessUnsaved": "Clases de columna sin guardar"
     },
     "actions": {
@@ -952,7 +998,17 @@
       "too_many_rows": "El resultado tiene más filas que las que se dejan guardar. Sube el límite del dataset o cambia la consulta para que traiga menos.",
       "saved_too_large": "La copia ocupa más que lo que se le deja al dataset. Sube su límite o cambia la consulta para que traiga menos.",
       "saved_space_full": "Los datasets guardados del espacio ya ocupan todo lo que tienen permitido. Pasa alguno a en vivo o pide que suban el límite.",
-      "saved_copy_missing": "Este dataset solo se consulta guardado y no tiene una copia al día. Refréscalo para volver a verlo."
+      "saved_copy_missing": "Este dataset solo se consulta guardado y no tiene una copia al día. Refréscalo para volver a verlo.",
+      "source_access_restricted": "No puedes ver este dataset: lee de uno o más datasets que no ves enteros. Pide a quien administra el espacio acceso a todas las filas y columnas de sus orígenes.",
+      "source_missing": "Uno de los datasets de los que lee ya no está disponible. Revisa sus orígenes.",
+      "source_not_saved": "Uno de los datasets de los que lee no está en modo guardado. Cámbialo a guardado o quítalo de los orígenes.",
+      "source_copy_missing": "Uno de sus orígenes todavía no tiene una copia que valga. Refréscalo primero.",
+      "no_sources": "Este dataset no lee de ningún otro: elige al menos uno en «Orígenes».",
+      "dataset_cycle": "No se puede publicar: un dataset terminaría leyéndose a sí mismo.",
+      "chain_long_query": "Un dataset que lee de otros no corre en segundo plano.",
+      "references_with_connection": "Un dataset sobre una conexión no puede leer de otros datasets.",
+      "summary_detail_missing": "El dataset que resume no está disponible o no tiene una versión publicada.",
+      "summary_mismatch": "El resumen no calza con las columnas del dataset que resume. Revisa «Resumen de»."
     },
     "problems": {
       "title": "Detalle",
@@ -1067,7 +1123,9 @@
       "saved": "Guardado",
       "runs": "Ejecuciones",
       "versions": "Versiones",
-      "details": "Datos"
+      "details": "Datos",
+      "sources": "Orígenes",
+      "summary": "Resumen de"
     },
     "grid": {
       "none": "Ejecuta la consulta para ver sus filas aquí.",
@@ -1406,6 +1464,7 @@
     "saved": {
       "title": "Cómo se consulta",
       "intro": "En vivo, cada consulta va a la fuente. Guardado, se lee una copia que se refresca entera de una vez: sirve para consultas caras o fuentes lentas. Vale para la versión publicada, y cada persona sigue viendo solo lo que puede ver.",
+      "introDerived": "En vivo, cada consulta se calcula sobre las copias que tengan sus orígenes en ese momento. Guardado, el resultado se copia entero de una vez y se lee de ahí. Vale para la versión publicada, y cada persona sigue viendo solo lo que puede ver.",
       "restricted": "Solo puede cambiarlo y refrescar quien ve todos los datos de esta conexión, porque cambia lo que reciben todos.",
       "loading": "Leyendo cómo se guarda…",
       "loadFailed": "No se pudo leer cómo se guarda este dataset.",
@@ -1415,7 +1474,9 @@
         "live": "En vivo",
         "liveHint": "Consulta la fuente cada vez, con la caché que tenga.",
         "saved": "Guardado",
-        "savedHint": "Lee la última copia, que se pone al día al refrescar. Un modelo de datos que junta este dataset con otro sin copia puede leer los dos de la fuente: eso se decide abajo."
+        "savedHint": "Lee la última copia, que se pone al día al refrescar. Un modelo de datos que junta este dataset con otro sin copia puede leer los dos de la fuente: eso se decide abajo.",
+        "savedHintDerived": "Lee la última copia, que se pone al día al refrescar. Los modelos de datos todavía no leen de un dataset armado sobre otros.",
+        "liveHintDerived": "Calcula cada vez sobre las copias que tengan sus orígenes en ese momento."
       },
       "blockers": {
         "variables": "No se puede guardar: la copia es una sola para todos, y la consulta publicada usa datos de la persona que mira ({names}). Para que cada quien vea lo suyo, usa las políticas de filas del dataset.",
@@ -1438,6 +1499,7 @@
       },
       "fallback": {
         "label": "Si no hay una copia que valga, o un modelo lo junta con un dataset que no la tiene",
+        "labelDerived": "Si no hay una copia que valga",
         "source": "Consultar la fuente en vivo",
         "unavailable": "No mostrar datos hasta refrescar"
       },
@@ -1463,7 +1525,8 @@
           "source": "Mientras no se refresque, se consulta la fuente en vivo.",
           "unavailable": "Mientras no se refresque, no se muestran datos."
         },
-        "late": "Esta copia está atrasada: pasó el tiempo en que se esperaba al día. Se sigue mostrando, marcada."
+        "late": "Esta copia está atrasada: pasó el tiempo en que se esperaba al día. Se sigue mostrando, marcada.",
+        "behindSources": "Alguno de sus orígenes ya tiene datos más nuevos que esta copia. Se sigue mostrando; refréscala para ponerla al día."
       },
       "failure": {
         "last": "El último refresco falló ({when}).",
@@ -1480,7 +1543,8 @@
         "done": "Copia al día.",
         "keepOpen": "Si cierras esta página se detiene, y queda la copia anterior.",
         "unpublished": "Publica una versión para poder refrescar."
-      }
+      },
+      "restrictedDerived": "Solo puede cambiarlo y refrescar quien ve enteros este dataset y todos los que lee, porque cambia lo que reciben todos."
     },
     "runs": {
       "title": "Historial de ejecuciones",
@@ -1547,7 +1611,8 @@
       "folderHint": "Hasta {depth} niveles separados por una barra, por ejemplo ventas/mensual.",
       "connection": "Conexión",
       "connectionHint": "Cambiar la conexión cambia contra qué se ejecuta, también para la versión publicada.",
-      "save": "Guardar datos"
+      "save": "Guardar datos",
+      "savedSources": "Lee datos guardados de otros datasets, no de una conexión."
     },
     "schemaChange": {
       "title": "La fuente cambió: la versión {number} ya no calza con lo que entrega",
@@ -1590,6 +1655,90 @@
       "askUnknown": "La fuente no dijo cuánto leería, así que no se ejecutó.",
       "run": "Ejecutar",
       "cancel": "Cancelar"
+    },
+    "chain": {
+      "loading": "Leyendo los datasets del espacio…",
+      "sources": {
+        "title": "Orígenes",
+        "intro": "La consulta lee la copia guardada de cada uno como una tabla con el nombre que le pongas. Quien mire este dataset necesita ver enteros todos sus orígenes.",
+        "empty": "Todavía no lee de ningún dataset.",
+        "dataset": "Dataset",
+        "table": "Nombre en la consulta",
+        "remove": "Quitar",
+        "add": "Agregar origen",
+        "unavailable": "Un dataset que no puedes ver",
+        "unavailableHint": "No está a tu vista, ya no está guardado o sin publicar. No podrás publicar mientras siga así.",
+        "badName": "Usa minúsculas, números y guion bajo, sin empezar con un número ni repetir otro nombre.",
+        "columns": "Columnas: {names}",
+        "noCandidates": "No hay datasets para elegir. Tienen que estar publicados, en modo guardado, y tienes que verlos enteros.",
+        "noColumns": "Sus columnas aparecen aquí cuando su versión publicada se haya ejecutado antes en el editor. La consulta las puede usar igual.",
+        "defaultTable": "origen"
+      },
+      "summary": {
+        "title": "Resumen de",
+        "intro": "Declara que este dataset resume a otro, por qué columnas agrupa y qué cuenta trae cada una. No cambia la consulta: sirve para usar el resumen en lugar del detalle cuando dé lo mismo.",
+        "detail": "Resume a",
+        "none": "No es un resumen",
+        "unavailable": "Un dataset que no puedes ver",
+        "noColumns": "Ejecuta la consulta para conocer sus columnas.",
+        "pending": "Di qué trae cada columna, con al menos un conteo de todas las filas. Hasta entonces no se puede guardar el borrador.",
+        "forColumn": "{label} de {column}",
+        "brings": "Trae",
+        "source": "Columna del detalle",
+        "allRows": "Todas las filas",
+        "cut": "Cortada por",
+        "zone": "Zona horaria",
+        "zoneAsIs": "Sin convertir",
+        "weekStart": "La semana parte el",
+        "yearStart": "El año parte en",
+        "kinds": {
+          "none": "No se declara",
+          "group": "Agrupa por",
+          "sum": "Suma",
+          "min": "Mínimo",
+          "max": "Máximo",
+          "count": "Conteo"
+        },
+        "grains": {
+          "none": "Tal cual",
+          "hour": "Hora",
+          "day": "Día",
+          "week": "Semana",
+          "month": "Mes",
+          "quarter": "Trimestre",
+          "year": "Año"
+        },
+        "problems": {
+          "summary_column_missing": "Se declara una columna que el resultado ya no tiene.",
+          "summary_column_ambiguous": "Hay columnas repetidas en el resultado: ponles nombres distintos en la consulta.",
+          "duplicate_name": "Una columna está declarada dos veces.",
+          "summary_not_a_number": "Una suma o un conteo tiene que ser una columna numérica.",
+          "summary_grain_not_date": "Solo una columna de fecha se corta por hora, día, semana, mes, trimestre o año.",
+          "summary_zone_unknown": "La zona horaria no se reconoce.",
+          "summary_without_row_count": "Falta un conteo de filas: agrega una columna de conteo sobre todas las filas.",
+          "unknown": "Hay un problema en el resumen."
+        }
+      },
+      "refresh": {
+        "scope": "Qué refrescar",
+        "scopes": {
+          "self": "Solo este",
+          "upstream": "Este y lo que necesita",
+          "all": "Este, lo que necesita y lo que depende de él"
+        },
+        "now": "Refrescar {count} datasets",
+        "running": "Refrescando…",
+        "stop": "Detener",
+        "list": "Avance del refresco",
+        "unnamed": "Un dataset que no puedes ver",
+        "done": "Al día.",
+        "failed": "Falló.",
+        "skipped": "No se refrescó: algo de lo que lee falló.",
+        "pending": "En espera",
+        "waiting": "Esperando a la fuente…",
+        "copying": "{rows} filas copiadas",
+        "keepOpen": "Si cierras esta página se detiene, y quedan las copias anteriores."
+      }
     }
   },
   "files": {

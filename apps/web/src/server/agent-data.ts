@@ -22,12 +22,14 @@ import {
   type AgentOutputPolicy,
   type AgentSummaryRule,
   AppError,
+  datasetDefinitionDocument,
   isUuid,
   type PageShape,
 } from "@mixto/core";
-import { connection, dataset } from "@mixto/db";
+import { connection, dataset, datasetVersion } from "@mixto/db";
 import type { ShapedResult, ShapeRequest } from "@mixto/query";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { chainAgentPolicy } from "./dataset-chain";
 import { agentPolicyOf, type QueryRunDeps, type QueryRunResponse } from "./query-run";
 import {
   runShapedQuery,
@@ -75,21 +77,33 @@ export async function agentOutputOf(
   if (!isUuid(target.datasetId)) throw missing();
   const [row] = await deps.db
     .select({
+      connectionId: dataset.connectionId,
+      definition: datasetVersion.definition,
       agentOutput: connection.agentOutput,
       agentMinRows: connection.agentMinRows,
       agentExtremes: connection.agentExtremes,
+      deletingAt: connection.deletingAt,
     })
     .from(dataset)
-    .innerJoin(connection, eq(connection.id, dataset.connectionId))
-    .where(
-      and(
-        eq(dataset.id, target.datasetId),
-        eq(dataset.workspaceId, target.workspaceId),
-        isNull(connection.deletingAt),
-      ),
-    );
+    .leftJoin(connection, eq(connection.id, dataset.connectionId))
+    .leftJoin(datasetVersion, eq(datasetVersion.id, dataset.publishedVersionId))
+    .where(and(eq(dataset.id, target.datasetId), eq(dataset.workspaceId, target.workspaceId)));
   if (!row) throw missing();
-  return agentPolicyOf(deps, row);
+  if (row.connectionId === null) {
+    const references =
+      row.definition === null
+        ? []
+        : datasetDefinitionDocument.parse(row.definition).value.references;
+    return chainAgentPolicy(
+      deps.db,
+      target.workspaceId,
+      references,
+      deps.agentOutput ?? "structure",
+    );
+  }
+  const { agentOutput, agentMinRows, agentExtremes } = row;
+  if (row.deletingAt !== null || agentMinRows === null || agentExtremes === null) throw missing();
+  return agentPolicyOf(deps, { agentOutput, agentMinRows, agentExtremes });
 }
 
 /** Pide unas formas de un dataset para entregárselas a un agente. */

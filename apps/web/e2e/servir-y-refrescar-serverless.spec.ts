@@ -52,7 +52,7 @@ test("en serverless el refresco espera a la llamada de tareas, y lo vencido se e
   await page.request.put(`${API}/datasets/${dataset}/draft`, {
     data: {
       query: `select id, total from ${FUENTE.nombre}.ventas order by id`,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
       expectedRevision: 1,
     },
   });

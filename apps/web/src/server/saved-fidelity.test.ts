@@ -209,7 +209,12 @@ beforeAll(async () => {
       name,
       query: "select * from fuente.ventas order by sku desc, id -- con orden propio",
       // Una página solo se publica sobre columnas que la versión ya conoce.
-      definition: { parameters: [], columns: [plainColumn("unidades", "integer")] },
+      definition: {
+        parameters: [],
+        columns: [plainColumn("unidades", "integer")],
+        references: [],
+        summaryOf: null,
+      },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
     return created.id;
@@ -408,7 +413,15 @@ describe("en una página", () => {
     expect(fresh ?? {}).not.toHaveProperty("stale");
     const late = await part(later);
     expect(late).toEqual({ ...fresh, stale: true });
-    // Una cifra comparada se lee por otro camino, y se marca igual.
+  });
+
+  it("una cifra comparada se lee por otro camino, y se marca igual", async () => {
+    const target = { workspaceId, datasetId: saved };
+    const settings = { ...DEFAULT_SAVED, enabled: true, fallback: "unavailable" as const };
+    const { copy } = await getSavedDataset(deps, ana, target);
+    if (copy === null) throw new Error("no copy");
+    const after = (minutes: number) => new Date(copy.readAt.getTime() + minutes * 60_000);
+    await setSavedDataset(deps, ana, target, { ...settings, expectedSeconds: 3600 });
     const compare = {
       shape: {
         measures: [
@@ -424,7 +437,7 @@ describe("en una página", () => {
       data: { main: { comparison: expect.anything() } },
     });
     expect(compared ?? {}).not.toHaveProperty("stale");
-    expect(await part(later, compare)).toMatchObject({ status: "ok", stale: true });
+    expect(await part(after(120), compare)).toMatchObject({ status: "ok", stale: true });
   });
 
   it("sin copia que valga, y con «no mostrar datos», dice por qué", async () => {

@@ -9,6 +9,7 @@ import {
   checkDatasetDefinition,
   DATASET_MAX_COLUMNS,
   datasetDefinitionDocument,
+  emptyDatasetDefinition,
   plainColumn,
 } from "./datasets";
 
@@ -53,7 +54,10 @@ describe("normalizeResultColumns", () => {
     const out = normalizeResultColumns(cols(["", "text"], ["z".repeat(999), "integer"]));
     expect(out).not.toBeNull();
     expect(() =>
-      datasetDefinitionDocument.serialize({ parameters: [], columns: out?.columns ?? [] }),
+      datasetDefinitionDocument.serialize({
+        ...emptyDatasetDefinition(),
+        columns: out?.columns ?? [],
+      }),
     ).not.toThrow();
   });
 
@@ -113,7 +117,12 @@ describe("mergeMeasuredColumns", () => {
     expect(out?.format).toBeNull();
     expect(out?.decimals).toBeNull();
     // Lo que sale de medir siempre se puede guardar como versión.
-    expect(checkDatasetDefinition({ parameters: [], columns: out ? [out] : [] })).toEqual([]);
+    expect(
+      checkDatasetDefinition({
+        ...emptyDatasetDefinition(),
+        columns: out ? [out] : [],
+      }),
+    ).toEqual([]);
   });
 
   it("las columnas con el mismo nombre se emparejan por aparición", () => {

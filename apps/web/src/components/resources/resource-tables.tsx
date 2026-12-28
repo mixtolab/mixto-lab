@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { buttonSecondary } from "@/components/state-panel";
+import { buttonDanger, buttonSecondary } from "@/components/state-panel";
 import type { TableView } from "@/lib/file-api";
 import { useAppFormat } from "@/lib/use-format";
 
@@ -165,7 +165,7 @@ export function ResourceTables({
                       setConfirming(null);
                       onRemove(table);
                     }}
-                    className="inline-flex h-control items-center justify-center rounded-theme bg-danger px-4 text-body font-emphasis text-danger-foreground hover:opacity-90 disabled:opacity-50"
+                    className={buttonDanger}
                   >
                     {t("removeYes")}
                   </button>

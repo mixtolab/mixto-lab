@@ -206,7 +206,9 @@ export function confirmationOf(
   sheet: DatasetAccessDto,
   rows: readonly AccessRow[],
 ): SaveConfirmation | null {
-  const firstProtection = !sheet.connection.governed && classesToSave(rows).length > 0;
+  // Sin conexión (lee de otros datasets) no hay SQL libre que cerrar: no hay primera protección.
+  const firstProtection =
+    sheet.connection !== null && !sheet.connection.governed && classesToSave(rows).length > 0;
   // Sin versión publicada nadie lee el dataset todavía: no hay nada que pueda dejar de entregar.
   const unconfirmed =
     sheet.published === null

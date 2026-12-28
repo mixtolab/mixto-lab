@@ -4817,20 +4817,22 @@ describe("tablas grandes", () => {
     expect(instants.rows).toEqual((await ask(moment)).rows);
   });
 
-  it("pedir días en los bordes del calendario contesta vacío, y no falla", async () => {
-    const levels: [string, string[]][] = [
-      ["lineas", ["day", "week", "month", "quarter", "year", "periodo_comercial"]],
-      ["existencias", ["day", "week", "month", "quarter", "year"]],
-      ["presupuesto", ["month", "quarter", "year"]],
-    ];
-    for (const config of [A, B]) {
-      for (const [from, to] of [
-        ["9999-12-01", "9999-12-31"],
-        ["9998-01-01", "9998-01-31"],
-        ["9997-12-01", "9997-12-31"],
-        ["0001-01-01", "0001-01-31"],
-        ["0002-01-01", "0002-01-31"],
-      ] as const) {
+  // Un rango por prueba: cada uno son treinta preguntas a la base.
+  it.each([
+    ["9999-12-01", "9999-12-31"],
+    ["9998-01-01", "9998-01-31"],
+    ["9997-12-01", "9997-12-31"],
+    ["0001-01-01", "0001-01-31"],
+    ["0002-01-01", "0002-01-31"],
+  ] as const)(
+    "pedir días en los bordes del calendario contesta vacío, y no falla: de %s a %s",
+    async (from, to) => {
+      const levels: [string, string[]][] = [
+        ["lineas", ["day", "week", "month", "quarter", "year", "periodo_comercial"]],
+        ["existencias", ["day", "week", "month", "quarter", "year"]],
+        ["presupuesto", ["month", "quarter", "year"]],
+      ];
+      for (const config of [A, B]) {
         for (const [measure, cuts] of levels) {
           for (const level of cuts) {
             const by = [{ dimension: "fecha", level }];
@@ -4843,8 +4845,8 @@ describe("tablas grandes", () => {
         const converted = { measures: ["venta"], currency: "XQB", filters: [range(from, to)] };
         expect((await ask(converted, { model: model(config) })).rows).toEqual([[null]]);
       }
-    }
-  });
+    },
+  );
 
   it("un rango de siglos no se escribe entero: se mira antes qué días tienen filas", async () => {
     const all = { measures: ["venta"], by: [{ dimension: "fecha", level: "month" }] };

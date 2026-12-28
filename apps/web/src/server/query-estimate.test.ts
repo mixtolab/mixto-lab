@@ -296,7 +296,7 @@ describe("una fuente que informa lo que leería", () => {
       connectionId: billed,
       name: "Clientes",
       query: CUSTOMERS,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     const target = { workspaceId, datasetId: created.id };
     const draft = { kind: "dataset" as const, datasetId: created.id, source: "draft" as const };
@@ -403,7 +403,7 @@ describe("los mismos permisos y el mismo acceso que ejecutar", () => {
         connectionId: billed,
         name: "Clientes protegidos",
         query: CUSTOMERS,
-        definition: { parameters: [], columns: [] },
+        definition: { parameters: [], columns: [], references: [], summaryOf: null },
       });
       governedDataset = created.id;
       await saveVersion({ db }, owner, { workspaceId, datasetId: created.id, publish: true });
@@ -576,7 +576,7 @@ describe("el umbral de aviso de la conexión (ADR 0090)", () => {
       connectionId: sizedConnection,
       name: "Clientes por región",
       query: CUSTOMERS,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, owner, { workspaceId, datasetId: created.id, publish: true });
     const regionId = (

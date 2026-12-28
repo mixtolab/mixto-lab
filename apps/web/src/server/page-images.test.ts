@@ -228,6 +228,8 @@ async function storesDataset(): Promise<string> {
     definition: {
       parameters: [],
       columns: [plainColumn("region", "text"), plainColumn("foto", "text")],
+      references: [],
+      summaryOf: null,
     },
   });
   await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });

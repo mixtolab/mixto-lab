@@ -1,9 +1,9 @@
-import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
+import { FormPanel } from "@/components/form-panel";
+import { PageHeader } from "@/components/page-header";
 import { buttonSecondary } from "@/components/state-panel";
+import { StatusChip } from "@/components/status-chip";
 import { getAppFormat } from "@/lib/server-format";
 import { getPresentedSession, PASSWORD_MIN_LENGTH } from "@/server/auth";
 import { identificationOptions, listOwnSessions } from "@/server/auth/account";
@@ -35,26 +35,6 @@ export async function generateMetadata() {
 
 /** Lo que el navegador dijo de sí mismo al abrir la sesión. Es texto ajeno: se acorta. */
 const USER_AGENT_MAX = 200;
-
-function Section({
-  title,
-  intro,
-  children,
-}: {
-  title: string;
-  intro?: string | undefined;
-  children: ReactNode;
-}) {
-  return (
-    <section className="flex flex-col gap-4">
-      <header className="flex flex-col gap-1">
-        <h2 className="text-subtitle font-strong">{title}</h2>
-        {intro ? <p className="text-body text-muted-foreground">{intro}</p> : null}
-      </header>
-      {children}
-    </section>
-  );
-}
 
 /**
  * La cuenta de quien tiene sesión (ADR 0060): sus datos, el idioma de la interfaz, cambiar la
@@ -98,52 +78,47 @@ export default async function AccountPage({
 
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href={back}
-          className="inline-flex h-control items-center gap-2 rounded-theme px-2 text-body hover:bg-accent hover:text-accent-foreground"
-        >
-          <ArrowLeft aria-hidden className="size-4" />
-          <span>{t("back")}</span>
-        </Link>
-        {/* Salir es un envío normal a una ruta (ADR 0058). */}
-        <form method="post" action={SIGN_OUT_PATH}>
-          <button type="submit" className={buttonSecondary}>
-            {tAuth("signOut")}
-          </button>
-        </form>
-      </header>
+      <PageHeader
+        back={{ href: back, label: t("back") }}
+        title={t("title")}
+        actions={
+          // Salir es un envío normal a una ruta (ADR 0058).
+          <form method="post" action={SIGN_OUT_PATH}>
+            <button type="submit" className={buttonSecondary}>
+              {tAuth("signOut")}
+            </button>
+          </form>
+        }
+      />
 
-      <h1 className="text-title font-strong">{t("title")}</h1>
-
-      <Section title={t("profile.title")}>
+      <FormPanel title={t("profile.title")}>
         <dl className="grid max-w-md grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-body">
           <dt className="text-muted-foreground">{t("profile.name")}</dt>
           <dd className="min-w-0 break-words">{current.user.name}</dd>
           <dt className="text-muted-foreground">{t("profile.email")}</dt>
           <dd className="min-w-0 break-all">{current.user.email}</dd>
         </dl>
-      </Section>
+      </FormPanel>
 
-      <Section title={t("locale.title")} intro={t("locale.intro")}>
+      <FormPanel title={t("locale.title")} intro={t("locale.intro")}>
         <LocalePicker />
-      </Section>
+      </FormPanel>
 
-      <Section title={t("password.title")} intro={hasPassword ? t("password.intro") : undefined}>
+      <FormPanel title={t("password.title")} intro={hasPassword ? t("password.intro") : undefined}>
         {hasPassword ? (
           <PasswordForm action={changePasswordAction} passwordMin={PASSWORD_MIN_LENGTH} />
         ) : (
           <p className="max-w-xl text-body">{t("password.providerOnly")}</p>
         )}
-      </Section>
+      </FormPanel>
 
-      <Section title={t("sessions.title")} intro={t("sessions.intro")}>
+      <FormPanel title={t("sessions.title")} intro={t("sessions.intro")}>
         {view.ok ? (
           <SessionsForm
             action={closeSessionsAction}
             hasOthers={view.sessions.some((s) => !s.current)}
           >
-            <ul className="divide-y rounded-theme border bg-surface text-surface-foreground">
+            <ul className="divide-y rounded-theme border">
               {view.sessions.map((s) => {
                 const userAgent = s.userAgent?.slice(0, USER_AGENT_MAX) ?? null;
                 const started = when(s.startedAt);
@@ -155,8 +130,8 @@ export default async function AccountPage({
                   >
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       {s.current ? (
-                        <span className="inline-flex w-fit items-center rounded-theme border px-2 py-0.5 text-caption font-emphasis">
-                          {t("sessions.current")}
+                        <span>
+                          <StatusChip tone="success">{t("sessions.current")}</StatusChip>
                         </span>
                       ) : null}
                       <p
@@ -224,7 +199,7 @@ export default async function AccountPage({
         {view.ok ? (
           <p className="text-caption text-muted-foreground">{t("sessions.renewedHint")}</p>
         ) : null}
-      </Section>
+      </FormPanel>
     </>
   );
 }

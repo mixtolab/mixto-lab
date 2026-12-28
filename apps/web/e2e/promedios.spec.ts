@@ -41,6 +41,8 @@ async function preparar(page: Page): Promise<string> {
           plainColumn("cajas", "integer"),
           plainColumn("largo", "decimal"),
         ],
+        references: [],
+        summaryOf: null,
       },
       expectedRevision: 1,
     },

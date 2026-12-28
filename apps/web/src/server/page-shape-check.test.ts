@@ -111,6 +111,8 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
       plainColumn("datos", "json"),
       plainColumn("abierta", "boolean"),
     ],
+    references: [],
+    summaryOf: null,
   };
   /** Con un tipo de widget que no está instalado: aquí solo se miran las formas. */
   const found = (one: Case, type = "x-prueba-forma") => {
@@ -613,6 +615,8 @@ const COLUMNS = DATASET_COLUMN_TYPES.map((type) => ({ name: columnOf(type), type
 const DEFINITION: DatasetDefinition = {
   parameters: [],
   columns: COLUMNS.map((c) => plainColumn(c.name, c.type)),
+  references: [],
+  summaryOf: null,
 };
 
 /** Dos o tres valores de cada tipo, entre ellos los que el corpus filtra por igualdad. */

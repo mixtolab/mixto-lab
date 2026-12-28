@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
 
+// Los botones son los de `@mixto/ui`: aquí solo queda el nombre con que los piden las pantallas.
+export { buttonDanger, buttonPrimary, buttonSecondary } from "./forms/classes";
+
 /**
  * Panel común de los estados de una pantalla (vacío, error, sin permiso, no encontrado).
  * Es para una pantalla entera, con su título. Lo que muestra un dato (un widget, una tabla) usa
@@ -27,8 +30,3 @@ export function StatePanel({
     </section>
   );
 }
-
-export const buttonPrimary =
-  "inline-flex h-control items-center justify-center rounded-theme bg-primary px-4 text-body font-emphasis text-primary-foreground hover:opacity-90 disabled:opacity-50";
-export const buttonSecondary =
-  "inline-flex h-control items-center justify-center rounded-theme border bg-surface px-4 text-body font-emphasis text-surface-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50";

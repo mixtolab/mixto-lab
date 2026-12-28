@@ -104,6 +104,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   },
   "api/w/[slug]/datasets/[datasetId]/draft": { GET: needs("query.edit"), PUT: needs("query.edit") },
   "api/w/[slug]/datasets/[datasetId]/usages": { GET: needs("query.edit") },
+  "api/w/[slug]/datasets/[datasetId]/chain": { GET: needs("query.edit") },
   // La clase de cada columna la decide quien administra el acceso a datos, no quien edita la consulta.
   "api/w/[slug]/datasets/[datasetId]/access": {
     GET: needs("data_access.manage"),

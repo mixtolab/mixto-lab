@@ -241,15 +241,16 @@ let mainPg;
 
 before(async () => {
   carpeta = mkdtempSync(join(tmpdir(), "compuerta-prueba-"));
-  const [pg, redis, s3, pg17, mysql, mariadb] = await Promise.all([
+  const [pg, redis, s3, pg17, mysql, mariadb, sqlserver] = await Promise.all([
     servidorTcp(null),
     servidorTcp("+PONG\r\n"),
     servidorHttp(),
     servidorTcp(null),
     servidorTcp(null),
     servidorTcp(null),
+    servidorTcp(null),
   ]);
-  servidores = [pg, redis, s3, pg17, mysql, mariadb];
+  servidores = [pg, redis, s3, pg17, mysql, mariadb, sqlserver];
   const puerto = (servidor) => servidor.address().port;
   entorno = {
     ...process.env,
@@ -264,6 +265,7 @@ before(async () => {
     TEST_PG17_URL: `postgres://u:p@127.0.0.1:${puerto(pg17)}/x`,
     TEST_MYSQL_URL: `mysql://u:p@127.0.0.1:${puerto(mysql)}`,
     TEST_MARIADB_URL: `mysql://u:p@127.0.0.1:${puerto(mariadb)}`,
+    TEST_SQLSERVER_URL: `sqlserver://u:p@127.0.0.1:${puerto(sqlserver)}`,
     COMPUERTA_INSTALACION:
       `ln -s ${join(RAIZ, "node_modules")} node_modules && ` +
       `{ [ ! -d apps/web ] || ln -s ${join(RAIZ, "apps/web/node_modules")} apps/web/node_modules; }`,
@@ -2335,6 +2337,21 @@ describe("antes de correr nada", { concurrency: 4 }, () => {
     const sin = await correr(repo, { env: { TEST_MYSQL_URL: "", TEST_MARIADB_URL: "" } });
     rojo(sin, /le falta TEST_MYSQL_URL/);
     rojo(sin, /le falta TEST_MARIADB_URL/);
+  });
+
+  it("SQL Server también se exige, y tiene que responder", async () => {
+    const repo = armarPr((r) =>
+      escribir(
+        r,
+        "packages/uno/src/suma.ts",
+        "export const suma = (a: number, b: number): number => b + a;\n",
+      ),
+    );
+    rojo(await correr(repo, { env: { TEST_SQLSERVER_URL: "" } }), /le falta TEST_SQLSERVER_URL/);
+    rojo(
+      await correr(repo, { env: { TEST_SQLSERVER_URL: "sqlserver://u:p@127.0.0.1:1" } }),
+      /El servicio sqlserver no responde/,
+    );
   });
 
   it("un árbol con cambios sin guardar es rojo", async () => {

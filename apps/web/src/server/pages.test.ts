@@ -183,6 +183,8 @@ async function publishedDataset(space: string, actor: Actor): Promise<string> {
     definition: {
       parameters: [],
       columns: [plainColumn("venta", "decimal"), plainColumn("tienda", "text")],
+      references: [],
+      summaryOf: null,
     },
   });
   await saveVersion(datasetDeps(), actor, {
@@ -890,6 +892,8 @@ async function retype(type: "decimal" | "text") {
     definition: {
       parameters: [],
       columns: [plainColumn("venta", type), plainColumn("tienda", "text")],
+      references: [],
+      summaryOf: null,
     },
     expectedRevision: draft.revision,
   });
@@ -1019,6 +1023,8 @@ async function wideDataset(): Promise<string> {
     definition: {
       parameters: [],
       columns: COLUMNS_WIDE.map((name) => plainColumn(name, "decimal")),
+      references: [],
+      summaryOf: null,
     },
   });
   await saveVersion(datasetDeps(), owner, { workspaceId, datasetId: created.id, publish: true });

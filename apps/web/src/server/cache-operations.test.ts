@@ -170,7 +170,7 @@ async function newDataset(name: string, onConnection: string, query: string): Pr
     connectionId: onConnection,
     name,
     query,
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
   });
   await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
   return created.id;
@@ -301,7 +301,7 @@ describe("invalidar a mano", () => {
         connectionId: foreignConnection,
         name: "Ajeno",
         query: SALES_SQL,
-        definition: { parameters: [], columns: [] },
+        definition: { parameters: [], columns: [], references: [], summaryOf: null },
       })
     ).id;
     expect((await failure(invalidate(ana, { kind: "dataset", datasetId: foreign }))).code).toBe(
@@ -444,7 +444,7 @@ describe("el precalentado", () => {
         connectionId,
         name: "Sin publicar",
         query: SALES_SQL,
-        definition: { parameters: [], columns: [] },
+        definition: { parameters: [], columns: [], references: [], summaryOf: null },
       })
     ).id;
     await enable(draft);

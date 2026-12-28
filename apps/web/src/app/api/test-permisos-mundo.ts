@@ -299,7 +299,7 @@ async function draftWithChanges(
   const saved = await saveDraft(deps, actor, {
     ...target,
     query: 'select "id", "cliente" from "tienda"."pedidos"',
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
     expectedRevision: draft.revision,
   });
   return saved.revision;
@@ -384,7 +384,7 @@ export async function buildWorkspace(db: Database, needs: readonly IdKey[]): Pro
     description: `Descripción ${mark}`,
     folder: `Carpeta ${mark}`,
     query: SAMPLE_QUERY,
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
   });
   const target = { workspaceId, datasetId: created.id };
   const first = await saveVersion(deps, owner, {
@@ -396,7 +396,7 @@ export async function buildWorkspace(db: Database, needs: readonly IdKey[]): Pro
   const changed = await saveDraft(deps, owner, {
     ...target,
     query: 'select * from "tienda"."clientes"',
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
     expectedRevision: draft.revision,
   });
   const second = await saveVersion(deps, owner, {
@@ -532,7 +532,7 @@ export async function buildWorkspace(db: Database, needs: readonly IdKey[]): Pro
       connectionId,
       name: `Ventas guardadas ${mark}`,
       query: SAMPLE_QUERY,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     const savedTarget = { workspaceId, datasetId: guarded.id };
     await saveVersion(deps, owner, { ...savedTarget, publish: true });

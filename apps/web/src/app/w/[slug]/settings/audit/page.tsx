@@ -2,7 +2,7 @@ import { AUDIT_ACTIONS, isAuditAction } from "@mixto/core";
 import { listAudit, listAuditActors } from "@mixto/db";
 import { getTranslations } from "next-intl/server";
 import { Forbidden } from "@/components/forbidden";
-import { inputClass } from "@/components/forms/classes";
+import { buttonPrimary, inputClass } from "@/components/forms/classes";
 import { auditHref, parseAuditQuery } from "@/lib/audit-query";
 import { workspaceHref } from "@/lib/nav";
 import { getAppFormat } from "@/lib/server-format";
@@ -96,10 +96,7 @@ export default async function AuditSettings({
             ))}
           </select>
         </div>
-        <button
-          type="submit"
-          className="h-control rounded-theme bg-primary px-4 text-body font-emphasis text-primary-foreground"
-        >
+        <button type="submit" className={buttonPrimary}>
           {t("apply")}
         </button>
       </form>

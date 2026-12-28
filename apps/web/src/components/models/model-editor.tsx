@@ -2,7 +2,6 @@
 
 import type { DataModel } from "@mixto/core/data-model";
 import { Button, Notice, Tabs } from "@mixto/ui";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -183,13 +182,8 @@ export function ModelEditor({
 
   return (
     <div className="flex flex-col gap-4">
-      <Link
-        href={workspaceHref(slug, "/models")}
-        className="text-caption text-muted-foreground hover:underline"
-      >
-        {t("back")}
-      </Link>
       <PageHeader
+        back={{ href: workspaceHref(slug, "/models"), label: t("back") }}
         title={info.name}
         subtitle={info.description}
         actions={

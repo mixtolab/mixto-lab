@@ -29,6 +29,7 @@ export type IsolationProblemKind =
   | "member_of_role"
   | "owns_objects"
   | "reads_outside"
+  | "reads_inside"
   | "writes_inside"
   | "schema_create"
   | "other_store_schema"
@@ -52,6 +53,11 @@ export interface IsolationTarget {
    * sean del mismo espacio, los del formato anterior (uno por espacio) y el de las cargas.
    */
   readonly isOtherStoreSchema: (schema: string) => boolean;
+  /**
+   * Para un rol que solo lee columnas sueltas: las que puede leer en su esquema. Con esto, leer
+   * una tabla entera u otra columna es un problema.
+   */
+  readonly columnsInside?: readonly string[];
 }
 
 /** Cuántos objetos se nombran como máximo por clase de problema. */
@@ -113,6 +119,21 @@ where n.nspname = $2
 order by 1
 limit ${MAX_NAMED}`;
 
+const INSIDE_COLUMNS_SQL = `
+select c.relname as name
+from pg_class c join pg_namespace n on n.oid = c.relnamespace
+where n.nspname = $2 and c.relkind in ${RELATION_KINDS}
+  and (
+    has_table_privilege($1, c.oid, 'SELECT')
+    or exists (
+      select 1 from pg_attribute a
+      where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+        and has_column_privilege($1, c.oid, a.attnum, 'SELECT') and not (a.attname = any($3::text[]))
+    )
+  )
+order by 1
+limit ${MAX_NAMED}`;
+
 const SCHEMAS_SQL = `
 select n.nspname as name,
        has_schema_privilege($1, n.oid, 'CREATE') as can_create,
@@ -169,6 +190,15 @@ export async function isolationProblems(
 
   const inside = await db.query<{ name: string }>(INSIDE_SQL, [role, schema]);
   for (const row of inside.rows) problems.push({ kind: "writes_inside", object: row.name });
+
+  if (target.columnsInside !== undefined) {
+    const wider = await db.query<{ name: string }>(INSIDE_COLUMNS_SQL, [
+      role,
+      schema,
+      target.columnsInside,
+    ]);
+    for (const row of wider.rows) problems.push({ kind: "reads_inside", object: row.name });
+  }
 
   const schemas = await db.query<{ name: string; can_create: boolean; can_use: boolean }>(
     SCHEMAS_SQL,

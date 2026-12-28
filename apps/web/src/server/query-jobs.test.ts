@@ -756,6 +756,8 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
           plainColumn("region", "text"),
           { ...plainColumn("compras", "integer"), format: "number", decimals: 0 },
         ],
+        references: [],
+        summaryOf: null,
       },
     });
     await saveVersion({ db }, owner, { workspaceId, datasetId: created.id, publish: true });
@@ -2603,7 +2605,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       connectionId,
       name: `Clientes ${uuidv7().slice(-6)}`,
       query: INLINE_CUSTOMERS,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, owner, { workspaceId, datasetId: created.id, publish: true });
     datasets.set(connectionId, created.id);

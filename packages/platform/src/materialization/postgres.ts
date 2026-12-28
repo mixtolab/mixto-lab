@@ -111,9 +111,12 @@ import {
   type LegacyStoreFormat,
   type MaterializationStore,
   type OpenSessionOptions,
+  type ReadingRef,
   type ReplaceTableRequest,
   type ReplaceTableResult,
   type SavedDatasetsOwner,
+  type SavedReadingOwner,
+  type SessionOwner,
   type StoreColumn,
   type StoredColumn,
   type StoreOwner,
@@ -282,7 +285,7 @@ function reappeared(workspaceId: string, seen: LegacyReappearance): AppError {
 
 function checkId(
   id: string,
-  reason: "invalid_workspace" | "invalid_connection" | "invalid_load",
+  reason: "invalid_workspace" | "invalid_connection" | "invalid_load" | "invalid_dataset",
 ): string {
   if (!isUuid(id)) {
     throw new AppError("validation_failed", "The store owner is not valid", {
@@ -330,6 +333,50 @@ function checkPlaceOwner(owner: StorePlaceOwner): StorePlaceOwner {
   }
   return { workspaceId: checkWorkspaceId(owner.workspaceId), savedDatasets: true };
 }
+
+const isReading = (owner: SessionOwner): owner is SavedReadingOwner =>
+  owner !== null && typeof owner === "object" && "readingOf" in owner;
+
+const invalidPlace = (): AppError =>
+  new AppError("validation_failed", "The store owner is not valid", {
+    details: { reason: "invalid_place" },
+  });
+
+/** Revisa lo que lee un dataset encadenado y lo ordena: la credencial se nombra por esto. */
+function checkReadingOwner(owner: SavedReadingOwner): SavedReadingOwner {
+  if ("connectionId" in owner || "savedDatasets" in owner) throw invalidPlace();
+  if (!Array.isArray(owner.sources) || owner.sources.length === 0) throw invalidPlace();
+  const sources = owner.sources.map((source) => {
+    checkTableName(source.table, isReservedTable);
+    checkColumns(
+      source.columns.map((name: string) => ({ name, type: "text" as const })),
+      isReservedColumn,
+    );
+    return {
+      datasetId: checkId(source.datasetId, "invalid_dataset"),
+      table: source.table,
+      columns: [...source.columns].sort(),
+    };
+  });
+  if (new Set(sources.map((source) => source.datasetId)).size !== sources.length) {
+    throw invalidPlace();
+  }
+  return {
+    workspaceId: checkWorkspaceId(owner.workspaceId),
+    readingOf: checkId(owner.readingOf, "invalid_dataset"),
+    sources: sources.sort((a, b) => (a.datasetId < b.datasetId ? -1 : 1)),
+  };
+}
+
+/** El comienzo de la nota de las credenciales de lectura de un dataset encadenado. */
+const READING_NOTE = "Mixto Lab: lectura de un dataset encadenado ";
+const READING_NOTE_END = ". La crea y la mantiene la app; no se toca a mano.";
+
+/** Una copia que iba a leer un dataset encadenado ya no está: hay una más nueva. */
+const copyGone = (table: string): AppError =>
+  new AppError("conflict", "A copy this dataset reads is no longer there", {
+    details: { reason: "saved_copy_gone", table },
+  });
 
 /** El candado de un lugar. También sirve de llave para recordar que ya se preparó. */
 const placeLock = (owner: StorePlaceOwner): string =>
@@ -559,6 +606,27 @@ export function createPostgresMaterializationStore(
     };
   };
 
+  const savedSchemaOf = (workspaceId: string) =>
+    `${SAVED_SCHEMA_PREFIX}${workspaceId.replaceAll("-", "")}`;
+
+  /**
+   * El rol de un dataset encadenado sale de lo que lee: si cambian las columnas que se le dejan
+   * ver (una pasa a oculta), es otro rol, y el anterior no se vuelve a usar.
+   */
+  const readingPlaceOf = async (owner: SavedReadingOwner): Promise<StorePlace> => {
+    const database = await currentDatabase();
+    const { workspaceId, readingOf, sources } = owner;
+    const what = JSON.stringify([
+      workspaceId,
+      readingOf,
+      sources.map((source) => [source.datasetId, source.columns]),
+    ]);
+    return {
+      schema: savedSchemaOf(workspaceId),
+      role: roleOf("mixto/materialization-role/reading/v1", database, what),
+    };
+  };
+
   const legacyPlaceOf = async (workspaceId: string): Promise<StorePlace> => {
     const id = checkWorkspaceId(workspaceId);
     const database = await currentDatabase();
@@ -676,6 +744,27 @@ export function createPostgresMaterializationStore(
   const legacyOpen = async (workspaceId: string, place: StorePlace): Promise<boolean> => {
     if (!(await hasSchema(pool, place.schema))) return false;
     return !(await isRetired(pool, workspaceId));
+  };
+  /**
+   * Toma una copia guardada para quitarla, sin esperar a quien la lea (ADR 0275). Se llama con el
+   * candado del lugar tomado, y quien lee una copia para armar otra pide ese candado con la
+   * lectura abierta: esperarlo aquí dejaba a los dos trabados sin que la base lo viera. Si la
+   * están leyendo, no cambia nada y se intenta después.
+   */
+  const claimUnread = async (client: PoolClient, schema: string, table: string): Promise<void> => {
+    const there = await client.query<{ present: boolean }>(
+      "select to_regclass(format('%I.%I', $1::text, $2::text)) is not null as present",
+      [schema, table],
+    );
+    if (there.rows[0]?.present !== true) return;
+    try {
+      await client.query(`lock table ${q(schema)}.${q(table)} in access exclusive mode nowait`);
+    } catch (error) {
+      if (sqlStateOf(error) !== "55P03") throw error;
+      throw new AppError("conflict", "The table is being read", {
+        details: { reason: "table_busy" },
+      });
+    }
   };
   /**
    * Abre una transacción de la app que espera a lo más el plazo por un candado o una tabla.
@@ -1040,6 +1129,227 @@ export function createPostgresMaterializationStore(
       throw notIsolated();
     }
     return place;
+  };
+
+  /** Cuándo se comprobó el aislamiento de cada credencial de un dataset encadenado. */
+  const readingChecked = new Map<string, number>();
+
+  /** Si la credencial ya puede leer exactamente lo que se le pide. */
+  const canRead = async (place: StorePlace, owner: SavedReadingOwner): Promise<boolean> => {
+    if (!(await hasRole(pool, place.role))) return false;
+    const tables = owner.sources.flatMap((s) => s.columns.map(() => s.table));
+    const columns = owner.sources.flatMap((s) => s.columns);
+    try {
+      const found = await pool.query<{ ok: boolean }>(
+        `select has_schema_privilege($1, $2, 'USAGE') and has_database_privilege($1, current_database(), 'CONNECT')
+           and bool_and(coalesce(has_column_privilege($1, to_regclass(format('%I.%I', $2::text, t.tbl)), t.col, 'SELECT'), false)) as ok
+         from unnest($3::text[], $4::text[]) as t(tbl, col)`,
+        [place.role, place.schema, tables, columns],
+      );
+      return found.rows[0]?.ok === true;
+    } catch (error) {
+      // El esquema todavía no existe: preparar dice qué falta.
+      if (sqlStateOf(error) === "3F000") return false;
+      throw toStoreError(error);
+    }
+  };
+
+  /**
+   * La credencial de un dataset encadenado: leer esas columnas de esas copias, y comprobarlo. Los
+   * permisos solo se agregan: otra sesión que todavía lee la copia anterior no los pierde, y la
+   * copia retirada se los lleva al borrarse.
+   */
+  const prepareReading = async (place: StorePlace, owner: SavedReadingOwner): Promise<void> => {
+    const { schema, role } = place;
+    const database = await currentDatabase();
+    const verifier = verifierOf(role);
+    const note = `${READING_NOTE}${database}/${owner.workspaceId}/${owner.readingOf}${READING_NOTE_END}`;
+    const failed = (error: unknown): AppError => {
+      storeTables = undefined;
+      const state = sqlStateOf(error);
+      logger.error("materialization.prepare_failed", {
+        workspaceId: owner.workspaceId,
+        datasetId: owner.readingOf,
+        role,
+        sqlState: state,
+        sourceMessage: error instanceof Error ? error.message : undefined,
+      });
+      return unavailable(state === "42501" ? "cannot_create_roles" : "cannot_prepare");
+    };
+    try {
+      await ensureStoreTables();
+    } catch (error) {
+      throw failed(error);
+    }
+    const client = await pool.connect();
+    try {
+      await begin(client);
+      await lock(client, STORE_LOCK);
+      await lock(client, savedLock(owner.workspaceId));
+      // Con el candado del lugar ninguna copia se pone ni se quita: lo que está, sigue.
+      for (const source of owner.sources) {
+        const found = await client.query<{ present: boolean }>(
+          "select to_regclass(format('%I.%I', $1::text, $2::text)) is not null as present",
+          [schema, source.table],
+        );
+        if (found.rows[0]?.present !== true) throw copyGone(source.table);
+      }
+      if (!(await hasRole(client, role))) {
+        await client.query(
+          `create role ${q(role)} with login nosuperuser nocreatedb nocreaterole noinherit noreplication nobypassrls password '${verifier}'`,
+        );
+      } else {
+        await client.query(`alter role ${q(role)} with login password '${verifier}'`);
+      }
+      await client.query(`alter role ${q(role)} set default_transaction_read_only = on`);
+      await client.query(`comment on role ${q(role)} is ${client.escapeLiteral(note)}`);
+      await client.query(`grant usage on schema ${q(schema)} to ${q(role)}`);
+      for (const source of owner.sources) {
+        await client.query(
+          `grant select (${source.columns.map(q).join(", ")}) on ${q(schema)}.${q(source.table)} to ${q(role)}`,
+        );
+      }
+      const connect = await client.query<{ ok: boolean }>(
+        "select has_database_privilege($1, current_database(), 'CONNECT') as ok",
+        [role],
+      );
+      if (connect.rows[0]?.ok !== true) {
+        await client.query(`grant connect on database ${q(database)} to ${q(role)}`);
+      }
+      await client.query("commit");
+    } catch (error) {
+      await client.query("rollback").catch(() => {});
+      if (isAppError(error)) throw error;
+      throw failed(error);
+    } finally {
+      client.release();
+    }
+    const problems = await isolationProblems(pool, {
+      role,
+      schema,
+      isOtherStoreSchema: (name) => name.startsWith(STORE_SCHEMA_PREFIX) && name !== schema,
+      columnsInside: [...new Set(owner.sources.flatMap((source) => source.columns))],
+    });
+    if (problems.length > 0) {
+      logger.error("materialization.store_not_isolated", {
+        workspaceId: owner.workspaceId,
+        datasetId: owner.readingOf,
+        role,
+        problems,
+      });
+      throw notIsolated();
+    }
+    readingChecked.set(role, now());
+  };
+
+  const openReading = async (
+    requested: SavedReadingOwner,
+    signal: AbortSignal | undefined,
+  ): Promise<StoreSession> => {
+    if (closed) throw new AppError("internal", "The materialization store is closed");
+    const owner = checkReadingOwner(requested);
+    const place = await untilAborted(readingPlaceOf(owner), signal, () => {});
+    const ready = async (again: boolean): Promise<void> => {
+      const checked = readingChecked.get(place.role);
+      const fresh = checked !== undefined && now() - checked < RECHECK_EVERY_MS;
+      if (!again && fresh && (await canRead(place, owner))) return;
+      await prepareReading(place, owner);
+    };
+    await untilAborted(ready(false), signal, () => {});
+    const connect = () => readerPool.acquire(place.role, signal, owner.workspaceId);
+    let acquired: AcquiredReaderClient;
+    try {
+      acquired = await connect();
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      if (!isAuthFailure(error)) throw toStoreError(error);
+      await ready(true);
+      try {
+        acquired = await connect();
+      } catch (again) {
+        if (signal?.aborted) throw signal.reason;
+        throw toStoreError(again);
+      }
+    }
+    return createStoreSession(acquired.client, place.schema, acquired.release);
+  };
+
+  /** La nota de cada credencial de un dataset encadenado de esta base. */
+  const readingRoles = async (): Promise<{ role: string; ref: ReadingRef }[]> => {
+    const database = await currentDatabase();
+    const prefix = `${READING_NOTE}${database}/`;
+    const found = await pool.query<{ role: string; note: string }>(
+      `select r.rolname as role, d.description as note
+         from pg_roles r join pg_shdescription d on d.objoid = r.oid and d.classoid = 'pg_authid'::regclass
+        where starts_with(r.rolname, $1) and starts_with(d.description, $2)`,
+      [READER_ROLE_PREFIX, prefix],
+    );
+    return found.rows.flatMap(({ role, note }) => {
+      const [workspaceId, datasetId] = note
+        .slice(prefix.length, note.length - READING_NOTE_END.length)
+        .split("/");
+      return workspaceId && datasetId ? [{ role, ref: { workspaceId, datasetId } }] : [];
+    });
+  };
+
+  /**
+   * Quita una credencial de lectura, con lo que se le dio. Con `idleOnly`, solo si ya no lee
+   * ninguna columna de ninguna tabla: se mira con el candado del espacio, así ninguna que se esté
+   * preparando se va a medias.
+   */
+  const dropReadingRole = async (
+    role: string,
+    workspaceId: string,
+    idleOnly: boolean,
+  ): Promise<boolean> => {
+    const database = await currentDatabase();
+    const schema = savedSchemaOf(workspaceId);
+    try {
+      await ensureStoreTables();
+      return await inTransaction([STORE_LOCK, savedLock(workspaceId)], async (client) => {
+        if (!(await hasRole(client, role))) return false;
+        const there = await hasSchema(client, schema);
+        if (idleOnly && there) {
+          const reads = await client.query<{ reads: boolean }>(
+            `select exists(
+               select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                where n.nspname = $1 and c.relkind = 'r'
+                  and has_any_column_privilege($2, c.oid, 'SELECT')
+             ) as reads`,
+            [schema, role],
+          );
+          if (reads.rows[0]?.reads !== false) return false;
+        }
+        readingChecked.delete(role);
+        await readerPool.evictRole(role);
+        if (there) {
+          await client.query(`revoke all on all tables in schema ${q(schema)} from ${q(role)}`);
+          await client.query(`revoke all on schema ${q(schema)} from ${q(role)}`);
+        }
+        await client.query(`revoke all on database ${q(database)} from ${q(role)}`);
+        await client.query(`drop role ${q(role)}`);
+        return true;
+      });
+    } catch (error) {
+      throw toStoreError(error);
+    }
+  };
+
+  const dropReading = async (reading: ReadingRef): Promise<void> => {
+    const workspaceId = checkWorkspaceId(reading.workspaceId);
+    const datasetId = checkId(reading.datasetId, "invalid_dataset");
+    for (const { role, ref } of await readingRoles()) {
+      if (ref.workspaceId !== workspaceId || ref.datasetId !== datasetId) continue;
+      await dropReadingRole(role, workspaceId, false);
+    }
+  };
+
+  const dropIdleReadings = async (): Promise<number> => {
+    let dropped = 0;
+    for (const { role, ref } of await readingRoles()) {
+      if (await dropReadingRole(role, ref.workspaceId, true)) dropped += 1;
+    }
+    return dropped;
   };
 
   /**
@@ -1447,6 +1757,7 @@ export function createPostgresMaterializationStore(
           if (!isSaved(id) && legacyPlace !== null) {
             await dropLegacyCopy(client, dropLocks, id, legacyPlace, table);
           }
+          if (isSaved(id)) await claimUnread(client, schema, table);
           await client.query(`drop table if exists ${q(schema)}.${q(table)}`);
           if (account === undefined) return;
           // La fila se va con la tabla, en esta transacción y con el candado de la conexión, el
@@ -1465,8 +1776,18 @@ export function createPostgresMaterializationStore(
       }
     },
 
+    dropReading,
+    dropIdleReadings,
+    async listReading() {
+      const seen = new Map<string, ReadingRef>();
+      for (const { ref } of await readingRoles())
+        seen.set(`${ref.workspaceId}/${ref.datasetId}`, ref);
+      return [...seen.values()];
+    },
+
     async openSession(owner, sessionOptions: OpenSessionOptions = {}): Promise<StoreSession> {
       const { signal } = sessionOptions;
+      if (isReading(owner)) return openReading(owner, signal);
       const id = checkPlaceOwner(owner);
       const place = await untilAborted(ready(id), signal, () => {});
       const connect = () => readerPool.acquire(place.role, signal, id.workspaceId);
@@ -1574,6 +1895,9 @@ function onLongDeadline(store: PostgresMaterializationStore): PostgresMaterializ
       };
     },
     dropConnection: (owner) => long(() => store.dropConnection(owner)),
+    dropReading: (reading) => long(() => store.dropReading(reading)),
+    listReading: () => long(() => store.listReading()),
+    dropIdleReadings: () => long(() => store.dropIdleReadings()),
     legacy: {
       workspaces: () => long(() => legacy.workspaces()),
       convert: (workspaceId) => long(() => legacy.convert(workspaceId)),

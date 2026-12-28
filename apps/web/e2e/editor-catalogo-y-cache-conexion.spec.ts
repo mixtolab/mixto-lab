@@ -103,7 +103,7 @@ test("la conexión fija su política de caché por defecto y el dataset sin pol�
   await page.request.put(`${API}/datasets/${dataset}/draft`, {
     data: {
       query: `select id, monto_total from ${ESQUEMA}.pedidos order by id`,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
       expectedRevision: 1,
     },
   });
@@ -162,7 +162,7 @@ test("quien no ve toda la conexión no recibe ningún nombre del catálogo, ni p
   await page.request.put(`${API}/datasets/${dataset}/draft`, {
     data: {
       query: `select id, cliente from ${ESQUEMA}.pedidos`,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
       expectedRevision: 1,
     },
   });

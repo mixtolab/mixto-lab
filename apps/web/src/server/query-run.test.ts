@@ -863,7 +863,7 @@ describe("un dataset", () => {
       connectionId: sqlConnection,
       name: "Clientes por región",
       query: BY_REGION,
-      definition: { parameters: [REGION], columns: [] },
+      definition: { parameters: [REGION], columns: [], references: [], summaryOf: null },
     });
     const target = { workspaceId, datasetId: created.id };
     const notYet = await failure(
@@ -904,7 +904,7 @@ describe("un dataset", () => {
       connectionId: sqlConnection,
       name: "Clientes que se borran",
       query: CUSTOMERS,
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     const target = { workspaceId, datasetId: created.id };
     await saveVersion({ db }, owner, { ...target, publish: true });

@@ -139,14 +139,18 @@ describe("las formas salen del hilo con lo mismo que en el hilo del proceso", ()
 });
 
 describe("mientras una forma pesada corre, el proceso sigue atendiendo", () => {
-  it("un temporizador de 10 ms sigue disparando durante la forma", async () => {
+  it("un temporizador de 1 ms sigue disparando durante la forma", async () => {
     const runner = runnerOf();
+    // Con el hilo ya arrancado: lo que se cuenta son los disparos durante la forma, no los de
+    // mientras el hilo parte.
+    await runner.run(jobOf(1, [["tiendas", byStore]]), OWNER);
+    const job = jobOf(5000, [["pesada", heavy]]);
     let ticks = 0;
     const timer = setInterval(() => {
       ticks += 1;
-    }, 10);
+    }, 1);
     try {
-      const outcomes = await runner.run(jobOf(30_000, [["pesada", heavy]]), OWNER);
+      const outcomes = await runner.run(job, OWNER);
       expect(outcomes.get("pesada")?.ok).toBe(true);
     } finally {
       clearInterval(timer);

@@ -48,6 +48,7 @@ import {
   completeUpload,
   discardUpload,
   type FileDeps,
+  LOAD_BATCH_ROWS,
   type LoadProgress,
   listFiles,
   loadUpload,
@@ -588,7 +589,7 @@ describe("subir, cargar y consultar", () => {
       connectionId: first,
       name: "Ventas cargadas",
       query: "select * from ventas order by id",
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     await saveVersion({ db }, owner, { workspaceId, datasetId: created.id, publish: true });
     const runner = new ShapeRunner({
@@ -1421,7 +1422,7 @@ describe("quitar lo cargado", () => {
       connectionId: first,
       name: "Cifras",
       query: "select n from cifras",
-      definition: { parameters: [], columns: [] },
+      definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
     const error = await appFailure(
       deleteConnection(deps, owner, { workspaceId, connectionId: first }),
@@ -1463,7 +1464,9 @@ describe("la carga como respuesta con avance", () => {
       .map((line) => parseLoadEvent(line));
 
   it("cuenta el avance, una línea por vez, y termina con la tabla", async () => {
-    const stored = await upload(salesCsv(30_000));
+    // Tres lotes: alcanza para ver avanzar la cuenta.
+    const rows = 2 * LOAD_BATCH_ROWS + 1;
+    const stored = await upload(salesCsv(rows));
     const response = await loadAsStream(deps, owner, {
       workspaceId,
       connectionId: first,
@@ -1479,7 +1482,7 @@ describe("la carga como respuesta con avance", () => {
     expect(events.every((event) => event !== null)).toBe(true);
     expect(events[0]).toMatchObject({ type: "progress", phase: "analyzing" });
     const last = events.at(-1);
-    expect(last).toMatchObject({ type: "done", table: { table: "ventas", rowCount: 30_000 } });
+    expect(last).toMatchObject({ type: "done", table: { table: "ventas", rowCount: rows } });
     expect(events.filter((event) => event?.type === "done")).toHaveLength(1);
   });
 

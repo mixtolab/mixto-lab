@@ -44,6 +44,8 @@ const facts: PageFacts = {
       {
         published: {
           columns,
+          references: [],
+          summaryOf: null,
           parameters: [
             {
               name: "periodo",

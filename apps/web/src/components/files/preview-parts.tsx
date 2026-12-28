@@ -10,7 +10,7 @@ import { DATASET_COLUMN_TYPES } from "@mixto/core";
 import { useTranslations } from "next-intl";
 import type { ChangeEvent, ReactNode } from "react";
 import { describedBy, Field, inputClass } from "@/components/forms/field";
-import { buttonSecondary } from "@/components/state-panel";
+import { buttonDanger, buttonSecondary } from "@/components/state-panel";
 import type { FormField } from "@/lib/connector-form";
 
 const TYPE_LIST: readonly string[] = DATASET_COLUMN_TYPES;
@@ -121,7 +121,7 @@ export function TableClashActions({
           data-testid="replace-table"
           disabled={disabled}
           onClick={onReplace}
-          className="inline-flex h-control items-center justify-center rounded-theme bg-danger px-4 text-body font-emphasis text-danger-foreground hover:opacity-90 disabled:opacity-50"
+          className={buttonDanger}
         >
           {replaceText}
         </button>

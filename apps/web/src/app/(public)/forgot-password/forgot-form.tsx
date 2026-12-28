@@ -59,7 +59,7 @@ export function ForgotForm({ loginHref, minutes }: { loginHref: string; minutes:
       <button type="submit" disabled={pending} className={buttonPrimary}>
         {pending ? t("submitting") : t("submit")}
       </button>
-      <Link href={loginHref} className="text-center text-body underline">
+      <Link href={loginHref} className="text-center text-body text-primary underline">
         {t("back")}
       </Link>
     </form>

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 5,
+  "custom": {
+    "light": {
+      "primary": "#0f766e"
+    },
+    "fontMono": "'Letra Fija', monospace",
+    "base": 2
+  }
+}

@@ -29,3 +29,25 @@ la estructura de GR8 (MIT, ya citada en la imagen): marco, tarjetas, tablas y es
 
 No cambia ningún documento guardado ni la base. Las capturas de referencia de pantallas enteras
 se vuelven a tomar en el Mac.
+
+## Las pantallas que faltaban (28-dic-2026)
+
+Entrar y las demás pantallas sin espacio, la cuenta, la conexión, la conexión nueva, el dataset y el
+dataset nuevo seguían armadas como antes. Ahora usan las mismas piezas:
+
+- **`PageHeader` dice a dónde se vuelve** (`back`) y lleva el ícono de lo que se mira (`icon`). La
+  vuelta va siempre arriba del título, también en modelos y en el editor de páginas, que la
+  escribían cada uno a su modo.
+- **`FormPanel`** es la tarjeta de un formulario o de un ajuste. No es una región con nombre, como
+  `Panel`: una conexión tiene siete, y ese nombre se confundía con el de los campos para quien usa
+  un lector de pantalla.
+- **La conexión** va en dos columnas desde 1280 px: a la izquierda sus datos, la prueba, el catálogo
+  y los límites; a la derecha la caché, lo que reciben los agentes y eliminar.
+- **Las pantallas sin espacio** ponen la tarjeta sobre el color de la barra lateral del tema.
+- **Un solo botón.** `state-panel.tsx` tenía su propia copia de las clases de los botones; ahora son
+  los de `@mixto/ui`, y se quita la diferencia al pasar el cursor por uno desactivado. El de peligro
+  estaba copiado en cinco pantallas más; una regla de `ui-rules.test.ts` no deja volver a copiarlos.
+- **El ancho que manda es el de la tarjeta, no el de la ventana**, cuando una pieza puede ir en una
+  columna angosta: lo que reciben los agentes y la cabecera se reparten según el lugar que tienen.
+- **Escribir no mueve la pantalla.** Con ancho, las acciones van siempre al lado del título, y el
+  aviso del borrador guarda el lugar de su texto más largo (`reserve` de `StatusChip`).

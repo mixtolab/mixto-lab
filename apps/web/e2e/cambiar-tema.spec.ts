@@ -1,4 +1,4 @@
-import { factoryTheme } from "@mixto/core";
+import { CURRENT_FACTORY_THEME, factoryTheme } from "@mixto/core";
 import { resetInstallation, withDatabase } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
@@ -11,16 +11,22 @@ test.beforeEach(async () => {
 const FONDO_CLARO = "#fef3c7";
 const FONDO_OSCURO = "#1e293b";
 
-/** Cambia un color del tema guardado, como lo hará el editor de tema (F3): solo la base. */
+/**
+ * Cambia un color del tema guardado, como lo hará el editor de tema (F3): solo la base. El cambio va
+ * en `custom`, con el tema de fábrica sobre el que se hizo.
+ */
 async function pintarTema(variante: "light" | "dark", color: string, valor: string): Promise<void> {
   await withDatabase(async (db) => {
     await db.$client.query(
-      // Lo guardado son solo diferencias: la mitad (claro u oscuro) puede no estar todavía.
-      `update theme set tokens = jsonb_set(
-         tokens, array[$1::text],
-         coalesce(tokens -> $1::text, '{}'::jsonb) || jsonb_build_object($2::text, $3::text)
-       ) where is_default`,
-      [variante, color, valor],
+      // Lo guardado son solo diferencias: ni los cambios ni la mitad (claro u oscuro) tienen que
+      // estar todavía.
+      `update theme set tokens = tokens || jsonb_build_object('custom',
+         jsonb_build_object('base', $4::int) || coalesce(tokens -> 'custom', '{}'::jsonb)
+         || jsonb_build_object($1::text,
+              coalesce(tokens -> 'custom' -> $1::text, '{}'::jsonb)
+              || jsonb_build_object($2::text, $3::text)))
+       where is_default`,
+      [variante, color, valor, CURRENT_FACTORY_THEME],
     );
   });
 }

@@ -15,7 +15,8 @@ export interface DetailsChange {
   name: string;
   description: string | null;
   folder: string | null;
-  connectionId: string;
+  /** Falta en un dataset que lee de otros: no tiene conexión que cambiar. */
+  connectionId?: string;
 }
 
 /** Nombre, descripción, carpeta y conexión del dataset. */
@@ -45,7 +46,7 @@ export function DetailsForm({
           name,
           description: description.trim() === "" ? null : description,
           folder: folder.trim() === "" ? null : folder,
-          connectionId,
+          ...(connectionId === null ? {} : { connectionId }),
         });
       }}
     >
@@ -89,24 +90,28 @@ export function DetailsForm({
           {t("folderHint", { depth: DATASET_FOLDER_MAX_DEPTH })}
         </p>
       </div>
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="details-connection" className="text-body font-emphasis">
-          {t("connection")}
-        </label>
-        <select
-          id="details-connection"
-          value={connectionId}
-          onChange={(e) => setConnectionId(e.target.value)}
-          className={inputClass}
-        >
-          {connections.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        <p className="text-caption text-muted-foreground">{t("connectionHint")}</p>
-      </div>
+      {connectionId === null ? (
+        <p className="text-body text-muted-foreground">{t("savedSources")}</p>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="details-connection" className="text-body font-emphasis">
+            {t("connection")}
+          </label>
+          <select
+            id="details-connection"
+            value={connectionId}
+            onChange={(e) => setConnectionId(e.target.value)}
+            className={inputClass}
+          >
+            {connections.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <p className="text-caption text-muted-foreground">{t("connectionHint")}</p>
+        </div>
+      )}
       <div>
         <button type="submit" disabled={busy || name.trim() === ""} className={buttonPrimary}>
           {t("save")}

@@ -220,11 +220,14 @@ beforeAll(async () => {
     name: "Ventas",
     // Con orden propio y un comentario al final, como la escribe una persona.
     query: "select * from fuente.ventas order by id desc -- las últimas primero",
-    definition: { parameters: [], columns: [] },
+    definition: { parameters: [], columns: [], references: [], summaryOf: null },
   });
   await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
   datasetId = created.id;
   connectionId = connection.id;
+  // La primera forma abre la conexión y arranca el hilo: va fuera del plazo de una prueba.
+  await both(ana, grouped({ measures: [{ name: "n", agg: "count_rows" }] }));
+  delivered = 0;
 }, 60_000);
 
 afterAll(async () => {
@@ -337,13 +340,12 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
     );
   });
 
-  it("agrupado por fecha, por hora de reloj y por instante", async () => {
-    for (const field of ["dia", "hora", "momento"]) {
-      await same(
-        ana,
-        grouped({ groupBy: [field], measures: [{ name: "v", agg: "sum", field: "monto" }] }),
-      );
-    }
+  // Cada comparación son dos consultas enteras: va una por prueba, cada una con su plazo.
+  it.each(["dia", "hora", "momento"])("agrupado por %s", async (field) => {
+    await same(
+      ana,
+      grouped({ groupBy: [field], measures: [{ name: "v", agg: "sum", field: "monto" }] }),
+    );
   });
 
   it("los primeros de más grupos que el tope, con el resto", async () => {
@@ -405,14 +407,18 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
         ],
       }),
     );
-    for (const field of ["extra", "nota"]) {
-      for (const op of ["is_null", "not_null"] as const) {
-        await same(
-          ana,
-          grouped({ measures: [{ name: "n", agg: "count_rows" }], filters: [{ field, op }] }),
-        );
-      }
-    }
+  });
+
+  it.each([
+    ["extra", "is_null"],
+    ["extra", "not_null"],
+    ["nota", "is_null"],
+    ["nota", "not_null"],
+  ] as const)("un `null` de JSON cuenta como vacío al filtrar: %s %s", async (field, op) => {
+    await same(
+      ana,
+      grouped({ measures: [{ name: "n", agg: "count_rows" }], filters: [{ field, op }] }),
+    );
   });
 
   it("los primeros por promedio, ascendente", async () => {
@@ -673,6 +679,8 @@ describe("las fórmulas de un widget (ADR 0274)", () => {
           ...plainColumn(name, type),
           ...(name === "costo" ? { format: "currency" as const, currency: "XQB" } : {}),
         })),
+        references: [],
+        summaryOf: null,
       },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
@@ -1055,7 +1063,7 @@ describe("los permisos van antes de agrupar", () => {
           (3, 'b', 3), (3, 'b', 5), (4, 'c', 15), (4, 'c', 25), (5, 'd', 250), (5, 'd', 350),
           (6, 'e', null), (6, 'e', null)
         ) as t (orden, grupo, monto) order by monto desc nulls last`,
-        definition: { parameters: [], columns: [] },
+        definition: { parameters: [], columns: [], references: [], summaryOf: null },
       });
       await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
       return created.id;
@@ -1290,7 +1298,7 @@ describe("los permisos van antes de agrupar", () => {
           connectionId,
           name: one.key,
           query: `select id, ${one.column} as clave from fuente.ventas order by id desc`,
-          definition: { parameters: [], columns: [] },
+          definition: { parameters: [], columns: [], references: [], summaryOf: null },
         });
         await saveVersion({ db }, ana, { workspaceId, datasetId: odd.id, publish: true });
         await setDatasetAccess({ db }, ana, {
@@ -1332,7 +1340,7 @@ describe("los permisos van antes de agrupar", () => {
         connectionId,
         name: "Las últimas",
         query: "select * from fuente.ventas order by id desc limit 100",
-        definition: { parameters: [], columns: [] },
+        definition: { parameters: [], columns: [], references: [], summaryOf: null },
       });
       await saveVersion({ db }, ana, { workspaceId, datasetId: short.id, publish: true });
       await setDatasetAccess({ db }, ana, {

@@ -1,4 +1,10 @@
-import { factoryTheme, THEME_COLOR_TOKENS, type ThemeTokens, themeDocument } from "@mixto/core";
+import {
+  customTheme,
+  factoryTheme,
+  THEME_COLOR_TOKENS,
+  type ThemeTokens,
+  themeDocument,
+} from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import { cssVar, themeCss } from "./theme-css";
 
@@ -199,7 +205,7 @@ describe("tema como variables CSS", () => {
       ]);
 
       it.each(cases)("%s = %j", (font, value, expected) => {
-        const accepted = currentSchema?.safeParse({ [font]: value }).success;
+        const accepted = currentSchema?.safeParse(customTheme({ [font]: value })).success;
         const fixed = { fontSans: "serif", fontMono: "monospace", fontHeading: "serif" };
         const css = themeCss(tokens({ ...fixed, chartFont: "serif", [font]: value }));
         const written = css.includes(`${VARIABLES[font]}:${value};`);

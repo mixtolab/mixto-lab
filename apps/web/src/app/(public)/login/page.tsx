@@ -51,7 +51,7 @@ export default async function LoginPage({
         </p>
       ) : null}
       <LoginForm next={returnPath} />
-      <Link href={FORGOT_PASSWORD_PATH} className="text-center text-body underline">
+      <Link href={FORGOT_PASSWORD_PATH} className="text-center text-body text-primary underline">
         {t("forgot")}
       </Link>
       {oidc ? (

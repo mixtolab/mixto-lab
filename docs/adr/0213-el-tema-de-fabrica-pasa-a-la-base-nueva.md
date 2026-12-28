@@ -138,3 +138,8 @@ archivo.
 - Un espacio real con un tema guardado: la conversión se probó con documentos de ejemplo.
 - Que un tema de la versión 2 con transparencia propia se vea igual: la conversión copia el valor
   tal cual, pero no hay ejemplo.
+
+## Nota del 28-dic-2026
+
+Un tema convertido ya no se guarda entero: guarda sus cambios y el número de su tema de fábrica. Se ve
+igual. Ver el [ADR 0276](0276-un-tema-guardado-recuerda-su-tema-de-fabrica.md).
