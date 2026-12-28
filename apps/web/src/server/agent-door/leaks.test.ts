@@ -100,7 +100,7 @@ let dir: string;
 let world: DataWorld;
 let deps: AgentDoorDeps;
 /** Lo que la app escribió en su registro. */
-let lines: string[];
+let lines: string[] = [];
 
 beforeAll(async () => {
   t = await createTestDatabase();
@@ -495,29 +495,33 @@ describe("solo cifras resumidas", () => {
     expect(await rowsWith(4)).toEqual({ rows: [], withheld: 3 });
   });
 
-  it("nada de una respuesta cambia con el valor que no se entregó", async () => {
+  describe("nada de una respuesta cambia con el valor que no se entregó", () => {
     // Tres espacios iguales salvo por lo que pesa la única fila de cerro: más que las demás parcelas,
     // o menos. Si alguna respuesta los distingue, algo se sabe de ese valor. Una operación nueva no
     // compila hasta sumarla aquí.
-    const twins = await Promise.all(
-      ["512.00", "0.25"].map(async (kilos) => {
-        const other = await seedData(db, runner, kilos);
-        await setLevel(db, other.own, "aggregates");
-        const from = await connectAgent<Data>(
-          {
-            ...deps,
-            connectors: other.services.connectors,
-            query: { ...deps.query, registry: other.services.query.registry },
-          },
-          db,
-          other.own.owner,
-          "data",
-        );
-        return { from, id: other.own.datasetId };
-      }),
-    );
-    // Son muchas llamadas: con su propia llave no topan con las de las otras pruebas.
-    const own = await agentOf(world.own.owner);
+    let asked: { from: TestAgent<Data>; id: string }[] = [];
+    beforeAll(async () => {
+      const twins = await Promise.all(
+        ["512.00", "0.25"].map(async (kilos) => {
+          const other = await seedData(db, runner, kilos);
+          await setLevel(db, other.own, "aggregates");
+          const from = await connectAgent<Data>(
+            {
+              ...deps,
+              connectors: other.services.connectors,
+              query: { ...deps.query, registry: other.services.query.registry },
+            },
+            db,
+            other.own.owner,
+            "data",
+          );
+          return { from, id: other.own.datasetId };
+        }),
+      );
+      // Son muchas llamadas: con su propia llave no topan con las de las otras pruebas.
+      const own = await agentOf(world.own.owner);
+      asked = [{ from: own, id: world.own.datasetId }, ...twins];
+    });
     const alone = parseFormula(`TOTAL(SUM(IF([parcela] = "${LONE}", [kilos], 0)))`, {
       kind: "dataset",
       isMeasure: () => false,
@@ -551,8 +555,14 @@ describe("solo cifras resumidas", () => {
       { sort },
       ...[true, false].map((rest) => ({ sort, limit: { count: 1, rest } })),
     ]);
-    const delivered = new Set<string>();
-    for (const op of [null, ...CALCULATED_OPS]) {
+    // Rechazar todo también pasaría la comparación: estas tienen que entregar algo.
+    const DELIVERS: (string | null)[] = [null, "ratio"];
+    const CASES = [
+      ["sin calcular", null],
+      ...CALCULATED_OPS.map((op) => [`con el cálculo ${op}`, op] as const),
+    ] as const;
+    it.each(CASES)("%s", async (_, op) => {
+      let delivered = 0;
       for (const shape of op === null ? [...shapes, ...weighed] : shapes) {
         const widget = {
           shape: {
@@ -564,7 +574,7 @@ describe("solo cifras resumidas", () => {
           slots: { rows: ["parcela"], values: ["total", "filas", ...(op ? ["calculo"] : [])] },
         };
         const seen = await Promise.all(
-          [{ from: own, id: world.own.datasetId }, ...twins].map(async ({ from, id }) => {
+          asked.map(async ({ from, id }) => {
             const { ok, data, error } = await from.call(
               "preview_widget_data",
               pageWith(id, widget),
@@ -573,16 +583,16 @@ describe("solo cifras resumidas", () => {
           }),
         );
         const [first, ...others] = seen;
-        for (const other of others) expect(other, `${op} ${JSON.stringify(shape)}`).toEqual(first);
-        if (first && "data" in first) delivered.add(op ?? "sin calcular");
+        expect(others).toHaveLength(2);
+        for (const other of others) expect(other, JSON.stringify(shape)).toEqual(first);
+        if (first && "data" in first) delivered += 1;
         else {
           const reason = op === "formula" ? "agent_output_formula" : "agent_output_small_groups";
           expect(first).toEqual({ reason });
         }
       }
-    }
-    // Rechazar todo también pasaría lo de arriba.
-    expect([...delivered]).toEqual(["sin calcular", "ratio"]);
+      expect(delivered > 0).toBe(DELIVERS.includes(op));
+    });
   });
 
   it("la parte del total y el acumulado salen cuando no falta ningún grupo", async () => {

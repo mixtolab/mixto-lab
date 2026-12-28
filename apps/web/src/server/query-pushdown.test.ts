@@ -81,10 +81,13 @@ const runner = new ShapeRunner({
   workerOptions: COMPILED,
 });
 
-/** Cuántas filas le entregó la fuente a la app, desde la última vez que se puso en 0. */
-let delivered = 0;
+/**
+ * Cuántas filas le entregó la fuente a la app en una lectura. Cada lectura que se cuenta lleva el suyo:
+ * una prueba cortada por su plazo sigue leyendo, y con uno para todas ensuciaría el de la siguiente.
+ */
+type Tally = { rows: number };
 
-function countingConnector(): ReturnType<typeof createPostgresConnector> {
+function countingConnector(tally: Tally): ReturnType<typeof createPostgresConnector> {
   const connector = createPostgresConnector();
   return {
     ...connector,
@@ -100,7 +103,7 @@ function countingConnector(): ReturnType<typeof createPostgresConnector> {
             close: () => cursor.close(),
             next: async () => {
               const batch = await cursor.next();
-              delivered += batch?.length ?? 0;
+              tally.rows += batch?.length ?? 0;
               return batch;
             },
           };
@@ -110,9 +113,9 @@ function countingConnector(): ReturnType<typeof createPostgresConnector> {
   };
 }
 
-function makeDeps(): QueryRunDeps {
+function makeDeps(tally: Tally = { rows: 0 }): QueryRunDeps {
   const registry = createConnectorRegistry();
-  registry.register(countingConnector());
+  registry.register(countingConnector(tally));
   const cache = createPostgresCache(db);
   return {
     db,
@@ -227,7 +230,6 @@ beforeAll(async () => {
   connectionId = connection.id;
   // La primera forma abre la conexión y arranca el hilo: va fuera del plazo de una prueba.
   await both(ana, grouped({ measures: [{ name: "n", agg: "count_rows" }] }));
-  delivered = 0;
 }, 60_000);
 
 afterAll(async () => {
@@ -687,32 +689,33 @@ describe("las fórmulas de un widget (ADR 0274)", () => {
     own = created.id;
   });
 
-  it("dan lo mismo con todas las filas en el motor y resumiendo en la fuente", async () => {
-    const shapes: PageShape[] = [
-      bySku(
-        formula("margen", MARGIN),
-        formula("parte", "[v] / TOTAL([v])"),
-        formula("por_canal", 'SUM(IF([canal] = "web", [monto], 0)) / [u]'),
-        formula("de_su_zona", "COUNTUNIQUE([zona]) + COUNTROWS()"),
-      ),
-      {
-        calculated: [formula("margen", MARGIN), formula("media", "AVERAGE([monto] * [unidades])")],
-        measures: [{ name: "v", agg: "sum", field: "monto" }],
-      },
-      {
-        groupBy: ["zona", "canal"],
-        measures: [{ name: "v", agg: "sum", field: "monto" }],
-        calculated: [
-          formula("de_la_zona", "[v] / TOTAL([v], [zona])"),
-          formula("va", "RUNNING([v])"),
-        ],
-      },
-    ];
-    for (const shape of shapes) {
+  const SHAPES: Record<string, PageShape> = {
+    "por fila, con el resto": bySku(
+      formula("margen", MARGIN),
+      formula("parte", "[v] / TOTAL([v])"),
+      formula("por_canal", 'SUM(IF([canal] = "web", [monto], 0)) / [u]'),
+      formula("de_su_zona", "COUNTUNIQUE([zona]) + COUNTROWS()"),
+    ),
+    "sin agrupar": {
+      calculated: [formula("margen", MARGIN), formula("media", "AVERAGE([monto] * [unidades])")],
+      measures: [{ name: "v", agg: "sum", field: "monto" }],
+    },
+    "sobre otros grupos": {
+      groupBy: ["zona", "canal"],
+      measures: [{ name: "v", agg: "sum", field: "monto" }],
+      calculated: [
+        formula("de_la_zona", "[v] / TOTAL([v], [zona])"),
+        formula("va", "RUNNING([v])"),
+      ],
+    },
+  };
+  it.each(Object.entries(SHAPES))(
+    "%s, dan lo mismo con todas las filas en el motor y resumiendo en la fuente",
+    async (_, shape) => {
       const result = await same(ana, grouped(shape), { datasetId: own });
       expect(result.rows.length).toBeGreaterThan(0);
-    }
-  });
+    },
+  );
 
   it("la cifra es la del SQL escrito a mano, con la moneda de sus columnas", async () => {
     const result = await same(
@@ -735,22 +738,26 @@ describe("las fórmulas de un widget (ADR 0274)", () => {
     expect(result.columns[1]).toMatchObject({ magnitude: { kind: "currency", name: "XQB" } });
   });
 
-  it("una variable de la página entra con su tipo, y sin elegir se avisa", async () => {
-    const shape = grouped({
-      groupBy: ["canal"],
-      calculated: [formula("sobre_meta", "SUM([unidades]) / @meta")],
-    });
-    const given = (value: unknown): Extra => ({
-      datasetId: own,
-      variables: { meta: value },
-      variableTypes: { meta: "number" },
-    });
-    const hundred = await same(ana, shape, given(100));
-    const ten = await same(ana, shape, given(10));
+  const overGoal = grouped({
+    groupBy: ["canal"],
+    calculated: [formula("sobre_meta", "SUM([unidades]) / @meta")],
+  });
+  const withGoal = (value: unknown): Extra => ({
+    datasetId: own,
+    variables: { meta: value },
+    variableTypes: { meta: "number" },
+  });
+
+  it("una variable de la página entra con su tipo", async () => {
+    const hundred = await same(ana, overGoal, withGoal(100));
+    const ten = await same(ana, overGoal, withGoal(10));
     expect(ten.rows.map(([, value]) => Number(value))).toEqual(
       hundred.rows.map(([, value]) => expect.closeTo(Number(value) * 10, 9)),
     );
-    const empty = await same(ana, shape, given(null));
+  });
+
+  it("una variable sin elegir se avisa", async () => {
+    const empty = await same(ana, overGoal, withGoal(null));
     expect(empty.rows.every(([, value]) => value === null)).toBe(true);
     expect(empty.notices).toContainEqual({
       code: "empty_variable",
@@ -874,13 +881,13 @@ describe("los permisos van antes de agrupar", () => {
 
   /** La primera lectura de `actor`: la que hace la página antes de cualquier forma. */
   const firstRead = async (actor: Actor) => {
-    delivered = 0;
-    const result = await runQuery(makeDeps(), actor, workspaceId, {
+    const tally = { rows: 0 };
+    const result = await runQuery(makeDeps(tally), actor, workspaceId, {
       target: { kind: "dataset", datasetId, source: "published" },
       params: {},
       origin: "page",
     });
-    return result.rows.map((row) => row[0]);
+    return { ids: result.rows.map((row) => row[0]), delivered: tally.rows };
   };
   const allowedIds = async (condition: string) => {
     const { rows } = await db.$client.query(
@@ -891,8 +898,7 @@ describe("los permisos van antes de agrupar", () => {
 
   it("a quien tiene permiso por fila, la fuente solo le entrega sus filas", async () => {
     const expected = await allowedIds("zona in ('Norte', 'Aysén')");
-    expect(await firstRead(beto)).toEqual(expected);
-    expect(delivered).toBe(expected.length);
+    expect(await firstRead(beto)).toEqual({ ids: expected, delivered: expected.length });
   });
 
   it("con un atributo de número, igual", async () => {
@@ -925,8 +931,7 @@ describe("los permisos van antes de agrupar", () => {
     await access([{ column: "unidades", attributeId: number.id }]);
     try {
       const expected = await allowedIds("unidades in (7, 3)");
-      expect(await firstRead(beto)).toEqual(expected);
-      expect(delivered).toBe(expected.length);
+      expect(await firstRead(beto)).toEqual({ ids: expected, delivered: expected.length });
     } finally {
       await access([{ column: "zona", attributeId }]);
     }
@@ -1050,7 +1055,7 @@ describe("los permisos van antes de agrupar", () => {
     }
   });
 
-  it("con un mínimo, ni el orden ni el límite ni el resto dicen nada de lo que falta", async () => {
+  describe("con un mínimo, ni el orden ni el límite ni el resto dicen nada de lo que falta", () => {
     // Grupos iguales salvo por dos valores que no se entregan: el del grupo de una fila («solo») y el
     // único de un grupo de tres («a»). Ordenados por el valor también en la consulta del dataset.
     const twin = async (hidden: number) => {
@@ -1068,13 +1073,14 @@ describe("los permisos van antes de agrupar", () => {
       await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
       return created.id;
     };
-    await db
-      .update(connection)
-      .set({ agentOutput: "aggregates" })
-      .where(eq(connection.id, connectionId));
-    const twins = [await twin(1), await twin(30), await twin(900)];
-    // Todo en el motor; las filas no caben y los grupos sí; tampoco caben los grupos.
-    const CAPS = [CEILING.maxRows, 8, 4];
+    let twins: string[] = [];
+    beforeAll(async () => {
+      await db
+        .update(connection)
+        .set({ agentOutput: "aggregates" })
+        .where(eq(connection.id, connectionId));
+      twins = [await twin(1), await twin(30), await twin(900)];
+    });
     const figures: NonNullable<PageShape["measures"]> = [
       { name: "n", agg: "count_rows" },
       { name: "total", agg: "sum", field: "monto" },
@@ -1092,11 +1098,11 @@ describe("los permisos van antes de agrupar", () => {
         (["asc", "desc"] as const).map((direction) => [{ field, direction }]),
       ),
     ];
-    const limits: PageShape["limit"][] = [
-      undefined,
-      { count: 2, rest: false },
-      { count: 2, rest: true },
-      { count: 4, rest: true },
+    const LIMITS: [string, PageShape["limit"]][] = [
+      ["sin límite", undefined],
+      ["los dos primeros", { count: 2, rest: false }],
+      ["los dos primeros y el resto", { count: 2, rest: true }],
+      ["los cuatro primeros y el resto", { count: 4, rest: true }],
     ];
     // Sin el grupo de una fila hay resto, y la cifra que falta en «a» es lo único que esconder.
     const all: PageShape["filters"][] = [
@@ -1104,20 +1110,19 @@ describe("los permisos van antes de agrupar", () => {
       [{ field: "grupo", op: "ne", value: value("solo") }],
     ];
     const byTotal: PageShape["sort"] = [{ field: "total", direction: "desc" }];
-    const shapes = limits.flatMap((limit) =>
+    const shapesOf = (limit: PageShape["limit"]) =>
       all.flatMap((filters) => [
         ...sorts.map((sort) => ({ sort, limit, filters })),
         ...calculated.map((calculated) => ({ calculated, sort: byTotal, limit, filters })),
-      ]),
-    );
-    const answers = async (twinId: string, maxRows: number) => {
+      ]);
+    const answers = async (twinId: string, maxRows: number, limit: PageShape["limit"]) => {
       const deps = { ...makeDeps(), limits: { ...CEILING, maxRows } };
       const { results } = await runAgentShapes(deps, ana, workspaceId, {
         datasetId: twinId,
         params: {},
         answer: "aggregates",
         results: new Map(
-          shapes.map((shape) => [
+          shapesOf(limit).map((shape) => [
             JSON.stringify(shape),
             grouped({ groupBy: ["orden", "grupo"], measures: figures, ...shape }),
           ]),
@@ -1132,52 +1137,66 @@ describe("los permisos van antes de agrupar", () => {
         ]),
       );
     };
-    const seen = new Map<string, unknown>();
-    for (const maxRows of CAPS) {
-      const [first, ...others] = await Promise.all(twins.map((id) => answers(id, maxRows)));
-      if (first === undefined) throw new Error("Sin respuesta");
-      expect(first.size).toBe(limits.length * all.length * (sorts.length + calculated.length));
-      for (const other of others) expect(other).toEqual(first);
-      // Y da lo mismo dónde se calcule, salvo lo que la fuente dice que no puede.
-      for (const [name, answer] of first) {
-        if (typeof answer === "string" && answer !== "agent_output_small_groups") {
-          expect([answer, maxRows]).toEqual(["too_many_groups", 4]);
-        } else if (seen.has(name)) expect(answer, `${maxRows} ${name}`).toEqual(seen.get(name));
-        else seen.set(name, answer);
-      }
-    }
-    const top = (more: object) => seen.get(JSON.stringify({ sort: byTotal, ...more }));
-    // Los primeros de los que sí salen, y la cifra que falta al final aunque sea la mayor.
-    expect(top({ limit: { count: 2, rest: true } })).toMatchObject({
-      withheld: 1,
-      restWithheld: true,
-      result: {
-        restRow: null,
-        rows: [
-          [5, "d", 2, "600", expect.anything(), "350"],
-          [4, "c", 2, "40", expect.anything(), "25"],
-        ],
+    // Todo en el motor; las filas no caben y los grupos sí; tampoco caben los grupos.
+    const CAPS = [CEILING.maxRows, 8, 4];
+    it.each(CAPS.flatMap((maxRows) => LIMITS.map((limit) => [maxRows, ...limit] as const)))(
+      "con un tope de %i filas, %s",
+      async (maxRows, _, limit) => {
+        const [first, ...others] = await Promise.all(
+          twins.map((id) => answers(id, maxRows, limit)),
+        );
+        if (first === undefined) throw new Error("Sin respuesta");
+        expect(first.size).toBe(all.length * (sorts.length + calculated.length));
+        expect(others).toHaveLength(2);
+        for (const other of others) expect(other).toEqual(first);
+        // Y da lo mismo dónde se calcule, salvo lo que la fuente dice que no puede.
+        const inEngine = await answers(twins[0] ?? "", CEILING.maxRows, limit);
+        for (const [name, answer] of first) {
+          if (typeof answer === "string" && answer !== "agent_output_small_groups") {
+            expect([answer, maxRows]).toEqual(["too_many_groups", 4]);
+          } else expect(answer, name).toEqual(inEngine.get(name));
+        }
       },
+      60_000,
+    );
+
+    it("salen los primeros de los que sí, y la cifra que falta va al final", async () => {
+      const top = async (more: Pick<PageShape, "limit" | "filters">) => {
+        const inEngine = await answers(twins[0] ?? "", CEILING.maxRows, more.limit);
+        return inEngine.get(JSON.stringify({ sort: byTotal, ...more }));
+      };
+      // Los primeros de los que sí salen, y la cifra que falta al final aunque sea la mayor.
+      expect(await top({ limit: { count: 2, rest: true } })).toMatchObject({
+        withheld: 1,
+        restWithheld: true,
+        result: {
+          restRow: null,
+          rows: [
+            [5, "d", 2, "600", expect.anything(), "350"],
+            [4, "c", 2, "40", expect.anything(), "25"],
+          ],
+        },
+      });
+      expect(await top({ limit: { count: 2, rest: true }, filters: all[1] })).toMatchObject({
+        withheld: 0,
+        withheldValues: 3,
+        restWithheld: false,
+        result: { restRow: 2, rows: [{}, {}, [null, null, 7, null, null, null]] },
+      });
+      expect(await top({})).toMatchObject({
+        withheldValues: 3,
+        result: {
+          rows: [
+            [5, "d", 2, "600", expect.anything(), "350"],
+            [4, "c", 2, "40", expect.anything(), "25"],
+            [3, "b", 2, "8", expect.anything(), "5"],
+            [1, "a", 3, null, null, null],
+            [6, "e", 2, null, null, null],
+          ],
+        },
+      });
     });
-    expect(top({ limit: { count: 2, rest: true }, filters: all[1] })).toMatchObject({
-      withheld: 0,
-      withheldValues: 3,
-      restWithheld: false,
-      result: { restRow: 2, rows: [{}, {}, [null, null, 7, null, null, null]] },
-    });
-    expect(top({})).toMatchObject({
-      withheldValues: 3,
-      result: {
-        rows: [
-          [5, "d", 2, "600", expect.anything(), "350"],
-          [4, "c", 2, "40", expect.anything(), "25"],
-          [3, "b", 2, "8", expect.anything(), "5"],
-          [1, "a", 3, null, null, null],
-          [6, "e", 2, null, null, null],
-        ],
-      },
-    });
-  }, 60_000);
+  });
 
   it("una columna oculta no se puede nombrar", async () => {
     const { outcome } = await run(
@@ -1241,7 +1260,7 @@ describe("los permisos van antes de agrupar", () => {
         "select count(*)::int from fuente.ventas where zona is null",
       );
       expect(empty).toBeGreaterThan(0);
-      const ids = new Set(await firstRead(beto));
+      const ids = new Set((await firstRead(beto)).ids);
       const unzoned = await allowedIds("zona is null");
       expect(unzoned.filter((id) => ids.has(id))).toEqual([]);
       const result = await same(
@@ -1308,14 +1327,14 @@ describe("los permisos van antes de agrupar", () => {
           columns: [],
         });
         const expected = await allowedIds(one.visible);
-        delivered = 0;
-        const first = await runQuery(makeDeps(), beto, workspaceId, {
+        const tally = { rows: 0 };
+        const first = await runQuery(makeDeps(tally), beto, workspaceId, {
           target: { kind: "dataset", datasetId: odd.id, source: "published" },
           params: {},
           origin: "page",
         });
         expect(first.rows.map((row) => row[0])).toEqual(expected);
-        expect(delivered).toBe(expected.length);
+        expect(tally.rows).toBe(expected.length);
         // Y agrupada en la fuente, con el mismo permiso escrito de la misma manera.
         const shaped = await same(beto, grouped({ measures: [{ name: "n", agg: "count_rows" }] }), {
           datasetId: odd.id,
@@ -1327,8 +1346,7 @@ describe("los permisos van antes de agrupar", () => {
     it("sin ningún valor no recibe ni lee ninguna", async () => {
       await give([]);
       try {
-        expect(await firstRead(beto)).toEqual([]);
-        expect(delivered).toBe(0);
+        expect(await firstRead(beto)).toEqual({ ids: [], delivered: 0 });
       } finally {
         await give(["Norte", "Aysén"]);
       }
@@ -1349,15 +1367,15 @@ describe("los permisos van antes de agrupar", () => {
         rows: [{ column: "zona", attributeId }],
         columns: [],
       });
-      delivered = 0;
-      const result = await runQuery(makeDeps(), beto, workspaceId, {
+      const tally = { rows: 0 };
+      const result = await runQuery(makeDeps(tally), beto, workspaceId, {
         target: { kind: "dataset", datasetId: short.id, source: "published" },
         params: {},
         origin: "page",
       });
       const last = await allowedIds(`id > ${ROWS - 100} and ${VISIBLE}`);
       expect(result.rows.map((row) => row[0])).toEqual(last);
-      expect(delivered).toBe(last.length);
+      expect(tally.rows).toBe(last.length);
     });
 
     it("lo guardado en la caché de otra persona, o de un permiso anterior, no se le entrega", async () => {

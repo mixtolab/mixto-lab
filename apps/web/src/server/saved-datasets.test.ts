@@ -1560,76 +1560,93 @@ const agentCount = async (id: string) => {
 const restrictedAgent = { code: "forbidden", reason: "agent_output_restricted" };
 
 describe("lo que un agente recibe de un dataset que lee de otros", () => {
-  it("lo más estricto entre las conexiones de toda la cadena, como estén hoy", async () => {
-    await savedSales();
-    const first = await derived("Primero", { ventas: datasetId }, ALL_SALES);
-    await savedSales(first);
-    const second = await derived("Segundo", { primero: first }, 'select * from "primero"');
-    await savedSales(second);
+  describe("lo más estricto entre las conexiones de toda la cadena, como estén hoy", () => {
+    let other: string;
+    let second: string;
+    let third: string;
+    let chain: string[];
+    // Las copias ya están hechas: lo que vale es lo que las conexiones digan al preguntar.
+    beforeEach(async () => {
+      await savedSales();
+      const first = await derived("Primero", { ventas: datasetId }, ALL_SALES);
+      await savedSales(first);
+      second = await derived("Segundo", { primero: first }, 'select * from "primero"');
+      await savedSales(second);
 
-    const other = (
-      await createConnection(roomy(deps), ana, {
+      other = (
+        await createConnection(roomy(deps), ana, {
+          workspaceId,
+          name: "Otra tienda",
+          connectorId: "memory-sql",
+          config: { host: SAMPLE_HOST, port: 7000, user: "lectora", password: SAMPLE_PASSWORD },
+        })
+      ).id;
+      const north = await createDataset({ db }, ana, {
         workspaceId,
-        name: "Otra tienda",
-        connectorId: "memory-sql",
-        config: { host: SAMPLE_HOST, port: 7000, user: "lectora", password: SAMPLE_PASSWORD },
-      })
-    ).id;
-    const north = await createDataset({ db }, ana, {
-      workspaceId,
-      connectionId: other,
-      name: "Norte",
-      query: NORTH_SQL,
-      definition: { parameters: [], columns: [], references: [], summaryOf: null },
+        connectionId: other,
+        name: "Norte",
+        query: NORTH_SQL,
+        definition: { parameters: [], columns: [], references: [], summaryOf: null },
+      });
+      await saveVersion({ db }, ana, { workspaceId, datasetId: north.id, publish: true });
+      await savedSales(north.id);
+      // La tercera de la cadena: lee de la segunda y de otra conexión. Tiene dos filas.
+      third = await derived(
+        "Tercero",
+        { segundo: second, norte: north.id },
+        'select s."id" from "segundo" s join "norte" n on n."id" = s."id"',
+      );
+      chain = [first, second, third];
+      await agentLevel("rows");
+      await agentLevel("rows", other);
+      // Ya se entregó todo una vez: lo que se cierre después vale desde la pregunta siguiente.
+      for (const id of chain) {
+        expect((await asAgent(id)).rows.length).toBeGreaterThan(0);
+        expect(await agentCount(id)).toBeGreaterThan(0);
+      }
     });
-    await saveVersion({ db }, ana, { workspaceId, datasetId: north.id, publish: true });
-    await savedSales(north.id);
-    // La tercera de la cadena: lee de la segunda y de otra conexión. Tiene dos filas.
-    const third = await derived(
-      "Tercero",
-      { segundo: second, norte: north.id },
-      'select s."id" from "segundo" s join "norte" n on n."id" = s."id"',
-    );
-    const chain = [first, second, third];
 
-    // Las copias ya están hechas: lo que vale es lo que las conexiones digan ahora.
-    await agentLevel("rows");
-    await agentLevel("rows", other);
-    for (const id of chain) expect(await policyOf(id)).toMatchObject({ level: "rows" });
-    expect((await asAgent(third)).rows).toHaveLength(2);
-    expect(await agentCount(third)).toBe(2);
+    it("todas entregan filas", async () => {
+      for (const id of chain) expect(await policyOf(id)).toMatchObject({ level: "rows" });
+      expect((await asAgent(third)).rows).toHaveLength(2);
+      expect(await agentCount(third)).toBe(2);
+    });
 
-    // Una pide cifras resumidas: el que las junta también; los que no leen de ella, no.
-    await agentLevel("aggregates", other, { minRows: 2, extremes: "all" });
-    expect(await policyOf(second)).toMatchObject({ level: "rows" });
-    expect(await policyOf(third)).toEqual({ level: "aggregates", minRows: 2, extremes: "all" });
-    expect(await failure(asAgent(third))).toEqual(restrictedAgent);
-    expect(await agentCount(third)).toBe(2);
+    it("una pide cifras resumidas: el que las junta también; los que no leen de ella, no", async () => {
+      await agentLevel("aggregates", other, { minRows: 2, extremes: "all" });
+      expect(await policyOf(second)).toMatchObject({ level: "rows" });
+      expect(await policyOf(third)).toEqual({ level: "aggregates", minRows: 2, extremes: "all" });
+      expect(await failure(asAgent(third))).toEqual(restrictedAgent);
+      expect(await agentCount(third)).toBe(2);
+    });
 
-    // Las dos: el mínimo más alto y el menor y mayor más cerrado, aunque vengan de distintas.
-    await agentLevel("aggregates", connectionId, { minRows: 3, extremes: "none" });
-    expect(await policyOf(third)).toEqual({ level: "aggregates", minRows: 3, extremes: "none" });
-    expect(await agentCount(second)).toBe(3);
-    // Dos filas no llegan al mínimo de tres: no hay cifra.
-    expect(await agentCount(third)).toBeNull();
-    await agentLevel("aggregates", other, { minRows: 4, extremes: "all" });
-    expect(await policyOf(third)).toEqual({ level: "aggregates", minRows: 4, extremes: "none" });
-    expect(await policyOf(second)).toMatchObject({ minRows: 3 });
+    it("las dos: el mínimo más alto y el menor y mayor más cerrado, aunque vengan de distintas", async () => {
+      await agentLevel("aggregates", other, { minRows: 2, extremes: "all" });
+      await agentLevel("aggregates", connectionId, { minRows: 3, extremes: "none" });
+      expect(await policyOf(third)).toEqual({ level: "aggregates", minRows: 3, extremes: "none" });
+      expect(await agentCount(second)).toBe(3);
+      // Dos filas no llegan al mínimo de tres: no hay cifra.
+      expect(await agentCount(third)).toBeNull();
+      await agentLevel("aggregates", other, { minRows: 4, extremes: "all" });
+      expect(await policyOf(third)).toEqual({ level: "aggregates", minRows: 4, extremes: "none" });
+      expect(await policyOf(second)).toMatchObject({ minRows: 3 });
+    });
 
-    // Una que no da nada, y los que leen de ella tampoco.
-    await agentLevel("structure", connectionId);
-    await agentLevel("rows", other);
-    for (const id of chain) {
-      expect(await policyOf(id)).toMatchObject({ level: "structure" });
-      expect(await failure(asAgent(id))).toEqual(restrictedAgent);
-      expect(await failure(agentSummary(id))).toEqual(restrictedAgent);
-    }
-    // La persona no cambia.
-    expect(ids(await ask(ana, {}, third))).toHaveLength(2);
+    it("una no da nada, y los que leen de ella tampoco", async () => {
+      await agentLevel("structure", connectionId);
+      for (const id of chain) {
+        expect(await policyOf(id)).toMatchObject({ level: "structure" });
+        expect(await failure(asAgent(id))).toEqual(restrictedAgent);
+        expect(await failure(agentSummary(id))).toEqual(restrictedAgent);
+      }
+      // La persona no cambia.
+      expect(ids(await ask(ana, {}, third))).toHaveLength(2);
+    });
 
-    // Sin elegir, vale lo que fije la instalación; aquí, nada.
-    await agentLevel(null, connectionId);
-    expect(await policyOf(third)).toMatchObject({ level: "structure" });
+    it("sin elegir, vale lo que fije la instalación; aquí, nada", async () => {
+      await agentLevel(null, connectionId);
+      expect(await policyOf(third)).toMatchObject({ level: "structure" });
+    });
   });
 
   it("si un origen no se puede determinar, no se entrega nada", async () => {
@@ -1651,29 +1668,37 @@ describe("lo que un agente recibe de un dataset que lee de otros", () => {
     expect(await policyOf(second)).toMatchObject({ level: "structure" });
   });
 
-  it("una columna sensible de un origen no reaparece, ni renombrada ni desde una copia hecha antes", async () => {
-    await agentLevel("rows");
-    await savedSales();
-    const renamed = 'select "id", "monto" as "cifra" from "ventas" order by "id"';
-    const first = await derived("Primero", { ventas: datasetId }, renamed);
-    await savedSales(first);
-    const second = await derived("Segundo", { primero: first }, 'select * from "primero"');
-    await savedSales(second);
-    expect((await asAgent(second)).rows.length).toBe(3);
+  describe("una columna sensible de un origen no reaparece, ni renombrada ni desde una copia hecha antes", () => {
+    let chain: string[];
+    beforeEach(async () => {
+      await agentLevel("rows");
+      await savedSales();
+      const renamed = 'select "id", "monto" as "cifra" from "ventas" order by "id"';
+      const first = await derived("Primero", { ventas: datasetId }, renamed);
+      await savedSales(first);
+      const second = await derived("Segundo", { primero: first }, 'select * from "primero"');
+      await savedSales(second);
+      expect((await asAgent(second)).rows.length).toBe(3);
 
-    await setDatasetAccess({ db }, ana, {
-      ...target(),
-      rows: [],
-      columns: [{ column: "monto", class: "sensitive" }],
+      await setDatasetAccess({ db }, ana, {
+        ...target(),
+        rows: [],
+        columns: [{ column: "monto", class: "sensitive" }],
+      });
+      chain = [first, second];
     });
-    // Ana ve los datos sensibles; su agente no, y por eso no recibe nada de lo que salió de ellos.
-    for (const id of [first, second]) {
-      expect(await failure(asAgent(id))).toEqual(restrictedSource);
-      expect(await failure(agentSummary(id))).toEqual(restrictedSource);
-      // Quien no los ve, tampoco, en la app.
-      expect(await failure(ask(beto, {}, id))).toEqual(restrictedSource);
-    }
-    expect((await ask(ana, {}, second)).rows.length).toBe(3);
+
+    it("el agente de Ana no recibe nada de lo que salió de ella, aunque Ana la vea", async () => {
+      for (const id of chain) {
+        expect(await failure(asAgent(id))).toEqual(restrictedSource);
+        expect(await failure(agentSummary(id))).toEqual(restrictedSource);
+        expect((await ask(ana, {}, id)).rows.length).toBe(3);
+      }
+    });
+
+    it("quien no la ve tampoco, en la app", async () => {
+      for (const id of chain) expect(await failure(ask(beto, {}, id))).toEqual(restrictedSource);
+    });
   });
 
   it("una columna oculta de un origen no reaparece aunque se llame distinto y haya copia", async () => {
