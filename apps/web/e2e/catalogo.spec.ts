@@ -242,3 +242,38 @@ test.describe("en un teléfono", () => {
     await expect(page.getByLabel("Grupo")).toBeVisible();
   });
 });
+
+test("si el conector no usa la cuenta, al leer el catálogo se ve por qué y qué hacer", async ({
+  page,
+}) => {
+  await completarPrimerArranque(page);
+  const conexion = await conectarFuente(page.request, FUENTE, "Fuente que no acepta la cuenta");
+  // La respuesta es la de `refreshCatalog` cuando el conector trae ayuda (`catalog.test.ts`): aquí se
+  // mira lo que hace la pantalla con ella.
+  await page.route("**/catalog/refresh", (route) =>
+    route.fulfill({
+      status: 424,
+      json: {
+        error: {
+          code: "source_error",
+          message: "There is no way to check that the account only reads",
+          details: {
+            errorClass: "permission",
+            help: {
+              text: {
+                es: "No se puede comprobar si esta cuenta solo lee.",
+                en: "No way to check.",
+              },
+              code: "create user lectora;",
+            },
+          },
+        },
+      },
+    }),
+  );
+  await page.goto(`/w/${ESPACIO.direccion}/connections/${conexion}`);
+  await page.getByRole("button", { name: "Leer catálogo" }).click();
+  const aviso = page.getByRole("alert").filter({ has: page.getByTestId("source-help") });
+  await expect(aviso).toContainText("No se puede comprobar si esta cuenta solo lee.");
+  await expect(aviso.getByTestId("source-help-code")).toHaveText("create user lectora;");
+});

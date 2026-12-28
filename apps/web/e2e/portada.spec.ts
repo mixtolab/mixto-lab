@@ -50,6 +50,9 @@ test("portada: los pasos que ya existen llevan a su pantalla, según el permiso 
   // Quien administra sigue el primer enlace hasta la conexión nueva…
   await paso(page, "connect").getByRole("link", { name: "Conectar una fuente" }).click();
   await page.waitForURL(`**${PORTADA}/connections/new`);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Elige a qué te conectas" }),
+  ).toBeVisible();
   await expect(page.getByRole("heading", { name: "No tienes permiso para ver esto" })).toHaveCount(
     0,
   );
@@ -57,6 +60,7 @@ test("portada: los pasos que ya existen llevan a su pantalla, según el permiso 
   await page.goto(PORTADA);
   await paso(page, "query").getByRole("link", { name: "Crear un dataset" }).click();
   await page.waitForURL(`**${PORTADA}/datasets/new`);
+  await expect(page.getByRole("heading", { level: 1, name: "Nuevo dataset" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No tienes permiso para ver esto" })).toHaveCount(
     0,
   );

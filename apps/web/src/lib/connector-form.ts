@@ -209,8 +209,11 @@ export type ApiProblem =
   /** El conector de la conexión no sabe listar sus recursos. */
   | { kind: "no_catalog" }
   | { kind: "fields"; problems: FieldProblem[] }
-  /** Falló la fuente de datos (código 424). `errorClass` es una de las siete clases. */
-  | { kind: "source"; errorClass: string }
+  /**
+   * Falló la fuente de datos (código 424). `errorClass` es una de las siete clases, y `help`, qué
+   * hacer, si el conector lo dice.
+   */
+  | { kind: "source"; errorClass: string; help?: SourceHelp }
   | { kind: "name_taken" }
   /** Una tabla de la conexión se está cargando: se espera a que termine. */
   | { kind: "loading" }
@@ -256,11 +259,14 @@ export function parseApiProblem(body: unknown): ApiProblem {
       const problems = problemsOf(details.problems);
       return problems.length > 0 ? { kind: "fields", problems } : { kind: "other" };
     }
-    case "source_error":
+    case "source_error": {
+      const help = sourceHelpSchema.safeParse(details.help);
       return {
         kind: "source",
         errorClass: typeof details.errorClass === "string" ? details.errorClass : "unavailable",
+        ...(help.success ? { help: help.data } : {}),
       };
+    }
     case "conflict":
       if (details.reason === "loading") return { kind: "loading" };
       return details.reason === "in_use"

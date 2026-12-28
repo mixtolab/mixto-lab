@@ -266,3 +266,8 @@ cerrado después: manda el código.
 | 0275 | Datasets que leen de otros datasets guardados             | F4 · 4              |
 | 0276 | Un tema guardado recuerda su tema de fábrica              | -                   |
 | 0277 | Ningún commit sale con un correo que no va                | Publicar            |
+| 0278 | MongoDB se carga, y se llega por la puerta a la red       | F1b · 5             |
+| 0279 | El catálogo de SQL Server pregunta por tabla              | F1b · 3             |
+| 0280 | Un agente crea y cambia borradores de página              | F2b t7              |
+| 0282 | Sin orden pedido, un agente ve los grupos por clave       | -                   |
+| 0285 | La cuenta de SQL Server tiene que ver sus permisos        | F1b · 3             |

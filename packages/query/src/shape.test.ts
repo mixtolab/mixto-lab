@@ -1251,12 +1251,71 @@ describe("un mínimo de filas detrás de lo que se entrega (ADR 0271)", () => {
     });
   });
 
-  it("sin orden pedido, al que le falta una cifra va al final", () => {
+  it("sin orden pedido, los grupos van por sus claves (ADR 0282)", () => {
     expect(ask({}).rows).toEqual([
-      ["B", "199.45"],
       ["A", null],
+      ["B", "199.45"],
     ]);
     expect(ask({}, 1).rows.map(([store]) => store)).toEqual(["A", "B", "C", "D"]);
+    // Las filas llegan al revés: el orden de la consulta no cambia el de la respuesta.
+    const reversed = { ...SALES, rows: frozen([...ROWS].reverse()) };
+    const turned = (shape: PageShape, rows = 1) =>
+      run({ ...byStore, ...shape }, ["tienda", "venta"], {
+        input: reversed,
+        request: { minimum: minimum(rows) },
+      });
+    expect(turned({}).rows.map(([store]) => store)).toEqual(["A", "B", "C", "D"]);
+    // Con el tope, los primeros son los de menor clave, no los primeros en llegar.
+    expect(turned({ limit: { count: 2, rest: false } }).rows.map(([store]) => store)).toEqual([
+      "A",
+      "B",
+    ]);
+  });
+
+  it("sin orden pedido, la consulta ordenada por lo que no se entrega no se nota", () => {
+    // Un grupo por zona y una sola fila de cada zona con valor: como cifra, ninguno se entrega.
+    // La consulta ordena por ese valor. Tres espacios iguales salvo por dónde cae el de «Este».
+    const input = (este: number) => {
+      const values: [string, number][] = [
+        ["Norte", 10],
+        ["Sur", 20],
+        ["Este", este],
+      ];
+      const rows: Row[] = values
+        .sort((a, b) => a[1] - b[1])
+        .flatMap(([zone, amount]) => [
+          [zone, String(amount)],
+          [zone, null],
+        ]);
+      return {
+        columns: [column("zona", "text"), column("monto", "decimal")],
+        rows: frozen(rows),
+        truncated: false,
+      };
+    };
+    const shape: PageShape = {
+      groupBy: ["zona"],
+      measures: [
+        { name: "filas", agg: "count_rows" },
+        { name: "montos", agg: "count", field: "monto" },
+      ],
+    };
+    const answers = [5, 15, 25].map((este) =>
+      JSON.stringify(
+        run(shape, ["zona", "filas"], {
+          input: input(este),
+          request: {
+            minimum: { rows: 2, groupRows: "filas", valueRows: {}, whole: false },
+          },
+        }),
+      ),
+    );
+    expect(new Set(answers).size).toBe(1);
+    expect(JSON.parse(answers[0] ?? "{}").rows).toEqual([
+      ["Este", 2],
+      ["Norte", 2],
+      ["Sur", 2],
+    ]);
   });
 
   it("con `whole`, sin una cifra no sale el grupo", () => {

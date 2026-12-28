@@ -14,7 +14,7 @@ import {
 } from "@mixto/connectors";
 import type { Connection } from "@mixto/source-kit/tds";
 import { findWriting, linkedServersError, reachesOtherServers } from "./access";
-import { READABLE_COLUMN } from "./catalog";
+import { READABLE_RESOURCE } from "./catalog";
 import {
   connectDriver,
   dispose,
@@ -27,6 +27,7 @@ import {
 } from "./connection";
 import { answeredByServer, toSourceError } from "./errors";
 import { SQLSERVER_MANIFEST } from "./manifest";
+import { accountError } from "./refusal";
 import { openSqlServerSession } from "./session";
 
 /**
@@ -39,8 +40,7 @@ const READ_CHECK_SQL = `
 SELECT COUNT(*) FROM (
   SELECT TOP (1) 1 AS found FROM sys.objects o
   JOIN sys.schemas s ON s.schema_id = o.schema_id
-  WHERE o.type IN ('U', 'V') AND o.is_ms_shipped = 0
-    AND EXISTS (SELECT 1 FROM sys.columns c WHERE c.object_id = o.object_id AND ${READABLE_COLUMN})
+  WHERE o.type IN ('U', 'V') AND o.is_ms_shipped = 0 AND ${READABLE_RESOURCE}
 ) t`;
 
 async function testSqlServer(
@@ -89,6 +89,13 @@ async function testSqlServer(
       }
       const [row] = await retryPassing(signal, () => ask(READ_CHECK_SQL));
       if (!(Number(row?.[0]) > 0)) {
+        // Puede leer y que se le esconda qué: entonces se dice eso, y no que no puede.
+        const found = await retryPassing(signal, () =>
+          findWriting(ask, engineEdition, settings.database),
+        );
+        if (found && "unseen" in found) {
+          throw accountError(settings.database, settings.user, found);
+        }
         throw new SourceError("permission", "The credential cannot read any table", {
           sourceMessage:
             "no table or view can be read with this credential (or the database has none)",
@@ -102,12 +109,21 @@ async function testSqlServer(
     }
 
     try {
-      const writing = await retryPassing(signal, () =>
+      const found = await retryPassing(signal, () =>
         findWriting(ask, engineEdition, settings.database),
       );
+      if (found && "unseen" in found) {
+        // No se sabe si escribe, así que no se consulta con ella. El paso se salta diciendo por qué.
+        const { error: why } = failedStep(
+          "write_check",
+          accountError(settings.database, settings.user, found),
+        );
+        steps.push({ step: "write_check", status: "skipped", ...(why ? { error: why } : {}) });
+        return testReport(steps, { sourceVersion: version });
+      }
       steps.push({ step: "write_check", status: "passed" });
       return testReport(steps, {
-        writeAccess: writing ? "detected" : "not_detected",
+        writeAccess: found ? "detected" : "not_detected",
         sourceVersion: version,
       });
     } catch (error) {

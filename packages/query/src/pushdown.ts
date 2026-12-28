@@ -720,7 +720,11 @@ function writePushdown(
 
   const outputs: string[] = bare ? ["one"] : keys.map((_, at) => `k${at}`);
   const { minimum } = query;
-  if (minimum !== undefined && (select.kind !== "groups" || !Number.isSafeInteger(minimum.rows))) {
+  // Con un mínimo, el orden de llegada podría seguir un valor que no se entrega (ADR 0282).
+  if (
+    minimum !== undefined &&
+    (select.kind !== "groups" || !Number.isSafeInteger(minimum.rows) || keepOrder)
+  ) {
     throw new AppError("internal", "The minimum of the grouped query is not valid");
   }
   // Una columna que llega vacía no tiene valores que esconder.
@@ -729,8 +733,6 @@ function writePushdown(
   /** Cero no esconde nada: no hay ningún valor detrás. */
   const tooFew = (at: number) => `NOT (COUNT(v${at}) = 0 OR ${enough(at)})`;
   const missing = [...guarded].map(tooFew);
-  /** Sin orden pedido, los grupos con alguna cifra en nulo por el mínimo se marcan (`w`). */
-  const partial = keepOrder && minimum?.whole === false && guarded.size > 0;
   let body = projected;
   if (select.kind === "groups") {
     const chosen = keys.map((_, at) => (emptyKey[at] ? `NULL AS k${at}` : `k${at}`));
@@ -756,9 +758,6 @@ function writePushdown(
     // Sin nada que entregar, la respuesta igual es una fila.
     if (bare) chosen.push("COUNT(*) AS one");
     if (keepOrder) chosen.push("MIN(n) AS n");
-    if (partial) {
-      chosen.push(`CASE WHEN ${missing.join(" OR ")} THEN 1 ELSE 0 END AS w`);
-    }
     const groupBy = keys.flatMap((_, at) => (emptyKey[at] ? [] : [`k${at}`]));
     // Sin claves hay siempre una fila; con claves que llegan todas vacías, ninguna si no hay filas.
     const having = groupBy.length === 0 && keys.length > 0 ? ["COUNT(*) > 0"] : [];
@@ -795,8 +794,7 @@ function writePushdown(
   });
   // El orden de llegada solo entra en el corte si no queda nada más por desempatar.
   const ranking = keepOrder && (query.orderComplete === true || order.length === 0);
-  // Como venían puede ser ordenados por una cifra que falta: esos grupos van al final.
-  const ranked = [...order, ...(partial ? ["w"] : []), ...(ranking ? ["n"] : [])];
+  const ranked = [...order, ...(ranking ? ["n"] : [])];
   if (keepOrder) order.push("n");
 
   const picked = outputs.join(", ");

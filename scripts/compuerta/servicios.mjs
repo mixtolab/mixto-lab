@@ -22,6 +22,7 @@ export const SERVICIOS = {
   mysql: ["TEST_MYSQL_URL"],
   mariadb: ["TEST_MARIADB_URL"],
   sqlserver: ["TEST_SQLSERVER_URL"],
+  mongodb: ["TEST_MONGODB_URL"],
 };
 
 /** El puerto de una dirección que no lo dice, según con qué empieza. */
@@ -32,6 +33,7 @@ const PUERTOS = {
   "rediss:": 6379,
   "mysql:": 3306,
   "sqlserver:": 1433,
+  "mongodb:": 27017,
 };
 
 export const VARIABLE_LISTA = "MIXTO_TEST_REQUIRE_SERVICES";

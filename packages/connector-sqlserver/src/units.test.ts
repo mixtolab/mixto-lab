@@ -5,6 +5,7 @@ import {
   CHECK_OBJECTS,
   DATABASE_PERMISSIONS_SQL,
   findWriting,
+  HIDDEN,
   inDatabase,
   isReadPermission,
   OTHER_DATABASES_SQL,
@@ -19,7 +20,7 @@ import { commonTypeOfColumn, sourceTypeOf } from "./catalog";
 import { retryPassing, settingsOf } from "./connection";
 import { answeredByServer, toSourceError } from "./errors";
 import { reachesOutside } from "./guard";
-import { readerAccountCommands, writerHelp } from "./refusal";
+import { readerAccountCommands, unverifiedHelp, writerHelp } from "./refusal";
 import { beginStatement } from "./session";
 import { clockText, commonTypeOf, convertValue, paramText } from "./values";
 
@@ -161,6 +162,41 @@ describe("los permisos de la cuenta", () => {
     await expect(findWriting(server(answers).ask, 3, "datos")).resolves.not.toBeNull();
   });
 
+  /** Como un servidor de mentira, con filas de varias columnas. */
+  const answering = (answers: Record<string, readonly (readonly unknown[])[]>) => (sql: string) =>
+    Promise.resolve(answers[sql] ?? []);
+
+  it.each([
+    [[HIDDEN], { what: "permissions" }],
+    [[HIDDEN, "VIEW DEFINITION", "DATABASE", "lee"], { what: "permissions" }],
+    [
+      [HIDDEN, "CONTROL", "SCHEMA", "lee"],
+      { what: "thing", permission: "CONTROL", kind: "SCHEMA", denied: "lee" },
+    ],
+    [[HIDDEN, "VIEW ANY DATABASE", "LOGIN"], { what: "databases" }],
+    [[HIDDEN, "VIEW ANY DATABASE", "USER"], { what: "databasesWithoutLogin" }],
+  ])("si se le esconde algo no la da por buena: %j", async (row, unseen) => {
+    await expect(
+      findWriting(answering({ [SERVER_PERMISSIONS_SQL]: [row] }), 3, "datos"),
+    ).resolves.toEqual({ database: null, unseen: [unseen] });
+    await expect(
+      findWriting(answering({ [DATABASE_PERMISSIONS_SQL]: [row] }), 3, "datos"),
+    ).resolves.toEqual({ database: "datos", unseen: [unseen] });
+  });
+
+  it("aunque se le esconda algo, sigue buscando si escribe en otra base", async () => {
+    const answers = {
+      [SERVER_PERMISSIONS_SQL]: [[HIDDEN]],
+      [DATABASE_PERMISSIONS_SQL]: [[HIDDEN]],
+      [OTHER_DATABASES_SQL]: [["ventas"]],
+      [inDatabase("ventas", DATABASE_PERMISSIONS_SQL)]: [["INSERT"]],
+    };
+    await expect(findWriting(answering(answers), 3, "datos")).resolves.toEqual({
+      database: "ventas",
+      reasons: [{ permission: "INSERT" }],
+    });
+  });
+
   it("no pide permisos de servidor al servicio de una sola base", async () => {
     const fake = server(reader);
     await findWriting(fake.ask, SINGLE_DATABASE_ENGINE, "datos");
@@ -255,14 +291,39 @@ describe("el aviso de que la cuenta puede escribir", () => {
     );
   });
 
-  it("propone una cuenta nueva si además hay un permiso o algo que no cambia de dueña", () => {
-    for (const reason of [{ permission: "INSERT" }, owned("event_notifications", "aviso")]) {
-      const help = writerHelp("datos", {
-        database: "datos",
-        reasons: [owned("schemas", "viejo"), reason],
-      });
-      expect(help.code).toBe(readerAccountCommands("datos"));
-    }
+  it.each([
+    ["un permiso", [{ permission: "INSERT" }], false, true],
+    ["algo que puede cambiar", [{ writable: "dbo.pedidos" }], false, true],
+    ["algo que no cambia de dueña", [owned("event_notifications", "aviso")], true, false],
+    [
+      "las dos cosas",
+      [owned("event_notifications", "aviso"), { permission: "INSERT" }],
+      true,
+      true,
+    ],
+  ])("propone una cuenta nueva si además hay %s, y dice por qué", (_, more, stuck, writes) => {
+    const help = writerHelp("datos", {
+      database: "datos",
+      reasons: [owned("schemas", "viejo"), ...more],
+    });
+    expect(help.code).toBe(readerAccountCommands("datos"));
+    expect(help.text.es.includes("no admite cambiar de dueña")).toBe(stuck);
+    expect(help.text.en.includes("cannot change owner")).toBe(stuck);
+    expect(help.text.es.includes("quitarle lo que le deja escribir")).toBe(writes);
+    expect(help.text.en.includes("what lets it write")).toBe(writes);
+    expect(help.text.es).toContain("Lo más simple es usar otra cuenta que solo lea");
+    expect(help.text.en).toContain("The simplest way is to use another read-only account");
+  });
+
+  it("de un esquema que viene con la base no dice que cuente vacío", () => {
+    const builtIn = { ...owned("schemas", "db_datareader"), builtIn: true } as const;
+    const say = (...reasons: Parameters<typeof writerHelp>[1]["reasons"]) =>
+      writerHelp("datos", { database: "datos", reasons }).text;
+    expect(say(builtIn).es).not.toContain("sp_adduser");
+    expect(say(builtIn).en).not.toContain("sp_adduser");
+    expect(say(builtIn).es).toContain("solo si tiene algo dentro");
+    expect(say(builtIn, owned("schemas", "viejo")).es).toContain("sp_adduser");
+    expect(say(owned("types", "monto", "dbo")).es).not.toMatch(/sp_adduser|algo dentro/);
   });
 
   it("nombra pocas cosas, y una sola vez cada una", () => {
@@ -271,6 +332,31 @@ describe("el aviso de que la cuenta puede escribir", () => {
     expect(help.text.es).toContain("En el servidor: tiene el permiso ALTER 0;");
     expect(help.text.es).toContain("tiene el permiso ALTER 9; y más.");
     expect(help.text.es).not.toContain("ALTER 10");
+  });
+});
+
+describe("el aviso de que no se sabe si la cuenta escribe", () => {
+  const thing = { what: "thing", permission: "CONTROL", kind: "SCHEMA", denied: "equipo" } as const;
+
+  it.each([
+    ["sus permisos", [{ what: "permissions" }], "VIEW SECURITY DEFINITION"],
+    ["una cosa", [thing], "CONTROL"],
+    ["una cosa y las otras bases", [thing, { what: "databases" }], "VIEW ANY DATABASE"],
+    ["las otras bases, sin entrada en el servidor", [{ what: "databasesWithoutLogin" }], "guests"],
+  ] as const)("si no ve %s, propone una cuenta nueva", (_, unseen, says) => {
+    const help = unverifiedHelp("datos", "le]e", { database: "datos", unseen });
+    expect(help.text.en).toContain("In database “datos”");
+    expect(help.text.en).toContain(says);
+    expect(help.code).toBe(readerAccountCommands("datos"));
+  });
+
+  it("si solo no ve las otras bases, da la orden para que las vea", () => {
+    const help = unverifiedHelp("datos", "le]e", {
+      database: null,
+      unseen: [{ what: "databases" }],
+    });
+    expect(help.text.es).toContain("En el servidor: no ve las otras bases");
+    expect(help.code).toBe("use master;\ngrant view any database to [le]]e];");
   });
 });
 

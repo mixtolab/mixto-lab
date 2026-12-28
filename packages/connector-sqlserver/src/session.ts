@@ -38,7 +38,7 @@ import {
 } from "./connection";
 import { lostConnection, serverNumberOf, timedOut, toSourceError } from "./errors";
 import { reachesOutside } from "./guard";
-import { writerError } from "./refusal";
+import { accountError } from "./refusal";
 import { RowFeed } from "./rows";
 import { columnsOf, convertValue, paramText } from "./values";
 
@@ -89,8 +89,8 @@ async function openChecked(
   try {
     const info = await untilAborted(serverInfo(connection), limit);
     const ask = (sql: string) => untilAborted(ownQuery(connection, sql), limit);
-    const writing = await findWriting(ask, info.engineEdition, settings.database);
-    if (writing) throw writerError(settings.database, writing);
+    const found = await findWriting(ask, info.engineEdition, settings.database);
+    if (found) throw accountError(settings.database, settings.user, found);
     if (!settings.allowLinkedServers && (await reachesOtherServers(ask, info.engineEdition))) {
       throw linkedServersError();
     }

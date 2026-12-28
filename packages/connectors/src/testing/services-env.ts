@@ -2,8 +2,8 @@
  * Qué servicios reales tiene que haber para correr las pruebas (ADR 0107). Sin vitest ni
  * Playwright: lo usan las dos herramientas, cada una con su forma de registrar una prueba.
  *
- * Una suite que necesita un servicio de verdad (Redis, S3, un Postgres 17, un MySQL, un SQL Server) lee sus
- * variables (`TEST_REDIS_URL`).
+ * Una suite que necesita un servicio de verdad (Redis, S3, un Postgres 17, un MySQL, un SQL Server, un MongoDB)
+ * lee sus variables (`TEST_REDIS_URL`).
  * Sin ellas se salta: así se puede correr todo en una máquina sin Docker. Pero un salto callado en
  * el CI es una suite que dejó de probar sin que nadie lo vea (pasó con Redis: el CI exportaba la
  * variable y turbo se la quitaba a las pruebas). Por eso `MIXTO_TEST_REQUIRE_SERVICES` lista los
@@ -26,6 +26,7 @@ export const KNOWN_TEST_SERVICES = [
   "mysql",
   "mariadb",
   "sqlserver",
+  "mongodb",
 ] as const;
 export type TestService = (typeof KNOWN_TEST_SERVICES)[number];
 

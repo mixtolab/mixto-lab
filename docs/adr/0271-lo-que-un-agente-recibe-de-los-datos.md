@@ -54,7 +54,8 @@ respuesta, y si la conexión pide ahora una más estricta, la consulta no corre.
 (`ShapeMinimum`), y se aplica apenas están las medidas, antes de ordenar y de cortar:
 
 - Un grupo que no sale no ocupa lugar en el orden ni bajo el límite: los diez primeros son los diez
-  primeros de los que sí salen. Una cifra en nulo va al final, como todo nulo; sin orden pedido, también.
+  primeros de los que sí salen. Una cifra en nulo va al final, como todo nulo; sin orden pedido, también
+  (sin orden pedido, desde el ADR 0282, los grupos van por sus claves).
 - La fila del resto no se entrega si juntaría un grupo que falta (`restWithheld`), y su cifra va en nulo
   si a algún grupo le falta esa.
 - Cada operación de un calculado declara de qué grupos sale: del suyo, de los anteriores o de todos. Si
@@ -92,6 +93,7 @@ fuente, nunca, porque puede repetir un valor.
   una cifra en nulo. Eso no dice cuánto valen.
 - **Sin orden pedido, los grupos salen como los entrega la consulta del dataset.** Si quien la escribió
   ordenó por un valor, se ve el orden de los grupos que sí salen.
+  > **Nota (ADR 0282).** Ya no rige: sin orden pedido, los grupos van por sus claves.
 - **Un parámetro del dataset puede filtrar por una columna sensible**, si quien escribió la consulta lo
   puso. Es así también en la app para quien no la ve.
 - **Una columna que nadie marcó como sensible sale.** Se marca en la pestaña «Acceso» de la ficha del dataset

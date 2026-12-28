@@ -297,8 +297,15 @@ export const FAR_NAMES = {
   page: `${MARKS.far} panel`,
 };
 
-/** Las tablas donde un agente puede dejar algo: borradores. */
-const DRAFT_TABLES = new Set(["page_version", "dataset_draft"]);
+/**
+ * Las tablas donde un agente puede dejar algo: borradores. `page` es la ficha de una página que se
+ * crea con su primera versión o se toca al guardar otra; `audit_log`, la nota de esa escritura. De
+ * `page` lo que dice si algo se publicó o se borró cuenta como lo demás (`PUBLICATION`), con la
+ * ficha de esas páginas (nombre, dirección, carpeta, autora): un agente nunca lo cambia. La ficha de
+ * una página sin publicar se vigila en `draft-pages.test.ts`.
+ */
+const DRAFT_TABLES = new Set(["page_version", "dataset_draft", "page", "audit_log"]);
+const PUBLICATION = sql`(to_jsonb(t) - 'updated_at')`;
 
 /**
  * Todo lo guardado: cada fila de cada tabla, para ver si una herramienta movió algo. `besides` son
@@ -323,6 +330,12 @@ export async function snapshot(
     for (const { own, line } of rows.rows) {
       const into = !DRAFT_TABLES.has(name) ? rest : own ? drafts : otherDrafts;
       into.push(`${name} ${line}`);
+    }
+    if (name === "page") {
+      const state = await db.execute<{ line: string }>(
+        sql`select ${PUBLICATION}::text as line from page t where t.published_version_id is not null or t.deleted_at is not null order by 1`,
+      );
+      for (const { line } of state.rows) rest.push(`page-state ${line}`);
     }
   }
   return {

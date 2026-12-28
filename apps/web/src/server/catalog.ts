@@ -21,6 +21,7 @@ import {
   type ConnectorNetwork,
   type ConnectorRegistry,
   isCommonType,
+  toSourceErrorData,
 } from "@mixto/connectors";
 import {
   type Actor,
@@ -429,8 +430,19 @@ async function assertCanList(deps: Pick<CatalogDeps, "db" | "registry">, target:
   if (installed && !installed.manifest.capabilities.includes("catalog")) throw noCatalog();
 }
 
-/** El plazo vencido se dice como del catálogo, no como de una consulta. */
+/**
+ * El plazo vencido se dice como del catálogo, no como de una consulta. Y si el conector dice qué hacer
+ * (una cuenta que no se usa para consultar, por ejemplo), eso va en la respuesta: el catálogo solo lo
+ * lee quien administra la conexión (ADR 0285).
+ */
 function catalogError(error: unknown): unknown {
+  const help = toSourceErrorData(error)?.help;
+  if (isAppError(error) && help !== undefined) {
+    return new AppError("source_error", error.message, {
+      details: { ...error.details, help },
+      cause: error,
+    });
+  }
   if (isAppError(error) && error.code === "source_error" && error.details.limit === "time") {
     return new AppError(
       "source_error",

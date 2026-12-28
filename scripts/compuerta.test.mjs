@@ -241,7 +241,7 @@ let mainPg;
 
 before(async () => {
   carpeta = mkdtempSync(join(tmpdir(), "compuerta-prueba-"));
-  const [pg, redis, s3, pg17, mysql, mariadb, sqlserver] = await Promise.all([
+  const [pg, redis, s3, pg17, mysql, mariadb, sqlserver, mongodb] = await Promise.all([
     servidorTcp(null),
     servidorTcp("+PONG\r\n"),
     servidorHttp(),
@@ -249,8 +249,9 @@ before(async () => {
     servidorTcp(null),
     servidorTcp(null),
     servidorTcp(null),
+    servidorTcp(null),
   ]);
-  servidores = [pg, redis, s3, pg17, mysql, mariadb, sqlserver];
+  servidores = [pg, redis, s3, pg17, mysql, mariadb, sqlserver, mongodb];
   const puerto = (servidor) => servidor.address().port;
   entorno = {
     ...process.env,
@@ -266,6 +267,7 @@ before(async () => {
     TEST_MYSQL_URL: `mysql://u:p@127.0.0.1:${puerto(mysql)}`,
     TEST_MARIADB_URL: `mysql://u:p@127.0.0.1:${puerto(mariadb)}`,
     TEST_SQLSERVER_URL: `sqlserver://u:p@127.0.0.1:${puerto(sqlserver)}`,
+    TEST_MONGODB_URL: `mongodb://u:p@127.0.0.1:${puerto(mongodb)}`,
     COMPUERTA_INSTALACION:
       `ln -s ${join(RAIZ, "node_modules")} node_modules && ` +
       `{ [ ! -d apps/web ] || ln -s ${join(RAIZ, "apps/web/node_modules")} apps/web/node_modules; }`,
@@ -2351,6 +2353,21 @@ describe("antes de correr nada", { concurrency: 4 }, () => {
     rojo(
       await correr(repo, { env: { TEST_SQLSERVER_URL: "sqlserver://u:p@127.0.0.1:1" } }),
       /El servicio sqlserver no responde/,
+    );
+  });
+
+  it("MongoDB también se exige, y tiene que responder", async () => {
+    const repo = armarPr((r) =>
+      escribir(
+        r,
+        "packages/uno/src/suma.ts",
+        "export const suma = (a: number, b: number): number => b + a;\n",
+      ),
+    );
+    rojo(await correr(repo, { env: { TEST_MONGODB_URL: "" } }), /le falta TEST_MONGODB_URL/);
+    rojo(
+      await correr(repo, { env: { TEST_MONGODB_URL: "mongodb://u:p@127.0.0.1:1" } }),
+      /El servicio mongodb no responde/,
     );
   });
 

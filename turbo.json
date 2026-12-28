@@ -15,6 +15,7 @@
         "TEST_MYSQL_URL",
         "TEST_MARIADB_URL",
         "TEST_SQLSERVER_URL",
+        "TEST_MONGODB_URL",
         "TEST_S3_*",
         "MIXTO_TEST_*"
       ]

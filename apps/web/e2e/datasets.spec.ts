@@ -59,6 +59,8 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
 
   // La sección está en la navegación y empieza vacía.
   await page.getByRole("link", { name: "Datasets" }).first().click();
+  // La portada también dice que todavía no hay datasets.
+  await page.waitForURL(`**/w/${ESPACIO.direccion}/datasets`);
   await expect(page.getByText("Todavía no hay datasets")).toBeVisible();
 
   // Nuevo dataset sobre la conexión de ejemplo.

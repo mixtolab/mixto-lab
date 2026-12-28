@@ -20,7 +20,9 @@ import {
   SEARCH_DEBOUNCE_MS,
 } from "@/lib/catalog-client";
 import type { ApiProblem } from "@/lib/connector-form";
+import type { SourceHelp } from "@/lib/source-help";
 import { useAppFormat } from "@/lib/use-format";
+import { SourceHelpBlock } from "./source-help";
 import { useSourceErrorText } from "./test-result";
 
 type Item = CatalogPageView["resources"][number];
@@ -41,6 +43,9 @@ function errorKeyOf(problem: ApiProblem): ErrorKey | null {
       return "unexpected";
   }
 }
+
+/** Lo que no salió bien: un texto de la app, o qué hacer según el conector. */
+type Failure = string | SourceHelp;
 
 type ColumnsState =
   | { status: "loading" }
@@ -69,14 +74,15 @@ export function CatalogExplorer({ slug, connectionId }: { slug: string; connecti
   const [loading, setLoading] = useState(true);
   const [more, setMore] = useState(false);
   const [reading, setReading] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [open, setOpen] = useState<ReadonlyMap<string, ColumnsState>>(new Map());
   const abort = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const urlBase = useRef({ slug, connectionId });
   urlBase.current = { slug, connectionId };
 
-  const explain = (problem: ApiProblem): string => {
+  const explain = (problem: ApiProblem): Failure => {
+    if (problem.kind === "source" && problem.help) return problem.help;
     const key = errorKeyOf(problem);
     if (key) return t(`errors.${key}`);
     return problem.kind === "source" ? sourceError(problem.errorClass) : t("errors.unexpected");
@@ -230,12 +236,12 @@ export function CatalogExplorer({ slug, connectionId }: { slug: string; connecti
       </div>
 
       {failure ? (
-        <p
+        <div
           role="alert"
           className="rounded-theme border border-danger px-3 py-2 text-body text-danger"
         >
-          {failure}
-        </p>
+          {typeof failure === "string" ? failure : <SourceHelpBlock help={failure} />}
+        </div>
       ) : null}
 
       {known === false ? (

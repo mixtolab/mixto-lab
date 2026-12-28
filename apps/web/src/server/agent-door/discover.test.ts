@@ -40,6 +40,7 @@ const ROLES = ["owner", "admin", "editor", "viewer"] as const;
 /** Lo que puede cada quien. Quien solo mira no edita consultas ni páginas. */
 const EVERYONE = ["describe_workspace", "get_page", "get_theme", "list_pages"];
 const EDITORS = [
+  "validate_page",
   "get_dataset",
   "get_page_schema",
   "get_widget_type",
@@ -50,6 +51,8 @@ const EDITORS = [
 const ALL = [...EVERYONE, ...EDITORS].sort();
 /** Las que leen datos: con el ámbito de aquí no se ofrecen. Las prueba `leaks.test.ts`. */
 const READERS = ["preview_widget_data", "profile_dataset", "query_dataset"];
+/** Las que escriben borradores: con el ámbito de aquí tampoco. Las prueba `draft-pages.test.ts`. */
+const WRITERS = ["change_page", "create_page"];
 
 let t: TestDatabase;
 let db: Database;
@@ -102,6 +105,16 @@ const inputs = (space: Space): Record<string, object> => ({
   get_page_schema: {},
   list_pages: {},
   get_page: { page: space.ids.pageId },
+  validate_page: {
+    document: {
+      schemaVersion: 3,
+      title: "Un borrador",
+      datasets: {},
+      models: {},
+      variables: {},
+      widgets: [],
+    },
+  },
 });
 
 describe("la matriz de permisos", () => {
@@ -110,7 +123,7 @@ describe("la matriz de permisos", () => {
       buildToolRegistry()
         .list()
         .map((tool) => tool.name),
-    ).toEqual([...ALL, ...READERS].sort());
+    ).toEqual([...ALL, ...READERS, ...WRITERS].sort());
     expect(Object.keys(inputs(own)).sort()).toEqual(ALL);
   });
 

@@ -120,6 +120,7 @@ describe("a dónde llama la compuerta para saber si un servicio está", () => {
       rediss: 6379,
       mysql: 3306,
       sqlserver: 1433,
+      mongodb: 27017,
     };
     for (const [protocolo, puerto] of Object.entries(puertos)) {
       assert.deepEqual(direccion(`${protocolo}://u:p@servidor`), { host: "servidor", puerto });

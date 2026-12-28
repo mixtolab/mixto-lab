@@ -461,6 +461,37 @@ describe("una fuente que no responde, y nombres que la base no acepta", () => {
     expect(await getCatalog(deps, owner, target(connectionId))).toBeNull();
   });
 
+  it("si el conector no usa la cuenta y dice qué hacer, la respuesta lo trae", async () => {
+    const help = {
+      text: { es: "Crea una cuenta que solo lea.", en: "Create a read-only account." },
+      code: "create user lectora;",
+    };
+    const refusing = createConnectorRegistry();
+    refusing.register(
+      defineConnector({
+        manifest: { ...LEAKY_MANIFEST, id: "terca", capabilities: ["catalog"] },
+        async test() {
+          throw new Error("no se prueba aquí");
+        },
+        async open(): Promise<never> {
+          throw new SourceError("permission", "The account can write", { help });
+        },
+        upgrades: {},
+      }),
+    );
+    const connectionId = await connectTo(refusing);
+    const error = await refreshCatalog(
+      { ...deps, registry: refusing },
+      owner,
+      target(connectionId),
+    ).catch((caught: unknown) => caught);
+    expect(toPublicError(error)).toMatchObject({
+      code: "source_error",
+      details: { errorClass: "permission", help },
+    });
+    expect(await getCatalog(deps, owner, target(connectionId))).toBeNull();
+  });
+
   it("si la sesión no llega a abrirse, el plazo también corta", async () => {
     const { registry } = stubbornRegistry({ hang: "open" });
     const connectionId = await connectTo(registry);

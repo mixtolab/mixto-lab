@@ -38,6 +38,8 @@ con claridad qué garantiza el solo lectura.
    nombre. Ensamblados, bibliotecas y lenguajes externos, catálogos de texto completo y grupos de
    disponibilidad se preguntan pero no se probaron (el servidor de prueba no los deja armar); el
    punto de entrada se probó a mano, porque solo cabe uno de esa clase por servidor.
+   **Una cuenta a la que se le esconde algo de esto tampoco se usa**
+   ([ADR 0285](0285-la-cuenta-de-sql-server-tiene-que-ver-sus-permisos.md)).
    **El aviso dice qué se encontró, dónde y cómo se arregla.** Lo que es de la cuenta se pasa a otra
    dueña con las órdenes que trae (cada una probada: después la cuenta entra); lo que no admite
    cambiar de dueña, o un permiso de escribir, pide una cuenta nueva. Las cuentas hechas con
@@ -62,7 +64,7 @@ con claridad qué garantiza el solo lectura.
    unos 0,09 s. Lo que crecía eran dos preguntas: la de dueña y la de los permisos concedidos, que
    unía con los objetos. Solo una cuenta en un rol fijo que escribe recorre objeto por objeto. No se
    guarda el resultado: un permiso dado después se ve en la consulta siguiente. **El catálogo sí
-   crece:** unos 30 s con 12.000 tablas de 50 columnas; queda para un cambio aparte.
+   crece:** unos 8 s con 12.000 tablas de 50 columnas ([ADR 0279](0279-el-catalogo-de-sql-server-pregunta-por-tabla.md)).
 8. **Servidores enlazados: no se consulta, salvo que quien administra la conexión lo permita**
    (decidido por Claude el 27-dic, con la coordinación). Un enlace puede llevar a la cuenta, con otra
    clave, a escribir en otro servidor, y la cuenta no ve el enlace por defecto, así que no hay cómo

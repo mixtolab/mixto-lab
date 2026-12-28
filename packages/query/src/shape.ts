@@ -10,7 +10,7 @@
  * 2. `groupBy` y `measures`; con `minimum`, los grupos y las cifras de muy pocas filas se sacan aquí;
  * 3. los calculados que no miran un acumulado (el total de `share` es de todas las filas que
  *    pasaron el filtro, antes del límite);
- * 4. `sort`;
+ * 4. `sort`; con `minimum` y sin `sort`, los grupos van por sus claves, de menor a mayor;
  * 5. `limit`, y con `rest`, la fila del resto, calculada desde las filas del resultado y no desde
  *    los grupos: un promedio, un conteo distinto o una razón no se suman;
  * 6. los acumulados y lo que sale de ellos, sobre las filas como quedaron;
@@ -116,7 +116,8 @@ export interface ShapeRequest {
    * Cuántas filas tiene que haber detrás de lo que se entrega (ADR 0271). Se aplica apenas están las
    * medidas, antes de ordenar y de cortar: así ni el orden ni el límite dicen nada de lo que falta.
    * La fila del resto tampoco lo junta: si falta un grupo no sale, y si falta una cifra de algún grupo,
-   * la suya va en nulo.
+   * la suya va en nulo. Sin `sort`, los grupos no salen como los entrega la consulta, sino por sus
+   * claves: ese orden podría seguir un valor que no se entrega.
    */
   readonly minimum?: ShapeMinimum | undefined;
 }
@@ -1531,7 +1532,10 @@ function shapeOf(
     return { at, ordering, sign: direction === "asc" ? 1 : -1 };
   });
   let order: number[] = [...rows];
-  if (sorters.length > 0) {
+  // Con un mínimo (ADR 0271), sin orden pedido los grupos van por sus claves, de menor a mayor. Como
+  // venían, seguirían el orden de la consulta del dataset, y si esa consulta ordena por un valor,
+  // dejarían ver dónde cae una cifra que no se entrega (ADR 0282).
+  if (sorters.length > 0 || minimum !== undefined) {
     // Con grupos, un empate se desempata por las columnas de agrupación, de menor a mayor: así
     // los N primeros no dependen de en qué orden entregó las filas la fuente.
     if (aggregated) {
@@ -1564,9 +1568,6 @@ function shapeOf(
       }
       return 0;
     });
-  } else if (incomplete.size > 0) {
-    // Como venían puede ser ordenados por lo que falta: esos van al final, como el nulo de un orden.
-    order = [false, true].flatMap((last) => rows.filter((row) => incomplete.has(row) === last));
   }
 
   // ── 5. Límite y resto ──

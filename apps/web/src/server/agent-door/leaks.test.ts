@@ -27,7 +27,7 @@ import {
   toPublicError,
 } from "@mixto/core";
 import { parseFormula } from "@mixto/core/formula";
-import { type Database, dataset } from "@mixto/db";
+import { type Database, dataset, pageVersion } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import {
   createDiskFileStore,
@@ -482,11 +482,12 @@ describe("solo cifras resumidas", () => {
       const { data } = await preview(by(["parcela"], [sum, count]));
       return { rows: data.rows, withheld: data.withheldGroups };
     };
+    // Sin orden pedido, por la clave (ADR 0282).
     expect(await rowsWith(1)).toEqual({
       rows: [
+        [LONE, "99.00", 1],
         ["loma-amatista", "30.75", 3],
         ["vega-topacio", "16.00", 2],
-        [LONE, "99.00", 1],
       ],
       withheld: 0,
     });
@@ -958,4 +959,71 @@ describe("lo que queda escrito", () => {
       expect(written).not.toContain(mark);
     }
   });
+});
+
+describe("las herramientas de borrador de página no dejan salir datos (F2b tarea 7)", () => {
+  const protectedMarks = [
+    ...SENSITIVE,
+    ...HIDDEN,
+    LONE,
+    "loma-amatista",
+    ...DATA_MARKS.data,
+    ...DATA_MARKS.elsewhere,
+  ];
+
+  it.each(LEVELS)(
+    "nivel %s: crear y modificar un borrador sobre el dataset no muestra filas",
+    async (level) => {
+      await setLevel(db, world.own, level);
+      const agent = await connectAgent<Data>(deps, db, await world.own.person("editor"), "drafts");
+      const document = pageWith(world.own.datasetId, by(["parcela"])).page;
+      const checked = await agent.call("validate_page", { document });
+      const made = await agent.call("create_page", { name: `Borrador ${level}`, document });
+      expect(made.ok, made.text).toBe(true);
+      const pageId = (made.data as unknown as { page: { id: string } }).page.id;
+      const changed = await agent.call("change_page", {
+        page: pageId,
+        base: 1,
+        operations: [{ op: "page.set", path: "/title", value: "Otro título" }],
+      });
+      expect(changed.ok, changed.text).toBe(true);
+      for (const { text } of [checked, made, changed]) {
+        for (const mark of protectedMarks) expect(text).not.toContain(mark);
+      }
+    },
+    60_000,
+  );
+
+  it("quien es de otro espacio no toca las páginas ni los datasets de este", async () => {
+    const outsider = await connectAgent<Data>(deps, db, world.far.owner, "drafts");
+    const own = await connectAgent<Data>(deps, db, world.own.owner, "drafts");
+    const made = await own.call("create_page", {
+      name: "Página del espacio propio",
+      document: pageWith(world.own.datasetId, by(["parcela"])).page,
+    });
+    const pageId = (made.data as unknown as { page: { id: string } }).page.id;
+    const attempts = [
+      await outsider.call("change_page", {
+        page: pageId,
+        base: 1,
+        operations: [{ op: "page.set", path: "/title", value: "Ajeno" }],
+      }),
+      // Declarar el dataset ajeno en una página propia no abre nada: no existe para esa persona.
+      await outsider.call("create_page", {
+        name: "Con dataset ajeno",
+        document: pageWith(world.own.datasetId, by(["parcela"])).page,
+      }),
+    ];
+    expect(attempts[0]?.error).toMatchObject({ code: "not_found", reason: "unknown_page" });
+    for (const { text } of attempts) {
+      for (const mark of [...protectedMarks, ...DATA_MARKS.structure]) {
+        expect(text).not.toContain(mark);
+      }
+    }
+    const [row] = await db
+      .select({ title: pageVersion.document })
+      .from(pageVersion)
+      .where(eq(pageVersion.pageId, pageId));
+    expect(row?.title).toMatchObject({ title: "Tablero de prueba" });
+  }, 60_000);
 });

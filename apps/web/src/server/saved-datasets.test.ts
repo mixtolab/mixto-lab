@@ -1701,21 +1701,26 @@ describe("lo que un agente recibe de un dataset que lee de otros", () => {
     });
   });
 
-  it("una columna oculta de un origen no reaparece aunque se llame distinto y haya copia", async () => {
-    await agentLevel("rows");
-    await savedSales();
-    const renamed = 'select "id", "monto" as "cifra" from "ventas" order by "id"';
-    const first = await derived("Primero", { ventas: datasetId }, renamed);
-    await savedSales(first);
-    expect((await asAgent(first)).rows[0]).toEqual([1, "20.25"]);
-
-    await setDatasetAccess({ db }, ana, {
-      ...target(),
-      rows: [],
-      columns: [{ column: "monto", class: "hidden" }],
+  describe("una columna oculta de un origen no reaparece aunque se llame distinto y haya copia", () => {
+    let first: string;
+    beforeEach(async () => {
+      await agentLevel("rows");
+      await savedSales();
+      const renamed = 'select "id", "monto" as "cifra" from "ventas" order by "id"';
+      first = await derived("Primero", { ventas: datasetId }, renamed);
+      await savedSales(first);
+      expect((await asAgent(first)).rows[0]).toEqual([1, "20.25"]);
     });
-    await expect(asAgent(first)).rejects.toThrow();
-    await expect(ask(ana, {}, first)).rejects.toThrow();
+
+    it("ni al agente ni en la app, aunque ya se haya entregado", async () => {
+      await setDatasetAccess({ db }, ana, {
+        ...target(),
+        rows: [],
+        columns: [{ column: "monto", class: "hidden" }],
+      });
+      await expect(asAgent(first)).rejects.toThrow();
+      await expect(ask(ana, {}, first)).rejects.toThrow();
+    });
   });
 
   it("lo que el propio encadenado marca sensible le llega vacío al agente", async () => {

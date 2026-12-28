@@ -15,7 +15,9 @@ import {
 } from "@mixto/connectors";
 import { serviceSuite } from "@mixto/connectors/testing/services";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { DATABASE_PERMISSIONS_SQL, SERVER_PERMISSIONS_SQL } from "./access";
+import { DATABASE_PERMISSIONS_SQL, inDatabase, SERVER_PERMISSIONS_SQL } from "./access";
+import { readCatalog } from "./catalog";
+import { connectDriver, dispose, ownQuery } from "./connection";
 import { createSqlServerConnector } from "./connector";
 import { OWNED_KINDS } from "./owned";
 import { readerAccountCommands } from "./refusal";
@@ -194,12 +196,15 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
     it.each(system)("rechaza la de %s", async (_, database, grants) => {
       const config = await db.account(reads);
       const user = bracket(config.user);
-      await db.server(`USE ${database}; CREATE USER ${user} FOR LOGIN ${user}`);
+      // Sin quedarse adentro (`USE`): con alguien en `model` el servidor no puede crear bases, y si otra
+      // prueba pide una, mientras espera no deja leer los permisos del servidor.
+      const inside = (sql: string) => db.server(inDatabase(database, sql));
+      await inside(`CREATE USER ${user} FOR LOGIN ${user}`);
       try {
-        for (const grant of grants(user)) await db.server(`USE ${database}; ${grant}`);
+        for (const grant of grants(user)) await inside(grant);
         expect(await failureOf(session(config))).toBe("permission");
       } finally {
-        await db.server(`USE ${database}; DROP USER ${user}`);
+        await inside(`DROP USER ${user}`);
       }
     });
 
@@ -231,6 +236,232 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
   });
 
   /** Base aparte: lo que se crea aquí no cambia lo que ven las cuentas de las demás pruebas. */
+  describe("las cuentas a las que se les esconde algo del examen", () => {
+    let hidden: TestDatabase;
+    let next = 0;
+
+    beforeAll(async () => {
+      hidden = await createTestDatabase();
+      await hidden.sql("CREATE TABLE pedidos (id int, monto int)");
+      await hidden.sql("CREATE PROCEDURE dbo.borra AS DELETE FROM pedidos WHERE 1 = 0");
+    });
+
+    afterAll(async () => {
+      await hidden?.drop();
+    });
+
+    /** No se consulta con ella, el aviso dice por qué, y la prueba de conexión dice que no se sabe. */
+    const expectUnverified = async (config: TestConfig, says: string): Promise<SourceError> => {
+      const error = await session(config).then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+      if (!(error instanceof SourceError)) throw new Error("the account was accepted");
+      expect(error.errorClass).toBe("permission");
+      expect(error.help?.text.es).toContain("No se puede comprobar si esta cuenta solo lee");
+      expect(error.help?.text.es).toContain(says);
+      // La prueba de conexión da el mismo aviso: al saltarse la revisión, o antes si nada se ve.
+      const report = await connector.test(config, testContext());
+      expect(report.writeAccess).toBe("unknown");
+      const last = report.steps.at(-1);
+      expect(last?.step).toBe(report.ok ? "write_check" : "read");
+      expect(last?.status).toBe(report.ok ? "skipped" : "failed");
+      expect(last?.error?.help).toEqual(error.help);
+      return error;
+    };
+
+    /** Lo que le deja escribir, y una orden que lo demuestra. */
+    const writes = [
+      [
+        "una tabla",
+        (u: string) => `GRANT INSERT ON pedidos TO ${u}`,
+        "INSERT INTO pedidos SELECT 1, 1",
+      ],
+      [
+        "una columna",
+        (u: string) => `GRANT UPDATE ON pedidos (monto) TO ${u}`,
+        "UPDATE pedidos SET monto = 1",
+      ],
+      ["un esquema", (u: string) => `GRANT DELETE ON SCHEMA::dbo TO ${u}`, "DELETE FROM pedidos"],
+      ["un procedimiento", (u: string) => `GRANT EXECUTE ON dbo.borra TO ${u}`, "EXEC dbo.borra"],
+    ] as const;
+
+    const denials: readonly (readonly [
+      string,
+      { inside?: (user: string) => readonly string[]; server?: (login: string) => string },
+    ])[] = [
+      ["ver definiciones en la base", { inside: (u) => [`DENY VIEW DEFINITION TO ${u}`] }],
+      ["ver la seguridad de la base", { inside: (u) => [`DENY VIEW SECURITY DEFINITION TO ${u}`] }],
+      [
+        "ver definiciones, por un rol suyo",
+        {
+          inside: (u) => {
+            const role = `ciego_${next++}`;
+            return [
+              `CREATE ROLE ${role}`,
+              `DENY VIEW DEFINITION TO ${role}`,
+              `ALTER ROLE ${role} ADD MEMBER ${u}`,
+            ];
+          },
+        },
+      ],
+      ["ver definiciones en el servidor", { server: (l) => `DENY VIEW ANY DEFINITION TO ${l}` }],
+      [
+        "ver la seguridad del servidor",
+        { server: (l) => `DENY VIEW ANY SECURITY DEFINITION TO ${l}` },
+      ],
+    ];
+
+    describe.each(denials)("si se le negó %s", (_, { inside, server }) => {
+      it.each(writes)("no usa la que escribe en %s", async (_name, grant, proof) => {
+        const config = await hidden.account((u) => [...reads(u), grant(u), ...(inside?.(u) ?? [])]);
+        if (server) await hidden.server(server(bracket(config.user)));
+        // De verdad escribe: con la misma cuenta, y sin dejar nada.
+        const own = await connectDriver(config, testContext(), new AbortController().signal);
+        try {
+          await ownQuery(own, `BEGIN TRANSACTION; ${proof}; ROLLBACK`);
+        } finally {
+          dispose(own);
+        }
+        const error = await expectUnverified(config, "se le negó ver sus propios permisos");
+        expect(error.help?.code).toBe(readerAccountCommands(hidden.name));
+      });
+
+      it("tampoco usa la que solo lee: no hay cómo saberlo", async () => {
+        const config = await hidden.account((u) => [...reads(u), ...(inside?.(u) ?? [])]);
+        if (server) await hidden.server(server(bracket(config.user)));
+        await expectUnverified(config, "se le negó ver sus propios permisos");
+      });
+    });
+
+    it("si lo que ve ya deja escribir, dice eso y no que falta ver", async () => {
+      const config = await hidden.account((u) => [
+        ...reads(u),
+        `GRANT INSERT TO ${u}`,
+        `DENY VIEW SECURITY DEFINITION TO ${u}`,
+      ]);
+      const error = await session(config).catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(SourceError);
+      expect((error as SourceError).help?.text.es).toContain("tiene el permiso INSERT");
+      expect((await connector.test(config, testContext())).writeAccess).toBe("detected");
+    });
+
+    it.each(["VIEW DEFINITION", "CONTROL"])(
+      "no usa la dueña de algo que no ve, porque se le negó %s",
+      async (permission) => {
+        const schema = `aparte_${next++}`;
+        const inSchema = await hidden.account((u) => [
+          ...reads(u),
+          `EXEC (N'CREATE SCHEMA ${schema}')`,
+          `CREATE TABLE ${schema}.suya (id int)`,
+          `ALTER AUTHORIZATION ON OBJECT::${schema}.suya TO ${u}`,
+          `DENY ${permission} ON SCHEMA::${schema} TO ${u}`,
+        ]);
+        await expectUnverified(inSchema, `se le negó ${permission} sobre algo de la clase SCHEMA`);
+
+        const role = `otro_${next++}`;
+        const byRole = await hidden.account((u) => [
+          ...reads(u),
+          `CREATE TYPE ${role}_tipo FROM int`,
+          `ALTER AUTHORIZATION ON TYPE::${role}_tipo TO ${u}`,
+          `CREATE ROLE ${role}`,
+          `ALTER ROLE ${role} ADD MEMBER ${u}`,
+          `DENY ${permission} ON TYPE::${role}_tipo TO ${role}`,
+        ]);
+        await expectUnverified(byRole, `sobre algo de la clase TYPE (a «${role}»)`);
+      },
+    );
+
+    it("no usa la dueña de un rol del servidor que no ve", async () => {
+      const config = await hidden.account(reads);
+      const [login, own, other] = ["", "_a", "_b"].map((end) => bracket(`${config.user}${end}`));
+      await hidden.server(`CREATE SERVER ROLE ${own} AUTHORIZATION ${login}`);
+      await hidden.server(`CREATE SERVER ROLE ${other}`);
+      try {
+        await hidden.server(`ALTER SERVER ROLE ${other} ADD MEMBER ${login}`);
+        await hidden.server(`DENY VIEW DEFINITION ON SERVER ROLE::${own} TO ${other}`);
+        await expectUnverified(config, "sobre algo de la clase SERVER_PRINCIPAL");
+      } finally {
+        await hidden.server(`ALTER SERVER ROLE ${other} DROP MEMBER ${login}`);
+        await hidden.server(`DROP SERVER ROLE ${own}`);
+        await hidden.server(`DROP SERVER ROLE ${other}`);
+      }
+    });
+
+    it("no usa la que no ve las otras bases, y con la orden del aviso sí", async () => {
+      const other = await createTestDatabase();
+      try {
+        const config = await hidden.account(reads);
+        const user = bracket(config.user);
+        await other.sql("CREATE TABLE cosas (id int)");
+        await other.sql(`CREATE USER ${user} FOR LOGIN ${user}`);
+        await other.sql(`GRANT INSERT ON cosas TO ${user}`);
+        await hidden.server(`DENY VIEW ANY DATABASE TO ${user}`);
+        const error = await expectUnverified(config, "no ve las otras bases");
+        await hidden.server(error.help?.code ?? "");
+        // Ahora ve la otra base, y se sabe que ahí escribe.
+        expect((await connector.test(config, testContext())).writeAccess).toBe("detected");
+        await other.sql(`DROP USER ${user}`);
+        expect(await rowsOf(await session(config), "SELECT 1 AS n")).toEqual([[1]]);
+      } finally {
+        await other.drop();
+      }
+    });
+
+    it("no usa la que vive solo en la base: entra a otras sin verlas", async () => {
+      const setting = "SELECT CAST(value_in_use AS int) FROM sys.configurations WHERE name = ";
+      const name = "'contained database authentication'";
+      const [[before] = []] = await hidden.server(`${setting}${name}`);
+      await hidden.server(`EXEC sp_configure ${name}, 1; RECONFIGURE`);
+      const contained = await createTestDatabase();
+      const guests = await createTestDatabase();
+      try {
+        await contained.sql("ALTER DATABASE CURRENT SET CONTAINMENT = PARTIAL");
+        const template = await contained.account(reads);
+        const password = `Mxs-${randomUUID()}`;
+        await contained.sql(`CREATE USER interna WITH PASSWORD = N'${password}'`);
+        await contained.sql("ALTER ROLE db_datareader ADD MEMBER interna");
+        await guests.sql("CREATE TABLE cosas (id int)");
+        await guests.sql("GRANT CONNECT TO guest");
+        await guests.sql("GRANT INSERT ON cosas TO guest");
+        const config = { ...template, user: "interna", password };
+        const own = await connectDriver(config, testContext(), new AbortController().signal);
+        try {
+          await ownQuery(own, `INSERT INTO ${bracket(guests.name)}.dbo.cosas VALUES (1)`);
+        } finally {
+          dispose(own);
+        }
+        const error = await expectUnverified(config, "no tiene entrada en el servidor");
+        expect(error.help?.code).toBe(readerAccountCommands(contained.name));
+      } finally {
+        await contained.drop();
+        await guests.drop();
+        await hidden.server(`EXEC sp_configure ${name}, ${Number(before ?? 0)}; RECONFIGURE`);
+      }
+    });
+
+    it("usa la que solo lee por roles dentro de roles, de la base y del servidor", async () => {
+      const config = await hidden.account((u) => [
+        "CREATE ROLE lectores",
+        "CREATE ROLE equipo",
+        "GRANT SELECT TO lectores",
+        "ALTER ROLE lectores ADD MEMBER equipo",
+        `ALTER ROLE equipo ADD MEMBER ${u}`,
+        `DENY SELECT ON pedidos (monto) TO ${u}`,
+      ]);
+      const role = bracket(`${config.user}_mira`);
+      await hidden.server(`CREATE SERVER ROLE ${role}`);
+      try {
+        await hidden.server(`ALTER SERVER ROLE ${role} ADD MEMBER ${bracket(config.user)}`);
+        expect(await rowsOf(await session(config), "SELECT id FROM pedidos")).toEqual([]);
+        expect((await connector.test(config, testContext())).writeAccess).toBe("not_detected");
+      } finally {
+        await hidden.server(`ALTER SERVER ROLE ${role} DROP MEMBER ${bracket(config.user)}`);
+        await hidden.server(`DROP SERVER ROLE ${role}`);
+      }
+    });
+  });
+
   describe("lo que es de la cuenta", () => {
     let owned: TestDatabase;
 
@@ -556,7 +787,12 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       try {
         await other.sql("CREATE TYPE db_datareader.entero FROM int");
         const config = await other.account(reads);
-        expect(await failureOf(session(config))).toBe("permission");
+        const { text, code } = await refusalOf(config);
+        expect(text).toContain("«db_datareader»");
+        expect(text).toContain("solo si tiene algo dentro");
+        expect(text).not.toContain("sp_adduser");
+        await other.sql(code);
+        expect(await rowsOf(await session(config), "SELECT 1 AS n")).toEqual([[1]]);
       } finally {
         await other.drop();
       }
@@ -673,6 +909,166 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       ]);
       expect(found).toEqual([["dbo.raras", HOSTILE_NAMES]]);
     });
+
+    it("da las mismas columnas que preguntando al servidor por cada una", async () => {
+      const own = await createTestDatabase();
+      try {
+        // Cada tabla, con lo que se le da y se le niega a la cuenta, a su rol o a todos.
+        const cases: readonly ((table: string, user: string) => readonly string[])[] = [
+          () => [],
+          (t, u) => [`GRANT SELECT ON ${t} TO ${u}`],
+          (t, u) => [`GRANT SELECT ON ${t}(b) TO ${u}`],
+          (t) => [`GRANT SELECT ON ${t}(b) TO de_afuera`],
+          (t, u) => [`GRANT SELECT ON ${t} TO ${u}`, `DENY SELECT ON ${t}(b) TO ${u}`],
+          (t, u) => [`GRANT SELECT ON ${t} TO ${u}`, `DENY SELECT ON ${t}(b) TO de_afuera`],
+          (t, u) => [`GRANT SELECT ON ${t} TO ${u}`, `DENY SELECT ON ${t}(b) TO public`],
+          (t, u) => [`GRANT SELECT ON ${t} TO ${u}`, `DENY SELECT ON ${t}(a, b) TO de_afuera`],
+          (t, u) => [`DENY SELECT ON ${t} TO ${u}`, `GRANT SELECT ON ${t}(a) TO ${u}`],
+          (t, u) => [`GRANT VIEW DEFINITION ON ${t} TO ${u}`],
+          (t, u) => [
+            `GRANT VIEW DEFINITION ON ${t} TO ${u}`,
+            `GRANT SELECT ON ${t}(a) TO de_afuera`,
+          ],
+        ];
+        await own.sql("CREATE ROLE de_afuera");
+        await own.sql("CREATE ROLE de_adentro");
+        await own.sql("ALTER ROLE de_afuera ADD MEMBER de_adentro");
+        await own.sql("CREATE SCHEMA abierto");
+        await own.sql("CREATE TABLE abierto.entera (a int, b int)");
+        await own.sql("CREATE TABLE abierto.parte (a int, b int)");
+        await own.sql("GRANT SELECT ON SCHEMA::abierto TO de_afuera");
+        await own.sql("DENY SELECT ON abierto.parte(a) TO de_adentro");
+        for (const at of cases.keys()) await own.sql(`CREATE TABLE caso_${at} (a int, b int)`);
+        await own.sql("CREATE VIEW vista AS SELECT a, b FROM caso_0");
+        const config = await own.account((user) => [
+          `ALTER ROLE de_adentro ADD MEMBER ${user}`,
+          `GRANT SELECT ON vista(b) TO ${user}`,
+          ...cases.flatMap((grants, at) => grants(`caso_${at}`, user)),
+        ]);
+        const opened = await session(config);
+        const asked = await rowsOf(
+          opened,
+          `SELECT s.name + '.' + o.name, c.name FROM sys.objects o
+           JOIN sys.schemas s ON s.schema_id = o.schema_id
+           JOIN sys.columns c ON c.object_id = o.object_id
+           WHERE o.type IN ('U', 'V') AND HAS_PERMS_BY_NAME(QUOTENAME(s.name) + '.' + QUOTENAME(o.name),
+             'OBJECT', 'SELECT', QUOTENAME(c.name), 'COLUMN') = 1
+           ORDER BY s.name, o.name, c.column_id`,
+        );
+        const catalog = await opened.introspect?.({ maxResources: 100 }, testContext());
+        const listed = catalog?.resources.flatMap(({ path, columns = [] }) =>
+          columns.map((column) => [path.join("."), column.name]),
+        );
+        expect(listed).toEqual(asked);
+        // Ocho casos con alguna columna, la vista y las dos del esquema.
+        expect(new Set(asked.map(([table]) => table)).size).toBe(11);
+      } finally {
+        await own.drop();
+      }
+    });
+
+    /** Lo que se le niega para que no vea sus permisos: en la base, por un rol suyo o en el servidor. */
+    const blind: readonly (readonly [
+      string,
+      { inside?: (user: string) => readonly string[]; server?: (login: string) => string },
+    ])[] = [
+      ["en la base", { inside: (u) => [`DENY VIEW SECURITY DEFINITION TO ${u}`] }],
+      [
+        "por un rol suyo",
+        {
+          inside: (u) => [
+            "CREATE ROLE ciego",
+            "DENY VIEW SECURITY DEFINITION TO ciego",
+            `ALTER ROLE ciego ADD MEMBER ${u}`,
+          ],
+        },
+      ],
+      ["en el servidor", { server: (l) => `DENY VIEW ANY SECURITY DEFINITION TO ${l}` }],
+      ["nada: los ve", {}],
+    ];
+
+    it.each(blind)(
+      "lista las tablas que se leen en parte aunque no vea sus permisos (%s)",
+      async (_, { inside, server }) => {
+        const own = await createTestDatabase();
+        try {
+          for (const table of ["dada", "por_rol", "negada", "ajena"]) {
+            await own.sql(`CREATE TABLE ${table} (a int, b int)`);
+          }
+          await own.sql("CREATE ROLE lectores");
+          await own.sql("GRANT SELECT ON por_rol(b) TO lectores");
+          const config = await own.account((u) => [
+            `ALTER ROLE lectores ADD MEMBER ${u}`,
+            `GRANT SELECT ON dada(a) TO ${u}`,
+            `GRANT SELECT ON negada TO ${u}`,
+            `DENY SELECT ON negada(a) TO ${u}`,
+            `GRANT VIEW DEFINITION ON ajena TO ${u}`,
+            ...(inside?.(u) ?? []),
+          ]);
+          if (server) await own.server(server(bracket(config.user)));
+          // Sin abrir una sesión: el listado no depende de si la cuenta se acepta para consultar.
+          const connection = await connectDriver(
+            config,
+            testContext(),
+            new AbortController().signal,
+          );
+          try {
+            const { resources } = await readCatalog(connection, 100);
+            expect(
+              resources.map(({ path, columns }) => [path[1], columns?.map(({ name }) => name)]),
+            ).toEqual([
+              ["dada", ["a"]],
+              ["negada", ["b"]],
+              ["por_rol", ["b"]],
+            ]);
+          } finally {
+            dispose(connection);
+          }
+        } finally {
+          await own.drop();
+        }
+      },
+    );
+
+    it.each(blind)(
+      "la prueba de conexión acepta la que solo lee una columna suelta (%s)",
+      async (_, { inside, server }) => {
+        const own = await createTestDatabase();
+        try {
+          await own.sql("CREATE TABLE parte (a int, b int)");
+          const config = await own.account((u) => [
+            `GRANT SELECT ON parte(a) TO ${u}`,
+            ...(inside?.(u) ?? []),
+          ]);
+          if (server) await own.server(server(bracket(config.user)));
+          const { steps } = await connector.test(config, testContext());
+          expect(steps).toContainEqual({ step: "read", status: "passed" });
+        } finally {
+          await own.drop();
+        }
+      },
+    );
+
+    it("lista más tablas que las que pide de una vez, cada una con sus columnas", async () => {
+      const own = await createTestDatabase();
+      try {
+        await own.sql(
+          "DECLARE @n int = 0; WHILE @n < 1005 BEGIN EXEC (N'CREATE TABLE t' + @n + N' (c' + @n + N' int)'); SET @n += 1 END",
+        );
+        const opened = await session(await own.account(reads));
+        const all = await opened.introspect?.({ maxResources: 5000 }, testContext());
+        expect(all?.truncated).toBe(false);
+        expect(all?.resources.length).toBe(1005);
+        for (const { path, columns } of all?.resources ?? []) {
+          expect(columns?.map(({ name }) => name)).toEqual([path[1]?.replace("t", "c")]);
+        }
+        const some = await opened.introspect?.({ maxResources: 3 }, testContext());
+        expect(some?.truncated).toBe(true);
+        expect(some?.resources).toEqual(all?.resources.slice(0, 3));
+      } finally {
+        await own.drop();
+      }
+    }, 60_000);
   });
 
   describe("los valores", () => {

@@ -256,6 +256,18 @@ describe("respuestas de error de la API", () => {
     });
   });
 
+  it("un error de la fuente trae qué hacer, si el conector lo dice con su forma", () => {
+    const help = { text: { es: "Crea otra cuenta.", en: "Create another account." }, code: "x;" };
+    expect(parseApiProblem(body("source_error", { errorClass: "permission", help }))).toEqual({
+      kind: "source",
+      errorClass: "permission",
+      help,
+    });
+    expect(
+      parseApiProblem(body("source_error", { errorClass: "permission", help: "otra cosa" })),
+    ).toEqual({ kind: "source", errorClass: "permission" });
+  });
+
   it("el límite de pruebas dice cuánto esperar; sin ese dato es un error general", () => {
     expect(
       parseApiProblem(

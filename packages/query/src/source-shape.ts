@@ -677,7 +677,10 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
 
     // Con `sort`, el motor desempata los grupos por sus claves; sin él, quedan como aparecieron:
     // solo entonces importa el orden de llegada, y no pedirlo deja a la fuente agrupar en paralelo.
-    const keepOrder = sort.length === 0 && keys.length > 0;
+    // Con un mínimo, sin `sort` el motor los ordena por las claves (ADR 0282): el orden de llegada
+    // podría seguir un valor que no se entrega, así que ni se pide.
+    const byKeysOnly = sort.length === 0 && request.minimum !== undefined;
+    const keepOrder = sort.length === 0 && keys.length > 0 && !byKeysOnly;
     const asked = { filters, select, ...formulasFor({ summaries: ownSummaries }) };
     let found = await run({ ...asked, keepOrder });
     let groupCount: number | undefined;
@@ -706,14 +709,18 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
         sort.length > 0 &&
         sorted.orderComplete &&
         keys.every((key) => masked(key.name) || ORDERED_IN_SOURCE.has(key.type));
-      const ties: SourceOrder[] = byKeys
-        ? keys.flatMap((key, index): SourceOrder[] =>
-            masked(key.name) ? [] : [{ output: "key", index, direction: "asc" }],
-          )
-        : [];
+      // Ordenado solo por las claves, la fuente ordena las primeras que sabe ordenar igual; desde la
+      // primera de texto, salen todos los empatados y decide el motor.
+      const keyOrder: SourceOrder[] = [];
+      for (const [index, key] of keys.entries()) {
+        if (masked(key.name)) continue;
+        if (!ORDERED_IN_SOURCE.has(key.type)) break;
+        keyOrder.push({ output: "key", index, direction: "asc" });
+      }
+      const ties: SourceOrder[] = byKeys || byKeysOnly ? keyOrder : [];
       const order = [...sorted.order, ...ties];
-      // Ordenado solo por columnas vacías, el motor decide por las claves; si la fuente no las
-      // ordena igual, no sabe cuáles son los primeros.
+      // Ordenado solo por columnas vacías, o solo por las claves, el motor decide por ellas; si la
+      // fuente no las ordena igual (un texto), no sabe cuáles son los primeros.
       if (order.length === 0 && !keepOrder) throw cannotShapeInSource("order_not_in_source");
       found = await run({ ...asked, order, top: limit.count, keepOrder, minimum });
       if (found.truncated) throw tooMany(found.rows.length);

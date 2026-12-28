@@ -74,6 +74,7 @@ test("se arma y publica una página nueva completa sin salir de la app", async (
 
   // De la página se vuelve a su editor, la lista la muestra publicada y la portada lo da por hecho.
   await page.getByRole("link", { name: es.viewer.edit }).click();
+  await expect(page).toHaveURL(/\/pages\/[0-9a-f-]+$/);
   await expect(page.getByRole("heading", { level: 1, name: NOMBRE })).toBeVisible();
   await page.goto(`${RAIZ}/pages`);
   await expect(
@@ -240,8 +241,13 @@ test("lo escrito a mano se revisa al momento y no se pierde al salir sin querer"
   await expect(page.getByText(es.pages.editor.unsaved)).toBeVisible();
 
   // Con cambios sin guardar, un enlace pregunta antes de salir.
-  page.once("dialog", (dialogo) => dialogo.dismiss());
+  let pregunta = "";
+  page.once("dialog", (dialogo) => {
+    pregunta = dialogo.message();
+    void dialogo.dismiss();
+  });
   await menu(page).getByRole("link", { name: es.nav.pages, exact: true }).click();
+  expect(pregunta).toBe(es.pages.editor.leave);
   await expect(documento).toBeVisible();
 
   // Si igual se sale, lo escrito vuelve al entrar, y se puede descartar.

@@ -190,6 +190,21 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 30
+      # MongoDB de verdad para su conector (F1b tarea 5, ADR 0278). Imagen fija. Es la edición
+      # comunitaria (licencia SSPL): solo se usa para probar, no viaja con el producto. Con usuario y
+      # contraseña de administración, la imagen enciende el control de acceso.
+      mongodb:
+        image: mongo:8.0
+        env:
+          MONGO_INITDB_ROOT_USERNAME: raiz
+          MONGO_INITDB_ROOT_PASSWORD: mixto-prueba
+        ports: ["27017:27017"]
+        # Con la cuenta: mientras la imagen prepara la base, todavía no existe.
+        options: >-
+          --health-cmd "mongosh --quiet -u raiz -p mixto-prueba --eval 'db.runCommand({ ping: 1 }).ok' mongodb://127.0.0.1:27017/admin"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 30
       # Servicio real con protocolo S3 para la suite de conformidad de archivos (tarea 12).
       # Imagen fija, sin "latest".
       s3:
@@ -206,9 +221,10 @@ jobs:
       TEST_MYSQL_URL: mysql://root:mixto-prueba@127.0.0.1:3306
       TEST_MARIADB_URL: mysql://root:mixto-prueba@127.0.0.1:3307
       TEST_SQLSERVER_URL: sqlserver://sa:Clave-de-prueba-1@127.0.0.1:1433
+      TEST_MONGODB_URL: mongodb://raiz:mixto-prueba@127.0.0.1:27017
       # Ninguna suite de un servicio real puede saltarse calladas si falta su variable (ADR 0107,
       # ADR 0119). La compuerta de pruebas falla si esta lista no los trae todos.
-      MIXTO_TEST_REQUIRE_SERVICES: postgres,redis,s3,pg17,mysql,mariadb,sqlserver
+      MIXTO_TEST_REQUIRE_SERVICES: postgres,redis,s3,pg17,mysql,mariadb,sqlserver,mongodb
       # Un paquete a la vez: cada vitest ya usa todos los núcleos. Varios juntos se reparten una
       # máquina de 4 y una prueba de medio segundo pasa los 5 de su plazo (ADR 0260). La segunda
       # variable es lo mismo para la compuerta.

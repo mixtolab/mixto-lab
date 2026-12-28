@@ -64,6 +64,9 @@ test("se arma una página con las métricas de un modelo y se publica", async ({
 
   await page.getByRole("button", { name: es.pages.editor.publish, exact: true }).click();
   await page.getByRole("link", { name: es.pages.editor.open }).click();
+  // El editor dibuja las mismas regiones con las mismas cifras: sin esperar la dirección, lo que
+  // sigue se cumpliría en él sin haber abierto la página publicada.
+  await expect(page).toHaveURL(`${RAIZ}/p/cifras-por-tienda`);
 
   // El total y cada tienda salen del modelo, con el nombre que se les puso.
   const totales = page.getByRole("region", { name: "Totales" });

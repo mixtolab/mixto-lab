@@ -534,16 +534,21 @@ for (const [service, server] of SERVERS) {
         });
       });
 
-      it.each([
+      // Una prueba por cada cifra que ordena: juntas llegaban a su plazo en GitHub.
+      describe.each([
         ["el grupo que no llega al mínimo", 7, false, "id = 0"],
         ["el grupo al que le falta una cifra", 2, true, "id % 4 = 0 or id % 5 < 3"],
         ["solo la cifra que falta", 2, false, "id % 4 = 0 or id % 5 < 3"],
-      ] as const)("con un mínimo, saca antes de cortar %s", async (_, rows, whole, empty) => {
-        target = await create(
-          `Mínimo ${rows} ${whole}`,
-          `select id div 9 as g, case when ${empty} then null else n end as m from v where id % 7 < 5`,
-        );
-        for (const field of ["m", "p", "g"]) {
+      ] as const)("con un mínimo, saca antes de cortar %s", (_, rows, whole, empty) => {
+        it.each([
+          ["la suma", "m"],
+          ["el promedio", "p"],
+          ["la clave", "g"],
+        ])("ordenado por %s", async (_, field) => {
+          target = await create(
+            `Mínimo ${rows} ${whole} ${field}`,
+            `select id div 9 as g, case when ${empty} then null else n end as m from v where id % 7 < 5`,
+          );
           for (const direction of ["asc", "desc"] as const) {
             for (const rest of [true, false]) {
               const shape = groups(["g"], {
@@ -557,7 +562,7 @@ for (const [service, server] of SERVERS) {
               expect(await compare(withMinimum(shape, rows, whole))).toBe("ok");
             }
           }
-        }
+        });
       });
 
       describe.each(["desordenado", "unido"] as const)(

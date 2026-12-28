@@ -1,0 +1,28 @@
+{
+  "name": "@mixto/connector-mongodb",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Conector de MongoDB: lee una colección como tabla, para cargarla al almacén y consultarla con SQL",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/core": "workspace:*",
+    "mongodb": "7.10.1"
+  },
+  "devDependencies": {
+    "@mixto/reference-data": "workspace:*"
+  },
+  "mixto": {
+    "factory": "createMongodbConnector",
+    "conformance": "src/testing/harness.ts#mongodbHarness"
+  }
+}

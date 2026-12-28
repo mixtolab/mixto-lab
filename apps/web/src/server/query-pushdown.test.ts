@@ -33,7 +33,7 @@ import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
 import type { ShapeRequest } from "@mixto/query";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runAgentShapes } from "./agent-data";
 import { createConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
@@ -1160,6 +1160,75 @@ describe("los permisos van antes de agrupar", () => {
       60_000,
     );
 
+    it("sin orden pedido ni cifras del valor, los grupos van por sus claves", async () => {
+      // La consulta ordena por el valor que no se entrega. Como venían, «a» y «solo» cambiarían de
+      // lugar de un gemelo a otro; por las claves, no.
+      const counts = (groupBy: string[], limit: PageShape["limit"]) =>
+        grouped({ groupBy, measures: [{ name: "n", agg: "count_rows" }], limit });
+      const asks = new Map(
+        [["orden", "grupo"], ["grupo"], ["grupo", "orden"]].flatMap((groupBy) =>
+          LIMITS.map(([name, limit]) => [`${groupBy.join("+")} ${name}`, counts(groupBy, limit)]),
+        ),
+      );
+      const answersOf = async (twinId: string, maxRows: number) => {
+        const deps = { ...makeDeps(), limits: { ...CEILING, maxRows } };
+        const { results } = await runAgentShapes(deps, ana, workspaceId, {
+          datasetId: twinId,
+          params: {},
+          answer: "aggregates",
+          results: asks,
+          variables: {},
+          runner,
+        });
+        return new Map(
+          [...results].map(([name, outcome]) => [
+            name,
+            outcome.ok ? outcome : (outcome.error.details.cause ?? outcome.error.details.reason),
+          ]),
+        );
+      };
+      const inEngine = await answersOf(twins[0] ?? "", CEILING.maxRows);
+      expect(inEngine.get("orden+grupo sin límite")).toMatchObject({
+        result: {
+          rows: [
+            [1, "a", 3],
+            [3, "b", 2],
+            [4, "c", 2],
+            [5, "d", 2],
+            [6, "e", 2],
+          ],
+        },
+      });
+      expect(inEngine.get("grupo los dos primeros")).toMatchObject({
+        result: {
+          rows: [
+            ["a", 3],
+            ["b", 2],
+          ],
+        },
+      });
+      let inSource = 0;
+      for (const maxRows of CAPS) {
+        const [first, ...others] = await Promise.all(twins.map((id) => answersOf(id, maxRows)));
+        if (first === undefined) throw new Error("Sin respuesta");
+        expect(others).toHaveLength(2);
+        for (const other of others) expect(other).toEqual(first);
+        // Da lo mismo dónde se calcule, salvo lo que la fuente dice que no puede.
+        for (const [name, answer] of first) {
+          if (typeof answer !== "string") {
+            expect(answer, `${name}, ${maxRows}`).toEqual(inEngine.get(name));
+            if (maxRows !== CEILING.maxRows) inSource += 1;
+          } else {
+            expect(["order_not_in_source", "too_many_groups"], `${name}, ${maxRows}`).toContain(
+              answer,
+            );
+          }
+        }
+      }
+      // Que de verdad haya resumido la fuente, con las claves que sabe ordenar primero.
+      expect(inSource).toBeGreaterThan(0);
+    });
+
     it("salen los primeros de los que sí, y la cifra que falta va al final", async () => {
       const top = async (more: Pick<PageShape, "limit" | "filters">) => {
         const inEngine = await answers(twins[0] ?? "", CEILING.maxRows, more.limit);
@@ -1378,14 +1447,19 @@ describe("los permisos van antes de agrupar", () => {
       expect(tally.rows).toBe(last.length);
     });
 
-    it("lo guardado en la caché de otra persona, o de un permiso anterior, no se le entrega", async () => {
-      const deps = makeDeps();
-      const { queryCache } = deps;
-      if (queryCache === undefined) throw new Error("Sin caché");
-      const kept: QueryRunDeps = {
-        ...deps,
-        queryCache: { ...queryCache, installation: { kind: "duration", seconds: 600 } },
-      };
+    describe("lo guardado en la caché no se le entrega", () => {
+      let kept: QueryRunDeps;
+      beforeEach(async () => {
+        const deps = makeDeps();
+        const { queryCache } = deps;
+        if (queryCache === undefined) throw new Error("Sin caché");
+        // Cada caso parte sin nada guardado: lo que otro dejó no decide de dónde sale su lectura.
+        await db.$client.query("truncate cache_entry");
+        kept = {
+          ...deps,
+          queryCache: { ...queryCache, installation: { kind: "duration", seconds: 600 } },
+        };
+      });
       const read = async (actor: Actor) => {
         const result = await runQuery(kept, actor, workspaceId, {
           target: { kind: "dataset", datasetId, source: "published" },
@@ -1409,23 +1483,33 @@ describe("los permisos van antes de agrupar", () => {
         if (!outcome?.ok) throw new Error("La forma falló");
         return outcome.result.rows.map((row) => row[0]).sort();
       };
-      const mine = await allowedIds(VISIBLE);
-      // Primero quien ve todo: su resultado queda guardado.
-      expect((await read(ana)).ids).toHaveLength(ROWS);
-      expect((await grouping(ana)).length).toBeGreaterThan(2);
-      expect(await read(beto)).toEqual({ origin: "source", ids: mine });
-      expect(await read(beto)).toEqual({ origin: "cache", ids: mine });
-      expect(await grouping(beto)).toEqual(["Aysén", "Norte"]);
-      await give(["Sur"]);
-      try {
-        expect(await read(beto)).toEqual({
-          origin: "source",
-          ids: await allowedIds("zona = 'Sur'"),
-        });
-        expect(await grouping(beto)).toEqual(["Sur"]);
-      } finally {
-        await give(["Norte", "Aysén"]);
-      }
+
+      it("si es de otra persona", async () => {
+        const mine = await allowedIds(VISIBLE);
+        // Primero quien ve todo: su resultado queda guardado.
+        expect((await read(ana)).ids).toHaveLength(ROWS);
+        expect((await read(ana)).origin).toBe("cache");
+        expect((await grouping(ana)).length).toBeGreaterThan(2);
+        expect(await read(beto)).toEqual({ origin: "source", ids: mine });
+        expect(await grouping(beto)).toEqual(["Aysén", "Norte"]);
+      });
+
+      it("si es de un permiso anterior", async () => {
+        const mine = await allowedIds(VISIBLE);
+        expect(await read(beto)).toEqual({ origin: "source", ids: mine });
+        expect(await read(beto)).toEqual({ origin: "cache", ids: mine });
+        expect(await grouping(beto)).toEqual(["Aysén", "Norte"]);
+        await give(["Sur"]);
+        try {
+          expect(await read(beto)).toEqual({
+            origin: "source",
+            ids: await allowedIds("zona = 'Sur'"),
+          });
+          expect(await grouping(beto)).toEqual(["Sur"]);
+        } finally {
+          await give(["Norte", "Aysén"]);
+        }
+      });
     });
   });
 });

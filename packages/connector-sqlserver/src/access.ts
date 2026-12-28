@@ -12,6 +12,10 @@
  * por los dueños en el catálogo. Solo recorre cada objeto si la cuenta está en un rol fijo que
  * escribe.
  *
+ * El servidor le esconde a una cuenta sus propios permisos, o lo que es suyo, si quien administra se
+ * lo negó, y contesta como si no hubiera nada. Por eso el examen comprueba también que alcanza a
+ * verlo todo; si no, no la da por buena (ADR 0285).
+ *
  * Los permisos no alcanzan para un caso: un servidor enlazado puede llevar a la cuenta a otro
  * servidor con otra clave, y la cuenta no ve todos sus enlaces. Por eso, habiendo enlaces, no se
  * consulta salvo que quien administra la conexión lo permita.
@@ -64,6 +68,59 @@ WHERE p.state IN ('G', 'W')
  */
 export const OWNS = "OWNS";
 
+/**
+ * Lo que contesta la consulta cuando a la cuenta se le esconde algo del examen: la marca y, si es
+ * por una negación que alcanza a ver, qué permiso se negó, sobre qué clase de cosa y a quién.
+ */
+export const HIDDEN = "HIDDEN";
+
+/**
+ * Las identidades de la sesión (la cuenta y sus roles) de las que el servidor no deja ver la ficha.
+ * Las identidades de `token` no se pueden esconder; la ficha se esconde junto con los permisos, así
+ * que si falta una, faltan sus permisos (medido en SQL Server 2019 y 2022, ADR 0285).
+ *
+ * El número 0 no es de nadie que tenga permisos escondidos: es `public`, o un grupo sin ficha.
+ */
+const unseenIn = (token: string, principals: string) => `FROM ${token} t
+  WHERE t.principal_id > 0
+    AND NOT EXISTS (SELECT 1 FROM ${principals} r WHERE r.principal_id = t.principal_id)`;
+
+/** ¿Le esconde la base a la cuenta sus propios permisos, o los de uno de sus roles? */
+export const HIDDEN_PERMISSIONS = `EXISTS (
+  SELECT 1 ${unseenIn("sys.user_token", "sys.database_principals")})`;
+
+/**
+ * ¿Ve la cuenta todo lo que el examen necesita? Son dos preguntas, iguales en el servidor y en cada
+ * base (ADR 0285):
+ *
+ * - Si se le negó ver sus permisos en la base o el servidor enteros, falta su ficha (`unseenIn`).
+ * - Si se le negó sobre una sola cosa (un esquema, una tabla, un rol), la negación se ve pero la cosa
+ *   no, así que tampoco se ve si es suya. Negar `CONTROL` niega también eso.
+ */
+const hiddenRows = (token: string, principals: string, permissions: string) => `
+SELECT TOP (1) N'${HIDDEN}' ${unseenIn(token, principals)};
+SELECT TOP (${NAMED}) N'${HIDDEN}', p.permission_name, p.class_desc, t.name
+  FROM ${permissions} p JOIN ${token} t ON t.principal_id = p.grantee_principal_id
+  WHERE p.state = 'D' AND p.permission_name IN (
+    'VIEW DEFINITION', 'VIEW SECURITY DEFINITION', 'CONTROL',
+    'VIEW ANY DEFINITION', 'VIEW ANY SECURITY DEFINITION', 'CONTROL SERVER')`;
+
+/** Sobre la base o el servidor enteros: lo que se esconde son los permisos, no una cosa. */
+const EVERYTHING = new Set(["DATABASE", "SERVER"]);
+
+/**
+ * Sin este permiso la cuenta no ve en la lista las otras bases, aunque pueda entrar a alguna y
+ * escribir en ella. Lo da el servidor a todos. Se pregunta por lo que vale de verdad: que se lo hayan
+ * dado a todos no quita que se lo hayan negado a ella.
+ *
+ * Una cuenta que vive solo en la base, sin entrada en el servidor, no lo tiene ni se le puede dar; y
+ * entra igual a las bases abiertas a invitados.
+ */
+const SEE_DATABASES = "VIEW ANY DATABASE";
+const HIDDEN_DATABASES_SQL = `
+SELECT N'${HIDDEN}', N'${SEE_DATABASES}', IIF(SUSER_ID() IS NULL, 'USER', 'LOGIN') WHERE NOT EXISTS (
+  SELECT 1 FROM sys.fn_my_permissions(NULL, 'SERVER') WHERE permission_name = '${SEE_DATABASES}')`;
+
 /** Cuántas cosas de cada clase se nombran en el aviso. */
 const NAMED = 10;
 
@@ -112,7 +169,12 @@ ${ownedRows(
   "server_event_notifications",
   "n.name",
   "FROM sys.server_event_notifications n JOIN sys.login_token t ON t.principal_id = n.principal_id",
-)};`;
+)};
+${hiddenRows("sys.login_token", "sys.server_principals", "sys.server_permissions")};
+${HIDDEN_DATABASES_SQL};`;
+
+/** Con esto en vez de la vista contesta un esquema que viene con la base y tiene algo dentro. */
+const BUILT_IN = "BUILT IN SCHEMA";
 
 /** Los esquemas que vienen con la base y no se pueden borrar: los de los roles fijos y `guest`. */
 const BUILT_IN_SCHEMA = `(s.name = N'guest' OR s.name IN (
@@ -148,7 +210,7 @@ BEGIN
     SELECT MIN(s.schema_id) ${OWN_SCHEMAS} s.schema_id > @esquema AND ${BUILT_IN_SCHEMA});
 ${SCHEMA_CONTENTS.map(
   (from) =>
-    `  IF EXISTS (SELECT 1 FROM ${from} schema_id = @esquema) SELECT N'${OWNS}', N'schemas', NULL, SCHEMA_NAME(@esquema), NULL;`,
+    `  IF EXISTS (SELECT 1 FROM ${from} schema_id = @esquema) SELECT N'${OWNS}', N'${BUILT_IN}', NULL, SCHEMA_NAME(@esquema), NULL;`,
 ).join("\n")}
 END;
 ${ownedRows(
@@ -186,6 +248,7 @@ SELECT N'${CHECK_OBJECTS}' WHERE EXISTS (
   SELECT 1 FROM sys.database_principals r
   JOIN sys.user_token t ON t.principal_id = r.principal_id
   WHERE r.is_fixed_role = 1 AND r.name NOT IN (N'db_datareader', N'db_denydatareader', N'db_denydatawriter'));
+${hiddenRows("sys.user_token", "sys.database_principals", "sys.database_permissions")};
 ${OWNERSHIP_SQL}`;
 
 const can = (permission: string) => `HAS_PERMS_BY_NAME(n.name, 'OBJECT', '${permission}') = 1`;
@@ -246,12 +309,37 @@ export type Reason =
       readonly schema: string | null;
       readonly name: string;
       readonly newOwner: string | null;
+      /** Es un esquema de los que vienen con la base: cuenta solo porque tiene algo dentro. */
+      readonly builtIn?: true;
     };
 
 /** Lo que se encontró, y dónde: en una base, o en el servidor (`null`). */
 export interface Writing {
   readonly database: string | null;
   readonly reasons: readonly Reason[];
+}
+
+/** Algo que la cuenta no alcanza a ver, así que no se sabe si escribe. */
+export type Unseen =
+  /** Sus permisos: no ve ni su propia ficha. */
+  | { readonly what: "permissions" }
+  /** Una cosa: se le negó verla. */
+  | {
+      readonly what: "thing";
+      readonly permission: string;
+      readonly kind: string;
+      readonly denied: string;
+    }
+  /**
+   * Las otras bases del servidor, a las que podría entrar: le falta el permiso, o vive solo en la base
+   * y no se le puede dar.
+   */
+  | { readonly what: "databases" | "databasesWithoutLogin" };
+
+/** El examen no puede saber si la cuenta escribe: qué no alcanza a ver, y dónde. */
+export interface Unverified {
+  readonly database: string | null;
+  readonly unseen: readonly Unseen[];
 }
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -263,7 +351,7 @@ function reasonsOf(rows: readonly (readonly unknown[])[]): Reason[] {
       const [, view, schema, name, newOwner] = row;
       return [
         {
-          owned: String(view),
+          ...(view === BUILT_IN ? { owned: "schemas", builtIn: true } : { owned: String(view) }),
           schema: text(schema),
           name: String(name),
           newOwner: text(newOwner),
@@ -271,36 +359,69 @@ function reasonsOf(rows: readonly (readonly unknown[])[]): Reason[] {
       ];
     }
     if (value === WRITABLE_OBJECT) return [{ writable: `${String(row[1])}.${String(row[2])}` }];
-    return value === CHECK_OBJECTS || isReadPermission(value) ? [] : [{ permission: value }];
+    if (value === CHECK_OBJECTS || value === HIDDEN || isReadPermission(value)) return [];
+    return [{ permission: value }];
   });
+}
+
+function unseenOf(rows: readonly (readonly unknown[])[]): Unseen[] {
+  return rows
+    .filter((row) => row[0] === HIDDEN)
+    .map(([, permission, kind, denied]): Unseen => {
+      if (permission === SEE_DATABASES) {
+        return { what: kind === "LOGIN" ? "databases" : "databasesWithoutLogin" };
+      }
+      if (permission === undefined || EVERYTHING.has(String(kind))) return { what: "permissions" };
+      return {
+        what: "thing",
+        permission: String(permission),
+        kind: String(kind),
+        denied: String(denied),
+      };
+    });
 }
 
 /**
  * Por qué la cuenta puede escribir, en el primer lugar donde se encuentre: el servidor, la base de
- * la conexión o las otras a las que entra. `null` si solo lee.
+ * la conexión o las otras a las que entra. Si no se encuentra nada pero en alguno de esos lugares no
+ * se alcanzó a ver todo, qué faltó. `null` solo si se vio todo y la cuenta solo lee.
  */
 export async function findWriting(
   ask: Ask,
   engineEdition: number,
   database: string,
-): Promise<Writing | null> {
-  if (engineEdition !== SINGLE_DATABASE_ENGINE) {
-    const reasons = reasonsOf(await ask(SERVER_PERMISSIONS_SQL));
-    if (reasons.length > 0) return { database: null, reasons };
-  }
-  const writesIn = async (inside: (sql: string) => string): Promise<Reason[]> => {
-    const rows = await ask(inside(DATABASE_PERMISSIONS_SQL));
-    const reasons = reasonsOf(rows);
-    if (reasons.length > 0 || !rows.some((row) => row[0] === CHECK_OBJECTS)) return reasons;
-    return reasonsOf(await ask(inside(WRITABLE_OBJECTS_SQL)));
+): Promise<Writing | Unverified | null> {
+  let unverified: Unverified | null = null;
+  const notSeen = (where: string | null, unseen: readonly Unseen[]): void => {
+    if (unseen.length > 0) unverified ??= { database: where, unseen };
   };
-  const here = await writesIn((sql) => sql);
-  if (here.length > 0) return { database, reasons: here };
-  for (const [other] of await ask(OTHER_DATABASES_SQL)) {
-    const reasons = await writesIn((sql) => inDatabase(String(other), sql));
-    if (reasons.length > 0) return { database: String(other), reasons };
+
+  if (engineEdition !== SINGLE_DATABASE_ENGINE) {
+    const rows = await ask(SERVER_PERMISSIONS_SQL);
+    const reasons = reasonsOf(rows);
+    if (reasons.length > 0) return { database: null, reasons };
+    notSeen(null, unseenOf(rows));
   }
-  return null;
+  const writesIn = async (
+    where: string,
+    inside: (sql: string) => string,
+  ): Promise<Writing | null> => {
+    const rows = await ask(inside(DATABASE_PERMISSIONS_SQL));
+    let reasons = reasonsOf(rows);
+    if (reasons.length === 0 && rows.some((row) => row[0] === CHECK_OBJECTS)) {
+      reasons = reasonsOf(await ask(inside(WRITABLE_OBJECTS_SQL)));
+    }
+    if (reasons.length > 0) return { database: where, reasons };
+    notSeen(where, unseenOf(rows));
+    return null;
+  };
+  const here = await writesIn(database, (sql) => sql);
+  if (here) return here;
+  for (const [other] of await ask(OTHER_DATABASES_SQL)) {
+    const there = await writesIn(String(other), (sql) => inDatabase(String(other), sql));
+    if (there) return there;
+  }
+  return unverified;
 }
 
 /** ¿El servidor llega a otros? El servicio de una sola base no tiene enlaces. */
