@@ -7,11 +7,19 @@ import { chartTheme, resolveTheme } from "@mixto/core";
 import { useChartTheme } from "@mixto/widgets-kit/chart-theme";
 import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
 import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ViewWidget } from "@/lib/viewer/model";
+import type { DataShapeCause } from "@/lib/viewer/protocol";
 import es from "../../../messages/es.json";
-import { CELL_CLASS, CELL_SURFACE, type ViewComponent, WidgetCell } from "./widget-cell";
+import {
+  CELL_CLASS,
+  CELL_SURFACE,
+  type ViewComponent,
+  WidgetCell,
+  WidgetFormulas,
+} from "./widget-cell";
 
 const box = { x: 0, y: 0, w: 4, h: 4 };
 const widget: ViewWidget = {
@@ -75,7 +83,7 @@ describe("el fondo de los gráficos de una celda", () => {
 });
 
 describe("un widget cuyos datos fallan", () => {
-  const failed = (reason: "source_cannot_group" | "query_order_not_kept" | "internal") =>
+  const failed = (reason: DataShapeCause | "internal") =>
     renderToStaticMarkup(
       <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
         <WidgetCell
@@ -111,5 +119,74 @@ describe("un widget cuyos datos fallan", () => {
     const html = failed("query_order_not_kept");
     expect(html).toContain("Quita el ORDER BY");
     expect(html).not.toContain(es.viewer.retry);
+  });
+
+  it("con una fórmula que la base no calcula o que ya no calza, dice cuál es el problema", () => {
+    for (const reason of ["formula_not_in_source", "invalid_formula"] as const) {
+      const html = failed(reason);
+      expect(html).toContain("fórmula");
+      expect(html).not.toContain(es.viewer.retry);
+    }
+  });
+
+  it("si los datos cambiaron mientras se leían, ofrece reintentar", () => {
+    const html = failed("source_changed");
+    expect(html).toContain(es.viewer.dataErrors.source_changed);
+    expect(html).toContain(es.viewer.retry);
+  });
+});
+
+describe("lo que se dice de las fórmulas de un widget", () => {
+  const inSpanish = (node: ReactNode) =>
+    renderToStaticMarkup(
+      <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
+        {node}
+      </NextIntlClientProvider>,
+    );
+
+  it("se leen al abrirlas, cada una con su campo y su texto", () => {
+    const html = inSpanish(
+      <WidgetFormulas formulas={[{ field: "margen", text: 'IF([a] < 1, "x", "y")' }]} />,
+    );
+    expect(html).toContain(`<summary class="cursor-pointer">${es.viewer.formulas}</summary>`);
+    expect(html).toContain("margen");
+    expect(html).toContain("IF([a] &lt; 1, &quot;x&quot;, &quot;y&quot;)");
+  });
+
+  it("nombra por su etiqueta la variable sin elegir que deja cuentas vacías", () => {
+    const empty = { columns: [], rows: [], slots: {}, restRow: null, rowsBeforeLimit: 0 };
+    const html = inSpanish(
+      <WidgetCell
+        widget={{ ...widget, hasData: true, status: "ready" }}
+        data={{
+          kind: "ready",
+          data: { main: { ...empty, truncated: false }, extra: {} },
+          stale: false,
+          emptyVariables: ["meta"],
+        }}
+        loader={loader}
+        format={{
+          environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
+          reasonText: (text) => text,
+        }}
+        onRetryData={() => undefined}
+        variables={[
+          {
+            name: "meta",
+            label: "Meta del mes",
+            type: "number",
+            value: null,
+            default: null,
+            remember: false,
+            itemType: null,
+            choices: [],
+          },
+        ]}
+        onEmit={() => undefined}
+        areas={{}}
+        orphans={null}
+      />,
+    );
+    expect(html).toContain("Falta elegir: Meta del mes.");
   });
 });

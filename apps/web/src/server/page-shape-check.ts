@@ -21,6 +21,7 @@ import {
   type PageVariable,
   type PageWidget,
 } from "@mixto/core";
+import { FORMULA_PROBLEM_REASONS, type FormulaProblemReason, namesIn } from "@mixto/core/formula";
 import {
   type CompareInput,
   type ComparisonProblem,
@@ -34,6 +35,15 @@ import {
   type ShapeRequest,
   shapeResult,
 } from "@mixto/query";
+import { formulaColumns, variableTypesOf } from "./formula-context";
+
+/**
+ * Lo que una fórmula puede tener mal contra las columnas de verdad (ADR 0274). Va con `formula_` delante:
+ * `wrong_type` y otras ya dicen algo de lo demás de la forma.
+ */
+export const FORMULA_REASONS = FORMULA_PROBLEM_REASONS.map(
+  (reason): `formula_${FormulaProblemReason}` => `formula_${reason}`,
+);
 
 /** Con qué razón sale cada problema del motor. Uno nuevo no compila hasta que esté aquí. */
 const REASONS = {
@@ -46,6 +56,8 @@ const REASONS = {
   ambiguous_field: "shape_not_applicable",
   field_masked: "shape_not_applicable",
   unknown_variable: "shape_not_applicable",
+  // Con la causa a la vista sale su propia razón (`FORMULA_REASONS`).
+  invalid_formula: "shape_not_applicable",
   rest_needs_measures: "shape_not_applicable",
   sort_by_cumulative: "shape_not_applicable",
   truncated_input: "shape_not_applicable",
@@ -69,6 +81,7 @@ const COMPARISON_REASONS = [
 
 export type ShapeCheckReason =
   | (typeof REASONS)[ShapeProblem]
+  | (typeof FORMULA_REASONS)[number]
   | (typeof COMPARISON_REASONS)[number]
   /** Una variable que filtra columnas sin ningún valor en común (`commonValueProblems`). */
   | "no_common_value";
@@ -89,8 +102,13 @@ export interface VariableUse {
   readonly accepted: ReadonlySet<number>;
 }
 
-/** El idioma y la zona del espacio, que el motor pide para ordenar y para cortar los días. */
-export type ShapeSettings = Pick<ShapeContext, "locale" | "timezone">;
+/**
+ * El idioma y la zona del espacio, que el motor pide para ordenar y para cortar los días, y su moneda: la de
+ * un monto que no nombra la suya.
+ */
+export type ShapeSettings = Pick<ShapeContext, "locale" | "timezone"> & {
+  readonly currency: string;
+};
 
 type Data = NonNullable<PageWidget["data"]>;
 type Result = Pick<Data, "shape" | "slots" | "compare">;
@@ -134,6 +152,8 @@ export interface ShapeCheckInput {
 interface Failure {
   readonly problem: ShapeProblem;
   readonly field?: string | undefined;
+  /** Con `invalid_formula`, qué tiene mal. */
+  readonly cause?: string | undefined;
 }
 
 type Run = { ok: true; result: ShapedResult } | ({ ok: false } & Failure);
@@ -206,9 +226,30 @@ const PROBE_RANGE = { from: DAY, to: DAY } as const;
 export function checkShape(
   page: Page,
   result: Result,
-  { columns, parameters, settings, keep }: ShapeCheckInput,
+  { columns, parameters, settings: space, keep }: ShapeCheckInput,
   at: readonly PropertyKey[],
 ): ShapeCheck {
+  const formulas = (result.shape?.calculated ?? []).filter((c) => c.op === "formula");
+  // De qué tipo es cada variable basta para revisar una fórmula: sin elegir, vale vacío.
+  const unchosen = Object.fromEntries(
+    formulas.flatMap((c) => namesIn(c.formula).variables.map(({ name }) => [name, null] as const)),
+  );
+  const settings: Pick<ShapeContext, "locale" | "timezone" | "formulas"> = {
+    locale: space.locale,
+    timezone: space.timezone,
+    // Un dataset puede traer mil columnas y una página, miles de formas: solo se arma si hace falta.
+    ...(formulas.length === 0
+      ? {}
+      : {
+          formulas: {
+            // Sin filas, ni el día ni la semana cambian lo que se revisa.
+            today: DAY,
+            weekStart: 1,
+            columns: formulaColumns(columns, columns, space.currency),
+            variables: variableTypesOf(page.variables),
+          },
+        }),
+  };
   const input = columns.map(({ name, type }) => ({ name, type }));
   const datasetMeasures = new Set(columns.filter((c) => c.role === "measure").map((c) => c.name));
   const types = new Map<string, DatasetColumnType>(input.map((c) => [c.name, c.type]));
@@ -222,17 +263,18 @@ export function checkShape(
     try {
       const shaped = shapeResult({ columns: over, rows, truncated: false }, request, {
         ...settings,
-        variables,
+        variables: { ...unchosen, ...variables },
         fields,
       });
       return { ok: true, result: shaped };
     } catch (error) {
       if (!isAppError(error) || error.details.reason !== "shape_not_applicable") throw error;
-      const { problem, field } = error.details;
+      const { problem, field, cause } = error.details;
       return {
         ok: false,
         problem: problem as ShapeProblem,
         field: typeof field === "string" ? field : undefined,
+        cause: typeof cause === "string" ? cause : undefined,
       };
     }
   };
@@ -240,10 +282,14 @@ export function checkShape(
   const problems: ShapeCheckProblem[] = [];
   const report = (
     path: readonly PropertyKey[],
-    { problem, field }: Failure,
+    { problem, field, cause }: Failure,
     extra: Record<string, string> = {},
   ) => {
-    const reason = REASONS[problem];
+    const formula =
+      problem === "invalid_formula"
+        ? FORMULA_REASONS.find((known) => known === `formula_${cause}`)
+        : undefined;
+    const reason = formula ?? REASONS[problem];
     problems.push({
       path,
       reason,
@@ -369,7 +415,7 @@ export function checkShape(
     if (compare === undefined) return true;
     const empty = { columns: input, rows: [], truncated: false };
     const common = {
-      context: { ...settings, variables: {}, fields },
+      context: { ...settings, variables: unchosen, fields },
       datasetMeasures,
       // La ruta del motor sale relativa a `compare`.
       path: "",
@@ -403,7 +449,7 @@ export function checkShape(
     if (variables === null) return true;
     const period: CompareInput = {
       ...common,
-      context: { ...common.context, variables },
+      context: { ...common.context, variables: { ...unchosen, ...variables } },
       request: { ...withFilters, compare, keep },
       rangeColumn: range.value.column,
     };
@@ -514,7 +560,9 @@ export function checkShape(
               ["numerator", spec.numerator],
               ["denominator", spec.denominator],
             ]
-          : [["field", spec.field]];
+          : spec.op === "formula"
+            ? [["formula", spec.name]]
+            : [["field", spec.field]];
       const key =
         outcome.problem === "duplicate_field"
           ? "name"

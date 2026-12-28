@@ -15,27 +15,44 @@ import type { CompiledQuery } from "../compile";
 import type { DateRange } from "../dates";
 import type { ModelComparisonRule } from "./compared";
 
+/** Un lugar donde se pueden leer las filas de un dataset (ADR 0272). */
+export interface ModelPlace {
+  /**
+   * Cuál es: una conexión SQL, o el almacén de copias. Las tablas de una sentencia tienen que
+   * compartirlo.
+   */
+  readonly location: string;
+  /**
+   * Es la copia guardada del dataset. Las copias están todas en un mismo lugar: si a una pregunta le
+   * falta dónde responderse, la tabla que hay que guardar es una que no la tiene.
+   */
+  readonly saved: boolean;
+  readonly dialect: SqlDialect;
+  /**
+   * La consulta que entrega sus filas ahí, con los valores fijos que el modelo da a sus parámetros,
+   * armada con su primera marca en `firstParameter` (`compileQuery`). Dos tablas del modelo pueden
+   * leer el mismo dataset con valores distintos: `table` dice para cuál se arma.
+   */
+  readonly compile: (firstParameter: number, table: string) => CompiledQuery;
+}
+
 /** Un dataset del modelo, en su versión publicada. */
 export interface ModelDataset {
   readonly definition: Pick<DatasetDefinition, "columns" | "parameters">;
   /** La política del dataset, entera: el motor decide con ella y con quien pide. */
   readonly policy: DataAccessPolicy;
   /**
-   * Dónde se lee: la conexión SQL, o la copia guardada. Las tablas de una sentencia tienen que
-   * compartirlo; si no, la pregunta pide copias (`needs_saved_copy`).
+   * Dónde se puede leer hoy, primero lo que se prefiere: su copia guardada y su conexión. Una
+   * pregunta se responde entera en un lugar que tengan todas sus tablas; si no hay ninguno, pide
+   * copias (`needs_saved_copy`).
    */
-  readonly location: string;
-  readonly dialect: SqlDialect;
-  /**
-   * La consulta publicada, con los valores fijos que el modelo da a sus parámetros, armada con
-   * su primera marca en `firstParameter` (`compileQuery`). Dos tablas del modelo pueden leer el
-   * mismo dataset con valores distintos: `table` dice para cuál se arma.
-   */
-  readonly compile: (firstParameter: number, table: string) => CompiledQuery;
+  readonly places: readonly ModelPlace[];
 }
 
 export interface ModelStatement {
   readonly location: string;
+  /** Los datasets que la sentencia lee, sin repetir. */
+  readonly datasets: readonly string[];
   readonly query: CompiledQuery;
   /**
    * Las filas que la sentencia deja fuera por permisos, ya escritas en su texto. Quien ejecuta la

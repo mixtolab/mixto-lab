@@ -19,12 +19,15 @@
 import type { Row } from "@mixto/connectors";
 import {
   AGGREGATIONS,
+  calculatedInputs,
   FILTER_LIST_OPS,
   FILTER_SCALAR_OPS,
   isAppError,
+  orderDependentFields,
   type PageShape,
   validatePage,
 } from "@mixto/core";
+import { type FormulaNode, namesIn } from "@mixto/core/formula";
 import { describe, expect, it } from "vitest";
 import type { ResultColumn } from "./access";
 import { type ShapeContext, type ShapeFieldRef, type ShapeProblem, shapeResult } from "./shape";
@@ -127,19 +130,41 @@ const MEASURES_BY_AGGREGATION: readonly Measure[][] = AGGREGATIONS.map((agg) => 
   measure("venta", agg),
 ]);
 
-const CALCULATED_OPS = ["ratio", "share", "cumulative"] as const;
+const CALCULATED_OPS = ["ratio", "share", "cumulative", "formula"] as const;
 // Si el documento suma una operación de calculado, esto deja de compilar hasta que entre al corpus.
 const everyCalculatedOp: Exclude<Calculated["op"], (typeof CALCULATED_OPS)[number]> extends never
   ? true
   : never = true;
 
-const calculated = (
+/** Una columna del dataset (`column`), o un campo que la forma entrega (`measure`). */
+type NodeOf = (name: string) => FormulaNode;
+const byWorld: NodeOf = (name) => ({
+  kind: COLUMNS.some((column) => column.name === name) ? "column" : "measure",
+  name,
+});
+
+/** Una fórmula nombra sus dos campos: con `running`, además acumula el primero. */
+function calculated(
   name: string,
   op: Calculated["op"],
   field: string,
   other: string,
-): Calculated =>
-  op === "ratio" ? { name, op, numerator: field, denominator: other } : { name, op, field };
+  nodeOf: NodeOf = byWorld,
+  running = false,
+): Calculated {
+  if (op === "ratio") return { name, op, numerator: field, denominator: other };
+  if (op !== "formula") return { name, op, field };
+  const first = nodeOf(field);
+  return {
+    name,
+    op,
+    formula: {
+      kind: "call",
+      fn: "add",
+      args: [running ? { kind: "call", fn: "running", args: [first] } : first, nodeOf(other)],
+    },
+  };
+}
 
 /**
  * Los calculados sobre `base`, un campo numérico que la forma entrega: sueltos, encadenados, hacia
@@ -346,8 +371,9 @@ const BOX = { x: 0, y: 0, w: 12, h: 4 };
 /** Una página con un solo widget, que lleva la forma. */
 function pageWith({ shape, slots, compare, fields }: Case): unknown {
   return {
-    schemaVersion: 1,
+    schemaVersion: 3,
     title: "Ventas",
+    models: {},
     datasets: { ventas: { id: "0195f3a0-7c1e-7a12-a4e5-f60718293a4b" } },
     variables: {
       tienda_elegida: { type: "text", default: null },
@@ -410,7 +436,16 @@ function engineRejects(
     shapeResult(
       world,
       { ...(shape ? { shape } : {}), slots, ...(compare ? { compare } : {}) },
-      { ...CONTEXT, fields },
+      {
+        ...CONTEXT,
+        fields,
+        formulas: {
+          today: "2026-03-01",
+          weekStart: 1,
+          columns: Object.fromEntries(world.columns.map((c) => [c.name, { magnitude: null }])),
+          variables: {},
+        },
+      },
     );
     return null;
   } catch (error) {
@@ -467,6 +502,8 @@ const ENGINE_PROBLEMS = {
   field_masked: "outside",
   unknown_variable: "outside",
   invalid_value: "outside",
+  // Los tipos y los niveles de una fórmula: el documento no carga el catálogo de funciones (ADR 0274).
+  invalid_formula: "outside",
   truncated_input: "outside",
 } as const satisfies Record<ShapeProblem, "document" | "outside">;
 
@@ -525,7 +562,7 @@ describe("el documento de página y el motor de forma dicen lo mismo", () => {
  * chocan de todas las maneras (revisión, ADR 0163).
  */
 const POOL = ["a", "b", "c", "d", "e", "f"] as const;
-const GENERATED = 8000;
+const GENERATED = 10_000;
 const SEED = 627;
 
 interface Draw {
@@ -637,12 +674,19 @@ function generatedCase(draw: Draw): Case {
     ? some(3, (): Calculated => {
         const op = draw.pick(CALCULATED_OPS);
         const first = input();
-        const second = op === "ratio" ? input() : first;
+        const second = op === "ratio" || op === "formula" ? input() : first;
+        const earlier = new Set(usable);
+        const nodeOf: NodeOf = (one) => ({
+          kind: aggregated || earlier.has(one) ? "measure" : "column",
+          name: one,
+        });
+        // Sin agrupar no hay qué acumular dentro de una fórmula: va fila por fila.
+        const running = op === "formula" && aggregated && draw.chance(40);
         const name = prefer(without([...outputs, ...columns]));
         outputs.add(name);
         usable.push(name);
-        if (op === "cumulative" || late.has(first) || late.has(second)) late.add(name);
-        return calculated(name, op, first, second);
+        if (op === "cumulative" || running || late.has(first) || late.has(second)) late.add(name);
+        return calculated(name, op, first, second, nodeOf, running);
       })
     : undefined;
 
@@ -691,7 +735,9 @@ const GENERATED_CORPUS: readonly Case[] = (() => {
 })();
 
 const refsOf = (c: Calculated): string[] =>
-  c.op === "ratio" ? [c.numerator, c.denominator] : [c.field];
+  c.op === "formula"
+    ? [...namesIn(c.formula).columns, ...namesIn(c.formula).measures].map((node) => node.name)
+    : [...calculatedInputs(c)];
 const written = (refs: readonly ShapeFieldRef[]): string[] =>
   refs.filter((ref) => typeof ref === "string");
 
@@ -774,6 +820,14 @@ const KINDS_OF_ACCEPTED: Readonly<Record<string, (one: Case) => boolean>> = {
   "un filtro con una lista que llega de una variable": ({ shape }) =>
     shape?.filters?.some(
       (f) => "value" in f && f.value.kind === "variable" && f.value.name === "numeros",
+    ) === true,
+  "una fórmula por fila que usa otro calculado": ({ shape }) =>
+    shape?.groupBy === undefined &&
+    shape?.measures === undefined &&
+    shape?.calculated?.some((c) => c.op === "formula" && calculatedInputs(c).length > 0) === true,
+  "una fórmula que acumula": ({ shape }) =>
+    shape?.calculated?.some(
+      (c) => c.op === "formula" && orderDependentFields(shape).has(c.name),
     ) === true,
   "una razón entre dos calculados": ({ shape }) => {
     const names = new Set(shape?.calculated?.map((c) => c.name));

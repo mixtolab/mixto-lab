@@ -402,7 +402,7 @@ async function group(
     engine.dialect,
     built.access,
   );
-  const rows = await engine.run(query, built.applied);
+  const rows = await engine.run(query, built.applied, built.tables);
   const width = keys.length + measures.reduce((sum, one) => sum + (one.agg === "avg" ? 2 : 1), 0);
   built.flags.forEach((flag, i) => {
     const seen = rows.reduce((max, row) => Math.max(max, Number(row[width + i] ?? 0)), 0);
@@ -602,7 +602,7 @@ async function missingKeys(
     engine.dialect,
     null,
   );
-  const rows = await engine.run(counted, built.applied);
+  const rows = await engine.run(counted, built.applied, built.tables);
   return new Map(
     rows.map((row) => {
       let at = 0;

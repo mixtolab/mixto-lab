@@ -3,6 +3,7 @@
  * que dice su esquema de salida: lo que el servicio traiga de más (y nunca debería traer un
  * secreto) se descarta aquí, antes de salir.
  */
+import { AGENT_EXTREMES, AGENT_OUTPUT_LEVELS } from "@mixto/core";
 import { z } from "zod";
 import { sourceHelpSchema } from "./source-help";
 
@@ -39,9 +40,21 @@ export const queryLimitsDto = z.strictObject({
   confirmReadMb: limit(10_000_000),
 });
 
+/** Qué recibe un agente de los datos de la conexión (ADR 0271); `null`: lo que fija la instalación. */
+export const agentOutputDto = z.enum(AGENT_OUTPUT_LEVELS).nullable();
+/** El mayor mínimo que se puede pedir: el de filas de una consulta. */
+export const AGENT_MIN_ROWS_MAX = 10_000_000;
+/** Con «solo cifras resumidas», qué cuenta como resumida. */
+export const agentSummaryDto = z.strictObject({
+  minRows: z.number().int().min(1).max(AGENT_MIN_ROWS_MAX),
+  extremes: z.enum(AGENT_EXTREMES),
+});
+
 export const connectionDetailDto = connectionSummaryDto.extend({
   settingsVersion: z.number(),
   queryLimits: queryLimitsDto,
+  agentOutput: agentOutputDto,
+  agentSummary: agentSummaryDto,
   config: fieldValuesSchema,
   problem: z.string().nullable(),
 });
@@ -75,6 +88,8 @@ export const updateConnectionBody = z.strictObject({
   clearSecrets: z.array(z.string()).max(64).optional(),
   /** Los límites que se cambian; `null` quita el de la conexión. */
   queryLimits: queryLimitsDto.partial().optional(),
+  agentOutput: agentOutputDto.optional(),
+  agentSummary: agentSummaryDto.optional(),
 });
 
 export const draftTestBody = z.strictObject({

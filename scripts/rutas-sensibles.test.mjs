@@ -32,6 +32,7 @@ const MARCADOS = {
   "Permisos y acceso a datos": [
     cambiado("packages/core/src/permissions.ts"),
     cambiado("packages/core/src/data-access.ts"),
+    cambiado("packages/core/src/agent-output.ts"),
     cambiado("packages/core/src/data-model.ts"),
     cambiado("packages/core/src/data-model-question.test.ts"),
     cambiado("packages/core/src/permissions.matrix.test.ts"),
@@ -79,6 +80,7 @@ const MARCADOS = {
   "El motor y la salida de datos en la app": [
     cambiado("apps/web/src/server/query-run.ts"),
     cambiado("apps/web/src/server/data-access.ts"),
+    cambiado("apps/web/src/server/agent-data.ts"),
     cambiado("apps/web/src/server/access.ts"),
   ],
   "Sesión, miembros y guardas de la app": [

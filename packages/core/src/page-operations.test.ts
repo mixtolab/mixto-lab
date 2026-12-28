@@ -6,7 +6,7 @@ import { STRUCTURE_PROBLEM_REASONS } from "./documents-problems";
 import { seededRandom } from "./formula/random-formulas";
 import {
   PAGE_MAX_BYTES,
-  PAGE_MAX_DEPTH,
+  PAGE_MAX_LEVELS,
   PAGE_PROBLEM_REASONS,
   type Page,
   type PageWidget,
@@ -538,7 +538,7 @@ describe("los rechazos dicen qué operación y por qué", () => {
 
   it("un cambio que anida demasiado se rechaza sin caer", () => {
     let value: unknown = 1;
-    for (let level = 0; level < 60; level += 1) value = [value];
+    for (let level = 0; level < PAGE_MAX_LEVELS + 20; level += 1) value = [value];
     expect(
       one({ operations: [{ op: "widget.set", id: "w1", path: "/options/a", value }] }),
     ).toMatchObject({ scope: "change", operation: null, reason: "too_deep" });
@@ -663,10 +663,10 @@ describe("nada de lo que llega se ejecuta ni contamina", () => {
       { scope: "page", operation: null, path: "/description", reason: "not_json", params: {} },
     ]);
     let deep: unknown = 1;
-    for (let level = 0; level < 60; level += 1) deep = [deep];
+    for (let level = 0; level < PAGE_MAX_LEVELS + 20; level += 1) deep = [deep];
     const tooDeep = { ...five, settings: deep } as unknown as Page;
     expect(rejected(tooDeep, { operations: [] })).toMatchObject([
-      { scope: "page", operation: null, reason: "too_deep", params: { maximum: PAGE_MAX_DEPTH } },
+      { scope: "page", operation: null, reason: "too_deep", params: { maximum: PAGE_MAX_LEVELS } },
     ]);
     const huge = { ...five, description: "a".repeat(PAGE_MAX_BYTES) } as unknown as Page;
     expect(rejected(huge, { operations: [] })).toEqual([
@@ -759,14 +759,14 @@ describe("el costo de un cambio sigue a su peso", () => {
   });
 
   it("una ruta con más tramos de los que anida una página se rechaza", () => {
-    const path = `/options${"/a".repeat(PAGE_MAX_DEPTH)}`;
+    const path = `/options${"/a".repeat(PAGE_MAX_LEVELS)}`;
     expect(rejected(five, change({ op: "widget.set", id: "w1", path, value: 1 }))).toEqual([
       {
         scope: "operation",
         operation: 0,
         path: "/path",
         reason: "too_deep",
-        params: { maximum: PAGE_MAX_DEPTH },
+        params: { maximum: PAGE_MAX_LEVELS },
       },
     ]);
   });
@@ -866,15 +866,16 @@ describe("la inversa entra por la misma puerta que un cambio", () => {
     for (let level = 0; level < count; level += 1) value = { x: value };
     return value;
   };
-  const inside = `/options/a${"/x".repeat(11)}`;
+  const half = PAGE_MAX_LEVELS / 2;
+  const inside = `/options/a${"/x".repeat(half)}`;
 
   it("un cambio cuya inversa anidaría más de lo que se lee se rechaza, y dice que es por ella", () => {
     // Cada operación cabe en los niveles que se leen; lo que la tercera saca, no.
     const problems = rejected(
       five,
       change(
-        { op: "widget.set", id: "w1", path: "/options/a", value: chain(12) },
-        { op: "widget.set", id: "w1", path: inside, value: chain(30) },
+        { op: "widget.set", id: "w1", path: "/options/a", value: chain(half + 1) },
+        { op: "widget.set", id: "w1", path: inside, value: chain(half + 19) },
         { op: "widget.set", id: "w1", path: "/options/a", value: 1 },
       ),
     );
@@ -884,7 +885,7 @@ describe("la inversa entra por la misma puerta que un cambio", () => {
         operation: null,
         path: "",
         reason: "too_deep",
-        params: { maximum: PAGE_MAX_DEPTH + 8, what: "inverse" },
+        params: { maximum: PAGE_MAX_LEVELS + 8, what: "inverse" },
       },
     ]);
   });
@@ -893,7 +894,7 @@ describe("la inversa entra por la misma puerta que un cambio", () => {
     accepted(
       five,
       change(
-        { op: "widget.set", id: "w1", path: "/options/a", value: chain(12) },
+        { op: "widget.set", id: "w1", path: "/options/a", value: chain(half + 1) },
         { op: "widget.set", id: "w1", path: inside, value: chain(20) },
         { op: "widget.set", id: "w1", path: "/options/a", value: 1 },
       ),

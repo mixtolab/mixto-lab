@@ -1,5 +1,5 @@
 ^packages/connectors/src/
-^packages/core/src/(permissions|data-access|data-model|secrets|documents)
+^packages/core/src/(permissions|data-access|agent-output|data-model|secrets|documents)
 ^packages/core/schemas/
 ^packages/core/src/page-document
 ^packages/core/src/widget-option-patterns
@@ -12,7 +12,7 @@
 ^packages/connector-[^/]+/src/
 ^packages/source-kit/src/
 ^packages/db/src/migrate
-^apps/web/src/server/(access|data-access|secrets|connection-vault|connections|connector-network|request-guard|members|invitations|query-run)[^/]*\.ts$
+^apps/web/src/server/(access|data-access|agent-data|secrets|connection-vault|connections|connector-network|request-guard|members|invitations|query-run)[^/]*\.ts$
 ^apps/web/src/server/auth/
 ^apps/web/src/proxy\.ts$
 ^\.pnpmfile\.cjs$

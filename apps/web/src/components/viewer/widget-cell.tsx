@@ -33,12 +33,12 @@ import type { ComponentLoader } from "@/lib/component-loader";
 import { dataView, type WidgetDataState } from "@/lib/viewer/data-state";
 import { widgetInteractionView } from "@/lib/viewer/interactions";
 import type { ViewVariable, ViewWidget } from "@/lib/viewer/model";
-import { DATA_SHAPE_CAUSES } from "@/lib/viewer/protocol";
+import { DATA_SHAPE_CAUSES, type WidgetFormula } from "@/lib/viewer/protocol";
 import { useNearViewport } from "./use-near-viewport";
 import { WidgetBoundary } from "./widget-boundary";
 
-/** Los avisos de una respuesta de un modelo que tienen texto. `truncated` sale como los demás datos. */
-const MODEL_NOTICES = [
+/** Los avisos de las cifras que tienen texto. `truncated` sale como los demás datos. */
+const DATA_NOTICES = [
   "restricted",
   "measure_not_available",
   "currency_missing",
@@ -194,8 +194,8 @@ function WidgetBody({
     />
   );
 
-  // Lo que la cifra de un modelo tiene de particular (ADR 0246) se dice junto a ella.
-  const notices = MODEL_NOTICES.filter((code) => view?.notices?.includes(code));
+  // Lo que una cifra tiene de particular (ADR 0246 y 0274) se dice junto a ella.
+  const notices = DATA_NOTICES.filter((code) => view?.notices?.includes(code));
   const beside = [
     ...(view?.beside.map((kind) => <AppDataState key={kind} kind={kind} />) ?? []),
     ...notices.map((code) => (
@@ -203,6 +203,17 @@ function WidgetBody({
         {t(`notices.${code}`)}
       </p>
     )),
+    ...(view?.emptyVariables?.length
+      ? [
+          <p key="empty_variable" role="note" className="text-caption text-muted-foreground">
+            {t("emptyVariables", {
+              names: view.emptyVariables
+                .map((name) => variables.find((one) => one.name === name)?.label ?? name)
+                .join(", "),
+            })}
+          </p>,
+        ]
+      : []),
   ];
 
   // Un contenedor que no se puede dibujar no se lleva a sus hijos.
@@ -220,7 +231,10 @@ function WidgetBody({
     const stale = data.reason === "stale_page";
     // Volver a pedir lo mismo daría lo mismo: se ofrece cambiar lo pedido, no reintentar.
     const tooMuch =
-      data.reason === "too_much_data" || DATA_SHAPE_CAUSES.some((cause) => cause === data.reason);
+      data.reason === "too_much_data" ||
+      // Lo que cambió mientras se leía sí puede salir bien la próxima vez.
+      (data.reason !== "source_changed" &&
+        DATA_SHAPE_CAUSES.some((cause) => cause === data.reason));
     return withOrphans(
       <AppDataState
         kind="error"
@@ -280,6 +294,27 @@ function WidgetBody({
           />
         </Suspense>
       </WidgetBoundary>
+      {view?.formulas?.length ? <WidgetFormulas formulas={view.formulas} /> : null}
     </>
+  );
+}
+
+/** Las fórmulas del widget, cerradas hasta que alguien las quiere leer (ADR 0274). */
+export function WidgetFormulas({ formulas }: { readonly formulas: readonly WidgetFormula[] }) {
+  const t = useTranslations("viewer");
+  return (
+    <details className="text-caption text-muted-foreground">
+      <summary className="cursor-pointer">{t("formulas")}</summary>
+      <dl className="mt-1 flex flex-col gap-2">
+        {formulas.map(({ field, text }) => (
+          <div key={`${field} ${text}`}>
+            <dt className="font-emphasis">{field}</dt>
+            <dd>
+              <code className="whitespace-pre-wrap break-words">{text}</code>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }

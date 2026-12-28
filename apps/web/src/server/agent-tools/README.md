@@ -15,3 +15,8 @@ export const tool = defineTool<AgentToolServices>()({
 
 Solo el registro generado importa una herramienta; lo comprueba `scripts/check-deps.mjs`. Nadie más
 llama a su `run`: a una herramienta la ejecuta `runTool`, con sus permisos, topes y registro.
+
+Una herramienta que lee datos los pide como agente (ADR 0271): filas con `runQuery` y
+`origin: "agent"`, y lo demás con `runAgentShapes` (`server/agent-data.ts`). Nunca con
+`runShapedQuery`. Lo que comparten está en `agent-door/data.ts`, y su arnés de prueba, en
+`agent-door/testing/data-world.ts`. Una nueva se suma también a `agent-door/leaks.test.ts`.

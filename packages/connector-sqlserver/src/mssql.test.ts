@@ -1,0 +1,846 @@
+/**
+ * El comportamiento propio de SQL Server que la suite de conformidad no mira: qué cuentas se
+ * rechazan por poder escribir, el catálogo con permisos a medias, los números exactos, los textos
+ * en una base con página de códigos, los plazos y la cancelación. Contra un servidor de verdad
+ * (`TEST_SQLSERVER_URL`).
+ */
+import { randomUUID } from "node:crypto";
+import {
+  type ConnectorSession,
+  type ExecutionLimits,
+  type QueryParam,
+  type Row,
+  SourceError,
+  sourceErrorClass,
+} from "@mixto/connectors";
+import { serviceSuite } from "@mixto/connectors/testing/services";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { DATABASE_PERMISSIONS_SQL, SERVER_PERMISSIONS_SQL } from "./access";
+import { createSqlServerConnector } from "./connector";
+import { OWNED_KINDS } from "./owned";
+import { readerAccountCommands } from "./refusal";
+import { testContext } from "./testing/admin";
+import { createTestDatabase, type TestConfig, type TestDatabase } from "./testing/database";
+
+const LIMITS: ExecutionLimits = {
+  maxRows: 10_000,
+  maxBatchRows: 500,
+  timeoutMs: 30_000,
+};
+
+/** Nombres que, sin citar, el servidor lee como otra cosa al preguntar por un permiso. */
+const HOSTILE_NAMES = ["a.b", "c]d", "e[f", 'g"h', "i'j"];
+const bracket = (name: string) => `[${name.replaceAll("]", "]]")}]`;
+const HOSTILE_COLUMNS = HOSTILE_NAMES.map((name) => `${bracket(name)} int`).join(", ");
+
+/** Cuenta que solo lee: el punto de partida de las demás. */
+const reads = (user: string) => [`ALTER ROLE db_datareader ADD MEMBER ${user}`];
+
+serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () => {
+  const connector = createSqlServerConnector();
+  let db: TestDatabase;
+  let reader: TestConfig;
+  const open: ConnectorSession[] = [];
+
+  beforeAll(async () => {
+    db = await createTestDatabase();
+    await db.sql(`CREATE TABLE raras (id int, ${HOSTILE_COLUMNS})`);
+    await db.sql("CREATE TABLE numeros (n int PRIMARY KEY)");
+    await db.sql(
+      "INSERT INTO numeros SELECT TOP (5000) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) FROM sys.all_objects a, sys.all_objects b",
+    );
+    reader = await db.account(reads);
+  });
+
+  afterEach(async () => {
+    await Promise.all(open.splice(0).map((session) => session.close()));
+  });
+
+  afterAll(async () => {
+    await db?.drop();
+  });
+
+  const session = async (config: TestConfig = reader): Promise<ConnectorSession> => {
+    const opened = await connector.open(config, testContext());
+    open.push(opened);
+    return opened;
+  };
+
+  const rowsOf = async (
+    on: ConnectorSession,
+    sql: string,
+    params: readonly QueryParam[] = [],
+    { limits = LIMITS, signal = new AbortController().signal } = {},
+  ): Promise<Row[]> => {
+    if (!on.execute) throw new Error("no execute");
+    const cursor = await on.execute({ sql, params, limits }, { signal });
+    const rows: Row[] = [];
+    for (let batch = await cursor.next(); batch !== null; batch = await cursor.next()) {
+      rows.push(...batch);
+    }
+    await cursor.close();
+    return rows;
+  };
+
+  const failureOf = (work: Promise<unknown>): Promise<string | null> =>
+    work.then(() => "no error", sourceErrorClass);
+
+  describe("qué cuentas se usan", () => {
+    it("usa una que solo lee, aunque pueda ver definiciones y ejecutar una función", async () => {
+      await db.sql("CREATE FUNCTION dbo.doble(@n int) RETURNS int AS BEGIN RETURN @n * 2 END");
+      const config = await db.account((user) => [
+        ...reads(user),
+        `GRANT VIEW DEFINITION TO ${user}`,
+        `GRANT EXECUTE ON dbo.doble TO ${user}`,
+      ]);
+      expect(await rowsOf(await session(config), "SELECT dbo.doble(21) AS n")).toEqual([[42]]);
+    });
+
+    it.each(HOSTILE_NAMES)("rechaza la que puede cambiar la columna %s", async (column) => {
+      const config = await db.account((user) => [
+        ...reads(user),
+        `GRANT UPDATE (${bracket(column)}) ON raras TO ${user}`,
+      ]);
+      expect(await failureOf(session(config))).toBe("permission");
+    });
+
+    const writers: readonly (readonly [string, (user: string) => readonly string[]])[] = [
+      ["está en db_datawriter", (u) => [...reads(u), `ALTER ROLE db_datawriter ADD MEMBER ${u}`]],
+      [
+        "puede suplantar a un usuario",
+        (u) => [
+          ...reads(u),
+          "CREATE USER otro WITHOUT LOGIN",
+          `GRANT IMPERSONATE ON USER::otro TO ${u}`,
+        ],
+      ],
+      [
+        "puede alterar un rol, por uno suyo",
+        (u) => [
+          ...reads(u),
+          "CREATE ROLE ayudantes",
+          "CREATE ROLE jefes",
+          `ALTER ROLE ayudantes ADD MEMBER ${u}`,
+          "GRANT ALTER ON ROLE::jefes TO ayudantes",
+        ],
+      ],
+      [
+        "puede tomar un esquema",
+        (u) => [
+          ...reads(u),
+          "EXEC (N'CREATE SCHEMA aparte')",
+          `GRANT TAKE OWNERSHIP ON SCHEMA::aparte TO ${u}`,
+        ],
+      ],
+      [
+        "es dueña de un rol",
+        (u) => [...reads(u), "CREATE ROLE propio", `ALTER AUTHORIZATION ON ROLE::propio TO ${u}`],
+      ],
+      [
+        "es dueña de una tabla",
+        (u) => [
+          ...reads(u),
+          "CREATE TABLE suya (id int)",
+          `ALTER AUTHORIZATION ON OBJECT::suya TO ${u}`,
+        ],
+      ],
+      [
+        "puede ejecutar un procedimiento",
+        (u) => [
+          ...reads(u),
+          "EXEC (N'CREATE PROCEDURE dbo.agrega AS INSERT INTO numeros VALUES (-1)')",
+          `GRANT EXECUTE ON dbo.agrega TO ${u}`,
+        ],
+      ],
+    ];
+
+    it.each(writers)("rechaza la que %s", async (_, grants) => {
+      const config = await db.account(grants);
+      expect(await failureOf(session(config))).toBe("permission");
+    });
+
+    it("rechaza la dueña de un rol del servidor, aunque no sea miembro", async () => {
+      const config = await db.account(reads);
+      const role = bracket(`rol_de_${config.user}`);
+      await db.server(`CREATE SERVER ROLE ${role} AUTHORIZATION ${bracket(config.user)}`);
+      try {
+        expect(await failureOf(session(config))).toBe("permission");
+      } finally {
+        await db.server(`DROP SERVER ROLE ${role}`);
+      }
+    });
+
+    /** En una base del sistema, donde la cuenta entra con un usuario que se borra al terminar. */
+    const system: readonly (readonly [string, string, (user: string) => readonly string[]])[] = [
+      ["db_owner en msdb", "msdb", (u) => [`ALTER ROLE db_owner ADD MEMBER ${u}`]],
+      [
+        "quien crea tareas programadas en msdb",
+        "msdb",
+        (u) => [`ALTER ROLE SQLAgentUserRole ADD MEMBER ${u}`],
+      ],
+      ["db_owner en model", "model", (u) => [`ALTER ROLE db_owner ADD MEMBER ${u}`]],
+      [
+        "quien puede escribir en una tabla de tempdb",
+        "tempdb",
+        (u) => [`GRANT INSERT ON SCHEMA::dbo TO ${u}`],
+      ],
+      [
+        "quien puede escribir en una tabla de master",
+        "master",
+        (u) => [`GRANT INSERT ON SCHEMA::dbo TO ${u}`],
+      ],
+    ];
+
+    it.each(system)("rechaza la de %s", async (_, database, grants) => {
+      const config = await db.account(reads);
+      const user = bracket(config.user);
+      await db.server(`USE ${database}; CREATE USER ${user} FOR LOGIN ${user}`);
+      try {
+        for (const grant of grants(user)) await db.server(`USE ${database}; ${grant}`);
+        expect(await failureOf(session(config))).toBe("permission");
+      } finally {
+        await db.server(`USE ${database}; DROP USER ${user}`);
+      }
+    });
+
+    it("rechaza la que puede suplantar a una entrada del servidor", async () => {
+      const other = await db.account(reads);
+      const config = await db.account(reads);
+      const grant = `IMPERSONATE ON LOGIN::${bracket(other.user)}`;
+      await db.server(`GRANT ${grant} TO ${bracket(config.user)}`);
+      try {
+        expect(await failureOf(session(config))).toBe("permission");
+      } finally {
+        // Una entrada con permisos dados sobre ella no se puede borrar.
+        await db.server(`REVOKE ${grant} FROM ${bracket(config.user)}`);
+      }
+    });
+
+    it("rechaza la que escribe en otra base a la que entra", async () => {
+      const other = await createTestDatabase();
+      try {
+        const config = await db.account(reads);
+        const user = bracket(config.user);
+        await other.sql(`CREATE USER ${user} FOR LOGIN ${user}`);
+        await other.sql(`ALTER ROLE db_datawriter ADD MEMBER ${user}`);
+        expect(await failureOf(session(config))).toBe("permission");
+      } finally {
+        await other.drop();
+      }
+    });
+  });
+
+  /** Base aparte: lo que se crea aquí no cambia lo que ven las cuentas de las demás pruebas. */
+  describe("lo que es de la cuenta", () => {
+    let owned: TestDatabase;
+
+    beforeAll(async () => {
+      owned = await createTestDatabase();
+    });
+
+    afterAll(async () => {
+      await owned?.drop();
+    });
+
+    /** Una tabla con su dueña puesta a mano, dentro de un esquema que se va a dar a otra. */
+    const schemaWithForeignTable = (schema: string) => [
+      `EXEC (N'CREATE SCHEMA ${schema}')`,
+      `CREATE TABLE ${schema}.t (id int)`,
+      `ALTER AUTHORIZATION ON OBJECT::${schema}.t TO dbo`,
+    ];
+    const owns = (securable: string, user: string) =>
+      `ALTER AUTHORIZATION ON ${securable} TO ${user}`;
+    const password = "Aa1-clave-de-prueba";
+
+    type Case = readonly [string, string, (user: string) => readonly string[]];
+    const cases: readonly Case[] = [
+      [
+        "un esquema con una tabla de otra",
+        "e_tabla",
+        (u) => [...schemaWithForeignTable("e_tabla"), owns("SCHEMA::e_tabla", u)],
+      ],
+      [
+        "un esquema, por un rol",
+        "e_rol",
+        (u) => [
+          ...schemaWithForeignTable("e_rol"),
+          "CREATE ROLE duenas",
+          `ALTER ROLE duenas ADD MEMBER ${u}`,
+          owns("SCHEMA::e_rol", "duenas"),
+        ],
+      ],
+      // Sin nada dentro igual se puede borrar.
+      [
+        "un esquema vacío",
+        "e_vacio",
+        (u) => ["EXEC (N'CREATE SCHEMA e_vacio')", owns("SCHEMA::e_vacio", u)],
+      ],
+      [
+        "una función",
+        "dbo.suya",
+        (u) => [
+          "EXEC (N'CREATE FUNCTION dbo.suya() RETURNS int AS BEGIN RETURN 1 END')",
+          owns("OBJECT::dbo.suya", u),
+        ],
+      ],
+      [
+        "un sinónimo",
+        "dbo.apodo",
+        (u) => ["CREATE SYNONYM apodo FOR sys.objects", owns("OBJECT::apodo", u)],
+      ],
+      ["un tipo", "dbo.entero", (u) => ["CREATE TYPE entero FROM int", owns("TYPE::entero", u)]],
+      [
+        "una colección de esquemas XML",
+        "dbo.formas",
+        (u) => [
+          `CREATE XML SCHEMA COLLECTION formas AS N'<schema xmlns="http://www.w3.org/2001/XMLSchema"><element name="a" type="string"/></schema>'`,
+          owns("XML SCHEMA COLLECTION::formas", u),
+        ],
+      ],
+      [
+        "un certificado",
+        "sello",
+        (u) => [
+          `CREATE CERTIFICATE sello ENCRYPTION BY PASSWORD = '${password}' WITH SUBJECT = 'prueba'`,
+          owns("CERTIFICATE::sello", u),
+        ],
+      ],
+      [
+        "una clave asimétrica",
+        "par",
+        (u) => [
+          `CREATE ASYMMETRIC KEY par WITH ALGORITHM = RSA_2048 ENCRYPTION BY PASSWORD = '${password}'`,
+          owns("ASYMMETRIC KEY::par", u),
+        ],
+      ],
+      [
+        "una clave simétrica",
+        "llave",
+        (u) => [
+          `CREATE SYMMETRIC KEY llave WITH ALGORITHM = AES_256 ENCRYPTION BY PASSWORD = '${password}'`,
+          owns("SYMMETRIC KEY::llave", u),
+        ],
+      ],
+      [
+        "un tipo de mensaje",
+        "aviso",
+        (u) => ["CREATE MESSAGE TYPE aviso", owns("MESSAGE TYPE::aviso", u)],
+      ],
+      [
+        "un contrato de mensajes",
+        "trato",
+        (u) => [
+          "CREATE MESSAGE TYPE pedido",
+          "CREATE CONTRACT trato (pedido SENT BY ANY)",
+          owns("CONTRACT::trato", u),
+        ],
+      ],
+      [
+        "un servicio de mensajes",
+        "ventanilla",
+        (u) => [
+          "CREATE QUEUE cola",
+          "CREATE SERVICE ventanilla ON QUEUE cola",
+          owns("SERVICE::ventanilla", u),
+        ],
+      ],
+      [
+        "una ruta",
+        "camino",
+        (u) => ["CREATE ROUTE camino WITH ADDRESS = 'LOCAL'", owns("ROUTE::camino", u)],
+      ],
+      [
+        "un enlace a un servicio remoto",
+        "atadura",
+        (u) => [
+          "CREATE USER remoto WITHOUT LOGIN",
+          `CREATE CERTIFICATE suyo AUTHORIZATION remoto ENCRYPTION BY PASSWORD = '${password}' WITH SUBJECT = 'prueba'`,
+          "CREATE REMOTE SERVICE BINDING atadura TO SERVICE 'alla' WITH USER = remoto",
+          owns("REMOTE SERVICE BINDING::atadura", u),
+        ],
+      ],
+      [
+        "una lista de palabras de búsqueda",
+        "omitidas",
+        (u) => ["CREATE FULLTEXT STOPLIST omitidas;", owns("FULLTEXT STOPLIST::omitidas", u)],
+      ],
+      [
+        "una lista de propiedades de búsqueda",
+        "props",
+        (u) => ["CREATE SEARCH PROPERTY LIST props;", owns("SEARCH PROPERTY LIST::props", u)],
+      ],
+    ];
+
+    /** Lo que la cuenta crea mientras tuvo más permiso, y le queda a su nombre. */
+    const createdByIt = (user: string, sql: string) => [
+      `ALTER ROLE db_owner ADD MEMBER ${user}`,
+      `EXECUTE AS USER = N'${user.slice(1, -1)}'; ${sql}; REVERT;`,
+      `ALTER ROLE db_owner DROP MEMBER ${user}`,
+    ];
+    /** Cosas que no admiten `alter authorization`: hay que borrarlas. */
+    const kept: readonly Case[] = [
+      [
+        "una credencial de la base",
+        "cred_suya",
+        (u) => [
+          "IF NOT EXISTS (SELECT 1 FROM sys.symmetric_keys WHERE name = '##MS_DatabaseMasterKey##') CREATE MASTER KEY ENCRYPTION BY PASSWORD = 'Aa1-clave-maestra'",
+          ...createdByIt(u, "CREATE DATABASE SCOPED CREDENTIAL cred_suya WITH IDENTITY = 'a'"),
+        ],
+      ],
+      [
+        "un aviso de eventos",
+        "aviso_suyo",
+        (u) => [
+          "CREATE QUEUE cola_de_avisos",
+          "CREATE SERVICE buzon_de_avisos ON QUEUE cola_de_avisos ([http://schemas.microsoft.com/SQL/Notifications/PostEventNotification])",
+          ...createdByIt(
+            u,
+            "CREATE EVENT NOTIFICATION aviso_suyo ON DATABASE FOR CREATE_TABLE TO SERVICE 'buzon_de_avisos', 'current database'",
+          ),
+        ],
+      ],
+    ];
+
+    /** Abre con la cuenta y entrega el aviso con que se rechaza. */
+    const refusalOf = async (config: TestConfig) => {
+      const error: unknown = await session(config).then(
+        () => null,
+        (failure: unknown) => failure,
+      );
+      if (!(error instanceof SourceError) || !error.help?.code) throw new Error("no la rechazó");
+      expect(error.errorClass).toBe("permission");
+      return { text: error.help.text.es ?? "", code: error.help.code };
+    };
+
+    it.each(cases)(
+      "rechaza la dueña de %s, y con lo que propone entra",
+      async (_, name, grants) => {
+        const config = await owned.account((u) => [...reads(u), ...grants(u)]);
+        const { text, code } = await refusalOf(config);
+        expect(text).toContain(`«${name}»`);
+        await owned.sql(code);
+        expect(await rowsOf(await session(config), "SELECT 1 AS n")).toEqual([[1]]);
+      },
+    );
+
+    it.each(kept)("rechaza la dueña de %s y la nombra", async (_, name, grants) => {
+      const config = await owned.account((u) => [...reads(u), ...grants(u)]);
+      const { text, code } = await refusalOf(config);
+      expect(text).toContain(`«${name}»`);
+      expect(code).toContain("create login mixto_reader");
+    });
+
+    it("nombra el esquema vacío que deja sp_adduser, y sin él la cuenta entra", async () => {
+      const other = await createTestDatabase();
+      try {
+        const config = await owned.account(reads);
+        await other.sql(`EXEC sp_adduser N'${config.user}'`);
+        await other.sql(`ALTER ROLE db_datareader ADD MEMBER ${bracket(config.user)}`);
+        const there = { ...config, database: other.name };
+        const { text, code } = await refusalOf(there);
+        expect(text).toContain(`el esquema «${config.user}»`);
+        expect(text).toContain("sp_adduser");
+        await other.sql(code);
+        expect(await rowsOf(await session(there), "SELECT 1 AS n")).toEqual([[1]]);
+      } finally {
+        await other.drop();
+      }
+    });
+
+    it("rechaza la dueña de un aviso de eventos del servidor", async () => {
+      const config = await owned.account(reads);
+      const login = bracket(config.user);
+      const id = config.user;
+      await db.server(`USE master; GRANT CREATE DDL EVENT NOTIFICATION TO ${login}`);
+      await db.server(`USE msdb; CREATE USER ${login} FOR LOGIN ${login}`);
+      try {
+        await db.server(
+          `USE msdb; CREATE QUEUE cola_${id}; CREATE SERVICE buzon_${id} ON QUEUE cola_${id} ([http://schemas.microsoft.com/SQL/Notifications/PostEventNotification])`,
+        );
+        await db.server(
+          `USE msdb; EXECUTE AS LOGIN = N'${id}'; CREATE EVENT NOTIFICATION aviso_${id} ON SERVER FOR CREATE_DATABASE TO SERVICE 'buzon_${id}', 'current database'; REVERT;`,
+        );
+        await db.server(`USE master; REVOKE CREATE DDL EVENT NOTIFICATION FROM ${login}`);
+        const { text } = await refusalOf(config);
+        expect(text).toContain(
+          `En el servidor: tiene a su nombre el aviso de eventos del servidor «aviso_${id}»`,
+        );
+      } finally {
+        await db.server(
+          `USE master; IF EXISTS (SELECT 1 FROM sys.server_event_notifications WHERE name = 'aviso_${id}') DROP EVENT NOTIFICATION aviso_${id} ON SERVER`,
+        );
+        await db.server(
+          `USE msdb; DROP USER ${login}; IF EXISTS (SELECT 1 FROM sys.services WHERE name = 'buzon_${id}') DROP SERVICE buzon_${id}; IF OBJECT_ID(N'cola_${id}') IS NOT NULL DROP QUEUE cola_${id}`,
+        );
+      }
+    });
+
+    /** Las vistas con una columna de dueña que no hace falta preguntar, y por qué. */
+    const NOT_ASKED: Readonly<Record<string, readonly string[]>> = {
+      "son objetos: entran por sys.objects": [
+        "all_objects",
+        "all_views",
+        "check_constraints",
+        "default_constraints",
+        "edge_constraints",
+        "extended_procedures",
+        "external_streaming_jobs",
+        "external_streams",
+        "external_tables",
+        "foreign_keys",
+        "internal_tables",
+        "key_constraints",
+        "procedures",
+        "security_policies",
+        "sequences",
+        "service_queues",
+        "synonyms",
+        "system_objects",
+        "system_views",
+        "tables",
+        "views",
+      ],
+      "son tipos: entran por sys.types": ["assembly_types", "table_types"],
+      "son puntos de entrada: entran por sys.endpoints": [
+        "database_mirroring_endpoints",
+        "http_endpoints",
+        "service_broker_endpoints",
+        "soap_endpoints",
+        "tcp_endpoints",
+        "via_endpoints",
+      ],
+      "es la vista antigua de database_scoped_credentials": ["database_credentials"],
+      "son estados de las bibliotecas: entran por sys.external_libraries": [
+        "external_libraries_installed",
+        "external_library_setup_errors",
+      ],
+      "dicen quién es la entrada o qué credencial usa, no de qué es dueña": [
+        "login_token",
+        "server_principal_credentials",
+        "sql_logins",
+        "user_token",
+      ],
+      "dice con quién es una conversación": ["conversation_endpoints"],
+      "anota a sa, y quien creó la auditoría no la puede borrar": [
+        "server_audits",
+        "server_file_audits",
+      ],
+      "son estado interno del servidor": [
+        "syscursortables",
+        "syslockinfo",
+        "system_internals_partitions",
+      ],
+    };
+
+    it("pregunta por todo lo que el servidor anota con dueña", async () => {
+      const rows = await db.server(
+        `SELECT DISTINCT v.name FROM sys.all_views v
+         JOIN sys.all_columns c ON c.object_id = v.object_id
+         WHERE v.schema_id = SCHEMA_ID('sys') AND v.name NOT LIKE 'dm[_]%'
+           AND (c.name = 'principal_id' OR c.name LIKE '%owner%' OR c.name LIKE '%owning%')`,
+      );
+      const known = new Set([...Object.keys(OWNED_KINDS), ...Object.values(NOT_ASKED).flat()]);
+      expect(rows.map((row) => String(row[0])).filter((view) => !known.has(view))).toEqual([]);
+      const asked = SERVER_PERMISSIONS_SQL + DATABASE_PERMISSIONS_SQL;
+      for (const view of Object.keys(OWNED_KINDS)) expect(asked).toContain(`sys.${view}`);
+    });
+
+    it("usa la dueña de un esquema de los que vienen con la base, si no tiene nada", async () => {
+      // Se marca sin querer al dar el rol; no se puede borrar y dentro no hay qué cambiar.
+      const config = await owned.account((u) => [...reads(u), owns("SCHEMA::db_datareader", u)]);
+      expect(await rowsOf(await session(config), "SELECT 1 AS n")).toEqual([[1]]);
+    });
+
+    it("y la rechaza si ese esquema tiene algo dentro", async () => {
+      const other = await createTestDatabase();
+      try {
+        await other.sql("CREATE TYPE db_datareader.entero FROM int");
+        const config = await other.account(reads);
+        expect(await failureOf(session(config))).toBe("permission");
+      } finally {
+        await other.drop();
+      }
+    });
+
+    it("rechaza la dueña de un tipo en otra base a la que entra", async () => {
+      const config = await owned.account(reads);
+      const user = bracket(config.user);
+      const type = bracket(`tipo_${config.user}`);
+      await db.server(`USE tempdb; CREATE USER ${user} FOR LOGIN ${user}`);
+      try {
+        await db.server(`USE tempdb; CREATE TYPE ${type} FROM int`);
+        await db.server(`USE tempdb; ALTER AUTHORIZATION ON TYPE::${type} TO ${user}`);
+        expect(await failureOf(session(config))).toBe("permission");
+      } finally {
+        await db.server(`USE tempdb; DROP TYPE IF EXISTS ${type}`);
+        await db.server(`USE tempdb; DROP USER ${user}`);
+      }
+    });
+
+    it("rechaza la dueña de una base, aunque esté apagada", async () => {
+      const config = await owned.account(reads);
+      const name = bracket(`base_${config.user}`);
+      await db.server(`CREATE DATABASE ${name}`);
+      try {
+        await db.server(`ALTER AUTHORIZATION ON DATABASE::${name} TO ${bracket(config.user)}`);
+        await db.server(`ALTER DATABASE ${name} SET OFFLINE`);
+        expect(await failureOf(session(config))).toBe("permission");
+      } finally {
+        await db.server(`ALTER DATABASE ${name} SET ONLINE`);
+        await db.server(`DROP DATABASE ${name}`);
+      }
+    });
+  });
+
+  describe("los enlaces a otros servidores", () => {
+    it("sin permiso de la conexión no consulta, aunque el enlace le quede oculto", async () => {
+      const link = `enlace_${randomUUID().slice(0, 8)}`;
+      // El enlace por defecto lleva a todos con una clave fija. No conecta a ninguna parte.
+      await db.server(
+        `EXEC sp_addlinkedserver @server = N'${link}', @srvproduct = N'', @provider = N'MSOLEDBSQL', @datasrc = N'nadie.invalid'`,
+      );
+      try {
+        await db.server(
+          `EXEC sp_addlinkedsrvlogin @rmtsrvname = N'${link}', @useself = 'FALSE', @locallogin = NULL, @rmtuser = N'otra', @rmtpassword = N'Clave-de-prueba-1'`,
+        );
+        const config = await db.account(reads);
+        const hidden = await rowsOf(
+          await session(config),
+          `SELECT COUNT(*) FROM sys.linked_logins l JOIN sys.servers s ON s.server_id = l.server_id
+           WHERE s.name = N'${link}'`,
+        );
+        expect(hidden).toEqual([[0]]);
+
+        const closed = { ...config, allowLinkedServers: false };
+        await expect(session(closed)).rejects.toMatchObject({
+          errorClass: "permission",
+          help: {
+            text: {
+              es: expect.stringContaining("enlaces a otros servidores"),
+            },
+          },
+        });
+        const report = await connector.test(closed, testContext());
+        expect(report.steps.at(-1)).toMatchObject({
+          step: "read",
+          status: "failed",
+          error: { errorClass: "permission" },
+        });
+      } finally {
+        await db.server(`EXEC sp_dropserver N'${link}', 'droplogins'`);
+      }
+    });
+  });
+
+  describe("lo que el servidor le da a la cuenta", () => {
+    it("usa su idioma, su primer día de la semana y su orden de la fecha", async () => {
+      const config = await db.account(reads);
+      await db.server(`ALTER LOGIN ${bracket(config.user)} WITH DEFAULT_LANGUAGE = Spanish`);
+      const rows = await rowsOf(
+        await session(config),
+        // Los parámetros van marcados con su tipo, como los escribe el motor.
+        `SELECT @@LANGUAGE, @@DATEFIRST, DATENAME(month, CAST(@p1 AS date)),
+           CAST(CAST(@p2 AS datetime2(7)) AS varchar(30))`,
+        [
+          { name: "p1", type: "date", value: "2027-03-04" },
+          { name: "p2", type: "datetime", value: "2027-03-04T05:06:07" },
+        ],
+      );
+      expect(rows).toEqual([["Español", 1, "Marzo", "2027-03-04 05:06:07.0000000"]]);
+    });
+
+    it("la clave de ejemplo de la ayuda no la acepta el servidor", async () => {
+      const [create] = readerAccountCommands("ventas")
+        .split("\n")
+        .filter((line) => line.startsWith("create login"));
+      if (!create) throw new Error("La ayuda no crea una entrada");
+      // Con otro nombre, para no chocar con una cuenta que exista.
+      const name = `ejemplo_${randomUUID().slice(0, 8)}`;
+      await expect(db.server(create.replace("mixto_reader", name))).rejects.toThrow();
+    });
+  });
+
+  describe("el catálogo", () => {
+    it("lista las columnas que la cuenta puede leer, aunque sus nombres sean raros", async () => {
+      const config = await db.account((user) => [
+        `GRANT SELECT ON raras (${HOSTILE_NAMES.map(bracket).join(", ")}) TO ${user}`,
+      ]);
+      const opened = await session(config);
+      const catalog = await opened.introspect?.({ maxResources: 100 }, testContext());
+      const found = catalog?.resources.map((resource) => [
+        resource.path.join("."),
+        resource.columns?.map((column) => column.name),
+      ]);
+      expect(found).toEqual([["dbo.raras", HOSTILE_NAMES]]);
+    });
+  });
+
+  describe("los valores", () => {
+    it("entrega los números exactos sin perder cifras", async () => {
+      const rows = await rowsOf(
+        await session(),
+        `SELECT CAST('922337203685477.5807' AS money), CAST('-214748.3648' AS smallmoney),
+           CAST('12345678901234567890.123456789' AS decimal(38,9)),
+           CAST(CAST('922337203685477.5807' AS money) AS sql_variant)`,
+      );
+      expect(rows).toEqual([
+        [
+          "922337203685477.5807",
+          "-214748.3648",
+          "12345678901234567890.123456789",
+          "922337203685477.5807",
+        ],
+      ]);
+    });
+  });
+
+  describe("los textos en una base con página de códigos", () => {
+    const WIDE = "Ñandú 縗 ✓";
+
+    it("los parámetros llegan enteros, y un texto escrito necesita N", async () => {
+      const paged = await createTestDatabase("Latin1_General_100_CI_AS");
+      try {
+        await paged.sql("CREATE TABLE t (id int, ancho nvarchar(50), angosto varchar(50))");
+        await paged.sql(`INSERT INTO t VALUES (1, N'${WIDE}', 'niño')`);
+        const on = await session(await paged.account(reads));
+        const by = (column: string, value: string) =>
+          rowsOf(on, `SELECT id FROM t WHERE ${column} = @p1`, [
+            { name: "p1", type: "text", value },
+          ]);
+        expect(await by("ancho", WIDE)).toEqual([[1]]);
+        expect(await by("angosto", "niño")).toEqual([[1]]);
+        expect(await rowsOf(on, `SELECT id FROM t WHERE ancho = N'${WIDE}'`)).toEqual([[1]]);
+        // Así lo lee el servidor: sin `N`, lo que no cabe en la página de la base se pierde.
+        expect(await rowsOf(on, `SELECT id FROM t WHERE ancho = '${WIDE}'`)).toEqual([]);
+      } finally {
+        await Promise.all(open.splice(0).map((opened) => opened.close()));
+        await paged.drop();
+      }
+    });
+  });
+
+  describe("plazos, cancelación y tope de filas", () => {
+    /** Miles de millones de filas y ninguna que salga: corre hasta que la corten. */
+    const SILENT = "SELECT a.n FROM numeros a, numeros b, numeros c WHERE a.n + b.n + c.n = -1";
+    const STREAM = "SELECT a.n FROM numeros a, numeros b, numeros c";
+
+    const running = async () => {
+      const rows = await db.server(
+        `SELECT COUNT(*) FROM sys.dm_exec_requests r
+         JOIN sys.dm_exec_sessions s ON s.session_id = r.session_id
+         WHERE s.login_name = N'${reader.user}'`,
+      );
+      return Number(rows[0]?.[0]);
+    };
+    const untilRunning = (count: number) =>
+      expect.poll(running, { timeout: 30_000, interval: 20 }).toBe(count);
+    const usable = async (on: ConnectorSession) =>
+      expect(await rowsOf(on, "SELECT COUNT(*) FROM numeros")).toEqual([[5000]]);
+
+    it("pasado el plazo corta en la fuente y deja la sesión usable", async () => {
+      const on = await session();
+      const limits = { ...LIMITS, timeoutMs: 1000 };
+      expect(await failureOf(rowsOf(on, SILENT, [], { limits }))).toBe("timeout");
+      await untilRunning(0);
+      await usable(on);
+    });
+
+    it("el plazo corre también mientras espera un candado", async () => {
+      await db.sql("CREATE TABLE trabada (id int)");
+      const on = await session();
+      await db.sql("BEGIN TRANSACTION");
+      try {
+        await db.sql("INSERT INTO trabada VALUES (1)");
+        const limits = { ...LIMITS, timeoutMs: 1000 };
+        expect(await failureOf(rowsOf(on, "SELECT id FROM trabada", [], { limits }))).toBe(
+          "timeout",
+        );
+        await untilRunning(0);
+      } finally {
+        await db.sql("ROLLBACK TRANSACTION");
+      }
+      await usable(on);
+    });
+
+    it("cancelar corta en la fuente y deja la sesión usable", async () => {
+      const on = await session();
+      const controller = new AbortController();
+      const cancelled = expect(
+        rowsOf(on, SILENT, [], { signal: controller.signal }),
+      ).rejects.toThrow("basta");
+      await untilRunning(1);
+      controller.abort(new Error("basta"));
+      await cancelled;
+      await untilRunning(0);
+      await usable(on);
+    });
+
+    /** Un resultado del que se leyó el primer lote y nadie pide más. */
+    const stalled = async (on: ConnectorSession, timeoutMs: number, signal: AbortSignal) => {
+      if (!on.execute) throw new Error("no execute");
+      // Sin un tope de filas que se pueda alcanzar: solo el corte la termina.
+      const limits = {
+        ...LIMITS,
+        maxRows: Number.MAX_SAFE_INTEGER,
+        timeoutMs,
+      };
+      const cursor = await on.execute({ sql: STREAM, params: [], limits }, { signal });
+      expect(await cursor.next()).toHaveLength(limits.maxBatchRows);
+      return cursor;
+    };
+
+    it("cancelar corta en la fuente aunque quien lee no pida más filas", async () => {
+      const on = await session();
+      const controller = new AbortController();
+      const cursor = await stalled(on, LIMITS.timeoutMs, controller.signal);
+      await untilRunning(1);
+      controller.abort(new Error("basta"));
+      await untilRunning(0);
+      await expect(cursor.next()).rejects.toThrow("basta");
+      await cursor.close();
+      await usable(on);
+    });
+
+    it("el plazo corta en la fuente aunque quien lee no pida más filas", async () => {
+      const on = await session();
+      const cursor = await stalled(on, 2000, new AbortController().signal);
+      await untilRunning(0);
+      expect(await failureOf(cursor.next())).toBe("timeout");
+      await cursor.close();
+      await usable(on);
+    });
+
+    it("cerrar la sesión con una consulta en curso la corta en la fuente", async () => {
+      const on = await session();
+      const cut = expect(rowsOf(on, SILENT)).rejects.toThrow();
+      await untilRunning(1);
+      await on.close();
+      await cut;
+      await untilRunning(0);
+    });
+
+    it("el tope de filas corta lo que la fuente siga mandando", async () => {
+      const on = await session();
+      const rows = await rowsOf(on, STREAM, [], {
+        limits: { ...LIMITS, maxRows: 3 },
+      });
+      expect(rows).toHaveLength(3);
+      await untilRunning(0);
+      await usable(on);
+    });
+  });
+
+  describe("lo que no deja escribir", () => {
+    it.each([
+      "INSERT INTO numeros VALUES (0)",
+      "SELECT 1 AS uno DELETE FROM numeros",
+      "SELECT 1 AS uno; COMMIT; TRUNCATE TABLE numeros",
+      "SELECT 1 AS uno; DROP TABLE numeros",
+      "EXECUTE AS USER = 'dbo'; DELETE FROM numeros",
+    ])("%s", async (sql) => {
+      const on = await session();
+      expect(await failureOf(rowsOf(on, sql))).not.toBe("no error");
+      expect(await db.sql("SELECT COUNT(*) FROM numeros WHERE n > 0")).toEqual([[5000]]);
+    });
+  });
+});

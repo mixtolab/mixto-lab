@@ -95,8 +95,7 @@ pueden borrar no dejen sin turno a las demás.
 
 - **Tarea 4:** el rol de lectura ve todas las copias del espacio. La tarea tiene que armar ella las referencias entre
   datasets y comprobar el acceso de cada uno; el rol no la protege de una referencia a una copia ajena.
-- **El motor del modelo sigue leyendo en vivo,** y la pestaña lo dice al elegir el modo. Que use las copias va antes de
-  F5a tarea 7, con el ADR 0272, y ahí se quita ese texto.
+- **Los modelos de datos** leen las copias desde el ADR [0272](0272-los-modelos-leen-las-copias-guardadas.md).
 - **Tarea 9:** avisar por una copia atrasada y marcarla en la página tienen que ser dos elecciones aparte. Hoy el plazo
   solo la marca.
 

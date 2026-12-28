@@ -59,13 +59,9 @@ agrega es opcional: ningún conector que ya exista tiene que cambiar.
 Si una cuenta no cabe, el error general de la fuente. No dice que es por el largo del número, porque la única forma de
 hacer fallar una fila en MySQL dentro de un `SELECT` es provocar un error de rango, y ese mensaje es el mismo para todo.
 
-## MariaDB queda para después
+## MariaDB
 
-- **Tiene que resumir en la fuente** (`grouping`), que las fórmulas piden. Lo hace desde el
-  [ADR 0267](0267-mariadb-resume-en-la-fuente.md).
-- **No tiene con qué guardar un resultado por fila** (`once`): una tabla de paso no puede mirar la fila de afuera. El camino que
-  funcionó probando es `JSON_TABLE` con el tipo del valor, que el contrato de hoy no le pasa a la plantilla. Para las 15
-  cifras, `SFORMAT` (desde la 10.7) da lo justo en una línea.
+Las calcula desde el [ADR 0270](0270-las-formulas-en-mariadb.md), con sus propias plantillas donde hace falta.
 
 ## Cuánto tarda
 

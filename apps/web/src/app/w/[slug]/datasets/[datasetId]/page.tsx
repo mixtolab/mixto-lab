@@ -20,7 +20,14 @@ export default async function DatasetEditorPage({
       { actor: ctx.actor, workspaceId: ctx.workspace.id },
       datasetId,
     );
-    return <DatasetEditor slug={slug} initial={initial} currentUserId={ctx.actor.userId} />;
+    return (
+      <DatasetEditor
+        slug={slug}
+        initial={initial}
+        currentUserId={ctx.actor.userId}
+        canManageAccess={ctx.allowed("data_access.manage")}
+      />
+    );
   } catch (error) {
     if (isAppError(error) && error.code === "not_found") notFound();
     throw error;

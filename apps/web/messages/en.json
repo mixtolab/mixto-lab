@@ -229,6 +229,35 @@
       "failed": "We could not save the limits. Try again.",
       "noConfirm": "No warning"
     },
+    "agentOutput": {
+      "title": "What agents receive",
+      "intro": "An agent is an AI assistant that a person authorized to query this workspace with their permissions. Here you choose what it receives from this connection's data. It also applies to people who see more in the app, and takes effect on the agent's next query.",
+      "label": "What an agent can receive",
+      "inherit": "Whatever the installation says ({level})",
+      "levels": {
+        "rows": "Rows",
+        "aggregates": "Summary figures only",
+        "structure": "No data"
+      },
+      "hints": {
+        "rows": "It receives a few rows per query and summary figures. Columns marked as sensitive always arrive empty.",
+        "aggregates": "It receives totals, averages and counts, not rows. This does not prevent everything: several queries subtracted from each other can lead to the value of one row. If that is not acceptable, choose “No data”. Columns marked as sensitive always arrive empty.",
+        "structure": "It sees the names of the datasets, their columns and their types. It receives no values."
+      },
+      "minRows": "Minimum rows behind each figure",
+      "minRowsHint": "A figure with fewer rows behind it is not delivered, nor anything in the same answer that would let it be worked out. With 2, the total of a group of two rows is delivered. With 1, so is the total of a single row.",
+      "extremes": "Smallest and largest value of a column",
+      "extremesHint": "They are the exact value of one row, even if the group has many.",
+      "extremesOptions": {
+        "none": "It does not receive them",
+        "ranges": "Only for numbers, dates and times",
+        "all": "For any column"
+      },
+      "save": "Save what agents receive",
+      "saving": "Saving…",
+      "saved": "Saved.",
+      "failed": "We couldn't save the change. Try again."
+    },
     "form": {
       "name": "Connection name",
       "nameHint": "It is how you recognize it in the workspace.",
@@ -844,7 +873,8 @@
       "unpublished": "No published version",
       "unsaved": "Unsaved changes",
       "draftAhead": "Draft has changes compared with the last version",
-      "saved": "Draft saved"
+      "saved": "Draft saved",
+      "accessUnsaved": "Unsaved column classes"
     },
     "actions": {
       "saveDraft": "Save draft",
@@ -1087,6 +1117,74 @@
         "plain": "No thousands separator"
       }
     },
+    "access": {
+      "tab": "Access",
+      "title": "Who receives each column",
+      "intro": "Mark the columns that not everyone should see. What you mark applies to every version of this dataset and takes effect from the next query.",
+      "loading": "Loading access…",
+      "loadFailed": "Could not read the access settings of this dataset.",
+      "retry": "Try again",
+      "classes": {
+        "normal": "Normal",
+        "sensitive": "Sensitive",
+        "hidden": "Hidden"
+      },
+      "legend": {
+        "normal": "Everyone who can read the dataset receives it.",
+        "sensitive": "It arrives empty and marked as protected for anyone without the permission to see sensitive data.",
+        "hidden": "It reaches no one who reads the dataset, not even whoever manages access."
+      },
+      "published": {
+        "none": "This dataset has no published version yet. What you mark takes effect once it is published.",
+        "unknown": "Version {number}, the published one, was saved without running the query, so its columns are not known. You can mark a column by its name.",
+        "known": "These are the columns of version {number}, the published one."
+      },
+      "broken": "{count, plural, one {The published version does not have the column {columns}, which is marked. While it stays marked, that version delivers no data to anyone.} other {The published version does not have the columns {columns}, which are marked. While they stay marked, that version delivers no data to anyone.}}",
+      "noColumns": "No columns are known yet. Run the query to see them here, or add one by its name.",
+      "columnsLabel": "Columns and their class",
+      "classFor": "Class of {column}",
+      "flags": {
+        "draft": "only in your draft",
+        "absent": "not in the published version",
+        "added": "added by name",
+        "adjusted": "the source may deliver it under another name",
+        "repeated": "{count, plural, other {appears # times: the class applies to all of them}}",
+        "unsaved": "not saved"
+      },
+      "add": {
+        "label": "Add a column by its name",
+        "hint": "For a column that is not in the list. The name has to be exactly the one in the result.",
+        "button": "Add",
+        "invalid": "That name cannot be saved: it cannot contain line breaks or other control characters.",
+        "exists": "That column is already in the list."
+      },
+      "rowPolicies": "{count, plural, one {This dataset also has one row policy, which is not changed here.} other {This dataset also has # row policies, which are not changed here.}}",
+      "save": "Save classes",
+      "saving": "Saving…",
+      "saved": "Saved.",
+      "discard": "Discard changes",
+      "changes": "{count, plural, one {One unsaved change} other {# unsaved changes}}",
+      "invalid": "A column name cannot be saved.",
+      "tooMany": "That is too many columns with a class for a single dataset.",
+      "stale": "Someone else changed the access of this dataset while you were looking at it, so nothing was saved. Load what is saved, review your changes and save again.",
+      "reload": "Load what is saved",
+      "confirm": {
+        "title": "Before saving",
+        "first": "This is the first protection on the connection “{connection}”. From now on, running free SQL against it and publishing, moving or deleting its datasets is left to those who can see everything that is protected.",
+        "youKeep": "You have the permission to see sensitive data, so you can keep doing it.",
+        "youLose": "You do not have the permission to see sensitive data: you will not be able to do it either.",
+        "unconfirmed": "{count, plural, one {It could not be confirmed that the published version has the column {columns} under that name. If it does not, that version stops delivering data to everyone until you unmark it or publish a version that has it.} other {It could not be confirmed that the published version has the columns {columns} under those names. If any is missing, that version stops delivering data to everyone until you unmark it or publish a version that has it.}}",
+        "save": "Save anyway",
+        "cancel": "Go back"
+      },
+      "governed": "The connection “{connection}” has protected data: running free SQL against it and publishing, moving or deleting its datasets is left to those who can see everything that is protected.",
+      "open": {
+        "title": "{count, plural, one {Another published dataset of this connection is still unprotected} other {Another # published datasets of this connection are still unprotected}}",
+        "body": "They deliver all their columns to anyone who can read them, even if they read the same table. If they show the same data, mark it there too.",
+        "more": "{count, plural, one {Show the one left} other {Show more (# left)}}",
+        "moreFailed": "Could not read the rest of the list."
+      }
+    },
     "parameters": {
       "undeclared": "The query uses parameters you haven't declared yet:",
       "declare": "Declare {name}",
@@ -1317,7 +1415,7 @@
         "live": "Live",
         "liveHint": "Queries the source every time, with whatever cache it has.",
         "saved": "Saved",
-        "savedHint": "Reads the latest copy, and the source is only touched when refreshing. It does not apply to data models yet: their questions always go to the source."
+        "savedHint": "Reads the latest copy, which is updated when refreshing. A data model that joins this dataset with one that has no copy can read both from the source: that is decided below."
       },
       "blockers": {
         "variables": "It cannot be saved: there is one copy for everyone, and the published query uses data about the person viewing ({names}). To show each person their own rows, use the dataset's row policies.",
@@ -1339,7 +1437,7 @@
         "unit": "Unit"
       },
       "fallback": {
-        "label": "If there is no valid copy",
+        "label": "If there is no valid copy, or a model joins it with a dataset that has none",
         "source": "Query the source live",
         "unavailable": "Show no data until it is refreshed"
       },
@@ -1925,6 +2023,8 @@
       "source_freshness": "The data may not be up to date.",
       "empty_operands": "Some calculations came out empty because a value was missing."
     },
+    "emptyVariables": "Nothing chosen for: {names}. Calculations that use it are left empty.",
+    "formulas": "How it is calculated",
     "brokenTitle": "This widget couldn't be shown",
     "unavailable": "This widget can't be shown: its type is not installed or its settings are no longer valid.",
     "crashed": "This widget failed while drawing.",
@@ -1937,6 +2037,9 @@
     "dataErrors": {
       "source_cannot_group": "There are too many rows and this type of connection can't summarize them in the database yet. Change the query so it returns fewer.",
       "query_order_not_kept": "There are too many rows, and the database doesn't keep the order the query asks for when it summarizes them. Remove ORDER BY from the dataset query and sort in the chart.",
+      "formula_not_in_source": "There are too many rows and this database cannot calculate one of the widget's formulas. Change the formula, or the query so it returns fewer rows.",
+      "invalid_formula": "A formula in this widget no longer matches the data. Ask whoever edits the page to review it.",
+      "source_changed": "The data changed while it was being calculated. Try again.",
       "missing": "The server didn't send this widget's data. Try again.",
       "timeout": "The data took too long and we stopped waiting. Try again.",
       "network": "The connection dropped while the data was arriving. Check your connection and try again.",
@@ -1947,7 +2050,8 @@
       "internal": "Something failed while computing this data. Try again.",
       "source": "The data source failed. Try again.",
       "too_much_data": "There is too much data to calculate this. Pick a shorter period or add filters, or ask for the dataset to return the data already summarised.",
-      "saved_copy_missing": "The saved data for this widget is not ready yet. Whoever edits the dataset has to refresh it."
+      "saved_copy_missing": "The saved data for this widget is not ready yet. Whoever edits the dataset has to refresh it.",
+      "needs_saved_copy": "This widget brings together data that cannot be read in one place. Whoever edits its datasets has to save them and keep them refreshed."
     },
     "sourceErrors": {
       "configuration": "The connection to the source is misconfigured. Ask whoever manages it to check it.",
@@ -2479,6 +2583,21 @@
       "wrong_parameter_type": "That parameter is not a date range.",
       "invalid_value": "The filter value does not match the column type.",
       "duplicate_field": "The data would have two fields with the same name.",
+      "formula_too_large": "The formula is too long.",
+      "formula_not_in_widget": "The formula uses something only a data model has.",
+      "formula_syntax": "The formula cannot be understood.",
+      "formula_unknown_function": "The formula uses a function that does not exist.",
+      "formula_wrong_arguments": "A function in the formula gets more or fewer values than it takes.",
+      "formula_wrong_type": "A part of the formula gets a value of a type it cannot use.",
+      "formula_not_constant": "A part of the formula needs a fixed value.",
+      "formula_not_allowed": "A fixed value in the formula is not one of the allowed ones.",
+      "formula_unknown_name": "The formula names a column that does not exist.",
+      "formula_ambiguous_field": "A name in the formula could be two columns.",
+      "formula_mixed_levels": "The formula mixes the value of one row with a summary. Put the column inside SUM or another summary.",
+      "formula_mixed_units": "The formula joins different currencies or units.",
+      "formula_nested_summary": "The formula has a summary inside another.",
+      "formula_wrong_level": "If the widget groups, the formula needs a summary; if not, a value for each row.",
+      "formula_cycle": "The formula ends up using itself.",
       "review_incomplete": "The data could not be fully checked. Try again.",
       "shape_not_applicable": "The data cannot be computed that way.",
       "against_not_numeric": "The comparison column is not a number.",

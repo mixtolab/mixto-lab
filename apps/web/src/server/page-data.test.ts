@@ -37,6 +37,7 @@ import {
   secretKeyringFrom,
   uuidv7,
 } from "@mixto/core";
+import { parseFormula } from "@mixto/core/formula";
 import {
   closeDatabase,
   createDatabase,
@@ -58,7 +59,7 @@ import { mockRegistry } from "@mixto/widgets/testing";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
-import type { WidgetDataPart } from "@/lib/viewer/protocol";
+import { encodePart, parsePart, type WidgetDataPart } from "@/lib/viewer/protocol";
 import { readBody } from "./api";
 import { setDatasetCachePolicy } from "./cache-settings";
 import { createConnection, updateConnection } from "./connections";
@@ -804,6 +805,35 @@ describe("qué cifras salen de una división (ADR 0261)", () => {
     ]);
     expect(dividedColumns({ slots: {} }).size).toBe(0);
   });
+
+  it("una fórmula, si divide o usa algo que divide y nadie fijó sus decimales", () => {
+    const parsed = (name: string, text: string) => {
+      const found = parseFormula(text, {
+        kind: "dataset",
+        isMeasure: (one) => ["venta", "ticket", "cruda", "parte"].includes(one),
+      });
+      if (!found.ok) throw new Error(found.problem.reason);
+      return { name, op: "formula", formula: found.formula } as const;
+    };
+    const names = dividedColumns({
+      shape: {
+        measures: [
+          { name: "venta", agg: "sum", field: "monto" },
+          { name: "ticket", agg: "avg", field: "monto" },
+        ],
+        calculated: [
+          parsed("cruda", "[venta] / 3"),
+          parsed("de_otra", "[cruda] + 1"),
+          parsed("de_ticket", "[ticket] * 2"),
+          parsed("redonda", "ROUND([cruda], 2)"),
+          parsed("suma", "[venta] * 2"),
+          { op: "cumulative", name: "va", field: "de_otra" },
+        ],
+      },
+      slots: {},
+    });
+    expect([...names].sort()).toEqual(["cruda", "de_otra", "de_ticket", "ticket", "va"]);
+  });
 });
 
 describe("cada columna dice de dónde sale (ADR 0243)", () => {
@@ -1368,6 +1398,163 @@ describe("el acceso por columna vale por la ruta (connection-boundary, SHAPED_CA
     for (const amount of ["120.00", "80.50", "15.00", "215.50", "monto"]) {
       expect(everything).not.toContain(amount);
     }
+  });
+});
+
+describe("un widget con fórmulas (ADR 0274)", () => {
+  const COLUMNS = [
+    plainColumn("region", "text"),
+    { ...plainColumn("monto", "decimal"), format: "currency" as const, currency: "XQB" },
+  ];
+  const formula = (name: string, text: string, more: { showFormula?: boolean } = {}) => {
+    const parsed = parseFormula(text, { kind: "dataset", isMeasure: (one) => one === "venta" });
+    if (!parsed.ok) throw new Error(`${text}: ${parsed.problem.reason}`);
+    return { name, op: "formula", formula: parsed.formula, ...more } as const;
+  };
+  const SHARE = "[venta] / TOTAL([venta])";
+  const byRegion = (...calculated: ReturnType<typeof formula>[]) => ({
+    dataset: "ventas",
+    params: {},
+    shape: {
+      groupBy: ["region"],
+      measures: [{ name: "venta", agg: "sum", field: "monto" }],
+      calculated,
+      sort: [{ field: "region", direction: "asc" }],
+    },
+    slots: { values: calculated.map(({ name }) => name) },
+  });
+  const pages = () => ({ db, widgets: mockRegistry(), reviewer: runner });
+
+  /** Publica una página con un widget y devuelve lo que recibe cada quien. */
+  async function publish(
+    data: Record<string, unknown>,
+    variables: Record<string, unknown> = {},
+  ): Promise<{
+    datasetId: string;
+    read: (
+      as: Actor,
+      given?: Record<string, unknown>,
+      limits?: typeof CEILING,
+    ) => Promise<WidgetDataPart>;
+  }> {
+    const datasetId = await newDataset(
+      SAMPLE_PORT,
+      'select * from "tienda"."ventas"',
+      false,
+      COLUMNS,
+    );
+    const made = await createPage(pages(), ana, {
+      workspaceId,
+      name: `Tablero ${uuidv7().slice(-6)}`,
+      slug: `tablero-${uuidv7().slice(-12)}`,
+      document: {
+        schemaVersion: 3,
+        title: "Ventas",
+        datasets: { ventas: { id: datasetId } },
+        models: {},
+        variables,
+        widgets: [
+          { ...card("w", "ventas", undefined), type: "text", options: { text: "Ventas" }, data },
+        ],
+      },
+    });
+    expect(made.check.problems).toEqual([]);
+    const target = { workspaceId, pageId: made.page.id };
+    await publishPageVersion(pages(), ana, { ...target, versionId: made.version.id });
+    return {
+      datasetId,
+      read: async (as, given = {}, limits = CEILING) => {
+        const parts = await servePageData(
+          pages(),
+          as,
+          target,
+          { versionId: made.version.id, widgets: ["w"], variables: given, strict: true },
+          pageDataProvider(instance(db, limits), as, workspaceId, {
+            parallel: 6,
+            registerDenied: ignore,
+            runner,
+          }),
+        );
+        const [part] = await collect(parts);
+        if (part === undefined) throw new Error("El widget no llegó");
+        return part;
+      },
+    };
+  }
+
+  it("llega calculado, con su moneda y con la fórmula que usa", async () => {
+    const { read } = await publish(
+      byRegion(
+        formula("parte", SHARE),
+        formula("doble", "SUM([monto]) * 2"),
+        formula("reservada", "SUM([monto]) + 1", { showFormula: false }),
+      ),
+    );
+    const part = await read(ana);
+    if (part.status !== "ok") throw new Error(JSON.stringify(part));
+    // norte 135.00 y sur 80.50 de 215.50.
+    expect(part.data.main.rows.map((row) => row.map(Number))).toEqual([
+      [expect.closeTo(135 / 215.5, 9), 270, 136],
+      [expect.closeTo(80.5 / 215.5, 9), 161, 81.5],
+    ]);
+    const [share, double] = part.data.main.columns;
+    expect(share).toMatchObject({ name: "parte", divided: true });
+    expect(share).not.toHaveProperty("currency");
+    expect(double).toMatchObject({ name: "doble", format: "currency", currency: "XQB" });
+    expect(double).not.toHaveProperty("divided");
+    // Lo que es del motor no viaja, y la fórmula que apagó quien armó la página tampoco.
+    expect(double).not.toHaveProperty("magnitude");
+    expect(part.formulas).toEqual([
+      { field: "parte", text: SHARE },
+      { field: "doble", text: "SUM([monto]) * 2" },
+    ]);
+    expect(parsePart(encodePart(part))).toMatchObject({ formulas: part.formulas });
+  });
+
+  it("una variable sin elegir deja la cuenta vacía y se dice cuál falta", async () => {
+    const { read } = await publish(byRegion(formula("avance", "SUM([monto]) / @meta")), {
+      meta: { type: "number", default: null },
+    });
+    const empty = await read(ana);
+    expect(empty).toMatchObject({ status: "ok", emptyVariables: ["meta"] });
+    expect(rowsOf(empty)).toEqual([[null], [null]]);
+    const chosen = await read(ana, { meta: 10 });
+    expect(chosen).not.toHaveProperty("emptyVariables");
+    const rows = rowsOf(chosen) as unknown[][];
+    expect(rows.map(([value]) => Number(value))).toEqual([13.5, 8.05]);
+  });
+
+  it("a quien no ve una columna no le llega ni la cifra ni el texto que la nombra", async () => {
+    const beto = await addMember(
+      db,
+      workspaceId,
+      (await insertUser(db, `beto-${uuidv7()}@ejemplo.test`)).id,
+      "viewer",
+    );
+    const { datasetId, read } = await publish(byRegion(formula("doble", "SUM([monto]) * 2")));
+    const classed = (columnClass: "sensitive" | "hidden") =>
+      setDatasetAccess({ db }, ana, {
+        workspaceId,
+        datasetId,
+        rows: [],
+        columns: [{ column: "monto", class: columnClass }],
+      });
+    await classed("sensitive");
+    const masked = await read(beto);
+    expect(rowsOf(masked)).toEqual([[null], [null]]);
+    expect(masked).toMatchObject({ data: { main: { columns: [{ masked: true }] } } });
+    expect(rowsOf(await read(ana))).not.toEqual([[null], [null]]);
+
+    await classed("hidden");
+    const hidden = await read(beto);
+    expect(hidden.status).toBe("error");
+    expect(JSON.stringify(hidden)).not.toContain("monto");
+  });
+
+  it("si la tabla no cabe y la fuente no resume, dice que son muchos datos y no da una parte", async () => {
+    const { read } = await publish(byRegion(formula("parte", SHARE)));
+    const part = await read(ana, {}, { ...CEILING, maxRows: 2 });
+    expect(part).toMatchObject({ status: "error", cause: "too_much_data" });
   });
 });
 

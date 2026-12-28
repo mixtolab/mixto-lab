@@ -47,7 +47,7 @@ import {
   type Database,
 } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { openConnectionSession } from "./connection-vault";
 import {
@@ -365,6 +365,51 @@ describe("ver, cambiar y borrar", () => {
     await expect(
       updateConnection(deps, editor, { ...target, queryLimits: { maxRows: 1 } }),
     ).rejects.toSatisfy(failsWith("forbidden"));
+  });
+
+  it("lo que reciben los agentes se elige aparte, vuelve a lo de la instalación y queda en la auditoría", async () => {
+    const created = await newMemoryConnection();
+    const target = { workspaceId, connectionId: created.id };
+    expect(created.agentOutput).toBeNull();
+    const sealedBefore = (await secretRows(created.id))[0]?.value;
+    const closed = await updateConnection(deps, owner, { ...target, agentOutput: "structure" });
+    expect(closed.agentOutput).toBe("structure");
+    // Un cambio que no lo nombra no lo toca, y elegir lo mismo no anota nada.
+    const renamed = await updateConnection(deps, owner, { ...target, name: "Con otro nombre" });
+    expect(renamed.agentOutput).toBe("structure");
+    const written = (await auditOf("connection.updated")).length;
+    await updateConnection(deps, owner, { ...target, agentOutput: "structure" });
+    expect(await auditOf("connection.updated")).toHaveLength(written);
+
+    const inherited = await updateConnection(deps, owner, { ...target, agentOutput: null });
+    expect(inherited.agentOutput).toBeNull();
+    expect((await getConnection(deps, owner, target)).agentOutput).toBeNull();
+    const [audit] = (await auditOf("connection.updated")).slice(-1);
+    expect(audit?.before).toMatchObject({ agentOutput: "structure" });
+    expect(audit?.after).toMatchObject({ agentOutput: null });
+    expect((await secretRows(created.id))[0]?.value).toBe(sealedBefore);
+    // Solo quien administra conexiones.
+    await expect(
+      updateConnection(deps, editor, { ...target, agentOutput: "rows" }),
+    ).rejects.toSatisfy(failsWith("forbidden"));
+    // Qué cuenta como resumido: parte con el valor inicial, se cambia junto y también se anota.
+    expect(inherited.agentSummary).toEqual({ minRows: 2, extremes: "ranges" });
+    const agentSummary = { minRows: 10, extremes: "none" } as const;
+    const strict = await updateConnection(deps, owner, { ...target, agentSummary });
+    expect(strict).toMatchObject({ agentOutput: null, agentSummary });
+    expect((await auditOf("connection.updated")).at(-1)).toMatchObject({
+      before: { agentSummary: { minRows: 2, extremes: "ranges" } },
+      after: { agentSummary },
+    });
+    for (const wrong of ["agent_min_rows = 0", "agent_extremes = 'todo'"]) {
+      await expect(
+        db.execute(sql.raw(`update connection set ${wrong} where id = '${created.id}'`)),
+      ).rejects.toThrow();
+    }
+    // Un nivel que no existe lo rechaza también la base.
+    await expect(
+      db.execute(sql`update connection set agent_output = 'todo' where id = ${created.id}`),
+    ).rejects.toThrow();
   });
 
   it("cambiar un dato legible pide escribir de nuevo la contraseña guardada", async () => {

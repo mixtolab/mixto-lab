@@ -2,7 +2,7 @@
  * Qué servicios reales tiene que haber para correr las pruebas (ADR 0107). Sin vitest ni
  * Playwright: lo usan las dos herramientas, cada una con su forma de registrar una prueba.
  *
- * Una suite que necesita un servicio de verdad (Redis, S3, un Postgres 17, un MySQL) lee sus
+ * Una suite que necesita un servicio de verdad (Redis, S3, un Postgres 17, un MySQL, un SQL Server) lee sus
  * variables (`TEST_REDIS_URL`).
  * Sin ellas se salta: así se puede correr todo en una máquina sin Docker. Pero un salto callado en
  * el CI es una suite que dejó de probar sin que nadie lo vea (pasó con Redis: el CI exportaba la
@@ -18,7 +18,15 @@ export const REQUIRE_SERVICES_VARIABLE = "MIXTO_TEST_REQUIRE_SERVICES";
  * Los nombres que acepta la lista. Un nombre que no esté aquí es un error, no un servicio que
  * nadie exige: un `rdis` mal escrito no puede dejar sin exigir a Redis.
  */
-export const KNOWN_TEST_SERVICES = ["postgres", "redis", "s3", "pg17", "mysql", "mariadb"] as const;
+export const KNOWN_TEST_SERVICES = [
+  "postgres",
+  "redis",
+  "s3",
+  "pg17",
+  "mysql",
+  "mariadb",
+  "sqlserver",
+] as const;
 export type TestService = (typeof KNOWN_TEST_SERVICES)[number];
 
 /** Las variables que describen el servicio S3 de las pruebas. */

@@ -56,7 +56,8 @@ const box = createSecretBox({
 
 function withoutGrouping() {
   const { manifest, test, open } = createMariadbConnector();
-  const { grouping: _, ...dialect } = manifest.dialect;
+  // Sin resumir tampoco se calculan fórmulas: se quitan juntas.
+  const { grouping: _, formulas: _f, valueTypes: _v, ...dialect } = manifest.dialect;
   return defineConnector({ manifest: { ...manifest, dialect }, upgrades: {}, test, open });
 }
 

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "Piezas que comparten los conectores: leer un archivo con filas y columnas, de texto a valores con tipo, los topes de una tabla de texto, saber si una ruta sube de carpeta, pedir por HTTP por la puerta a la red y la llave de una cuenta de servicio",
+  "description": "Piezas que comparten los conectores: leer un archivo con filas y columnas, de texto a valores con tipo, los topes de una tabla de texto, saber si una ruta sube de carpeta, pedir por HTTP por la puerta a la red, la llave de una cuenta de servicio y el controlador de SQL Server con su parche",
   "type": "module",
   "exports": {
     "./cells": "./src/cells.ts",
@@ -14,6 +14,7 @@
     "./http": "./src/http.ts",
     "./limits": "./src/limits.ts",
     "./service-account": "./src/service-account.ts",
+    "./tds": "./src/tds.ts",
     "./testing/climbing-names": "./src/testing/climbing-names.ts",
     "./testing/csv-text": "./src/testing/csv-text.ts",
     "./testing/workbook": "./src/testing/workbook.ts",
@@ -26,6 +27,7 @@
   "dependencies": {
     "@mixto/connectors": "workspace:*",
     "fflate": "0.8.3",
-    "saxes": "6.0.0"
+    "saxes": "6.0.0",
+    "tedious": "20.6.0"
   }
 }

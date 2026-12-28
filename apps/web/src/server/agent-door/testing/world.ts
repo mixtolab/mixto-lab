@@ -3,13 +3,22 @@
  * espacios con sus conexiones, datasets y páginas, todo inventado. Lo usan la suite de contrato de
  * cada herramienta y la matriz de permisos.
  */
-import { createConnectorRegistry } from "@mixto/connectors";
-import { createMemorySqlConnector, createSampleSource } from "@mixto/connectors/testing";
+import { randomBytes } from "node:crypto";
+import { type ConnectorRegistry, createConnectorRegistry } from "@mixto/connectors";
+import {
+  createMemorySqlConnector,
+  createSampleSource,
+  createTestContext,
+  SAMPLE_ADDRESS,
+  SAMPLE_HOST,
+} from "@mixto/connectors/testing";
 import {
   type Actor,
   createLogger,
+  createSecretBox,
   datasetDefinitionDocument,
   plainColumn,
+  secretKeyringFrom,
   uuidv7,
 } from "@mixto/core";
 import {
@@ -27,6 +36,8 @@ import type { ToolHarness, ToolMarks, ToolSnapshot, ToolWorld } from "@mixto/too
 import { mockRegistry } from "@mixto/widgets/testing";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll } from "vitest";
+import { fingerprintKey, type QueryRunDeps } from "../../query-run";
+import { STORED_SECRETS_PURPOSE } from "../../secrets";
 import { addMember, insertUser, insertWorkspace } from "../../test-helpers";
 import type { AgentToolServices } from "../services";
 
@@ -80,6 +91,33 @@ export function agentServices(db: Database): AgentToolServices {
     logger: createLogger({ level: "error", sink: () => {} }),
     widgets: mockRegistry(),
     connectors,
+    query: queryDeps(db, connectors),
+  };
+}
+
+/** Una llave por archivo de pruebas: lo que cifra un juego de servicios lo abre otro. */
+const BOX = createSecretBox({
+  keyring: secretKeyringFrom(`k1:${randomBytes(32).toString("base64")}`),
+  purpose: STORED_SECRETS_PURPOSE,
+});
+
+/** El motor de consultas sobre la fuente de mentira, con topes chicos y sin caché. */
+export function queryDeps(db: Database, registry: ConnectorRegistry): QueryRunDeps {
+  return {
+    db,
+    box: BOX,
+    registry,
+    network: createTestContext({ hosts: { [SAMPLE_HOST]: SAMPLE_ADDRESS } }).network,
+    logger: createLogger({ level: "error", sink: () => {} }),
+    limits: {
+      maxRows: 1000,
+      timeoutMs: 20_000,
+      maxResultBytes: 1024 * 1024,
+      maxBytesRead: 10 ** 9,
+    },
+    concurrency: { maxConcurrent: 4, maxWaiting: 8, maxWaitMs: 2000 },
+    fingerprintKey: fingerprintKey("un secreto de prueba con largo suficiente"),
+    agentOutput: "rows",
   };
 }
 
@@ -260,8 +298,15 @@ export const FAR_NAMES = {
 /** Las tablas donde un agente puede dejar algo: borradores. */
 const DRAFT_TABLES = new Set(["page_version", "dataset_draft"]);
 
-/** Todo lo guardado: cada fila de cada tabla, para ver si una herramienta movió algo. */
-async function snapshot(db: Database, workspaceId: string): Promise<ToolSnapshot> {
+/**
+ * Todo lo guardado: cada fila de cada tabla, para ver si una herramienta movió algo. `besides` son
+ * las tablas que una lectura sí escribe: el historial de lo que se consultó y los turnos.
+ */
+export async function snapshot(
+  db: Database,
+  workspaceId: string,
+  besides: ReadonlySet<string> = new Set(),
+): Promise<ToolSnapshot> {
   const tables = await db.execute<{ name: string }>(
     sql`select table_name as name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1`,
   );
@@ -269,6 +314,7 @@ async function snapshot(db: Database, workspaceId: string): Promise<ToolSnapshot
   const otherDrafts: string[] = [];
   const rest: string[] = [];
   for (const { name } of tables.rows) {
+    if (besides.has(name)) continue;
     const rows = await db.execute<{ own: boolean; line: string }>(
       sql`select coalesce(to_jsonb(t) ->> 'workspace_id' = ${workspaceId}, false) as own, t::text as line from ${sql.identifier(name)} t order by 2`,
     );

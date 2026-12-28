@@ -44,14 +44,31 @@ export type DataSourceClass = (typeof DATA_SOURCE_CLASSES)[number];
 /**
  * Por qué no se pudo calcular, cuando decirlo le sirve a quien mira: el resultado pasa el tope de
  * filas, de tamaño o de memoria de la instalación, y volver a intentar no lo cambia; o el dataset
- * solo se consulta guardado y no tiene una copia que valga (ADR 0269).
+ * solo se consulta guardado y no tiene una copia que valga (ADR 0269); o las tablas de un modelo no
+ * se pueden leer en un mismo lugar sin guardarlas (ADR 0272).
  */
-export const DATA_ERROR_CAUSES = ["too_much_data", "saved_copy_missing"] as const;
+export const DATA_ERROR_CAUSES = [
+  "too_much_data",
+  "saved_copy_missing",
+  "needs_saved_copy",
+] as const;
 export type DataErrorCause = (typeof DATA_ERROR_CAUSES)[number];
 
 /** Las causas de una forma sin calcular que la persona lee con su propio texto (ADR 0226). */
-export const DATA_SHAPE_CAUSES = ["source_cannot_group", "query_order_not_kept"] as const;
+export const DATA_SHAPE_CAUSES = [
+  "source_cannot_group",
+  "query_order_not_kept",
+  "formula_not_in_source",
+  "invalid_formula",
+  "source_changed",
+] as const;
 export type DataShapeCause = (typeof DATA_SHAPE_CAUSES)[number];
+
+/** Una fórmula del widget, escrita como en el editor (ADR 0274). */
+export interface WidgetFormula {
+  readonly field: string;
+  readonly text: string;
+}
 
 export type WidgetDataPart =
   /**
@@ -67,6 +84,10 @@ export type WidgetDataPart =
       readonly stale?: boolean | undefined;
       /** Lo que la cifra de un modelo tiene de particular (ADR 0246): solo los códigos. */
       readonly notices?: readonly string[] | undefined;
+      /** Las fórmulas que usa, si quien armó la página deja verlas. */
+      readonly formulas?: readonly WidgetFormula[] | undefined;
+      /** Las variables sin nada elegido que dejan vacía una fórmula, por su nombre. */
+      readonly emptyVariables?: readonly string[] | undefined;
     }
   /**
    * No se pudo. `code` es el de `AppError`; `sourceClass`, si falló la fuente; `cause`, arriba;
@@ -86,8 +107,14 @@ export type WidgetDataPart =
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-const isTextList = (value: unknown): boolean =>
+const isTextList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
+
+const isFormulaList = (value: unknown): value is WidgetFormula[] =>
+  Array.isArray(value) &&
+  value.every(
+    (one) => isRecord(one) && typeof one.field === "string" && typeof one.text === "string",
+  );
 
 function isResult(value: unknown): value is WidgetResult {
   if (!isRecord(value)) return false;
@@ -139,13 +166,15 @@ export function parsePart(line: string): WidgetDataPart | null {
     };
   }
   if (value.status === "ok" && isData(value.data)) {
-    const { notices } = value;
+    const { notices, formulas, emptyVariables } = value;
     return {
       widget,
       status: "ok",
       data: value.data,
       stale: value.stale === true,
-      ...(Array.isArray(notices) && isTextList(notices) ? { notices } : {}),
+      ...(isTextList(notices) ? { notices } : {}),
+      ...(isFormulaList(formulas) ? { formulas } : {}),
+      ...(isTextList(emptyVariables) ? { emptyVariables } : {}),
     };
   }
   return null;

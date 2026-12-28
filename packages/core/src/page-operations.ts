@@ -26,7 +26,7 @@ import {
 } from "./documents-problems";
 import {
   PAGE_MAX_BYTES,
-  PAGE_MAX_DEPTH,
+  PAGE_MAX_LEVELS,
   PAGE_MAX_WIDGETS,
   PAGE_NAME_PATTERN,
   type Page,
@@ -40,7 +40,7 @@ import {
 
 /** Lo más que pesa un cambio como JSON, y también su inversa: cuatro veces una página. */
 export const PAGE_CHANGE_MAX_BYTES = 4 * PAGE_MAX_BYTES;
-/** Largo máximo de una ruta. Además no pasa de `PAGE_MAX_DEPTH` tramos: una página no anida más. */
+/** Largo máximo de una ruta. Además no pasa de `PAGE_MAX_LEVELS` tramos: una página no anida más. */
 export const PAGE_OPERATION_PATH_MAX = 4000;
 /**
  * Widgets que puede haber en un paso intermedio de un cambio: el doble de los de una página, para
@@ -49,11 +49,11 @@ export const PAGE_OPERATION_PATH_MAX = 4000;
  */
 export const PAGE_CHANGE_MAX_WIDGETS = 2 * PAGE_MAX_WIDGETS;
 /**
- * Niveles que se leen de un cambio. Una página no pasa de `PAGE_MAX_DEPTH`, y el cambio envuelve
+ * Niveles que se leen de un cambio. Una página no pasa de `PAGE_MAX_LEVELS`, y el cambio envuelve
  * cada valor en tres más (el cambio, la lista y la operación): lo que anida más que esto no puede
  * terminar en una página válida.
  */
-const CHANGE_MAX_DEPTH = PAGE_MAX_DEPTH + 8;
+const CHANGE_MAX_DEPTH = PAGE_MAX_LEVELS + 8;
 /** Con más operaciones que estas, `diffPages` reemplaza el widget entero. */
 export const PAGE_DIFF_WIDGET_MAX_OPERATIONS = 20;
 
@@ -581,8 +581,8 @@ function readPath(
     return { ok: false, step: failed(problem) };
   }
   // Una página no anida más que esto, y sin el tope los pasos intermedios podrían anidar sin fin.
-  if (segments.length > PAGE_MAX_DEPTH) {
-    const problem = changeProblem(index, "/path", "too_deep", { maximum: PAGE_MAX_DEPTH });
+  if (segments.length > PAGE_MAX_LEVELS) {
+    const problem = changeProblem(index, "/path", "too_deep", { maximum: PAGE_MAX_LEVELS });
     return { ok: false, step: failed(problem) };
   }
   const refusal = pathRefusal(scope, segments);
@@ -908,7 +908,7 @@ function unreadablePage(error: Unreadable): PageChangeProblem {
   }
   const path = jsonPointer(error.path);
   if (error.reason === "too_deep") {
-    return pageScope(changeProblem(null, path, "too_deep", { maximum: PAGE_MAX_DEPTH }));
+    return pageScope(changeProblem(null, path, "too_deep", { maximum: PAGE_MAX_LEVELS }));
   }
   return pageScope(changeProblem(null, path, "not_json"));
 }

@@ -586,6 +586,10 @@ Declara además un `dialect` en el manifiesto (el motor arma la consulta con él
   `short_float`), porque **una cuenta que no cabe tiene que fallar, nunca dar otra cifra**. Antes de decir
   que no hay tope, multiplica dos números largos y pasa uno por una subconsulta: hay fuentes que
   recortan sin avisar. `packages/connector-mysql/src/formulas.ts` es el molde ([ADR 0266](../adr/0266-las-formulas-en-mysql.md)).
+- `valueTypes` (opcional): el tipo de columna que guarda cada valor de una fórmula. Solo si tu fuente no sabe nombrar un
+  valor sin decir de qué tipo es: entonces la plantilla `once` lo escribe con `{3}`
+  ([ADR 0270](../adr/0270-las-formulas-en-mariadb.md)). Prueba tus plantillas en varias versiones de tu fuente: si alguna
+  da otra cifra, la sesión lo revisa antes de correr la fórmula, como en `packages/connector-mysql/src/formula-check.ts`.
 - `nestedSelects` (opcional): cuántos `SELECT` admite tu fuente uno dentro de otro, sin contar el de afuera, si tiene
   tope. Se compara con la consulta terminada: la que lo pasa se rechaza antes de enviarla, con su motivo.
 

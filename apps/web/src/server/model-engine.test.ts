@@ -9,12 +9,7 @@ import { createReaderAccount, type ReaderAccount } from "@mixto/connector-postgr
 import type { ConnectorSession, SqlDialect } from "@mixto/connectors";
 import { createTestContext } from "@mixto/connectors/testing";
 import type { AccessSubject, DataAccessPolicy, DatasetColumn } from "@mixto/core";
-import {
-  type DataModel,
-  type DataModelAnswer,
-  serializeDataModel,
-  validateDataModel,
-} from "@mixto/core/data-model";
+import type { DataModel, DataModelAnswer } from "@mixto/core/data-model";
 import { parseFormula } from "@mixto/core/formula";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { compileQuery, executeQuery, parseTemplate, resolveParameters } from "@mixto/query";
@@ -24,9 +19,20 @@ import {
   type ModelEngineInput,
   type ModelStatement,
 } from "@mixto/query/model";
-import { loadIntoPostgres, TABLES, type TableName } from "@mixto/reference-data";
+import { loadIntoPostgres, type TableName } from "@mixto/reference-data";
 import { type Run, runInMemory, SHORT_CONFIG } from "@mixto/reference-data/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  buildModel,
+  type Config,
+  columnsOf,
+  idOf,
+  must,
+  random,
+  relation,
+  SOURCES,
+  type Source,
+} from "./testing/model-fixture";
 
 const MODEL_ID = "11111111-1111-4111-8111-111111111111";
 const LOCALE = "es";
@@ -69,39 +75,6 @@ afterAll(async () => {
 
 // ── Los datasets ───────────────────────────────────────────────────────────────────────
 
-const uuidOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-
-const SOURCES = [
-  "ventas",
-  "venta_lineas",
-  "tiendas",
-  "tiendas_cadena",
-  "cadenas",
-  "marcas",
-  "clientes",
-  "calendario",
-  "presupuestos",
-  "inventario",
-  "pedidos_exterior",
-  "sucursales_exterior",
-  "tipos_cambio",
-] as const satisfies readonly TableName[];
-type Source = (typeof SOURCES)[number];
-const idOf = (source: Source) => uuidOf(SOURCES.indexOf(source) + 1);
-
-function columnsOf(source: Source): DatasetColumn[] {
-  return TABLES[source].columns.map((column) => ({
-    name: column.name,
-    type: column.type === "numeric" ? "decimal" : column.type,
-    label: null,
-    format: null,
-    decimals: null,
-    currency: null,
-    unit: null,
-    role: "dimension",
-  }));
-}
-
 const NO_POLICY: DataAccessPolicy = { rows: [], columns: [] };
 
 interface Setup {
@@ -114,6 +87,8 @@ interface Setup {
   said?: Partial<Record<Source, Record<string, Partial<DatasetColumn>>>>;
   /** El dialecto de la fuente, si no es el de la app: una que no sabe todo lo que sabe Postgres. */
   dialect?: SqlDialect;
+  /** En qué lugares se puede leer cada dataset, primero el que se prefiere. Sin decirlo, en uno. */
+  places?: Partial<Record<Source, readonly string[]>>;
 }
 
 function datasets(setup: Setup = {}): Map<string, ModelDataset> {
@@ -129,40 +104,43 @@ function datasets(setup: Setup = {}): Map<string, ModelDataset> {
           parameters: [],
         },
         policy: setup.policies?.[source] ?? NO_POLICY,
-        location: "una-conexion",
-        dialect: setup.dialect ?? POSTGRES_MANIFEST.dialect,
-        compile: (firstParameter) => {
-          const template = parseTemplate(text, POSTGRES_MANIFEST.dialect);
-          const declarations = text.includes("{{")
-            ? [
-                {
-                  name: "minimo",
-                  label: null,
-                  type: "number" as const,
-                  required: true,
-                  default: null,
-                  validation: { min: null, max: null, integer: true },
-                },
-              ]
-            : [];
-          const context = {
-            user: { email: "a@b.test", groups: [] },
-            workspace: { timezone: "UTC", weekStart: 1 },
-            now: new Date("2026-10-01T00:00:00Z"),
-          };
-          return compileQuery({
-            template,
-            declarations,
-            values: resolveParameters(
+        places: (setup.places?.[source] ?? ["una-conexion"]).map((location) => ({
+          location,
+          saved: location === "copias",
+          dialect: setup.dialect ?? POSTGRES_MANIFEST.dialect,
+          compile: (firstParameter) => {
+            const template = parseTemplate(text, POSTGRES_MANIFEST.dialect);
+            const declarations = text.includes("{{")
+              ? [
+                  {
+                    name: "minimo",
+                    label: null,
+                    type: "number" as const,
+                    required: true,
+                    default: null,
+                    validation: { min: null, max: null, integer: true },
+                  },
+                ]
+              : [];
+            const context = {
+              user: { email: "a@b.test", groups: [] },
+              workspace: { timezone: "UTC", weekStart: 1 },
+              now: new Date("2026-10-01T00:00:00Z"),
+            };
+            return compileQuery({
+              template,
               declarations,
-              text.includes("{{") ? { minimo: 0 } : {},
+              values: resolveParameters(
+                declarations,
+                text.includes("{{") ? { minimo: 0 } : {},
+                context,
+              ),
               context,
-            ),
-            context,
-            dialect: POSTGRES_MANIFEST.dialect,
-            firstParameter,
-          });
-        },
+              dialect: POSTGRES_MANIFEST.dialect,
+              firstParameter,
+            });
+          },
+        })),
       };
       return [idOf(source), dataset];
     }),
@@ -171,184 +149,16 @@ function datasets(setup: Setup = {}): Map<string, ModelDataset> {
 
 // ── El modelo ──────────────────────────────────────────────────────────────────────────
 
-interface Config {
-  zone: string;
-  weekStart: number;
-  yearStartMonth: number;
-  currency: string;
-}
-
-const A: Config = { zone: "Europe/Madrid", weekStart: 1, yearStartMonth: 4, currency: "XAA" };
+const A: Config = {
+  zone: "Europe/Madrid",
+  weekStart: 1,
+  yearStartMonth: 4,
+  currency: "XAA",
+};
 const B: Config = { zone: "Asia/Kolkata", weekStart: 7, yearStartMonth: 1, currency: "XQB" };
 
-const local = (column: string, grain = "day") => ({ column, kind: "local" as const, grain });
-const relation = (
-  from: string,
-  to: string,
-  on: readonly (readonly [string, string])[],
-  byDefault = false,
-) => ({
-  from,
-  to,
-  on: on.map(([a, b]) => ({ from: a, to: b })),
-  cardinality: "many_to_one" as const,
-  default: byDefault,
-});
-
-function model(config: Config = A, change: (model: DataModel) => void = () => {}): DataModel {
-  const table = (source: Source) => ({ kind: "rows" as const, datasetId: idOf(source) });
-  const sum = (on: string, column: string, currency?: string) => ({
-    table: on,
-    value: { kind: "aggregate" as const, agg: "sum" as const, column },
-    ...(currency === undefined
-      ? {}
-      : { format: { kind: "currency" as const, currency: { kind: "fixed" as const, currency } } }),
-  });
-  const stock = (overTime: "last" | "first" | "average") => ({
-    ...sum("inventario", "existencias"),
-    overTime,
-  });
-  const built: DataModel = {
-    tables: {
-      ventas: {
-        ...table("ventas"),
-        key: ["venta_id"],
-        date: local("fecha_negocio"),
-        otherDates: { momento: { column: "vendido_en", kind: "instant", grain: "day" } },
-      },
-      lineas: {
-        ...table("venta_lineas"),
-        key: ["venta_id", "linea"],
-        date: local("fecha_negocio"),
-      },
-      tiendas: { ...table("tiendas"), key: ["tienda_id"] },
-      asignaciones: table("tiendas_cadena"),
-      cadenas: table("cadenas"),
-      marcas: table("marcas"),
-      clientes: table("clientes"),
-      calendario: table("calendario"),
-      presupuestos: { ...table("presupuestos"), date: local("mes", "month") },
-      inventario: {
-        kind: "snapshot",
-        datasetId: idOf("inventario"),
-        key: ["tienda_id", "variante_id"],
-        date: local("fecha"),
-        gaps: "none",
-      },
-      pedidos: { ...table("pedidos_exterior"), date: local("fecha_local") },
-      sucursales: table("sucursales_exterior"),
-      tasas: table("tipos_cambio"),
-    },
-    relations: {
-      linea_venta: relation("lineas", "ventas", [["venta_id", "venta_id"]]),
-      linea_tienda: relation("lineas", "tiendas", [["tienda_id", "tienda_id"]], true),
-      venta_tienda: relation("ventas", "tiendas", [["tienda_id", "tienda_id"]]),
-      venta_cliente: relation("ventas", "clientes", [["cliente_id", "cliente_id"]]),
-      linea_marca: relation("lineas", "marcas", [["marca_id", "marca_id"]]),
-      linea_cadena: {
-        ...relation("lineas", "asignaciones", [["tienda_id", "tienda_id"]]),
-        validity: {
-          since: "desde",
-          until: "hasta",
-          kind: "local",
-          at: { column: "fecha_negocio", kind: "local" },
-        },
-      },
-      asignacion_cadena: relation("asignaciones", "cadenas", [["cadena_id", "cadena_id"]]),
-      inventario_tienda: relation("inventario", "tiendas", [["tienda_id", "tienda_id"]]),
-      presupuesto_marca: relation("presupuestos", "marcas", [["marca", "nombre"]]),
-      pedido_sucursal: relation("pedidos", "sucursales", [["sucursal_codigo", "codigo"]]),
-    },
-    dimensions: {
-      region: { table: "tiendas", column: "region" },
-      tienda: { table: "tiendas", column: "nombre" },
-      cadena: { table: "cadenas", column: "nombre" },
-      marca: { table: "marcas", column: "nombre" },
-      canal: { table: "lineas", column: "canal_id" },
-      evento: { table: "calendario", column: "evento" },
-      cliente: { table: "clientes", column: "nombre" },
-    },
-    hierarchies: {},
-    measures: {
-      venta: sum("lineas", "importe_neto", "XAA"),
-      unidades: {
-        ...sum("lineas", "unidades"),
-        format: { kind: "number", unit: "un" },
-      },
-      lineas: { table: "lineas", value: { kind: "aggregate", agg: "count_rows" } },
-      boletas: {
-        table: "lineas",
-        value: { kind: "aggregate", agg: "count_distinct", column: "venta_id" },
-      },
-      compradores: {
-        table: "lineas",
-        value: {
-          kind: "aggregate",
-          agg: "count_distinct",
-          column: "cliente_id",
-          columnTable: "ventas",
-        },
-      },
-      promedio: {
-        table: "lineas",
-        value: { kind: "aggregate", agg: "avg", column: "importe_neto" },
-      },
-      mayor: { table: "lineas", value: { kind: "aggregate", agg: "max", column: "importe_neto" } },
-      boletas_total: sum("ventas", "total", "XAA"),
-      presupuesto: sum("presupuestos", "importe", "XAA"),
-      existencias: stock("last"),
-      iniciales: stock("first"),
-      existencias_medias: stock("average"),
-      variantes: {
-        table: "inventario",
-        value: { kind: "aggregate", agg: "count_distinct", column: "variante_id" },
-        overTime: "average",
-      },
-      pedidos: {
-        table: "pedidos",
-        value: { kind: "aggregate", agg: "sum", column: "importe" },
-        format: {
-          kind: "currency",
-          currency: {
-            kind: "column",
-            columns: [
-              { table: "pedidos", column: "moneda" },
-              { table: "sucursales", column: "moneda" },
-            ],
-          },
-        },
-      },
-    },
-    time: {
-      dimension: "fecha",
-      zone: config.zone,
-      weekStart: config.weekStart,
-      yearStartMonth: config.yearStartMonth,
-      calendar: {
-        table: "calendario",
-        dayColumn: "fecha",
-        levels: [
-          { name: "anio_comercial", column: "anio_comercial" },
-          { name: "periodo_comercial", column: "periodo_comercial" },
-        ],
-      },
-    },
-    rates: {
-      table: "tasas",
-      dateColumn: "fecha",
-      dateKind: "local",
-      currencyColumn: "moneda",
-      valueColumn: "por_unidad",
-      baseCurrency: "XAA",
-      maxAgeDays: 7,
-    },
-    openTables: [],
-  };
-  change(built);
-  const read = validateDataModel(serializeDataModel(built));
-  if (!read.ok) throw new Error(JSON.stringify(read.problems));
-  return read.model;
-}
+const model = (config: Config = A, change?: (model: DataModel) => void) =>
+  buildModel(config, change);
 
 // ── Preguntar ──────────────────────────────────────────────────────────────────────────
 
@@ -615,26 +425,6 @@ function expectSame(
   }
 }
 
-/** Azar con semilla: la misma corrida cada vez. */
-function random(seed: number) {
-  let state = seed;
-  const next = () => {
-    state = (state * 48271) % 2147483647;
-    return state / 2147483647;
-  };
-  const pick = <T>(list: readonly T[]) => must(list[Math.floor(next() * list.length)]);
-  const some = <T>(list: readonly T[], most: number) => {
-    const rest = [...list];
-    const out: T[] = [];
-    const count = Math.floor(next() * (most + 1));
-    while (out.length < count && rest.length > 0) {
-      out.push(...rest.splice(Math.floor(next() * rest.length), 1));
-    }
-    return out;
-  };
-  return { next, pick, some };
-}
-
 const regions = () => [...new Set(data.records("tiendas").map((row) => row.region as string))];
 
 // ── Las pruebas ────────────────────────────────────────────────────────────────────────
@@ -790,6 +580,84 @@ describe("una fuente que redondea los números aproximados", () => {
   });
 });
 
+describe("en qué lugar se responde", () => {
+  /** Todos los datasets en unos lugares, salvo los que se digan. */
+  const at = (all: readonly string[], other: Setup["places"] = {}): Setup => ({
+    places: { ...Object.fromEntries(SOURCES.map((source) => [source, all])), ...other },
+  });
+  const byRegion = { measures: ["venta"], by: [{ dimension: "region" }] };
+  const locations = () => [...new Set(statements.map((one) => one.location))];
+
+  it("en el que prefieren sus tablas, y cada sentencia dice qué datasets lee", async () => {
+    const answer = await ask(byRegion, { setup: at(["copias", "conexion"]) });
+    expect(answer.rows).toEqual((await ask(byRegion)).rows);
+    await ask(byRegion, { setup: at(["copias", "conexion"]) });
+    expect(locations()).toEqual(["copias"]);
+    const read = new Set(statements.flatMap((one) => one.datasets));
+    expect(read).toEqual(new Set([idOf("venta_lineas"), idOf("tiendas")]));
+  });
+
+  it("si una tabla no está ahí, la pregunta entera va a otro que tengan todas", async () => {
+    for (const missing of ["venta_lineas", "tiendas"] as const) {
+      await ask(byRegion, { setup: at(["copias", "conexion"], { [missing]: ["conexion"] }) });
+      expect(statements.length).toBeGreaterThan(0);
+      expect(locations()).toEqual(["conexion"]);
+    }
+    // Una que no entra en la pregunta no cambia nada.
+    await ask(byRegion, { setup: at(["copias", "conexion"], { marcas: ["conexion"] }) });
+    expect(locations()).toEqual(["copias"]);
+  });
+
+  it("nunca junta dos: lo que solo se sabe al armar también vale", async () => {
+    const parts: Record<string, unknown>[] = [
+      { measures: ["pedidos"], currency: "XCC" },
+      { measures: ["venta"], by: [{ dimension: "evento" }] },
+      { measures: ["venta"], by: [{ dimension: "cadena" }] },
+      { measures: ["venta", "presupuesto"], by: [{ dimension: "marca" }] },
+      { measures: ["existencias", "venta"], by: [{ dimension: "fecha", level: "month" }] },
+    ];
+    for (const question of parts) {
+      const wanted = await ask(question);
+      const used = new Set(statements.flatMap((one) => one.datasets));
+      expect(used.size).toBeGreaterThan(1);
+      for (const source of SOURCES.filter((one) => used.has(idOf(one)))) {
+        const setup = at(["copias", "conexion"], { [source]: ["conexion"] });
+        const answer = await ask(question, { setup });
+        expect(answer).toEqual(wanted);
+        expect(locations(), `${JSON.stringify(question)} sin ${source}`).toEqual(["conexion"]);
+      }
+    }
+  });
+
+  it("junta tablas de dos conexiones solo donde estén las dos", async () => {
+    const apart = at(["copias", "una"], { tiendas: ["copias", "otra"] });
+    await ask(byRegion, { setup: apart });
+    expect(locations()).toEqual(["copias"]);
+    // Y si no hay dónde, nombra una que no tiene copia, sea cual sea la primera que se mira.
+    for (const [setup, table] of [
+      [at(["una"], { tiendas: ["otra"] }), "lineas"],
+      [at(["copias", "una"], { tiendas: ["otra"] }), "tiendas"],
+      [at(["una"], { tiendas: ["copias", "otra"] }), "lineas"],
+      [at(["copias", "una"], { tiendas: [] }), "tiendas"],
+    ] as const) {
+      await expect(ask(byRegion, { setup })).rejects.toMatchObject({
+        code: "conflict",
+        details: { reason: "needs_saved_copy", table },
+      });
+      expect(statements).toEqual([]);
+    }
+  });
+
+  it("la política de una tabla que la pregunta no nombra también cuenta", async () => {
+    // El permiso va por tiendas: la sentencia la lee, aunque nadie corte por ella.
+    const setup = at(["copias", "una"], { tiendas: ["una"] });
+    const subject = holding([must(regions()[0])]);
+    await ask({ measures: ["venta"] }, { setup: { ...setup, ...BY_REGION }, subject });
+    expect(locations()).toEqual(["una"]);
+    expect(statements.every((one) => one.governed)).toBe(true);
+  });
+});
+
 describe("fechas", () => {
   it.each([
     ["la primera configuración", A],
@@ -915,11 +783,6 @@ interface Stock {
 }
 
 /** Lo que la prueba da por hecho que existe: si falta, falla con un mensaje claro. */
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("falta un valor en la prueba");
-  return value;
-}
-
 function stock(): Stock[] {
   const stores = new Map(data.records("tiendas").map((row) => [row.tienda_id, row]));
   return data.records("inventario").map((row) => ({

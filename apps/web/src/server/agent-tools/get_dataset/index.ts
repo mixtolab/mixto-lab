@@ -1,6 +1,12 @@
-import { DATASET_COLUMN_FORMATS, DATASET_COLUMN_ROLES, DATASET_COLUMN_TYPES } from "@mixto/core";
+import {
+  AGENT_OUTPUT_LEVELS,
+  DATASET_COLUMN_FORMATS,
+  DATASET_COLUMN_ROLES,
+  DATASET_COLUMN_TYPES,
+} from "@mixto/core";
 import { defineTool } from "@mixto/tools";
 import { z } from "zod";
+import { agentOutputOf } from "../../agent-data";
 import { found, idInput, READ_LIMITS } from "../../agent-door/reading";
 import type { AgentToolServices } from "../../agent-door/services";
 import { getDataset, getVersion } from "../../datasets";
@@ -44,6 +50,12 @@ export const tool = defineTool<AgentToolServices>()({
     name: z.string(),
     description: z.string().nullable(),
     published: z.boolean(),
+    /** Lo eligió quien administra la conexión (ADR 0271). */
+    agentsReceive: z
+      .enum(AGENT_OUTPUT_LEVELS)
+      .describe(
+        "What the tools that read data return from this dataset: its rows, only summary figures (aggregates), or no values (structure).",
+      ),
     columns: z.array(column),
     parameters: z.array(parameter),
   }),
@@ -64,6 +76,7 @@ export const tool = defineTool<AgentToolServices>()({
         name: summary.name,
         description: summary.description,
         published: version !== null,
+        agentsReceive: (await agentOutputOf(services.query, target)).level,
         columns: version?.definition.columns ?? [],
         parameters: (version?.definition.parameters ?? []).map((p) => ({
           name: p.name,

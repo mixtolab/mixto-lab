@@ -496,6 +496,41 @@ describe("reglas de cada familia", () => {
       expect(problemsOf(alone)).toEqual([]);
     });
 
+    it("`once` puede escribir de qué tipo es lo que nombra, si el conector dice los tipos (ADR 0270)", () => {
+      const once = "(SELECT {1} FROM F({0}, {3}) AS {2})";
+      const valueTypes = {
+        integer: "bigint",
+        decimal: "decimal(65,38)",
+        float: "double",
+        boolean: "bigint",
+        text: "longtext character set utf8mb4 collate utf8mb4_nopad_bin",
+        date: "date",
+        datetime: "datetime(6)",
+      };
+      expect(problemsOf(withFormulas({ once }, { grouping, valueTypes }))).toEqual([]);
+      expect(pathsOf(withFormulas({ once }))).toEqual(["dialect.valueTypes"]);
+      expect(pathsOf(withFormulas({}, { grouping, valueTypes }))).toEqual(["dialect.valueTypes"]);
+      const { text: _, ...some } = valueTypes;
+      expect(pathsOf(withFormulas({ once }, { grouping, valueTypes: some }))).toEqual([
+        "dialect.valueTypes.text",
+      ]);
+      const open = { ...valueTypes, date: "date) as t; drop table t" };
+      expect(pathsOf(withFormulas({ once }, { grouping, valueTypes: open }))).toEqual([
+        "dialect.valueTypes.date",
+      ]);
+      // Es solo de esa plantilla.
+      expect(pathsOf(withFormulas({ floor: "FLOOR({0}, {3})" }))).toEqual([
+        "dialect.formulas.floor",
+      ]);
+    });
+
+    it("un texto entre comillas puede llevar llaves, pero no un hueco", () => {
+      expect(problemsOf(withFormulas({ floor: "F('{:.14e}', {0})" }))).toEqual([]);
+      expect(pathsOf(withFormulas({ floor: "F('{0}')" }))).toEqual(["dialect.formulas.floor"]);
+      expect(pathsOf(withFormulas({ floor: "F('{0}', {0})" }))).toEqual(["dialect.formulas.floor"]);
+      expect(problemsOf(withFormulas({ floor: "F('a', {0}, 'b')" }))).toEqual([]);
+    });
+
     it("pide saber agrupar: una fórmula compara textos letra por letra", () => {
       expect(pathsOf(withFormulas({}, {}))).toEqual(["dialect.formulas"]);
     });

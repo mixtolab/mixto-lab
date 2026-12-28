@@ -6,22 +6,20 @@
  */
 
 import { createLogger, validatePage } from "@mixto/core";
-import { type Database, dataset, page, session } from "@mixto/db";
+import { type Database, dataset, page } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { validatePageWidgets, type WidgetRegistry } from "@mixto/widgets";
-import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { INSTALLED_WIDGETS } from "@/widgets-generated/server";
-import { createAgentKey } from "../auth/agent-grants";
 import { createSecurityLog } from "../auth/security-log";
 import { getDataset, getVersion, listDatasets, MAX_LIST_LIMIT } from "../datasets";
 import { getPage, listPages, PAGE_LIST_LIMIT } from "../pages";
-import { openSession } from "../test-helpers";
 import { workspaceTheme } from "../theme";
 import { buildWidgetRegistry } from "../widgets";
-import { type AgentDoorDeps, handleAgentDoor } from "./door";
+import type { AgentDoorDeps } from "./door";
 import { LIST_ITEMS } from "./reading";
 import { buildToolRegistry } from "./registry";
+import { connectAgent, ORIGIN } from "./testing/client";
 import { agentServices, FAR_NAMES, MARKS, OWN_NAMES, type Space, seedSpace } from "./testing/world";
 
 /** Lo que las pruebas leen de una respuesta; cada herramienta trae su parte. */
@@ -37,7 +35,6 @@ type ReplyData = {
   example: unknown;
 };
 
-const ORIGIN = "http://mixto.test";
 const ROLES = ["owner", "admin", "editor", "viewer"] as const;
 
 /** Lo que puede cada quien. Quien solo mira no edita consultas ni páginas. */
@@ -51,6 +48,8 @@ const EDITORS = [
   "list_widget_types",
 ];
 const ALL = [...EVERYONE, ...EDITORS].sort();
+/** Las que leen datos: con el ámbito de aquí no se ofrecen. Las prueba `leaks.test.ts`. */
+const READERS = ["preview_widget_data", "profile_dataset", "query_dataset"];
 
 let t: TestDatabase;
 let db: Database;
@@ -66,12 +65,14 @@ beforeAll(async () => {
   far = await seedSpace(db, FAR_NAMES, "XXX");
   widgets = buildWidgetRegistry(INSTALLED_WIDGETS, { testWidgets: false });
   const logger = createLogger({ level: "error", sink: () => {} });
+  const services = agentServices(db);
   deps = {
     db,
     logger,
     registry: buildToolRegistry(),
     widgets,
-    connectors: agentServices(db).connectors,
+    connectors: services.connectors,
+    query: services.query,
     securityLog: createSecurityLog({ logger, timers: false }),
     appOrigin: ORIGIN,
     addressOf: () => null,
@@ -85,58 +86,8 @@ afterAll(async () => {
 });
 
 async function agentOf(space: Space, role: string) {
-  const actor = await space.person(role);
-  const sessionToken = await openSession(db, actor.userId);
-  const [row] = await db
-    .update(session)
-    .set({ identifiedAt: sql`now()` })
-    .where(eq(session.token, sessionToken))
-    .returning({ id: session.id });
-  if (!row) throw new Error("the session was not opened");
-  const { key } = await createAgentKey(db, actor, {
-    workspaceId: space.ids.workspaceId,
-    session: { sessionId: row.id, sessionToken },
-    name: "Asistente del huerto",
-    // El ámbito más chico: descubrir no lee datos ni escribe.
-    scope: "structure",
-  });
-  const send = async (method: string, params: object = {}) => {
-    const response = await handleAgentDoor(
-      new Request(`${ORIGIN}/api/mcp`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${key}`,
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-        },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      }),
-      deps,
-    );
-    const text = await response.text();
-    // La respuesta puede venir como JSON o como un evento con el JSON adentro.
-    const json = text.startsWith("{") ? text : (text.match(/^data: (.*)$/m)?.[1] ?? text);
-    return JSON.parse(json).result;
-  };
-  return {
-    actor,
-    async offered(): Promise<string[]> {
-      const { tools } = await send("tools/list");
-      return (tools as { name: string }[]).map((tool) => tool.name).sort();
-    },
-    /** La respuesta de la herramienta y su texto tal como sale. */
-    async call(name: string, args: object = {}) {
-      const result = await send("tools/call", { name, arguments: args });
-      const text = (result.content as { text: string }[])[0]?.text ?? "";
-      const reply = JSON.parse(text) as {
-        ok: boolean;
-        data: ReplyData;
-        cut: { shown: number; total: number | null } | null;
-        error?: { code: string; reason: string };
-      };
-      return { ...reply, text };
-    },
-  };
+  // El ámbito más chico: descubrir no lee datos ni escribe.
+  return connectAgent<ReplyData>(deps, db, await space.person(role), "structure");
 }
 
 /** Una entrada buena de cada herramienta sobre lo del espacio propio. */
@@ -159,7 +110,7 @@ describe("la matriz de permisos", () => {
       buildToolRegistry()
         .list()
         .map((tool) => tool.name),
-    ).toEqual(ALL);
+    ).toEqual([...ALL, ...READERS].sort());
     expect(Object.keys(inputs(own)).sort()).toEqual(ALL);
   });
 

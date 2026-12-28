@@ -51,6 +51,7 @@ import {
   rowsHeldBack,
   type ShapeContext,
   type ShapedResult,
+  type ShapeFormulaContext,
   type ShapeRequest,
 } from "@mixto/query";
 import { and, eq, inArray } from "drizzle-orm";
@@ -58,7 +59,9 @@ import type { RequestInfo, SecurityLog } from "./auth/security-log";
 import { loadComparisonRules } from "./comparison-rules";
 import { datasetAccessDecision } from "./data-access";
 import { resolveDataset } from "./datasets";
+import { formulaColumns } from "./formula-context";
 import {
+  type ColumnSettings,
   type QueryRunDeps,
   type QueryRunRequest,
   type QueryRunResponse,
@@ -82,6 +85,8 @@ export interface ComparedQueryRequest {
   results: ReadonlyMap<string, ComparedShapeRequest>;
   variables: ShapeContext["variables"];
   fields?: ShapeContext["fields"];
+  /** De qué tipo es cada variable, si alguna fórmula nombra una (`variableTypesOf`, ADR 0274). */
+  variableTypes?: ShapeFormulaContext["variables"] | undefined;
   /** Las reglas con nombre que la página nombra (`pageComparisonRuleNames`). */
   pageRules: ReadonlySet<string>;
   signal?: AbortSignal | undefined;
@@ -223,6 +228,7 @@ export async function runComparedQuery(
   const now = deps.now?.() ?? new Date();
   const at: QueryRunDeps = { ...deps, now: () => now };
   let late = false;
+  let columnSettings: readonly ColumnSettings[] = [];
   const run = async (
     datasetId: string,
     params: unknown,
@@ -236,9 +242,14 @@ export async function runComparedQuery(
       ...(request.signal === undefined ? {} : { signal: request.signal }),
       ...(request.limits === undefined ? {} : { limits: request.limits }),
       ...(request.page === undefined ? {} : { page: request.page }),
-      ...(datasetId !== request.datasetId || request.onColumnSettings === undefined
+      ...(datasetId !== request.datasetId
         ? {}
-        : { onColumnSettings: request.onColumnSettings }),
+        : {
+            onColumnSettings: (found) => {
+              columnSettings = found;
+              request.onColumnSettings?.(found);
+            },
+          }),
     });
     if (info.saved?.late === true) late = true;
     return { run: info, data: { columns, rows, truncated: info.truncated } };
@@ -270,6 +281,7 @@ export async function runComparedQuery(
       timezone: workspace.timezone,
       locale: workspace.locale,
       weekStart: workspace.weekStart,
+      currency: workspace.currency,
     })
     .from(workspace)
     .where(eq(workspace.id, workspaceId));
@@ -337,12 +349,19 @@ export async function runComparedQuery(
     }
   }
 
-  const context: ShapeContext = {
+  /** Con las columnas que llegaron: de ellas salen la moneda y la unidad de cada fórmula. */
+  const contextFor = (columns: QueryRunResponse["columns"]): ShapeContext => ({
     timezone: settings.timezone,
     locale: settings.locale,
     variables: request.variables,
     ...(request.fields === undefined ? {} : { fields: request.fields }),
-  };
+    formulas: {
+      today,
+      weekStart: settings.weekStart,
+      columns: formulaColumns(columns, columnSettings, settings.currency),
+      variables: request.variableTypes ?? {},
+    },
+  });
   const datasetMeasures = new Set(
     definition?.columns.filter((c) => c.role === "measure").map((c) => c.name),
   );
@@ -487,7 +506,7 @@ export async function runComparedQuery(
             {
               input: current.data,
               shapes,
-              context,
+              context: contextFor(current.data.columns),
               ...(tasks.size === 0 ? {} : { compare: { datasetMeasures, tasks, others } }),
             },
             actor.userId,

@@ -46,7 +46,7 @@ import { checkPageReferences, type PageFacts } from "./page-references";
 import { checkShape } from "./page-shape-check";
 
 const DATASET = uuidv7();
-const SETTINGS = { locale: "es", timezone: "UTC" };
+const SETTINGS = { locale: "es", timezone: "UTC", currency: "XTS" };
 const registry = mockRegistry();
 
 const factsOf = (definition: DatasetDefinition): PageFacts => ({
@@ -72,9 +72,10 @@ interface Case {
 function pageOf(one: Case, type: string): Page | null {
   const { shape, slots = {}, variables = {}, compare, interactions } = one;
   const result = validatePage({
-    schemaVersion: 1,
+    schemaVersion: 3,
     title: "Ventas",
     datasets: { ventas: { id: DATASET } },
+    models: {},
     variables,
     widgets: [
       {
@@ -697,8 +698,25 @@ const LIMITS = [
   { count: 1, rest: true },
 ] as const;
 
-const calculatedOn = (name: string, op: (typeof CALCULATED_OPS)[number], field: string) =>
-  op === "ratio" ? { name, op, numerator: field, denominator: field } : { name, op, field };
+/** Una fórmula nombra distinto una columna del dataset y un campo de la forma. */
+const twice = (field: string) => ({
+  kind: "call",
+  fn: "add",
+  args: [field, field].map((name) => ({
+    kind: field.startsWith("c_") ? "column" : "measure",
+    name,
+  })),
+});
+const calculatedOn = (name: string, op: (typeof CALCULATED_OPS)[number], field: string) => {
+  switch (op) {
+    case "ratio":
+      return { name, op, numerator: field, denominator: field };
+    case "formula":
+      return { name, op, formula: twice(field) };
+    default:
+      return { name, op, field };
+  }
+};
 
 function* corpus(): Generator<Case> {
   const fixed = (value: unknown) => ({ kind: "value", value });
@@ -851,6 +869,13 @@ function* corpus(): Generator<Case> {
   }
 }
 
+const FORMULAS: ShapeContext["formulas"] = {
+  today: "2026-01-02",
+  weekStart: 1,
+  columns: Object.fromEntries(COLUMNS.map(({ name }) => [name, { magnitude: null }])),
+  variables: {},
+};
+
 const DATASET_MEASURES = new Set(
   DEFINITION.columns.filter((c) => c.role === "measure").map((c) => c.name),
 );
@@ -866,13 +891,14 @@ function applies(
 ): boolean {
   const result = { columns: COLUMNS, rows, truncated: false };
   const against = request.compare?.against;
+  const settings = { ...SETTINGS, formulas: FORMULAS };
   try {
-    shapeResult(result, request, { ...SETTINGS, ...context });
+    shapeResult(result, request, { ...settings, ...context });
     if (against?.kind === "measure" && against.field !== undefined) {
       compareMeasure(
         {
           request,
-          context: { ...SETTINGS, ...context },
+          context: { ...settings, ...context },
           datasetMeasures: DATASET_MEASURES,
           rangeColumn: null,
           path: "",
@@ -955,7 +981,7 @@ describe("la revisión al publicar y el motor de forma dicen lo mismo", () => {
     expect(
       paths.filter(
         (p) =>
-          !/^\/widgets\/0\/data\/(compare(\/against\/field)?|shape\/(filters\/\d+\/value|measures\/\d+\/field|calculated\/\d+\/(name|field|numerator|denominator)|sort\/\d+\/field))$/.test(
+          !/^\/widgets\/0\/data\/(compare(\/against\/field)?|shape\/(filters\/\d+\/value|measures\/\d+\/field|calculated\/\d+\/(name|field|numerator|denominator|formula)|sort\/\d+\/field))$/.test(
             p,
           ),
       ),
@@ -970,6 +996,7 @@ describe("la revisión al publicar y el motor de forma dicen lo mismo", () => {
     expect([...new Set(verdicts.flatMap((v) => v.problems.map((p) => p.reason)))].sort()).toEqual([
       "against_not_numeric",
       "duplicate_field",
+      "formula_wrong_type",
       "invalid_value",
       "no_common_value",
       "nothing_to_compare",

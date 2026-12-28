@@ -46,8 +46,8 @@ import {
   type StructureProblemReason,
 } from "./documents-problems";
 import { DATASET_COLUMN_MAX_DECIMALS } from "./format";
+import { formulaNodeSchema } from "./formula/node-schema";
 import { FORMULA_MAX_NODES, type FormulaProblemReason, fitsFormulaLimits } from "./formula/nodes";
-import { formulaNodeSchema } from "./formula/schema";
 import {
   type FIELD_AGGREGATIONS,
   GRANULARITIES,

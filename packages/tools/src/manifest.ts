@@ -93,6 +93,8 @@ export const TOOL_MAX_ITEMS = 1_000;
 
 /** La marca de un valor que el esquema no describe (`openValue`). */
 const OPEN_VALUE_KEY = "x-open-value";
+/** La marca de un valor que pone el esquema (`FILLING_TYPES`). Solo vive durante la revisión. */
+const FILLED_VALUE_KEY = "x-filled-value";
 
 /**
  * Un valor JSON que el esquema no describe, a propósito: por ejemplo un documento de página, que
@@ -279,6 +281,8 @@ export const TOOL_DEFINITION_REASONS = [
   "open_object",
   /** Un valor que acepta cualquier cosa sin estar marcado con `openValue`. */
   "open_value",
+  /** En lo que se entrega, un valor que puso el esquema porque `run` no lo devolvió bien. */
+  "filled_value",
   /** Un campo de la entrada sin descripción: el agente tendría que adivinar qué poner. */
   "missing_description",
   /** Un permiso repetido. */
@@ -416,6 +420,17 @@ function openPlaces(
   }
 }
 
+/** Los lugares de lo que se entrega donde el esquema pone un valor suyo. */
+function filledPlaces(
+  node: unknown,
+  at: readonly PropertyKey[],
+  out: ToolDefinitionProblem[],
+): void {
+  if (!isRecord(node)) return;
+  if (node[FILLED_VALUE_KEY] === true) out.push(problem(at, "filled_value"));
+  for (const [step, child] of innerSchemas(node)) filledPlaces(child, [...at, ...step], out);
+}
+
 /** La descripción puede estar en el nodo o, si admite nulo, en una de sus alternativas. */
 function isDescribed(node: unknown): boolean {
   if (!isRecord(node)) return false;
@@ -447,6 +462,13 @@ function undescribedFields(
 type SchemaSide = "input" | "output";
 
 /**
+ * Los que ponen un valor propio si falta el de `run`, o si el suyo no sirve. En lo que se entrega no
+ * caben: una herramienta que olvida un campo respondería como si lo hubiera leído, y Zod no
+ * comprueba lo que ponen `.default` y `.catch`, así que saldría algo que el esquema no describe.
+ */
+const FILLING_TYPES: ReadonlySet<string> = new Set(["default", "prefault", "catch"]);
+
+/**
  * El esquema sin ninguna anotación de quien lo escribió, salvo la marca de `openValue`. Lo que se
  * revisa es lo que Zod acepta: `.meta()` puede poner en el JSON Schema cualquier clave, también un
  * `type` que Zod no comprueba. La marca se lee del registro de Zod, que es uno por proceso.
@@ -456,6 +478,10 @@ const bareJsonSchema = (value: z.ZodType, io: SchemaSide): JsonSchema =>
     io,
     metadata: z.registry<Record<string, unknown>>(),
     override: ({ zodSchema, jsonSchema }) => {
+      const { type } = zodSchema._zod.def;
+      if (FILLING_TYPES.has(type)) jsonSchema[FILLED_VALUE_KEY] = true;
+      // Se publicaría como lo que promete, y una respuesta no lleva promesas.
+      if (type === "promise") throw new Error("A promise has no JSON Schema");
       if (z.globalRegistry.get(zodSchema)?.[OPEN_VALUE_KEY] === true) {
         jsonSchema[OPEN_VALUE_KEY] = true;
       }
@@ -511,7 +537,8 @@ function readSchema(
   for (const side of sides) {
     const found: ToolDefinitionProblem[] = [];
     openPlaces(side, side, at, found);
-    // Lo que está abierto por los dos lados se dice una vez.
+    if (options.travels === "output") filledPlaces(side, at, found);
+    // Lo que está mal por los dos lados se dice una vez.
     const known = new Set(problems.map((p) => `${p.reason} ${p.path}`));
     problems.push(...found.filter((p) => !known.has(`${p.reason} ${p.path}`)));
   }

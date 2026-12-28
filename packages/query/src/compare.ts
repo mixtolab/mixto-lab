@@ -8,7 +8,8 @@
  * No lee nada: los dos resultados llegan de quien llama, que los pidió con el acceso de la persona.
  */
 import type { CommonValue, Row } from "@mixto/connectors";
-import type { PageShape } from "@mixto/core";
+import { calculatedInputs, type PageShape } from "@mixto/core";
+import { FORMULA_FUNCTIONS, type FormulaNode } from "@mixto/core/formula";
 import { CALENDAR_MAX_DAYS, type CalendarAlignment, shiftDate, shiftRange } from "./compare-dates";
 import { comparisonProblem, type PeriodAlignment, shiftOf } from "./compare-rules";
 import { type TimePoint, timeKey, timeReader } from "./compare-times";
@@ -281,14 +282,17 @@ function assertRangeColumn(input: CompareInput, dateDimension: string | undefine
   }
 }
 
+/** Si una fórmula mira otras filas de la respuesta: un `TOTAL` o un acumulado. */
+const looksOutside = (node: FormulaNode): boolean =>
+  node.kind === "call" &&
+  (FORMULA_FUNCTIONS.get(node.fn)?.use === "context" || node.args.some(looksOutside));
+
 /** Los calculados cuyo valor en la fila del resto no se puede sacar de las filas que quedaron fuera. */
 function wholeResultCalculations(calculated: readonly PageCalculated[]): ReadonlySet<string> {
   const names = new Set<string>();
   for (const c of calculated) {
-    const refs = c.op === "ratio" ? [c.numerator, c.denominator] : [c.field];
-    if (c.op === "share" || c.op === "cumulative" || refs.some((ref) => names.has(ref))) {
-      names.add(c.name);
-    }
+    const whole = c.op === "formula" ? looksOutside(c.formula) : c.op !== "ratio";
+    if (whole || calculatedInputs(c).some((ref) => names.has(ref))) names.add(c.name);
   }
   return names;
 }
@@ -512,6 +516,9 @@ export function comparePeriod(
       {
         shape: {
           ...(shape.filters === undefined ? {} : { filters: shape.filters }),
+          // Un solo grupo con todas. Hay que decirlo: solo con fórmulas, sin medidas, una forma sin
+          // agrupar va fila por fila, y ahí un resumen no vale.
+          groupBy: [],
           ...(shape.measures === undefined ? {} : { measures: shape.measures }),
           ...(calculated.length === 0 ? {} : { calculated }),
         },

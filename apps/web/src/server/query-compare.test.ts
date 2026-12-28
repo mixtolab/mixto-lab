@@ -38,6 +38,7 @@ import {
   secretKeyringFrom,
   uuidv7,
 } from "@mixto/core";
+import { parseFormula } from "@mixto/core/formula";
 import { comparisonRule, type Database, datasetVersion, queryRun, workspace } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
@@ -448,6 +449,30 @@ describe("contra otro período", () => {
     });
     // Dos formas con la misma comparación: una consulta por período.
     expect(await runs()).toBe(2);
+  });
+
+  it("una fórmula se compara con la misma cuenta del otro período (ADR 0274)", async () => {
+    const parsed = parseFormula("[total] / COUNTROWS() * @factor", {
+      kind: "dataset",
+      isMeasure: (name) => name === SUM.name,
+    });
+    if (!parsed.ok) throw new Error(parsed.problem.reason);
+    const shape = {
+      shape: {
+        measures: [SUM],
+        calculated: [{ name: "por_fila", op: "formula" as const, formula: parsed.formula }],
+      },
+      slots: { value: ["por_fila"] },
+    };
+    const response = await ask(
+      { cifra: { shape, compare: { spec: { against: monthBefore }, path: PATH } } },
+      { variables: { factor: 10 }, variableTypes: { factor: "number" } },
+    );
+    const outcome = response.results.get("cifra");
+    if (!outcome?.ok || !outcome.comparison?.ok) throw new Error("La fórmula no se comparó");
+    // Marzo: 157 en tres ventas. Febrero: 100 en dos.
+    expect(Number(outcome.result.rows[0]?.[0])).toBeCloseTo(1570 / 3, 6);
+    expect(outcome.comparison.comparison.values.map((row) => Number(row[0]))).toEqual([500]);
   });
 
   it("un dataset guardado en la versión 2 sigue abriendo: compara el total y niega la serie", async () => {

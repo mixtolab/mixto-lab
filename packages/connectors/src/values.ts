@@ -584,6 +584,20 @@ export function createRowEncoder(columns: readonly ColumnInfo[]): (raw: readonly
   };
 }
 
+// ── Para los conectores ────────────────────────────────────────────────────────────────
+
+/**
+ * Un número de 4 bytes (`FLOAT` en MySQL, `real` en SQL Server) llega ensanchado a 8: 1.1 sería
+ * 1.100000023841858. Se entrega el número de menos cifras que vuelve a ser el mismo de 4 bytes.
+ */
+export function shortestFloat32(value: number): number {
+  for (let digits = 1; digits <= 9; digits += 1) {
+    const candidate = Number(value.toPrecision(digits));
+    if (Math.fround(candidate) === value) return candidate;
+  }
+  return value;
+}
+
 // ── Para quien lee los valores ─────────────────────────────────────────────────────────
 
 /** Un `integer` exacto, venga como número o como texto. */

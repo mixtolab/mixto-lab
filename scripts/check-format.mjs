@@ -62,9 +62,9 @@ export const EXCEPTIONS = {
     uses: ["toFixed"],
     why: "escribe una medida de CSS, que la lee el navegador",
   },
-  "packages/connector-mysql/src/values.ts": {
+  "packages/connectors/src/values.ts": {
     uses: ["toPrecision"],
-    why: "busca el número de menos cifras que es el mismo FLOAT que mandó la fuente; devuelve un número, no escribe texto",
+    why: "busca el número de menos cifras que es el mismo número de 4 bytes que mandó la fuente; devuelve un número, no escribe texto",
   },
   "apps/web/src/lib/engine-locale.ts": {
     uses: ["Intl.NumberFormat"],

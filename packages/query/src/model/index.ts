@@ -4,6 +4,7 @@ export { answerModelQuestion } from "./engine";
 export type {
   ModelDataset,
   ModelEngineInput,
+  ModelPlace,
   ModelStatement,
   ModelStatementResult,
 } from "./types";

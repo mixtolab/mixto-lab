@@ -227,6 +227,42 @@ describe("una fuente con tope de cifras (ADR 0266)", () => {
   });
 });
 
+describe("una fuente que nombra un valor diciendo su tipo (ADR 0270)", () => {
+  const typed: SqlDialect = {
+    ...dialect,
+    formulas: { ...POSTGRES_FORMULAS, once: "(SELECT {1} FROM T({0}, {3}) AS {2})" },
+    valueTypes: {
+      integer: "ENTERO",
+      decimal: "EXACTO",
+      float: "APROX",
+      boolean: "LOGICO",
+      text: "TEXTO",
+      date: "FECHA",
+      datetime: "MOMENTO",
+    },
+  };
+  const typesIn = (text: string) =>
+    [...written(fragmentOf(text, { dialect: typed })).text.matchAll(/, ([A-Z]+)\) AS (q\d+)/g)]
+      .sort(([, , a = ""], [, , b = ""]) => a.localeCompare(b))
+      .map(([, type]) => type);
+
+  it("cada valor va con el suyo", () => {
+    expect(typesIn('TRIM([nombre]) & "-"')).toEqual(["TEXTO"]);
+    expect(typesIn("LEFT([nombre], [precio] * 2)")).toEqual(["EXACTO"]);
+    expect(typesIn('PERIODSTART(DATEADD([alta], 1, "day"), "week")')).toContain("FECHA");
+    expect(typesIn("[peso] / 2 / ([peso] + 1)")).not.toContain("TEXTO");
+  });
+
+  it("un aproximado se nombra ya en precisión doble", () => {
+    const twice = {
+      ...typed,
+      formulas: { ...typed.formulas, fifteen: "F({0}, {0})" },
+    } as SqlDialect;
+    const { text } = written(fragmentOf("ROUND(IFEMPTY([peso], 1), 2)", { dialect: twice }));
+    expect(text).toMatch(/FROM T\(CAST\(COALESCE\(.*\) AS double precision\), APROX\) AS q1/);
+  });
+});
+
 describe("los resúmenes", () => {
   const summary = (text: string) => {
     const { formula, options } = prepare(text);

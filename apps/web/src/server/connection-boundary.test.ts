@@ -98,6 +98,9 @@ describe("los secretos de una conexión no llegan a una ruta", () => {
  */
 const ENGINE_CALLERS = [
   "app/api/w/[slug]/queries/run/route.ts",
+  // Las filas de un dataset para un agente (ADR 0271), con el actor de quien lo autorizó. Su prueba de
+  // filas y columnas es `agent-door/leaks.test.ts`.
+  "server/agent-tools/query_dataset/index.ts",
   // La pregunta a un modelo de datos (ADR 0246): corre cada sentencia del motor del modelo con el
   // actor de quien pregunta, con la política de cada dataset escrita dentro. Su prueba de filas y
   // columnas es `model-query.test.ts`.
@@ -126,6 +129,9 @@ const ENGINE_CALLERS = [
  * recibe la fila ni la columna (revisión de la tarea 6).
  */
 const SHAPED_CALLERS: string[] = [
+  // Lo que un agente recibe de un dataset (ADR 0271): las herramientas piden aquí. Su prueba de filas
+  // y columnas es `agent-door/leaks.test.ts`.
+  "server/agent-data.ts",
   // La ruta de datos en lote (tarea 8 de F2, ADR 0183): junta los widgets por dataset y pide cada
   // junta con el actor de quien mira. Su prueba de filas y columnas es `page-data.test.ts`.
   "server/page-data.ts",
@@ -282,6 +288,24 @@ describe("el acceso a datos tiene una sola puerta", () => {
     expect(callers).toEqual(ENGINE_CALLERS);
   });
 
+  it("lo que se lee para un agente se pide como agente (ADR 0271)", () => {
+    // Sin decirlo, el motor lo toma por la persona: no mira el nivel de la conexión y le entrega
+    // las columnas sensibles que ella ve.
+    const forAgents = files.filter((f) => /^server\/agent-(tools|door|data)\b/.test(f.file));
+    const asked = forAgents.flatMap(({ file, text }) =>
+      [...text.matchAll(/\brun(?:Query|ShapedQuery)\s*\(/g)].map((match) => ({
+        file,
+        asAgent: /\borigin:\s*"agent"|\bagent:\s*\{/.test(
+          text.slice(match.index).split(");")[0] ?? "",
+        ),
+      })),
+    );
+    expect(asked).toEqual([
+      { file: "server/agent-data.ts", asAgent: true },
+      { file: "server/agent-tools/query_dataset/index.ts", asAgent: true },
+    ]);
+  });
+
   it("a la pregunta de un modelo la llaman solo las superficies de su lista", () => {
     const callers = using(/\baskDataModel\s*\(/).filter((file) => file !== "server/model-query.ts");
     expect(callers).toEqual(MODEL_CALLERS);
@@ -301,9 +325,21 @@ describe("el acceso a datos tiene una sola puerta", () => {
       "server/page-shape-check.ts",
       "server/shape-worker.ts",
     ]);
-    const review = files.find((f) => f.file === "server/page-shape-check.ts")?.text ?? "";
-    expect(imports(review).sort()).toEqual(["@mixto/core", "@mixto/query"]);
-    expect(review).not.toMatch(/\b(runQuery|runShapedQuery|runComparedQuery|executeQuery)\b/);
+    // Lo de `formula-context.ts` dice de qué tipo es cada columna (ADR 0274): se revisa igual.
+    const allowed = {
+      "server/page-shape-check.ts": [
+        "./formula-context",
+        "@mixto/core",
+        "@mixto/core/formula",
+        "@mixto/query",
+      ],
+      "server/formula-context.ts": ["@mixto/core", "@mixto/query"],
+    };
+    for (const [file, modules] of Object.entries(allowed)) {
+      const review = files.find((f) => f.file === file)?.text ?? "";
+      expect(imports(review).sort(), file).toEqual(modules);
+      expect(review).not.toMatch(/\b(runQuery|runShapedQuery|runComparedQuery|executeQuery)\b/);
+    }
   });
 
   it("al grupo de hilos de las formas lo usa solo la entrada de formas", () => {
@@ -313,6 +349,8 @@ describe("el acceso a datos tiene una sola puerta", () => {
     // (ADR 0177): en `PageDeps` el tipo les deja ver `review` y nada más.
     // La entrada de la comparación le entrega lo que ella le pidió a `runQuery` (ADR 0264).
     expect(using(/\bshapeRunner\s*\(|\bnew ShapeRunner\s*\(/)).toEqual([
+      // Solo pruebas: arranca el grupo ya compilado (ADR 0263) y se lo pasa a `runShapedQuery`.
+      "server/agent-door/testing/data-world.ts",
       "server/page-api.ts",
       "server/query-compare.ts",
       "server/query-shape.ts",

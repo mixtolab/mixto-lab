@@ -1,0 +1,644 @@
+/**
+ * La ruta de las clases de columna (ADR 0273), con la base de verdad: quien administra el acceso
+ * marca una columna como sensible u oculta y la desmarca, y lo que cambia es lo que recibe quien
+ * lee la versión publicada. Alrededor: lo que la ficha dice antes de guardar, que dos cambios a
+ * la vez no se pisan, que las políticas de fila no se tocan, y quién puede entrar.
+ *
+ * Las ventas, las personas y los documentos son inventados.
+ */
+import { randomBytes } from "node:crypto";
+import { createConnectorRegistry } from "@mixto/connectors";
+import {
+  createMemorySqlConnector,
+  createSampleSource,
+  createTestContext,
+  SAMPLE_ADDRESS,
+  SAMPLE_HOST,
+  SAMPLE_PASSWORD,
+  SAMPLE_PORT,
+} from "@mixto/connectors/testing";
+import {
+  type Actor,
+  createLogger,
+  createSecretBox,
+  isAppError,
+  normalizeResultColumns,
+  OWNER_ROLE,
+  plainColumn,
+  secretKeyringFrom,
+  toPublicError,
+  UNNAMED_COLUMN_PREFIX,
+  uuidv7,
+} from "@mixto/core";
+import { type Database, listAudit } from "@mixto/db";
+import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { columnClassesInput, datasetAccessDto } from "@/lib/data-access-api";
+import type { ApiContext } from "./api";
+import { createConnection } from "./connections";
+import {
+  createUserAttribute,
+  datasetAccessRevision,
+  getDatasetAccess,
+  hasFullConnectionAccess,
+  listOpenDatasets,
+  setAttributeGrant,
+  setDatasetAccess,
+} from "./data-access";
+import {
+  changeDatasetColumnClasses,
+  datasetAccessSheet,
+  OPEN_DATASETS_PAGE,
+  openDatasetsPage,
+} from "./data-access-api";
+import { createDataset, saveVersion } from "./datasets";
+import { fingerprintKey, type QueryRunDeps, type QueryRunRequest, runQuery } from "./query-run";
+import { STORED_SECRETS_PURPOSE } from "./secrets";
+import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
+
+const box = createSecretBox({
+  keyring: secretKeyringFrom(`k1:${randomBytes(32).toString("base64")}`),
+  purpose: STORED_SECRETS_PURPOSE,
+});
+
+/** Ventas de una tienda inventada. */
+const COLUMNS = [
+  { name: "id", type: "integer" as const },
+  { name: "region", type: "text" as const },
+  { name: "vendedora", type: "text" as const },
+  { name: "monto", type: "decimal" as const },
+  { name: "documento", type: "text" as const },
+];
+const SALES = {
+  path: ["tienda", "ventas"],
+  kind: "table" as const,
+  columns: COLUMNS,
+  rows: [
+    [1, "norte", "Rosa Paz", "100.00", "DOC-1001"],
+    [2, "sur", "Lola Mar", "200.50", "DOC-1002"],
+    [3, "centro", "Inés Sol", "300.00", "DOC-1003"],
+  ],
+};
+const SALES_SQL = 'select * from "tienda"."ventas"';
+/** Un resumen cuya primera columna la fuente entrega sin nombre, como una cuenta sin alias. */
+const UNNAMED = {
+  path: ["tienda", "resumen"],
+  kind: "table" as const,
+  columns: [
+    { name: "", type: "integer" as const },
+    { name: "region", type: "text" as const },
+  ],
+  rows: [
+    [2, "norte"],
+    [1, "sur"],
+  ],
+};
+const NO_POLICY = datasetAccessRevision({ rows: [], columns: [] });
+
+let t: TestDatabase;
+let db: Database;
+let deps: QueryRunDeps;
+let workspaceId: string;
+/** Propietaria: administra el acceso y ve los datos sensibles. */
+let ana: Actor;
+/** Editor: ni administra el acceso ni ve los datos sensibles. */
+let beto: Actor;
+/** Administradora: administra el acceso igual que Ana. */
+let eva: Actor;
+let shop: string;
+let otherShop: string;
+/** El dataset que se marca: publicado, con sus columnas guardadas. */
+let sales: string;
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  db = t.db;
+});
+afterAll(async () => {
+  await t?.drop();
+});
+
+async function newDataset(
+  name: string,
+  connectionId: string,
+  options: { publish?: boolean; columns?: typeof COLUMNS; folder?: string } = {},
+): Promise<string> {
+  const created = await createDataset({ db }, ana, {
+    workspaceId,
+    connectionId,
+    name,
+    ...(options.folder === undefined ? {} : { folder: options.folder }),
+    query: SALES_SQL,
+    definition: {
+      parameters: [],
+      columns: (options.columns ?? []).map(({ name, type }) =>
+        // La columna del monto lleva etiqueta, como si alguien la hubiera puesto en el editor.
+        name === "monto"
+          ? { ...plainColumn(name, type), label: "Monto vendido" }
+          : plainColumn(name, type),
+      ),
+    },
+  });
+  if (options.publish !== false) {
+    await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
+  }
+  return created.id;
+}
+
+beforeEach(async () => {
+  const registry = createConnectorRegistry();
+  registry.register(createMemorySqlConnector([createSampleSource({ tables: [SALES, UNNAMED] })]));
+  deps = {
+    db,
+    box,
+    registry,
+    network: createTestContext({ hosts: { [SAMPLE_HOST]: SAMPLE_ADDRESS } }).network,
+    logger: createLogger({ level: "error", sink: () => {} }),
+    limits: {
+      maxRows: 1000,
+      timeoutMs: 10_000,
+      maxResultBytes: 1024 * 1024,
+      maxBytesRead: 10 ** 9,
+    },
+    fingerprintKey: fingerprintKey("secreto-de-la-instalacion-para-pruebas-123456"),
+    concurrency: { maxConcurrent: 4, maxWaiting: 8, maxWaitMs: 2000 },
+  };
+  workspaceId = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
+  const person = async (name: string, role: string) =>
+    addMember(db, workspaceId, (await insertUser(db, `${name}-${uuidv7()}@ejemplo.test`)).id, role);
+  ana = await person("ana", OWNER_ROLE);
+  beto = await person("beto", "editor");
+  eva = await person("eva", "admin");
+
+  const connect = async (name: string) =>
+    (
+      await createConnection(roomy(deps), ana, {
+        workspaceId,
+        name,
+        connectorId: "memory-sql",
+        config: {
+          host: SAMPLE_HOST,
+          port: SAMPLE_PORT,
+          user: "lectora",
+          password: SAMPLE_PASSWORD,
+        },
+      })
+    ).id;
+  shop = await connect("Tienda");
+  otherShop = await connect("Otra tienda");
+  sales = await newDataset("Ventas", shop, { columns: COLUMNS });
+});
+
+const ctxOf = (actor: Actor): ApiContext => ({ actor, workspaceId });
+const sheet = (actor: Actor, datasetId = sales) =>
+  datasetAccessSheet({ db }, ctxOf(actor), datasetId);
+const change = (
+  actor: Actor,
+  expectedRevision: string,
+  columns: { column: string; class: "normal" | "sensitive" | "hidden" }[],
+  datasetId = sales,
+) => changeDatasetColumnClasses({ db }, ctxOf(actor), datasetId, { expectedRevision, columns });
+
+const published = (datasetId: string): QueryRunRequest => ({
+  target: { kind: "dataset", datasetId, source: "published" },
+  params: {},
+  origin: "editor",
+});
+const run = (actor: Actor, datasetId = sales) =>
+  runQuery(deps, actor, workspaceId, published(datasetId));
+
+async function failure(promise: Promise<unknown>) {
+  try {
+    await promise;
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+    return error;
+  }
+  throw new Error("expected an error");
+}
+
+const policyAudit = async () =>
+  (await listAudit(db, { workspaceId, action: "data_access.policy_set" }, { limit: 200 })).rows;
+
+describe("la ficha del acceso de un dataset", () => {
+  it("sin política: dice las columnas publicadas, que la conexión está abierta y qué más hay abierto", async () => {
+    const summary = await newDataset("Resumen de ventas", shop);
+    await newDataset("Apuntes sin publicar", shop, { publish: false });
+    await newDataset("Ventas de la otra", otherShop);
+
+    const found = await sheet(ana);
+    expect(found).toEqual({
+      revision: NO_POLICY,
+      columns: [],
+      rowPolicies: 0,
+      published: {
+        number: 1,
+        columns: COLUMNS.map((column) => ({
+          ...column,
+          label: column.name === "monto" ? "Monto vendido" : null,
+        })),
+      },
+      connection: {
+        id: shop,
+        name: "Tienda",
+        governed: false,
+        // Ni el mismo dataset, ni el que no está publicado, ni el de otra conexión.
+        open: { total: 1, datasets: [{ id: summary, name: "Resumen de ventas" }], next: null },
+      },
+      viewer: { seesSensitive: true },
+    });
+    // La forma que sale de la ruta la acepta su esquema: nada de más ni de menos.
+    expect(datasetAccessDto.parse(found)).toEqual(found);
+  });
+
+  it("no supone columnas: una versión publicada sin medir, y un dataset sin publicar", async () => {
+    const unmeasured = await newDataset("Resumen de ventas", shop);
+    const unpublished = await newDataset("Apuntes sin publicar", shop, { publish: false });
+    expect((await sheet(ana, unmeasured)).published).toEqual({ number: 1, columns: null });
+    expect((await sheet(ana, unpublished)).published).toBeNull();
+  });
+
+  it("no trae ningún valor de los datos", async () => {
+    const text = JSON.stringify(await sheet(ana));
+    expect(text).not.toMatch(/DOC-100\d|Rosa Paz|Lola Mar|Inés Sol/);
+  });
+
+  it("los datasets abiertos van por páginas, por nombre, y cada página dice el total y cómo seguir", async () => {
+    await newDataset("zeta", shop);
+    await newDataset("Beta", shop);
+    await newDataset("alfa", shop);
+    // Dos con el mismo nombre en carpetas distintas: el orden no puede saltarse ni repetir uno.
+    const twinA = await newDataset("gamma", shop);
+    const twinB = await newDataset("Gamma", shop, { folder: "Archivo" });
+    const target = { workspaceId, datasetId: sales, limit: 2 };
+
+    const first = await listOpenDatasets({ db }, ana, target);
+    expect(first.total).toBe(5);
+    expect(first.datasets.map((d) => d.name)).toEqual(["alfa", "Beta"]);
+    if (first.next === null) throw new Error("expected a second page");
+    const second = await listOpenDatasets({ db }, ana, { ...target, after: first.next });
+    expect(second.total).toBe(5);
+    expect(new Set(second.datasets.map((d) => d.id))).toEqual(new Set([twinA, twinB]));
+    if (second.next === null) throw new Error("expected a third page");
+    const third = await listOpenDatasets({ db }, ana, { ...target, after: second.next });
+    expect(third.datasets.map((d) => d.name)).toEqual(["zeta"]);
+    expect(third.next).toBeNull();
+
+    // Por la ruta: la ficha trae la primera página, y su `next` sirve tal cual para la siguiente.
+    const found = await sheet(ana);
+    expect(found.connection.open).toMatchObject({ total: 5, next: null });
+    expect(found.connection.open.datasets).toHaveLength(5);
+    expect(OPEN_DATASETS_PAGE).toBeGreaterThanOrEqual(5);
+  });
+
+  it("la página que sigue se pide con el cursor que dio la anterior, y uno inventado no vale", async () => {
+    for (let i = 0; i < OPEN_DATASETS_PAGE + 2; i += 1) {
+      await newDataset(`Dataset ${String(i).padStart(3, "0")}`, shop);
+    }
+    const found = await sheet(ana);
+    const open = found.connection.open;
+    expect(open.total).toBe(OPEN_DATASETS_PAGE + 2);
+    expect(open.datasets).toHaveLength(OPEN_DATASETS_PAGE);
+    if (open.next === null) throw new Error("expected a second page");
+    const rest = await openDatasetsPage({ db }, ctxOf(ana), sales, open.next);
+    expect(rest.datasets.map((d) => d.name)).toEqual([
+      `Dataset ${String(OPEN_DATASETS_PAGE).padStart(3, "0")}`,
+      `Dataset ${String(OPEN_DATASETS_PAGE + 1).padStart(3, "0")}`,
+    ]);
+    expect(rest).toMatchObject({ total: OPEN_DATASETS_PAGE + 2, next: null });
+
+    for (const made of ["no-es-un-cursor", Buffer.from('["a"]').toString("base64url"), ""]) {
+      const error = await failure(openDatasetsPage({ db }, ctxOf(ana), sales, made));
+      expect(toPublicError(error)).toMatchObject({
+        code: "validation_failed",
+        details: { reason: "invalid_fields" },
+      });
+    }
+    expect((await failure(openDatasetsPage({ db }, ctxOf(beto), sales, open.next))).code).toBe(
+      "forbidden",
+    );
+  });
+
+  it("un dataset con cualquier política deja de contarse como abierto", async () => {
+    const byClass = await newDataset("Con clase", shop, { columns: COLUMNS });
+    const byRow = await newDataset("Con fila", shop, { columns: COLUMNS });
+    const region = await createUserAttribute({ db }, ana, {
+      workspaceId,
+      key: "region",
+      type: "text",
+    });
+    await change(ana, NO_POLICY, [{ column: "documento", class: "hidden" }], byClass);
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId: byRow,
+      rows: [{ column: "region", attributeId: region.id }],
+      columns: [],
+    });
+    const found = await sheet(ana);
+    expect(found.connection.open).toEqual({ total: 0, datasets: [], next: null });
+    expect(found.connection.governed).toBe(true);
+  });
+});
+
+describe("marcar y desmarcar una columna", () => {
+  it("la sensible llega vacía y marcada a quien no tiene el permiso, y al desmarcarla vuelve", async () => {
+    const before = await run(beto);
+    expect(before.rows[0]).toEqual([1, "norte", "Rosa Paz", "100.00", "DOC-1001"]);
+    expect(before.columns.some((column) => column.masked)).toBe(false);
+
+    const marked = await change(ana, NO_POLICY, [{ column: "documento", class: "sensitive" }]);
+    expect(marked.columns).toEqual([{ column: "documento", class: "sensitive" }]);
+    expect(marked.revision).not.toBe(NO_POLICY);
+    expect(marked.connection.governed).toBe(true);
+
+    const forBeto = await run(beto);
+    expect(forBeto.columns.at(-1)).toEqual({ name: "documento", type: "text", masked: true });
+    expect(forBeto.rows.map((row) => row[4])).toEqual([null, null, null]);
+    expect(forBeto.rows[0]?.slice(0, 4)).toEqual([1, "norte", "Rosa Paz", "100.00"]);
+    expect(JSON.stringify(forBeto)).not.toMatch(/DOC-100\d/);
+    // Quien tiene el permiso de ver datos sensibles la sigue viendo.
+    expect((await run(ana)).rows[0]).toEqual([1, "norte", "Rosa Paz", "100.00", "DOC-1001"]);
+
+    const unmarked = await change(ana, marked.revision, []);
+    expect(unmarked).toMatchObject({ revision: NO_POLICY, columns: [] });
+    expect(unmarked.connection.governed).toBe(false);
+    const after = await run(beto);
+    expect(after.rows[0]).toEqual([1, "norte", "Rosa Paz", "100.00", "DOC-1001"]);
+    expect(after.columns.some((column) => column.masked)).toBe(false);
+  });
+
+  it("la oculta no le llega a nadie, tampoco a quien la marcó", async () => {
+    await change(ana, NO_POLICY, [{ column: "documento", class: "hidden" }]);
+    for (const actor of [ana, beto]) {
+      const result = await run(actor);
+      expect(result.columns.map((column) => column.name)).toEqual([
+        "id",
+        "region",
+        "vendedora",
+        "monto",
+      ]);
+      expect(JSON.stringify(result)).not.toMatch(/DOC-100\d|documento/);
+    }
+  });
+
+  it("una columna que viene como normal queda sin clase, y cambiar de clase reemplaza la anterior", async () => {
+    const first = await change(ana, NO_POLICY, [
+      { column: "documento", class: "sensitive" },
+      { column: "monto", class: "normal" },
+    ]);
+    expect(first.columns).toEqual([{ column: "documento", class: "sensitive" }]);
+    const second = await change(ana, first.revision, [
+      { column: "documento", class: "hidden" },
+      { column: "monto", class: "sensitive" },
+    ]);
+    expect(second.columns).toEqual([
+      { column: "documento", class: "hidden" },
+      { column: "monto", class: "sensitive" },
+    ]);
+  });
+
+  it("la primera clase de una conexión le quita el SQL libre a quien no ve datos sensibles", async () => {
+    const target = { workspaceId, connectionId: shop };
+    expect(await hasFullConnectionAccess(db, beto, target)).toBe(true);
+    const marked = await change(ana, NO_POLICY, [{ column: "documento", class: "sensitive" }]);
+    expect(await hasFullConnectionAccess(db, beto, target)).toBe(false);
+    expect(await hasFullConnectionAccess(db, ana, target)).toBe(true);
+    await change(ana, marked.revision, []);
+    expect(await hasFullConnectionAccess(db, beto, target)).toBe(true);
+  });
+
+  it("marcar por nombre una columna que la versión publicada no trae la deja sin entregar nada", async () => {
+    // Es lo que la pantalla avisa antes de guardar: la ficha la sigue mostrando para poder quitarla.
+    const marked = await change(ana, NO_POLICY, [{ column: "sueldo", class: "sensitive" }]);
+    expect(marked.columns).toEqual([{ column: "sueldo", class: "sensitive" }]);
+    expect(marked.published?.columns?.map((column) => column.name)).not.toContain("sueldo");
+    for (const actor of [ana, beto]) {
+      expect(toPublicError(await failure(run(actor)))).toMatchObject({
+        code: "conflict",
+        details: { reason: "access_policy_not_applicable", problem: "column_missing" },
+      });
+    }
+    await change(ana, marked.revision, []);
+    expect((await run(beto)).rows).toHaveLength(3);
+  });
+
+  it("una columna que la fuente entrega sin nombre no se alcanza con el nombre que le pone el dataset", async () => {
+    // El dataset guarda esa columna con un nombre propio y la política busca el de la fuente
+    // (ADR 0273, "Lo que queda abierto"). Marcarla falla cerrado: nadie recibe nada, y se arregla
+    // desmarcando o dándole un alias en la consulta.
+    const saved = normalizeResultColumns(UNNAMED.columns)?.columns ?? [];
+    expect(saved.map((column) => column.name)).toEqual([`${UNNAMED_COLUMN_PREFIX}1`, "region"]);
+    const created = await createDataset({ db }, ana, {
+      workspaceId,
+      connectionId: shop,
+      name: "Resumen por región",
+      query: 'select * from "tienda"."resumen"',
+      definition: { parameters: [], columns: saved },
+    });
+    await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
+    expect((await run(beto, created.id)).rows).toHaveLength(2);
+
+    const marked = await change(
+      ana,
+      NO_POLICY,
+      [{ column: `${UNNAMED_COLUMN_PREFIX}1`, class: "hidden" }],
+      created.id,
+    );
+    for (const actor of [ana, beto]) {
+      expect(toPublicError(await failure(run(actor, created.id)))).toMatchObject({
+        code: "conflict",
+        details: { reason: "access_policy_not_applicable", problem: "column_missing" },
+      });
+    }
+    await change(ana, marked.revision, [], created.id);
+    expect((await run(beto, created.id)).rows).toHaveLength(2);
+  });
+
+  it("cada cambio deja su fila de auditoría con el antes y el después; uno que no cambia nada, ninguna", async () => {
+    const marked = await change(eva, NO_POLICY, [{ column: "documento", class: "sensitive" }]);
+    const again = await change(eva, marked.revision, [
+      { column: "documento", class: "sensitive" },
+      { column: "monto", class: "normal" },
+    ]);
+    expect(again.revision).toBe(marked.revision);
+    const rows = await policyAudit();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      actorId: eva.userId,
+      entityType: "dataset",
+      entityId: sales,
+      before: { rows: [], columns: [] },
+      after: { rows: [], columns: [{ column: "documento", class: "sensitive" }] },
+    });
+  });
+});
+
+describe("las políticas de fila no se tocan", () => {
+  it("cambiar las clases deja las políticas de fila como estaban, y quitar las clases también", async () => {
+    const region = await createUserAttribute({ db }, ana, {
+      workspaceId,
+      key: "region",
+      type: "text",
+    });
+    await setAttributeGrant({ db }, ana, {
+      workspaceId,
+      attributeId: region.id,
+      subject: { userId: beto.userId },
+      grant: { all: false, values: ["norte"] },
+    });
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId: sales,
+      rows: [{ column: "region", attributeId: region.id }],
+      columns: [],
+    });
+    const start = await sheet(ana);
+    expect(start).toMatchObject({ rowPolicies: 1, columns: [] });
+    expect(start.revision).not.toBe(NO_POLICY);
+
+    const marked = await change(ana, start.revision, [{ column: "documento", class: "sensitive" }]);
+    expect(marked.rowPolicies).toBe(1);
+    const forBeto = await run(beto);
+    expect(forBeto.rows).toEqual([[1, "norte", "Rosa Paz", "100.00", null]]);
+
+    const unmarked = await change(ana, marked.revision, []);
+    expect(unmarked.revision).toBe(start.revision);
+    const stored = await getDatasetAccess({ db }, ana, { workspaceId, datasetId: sales });
+    expect(stored.rows.map((rule) => [rule.column, rule.attribute])).toEqual([
+      ["region", "region"],
+    ]);
+    expect((await run(beto)).rows).toEqual([[1, "norte", "Rosa Paz", "100.00", "DOC-1001"]]);
+  });
+});
+
+describe("dos cambios a la vez no se pisan", () => {
+  it("quien guarda con una ficha vieja no entra y no cambia nada", async () => {
+    const seenByAna = await sheet(ana);
+    // Eva marca una columna mientras Ana sigue con la ficha que leyó antes.
+    const byEva = await change(eva, seenByAna.revision, [{ column: "documento", class: "hidden" }]);
+
+    const error = await failure(
+      change(ana, seenByAna.revision, [{ column: "monto", class: "sensitive" }]),
+    );
+    expect(toPublicError(error)).toMatchObject({
+      code: "conflict",
+      details: { reason: "stale_access" },
+    });
+    const now = await sheet(ana);
+    expect(now.columns).toEqual([{ column: "documento", class: "hidden" }]);
+    expect(now.revision).toBe(byEva.revision);
+    expect(await policyAudit()).toHaveLength(1);
+
+    // Con la ficha al día, el cambio de Ana entra y conserva el de Eva si ella lo manda.
+    const merged = await change(ana, now.revision, [
+      { column: "documento", class: "hidden" },
+      { column: "monto", class: "sensitive" },
+    ]);
+    expect(merged.columns).toHaveLength(2);
+  });
+
+  it("dos cambios que salen juntos con la misma ficha: entra uno solo", async () => {
+    const results = await Promise.allSettled([
+      change(ana, NO_POLICY, [{ column: "documento", class: "sensitive" }]),
+      change(eva, NO_POLICY, [{ column: "monto", class: "hidden" }]),
+    ]);
+    const done = results.filter((result) => result.status === "fulfilled");
+    const refused = results.filter((result) => result.status === "rejected");
+    expect(done).toHaveLength(1);
+    expect(refused).toHaveLength(1);
+    const reason = refused[0]?.status === "rejected" ? refused[0].reason : undefined;
+    expect(isAppError(reason) ? toPublicError(reason) : reason).toMatchObject({
+      code: "conflict",
+      details: { reason: "stale_access" },
+    });
+    expect((await sheet(ana)).columns).toHaveLength(1);
+    expect(await policyAudit()).toHaveLength(1);
+  });
+
+  it("la huella no depende del orden en que se nombran las columnas", async () => {
+    const one = await change(ana, NO_POLICY, [
+      { column: "monto", class: "sensitive" },
+      { column: "documento", class: "hidden" },
+    ]);
+    const same = await change(ana, one.revision, [
+      { column: "documento", class: "hidden" },
+      { column: "monto", class: "sensitive" },
+    ]);
+    expect(same.revision).toBe(one.revision);
+    expect(await policyAudit()).toHaveLength(1);
+  });
+});
+
+describe("lo que no vale", () => {
+  it("una columna nombrada dos veces, aunque una venga como normal", async () => {
+    const error = await failure(
+      change(ana, NO_POLICY, [
+        { column: "documento", class: "sensitive" },
+        { column: "documento", class: "normal" },
+      ]),
+    );
+    expect(toPublicError(error)).toMatchObject({
+      code: "validation_failed",
+      details: {
+        reason: "invalid_access_policy",
+        problems: [{ path: "columns[1].column", problem: "duplicate" }],
+      },
+    });
+    expect((await sheet(ana)).revision).toBe(NO_POLICY);
+  });
+
+  it("el cuerpo de la ruta: sin huella, con una clase desconocida, con un nombre vacío o con campos de más", () => {
+    const ok = { expectedRevision: NO_POLICY, columns: [{ column: "documento", class: "hidden" }] };
+    expect(columnClassesInput.safeParse(ok).success).toBe(true);
+    expect(columnClassesInput.safeParse({ columns: ok.columns }).success).toBe(false);
+    expect(
+      columnClassesInput.safeParse({ ...ok, columns: [{ column: "documento", class: "secreta" }] })
+        .success,
+    ).toBe(false);
+    expect(
+      columnClassesInput.safeParse({ ...ok, columns: [{ column: "", class: "hidden" }] }).success,
+    ).toBe(false);
+    expect(columnClassesInput.safeParse({ ...ok, rows: [] }).success).toBe(false);
+  });
+});
+
+describe("quién entra", () => {
+  it("sin el permiso de administrar el acceso no se lee la ficha ni se cambia nada", async () => {
+    expect((await failure(sheet(beto))).code).toBe("forbidden");
+    const error = await failure(
+      change(beto, NO_POLICY, [{ column: "documento", class: "hidden" }]),
+    );
+    expect(error.code).toBe("forbidden");
+    expect((await sheet(ana)).revision).toBe(NO_POLICY);
+    expect(await policyAudit()).toHaveLength(0);
+    const refused = await failure(
+      listOpenDatasets({ db }, beto, { workspaceId, datasetId: sales, limit: 5 }),
+    );
+    expect(refused.code).toBe("forbidden");
+  });
+
+  it("el dataset de otro espacio no existe para quien pide desde el suyo", async () => {
+    const elsewhere = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
+    const owner = await addMember(
+      db,
+      elsewhere,
+      (await insertUser(db, `olga-${uuidv7()}@ejemplo.test`)).id,
+      OWNER_ROLE,
+    );
+    const ctx: ApiContext = { actor: owner, workspaceId: elsewhere };
+    expect((await failure(datasetAccessSheet({ db }, ctx, sales))).code).toBe("not_found");
+    const error = await failure(
+      changeDatasetColumnClasses({ db }, ctx, sales, {
+        expectedRevision: NO_POLICY,
+        columns: [{ column: "documento", class: "hidden" }],
+      }),
+    );
+    expect(error.code).toBe("not_found");
+    expect((await sheet(ana)).revision).toBe(NO_POLICY);
+    expect((await failure(sheet(ana, "no-es-un-id"))).code).toBe("not_found");
+    const listed = await failure(
+      listOpenDatasets({ db }, owner, { workspaceId: elsewhere, datasetId: sales, limit: 5 }),
+    );
+    expect(listed.code).toBe("not_found");
+  });
+});

@@ -153,11 +153,13 @@ describe("la revisión de una definición", () => {
     };
     for (const [name, value] of Object.entries(open)) {
       const output = z.strictObject({ value });
-      const found = reasons({ ...draftNote, output });
+      // Un valor por defecto trae además su propio aviso.
+      const isOpen = (line: string) => / open_(value|object)$/.test(line);
+      const found = reasons({ ...draftNote, output }).filter(isOpen);
       expect(found, name).toHaveLength(1);
-      expect(found[0], name).toMatch(/^\/output\/.* open_(value|object)$/);
+      expect(found[0], name).toMatch(/^\/output\//);
       const drawn = reasons({ ...draftNote, screen: { kind: "text", schema: output } });
-      expect(drawn, name).toEqual(
+      expect(drawn.filter(isOpen), name).toEqual(
         found.map((line) => line.replace(/^\/output\//, "/screen/schema/")),
       );
     }
@@ -181,6 +183,51 @@ describe("la revisión de una definición", () => {
       encode: (draft) => ({ draft }),
     });
     expect(reasons({ ...draftNote, output })).toEqual(["/output not_an_object_schema"]);
+    // Y al revés: el agente lee que se entrega un texto, así que tampoco.
+    const parsed = z.codec(z.string(), z.strictObject({ draft: z.string() }), {
+      decode: (draft) => ({ draft }),
+      encode: ({ draft }) => draft,
+    });
+    expect(reasons({ ...draftNote, output: parsed })).toEqual(["/output not_an_object_schema"]);
+  });
+
+  it("lo que se entrega sale de `run`: el esquema no pone un valor suyo", () => {
+    // `JSON.parse` da `any`: TypeScript deja ponerlo donde se declaró un texto.
+    const wrong = () => JSON.parse('{"fila":1}');
+    const text = z.string();
+    const filled = {
+      "por defecto": text.default(""),
+      "por defecto, de otro tipo": text.default(wrong()),
+      "por defecto, revisado": text.prefault(""),
+      "si falla": text.catch(""),
+      "si falla, de otro tipo": text.catch(wrong),
+      "y opcional": text.default("").optional(),
+      "y admite nulo": text.catch("").nullable(),
+      "y de solo lectura": text.catch("").readonly(),
+      "y obligatorio": text.default("").nonoptional(),
+      "con otra comprobación": text.default("").refine(() => true),
+      "en una lista": z.array(text.catch("")),
+      "en un objeto": z.strictObject({ text: text.default("") }),
+      "en una unión": z.union([z.number(), text.catch("")]),
+      "en un diccionario": z.record(z.string(), text.catch("")),
+      "llamado después": z.lazy(() => text.catch("")),
+      "encadenado al salir": text.pipe(text.catch("")),
+    };
+    for (const [name, value] of Object.entries(filled)) {
+      const output = z.strictObject({ value });
+      const found = reasons({ ...draftNote, output });
+      expect(found, name).toHaveLength(1);
+      expect(found[0], name).toMatch(/^\/output\/value.* filled_value$/);
+      expect(reasons({ ...draftNote, screen: { kind: "text", schema: output } })[0], name).toMatch(
+        /^\/screen\/schema\/value.* filled_value$/,
+      );
+    }
+    // En la entrada sí: es cómo se le dice al agente qué pasa si no lo manda.
+    const input = z.strictObject({ text: text.default("").describe("Un texto.") });
+    expect(reasons({ ...draftNote, input })).toEqual([]);
+
+    const promised = z.strictObject({ text: z.promise(text) });
+    expect(reasons({ ...draftNote, output: promised })).toEqual(["/output cannot_publish"]);
   });
 
   it("lo que está descrito pasa, también si se llama a sí mismo por un campo con nombre", () => {
@@ -261,6 +308,16 @@ describe("la revisión de una definición", () => {
     expect(reasons({ ...readNotebook, output: z.strictObject({ rows: joined }) })).toEqual([
       "/manifest/list/field unknown_list",
     ]);
+    const later = { decode: () => [], encode: () => "" };
+    for (const list of [rows.min(1).pipe(rows), z.codec(z.string(), rows, later)]) {
+      expect(reasons({ ...readNotebook, output: z.strictObject({ rows: list }) })).toEqual([]);
+    }
+    // Una herramienta que olvida su lista falla: no entrega una vacía.
+    for (const list of [rows.default([]), rows.prefault([])]) {
+      expect(reasons({ ...readNotebook, output: z.strictObject({ rows: list }) })).toContain(
+        "/output/rows filled_value",
+      );
+    }
     const without = withManifest(readNotebook, { limits: { ...limits, maxItems: null } });
     expect(reasons(without)).toEqual(["/manifest/limits/maxItems list_limit_mismatch"]);
     const extra = withManifest(draftNote, { limits: { ...limits, maxItems: 5 } });

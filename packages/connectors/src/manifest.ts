@@ -233,7 +233,25 @@ export interface SqlDialect {
    * resumir que los pasa (`too_nested`, contada entera) no se manda.
    */
   readonly nestedSelects?: number;
+  /**
+   * El tipo de una columna que guarda cada valor de una fórmula (ADR 0270). Solo si la plantilla `once` lo
+   * escribe, con `{3}`: hay fuentes que no saben nombrar un valor sin decir de qué tipo es.
+   */
+  readonly valueTypes?: ValueTypes;
 }
+
+/** De qué puede ser un valor de una fórmula. `integer` es un `whole`: los demás enteros van en `decimal`. */
+export const FORMULA_VALUE_TYPES = [
+  "integer",
+  "decimal",
+  "float",
+  "boolean",
+  "text",
+  "date",
+  "datetime",
+] as const;
+export type FormulaValueType = (typeof FORMULA_VALUE_TYPES)[number];
+export type ValueTypes = Readonly<Record<FormulaValueType, string>>;
 
 export interface ExactNumbers {
   /** Cuántas cifras enteras. */
@@ -295,7 +313,8 @@ export const FORMULA_OPERATIONS = {
   divide: 2,
   /**
    * `{1}` calculado con `{0}` puesto una sola vez, como la columna `v` de la tabla `{2}`. La fuente
-   * no puede volver a copiar `{0}` adentro: anidado, lo copiaría sin fin.
+   * no puede volver a copiar `{0}` adentro: anidado, lo copiaría sin fin. Puede escribir además `{3}`, el
+   * tipo de `{0}` (`valueTypes`).
    */
   once: 3,
   /**
@@ -526,21 +545,32 @@ const SOURCE_TYPE_NAME =
   /^[A-Za-z][A-Za-z0-9_]*(?: [A-Za-z][A-Za-z0-9_]*){0,4}(?:\(\d{1,4}(?:, ?\d{1,4})?\))?$/;
 const sourceTypeNameSchema = z.string().max(60).regex(SOURCE_TYPE_NAME);
 
+/** El de una columna, que además puede decir cómo se comparan sus letras (`… collate …`). */
+const storedTypeSchema = z
+  .string()
+  .max(120)
+  .regex(/^[A-Za-z][A-Za-z0-9_]*(?:\(\d{1,4}(?:, ?\d{1,4})?\))?(?: [A-Za-z][A-Za-z0-9_]*){0,8}$/);
+
 /** Una expresión con `{x}`, sin nada que abra otra sentencia o un comentario. */
 const EXACT_TEXT_TEMPLATE = /^(?!.*(?:;|--|\/\*)).*\{x\}.*$/;
 
 /** Una plantilla de fórmula: todos sus huecos, ninguno de más, y una sola expresión. */
-const formulaTemplate = (slots: number) =>
+const formulaTemplate = (slots: number, optional = 0) =>
   z
     .string()
     .max(2000)
     .refine(
       (text) => {
         if (/;|--|\/\*/.test(text)) return false;
-        const used = new Set([...text.matchAll(/\{([^}]*)\}/g)].map((match) => match[1]));
+        // Lo que va entre comillas es texto de la fuente: puede llevar llaves, pero no un hueco.
+        const quoted = /'[^']*'/g;
+        if ((text.match(quoted) ?? []).some((words) => /\{\d\}/.test(words))) return false;
+        const code = text.replaceAll(quoted, "''");
+        const used = new Set([...code.matchAll(/\{([^}]*)\}/g)].map((match) => match[1]));
         return (
-          used.size === slots &&
-          [...used].every((slot) => /^\d$/.test(slot ?? "") && Number(slot) < slots)
+          Array.from({ length: slots }, (_, slot) => String(slot)).every((slot) =>
+            used.has(slot),
+          ) && [...used].every((slot) => /^\d$/.test(slot ?? "") && Number(slot) < slots + optional)
         );
       },
       { error: "must use each of its slots and hold a single expression" },
@@ -549,7 +579,7 @@ const formulasSchema = z.strictObject(
   Object.fromEntries(
     Object.entries(FORMULA_OPERATIONS).map(([operation, slots]) => {
       const required = REQUIRED_FORMULA_OPERATIONS.some((name) => name === operation);
-      const template = formulaTemplate(slots);
+      const template = formulaTemplate(slots, operation === "once" ? 1 : 0);
       return [operation, required ? template : template.optional()];
     }),
   ),
@@ -596,6 +626,17 @@ const dialectSchema = z.strictObject({
     .strictObject({ whole: z.int().min(1).max(1000), decimals: z.int().min(0).max(1000) })
     .optional(),
   nestedSelects: z.int().min(1).max(10_000).optional(),
+  valueTypes: z
+    .strictObject({
+      integer: storedTypeSchema,
+      decimal: storedTypeSchema,
+      float: storedTypeSchema,
+      boolean: storedTypeSchema,
+      text: storedTypeSchema,
+      date: storedTypeSchema,
+      datetime: storedTypeSchema,
+    })
+    .optional(),
 });
 
 const EXTENSION = /^[a-z0-9]{1,10}$/;
@@ -652,7 +693,8 @@ function coherenceProblems(manifest: ConnectorManifest): ManifestProblem[] {
   if (hasRepeats(manifest.requirements)) add("requirements", "repeats a requirement");
   for (const problem of fieldListProblems(manifest.config.fields)) add("config.fields", problem);
   if (manifest.family === "sql") {
-    const { parameters, parameterTypes, grouping, formulas, exactNumbers } = manifest.dialect;
+    const { parameters, parameterTypes, grouping, formulas, exactNumbers, valueTypes } =
+      manifest.dialect;
     if (parameters.style === "inline" && parameterTypes !== undefined) {
       add("dialect.parameterTypes", "only applies to a dialect with parameter markers");
     }
@@ -664,6 +706,13 @@ function coherenceProblems(manifest: ConnectorManifest): ManifestProblem[] {
     }
     if (formulas !== undefined && grouping === undefined) {
       add("dialect.formulas", "needs grouping: a formula compares text letter by letter");
+    }
+    const writesType = formulas?.once.includes("{3}") === true;
+    if (writesType && valueTypes === undefined) {
+      add("dialect.valueTypes", "missing: formulas.once writes the type of a value ({3})");
+    }
+    if (!writesType && valueTypes !== undefined) {
+      add("dialect.valueTypes", "only applies if formulas.once writes the type of a value ({3})");
     }
     if (formulas !== undefined && exactNumbers !== undefined) {
       for (const operation of LIMITED_FORMULA_OPERATIONS) {

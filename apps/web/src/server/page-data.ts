@@ -37,6 +37,7 @@ import {
   pageVariableSchema,
 } from "@mixto/core";
 import { type DataModel, type DataModelAnswer, measureDivides } from "@mixto/core/data-model";
+import { formulaDivides } from "@mixto/core/formula";
 import { workspace } from "@mixto/db";
 import {
   type CalendarContext,
@@ -57,12 +58,14 @@ import {
   DATA_SOURCE_CLASSES,
   type WidgetDataPart,
 } from "@/lib/viewer/protocol";
+import { variableTypesOf } from "./formula-context";
 import { askDataModel } from "./model-query";
 import type { OpenPageData, PageDataProvider } from "./page-viewer";
 import { type ComparisonOutcome, runComparedQuery } from "./query-compare";
 import type { ColumnSettings, QueryRunDeps } from "./query-run";
 import { runShapedQuery, type ShapeOutcome } from "./query-shape";
 import type { ShapeRunner } from "./shape-runner";
+import { widgetFormulas } from "./widget-formulas";
 
 /**
  * Lo más largo que puede ser el nombre de una variable en la petición. Uno declarado es más corto
@@ -197,7 +200,7 @@ export function resolveVariables(
 }
 
 /** Las variables de tipo `field` con sus candidatos, para las ranuras y el orden. */
-function fieldChoices(variables: Variables, values: Record<string, unknown>) {
+export function fieldChoices(variables: Variables, values: Record<string, unknown>) {
   const fields: Record<string, { value: unknown; choices: string[] }> = {};
   for (const [name, variable] of Object.entries(variables)) {
     if (variable.type !== "field") continue;
@@ -350,11 +353,13 @@ const KEEPS_MEANING = new Set(["sum", "avg", "min", "max"]);
  * agrupación o en `keep`), una suma, un promedio, un mínimo o un máximo de ella, y el acumulado de
  * una de esas. Un conteo, una participación o una razón no la conservan: sin ajuste, manda el tipo.
  * El rótulo viaja con la misma regla (ADR 0193): la suma de «Ventas» se llama «Ventas», y un conteo
- * se queda sin rótulo.
+ * se queda sin rótulo. Una fórmula lleva la moneda o la unidad que dan las columnas que usa
+ * (`ShapedColumn.magnitude`, ADR 0274), y nada más: ninguna le presta su rótulo ni sus decimales.
  */
 export function columnFormats(
   request: ShapeRequest,
   settings: readonly ColumnSettings[],
+  columns: ShapedResult["columns"] = [],
 ): Map<string, ColumnSettings> {
   const byName = new Map(settings.map((s) => [s.name, s]));
   const out = new Map<string, ColumnSettings>();
@@ -374,6 +379,18 @@ export function columnFormats(
     if (measure.agg !== "count_rows" && KEEPS_MEANING.has(measure.agg)) {
       inherit(measure.name, measure.field, byName);
     }
+  }
+  for (const { name, magnitude } of columns) {
+    if (magnitude === undefined) continue;
+    const money = magnitude.kind === "currency";
+    out.set(name, {
+      name,
+      label: null,
+      format: money ? "currency" : "number",
+      decimals: null,
+      currency: money ? magnitude.name : null,
+      unit: money ? null : magnitude.name,
+    });
   }
   for (const calculated of shape?.calculated ?? []) {
     if (calculated.op === "cumulative") inherit(calculated.name, calculated.field, out);
@@ -404,7 +421,7 @@ export function columnAggregations(
 
 /**
  * Las columnas de salida cuya cifra sale de una división (`WidgetColumn.divided`, ADR 0261): un
- * promedio, una razón, una participación y el acumulado de una de ellas.
+ * promedio, una razón, una participación, una fórmula que divide y lo que se calcule con ellas.
  */
 export function dividedColumns(request: ShapeRequest): Set<string> {
   const shape = request.shape;
@@ -412,30 +429,34 @@ export function dividedColumns(request: ShapeRequest): Set<string> {
   const out = new Set(
     [
       ...(shape?.measures ?? []).filter((measure) => measure.agg === "avg"),
-      ...calculated.filter((entry) => entry.op !== "cumulative"),
+      ...calculated.filter((entry) => entry.op === "ratio" || entry.op === "share"),
     ].map((entry) => entry.name),
   );
-  // Un acumulado puede nombrar un calculado que se declara después, también otro acumulado: se
-  // repite hasta que no se suma ninguno.
+  // Un acumulado o una fórmula puede nombrar un calculado que se declara después: se repite hasta
+  // que no se suma ninguno.
   let before: number;
   do {
     before = out.size;
     for (const entry of calculated) {
-      if (entry.op === "cumulative" && out.has(entry.field)) out.add(entry.name);
+      const divides =
+        entry.op === "formula"
+          ? formulaDivides(entry.formula, (name) => out.has(name))
+          : entry.op === "cumulative" && out.has(entry.field);
+      if (divides) out.add(entry.name);
     }
   } while (out.size > before);
   return out;
 }
 
 function withSettings(
-  result: ShapedResult,
+  { notices: _notices, ...result }: ShapedResult,
   formats: ReadonlyMap<string, ColumnSettings>,
   aggregations: ReadonlyMap<string, NonNullable<WidgetColumn["agg"]>>,
   divided: ReadonlySet<string>,
 ): WidgetResult {
   return {
     ...result,
-    columns: result.columns.map((column) => {
+    columns: result.columns.map(({ magnitude: _magnitude, ...column }) => {
       const found = formats.get(column.name);
       const agg = aggregations.get(column.name);
       return {
@@ -588,17 +609,25 @@ function tooMuchData({ details }: AppError): boolean {
   );
 }
 
+/** Lo que falta es una copia: la del dataset, o las que juntan las tablas de un modelo (ADR 0272). */
+const COPY_CAUSES = ["saved_copy_missing", "needs_saved_copy"] as const;
+
 export function errorPart(widget: string, error: AppError): WidgetDataPart {
   if (error.code === "forbidden") return { widget, status: "forbidden" };
   const sourceClass = DATA_SOURCE_CLASSES.find((c) => c === error.details.errorClass);
-  const shapeCause = DATA_SHAPE_CAUSES.find((c) => c === error.details.cause);
+  const { problem, cause } = error.details;
+  const shapeCause = DATA_SHAPE_CAUSES.find(
+    // La causa de una fórmula que no calza dice qué tiene mal: eso es de quien edita la página.
+    (c) => c === (problem === "invalid_formula" ? problem : cause),
+  );
+  const copyCause = COPY_CAUSES.find((c) => c === error.details.reason);
   return {
     widget,
     status: "error",
     code: error.code,
     ...(error.code === "source_error" && sourceClass ? { sourceClass } : {}),
     ...(tooMuchData(error) ? { cause: "too_much_data" } : {}),
-    ...(error.details.reason === "saved_copy_missing" ? { cause: "saved_copy_missing" } : {}),
+    ...(copyCause === undefined ? {} : { cause: copyCause }),
     ...(error.code === "validation_failed" && shapeCause ? { shapeCause } : {}),
   };
 }
@@ -633,7 +662,7 @@ function partsOf(
     const names = result.columns.map((column) => column.name);
     const written = withSettings(
       result,
-      columnFormats(request, settings),
+      columnFormats(request, settings, result.columns),
       columnAggregations(request, names),
       dividedColumns(request),
     );
@@ -651,18 +680,37 @@ function partsOf(
     const main = outcome(ask.main);
     if (!main.ok) return errorPart(ask.widget, main.error);
     const extra: Record<string, WidgetResult> = {};
+    const shaped = [{ request: group.shapes.get(ask.main), result: main.result }];
     for (const [name, key] of ask.extra) {
       const got = outcome(key);
       // Un widget dibuja todas sus formas o ninguna: una fila de totales que falta engañaría.
       if (!got.ok) return errorPart(ask.widget, got.error);
       extra[name] = toWidgetResult(key, got.result);
+      shaped.push({ request: group.shapes.get(key), result: got.result });
     }
     return {
       widget: ask.widget,
       status: "ok",
       data: { main: toWidgetResult(ask.main, main.result), extra },
+      ...remarksOf(shaped),
     };
   });
+}
+
+/** Lo que se dice de las fórmulas de un widget junto a sus cifras (ADR 0274, punto 5). */
+function remarksOf(
+  shaped: readonly { readonly request: ShapeRequest | undefined; readonly result: ShapedResult }[],
+): Pick<Extract<WidgetDataPart, { status: "ok" }>, "notices" | "formulas" | "emptyVariables"> {
+  const formulas = widgetFormulas(shaped.flatMap(({ request }) => request ?? []));
+  const said = shaped.flatMap(({ result }) => result.notices ?? []);
+  const emptyVariables = said.flatMap((one) =>
+    one.code === "empty_variable" ? [one.variable] : [],
+  );
+  return {
+    ...(said.some((one) => one.code === "empty_operands") ? { notices: ["empty_operands"] } : {}),
+    ...(formulas.length === 0 ? {} : { formulas }),
+    ...(emptyVariables.length === 0 ? {} : { emptyVariables: [...new Set(emptyVariables)] }),
+  };
 }
 
 const isCancelled = (error: unknown) => isAppError(error) && error.details.reason === "cancelled";
@@ -696,10 +744,12 @@ async function* serve(
   if (space === undefined) throw new AppError("not_found", "The workspace does not exist");
   const now = options.now?.() ?? new Date();
   const { variables } = open.page.document;
+  const today = calendarDateIn(space.timezone, now);
   const values = resolveVariables(variables, open.page.variables, {
-    today: calendarDateIn(space.timezone, now),
+    today,
     weekStart: space.weekStart,
   });
+  const variableTypes = variableTypesOf(variables);
   const fields: ShapeContext["fields"] = fieldChoices(variables, values.shape);
   const groups = groupWidgets(open.widgets, open.page.document.datasets, values.param);
   const modelGroups = groupModelWidgets(open.widgets, open.page.document.models, values.shape);
@@ -744,6 +794,7 @@ async function* serve(
             ]),
           ),
           variables: values.shape,
+          variableTypes,
           fields,
           pageRules,
           signal: options.signal,
@@ -774,6 +825,8 @@ async function* serve(
         params: group.params,
         results: plain,
         variables: values.shape,
+        variableTypes,
+        today,
         fields,
         signal: options.signal,
         runner: options.runner,
@@ -800,7 +853,7 @@ async function* serve(
 
   const runModelGroup = async (group: ModelGroup): Promise<WidgetDataPart[]> => {
     try {
-      const { answer, model } = await askDataModel(deps, actor, workspaceId, {
+      const { answer, model, saved } = await askDataModel(deps, actor, workspaceId, {
         modelId: group.modelId,
         question: group.question,
         origin: "page",
@@ -816,6 +869,7 @@ async function* serve(
             widget: ask.widget,
             status: "ok",
             data: { main: modelResult(model, answer, ask.slots), extra: {} },
+            ...(saved?.late === true ? { stale: true } : {}),
             ...(notices.length === 0 ? {} : { notices }),
           };
         } catch (error) {

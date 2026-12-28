@@ -193,6 +193,58 @@ test("si el servidor tarda después de ejecutar la publicada, quien ya cambió d
   await expect(cache).toHaveAttribute("aria-selected", "true");
 });
 
+/** Retiene las respuestas de esta ruta. Devuelve con qué soltarlas. */
+async function retener(page: Page, ruta: (url: URL) => boolean) {
+  let soltar = () => {};
+  const retenida = new Promise<void>((resolver) => {
+    soltar = resolver;
+  });
+  await page.route(ruta, async (route) => {
+    await retenida;
+    await route.continue();
+  });
+  return soltar;
+}
+
+test("quien cambia de pestaña mientras la consulta corre o mientras se vuelve a una versión se queda en la que eligió; quien no cambia pasa a Resultados", async ({
+  page,
+}) => {
+  await completarPrimerArranque(page);
+  const dataset = await prepararDataset(page, "Ventas que tardan");
+  await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
+  const pestana = (nombre: string) => page.getByRole("tab", { name: nombre });
+  const elegida = (nombre: string) =>
+    expect(pestana(nombre)).toHaveAttribute("aria-selected", "true");
+  const ejecutar = page.getByRole("button", { name: "Ejecutar", exact: true });
+
+  // Sin cambiar de pestaña, ejecutar lleva a Resultados desde la que sea.
+  await pestana("Caché").click();
+  await ejecutar.click();
+  await expect(page.getByRole("cell", { name: "30" })).toBeVisible();
+  await elegida("Resultados");
+
+  // La consulta se retiene y la persona se va a Caché, con el ratón: ahí se queda.
+  const soltarConsulta = await retener(page, (url) => url.pathname === `${API}/queries/run`);
+  await ejecutar.click();
+  await pestana("Caché").click();
+  soltarConsulta();
+  // El botón vuelve a «Ejecutar» cuando la ejecución terminó del todo.
+  await expect(ejecutar).toBeEnabled();
+  await elegida("Caché");
+
+  // Lo mismo al volver a una versión, ahora con el teclado.
+  await pestana("Versiones").click();
+  const soltarVuelta = await retener(page, (url) => url.pathname.endsWith("/restore"));
+  await page.getByRole("button", { name: "Llevar al borrador" }).click();
+  // Ejecutar guardó las columnas en el borrador, así que pide confirmar.
+  await page.getByRole("button", { name: "Reemplazar el borrador" }).click();
+  await pestana("Versiones").press("ArrowRight");
+  await elegida("Datos");
+  soltarVuelta();
+  await expect(page.getByText("La versión 1 está en tu borrador.")).toBeVisible();
+  await elegida("Datos");
+});
+
 test("en una conexión con umbral de aviso, al encender la opción la pantalla avisa que los refrescos no piden confirmar; sin umbral no avisa", async ({
   page,
 }) => {

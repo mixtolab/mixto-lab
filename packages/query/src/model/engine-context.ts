@@ -1,5 +1,5 @@
 /**
- * Lo que comparten las sentencias de una pregunta (ADR 0237): en qué fuente se leen, cómo se mete
+ * Lo que comparten las sentencias de una pregunta (ADR 0237 y 0272): en qué lugar se leen, cómo se mete
  * la consulta de un dataset dentro de otra, y lo que hay que mirar en los datos antes de escribir
  * (entre qué días está una columna de fecha, para poner sus períodos en el texto).
  */
@@ -28,7 +28,7 @@ import { type ComparedPeriod, comparedPeriod } from "./compared";
 import { modelError } from "./errors";
 import { checkPolicy, type Prepared, type PreparedTable } from "./prepare";
 import { bucketExpression, dateLiteral, dayStartLiteral, daysBetween, localDayOf } from "./time";
-import type { ModelDataset } from "./types";
+import type { ModelPlace } from "./types";
 
 /** El día de un valor, escrito para la fuente. `outside`: la condición de que no se supo ponerlo. */
 export type DayOf = (ref: string) => { readonly value: string; readonly outside: string | null };
@@ -36,18 +36,50 @@ export type DayOf = (ref: string) => { readonly value: string; readonly outside:
 /** Los datos cambiaron entre que se miró el rango de una fecha y que se sumó. */
 export class StaleRange extends Error {}
 
+/**
+ * Una tabla no está en el lugar donde se venía leyendo, pero sí en otro que tienen todas las de
+ * antes: la pregunta se responde de nuevo ahí, entera, para no juntar cifras de dos lugares.
+ */
+export class OtherPlace extends Error {
+  constructor(readonly locations: ReadonlySet<string>) {
+    super("The question has to be answered in another place");
+  }
+}
+
+/**
+ * Si el motor puede calcular en un lugar. Una fuente cuyo texto redondea los números aproximados
+ * (`textRoundsFloats`) no calcula: las monedas y las cuentas saldrían de valores que no son los que
+ * entrega el conector.
+ */
+const computes = ({ dialect: { grouping, parameters } }: ModelPlace): boolean =>
+  grouping !== undefined && grouping.textRoundsFloats !== true && parameters.style !== "inline";
+
 export class Engine {
   private readonly ranges = new Map<string, Promise<readonly [string, string] | null>>();
-  private source: { readonly location: string; readonly dialect: SqlDialect } | null = null;
+  /** El lugar donde se lee la pregunta: el que prefiere la primera tabla que entra. */
+  private source: ModelPlace | null = null;
+  /** Las tablas que la pregunta lee o va a leer. */
+  private readonly reading = new Set<string>();
   private clock: { readonly settings: FormulaSettings; readonly timezone: string } | null = null;
   private readonly answers = new Map<string, Promise<unknown>>();
   private compared: ComparedPeriod | null = null;
 
-  private constructor(readonly prepared: Prepared) {}
+  private constructor(
+    readonly prepared: Prepared,
+    /** Los lugares que tienen todas las tablas que ya entraron. `null`: todavía no entra ninguna. */
+    private locations: ReadonlySet<string> | null,
+  ) {}
 
   static async open(prepared: Prepared): Promise<Engine> {
-    const engine = new Engine(prepared);
+    const engine = new Engine(prepared, null);
     engine.compared = await comparedPeriod(prepared, engine.formulaClock.settings.today);
+    return engine;
+  }
+
+  /** La misma pregunta desde cero, solo en esos lugares. */
+  within(locations: ReadonlySet<string>): Engine {
+    const engine = new Engine(this.prepared, locations);
+    engine.compared = this.compared;
     return engine;
   }
 
@@ -93,26 +125,61 @@ export class Engine {
     return table;
   }
 
-  /** El dataset de una tabla que entra a una sentencia: en la misma fuente, con su política sana. */
-  use(name: string): { readonly table: PreparedTable; readonly dataset: ModelDataset } {
-    const table = this.table(name);
-    const { dataset } = table;
-    if (dataset === null || table.broken) throw modelError("unknown_name", { name });
-    const { dialect, location } = dataset;
-    // Una fuente cuyo texto redondea los números aproximados (`textRoundsFloats`) no calcula
-    // aquí: las monedas y las cuentas saldrían de valores que no son los que entrega el conector.
-    const { grouping } = dialect;
-    if (
-      grouping === undefined ||
-      grouping.textRoundsFloats === true ||
-      dialect.parameters.style === "inline"
-    ) {
-      throw modelError("needs_saved_copy", { table: name });
+  /** Los lugares de una tabla donde todavía se puede responder la pregunta. */
+  private placesOf({ dataset }: PreparedTable): readonly ModelPlace[] {
+    const { locations } = this;
+    return (dataset?.places ?? []).filter(
+      (place) => computes(place) && (locations === null || locations.has(place.location)),
+    );
+  }
+
+  /** La primera tabla de la pregunta que no se puede leer de una copia: la que hay que guardar. */
+  private withoutCopy(): string | undefined {
+    return [...this.reading].find((name) => {
+      const { dataset, broken } = this.table(name);
+      if (dataset === null || broken) return false;
+      return !dataset.places.some((place) => place.saved && computes(place));
+    });
+  }
+
+  /** Deja solo los lugares que tiene esta tabla, y si ya se leía en otro, la pregunta se muda. */
+  private narrow(places: readonly ModelPlace[]): void {
+    this.locations = new Set(places.map((place) => place.location));
+    if (this.source !== null && !this.locations.has(this.source.location)) {
+      throw new OtherPlace(this.locations);
     }
-    this.source ??= { location, dialect };
-    if (this.source.location !== location) throw modelError("needs_saved_copy", { table: name });
+  }
+
+  /**
+   * Las tablas que la pregunta va a leer, antes de la primera sentencia: así una que no está en el
+   * lugar elegido lo cambia sin haber leído nada. No falla: si a una le falta un lugar, lo dice `use`
+   * al leerla.
+   */
+  expect(names: Iterable<string>): void {
+    for (const name of names) {
+      const table = this.table(name);
+      this.reading.add(name);
+      const places = table.broken ? [] : this.placesOf(table);
+      if (places.length > 0) this.narrow(places);
+    }
+  }
+
+  /** Una tabla que entra a una sentencia: en el mismo lugar que las demás, con su política sana. */
+  use(name: string): { readonly table: PreparedTable; readonly place: ModelPlace } {
+    const table = this.table(name);
+    if (table.dataset === null || table.broken) throw modelError("unknown_name", { name });
+    this.reading.add(name);
+    const places = this.placesOf(table);
+    const [preferred] = places;
+    if (preferred === undefined) {
+      throw modelError("needs_saved_copy", { table: this.withoutCopy() ?? name });
+    }
+    this.narrow(places);
+    this.source ??= preferred;
+    const { location } = this.source;
+    const place = places.find((one) => one.location === location) ?? preferred;
     checkPolicy(table);
-    return { table, dataset };
+    return { table, place };
   }
 
   get dialect(): SqlDialect {
@@ -134,18 +201,23 @@ export class Engine {
 
   /** La consulta del dataset entre paréntesis, con sus valores después de los que ya hay. */
   embed(name: string, params: QueryParam[]): string {
-    const { dataset } = this.use(name);
-    const compiled = dataset.compile(params.length + 1, name);
+    const { place } = this.use(name);
+    const compiled = place.compile(params.length + 1, name);
     params.push(...compiled.params);
-    const inner = withoutOrder(withoutSeparator(compiled.sql, dataset.dialect), dataset.dialect);
+    const inner = withoutOrder(withoutSeparator(compiled.sql, place.dialect), place.dialect);
     return `(\n${inner}\n)`;
   }
 
-  /** Corre una sentencia. Un resultado cortado no sirve para calcular nada. */
-  async run(query: CompiledQuery, access: AccessDecision | null): Promise<readonly Row[]> {
+  /** Corre una sentencia, que lee esas tablas. Un resultado cortado no sirve para calcular nada. */
+  async run(
+    query: CompiledQuery,
+    access: AccessDecision | null,
+    tables: Iterable<string>,
+  ): Promise<readonly Row[]> {
     if (this.source === null) throw modelError("needs_saved_copy");
     const { rows, truncated } = await this.prepared.input.run({
       location: this.source.location,
+      datasets: [...new Set([...tables].map((name) => this.table(name).definition.datasetId))],
       query,
       access,
       governed: this.prepared.governed,
@@ -196,7 +268,7 @@ export class Engine {
     table: string,
     column: string,
   ): Promise<readonly [string, string] | null> {
-    const { dataset } = this.use(table);
+    const { place } = this.use(table);
     const type = this.columnType(table, column);
     // Con los límites puestos como filtro, la columna va tal cual: el primero y el último los da su
     // índice, si lo tiene, sin recorrer la tabla.
@@ -224,11 +296,11 @@ export class Engine {
         },
         keepOrder: false,
       },
-      dataset.compile(1, table),
-      dataset.dialect,
+      place.compile(1, table),
+      place.dialect,
       null,
     );
-    const [row] = await this.run(query, null);
+    const [row] = await this.run(query, null, [table]);
     const min = (row?.[0] ?? null) as CommonValue;
     const max = (row?.[1] ?? null) as CommonValue;
     return typeof min === "string" && typeof max === "string" ? [min, max] : null;

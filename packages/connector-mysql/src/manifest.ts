@@ -7,7 +7,13 @@
  * que un conector declara vale para todo lo que se conecta con él (ADR 0233).
  */
 import type { ConnectorField, ConnectorManifest } from "@mixto/connectors";
-import { MYSQL_EXACT_NUMBERS, MYSQL_FORMULAS } from "./formulas";
+import {
+  MARIADB_EXACT_NUMBERS,
+  MARIADB_FORMULAS,
+  MARIADB_VALUE_TYPES,
+  MYSQL_EXACT_NUMBERS,
+  MYSQL_FORMULAS,
+} from "./formulas";
 
 export const MYSQL_CONNECTOR_ID = "mysql";
 export const MARIADB_CONNECTOR_ID = "mariadb";
@@ -161,6 +167,9 @@ export const MARIADB_MANIFEST = {
       losesQueryOrder: true,
       filteringLosesOrder: true,
     },
+    formulas: MARIADB_FORMULAS,
+    valueTypes: MARIADB_VALUE_TYPES,
+    exactNumbers: MARIADB_EXACT_NUMBERS,
   },
   name: { en: "MariaDB database", es: "Base de datos MariaDB" },
   description: {

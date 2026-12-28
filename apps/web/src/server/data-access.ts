@@ -4,8 +4,9 @@
  * Dos partes:
  * - Administrar: los atributos de usuario de un espacio, lo que cada persona o grupo tiene en
  *   cada uno, y la política de cada dataset (políticas de fila y clases de columna). Todo pide
- *   `data_access.manage` y deja su fila de auditoría en la misma transacción. Las rutas y las
- *   pantallas que usan esto llegan en F4 (tarea 17).
+ *   `data_access.manage` y deja su fila de auditoría en la misma transacción. Las clases de
+ *   columna ya tienen su ruta y su pantalla (`data-access-api.ts`, ADR 0273); las de atributos y
+ *   políticas de fila llegan en F4 (tarea 17).
  * - Decidir: lo que el motor de consultas pregunta en cada ejecución. `datasetAccessDecision`
  *   dice qué filas y columnas de un dataset recibe quien pide, y `assertFullAccess` dice si
  *   puede correr SQL libre contra una conexión. Las reglas están en `@mixto/core`
@@ -15,6 +16,7 @@
  * tiene salen de la misma foto de la base. Un cambio de política a medio hacer no se mezcla
  * nunca con los valores de antes o de después.
  */
+import { createHash } from "node:crypto";
 import {
   type AccessDecision,
   type AccessSubject,
@@ -23,6 +25,7 @@ import {
   type AttributeGrant,
   assertCan,
   type ColumnClass,
+  type ColumnClassRule,
   type ConnectionGovernance,
   can,
   checkDataAccessPolicy,
@@ -414,6 +417,210 @@ export async function getDatasetAccess(
   return readDatasetAccess(deps.db, row.id);
 }
 
+const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * La huella de la política guardada de un dataset: dos políticas iguales dan la misma, sin
+ * importar el orden en que se leyeron. Quien cambia la política desde una pantalla dice cuál vio
+ * (`expectedRevision`); si entre medio alguien guardó otra, su cambio no entra y no pisa el ajeno.
+ */
+export function datasetAccessRevision(access: DatasetAccess): string {
+  const rows = access.rows
+    .map((rule) => JSON.stringify([rule.column, rule.attributeId, rule.operator]))
+    .sort(byCodeUnit);
+  const columns = access.columns
+    .map((rule) => JSON.stringify([rule.column, rule.class]))
+    .sort(byCodeUnit);
+  return createHash("sha256").update(JSON.stringify({ rows, columns })).digest("base64url");
+}
+
+/** Las clases que se guardan: una columna con clase `normal` es una columna sin clase. */
+function protectedClassRules(
+  columns: readonly { column: string; class: ColumnClass }[],
+): ColumnClassRule[] {
+  return columns.flatMap((rule, index) => {
+    if (rule.class === "normal") return [];
+    if (!isProtectedColumnClass(rule.class)) {
+      throw invalid(`columns[${index}].class`, "invalid", "Unknown column class");
+    }
+    return [{ column: rule.column, class: rule.class }];
+  });
+}
+
+/** Lo que se manda para fijar solo las clases de las columnas. */
+export interface DatasetColumnClassesInput extends DatasetAccessTarget {
+  /** Todas las columnas con clase. Una que no viene, o viene `normal`, queda sin clase. */
+  columns: readonly { column: string; class: ColumnClass }[];
+  /** La huella de la política que vio quien manda el cambio (`datasetAccessRevision`). */
+  expectedRevision: string;
+}
+
+/**
+ * Fija las clases de las columnas de un dataset y deja sus políticas de fila como están: las
+ * lee dentro de la misma transacción, con el candado del dataset, así que un cambio de clases
+ * nunca se lleva una política de fila que otra persona acaba de guardar.
+ *
+ * El cambio entra solo si la política guardada es la que vio quien lo manda. Si otra persona la
+ * cambió entre medio responde `conflict` (motivo `stale_access`) y no escribe nada: sin esto,
+ * quien guarda con una lista vieja le quitaría la marca a una columna que el otro recién marcó.
+ * Un cambio que deja todo igual no escribe ni anota nada.
+ */
+export async function setDatasetColumnClasses(
+  deps: DataAccessDeps,
+  actor: Actor,
+  input: DatasetColumnClassesInput,
+): Promise<DatasetAccess> {
+  if (!Array.isArray(input.columns)) {
+    throw invalid("columns", "invalid", "The column classes must be a list");
+  }
+  return deps.db.transaction(async (tx) => {
+    await assertManager(tx, actor, input.workspaceId);
+    const row = await datasetRow(tx, input, true);
+    const before = await readDatasetAccess(tx, row.id);
+    if (datasetAccessRevision(before) !== input.expectedRevision) {
+      throw new AppError("conflict", "The access policy changed since it was read", {
+        details: { reason: "stale_access" },
+      });
+    }
+
+    // Una columna nombrada dos veces no dice cuál de las dos clases vale, aunque una sea normal.
+    const named = new Set<string>();
+    input.columns.forEach((rule, index) => {
+      if (named.has(rule.column)) {
+        throw new AppError("validation_failed", "The access policy is not valid", {
+          details: {
+            reason: "invalid_access_policy",
+            problems: [{ path: `columns[${index}].column`, problem: "duplicate" }],
+          },
+        });
+      }
+      named.add(rule.column);
+    });
+    const classes = protectedClassRules(input.columns);
+    // Solo se revisa lo que cambia: las políticas de fila se quedan como están guardadas.
+    const problems = checkDataAccessPolicy({ rows: [], columns: classes });
+    if (problems.length > 0) {
+      throw new AppError("validation_failed", "The access policy is not valid", {
+        details: { reason: "invalid_access_policy", problems },
+      });
+    }
+
+    const next: DatasetAccess = { rows: before.rows, columns: classes };
+    if (datasetAccessRevision(next) === datasetAccessRevision(before)) return before;
+
+    await tx.delete(datasetColumnClass).where(eq(datasetColumnClass.datasetId, row.id));
+    if (classes.length > 0) {
+      await tx.insert(datasetColumnClass).values(
+        classes.map((rule) => ({
+          workspaceId: row.workspaceId,
+          datasetId: row.id,
+          columnName: rule.column,
+          class: rule.class,
+        })),
+      );
+    }
+    const after = await readDatasetAccess(tx, row.id);
+    await recordAudit(tx, {
+      workspaceId: row.workspaceId,
+      actorId: actor.userId,
+      action: "data_access.policy_set",
+      entityType: "dataset",
+      entityId: row.id,
+      before,
+      after,
+    });
+    return after;
+  });
+}
+
+/** Desde dónde sigue una página de `listOpenDatasets`: el último que trajo la anterior. */
+export interface OpenDatasetsCursor {
+  /** El nombre como lo ordena la base (`lower(name)`). */
+  key: string;
+  id: string;
+}
+
+/** Una página de los datasets publicados de una conexión que no tienen ninguna política. */
+export interface OpenDatasets {
+  /** Cuántos son en total, no solo los de esta página. */
+  total: number;
+  /** Los de esta página, por nombre. */
+  datasets: { id: string; name: string }[];
+  /** Con qué pedir la página que sigue. `null` si no hay más. */
+  next: OpenDatasetsCursor | null;
+}
+
+interface OpenDatasetsRow extends Record<string, unknown> {
+  found: number;
+  total: number;
+  page: { id: string; name: string; key: string }[];
+}
+
+/**
+ * Los demás datasets publicados de la conexión de un dataset que no tienen política de fila ni
+ * clase de columna. Siguen entregando todo lo que leen a quien pueda verlos, también si leen la
+ * misma tabla que un dataset protegido (ADR 0032, "Lo que este contrato no cubre"): quien
+ * administra el acceso los ve antes de dar por protegido un dato. Pide `data_access.manage`.
+ *
+ * Van por páginas, en orden de nombre, y cada página dice desde dónde sigue la otra: la lista se
+ * puede leer entera por larga que sea. La cuenta y la página salen de una sola consulta.
+ */
+export async function listOpenDatasets(
+  deps: DataAccessDeps,
+  actor: Actor,
+  target: DatasetAccessTarget & { limit: number; after?: OpenDatasetsCursor | undefined },
+): Promise<OpenDatasets> {
+  await assertManager(deps.db, actor, target.workspaceId);
+  const missing = () => new AppError("not_found", "Dataset not found");
+  if (!isUuid(target.datasetId)) throw missing();
+  if (!Number.isInteger(target.limit) || target.limit < 1) {
+    throw invalid("limit", "invalid", "The page size must be a positive whole number");
+  }
+  if (target.after !== undefined && !isUuid(target.after.id)) {
+    throw invalid("after", "invalid", "The page cursor is not valid");
+  }
+  const from =
+    target.after === undefined
+      ? sql``
+      : sql`where (o.key, o.id) > (${target.after.key}::text, ${target.after.id}::uuid)`;
+  const found = await deps.db.execute<OpenDatasetsRow>(sql`
+    with target as (
+      select t.connection_id
+        from dataset t
+       where t.id = ${target.datasetId} and t.workspace_id = ${target.workspaceId}
+    ),
+    open as (
+      select d.id, d.name, lower(d.name) as key
+        from dataset d
+        join target on target.connection_id = d.connection_id
+       where d.workspace_id = ${target.workspaceId}
+         and d.id <> ${target.datasetId}
+         and d.published_version_id is not null
+         and not exists (select 1 from dataset_row_policy p where p.dataset_id = d.id)
+         and not exists (select 1 from dataset_column_class c where c.dataset_id = d.id)
+    ),
+    page as (
+      select o.id, o.name, o.key from open o ${from} order by o.key, o.id limit ${target.limit + 1}
+    )
+    select (select count(*) from target)::int as found,
+           (select count(*) from open)::int as total,
+           (select coalesce(
+                     json_agg(json_build_object('id', page.id, 'name', page.name, 'key', page.key)
+                              order by page.key, page.id),
+                     '[]'::json)
+              from page) as page
+  `);
+  const row = found.rows[0];
+  if (!row || row.found === 0) throw missing();
+  const shown = row.page.slice(0, target.limit);
+  const last = shown.at(-1);
+  return {
+    total: row.total,
+    datasets: shown.map(({ id, name }) => ({ id, name })),
+    next: row.page.length > target.limit && last ? { key: last.key, id: last.id } : null,
+  };
+}
+
 /**
  * Fija la política de un dataset, entera: sus políticas de fila y las clases de sus columnas.
  * Reemplaza la anterior; con las dos listas vacías, el dataset queda sin política. Vale para
@@ -456,13 +663,7 @@ export async function setDatasetAccess(
       }
       return { column: rule.column, attribute, operator };
     });
-    const classes = input.columns.flatMap((rule, index) => {
-      if (rule.class === "normal") return [];
-      if (!isProtectedColumnClass(rule.class)) {
-        throw invalid(`columns[${index}].class`, "invalid", "Unknown column class");
-      }
-      return [{ column: rule.column, class: rule.class }];
-    });
+    const classes = protectedClassRules(input.columns);
     const policy: DataAccessPolicy = {
       rows: rules.map((rule) => ({
         column: rule.column,
@@ -518,6 +719,20 @@ export async function setDatasetAccess(
 }
 
 // ── Lo que pregunta el motor ───────────────────────────────────────────────────────────
+
+/**
+ * Quién va a leer lo que se decide: la persona, o un agente con los permisos de ella (ADR 0271). A
+ * un agente las columnas sensibles le llegan siempre vacías, aunque la persona las vea: lo que él
+ * lee sale de la app hacia un modelo.
+ */
+export type DataReader = "person" | "agent";
+
+const seesSensitive = (
+  actor: Actor,
+  reader: DataReader,
+  resource: { workspaceId: string; id?: string },
+): boolean =>
+  reader === "person" && can(actor, "sensitive_data.view", { type: "query", ...resource });
 
 /** Sobre qué datasets se pregunta: uno, o todos los de unas conexiones. */
 type AccessScope = { datasetId: string } | { connectionIds: readonly string[] };
@@ -637,13 +852,13 @@ export async function datasetAccessDecision(
   db: DatabaseExecutor,
   actor: Actor,
   target: DatasetAccessTarget,
+  reader: DataReader = "person",
 ): Promise<AccessDecision | null> {
   if (!isUuid(target.datasetId)) throw new AppError("not_found", "Dataset not found");
   const facts = await accessFacts(db, actor, target.workspaceId, { datasetId: target.datasetId });
   const subject: AccessSubject = {
     grants: facts.grants,
-    seesSensitive: can(actor, "sensitive_data.view", {
-      type: "query",
+    seesSensitive: seesSensitive(actor, reader, {
       workspaceId: target.workspaceId,
       id: target.datasetId,
     }),
@@ -672,6 +887,7 @@ export async function datasetAccessFacts(
   db: DatabaseExecutor,
   actor: Actor,
   target: DatasetAccessTarget,
+  reader: DataReader = "person",
 ): Promise<{ policy: DataAccessPolicy; subject: AccessSubject }> {
   if (!isUuid(target.datasetId)) throw new AppError("not_found", "Dataset not found");
   const facts = await accessFacts(db, actor, target.workspaceId, { datasetId: target.datasetId });
@@ -679,8 +895,7 @@ export async function datasetAccessFacts(
     policy: facts.policy,
     subject: {
       grants: facts.grants,
-      seesSensitive: can(actor, "sensitive_data.view", {
-        type: "query",
+      seesSensitive: seesSensitive(actor, reader, {
         workspaceId: target.workspaceId,
         id: target.datasetId,
       }),
@@ -704,6 +919,7 @@ export async function connectionAccess(
   db: DatabaseExecutor,
   actor: Actor,
   target: { workspaceId: string; connectionId: string },
+  reader: DataReader = "person",
 ): Promise<ConnectionAccess> {
   if (!isUuid(target.connectionId)) return { governed: true, full: false };
   const facts = await accessFacts(db, actor, target.workspaceId, {
@@ -717,10 +933,7 @@ export async function connectionAccess(
   };
   const full = hasFullAccess(governance, {
     grants: facts.grants,
-    seesSensitive: can(actor, "sensitive_data.view", {
-      type: "query",
-      workspaceId: target.workspaceId,
-    }),
+    seesSensitive: seesSensitive(actor, reader, { workspaceId: target.workspaceId }),
   });
   return { governed: governance.attributes.length > 0 || governance.protectedColumns, full };
 }
@@ -733,8 +946,9 @@ export async function hasFullConnectionAccess(
   db: DatabaseExecutor,
   actor: Actor,
   target: { workspaceId: string; connectionId: string },
+  reader: DataReader = "person",
 ): Promise<boolean> {
-  return (await connectionAccess(db, actor, target)).full;
+  return (await connectionAccess(db, actor, target, reader)).full;
 }
 
 /**
@@ -746,8 +960,9 @@ export async function assertFullConnectionAccess(
   db: DatabaseExecutor,
   actor: Actor,
   target: { workspaceId: string; connectionId: string },
+  reader: DataReader = "person",
 ): Promise<ConnectionAccess> {
-  const found = await connectionAccess(db, actor, target);
+  const found = await connectionAccess(db, actor, target, reader);
   if (found.full) return found;
   throw new AppError("forbidden", "Not allowed: this connection has data you cannot see in full", {
     details: { reason: "data_access_restricted" },

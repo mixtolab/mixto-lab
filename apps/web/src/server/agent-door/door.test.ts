@@ -19,6 +19,7 @@ import { addMember, insertUser, insertWorkspace, openSession } from "../test-hel
 import { AGENT_DOOR_MAX_BODY_BYTES, type AgentDoorDeps, handleAgentDoor } from "./door";
 import { buildToolRegistry } from "./registry";
 import { fakeTools, writtenNotes } from "./testing/tools";
+import { queryDeps } from "./testing/world";
 
 const ORIGIN = "http://mixto.test";
 const URL_OF_DOOR = `${ORIGIN}/api/mcp`;
@@ -120,12 +121,14 @@ beforeEach(async () => {
   lines = [];
   writtenNotes.length = 0;
   const logger = createLogger({ level: "debug", sink: (line) => lines.push(line) });
+  const connectors = createConnectorRegistry();
   deps = {
     db,
     logger,
     registry: buildToolRegistry(fakeTools),
     widgets: createWidgetRegistry(),
-    connectors: createConnectorRegistry(),
+    connectors,
+    query: queryDeps(db, connectors),
     securityLog: createSecurityLog({ logger, timers: false }),
     appOrigin: ORIGIN,
     addressOf: () => null,

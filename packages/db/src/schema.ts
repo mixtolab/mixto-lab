@@ -7,6 +7,9 @@
  */
 import {
   ACCESS_COLUMN_NAME_MAX_LENGTH,
+  AGENT_EXTREMES,
+  AGENT_OUTPUT_LEVELS,
+  AGENT_SUMMARY_INITIAL,
   DATASET_DESCRIPTION_MAX_LENGTH,
   DATASET_NAME_MAX_LENGTH,
   DATASET_NOTE_MAX_LENGTH,
@@ -576,6 +579,17 @@ export const connection = pgTable(
      * una cuenta cobre depende de su tarifa y no del conector, por eso va con la conexión.
      */
     queryConfirmReadMb: integer("query_confirm_read_mb"),
+    /**
+     * Qué recibe un agente de los datos de esta conexión (ADR 0271). Vacío: el nivel que fija la
+     * instalación, también si después cambia.
+     */
+    agentOutput: text("agent_output", { enum: AGENT_OUTPUT_LEVELS }),
+    /** Con «solo cifras resumidas»: cuántas filas tiene que haber detrás de cada cifra. */
+    agentMinRows: integer("agent_min_rows").notNull().default(AGENT_SUMMARY_INITIAL.minRows),
+    /** Y de qué columnas recibe el menor y el mayor. */
+    agentExtremes: text("agent_extremes", { enum: AGENT_EXTREMES })
+      .notNull()
+      .default(AGENT_SUMMARY_INITIAL.extremes),
     ...cachePolicyColumns(),
     /**
      * Desde cuándo se está quitando (ADR 0056). Con la marca puesta la conexión ya no existe para
@@ -620,6 +634,12 @@ export const connection = pgTable(
       sql`coalesce(${t.queryMaxRows}, 1) >= 1 and coalesce(${t.queryTimeoutSeconds}, 1) >= 1 and coalesce(${t.queryMaxResultMb}, 1) >= 1 and coalesce(${t.queryMaxReadGb}, 1) >= 1 and coalesce(${t.queryMaxConcurrent}, 1) >= 1`,
     ),
     check("connection_confirm_read_check", sql`coalesce(${t.queryConfirmReadMb}, 1) >= 1`),
+    check(
+      "connection_agent_output_check",
+      sql`${t.agentOutput} in ('structure', 'aggregates', 'rows')`,
+    ),
+    check("connection_agent_min_rows_check", sql`${t.agentMinRows} >= 1`),
+    check("connection_agent_extremes_check", sql`${t.agentExtremes} in ('none', 'ranges', 'all')`),
   ],
 );
 

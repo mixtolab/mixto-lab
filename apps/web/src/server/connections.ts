@@ -37,6 +37,8 @@ import {
 } from "@mixto/connectors";
 import {
   type Actor,
+  type AgentOutputLevel,
+  type AgentSummaryRule,
   AppError,
   assertCan,
   isAppError,
@@ -140,6 +142,10 @@ export interface ConnectionDetail extends ConnectionSummary {
   /** La versión de lo guardado que tiene la conexión. */
   settingsVersion: number;
   queryLimits: ConnectionQueryLimits;
+  /** Qué recibe un agente de sus datos (ADR 0271). `null`: lo que fija la instalación. */
+  agentOutput: AgentOutputLevel | null;
+  /** Con «solo cifras resumidas», qué cuenta como resumida. */
+  agentSummary: AgentSummaryRule;
   /**
    * Los datos legibles, en la versión de hoy del conector. Si no se pudieron leer (`problem`),
    * los guardados tal cual.
@@ -174,6 +180,9 @@ export interface ConnectionChange extends Target {
   clearSecrets?: readonly string[];
   /** Los límites que se cambian; `null` quita el de la conexión. Los que faltan no cambian. */
   queryLimits?: { [K in keyof ConnectionQueryLimits]?: ConnectionQueryLimits[K] | undefined };
+  /** Qué recibe un agente de sus datos; `null` vuelve a lo que fija la instalación. */
+  agentOutput?: AgentOutputLevel | null | undefined;
+  agentSummary?: AgentSummaryRule | undefined;
 }
 
 export interface DraftTest {
@@ -308,6 +317,8 @@ async function detailOf(deps: ConnectionDeps, db: DatabaseExecutor, row: Row) {
       ...summaryOf(row, false, fields),
       settingsVersion: row.settingsVersion,
       queryLimits: queryLimitsOf(row),
+      agentOutput: row.agentOutput,
+      agentSummary: { minRows: row.agentMinRows, extremes: row.agentExtremes },
       config: withoutKeys(storedPlain(row.config), fields),
       problem: "unknown_connector",
     } satisfies ConnectionDetail;
@@ -327,6 +338,8 @@ async function detailOf(deps: ConnectionDeps, db: DatabaseExecutor, row: Row) {
     ...summaryOf(row, true, fields),
     settingsVersion: row.settingsVersion,
     queryLimits: queryLimitsOf(row),
+    agentOutput: row.agentOutput,
+    agentSummary: { minRows: row.agentMinRows, extremes: row.agentExtremes },
     config,
     problem: opened.problem,
   } satisfies ConnectionDetail;
@@ -617,6 +630,22 @@ async function applyChange(
             .returning();
         }
       }
+      const agents = {
+        agentOutput: change.agentOutput === undefined ? row.agentOutput : change.agentOutput,
+        agentMinRows: change.agentSummary?.minRows ?? row.agentMinRows,
+        agentExtremes: change.agentSummary?.extremes ?? row.agentExtremes,
+      };
+      if (
+        agents.agentOutput !== row.agentOutput ||
+        agents.agentMinRows !== row.agentMinRows ||
+        agents.agentExtremes !== row.agentExtremes
+      ) {
+        [updated] = await tx
+          .update(connection)
+          .set(agents)
+          .where(eq(connection.id, row.id))
+          .returning();
+      }
       if (!updated) throw notFound();
       const after = await detailOf(deps, tx, updated);
       if (updated !== row) {
@@ -631,11 +660,15 @@ async function applyChange(
             config: before.config,
             encrypted: before.storedSecrets,
             queryLimits: before.queryLimits,
+            agentOutput: before.agentOutput,
+            agentSummary: before.agentSummary,
           },
           after: {
             name: after.name,
             config: after.config,
             queryLimits: after.queryLimits,
+            agentOutput: after.agentOutput,
+            agentSummary: after.agentSummary,
             encrypted: after.storedSecrets,
             encryptedChanged,
           },

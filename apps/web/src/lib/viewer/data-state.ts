@@ -1,16 +1,36 @@
 /** En qué va cada widget con datos, y de ahí qué estado de D5 se muestra (ADR 0166). */
 import type { WidgetData } from "@mixto/widgets";
 import type { DataFailure } from "./data-source";
-import type { DataErrorCause, DataShapeCause, DataSourceClass, WidgetDataPart } from "./protocol";
+import type {
+  DataErrorCause,
+  DataShapeCause,
+  DataSourceClass,
+  WidgetDataPart,
+  WidgetFormula,
+} from "./protocol";
+
+/** Lo que se dice de las cifras junto al widget. */
+interface DataRemarks {
+  /** Los avisos de las cifras, por su código. */
+  readonly notices?: readonly string[] | undefined;
+  readonly formulas?: readonly WidgetFormula[] | undefined;
+  readonly emptyVariables?: readonly string[] | undefined;
+}
+
+/** Solo las que vienen. */
+const remarksOf = ({ notices, formulas, emptyVariables }: DataRemarks): DataRemarks => ({
+  ...(notices === undefined ? {} : { notices }),
+  ...(formulas === undefined ? {} : { formulas }),
+  ...(emptyVariables === undefined ? {} : { emptyVariables }),
+});
 
 export type WidgetDataState =
   | { readonly kind: "loading" }
-  | {
+  | ({
       readonly kind: "ready";
       readonly data: WidgetData;
       readonly stale: boolean;
-      readonly notices?: readonly string[] | undefined;
-    }
+    } & DataRemarks)
   | {
       readonly kind: "error";
       readonly reason: DataFailure | DataErrorCause | DataShapeCause | "source" | "internal";
@@ -34,7 +54,7 @@ function fromPart(part: WidgetDataPart): WidgetDataState {
       kind: "ready",
       data: part.data,
       stale: part.stale === true,
-      ...(part.notices === undefined ? {} : { notices: part.notices }),
+      ...remarksOf(part),
     };
   }
   return {
@@ -75,13 +95,11 @@ export function finishLoading(
 }
 
 /** Lo que se muestra de un widget con datos. `data` va solo si hay algo que dibujar. */
-export interface DataView {
+export interface DataView extends DataRemarks {
   /** El estado de D5 que ocupa el lugar del widget, o `null` si se dibuja. */
   readonly instead: "loading" | "empty" | "error" | "forbidden" | null;
   /** Los estados que acompañan al dato. */
   readonly beside: readonly ("truncated" | "stale")[];
-  /** Los avisos de las cifras de un modelo, por su código. */
-  readonly notices?: readonly string[] | undefined;
   readonly data: WidgetData | null;
 }
 
@@ -93,7 +111,7 @@ export function dataView(state: WidgetDataState | undefined): DataView {
   const beside: ("truncated" | "stale")[] = [];
   if (results.some((r) => r.truncated)) beside.push("truncated");
   if (state.stale) beside.push("stale");
-  const said = state.notices === undefined ? {} : { notices: state.notices };
+  const said = remarksOf(state);
   if (state.data.main.rows.length === 0) return { instead: "empty", beside, ...said, data: null };
   return { instead: null, beside, ...said, data: state.data };
 }

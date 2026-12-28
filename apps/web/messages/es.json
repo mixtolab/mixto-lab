@@ -229,6 +229,35 @@
       "failed": "No pudimos guardar los límites. Inténtalo de nuevo.",
       "noConfirm": "Sin aviso"
     },
+    "agentOutput": {
+      "title": "Lo que reciben los agentes",
+      "intro": "Un agente es un asistente de IA que una persona autorizó a consultar este espacio con sus permisos. Aquí eliges qué recibe de los datos de esta conexión. Vale también para quien ve más en la app, y rige desde la próxima consulta del agente.",
+      "label": "Qué puede recibir un agente",
+      "inherit": "Lo que diga la instalación ({level})",
+      "levels": {
+        "rows": "Filas",
+        "aggregates": "Solo cifras resumidas",
+        "structure": "Ningún dato"
+      },
+      "hints": {
+        "rows": "Recibe filas de a pocas por consulta y cifras resumidas. Las columnas marcadas como sensibles le llegan siempre vacías.",
+        "aggregates": "Recibe totales, promedios y conteos, no filas. No lo evita todo: con varias consultas que se restan entre sí se puede llegar al valor de una fila. Si eso no es aceptable, elige «Ningún dato». Las columnas marcadas como sensibles le llegan siempre vacías.",
+        "structure": "Ve los nombres de los datasets, sus columnas y sus tipos. No recibe ningún valor."
+      },
+      "minRows": "Filas mínimas detrás de cada cifra",
+      "minRowsHint": "Una cifra con menos filas detrás no se entrega, ni lo que permita calcularla en la misma respuesta. Con 2, el total de un grupo de dos filas sí sale. Con 1, sale también el de una sola.",
+      "extremes": "Menor y mayor de una columna",
+      "extremesHint": "Son el valor exacto de una fila, aunque el grupo tenga muchas.",
+      "extremesOptions": {
+        "none": "No los recibe",
+        "ranges": "Solo de números, fechas y horas",
+        "all": "De cualquier columna"
+      },
+      "save": "Guardar lo que reciben los agentes",
+      "saving": "Guardando…",
+      "saved": "Guardado.",
+      "failed": "No pudimos guardar el cambio. Inténtalo de nuevo."
+    },
     "form": {
       "name": "Nombre de la conexión",
       "nameHint": "Con él la reconoces en el espacio.",
@@ -844,7 +873,8 @@
       "unpublished": "Sin versión publicada",
       "unsaved": "Cambios sin guardar",
       "draftAhead": "Borrador con cambios respecto de la última versión",
-      "saved": "Borrador guardado"
+      "saved": "Borrador guardado",
+      "accessUnsaved": "Clases de columna sin guardar"
     },
     "actions": {
       "saveDraft": "Guardar borrador",
@@ -1087,6 +1117,74 @@
         "plain": "Sin separador de miles"
       }
     },
+    "access": {
+      "tab": "Acceso",
+      "title": "Quién recibe cada columna",
+      "intro": "Marca las columnas que no todos deben ver. Lo que marques vale para todas las versiones de este dataset y rige desde la próxima consulta.",
+      "loading": "Cargando el acceso…",
+      "loadFailed": "No se pudo leer el acceso de este dataset.",
+      "retry": "Reintentar",
+      "classes": {
+        "normal": "Normal",
+        "sensitive": "Sensible",
+        "hidden": "Oculta"
+      },
+      "legend": {
+        "normal": "La recibe todo el que puede leer el dataset.",
+        "sensitive": "Llega vacía y marcada como protegida a quien no tiene el permiso de ver datos sensibles.",
+        "hidden": "No le llega a nadie que lea el dataset, tampoco a quien administra el acceso."
+      },
+      "published": {
+        "none": "Este dataset todavía no tiene una versión publicada. Lo que marques rige desde que se publique.",
+        "unknown": "La versión {number}, la publicada, se guardó sin ejecutar la consulta, así que no se sabe qué columnas trae. Puedes marcar una columna por su nombre.",
+        "known": "Estas son las columnas de la versión {number}, la publicada."
+      },
+      "broken": "{count, plural, one {La versión publicada no trae la columna {columns}, que está marcada. Mientras siga marcada, esa versión no le entrega datos a nadie.} other {La versión publicada no trae las columnas {columns}, que están marcadas. Mientras sigan marcadas, esa versión no le entrega datos a nadie.}}",
+      "noColumns": "Todavía no se conoce ninguna columna. Ejecuta la consulta para verlas aquí, o agrega una por su nombre.",
+      "columnsLabel": "Columnas y su clase",
+      "classFor": "Clase de {column}",
+      "flags": {
+        "draft": "solo en tu borrador",
+        "absent": "no está en la versión publicada",
+        "added": "agregada por nombre",
+        "adjusted": "la fuente puede entregarla con otro nombre",
+        "repeated": "{count, plural, other {aparece # veces: la clase vale para todas}}",
+        "unsaved": "sin guardar"
+      },
+      "add": {
+        "label": "Agregar una columna por su nombre",
+        "hint": "Sirve para una columna que no aparece en la lista. El nombre tiene que ser exactamente el que trae el resultado.",
+        "button": "Agregar",
+        "invalid": "Ese nombre no se puede guardar: no puede llevar saltos de línea ni otros caracteres de control.",
+        "exists": "Esa columna ya está en la lista."
+      },
+      "rowPolicies": "{count, plural, one {Este dataset tiene además una política de fila, que aquí no se cambia.} other {Este dataset tiene además # políticas de fila, que aquí no se cambian.}}",
+      "save": "Guardar clases",
+      "saving": "Guardando…",
+      "saved": "Guardado.",
+      "discard": "Descartar cambios",
+      "changes": "{count, plural, one {Un cambio sin guardar} other {# cambios sin guardar}}",
+      "invalid": "Algún nombre de columna no se puede guardar.",
+      "tooMany": "Son demasiadas columnas con clase para un solo dataset.",
+      "stale": "Otra persona cambió el acceso de este dataset mientras lo mirabas, así que no se guardó nada. Carga lo guardado, revisa tus cambios y vuelve a guardar.",
+      "reload": "Cargar lo guardado",
+      "confirm": {
+        "title": "Antes de guardar",
+        "first": "Esta es la primera protección de la conexión «{connection}». Desde ahora, ejecutar SQL libre sobre ella y publicar, mover o borrar sus datasets queda para quien puede ver todo lo protegido.",
+        "youKeep": "Tú tienes el permiso de ver datos sensibles, así que puedes seguir haciéndolo.",
+        "youLose": "Tú no tienes el permiso de ver datos sensibles: tampoco vas a poder hacerlo.",
+        "unconfirmed": "{count, plural, one {No se pudo confirmar que la versión publicada traiga la columna {columns} con ese nombre. Si no la trae, esa versión deja de entregar datos a todos hasta que la desmarques o publiques una versión que la traiga.} other {No se pudo confirmar que la versión publicada traiga las columnas {columns} con esos nombres. Si falta alguna, esa versión deja de entregar datos a todos hasta que la desmarques o publiques una versión que la traiga.}}",
+        "save": "Guardar igual",
+        "cancel": "Volver"
+      },
+      "governed": "La conexión «{connection}» tiene datos protegidos: ejecutar SQL libre sobre ella y publicar, mover o borrar sus datasets queda para quien puede ver todo lo protegido.",
+      "open": {
+        "title": "{count, plural, one {Otro dataset publicado de esta conexión sigue sin protección} other {Otros # datasets publicados de esta conexión siguen sin protección}}",
+        "body": "Entregan todas sus columnas a quien pueda leerlos, aunque lean la misma tabla. Si muestran el mismo dato, márcalo también ahí.",
+        "more": "{count, plural, one {Mostrar el que falta} other {Mostrar más (faltan #)}}",
+        "moreFailed": "No se pudo leer el resto de la lista."
+      }
+    },
     "parameters": {
       "undeclared": "La consulta usa parámetros que aún no declaras:",
       "declare": "Declarar {name}",
@@ -1317,7 +1415,7 @@
         "live": "En vivo",
         "liveHint": "Consulta la fuente cada vez, con la caché que tenga.",
         "saved": "Guardado",
-        "savedHint": "Lee la última copia, y la fuente solo se toca al refrescar. Por ahora no vale para los modelos de datos: sus preguntas van siempre a la fuente."
+        "savedHint": "Lee la última copia, que se pone al día al refrescar. Un modelo de datos que junta este dataset con otro sin copia puede leer los dos de la fuente: eso se decide abajo."
       },
       "blockers": {
         "variables": "No se puede guardar: la copia es una sola para todos, y la consulta publicada usa datos de la persona que mira ({names}). Para que cada quien vea lo suyo, usa las políticas de filas del dataset.",
@@ -1339,7 +1437,7 @@
         "unit": "Unidad"
       },
       "fallback": {
-        "label": "Si no hay una copia que valga",
+        "label": "Si no hay una copia que valga, o un modelo lo junta con un dataset que no la tiene",
         "source": "Consultar la fuente en vivo",
         "unavailable": "No mostrar datos hasta refrescar"
       },
@@ -1925,6 +2023,8 @@
       "source_freshness": "Los datos pueden no estar al día.",
       "empty_operands": "Algunas cuentas quedaron vacías porque les faltaba un dato."
     },
+    "emptyVariables": "Falta elegir: {names}. Las cuentas que lo usan van vacías.",
+    "formulas": "Cómo se calcula",
     "brokenTitle": "No se pudo mostrar este widget",
     "unavailable": "Este widget no se puede mostrar: su tipo no está instalado o su configuración ya no es válida.",
     "crashed": "Este widget falló al dibujarse.",
@@ -1937,6 +2037,9 @@
     "dataErrors": {
       "source_cannot_group": "Hay demasiadas filas y este tipo de conexión todavía no sabe resumirlas en la base. Cambia la consulta para que traiga menos.",
       "query_order_not_kept": "Hay demasiadas filas y la base no conserva, al resumirlas, el orden que pide la consulta. Quita el ORDER BY de la consulta del dataset y ordena en el gráfico.",
+      "formula_not_in_source": "Hay demasiadas filas y esta base no sabe calcular una de las fórmulas del widget. Cambia la fórmula o la consulta para que traiga menos.",
+      "invalid_formula": "Una fórmula de este widget ya no calza con los datos. Pide a quien edita la página que la revise.",
+      "source_changed": "Los datos cambiaron mientras se calculaban. Vuelve a intentarlo.",
       "missing": "El servidor no entregó los datos de este widget. Vuelve a intentarlo.",
       "timeout": "Los datos tardaron demasiado y se cortó la espera. Vuelve a intentarlo.",
       "network": "Se cortó la conexión mientras llegaban los datos. Revisa tu conexión y vuelve a intentarlo.",
@@ -1947,7 +2050,8 @@
       "internal": "Falló algo al calcular estos datos. Vuelve a intentarlo.",
       "source": "La fuente de datos falló. Vuelve a intentarlo.",
       "too_much_data": "Hay demasiados datos para calcular esto. Elige un período más corto o más filtros, o pide que el dataset entregue los datos ya resumidos.",
-      "saved_copy_missing": "Los datos guardados de este widget todavía no están listos. Quien edita el dataset tiene que refrescarlos."
+      "saved_copy_missing": "Los datos guardados de este widget todavía no están listos. Quien edita el dataset tiene que refrescarlos.",
+      "needs_saved_copy": "Este widget junta datos que no se pueden leer en un mismo lugar. Quien edita sus datasets tiene que guardarlos y dejarlos refrescados."
     },
     "sourceErrors": {
       "configuration": "La conexión a la fuente está mal configurada. Pide a quien la administra que la revise.",
@@ -2479,6 +2583,21 @@
       "wrong_parameter_type": "Ese parámetro no es un rango de fechas.",
       "invalid_value": "El valor del filtro no es del tipo de la columna.",
       "duplicate_field": "Los datos quedarían con dos campos del mismo nombre.",
+      "formula_too_large": "La fórmula es demasiado larga.",
+      "formula_not_in_widget": "La fórmula usa algo que solo tiene un modelo de datos.",
+      "formula_syntax": "La fórmula no se entiende.",
+      "formula_unknown_function": "La fórmula usa una función que no existe.",
+      "formula_wrong_arguments": "Una función de la fórmula recibe más o menos datos de los que pide.",
+      "formula_wrong_type": "Una parte de la fórmula recibe un dato de un tipo que no le sirve.",
+      "formula_not_constant": "En una parte de la fórmula va un valor fijo.",
+      "formula_not_allowed": "Un valor fijo de la fórmula no está entre los que valen.",
+      "formula_unknown_name": "La fórmula nombra una columna que no existe.",
+      "formula_ambiguous_field": "Un nombre de la fórmula puede ser dos columnas.",
+      "formula_mixed_levels": "La fórmula mezcla el valor de una fila con un resumen. Escribe la columna dentro de SUM o de otro resumen.",
+      "formula_mixed_units": "La fórmula junta monedas o unidades distintas.",
+      "formula_nested_summary": "La fórmula tiene un resumen dentro de otro.",
+      "formula_wrong_level": "Si el widget agrupa, la fórmula lleva un resumen; si no, un valor por fila.",
+      "formula_cycle": "La fórmula termina usándose a sí misma.",
       "review_incomplete": "No se alcanzaron a revisar los datos. Vuelve a intentarlo.",
       "shape_not_applicable": "Esos datos no se pueden calcular así.",
       "against_not_numeric": "La columna de comparación no es un número.",

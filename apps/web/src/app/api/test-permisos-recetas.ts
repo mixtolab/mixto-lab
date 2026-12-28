@@ -11,6 +11,7 @@ import { SAMPLE_HOST, SAMPLE_PASSWORD } from "@mixto/connectors/testing";
 import { uuidv7 } from "@mixto/core";
 import { parseLoadEvent } from "@/lib/file-api";
 import { parseSavedEvent } from "@/lib/saved-api";
+import { datasetAccessRevision } from "@/server/data-access";
 import type { HttpMethod } from "./permisos";
 import {
   type IdKey,
@@ -62,6 +63,10 @@ const emptyPage = {
   widgets: [],
 };
 const SAMPLE_QUERY = 'select * from "tienda"."pedidos"';
+/** Un cursor que vale para la lista de datasets sin política: desde antes del primero. */
+const FIRST_OPEN_PAGE = Buffer.from(JSON.stringify(["", uuidv7()]), "utf8").toString("base64url");
+/** La huella de un dataset sin política de acceso: lo que manda quien la vio vacía. */
+const NO_POLICY_REVISION = datasetAccessRevision({ rows: [], columns: [] });
 
 /** La última línea de una respuesta por partes, leída como la lee la pantalla, es la de `done`. */
 const endsDone = (text: string): boolean =>
@@ -351,6 +356,22 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     GET: plain200(
       "Hoy nada usa un dataset (las páginas llegan en F2) y responde vacío. Cuando algo lo use, pasa a shows.",
       (ids) => ({ params: { datasetId: ids.datasetId } }),
+    ),
+  },
+  "api/w/[slug]/datasets/[datasetId]/access": {
+    // La ficha nombra la conexión del dataset, que lleva la marca del espacio.
+    GET: shows200((ids) => ({ params: { datasetId: ids.datasetId } })),
+    // El dataset del mundo no tiene política: se manda la huella de la política vacía y la misma
+    // lista vacía, así el pedido vale las veces que se repita y no deja nada marcado.
+    PATCH: ok200((ids) => ({
+      params: { datasetId: ids.datasetId },
+      body: { expectedRevision: NO_POLICY_REVISION, columns: [] },
+    })),
+  },
+  "api/w/[slug]/datasets/[datasetId]/access/open": {
+    GET: plain200(
+      "El mundo arma un solo dataset por conexión: la lista de los demás sin política sale vacía. Que nombre solo los del espacio lo prueba `data-access-api.test.ts`.",
+      (ids) => ({ params: { datasetId: ids.datasetId }, query: { after: FIRST_OPEN_PAGE } }),
     ),
   },
   "api/w/[slug]/datasets/[datasetId]/compare": {

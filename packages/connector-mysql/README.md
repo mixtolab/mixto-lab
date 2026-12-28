@@ -18,11 +18,12 @@ Las decisiones están en `docs/adr/0233-mysql-y-compatibles.md`.
   para filtrarlas ahí, porque filtrarlas en la base pierde el orden. Con tablas grandes tarda, y puede
   pasar el plazo. **Cómo evitarlo:** quita el `ORDER BY` de la consulta y ordena en el gráfico.
 
-## Límites conocidos de las fórmulas en la fuente (solo MySQL)
+## Límites conocidos de las fórmulas en la fuente
 
-- **Una cuenta que no cabe falla.** MySQL guarda hasta 35 cifras enteras y 30 decimales. Una fórmula que
-  los pasa da el error general de la fuente, en vez de una cifra recortada (ADR 0266).
-- **Una fórmula con muchas cuentas una dentro de otra no se calcula en la fuente.** MySQL admite 63 `SELECT`
+- **Una cuenta que no cabe falla.** MySQL guarda hasta 35 cifras enteras y 30 decimales; en MariaDB se prometen 27 y 30. Una
+  fórmula que los pasa da el error general de la fuente, en vez de una cifra recortada (ADR 0266 y 0270).
+- **Una fórmula con muchas cuentas una dentro de otra no se calcula en la fuente.** Las dos admiten 63 `SELECT`
   anidados. Una suma larga no los gasta; más de unos ocho productos uno dentro de otro, sí.
 - **`UPPER`, `LOWER` y las fechas de un momento en otra zona** no se calculan en la fuente.
-- **MariaDB todavía no calcula fórmulas.**
+- **MariaDB con el parche al día.** Hay versiones que calculan mal lo que usa una fórmula. El conector revisa el servidor
+  antes de la primera, y en esas la fórmula falla con el motivo. Funcionan 10.11.10, 11.4.4 y las más nuevas de esas dos líneas; las demás probadas están en el ADR 0270.

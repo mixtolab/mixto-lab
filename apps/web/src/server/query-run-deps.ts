@@ -74,6 +74,7 @@ export function getQueryRunDeps(requestId?: string): QueryRunDeps {
     logger,
     ...(store === undefined ? {} : { store }),
     limits: installLimits(config),
+    agentOutput: config.AGENT_DATA_OUTPUT_DEFAULT,
     concurrency: installConcurrency(config),
     // En modo servidor, soltar un lugar despierta a la corredora de consultas largas (ADR 0118).
     ...(config.RUN_MODE === "server"

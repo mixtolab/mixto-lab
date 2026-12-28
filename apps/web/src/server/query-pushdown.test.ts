@@ -23,15 +23,18 @@ import {
   createSecretBox,
   OWNER_ROLE,
   type PageShape,
+  plainColumn,
   secretKeyringFrom,
   uuidv7,
 } from "@mixto/core";
-import { type Database, workspace } from "@mixto/db";
+import { parseFormula } from "@mixto/core/formula";
+import { connection, type Database, workspace } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
 import type { ShapeRequest } from "@mixto/query";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runAgentShapes } from "./agent-data";
 import { createConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
 import { createDataset, saveVersion } from "./datasets";
@@ -632,6 +635,190 @@ describe("contra SQL escrito aparte", () => {
   });
 });
 
+describe("las fórmulas de un widget (ADR 0274)", () => {
+  const formula = (name: string, text: string) => {
+    const parsed = parseFormula(text, {
+      kind: "dataset",
+      isMeasure: (one) => ["v", "u", "media"].includes(one),
+    });
+    if (!parsed.ok) throw new Error(`${text}: ${parsed.problem.reason}`);
+    return { name, op: "formula", formula: parsed.formula } as const;
+  };
+  const MARGIN = "(SUM([monto]) - SUM([costo])) / SUM([monto])";
+  const bySku = (...calculated: ReturnType<typeof formula>[]): PageShape => ({
+    groupBy: ["sku"],
+    measures: [
+      { name: "v", agg: "sum", field: "monto" },
+      { name: "u", agg: "sum", field: "unidades" },
+    ],
+    calculated,
+    sort: [{ field: "v", direction: "desc" }],
+    limit: { count: 4, rest: true },
+  });
+  let own = "";
+  beforeAll(async () => {
+    const seen = await runQuery(makeDeps(), ana, workspaceId, {
+      target: { kind: "dataset", datasetId, source: "published" },
+      params: {},
+      origin: "page",
+    });
+    const created = await createDataset({ db }, ana, {
+      workspaceId,
+      connectionId,
+      name: "Ventas con sus columnas",
+      query: "select * from fuente.ventas order by id desc",
+      definition: {
+        parameters: [],
+        columns: seen.columns.map(({ name, type }) => ({
+          ...plainColumn(name, type),
+          ...(name === "costo" ? { format: "currency" as const, currency: "XQB" } : {}),
+        })),
+      },
+    });
+    await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
+    own = created.id;
+  });
+
+  it("dan lo mismo con todas las filas en el motor y resumiendo en la fuente", async () => {
+    const shapes: PageShape[] = [
+      bySku(
+        formula("margen", MARGIN),
+        formula("parte", "[v] / TOTAL([v])"),
+        formula("por_canal", 'SUM(IF([canal] = "web", [monto], 0)) / [u]'),
+        formula("de_su_zona", "COUNTUNIQUE([zona]) + COUNTROWS()"),
+      ),
+      {
+        calculated: [formula("margen", MARGIN), formula("media", "AVERAGE([monto] * [unidades])")],
+        measures: [{ name: "v", agg: "sum", field: "monto" }],
+      },
+      {
+        groupBy: ["zona", "canal"],
+        measures: [{ name: "v", agg: "sum", field: "monto" }],
+        calculated: [
+          formula("de_la_zona", "[v] / TOTAL([v], [zona])"),
+          formula("va", "RUNNING([v])"),
+        ],
+      },
+    ];
+    for (const shape of shapes) {
+      const result = await same(ana, grouped(shape), { datasetId: own });
+      expect(result.rows.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("la cifra es la del SQL escrito a mano, con la moneda de sus columnas", async () => {
+    const result = await same(
+      ana,
+      grouped({
+        groupBy: ["canal"],
+        calculated: [formula("costo_alto", "SUM(IF([unidades] > 10, [costo], 0))")],
+        sort: [{ field: "costo_alto", direction: "desc" }],
+      }),
+      { datasetId: own },
+    );
+    const { rows } = await db.$client.query({
+      text: `select canal, sum(case when unidades > 10 then costo when unidades is not null then 0 end)
+             from fuente.ventas group by canal order by 2 desc`,
+      rowMode: "array",
+    });
+    expect(result.rows.map(([name, value]) => [name, Number(value)])).toEqual(
+      rows.map(([name, value]: unknown[]) => [name, Number(value)]),
+    );
+    expect(result.columns[1]).toMatchObject({ magnitude: { kind: "currency", name: "XQB" } });
+  });
+
+  it("una variable de la página entra con su tipo, y sin elegir se avisa", async () => {
+    const shape = grouped({
+      groupBy: ["canal"],
+      calculated: [formula("sobre_meta", "SUM([unidades]) / @meta")],
+    });
+    const given = (value: unknown): Extra => ({
+      datasetId: own,
+      variables: { meta: value },
+      variableTypes: { meta: "number" },
+    });
+    const hundred = await same(ana, shape, given(100));
+    const ten = await same(ana, shape, given(10));
+    expect(ten.rows.map(([, value]) => Number(value))).toEqual(
+      hundred.rows.map(([, value]) => expect.closeTo(Number(value) * 10, 9)),
+    );
+    const empty = await same(ana, shape, given(null));
+    expect(empty.rows.every(([, value]) => value === null)).toBe(true);
+    expect(empty.notices).toContainEqual({
+      code: "empty_variable",
+      field: "sobre_meta",
+      variable: "meta",
+    });
+  });
+
+  describe("con permisos", () => {
+    let attributeId = "";
+    const classed = (columns: { column: string; class: "sensitive" | "hidden" }[]) =>
+      setDatasetAccess({ db }, ana, {
+        workspaceId,
+        datasetId: own,
+        rows: [{ column: "zona", attributeId }],
+        columns,
+      });
+    beforeAll(async () => {
+      const sector = await createUserAttribute({ db }, ana, {
+        workspaceId,
+        key: "sector",
+        type: "text",
+      });
+      attributeId = sector.id;
+      for (const [actor, grant] of [
+        [ana, { all: true }],
+        [beto, { all: false, values: ["Norte", "Aysén"] }],
+      ] as const) {
+        await setAttributeGrant({ db }, ana, {
+          workspaceId,
+          attributeId,
+          subject: { userId: actor.userId },
+          grant: grant.all ? grant : { all: false, values: [...grant.values] },
+        });
+      }
+    });
+
+    it("cuentan solo sus filas, y la que lee una columna sensible llega vacía y marcada", async () => {
+      await classed([{ column: "costo", class: "sensitive" }]);
+      const shape = grouped(bySku(formula("margen", MARGIN), formula("parte", "[v] / TOTAL([v])")));
+      const result = await same(beto, shape, { datasetId: own });
+      const at = result.columns.findIndex(({ name }) => name === "margen");
+      expect(result.columns[at]).toMatchObject({ masked: true });
+      expect(result.rows.every((row) => row[at] === null)).toBe(true);
+      const { rows } = await db.$client.query(
+        "select sum(nullif(monto, 'NaN')) as v from fuente.ventas where zona in ('Norte', 'Aysén')",
+      );
+      const shown = result.rows.reduce((all, row) => all + Number(row[1]), 0);
+      expect(shown).toBeCloseTo(Number(rows[0].v), 6);
+      // Quien ve todo no recibe lo que quedó guardado para quien no.
+      const all = await same(ana, shape, { datasetId: own });
+      expect(all.columns[at]).not.toHaveProperty("masked");
+      expect(all.rows.some((row) => row[at] !== null)).toBe(true);
+    });
+
+    it("con la columna de la política oculta siguen filtradas, y nombrarla falla como si no estuviera", async () => {
+      await classed([{ column: "zona", class: "hidden" }]);
+      const shape = grouped(bySku(formula("parte", "[v] / TOTAL([v])")));
+      await same(beto, shape, { datasetId: own });
+      for (const limits of [undefined, { maxRows: SMALL }]) {
+        const why = async (text: string) => {
+          const { outcome } = await run(beto, grouped(bySku(formula("x", text))), {
+            datasetId: own,
+            ...(limits === undefined ? {} : { limits }),
+          });
+          if (outcome.ok) return "ok";
+          const { field: _field, ...rest } = outcome.error.details;
+          return rest;
+        };
+        expect(await why("COUNTUNIQUE([zona])")).toEqual(await why("COUNTUNIQUE([no_existe])"));
+        expect(await why("COUNTUNIQUE([zona])")).not.toBe("ok");
+      }
+    });
+  });
+});
+
 describe("los permisos van antes de agrupar", () => {
   let attributeId = "";
   beforeAll(async () => {
@@ -800,6 +987,189 @@ describe("los permisos van antes de agrupar", () => {
       }
     },
   );
+
+  it("un agente recibe lo mismo si resume la fuente: sin lo sensible ni los grupos de una fila", async () => {
+    await db
+      .update(connection)
+      .set({ agentOutput: "aggregates" })
+      .where(eq(connection.id, connectionId));
+    // Los primeros clientes compraron una vez: ordenados por cuántas, van antes que los demás.
+    const ask = async (maxRows: number, calculated?: PageShape["calculated"]) => {
+      const deps = { ...makeDeps(), limits: { ...CEILING, maxRows } };
+      const { results, run } = await runAgentShapes(deps, ana, workspaceId, {
+        datasetId,
+        params: {},
+        answer: "aggregates",
+        results: new Map([
+          [
+            "r",
+            grouped({
+              groupBy: ["cliente"],
+              measures: [
+                { name: "n", agg: "count_rows" },
+                { name: "v", agg: "sum", field: "monto" },
+                { name: "c", agg: "sum", field: "costo" },
+              ],
+              calculated,
+              sort: [{ field: "n", direction: "asc" }],
+              limit: { count: 100, rest: false },
+            }),
+          ],
+        ]),
+        variables: {},
+        runner,
+      });
+      return { outcome: results.get("r"), truncated: run.truncated };
+    };
+    const [source, engine] = [await ask(SMALL), await ask(CEILING.maxRows)];
+    expect([source.truncated, engine.truncated]).toEqual([true, false]);
+    expect(source.outcome).toEqual(engine.outcome);
+    if (!source.outcome?.ok) throw new Error("El resumen no salió");
+    const { result, withheld } = source.outcome;
+    const alone = await db.$client.query(
+      "select cliente from fuente.ventas group by cliente having count(*) = 1",
+    );
+    expect(withheld).toBe(alone.rows.length);
+    // Lo que no sale no ocupa lugar: siguen siendo los cien primeros de los que sí.
+    expect(result.rows).toHaveLength(100);
+    expect(result.rows.every(([, n, , c]) => Number(n) >= 2 && c === null)).toBe(true);
+    // La parte del total deja despejar a quien falta: no sale, se calcule donde se calcule.
+    for (const maxRows of [SMALL, CEILING.maxRows]) {
+      const { outcome } = await ask(maxRows, [{ name: "p", op: "share", field: "v" }]);
+      expect(outcome?.ok === false && outcome.error.details.reason).toBe(
+        "agent_output_small_groups",
+      );
+    }
+  });
+
+  it("con un mínimo, ni el orden ni el límite ni el resto dicen nada de lo que falta", async () => {
+    // Grupos iguales salvo por dos valores que no se entregan: el del grupo de una fila («solo») y el
+    // único de un grupo de tres («a»). Ordenados por el valor también en la consulta del dataset.
+    const twin = async (hidden: number) => {
+      const created = await createDataset({ db }, ana, {
+        workspaceId,
+        connectionId,
+        name: `Gemelo ${hidden}`,
+        query: `select * from (values
+          (1, 'a', ${hidden}::numeric), (1, 'a', null), (1, 'a', null), (2, 'solo', ${hidden + 1}),
+          (3, 'b', 3), (3, 'b', 5), (4, 'c', 15), (4, 'c', 25), (5, 'd', 250), (5, 'd', 350),
+          (6, 'e', null), (6, 'e', null)
+        ) as t (orden, grupo, monto) order by monto desc nulls last`,
+        definition: { parameters: [], columns: [] },
+      });
+      await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
+      return created.id;
+    };
+    await db
+      .update(connection)
+      .set({ agentOutput: "aggregates" })
+      .where(eq(connection.id, connectionId));
+    const twins = [await twin(1), await twin(30), await twin(900)];
+    // Todo en el motor; las filas no caben y los grupos sí; tampoco caben los grupos.
+    const CAPS = [CEILING.maxRows, 8, 4];
+    const figures: NonNullable<PageShape["measures"]> = [
+      { name: "n", agg: "count_rows" },
+      { name: "total", agg: "sum", field: "monto" },
+      { name: "media", agg: "avg", field: "monto" },
+      { name: "mayor", agg: "max", field: "monto" },
+    ];
+    const calculated: PageShape["calculated"][] = [
+      [{ name: "calculo", op: "ratio", numerator: "total", denominator: "n" }],
+      [{ name: "calculo", op: "share", field: "total" }],
+      [{ name: "calculo", op: "cumulative", field: "total" }],
+    ];
+    const sorts: PageShape["sort"][] = [
+      undefined,
+      ...["orden", "total", "media", "mayor"].flatMap((field) =>
+        (["asc", "desc"] as const).map((direction) => [{ field, direction }]),
+      ),
+    ];
+    const limits: PageShape["limit"][] = [
+      undefined,
+      { count: 2, rest: false },
+      { count: 2, rest: true },
+      { count: 4, rest: true },
+    ];
+    // Sin el grupo de una fila hay resto, y la cifra que falta en «a» es lo único que esconder.
+    const all: PageShape["filters"][] = [
+      undefined,
+      [{ field: "grupo", op: "ne", value: value("solo") }],
+    ];
+    const byTotal: PageShape["sort"] = [{ field: "total", direction: "desc" }];
+    const shapes = limits.flatMap((limit) =>
+      all.flatMap((filters) => [
+        ...sorts.map((sort) => ({ sort, limit, filters })),
+        ...calculated.map((calculated) => ({ calculated, sort: byTotal, limit, filters })),
+      ]),
+    );
+    const answers = async (twinId: string, maxRows: number) => {
+      const deps = { ...makeDeps(), limits: { ...CEILING, maxRows } };
+      const { results } = await runAgentShapes(deps, ana, workspaceId, {
+        datasetId: twinId,
+        params: {},
+        answer: "aggregates",
+        results: new Map(
+          shapes.map((shape) => [
+            JSON.stringify(shape),
+            grouped({ groupBy: ["orden", "grupo"], measures: figures, ...shape }),
+          ]),
+        ),
+        variables: {},
+        runner,
+      });
+      return new Map(
+        [...results].map(([name, outcome]) => [
+          name,
+          outcome.ok ? outcome : (outcome.error.details.cause ?? outcome.error.details.reason),
+        ]),
+      );
+    };
+    const seen = new Map<string, unknown>();
+    for (const maxRows of CAPS) {
+      const [first, ...others] = await Promise.all(twins.map((id) => answers(id, maxRows)));
+      if (first === undefined) throw new Error("Sin respuesta");
+      expect(first.size).toBe(limits.length * all.length * (sorts.length + calculated.length));
+      for (const other of others) expect(other).toEqual(first);
+      // Y da lo mismo dónde se calcule, salvo lo que la fuente dice que no puede.
+      for (const [name, answer] of first) {
+        if (typeof answer === "string" && answer !== "agent_output_small_groups") {
+          expect([answer, maxRows]).toEqual(["too_many_groups", 4]);
+        } else if (seen.has(name)) expect(answer, `${maxRows} ${name}`).toEqual(seen.get(name));
+        else seen.set(name, answer);
+      }
+    }
+    const top = (more: object) => seen.get(JSON.stringify({ sort: byTotal, ...more }));
+    // Los primeros de los que sí salen, y la cifra que falta al final aunque sea la mayor.
+    expect(top({ limit: { count: 2, rest: true } })).toMatchObject({
+      withheld: 1,
+      restWithheld: true,
+      result: {
+        restRow: null,
+        rows: [
+          [5, "d", 2, "600", expect.anything(), "350"],
+          [4, "c", 2, "40", expect.anything(), "25"],
+        ],
+      },
+    });
+    expect(top({ limit: { count: 2, rest: true }, filters: all[1] })).toMatchObject({
+      withheld: 0,
+      withheldValues: 3,
+      restWithheld: false,
+      result: { restRow: 2, rows: [{}, {}, [null, null, 7, null, null, null]] },
+    });
+    expect(top({})).toMatchObject({
+      withheldValues: 3,
+      result: {
+        rows: [
+          [5, "d", 2, "600", expect.anything(), "350"],
+          [4, "c", 2, "40", expect.anything(), "25"],
+          [3, "b", 2, "8", expect.anything(), "5"],
+          [1, "a", 3, null, null, null],
+          [6, "e", 2, null, null, null],
+        ],
+      },
+    });
+  }, 60_000);
 
   it("una columna oculta no se puede nombrar", async () => {
     const { outcome } = await run(

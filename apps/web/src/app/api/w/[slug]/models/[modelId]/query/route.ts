@@ -13,7 +13,7 @@ export async function POST(request: Request, { params }: Params) {
   const { slug, modelId } = await params;
   return handleApi(request, slug, async (ctx) => {
     const { confirmRead, ...question } = await readBody(request, dataModelQueryInput);
-    const { answer } = await askDataModel(
+    const { answer, saved } = await askDataModel(
       getQueryRunDeps(requestIdOf(request)),
       ctx.actor,
       ctx.workspaceId,
@@ -30,6 +30,7 @@ export async function POST(request: Request, { params }: Params) {
       rows: answer.rows.map((row) => [...row]),
       restRow: answer.restRow,
       notices: answer.notices.map((notice) => ({ ...notice })),
+      saved: saved === null ? null : { readAt: saved.readAt.toISOString(), late: saved.late },
     });
   });
 }

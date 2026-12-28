@@ -96,26 +96,106 @@ function withMetric(d: Json): void {
   ];
 }
 const metric = { kind: "variable", name: "metrica" };
+
+// Fórmulas (ADR 0274).
+const call = (fn: string, ...args: unknown[]) => ({ kind: "call", fn, args });
+const column = (name: string) => ({ kind: "column", name });
+const field = (name: string) => ({ kind: "measure", name });
+/** El ejemplo es de la versión 1, y las fórmulas son de la 3. */
+function toCurrent(d: Json): void {
+  d.schemaVersion = 3;
+  d.models = {};
+}
+/** La tabla por tienda con un calculado por fórmula. */
+const withFormula =
+  (formula: unknown, more: Json = {}) =>
+  (d: Json) => {
+    toCurrent(d);
+    shape(d, 1).calculated = [{ name: "cuenta", op: "formula", formula, ...more }];
+  };
+/** Una suma de `parts` partes: anida dos niveles de JSON por cada una. */
+function longSum(parts: number): unknown {
+  let sum: unknown = call("sum", column("venta"));
+  for (let i = 1; i < parts; i += 1)
+    sum = call("add", sum, { kind: "value", type: "integer", value: "1" });
+  return sum;
+}
+const FORMULA_AT = "/widgets/1/data/shape/calculated/0/formula";
 const otherPage = "0195f3a0-7c1e-7a12-a4e5-f60718293a4b";
 
 describe("documentos válidos", () => {
-  // Las páginas de la versión 1 ya guardadas: valen, y convertidas son iguales a su ejemplo de la 2.
+  // Las páginas de la versión 1 ya guardadas: valen, y convertidas son iguales a su ejemplo de la 3.
   it.each(["v1-five-widgets", "v1-all-parts", "v1-empty"])("%s valida", (name) => {
     const result = validatePage(fixture(name));
     expect(result.ok && result.upgradedFrom).toBe(1);
     // La página ya leída no lleva la versión: se compara con su ejemplo sin ella.
-    const { schemaVersion, ...converted } = fixture(name.replace("v1", "v2"));
-    expect(schemaVersion).toBe(2);
+    const { schemaVersion, ...converted } = fixture(name.replace("v1", "v3"));
+    expect(schemaVersion).toBe(3);
     expect(result.ok && result.page).toEqual(converted);
   });
 
-  it.each(["v2-five-widgets", "v2-all-parts", "v2-empty"])("%s valida", (name) => {
+  // Lo guardado en la 2 no cambia en nada: solo sube el número.
+  it.each(["v2-five-widgets", "v2-all-parts", "v2-empty", "v2-model-metrics"])(
+    "%s valida y queda igual",
+    (name) => {
+      const result = validatePage(fixture(name));
+      expect(result.ok && result.upgradedFrom).toBe(2);
+      const { schemaVersion, ...same } = fixture(name);
+      expect(schemaVersion).toBe(2);
+      expect(result.ok && result.page).toEqual(same);
+    },
+  );
+
+  it.each(["v3-five-widgets", "v3-all-parts", "v3-empty", "v3-formulas"])("%s valida", (name) => {
     const result = validatePage(fixture(name));
     expect(result.ok && result.upgradedFrom).toBe(null);
   });
 
   it("un widget enlazado a un modelo valida", () => {
     expect(validatePage(page((d) => withModel(d))).ok).toBe(true);
+  });
+});
+
+describe("una fórmula en un widget", () => {
+  it("anida más que el resto de la página, hasta su propio tope", () => {
+    const doc = page((d) => withFormula(longSum(99))(d));
+    expect(validatePage(doc).ok).toBe(true);
+    const extra = page((d) => {
+      withFormula(longSum(99))(d);
+      data(d, 1).extra = { total: { shape: shape(d, 1), slots: { values: ["cuenta"] } } };
+    });
+    expect(validatePage(extra).ok).toBe(true);
+  });
+
+  it("una de cien mil niveles se rechaza sin agotar la pila", () => {
+    const list = pathAndReason(page((d) => withFormula(longSum(2_000))(d)));
+    expect(list).toContainEqual([FORMULA_AT, "formula_too_large"]);
+  });
+
+  it("un problema por cada variable y cada nombre que no está", () => {
+    const formula = call(
+      "add",
+      field("a"),
+      call("add", field("b"), { kind: "variable", name: "x" }),
+    );
+    expect(pathAndReason(page((d) => withFormula(formula)(d)))).toEqual([
+      [`${FORMULA_AT}/args/0`, "unknown_field"],
+      [`${FORMULA_AT}/args/1/args/0`, "unknown_field"],
+      [`${FORMULA_AT}/args/1/args/1`, "unknown_variable"],
+    ]);
+  });
+
+  it("solo entra desde la versión 3", () => {
+    const doc = page((d) => {
+      withFormula(call("sum", column("venta")))(d);
+      d.schemaVersion = 2;
+    });
+    expect(problems(doc)[0]?.path).toBe("/widgets/1/data/shape/calculated/0/op");
+  });
+
+  it("mostrarla o no se guarda tal cual", () => {
+    const doc = page((d) => withFormula(call("sum", column("venta")), { showFormula: false })(d));
+    expect(validatePage(doc).ok).toBe(true);
   });
 });
 
@@ -561,6 +641,22 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "duplicate_name",
     { name: "acum" },
   ],
+  // Una fórmula por fila nombra columnas del dataset: ese nombre ya está tomado.
+  [
+    "sin groupBy ni measures, calculado con el nombre de una columna que usa una fórmula",
+    (d) => {
+      toCurrent(d);
+      data(d, 3).shape = {
+        calculated: [
+          { name: "doble", op: "formula", formula: { kind: "column", name: "costo" } },
+          { name: "costo", op: "share", field: "venta" },
+        ],
+      };
+    },
+    "/widgets/3/data/shape/calculated/1/name",
+    "duplicate_name",
+    { name: "costo" },
+  ],
   [
     "resto sin groupBy ni measures",
     (d) => (data(d, 3).shape = { limit: { count: 5, rest: true } }),
@@ -646,6 +742,97 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "/widgets/0/data/extra/trend/shape/sort/0/field",
     "sort_by_cumulative",
     { name: "acum" },
+  ],
+  [
+    "orden por una fórmula que lleva un acumulado",
+    (d) => {
+      withFormula(call("running", field("venta_neta")))(d);
+      shape(d, 1).sort = [{ field: "cuenta", direction: "desc" }];
+    },
+    "/widgets/1/data/shape/sort/0/field",
+    "sort_by_cumulative",
+    { name: "cuenta" },
+  ],
+  [
+    "orden por una fórmula que usa un acumulado",
+    (d) => {
+      toCurrent(d);
+      shape(d, 1).calculated = [
+        { name: "acum", op: "cumulative", field: "venta_neta" },
+        { name: "doble", op: "formula", formula: call("add", field("acum"), field("acum")) },
+      ];
+      shape(d, 1).sort = [{ field: "doble", direction: "desc" }];
+    },
+    "/widgets/1/data/shape/sort/0/field",
+    "sort_by_cumulative",
+    { name: "doble" },
+  ],
+  [
+    "fórmula con una medida que no está",
+    withFormula(call("abs", field("otra"))),
+    `${FORMULA_AT}/args/0`,
+    "unknown_field",
+    { name: "otra" },
+  ],
+  [
+    "fórmula que se nombra a sí misma",
+    withFormula(call("abs", field("cuenta"))),
+    `${FORMULA_AT}/args/0`,
+    "unknown_field",
+    { name: "cuenta" },
+  ],
+  [
+    "fórmula con una medida que no está, sin agrupar",
+    (d) => {
+      toCurrent(d);
+      const formula = call("abs", field("venta"));
+      data(d, 3).shape = { calculated: [{ name: "cuenta", op: "formula", formula }] };
+    },
+    "/widgets/3/data/shape/calculated/0/formula/args/0",
+    "unknown_field",
+    { name: "venta" },
+  ],
+  [
+    "fórmula con una variable que no está",
+    withFormula(call("multiply", field("venta_neta"), { kind: "variable", name: "meta" })),
+    `${FORMULA_AT}/args/1`,
+    "unknown_variable",
+    { name: "meta" },
+  ],
+  [
+    "fórmula con una variable de más de un valor",
+    withFormula(call("multiply", field("venta_neta"), { kind: "variable", name: "periodo" })),
+    `${FORMULA_AT}/args/1`,
+    "wrong_variable_type",
+    { name: "periodo", actual: "date_range" },
+  ],
+  [
+    "fórmula demasiado grande",
+    withFormula(longSum(120)),
+    FORMULA_AT,
+    "formula_too_large",
+    { maximum: 500 },
+  ],
+  [
+    "fórmula con la tabla de un modelo",
+    withFormula(call("sum", { kind: "column", table: "ventas", name: "venta" })),
+    `${FORMULA_AT}/args/0`,
+    "formula_not_in_widget",
+    { what: "table" },
+  ],
+  [
+    "fórmula que cuenta las filas de una tabla",
+    withFormula(call("countrows", { kind: "table", name: "ventas" })),
+    `${FORMULA_AT}/args/0`,
+    "formula_not_in_widget",
+    { what: "table" },
+  ],
+  [
+    "fórmula que compara con otro período",
+    withFormula(call("change", field("venta_neta"))),
+    FORMULA_AT,
+    "formula_not_in_widget",
+    { what: "comparison" },
   ],
   [
     "comparación con una medida que la forma no entrega",
@@ -1189,11 +1376,11 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
 
 describe("versión del esquema", () => {
   it("una versión más nueva que la app no se acepta, y se dice", () => {
-    expect(problems(page((d) => (d.schemaVersion = 3)))).toEqual([
+    expect(problems(page((d) => (d.schemaVersion = 4)))).toEqual([
       {
         path: "/schemaVersion",
         reason: "newer_version",
-        params: { schemaVersion: 3, currentVersion: 2 },
+        params: { schemaVersion: 4, currentVersion: 3 },
       },
     ]);
   });

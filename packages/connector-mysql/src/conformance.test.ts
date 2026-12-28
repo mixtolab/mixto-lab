@@ -17,18 +17,11 @@ for (const [service, variable, harness] of SERVERS) {
     it("pasa todas las comprobaciones que le tocan", { timeout: 120_000 }, async () => {
       const report = await runConformance(harness());
       expect(failedChecks(report), formatReport(report)).toEqual([]);
-      // Solo se salta lo que no le toca: no lee recursos y no declara estimar, trabajos que se
-      // recogen después ni, en MariaDB, las fórmulas (ADR 0266).
+      // Solo se salta lo que no le toca: no lee recursos y no declara estimar ni trabajos que se
+      // recogen después.
       const skipped = report.checks.filter((check) => check.status === "skipped");
-      expect(skipped.map((check) => check.id)).toEqual([
-        "read_options",
-        ...(service === "mariadb" ? ["formulas"] : []),
-        "estimate",
-        "async_jobs",
-      ]);
-      expect(report.checks.filter((check) => check.status === "passed")).toHaveLength(
-        service === "mariadb" ? 24 : 25,
-      );
+      expect(skipped.map((check) => check.id)).toEqual(["read_options", "estimate", "async_jobs"]);
+      expect(report.checks.filter((check) => check.status === "passed")).toHaveLength(25);
     });
   });
 }

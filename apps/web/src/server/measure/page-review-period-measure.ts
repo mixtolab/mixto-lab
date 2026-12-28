@@ -27,6 +27,8 @@ import {
   widgetDataTasks,
 } from "../page-references";
 
+/** La revisión pide una moneda y estas páginas no tienen montos: da lo mismo cuál. */
+const [ANY_CURRENCY = ""] = Intl.supportedValuesOf("currency");
 const ID = uuidv7();
 const many = <T>(n: number, make: (i: number) => T): T[] =>
   Array.from({ length: n }, (_, i) => make(i));
@@ -61,7 +63,7 @@ const facts: PageFacts = {
   pages: new Map(),
   comparisonRules: new Map(),
   models: new Map(),
-  settings: { locale: "es", timezone: "UTC" },
+  settings: { locale: "es", timezone: "UTC", currency: ANY_CURRENCY },
 };
 
 const mode = process.argv[2] ?? "pesado";

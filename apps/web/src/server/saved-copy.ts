@@ -44,8 +44,9 @@ export interface SavedCopy {
 export type SavedState =
   /** El dataset se consulta en vivo. */
   | { readonly kind: "live" }
-  | { readonly kind: "copy"; readonly copy: SavedCopy }
-  /** Está en modo guardado y ninguna copia vale. `unavailable`: su dueño pidió no ir a la fuente. */
+  /** `unavailable`: su dueño pidió no ir a la fuente cuando no hay copia. */
+  | { readonly kind: "copy"; readonly copy: SavedCopy; readonly unavailable: boolean }
+  /** Está en modo guardado y ninguna copia vale. */
   | { readonly kind: "none"; readonly unavailable: boolean };
 
 /** Lo que le impide a una consulta guardarse. Vacío: se puede. */
@@ -146,7 +147,8 @@ export async function savedStateOf(
       and(eq(datasetSaved.datasetId, run.datasetId), eq(datasetSaved.workspaceId, run.workspaceId)),
     );
   if (row === undefined || !row.enabled) return { kind: "live" };
-  const none = { kind: "none", unavailable: row.fallback === "unavailable" } as const;
+  const unavailable = row.fallback === "unavailable";
+  const none = { kind: "none", unavailable } as const;
   if (
     row.copyId === null ||
     row.fingerprint === null ||
@@ -172,6 +174,7 @@ export async function savedStateOf(
   const { columns } = materializationColumnsDocument.parse(row.columns).value;
   return {
     kind: "copy",
+    unavailable,
     copy: {
       id: row.copyId,
       columns: columns.map((column) => column.name),
@@ -183,13 +186,16 @@ export async function savedStateOf(
 }
 
 /**
- * La consulta que lee una copia entera, en el orden en que la entregó la fuente. Todos los nombres
- * salen de lo que se guardó al copiar, nunca del texto del dataset.
+ * Las filas de una copia, sin orden, para leerlas dentro de otra consulta (ADR 0272). Todos los
+ * nombres salen de lo que se guardó al copiar, nunca del texto del dataset.
  */
-export function copyStatement(copy: SavedCopy, quote: (name: string) => string): CompiledQuery {
+export function copyRows(copy: SavedCopy, quote: (name: string) => string): CompiledQuery {
   const columns = copy.columns.map(quote).join(", ");
-  return {
-    sql: `select ${columns} from ${quote(copyTableOf(copy.id))} order by ${quote(copy.positionColumn)}`,
-    params: [],
-  };
+  return { sql: `select ${columns} from ${quote(copyTableOf(copy.id))}`, params: [] };
+}
+
+/** La consulta que lee una copia entera, en el orden en que la entregó la fuente. */
+export function copyStatement(copy: SavedCopy, quote: (name: string) => string): CompiledQuery {
+  const { sql, params } = copyRows(copy, quote);
+  return { sql: `${sql} order by ${quote(copy.positionColumn)}`, params };
 }

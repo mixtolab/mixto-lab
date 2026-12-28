@@ -165,6 +165,22 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 30
+      # SQL Server de verdad para su conector (F1b tarea 3, ADR 0253). Imagen fija. Levantarla
+      # acepta la licencia de Microsoft de su edición de desarrollo, que solo permite probar y
+      # desarrollar (el equipo, 27-dic-2026). El servidor pide contraseñas con mayúscula, minúscula,
+      # número y signo.
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: Clave-de-prueba-1
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P Clave-de-prueba-1 -Q 'SELECT 1'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
       # Servicio real con protocolo S3 para la suite de conformidad de archivos (tarea 12).
       # Imagen fija, sin "latest".
       s3:
@@ -180,9 +196,10 @@ jobs:
       TEST_PG17_URL: postgres://postgres:postgres@localhost:5417/postgres
       TEST_MYSQL_URL: mysql://root:mixto-prueba@127.0.0.1:3306
       TEST_MARIADB_URL: mysql://root:mixto-prueba@127.0.0.1:3307
+      TEST_SQLSERVER_URL: sqlserver://sa:Clave-de-prueba-1@127.0.0.1:1433
       # Ninguna suite de un servicio real puede saltarse calladas si falta su variable (ADR 0107,
       # ADR 0119). La compuerta de pruebas falla si esta lista no los trae todos.
-      MIXTO_TEST_REQUIRE_SERVICES: postgres,redis,s3,pg17,mysql,mariadb
+      MIXTO_TEST_REQUIRE_SERVICES: postgres,redis,s3,pg17,mysql,mariadb,sqlserver
       # Un paquete a la vez: cada vitest ya usa todos los núcleos. Varios juntos se reparten una
       # máquina de 4 y una prueba de medio segundo pasa los 5 de su plazo (ADR 0260). La segunda
       # variable es lo mismo para la compuerta.

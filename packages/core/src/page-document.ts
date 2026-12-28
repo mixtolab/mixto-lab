@@ -1,6 +1,7 @@
 /**
- * El documento de página, versión 2 (ADR 0151 y 0246). La 2 deja que un widget pregunte por las
- * medidas de un modelo de datos; la 1 se convierte sin cambiar nada. Una página es un documento JSON y es la única
+ * El documento de página, versión 3 (ADR 0151, 0246 y 0274). La 2 deja que un widget pregunte por las
+ * medidas de un modelo de datos, y la 3, que calcule una fórmula. Las anteriores se convierten sin
+ * cambiar nada. Una página es un documento JSON y es la única
  * fuente de verdad: el visor la dibuja tal cual, el constructor de F3 la edita y el agente de F5
  * la escribe.
  *
@@ -34,6 +35,13 @@ import {
   type ProblemParam,
   type StructureProblemReason,
 } from "./documents-problems";
+import { formulaNodeSchema } from "./formula/node-schema";
+import {
+  FORMULA_MAX_DEPTH,
+  FORMULA_MAX_NODES,
+  type FormulaNode,
+  fitsFormulaLimits,
+} from "./formula/nodes";
 
 // ── Límites ────────────────────────────────────────────────────────────────────────────
 
@@ -47,8 +55,15 @@ export const PAGE_MAX_DATASETS = 50;
 export const PAGE_MAX_MODELS = 20;
 /** Tamaño máximo del documento, en bytes de su JSON en UTF-8. */
 export const PAGE_MAX_BYTES = 1_048_576;
-/** Profundidad máxima del documento. Ninguna página válida llega a la mitad. */
+/**
+ * Profundidad máxima del documento, fuera de sus fórmulas. Ninguna página válida llega a la mitad. Una
+ * fórmula tiene su propio tope (`FORMULA_MAX_DEPTH`): una suma de cuarenta partes ya anida ochenta.
+ */
 export const PAGE_MAX_DEPTH = 32;
+/** Cada pieza de una fórmula son dos niveles de JSON: ella y la lista de sus partes. */
+const FORMULA_MAX_LEVELS = 2 * FORMULA_MAX_DEPTH;
+/** Lo más hondo que puede llegar un documento, con la fórmula de una forma adicional. */
+export const PAGE_MAX_LEVELS = PAGE_MAX_DEPTH + FORMULA_MAX_LEVELS;
 /**
  * Niveles de anidación dentro de `options` (objetos y listas; `options` mismo es el primero). Un
  * gráfico declarativo con capas o una tabla con formato condicional llegan a nueve o diez. Lo dicen
@@ -313,14 +328,29 @@ export const FILTER_VARIABLE_TYPES = {
   between: ["date_range", "list"],
 } as const satisfies Record<string, readonly PageVariableType[]>;
 
+/** Las variables que puede nombrar una fórmula, las de un solo valor, y de qué tipo es ese valor. */
+export const FORMULA_VARIABLE_TYPES = {
+  text: "text",
+  choice: "text",
+  granularity: "text",
+  number: "decimal",
+  boolean: "boolean",
+  date: "date",
+} as const satisfies Partial<Record<PageVariableType, string>>;
+
 const measureSchema = z.discriminatedUnion("agg", [
   z.strictObject({ name: nameSchema, agg: z.literal([...FIELD_AGGREGATIONS]), field: fieldSchema }),
   /** Cuántas filas hay en cada grupo (o en todo el resultado, sin `groupBy`). */
   z.strictObject({ name: nameSchema, agg: z.literal("count_rows") }),
 ]);
 
-/** Campos calculados simples: una lista cerrada, nunca una fórmula escrita. */
-const calculatedSchema = z.discriminatedUnion("op", [
+/** Campos calculados de una forma. */
+const MAX_CALCULATED = 50;
+/** Lo que ve el esquema en lugar de una fórmula que pasó los topes. */
+const EMPTY_FORMULA: FormulaNode = { kind: "value", type: "boolean", value: false };
+
+/** Las cuentas fijas entre campos. */
+const simpleCalculations = [
   z.strictObject({
     name: nameSchema,
     op: z.literal("ratio"),
@@ -329,6 +359,21 @@ const calculatedSchema = z.discriminatedUnion("op", [
   }),
   z.strictObject({ name: nameSchema, op: z.literal("share"), field: fieldSchema }),
   z.strictObject({ name: nameSchema, op: z.literal("cumulative"), field: fieldSchema }),
+] as const;
+const calculatedV1Schema = z.discriminatedUnion("op", [...simpleCalculations]);
+const calculatedSchema = z.discriminatedUnion("op", [
+  ...simpleCalculations,
+  /**
+   * Una fórmula (ADR 0274): su estructura, nunca su texto (ADR 0228). Nombra columnas del dataset, y
+   * medidas y calculados de esta misma forma.
+   */
+  z.strictObject({
+    name: nameSchema,
+    op: z.literal("formula"),
+    formula: formulaNodeSchema,
+    /** Si quien mira el widget ve la fórmula. Sin esto, la ve. No es un permiso. */
+    showFormula: z.boolean().optional(),
+  }),
 ]);
 
 type CalculatedOp = z.infer<typeof calculatedSchema>["op"];
@@ -341,27 +386,31 @@ export const CALCULATED_OPS = [
   "ratio",
   "share",
   "cumulative",
+  "formula",
 ] as const satisfies readonly CalculatedOp[];
 type MissingCalculatedOp = Exclude<CalculatedOp, (typeof CALCULATED_OPS)[number]>;
 const everyCalculatedOp: [MissingCalculatedOp] extends [never] ? true : MissingCalculatedOp = true;
 void everyCalculatedOp;
 
 /** La forma: qué se hace con el resultado en caché antes de dárselo al widget (tarea 6). */
-const shapeSchema = z.strictObject({
-  filters: z.array(filterSchema).max(50).optional(),
-  groupBy: z.array(fieldSchema).min(1).max(10).optional(),
-  measures: z.array(measureSchema).min(1).max(50).optional(),
-  calculated: z.array(calculatedSchema).min(1).max(50).optional(),
-  sort: z
-    .array(z.strictObject({ field: outputFieldSchema, direction: z.enum(["asc", "desc"]) }))
-    .min(1)
-    .max(10)
-    .optional(),
-  /** Los N primeros; con `rest`, lo demás se junta en una fila. */
-  limit: z
-    .strictObject({ count: z.number().int().min(1).max(100_000), rest: z.boolean() })
-    .optional(),
-});
+const shapeWith = <T extends z.ZodType>(calculated: T) =>
+  z.strictObject({
+    filters: z.array(filterSchema).max(50).optional(),
+    groupBy: z.array(fieldSchema).min(1).max(10).optional(),
+    measures: z.array(measureSchema).min(1).max(50).optional(),
+    calculated: z.array(calculated).min(1).max(MAX_CALCULATED).optional(),
+    sort: z
+      .array(z.strictObject({ field: outputFieldSchema, direction: z.enum(["asc", "desc"]) }))
+      .min(1)
+      .max(10)
+      .optional(),
+    /** Los N primeros; con `rest`, lo demás se junta en una fila. */
+    limit: z
+      .strictObject({ count: z.number().int().min(1).max(100_000), rest: z.boolean() })
+      .optional(),
+  });
+const shapeV1Schema = shapeWith(calculatedV1Schema);
+const shapeSchema = shapeWith(calculatedSchema);
 
 const compareSchema = z.strictObject({
   against: z.discriminatedUnion("kind", [
@@ -390,22 +439,24 @@ const slotsSchema = z.record(
  * repite sus filtros. Qué nombres acepta cada tipo, y con qué ranuras, lo dice su manifiesto
  * (tarea 4).
  */
-const extraResultSchema = z.strictObject({
-  shape: shapeSchema,
-  slots: slotsSchema,
-  compare: compareSchema.optional(),
-});
+const extraResultWith = <T extends z.ZodType>(shape: T) =>
+  z.strictObject({
+    shape,
+    slots: slotsSchema,
+    compare: compareSchema.optional(),
+  });
 
-const dataSchema = z.strictObject({
-  /** Alias declarado en `datasets`. */
-  dataset: nameSchema,
-  params: z.record(nameSchema, valueSchema),
-  shape: shapeSchema.optional(),
-  slots: slotsSchema,
-  compare: compareSchema.optional(),
-  /** Nombre → otra forma del mismo dataset. Se calcula sobre el mismo resultado en caché. */
-  extra: z.record(nameSchema, extraResultSchema).optional(),
-});
+const dataWith = <T extends z.ZodType>(shape: T) =>
+  z.strictObject({
+    /** Alias declarado en `datasets`. */
+    dataset: nameSchema,
+    params: z.record(nameSchema, valueSchema),
+    shape: shape.optional(),
+    slots: slotsSchema,
+    compare: compareSchema.optional(),
+    /** Nombre → otra forma del mismo dataset. Se calcula sobre el mismo resultado en caché. */
+    extra: z.record(nameSchema, extraResultWith(shape)).optional(),
+  });
 
 /**
  * El enlace de un widget con las medidas de un modelo de datos (ADR 0246): la pregunta del ADR 0225
@@ -539,16 +590,20 @@ const pageWidgetV1Schema = z.strictObject({
   typeVersion: z.number().int().min(1).max(1000),
   title: lineText(200).optional(),
   layout: layoutSchema,
-  data: dataSchema.optional(),
+  data: dataWith(shapeV1Schema).optional(),
   /** Las valida el esquema de opciones del tipo (tarea 4). Aquí solo se exige JSON llano. */
   options: z.record(z.string().regex(OPTION_KEY_PATTERN), optionValueSchema),
   /** Se muestra solo si se cumplen todas. */
   visibleWhen: z.array(conditionSchema).min(1).max(10).optional(),
   interactions: z.array(interactionSchema).min(1).max(MAX_INTERACTIONS).optional(),
 });
-export const pageWidgetSchema = pageWidgetV1Schema.extend({
+const pageWidgetV2Schema = pageWidgetV1Schema.extend({
   /** Los datos salen de un modelo en vez de un dataset: un widget usa `data` o esto, no los dos. */
   modelData: modelDataSchema.optional(),
+});
+export const pageWidgetSchema = pageWidgetV2Schema.extend({
+  /** Desde la 3, un campo calculado puede ser una fórmula. */
+  data: dataWith(shapeSchema).optional(),
 });
 export type PageWidget = z.output<typeof pageWidgetSchema>;
 
@@ -572,16 +627,23 @@ export const pageV1Schema = z.strictObject({
 export const pageV2Schema = pageV1Schema.extend({
   /** Alias local → modelo de datos publicado, como `datasets`. Sin ninguno, vacío. */
   models: z.record(nameSchema, z.strictObject({ id: uuidSchema })),
+  widgets: z.array(pageWidgetV2Schema).max(PAGE_MAX_WIDGETS),
+});
+export const pageV3Schema = pageV2Schema.extend({
   widgets: z.array(pageWidgetSchema).max(PAGE_MAX_WIDGETS),
 });
-export type Page = z.output<typeof pageV2Schema>;
+export type Page = z.output<typeof pageV3Schema>;
 
 export const pageDocument = defineDocument({
   kind: "page",
-  versions: { 1: pageV1Schema, 2: pageV2Schema },
-  current: pageV2Schema,
+  versions: { 1: pageV1Schema, 2: pageV2Schema, 3: pageV3Schema },
+  current: pageV3Schema,
   // Una página de la 1 no nombra modelos. Lo demás nuevo de la 2 es opcional.
-  upgrades: { 1: (previous) => ({ ...(previous as z.output<typeof pageV1Schema>), models: {} }) },
+  // La 3 solo suma una clase de campo calculado: la de la 2 vale tal cual.
+  upgrades: {
+    1: (previous) => ({ ...(previous as z.output<typeof pageV1Schema>), models: {} }),
+    2: (previous) => previous,
+  },
 });
 
 // ── Razones propias de la página ───────────────────────────────────────────────────────
@@ -645,6 +707,16 @@ export const PAGE_PROBLEM_REASONS = [
    * filas ya ordenadas. `params.name` es el campo; con una variable de campo, `params.variable`.
    */
   "sort_by_cumulative",
+  /**
+   * La fórmula de un campo calculado pasa los topes de tamaño (`FORMULA_MAX_NODES`,
+   * `FORMULA_MAX_DEPTH`). `params.maximum`: cuántas piezas admite.
+   */
+  "formula_too_large",
+  /**
+   * La fórmula usa algo que un widget no tiene. `params.what`: `table` (la tabla de un modelo) o
+   * `comparison` (`COMPARED` y `CHANGE`, que un widget todavía no calcula).
+   */
+  "formula_not_in_widget",
   /** El rango empieza después de terminar. */
   "range_reversed",
   /** `days` va solo con `last_days`, y ahí es obligatorio. */
@@ -740,15 +812,39 @@ export function codeKindOf(text: string): CodeKind | null {
   return null;
 }
 
+interface DepthLimit {
+  /** Desde cuántos tramos de ruta ya es demasiado. */
+  readonly pathLength: number;
+  readonly maximum: number;
+  /** La ruta de la fórmula donde está, si está en una. */
+  readonly formula?: readonly PropertyKey[];
+}
 /**
  * Hasta qué largo de ruta puede haber un objeto o una lista, y cuántos niveles es eso. Dentro de
  * `/widgets/<i>/options`, `options` es el primer nivel; en el resto, la raíz.
  */
-function depthLimit(path: readonly PropertyKey[]): { pathLength: number; maximum: number } {
-  const inOptions = path[0] === "widgets" && typeof path[1] === "number" && path[2] === "options";
-  return inOptions
-    ? { pathLength: 3 + PAGE_OPTIONS_MAX_DEPTH, maximum: PAGE_OPTIONS_MAX_DEPTH }
-    : { pathLength: PAGE_MAX_DEPTH, maximum: PAGE_MAX_DEPTH };
+function depthLimit(path: readonly PropertyKey[]): DepthLimit {
+  const inWidget = path[0] === "widgets" && typeof path[1] === "number";
+  if (inWidget && path[2] === "options") {
+    return { pathLength: 3 + PAGE_OPTIONS_MAX_DEPTH, maximum: PAGE_OPTIONS_MAX_DEPTH };
+  }
+  // widgets/N/data[/extra/<nombre>]/shape/calculated/N/formula
+  const shapeAt = path[3] === "extra" ? 5 : 3;
+  if (
+    inWidget &&
+    path[2] === "data" &&
+    path[shapeAt] === "shape" &&
+    path[shapeAt + 1] === "calculated" &&
+    path[shapeAt + 3] === "formula"
+  ) {
+    const formula = path.slice(0, shapeAt + 4);
+    return {
+      pathLength: formula.length + FORMULA_MAX_LEVELS,
+      maximum: FORMULA_MAX_LEVELS,
+      formula,
+    };
+  }
+  return { pathLength: PAGE_MAX_DEPTH, maximum: PAGE_MAX_DEPTH };
 }
 
 /**
@@ -760,7 +856,7 @@ function walk(
   on: {
     text?: (text: string, path: PropertyKey[]) => void;
     key?: (key: string, path: PropertyKey[]) => void;
-    tooDeep?: (path: PropertyKey[], maximum: number) => void;
+    tooDeep?: (path: PropertyKey[], limit: DepthLimit) => void;
   },
 ): void {
   const visit = (node: unknown, path: PropertyKey[]): void => {
@@ -771,7 +867,7 @@ function walk(
     if (node === null || typeof node !== "object") return;
     const limit = depthLimit(path);
     if (path.length >= limit.pathLength) {
-      on.tooDeep?.(path, limit.maximum);
+      on.tooDeep?.(path, limit);
       return;
     }
     if (Array.isArray(node)) {
@@ -817,7 +913,13 @@ export function scanDocument(raw: unknown): PageProblem[] {
       if (key === "__proto__") out.push(problem(path, "unknown_key"));
       else if (!isStorableText(key)) out.push(problem(path, "unstorable_text"));
     },
-    tooDeep: (path, maximum) => out.push(problem(path, "too_deep", { maximum })),
+    // De una fórmula es el mismo problema que dicen sus topes (`mapProblems`), en el mismo lugar.
+    tooDeep: (path, { formula, maximum }) =>
+      out.push(
+        formula
+          ? problem(formula, "formula_too_large", { maximum: FORMULA_MAX_NODES })
+          : problem(path, "too_deep", { maximum }),
+      ),
   });
   return out;
 }
@@ -948,6 +1050,8 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
  * con `RangeError` (Zod los agrega con `push(...lista)`). Una lista con tope no tiene ese problema:
  * el esquema la rechaza por su largo sin mirar sus elementos.
  *
+ * Lo mismo con una fórmula: cuántas piezas y cuántos niveles tiene se mira aquí, sin recursión.
+ *
  * El mapa que pasa de su tope da `too_many` en su ruta y llega vacío al esquema, con las mismas
  * rutas para lo demás. Con todos los mapas y las listas dentro de su tope, lo que un widget puede
  * juntar queda acotado por el esquema y no por el tamaño del documento. Las opciones tienen su
@@ -980,8 +1084,29 @@ export function mapProblems(raw: unknown): { problems: PageProblem[]; forSchema:
     const out = entries.map(([key, value]) => [key, change(value, key)] as const);
     return out.some(([, value], i) => value !== entries[i]?.[1]) ? Object.fromEntries(out) : node;
   };
+  /**
+   * Una fórmula que pasa los topes no llega al esquema, que la leería entera: entra una cualquiera en su
+   * lugar, y su problema ya quedó dicho.
+   */
+  const formulas = (node: unknown, path: PropertyKey[]) =>
+    at(node, "shape", (shape) =>
+      at(shape, "calculated", (list) => {
+        if (!Array.isArray(list) || list.length > MAX_CALCULATED) return list;
+        return each(list, (entry, i) =>
+          at(entry, "formula", (formula) => {
+            if (fitsFormulaLimits(formula)) return formula;
+            const formulaAt = [...path, "shape", "calculated", i, "formula"];
+            problems.push(problem(formulaAt, "formula_too_large", { maximum: FORMULA_MAX_NODES }));
+            return EMPTY_FORMULA;
+          }),
+        );
+      }),
+    );
   const result = (node: unknown, path: PropertyKey[]) =>
-    at(node, "slots", (slots) => cap(slots, [...path, "slots"], PAGE_MAX_SLOTS));
+    formulas(
+      at(node, "slots", (slots) => cap(slots, [...path, "slots"], PAGE_MAX_SLOTS)),
+      path,
+    );
 
   let doc = at(raw, "datasets", (v) => cap(v, ["datasets"], PAGE_MAX_DATASETS));
   doc = at(doc, "models", (v) => cap(v, ["models"], PAGE_MAX_MODELS));
@@ -1001,7 +1126,9 @@ export function mapProblems(raw: unknown): { problems: PageProblem[]; forSchema:
           ),
         );
       });
-      const withModel = at(withData, "modelData", (data) => result(data, [...path, "modelData"]));
+      const withModel = at(withData, "modelData", (data) =>
+        at(data, "slots", (v) => cap(v, [...path, "modelData", "slots"], PAGE_MAX_SLOTS)),
+      );
       return at(withModel, "interactions", (list) => {
         if (!Array.isArray(list) || list.length > MAX_INTERACTIONS) return list;
         return each(list, (action, j) =>
@@ -1082,6 +1209,10 @@ export function checkVariable(name: string, v: PageVariable, out: PageProblem[])
 
 export type PageShape = z.output<typeof shapeSchema>;
 type Shape = PageShape;
+const formulaVariables = PAGE_VARIABLE_TYPES.filter((type) =>
+  Object.hasOwn(FORMULA_VARIABLE_TYPES, type),
+);
+
 type Result = {
   readonly shape?: Shape | undefined;
   readonly slots: z.output<typeof slotsSchema>;
@@ -1100,7 +1231,7 @@ type Result = {
  * (ADR 0163).
  *
  * Por lo mismo, sin `groupBy` ni `measures` un calculado no puede llamarse como el campo de un
- * filtro de la forma: el filtro pide esa columna, y con ella el calculado repite su nombre.
+ * filtro de la forma, ni como una columna que nombra una fórmula: con esa columna repite su nombre.
  *
  * Cada campo lleva su papel: `dimension` si sale de `groupBy`, `measure` si es una medida o un
  * calculado. Lo lee el contrato de widget (ADR 0157) para las ranuras.
@@ -1114,10 +1245,18 @@ function shapeOutputs(
   const known = shape.groupBy !== undefined || shape.measures !== undefined;
   const fields = new Map<string, PageFieldRole>();
   // Sin `groupBy` ni `measures`, las columnas del dataset que la forma misma dice usar: los campos
-  // de sus filtros. La salida las trae todas, así que un calculado no puede repetir su nombre.
-  const filtered = new Set(known ? [] : shape.filters?.map((f) => f.field));
+  // de sus filtros y las columnas de sus fórmulas. La salida las trae todas, así que un calculado no
+  // puede repetir su nombre.
+  const columns = new Set(
+    known
+      ? []
+      : [
+          ...(shape.filters?.map((f) => f.field) ?? []),
+          ...(shape.calculated?.flatMap(formulaColumns) ?? []),
+        ],
+  );
   const add = (name: string, path: PropertyKey[], role: PageFieldRole) => {
-    if (fields.has(name) || filtered.has(name)) {
+    if (fields.has(name) || columns.has(name)) {
       out.push(problem(path, "duplicate_name", { name }));
     }
     // Con un nombre repetido vale el primero: el documento ya no es válido.
@@ -1134,18 +1273,12 @@ function shapeOutputs(
   const calculatedNames = new Set(shape.calculated?.map((c) => c.name));
   shape.calculated?.forEach((c, i) => {
     const path = [...at, "calculated", i];
-    const refs: [string, string][] =
-      c.op === "ratio"
-        ? [
-            ["numerator", c.numerator],
-            ["denominator", c.denominator],
-          ]
-        : [["field", c.field]];
-    for (const [key, ref] of refs) {
+    for (const [key, ref] of calculatedRefs(c)) {
       // Sin `groupBy` ni `measures`, un nombre que no es de un calculado es una columna del
-      // dataset. Uno que sí lo es tiene que estar declarado antes.
-      if (!usable.has(ref) && (known || calculatedNames.has(ref))) {
-        out.push(problem([...path, key], "unknown_field", { name: ref }));
+      // dataset. Uno que sí lo es tiene que estar declarado antes. Una fórmula distingue los dos: lo
+      // que nombra como medida o calculado tiene que serlo.
+      if (!usable.has(ref) && (known || c.op === "formula" || calculatedNames.has(ref))) {
+        out.push(problem([...path, ...key], "unknown_field", { name: ref }));
       }
     }
     add(c.name, [...path, "name"], "measure");
@@ -1154,16 +1287,65 @@ function shapeOutputs(
   return known ? fields : null;
 }
 
+/** Cada pieza de una fórmula, con su ruta dentro de ella. */
+export function* formulaPieces(
+  node: FormulaNode,
+  path: readonly PropertyKey[] = [],
+): Generator<{ readonly node: FormulaNode; readonly path: readonly PropertyKey[] }> {
+  yield { node, path };
+  if (node.kind !== "call") return;
+  for (const [i, arg] of node.args.entries()) yield* formulaPieces(arg, [...path, "args", i]);
+}
+
+/**
+ * Los campos de la forma que usa un calculado, con la ruta donde los nombra. De una fórmula, las
+ * medidas y los calculados; las columnas del dataset que ella nombra son sus nodos `column`.
+ */
+function calculatedRefs(
+  c: z.output<typeof calculatedSchema>,
+): readonly (readonly [path: readonly PropertyKey[], name: string])[] {
+  if (c.op === "ratio") {
+    return [
+      [["numerator"], c.numerator],
+      [["denominator"], c.denominator],
+    ];
+  }
+  if (c.op !== "formula") return [[["field"], c.field]];
+  return [...formulaPieces(c.formula)].flatMap(({ node, path }) =>
+    node.kind === "measure" ? [[["formula", ...path], node.name] as const] : [],
+  );
+}
+/** Las columnas del dataset que nombra una fórmula. */
+const formulaColumns = (c: z.output<typeof calculatedSchema>): readonly string[] =>
+  c.op !== "formula"
+    ? []
+    : [...formulaPieces(c.formula)].flatMap(({ node }) =>
+        node.kind === "column" ? [node.name] : [],
+      );
+/** Los campos de la forma que usa un calculado, cada uno una vez. */
+export const calculatedInputs = (c: z.output<typeof calculatedSchema>): readonly string[] => [
+  ...new Set(calculatedRefs(c).map(([, name]) => name)),
+];
+
+/** Lo que mira otro período: un widget todavía no lo calcula dentro de una fórmula (ADR 0274). */
+const PERIOD_FUNCTIONS: readonly string[] = ["compared", "change"];
+
+/** Si el calculado mira las filas ya ordenadas por sí mismo, sin contar lo que usa. */
+const accumulates = (c: z.output<typeof calculatedSchema>): boolean =>
+  c.op === "cumulative" ||
+  (c.op === "formula" &&
+    [...formulaPieces(c.formula)].some(
+      ({ node }) => node.kind === "call" && node.fn === "running",
+    ));
+
 /**
  * Los calculados que miran un acumulado, directo o a través de otro. El motor los calcula después
- * de ordenar, así que no se puede ordenar por ellos. Es la misma cuenta que hace el motor de forma
- * (`afterOrder`, ADR 0160): la prueba que ata los dos está en `packages/query` (ADR 0163).
+ * de ordenar, así que no se puede ordenar por ellos. Lo usan el documento y el motor de forma.
  */
-function orderDependentFields(shape: Shape | undefined): ReadonlySet<string> {
+export function orderDependentFields(shape: Shape | undefined): ReadonlySet<string> {
   const late = new Set<string>();
   for (const c of shape?.calculated ?? []) {
-    const refs = c.op === "ratio" ? [c.numerator, c.denominator] : [c.field];
-    if (c.op === "cumulative" || refs.some((ref) => late.has(ref))) late.add(c.name);
+    if (accumulates(c) || calculatedInputs(c).some((ref) => late.has(ref))) late.add(c.name);
   }
   return late;
 }
@@ -1409,6 +1591,19 @@ export function checkPage(page: Page): PageProblem[] {
       useVariable(against.name, [...at, "compare", "against", "name"], ["comparison"]);
     }
     const outputs = shapeOutputs(result.shape, [...at, "shape"], out);
+    result.shape?.calculated?.forEach((c, j) => {
+      if (c.op !== "formula") return;
+      for (const { node, path } of formulaPieces(c.formula)) {
+        const here = [...at, "shape", "calculated", j, "formula", ...path];
+        if (node.kind === "variable") useVariable(node.name, here, formulaVariables);
+        if (node.kind === "table" || (node.kind === "column" && node.table !== undefined)) {
+          out.push(problem(here, "formula_not_in_widget", { what: "table" }));
+        }
+        if (node.kind === "call" && PERIOD_FUNCTIONS.includes(node.fn)) {
+          out.push(problem(here, "formula_not_in_widget", { what: "comparison" }));
+        }
+      }
+    });
     // Un campo de salida, o una variable de campo cuyos candidatos tienen que salir todos.
     // Devuelve los campos que puede nombrar: el escrito, o los candidatos de la variable.
     const useOutput = (

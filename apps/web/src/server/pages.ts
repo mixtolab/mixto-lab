@@ -392,7 +392,11 @@ async function loadFacts(
     pages.set(self, { variables: new Set(Object.keys(doc.variables)) });
   }
   const [settings] = await db
-    .select({ locale: workspace.locale, timezone: workspace.timezone })
+    .select({
+      locale: workspace.locale,
+      timezone: workspace.timezone,
+      currency: workspace.currency,
+    })
     .from(workspace)
     .where(eq(workspace.id, workspaceId));
   if (settings === undefined) throw new AppError("not_found", "The workspace does not exist");

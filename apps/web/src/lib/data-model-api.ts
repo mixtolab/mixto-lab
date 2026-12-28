@@ -169,5 +169,10 @@ export const dataModelAnswerDto = z.object({
   restRow: z.number().int().nullable(),
   /** Lo que la cifra tiene de particular: cada aviso lleva su código y sus datos. */
   notices: z.array(z.looseObject({ code: z.string() })),
+  /**
+   * Las cifras salen de copias guardadas (ADR 0272): de cuándo es la más vieja que se leyó, y si
+   * alguna pasó de su plazo. Vacío si se consultó en vivo.
+   */
+  saved: z.object({ readAt: isoDate, late: z.boolean() }).nullable(),
 });
 export type DataModelAnswerDto = z.output<typeof dataModelAnswerDto>;

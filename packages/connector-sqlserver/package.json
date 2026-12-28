@@ -1,0 +1,25 @@
+{
+  "name": "@mixto/connector-sqlserver",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Conector de la familia SQL sobre servidor para SQL Server y compatibles",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mixto/connectors": "workspace:*",
+    "@mixto/core": "workspace:*",
+    "@mixto/source-kit": "workspace:*"
+  },
+  "mixto": {
+    "factory": "createSqlServerConnector",
+    "conformance": "src/testing/harness.ts#sqlServerHarness"
+  }
+}

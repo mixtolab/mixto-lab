@@ -1,0 +1,111 @@
+diff --git a/lib/connection.d.ts b/lib/connection.d.ts
+index 1222dd84356e5bf6aa45047460fb78d53463d1de..0281b9707a996d4ffaebfb3c51d1ec393e1e4802 100644
+--- a/lib/connection.d.ts
++++ b/lib/connection.d.ts
+@@ -454,13 +454,13 @@ export interface ConnectionOptions {
+     /**
+      * Sets the first day of the week to a number from 1 through 7.
+      */
+-    datefirst?: number;
++    datefirst?: number | null;
+     /**
+      * A string representing position of month, day and year in temporal datatypes.
+      *
+      * (default: `mdy`)
+      */
+-    dateFormat?: string;
++    dateFormat?: string | null;
+     debug?: DebugOptions;
+     /**
+      * A boolean, controls the way null values should be used during comparison operation.
+@@ -572,7 +572,7 @@ export interface ConnectionOptions {
+      *
+      * (default: `us_english`).
+      */
+-    language?: string;
++    language?: string | null;
+     /**
+      * A string indicating which network interface (ip address) to use when connecting to SQL Server.
+      */
+diff --git a/lib/value-parser.js b/lib/value-parser.js
+index b15a15c19db960a7d550e72d0153bf34faae696d..2c1e121a935958d779108cb279b17a4691b047c1 100644
+--- a/lib/value-parser.js
++++ b/lib/value-parser.js
+@@ -43,13 +43,24 @@ function readReal(buf, offset) {
+ function readFloat(buf, offset) {
+   return (0, _helpers.readDoubleLE)(buf, offset);
+ }
++// Parche de Mixto Lab: decimal, numeric, money y smallmoney salen como texto exacto. Un número de la máquina
++// guarda unas 15 cifras y estos tipos llegan a 38.
++function exactDecimal(units, scale) {
++  const negative = units < 0n;
++  let digits = (negative ? -units : units).toString();
++  if (scale > 0) {
++    digits = digits.padStart(scale + 1, '0');
++    digits = `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
++  }
++  return negative ? `-${digits}` : digits;
++}
+ function readSmallMoney(buf, offset) {
+   let value;
+   ({
+     offset,
+     value
+   } = (0, _helpers.readInt32LE)(buf, offset));
+-  return new _helpers.Result(value / MONEY_DIVISOR, offset);
++  return new _helpers.Result(exactDecimal(BigInt(value), 4), offset);
+ }
+ function readMoney(buf, offset) {
+   let high;
+@@ -62,7 +73,7 @@ function readMoney(buf, offset) {
+     offset,
+     value: low
+   } = (0, _helpers.readUInt32LE)(buf, offset));
+-  return new _helpers.Result((low + 0x100000000 * high) / MONEY_DIVISOR, offset);
++  return new _helpers.Result(exactDecimal((BigInt(high) << 32n) + BigInt(low), 4), offset);
+ }
+ function readBit(buf, offset) {
+   let value;
+@@ -482,32 +493,18 @@ function readNumeric(buf, offset, dataLength, _precision, scale) {
+     offset,
+     value: sign
+   } = (0, _helpers.readUInt8)(buf, offset));
+-  sign = sign === 1 ? 1 : -1;
+-  let value;
+-  if (dataLength === 5) {
+-    ({
+-      offset,
+-      value
+-    } = (0, _helpers.readUInt32LE)(buf, offset));
+-  } else if (dataLength === 9) {
+-    ({
+-      offset,
+-      value
+-    } = (0, _helpers.readUNumeric64LE)(buf, offset));
+-  } else if (dataLength === 13) {
+-    ({
+-      offset,
+-      value
+-    } = (0, _helpers.readUNumeric96LE)(buf, offset));
+-  } else if (dataLength === 17) {
+-    ({
+-      offset,
+-      value
+-    } = (0, _helpers.readUNumeric128LE)(buf, offset));
+-  } else {
++  if (dataLength !== 5 && dataLength !== 9 && dataLength !== 13 && dataLength !== 17) {
+     throw new Error(`Unsupported numeric dataLength ${dataLength}`);
+   }
+-  return new _helpers.Result(value * sign / Math.pow(10, scale), offset);
++  const end = offset + dataLength - 1;
++  if (buf.length < end) {
++    throw new _helpers.NotEnoughDataError(end);
++  }
++  let units = 0n;
++  for (let at = end - 4; at >= offset; at -= 4) {
++    units = (units << 32n) + BigInt(buf.readUInt32LE(at));
++  }
++  return new _helpers.Result(exactDecimal(sign === 1 ? units : -units, scale), end);
+ }
+ 
+ // The maximum length of a `sql_variant` value, including its base type and

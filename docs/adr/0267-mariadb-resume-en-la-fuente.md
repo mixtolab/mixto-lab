@@ -1,9 +1,8 @@
 # 0267. MariaDB resume las tablas grandes en la fuente
 
-Fecha: 2026-12-27. Estado: propuesta. Tarea 23 de F3. Sigue al
+Fecha: 2026-12-27. Estado: el contrato lo aprobó el equipo el 27-dic-2026. Tarea 23 de F3. Sigue al
 [ADR 0226](0226-las-tablas-grandes-se-resumen-en-la-fuente.md) (resumir en la fuente) y al
-[ADR 0233](0233-mysql-y-compatibles.md) (el conector de MySQL y MariaDB). El dato nuevo del contrato espera el sí
-del equipo.
+[ADR 0233](0233-mysql-y-compatibles.md) (el conector de MySQL y MariaDB).
 
 ## Contexto
 
@@ -49,14 +48,15 @@ arregla la causa y además cuesta lo mismo o menos. Un millón de filas, con dos
 | MariaDB 11.4 | 0,53 s y 0,39 s          | 3,30 s y 0,45 s           |
 
 **Regla para lo que venga:** en MariaDB, una subconsulta que mira una columna de texto de afuera puede dar otra
-cifra. Las plantillas de sus fórmulas no pueden llevar ninguna.
+cifra. Las plantillas de sus fórmulas no pueden llevar ninguna que mire la columna cruda
+([ADR 0270](0270-las-formulas-en-mariadb.md)).
 
 ## Lo que se supone, y qué pasa si falla
 
 - El orden está escrito en la consulta. Si viene de dentro de una vista no se ve, y salen otras primeras filas (igual
   que en MySQL, ADR 0233).
-- Lo que un `with` nombra se cuenta donde está escrito, no donde se usa. Si por eso la base cuenta más niveles, la
-  rechaza ella, con su error. No da otra cifra.
+- Lo que un `with` nombra se cuenta donde está escrito, no donde se usa, y lo que hay dentro de una vista no se ve. Si por
+  eso la base cuenta más niveles, la rechaza ella, con su error. No da otra cifra.
 - Sin orden pedido, vale cualquiera. MariaDB numera entonces las filas según sus valores: los grupos son los mismos,
   pero con un límite y sin orden los primeros pueden ser otros que con una tabla chica.
 - MariaDB 10.2 o más nuevo, que es donde están las funciones de ventana y esa forma de comparar. En uno más viejo la
@@ -67,7 +67,7 @@ cifra. Las plantillas de sus fórmulas no pueden llevar ninguna.
 - Con permisos por fila y un `order by` en la consulta, las filas siguen viajando todas a la aplicación. No se pierde
   ni se muestra nada de más, pero con una tabla grande puede pasar el plazo. Se evita quitando el `order by` de la consulta y ordenando en el
   gráfico.
-- Las fórmulas, que van en su propio cambio.
+- Las fórmulas, que van en el [ADR 0270](0270-las-formulas-en-mariadb.md).
 - El motor del modelo de datos sigue pidiendo una copia en MySQL y en MariaDB (ADR 0233).
 
 ## Cómo se comprobó

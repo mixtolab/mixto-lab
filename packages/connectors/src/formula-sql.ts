@@ -25,7 +25,12 @@ import {
   writeValue,
 } from "@mixto/core/formula";
 import type { ParamType } from "./connector";
-import { FORMULA_OPERATIONS, type FormulaOperation, type SqlDialect } from "./manifest";
+import {
+  FORMULA_OPERATIONS,
+  type FormulaOperation,
+  type FormulaValueType,
+  type SqlDialect,
+} from "./manifest";
 import type { CommonValue } from "./values";
 
 /** Un valor que viaja como parámetro. El mismo objeto es el mismo parámetro. */
@@ -120,6 +125,65 @@ const SIGNS: Readonly<Record<string, string>> = {
   greater_or_equal: ">=",
 };
 
+/** De qué tipo es lo que llega a cada hueco: la fuente puede tener que decirlo para nombrarlo (`once`). */
+const SLOT_TYPES: Readonly<Record<FormulaOperation, readonly FormulaValueType[]>> = {
+  exact: ["decimal"],
+  float: ["decimal"],
+  fifteen: ["float"],
+  text: ["text"],
+  divide: ["float", "float"],
+  // Los suyos no se nombran: es la que nombra.
+  once: [],
+  barrier: [],
+  fits: ["decimal"],
+  multiply: ["decimal", "decimal"],
+  short_float: ["float"],
+  condition: ["boolean"],
+  round: ["decimal", "integer"],
+  floor: ["decimal"],
+  ceiling: ["decimal"],
+  truncate: ["decimal"],
+  whole: ["decimal"],
+  concat: ["text", "text"],
+  length: ["text"],
+  left: ["text", "integer"],
+  right: ["text", "integer"],
+  mid: ["text", "integer", "integer"],
+  upper: ["text"],
+  lower: ["text"],
+  contains: ["text", "text"],
+  starts_with: ["text", "text"],
+  replace: ["text", "text", "text"],
+  too_long: ["decimal"],
+  instant_clock: ["datetime", "text"],
+  clock_date: ["datetime"],
+  clock_hour: ["datetime"],
+  year: ["date"],
+  quarter: ["date"],
+  month: ["date"],
+  day: ["date"],
+  weekday: ["date", "integer"],
+  make_date: ["decimal", "decimal", "decimal"],
+  week_start: ["date", "integer"],
+  month_start: ["date"],
+  quarter_start: ["date"],
+  year_start: ["date"],
+  add_days: ["date", "integer"],
+  add_months: ["date", "integer"],
+  diff_days: ["date", "date"],
+  diff_weeks: ["date", "date", "integer"],
+  diff_months: ["date", "date"],
+  diff_quarters: ["date", "date"],
+  diff_years: ["date", "date"],
+};
+
+/** Una parte que se puede escribir más de una vez, y de qué es. */
+interface Part {
+  readonly arg: Sql;
+  readonly type: FormulaValueType;
+  readonly repeats: boolean;
+}
+
 /** Dentro de cuántos `SELECT` queda cada hueco de una plantilla, y cuántos escribe ella. */
 function selectsIn(template: string): { readonly own: number; readonly slots: readonly number[] } {
   const slots: number[] = [];
@@ -160,10 +224,17 @@ class Emitter {
     if (args.length !== FORMULA_OPERATIONS[operation]) {
       throw new AppError("internal", "A formula operation has the wrong number of slots");
     }
+    return this.fill(template, args, SLOT_TYPES[operation]);
+  }
+
+  private fill(template: string, args: readonly Sql[], types: readonly FormulaValueType[]): Sql {
     const parts = template.split(/\{(\d)\}/);
     const times = (i: number) => parts.filter((part, at) => at % 2 === 1 && Number(part) === i);
     return this.once(
-      args.map((arg, i) => ({ arg, repeats: times(i).length > 1 })),
+      args.map((arg, i) => {
+        const type = types[i];
+        return { arg, type: type ?? "text", repeats: type !== undefined && times(i).length > 1 };
+      }),
       (ready) => ({
         ...sql(...parts.map((part, at) => (at % 2 === 0 ? part : (ready[Number(part)] ?? part)))),
         nested: this.nestedIn(template, ready),
@@ -191,20 +262,23 @@ class Emitter {
   }
 
   /** Lo que se escribe más de una vez y no es corto se calcula una vez y se nombra. */
-  private once(
-    args: readonly { readonly arg: Sql; readonly repeats: boolean }[],
-    body: (ready: readonly Sql[]) => Sql,
-  ): Sql {
-    const named: { readonly value: Sql; readonly alias: string }[] = [];
-    const ready = args.map(({ arg, repeats }) => {
+  private once(args: readonly Part[], body: (ready: readonly Sql[]) => Sql): Sql {
+    const { formulas, valueTypes } = this.options.dialect;
+    if (formulas === undefined) throw formulaNotInSource("once");
+    const named: { readonly value: Sql; readonly alias: string; readonly type: string }[] = [];
+    const ready = args.map(({ arg, type, repeats }) => {
       if (arg.short || !repeats) return arg;
       this.aliases += 1;
       const alias = `q${this.aliases}`;
-      named.push({ value: arg, alias });
+      // Si hay que decir el tipo, el valor ya va siendo de ese tipo: una columna de precisión simple se
+      // guardaría con las cifras con que se muestra, y no con el número que es.
+      const value = type === "float" && valueTypes !== undefined ? this.apply("float", arg) : arg;
+      named.push({ value, alias, type: valueTypes?.[type] ?? "" });
       return word(`${alias}.v`);
     });
     return named.reduceRight(
-      (inside, { value, alias }) => this.apply("once", value, inside, word(alias)),
+      (inside, { value, alias, type }) =>
+        this.fill(formulas.once, [value, inside, word(alias), word(type)], SLOT_TYPES.once),
       body(ready),
     );
   }
@@ -329,10 +403,14 @@ class Emitter {
     }
     // Contra un exacto también, salvo si como aproximados son el mismo: ahí deciden sus cifras.
     return this.once(
-      [left, right].map((node) => ({ arg: this.emit(node), repeats: true })),
+      [left, right].map((node) => ({
+        arg: this.emit(node),
+        type: this.typeOf(node) === "float" ? "float" : "decimal",
+        repeats: true,
+      })),
       ([a = word("NULL"), b = word("NULL")]) =>
         this.once(
-          [short(left, a), short(right, b)].map((arg) => ({ arg, repeats: true })),
+          [short(left, a), short(right, b)].map((arg) => ({ arg, type: "float", repeats: true })),
           ([shortA = a, shortB = b]) => {
             const digits = (node: FormulaNode, value: Sql) =>
               this.typeOf(node) === "float" ? this.apply("fifteen", value) : value;
@@ -356,7 +434,7 @@ class Emitter {
     }
     const exact = this.apply("truncate", this.exact(node));
     const all = times === 1 ? exact : sql("(", exact, ` * ${times})`);
-    return this.once([{ arg: all, repeats: true }], ([value = all]) =>
+    return this.once([{ arg: all, type: "decimal", repeats: true }], ([value = all]) =>
       this.apply(
         "whole",
         sql(
@@ -434,7 +512,7 @@ class Emitter {
     };
     collect(node);
     return this.once(
-      parts.map((arg) => ({ arg, repeats: true })),
+      parts.map((arg) => ({ arg, type: "text", repeats: true })),
       (ready) => {
         const [first = word("NULL"), ...rest] = ready;
         return this.bounded(
@@ -449,7 +527,7 @@ class Emitter {
   }
   private replace(args: readonly FormulaNode[]): Sql {
     return this.once(
-      args.map((arg) => ({ arg: this.emit(arg), repeats: true })),
+      args.map((arg) => ({ arg: this.emit(arg), type: "text", repeats: true })),
       ([text = word("NULL"), from = word("NULL"), to = word("NULL")]) => {
         const length = (value: Sql) => this.apply("length", value);
         const without = this.apply("replace", text, from, this.value("", "text"));

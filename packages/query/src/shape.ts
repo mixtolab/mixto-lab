@@ -7,7 +7,7 @@
  * El orden es siempre este:
  *
  * 1. `filters`, sobre las filas del resultado;
- * 2. `groupBy` y `measures`;
+ * 2. `groupBy` y `measures`; con `minimum`, los grupos y las cifras de muy pocas filas se sacan aquí;
  * 3. los calculados que no miran un acumulado (el total de `share` es de todas las filas que
  *    pasaron el filtro, antes del límite);
  * 4. `sort`;
@@ -36,11 +36,33 @@ import {
   type Row,
   toCommonValue,
 } from "@mixto/connectors";
-import { AppError, isAppError, type PageFieldRole, type PageShape } from "@mixto/core";
+import {
+  AppError,
+  isAppError,
+  orderDependentFields,
+  type PageFieldRole,
+  type PageShape,
+} from "@mixto/core";
+import type { Magnitude } from "@mixto/core/format";
+import { type FormulaValue, readValue } from "@mixto/core/formula";
 import type { ResultColumn } from "./access";
 import { calendarDayIn, isCalendarDate } from "./dates";
 import type { QueryResult } from "./execute";
 import { type PackedCells, type PackedRows, packedCells } from "./packed-rows";
+import {
+  cellOfFormula,
+  type FormulaField,
+  type FormulaFields,
+  type FormulaTotals,
+  type GivenFormulas,
+  givenTotals,
+  prepareFormulas,
+  rowCalculation,
+  type ShapeFormulaContext,
+  type ShapeNotice,
+  startField,
+  totalsOf,
+} from "./shape-formulas";
 import {
   addExact,
   averageExact,
@@ -90,6 +112,23 @@ export interface ShapeRequest {
    * (ADR 0226). Lo arma `shapeInSource`; nunca sale de la página ni de la petición.
    */
   readonly given?: ShapeGiven | undefined;
+  /**
+   * Cuántas filas tiene que haber detrás de lo que se entrega (ADR 0271). Se aplica apenas están las
+   * medidas, antes de ordenar y de cortar: así ni el orden ni el límite dicen nada de lo que falta.
+   * La fila del resto tampoco lo junta: si falta un grupo no sale, y si falta una cifra de algún grupo,
+   * la suya va en nulo.
+   */
+  readonly minimum?: ShapeMinimum | undefined;
+}
+
+export interface ShapeMinimum {
+  readonly rows: number;
+  /** La medida de la forma que cuenta las filas del grupo. Con menos, el grupo no sale. */
+  readonly groupRows: string;
+  /** Medida → la que cuenta los valores de los que sale. Con menos, va en nulo. */
+  readonly valueRows: Readonly<Record<string, string>>;
+  /** Con una medida que no se puede dar, no sale el grupo entero. */
+  readonly whole: boolean;
 }
 
 export interface ShapeGiven {
@@ -99,8 +138,12 @@ export interface ShapeGiven {
   readonly rest?: Readonly<Record<string, CommonValue>> | undefined;
   /** Cuántas filas había antes de `limit`, si las entregadas son menos. */
   readonly rowsBeforeLimit?: number | undefined;
+  /** Lo que la fuente dejó fuera por `minimum`: cuántos grupos, y qué medidas le faltan a alguno. */
+  readonly withheld?: { readonly groups: number; readonly measures: readonly string[] } | undefined;
   /** Las filas son las primeras en el orden pedido: ordenarlas y cortarlas no engaña. */
   readonly prefix?: boolean | undefined;
+  /** Los totales que piden las fórmulas de una forma que agrupa (ADR 0274). */
+  readonly formulas?: GivenFormulas | undefined;
 }
 
 /** Una variable de tipo `field`: lo elegido y los candidatos que la página declara. */
@@ -121,7 +164,11 @@ export interface ShapeContext {
   readonly variables: Readonly<Record<string, unknown>>;
   /** Las variables de tipo `field` que nombran `slots` o `sort`. */
   readonly fields?: Readonly<Record<string, ShapeFieldChoice>> | undefined;
+  /** Lo que piden las fórmulas. Obligatorio si la forma tiene alguna: sin él, es un error de quien llama. */
+  readonly formulas?: ShapeFormulaContext | undefined;
 }
+
+export type { ShapeFormulaContext };
 
 export interface ShapedColumn {
   readonly name: string;
@@ -130,6 +177,8 @@ export interface ShapedColumn {
   readonly role: PageFieldRole | null;
   /** Llega vacía por la clase de la columna de la que sale (ADR 0032). */
   readonly masked?: true;
+  /** La moneda o la unidad de una fórmula, si se sabe: sale de las columnas que usa. */
+  readonly magnitude?: Magnitude;
 }
 
 export interface ShapedResult {
@@ -144,8 +193,12 @@ export interface ShapedResult {
   readonly restRow: number | null;
   /** Cuántas filas había antes de `limit`. */
   readonly rowsBeforeLimit: number;
+  /** Solo con `minimum`: cuántos grupos no salen, y cuántas de estas cifras van en nulo por él. */
+  readonly withheld?: { readonly groups: number; readonly values: number };
   /** El resultado del que sale venía cortado: estas filas no son todas. */
   readonly truncated: boolean;
+  /** Lo que hay que decir de las fórmulas que viajan, sobre las filas entregadas. Si no hay nada, no viene. */
+  readonly notices?: readonly ShapeNotice[];
 }
 
 export type ShapeProblem =
@@ -166,6 +219,8 @@ export type ShapeProblem =
   | "rest_needs_measures"
   /** Ordenar por un acumulado, que depende del orden. */
   | "sort_by_cumulative"
+  /** Una fórmula no calza con las columnas de verdad. `cause` y `path` dicen en qué y dónde. */
+  | "invalid_formula"
   /**
    * El resultado venía cortado y la forma necesita todas las filas: un total, un orden o un
    * límite sobre una parte darían un número o una lista que parecen completos y no lo son.
@@ -193,6 +248,10 @@ export type SourceShapeCause =
   | "too_many_groups"
   /** Los primeros empatan en más filas que el tope. */
   | "too_many_ties"
+  /** Una fórmula pide algo que la fuente no sabe hacer igual (`dialect.formulas`). */
+  | "formula_not_in_source"
+  /** Los datos cambiaron entre una consulta y la siguiente de la misma respuesta. */
+  | "source_changed"
   /** Más `SELECT` uno dentro de otro que los que admite la fuente (`dialect.nestedSelects`). */
   | "too_nested";
 
@@ -737,6 +796,18 @@ function sumOf(
   return count === 0 ? null : exactCell(type, sum);
 }
 
+/** La suma de una columna ya calculada, con la misma cuenta que `sumOf`. */
+function sumCells(type: CommonType, rows: readonly number[], cell: (row: number) => Cell): Cell {
+  const values = rows.map(cell).filter((value) => value !== null);
+  if (values.length === 0) return null;
+  if (type === "float") return finite(sumFloats(values.map(floatOf)));
+  const zero: Exact = { coefficient: 0n, scale: 0 };
+  return exactCell(
+    type,
+    values.reduce((sum: Exact, value) => addExact(sum, parseExact(type, value)), zero),
+  );
+}
+
 function aggregateOf(
   measure: PageMeasure,
   source: Source,
@@ -814,6 +885,8 @@ interface Groups {
   readonly count: number;
   /** La primera fila de origen de cada grupo. */
   readonly first: Int32Array;
+  /** El grupo de cada fila que pasó el filtro, por su lugar entre ellas. */
+  readonly groupOf: Int32Array;
   /** Las filas de origen de un grupo, en el orden del resultado. */
   of(group: number): RowSet;
 }
@@ -870,6 +943,7 @@ function groupRows(
   return {
     count: first.length,
     first: Int32Array.from(first),
+    groupOf,
     of: (group) => members.subarray(starts[group] ?? 0, starts[group + 1] ?? 0),
   };
 }
@@ -944,14 +1018,57 @@ export function resolveField(ref: ShapeFieldRef, context: ShapeContext): string 
   return choice.value;
 }
 
-/** Los calculados que miran un acumulado, directo o por otro: se calculan después de ordenar. */
-function afterOrder(calculated: readonly PageCalculated[]): ReadonlySet<string> {
-  const late = new Set<string>();
-  for (const c of calculated) {
-    const refs = c.op === "ratio" ? [c.numerator, c.denominator] : [c.field];
-    if (c.op === "cumulative" || refs.some((ref) => late.has(ref))) late.add(c.name);
+/** Todas las filas en un solo grupo, que está aunque no haya ninguna. */
+const oneGroup = (rows: readonly number[]): Groups => ({
+  count: 1,
+  first: Int32Array.of(rows[0] ?? -1),
+  groupOf: new Int32Array(rows.length),
+  of: () => rows,
+});
+
+/** El problema de una fórmula, con el nombre del campo que la trae. */
+const formulaFieldError: Parameters<typeof prepareFormulas>[0]["problem"] = (field, problem) => {
+  switch (problem.kind) {
+    case "unknown_field":
+    case "wrong_type":
+      return shapeError(problem.kind, { field: problem.name });
+    case "unknown_variable":
+    case "invalid_value":
+      return shapeError(problem.kind, { field, variable: problem.name });
+    case "formula":
+      return shapeError("invalid_formula", { field, cause: problem.reason, path: problem.path });
   }
-  return late;
+};
+
+/**
+ * Las fórmulas de una forma, revisadas contra las columnas del dataset. `measures` da el tipo con que sale
+ * cada medida de la forma. `null` si no tiene ninguna.
+ */
+export function formulasOf(
+  shape: PageShape | undefined,
+  columns: readonly ResultColumn[],
+  measures: ReadonlyMap<string, { readonly type: CommonType; readonly masked: boolean }>,
+  context: ShapeContext,
+): FormulaFields | null {
+  if (!shape?.calculated?.some((one) => one.op === "formula")) return null;
+  const names = indexByName(columns);
+  return prepareFormulas({
+    calculated: shape.calculated,
+    aggregated: shape.groupBy !== undefined || shape.measures !== undefined,
+    groupBy: shape.groupBy ?? [],
+    measures: shape.measures ?? [],
+    column: (name) => {
+      const index = names.get(name);
+      if (index === null) throw shapeError("ambiguous_field", { field: name });
+      const column = index === undefined ? undefined : columns[index];
+      return column === undefined ? null : { type: column.type, masked: column.masked === true };
+    },
+    output: (name) => measures.get(name) ?? null,
+    timezone: context.timezone,
+    values: context.variables,
+    context: context.formulas,
+    problem: formulaFieldError,
+  });
 }
 
 /**
@@ -1058,7 +1175,7 @@ function shapeOf(
   const groups: Groups | null = !aggregated
     ? null
     : keys.length === 0
-      ? { count: 1, first: Int32Array.of(kept[0] ?? -1), of: () => kept }
+      ? oneGroup(kept)
       : groupRows(source, keys, kept);
   const count = groups === null ? kept.length : groups.count;
   // La fila del resto no está en las columnas: cada columna la tiene aparte, en `restCells`, así
@@ -1099,8 +1216,50 @@ function shapeOf(
     for (let group = 0; group < groups.count; group += 1) measureInto(group, groups.of(group));
   }
 
+  // Con un mínimo: los grupos que no salen, y los que salen con alguna cifra en nulo.
+  const { minimum } = request;
+  if (minimum !== undefined && groups === null) {
+    throw new AppError("internal", "A shape without groups has no minimum to apply");
+  }
+  const withheld = new Set<number>();
+  /** Fila de trabajo → las posiciones de sus cifras en nulo. */
+  const incomplete = new Map<number, readonly number[]>();
+  if (minimum !== undefined) {
+    /** Cero no esconde nada: no hay ningún valor detrás. */
+    const tooFew = (group: number, name: string) => {
+      const behind = Number(cellOf(group, find(name).at) ?? 0);
+      return behind !== 0 && !(behind >= minimum.rows);
+    };
+    const counted = Object.entries(minimum.valueRows);
+    for (let group = 0; group < count; group += 1) {
+      const lone = counted.filter(([, name]) => tooFew(group, name));
+      if (tooFew(group, minimum.groupRows) || (minimum.whole && lone.length > 0)) {
+        withheld.add(group);
+        continue;
+      }
+      if (lone.length === 0) continue;
+      const places = lone.map(([measure]) => find(measure).at);
+      for (const at of places) setCell(group, at, stored[at - keys.length], null);
+      incomplete.set(group, places);
+    }
+  }
+  const withheldGroups = withheld.size + (given?.withheld?.groups ?? 0);
+
   // Cada calculado: sus columnas de entrada, ya revisadas, en el orden en que se declaran.
-  const late = afterOrder(calculated);
+  const late = orderDependentFields(shape);
+  // Las fórmulas se revisan contra las columnas del dataset: las de estas filas, salvo que la fuente ya
+  // haya resumido.
+  const prepared = formulasOf(
+    given?.formulas === undefined ? shape : { ...shape, measures: [...given.formulas.measures] },
+    given?.formulas?.columns ?? source.columns,
+    new Map(aggregates.map((a) => [a.column.name, a.column])),
+    context,
+  );
+  // Una fórmula puede resumir un grupo elegido por una condición: ningún conteo dice de cuántas filas sale.
+  if (minimum !== undefined && prepared !== null) {
+    throw new AppError("internal", "A shape with formulas has no minimum to apply");
+  }
+  const formulaOf = (name: string): FormulaField | undefined => prepared?.fields.get(name);
   interface Calculation {
     readonly spec: PageCalculated;
     readonly at: number;
@@ -1108,7 +1267,30 @@ function shapeOf(
     readonly values: StoredColumn;
     readonly inputs: readonly { at: number; column: Column }[];
   }
+  function declareCalculation(
+    spec: PageCalculated,
+    column: Column,
+    inputs: Calculation["inputs"],
+  ): Calculation {
+    const at = columns.length;
+    columns.push(column);
+    const values = new StoredColumn(count);
+    cells.push(values);
+    declare(spec.name, at);
+    return { spec, at, column, values, inputs };
+  }
   const calculations: Calculation[] = calculated.map((spec) => {
+    if (spec.op === "formula") {
+      const formula = formulaOf(spec.name);
+      if (position.has(spec.name)) throw shapeError("duplicate_field", { field: spec.name });
+      if (formula === undefined) throw new Error("The shape engine lost a formula");
+      const { name, type, masked } = formula;
+      return declareCalculation(
+        spec,
+        { name, type, role: "measure", masked },
+        [...new Set(formula.inputs)].map(find),
+      );
+    }
     const names = spec.op === "ratio" ? [spec.numerator, spec.denominator] : [spec.field];
     const inputs = names.map((name) => {
       const found = find(name);
@@ -1123,13 +1305,81 @@ function shapeOf(
       role: "measure",
       masked: inputs.some((i) => i.column.masked),
     };
-    const at = columns.length;
-    columns.push(column);
-    const values = new StoredColumn(count);
-    cells.push(values);
-    declare(spec.name, at);
-    return { spec, at, column, values, inputs };
+    return declareCalculation(spec, column, inputs);
   });
+
+  const all = Array.from({ length: count }, (_, row) => row);
+  const rows = withheld.size === 0 ? all : all.filter((row) => !withheld.has(row));
+  // Los totales que piden las fórmulas. Se cuentan recién aquí, y una sola vez.
+  let leaves: (FormulaTotals & { addRest?: (groups: readonly number[]) => void }) | undefined;
+  const formulaTotals = (fields: FormulaFields) => {
+    if (leaves !== undefined) return leaves;
+    const own = groups ?? oneGroup(kept);
+    const typeOf = (name: string) => find(name).column.type;
+    if (given?.formulas !== undefined) {
+      leaves = givenTotals(
+        fields,
+        given.formulas,
+        (group, at) => source.cell(own.first[group] ?? -1, at),
+        typeOf,
+      );
+      return leaves;
+    }
+    const aggregate = (name: string) => aggregates[find(name).at - keys.length];
+    leaves = totalsOf({
+      prepared: fields,
+      rows: kept,
+      own,
+      groupBy: (cuts) =>
+        cuts.length === 0
+          ? oneGroup(kept)
+          : groupRows(
+              source,
+              cuts.flatMap((at) => keys[at] ?? []),
+              kept,
+            ),
+      column: (name) => {
+        const { index, type } = source.column(name);
+        return (row) => readValue(source.cell(row, index), type);
+      },
+      measure: (name, members) => readValue(aggregate(name)?.of(members) ?? null, typeOf(name)),
+      ownMeasure: (name, group) =>
+        readValue(cellOf(group === "rest" ? restAt : group, find(name).at), typeOf(name)),
+    });
+    return leaves;
+  };
+  /** Las filas donde a una fórmula le faltó una parte. */
+  const halfRead = new Map<string, Set<number>>();
+  const fillFormula = (
+    calculation: Calculation,
+    field: FormulaField,
+    target: readonly number[],
+  ) => {
+    if (prepared === null || field.masked) return;
+    const { at, values, column } = calculation;
+    const missing = halfRead.get(field.name) ?? new Set<number>();
+    halfRead.set(field.name, missing);
+    if (groups === null) {
+      const read = (name: string) => {
+        const { at: from, column: of } = find(name);
+        return (row: number): FormulaValue => readValue(cellOf(row, from), of.type);
+      };
+      const value = rowCalculation(prepared, field.formula, read);
+      const flag = field.flag === null ? null : rowCalculation(prepared, field.flag, read);
+      for (const row of target) {
+        setCell(row, at, values, cellOfFormula(value(row), column.type));
+        if (flag?.(row) === true) missing.add(row);
+      }
+      return;
+    }
+    const totals = formulaTotals(prepared);
+    const next = startField(prepared, field);
+    for (const row of target) {
+      const cell = next(row === restAt ? totals.rest : totals.group(row));
+      setCell(row, at, values, cellOfFormula(cell.value, column.type));
+      if (cell.missing) missing.add(row);
+    }
+  };
 
   /**
    * El total de un campo: lo que vale sobre todas las filas que pasaron el filtro. No es la suma
@@ -1140,7 +1390,12 @@ function shapeOf(
     let total = totals.get(name);
     if (total !== undefined) return total;
     const calculation = calculations.find((c) => c.spec.name === name);
-    if (calculation === undefined && given?.totals && Object.hasOwn(given.totals, name)) {
+    const formula = formulaOf(name);
+    if (
+      (calculation === undefined || (formula !== undefined && groups === null)) &&
+      given?.totals &&
+      Object.hasOwn(given.totals, name)
+    ) {
       const { column } = find(name);
       total = { type: column.type, value: column.masked ? null : (given.totals[name] ?? null) };
     } else if (calculation === undefined) {
@@ -1154,8 +1409,22 @@ function shapeOf(
             ? (aggregate?.of(kept) ?? null)
             : sumOf(source, numbers, at, column.type, kept),
       };
+    } else if (formula !== undefined && prepared !== null) {
+      const { at, column } = calculation;
+      total = {
+        type: column.type,
+        value: formula.masked
+          ? null
+          : groups === null
+            ? sumCells(column.type, rows, (row) => cellOf(row, at))
+            : cellOfFormula(
+                startField(prepared, formula)(formulaTotals(prepared).all).value,
+                column.type,
+              ),
+      };
     } else {
       const { spec, column } = calculation;
+      if (spec.op === "formula") throw new Error("The shape engine lost a formula");
       if (spec.op === "cumulative") {
         total = totalOf(spec.field);
       } else if (spec.op === "share") {
@@ -1178,6 +1447,11 @@ function shapeOf(
   /** Llena la columna de un calculado en esas filas de trabajo. */
   const fill = (calculation: Calculation, target: readonly number[]) => {
     const { spec, at, values, inputs } = calculation;
+    const formula = formulaOf(spec.name);
+    if (formula !== undefined) {
+      fillFormula(calculation, formula, target);
+      return;
+    }
     const [first, second] = inputs;
     if (first === undefined) return;
     const read = (row: number, from: { at: number; column: Column }) =>
@@ -1220,6 +1494,10 @@ function shapeOf(
     ...calculations
       .filter((c) => late.has(c.spec.name))
       .flatMap((c) => [c.at, ...c.inputs.map((input) => input.at)]),
+    // El aviso de una fórmula por fila dice qué columnas venían vacías.
+    ...(groups === null ? [...(prepared?.fields.values() ?? [])] : []).flatMap((one) =>
+      one.flag === null ? [] : one.inputs.map(atOf),
+    ),
   ]);
   /** El último calculado de antes del orden que lee cada columna. */
   const lastReader = new Map<number, Calculation>();
@@ -1237,7 +1515,6 @@ function shapeOf(
   stored.forEach((_, j) => {
     if (!lastReader.has(keys.length + j)) release(keys.length + j);
   });
-  const rows = Array.from({ length: count }, (_, row) => row);
   for (const c of calculations) {
     if (late.has(c.spec.name)) continue;
     fill(c, rows);
@@ -1267,7 +1544,7 @@ function shapeOf(
       });
     }
     const prepared = sorters.map(({ at, ordering }) =>
-      rows.map((row) => {
+      all.map((row) => {
         const value = cellOf(row, at);
         return value === null ? null : ordering.prepare(value);
       }),
@@ -1287,6 +1564,9 @@ function shapeOf(
       }
       return 0;
     });
+  } else if (incomplete.size > 0) {
+    // Como venían puede ser ordenados por lo que falta: esos van al final, como el nulo de un orden.
+    order = [false, true].flatMap((last) => rows.filter((row) => incomplete.has(row) === last));
   }
 
   // ── 5. Límite y resto ──
@@ -1299,12 +1579,13 @@ function shapeOf(
   }
   const output: number[] = order;
   let restRow: number | null = null;
-  // Sin medidas, una fila del resto no diría nada.
+  // Sin medidas ni fórmulas, una fila del resto no diría nada.
   const restGiven = given?.rest;
   if (
     limit?.rest === true &&
+    withheldGroups === 0 &&
     (excluded.length > 0 || restGiven !== undefined) &&
-    aggregates.length > 0 &&
+    (aggregates.length > 0 || prepared !== null) &&
     groups !== null
   ) {
     // Sus columnas de agrupación van en nulo: la fila del resto no tiene fila de origen.
@@ -1313,11 +1594,18 @@ function shapeOf(
       for (const i of excluded) for (const at of groups.of(i)) members.push(at);
       members.sort((a, b) => a - b);
       measureInto(restAt, members);
+      if (prepared !== null) formulaTotals(prepared).addRest?.(excluded);
     } else {
       aggregates.forEach((a, j) => {
         restCells[keys.length + j] = a.column.masked ? null : (restGiven[a.column.name] ?? null);
       });
     }
+    const missing = new Set([
+      ...[...incomplete.values()].flat(),
+      ...(given?.withheld?.measures ?? []).map((name) => find(name).at),
+    ]);
+    for (const at of missing) restCells[at] = null;
+    if (missing.size > 0) incomplete.set(restAt, [...missing]);
     for (const c of calculations) if (!late.has(c.spec.name)) fill(c, [restAt]);
     restRow = output.length;
     output.push(restAt);
@@ -1328,19 +1616,65 @@ function shapeOf(
 
   // ── 7. Lo que viaja ──
   const chosen = [...wanted].map((name) => find(name)).sort((a, b) => a.at - b.at);
+  const notices = chosen.flatMap(({ column }): ShapeNotice[] => {
+    const formula = formulaOf(column.name);
+    if (formula === undefined || prepared === null || formula.masked) return [];
+    const { name: field, emptyVariables } = formula;
+    const missing = output.filter((row) => halfRead.get(field)?.has(row));
+    const found = emptyVariables.map(
+      (variable): ShapeNotice => ({ code: "empty_variable", field, variable }),
+    );
+    if (missing.length === 0 && groups === null) return found;
+    if (groups === null) {
+      const empty = formula.inputs.filter((name) => {
+        const { at } = find(name);
+        return missing.some((row) => cellOf(row, at) === null);
+      });
+      const count = missing.length;
+      return [...found, { code: "empty_operands", field, of: "rows", count, columns: empty }];
+    }
+    // Entre totales se cuentan los grupos; por fila, las filas de los grupos que se entregan.
+    if (missing.length > 0) {
+      found.push({ code: "empty_operands", field, of: "groups", count: missing.length });
+    }
+    let count = 0;
+    const empty: string[] = [];
+    prepared.counts.forEach((one, i) => {
+      if (one.field !== field) return;
+      const { counted } = formulaTotals(prepared);
+      const sum = output.reduce((so, row) => so + counted(i, row === restAt ? "rest" : row), 0);
+      if (one.column === null) count += sum;
+      else if (sum > 0 && !empty.includes(one.column)) empty.push(one.column);
+    });
+    if (count > 0) found.push({ code: "empty_operands", field, of: "rows", count, columns: empty });
+    return found;
+  });
   return {
-    columns: chosen.map(
-      ({ column }): ShapedColumn => ({
+    columns: chosen.map(({ column }): ShapedColumn => {
+      const magnitude = formulaOf(column.name)?.magnitude ?? null;
+      return {
         name: column.name,
         type: column.type,
         role: column.role,
         ...(column.masked ? { masked: true as const } : {}),
-      }),
-    ),
+        ...(magnitude === null ? {} : { magnitude }),
+      };
+    }),
     rows: output.map((row) => chosen.map(({ at }) => cellOf(row, at))),
     slots,
     restRow,
     rowsBeforeLimit,
+    ...(minimum === undefined
+      ? {}
+      : {
+          withheld: {
+            groups: withheldGroups,
+            values: output
+              .flatMap((row) => incomplete.get(row) ?? [])
+              .filter((at) => chosen.some((one) => one.at === at)).length,
+          },
+        }),
     truncated: input.truncated,
+    ...(notices.length === 0 ? {} : { notices }),
   };
 }

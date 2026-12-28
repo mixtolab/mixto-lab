@@ -33,6 +33,11 @@ topes y qué lista de la salida se puede acortar.
   objeto que suelta en silencio lo que no declara; el de salida, un valor que entra como texto y sale
   convertido en cualquier cosa (`z.codec`, `.pipe`). De la entrada de la herramienta se revisa lo que
   manda el agente: lo que recibe `run` no viaja.
+- Lo que se entrega sale de `run`. En `output` y `screen` no van `.default`, `.prefault` ni `.catch`:
+  con ellos, una herramienta que olvida un campo o su lista respondería como si nada, y Zod no
+  comprueba el que ponen `.default` y `.catch`. Un `z.promise` tampoco se publica.
+- La lista que se acorta se busca en lo que se entrega, que es lo que se corta. Por eso vale una que
+  llega como otra cosa y sale como lista.
 - Cada campo de la entrada lleva su descripción.
 
 **3. Una llamada pasa siempre por `runTool`.** Lo que es igual para todas está ahí, y una herramienta

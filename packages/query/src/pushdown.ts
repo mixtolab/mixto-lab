@@ -31,6 +31,7 @@ import { type AccessDecision, AppError } from "@mixto/core";
 import { COMPARABLE } from "./access";
 import { COMPILED_MAX_PARAMS, type CompiledQuery } from "./compile";
 import { type SourceShapeCause, shapeError } from "./shape";
+import type { PushdownFormulas } from "./source-formulas";
 import { dialectProfile, lex } from "./template";
 
 /** Una columna del resultado del dataset, como la recibe quien pide. */
@@ -112,6 +113,24 @@ export interface PushdownQuery {
         readonly values: readonly (readonly SourceValue[])[];
       }
     | undefined;
+  /**
+   * Agrupando, cuántas filas tiene que haber detrás de lo que se entrega (`ShapeMinimum`, ADR 0271).
+   * Se aplica antes de ordenar y de cortar, como en el motor de forma.
+   */
+  readonly minimum?:
+    | {
+        readonly rows: number;
+        /** Las medidas que van en nulo si salen de menos valores, por su posición. */
+        readonly values: readonly number[];
+        /** Con una medida que no se puede dar, no sale el grupo entero. */
+        readonly whole: boolean;
+        /**
+         * En vez de los grupos, una sola fila con lo que falta: cuántos no salen y, por cada una de
+         * `values`, a cuántos de los que salen les falta esa medida.
+         */
+        readonly countsBelow?: true | undefined;
+      }
+    | undefined;
   /** Devolver en el orden en que la consulta entrega las filas. */
   readonly keepOrder: boolean;
   /**
@@ -119,6 +138,8 @@ export interface PushdownQuery {
    * y una fuente que los redondea al escribirlos (`textRoundsFloats`) no las puede aplicar aquí.
    */
   readonly floats?: readonly string[] | undefined;
+  /** Lo que piden las fórmulas de un widget: las escribe `compileShapeQuery`, no `compilePushdown`. */
+  readonly formulas?: PushdownFormulas | undefined;
 }
 
 // ── El error ───────────────────────────────────────────────────────────────────────────
@@ -613,6 +634,18 @@ export function compilePushdown(
   return compiled;
 }
 
+/** Una política sobre un número que la fuente redondea dejaría otras filas que el motor. */
+export function assertPoliciesFit(
+  { floats }: Pick<PushdownQuery, "floats">,
+  dialect: SqlDialect,
+  access: AccessDecision | null,
+): void {
+  const policies = access?.rows.kind === "filtered" ? access.rows.filters : [];
+  if (dialect.grouping?.textRoundsFloats && policies.some((p) => floats?.includes(p.column))) {
+    throw cannotShapeInSource("filter_not_in_source");
+  }
+}
+
 function writePushdown(
   query: PushdownQuery,
   source: CompiledQuery,
@@ -622,11 +655,10 @@ function writePushdown(
   if (dialect.grouping === undefined || dialect.parameters.style === "inline") {
     throw cannotShapeInSource("source_cannot_group");
   }
-  // Una política sobre un número que la fuente redondea dejaría otras filas que el motor.
-  const policies = access?.rows.kind === "filtered" ? access.rows.filters : [];
-  if (dialect.grouping.textRoundsFloats && policies.some((p) => query.floats?.includes(p.column))) {
-    throw cannotShapeInSource("filter_not_in_source");
+  if (query.formulas !== undefined) {
+    throw new AppError("internal", "The formulas of this query were not written");
   }
+  assertPoliciesFit(query, dialect, access);
   const writer = new Writer(
     dialect,
     { masked: new Set(access?.masked ?? []), hidden: new Set(access?.hidden ?? []) },
@@ -669,7 +701,8 @@ function writePushdown(
   });
   if (keepOrder) inside.push("ROW_NUMBER() OVER () AS n");
   // Sin columnas que leer (solo se cuentan filas), la capa igual necesita una.
-  if (inside.length === 0) inside.push("1 AS one");
+  const bare = keys.length === 0 && measures.length === 0;
+  if (inside.length === 0 || (bare && select.kind === "rows")) inside.push("1 AS one");
 
   // Los valores van en el orden del texto: en un dialecto de marcas `?` se reconocen por su lugar.
   const outside = query.exclude === undefined ? null : writer.without(query.exclude);
@@ -685,7 +718,19 @@ function writePushdown(
   // El salto antes de cerrar el paréntesis: un comentario `--` al final no se lo lleva.
   const projected = `SELECT ${inside.join(", ")}\nFROM (\n${inner}\n) AS d${joined}${where}`;
 
-  const outputs: string[] = keys.map((_, at) => `k${at}`);
+  const outputs: string[] = bare ? ["one"] : keys.map((_, at) => `k${at}`);
+  const { minimum } = query;
+  if (minimum !== undefined && (select.kind !== "groups" || !Number.isSafeInteger(minimum.rows))) {
+    throw new AppError("internal", "The minimum of the grouped query is not valid");
+  }
+  // Una columna que llega vacía no tiene valores que esconder.
+  const guarded = new Set((minimum?.values ?? []).filter((at) => emptyMeasure[at] === false));
+  const enough = (at: number) => `COUNT(v${at}) >= ${minimum?.rows}`;
+  /** Cero no esconde nada: no hay ningún valor detrás. */
+  const tooFew = (at: number) => `NOT (COUNT(v${at}) = 0 OR ${enough(at)})`;
+  const missing = [...guarded].map(tooFew);
+  /** Sin orden pedido, los grupos con alguna cifra en nulo por el mínimo se marcan (`w`). */
+  const partial = keepOrder && minimum?.whole === false && guarded.size > 0;
   let body = projected;
   if (select.kind === "groups") {
     const chosen = keys.map((_, at) => (emptyKey[at] ? `NULL AS k${at}` : `k${at}`));
@@ -700,21 +745,44 @@ function writePushdown(
               ["a", `AVG(${value})`],
             ]
           : [["m", measure.agg === "count_rows" ? "COUNT(*)" : AGGREGATES[measure.agg](value)]];
-      for (const [prefix, expression] of parts) {
+      for (const [prefix, whole] of parts) {
+        const expression =
+          guarded.has(at) && prefix !== "c" ? `CASE WHEN ${enough(at)} THEN ${whole} END` : whole;
         chosen.push(`${emptyMeasure[at] ? "NULL" : expression} AS ${prefix}${at}`);
         // El promedio de la fuente (`a`) solo sirve para ordenar.
         if (prefix !== "a") outputs.push(`${prefix}${at}`);
       }
     });
+    // Sin nada que entregar, la respuesta igual es una fila.
+    if (bare) chosen.push("COUNT(*) AS one");
     if (keepOrder) chosen.push("MIN(n) AS n");
+    if (partial) {
+      chosen.push(`CASE WHEN ${missing.join(" OR ")} THEN 1 ELSE 0 END AS w`);
+    }
     const groupBy = keys.flatMap((_, at) => (emptyKey[at] ? [] : [`k${at}`]));
     // Sin claves hay siempre una fila; con claves que llegan todas vacías, ninguna si no hay filas.
+    const having = groupBy.length === 0 && keys.length > 0 ? ["COUNT(*) > 0"] : [];
+    const below = [`COUNT(*) < ${minimum?.rows}`, ...(minimum?.whole ? missing : [])].join(" OR ");
+    const counts = minimum?.countsBelow === true;
+    if (minimum !== undefined && !counts) having.push(`NOT (${below})`);
     const closing =
-      groupBy.length > 0
-        ? `\nGROUP BY ${groupBy.join(", ")}`
-        : keys.length > 0
-          ? "\nHAVING COUNT(*) > 0"
-          : "";
+      (groupBy.length > 0 ? `\nGROUP BY ${groupBy.join(", ")}` : "") +
+      (having.length > 0 ? `\nHAVING ${having.join(" AND ")}` : "");
+    if (counts) {
+      const flags = [
+        `CASE WHEN ${below} THEN 1 ELSE 0 END AS b`,
+        ...minimum.values.map((at) => {
+          const lone = guarded.has(at) ? `NOT (${below}) AND ${tooFew(at)}` : "1 = 0";
+          return `CASE WHEN ${lone} THEN 1 ELSE 0 END AS b${at}`;
+        }),
+      ];
+      const sums = ["SUM(b) AS t", ...minimum.values.map((at) => `SUM(b${at}) AS t${at}`)];
+      const flagged = `SELECT ${flags.join(", ")}\nFROM (\n${projected}\n) AS p${closing}`;
+      return {
+        sql: `SELECT ${sums.join(", ")}\nFROM (\n${flagged}\n) AS g`,
+        params: writer.values,
+      };
+    }
     body = `SELECT ${chosen.join(", ")}\nFROM (\n${projected}\n) AS p${closing}`;
   }
 
@@ -727,7 +795,8 @@ function writePushdown(
   });
   // El orden de llegada solo entra en el corte si no queda nada más por desempatar.
   const ranking = keepOrder && (query.orderComplete === true || order.length === 0);
-  const ranked = ranking ? [...order, "n"] : [...order];
+  // Como venían puede ser ordenados por una cifra que falta: esos grupos van al final.
+  const ranked = [...order, ...(partial ? ["w"] : []), ...(ranking ? ["n"] : [])];
   if (keepOrder) order.push("n");
 
   const picked = outputs.join(", ");

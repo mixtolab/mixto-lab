@@ -1,13 +1,27 @@
 /**
  * Las fórmulas de una pregunta de punta a punta contra un Postgres de verdad (ADR 0228): se separan en
  * resúmenes, la fuente los agrupa y el servidor hace la cuenta final. Se comparan con SQL escrito aquí
- * a mano y, con fórmulas al azar, con la misma cuenta hecha fila por fila en el servidor.
+ * a mano y, con fórmulas al azar, con la misma cuenta hecha fila por fila en el servidor. Lo segundo
+ * también en MySQL y MariaDB.
  *
- * Los datos son inventados. Necesita TEST_DATABASE_URL.
+ * Los datos son inventados. Necesita TEST_DATABASE_URL, y TEST_MYSQL_URL y TEST_MARIADB_URL para esas dos.
  */
+import { createMariadbConnector, createMysqlConnector } from "@mixto/connector-mysql";
+import {
+  createTestDatabase as createMysqlDatabase,
+  type TestDatabase as MysqlDatabase,
+  testContext,
+} from "@mixto/connector-mysql/testing";
 import { POSTGRES_MANIFEST } from "@mixto/connector-postgres";
-import type { SqlDialect } from "@mixto/connectors";
+import type {
+  AnyConnector,
+  CommonValue,
+  ConnectorSession,
+  QueryParam,
+  SqlDialect,
+} from "@mixto/connectors";
 import type { FormulaDatetime } from "@mixto/connectors/formula";
+import { serviceSuite } from "@mixto/connectors/testing/services";
 import { type AccessDecision, zoneClock } from "@mixto/core";
 import {
   add,
@@ -60,8 +74,24 @@ const CUTS: readonly FormulaColumnNode[] = [
 /** Cuatro zonas (una vacía) por dos canales. */
 const GROUPS = 8;
 
-let t: TestDatabase;
 type Text = string | null;
+/** Dónde se pregunta. */
+interface Base {
+  readonly source: { readonly sql: string; readonly params: readonly QueryParam[] };
+  readonly dialect: SqlDialect;
+  /** Las filas como las entregaría su conector. */
+  readonly rows: (sql: string, params?: readonly QueryParam[]) => Promise<CommonValue[][]>;
+}
+let t: TestDatabase;
+const postgres: Base = {
+  source: SOURCE,
+  dialect: POSTGRES_MANIFEST.dialect,
+  rows: (sql, params = []) =>
+    rowsOf(
+      sql,
+      params.map(({ value }) => value),
+    ),
+};
 
 beforeAll(async () => {
   t = await createTestDatabase();
@@ -91,9 +121,11 @@ async function rowsOf(text: string, params: readonly unknown[] = []): Promise<Te
   const result = await t.db.$client.query(query as never);
   return (result as unknown as { rows: Text[][] }).rows;
 }
-const cellOf = (text: Text | undefined, type: FormulaType): FormulaValue => {
+const cellOf = (text: CommonValue | undefined, type: FormulaType): FormulaValue => {
   if (text === null || text === undefined) return null;
   if (type === "float") return Number(text);
+  // Un conteo puede llegar como número.
+  if (typeof text === "number") return readValue(String(text), type);
   if (type === "boolean") return text === "t";
   if (type === "datetime") return new Date(`${text}:00`).toISOString();
   return readValue(text, type);
@@ -131,7 +163,7 @@ async function ask(
   formulas: readonly FormulaNode[],
   access: AccessDecision | null = null,
   cuts = CUTS,
-  dialect: SqlDialect = POSTGRES_MANIFEST.dialect,
+  { source, dialect, rows: rowsIn }: Base = postgres,
 ): Promise<Map<string, FormulaValue[]>> {
   const checked = formulas.map(check);
   const kinds = new Map<FormulaNode, FormulaKind>(checked.flatMap(({ kinds }) => [...kinds]));
@@ -142,7 +174,7 @@ async function ask(
     plan.groupings.map(async ({ cuts: kept, summaries }) => {
       const keep = kept.map((at) => cuts[at]?.name ?? "");
       const built = sourceWithFormulas(
-        SOURCE,
+        source,
         {
           columns: COLUMNS,
           keep,
@@ -171,10 +203,7 @@ async function ask(
         dialect,
         built.access,
       );
-      const rows = await rowsOf(
-        sql,
-        params.map(({ value }) => value),
-      );
+      const rows = await rowsIn(sql, params);
       return new Map(
         rows.map((row) => {
           let at = keep.length;
@@ -195,8 +224,10 @@ async function ask(
     }),
   );
   const finals = formulas.map((formula) => compileFinal(formula, { plan, cuts, kinds, settings }));
-  const groups = (await rowsOf(`select distinct zona, canal from fuente.ventas`)).map((row) =>
-    row.slice(0, cuts.length),
+  // Los grupos, letra por letra: hay bases que en un `distinct` juntan mayúsculas y minúsculas.
+  const pairs = await rowsIn(`select zona, canal from (${source.sql}) as v`);
+  const groups = [...new Set(pairs.map((row) => JSON.stringify(row.slice(0, cuts.length))))].map(
+    (group): CommonValue[] => JSON.parse(group),
   );
   return new Map(
     groups.map((group) => [
@@ -246,7 +277,12 @@ function summarize(node: FormulaCallNode, rows: readonly FormulaValue[][]): Form
   const values = kept.map(reader(what)).filter((value) => value !== null);
   if (node.fn === "count") return exactOf(values.length);
   if (node.fn === "countunique") {
-    return exactOf(new Set(values.map((value) => writeValue(value, "decimal"))).size);
+    // `5` y `5.00` son el mismo número.
+    const same = (value: FormulaValue) =>
+      typeof value === "object" && value !== null && isExact(value)
+        ? String((value.n * 10n ** 60n) / value.d)
+        : writeValue(value, "decimal");
+    return exactOf(new Set(values.map(same)).size);
   }
   const numbers = values as (Exact | number)[];
   const [first, ...rest] = numbers;
@@ -298,7 +334,7 @@ describe.each([
     ["ROUND(AVERAGE([costo]), 6)", "round(avg(costo), 6)"],
     ["MAX(IFEMPTY([monto], 0) - [unidades])", "max(coalesce(monto, 0) - unidades)"],
   ])("%s", async (formula, sql) => {
-    const answer = await ask([read(formula)], null, CUTS, dialect);
+    const answer = await ask([read(formula)], null, CUTS, { ...postgres, dialect });
     const rows = await rowsOf(
       `select zona, canal, (${sql})::text from fuente.ventas group by zona, canal`,
     );
@@ -312,82 +348,96 @@ describe.each([
   });
 });
 
+/** Fórmulas al azar en esa base, contra sus filas sumadas una por una en el servidor. */
+async function compareAtRandom(base: Base): Promise<void> {
+  // Donde la fuente redondea un aproximado al escribirlo, no se resumen (`textRoundsFloats`).
+  const floats = base.dialect.grouping?.textRoundsFloats !== true;
+  const numbers: readonly FormulaType[] = floats
+    ? ["integer", "decimal", "float"]
+    : ["integer", "decimal"];
+  const columns = COLUMNS.filter(({ name }) => name !== "momento");
+  const { upper, lower } = base.dialect.formulas ?? {};
+  /** Hay fuentes que no cambian bien las mayúsculas, y no lo declaran. */
+  const isWritten = (formula: FormulaNode) =>
+    (upper !== undefined && lower !== undefined) || !/UPPER|LOWER/.test(printFormula(formula));
+  const random = seededRandom(228);
+  const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const summary = (): FormulaNode => {
+    const fn = pick(["sum", "average", "count", "countunique", "min", "max", "countrows"]);
+    const row = (types: readonly FormulaType[]) => {
+      // Sin una columna, un resumen no dice de qué filas es.
+      for (;;) {
+        const formula = randomRowFormula(types, { random, columns, depth: 4 });
+        if (check(formula).level === "row" && isWritten(formula)) return formula;
+      }
+    };
+    const args = fn === "countrows" ? [] : [row(numbers)];
+    if (random() < 0.4) args.push(row(["boolean"]));
+    return { kind: "call", fn, args };
+  };
+  const formulas = Array.from({ length: 120 }, (): FormulaNode => {
+    const inside = summary();
+    const cuts = CUTS.filter(() => random() < 0.5);
+    const other: FormulaNode =
+      random() < 0.5
+        ? { kind: "call", fn: "total", args: [inside, ...cuts] }
+        : random() < 0.5
+          ? {
+              kind: "call",
+              fn: "ifempty",
+              args: [summary(), { kind: "value", type: "integer", value: "0" }],
+            }
+          : summary();
+    return {
+      kind: "call",
+      fn: pick(["add", "subtract", "multiply", "divide"]),
+      args: [inside, other],
+    };
+  });
+  const rows = (await base.rows(base.source.sql)).map((row) =>
+    COLUMNS.map(({ type }, at) => (type === "datetime" ? null : cellOf(row[at], type))),
+  );
+  const different: string[] = [];
+  let compared = 0;
+  for (let at = 0; at < formulas.length; at += 20) {
+    const group = formulas.slice(at, at + 20);
+    const answer = await ask(group, null, CUTS, base);
+    for (const [key, values] of answer) {
+      const cut = JSON.parse(key) as Text[];
+      group.forEach((formula, i) => {
+        const { kinds, type } = check(formula);
+        const planned = planFormulas([formula], CUTS);
+        if (!planned.ok) throw new Error(planned.what);
+        const { plan } = planned;
+        const expected = compileFinal(formula, { plan, cuts: CUTS, kinds, settings })(
+          (grouping, position) => {
+            const { cuts: kept, summaries } = plan.groupings[grouping] ?? {};
+            const node = summaries?.[position];
+            if (!node || !kept) throw new Error("fuera del plan");
+            return summarize(
+              node,
+              rows.filter((row) => kept.every((c) => row[c] === cut[c])),
+            );
+          },
+        );
+        const [wanted, found] = [readBack(expected, type), values[i] ?? null];
+        compared += 1;
+        if (!close(wanted, found)) {
+          different.push(
+            `${printFormula(formula)} en ${key}: ${shown(wanted)} y no ${shown(found)}`,
+          );
+        }
+      });
+    }
+  }
+  expect(different).toEqual([]);
+  // Cada fórmula, en cada par de zona y canal.
+  expect(compared).toBe(formulas.length * GROUPS);
+}
+
 describe("contra la cuenta fila por fila", () => {
   it("con fórmulas al azar", { timeout: 60_000 }, async () => {
-    const random = seededRandom(228);
-    const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
-    const columns = COLUMNS.filter(({ name }) => name !== "momento");
-    const summary = (): FormulaNode => {
-      const fn = pick(["sum", "average", "count", "countunique", "min", "max", "countrows"]);
-      const row = (types: readonly FormulaType[]) => {
-        // Sin una columna, un resumen no dice de qué filas es.
-        for (;;) {
-          const formula = randomRowFormula(types, { random, columns, depth: 4 });
-          if (check(formula).level === "row") return formula;
-        }
-      };
-      const args = fn === "countrows" ? [] : [row(["integer", "decimal", "float"])];
-      if (random() < 0.4) args.push(row(["boolean"]));
-      return { kind: "call", fn, args };
-    };
-    const formulas = Array.from({ length: 120 }, (): FormulaNode => {
-      const inside = summary();
-      const cuts = CUTS.filter(() => random() < 0.5);
-      const other: FormulaNode =
-        random() < 0.5
-          ? { kind: "call", fn: "total", args: [inside, ...cuts] }
-          : random() < 0.5
-            ? {
-                kind: "call",
-                fn: "ifempty",
-                args: [summary(), { kind: "value", type: "integer", value: "0" }],
-              }
-            : summary();
-      return {
-        kind: "call",
-        fn: pick(["add", "subtract", "multiply", "divide"]),
-        args: [inside, other],
-      };
-    });
-    const rows = (await rowsOf("select * from fuente.ventas")).map((row) =>
-      COLUMNS.map(({ type }, at) => (type === "datetime" ? null : cellOf(row[at], type))),
-    );
-    const different: string[] = [];
-    let compared = 0;
-    for (let at = 0; at < formulas.length; at += 20) {
-      const group = formulas.slice(at, at + 20);
-      const answer = await ask(group);
-      for (const [key, values] of answer) {
-        const cut = JSON.parse(key) as Text[];
-        group.forEach((formula, i) => {
-          const { kinds, type } = check(formula);
-          const planned = planFormulas([formula], CUTS);
-          if (!planned.ok) throw new Error(planned.what);
-          const { plan } = planned;
-          const expected = compileFinal(formula, { plan, cuts: CUTS, kinds, settings })(
-            (grouping, position) => {
-              const { cuts: kept, summaries } = plan.groupings[grouping] ?? {};
-              const node = summaries?.[position];
-              if (!node || !kept) throw new Error("fuera del plan");
-              return summarize(
-                node,
-                rows.filter((row) => kept.every((c) => row[c] === cut[c])),
-              );
-            },
-          );
-          const [wanted, found] = [readBack(expected, type), values[i] ?? null];
-          compared += 1;
-          if (!close(wanted, found)) {
-            different.push(
-              `${printFormula(formula)} en ${key}: ${shown(wanted)} y no ${shown(found)}`,
-            );
-          }
-        });
-      }
-    }
-    expect(different).toEqual([]);
-    // Cada fórmula, en cada par de zona y canal.
-    expect(compared).toBe(formulas.length * GROUPS);
+    await compareAtRandom(postgres);
   });
 });
 
@@ -426,3 +476,88 @@ describe("la política de fila", () => {
     }
   });
 });
+
+for (const [service, variable, connector] of [
+  ["mysql", "TEST_MYSQL_URL", createMysqlConnector],
+  ["mariadb", "TEST_MARIADB_URL", createMariadbConnector],
+] as const) {
+  serviceSuite(service, [variable], `las fórmulas de una pregunta sobre ${service}`, () => {
+    let db: MysqlDatabase;
+    let session: ConnectorSession;
+    let base: Base;
+    let turn: Promise<unknown> = Promise.resolve();
+    beforeAll(async () => {
+      db = await createMysqlDatabase(variable);
+      // Los textos se comparan sin mirar mayúsculas: las fórmulas y los grupos sí las miran.
+      await db.admin.query(
+        `CREATE TABLE ventas (zona VARCHAR(20) COLLATE utf8mb4_general_ci, canal VARCHAR(20) COLLATE utf8mb4_general_ci,
+           unidades INT, monto DECIMAL(12,2), costo DECIMAL(12,2), tasa DOUBLE, dia DATE, momento TIMESTAMP(3))`,
+      );
+      const rows = Array.from({ length: 400 }, (_, at) => {
+        const i = at + 1;
+        const or = (period: number, value: string | number) => (i % period === 0 ? null : value);
+        const day = new Date(Date.UTC(2031, 0, 1 + (i % 90))).toISOString().slice(0, 10);
+        return [
+          ["norte", "sur", "Norte", null][i % 4],
+          i % 3 === 0 ? "web" : "tienda",
+          or(17, (i % 9) - 2),
+          or(13, (((i * 1009) % 10003) / 100 - 20).toFixed(2)),
+          or(5, ((i % 50) / 4).toFixed(2)),
+          or(19, (i % 40) * 0.25),
+          day,
+          `${day} 10:00:00`,
+        ];
+      });
+      await db.admin.query("INSERT INTO ventas VALUES ?", [rows]);
+      const created: AnyConnector = connector();
+      session = await created.open(db.reader, testContext());
+      const { manifest } = created;
+      if (manifest.family !== "sql") throw new Error("no es una base");
+      base = {
+        source: { sql: "SELECT * FROM ventas", params: [] },
+        dialect: manifest.dialect,
+        // Una sesión hace una cosa a la vez.
+        rows: (sql, params = []) => {
+          const answer = turn.then(() => readAll(sql, params));
+          turn = answer.catch(() => {});
+          return answer;
+        },
+      };
+      const readAll = async (sql: string, params: readonly QueryParam[]) => {
+        const limits = { maxRows: 1000, maxBatchRows: 1000, timeoutMs: 30_000 };
+        const call = { signal: new AbortController().signal };
+        const cursor = await session.execute?.({ sql, params, limits }, call);
+        if (cursor === undefined) throw new Error("la sesión no trae execute");
+        const found: CommonValue[][] = [];
+        try {
+          for (let batch = await cursor.next(); batch !== null; batch = await cursor.next()) {
+            found.push(...batch.map((row) => [...row]));
+          }
+        } finally {
+          await cursor.close();
+        }
+        return found;
+      };
+    }, 60_000);
+    afterAll(async () => {
+      await session?.close();
+      await db?.drop();
+    });
+
+    it("con fórmulas al azar", { timeout: 60_000 }, async () => {
+      await compareAtRandom(base);
+    });
+
+    it("una fila escondida que haría fallar la cuenta no la hace fallar", async () => {
+      const only: AccessDecision = {
+        ...EVERYTHING,
+        rows: { kind: "filtered", filters: [{ column: "zona", type: "text", values: ["norte"] }] },
+      };
+      const many = `"${"s".repeat(400)}"`;
+      const fails = `COUNTUNIQUE(REPLACE(REPLACE(MID([zona], 1, 1) & "", "s", ${many}), "s", ${many}))`;
+      await expect(ask([read(fails)], null, CUTS, base)).rejects.toThrow();
+      const answer = await ask([read(fails), read("TOTAL(COUNTROWS())")], only, CUTS, base);
+      expect(answer.get('["norte","web"]')?.map(shown)).toEqual(["1", "100"]);
+    });
+  });
+}

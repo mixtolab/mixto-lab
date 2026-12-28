@@ -7,9 +7,12 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inputClass } from "@/components/forms/field";
 import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
+import { StatusChip } from "@/components/status-chip";
 import { tabItemClass } from "@/components/tabs";
 import type { Messages } from "@/i18n/messages";
 import { createCatalogLookup } from "@/lib/catalog-client";
+import { createDataAccessClient } from "@/lib/data-access-client";
+import { type AccessDraft, EMPTY_ACCESS_DRAFT, unsavedClasses } from "@/lib/data-access-form";
 import {
   type ConnectionChoiceDto,
   type DatasetSummaryDto,
@@ -35,6 +38,7 @@ import {
   undeclaredParameters,
 } from "@/lib/parameter-form";
 import { helpText } from "@/lib/source-help";
+import { AccessPanel } from "./access-panel";
 import { CachePolicyForm } from "./cache-policy-form";
 import { ColumnsPanel } from "./columns-panel";
 import { DetailsForm } from "./details-form";
@@ -86,19 +90,34 @@ const definitionOf = (parameters: DatasetParameter[], columns: DatasetDefinition
   columns,
 });
 
+/**
+ * La pestaña del acceso a datos (ADR 0273). No está en `TABS` porque no la ve todo el que edita:
+ * solo quien administra el acceso. Va después de la de columnas, que es de lo que trata.
+ */
+const ACCESS_TAB = "access";
+type EditorTab = Tab | typeof ACCESS_TAB;
+const TABS_WITH_ACCESS: readonly EditorTab[] = TABS.flatMap((id): EditorTab[] =>
+  id === "columns" ? [id, ACCESS_TAB] : [id],
+);
+
 export function DatasetEditor({
   slug,
   initial,
   currentUserId,
+  canManageAccess,
 }: {
   slug: string;
   initial: EditorDto;
   /** Quien edita: el historial dice "por ti" en sus ejecuciones y filtra las suyas. */
   currentUserId: string;
+  /** Quien edita administra además el acceso a datos: ve la pestaña de las clases de columna. */
+  canManageAccess: boolean;
 }) {
   const t = useTranslations("datasets");
   const locale = useLocale();
   const client = useMemo(() => createDatasetClient(slug), [slug]);
+  const accessClient = useMemo(() => createDataAccessClient(slug), [slug]);
+  const tabs: readonly EditorTab[] = canManageAccess ? TABS_WITH_ACCESS : TABS;
   const datasetId = initial.dataset.id;
 
   const [dataset, setDataset] = useState<DatasetSummaryDto>(initial.dataset);
@@ -115,7 +134,9 @@ export function DatasetEditor({
     dirty: initial.draft.dirty,
     publishedChanged: initial.draft.publishedChanged,
   });
-  const [tab, setTab] = useState<Tab>("results");
+  const [tab, setTab] = useState<EditorTab>("results");
+  /** Cuántas veces la persona eligió una pestaña (ver `resultsUnlessMoved`). */
+  const tabChoices = useRef(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [staleDraft, setStaleDraft] = useState(false);
@@ -161,6 +182,17 @@ export function DatasetEditor({
   const tabScroller = useRef<HTMLDivElement | null>(null);
 
   const localDirty = query !== saved.query || JSON.stringify(definition) !== saved.definition;
+  /**
+   * Lo elegido en «Acceso» y todavía sin guardar. Vive aquí y no en la pestaña: cambiar de
+   * pestaña, o que ejecutar lleve a Resultados, no lo pierde.
+   */
+  const [accessDraft, setAccessDraft] = useState<AccessDraft>(EMPTY_ACCESS_DRAFT);
+  const accessUnsaved = useMemo(
+    () => unsavedClasses(accessDraft, definition.columns),
+    [accessDraft, definition.columns],
+  );
+  /** Algo se perdería al irse de la página: del borrador o de las clases de columna. */
+  const unsaved = localDirty || accessUnsaved > 0;
   const problems = useMemo(() => definitionProblems(definition), [definition]);
   const definitionValid = problems.length === 0;
   const undeclared = useMemo(
@@ -185,7 +217,7 @@ export function DatasetEditor({
   // enlace de la propia app (la barra lateral, «volver») pregunta antes de cambiar de pantalla.
   const leaveQuestion = t("leave.confirm");
   useEffect(() => {
-    if (!localDirty) return;
+    if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     const ask = (event: MouseEvent) => {
       const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
@@ -206,7 +238,7 @@ export function DatasetEditor({
       window.removeEventListener("beforeunload", warn);
       document.removeEventListener("click", ask, true);
     };
-  }, [localDirty, leaveQuestion]);
+  }, [unsaved, leaveQuestion]);
 
   // La confirmación de reemplazar el borrador toma el foco al aparecer, en la opción que no pierde nada.
   useEffect(() => {
@@ -349,6 +381,23 @@ export function DatasetEditor({
     }
   }, []);
 
+  /** La pestaña que elige la persona. */
+  const chooseTab = (next: EditorTab) => {
+    tabChoices.current += 1;
+    setTab(next);
+  };
+
+  /**
+   * Se llama al pedir algo que termina en Resultados. Lo que devuelve pasa a esa pestaña solo si
+   * la persona no eligió otra mientras el servidor respondía.
+   */
+  const resultsUnlessMoved = () => {
+    const chosenBefore = tabChoices.current;
+    return () => {
+      if (tabChoices.current === chosenBefore) setTab("results");
+    };
+  };
+
   const onSaveDraft = () =>
     guarded(async () => {
       if ((await saveDraft()) !== null) setNotice({ kind: "ok", key: "draftSaved" });
@@ -391,6 +440,7 @@ export function DatasetEditor({
 
   const restore = (version: VersionSummaryDto, force: boolean) =>
     guarded(async () => {
+      const showResults = resultsUnlessMoved();
       setPendingRestore(null);
       const response = await client.restore(datasetId, version.id, force);
       if (!response.ok) return fail(response);
@@ -406,7 +456,7 @@ export function DatasetEditor({
         publishedChanged: response.value.publishedChanged,
       });
       setStaleDraft(false);
-      setTab("results");
+      showResults();
       setNotice({ kind: "ok", key: "restored", values: { number: version.number } });
     });
 
@@ -474,6 +524,7 @@ export function DatasetEditor({
     accepted?: { bytesRead: number | null },
   ) => {
     if (working.current) return;
+    const showResults = resultsUnlessMoved();
     setNotice(null);
     setPending(null);
     const parameters =
@@ -527,9 +578,8 @@ export function DatasetEditor({
       }
       const result = response.value;
       setLast(result);
-      // Se pasa a Resultados al pintarlos, antes de esperar nada más: quien elija otra pestaña
-      // mientras tanto se queda en ella.
-      setTab("results");
+      // Antes de esperar nada más: quien elija otra pestaña mientras tanto se queda en ella.
+      showResults();
       // Las columnas del resultado pasan a ser las del dataset (se guardan con el borrador) y
       // conservan sus ajustes. Si no caben (más columnas que el tope), la definición queda igual.
       const measured =
@@ -634,6 +684,8 @@ export function DatasetEditor({
                   ? t("header.draftAhead")
                   : t("header.saved")}
             </span>
+            {/* Aparte del borrador: las clases de columna se guardan en su pestaña. */}
+            {accessUnsaved > 0 ? <span>{t("header.accessUnsaved")}</span> : null}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -802,7 +854,7 @@ export function DatasetEditor({
             aria-label={t("tabs.label")}
             className="flex min-w-max gap-1 border-b"
           >
-            {TABS.map((id) => {
+            {tabs.map((id) => {
               const selected = tab === id;
               return (
                 <button
@@ -813,7 +865,7 @@ export function DatasetEditor({
                   aria-selected={selected}
                   aria-controls={selected ? `panel-${id}` : undefined}
                   tabIndex={selected ? 0 : -1}
-                  onClick={() => setTab(id)}
+                  onClick={() => chooseTab(id)}
                   onKeyDown={(event) => {
                     const step =
                       event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -821,15 +873,21 @@ export function DatasetEditor({
                     // Sin esto la flecha, además de cambiar de pestaña, desplaza la barra y
                     // deja cortada la pestaña que recibe el foco.
                     event.preventDefault();
-                    const next = TABS[(TABS.indexOf(id) + step + TABS.length) % TABS.length];
+                    const next = tabs[(tabs.indexOf(id) + step + tabs.length) % tabs.length];
                     if (next) {
-                      setTab(next);
+                      chooseTab(next);
                       document.getElementById(`tab-${next}`)?.focus();
                     }
                   }}
                   className={tabItemClass(selected)}
                 >
-                  {t(`tabs.${id}`)}
+                  {id === ACCESS_TAB ? t("access.tab") : t(`tabs.${id}`)}
+                  {id === ACCESS_TAB && accessUnsaved > 0 ? (
+                    // Se ve desde cualquier pestaña: lo elegido sigue ahí y falta guardarlo.
+                    <span className="ml-2">
+                      <StatusChip tone="warning">{t("access.flags.unsaved")}</StatusChip>
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -868,6 +926,17 @@ export function DatasetEditor({
                 onChange={(columns) => setDefinition((d) => definitionOf(d.parameters, columns))}
               />
             </div>
+          ) : null}
+          {tab === ACCESS_TAB ? (
+            <AccessPanel
+              slug={slug}
+              client={accessClient}
+              datasetId={datasetId}
+              publishedId={dataset.published?.id ?? null}
+              draftColumns={definition.columns}
+              draft={accessDraft}
+              onDraft={setAccessDraft}
+            />
           ) : null}
           {tab === "cache" ? (
             <div className="flex flex-col gap-8">

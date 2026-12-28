@@ -21,7 +21,7 @@ import {
 import { compareValues } from "../compare-variation";
 import { orderingOf, valueKey } from "../shape-values";
 import { comparedLabels } from "./compared";
-import { Engine, StaleRange } from "./engine-context";
+import { Engine, OtherPlace, StaleRange } from "./engine-context";
 import { modelError, questionError } from "./errors";
 import {
   type ColumnShape,
@@ -746,9 +746,35 @@ function sorted(
   });
 }
 
+/** Las tablas que lee un grupo de medidas: la suya y las que alcanza por sus relaciones. */
+function* tablesOf({ model }: Prepared, { fact, plans, restrictions }: Group): Iterable<string> {
+  yield fact.table.name;
+  const paths = [...usedPaths(fact, plans), ...restrictions.paths.map((one) => one.path)];
+  for (const path of paths) for (const step of path) yield step.to;
+  const calendar = model.time?.calendar?.table;
+  const byCalendar = [...fact.cuts, ...fact.conditions].some(
+    ({ target }) => target?.kind === "calendar",
+  );
+  if (calendar !== undefined && (byCalendar || restrictions.calendar.length > 0)) yield calendar;
+  if (model.rates !== undefined && plans.some((one) => one.converts)) yield model.rates.table;
+}
+
 async function answer(input: ModelEngineInput): Promise<DataModelAnswer> {
-  const prepared = prepare(input);
-  const engine = await Engine.open(prepared);
+  let engine = await Engine.open(prepare(input));
+  for (;;) {
+    try {
+      return await answerIn(engine);
+    } catch (error) {
+      // Cada vuelta tiene menos lugares que la anterior: termina.
+      if (!(error instanceof OtherPlace)) throw error;
+      engine = engine.within(error.locations);
+    }
+  }
+}
+
+/** Responde en un solo lugar: el primero que prefieren sus tablas, de los que tienen todas. */
+async function answerIn(engine: Engine): Promise<DataModelAnswer> {
+  const { prepared } = engine;
   const { question } = prepared;
   const planned = plan(engine);
   const { wants, groups, asked, facts, restricted } = planned;
@@ -760,6 +786,8 @@ async function answer(input: ModelEngineInput): Promise<DataModelAnswer> {
     const { reason, name } = alone.unavailable;
     throw modelError(reason, { measure: only, ...(name === null ? {} : { name }) });
   }
+
+  for (const group of groups) engine.expect(tablesOf(prepared, group));
 
   const results = new Map<string, MeasureResult>();
   /** Los que salen con todos los cortes de la pregunta: dicen qué filas tiene la respuesta. */

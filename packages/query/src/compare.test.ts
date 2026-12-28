@@ -4,6 +4,7 @@
  */
 import type { CommonType, Row } from "@mixto/connectors";
 import { isAppError, type PageShape } from "@mixto/core";
+import { parseFormula } from "@mixto/core/formula";
 import { describe, expect, it } from "vitest";
 import {
   type ComparedResult,
@@ -409,6 +410,79 @@ describe("tablas y totales", () => {
     expect(result.rows[1]?.values[1]?.comparison).toBeNull();
     expect(result.comparisonOnly).toEqual([]);
   });
+
+  it.each([
+    ["solo con fórmulas", undefined],
+    ["con una medida además", [SUM]],
+  ])(
+    "el resto de una fórmula se calcula desde lo que quedó fuera en cada período (%s)",
+    (_, measures) => {
+      const formula = (name: string, text: string) => {
+        const parsed = parseFormula(text, { kind: "dataset", isMeasure: () => false });
+        if (!parsed.ok) throw new Error(`${text}: ${parsed.problem.reason}`);
+        return { name, op: "formula", formula: parsed.formula } as const;
+      };
+      const shape: PageShape = {
+        groupBy: ["tienda"],
+        ...(measures === undefined ? {} : { measures }),
+        calculated: [
+          formula("vendido", "SUM([venta])"),
+          formula("por_venta", "SUM([venta]) / COUNTROWS()"),
+          formula("parte", "SUM([venta]) / TOTAL(SUM([venta]))"),
+        ],
+        sort: [{ field: "vendido", direction: "desc" }],
+        limit: { count: 1, rest: true },
+      };
+      const result = comparePeriod(
+        input(shape, {
+          slots: { x: ["tienda"], y: ["vendido", "por_venta", "parte"] },
+          context: {
+            timezone: NORTH,
+            locale: "es",
+            variables: {},
+            formulas: {
+              today: "2031-03-31",
+              weekStart: 1,
+              columns: { venta: { magnitude: null } },
+              variables: {},
+            },
+          },
+        }),
+        sales([
+          ["2031-03-02", "a", "100"],
+          ["2031-03-02", "b", "40"],
+          ["2031-03-02", "c", "10"],
+        ]),
+        sales([
+          ["2031-02-02", "a", "60"],
+          ["2031-02-02", "b", "300"],
+          ["2031-02-02", "c", "20"],
+          ["2031-02-02", "d", "10"],
+        ]),
+        monthBefore(march),
+      );
+      expect(result.current.restRow).toBe(1);
+      expect(result.measures).toEqual(["vendido", "por_venta", "parte"]);
+      const figures = (row: number) =>
+        result.rows[row]?.values.map((v) => [
+          Number(v.value),
+          v.comparison === null ? null : Number(v.comparison),
+          v.variation.status,
+        ]);
+      expect(figures(0)).toEqual([
+        [100, 60, "ok"],
+        [100, 60, "ok"],
+        [expect.closeTo(100 / 150), expect.closeTo(60 / 390), "ok"],
+      ]);
+      // Resto actual: 40 + 10 en dos ventas. Anterior, todo menos a: 300 + 20 + 10 en tres.
+      expect(figures(1)).toEqual([
+        [50, 330, "ok"],
+        [25, 110, "ok"],
+        // Mira toda la respuesta: de las filas que quedaron fuera no se saca.
+        [expect.closeTo(50 / 150), null, "not_comparable"],
+      ]);
+    },
+  );
 
   it("un total sin datos en la comparación no es cero: es sin dato", () => {
     const result = comparePeriod(

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { InvalidateCacheByUrl } from "@/components/cache/invalidate-cache";
+import { AgentOutputForm } from "@/components/connections/agent-output-form";
 import { ConnectionCachePolicyForm } from "@/components/connections/cache-policy-form";
 import { CatalogExplorer } from "@/components/connections/catalog-explorer";
 import { ConnectionForm } from "@/components/connections/connection-form";
@@ -20,6 +21,7 @@ import { workspaceHref } from "@/lib/nav";
 import { getAppFormat } from "@/lib/server-format";
 import { getWorkspaceContext } from "@/server/access";
 import { getConnectionCacheSettings } from "@/server/cache-settings";
+import { getConfig } from "@/server/config";
 import { getConnection } from "@/server/connections";
 import { toFormDefinition, toResourceForm, toUploadForm } from "@/server/connector-form";
 import { getConnectionDeps, getConnectorRegistry } from "@/server/connectors";
@@ -187,6 +189,15 @@ export default async function ConnectionPage({
               slug={ctx.workspace.slug}
               connectionId={detail.id}
               initial={detail.queryLimits}
+            />
+          </section>
+          <section className="flex flex-col gap-3">
+            <h2 className="text-subtitle font-strong">{t("agentOutput.title")}</h2>
+            <AgentOutputForm
+              slug={ctx.workspace.slug}
+              connectionId={detail.id}
+              initial={{ level: detail.agentOutput, ...detail.agentSummary }}
+              installation={getConfig().AGENT_DATA_OUTPUT_DEFAULT}
             />
           </section>
         </>

@@ -20,6 +20,7 @@
  */
 import {
   type Actor,
+  type AgentAnswer,
   AppError,
   isAppError,
   PAGE_MAX_EXTRA_RESULTS,
@@ -27,14 +28,17 @@ import {
 } from "@mixto/core";
 import { workspace } from "@mixto/db";
 import {
+  calendarDateIn,
   datetimeKinds,
   type ShapeContext,
   type ShapedResult,
+  type ShapeFormulaContext,
   type ShapeInput,
   type ShapeRequest,
   shapeInSource,
 } from "@mixto/query";
 import { eq } from "drizzle-orm";
+import { formulaColumns } from "./formula-context";
 import {
   type ColumnSettings,
   type QueryRunDeps,
@@ -51,19 +55,34 @@ import { type ShapeRunner, shapeRunner } from "./shape-runner";
  */
 export const SHAPED_RESULTS_MAX = PAGE_MAX_WIDGETS * (1 + PAGE_MAX_EXTRA_RESULTS);
 
+/** Las columnas del resultado como las recibe quien pide: sin las ocultas y con `masked`. */
+export type ShapesFor = (columns: QueryRunResponse["columns"]) => ReadonlyMap<string, ShapeRequest>;
+
 export interface ShapedQueryRequest {
   /** Un dataset del espacio. Corre su versión publicada. */
   datasetId: string;
   /** Los valores de sus parámetros, sin revisar. */
   params: unknown;
-  /** Nombre de quien pide cada forma → la forma. */
-  results: ReadonlyMap<string, ShapeRequest>;
+  /**
+   * Nombre de quien pide cada forma → la forma. Quien las arma según las columnas que llegan da una
+   * función: así salen del mismo resultado, sin pedirlo antes para conocerlo.
+   */
+  results: ReadonlyMap<string, ShapeRequest> | ShapesFor;
   /** Las variables ya resueltas que nombran los filtros y el selector de métrica. */
   variables: ShapeContext["variables"];
   fields?: ShapeContext["fields"];
+  /** De qué tipo es cada variable, si alguna fórmula nombra una (`variableTypesOf`, ADR 0274). */
+  variableTypes?: ShapeFormulaContext["variables"] | undefined;
+  /** El día de hoy con que se resolvieron las variables. Sin él, el de ahora en la zona del espacio. */
+  today?: string | undefined;
   signal?: AbortSignal | undefined;
   /** Los límites que quien pide quiere bajar (`QueryRunRequest.limits`). */
   limits?: QueryRunRequest["limits"];
+  /**
+   * Lo pide un agente, y esto es lo que se le va a entregar (`QueryRunRequest.agentAnswer`, ADR
+   * 0271). Sin él, lo pide una página.
+   */
+  agent?: { answer: AgentAnswer } | undefined;
   /** La página publicada desde la que se mira (`QueryRunRequest.page`, ADR 0183). */
   page?: QueryRunRequest["page"];
   /** Quien corre las formas. Sin él, el grupo de hilos del proceso; las pruebas pasan uno propio. */
@@ -100,16 +119,12 @@ export async function runShapedQuery(
   workspaceId: string,
   request: ShapedQueryRequest,
 ): Promise<ShapedQueryResponse> {
-  if (request.results.size > SHAPED_RESULTS_MAX) {
-    throw new AppError("validation_failed", "Too many shapes in one request", {
-      details: { reason: "too_many_shapes", max: SHAPED_RESULTS_MAX },
-    });
-  }
+  if (typeof request.results !== "function") assertShapeCount(request.results);
   let columnSettings: readonly ColumnSettings[] = [];
   const result = await runQuery(deps, actor, workspaceId, {
     target: { kind: "dataset", datasetId: request.datasetId, source: "published" },
     params: request.params,
-    origin: "page",
+    ...askedBy(request),
     onColumnSettings: (settings) => {
       columnSettings = settings;
     },
@@ -119,21 +134,61 @@ export async function runShapedQuery(
   });
   // Después de `runQuery`, que es quien revisa que quien pide sea del espacio.
   const [settings] = await deps.db
-    .select({ timezone: workspace.timezone, locale: workspace.locale })
+    .select({
+      timezone: workspace.timezone,
+      locale: workspace.locale,
+      weekStart: workspace.weekStart,
+      currency: workspace.currency,
+    })
     .from(workspace)
     .where(eq(workspace.id, workspaceId));
   if (settings === undefined) throw new AppError("not_found", "The workspace does not exist");
   const context: ShapeContext = {
-    ...settings,
+    timezone: settings.timezone,
+    locale: settings.locale,
     variables: request.variables,
+    formulas: {
+      today: request.today ?? calendarDateIn(settings.timezone, deps.now?.() ?? new Date()),
+      weekStart: settings.weekStart,
+      columns: formulaColumns(result.columns, columnSettings, settings.currency),
+      variables: request.variableTypes ?? {},
+    },
     ...(request.fields === undefined ? {} : { fields: request.fields }),
   };
   if (!result.truncated) {
     // Sin `await`: las filas no quedan en esta función mientras las formas corren (ADR 0189).
-    return shapeAll(request, request.results, result, context, actor.userId, columnSettings);
+    return shapeAll(
+      request,
+      shapesOf(request, result),
+      result,
+      context,
+      actor.userId,
+      columnSettings,
+    );
   }
   return shapeTruncated(deps, actor, workspaceId, request, result, context, columnSettings);
 }
+
+function assertShapeCount(shapes: ReadonlyMap<string, ShapeRequest>): void {
+  if (shapes.size <= SHAPED_RESULTS_MAX) return;
+  throw new AppError("validation_failed", "Too many shapes in one request", {
+    details: { reason: "too_many_shapes", max: SHAPED_RESULTS_MAX },
+  });
+}
+
+function shapesOf(
+  { results }: ShapedQueryRequest,
+  { columns }: QueryRunResponse,
+): ReadonlyMap<string, ShapeRequest> {
+  if (typeof results !== "function") return results;
+  const shapes = results(columns);
+  assertShapeCount(shapes);
+  return shapes;
+}
+
+/** Quién pide, para cada consulta de este pedido. */
+const askedBy = ({ agent }: ShapedQueryRequest): Pick<QueryRunRequest, "origin" | "agentAnswer"> =>
+  agent === undefined ? { origin: "page" } : { origin: "agent", agentAnswer: agent.answer };
 
 /**
  * Con el resultado cortado: las formas que no necesitan todas las filas corren como siempre; las
@@ -148,8 +203,9 @@ async function shapeTruncated(
   context: ShapeContext,
   columnSettings: readonly ColumnSettings[],
 ): Promise<ShapedQueryResponse> {
-  const inSource = [...request.results].filter(([, shape]) => needsAllRows(shape));
-  const local = new Map([...request.results].filter(([, shape]) => !needsAllRows(shape)));
+  const shapes = [...shapesOf(request, result)];
+  const inSource = shapes.filter(([, shape]) => needsAllRows(shape));
+  const local = new Map(shapes.filter(([, shape]) => !needsAllRows(shape)));
   const columns = result.columns;
   const kinds = datetimeKinds(columns, result.rows);
   const response = await shapeAll(request, local, result, context, actor.userId, columnSettings);
@@ -174,16 +230,23 @@ async function shapeTruncated(
         datetimeKinds: kinds,
         request: shape,
         context,
-        run: (pushdown) =>
-          runQuery(deps, actor, workspaceId, {
+        run: async (pushdown) => {
+          let exactDecimals: number | undefined;
+          const answer = await runQuery(deps, actor, workspaceId, {
             target: { kind: "dataset", datasetId: request.datasetId, source: "published" },
             params: request.params,
-            origin: "page",
+            ...askedBy(request),
             pushdown,
+            pushdownColumns: columns,
+            onDialect: (dialect) => {
+              exactDecimals = dialect.exactNumbers?.decimals;
+            },
             ...(request.signal === undefined ? {} : { signal: request.signal }),
             ...(request.limits === undefined ? {} : { limits: request.limits }),
             ...(request.page === undefined ? {} : { page: request.page }),
-          }),
+          });
+          return { ...answer, exactDecimals };
+        },
         shape: apply,
       });
       results.set(name, { ok: true, result: await apply(prepared.input, prepared.request) });
@@ -210,6 +273,7 @@ function needsAllRows({ shape }: ShapeRequest): boolean {
     shape.limit !== undefined ||
     // Un filtro sobre una parte dejaría fuera filas que sí cumplen.
     shape.filters !== undefined ||
+    // La fórmula de una forma que no agrupa sale de su fila, o de ella y las anteriores.
     (shape.calculated ?? []).some((c) => c.op === "share")
   );
 }

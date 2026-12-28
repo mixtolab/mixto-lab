@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AGENT_OUTPUT_LEVELS } from "./agent-output";
 import { loadConfig } from "./config";
 import { AppError } from "./errors";
 
@@ -527,6 +528,20 @@ describe("loadConfig", () => {
         variable,
       ]);
     }
+  });
+
+  it("lee qué recibe un agente de una conexión que no eligió, y nombra un valor desconocido", () => {
+    expect(loadConfig(valid).AGENT_DATA_OUTPUT_DEFAULT).toBe("rows");
+    expect(loadConfig({ ...valid, AGENT_DATA_OUTPUT_DEFAULT: "" }).AGENT_DATA_OUTPUT_DEFAULT).toBe(
+      "rows",
+    );
+    for (const level of AGENT_OUTPUT_LEVELS) {
+      const set = loadConfig({ ...valid, AGENT_DATA_OUTPUT_DEFAULT: level });
+      expect(set.AGENT_DATA_OUTPUT_DEFAULT).toBe(level);
+    }
+    expect(
+      problemsOf({ ...valid, AGENT_DATA_OUTPUT_DEFAULT: "todo" }).map((p) => p.variable),
+    ).toEqual(["AGENT_DATA_OUTPUT_DEFAULT"]);
   });
 
   it("rechaza un ajuste de redes de conectores mal escrito", () => {

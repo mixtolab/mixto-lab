@@ -56,8 +56,13 @@ import {
 import {
   type AccessDecision,
   type Actor,
+  type AgentAnswer,
+  type AgentExtremes,
+  type AgentOutputLevel,
+  type AgentOutputPolicy,
   AppError,
   accessKey,
+  agentOutputCovers,
   assertCan,
   can,
   checkQueryParameters,
@@ -98,7 +103,7 @@ import {
   CLOSE_GRACE_MS,
   type CompiledQuery,
   closeWithin,
-  compilePushdown,
+  compileShapeQuery,
   executeQuery,
   type LowerLimits,
   narrowLimits,
@@ -127,6 +132,7 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { openConnectionSession, sealedSecretsStamp } from "./connection-vault";
 import {
   assertFullConnectionAccess,
+  type DataReader,
   datasetAccessDecision,
   hasFullConnectionAccess,
 } from "./data-access";
@@ -189,9 +195,22 @@ export interface QueryRunDeps {
    * aunque tenga la opción encendida.
    */
   refresh?: RefreshQueue;
+  /**
+   * El nivel de salida hacia agentes de una conexión que no eligió el suyo
+   * (`AGENT_DATA_OUTPUT_DEFAULT`, ADR 0271). Sin él, el más cerrado.
+   */
+  agentOutput?: AgentOutputLevel;
 }
 
 export { QueryRefreshSkipped };
+
+/**
+ * Dónde corre una sentencia del modelo: en una conexión, o en el almacén sobre las copias guardadas
+ * de los datasets que lee (ADR 0272), que pueden ser de conexiones distintas.
+ */
+export type ModelPlaceTarget =
+  | { kind: "connection"; connectionId: string }
+  | { kind: "copies"; copies: readonly { id: string; connectionId: string }[] };
 
 /** Qué se ejecuta: un dataset, o una consulta suelta sobre una conexión. */
 export type QueryRunTarget =
@@ -205,14 +224,14 @@ export type QueryRunTarget =
   /** Lo que ya se resolvió y se revisó al pedir una consulta larga: es lo que corre la cola. */
   | { kind: "stored"; stored: StoredTarget }
   /**
-   * Una sentencia que el motor del modelo ya armó sobre datasets publicados de una conexión (ADR
-   * 0237 y 0246). La decisión de acceso de quien pide va escrita dentro (`access`). Solo la arma
-   * el servidor: ninguna ruta la toma de una petición.
+   * Una sentencia que el motor del modelo ya armó sobre datasets publicados (ADR 0237 y 0246), de
+   * una conexión o de sus copias guardadas. La decisión de acceso de quien pide va escrita dentro
+   * (`access`). Solo la arma el servidor: ninguna ruta la toma de una petición.
    */
   | {
       kind: "model";
       modelId: string;
-      connectionId: string;
+      place: ModelPlaceTarget;
       statement: CompiledQuery;
       access: AccessDecision | null;
       governed: boolean;
@@ -321,6 +340,13 @@ export interface QueryRunRequest {
   limits?: LowerLimits | undefined;
   origin: QueryOrigin;
   /**
+   * Solo con `origin: "agent"` (ADR 0271): qué le va a entregar quien llama al agente. Si el nivel
+   * de la conexión no lo cubre, no se ejecuta ni se lee la caché. Sin decirlo se toma por filas. Es
+   * una promesa de quien llama, dentro del servidor: con `aggregates` entrega solo cifras que
+   * cumplen la regla que nombra (`agent-data.ts`), y la conexión no puede pedir una más estricta.
+   */
+  agentAnswer?: AgentAnswer | undefined;
+  /**
    * La página publicada desde la que se mira (ADR 0183). Con ella, a quien no tiene `query.edit`
    * le alcanza `page.view` sobre esa página, siempre que el objetivo sea la versión publicada de un
    * dataset que la versión publicada de la página declara: el motor lo comprueba aquí, no lo cree
@@ -397,6 +423,13 @@ export interface QueryRunRequest {
    * ruta lo toma de una petición. No vale con `background` ni con `driver`.
    */
   pushdown?: PushdownQuery | undefined;
+  /**
+   * Con un `pushdown` que trae fórmulas (ADR 0274): las columnas con que se revisaron, las que ya entregó
+   * esta misma consulta a quien pide. Las ocultas para él las pone la versión publicada.
+   */
+  pushdownColumns?: QueryRunResponse["columns"] | undefined;
+  /** El dialecto de quien contesta: la fuente o, con una copia guardada, el almacén. */
+  onDialect?: ((dialect: SqlDialect) => void) | undefined;
 }
 
 export interface QueryRunResponse {
@@ -437,12 +470,13 @@ export interface SavedReading {
 }
 
 /**
- * La copia que se iba a leer ya no está en el almacén: un refresco puso otra entre que se eligió y
- * se abrió. No es una falla de quien pide ni deja rastro: `runQuery` vuelve a empezar con lo que
- * hay ahora.
+ * La copia que se iba a leer (o alguna, si eran varias) ya no está en el almacén: un refresco puso
+ * otra entre que se eligió y se abrió. No es una falla de quien pide ni deja rastro: se vuelve a
+ * empezar con lo que hay ahora. Con un dataset lo hace `runQuery`; con un modelo, quien le
+ * preguntó, porque hay que repetir la pregunta entera y no solo una de sus sentencias.
  */
-class SavedCopyGone extends Error {
-  constructor(readonly copyId: string) {
+export class SavedCopyGone extends Error {
+  constructor(readonly copyIds: readonly string[]) {
     super("The saved copy is no longer in the store");
     this.name = "SavedCopyGone";
   }
@@ -497,6 +531,25 @@ function columnSettingsOf(
       currency: c.currency,
       unit: c.unit,
     }));
+}
+
+/**
+ * Todas las columnas que entrega la consulta de un dataset, para escribir sus fórmulas: las que ya
+ * recibió quien pide, con el tipo que dijo la fuente, y las que no ve, como las guardó la versión
+ * publicada. Estas solo se usan para aplicar la política: ninguna fórmula las puede nombrar.
+ */
+function pushdownColumnsOf(
+  { pushdownColumns = [] }: Pick<QueryRunRequest, "pushdownColumns">,
+  { dataset }: Resolved,
+  access: AccessDecision | null,
+): QueryRunResponse["columns"] {
+  const hidden = new Set(access?.hidden ?? []);
+  const seen = pushdownColumns.filter(({ name }) => !hidden.has(name));
+  const saved = dataset?.published?.columns ?? [];
+  return [
+    ...seen,
+    ...saved.filter(({ name }) => hidden.has(name)).map(({ name, type }) => ({ name, type })),
+  ];
 }
 
 /** Lo que se suma al tiempo de una consulta para decidir cuánto vive su lugar en la conexión. */
@@ -563,10 +616,19 @@ export function queryFingerprint(
   return createHmac("sha256", key).update(stable, "utf8").digest("hex");
 }
 
-/** La huella de una ejecución más lo que la fuente hace sobre su resultado (ADR 0226). */
-function pushdownFingerprint(key: Uint8Array, hash: string, pushdown: PushdownQuery): string {
+/**
+ * La huella de una ejecución más lo que la fuente hace sobre su resultado (ADR 0226). El SQL de una
+ * fórmula depende además del tipo de sus columnas.
+ */
+function pushdownFingerprint(
+  key: Uint8Array,
+  hash: string,
+  pushdown: PushdownQuery,
+  columns: QueryRunRequest["pushdownColumns"],
+): string {
+  const typed = pushdown.formulas === undefined ? "" : `:${JSON.stringify(columns ?? [])}`;
   return createHmac("sha256", key)
-    .update(`pushdown/v1:${hash}:${JSON.stringify(pushdown)}`, "utf8")
+    .update(`pushdown/v1:${hash}:${JSON.stringify(pushdown)}${typed}`, "utf8")
     .digest("hex");
 }
 
@@ -622,7 +684,9 @@ async function resolve(
   // con quien pidió, igual que para lo demás (`decideRunAccess`).
   if (target.kind === "stored") return target.stored;
   if (target.kind === "model") {
-    return { connectionId: target.connectionId, text: "", parameters: [], dataset: null };
+    const { place } = target;
+    if (place.kind !== "connection") throw new AppError("internal", "It does not run on a source");
+    return { connectionId: place.connectionId, text: "", parameters: [], dataset: null };
   }
   if (target.kind === "dataset") {
     const found = await resolveDataset(deps, actor, {
@@ -705,6 +769,21 @@ function runLimits(
   return { ...limits, maxBytesRead: narrowLimits(deps.limits, connection).maxBytesRead };
 }
 
+/** Los límites de varias conexiones juntas: de cada uno, el más bajo. */
+function lowestLimits(rows: readonly ConnectionLimitsRow[]): ConnectionLimitsRow {
+  const lowest = (name: keyof ConnectionLimitsRow): number | null =>
+    rows.reduce<number | null>((found, { [name]: value }) => {
+      if (value === null) return found;
+      return found === null ? value : Math.min(found, value);
+    }, null);
+  return {
+    queryMaxRows: lowest("queryMaxRows"),
+    queryTimeoutSeconds: lowest("queryTimeoutSeconds"),
+    queryMaxResultMb: lowest("queryMaxResultMb"),
+    queryMaxReadGb: lowest("queryMaxReadGb"),
+  };
+}
+
 /** El umbral de aviso de una conexión, en bytes; `null` si no pide confirmar (ADR 0090). */
 function confirmReadBytesOf(row: { queryConfirmReadMb: number | null }): number | null {
   return row.queryConfirmReadMb === null ? null : row.queryConfirmReadMb * 1024 * 1024;
@@ -746,6 +825,9 @@ async function sourceOf(deps: QueryRunDeps, workspaceId: string, connectionId: s
       queryMaxReadGb: connection.queryMaxReadGb,
       queryMaxConcurrent: connection.queryMaxConcurrent,
       queryConfirmReadMb: connection.queryConfirmReadMb,
+      agentOutput: connection.agentOutput,
+      agentMinRows: connection.agentMinRows,
+      agentExtremes: connection.agentExtremes,
     })
     .from(connection)
     .where(
@@ -806,10 +888,19 @@ async function openSource(
     );
     return { session: opened.session, capabilities: opened.connector.manifest.capabilities };
   }
-  // El almacén abre una sesión que solo lee las tablas de ese lugar, con su propia credencial de
-  // base (ADR 0033 y 0064): ni con una consulta armada a propósito llega a otra cosa, tampoco a
-  // las tablas de otra conexión de archivos del espacio.
-  const { store, owner } = source;
+  return openStore(source.store, source.owner, time);
+}
+
+/**
+ * El almacén abre una sesión que solo lee las tablas de ese lugar, con su propia credencial de base
+ * (ADR 0033 y 0064): ni con una consulta armada a propósito llega a otra cosa, tampoco a las
+ * tablas de otra conexión de archivos del espacio.
+ */
+async function openStore(
+  store: MaterializationStore,
+  owner: StorePlaceOwner,
+  time: { timeoutMs: number; signal: AbortSignal | undefined; elapsedMs?: number },
+): Promise<{ session: ConnectorSession; capabilities: readonly Capability[] }> {
   const session = await withinTime(
     time.timeoutMs,
     time.signal,
@@ -1109,6 +1200,11 @@ export interface Prepared {
     queryMaxConcurrent: number | null;
     /** Desde cuántos megabytes estimados el editor pide confirmar (ADR 0090). */
     queryConfirmReadMb: number | null;
+    /** Qué recibe un agente de esta conexión. `null`: lo que fija la instalación (ADR 0271). */
+    agentOutput: AgentOutputLevel | null;
+    /** Qué cuenta como cifra resumida, cuando solo recibe esas. */
+    agentMinRows: number;
+    agentExtremes: AgentExtremes;
   };
   querySource: QuerySource;
   prepared: PreparedQuery;
@@ -1137,6 +1233,7 @@ async function decideRunAccess(
   workspaceId: string,
   resolved: Resolved,
   statement: { governed: boolean } | null,
+  reader: DataReader,
 ): Promise<{ access: AccessDecision | null; governed: boolean; stamp: AccessStamp }> {
   if (statement !== null) {
     // El acceso ya va dentro de la sentencia: aquí no se vuelve a aplicar.
@@ -1148,10 +1245,12 @@ async function decideRunAccess(
   }
   const target = resolved.dataset;
   if (target !== null && target.source === "published") {
-    const access = await datasetAccessDecision(deps.db, current, {
-      workspaceId,
-      datasetId: target.id,
-    });
+    const access = await datasetAccessDecision(
+      deps.db,
+      current,
+      { workspaceId, datasetId: target.id },
+      reader,
+    );
     // La política se va con el dataset. Lo que guardó la cola no lo vuelve a buscar: si lo
     // borraron, la decisión saldría vacía y la consulta correría sin filtro. Se mira después de
     // decidir: si el dataset sigue, la decisión se tomó con su política.
@@ -1170,15 +1269,56 @@ async function decideRunAccess(
       },
     };
   }
-  const found = await assertFullConnectionAccess(deps.db, current, {
-    workspaceId,
-    connectionId: resolved.connectionId,
-  });
+  const found = await assertFullConnectionAccess(
+    deps.db,
+    current,
+    { workspaceId, connectionId: resolved.connectionId },
+    reader,
+  );
   return {
     access: null,
     governed: found.governed,
     stamp: { kind: "connection", connectionId: resolved.connectionId },
   };
+}
+
+/** Quién va a leer lo que se ejecuta. */
+const readerOf = (origin: QueryRunOrigin): DataReader => (origin === "agent" ? "agent" : "person");
+
+/** Lo que una conexión eligió para los agentes, con el nivel de la instalación si no eligió. */
+export const agentPolicyOf = (
+  deps: Pick<QueryRunDeps, "agentOutput">,
+  row: Pick<Prepared["row"], "agentOutput" | "agentMinRows" | "agentExtremes">,
+): AgentOutputPolicy => ({
+  level: row.agentOutput ?? deps.agentOutput ?? "structure",
+  minRows: row.agentMinRows,
+  extremes: row.agentExtremes,
+});
+
+/**
+ * El nivel de salida hacia agentes (ADR 0271). Se mira en la conexión que esta misma ejecución
+ * resolvió, no en una leída antes: mover el dataset a otra conexión entre medio no lo esquiva. El
+ * refresco de lo vencido no le entrega nada a nadie.
+ */
+function assertAgentOutput(
+  deps: Pick<QueryRunDeps, "agentOutput">,
+  row: Parameters<typeof agentPolicyOf>[1],
+  request: Pick<QueryRunRequest, "origin" | "agentAnswer" | "cache">,
+): void {
+  if (request.origin !== "agent" || request.cache === "refresh") return;
+  const policy = agentPolicyOf(deps, row);
+  const answer = request.agentAnswer ?? { kind: "rows" };
+  if (agentOutputCovers(policy, answer)) return;
+  // Con cifras prometidas y un nivel que las da, lo que no alcanza es la regla: la cambiaron
+  // después de que quien llama la leyó.
+  const changed = policy.level === "aggregates" && answer.kind === "aggregates";
+  throw new AppError("forbidden", "This connection does not give agents that kind of data", {
+    details: {
+      reason: changed ? "agent_output_changed" : "agent_output_restricted",
+      level: policy.level,
+      answer: answer.kind,
+    },
+  });
 }
 
 /** Una sentencia ya armada, con la forma de una consulta preparada: sin variables ni parámetros. */
@@ -1204,7 +1344,9 @@ async function prepareRun(
   deps: QueryRunDeps,
   current: Actor,
   workspaceId: string,
-  request: Pick<QueryRunRequest, "target" | "params" | "requireParameters">,
+  request: Pick<QueryRunRequest, "target" | "params" | "requireParameters"> & {
+    origin: QueryRunOrigin;
+  },
   progress: Progress = {},
   saved: SavedChoice = ANY_COPY,
 ): Promise<Prepared> {
@@ -1218,6 +1360,7 @@ async function prepareRun(
     workspaceId,
     resolved,
     request.target.kind === "model" ? request.target : null,
+    readerOf(request.origin),
   );
   progress.access = access;
   progress.governed = governed;
@@ -1481,6 +1624,10 @@ export async function runQuery(
   request: QueryRunRequest,
 ): Promise<QueryRunResponse> {
   const started = performance.now();
+  const { target } = request;
+  if (target.kind === "model" && target.place.kind === "copies") {
+    return runOnCopies(deps, actor, workspaceId, request, target, target.place.copies, started);
+  }
   // Las copias guardadas que se buscaron y ya no estaban (ADR 0269). Cada vuelta suma una y no la
   // vuelve a elegir: termina con la copia de ahora o, si no hay otra, como un dataset sin copia.
   const gone = new Set<string>();
@@ -1494,10 +1641,154 @@ export async function runQuery(
       });
     } catch (error) {
       if (!(error instanceof SavedCopyGone)) throw error;
-      gone.add(error.copyId);
-      deps.logger.info("query.run.saved_copy_gone", { workspaceId, copyId: error.copyId });
+      for (const copyId of error.copyIds) gone.add(copyId);
+      deps.logger.info("query.run.saved_copy_gone", { workspaceId, copyIds: error.copyIds });
     }
   }
+}
+
+type ExecuteOptions = Parameters<typeof executeQuery>[0];
+
+/** Lo que corre el motor en una sesión ya abierta, y con qué acceso. */
+interface Execution {
+  query: ExecuteOptions["query"];
+  access: AccessDecision | null;
+  /**
+   * Quién aplica la política: el motor, fila por fila, o la misma sentencia, que ya la lleva
+   * dentro (lo agrupado y lo del modelo). La decisión va siempre: el motor la necesita para saber
+   * qué puede contar de lo que leyó.
+   */
+  policy: "engine" | "statement";
+}
+
+/**
+ * El único lugar donde el motor ejecuta (ADR 0032, "una sola puerta"), vaya a la fuente, a una
+ * copia guardada o a las copias de un modelo.
+ */
+function execute(
+  source: DrivenSession & { elapsedMs?: number },
+  { query, access, policy }: Execution,
+  options: Pick<ExecuteOptions, "prefilter" | "readConfirmation" | "signal">,
+): Promise<QueryResult> {
+  return executeQuery({
+    ...options,
+    session: source.session,
+    capabilities: source.capabilities,
+    limits: source.limits,
+    elapsedMs: source.elapsedMs,
+    query,
+    access: policy === "engine" ? access : null,
+    appliedAccess: policy === "statement" ? access : null,
+  });
+}
+
+/**
+ * Corre una sentencia del modelo sobre las copias guardadas de sus datasets (ADR 0272). No toca
+ * ninguna fuente: no ocupa un lugar de sus conexiones ni pregunta por el umbral de aviso, y se
+ * puede leer aunque una esté llena o caída. Lo demás es igual que en la fuente: quien pide tiene
+ * que poder ejecutar, valen los límites de las conexiones de donde salieron las copias (de cada
+ * uno, el más bajo) y queda en el historial.
+ */
+async function runOnCopies(
+  deps: QueryRunDeps,
+  actor: Actor,
+  workspaceId: string,
+  request: Pick<QueryRunRequest, "page" | "runId" | "limits" | "signal" | "origin" | "agentAnswer">,
+  target: Extract<QueryRunTarget, { kind: "model" }>,
+  copies: readonly { id: string; connectionId: string }[],
+  started: number,
+): Promise<QueryRunResponse> {
+  const { current, resource } = await authorize(deps, actor, workspaceId, target, request.page);
+  const { statement, access, governed } = target;
+  const { signal } = request;
+  const runId = request.runId ?? uuidv7();
+  const connectionIds = [...new Set(copies.map((copy) => copy.connectionId))];
+  const outcome: Outcome = { hash: null };
+  try {
+    const { store } = deps;
+    if (store === undefined) throw new AppError("internal", "There is no store to read copies");
+    // Una conexión que se está quitando tampoco se consulta por su copia.
+    const sources = await Promise.all(
+      connectionIds.map((connectionId) => sourceOf(deps, workspaceId, connectionId)),
+    );
+    const prepared = statementAsPrepared(statement, store.dialect);
+    assertReadOnly(prepared.skeleton, store.dialect);
+    outcome.hash = queryFingerprint(deps.fingerprintKey, prepared, access);
+    // Lo que un agente recibe lo decide cada conexión de donde salió una copia (ADR 0271): basta una
+    // que no lo dé para que la sentencia, que las junta, no corra.
+    const { origin, agentAnswer } = request;
+    for (const { row } of sources) assertAgentOutput(deps, row, { origin, agentAnswer });
+    const lowest = lowestLimits(sources.map((one) => one.row));
+    const limits = runLimits(deps, lowest, false, request.limits, access);
+    const begun = performance.now();
+    const { session, capabilities } = await openStore(store, savedPlaceOf(workspaceId), {
+      timeoutMs: limits.timeoutMs,
+      signal,
+    });
+    try {
+      outcome.result = await execute(
+        { session, capabilities, limits, elapsedMs: performance.now() - begun },
+        { query: statement, access, policy: "statement" },
+        { signal },
+      );
+    } finally {
+      await closeWithin(session, CLOSE_GRACE_MS);
+    }
+  } catch (error) {
+    // Sin copias que nombrar, a quien repite la pregunta no le quedaría nada que cambiar.
+    if (copies.length > 0 && isStoreMissingTable(error)) {
+      throw new SavedCopyGone(copies.map((copy) => copy.id));
+    }
+    outcome.error = error;
+  }
+  const durationMs = Math.max(0, Math.round(performance.now() - started));
+  const [connectionId = null, ...others] = connectionIds;
+  await record(
+    deps,
+    {
+      id: runId,
+      actor: current,
+      workspaceId,
+      origin: request.origin,
+      resolved: null,
+      // La fila del historial nombra una sola conexión: si las copias son de varias, ninguna.
+      connectionId: others.length === 0 ? connectionId : null,
+      durationMs,
+      governed,
+    },
+    outcome,
+  );
+  const { result } = outcome;
+  if (result === undefined) {
+    const seesWhole = (id: string) =>
+      hasFullConnectionAccess(
+        deps.db,
+        current,
+        { workspaceId, connectionId: id },
+        readerOf(request.origin),
+      ).catch(() => false);
+    // Como en la fuente: con política de por medio, el mensaje va solo a quien ve todo lo que hay en
+    // las conexiones de todas las copias.
+    const canSeeSource =
+      can(current, "query.edit", resource) &&
+      (!governed || (await Promise.all(connectionIds.map(seesWhole))).every(Boolean));
+    throw answerError(outcome.error, runId, canSeeSource, governed);
+  }
+  return {
+    runId,
+    columns: result.columns.map(({ name, type }) => ({ name, type })),
+    rows: result.rows,
+    truncated: result.truncated,
+    truncatedBy: result.truncatedBy,
+    origin: "source",
+    ageSeconds: null,
+    expiresAt: null,
+    durationMs,
+    stale: false,
+    refresh: null,
+    // De cuándo es cada copia lo sabe quien le preguntó al modelo.
+    saved: null,
+  };
 }
 
 async function runOnce(
@@ -1529,6 +1820,7 @@ async function runOnce(
     // Una copia guardada no lanza trabajos en la fuente: se lee como cualquier tabla del almacén.
     const driver = copy === null ? request.driver : undefined;
     outcome.hash = hash;
+    assertAgentOutput(deps, row, request);
     request.onAccess?.(stamp);
     const { pushdown } = request;
     if (pushdown !== undefined && (background || request.driver !== undefined)) {
@@ -1544,7 +1836,14 @@ async function runOnce(
         ? target.statement
         : pushdown === undefined
           ? null
-          : compilePushdown(pushdown, prepared, querySource.dialect, access);
+          : compileShapeQuery(
+              pushdown,
+              prepared,
+              querySource.dialect,
+              access,
+              pushdownColumnsOf(request, resolved, access),
+            );
+    request.onDialect?.(querySource.dialect);
     const appliedAccess = target.kind === "model" ? target.access : access;
     const limits = runLimits(deps, row, background, request.limits, access);
     const sourceId = resolved.connectionId;
@@ -1597,24 +1896,22 @@ async function runOnce(
                 confirmRead: (estimatedBytesRead) =>
                   passReadConfirmation(confirmation, estimatedBytesRead, rowsHeldBack(access)),
               });
-        return await executeQuery({
-          session: source.session,
-          capabilities: source.capabilities,
-          query: pushed ?? prepared,
-          limits: source.limits,
-          // Lo agrupado en la fuente ya viene filtrado y sin las columnas de la política.
-          access: pushed === null ? access : null,
-          appliedAccess: pushed === null ? null : appliedAccess,
-          // Las filas que no le tocan se quedan en la fuente, si ella lo sabe hacer igual. Una
-          // fuente que lanza trabajos entrega lo que corrió quien la conduce.
-          prefilter:
-            pushed === null && access !== null && driver === undefined
-              ? rowPrefilter(prepared, querySource.dialect, access)
-              : null,
-          readConfirmation: confirmation,
-          signal,
-          elapsedMs: source.elapsedMs,
-        });
+        return await execute(
+          source,
+          pushed === null
+            ? { query: prepared, access, policy: "engine" }
+            : { query: pushed, access: appliedAccess, policy: "statement" },
+          {
+            // Las filas que no le tocan se quedan en la fuente, si ella lo sabe hacer igual. Una
+            // fuente que lanza trabajos entrega lo que corrió quien la conduce.
+            prefilter:
+              pushed === null && access !== null && driver === undefined
+                ? rowPrefilter(prepared, querySource.dialect, access)
+                : null,
+            readConfirmation: confirmation,
+            signal,
+          },
+        );
       } finally {
         await closeWithin(session, CLOSE_GRACE_MS);
       }
@@ -1686,7 +1983,7 @@ async function runOnce(
             fingerprint:
               pushdown === undefined
                 ? hash
-                : pushdownFingerprint(deps.fingerprintKey, hash, pushdown),
+                : pushdownFingerprint(deps.fingerprintKey, hash, pushdown, request.pushdownColumns),
             // El refresco de lo vencido guarda bajo la llave de quien lo recibió: sus límites.
             limits: request.cache === "refresh" ? (request.cacheKeyLimits ?? limits) : limits,
             // La fuente que lanza trabajos y corre en serverless no guarda lo que refresca la
@@ -1782,7 +2079,7 @@ async function runOnce(
     ) {
       throw error;
     }
-    if (copy !== null && isStoreMissingTable(error)) throw new SavedCopyGone(copy.id);
+    if (copy !== null && isStoreMissingTable(error)) throw new SavedCopyGone([copy.id]);
     // Falta confirmar la lectura (ADR 0090): la fuente solo estimó. No es una ejecución ni una
     // falla: no deja fila en el historial, y quien pide decide con lo que dice el rechazo.
     if (isReadConfirmationRequired(error)) {
@@ -1844,9 +2141,12 @@ async function runOnce(
       ((access === null && !(governed && request.target.kind === "model")) ||
         connectionId === null ||
         // Si no se puede saber, no se muestra.
-        (await hasFullConnectionAccess(deps.db, current, { workspaceId, connectionId }).catch(
-          () => false,
-        )));
+        (await hasFullConnectionAccess(
+          deps.db,
+          current,
+          { workspaceId, connectionId },
+          readerOf(request.origin),
+        ).catch(() => false)));
     throw answerError(outcome.error, runId, canSeeSource, governed, progress.typed);
   }
   // Las columnas de una consulta agrupada no son las del dataset: no dicen nada de su esquema. Las
@@ -1969,7 +2269,7 @@ export async function copyDataset<T>(
       deps,
       current,
       workspaceId,
-      { target, params: {} },
+      { target, params: {}, origin: "refresh" },
       progress,
       { mode: "live", avoid: new Set() },
     );
@@ -2193,7 +2493,8 @@ export async function estimateQuery(
       deps,
       current,
       workspaceId,
-      request,
+      // Estimar es de la persona que edita: un agente no lo pide.
+      { ...request, origin: "editor" },
       progress,
     );
     const limits = runLimits(deps, row, false, request.limits, access);

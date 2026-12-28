@@ -9,7 +9,10 @@ overrides:
 # `__proto__` contaminaba Object.prototype (ADR 0218).
 # Next guardaba cada trozo del cuerpo de una petición tal como llegaba: sin sesión, unos MiB de a
 # un byte ocupaban gigas (ADR 0231).
+# El controlador de SQL Server entregaba decimal y money como número de la máquina, que guarda
+# unas 15 cifras: ahora salen como texto exacto (ADR 0253).
 patchedDependencies:
   echarts@6.1.0: patches/echarts@6.1.0.patch
   next@16.4.6: patches/next@16.4.6.patch
+  tedious@20.6.0: patches/tedious@20.6.0.patch
   zrender@6.1.0: patches/zrender@6.1.0.patch

@@ -13,6 +13,7 @@ import type { ProblemParam } from "./documents-problems";
 import { type Magnitude, magnitudeOf } from "./format";
 import { FORMULA_FUNCTIONS, type FormulaType, isCut } from "./formula/catalog";
 import { checkFormula, type FormulaKind, type FormulaScope } from "./formula/check";
+import { formulaDivides } from "./formula/divides";
 import { expandFormula } from "./formula/expand";
 import { type FormulaMagnitude, shownMagnitude, simpleMagnitude } from "./formula/magnitudes";
 import { namesIn } from "./formula/names";
@@ -203,25 +204,6 @@ export function baseOf(summary: FormulaCallNode, reaches: Reaches): string | nul
 
 // ── Qué se divide ──────────────────────────────────────────────────────────────────────
 
-/** Entregan una cifra con los decimales de una división. */
-const DIVIDING = new Set(["divide", "average", "change"]);
-/**
- * Lo que entregan no arrastra los decimales de lo que leen: se cuenta, se compara o, al redondear,
- * los decimales ya los eligió quien escribió la fórmula.
- */
-const OWN_DECIMALS = new Set([
-  "round",
-  "count",
-  "countunique",
-  "countrows",
-  "equal",
-  "not_equal",
-  "less",
-  "less_or_equal",
-  "greater",
-  "greater_or_equal",
-]);
-
 /**
  * Si la cifra de una medida sale de una división (`WidgetColumn.divided`, ADR 0261): un promedio,
  * también el de las fechas de una foto, una razón, una variación, y lo que se calcule con ellas.
@@ -234,13 +216,8 @@ export function measureDivides(model: DataModel, name: string): boolean {
     if (measure === undefined || seen.has(name)) return false;
     seen.add(name);
     if ("overTime" in measure && measure.overTime === "average") return true;
-    if (isFormulaMeasure(measure)) return byNode(measure.value.formula);
+    if (isFormulaMeasure(measure)) return formulaDivides(measure.value.formula, byMeasure);
     return measure.value.kind === "aggregate" && measure.value.agg === "avg";
-  };
-  const byNode = (node: FormulaNode): boolean => {
-    if (node.kind === "measure") return byMeasure(node.name);
-    if (node.kind !== "call" || OWN_DECIMALS.has(node.fn)) return false;
-    return DIVIDING.has(node.fn) || node.args.some(byNode);
   };
   return byMeasure(name);
 }

@@ -11,6 +11,7 @@ import {
   type CommonValue,
   type QueryParam,
   SourceError,
+  shortestFloat32,
   toCommonValue,
 } from "@mixto/connectors";
 
@@ -97,18 +98,6 @@ export function commonTypeOf(field: ResultField): CommonType {
 
 export function columnsOf(fields: readonly ResultField[]): ColumnInfo[] {
   return fields.map((field) => ({ name: field.name, type: commonTypeOf(field) }));
-}
-
-/**
- * Un `FLOAT` (4 bytes) llega ensanchado a 8: 1.1 sería 1.100000023841858. Se entrega el número de
- * menos cifras que vuelve a ser el mismo `FLOAT`.
- */
-export function shortestFloat32(value: number): number {
-  for (let digits = 1; digits <= 9; digits += 1) {
-    const candidate = Number(value.toPrecision(digits));
-    if (Math.fround(candidate) === value) return candidate;
-  }
-  return value;
 }
 
 /** Un valor tal como lo entrega la librería a la forma única de su tipo común. */

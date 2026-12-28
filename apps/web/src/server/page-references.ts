@@ -17,6 +17,7 @@ import {
   type DatasetColumn,
   type DatasetDefinition,
   type DocumentProblem,
+  formulaPieces,
   jsonPointer,
   type Page,
   type PageShape,
@@ -30,6 +31,7 @@ import { calendarDatasetProblems } from "./comparison-calendar";
 import {
   checkShape,
   commonValueProblems,
+  FORMULA_REASONS,
   type RowFormUse,
   rowFormProblems,
   type ShapeSettings,
@@ -63,6 +65,8 @@ export const PAGE_REFERENCE_REASONS = [
   "invalid_value",
   /** La forma entregaría dos campos con el mismo nombre. `params.name`. */
   "duplicate_field",
+  /** Por qué una fórmula no se puede calcular con estas columnas (ADR 0274). `params.name`: su campo. */
+  ...FORMULA_REASONS,
   /**
    * La revisión no terminó dentro de sus topes: no se sabe si la página se puede ver, así que no se
    * publica. `params.limit` (`time`, `memory` o `rows`) y `max`. Al crear y guardar, también si el
@@ -272,6 +276,16 @@ function checkResultColumns(
   shape?.measures?.forEach((m, i) => {
     if (m.agg !== "count_rows") column(m.field, [...at, "shape", "measures", i, "field"]);
   });
+  // Las columnas de una fórmula son siempre las del dataset; los campos de la forma que usa los nombra
+  // con otro nodo, y esos ya los revisó `validatePage`.
+  shape?.calculated?.forEach((c, i) => {
+    if (c.op !== "formula") return;
+    for (const { node, path } of formulaPieces(c.formula)) {
+      if (node.kind === "column") {
+        column(node.name, [...at, "shape", "calculated", i, "formula", ...path]);
+      }
+    }
+  });
   // Con `groupBy` o `measures`, lo demás ya lo revisó `validatePage` contra la forma.
   if (knowsFields(shape)) return;
 
@@ -284,7 +298,7 @@ function checkResultColumns(
     if (c.op === "ratio") {
       output(c.numerator, [...path, "numerator"]);
       output(c.denominator, [...path, "denominator"]);
-    } else output(c.field, [...path, "field"]);
+    } else if (c.op !== "formula") output(c.field, [...path, "field"]);
     earlier.add(c.name);
   });
   const reference = (ref: FieldRef, path: PropertyKey[]) => {

@@ -213,12 +213,17 @@ async function publishedModelOf(name: string, document: unknown): Promise<string
 const oracle = async (text: string): Promise<unknown[][]> =>
   (await db.$client.query({ text, rowMode: "array" })).rows;
 
-const ask = (actor: Actor, question: Record<string, unknown>, id = modelId) => {
+const ask = (
+  actor: Actor,
+  question: Record<string, unknown>,
+  id = modelId,
+  { origin = "editor", ...change }: Partial<QueryRunDeps> & { origin?: "editor" | "agent" } = {},
+) => {
   const { model: _model, ...asked } = dataModelQuestionSchema.parse({ model: id, ...question });
-  return askDataModel(makeDeps(), actor, workspaceId, {
+  return askDataModel({ ...makeDeps(), ...change }, actor, workspaceId, {
     modelId: id,
     question: asked,
-    origin: "editor",
+    origin,
   }).then(({ answer }) => answer);
 };
 
@@ -486,8 +491,27 @@ describe("una columna protegida", () => {
       const limited = await ask(beto, { measures: ["venta"] });
       expect(limited.rows.flat().filter((value) => value !== null)).toEqual([]);
       expect(limited.notices.map((notice) => notice.code)).toContain("restricted");
+      // El agente de quien sí puede tampoco la recibe (ADR 0271).
+      const agent = { origin: "agent", agentOutput: "rows" } as const;
+      const received = await ask(ana, { measures: ["venta"] }, modelId, agent);
+      expect(received.rows.flat().filter((value) => value !== null)).toEqual([]);
+      expect(received.notices.map((notice) => notice.code)).toContain("restricted");
     } finally {
       await access([]);
+    }
+  });
+});
+
+describe("un agente", () => {
+  it("recibe la respuesta de un modelo solo si la conexión le da filas (ADR 0271)", async () => {
+    const question = { measures: ["venta"] };
+    const person = await ask(ana, question);
+    const as = (agentOutput?: "structure" | "aggregates" | "rows") =>
+      ask(ana, question, modelId, { origin: "agent", ...(agentOutput ? { agentOutput } : {}) });
+    expect((await as("rows")).rows).toEqual(person.rows);
+    // Sus cifras no pasan por la regla de los grupos de una fila: cuentan como filas.
+    for (const level of ["aggregates", "structure", undefined] as const) {
+      expect((await failure(as(level))).details.reason).toBe("agent_output_restricted");
     }
   });
 });

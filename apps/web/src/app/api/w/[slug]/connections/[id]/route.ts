@@ -33,6 +33,8 @@ export async function PATCH(request: Request, { params }: Params) {
       ...(body.config === undefined ? {} : { config: body.config }),
       ...(body.clearSecrets === undefined ? {} : { clearSecrets: body.clearSecrets }),
       ...(body.queryLimits === undefined ? {} : { queryLimits: body.queryLimits }),
+      ...(body.agentOutput === undefined ? {} : { agentOutput: body.agentOutput }),
+      ...(body.agentSummary === undefined ? {} : { agentSummary: body.agentSummary }),
     });
     return respond(detailResponse, { connection });
   });

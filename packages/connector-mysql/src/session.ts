@@ -49,6 +49,7 @@ import {
   wrongServer,
 } from "./connection";
 import { lostConnection, notARead, serverErrorOf, timedOut, toSourceError } from "./errors";
+import { calculatesFormulas, cannotCalculate, namesValues } from "./formula-check";
 import { changesSettingsByHint, readsServerFiles, startsAsRead } from "./guard";
 import { RowFeed, type RunningStatement } from "./rows";
 import { columnsOf, createRowConverter, paramText, type ResultField } from "./values";
@@ -124,6 +125,8 @@ interface Link {
   readonly endpoint: NetworkEndpoint;
   readonly info: ServerInfo;
   dead: boolean;
+  /** Si el servidor calcula bien las fórmulas. Se le pregunta antes de la primera. */
+  formulas: boolean | undefined;
   /** Lo que está leyendo, para avisarle si la conexión se cae. */
   feed: RowFeed | undefined;
 }
@@ -151,7 +154,14 @@ async function openLink(
     dispose(connection);
     throw mismatch;
   }
-  const link: Link = { connection, endpoint, info, dead: false, feed: undefined };
+  const link: Link = {
+    connection,
+    endpoint,
+    info,
+    dead: false,
+    formulas: undefined,
+    feed: undefined,
+  };
   connection.on("error", (error) => {
     link.dead = true;
     link.feed?.fail(error);
@@ -174,6 +184,8 @@ export async function openMysqlSession(
   kind: ServerKind,
   settings: MysqlSettings,
   context: ConnectorContext,
+  /** Solo lo cambia una prueba, para hacerse pasar por un servidor que responde mal. */
+  checkFormulas: typeof calculatesFormulas = calculatesFormulas,
 ): Promise<MysqlSession> {
   let link: Link | undefined = await openLink(kind, settings, context, context.signal);
   let closed = false;
@@ -334,6 +346,10 @@ export async function openMysqlSession(
         await run(pinStatement(used.info, limits.timeoutMs));
         await run("SET SESSION TRANSACTION READ ONLY");
         await run("START TRANSACTION READ ONLY");
+        if (used.info.mariadb && namesValues(request.sql)) {
+          used.formulas ??= await checkFormulas(run);
+          if (!used.formulas) throw cannotCalculate(used.info.version);
+        }
 
         const prepared = await guarded(used, signal, async () => {
           try {

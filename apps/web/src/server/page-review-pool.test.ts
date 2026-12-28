@@ -52,7 +52,7 @@ const facts: PageFacts = {
   pages: new Map(),
   comparisonRules: new Map(),
   models: new Map(),
-  settings: { locale: "es", timezone: "UTC" },
+  settings: { locale: "es", timezone: "UTC", currency: "XTS" },
 };
 
 /** Widgets con 11 formas cada uno, ordenadas por una variable de campo de 50 candidatos. */

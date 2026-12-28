@@ -9,7 +9,7 @@
  * `CONVERT_TZ` devuelve sin convertir una fecha que queda fuera de su rango y pide tablas de zonas que
  * el servidor puede no traer.
  */
-import type { ExactNumbers, SourceFormulas } from "@mixto/connectors";
+import type { ExactNumbers, SourceFormulas, ValueTypes } from "@mixto/connectors";
 
 export const MYSQL_EXACT_NUMBERS = { whole: 35, decimals: 30 } as const satisfies ExactNumbers;
 
@@ -84,28 +84,12 @@ const monthStart = "DATE_SUB({0}, INTERVAL DAY({0}) - 1 DAY)";
 const firstOfMonth =
   "CAST(CONCAT(LPAD(CAST({0} AS SIGNED), 4, '0'), '-', LPAD(CAST({1} AS SIGNED), 2, '0'), '-01') AS DATE)";
 
-export const MYSQL_FORMULAS = {
+/** Lo que se escribe igual en los dos servidores. */
+const SHARED = {
   exact: "CAST({0} AS DECIMAL(65,0))",
   float: "CAST({0} AS DOUBLE)",
-  // Uno muy chico tiene más decimales de los que caben: se aleja del cero en el último.
-  fifteen: fifteen(
-    "SIGN({0}) * IF(e.j <= 30, e.q * CAST(CONCAT('1e', -e.j) AS DECIMAL(65,30)), " +
-      `CEILING(e.q / ${power10("e.j - 30")}) * CAST('1e-30' AS DECIMAL(65,30)))`,
-    "1e35",
-    "DECIMAL(65,30)",
-  ),
-  short_float: fifteen("SIGN({0}) * CAST(CONCAT(e.q, 'e', -e.j) AS DOUBLE)", "1e45", "DOUBLE"),
-  text: "(CONVERT({0} USING utf8mb4) COLLATE utf8mb4_0900_bin)",
   divide: "({0} / NULLIF({1}, 0))",
-  // Con `LIMIT` la tabla de adentro no se deshace.
-  once: "(SELECT {1} FROM (SELECT {0} AS v LIMIT 1) AS {2})",
   barrier: "{0}\nLIMIT 18446744073709551615",
-  fits:
-    `CASE WHEN ABS({0}) <= ${LARGEST} THEN {0} ` + `WHEN {0} IS NOT NULL THEN ${noRoom("{0}")} END`,
-  multiply:
-    `CASE WHEN ${short("{0}")} AND ${short("{1}")} THEN {0} * {1} ` +
-    `WHEN ${decimalsOf("{0}")} + ${decimalsOf("{1}")} <= ${MYSQL_EXACT_NUMBERS.decimals} THEN ${LONG_PRODUCT} ` +
-    `WHEN {0} IS NOT NULL AND {1} IS NOT NULL THEN ${noRoom("{0}")} END`,
   // Una columna lógica son bits, y una comparación, un entero.
   condition: "({0} <> 0)",
 
@@ -152,4 +136,82 @@ export const MYSQL_FORMULAS = {
   diff_months: `(${months("{1}")} - ${months("{0}")})`,
   diff_quarters: `(${months("{1}")} DIV 3 - ${months("{0}")} DIV 3)`,
   diff_years: "(CAST(YEAR({1}) AS SIGNED) - CAST(YEAR({0}) AS SIGNED))",
+} as const;
+
+export const MYSQL_FORMULAS = {
+  ...SHARED,
+  // Uno muy chico tiene más decimales de los que caben: se aleja del cero en el último.
+  fifteen: fifteen(
+    "SIGN({0}) * IF(e.j <= 30, e.q * CAST(CONCAT('1e', -e.j) AS DECIMAL(65,30)), " +
+      `CEILING(e.q / ${power10("e.j - 30")}) * CAST('1e-30' AS DECIMAL(65,30)))`,
+    "1e35",
+    "DECIMAL(65,30)",
+  ),
+  short_float: fifteen("SIGN({0}) * CAST(CONCAT(e.q, 'e', -e.j) AS DOUBLE)", "1e45", "DOUBLE"),
+  text: "(CONVERT({0} USING utf8mb4) COLLATE utf8mb4_0900_bin)",
+  // Con `LIMIT` la tabla de adentro no se deshace.
+  once: "(SELECT {1} FROM (SELECT {0} AS v LIMIT 1) AS {2})",
+  fits:
+    `CASE WHEN ABS({0}) <= ${LARGEST} THEN {0} ` + `WHEN {0} IS NOT NULL THEN ${noRoom("{0}")} END`,
+  multiply:
+    `CASE WHEN ${short("{0}")} AND ${short("{1}")} THEN {0} * {1} ` +
+    `WHEN ${decimalsOf("{0}")} + ${decimalsOf("{1}")} <= ${MYSQL_EXACT_NUMBERS.decimals} THEN ${LONG_PRODUCT} ` +
+    `WHEN {0} IS NOT NULL AND {1} IS NOT NULL THEN ${noRoom("{0}")} END`,
+} as const satisfies SourceFormulas;
+
+// ── MariaDB (ADR 0270) ──
+//
+// Una tabla de paso no puede mirar la fila de afuera, así que lo que se nombra pasa por un JSON: es lo
+// único que puede. Y ahí hay que decir de qué tipo es.
+
+/**
+ * Con 38 decimales, que es lo que guarda, quedan 27 cifras enteras. Se prometen 30: es lo que
+ * admite un número escrito (`parameterTypes`), y hasta donde un producto siempre cabe. Una suma con más
+ * también sale exacta.
+ */
+export const MARIADB_EXACT_NUMBERS = { whole: 27, decimals: 30 } as const satisfies ExactNumbers;
+const MARIADB_LARGEST = "9".repeat(MARIADB_EXACT_NUMBERS.whole);
+
+export const MARIADB_VALUE_TYPES = {
+  integer: "BIGINT",
+  decimal: "DECIMAL(65,38)",
+  float: "DOUBLE",
+  boolean: "BIGINT",
+  text: "LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_nopad_bin",
+  date: "DATE",
+  datetime: "DATETIME(6)",
+} as const satisfies ValueTypes;
+
+/** Un aproximado escrito con 15 cifras. Un empate va a la cifra par, y uno vacío da cero: se mira antes. */
+const fifteenDigits = "SFORMAT('{:.14e}', {0})";
+/** El más grande que cabe con 15 cifras, también después de redondearlo. */
+const MARIADB_FIFTEEN = `${"9".repeat(15)}e${MARIADB_EXACT_NUMBERS.whole - 15}`;
+
+/** Con esto empieza todo lo que se nombra: por aquí se reconoce para revisar antes el servidor (`formula-check.ts`). */
+export const NAMES_A_VALUE = "JSON_TABLE(COALESCE(JSON_ARRAY(";
+
+export const MARIADB_FORMULAS = {
+  ...SHARED,
+  // Uno más grande no cabe. A uno de menos de 1e-24 le quedan menos de 15 cifras: son 38 decimales.
+  fifteen:
+    `CASE WHEN {0} = 0 THEN CAST(0 AS DECIMAL(65,38)) ` +
+    `WHEN ABS({0}) >= 1e-${MARIADB_EXACT_NUMBERS.decimals - 1} AND ABS({0}) <= ${MARIADB_FIFTEEN} ` +
+    `THEN CAST(${fifteenDigits} AS DECIMAL(65,38)) ` +
+    `WHEN {0} IS NOT NULL THEN ${failing("1 / ABS({0}) + ABS({0})", "DECIMAL(65,38)")} END`,
+  short_float: `CASE WHEN {0} IS NOT NULL THEN CAST(${fifteenDigits} AS DOUBLE) END`,
+  text: "(CONVERT({0} USING utf8mb4) COLLATE utf8mb4_nopad_bin)",
+  // `JSON_ARRAY` da vacío, callado, si el texto no le cabe: así falla. Un número exacto que no cabe se
+  // recorta al más grande, que ya no pasa `fits`.
+  once: `(SELECT {1} FROM ${NAMES_A_VALUE}{0}), 'x'), '$[*]' COLUMNS (v {3} PATH '$')) AS {2})`,
+  fits:
+    `CASE WHEN ABS({0}) <= ${MARIADB_LARGEST} THEN {0} ` +
+    `WHEN {0} IS NOT NULL THEN ${noRoom("{0}")} END`,
+  // Con hasta 30 decimales entre los dos, y sin los ceros del final, el producto cabe en los nueve grupos.
+  multiply:
+    `CASE WHEN ${short("{0}")} AND ${short("{1}")} THEN {0} * {1} ` +
+    `WHEN ${decimalsOf("{0}")} + ${decimalsOf("{1}")} <= ${MARIADB_EXACT_NUMBERS.decimals} ` +
+    `THEN ROUND({0}, ${decimalsOf("{0}")}) * ROUND({1}, ${decimalsOf("{1}")}) ` +
+    `WHEN {0} IS NOT NULL AND {1} IS NOT NULL THEN ${noRoom("{0}")} END`,
+  // Si no encuentra `{1}`, MariaDB devuelve el texto aunque `{2}` esté vacío.
+  replace: "CASE WHEN {2} IS NOT NULL THEN REPLACE({0}, {1}, {2}) END",
 } as const satisfies SourceFormulas;

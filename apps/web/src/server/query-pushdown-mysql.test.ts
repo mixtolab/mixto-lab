@@ -29,6 +29,7 @@ import {
   secretKeyringFrom,
   uuidv7,
 } from "@mixto/core";
+import { parseFormula } from "@mixto/core/formula";
 import { type Database, workspace } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
@@ -309,6 +310,8 @@ for (const [service, server] of SERVERS) {
       const adds = (unlimited.measures ?? []).every(({ name, agg }) => {
         if (rest === undefined || !["count_rows", "count", "sum"].includes(agg)) return true;
         const index = got.columns.findIndex((column) => column.name === name);
+        // Con un mínimo, el resto no trae la cifra que le falta a algún grupo.
+        if (request.minimum !== undefined && rest[index] === null) return true;
         const total = left.reduce((sum, row) => sum + Number(row[index]), 0);
         return close(Number(rest[index]), total);
       });
@@ -334,6 +337,8 @@ for (const [service, server] of SERVERS) {
         return want.ok ? `failed ${got.error.message} ${JSON.stringify(got.error.details)}` : "ok";
       }
       if (!want.ok) return `answered where the engine fails: ${want.error.message}`;
+      // Los dos sin aplicarlo también darían lo mismo.
+      if (shape.minimum !== undefined && want.result.withheld === undefined) return "no minimum";
       const rows = got.result.truncated
         ? want.result.rows.slice(0, got.result.rows.length)
         : want.result.rows;
@@ -353,6 +358,29 @@ for (const [service, server] of SERVERS) {
       return {
         shape: { groupBy, ...extra, measures },
         slots: { x: groupBy, y: measures.map((m) => m.name) },
+      };
+    };
+
+    /** La misma forma, sin entregar lo que sale de menos de `rows` filas. */
+    const withMinimum = (request: ShapeRequest, rows: number, whole: boolean): ShapeRequest => {
+      const measures = request.shape?.measures;
+      if (measures === undefined) return request;
+      const counts = measures.flatMap((measure) =>
+        "field" in measure && ["sum", "avg", "min", "max"].includes(measure.agg)
+          ? [{ name: `de_${measure.name}`, agg: "count" as const, field: measure.field }]
+          : [],
+      );
+      const extra = [{ name: "filas", agg: "count_rows" as const }, ...counts];
+      return {
+        ...request,
+        shape: { ...request.shape, measures: [...measures, ...extra] },
+        keep: extra.map(({ name }) => name),
+        minimum: {
+          rows,
+          groupRows: "filas",
+          valueRows: Object.fromEntries(counts.map(({ name }) => [name.slice(3), name])),
+          whole,
+        },
       };
     };
 
@@ -506,6 +534,32 @@ for (const [service, server] of SERVERS) {
         });
       });
 
+      it.each([
+        ["el grupo que no llega al mínimo", 7, false, "id = 0"],
+        ["el grupo al que le falta una cifra", 2, true, "id % 4 = 0 or id % 5 < 3"],
+        ["solo la cifra que falta", 2, false, "id % 4 = 0 or id % 5 < 3"],
+      ] as const)("con un mínimo, saca antes de cortar %s", async (_, rows, whole, empty) => {
+        target = await create(
+          `Mínimo ${rows} ${whole}`,
+          `select id div 9 as g, case when ${empty} then null else n end as m from v where id % 7 < 5`,
+        );
+        for (const field of ["m", "p", "g"]) {
+          for (const direction of ["asc", "desc"] as const) {
+            for (const rest of [true, false]) {
+              const shape = groups(["g"], {
+                measures: [
+                  { name: "m", agg: "sum", field: "m" },
+                  { name: "p", agg: "avg", field: "m" },
+                ],
+                sort: [{ field, direction }],
+                limit: { count: 6, rest },
+              });
+              expect(await compare(withMinimum(shape, rows, whole))).toBe("ok");
+            }
+          }
+        }
+      });
+
       describe.each(["desordenado", "unido"] as const)(
         "con una consulta que pide su orden (%s)",
         (name) => {
@@ -562,6 +616,56 @@ for (const [service, server] of SERVERS) {
           expect(await compare(shape)).toBe("ok");
         },
       );
+
+      const formula = (name: string, text: string) => {
+        const parsed = parseFormula(text, { kind: "dataset", isMeasure: (one) => one === "s" });
+        if (!parsed.ok) throw new Error(`${text}: ${parsed.problem.reason}`);
+        return { name, op: "formula", formula: parsed.formula } as const;
+      };
+
+      it("las fórmulas de un widget dan lo mismo que en el motor, sin ceros de relleno", async () => {
+        const shape = groups(["e"], {
+          measures: [{ name: "s", agg: "sum", field: "n" }],
+          calculated: [
+            formula("doble", "SUM([n]) * 2"),
+            formula("parte", "[s] / TOTAL([s])"),
+            formula("altos", 'SUM(IF([t] = "Norte", [i], 0))'),
+          ],
+          sort: [{ field: "e", direction: "asc" }],
+        });
+        const names = ["s", "doble", "parte", "altos"];
+        const asked = { ...shape, slots: { x: ["e"], y: names } };
+        expect(await compare(asked)).toBe("ok");
+        const { outcome, run: ran } = await run(asked, SMALL);
+        expect(ran.truncated).toBe(true);
+        if (!outcome.ok) throw outcome.error;
+        expect(JSON.stringify(outcome.result.rows)).not.toMatch(/\.\d*0{10}/);
+      });
+
+      it.each([
+        // La rellena hasta los decimales que promete.
+        ["una condición", 'SUM(IF([t] = "Norte", [n], 0))'],
+        // MariaDB la rellena hasta los que guarda, que son más.
+        ["un producto", "SUM([n] * 0.5)"],
+      ])("los ceros con que la base rellena %s no llegan al widget", async (_, text) => {
+        const asked = {
+          ...groups(["e"], {
+            calculated: [formula("cifra", text)],
+            sort: [{ field: "e", direction: "asc" }],
+          }),
+          slots: { x: ["e"], y: ["cifra"] },
+        };
+        const figures = async (maxRows?: number) => {
+          const { outcome, run: ran } = await run(asked, maxRows);
+          expect(ran.truncated).toBe(maxRows !== undefined);
+          if (!outcome.ok) throw outcome.error;
+          return outcome.result.rows.map((row) => String(row[1]));
+        };
+        const inSource = await figures(SMALL);
+        expect(inSource.length).toBeGreaterThan(1);
+        for (const figure of inSource) expect(figure).not.toMatch(/\.\d*0{10}/);
+        expect(inSource.map(Number)).toEqual((await figures()).map(Number));
+      });
 
       it("una consulta muy anidada se resume mientras la base la admite, y si no lo dice", async () => {
         const outcomes: string[] = [];
@@ -679,11 +783,15 @@ for (const [service, server] of SERVERS) {
           const wrong: string[] = [];
           let answered = 0;
           for (let n = 0; n < SHAPES_PER_BATCH; n += 1) {
-            const shape = randomShape();
+            const random = randomShape();
+            // Una de cada dos, con el mínimo de filas que se le pone a un agente (ADR 0271).
+            const shape = n % 2 === 0 ? random : withMinimum(random, 2 + (n % 5), n % 3 === 0);
             const outcome = await compare(shape);
             if (outcome === "ok") answered += 1;
             else if (outcome !== "not-truncated" && !outcome.startsWith("rejected ")) {
-              wrong.push(`${JSON.stringify(shape.shape)} ${outcome.slice(0, 600)}`);
+              wrong.push(
+                `${JSON.stringify([shape.shape, shape.minimum])} ${outcome.slice(0, 600)}`,
+              );
             }
           }
           expect(wrong).toEqual([]);

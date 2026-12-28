@@ -1213,6 +1213,89 @@ describe("un resultado cortado", () => {
   });
 });
 
+describe("un mínimo de filas detrás de lo que se entrega (ADR 0271)", () => {
+  // Por tienda: A tiene dos filas y un monto, B dos y dos, C y D una sola.
+  const minimum = (rows: number, whole = false) => ({
+    rows,
+    groupRows: "filas",
+    valueRows: { venta: "ventas" },
+    whole,
+  });
+  const byStore: PageShape = {
+    groupBy: ["tienda"],
+    measures: [
+      { name: "venta", agg: "sum", field: "monto" },
+      { name: "filas", agg: "count_rows" },
+      { name: "ventas", agg: "count", field: "monto" },
+    ],
+  };
+  const ask = (shape: PageShape, rows = 2, whole = false) =>
+    run({ ...byStore, ...shape }, ["tienda", "venta"], {
+      request: { minimum: minimum(rows, whole) },
+    });
+
+  it("saca los grupos y las cifras antes de ordenar y de cortar", () => {
+    // C (0.05) sería la primera y A (100.50) la segunda.
+    const asc: PageShape = { sort: [{ field: "venta", direction: "asc" }] };
+    expect(ask(asc)).toMatchObject({
+      rows: [
+        ["B", "199.45"],
+        ["A", null],
+      ],
+      withheld: { groups: 2, values: 1 },
+    });
+    expect(ask({ ...asc, limit: { count: 1, rest: false } })).toMatchObject({
+      rows: [["B", "199.45"]],
+      rowsBeforeLimit: 2,
+      withheld: { groups: 2, values: 0 },
+    });
+  });
+
+  it("sin orden pedido, al que le falta una cifra va al final", () => {
+    expect(ask({}).rows).toEqual([
+      ["B", "199.45"],
+      ["A", null],
+    ]);
+    expect(ask({}, 1).rows.map(([store]) => store)).toEqual(["A", "B", "C", "D"]);
+  });
+
+  it("con `whole`, sin una cifra no sale el grupo", () => {
+    expect(ask({}, 2, true)).toMatchObject({
+      rows: [["B", "199.45"]],
+      withheld: { groups: 3, values: 0 },
+    });
+  });
+
+  it("el resto no junta lo que falta", () => {
+    const top: PageShape = {
+      sort: [{ field: "tienda", direction: "desc" }],
+      limit: { count: 1, rest: true },
+    };
+    expect(ask(top)).toMatchObject({ rows: [["B", "199.45"]], restRow: null });
+    const known: PageShape["filters"] = [{ field: "tienda", op: "in", value: value(["A", "B"]) }];
+    expect(ask({ ...top, filters: known })).toMatchObject({
+      rows: [
+        ["B", "199.45"],
+        [null, null],
+      ],
+      restRow: 1,
+      withheld: { groups: 0, values: 1 },
+    });
+    expect(ask({ ...top, filters: known }, 1).rows[1]).toEqual([null, "100.50"]);
+  });
+
+  it("cero valores no esconden nada, y una forma sin grupos no lo admite", () => {
+    const empty: PageShape = { filters: [{ field: "monto", op: "is_null" }] };
+    expect(ask(empty, 1)).toMatchObject({
+      rows: [["A", null]],
+      withheld: { groups: 0, values: 0 },
+    });
+    expect(problemOf(() => run({}, ["monto"], { request: { minimum: minimum(2) } }))).toBe(
+      "internal",
+    );
+  });
+});
+
 it("varias formas sobre el mismo resultado no lo cambian ni se estorban", () => {
   const before = JSON.stringify(SALES);
   const shape: PageShape = { ...BY_REGION, sort: [{ field: "venta", direction: "asc" }] };

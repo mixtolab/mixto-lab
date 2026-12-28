@@ -31,6 +31,8 @@ import {
 } from "../page-references";
 
 const RUNS = 5;
+/** La revisión pide una moneda y estas páginas no tienen montos: da lo mismo cuál. */
+const [ANY_CURRENCY = ""] = Intl.supportedValuesOf("currency");
 const ID = uuidv7();
 const names = (n: number) => Array.from({ length: n }, (_, i) => `c${i}`);
 const many = <T>(n: number, make: (i: number) => T): T[] =>
@@ -144,7 +146,7 @@ function measure(scenario: Scenario, columns: number): string {
     pages: new Map(),
     comparisonRules: new Map(),
     models: new Map(),
-    settings: { locale: "es", timezone: "UTC" },
+    settings: { locale: "es", timezone: "UTC", currency: ANY_CURRENCY },
   };
   const box = (i: number) => ({ x: 0, y: i * 4, w: 12, h: 4 });
   const document = {

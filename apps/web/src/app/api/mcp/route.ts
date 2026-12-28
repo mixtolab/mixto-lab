@@ -10,6 +10,7 @@ import { addressOfRequest, getSecurityLog } from "@/server/auth/instance";
 import { getConfig } from "@/server/config";
 import { getConnectorRegistry } from "@/server/connectors";
 import { getDb } from "@/server/db";
+import { getQueryRunDeps } from "@/server/query-run-deps";
 import { getWidgetRegistry } from "@/server/widgets";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ export function POST(request: Request): Promise<Response> {
     registry: getToolRegistry(),
     widgets: getWidgetRegistry(),
     connectors: getConnectorRegistry(),
+    query: getQueryRunDeps(requestIdOf(request)),
     securityLog: getSecurityLog(),
     appOrigin: new URL(config.APP_URL).origin,
     addressOf: addressOfRequest,

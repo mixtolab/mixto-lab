@@ -21,7 +21,15 @@ import {
   type Row,
   toCommonValue,
 } from "@mixto/connectors";
-import { type PageShape, zoneClock } from "@mixto/core";
+import { calculatedInputs, type PageShape, zoneClock } from "@mixto/core";
+import {
+  type FormulaCallNode,
+  type FormulaType,
+  namesIn,
+  printFormula,
+  readValue,
+  writeValue,
+} from "@mixto/core/formula";
 import type { ResultColumn } from "./access";
 import { addDays, dayNumber, isCalendarDate } from "./dates";
 import {
@@ -34,6 +42,7 @@ import {
   type SourceValue,
 } from "./pushdown";
 import {
+  formulasOf,
   resolveField,
   type ShapeContext,
   type ShapedResult,
@@ -41,7 +50,15 @@ import {
   shapeError,
   shapeResult,
 } from "./shape";
-import { averageExact, finite, formatExact, parseExact } from "./shape-values";
+import {
+  type FormulaField,
+  type FormulaFields,
+  type FormulaLeaf,
+  leafWidth,
+  leavesOf,
+} from "./shape-formulas";
+import { averageExact, finite, formatExact, parseExact, valueKey } from "./shape-values";
+import type { PushdownFormulas } from "./source-formulas";
 
 type PageFilter = NonNullable<PageShape["filters"]>[number];
 type PageMeasure = NonNullable<PageShape["measures"]>[number];
@@ -73,6 +90,17 @@ export function datetimeKinds(
   return Object.fromEntries(out);
 }
 
+export interface SourceShapeRows {
+  readonly rows: readonly Row[];
+  readonly truncated: boolean;
+  /**
+   * Cuántos decimales promete quien contestó en una cuenta exacta, si los fija (`exactNumbers`). La escribe
+   * con esos o con más, hasta los que guarda: `1.5` llega con 30 o con 38, y los ceros que le puso no son del
+   * dato.
+   */
+  readonly exactDecimals?: number | undefined;
+}
+
 export interface SourceShapeInput {
   /** Las columnas del resultado del dataset, como las recibe quien pide. */
   readonly columns: readonly ResultColumn[];
@@ -80,9 +108,7 @@ export interface SourceShapeInput {
   readonly request: ShapeRequest;
   readonly context: ShapeContext;
   /** Corre una consulta en la fuente, con los permisos y los límites de quien pide. */
-  readonly run: (
-    query: PushdownQuery,
-  ) => Promise<{ readonly rows: readonly Row[]; readonly truncated: boolean }>;
+  readonly run: (query: PushdownQuery) => Promise<SourceShapeRows>;
   /** Aplica una forma (el motor de forma, donde quien llama lo corra). */
   readonly shape: (input: ShapeInput, request: ShapeRequest) => Promise<ShapedResult>;
 }
@@ -313,13 +339,57 @@ function measuresOf(
   });
 }
 
+/** Lo que dio cada total de las fórmulas, por lo que dice (`printFormula`) o por su medida. */
+type Totals = ReadonlyMap<string, readonly CommonValue[]>;
+const measureKey = (name: string) => `[${name}]`;
+const NO_PLAN: FormulaFields["plan"] = { groupings: [] };
+
+/** Cada resumen una vez, aunque lo pidan varias fórmulas. */
+const distinct = (nodes: readonly FormulaCallNode[]): readonly FormulaCallNode[] => [
+  ...new Map(nodes.map((node) => [printFormula(node), node])).values(),
+];
+
+/** Las columnas de esos totales en lo que recibe el motor de forma, con nombres que nadie más usa. */
+function totalColumns(
+  leaves: readonly FormulaLeaf[],
+  taken: readonly ResultColumn[],
+): readonly ResultColumn[] {
+  let prefix = "t";
+  while (taken.some(({ name }) => name.startsWith(prefix))) prefix = `_${prefix}`;
+  const types = leaves.flatMap((leaf): CommonType[] => {
+    // El tipo solo dice cómo se empaca: cada valor lo lee quien sabe de qué total es.
+    const type = leaf.kind === "summary" ? leaf.type : "decimal";
+    return leafWidth(leaf) === 2 ? [type, "integer"] : [type];
+  });
+  return types.map((type, at) => ({ name: `${prefix}${at}`, type }));
+}
+
+/** Un resumen exacto, sin los ceros que le puso la fuente. Los enteros los cuenta en decimal: `12.0000`. */
+function exactTotal(
+  value: CommonValue,
+  type: FormulaType,
+  exactDecimals: number | undefined,
+): CommonValue {
+  if (type !== "integer" && type !== "decimal") return value;
+  const text = value === null ? null : String(value);
+  // Sin punto no hay relleno: los ceros del final son de la cifra, también si se prometen cero decimales.
+  const written = text?.split(".")[1]?.length ?? 0;
+  const filled =
+    exactDecimals !== undefined && text !== null && written > 0 && written >= exactDecimals;
+  return writeValue(readValue(filled ? text.replace(/\.?0+$/, "") : text, "decimal"), type);
+}
+
 // ── El plan ────────────────────────────────────────────────────────────────────────────
 
 /** Lo que una forma necesita, ya revisado por el motor de forma. */
 function validate(input: SourceShapeInput) {
   const { request, columns, context } = input;
   const shape = request.shape ?? {};
-  const names = [...(shape.groupBy ?? []), ...(shape.measures ?? []).map((m) => m.name)];
+  const names = [
+    ...(shape.groupBy ?? []),
+    ...(shape.measures ?? []).map((m) => m.name),
+    ...(shape.calculated ?? []).flatMap((c) => (c.op === "formula" ? [c.name] : [])),
+  ];
   // El motor de forma sin ninguna fila: rechaza lo mismo que rechazaría con todas, y dice el
   // tipo y el vaciado de cada columna de salida.
   const empty = shapeResult(
@@ -327,12 +397,16 @@ function validate(input: SourceShapeInput) {
     { ...request, keep: [...(request.keep ?? []), ...names] },
     context,
   );
-  return { shape, outputs: new Map(empty.columns.map((column) => [column.name, column])) };
+  const outputs = new Map(empty.columns.map((column) => [column.name, column]));
+  const typed = [...outputs].map(
+    ([name, { type, masked }]) => [name, { type, masked: masked === true }] as const,
+  );
+  return { shape, outputs, prepared: formulasOf(shape, columns, new Map(typed), context) };
 }
 
 export async function shapeInSource(input: SourceShapeInput): Promise<SourceShapeOutput> {
   const { request, columns, context } = input;
-  const { shape, outputs } = validate(input);
+  const { shape, outputs, prepared } = validate(input);
   const floats = columns.filter((column) => column.type === "float").map((column) => column.name);
   const run = (query: PushdownQuery) => input.run({ ...query, floats });
   const byName = new Map(columns.map((column) => [column.name, column]));
@@ -353,17 +427,53 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
   const limit = shape.limit;
   const calculated = shape.calculated ?? [];
 
-  /** Los campos de los que sale el total de un `share`, a través de otros calculados. */
-  const leavesOf = (name: string): string[] => {
+  /** Los campos de los que sale un calculado, a través de otros. */
+  const basesOf = (name: string): readonly string[] => {
     const spec = calculated.find((c) => c.name === name);
     if (spec === undefined) return [name];
-    return (spec.op === "ratio" ? [spec.numerator, spec.denominator] : [spec.field]).flatMap(
-      leavesOf,
-    );
+    if (spec.op === "formula") return (prepared?.fields.get(name)?.inputs ?? []).flatMap(basesOf);
+    return calculatedInputs(spec).flatMap(basesOf);
+  };
+  /** Los campos de los que sale el total de un `share`: el de una fórmula se pide entero. */
+  const totalsFor = (name: string): readonly string[] => {
+    const spec = calculated.find((c) => c.name === name);
+    if (spec === undefined || spec.op === "formula") return [name];
+    return calculatedInputs(spec).flatMap(totalsFor);
   };
   const shared = [
-    ...new Set(calculated.flatMap((c) => (c.op === "share" ? leavesOf(c.field) : []))),
+    ...new Set(calculated.flatMap((c) => (c.op === "share" ? totalsFor(c.field) : []))),
   ];
+  /** Lo que piden las fórmulas en una consulta, con lo que necesitan para escribirse. */
+  const formulasFor = (
+    wanted: Partial<Pick<PushdownFormulas, "calculated" | "summaries">>,
+  ): Pick<PushdownQuery, "formulas"> => {
+    const { calculated: rows = [], summaries = [] } = wanted;
+    if (prepared === null || (rows.length === 0 && summaries.length === 0)) return {};
+    const used = namesIn(...rows.map((one) => one.formula), ...summaries);
+    const { zone: _zone, today, weekStart } = prepared.settings;
+    return {
+      formulas: {
+        calculated: rows,
+        summaries,
+        datetimes: Object.fromEntries(
+          used.columns.flatMap(({ name }) => {
+            const kind = input.datetimeKinds[name];
+            return kind === undefined ? [] : [[name, kind] as const];
+          }),
+        ),
+        variables: Object.fromEntries(
+          used.variables.map(({ name }) => {
+            const chosen = prepared.variables.get(name);
+            if (chosen === undefined) throw shapeError("unknown_variable", { variable: name });
+            return [name, { type: chosen.type, value: writeValue(chosen.value, chosen.type) }];
+          }),
+        ),
+        today,
+        weekStart,
+        timezone: context.timezone,
+      },
+    };
+  };
 
   /**
    * Las claves de orden que la fuente respeta, de la primera a la primera que no. Cortar por
@@ -420,17 +530,29 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       ...(against?.kind === "measure" && against.field !== undefined ? [against.field] : []),
       ...(request.keep ?? []),
       ...sort.map((s) => s.field),
-      ...shared,
-      ...calculated.flatMap((c) => leavesOf(c.name)),
+      ...calculated.flatMap((c) => basesOf(c.name)),
     ]);
+    /** Una fórmula por fila que la fuente puede calcular: sale solo de columnas del dataset. */
+    const inSource = (name: string): FormulaField | undefined => {
+      const field = prepared?.fields.get(name);
+      return field?.inputs.every((one) => byName.has(one)) ? field : undefined;
+    };
+    // Para cortar por una fórmula, la fuente también la calcula. El valor que se entrega es el del motor.
+    const sorted = [...new Set(sort.map((s) => s.field))].flatMap((name) => {
+      const field = inSource(name);
+      return field === undefined || field.masked ? [] : [{ name, formula: field.formula }];
+    });
     // En el orden del resultado: el motor entrega las columnas en ese orden.
     const picked = columns.filter((column) => wanted.has(column.name));
     const fields = picked.map((column) => ({ name: column.name, type: column.type }));
-    const order = () =>
-      orderOf((field) => {
-        const index = fields.findIndex((f) => f.name === field);
+    const order = () => ({
+      ...formulasFor({ calculated: sorted }),
+      ...orderOf((field) => {
+        const index = [...fields, ...sorted].findIndex((f) => f.name === field);
         return index === -1 ? null : { output: "field", index };
-      });
+      }),
+    });
+    const plain = (rows: readonly Row[]) => rows.map((row) => row.slice(0, fields.length));
     const base = { filters, select: { kind: "rows" as const, fields } };
 
     let given: ShapeRequest["given"];
@@ -440,38 +562,53 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       const found = await run({ ...base, ...order(), top: limit.count, keepOrder: true });
       if (found.truncated) throw tooMany(found.rows.length);
       given = { rowsBeforeLimit: totalRows(found.rows), prefix: true };
-      rows = found.rows.map((row) => row.slice(0, fields.length));
+      rows = plain(found.rows);
     } else {
       let found = await run({ ...base, keepOrder: true });
       if (found.truncated && sort.length > 0) {
         // Sigue sin caber: las primeras en el orden pedido, marcadas como cortadas. Con una parte
         // del orden no se sabe cuáles son las primeras.
-        const sorted = order();
-        if (!sorted.orderComplete) throw cannotShapeInSource("order_not_in_source");
-        found = await run({ ...base, ...sorted, keepOrder: true });
+        const ordered = order();
+        if (!ordered.orderComplete) throw cannotShapeInSource("order_not_in_source");
+        found = await run({ ...base, ...ordered, keepOrder: true });
         given = { prefix: true };
       }
       truncated = found.truncated;
-      rows = found.rows;
+      rows = plain(found.rows);
     }
     // Con todas las filas, el motor cuenta los totales; con una parte, se piden.
     const partial = given?.prefix === true || truncated;
     if (partial && shared.length > 0) {
-      const measures: SourceMeasure[] = shared.map((name) => ({ agg: "sum", column: ref(name) }));
+      // Primero las columnas, después las fórmulas: así vienen en la respuesta.
+      const plainOnes = shared.filter((name) => !prepared?.fields.has(name));
+      const calculatedOnes = shared.filter((name) => prepared?.fields.get(name)?.masked === false);
+      const summaries = calculatedOnes.map((name): FormulaCallNode => {
+        const field = inSource(name);
+        if (field === undefined) throw cannotShapeInSource("measure_not_in_source");
+        return { kind: "call", fn: "sum", args: [field.formula] };
+      });
+      const names = [...plainOnes, ...calculatedOnes];
+      const measures: SourceMeasure[] = plainOnes.map((name) => ({
+        agg: "sum",
+        column: ref(name),
+      }));
       const totals = await run({
         filters,
         select: { kind: "groups", keys: [], measures },
         keepOrder: false,
+        ...formulasFor({ summaries }),
       });
-      const values = measuresOf(
-        totals.rows[0] ?? [],
-        0,
-        measures,
-        shared.map((name) => sourceColumn(name).type),
-      );
+      const typeOf = (name: string) => outputs.get(name)?.type ?? sourceColumn(name).type;
+      const row = (totals.rows[0] ?? []) as readonly CommonValue[];
+      const values = [
+        ...measuresOf(row, 0, measures, plainOnes.map(typeOf)),
+        ...calculatedOnes.map((name, at) =>
+          exactTotal(row[measures.length + at] ?? null, typeOf(name), totals.exactDecimals),
+        ),
+      ];
       given = {
         ...given,
-        totals: Object.fromEntries(shared.map((n, i) => [n, values[i] ?? null])),
+        totals: Object.fromEntries(names.map((n, i) => [n, values[i] ?? null])),
       };
     }
     const { filters: _applied, ...rest } = shape;
@@ -521,19 +658,44 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
     ];
     const named = (values: readonly CommonValue[]) =>
       Object.fromEntries(names.map((name, index) => [name, values[index] ?? null]));
+    // El mínimo se aplica antes de ordenar y de cortar: si corta la fuente, lo aplica ella. Sobre lo
+    // que vuelve, el motor lo repite sin cambiar nada: cada grupo trae sus conteos.
+    const minimum: PushdownQuery["minimum"] = request.minimum && {
+      rows: request.minimum.rows,
+      values: names.flatMap((name, index) =>
+        Object.hasOwn(request.minimum?.valueRows ?? {}, name) ? [index] : [],
+      ),
+      whole: request.minimum.whole,
+    };
     const width = keys.length + counted.reduce((sum, m) => sum + widthOf(m), 0);
+    const leaves = prepared === null ? [] : leavesOf(prepared);
+    const ownSummaries = distinct(
+      leaves.flatMap((leaf) =>
+        leaf.kind === "summary" && leaf.grouping === prepared?.own ? [leaf.node] : [],
+      ),
+    );
 
     // Con `sort`, el motor desempata los grupos por sus claves; sin él, quedan como aparecieron:
     // solo entonces importa el orden de llegada, y no pedirlo deja a la fuente agrupar en paralelo.
     const keepOrder = sort.length === 0 && keys.length > 0;
-    let found = await run({ filters, select, keepOrder });
+    const asked = { filters, select, ...formulasFor({ summaries: ownSummaries }) };
+    let found = await run({ ...asked, keepOrder });
     let groupCount: number | undefined;
+    let withheld: NonNullable<ShapeRequest["given"]>["withheld"];
     if (found.truncated) {
       if (limit === undefined) throw cannotShapeInSource("too_many_groups");
       const sorted = orderOf((field) => {
         const key = groupBy.indexOf(field);
         if (key !== -1) return { output: "key", index: key };
-        const measure = names.indexOf(field);
+        // Una fórmula que es un solo resumen, o una medida con otro nombre, también se ordena ahí.
+        const formula = prepared?.fields.get(field)?.formula;
+        const written = formula === undefined ? "" : printFormula(formula);
+        const summary = ownSummaries.findIndex((node) => printFormula(node) === written);
+        if (summary !== -1) {
+          const rounded = ownSummaries[summary]?.fn === "average";
+          return { output: "measure", index: counted.length + summary, rounded };
+        }
+        const measure = names.indexOf(formula?.kind === "measure" ? formula.name : field);
         if (measure === -1) return null;
         return { output: "measure", index: measure, rounded: counted[measure]?.agg === "avg" };
       });
@@ -553,21 +715,137 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       // Ordenado solo por columnas vacías, el motor decide por las claves; si la fuente no las
       // ordena igual, no sabe cuáles son los primeros.
       if (order.length === 0 && !keepOrder) throw cannotShapeInSource("order_not_in_source");
-      found = await run({ filters, select, order, top: limit.count, keepOrder });
+      found = await run({ ...asked, order, top: limit.count, keepOrder, minimum });
       if (found.truncated) throw tooMany(found.rows.length);
       groupCount = totalRows(found.rows);
+      if (minimum !== undefined) {
+        const below = await run({
+          filters,
+          select,
+          keepOrder: false,
+          minimum: { ...minimum, countsBelow: true },
+        });
+        const [groups, ...incomplete] = (below.rows[0] ?? []).map(Number);
+        withheld = {
+          groups: groups ?? 0,
+          measures: minimum.values.flatMap((at, i) => (incomplete[i] ? (names[at] ?? []) : [])),
+        };
+      }
     }
     const rows = found.rows.map((row) => rowOf(row.slice(0, width)));
+    const wantsRest =
+      limit?.rest === true &&
+      (measures.length > 0 || prepared !== null) &&
+      keys.length > 0 &&
+      (groupCount ?? rows.length) > limit.count;
+
+    /** Los totales de las fórmulas que trae una fila de la respuesta, por lo que dice cada uno. */
+    const totalsIn = (
+      { exactDecimals }: SourceShapeRows,
+      row: Row,
+      from: number,
+      summaries: readonly FormulaCallNode[],
+    ): Totals => {
+      const out = new Map<string, readonly CommonValue[]>();
+      let at = from;
+      for (const node of summaries) {
+        const type = prepared?.kinds.get(node)?.type ?? "integer";
+        const came = (row[at] ?? null) as CommonValue;
+        const value = exactTotal(came, type, exactDecimals);
+        out.set(printFormula(node), node.fn === "average" ? [value, row[at + 1] ?? null] : [value]);
+        at += node.fn === "average" ? 2 : 1;
+      }
+      return out;
+    };
+    const withMeasures = (totals: Totals, values: Readonly<Record<string, CommonValue>>): Totals =>
+      new Map([
+        ...totals,
+        ...Object.entries(values).map(([name, value]) => [measureKey(name), [value]] as const),
+      ]);
 
     let totals: Record<string, CommonValue> | undefined;
-    if (shared.length > 0) {
+    let whole: Totals = new Map();
+    const { plan = NO_PLAN, others: apart = [] } = prepared ?? {};
+    const cutsAt = (grouping: number) => plan.groupings[grouping]?.cuts ?? [];
+    if (shared.length > 0 || apart.some((grouping) => wantsRest || cutsAt(grouping).length === 0)) {
+      const summaries = distinct(plan.groupings.flatMap((one) => one.summaries));
       const sums = await run({
         filters,
         select: { kind: "groups", keys: [], measures: counted },
         keepOrder: false,
+        ...formulasFor({ summaries }),
       });
-      totals = named(measuresOf(sums.rows[0] ?? [], 0, counted, types));
+      const row = sums.rows[0] ?? [];
+      totals = named(measuresOf(row, 0, counted, types));
+      whole = withMeasures(totalsIn(sums, row, width - keys.length, summaries), totals);
     }
+
+    // Un `TOTAL` que conserva algún corte es otra agrupación: cada grupo toma el valor de la suya.
+    const byCuts = new Map<number, ReadonlyMap<string, Totals>>();
+    const cutKey = (cuts: readonly number[], value: (at: number, place: number) => CommonValue) =>
+      JSON.stringify(
+        cuts.map((at, place) => {
+          const key = keys[at];
+          return key === undefined || masked(key.name)
+            ? null
+            : valueKey(key.type, value(at, place));
+        }),
+      );
+    for (const grouping of apart) {
+      const cuts = cutsAt(grouping);
+      if (cuts.length === 0) continue;
+      const { summaries = [], measures: named = [] } = plan.groupings[grouping] ?? {};
+      const wanted = named.map(({ name }) => names.indexOf(name));
+      const asked = wanted.flatMap((at) => counted[at] ?? []);
+      const there = await run({
+        filters,
+        select: { kind: "groups", keys: cuts.flatMap((at) => keys[at] ?? []), measures: asked },
+        keepOrder: false,
+        ...formulasFor({ summaries }),
+      });
+      if (there.truncated) throw cannotShapeInSource("too_many_groups");
+      const own = asked.reduce((sum, m) => sum + widthOf(m), cuts.length);
+      const typesThere = wanted.map((at) => types[at] ?? "integer");
+      byCuts.set(
+        grouping,
+        new Map(
+          there.rows.map((row) => {
+            const values = measuresOf(row, cuts.length, asked, typesThere);
+            const measured = Object.fromEntries(
+              named.map(({ name }, i) => [name, values[i] ?? null]),
+            );
+            return [
+              cutKey(cuts, (_, place) => (row[place] ?? null) as CommonValue),
+              withMeasures(totalsIn(there, row, own, summaries), measured),
+            ];
+          }),
+        ),
+      );
+    }
+    /** Los totales en el orden en que los lee el motor de forma (`leavesOf`). */
+    const inOrder = (from: (leaf: FormulaLeaf) => Totals | undefined): readonly CommonValue[] =>
+      leaves.flatMap((leaf) => {
+        const key = leaf.kind === "measure" ? measureKey(leaf.name) : printFormula(leaf.node);
+        const found = from(leaf)?.get(key);
+        // Los avisos no tienen un total de todo, y nadie lo lee.
+        return found ?? Array.from({ length: leafWidth(leaf) }, () => null);
+      });
+    const withTotals = rows.map((row, at): Row => {
+      const own = withMeasures(
+        totalsIn(found, found.rows[at] ?? [], width, ownSummaries),
+        named(row.slice(keys.length) as CommonValue[]),
+      );
+      const totals = inOrder(({ grouping }) => {
+        if (grouping === prepared?.own) return own;
+        const cuts = cutsAt(grouping);
+        if (cuts.length === 0) return whole;
+        const same = byCuts.get(grouping)?.get(cutKey(cuts, (cut) => row[cut] as CommonValue));
+        // Cada consulta mira la fuente en su momento: entre una y otra pudo llegar un grupo nuevo.
+        if (same === undefined) throw cannotShapeInSource("source_changed");
+        return same;
+      });
+      return [...row, ...totals];
+    });
 
     // El motor de forma recibe una fila por grupo: el máximo de un solo valor es ese valor.
     const { filters: _applied, ...kept } = shape;
@@ -579,19 +857,27 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
             measures: names.map((name) => ({ name, agg: "max" as const, field: name })),
           }),
     };
-    const shaped: ShapeInput = { columns: groupColumns, rows, truncated: false };
+    const shaped: ShapeInput = {
+      columns: [...groupColumns, ...totalColumns(leaves, groupColumns)],
+      rows: withTotals,
+      truncated: false,
+    };
+    const formulas = prepared && {
+      columns,
+      measures,
+      at: groupColumns.length,
+      all: inOrder(() => whole),
+    };
     const given = {
       ...(totals === undefined ? {} : { totals }),
       ...(groupCount === undefined ? {} : { rowsBeforeLimit: groupCount }),
+      ...(withheld === undefined ? {} : { withheld }),
+      ...(formulas === null ? {} : { formulas }),
     };
 
     let rest: Record<string, CommonValue> | undefined;
-    if (
-      limit?.rest === true &&
-      measures.length > 0 &&
-      keys.length > 0 &&
-      (groupCount ?? rows.length) > limit.count
-    ) {
+    let restTotals: readonly CommonValue[] | undefined;
+    if (wantsRest && limit !== undefined) {
       // Cuáles son los primeros lo dice el motor, con su orden y sus desempates.
       const first = await input.shape(shaped, {
         ...request,
@@ -599,7 +885,30 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
         keep: [...(request.keep ?? []), ...groupBy],
         given,
       });
-      if (limit.count * keys.length > REST_MAX_KEY_VALUES) {
+      // Con un grupo que no sale no hay resto, y ese grupo tampoco cuenta para pasar el límite.
+      const { groups: missing = 0 } = first.withheld ?? {};
+      if (missing === 0 && first.rowsBeforeLimit > limit.count)
+        rest = await restOf(first, limit.count);
+    }
+
+    const known = {
+      ...given,
+      ...(rest === undefined ? {} : { rest }),
+      ...(formulas === null || restTotals === undefined
+        ? {}
+        : { formulas: { ...formulas, rest: restTotals } }),
+    };
+    return {
+      input: shaped,
+      request: { ...request, shape: rewritten, given: known },
+    };
+
+    /** Las medidas de lo que queda fuera de los primeros. */
+    async function restOf(
+      first: ShapedResult,
+      shown: number,
+    ): Promise<Record<string, CommonValue>> {
+      if (shown * keys.length > REST_MAX_KEY_VALUES) {
         throw cannotShapeInSource("rest_not_in_source");
       }
       const positions = groupBy.map((name) => first.columns.findIndex((c) => c.name === name));
@@ -618,14 +927,14 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
         select: { kind: "groups", keys: [], measures: counted },
         exclude: { keys, values: exclude },
         keepOrder: false,
+        ...formulasFor({ summaries: ownSummaries }),
       });
-      rest = named(measuresOf(others.rows[0] ?? [], 0, counted, types));
+      const row = others.rows[0] ?? [];
+      const measured = named(measuresOf(row, 0, counted, types));
+      const own = withMeasures(totalsIn(others, row, width - keys.length, ownSummaries), measured);
+      // Un `TOTAL` en la fila del resto es el de todo, como en el motor de forma.
+      restTotals = inOrder(({ grouping }) => (grouping === prepared?.own ? own : whole));
+      return measured;
     }
-
-    const known = { ...given, ...(rest === undefined ? {} : { rest }) };
-    return {
-      input: shaped,
-      request: { ...request, shape: rewritten, given: known },
-    };
   }
 }

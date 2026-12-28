@@ -48,7 +48,7 @@ const facts = (published: DatasetDefinition | null = definition): PageFacts => (
   pages: new Map([[TARGET, { variables: new Set(["periodo"]) }]]),
   comparisonRules: new Map(),
   models: new Map(),
-  settings: { locale: "es", timezone: "UTC" },
+  settings: { locale: "es", timezone: "UTC", currency: "XTS" },
 });
 
 type Widget = Record<string, unknown>;

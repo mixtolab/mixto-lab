@@ -136,6 +136,8 @@ export interface Conversion {
 
 export interface BuiltSource {
   readonly query: CompiledQuery;
+  /** Las tablas del modelo que `query` lee. */
+  readonly tables: ReadonlySet<string>;
   /** Lo que falta aplicar sobre `query`. */
   readonly access: AccessDecision | null;
   readonly filters: readonly SourceCondition[];
@@ -200,6 +202,8 @@ export class SourceBuilder {
   private none = false;
   private conversion: Conversion | null = null;
   private count = 0;
+  /** Las tablas que la sentencia lee. */
+  private readonly tables = new Set<string>();
   /** El prefijo de las columnas propias: ninguna columna de la tabla de hechos empieza así. */
   private readonly own: string;
 
@@ -211,6 +215,12 @@ export class SourceBuilder {
     const names = [...engine.use(root.table).table.columns.keys()];
     while (names.some((name) => name.toLowerCase().startsWith(`${own}_`))) own += "x";
     this.own = own;
+  }
+
+  /** La consulta de una tabla dentro de la sentencia. */
+  private embed(table: string, params: QueryParam[]): string {
+    this.tables.add(table);
+    return this.engine.embed(table, params);
   }
 
   private next(prefix: string): string {
@@ -537,7 +547,8 @@ export class SourceBuilder {
       throw modelError("unknown_name", { name: "rates" });
     }
     const { dialect } = this.engine;
-    const { table, dataset } = this.engine.use(rates.table);
+    const { table, place } = this.engine.use(rates.table);
+    this.tables.add(rates.table);
     const [first, last] = conversion.range;
     const oldest = addDays(first, -rates.maxAgeDays);
     const dateType = this.engine.columnType(rates.table, rates.dateColumn);
@@ -553,7 +564,7 @@ export class SourceBuilder {
     let source: string;
     // La política del dataset de tasas vale también aquí: sus filas vedadas no convierten.
     if (table.decision !== null) {
-      const compiled = dataset.compile(params.length + 1, rates.table);
+      const compiled = place.compile(params.length + 1, rates.table);
       const wrapped = compilePushdown(
         { filters: [], select: { kind: "rows", fields }, keepOrder: false },
         { sql: compiled.sql, params: [...params, ...compiled.params] },
@@ -563,7 +574,7 @@ export class SourceBuilder {
       params.splice(0, params.length, ...wrapped.params);
       names.splice(0, names.length, "k0", "k1", "k2");
       source = `(\n${wrapped.sql}\n)`;
-    } else source = this.engine.embed(rates.table, params);
+    } else source = this.embed(rates.table, params);
     const [dateRef = "", currencyRef = "", valueRef = ""] = names.map((name) => `x.${name}`);
     const rowDate = this.read(dateType, dateRef);
     let day = rowDate;
@@ -614,7 +625,7 @@ export class SourceBuilder {
     if (root.kind === "days") {
       return `(VALUES ${list(root.days)}) AS t0(${own}_day)`;
     }
-    const source = engine.embed(root.table, params);
+    const source = this.embed(root.table, params);
     const where = compared.length === 0 ? [] : [conditionsSql(compared, "x", params, dialect)];
     if (root.kind === "table") {
       if (where.length === 0) return `${source} AS t0`;
@@ -766,7 +777,7 @@ export class SourceBuilder {
     }
 
     const selected = [...join.columns].map(([column, name]) => `${read(column)} AS ${name}`);
-    const source = engine.embed(join.table, params);
+    const source = this.embed(join.table, params);
     const inner = `SELECT ${[...selected, ...bounds].join(", ")}\nFROM ${source} AS x`;
     const keyList = keys.map((column) => join.columns.get(column)).join(", ");
     const repeated =
@@ -811,7 +822,7 @@ export class SourceBuilder {
     const read = (column: string) =>
       this.read(engine.columnType(spec.table, column), `x.${this.quoted(column)}`);
     const selected = [...calendar.columns].map(([column, name]) => `${read(column)} AS ${name}`);
-    const source = engine.embed(spec.table, params);
+    const source = this.embed(spec.table, params);
     const keyed = read(spec.dayColumn);
     const table2 =
       `(\nSELECT ${[`${keyed} AS d`, ...selected].join(", ")}, ` +
@@ -941,6 +952,7 @@ export class SourceBuilder {
     }
     return {
       query: { sql, params },
+      tables: this.tables,
       access: formulas && access !== null ? { ...access, rows: { kind: "all" } } : access,
       filters: formulas ? [] : filters,
       applied: access,

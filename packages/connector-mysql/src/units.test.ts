@@ -2,21 +2,26 @@
  * Lo que se puede probar sin un servidor: qué texto se ejecuta, los permisos, los valores y las
  * clases de error.
  */
+
+import { shortestFloat32 } from "@mixto/connectors";
 import { describe, expect, it } from "vitest";
 import { sessionSqlMode } from "./connection";
-import { toSourceError } from "./errors";
+import { timedOut, toSourceError } from "./errors";
+import { calculatesFormulas, namesValues } from "./formula-check";
+import { MARIADB_FORMULAS } from "./formulas";
 import { activeRoles, writeAccessOf } from "./grants";
 import { changesSettingsByHint, firstWordOf, readsServerFiles, startsAsRead } from "./guard";
 import { MARIADB_MANIFEST, MYSQL_MANIFEST } from "./manifest";
-import { commonTypeOf, paramText, shortestFloat32 } from "./values";
+import { commonTypeOf, paramText } from "./values";
 
 describe("los dos tipos de conexión", () => {
   it("MariaDB no se presenta como MySQL a quien escribe la consulta", () => {
     expect(MYSQL_MANIFEST.dialect.name).toBe("mysql");
     expect(MYSQL_MANIFEST.dialect.grouping.textRoundsFloats).toBe(true);
-    // Solo MySQL calcula fórmulas (ADR 0266). Las dos resumen, cada una a su modo (ADR 0267).
-    const { grouping, formulas, exactNumbers, ...shared } = MYSQL_MANIFEST.dialect;
-    expect(MARIADB_MANIFEST.dialect).toEqual({
+    // Las dos resumen y calculan fórmulas, cada una a su modo (ADR 0266, 0267 y 0270).
+    const { grouping, formulas, ...shared } = MYSQL_MANIFEST.dialect;
+    const { valueTypes, formulas: own, ...mariadb } = MARIADB_MANIFEST.dialect;
+    expect(mariadb).toEqual({
       ...shared,
       name: "mariadb",
       grouping: {
@@ -24,10 +29,47 @@ describe("los dos tipos de conexión", () => {
         exactText: grouping.exactText.replace("0900_bin", "nopad_bin"),
         filteringLosesOrder: true,
       },
+      exactNumbers: { whole: 27, decimals: 30 },
     });
-    for (const only of Object.keys({ formulas, exactNumbers })) {
-      expect(only in MARIADB_MANIFEST.dialect).toBe(false);
+    expect(Object.keys(own).sort()).toEqual(Object.keys(formulas).sort());
+    // Solo MariaDB tiene que decir de qué tipo es lo que nombra.
+    expect(own.once).toContain("{3}");
+    expect(valueTypes.text).toContain("nopad_bin");
+    expect("valueTypes" in MYSQL_MANIFEST.dialect).toBe(false);
+  });
+});
+
+describe("si el servidor calcula bien las fórmulas (ADR 0270)", () => {
+  const good = Array.from({ length: 8 }, () => [1, "1"]);
+
+  it("solo si todo volvió igual y en todas las filas", async () => {
+    expect(await calculatesFormulas(async () => good)).toBe(true);
+    expect(await calculatesFormulas(async () => [...good.slice(1), [1, 0]])).toBe(false);
+    expect(await calculatesFormulas(async () => [...good.slice(1), [1, null]])).toBe(false);
+    expect(await calculatesFormulas(async () => good.slice(1))).toBe(false);
+  });
+
+  it("al que le falta una función no le sirve; si no alcanzó a contestar, no se sabe", async () => {
+    const missing = toSourceError(
+      Object.assign(new Error("no"), { errno: 1305, sqlState: "42000" }),
+    );
+    expect(await calculatesFormulas(() => Promise.reject(missing))).toBe(false);
+    // A una cuenta que solo lee le dice que no puede correrla, aunque lo que pasa es que no existe.
+    const denied = toSourceError(
+      Object.assign(new Error("no"), { errno: 1370, sqlState: "42000" }),
+    );
+    expect(denied.errorClass).toBe("permission");
+    expect(await calculatesFormulas(() => Promise.reject(denied))).toBe(false);
+    const late = timedOut();
+    await expect(calculatesFormulas(() => Promise.reject(late))).rejects.toBe(late);
+  });
+
+  it("toda plantilla que pasa un valor por un JSON se reconoce, y ninguna otra", () => {
+    for (const template of Object.values(MARIADB_FORMULAS)) {
+      expect(namesValues(template)).toBe(template.includes("JSON"));
     }
+    expect(namesValues(MARIADB_FORMULAS.once)).toBe(true);
+    expect(namesValues("SELECT 1")).toBe(false);
   });
 });
 

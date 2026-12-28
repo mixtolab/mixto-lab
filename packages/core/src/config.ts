@@ -5,6 +5,7 @@
  * Nada aquí nombra una plataforma: la instalación elige modo y adaptadores por variables.
  */
 import { z } from "zod";
+import { AGENT_OUTPUT_LEVELS } from "./agent-output";
 import { AppError } from "./errors";
 import {
   INSTALLATION_ALLOWABLE,
@@ -415,6 +416,10 @@ const base = z.object({
   // Caché de resultados (ADR 0041). La política por defecto de la instalación, en segundos: 0 es
   // "sin caché" (todo como antes). Un dataset o una conexión eligen otra.
   QUERY_CACHE_DEFAULT_SECONDS: z.coerce.number().int().min(0).max(31_536_000).default(0),
+  // Qué recibe un agente de los datos de una conexión que no eligió su nivel (ADR 0271): `rows`
+  // (filas, con lo sensible vacío), `aggregates` (solo cifras que juntan filas) o `structure` (nada
+  // de los datos). Cada conexión elige el suyo en pantalla.
+  AGENT_DATA_OUTPUT_DEFAULT: z.enum(AGENT_OUTPUT_LEVELS).default("rows"),
   // Cuánto vive como máximo un resultado guardado, también con la política manual. Lo que nadie
   // invalida no se acumula para siempre.
   QUERY_CACHE_MAX_AGE_HOURS: z.coerce.number().int().min(1).max(8760).default(720),

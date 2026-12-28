@@ -15,7 +15,6 @@ import {
 } from "@mixto/core/data-model";
 import {
   checkFormula,
-  compileFinal,
   emptyOperands,
   expandFormula,
   FORMULA_FUNCTIONS,
@@ -25,14 +24,13 @@ import {
   type FormulaMagnitude,
   type FormulaNode,
   type FormulaSummaryReader,
-  type FormulaValue,
   isCut,
   planFormulas,
   printFormula,
-  runningTotal,
   shownMagnitude,
   simpleMagnitude,
 } from "@mixto/core/formula";
+import { type FormulaCell, startFormulaCells } from "../formula-cells";
 import type { Engine } from "./engine-context";
 import { modelError } from "./errors";
 import {
@@ -246,13 +244,6 @@ export const separated = (total: NeededTotal, separation: Separation): NeededTot
     ? { ...total, apart: separation.currency }
     : total;
 
-/** Lo que da la fórmula en una fila de la respuesta. */
-export interface FormulaCell {
-  readonly value: FormulaValue;
-  /** Si a la cuenta entre totales le faltaba una parte y otra no. */
-  readonly missing: boolean;
-}
-
 export interface FormulaResult {
   readonly type: CommonType;
   /** En qué moneda queda, si es un monto y no sale separada por moneda. */
@@ -366,39 +357,15 @@ export function finishFormula(
   const kinds = kindsOf(formula);
   const flag = emptyOperands(formula, (node) => kinds.get(node)?.level === "value");
   const flagKinds = flag === null ? null : kindsOf(flag);
-  const start = () => {
-    /** Los acumulados, de adentro hacia afuera: uno puede sumar a otro. */
-    const sums = new Map<
-      string,
-      { step: (read: FormulaSummaryReader) => void; so: FormulaValue }
-    >();
-    const compile = (node: FormulaNode, kinds: ReadonlyMap<FormulaNode, FormulaKind>) => {
-      const running = (at: FormulaCallNode) => {
-        const key = printFormula(at);
-        const known = sums.get(key);
-        if (known !== undefined) return () => known.so;
-        const [first] = at.args;
-        if (first === undefined) throw modelError("unknown_name", { name });
-        const inner = compile(first, kinds);
-        const add = runningTotal();
-        const sum = {
-          so: null as FormulaValue,
-          step: (read: FormulaSummaryReader) => {
-            sum.so = add(inner(read));
-          },
-        };
-        sums.set(key, sum);
-        return () => sum.so;
-      };
-      return compileFinal(node, { plan, cuts, kinds, settings, running });
-    };
-    const value = compile(formula, kinds);
-    const missing = flag === null || flagKinds === null ? null : compile(flag, flagKinds);
-    return (read: FormulaSummaryReader): FormulaCell => {
-      for (const { step } of sums.values()) step(read);
-      return { value: value(read), missing: missing !== null && missing(read) === true };
-    };
-  };
+  const start = () =>
+    startFormulaCells({
+      formula,
+      flag,
+      plan,
+      cuts,
+      kinds: new Map([...kinds, ...(flagKinds ?? [])]),
+      settings,
+    });
   const shown = shownMagnitude(kind.magnitude);
   return {
     type: kind.type,

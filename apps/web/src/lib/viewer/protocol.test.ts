@@ -10,7 +10,7 @@ import {
   httpDataSource,
   type WidgetDataSource,
 } from "./data-source";
-import { dataView, finishLoading, type PageDataState, startLoading } from "./data-state";
+import { applyPart, dataView, finishLoading, type PageDataState, startLoading } from "./data-state";
 import {
   DATA_SOURCE_CLASSES,
   type DataErrorCause,
@@ -79,8 +79,12 @@ describe("el protocolo de datos", () => {
       source: true,
       too_much_data: true,
       saved_copy_missing: true,
+      needs_saved_copy: true,
       source_cannot_group: true,
       query_order_not_kept: true,
+      formula_not_in_source: true,
+      invalid_formula: true,
+      source_changed: true,
     };
     for (const messages of [es, en]) {
       expect(Object.keys(messages.viewer.dataErrors).sort()).toEqual(Object.keys(failures).sort());
@@ -90,10 +94,20 @@ describe("el protocolo de datos", () => {
   it("una parte va y vuelve por su línea", () => {
     for (const part of [
       ok("a"),
+      {
+        widget: "a",
+        status: "ok",
+        data: { main: result([["Norte"]]), extra: {} },
+        stale: false,
+        notices: ["empty_operands"],
+        formulas: [{ field: "margen", text: "[venta] - [costo]" }],
+        emptyVariables: ["meta"],
+      },
       { widget: "a", status: "forbidden" },
       { widget: "a", status: "error", code: "source_error", sourceClass: "timeout" },
       { widget: "a", status: "error", code: "validation_failed", cause: "too_much_data" },
       { widget: "a", status: "error", code: "conflict", cause: "saved_copy_missing" },
+      { widget: "a", status: "error", code: "conflict", cause: "needs_saved_copy" },
       {
         widget: "a",
         status: "error",
@@ -103,6 +117,26 @@ describe("el protocolo de datos", () => {
     ] satisfies WidgetDataPart[]) {
       expect(parsePart(encodePart(part))).toEqual(part);
     }
+  });
+
+  it("lo que acompaña al dato llega hasta el widget, y mal formado no se lleva el dato", () => {
+    const said = {
+      notices: ["empty_operands"],
+      formulas: [{ field: "margen", text: "[venta] - [costo]" }],
+      emptyVariables: ["meta"],
+    };
+    const ids = new Set(["a"]);
+    const view = (part: WidgetDataPart | null) => {
+      if (part === null) throw new Error("la parte no se leyó");
+      return dataView(applyPart({}, ids, part).a);
+    };
+    expect(view({ ...ok("a"), ...said })).toMatchObject(said);
+    // Sin filas también se dice por qué.
+    expect(view({ ...ok("a", []), ...said })).toMatchObject({ ...said, instead: "empty" });
+    const broken = parsePart(
+      JSON.stringify({ ...ok("a"), formulas: [{ field: "margen" }], emptyVariables: "meta" }),
+    );
+    expect(broken).toEqual(ok("a"));
   });
 
   it("lo que no es una parte bien formada se rechaza", () => {

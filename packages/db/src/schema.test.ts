@@ -41,7 +41,7 @@ import { ensureDefaultTheme } from "./seed";
 import { createTestDatabase, type TestDatabase } from "./test-database";
 
 /** Migraciones versionadas en `packages/db/drizzle`. */
-const MIGRATION_COUNT = 42;
+const MIGRATION_COUNT = 43;
 
 let t: TestDatabase;
 let db: Database;

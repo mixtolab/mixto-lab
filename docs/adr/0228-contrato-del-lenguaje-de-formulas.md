@@ -420,7 +420,7 @@ resúmenes que pide una fórmula).
 - Las declaran Postgres y el almacén de copias. **BigQuery todavía no**: aquí no hay una base suya
   contra la cual probarlas, y una plantilla sin probar es justo lo que este ADR prohíbe. MySQL
   las declara desde el [ADR 0266](0266-las-formulas-en-mysql.md), que agrega al contrato hasta dónde guarda una
-  fuente un número exacto. MariaDB todavía no; ya resume en la fuente (ADR 0267).
+  fuente un número exacto. MariaDB también, desde el [ADR 0270](0270-las-formulas-en-mariadb.md).
 
 Dos diferencias entre la fuente y el servidor, que no dan otra cifra sino un error:
 
@@ -435,12 +435,12 @@ diferencia; y al romper cada plantilla a propósito, la suite lo nota.
 Falta, para que no se pierda:
 
 - Las plantillas de los otros conectores de referencia y la forma de la consulta sin SQL (punto 8).
-- Conectar todo esto con lo que pregunta un widget: hoy nadie lo llama.
+- Un widget que lee un modelo ya las usa. Los que leen un dataset sin modelo, en el
+  [ADR 0274](0274-formulas-en-un-widget.md).
 - Medido sobre cinco millones de filas, y acelerado, en el
   [ADR 0265](0265-las-tablas-grandes-usan-el-indice-de-la-fecha.md). Queda propuesto que un resumen no se lea con cursor.
 - La cuenta de `COMPARED` y `CHANGE` en los widgets. En el modelo ya se hace
   ([ADR 0255](0255-comparar-periodos-en-el-modelo.md)).
-- `empty_variable`, el aviso de una variable sin elegir (punto 5.5).
 - Con el modelo de datos ya se guarda y se revisa una medida por fórmula
   ([ADR 0250](0250-el-modelo-de-datos-version-2.md)), y el motor la calcula con la conversión y las fotos
   ([ADR 0251](0251-el-motor-calcula-las-medidas-por-formula.md)). `RUNNING` está en el

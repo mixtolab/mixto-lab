@@ -21,6 +21,8 @@ export interface AgentHostInput {
   securityLog: SecurityLog;
   widgets: AgentToolServices["widgets"];
   connectors: AgentToolServices["connectors"];
+  query: AgentToolServices["query"];
+  runner?: AgentToolServices["runner"];
   request: RequestInfo;
   /** La llave tal como llegó. Se vuelve a leer en cada llamada. */
   key: string;
@@ -29,12 +31,12 @@ export interface AgentHostInput {
 }
 
 export function createAgentToolHost(input: AgentHostInput): ToolHost<AgentToolServices> {
-  const { db, logger, securityLog, widgets, connectors, request, key, fingerprintSecret, signal } =
-    input;
+  const { db, logger, securityLog, request, key, fingerprintSecret, signal } = input;
+  const { widgets, connectors, query, runner } = input;
   const inputKey = agentInputKey(fingerprintSecret);
   return {
     caller: () => readAgentCaller(db, key),
-    services: { db, logger, widgets, connectors },
+    services: { db, logger, widgets, connectors, query, runner },
     signal,
     logger,
     fingerprint: (text) => createHmac("sha256", inputKey).update(text, "utf8").digest("hex"),

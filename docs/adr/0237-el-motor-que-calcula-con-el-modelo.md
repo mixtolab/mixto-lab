@@ -63,7 +63,7 @@ la base de configuración: eso, las rutas y las pantallas son de las tareas sigu
 - **Con qué fecha se toma la tasa** cuando la pregunta pide otra fecha (`relations`): no es una regla
   fija. Es una elección: `default`, la de la tabla (lo que vale sin decir nada), o
   `asked`, la que pide la pregunta. En una foto, siempre la fecha de la foto. Nace de un mensaje de
-  el equipo (27-dic-2026: «me estas pidiendo hardcodear????»). **Propuesta:** guardarla en el modelo como
+  el equipo (27-dic-2026). **Propuesta:** guardarla en el modelo como
   elección de quien lo arma. Desde la versión 2 del documento va en `rates.dateUsed`, y el motor la lee
   de ahí ([ADR 0250](0250-el-modelo-de-datos-version-2.md)).
 - **Un resultado cortado por un tope es un error** (`truncated_input`), no una cifra parcial. El aviso
@@ -89,4 +89,5 @@ la base de configuración: eso, las rutas y las pantallas son de las tareas sigu
 - **La fuente entiende `LEFT JOIN`, `VALUES`, funciones de ventana y `CAST` del estándar.** Una que no,
   devuelve un error y no hay cifra. El motor se probó solo contra Postgres; los demás conectores y las
   copias guardadas se prueban cuando se conecten a modelos.
-- **Los datasets de una sentencia están en el mismo lugar.** Si no, `needs_saved_copy`.
+- **Los datasets de una sentencia están en el mismo lugar.** Si no, `needs_saved_copy`. Desde el ADR
+  [0272](0272-los-modelos-leen-las-copias-guardadas.md) ese lugar también puede ser el de las copias guardadas.

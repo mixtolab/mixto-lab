@@ -241,6 +241,7 @@ cerrado después: manda el código.
 | 0250 | El modelo de datos, versión 2: fórmulas y fecha de tasa   | F3 · 23             |
 | 0251 | El motor calcula las medidas por fórmula                  | F3 · 23             |
 | 0252 | Cambiar el nombre, duplicar y borrar una página           | F2 37               |
+| 0253 | SQL Server: solo lectura por permisos y decimales exactos | F1b · 3             |
 | 0254 | El acumulado dentro de una fórmula                        | F3 · 23             |
 | 0255 | Comparar períodos en el modelo de datos                   | F5a · 4             |
 | 0256 | El editor del modelo en pantalla                          | F5a · 5             |
@@ -257,3 +258,8 @@ cerrado después: manda el código.
 | 0267 | MariaDB resume las tablas grandes en la fuente            | F3 · 23             |
 | 0268 | Las herramientas de descubrir                             | F2b · 5             |
 | 0269 | Datasets guardados: una copia que cambia de una vez       | F4 · 3              |
+| 0270 | Las fórmulas en MariaDB                                   | F3 · 23             |
+| 0271 | Lo que un agente recibe de los datos                      | F2b · 6             |
+| 0272 | Los modelos de datos leen las copias guardadas            | F5a · 7             |
+| 0273 | Las clases de columna se marcan en la ficha del dataset   | F4 · 38             |
+| 0274 | Una fórmula escrita en un widget                          | F3 · 23             |

@@ -47,6 +47,9 @@ export interface AgentDoorDeps {
   /** Los tipos de widget y los conectores instalados, para las herramientas que los leen. */
   widgets: AgentToolServices["widgets"];
   connectors: AgentToolServices["connectors"];
+  /** El motor de consultas, para las que leen datos. */
+  query: AgentToolServices["query"];
+  runner?: AgentToolServices["runner"];
   securityLog: SecurityLog;
   /** El origen de la app: una petición de navegador desde otro sitio no entra. */
   appOrigin: string;
@@ -186,6 +189,8 @@ function serverFor(request: Request, entry: Entry, deps: AgentDoorDeps): Server 
         securityLog,
         widgets: deps.widgets,
         connectors: deps.connectors,
+        query: deps.query,
+        runner: deps.runner,
         request: requestInfoFrom(request, deps.addressOf),
         key: entry.key,
         fingerprintSecret: deps.fingerprintSecret,
