@@ -3074,7 +3074,7 @@ describe("the gate in parts judges the same as the whole one (ADR 0301)", () => 
       .filter((l) => !/Time:|The output of the tests that failed/.test(l))
       .sort();
 
-  async function inParts(repo, body, { missing = null } = {}) {
+  async function inParts(repo, body, { missing = null, inPart = () => ({}), joinEnv = {} } = {}) {
     const target = join(folder, `partes-${counter++}`);
     const runs = await Promise.all(
       Array.from({ length: PARTS }, (_, i) => i + 1)
@@ -3082,7 +3082,7 @@ describe("the gate in parts judges the same as the whole one (ADR 0301)", () => 
         .map((k) =>
           runCommand(repo, {
             body,
-            env,
+            env: { ...env, ...inPart(k) },
             extra: ["--parte", `${k}/${PARTS}`, "--dejar-en", target],
           }),
         ),
@@ -3091,8 +3091,69 @@ describe("the gate in parts judges the same as the whole one (ADR 0301)", () => 
       assert.equal(run.code, 0, count(run));
       assert.doesNotMatch(run.output, /GATE RESULT/, "a part does not judge");
     }
-    return { runs, joined: await runCommand(repo, { body, env, extra: ["--juntar", target] }) };
+    // Whoever joins runs no test and loads nothing: with a vitest and a load that do not exist, the
+    // result has to be the same. (Listing the end-to-end tests does not use them.)
+    const nothingRuns = {
+      COMPUERTA_VITEST: join(folder, "no-vitest"),
+      COMPUERTA_QUEMADOR: join(folder, "no-existe.mjs"),
+    };
+    const joined = await runCommand(repo, {
+      body,
+      env: { ...env, ...nothingRuns, ...joinEnv },
+      extra: ["--juntar", target],
+    });
+    return { runs, joined };
   }
+
+  /**
+   * A load process that leaves a mark when it starts. Each run has its own, in a variable: the parts
+   * run at the same time here, and one must not see that another is already under load.
+   */
+  const markedLoad = () => {
+    const mark = join(folder, `marca-${counter++}`);
+    const script = `${mark}.mjs`;
+    writeFileSync(
+      script,
+      `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(mark)}, "loaded");
+process.stdin.on("end", () => process.exit(0));
+process.stdin.resume();
+process.stdout.write("ready\\n");
+`,
+    );
+    return { COMPUERTA_QUEMADOR: script, MARK: mark, COMPUERTA_RESIDUOS_GRACIA_MS: "500" };
+  };
+
+  /** A PR with new tests that pass with main too, that only fail under load, and that leave a file. */
+  const prWithEverything = () =>
+    buildPr((r) => {
+      for (const name of ["b", "c", "d"]) {
+        write(
+          r,
+          `packages/one/src/new-${name}.test.ts`,
+          `import { existsSync } from "node:fs";
+import { expect, it } from "vitest";
+
+it("load ${name}", () => {
+  expect(existsSync(process.env.MARK ?? "")).toBe(false);
+});
+`,
+        );
+      }
+      write(
+        r,
+        "scripts/leaves.test.mjs",
+        `import assert from "node:assert/strict";
+import { existsSync, writeFileSync } from "node:fs";
+import { test } from "node:test";
+
+test("leaves", () => {
+  writeFileSync("leftover.txt", "x");
+  assert.equal(existsSync(process.env.MARK ?? ""), false);
+});
+`,
+      );
+    });
 
   it("a red PR gives the same reasons, and no unit runs twice", async () => {
     const repo = buildPr((r) => {
@@ -3116,18 +3177,57 @@ describe("the gate in parts judges the same as the whole one (ADR 0301)", () => 
     assert.equal(whole.code, 1, count(whole));
     assert.equal(joined.code, 1, count(joined));
     assert.deepEqual(summary(joined.output), summary(whole.output));
-    const units = runs.flatMap((r) =>
-      r.output.split("\n").filter((l) => /^ {2}\S.*: \d+ s$/.test(l)),
-    );
+    // What each part ran, with its phase: `name | phase`.
+    const units = runs.flatMap((r) => {
+      let phase = "";
+      return r.output.split("\n").flatMap((l) => {
+        phase = /^== (.*) \(\d+ s\)$/.exec(l)?.[1] ?? phase;
+        const unit = /^ {2}(\S.*): \d+ s$/.exec(l)?.[1];
+        return unit === undefined ? [] : [`${unit} | ${phase}`];
+      });
+    });
     assert.ok(
-      units.some((l) => /packages\/one 2\/\d+: /.test(l)),
+      units.some((u) => /^packages\/one 2\/\d+ /.test(u)),
       "no slice was run",
     );
-    const names = units.map((l) => l.replace(/: \d+ s$/, ""));
-    // Each package appears once in the list and once in P or A; each slice, once per phase.
-    for (const name of new Set(names)) {
-      assert.ok(names.filter((n) => n === name).length <= 3, `${name} ran too many times`);
+    for (const unit of new Set(units)) {
+      // Two runs go under `node:test`: the PR's file and main's.
+      const most = unit.endsWith("| node:test") ? 2 : 1;
+      assert.ok(units.filter((u) => u === unit).length <= most, `${unit} ran too many times`);
     }
+  });
+
+  it("the repeats against main and under load are handed out, and are judged the same", async () => {
+    const [whole, { runs, joined }] = await Promise.all([
+      runCommand(prWithEverything(), { env: { ...env, ...markedLoad() } }),
+      inParts(prWithEverything(), null, { inPart: markedLoad }),
+    ]);
+    red(whole, /A new or changed test also passes with main's code/);
+    assert.match(whole.output, /fails with the machine loaded/);
+    assert.match(whole.output, /left files:\n\s+\?\? leftover\.txt/);
+    const reasons = (r) =>
+      summary(r.output).filter((l) => /^ {2}\* |Under load|Figures|No leftovers/.test(l));
+    assert.deepEqual(reasons(joined), reasons(whole), count(joined));
+    // Each new file is under load in some part, in one only.
+    const shares = runs.map(
+      (r) => /machine loaded \(\d+ s\)\n([\s\S]*?)\n\n==/.exec(r.output)?.[1],
+    );
+    const ofNode = shares.filter((text) => /^ {2}scripts\/leaves\.test\.mjs: /m.test(text));
+    assert.equal(ofNode.length, 1, shares.join("\n---\n"));
+  });
+
+  it("a part that could not load its machine is red when joined", async () => {
+    const repo = buildPr((r) =>
+      write(
+        r,
+        "packages/one/src/new.test.ts",
+        'import { expect, it } from "vitest";\n\nit("new", () => {\n  expect(1).toBe(1);\n});\n',
+      ),
+    );
+    const { joined } = await inParts(repo, null, {
+      inPart: () => ({ COMPUERTA_QUEMADOR: join(folder, "no-existe.mjs") }),
+    });
+    red(joined, /Could not load the machine, so nothing was tested under load/);
   });
 
   it("a green PR is green", async () => {
