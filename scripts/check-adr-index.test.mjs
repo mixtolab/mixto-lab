@@ -26,7 +26,7 @@ function repo(files) {
   return root;
 }
 
-const HEADING = ["# Decisions", "", "| N.º  | Decision | Phase |", "| ---- | --- | --- |"];
+const HEADING = ["# Decisions", "", "| No.  | Decision | Phase |", "| ---- | --- | --- |"];
 const ROW_1 = "| 0001 | One decision | F0 · 1 |";
 const ROW_2 = "| 0002 | Another with `a \\| b` | F0 · 2 |";
 const index = (...rows) => [...HEADING, ...rows, "", "More text.", ""].join("\n");

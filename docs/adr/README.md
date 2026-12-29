@@ -10,7 +10,7 @@ parallel had it reserved and has not reached `main` yet.
 Each decision tells the state on the day it was written. What appears as open may have been
 closed afterwards: the code rules.
 
-| N.º  | Decision                                                        | Phase and task        |
+| No.  | Decision                                                        | Phase and task        |
 | ---- | --------------------------------------------------------------- | --------------------- |
 | 0001 | Technical base                                                  | F0 · 1                |
 | 0002 | License                                                         | F0 · 1                |
