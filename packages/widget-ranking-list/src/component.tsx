@@ -86,7 +86,7 @@ export default function RankingList({ data, format, options }: WidgetViewProps<R
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       <ol aria-label={t("label")} className="m-0 flex min-w-0 list-none flex-col p-0">
         {shown.map(({ row, at }, place) => (
-          <li key={at} className="flex min-w-0 gap-3 py-2">
+          <li key={at} data-enter="row" className="flex min-w-0 gap-3 py-2">
             {chosen.showPosition ? (
               <span className="numeric w-6 shrink-0 text-right text-body text-muted-foreground">
                 {count(place + 1)}

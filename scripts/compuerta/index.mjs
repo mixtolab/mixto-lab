@@ -40,7 +40,6 @@ import { crossCheck, readDeclarations, useUnderLoadOnes } from "./declaracion.mj
 import { readDescription, UnreadableDescription } from "./descripcion.mjs";
 import {
   dependentsOf,
-  inParallel,
   killAll,
   listVitest,
   PARALLEL,
@@ -78,11 +77,12 @@ import {
   createSplit,
   FILES_TO_SLICE,
   joinSlices,
+  TIMES_UNDER_LOAD,
   weightOfList,
   weightOfPackage,
   weightOfScript,
 } from "./reparto.mjs";
-import { watchLeftovers } from "./residuos.mjs";
+import { joinLeftovers, watchLeftovers } from "./residuos.mjs";
 import { checkServices, LIST_VARIABLE } from "./servicios.mjs";
 
 const NO_ASSERTION = "expected any number of assertion";
@@ -362,14 +362,16 @@ async function execute() {
     const filesInMain = testFiles(base);
     const filesInHead = testFiles(headDir);
     /** Runs vitest on each package, whole or in slices, and returns one run per package. */
-    const runPackages = async (phaseName, jobs, filesOf, vitestOptions) => {
+    const runPackages = async (phaseName, jobs, filesOf, { times = 1, ...vitestOptions }) => {
       const units = jobs.map(({ pkg, files }) => {
-        const fileCount = filesOf(pkg);
+        const wholeCount = filesOf(pkg);
+        const fileCount = files.length === 0 ? wholeCount : files.length;
         // Never more slices than files: vitest takes an empty slice as an error.
-        const slices =
-          files.length === 0 && fileCount >= FILES_TO_SLICE ? Math.min(split.slices, fileCount) : 1;
+        const slices = fileCount >= FILES_TO_SLICE ? Math.min(split.slices, fileCount) : 1;
+        // A few files never weigh more than their whole package.
+        const whole = weightOfPackage(pkg, wholeCount);
         const weight =
-          files.length === 0 ? weightOfPackage(pkg, fileCount) / slices : 5 + files.length * 3;
+          (times * (files.length === 0 ? whole : Math.min(whole, 5 + files.length * 3))) / slices;
         return Array.from({ length: slices }, (_, i) => {
           const slice = slices === 1 ? null : `${i + 1}/${slices}`;
           return {
@@ -392,13 +394,13 @@ async function execute() {
       return units.map((slices) => joinSlices(runs.splice(0, slices.length)));
     };
     /** Runs node:test files, one unit each, and returns everything together. */
-    const runNodeFiles = async (phaseName, { tree: where, files, outputFolder }) => {
+    const runNodeFiles = async (phaseName, { tree: where, files, times = 1, ...nodeOptions }) => {
       const runs = await split.run(
         phaseName,
         files.map((file) => ({
           key: file,
-          weight: weightOfScript(file, statSync(join(where, file)).size),
-          start: () => runNode({ tree: where, files: [file], env, outputFolder }),
+          weight: times * weightOfScript(file, statSync(join(where, file)).size),
+          start: () => runNode({ tree: where, files: [file], env, ...nodeOptions }),
         })),
         {
           maximum: PARALLEL,
@@ -408,6 +410,7 @@ async function execute() {
       return {
         tests: runs.flatMap((r) => r.tests),
         problems: runs.flatMap((r) => r.problems),
+        incomplete: runs.flatMap((r) => r.incomplete),
         files: runs.flatMap((r) => r.files),
       };
     };
@@ -772,53 +775,49 @@ async function execute() {
     }
     report.push(`node:test: ${nodeTestsP.length} tests of the PR`);
 
-    // A part has already left what it ran; whoever joins the parts judges it.
-    if (split.isPart) {
-      phase("Part finished: its results are judged when the parts are joined");
-      return 0;
-    }
-
-    // End-to-end tests
-    phase("End-to-end tests (list, without running them)");
-    const mainWalks = await listWalks(treeA, env);
-    const tipWalks = await listWalks(tree, env);
-    if (tipWalks.problem) reds.push(tipWalks.problem);
-    // Main's end-to-end tests that can no longer even be listed with the PR's code are a change of
-    // behaviour of all of them (declared with the folder). The comparison below does not depend on
-    // that: it uses the list from pure main, so declaring the folder does not hide a removed one.
-    if (mainWalks.problem) {
-      findings.push({
-        kind: "cambia-conducta-archivo",
-        key: "apps/web/e2e",
-        file: "apps/web/e2e",
-        message: `Main's end-to-end tests cannot be listed with the PR's code: ${mainWalks.problem.split("\n").slice(0, 2).join(" ")}`,
-      });
-    }
-    if (walksOnMain.problem === null && walksOnMain.ids !== null) {
-      // If the PR no longer has anything to list them with (it removed the configuration and the
-      // tests), it is not that there is nothing to compare: they all disappear.
-      const walkIds = tipWalks.ids ?? new Set();
-      const missingWalks = [...walksOnMain.ids]
-        .filter((id) => {
-          const separatorAt = id.indexOf(" :: ");
-          const file = id.slice(0, separatorAt);
-          return !walkIds.has(`${renameMap.get(file) ?? file} :: ${id.slice(separatorAt + 4)}`);
-        })
-        .map((id) => ({
-          id,
-          file: id.slice(0, id.indexOf(" :: ")),
-          name: id.slice(id.indexOf(" :: ") + 4),
-          message: "",
-        }));
-      findings.push(
-        ...findingsByFile(
-          missingWalks,
-          "quita",
-          "quita-archivo",
-          "An end-to-end test of main disappears",
-        ),
-      );
-      report.push(`End-to-end tests: ${walksOnMain.ids.size} on main, ${walkIds.size} in the PR`);
+    if (!split.isPart) {
+      // End-to-end tests
+      phase("End-to-end tests (list, without running them)");
+      const mainWalks = await listWalks(treeA, env);
+      const tipWalks = await listWalks(tree, env);
+      if (tipWalks.problem) reds.push(tipWalks.problem);
+      // Main's end-to-end tests that can no longer even be listed with the PR's code are a change of
+      // behaviour of all of them (declared with the folder). The comparison below does not depend on
+      // that: it uses the list from pure main, so declaring the folder does not hide a removed one.
+      if (mainWalks.problem) {
+        findings.push({
+          kind: "cambia-conducta-archivo",
+          key: "apps/web/e2e",
+          file: "apps/web/e2e",
+          message: `Main's end-to-end tests cannot be listed with the PR's code: ${mainWalks.problem.split("\n").slice(0, 2).join(" ")}`,
+        });
+      }
+      if (walksOnMain.problem === null && walksOnMain.ids !== null) {
+        // If the PR no longer has anything to list them with (it removed the configuration and the
+        // tests), it is not that there is nothing to compare: they all disappear.
+        const walkIds = tipWalks.ids ?? new Set();
+        const missingWalks = [...walksOnMain.ids]
+          .filter((id) => {
+            const separatorAt = id.indexOf(" :: ");
+            const file = id.slice(0, separatorAt);
+            return !walkIds.has(`${renameMap.get(file) ?? file} :: ${id.slice(separatorAt + 4)}`);
+          })
+          .map((id) => ({
+            id,
+            file: id.slice(0, id.indexOf(" :: ")),
+            name: id.slice(id.indexOf(" :: ") + 4),
+            message: "",
+          }));
+        findings.push(
+          ...findingsByFile(
+            missingWalks,
+            "quita",
+            "quita-archivo",
+            "An end-to-end test of main disappears",
+          ),
+        );
+        report.push(`End-to-end tests: ${walksOnMain.ids.size} on main, ${walkIds.size} in the PR`);
+      }
     }
 
     // C: the new or changed tests against main's code. From here come the figures "N of M fail with
@@ -960,21 +959,11 @@ async function execute() {
       const nodeToJudge = nodeC.filter((a) => !unjudged.tests.has(a));
       const outputC = join(tmp, "salida-c");
       const jobsC = [...filesC];
-      const runsC = await inParallel(
-        jobsC.map(
-          ([pkg, files]) =>
-            () =>
-              runVitest({
-                tree: treeC,
-                pkg,
-                files,
-                phase: "C",
-                withLocation: true,
-                outputFolder: outputC,
-                env,
-              }),
-        ),
-        PARALLEL,
+      const runsC = await runPackages(
+        "C",
+        jobsC.map(([pkg, files]) => ({ pkg, files })),
+        filesInHead,
+        { tree: treeC, withLocation: true, outputFolder: outputC },
       );
       const flaggedOnes = [];
       const check = ({ file, tests, onMain }) => {
@@ -1035,10 +1024,9 @@ async function execute() {
           problems,
           incomplete,
           files: nodeFilesC,
-        } = await runNode({
+        } = await runNodeFiles("node-C", {
           tree: treeC,
           files: nodeToJudge,
-          env,
           withLines: true,
           outputFolder: join(tmp, "salida-node-c"),
         });
@@ -1112,20 +1100,31 @@ async function execute() {
     // It goes at the end: the load cannot alter the previous steps.
     phase("The new or changed tests with the machine loaded");
     // The last run is the one of the PR's files: whatever is left after it is theirs (K3).
-    const leftovers = await watchLeftovers({
-      tree,
-      env,
-      withDatabase: declaresPg(base, mainFiles),
-      roots: [tree, tmp],
-    });
+    const leftovers = split.isJoin
+      ? { finish: async () => joinLeftovers(split.fromEachPart("leftovers")) }
+      : await watchLeftovers({
+          tree,
+          env,
+          withDatabase: declaresPg(base, mainFiles),
+          roots: [tree, tmp],
+        });
     const underLoad = await runUnderLoad({
       tree,
       env,
+      split,
+      runPackages: (jobs, vitestOptions) =>
+        runPackages("load", jobs, filesInHead, { times: TIMES_UNDER_LOAD, ...vitestOptions }),
+      runNodeFiles: (nodeOptions) =>
+        runNodeFiles("node-load", { times: TIMES_UNDER_LOAD, ...nodeOptions }),
       files: [...fromPr.keys()],
       packages: tipPackages,
       // A package that did not finish in P or could not be run is already red: under load its limit
-      // is not waited for again.
-      alreadyRed: new Set(tipPackages.filter((_, i) => runsP[i].notFinished || runsP[i].problem)),
+      // is not waited for again. A part only knows what it ran itself, and every part has to see the
+      // same units to hand them out the same way, so there it is not looked at: whoever joins is the
+      // one that leaves those packages out.
+      alreadyRed: new Set(
+        split.isPart ? [] : tipPackages.filter((_, i) => runsP[i].notFinished || runsP[i].problem),
+      ),
       earlierTests: [...testsP, ...nodeTestsP],
       outputFolder: join(tmp, "salida-carga"),
       recordNotFinished,
@@ -1144,6 +1143,12 @@ async function execute() {
 
     phase("No leftovers");
     const leftBehind = await leftovers.finish();
+    // A part has already left what it ran; whoever joins the parts judges it.
+    if (split.isPart) {
+      split.leave("leftovers", leftBehind);
+      phase("Part finished: its results are judged when the parts are joined");
+      return 0;
+    }
     reds.push(...leftBehind.reds);
     findings.push(...leftBehind.findings);
     report.push(leftBehind.report);
@@ -1180,6 +1185,9 @@ async function execute() {
 async function runUnderLoad({
   tree,
   env,
+  split,
+  runPackages,
+  runNodeFiles,
   files,
   packages,
   alreadyRed,
@@ -1210,14 +1218,29 @@ async function runUnderLoad({
       report: "Under load: the PR neither adds nor changes test files to run",
     };
   }
-  let load;
-  try {
-    load = await startLoad({ env });
-  } catch (error) {
-    reds.push(`Could not load the machine, so nothing was tested under load: ${error.message}`);
+  // Each machine that runs a share of these files loads itself. Whoever joins the parts loads
+  // nothing: it reads how each one did, and one that could not is as red as if it were this one.
+  let load = null;
+  let machines;
+  if (split.isJoin) {
+    machines = split.fromEachPart("machine");
+  } else {
+    try {
+      load = await startLoad({ env });
+      cleanups.push(load.stopLoad);
+      machines = [{ howMany: load.howMany, error: null }];
+    } catch (error) {
+      machines = [{ howMany: 0, error: error.message }];
+    }
+  }
+  const notLoaded = machines.filter((m) => m.error !== null);
+  if (notLoaded.length > 0) {
+    if (split.isPart) split.leave("machine", machines[0]);
+    for (const reason of new Set(notLoaded.map((m) => m.error))) {
+      reds.push(`Could not load the machine, so nothing was tested under load: ${reason}`);
+    }
     return { reds, findings, report: "Under load: did not run" };
   }
-  cleanups.push(load.stopLoad);
   const couldNot = (reason) => reds.push(`Could not run with the machine loaded: ${reason}`);
   const failing = [];
   const notLoading = [];
@@ -1250,13 +1273,9 @@ async function runUnderLoad({
   };
   try {
     const jobs = [...byPackage];
-    const runs = await inParallel(
-      jobs.map(
-        ([pkg, list]) =>
-          () =>
-            runVitest({ tree, pkg, files: list, phase: "load", outputFolder, env }),
-      ),
-      PARALLEL,
+    const runs = await runPackages(
+      jobs.map(([pkg, list]) => ({ pkg, files: list })),
+      { tree, outputFolder },
     );
     runs.forEach((run, i) => {
       const [pkg, list] = jobs[i];
@@ -1281,10 +1300,9 @@ async function runUnderLoad({
         problems,
         incomplete,
         files: nodeFiles,
-      } = await runNode({
+      } = await runNodeFiles({
         tree,
         files: nodeOnes,
-        env,
         outputFolder: join(outputFolder, "node"),
       });
       recordNodeFailures("load", nodeFiles);
@@ -1295,11 +1313,13 @@ async function runUnderLoad({
       }
     }
     // A load process that died halfway leaves the machine less loaded than stated.
-    if (!load.intact()) {
+    if (load !== null) machines[0].died = !load.intact();
+    if (machines.some((m) => m.died)) {
       reds.push("The load was not kept up to the end: a load process died before");
     }
+    if (split.isPart) split.leave("machine", machines[0]);
   } finally {
-    load.stopLoad();
+    load?.stopLoad();
   }
   findings.push(
     ...findingsByFile(
@@ -1318,7 +1338,7 @@ async function runUnderLoad({
   return {
     reds,
     findings,
-    report: `Under load (${load.howMany} processes): ${ran.files.size} of ${covered.length} files run; ${failing.length} tests fail only like this`,
+    report: `Under load (${[...new Set(machines.map((m) => m.howMany))].join(" or ")} processes): ${ran.files.size} of ${covered.length} files run; ${failing.length} tests fail only like this`,
   };
 }
 

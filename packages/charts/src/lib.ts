@@ -28,7 +28,16 @@ import {
   TooltipComponent,
   VisualMapContinuousComponent,
 } from "echarts/components";
-import { env, format, init, PRIORITY, registerLocale, registerVisual, use } from "echarts/core";
+import {
+  env,
+  format,
+  graphic,
+  init,
+  PRIORITY,
+  registerLocale,
+  registerVisual,
+  use,
+} from "echarts/core";
 import langES from "echarts/i18n/langES-obj.js";
 import { CanvasRenderer } from "echarts/renderers";
 import { type BarShapeModels, roundBarEnds } from "./bar-shape";
@@ -121,4 +130,23 @@ registerVisual(PRIORITY.VISUAL.ARIA + 1, (models: unknown) =>
 /** How wide a text is with that font (`"12px Geist"`), measured as the drawing measures it. */
 const textWidth = (text: string, font: string): number => format.getTextRect(text, font).width;
 
-export { env, init, textWidth, use };
+type Point = InstanceType<typeof graphic.Circle>;
+type Moves = Parameters<Point["animateTo"]>[1];
+
+/** Where the layer draws something of its own over a chart. */
+export interface Drawing {
+  add(point: Point): void;
+  remove(point: Point): void;
+}
+
+/** The drawing of a chart, to put a loose point on it. */
+const drawingOf = (chart: ReturnType<typeof init>): Drawing => chart.getZr() as unknown as Drawing;
+
+/** A curve written as in CSS: the library reads it, although its types only name its own. */
+const cssEasing = (easing: string) => easing as NonNullable<NonNullable<Moves>["easing"]>;
+
+/** A loose point over everything else, that does not answer the pointer. */
+const dot = (radius: number, style: Readonly<Record<string, unknown>>) =>
+  new graphic.Circle({ shape: { cx: 0, cy: 0, r: radius }, style, silent: true, z: 10 });
+
+export { cssEasing, dot, drawingOf, env, init, textWidth, use };

@@ -1,4 +1,5 @@
 import type { WidgetViewProps } from "@mixto/widgets";
+import { countUp } from "@mixto/widgets-kit/entrance";
 import { BASE_MAIN_FIGURE, BaseFigure } from "@mixto/widgets-kit/figure";
 import { firstValue, writers as makeWriters, slotIndex } from "@mixto/widgets-kit/numbers";
 import { type ReactNode, useMemo } from "react";
@@ -18,7 +19,7 @@ export default function HighlightNumber({ data, format, options }: WidgetViewPro
   if (!data) return null;
   const main = data.main;
   const value = firstValue(main, "value");
-  const text = write.value(main.columns[slotIndex(main, "value")], chosen)(value);
+  const writeValue = write.value(main.columns[slotIndex(main, "value")], chosen);
   const centered = chosen.align === "center";
 
   return (
@@ -26,7 +27,11 @@ export default function HighlightNumber({ data, format, options }: WidgetViewPro
       className={`flex min-h-0 min-w-0 flex-1 flex-col ${centered ? "items-center text-center" : ""}`}
     >
       <p className="m-0 min-w-0 max-w-full">
-        <BaseFigure text={text} size={BASE_MAIN_FIGURE} />
+        <BaseFigure
+          text={writeValue(value)}
+          size={BASE_MAIN_FIGURE}
+          count={countUp(value, writeValue)}
+        />
       </p>
       {chosen.text === "" ? null : (
         <p className="m-0 mt-2 min-w-0 max-w-full whitespace-pre-line break-words text-body text-muted-foreground">

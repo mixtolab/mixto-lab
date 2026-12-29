@@ -217,7 +217,12 @@ export function Grid({
       if (!group || !groupView) continue;
       const summary = groupView.subtotals(group);
       body.push(
-        <TableRow key={`g:${group.key}`} aria-rowindex={index} data-group={group.key}>
+        <TableRow
+          key={`g:${group.key}`}
+          aria-rowindex={index}
+          data-group={group.key}
+          data-enter="row"
+        >
           {cols.map((col, c) => (
             <TableCell
               key={col.id}
@@ -243,6 +248,7 @@ export function Grid({
         key={entry}
         aria-rowindex={index}
         data-row={entry}
+        data-enter="row"
         {...(selection ? { selected: chosen } : {})}
       >
         {cols.map((col, c) => (

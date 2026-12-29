@@ -18,10 +18,12 @@ import type {
   WidgetViewProps,
 } from "@mixto/widgets";
 import { ChartSurfaceProvider } from "@mixto/widgets-kit/chart-tokens";
+import { EntranceStage, useEntranceMemory } from "@mixto/widgets-kit/entrance-stage";
 import { useLocale, useTranslations } from "next-intl";
 import {
   type ComponentType,
   type ReactNode,
+  type RefObject,
   Suspense,
   useEffect,
   useId,
@@ -168,7 +170,7 @@ export function WidgetCell(props: WidgetCellProps) {
         </h2>
       )}
       <ChartSurfaceProvider surface={frame.surface}>
-        <WidgetBody {...props} near={near} />
+        <WidgetBody {...props} near={near} cell={ref} />
       </ChartSurfaceProvider>
     </section>
   );
@@ -187,10 +189,12 @@ function WidgetBody({
   imageSource,
   period,
   near,
-}: WidgetCellProps & { near: boolean }) {
+  cell,
+}: WidgetCellProps & { near: boolean; cell: RefObject<HTMLElement | null> }) {
   const t = useTranslations("viewer");
   const states = useTranslations("dataStates");
   const locale = useLocale();
+  const memory = useEntranceMemory();
   const available = widget.status === "ready";
   const view = widget.hasData ? dataView(data) : null;
   const drawable = available && (view === null || view.instead === null);
@@ -344,6 +348,20 @@ function WidgetBody({
     return loading;
   }
   const Drawn = loaded.component;
+  const drawn = (
+    <Drawn
+      id={widget.id}
+      type={widget.type}
+      options={widget.options}
+      data={view?.data ?? null}
+      locale={locale}
+      format={format}
+      areas={areas}
+      interactions={interactions}
+      images={images}
+      period={period}
+    />
+  );
   return (
     <>
       {beside}
@@ -355,18 +373,13 @@ function WidgetBody({
             in its cell: without this boundary, React looks for that of the route and the whole page
             goes back to loading. */}
         <Suspense fallback={loading}>
-          <Drawn
-            id={widget.id}
-            type={widget.type}
-            options={widget.options}
-            data={view?.data ?? null}
-            locale={locale}
-            format={format}
-            areas={areas}
-            interactions={interactions}
-            images={images}
-            period={period}
-          />
+          {widget.hasData && !bare ? (
+            <EntranceStage cell={cell} memory={memory}>
+              {drawn}
+            </EntranceStage>
+          ) : (
+            drawn
+          )}
         </Suspense>
       </WidgetBoundary>
       {view?.formulas?.length ? <WidgetFormulas formulas={view.formulas} /> : null}

@@ -3,6 +3,7 @@ import { ACCENT_STROKE } from "@mixto/widgets-kit/choices";
 import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
 import { PICK_TARGET, pointSelection } from "@mixto/widgets-kit/control";
 import { Delta } from "@mixto/widgets-kit/delta";
+import { countUp } from "@mixto/widgets-kit/entrance";
 import { Figure } from "@mixto/widgets-kit/figure";
 import {
   comparedValue,
@@ -48,6 +49,7 @@ export default function KpiCard({
 
   const value = firstValue(main, "value");
   const current = toNumber(value);
+  const writeValue = write.value(columnOf("value"), chosen);
 
   // Without another measure set, against the previous period if the shape was compared.
   const previous =
@@ -90,11 +92,11 @@ export default function KpiCard({
             onClick={() => selection.pick(0, field)}
             className={PICK_TARGET}
           >
-            <Figure text={write.value(columnOf("value"), chosen)(value)} />
+            <Figure text={writeValue(value)} count={countUp(value, writeValue)} />
             <span className="sr-only"> {t("pick", { name: field })}</span>
           </button>
         ) : (
-          <Figure text={write.value(columnOf("value"), chosen)(value)} />
+          <Figure text={writeValue(value)} count={countUp(value, writeValue)} />
         )}
       </p>
       {againstColumn ? (

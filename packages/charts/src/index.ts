@@ -9,6 +9,7 @@ export {
   ChartOptionError,
   type ChartSeriesType,
   checkChartOption,
+  type DrawMotion,
   type MarkValueIs,
 } from "./option";
 export type { ChartPick } from "./pick";
