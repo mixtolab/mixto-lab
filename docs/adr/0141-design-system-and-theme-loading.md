@@ -5,157 +5,157 @@ Date: 2026-11-25. Status: accepted, reviewed (boundary F2-1). F2 task 24. It tou
 
 ## What was decided
 
-1. **Three levels, and only one is saved.** The primitives (raw colors, sizes and weights) and the scales and
-   component measures live in the code (`packages/core/src/theme-scales.ts`). The saved theme has only the
-   semantic things a workspace can change: light and dark colors (with the chart palettes, the axes, the grid,
-   the notice and the shadow), base radius, spacing unit, density and typefaces. That way a new component token
-   does not force a new version of the document.
-2. **Theme version 2: only differences.** Everything is optional. `resolveTheme` combines it with the factory
-   one. The colors of axes, grid and notice, and the typefaces of titles and charts, follow another token while
-   the theme does not change them. A new workspace is seeded without differences.
-3. **Conversion 1 to 2.** Version 1 saved the whole theme. The conversion removes what is equal to the **fixed
-   snapshot** of the factory theme of version 1 (`defaultThemeTokensV1`) and leaves the rest as a difference.
-   Against the snapshot and not against the current factory one: a published conversion has to always give the
-   same. A v1 theme looks the same as before. What is assumed: that a value equal to the factory one of then
-   was not a choice; if it was, that color comes to follow the factory one and would look different only when
-   the factory one changes. Nothing saved is lost: the row is not rewritten on reading it. A token version 2
-   does not admit is dropped and warned about (see "Changes from the review").
-4. **A token that is extra or wrong is left out, only it.** The schema stays strict (the documents rule does not
-   admit objects that discard keys, and saving something like that is rejected). On **showing**,
-   `readStoredTheme` keeps what it understands and warns in the log about what it does not. What is read that
-   way is not saved over. A document of a newer version, without a version or that is not an object is not
-   guessed: the factory one is seen.
-5. **Compilation cached by version.** `themeCss` builds the `--mx-*` variables. The row is read on each request,
-   and compiling is saved in a process cache whose key is the SHA-256 digest of what is saved: the version of a
-   theme is its content. The `theme` table has no version column, and `updated_at` does not change with a direct
-   write. Cap: 100 versions; on going over it, the one that has gone longest without being asked for leaves and
-   is compiled again. The warning of a theme that is not read whole comes out once per compiled version, not on
-   each request.
-6. **Loading.** The block still comes out as a `<style>` with a nonce inside the first response (ADR 0008 and
-   0058). Each set of colors also holds for `[data-mx-scope="light|dark"]`, which the catalog uses to show both
-   modes at once.
-7. **Tailwind without scales of its own.** `globals.css` erases those of color, text, weight, radius, shadow,
-   curve and breakpoint, and declares those of the theme by their role (`text-body`, `font-strong`,
-   `rounded-theme`, `h-control`, `layer-popover`). All spacing (`p-4`) is a multiple of the theme's unit. What
-   Tailwind generates without going through the theme (`z-10`, `rounded-full`, `duration-200`, or a value in
-   brackets of text, radius, shadow, weight, duration, curve or layer) is rejected by a test that reads the
-   code. Widths and layout columns in brackets (`grid-cols-[auto_1fr]`) are still allowed. Breakpoints cannot be
-   variables: they are in the scale and repeated in `globals.css`, and a test compares them.
-8. **Density and row height.** Density belongs to the theme and chooses the component measures. The results
-   table draws only the visible rows and needs the height as a number: it receives it from the server by
-   context, together with the theme.
-9. **Catalog** at `/w/[slug]/settings/appearance/catalog`, with the `appearance.edit` permission. It is built
-   from the same lists as the sheet. Its test takes what must appear from the theme schema and from what
-   `theme-scales.ts` exports, not from the lists the catalog walks.
-10. **Reduced motion:** with `prefers-reduced-motion: reduce` all durations are worth zero.
+1. **Three levels, and only one is saved.** The primitives (raw colors, sizes and weights) and the
+   scales and component measures live in the code (`packages/core/src/theme-scales.ts`). The saved theme
+   has only the semantic things a workspace can change: light and dark colors (with the chart palettes,
+   axes, grid, tooltip and shadow), base radius, spacing unit, density and typefaces. So a new component
+   token needs no new document version.
+2. **Theme version 2: only differences.** Everything is optional. `resolveTheme` combines it with the
+   factory one. Axis, grid and tooltip colors, and title and chart typefaces, follow another token
+   unless the theme changes them. A new workspace is seeded with no differences.
+3. **Conversion 1 to 2.** Version 1 saved the whole theme. The conversion removes what equals the
+   **fixed snapshot** of version 1's factory theme (`defaultThemeTokensV1`), keeping the rest as
+   differences. Against the snapshot, not the current factory theme: a published conversion must always
+   give the same result. A v1 theme looks as before. Assumed: a value equal to the then-factory one was
+   not a choice; if it was, that color now follows the factory one and would differ only when the
+   factory changes. Nothing saved is lost: the row is not rewritten on read. A token version 2 rejects
+   is dropped with a warning (see "Changes from the review").
+4. **An extra or invalid token is dropped, only that one.** The schema stays strict (the documents rule
+   disallows objects that drop keys, and saving such a thing is rejected). On **display**,
+   `readStoredTheme` keeps what it understands and logs what it does not. What is read this way is not
+   saved back. A document of a newer version, without a version or not an object is not guessed: the
+   factory theme is shown.
+5. **Compilation cached by version.** `themeCss` builds the `--mx-*` variables. The row is read per
+   request, and compilations are cached in-process, keyed by the SHA-256 of what is saved: a theme's
+   version is its content. The `theme` table has no version column, and `updated_at` does not change on
+   direct writes. Cap: 100 versions; beyond it, the least recently requested is evicted and recompiled
+   later. The warning for a partially readable theme is logged once per compiled version, not per
+   request.
+6. **Loading.** The block is still a `<style>` with a nonce in the first response (ADR 0008 and 0058).
+   Each color set also applies to `[data-mx-scope="light|dark"]`, used by the catalog to show both modes
+   at once.
+7. **Tailwind without scales of its own.** `globals.css` clears the color, text, weight, radius, shadow,
+   easing and breakpoint scales, and declares the theme's by role (`text-body`, `font-strong`,
+   `rounded-theme`, `h-control`, `layer-popover`). All spacing (`p-4`) is a multiple of the theme's
+   unit. What Tailwind generates bypassing the theme (`z-10`, `rounded-full`, `duration-200`, or
+   bracketed values for text, radius, shadow, weight, duration, easing or layer) is rejected by a test
+   reading the code. Bracketed widths and layout columns (`grid-cols-[auto_1fr]`) are still allowed.
+   Breakpoints cannot be variables: they are in the scale and repeated in `globals.css`, and a test
+   compares them.
+8. **Density and row height.** Density belongs to the theme and picks component measures. The results
+   table renders only visible rows and needs a numeric height: the server provides it via context, with
+   the theme.
+9. **Catalog** at `/w/[slug]/settings/appearance/catalog`, with the `appearance.edit` permission. Built
+   from the same lists as the stylesheet. Its test derives what must appear from the theme schema and
+   `theme-scales.ts`'s exports, not from the lists the catalog iterates.
+10. **Reduced motion:** with `prefers-reduced-motion: reduce` all durations are zero.
 
 ## The factory theme is a proposal
 
-The assignment asked to start from the brand and the approved mockup. There is no approved mockup in the repo
-(`docs/brand/` has the logos, and the internal log says the visual level is not approved). On 25-Nov-2026 the
-orchestrator said to go on this way, while asking the team:
+The assignment asked to start from the brand and the approved mockup. The repo has no approved mockup
+(`docs/brand/` has logos, and the internal log says the visual level is not approved). On 25-Nov-2026
+the orchestrator said to proceed this way while asking the team:
 
-- the app's colors are kept (`primary` `#2563eb` and `#3b82f6`, ADR 0050), with the system typeface and radius
-  8; nothing of indigo or new typefaces;
-- **all new tokens are a proposal, until the team approves the design:** the sequential and the diverging
-  palette (derived from today's blue, red and grays), the chart colors, the shadow, the scales and the
-  component and density measures.
+- app colors are kept (`primary` `#2563eb` and `#3b82f6`, ADR 0050), with the system typeface and radius
+  8; no indigo or new typefaces;
+- **all new tokens are proposals until the team approves the design:** sequential and diverging palettes
+  (derived from today's blue, red and grays), chart colors, shadow, scales, component and density
+  measures.
 
-If the team brings a mockup, values change: those of the factory theme, the scales and, if a typeface is
-needed, its file. Saved themes follow the new values in what they did not override. The snapshot of version 1
-is not touched. If the mockup asks for a token that is not in the schema (the customer's brand, for example),
-that is a version 3 with its conversion.
+If the team brings a mockup, values change: factory theme, scales and, if a typeface is needed, its
+file. Saved themes follow new values for what they did not override. The version 1 snapshot stays. If
+the mockup needs a token absent from the schema (the customer's brand, say), that is version 3 with its
+conversion.
 
 ## What is assumed, and what happens if it fails
 
-- That nobody depends on a theme seeded before saving the colors of back then. ADR 0050: there are no
-  installations outside tests. If there were one with the factory theme from before 0050, it keeps those colors
-  as differences (the `v2-default.json` example shows it). Nothing is lost.
-- That two different contents do not give the same SHA-256. If it happened, a workspace would see the colors of
-  another; no data is lost.
-- That the browser uses 16 px per `rem` in the results table: if the person enlarges the text, the row height
+- That nobody depends on a theme seeded earlier keeping the colors of that time. ADR 0050: there are no
+  installations outside tests. One with the pre-0050 factory theme keeps those colors as differences
+  (shown by `v2-default.json`). Nothing is lost.
+- That different contents never share a SHA-256. If they did, a workspace would see another's colors; no
+  data lost.
+- That the browser uses 16 px per `rem` in the results table: if the user enlarges text, row height
   stays in pixels, as before this task.
 
 ## For the tasks that follow
 
-- **Task 2 (chart layer):** `chartTheme(tokens, modo)` delivers palettes, axes, grid, notice and typeface
-  already resolved. A theme admits `oklch()`, and ECharts needs hexadecimal (ADR 0137).
-- **Task 25 (components):** the measures and colors of a new component go in `theme-scales.ts` and in
-  `globals.css`. No component uses `p-card` and `h-tab` yet.
-- **Task 19:** the second factory theme and palette validation (contrast and color blindness). This task does
-  not check that the series of a palette can be told apart.
-- **F3 (editor):** save only differences; reject a theme that does not pass the schema or the contrast, with
-  the token and the reason; the brand (name, logo, icon) asks for a new version. Density per person, if it is
-  done, comes in through an attribute like that of the mode.
-- The contrast test measures the factory theme. A saved theme with little contrast today can only be written in
-  the database; F3's validation stops it.
+- **Task 2 (chart layer):** `chartTheme(tokens, modo)` delivers palettes, axes, grid, tooltip and
+  typeface resolved. A theme allows `oklch()`, and ECharts needs hexadecimal (ADR 0137).
+- **Task 25 (components):** a new component's measures and colors go in `theme-scales.ts` and
+  `globals.css`. No component uses `p-card` or `h-tab` yet.
+- **Task 19:** the second factory theme and palette validation (contrast and color blindness). This task
+  does not check series distinguishability.
+- **F3 (editor):** save only differences; reject a theme failing the schema or contrast, naming token
+  and reason; the brand (name, logo, icon) needs a new version. Per-user density, if done, comes via an
+  attribute like the mode's.
+- The contrast test measures the factory theme. Today a low-contrast theme can only be written directly
+  in the database; F3's validation stops it.
 
 ## Changes from the review
 
 Reviewed by Fable 5.2, high effort, on 25-Nov-2026.
 
-- **Typefaces are read as a list of families, not by counting quotes.** The sheet let a typeface through if it
-  had an even number of each kind of quote. With those of one kind inside those of the other (`fontMono` equal
-  to `"'"'`, which the schema admitted) an open string was left that swallowed the rest of the sheet: in the
-  browser, the page came out without a background and without any color. Now a typeface holds only if it is a
-  comma-separated list of families, each one whole between quotes of a single kind or written as loose words;
-  the rest is replaced by the factory one, as before. Inside the quotes the quote of the other kind is not
-  admitted: a name like `"Letra d'Or"` falls to the factory one.
+- **Typefaces are parsed as a family list, not by counting quotes.** The stylesheet accepted a typeface
+  with an even count of each quote type. With one type nested in the other (`fontMono` = `"'"'`, which
+  the schema allowed), an open string swallowed the rest of the sheet: in the browser the page rendered
+  without background or any color. Now a typeface is valid only as a comma-separated list of families,
+  each wholly quoted with one quote type or written as bare words; otherwise the factory one replaces
+  it, as before. The other quote type is not allowed inside quotes: a name like `"Letra d'Or"` falls
+  back to factory.
 
-Second round, before version 2 enters main and stays fixed. The schema of version 2 and its frozen copy changed
-(`packages/core/schemas/theme.v2.json`, which was not in main yet); version 1 and its copy did not change.
+Second round, before version 2 reaches main and freezes. Version 2's schema and frozen copy changed
+(`packages/core/schemas/theme.v2.json`, not yet in main); version 1 and its copy did not.
 
-- **A single rule for typefaces, in the schema.** Version 2 admitted any text of 1 to 200 characters: a
-  typeface the sheet discarded (`Source Sans 3, sans-serif`, with a loose word that starts with a number) was
-  saved, the factory one was seen and the catalog showed the saved one. Now the rule is `fontSchema` of
-  `packages/core/src/theme.ts`, the sheet writes a typeface only if it passes that schema, and
-  `isFontFamilyList` was deleted. `theme-css.test.ts` ties them: for each typeface of the list, "the current
-  version admits it" is equal to "the sheet writes it". The expression carries no flags (the frozen copy does
-  not save them), so it cannot say "letter" with `\p{L}`: it says ASCII letters and numbers plus any character
-  that is not ASCII. Known limit: a non-ASCII sign that is not a letter passes the rule although the browser may
-  not take it as a name. Another typeface is seen and nothing is lost.
-- **A CSS keyword is not a typeface** (the team, 25-Nov-2026). An unquoted family that is, whole, `inherit`,
-  `initial`, `unset`, `revert`, `revert-layer` or `default` is not admitted, alone or as an element of the
-  list, without telling upper from lower case: the sheet would write it and the browser does not take it as a
-  family. Between quotes it does hold (`"inherit"` is a name), and also as part of a name of several words
-  (`Default Sans`) or of another word (`inherited`). Conversion 1 to 2 drops it and names it in the warning,
-  like the rest. What is assumed: that the browser applies a family of several unquoted words even if one is a
-  keyword (`Default Sans`). It was not checked in a browser; if it fails, another typeface is seen, without a
-  warning, and nothing is lost.
-- **Version 2's own color.** `oklch()` asks for well-formed numbers (`62`, `0.19`, `.5`) and between them only
-  what CSS takes as a space. The version 1 expression admitted `oklch(. . .)`, `oklch(1..2 0 0)` and the
-  no-break space; it stays the same, with another name (`colorV1Schema`), because it is already in main.
-  `colorSchema` is that of 2 and is the one the sheet uses. Every color 2 admits, 1 admitted.
-- **Conversion 1 to 2 drops what 2 does not admit.** Without this, a version 1 theme with a typeface or a color
-  like that gave `upgrade_failed` and the whole factory one was seen. The conversion filters its differences
-  against the shape of version 2, token by token, so that it cannot give a document 2 rejects.
-  `readStoredTheme` names what was dropped in `ignored` (`fontSans`, `light.ring`) even if the document was
-  valid in its version, and the `theme.unreadable` warning comes out with those names, once per compiled
-  version. The row is not touched. What is assumed: that that token was no longer seen. It holds for a
-  badly formed `oklch()` and for a loose word that starts with a number (the browser discarded them). It does
-  not hold for a typeface the sheet of main wrote and the browser applied, like `"Letra d'Or"`: that one comes
-  to be seen with the factory one (it already happened since the first fix of this review), stays saved and
-  comes out in the warning.
-- **One tolerant reader per version.** `readStoredTheme` read with the shape of version 1 everything that was
-  not the current version: with a version 3, a theme of 2 would have lost on screen the tokens 1 did not have.
-  Now there is a table with one reader per version, and its type demands one for each version of the document
-  (adding a version without a reader does not compile). A version without a reader is not read with the shape
-  of another: it gives an error of its own, with code `internal` and the version in the message, and the
-  factory one is seen.
+- **One typeface rule, in the schema.** Version 2 accepted any 1 to 200 characters: a typeface the
+  stylesheet discarded (`Source Sans 3, sans-serif`, with a bare word starting with a digit) was saved,
+  the factory one shown and the catalog showed the saved one. Now the rule is `fontSchema` in
+  `packages/core/src/theme.ts`, the stylesheet writes a typeface only if it passes, and
+  `isFontFamilyList` was deleted. `theme-css.test.ts` ties them: for each listed typeface, "the current
+  version accepts it" equals "the sheet writes it". The expression has no flags (the frozen copy does
+  not store them), so it cannot say "letter" with `\p{L}`: it allows ASCII letters and digits plus any
+  non-ASCII character. Known limit: a non-letter non-ASCII symbol passes although the browser may reject
+  it as a name. Another typeface is shown and nothing is lost.
+- **A CSS keyword is not a typeface** (the team, 25-Nov-2026). An unquoted family exactly equal
+  (case-insensitively) to `inherit`, `initial`, `unset`, `revert`, `revert-layer` or `default` is
+  rejected, alone or in a list: the sheet would write it and the browser would not treat it as a family.
+  Quoted it is valid (`"inherit"` is a name), as part of a multi-word name (`Default Sans`) or of
+  another word (`inherited`). Conversion 1 to 2 drops it and names it in the warning, like the rest.
+  Assumed: browsers apply a multi-word unquoted family even if one word is a keyword (`Default Sans`).
+  Not checked in a browser; if it fails, another typeface is shown, without warning, and nothing is
+  lost.
+- **Version 2's own color.** `oklch()` requires well-formed numbers (`62`, `0.19`, `.5`) separated only
+  by what CSS treats as whitespace. Version 1's expression accepted `oklch(. . .)`, `oklch(1..2 0 0)`
+  and no-break spaces; it is unchanged under another name (`colorV1Schema`), being already in main.
+  `colorSchema` is version 2's, used by the sheet. Every color 2 accepts, 1 accepted.
+- **Conversion 1 to 2 drops what 2 rejects.** Otherwise a version 1 theme with such a typeface or color
+  gave `upgrade_failed` and the whole factory theme showed. The conversion filters its differences
+  against version 2's shape, token by token, so it cannot produce a document 2 rejects.
+  `readStoredTheme` names dropped tokens in `ignored` (`fontSans`, `light.ring`) even if the document
+  was valid in its version, and `theme.unreadable` lists them, once per compiled version. The row is
+  untouched. Assumed: that token was no longer displayed. True for a malformed `oklch()` and a bare word
+  starting with a digit (the browser discarded them). Not true for a typeface main's sheet wrote and the
+  browser applied, like `"Letra d'Or"`: it now shows as factory (already the case since this review's
+  first fix), stays saved and appears in the warning.
+- **One tolerant reader per version.** `readStoredTheme` read everything not current with version 1's
+  shape: with a version 3, a version 2 theme would have lost on screen the tokens version 1 lacked. Now
+  there is a table with one reader per version, and its type requires one per document version (adding a
+  version without a reader does not compile). A version without a reader is not read with another's
+  shape: it gives its own error, code `internal` with the version in the message, and the factory theme
+  shows.
 
 ## Changes
 
-- 2026-11-25: the factory typeface is Outfit, by the team's decision, and stops being the system one that "The
-  factory theme is a proposal" says. The code one does not change. With this, "A v1 theme looks the same as
-  before" (point 3) no longer holds for the typeface: the one equal to that of the version 1 snapshot is seen
-  with Outfit. The conversion does not change. See ADR 0144.
+- 2026-11-25: by the team's decision the factory typeface is Outfit, no longer the system one "The
+  factory theme is a proposal" states. The code typeface is unchanged. So "A v1 theme looks the same as
+  before" (point 3) no longer holds for the typeface: one equal to the version 1 snapshot's shows as
+  Outfit. The conversion is unchanged. See ADR 0144.
 
 ## Note of 25-Nov-2026
 
-The factory theme is no longer that of "The factory theme is a proposal": it is Tinta. A chart's grid now
-follows `muted`, not `border`. The "a v1 theme looks the same as before" holds for what the theme changed; what
-is equal to the version 1 snapshot is seen like today's factory one. See
-[ADR 0149](0149-tinta-factory-theme.md).
+The factory theme is no longer the one in "The factory theme is a proposal": it is Tinta. A chart's grid
+now follows `muted`, not `border`. "A v1 theme looks the same as before" holds for what the theme
+changed; what equals the version 1 snapshot shows as today's factory theme. See [ADR
+0149](0149-tinta-factory-theme.md).
 
 ## Note of 26-Nov-2026
 
@@ -172,6 +172,6 @@ them as `--container-cell-*` and a test compares them. See
 
 ## Note of 28-Dec-2026
 
-A theme with changes no longer takes in the rest the values of today's factory theme: it saves which one it was
-made over and stays on that one until somebody accepts the new one. The document is version 5. See
-[ADR 0276](0276-a-saved-theme-remembers-its-factory-theme.md).
+A theme with changes no longer takes today's factory values for the rest: it records which factory theme
+it was built on and stays on it until someone accepts the new one. The document is version 5. See [ADR
+0276](0276-a-saved-theme-remembers-its-factory-theme.md).
