@@ -41,8 +41,10 @@ Option 4.
   `--shard`. Each part leaves its results in a file per unit.
 - `gate` joins them, runs what is left (the new tests against the code of main, and under load) and
   judges with the same code as before. It does not run again what the parts ran.
-- `Pruebas` is still the required check. It is green only if every job above is; one that was
-  skipped or cancelled makes it red.
+- `Flujos`, the walks in the browser, runs in three jobs with the `--shard` of Playwright. Each walk
+  starts with an empty installation, so none depends on another.
+- `Pruebas` and `Flujos` are still the required checks. Each is green only if every one of its jobs
+  is; one that was skipped or cancelled makes it red.
 - On a developer's machine nothing changes: without `--parte` or `--juntar` the gate runs whole.
 
 **It fails closed.** Each result carries the two revisions it was made with. If one is missing or
@@ -56,7 +58,9 @@ gate still comes from main, in the parts too.
 
 - The wait is that of the longest job and not the sum. The gate in main has to know how to split
   before it can: the pull request that brings this change still runs it whole.
-- A pull request uses about 17 jobs, and the account runs 20 at a time: with three open at once,
+- Measured on the first pull request that used the parts (41): 20 minutes from start to end, before
+  the walks were split and the parts evened out.
+- A pull request uses up to 18 jobs, and the account runs 20 at a time: with three open at once,
   some wait.
 - The seconds of each package in `reparto.mjs` only balance the parts. If they grow old, one part
   takes longer; nothing is left out.

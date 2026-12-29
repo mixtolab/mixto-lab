@@ -3120,7 +3120,7 @@ describe("the gate in parts judges the same as the whole one (ADR 0301)", () => 
       r.output.split("\n").filter((l) => /^ {2}\S.*: \d+ s$/.test(l)),
     );
     assert.ok(
-      units.some((l) => /packages\/one 2\/3: /.test(l)),
+      units.some((l) => /packages\/one 2\/\d+: /.test(l)),
       "no slice was run",
     );
     const names = units.map((l) => l.replace(/: \d+ s$/, ""));

@@ -49,7 +49,7 @@ describe("how the work is handed out", () => {
     }
     assert.deepEqual(ran.sort(), units.map((u) => u.key).sort());
     const joined = createSplit({ juntar: target }, REVISIONS);
-    assert.equal(joined.slices, 3);
+    assert.equal(joined.slices, 6);
     const read = await joined.run("P", withRuns(ran), { maximum: 1, empty });
     assert.deepEqual(
       read.map((r) => r.from),

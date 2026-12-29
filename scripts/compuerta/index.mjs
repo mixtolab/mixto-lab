@@ -80,6 +80,7 @@ import {
   joinSlices,
   weightOfList,
   weightOfPackage,
+  weightOfScript,
 } from "./reparto.mjs";
 import { watchLeftovers } from "./residuos.mjs";
 import { checkServices, LIST_VARIABLE } from "./servicios.mjs";
@@ -396,7 +397,7 @@ async function execute() {
         phaseName,
         files.map((file) => ({
           key: file,
-          weight: 1 + statSync(join(where, file)).size / 1500,
+          weight: weightOfScript(file, statSync(join(where, file)).size),
           start: () => runNode({ tree: where, files: [file], env, outputFolder }),
         })),
         {

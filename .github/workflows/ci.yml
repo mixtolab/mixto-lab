@@ -530,12 +530,17 @@ jobs:
         if: steps.decide.outputs.run == 'yes'
         run: node --test deploy/server/image-connectors.test.mjs
 
-  flows:
-    name: Flujos
+  # The walks, on three machines (ADR 0301). They can be split because each one starts with an empty
+  # installation. `Flujos`, at the end, is the check that main requires.
+  flows-part:
+    name: "Flujos: parte ${{ matrix.part }}"
     runs-on: ubuntu-latest
-    # On 4 cores, the walks alone take about 13 minutes; installing, building and pulling the
-    # browser image come on top, and with the private repo there are 2 cores (ADR 0260).
     timeout-minutes: 45
+    strategy:
+      # A failure in one does not hide what the others have to say.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     services:
       postgres:
         image: postgres:16
@@ -604,13 +609,28 @@ jobs:
       - name: Start the test browser
         run: node scripts/e2e-browser.mjs
       - name: End-to-end walks
-        run: pnpm --filter @mixto/web test:e2e
+        run: pnpm --filter @mixto/web test:e2e --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - name: Keep the report if something fails
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: flows-report
+          name: flows-report-${{ matrix.part }}
           path: |
             apps/web/playwright-report
             apps/web/test-results
           retention-days: 7
+
+  flows:
+    name: Flujos
+    needs: flows-part
+    # Always: a job that is skipped counts as passed for the rule that protects main.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part has to be green
+        env:
+          FLOWS: ${{ needs.flows-part.result }}
+        run: |
+          echo "flows: $FLOWS"
+          [ "$FLOWS" = "success" ]

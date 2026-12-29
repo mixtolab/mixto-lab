@@ -17,23 +17,31 @@ import { basename, join, resolve } from "node:path";
 import { inParallel, setting } from "./ejecutar.mjs";
 
 /**
- * Seconds that a package takes where the number of files says little, measured in CI on 2026-12-29.
+ * Seconds that a package or a script test takes where its size says little, measured in CI on 2026-12-29.
  * They only balance the parts: an old number makes one part longer, it never leaves anything out.
  */
 const SECONDS = {
   "apps/web": 650,
-  "packages/connector-mysql": 155,
+  "packages/connector-mysql": 95,
   "packages/connector-sqlserver": 70,
   "packages/query": 70,
   "packages/source-kit": 60,
   "packages/connector-plantilla": 45,
   "packages/connector-postgres": 36,
   "packages/connector-online-spreadsheet": 36,
+  "scripts/compuerta.test.mjs": 250,
 };
-/** From this many test files on, a package is cut into slices, one per part. */
+/** From this many test files on, a package is cut into slices. */
 export const FILES_TO_SLICE = Number(setting("COMPUERTA_ARCHIVOS_POR_TRAMO", "100"));
 
 export const weightOfPackage = (pkg, files) => SECONDS[pkg] ?? 4 + files * 0.7;
+/**
+ * How many slices for each part. vitest cuts by number of files, so one slice can take four times as
+ * long as another: with two per part, the heavy ones are spread out.
+ */
+const SLICES_PER_PART = 2;
+
+export const weightOfScript = (file, bytes) => SECONDS[file] ?? 1 + bytes / 2500;
 export const weightOfList = (files) => 3 + files * 0.35;
 
 /** Hands out the units: the heaviest first, each to the part with the least work so far. */
@@ -106,7 +114,7 @@ export function createSplit(options, { main, tip }) {
     };
     return {
       isPart: false,
-      slices: total,
+      slices: total * SLICES_PER_PART,
       run: async (phase, units) => units.map(({ key }) => read(phase, key)),
     };
   }
@@ -139,7 +147,7 @@ export function createSplit(options, { main, tip }) {
   };
   return {
     isPart: true,
-    slices: total,
+    slices: total * SLICES_PER_PART,
     run: async (phase, units, { maximum, empty }) => {
       const owners = assign(units, loads);
       const mine = units.map((_, i) => owners[i] === part - 1);
