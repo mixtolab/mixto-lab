@@ -1,6 +1,6 @@
 /**
- * Las fechas de una fórmula: texto `AAAA-MM-DD`, sin hora ni zona. Un instante o una hora de reloj
- * se pasa antes a su día, con la zona de la configuración. Desde ahí todo es aritmética de días.
+ * The dates of a formula: text `AAAA-MM-DD`, without time or zone. An instant or a clock time is
+ * turned into its day first, with the configured zone. From there on it is all day arithmetic.
  */
 import { AppError, isAppError } from "../errors";
 import type { ZoneClock } from "../zone-clock";
@@ -32,7 +32,9 @@ const daysInMonth = (year: number, month: number): number =>
 
 const pad = (value: number, length: number) => String(value).padStart(length, "0");
 
-/** La fecha, o `null` si no existe (30 de febrero) o cae fuera de los años 0001 a 9999. */
+/**
+ * The date, or `null` if it does not exist (30 February) or falls outside the years 0001 to 9999.
+ */
 export function dateOf(year: number, month: number, day: number): string | null {
   if (![year, month, day].every(Number.isInteger)) return null;
   if (year < 1 || year > 9999 || month < 1 || month > 12) return null;
@@ -40,11 +42,11 @@ export function dateOf(year: number, month: number, day: number): string | null 
   return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`;
 }
 
-/** Días desde el 1970-01-01. */
+/** Days since 1970-01-01. */
 export function dayNumberOf(date: string): number {
   const { year, month, day } = partsOf(date);
   const utc = new Date(0);
-  // `Date.UTC` leería un año menor a 100 como del siglo veinte.
+  // `Date.UTC` would read a year under 100 as one of the twentieth century.
   utc.setUTCFullYear(year, month - 1, day);
   return Math.round(utc.getTime() / DAY_MS);
 }
@@ -59,9 +61,9 @@ function dateOfNumber(days: number): string | null {
 export const FORMULA_PERIODS = ["day", "week", "month", "quarter", "year"] as const;
 export type FormulaPeriod = (typeof FORMULA_PERIODS)[number];
 
-/** Cuántos días van desde el primero de la semana: 0 a 6. `firstDay`: 1 lunes … 7 domingo. */
+/** How many days since the first of the week: 0 to 6. `firstDay`: 1 Monday … 7 Sunday. */
 export function daysIntoWeek(date: string, firstDay: number): number {
-  // El 1970-01-01 fue jueves (4).
+  // 1970-01-01 was a Thursday (4).
   return (((dayNumberOf(date) + 4 - firstDay) % 7) + 7) % 7;
 }
 
@@ -83,7 +85,7 @@ export function periodStart(date: string, period: FormulaPeriod, firstDay: numbe
 
 const MONTHS: Readonly<Partial<Record<FormulaPeriod, number>>> = { month: 1, quarter: 3, year: 12 };
 
-/** Suma períodos. Un 31 de enero más un mes es el último día de febrero. */
+/** Adds periods. A 31 January plus one month is the last day of February. */
 export function addPeriods(date: string, count: number, period: FormulaPeriod): string | null {
   const months = MONTHS[period];
   if (months === undefined) {
@@ -97,8 +99,8 @@ export function addPeriods(date: string, count: number, period: FormulaPeriod): 
 }
 
 /**
- * Cuántos comienzos de período hay entre las dos fechas: del 31 de enero al 1 de febrero hay un
- * mes. Negativo si la segunda va antes.
+ * How many period starts there are between the two dates: from 31 January to 1 February there is
+ * one month. Negative if the second comes before.
  */
 export function periodsBetween(
   from: string,
@@ -120,8 +122,9 @@ export function periodsBetween(
 }
 
 /**
- * El día y la hora de un `datetime`: con `Z` es un instante y se lee en la zona; sin ella, no. `null`
- * si en esa zona cae fuera de los años 0001 a 9999: `9999-12-31T23:59:59Z` suele ser "sin término".
+ * The day and time of a `datetime`: with `Z` it is an instant and is read in the zone; without it,
+ * not. `null` if in that zone it falls outside the years 0001 to 9999: `9999-12-31T23:59:59Z` is
+ * usually "no end".
  */
 export function clockReading(
   value: string,

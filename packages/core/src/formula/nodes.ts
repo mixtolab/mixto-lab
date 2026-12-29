@@ -1,26 +1,27 @@
 /**
- * La estructura de una fórmula (ADR 0228): lo que se guarda. El texto que escribe una persona se
- * lee a esta estructura y se vuelve a armar desde ella; nunca se guarda ni se ejecuta.
+ * The structure of a formula (ADR 0228): what is stored. The text a person writes is read into this
+ * structure and rebuilt from it; it is never stored or run.
  *
- * Aquí van los nodos y los topes de tamaño; el esquema está en `schema.ts`. Qué funciones existen y
- * qué tipos admiten está en `catalog.ts`; que las columnas y medidas existan lo revisa `check.ts`.
+ * The nodes and size caps go here; the schema is in `schema.ts`. Which functions exist and which
+ * types they admit is in `catalog.ts`; that the columns and measures exist is checked by
+ * `check.ts`.
  */
 import type { DocumentProblem } from "../documents-problems";
 import { jsonPointer } from "../documents-problems";
 
 /**
- * Topes de una fórmula (ADR 0228, punto 1). El de letras se mira en lo que escribe `printFormula`:
- * así vale igual para lo escrito a mano y para la estructura que llega por la API. El de niveles es
- * la altura de la estructura; un paréntesis no es un nivel.
+ * Caps of a formula (ADR 0228, point 1). The one on letters is checked on what `printFormula`
+ * writes: that way it applies the same to what is written by hand and to the structure that arrives
+ * through the API. The one on levels is the height of the structure; a parenthesis is not a level.
  */
 export const FORMULA_MAX_TEXT = 4_000;
 export const FORMULA_MAX_NODES = 500;
 export const FORMULA_MAX_DEPTH = 100;
-/** Una medida puede usar otras: hasta estos niveles, y hasta estos nodos ya desplegada. */
+/** A measure can use others: up to these levels, and up to these nodes once expanded. */
 export const FORMULA_MAX_MEASURE_DEPTH = 10;
 export const FORMULA_MAX_EXPANDED_NODES = 2_000;
 
-/** El nombre de una variable de página (ADR 0151). */
+/** The name of a page variable (ADR 0151). */
 export const FORMULA_VARIABLE_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 
 export const FORMULA_LITERAL_TYPES = ["integer", "decimal", "text", "boolean"] as const;
@@ -35,7 +36,7 @@ export type FormulaValueNode =
 
 export interface FormulaColumnNode {
   readonly kind: "column";
-  /** La tabla del modelo. En un dataset o un widget no va. */
+  /** The model table. In a dataset or a widget it does not go. */
   readonly table?: string | undefined;
   readonly name: string;
 }
@@ -43,7 +44,7 @@ export interface FormulaMeasureNode {
   readonly kind: "measure";
   readonly name: string;
 }
-/** Una tabla entera: solo sirve para contar sus filas. */
+/** A whole table: it only serves to count its rows. */
 export interface FormulaTableNode {
   readonly kind: "table";
   readonly name: string;
@@ -66,8 +67,9 @@ export type FormulaNode =
   | FormulaCallNode;
 
 /**
- * Si algo recibido cabe en los topes, mirado sin recursión: una estructura de cien mil niveles se
- * rechaza aquí y no agota la pila del que la lee después.
+ * Whether something received fits within the caps, looked at without recursion: a structure a
+ * hundred thousand levels deep is rejected here and does not exhaust the stack of whoever reads it
+ * afterwards.
  */
 export function fitsFormulaLimits(value: unknown): boolean {
   const pending: { readonly value: unknown; readonly depth: number }[] = [{ value, depth: 1 }];
@@ -83,43 +85,43 @@ export function fitsFormulaLimits(value: unknown): boolean {
   return true;
 }
 
-// ── Problemas ──────────────────────────────────────────────────────────────────────────
+// ── Problems ───────────────────────────────────────────────────────────────────────────
 
 export const FORMULA_PROBLEM_REASONS = [
-  /** El texto no se entiende. `params.at`: dónde; `params.expected`: qué se esperaba. */
+  /** The text is not understood. `params.at`: where; `params.expected`: what was expected. */
   "syntax",
-  /** Pasa un tope. `params.maximum` y `params.what`. */
+  /** It goes over a cap. `params.maximum` and `params.what`. */
   "too_large",
   "unknown_function",
-  /** `params.minimum` y `params.maximum`; `null` es sin tope. */
+  /** `params.minimum` and `params.maximum`; `null` is no cap. */
   "wrong_arguments",
-  /** `params.expected` y `params.actual`. */
+  /** `params.expected` and `params.actual`. */
   "wrong_type",
-  /** Tiene que ser un valor fijo: los decimales de `ROUND`, la parte de una fecha. */
+  /** It has to be a fixed value: the decimals of `ROUND`, the part of a date. */
   "not_constant",
-  /** Un valor fijo que no está entre los que valen. `params.allowed`. */
+  /** A fixed value that is not among the valid ones. `params.allowed`. */
   "not_allowed",
   "unknown_name",
   "ambiguous_field",
-  /** Mezcla un valor por fila con uno por grupo. */
+  /** It mixes a per-row value with a per-group one. */
   "mixed_levels",
   /**
-   * Junta monedas o unidades distintas, o multiplica un monto por otro. `params.name`: la función;
-   * `params.expected` y `params.actual`: en qué está cada una; `params.expectedPer` y `params.actualPer`:
-   * por qué, si es el resultado de una división. `null` si no lo dice.
+   * It joins different currencies or units, or multiplies an amount by another. `params.name`: the
+   * function; `params.expected` and `params.actual`: what each one is in; `params.expectedPer` and
+   * `params.actualPer`: per what, if it is the result of a division. `null` if it does not say.
    */
   "mixed_units",
-  /** Un resumen dentro de otro. */
+  /** A summary inside another. */
   "nested_summary",
-  /** El nivel no es el que se pide ahí. `params.expected` y `params.actual`. */
+  /** The level is not the one asked for there. `params.expected` and `params.actual`. */
   "wrong_level",
-  /** Una medida se usa a sí misma. `params.path`: por dónde. */
+  /** A measure uses itself. `params.path`: through where. */
   "cycle",
 ] as const;
 export type FormulaProblemReason = (typeof FORMULA_PROBLEM_REASONS)[number];
 export type FormulaProblem = DocumentProblem<FormulaProblemReason>;
 
-/** La ruta de un nodo dentro de la fórmula: la de sus argumentos, `/args/0/args/1`. */
+/** The path of a node inside the formula: that of its arguments, `/args/0/args/1`. */
 export type FormulaPath = readonly number[];
 export const formulaPointer = (path: FormulaPath): string =>
   jsonPointer(path.flatMap((index) => ["args", index]));
@@ -134,12 +136,12 @@ export function formulaProblem(
 
 export const isCall = (node: FormulaNode): node is FormulaCallNode => node.kind === "call";
 
-/** Cuántos nodos tiene. */
+/** How many nodes it has. */
 export function countNodes(node: FormulaNode): number {
   return isCall(node) ? node.args.reduce((sum, arg) => sum + countNodes(arg), 1) : 1;
 }
 
-/** Cuántas letras tiene un texto: puntos de código, no unidades de JavaScript. Un emoji es una. */
+/** How many letters a text has: code points, not JavaScript units. An emoji is one. */
 export function letterCount(text: string): number {
   let count = 0;
   for (const _ of text) count += 1;

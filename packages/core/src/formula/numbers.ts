@@ -1,7 +1,7 @@
 /**
- * Los números de una fórmula (ADR 0228, punto 4). Un entero o un decimal es una fracción exacta de
- * enteros grandes: sumar, restar y multiplicar no pierde nada, y una división entre totales se
- * redondea una sola vez, al entregarla. Un aproximado (`float`) es un número de JavaScript.
+ * The numbers of a formula (ADR 0228, point 4). An integer or a decimal is an exact fraction of big
+ * integers: adding, subtracting and multiplying loses nothing, and a division between totals is
+ * rounded only once, on delivering it. An approximate (`float`) is a JavaScript number.
  */
 import { AppError } from "../errors";
 import {
@@ -15,21 +15,21 @@ import {
 
 export { finite, pow10 };
 
-/** `n / d`, con `d` mayor que cero. */
+/** `n / d`, with `d` greater than zero. */
 export interface Exact {
   readonly n: bigint;
   readonly d: bigint;
-  /** Los decimales de donde salió. Sin una división de por medio, `d` es `10 ** scale`. */
+  /** The decimals of where it came from. Without a division in between, `d` is `10 ** scale`. */
   readonly scale: number;
 }
 export type FormulaNumber = Exact | number;
 
 /**
- * Cifras que puede tener cada parte de una fracción (ADR 0228, punto 4.6). Ningún dato real se
- * acerca; sin tope, una fórmula que multiplica muchas veces números enormes ocuparía al proceso.
+ * Digits that each part of a fraction can have (ADR 0228, point 4.6). No real data comes close;
+ * without a cap, a formula that multiplies huge numbers many times would tie up the process.
  */
 export const FORMULA_MAX_DIGITS = 1_000;
-/** Cifras de un aproximado que se toman por buenas al redondearlo. */
+/** Digits of an approximate that are taken as good when rounding it. */
 const FLOAT_DIGITS = 15;
 const absolute = (value: bigint): bigint => (value < 0n ? -value : value);
 
@@ -45,7 +45,10 @@ const LIMIT = 10n ** BigInt(FORMULA_MAX_DIGITS);
 
 const EXACT_TEXT = /^(-?)(\d+)(?:\.(\d+))?$/;
 
-/** Un entero o decimal como viaja (`packages/connectors`, `values.ts`), o `null` si no lo es. */
+/**
+ * An integer or decimal as it travels (`packages/connectors`, `values.ts`), or `null` if it is not
+ * one.
+ */
 export function exactOf(value: unknown): Exact | null {
   if (typeof value === "number") {
     return Number.isSafeInteger(value) ? { n: BigInt(value), d: 1n, scale: 0 } : null;
@@ -62,7 +65,7 @@ export function exactOf(value: unknown): Exact | null {
 
 export const isExact = (value: FormulaNumber): value is Exact => typeof value !== "number";
 
-/** El aproximado más cercano. `null` si no cabe. */
+/** The closest approximate. `null` if it does not fit. */
 export function toFloat(value: FormulaNumber): number | null {
   if (!isExact(value)) return finite(value);
   return quotientExact({ coefficient: value.n, scale: 0 }, { coefficient: value.d, scale: 0 });
@@ -71,7 +74,7 @@ export function toFloat(value: FormulaNumber): number | null {
 export function add(a: Exact, b: Exact): Exact {
   const scale = Math.max(a.scale, b.scale);
   if (a.d === b.d) return bounded({ n: a.n + b.n, d: a.d, scale });
-  // Entre decimales sin dividir, basta la escala mayor: así el denominador no crece.
+  // Between undivided decimals, the larger scale is enough: that way the denominator does not grow.
   const [small, large] = a.d < b.d ? [a, b] : [b, a];
   if (large.d % small.d === 0n) {
     return bounded({ n: small.n * (large.d / small.d) + large.n, d: large.d, scale });
@@ -81,7 +84,7 @@ export function add(a: Exact, b: Exact): Exact {
 export const negate = (a: Exact): Exact => ({ n: -a.n, d: a.d, scale: a.scale });
 export const multiply = (a: Exact, b: Exact): Exact =>
   bounded({ n: a.n * b.n, d: a.d * b.d, scale: a.scale + b.scale });
-/** `a / b`, o `null` si `b` es cero. */
+/** `a / b`, or `null` if `b` is zero. */
 export function divide(a: Exact, b: Exact): Exact | null {
   if (b.n === 0n) return null;
   const sign = b.n < 0n ? -1n : 1n;
@@ -96,8 +99,8 @@ export function compare(a: Exact, b: Exact): number {
 export type Rounding = "nearest" | "down" | "up";
 
 /**
- * Con `places` decimales (negativo: a decenas, centenas). `nearest` aleja la mitad del cero; `down`
- * y `up` van al menor y al mayor, también en los negativos.
+ * With `places` decimals (negative: to tens, hundreds). `nearest` moves the half away from zero;
+ * `down` and `up` go to the lower and the higher, also in negatives.
  */
 export function round(value: Exact, places: number, how: Rounding = "nearest"): Exact {
   const up = places >= 0 ? pow10(places) : 1n;
@@ -110,7 +113,7 @@ export function round(value: Exact, places: number, how: Rounding = "nearest"): 
     whole = n < 0n ? -magnitude : magnitude;
   } else {
     whole = n / d;
-    // La división de enteros corta hacia el cero.
+    // Integer division cuts towards zero.
     if (n % d !== 0n) {
       if (how === "down" && n < 0n) whole -= 1n;
       if (how === "up" && n > 0n) whole += 1n;
@@ -120,23 +123,23 @@ export function round(value: Exact, places: number, how: Rounding = "nearest"): 
 }
 
 /**
- * Un aproximado escrito con sus 15 cifras. Un empate va a la cifra par, que es como lo escribe toda
- * fuente (`%.15g`); JavaScript lo aleja del cero. Solo hay empate si el número es exactamente uno de
- * 16 cifras que termina en 5.
+ * An approximate written with its 15 digits. A tie goes to the even digit, which is how every source
+ * writes it (`%.15g`); JavaScript moves it away from zero. There is only a tie if the number is
+ * exactly one of 16 digits ending in 5.
  */
 function fifteen(value: number): string {
   const text = value.toExponential(FLOAT_DIGITS - 1);
   const longer = value.toExponential(FLOAT_DIGITS);
   const end = longer.indexOf("e");
   if (longer[end - 1] !== "5" || Number(longer) !== value) return text;
-  // Los decimales de verdad del número: si después del 5 hay algo más, no es un empate.
+  // The real decimals of the number: if there is something after the 5, it is not a tie.
   if (/[1-9]/.test(value.toExponential(100).slice(end, -(longer.length - end)))) return text;
   const at = text.indexOf("e") - 1;
   const last = Number(text[at]);
   return last % 2 === 0 ? text : `${text.slice(0, at)}${last - 1}${text.slice(at + 1)}`;
 }
 
-/** Un aproximado tomado por sus 15 cifras: `2.675` es 2,675 y no 2,67499999999999982. */
+/** An approximate taken by its 15 digits: `2.675` is 2.675 and not 2.67499999999999982. */
 export function exactOfFloat(value: number): Exact {
   const [mantissa = "0", exponent = "0"] = fifteen(value).split("e");
   const digitsOnly = BigInt(mantissa.replace(".", ""));
@@ -146,12 +149,12 @@ export function exactOfFloat(value: number): Exact {
     : { n: digitsOnly * pow10(-scale), d: 1n, scale: 0 };
 }
 
-/** Un aproximado con solo sus 15 cifras. */
+/** An approximate with only its 15 digits. */
 const shortFloat = (value: number): number => Number(fifteen(value));
 
 /**
- * Menor, igual o mayor. Un aproximado se compara por sus 15 cifras, igual que al redondearlo: así
- * `0.3 / 0.1 = 3` se cumple por fila, que es aproximado, y entre totales, que es exacto.
+ * Less, equal or greater. An approximate is compared by its 15 digits, just as when rounding it:
+ * that way `0.3 / 0.1 = 3` holds per row, which is approximate, and between totals, which is exact.
  */
 export function compareNumbers(a: FormulaNumber, b: FormulaNumber): number {
   if (typeof a === "number" && typeof b === "number") {
@@ -162,12 +165,12 @@ export function compareNumbers(a: FormulaNumber, b: FormulaNumber): number {
   return compare(isExact(a) ? a : exactOfFloat(a), isExact(b) ? b : exactOfFloat(b));
 }
 
-/** Un entero como viaja: número si cabe exacto; si no, texto. */
+/** An integer as it travels: a number if it fits exactly; if not, text. */
 export const integerValue = (value: Exact): number | string => writtenInteger(value.n / value.d);
 
 /**
- * Un decimal como viaja, en texto. Lo que no termina se escribe con doce decimales más que el dato
- * del que salió, sin ceros de sobra: igual que un promedio de hoy (ADR 0160).
+ * A decimal as it travels, in text. What does not terminate is written with twelve decimals more
+ * than the data it came from, without spare zeros: the same as an average today (ADR 0160).
  */
 export function decimalValue(value: Exact): string {
   const exact = pow10(value.scale);

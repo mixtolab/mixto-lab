@@ -1,20 +1,20 @@
 /**
- * Los patrones que el esquema de opciones de un tipo de widget puede usar (ADR 0157, «Cambios
- * después de la revisión»). Es una lista cerrada: un `regex` con otro patrón no pasa el contrato
- * (`options_not_plain`, `detail: "pattern"`), porque una expresión regular del autor puede tardar
- * horas con un texto de 30 caracteres, y no hay forma de saber cuál sin probarla.
+ * The patterns that the options schema of a widget type can use (ADR 0157, «Cambios después de la
+ * revisión»). It is a closed list: a `regex` with another pattern does not pass the contract
+ * (`options_not_plain`, `detail: "pattern"`), because an author's regular expression can take hours
+ * with a 30-character text, and there is no way to know which without trying it.
  *
- * Sale de lo que pide el catálogo de F2. Cada patrón está medido con textos de 20.000 caracteres.
- * Sumar uno después no invalida ninguna copia congelada; quitarlo sí, así que se suma con cuidado:
- * con su caso, su medida y su razón en el ADR.
+ * It comes from what the F2 catalog asks for. Each pattern is measured with texts of 20,000
+ * characters. Adding one later does not invalidate any frozen copy; removing it does, so it is
+ * added with care: with its case, its measurement and its reason in the ADR.
  *
- * Los formatos de Zod que el contrato acepta no van aquí ni se nombran aquí: su lista es
- * `WIDGET_OPTION_FORMATS`, en `@mixto/widgets`. Los genera la librería, y el contrato los compara
- * con los que ella misma arma.
+ * The Zod formats that the contract accepts do not go here and are not named here: their list is
+ * `WIDGET_OPTION_FORMATS`, in `@mixto/widgets`. The library generates them, and the contract
+ * compares them with those it builds itself.
  */
 import { PAGE_NAME_PATTERN } from "./page-document";
 
 export const WIDGET_OPTION_PATTERNS: Readonly<Record<string, RegExp>> = Object.freeze({
-  /** Un nombre local (`PAGE_NAME_PATTERN`): el `id` de una pestaña, de una sección o de un panel. */
+  /** A local name (`PAGE_NAME_PATTERN`): the `id` of a tab, a section or a panel. */
   name: PAGE_NAME_PATTERN,
 });

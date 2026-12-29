@@ -1,19 +1,19 @@
 /**
- * Una regla de comparación con nombre, versión 1 (tarea 7 de F2, ADR 0162): lo que se guarda por
- * espacio de trabajo y se reutiliza en cualquier página. El nombre no va en el documento: es la
- * llave con que la nombra una página (`compare.against = { kind: "rule", name }`).
+ * A named comparison rule, version 1 (F2 task 7, ADR 0162): what is saved per workspace and reused
+ * on any page. The name does not go in the document: it is the key a page names it by
+ * (`compare.against = { kind: "rule", name }`).
  *
- * Hay dos reglas de alineado, y las dos las define quien las escribe. El producto no trae
- * ninguna hecha.
+ * There are two alignment rules, and whoever writes them defines both. The product does not ship
+ * any ready-made.
  */
 import { z } from "zod";
 import { DATASET_COLUMN_NAME_MAX_LENGTH } from "./datasets";
 import { defineDocument } from "./documents";
 import { type Page, SHIFT_UNITS } from "./page-document";
 
-/** Cuántas reglas guarda un espacio. Al llegar, crear otra se rechaza. */
+/** How many rules a workspace keeps. On reaching it, creating another is rejected. */
 export const COMPARISON_RULES_MAX = 500;
-/** Lo más que se puede desplazar, en la unidad elegida: lo mismo que `shift` en una página. */
+/** The most that can be shifted, in the chosen unit: the same as `shift` on a page. */
 export const COMPARISON_SHIFT_MAX = 1000;
 
 const columnName = z.string().min(1).max(DATASET_COLUMN_NAME_MAX_LENGTH);
@@ -23,13 +23,13 @@ const datasetId = z
 
 export const comparisonRuleV1Schema = z.strictObject({
   alignment: z.discriminatedUnion("kind", [
-    /** Tantos días, semanas, meses o años atrás. */
+    /** So many days, weeks, months or years back. */
     z.strictObject({
       kind: z.literal("shift"),
       amount: z.number().int().min(1).max(COMPARISON_SHIFT_MAX),
       unit: z.enum(SHIFT_UNITS),
     }),
-    /** Un dataset del espacio que dice qué fecha se compara con cuál. */
+    /** A dataset of the workspace that says which date is compared with which. */
     z.strictObject({
       kind: z.literal("calendar"),
       datasetId,
@@ -51,9 +51,9 @@ export const comparisonRuleDocument = defineDocument({
 });
 
 /**
- * Las reglas con nombre que una página nombra: en la comparación de un widget (la principal o una
- * de `extra`) o en el valor por defecto de una variable de comparación. Son las únicas que la
- * página puede usar: un valor que llega por la dirección web no puede sumar otra.
+ * The named rules that a page names: in a widget's comparison (the main one or one of `extra`) or
+ * in the default value of a comparison variable. They are the only ones the page can use: a value
+ * that arrives through the web address cannot add another.
  */
 export function pageComparisonRuleNames(page: Pick<Page, "variables" | "widgets">): string[] {
   const names = new Set<string>();
@@ -73,10 +73,10 @@ export function pageComparisonRuleNames(page: Pick<Page, "variables" | "widgets"
 }
 
 /**
- * Los datasets que una página usa: los que declara y los calendarios de las reglas que nombra.
- * Es la lista que miran la comprobación de referencias, la publicación, la ruta de datos en lote
- * y el contexto para agentes. Una regla que no está en `rules` no suma nada aquí: quien revisa
- * referencias la reporta aparte, con `pageComparisonRuleNames`.
+ * The datasets that a page uses: the ones it declares and the calendars of the rules it names. It
+ * is the list that the reference check, publishing, the batch data route and the context for agents
+ * look at. A rule that is not in `rules` adds nothing here: whoever checks references reports it
+ * apart, with `pageComparisonRuleNames`.
  */
 export function pageDatasetsInUse(
   page: Pick<Page, "datasets" | "variables" | "widgets">,

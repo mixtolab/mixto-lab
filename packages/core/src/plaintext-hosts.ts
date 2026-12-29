@@ -1,29 +1,29 @@
 /**
- * Con quién acepta la instalación hablar sin cifrar (ADR 0120). Es la única respuesta a esa
- * pregunta: la usan la dirección del proveedor de identidad, la del almacén S3 y la de la base en
- * modo serverless, así que nada de esto se escribe dos veces.
+ * Who the installation accepts talking to without encryption (ADR 0120). It is the only answer to
+ * that question: the identity provider address, the S3 store address and the database one in
+ * serverless mode use it, so none of this is written twice.
  *
- * Se decide solo por el texto de la dirección. Nunca se resuelve un nombre: una resolución
- * dependería de un servidor de nombres y de cuándo se pregunta, y la respuesta de hoy no vale
- * mañana. Quien quiere hablar sin cifrar con otra máquina lo declara en `PLAINTEXT_NETWORKS`.
+ * It is decided only by the text of the address. A name is never resolved: a resolution would
+ * depend on a name server and on when it is asked, and today's answer is no good tomorrow. Whoever
+ * wants to talk to another machine without encryption declares it in `PLAINTEXT_NETWORKS`.
  *
- * No usa `node:net`: `core` también lo cargan componentes del navegador.
+ * It does not use `node:net`: browser components also load `core`.
  */
 import { z } from "zod";
 
 const ipv4 = z.ipv4();
 const ipv6 = z.ipv6();
 
-/** Lo que dice "esta misma máquina", sin ir a ninguna red. */
+/** What says "this same machine", without going to any network. */
 const OWN_MACHINE_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "::1"]);
 
-/** Un servidor como se escribe en una dirección: sin mayúsculas y sin corchetes de IPv6. */
+/** A server as written in an address: without capitals and without IPv6 brackets. */
 export function normalizeHost(host: string): string {
   const lower = host.trim().toLowerCase();
   return lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
 }
 
-/** Cierto si el servidor es esta misma máquina (`localhost`, `127.0.0.1` o `::1`). */
+/** True if the server is this same machine (`localhost`, `127.0.0.1` or `::1`). */
 export function isOwnMachineHost(host: string): boolean {
   return OWN_MACHINE_HOSTS.has(normalizeHost(host));
 }
@@ -43,7 +43,7 @@ function parseIpv4(text: string): Address | undefined {
 function parseIpv6(text: string): Address | undefined {
   if (!ipv6.safeParse(text).success) return undefined;
   let rest = text;
-  // Una cola escrita como IPv4 (`::ffff:10.0.0.1`) son los dos últimos grupos.
+  // A tail written as IPv4 (`::ffff:10.0.0.1`) is the last two groups.
   const lastColon = rest.lastIndexOf(":");
   const tail = rest.slice(lastColon + 1);
   if (tail.includes(".")) {
@@ -71,7 +71,7 @@ function parseIpv6(text: string): Address | undefined {
   return { bits: 128, value };
 }
 
-/** Una IPv6 que es una IPv4 escrita como `::ffff:a.b.c.d` se toma como esa IPv4. */
+/** An IPv6 that is an IPv4 written as `::ffff:a.b.c.d` is taken as that IPv4. */
 function parseAddress(text: string): Address | undefined {
   const v4 = parseIpv4(text);
   if (v4 !== undefined) return v4;
@@ -82,7 +82,7 @@ function parseAddress(text: string): Address | undefined {
   return v6;
 }
 
-/** Una IP o un rango (`10.0.0.0/8`): su base y cuántos bits fija. */
+/** An IP or a range (`10.0.0.0/8`): its base and how many bits it fixes. */
 function parseRange(entry: string): (Address & { readonly prefix: number }) | undefined {
   const slash = entry.indexOf("/");
   if (slash === -1) {
@@ -98,12 +98,12 @@ function parseRange(entry: string): (Address & { readonly prefix: number }) | un
   return { ...address, prefix };
 }
 
-/** Cierto si el texto es una IP o un rango como `10.0.0.0/8`. */
+/** True if the text is an IP or a range like `10.0.0.0/8`. */
 export function isAddressOrRange(entry: string): boolean {
   return parseRange(entry) !== undefined;
 }
 
-/** Cierto si el texto es el nombre de un servidor, sin protocolo, puerto ni ruta. */
+/** True if the text is the name of a server, without protocol, port or path. */
 export function isServerName(entry: string): boolean {
   return entry.length <= 253 && /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(entry);
 }
@@ -115,14 +115,13 @@ function inRange(address: Address, range: Address & { readonly prefix: number })
 }
 
 /**
- * Cierto si hablar sin cifrar con este servidor está permitido: es esta misma máquina, o lo cubre
- * una entrada de `declared` (`PLAINTEXT_NETWORKS`).
+ * True if talking without encryption to this server is allowed: it is this same machine, or an
+ * entry of `declared` (`PLAINTEXT_NETWORKS`) covers it.
  *
- * - Un servidor escrito como IP calza solo con las entradas que son IP o rangos.
- * - Un servidor escrito como nombre calza solo con los nombres, y con la entrada exacta o con un
- *   subdominio suyo en el borde de una etiqueta: `bucket.minio.interno` calza con `minio.interno`
- *   y `malminio.interno` no. Los subdominios importan porque el almacén en estilo `virtual` conecta
- *   a `<contenedor>.<servidor>`.
+ * - A server written as an IP matches only the entries that are IPs or ranges.
+ * - A server written as a name matches only names, with the exact entry or with a subdomain of it
+ *   at a label boundary: `bucket.minio.interno` matches `minio.interno` and `malminio.interno` does
+ *   not. Subdomains matter because the store in `virtual` style connects to `<bucket>.<server>`.
  */
 export function allowsPlaintext(host: string, declared: readonly string[]): boolean {
   const name = normalizeHost(host);

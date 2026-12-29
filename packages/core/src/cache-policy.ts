@@ -1,18 +1,18 @@
 /**
- * Política de caché de los resultados (tarea 10 de F1, ADR 0041). Qué tan viejo puede ser un
- * resultado guardado para que se entregue en vez de volver a preguntarle a la fuente.
+ * Cache policy of the results (F1 task 10, ADR 0041). How old a stored result can be and still be
+ * handed over instead of asking the source again.
  *
- * Cuatro políticas:
- * - `none`: sin caché. Siempre se consulta la fuente.
- * - `duration`: vale N segundos desde que se guardó.
- * - `daily_at`: vale hasta la próxima vez que el reloj del espacio marca esa hora (`HH:MM`), en
- *   la zona horaria del espacio. Sirve a las fuentes que se cargan una vez al día.
- * - `manual`: vale hasta que alguien la invalide (con un tope de vida de la instalación).
+ * Four policies:
+ * - `none`: no cache. The source is always queried.
+ * - `duration`: valid for N seconds from when it was stored.
+ * - `daily_at`: valid until the next time the workspace clock reads that time (`HH:MM`), in the
+ *   workspace's time zone. It serves sources that are loaded once a day.
+ * - `manual`: valid until someone invalidates it (with a lifetime cap of the installation).
  *
- * Se elige por dataset, con un valor por defecto por conexión y otro por instalación. Este
- * archivo solo define la forma y las reglas de elegir; calcular cuándo vence va en `@mixto/query`
- * porque necesita la zona horaria. Se guarda en columnas llanas (`cache_policy`, `cache_seconds`,
- * `cache_daily_at`), no como un documento.
+ * It is chosen per dataset, with a default per connection and another per installation. This file
+ * only defines the shape and the rules for choosing; computing when it expires goes in
+ * `@mixto/query` because it needs the time zone. It is stored in plain columns (`cache_policy`,
+ * `cache_seconds`, `cache_daily_at`), not as a document.
  */
 import { AppError } from "./errors";
 
@@ -25,18 +25,18 @@ export type CachePolicy =
   | { readonly kind: "daily_at"; readonly time: string }
   | { readonly kind: "manual" };
 
-/** Una duración va de un segundo a un año. Más que eso es `manual`. */
+/** A duration goes from one second to one year. More than that is `manual`. */
 export const CACHE_DURATION_MIN_SECONDS = 1;
 export const CACHE_DURATION_MAX_SECONDS = 365 * 24 * 60 * 60;
 
-/** La hora del día: `HH:MM`, de 00:00 a 23:59. */
+/** The time of day: `HH:MM`, from 00:00 to 23:59. */
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function isCacheTime(value: unknown): value is string {
   return typeof value === "string" && TIME.test(value);
 }
 
-/** Minutos desde la medianoche de una hora `HH:MM`. */
+/** Minutes since midnight of an `HH:MM` time. */
 export function cacheTimeMinutes(time: string): number {
   const match = TIME.exec(time);
   if (!match) {
@@ -47,10 +47,13 @@ export function cacheTimeMinutes(time: string): number {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
-/** La política que dice no guardar nada. Es la de una instalación que no configuró otra. */
+/**
+ * The policy that says to store nothing. It is that of an installation that did not configure
+ * another.
+ */
 export const NO_CACHE: CachePolicy = { kind: "none" };
 
-/** Lo que dice una fila de la base: las tres columnas, todas vacías o con lo que pide su tipo. */
+/** What a database row says: the three columns, all empty or with what its type asks for. */
 export interface CachePolicyColumns {
   readonly cachePolicy: string | null;
   readonly cacheSeconds: number | null;
@@ -64,8 +67,8 @@ function invalid(field: string, message: string): AppError {
 }
 
 /**
- * Revisa una política que llega de fuera (la API) y la deja en su forma. Rechaza un tipo que no
- * existe, una duración fuera de rango, una hora mal escrita y cualquier dato que sobre.
+ * Checks a policy that comes from outside (the API) and leaves it in its shape. It rejects a type
+ * that does not exist, a duration out of range, a badly written time and any data left over.
  */
 export function parseCachePolicy(raw: unknown): CachePolicy {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
@@ -108,7 +111,7 @@ export function parseCachePolicy(raw: unknown): CachePolicy {
   }
 }
 
-/** Las columnas que guardan una política. `null`: sin política propia, hereda. */
+/** The columns that store a policy. `null`: no policy of its own, it inherits. */
 export function cachePolicyToColumns(policy: CachePolicy | null): CachePolicyColumns {
   if (policy === null) return { cachePolicy: null, cacheSeconds: null, cacheDailyAt: null };
   return {
@@ -119,9 +122,9 @@ export function cachePolicyToColumns(policy: CachePolicy | null): CachePolicyCol
 }
 
 /**
- * La política que guardan las columnas, o `null` si no tiene propia. La base ya exige que las
- * tres vayan juntas; aquí un valor que no calza se trata como "sin política propia" y no como
- * una política a medias.
+ * The policy that the columns store, or `null` if it has none of its own. The database already
+ * requires the three to go together; here a value that does not fit is treated as "no policy of its
+ * own" and not as half a policy.
  */
 export function cachePolicyFromColumns(columns: CachePolicyColumns): CachePolicy | null {
   try {
@@ -141,12 +144,12 @@ export function cachePolicyFromColumns(columns: CachePolicyColumns): CachePolicy
   }
 }
 
-/** De dónde sale la política que rige. */
+/** Where the policy in force comes from. */
 export type CachePolicySource = "dataset" | "connection" | "installation";
 
 /**
- * La política que rige: la del dataset; si no tiene, la de su conexión; si tampoco, la de la
- * instalación (que sin configurar es "sin caché": todo como antes de la caché).
+ * The policy in force: the dataset's; if it has none, its connection's; if not that either, the
+ * installation's (which unconfigured is "no cache": everything as before the cache).
  */
 export function resolveCachePolicy(layers: {
   dataset: CachePolicy | null;
@@ -158,7 +161,7 @@ export function resolveCachePolicy(layers: {
   return { policy: layers.installation, source: "installation" };
 }
 
-/** La política por defecto de la instalación, desde los segundos de su configuración. */
+/** The installation's default policy, from the seconds in its configuration. */
 export function installationCachePolicy(defaultSeconds: number): CachePolicy {
   return defaultSeconds > 0 ? { kind: "duration", seconds: defaultSeconds } : NO_CACHE;
 }

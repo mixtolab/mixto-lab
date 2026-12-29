@@ -1,4 +1,4 @@
-/** Escribir una fórmula desde su estructura (ADR 0228, punto 1). Leerla es de `text.ts`. */
+/** Writing a formula from its structure (ADR 0228, point 1). Reading it belongs to `text.ts`. */
 import { FORMULA_FUNCTIONS, FORMULA_OPERATORS } from "./catalog";
 import type { FormulaNode } from "./nodes";
 
@@ -9,8 +9,8 @@ const NEGATE_POWER = 5;
 const nameText = (name: string) => `[${name.replaceAll("]", "]]")}]`;
 
 /**
- * La fórmula como se escribe. Con paréntesis solo donde hacen falta. Una estructura que el esquema no
- * acepta también se escribe, para mostrarla en un error, pero no se podrá leer.
+ * The formula as it is written. With parentheses only where needed. A structure that the schema does
+ * not accept is also written, to show it in an error, but it will not be readable.
  */
 export function printFormula(node: FormulaNode, inside = 0): string {
   switch (node.kind) {
@@ -32,7 +32,7 @@ export function printFormula(node: FormulaNode, inside = 0): string {
       const operator = SIGN_OF.get(node.fn);
       if (operator && first && second && more.length === 0) {
         const { sign, power } = operator;
-        // Entre iguales manda el de la izquierda; una comparación no se encadena.
+        // Among equals the one on the left rules; a comparison is not chained.
         const left = printFormula(first, power === 1 ? 1 : power - 1);
         const text = `${left} ${sign} ${printFormula(second, power)}`;
         return power <= inside ? `(${text})` : text;

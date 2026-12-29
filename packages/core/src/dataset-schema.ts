@@ -1,10 +1,10 @@
 /**
- * El esquema del resultado de un dataset (tarea 14 de F1, ADR 0038): cómo se guardan las
- * columnas que mide el motor, cómo se conservan los ajustes de quien las edita cuando se mide
- * de nuevo, y cómo se detecta que la fuente cambió una columna.
+ * The schema of a dataset's result (F1 task 14, ADR 0038): how the columns the engine measures are
+ * stored, how the settings of whoever edits them are preserved when measuring again, and how it is
+ * detected that the source changed a column.
  *
- * Todo es puro: sin base ni red. Lo usan el editor (al medir un borrador) y el servidor (al
- * ejecutar la versión publicada).
+ * Everything is pure: no database or network. The editor uses it (when measuring a draft) and so
+ * does the server (when running the published version).
  */
 import { z } from "zod";
 import {
@@ -19,27 +19,27 @@ import {
 } from "./datasets";
 import { defineDocument } from "./documents";
 
-// ── Normalizar lo que entrega la fuente ────────────────────────────────────────────────
+// ── Normalizing what the source delivers ───────────────────────────────────────────────
 
-/** Una columna tal como la entrega el motor: el nombre puede venir vacío, largo o repetido. */
+/** A column as the engine delivers it: the name may come empty, long or repeated. */
 export interface MeasuredColumn {
   name: string;
   type: DatasetColumn["type"];
 }
 
-/** Por qué se cambió el nombre de una columna al guardarla. */
+/** Why a column's name was changed when saving it. */
 export type ColumnNameAdjustment = "empty" | "too_long";
 
 export interface NormalizedColumns {
   columns: DatasetColumn[];
-  /** Las columnas cuyo nombre se cambió, por posición (desde 0). */
+  /** The columns whose name was changed, by position (from 0). */
   adjusted: { position: number; reason: ColumnNameAdjustment }[];
 }
 
-/** El prefijo del nombre que se da a una columna que la fuente no nombró. */
+/** The prefix of the name given to a column that the source did not name. */
 export const UNNAMED_COLUMN_PREFIX = "column_";
 
-/** Corta a `max` unidades sin partir un par sustituto (un emoji, por ejemplo) por la mitad. */
+/** Cuts to `max` units without splitting a surrogate pair (an emoji, for example) in half. */
 function cutText(text: string, max: number): string {
   if (text.length <= max) return text;
   const last = text.charCodeAt(max - 1);
@@ -48,15 +48,14 @@ function cutText(text: string, max: number): string {
 }
 
 /**
- * Deja las columnas de un resultado como se guardan. Reglas (ADR 0038):
- * - Un nombre vacío, o solo de espacios, pasa a `column_<posición>` (la posición cuenta desde
- *   1). Las filas van por posición, así que la columna sigue siendo la misma mientras no cambie
- *   de lugar.
- * - Un nombre de más de 300 caracteres se corta en 300. Dos nombres largos que empiezan igual
- *   quedan repetidos, y se distinguen por su lugar, como dos columnas con el mismo nombre.
- * - Los demás nombres se guardan tal como los dio la fuente, sin recortar espacios ni cambiar
- *   mayúsculas: el nombre es la identidad de la columna al avisar un cambio.
- * - Más de `DATASET_MAX_COLUMNS` columnas no se guardan: devuelve `null`.
+ * Leaves the columns of a result the way they are stored. Rules (ADR 0038):
+ * - An empty name, or one of only spaces, becomes `column_<position>` (the position counts from 1).
+ *   Rows go by position, so the column is still the same as long as it does not change place.
+ * - A name of more than 300 characters is cut at 300. Two long names that start the same are left
+ *   repeated, and are told apart by their place, like two columns with the same name.
+ * - The other names are stored as the source gave them, without trimming spaces or changing
+ *   capitals: the name is the identity of the column when reporting a change.
+ * - More than `DATASET_MAX_COLUMNS` columns are not stored: it returns `null`.
  */
 export function normalizeResultColumns(
   measured: readonly MeasuredColumn[],
@@ -78,8 +77,8 @@ export function normalizeResultColumns(
 }
 
 /**
- * Llave de una columna: su nombre y cuántas veces apareció ya con ese nombre. Así dos columnas
- * con el mismo nombre no se pisan.
+ * Key of a column: its name and how many times it has already appeared with that name. That way two
+ * columns with the same name do not overwrite each other.
  */
 function columnKeys(columns: readonly { name: string }[]): string[] {
   const times = new Map<string, number>();
@@ -91,10 +90,11 @@ function columnKeys(columns: readonly { name: string }[]): string[] {
 }
 
 /**
- * Junta lo recién medido con lo que ya estaba: cada columna que sigue existiendo conserva su
- * etiqueta, sus decimales, su formato y su rol. El nombre y el tipo salen de la medición. Si el
- * tipo cambió de modo que el formato ya no calza (un número que pasa a texto), el formato se
- * quita; y si pasó de número a otra cosa, o al revés, el rol vuelve al que corresponde.
+ * Joins what was just measured with what was already there: each column that still exists keeps its
+ * label, its decimals, its format and its role. The name and the type come from the measurement. If
+ * the type changed so that the format no longer fits (a number that becomes text), the format is
+ * removed; and if it went from number to something else, or the other way round, the role goes back
+ * to the corresponding one.
  */
 export function mergeMeasuredColumns(
   previous: readonly DatasetColumn[],
@@ -111,9 +111,9 @@ export function mergeMeasuredColumns(
     return {
       ...column,
       label: old.label,
-      // Los decimales solo valen con un formato de número: sin él, se van con el formato.
+      // Decimals are only valid with a number format: without it, they leave with the format.
       decimals: format !== null && isNumberFormat(format) ? old.decimals : null,
-      // La moneda y la unidad son de su formato: sin él, se van con él.
+      // Currency and unit belong to their format: without it, they leave with it.
       currency: format === "currency" ? old.currency : null,
       unit: format === "number" ? old.unit : null,
       format,
@@ -122,31 +122,34 @@ export function mergeMeasuredColumns(
   });
 }
 
-// ── Aviso de cambio de esquema ─────────────────────────────────────────────────────────
+// ── Schema change notice ───────────────────────────────────────────────────────────────
 
 const changedColumn = z.string().min(1).max(DATASET_COLUMN_NAME_MAX_LENGTH);
 
 export const datasetSchemaChangeSchema = z.discriminatedUnion("kind", [
-  /** Hay una columna nueva que la versión publicada no tenía. */
+  /** There is a new column that the published version did not have. */
   z.strictObject({
     kind: z.literal("added"),
     column: changedColumn,
     type: z.enum(DATASET_COLUMN_TYPES),
   }),
-  /** Falta una columna que la versión publicada tenía. Lo que la use deja de funcionar. */
+  /** A column that the published version had is missing. Whatever uses it stops working. */
   z.strictObject({
     kind: z.literal("removed"),
     column: changedColumn,
     type: z.enum(DATASET_COLUMN_TYPES),
   }),
-  /** La columna sigue, con otro tipo. */
+  /** The column is still there, with another type. */
   z.strictObject({
     kind: z.literal("retyped"),
     column: changedColumn,
     from: z.enum(DATASET_COLUMN_TYPES),
     to: z.enum(DATASET_COLUMN_TYPES),
   }),
-  /** La columna sigue, en otro lugar entre las que no cambiaron. Las filas van por posición. */
+  /**
+   * The column is still there, in another place among those that did not change. Rows go by
+   * position.
+   */
   z.strictObject({
     kind: z.literal("moved"),
     column: changedColumn,
@@ -159,13 +162,13 @@ export type DatasetSchemaChange = z.output<typeof datasetSchemaChangeSchema>;
 export const DATASET_MAX_SCHEMA_CHANGES = 2 * DATASET_MAX_COLUMNS;
 
 /**
- * Lo que se guarda en el dataset cuando una ejecución de la versión publicada no calza con el
- * esquema que esa versión guardó.
+ * What is stored in the dataset when a run of the published version does not fit the schema that
+ * version stored.
  */
 const datasetSchemaChangeV1Schema = z.strictObject({
-  /** La versión publicada con la que se comparó. */
+  /** The published version it was compared with. */
   versionNumber: z.number().int().min(1),
-  /** Cuándo se vio por primera vez este cambio, en ISO 8601. */
+  /** When this change was first seen, in ISO 8601. */
   detectedAt: z.string().min(1).max(40),
   changes: z.array(datasetSchemaChangeSchema).min(1).max(DATASET_MAX_SCHEMA_CHANGES),
 });
@@ -179,10 +182,10 @@ export const datasetSchemaChangeDocument = defineDocument({
 });
 
 /**
- * Compara el esquema que guardó una versión con el que acaba de medir la fuente. Solo cuenta lo
- * que rompe a quien consume las columnas: una columna que falta, una nueva, un tipo distinto o
- * un lugar distinto. Los ajustes (etiqueta, formato, rol) son de quien edita y no se comparan.
- * Sin cambios devuelve una lista vacía.
+ * Compares the schema that a version stored with the one the source has just measured. Only what
+ * breaks whoever consumes the columns counts: a missing column, a new one, a different type or a
+ * different place. The settings (label, format, role) belong to whoever edits and are not compared.
+ * Without changes it returns an empty list.
  */
 export function compareResultSchemas(
   baseline: readonly Pick<DatasetColumn, "name" | "type">[],
@@ -208,9 +211,9 @@ export function compareResultSchemas(
     }
   });
 
-  // Lugar: de las columnas que están en los dos lados, se quedan quietas las de la secuencia más
-  // larga que conserva el orden de antes; las demás se movieron. Así mover una columna al
-  // principio nombra solo esa, y no a todas las que quedaron corridas.
+  // Place: of the columns that are on both sides, those of the longest sequence that keeps the
+  // previous order stay put; the others moved. So moving a column to the start names only that one,
+  // and not all those that were shifted.
   const commonNew = newKeys.filter((key) => inBase.has(key));
   const still = longestIncreasing(commonNew.map((key) => inBase.get(key) ?? 0));
   commonNew.forEach((key, i) => {
@@ -229,11 +232,11 @@ export function compareResultSchemas(
 }
 
 /**
- * Las posiciones de una de las secuencias crecientes más largas de `values` (valores distintos).
- * En n·log n, para que mil columnas no cuesten un millón de pasos.
+ * The positions of one of the longest increasing sequences of `values` (distinct values). In n·log
+ * n, so that a thousand columns do not cost a million steps.
  */
 function longestIncreasing(values: readonly number[]): Set<number> {
-  /** `tails[k]`: la posición donde termina la mejor secuencia de largo k + 1 vista hasta ahora. */
+  /** `tails[k]`: the position where the best sequence of length k + 1 seen so far ends. */
   const tails: number[] = [];
   const previous: number[] = values.map(() => -1);
   values.forEach((value, i) => {

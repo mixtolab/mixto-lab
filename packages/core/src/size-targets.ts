@@ -1,26 +1,26 @@
 /**
- * Metas de tamaño (F0 tarea 17): contra qué se mide la escala en todas las fases. Son
- * hipótesis, no promesas: cada fase mide contra ellas en su cierre y las corrige con lo medido.
- * La explicación y el registro de mediciones están en `docs/size-targets.md`; una prueba
- * exige que ese documento y estos números digan lo mismo.
+ * Size targets (F0 task 17): what scale is measured against in every phase. They are hypotheses,
+ * not promises: each phase measures against them at its close and corrects them with what was
+ * measured. The explanation and the record of measurements are in `docs/size-targets.md`; a test
+ * requires that document and these numbers to say the same.
  *
- * Son metas del producto, no límites: nada en la app se niega a pasar de ellas. Los límites
- * que cortan (filas, bytes, tiempo) son configuración de cada instalación.
+ * They are product targets, not limits: nothing in the app refuses to go past them. The limits that
+ * cut (rows, bytes, time) are configuration of each installation.
  */
 
 export const SIZE_NAMES = ["small", "medium", "large"] as const;
 export type SizeName = (typeof SIZE_NAMES)[number];
 
 export interface SizeTarget {
-  /** Personas usando la app al mismo tiempo (abriendo páginas, filtrando, preguntando). */
+  /** People using the app at the same time (opening pages, filtering, asking). */
   concurrentUsers: number;
-  /** Páginas publicadas en la instalación, sumando todos sus espacios. */
+  /** Pages published in the installation, adding up all its workspaces. */
   pages: number;
-  /** Filas que una sola consulta trae al motor y guarda en caché. A la pantalla llega menos. */
+  /** Rows that a single query brings to the engine and stores in cache. Fewer reach the screen. */
   rowsPerQuery: number;
-  /** Refrescos, alertas y envíos programados que corren en una hora. */
+  /** Refreshes, alerts and scheduled deliveries that run in one hour. */
   schedulesPerHour: number;
-  /** Tamaño del almacén propio (materializaciones y archivos cargados), en gigabytes. */
+  /** Size of our own store (materializations and uploaded files), in gigabytes. */
   ownStoreGb: number;
 }
 
@@ -49,28 +49,29 @@ export const SIZE_TARGETS: Readonly<Record<SizeName, Readonly<SizeTarget>>> = Ob
 });
 
 /**
- * La memoria de una instancia de cada talla y cómo la usan las formas (ADR 0175). La máquina sale
- * de la tabla «A quién le calza cada talla» de `docs/size-targets.md`; el reparto es propuesta,
- * y el documento dice de dónde sale cada número (sección «La memoria de una instancia», que una
- * prueba compara con esto).
+ * The memory of an instance of each size and how shapes use it (ADR 0175). The machine comes from
+ * the table «A quién le calza cada talla» of `docs/size-targets.md`; the split is a proposal, and
+ * the document says where each number comes from (section «La memoria de una instancia», which a
+ * test compares with this).
  *
- * Los hilos y su tope son los valores de fábrica de `SHAPE_WORKERS` y `SHAPE_WORKER_MEMORY_MB`
- * cuando la instalación dice su talla (`INSTALLATION_SIZE`). Con esos valores, la forma más pesada
- * que el documento admite, en todos los hilos a la vez, deja al proceso dentro de `appMemoryMb`:
- * lo mide `packages/query/src/measure/shape-measure.ts --hilo --talla=<talla>` y
- * `shape-measure.test.ts` lo exige.
+ * The threads and their cap are the factory values of `SHAPE_WORKERS` and `SHAPE_WORKER_MEMORY_MB`
+ * when the installation says its size (`INSTALLATION_SIZE`). With those values, the heaviest shape
+ * the document admits, in all threads at once, leaves the process within `appMemoryMb`:
+ * `packages/query/src/measure/shape-measure.ts --hilo --talla=<size>` measures it and
+ * `shape-measure.test.ts` requires it.
  */
 export interface SizeMachine {
-  /** Memoria residente que puede tener el proceso de la app en una instancia, en MiB. */
+  /** Resident memory that the app process can have on an instance, in MiB. */
   appMemoryMb: number;
-  /** Hilos que calculan formas a la vez. */
+  /** Threads that compute shapes at once. */
   shapeWorkers: number;
-  /** Tope de memoria de cada hilo (el montón viejo de V8), en MiB. */
+  /** Memory cap of each thread (V8's old space), in MiB. */
   shapeWorkerMemoryMb: number;
   /**
-   * Lo más que ocupan, sumadas, las filas de los pedidos de formas en curso (esperando o corriendo),
-   * en MiB, según `resultMemoryBytes` (`@mixto/query`). Cabe la forma más pesada de fábrica, y con
-   * esta cola llena la memoria sigue dentro de `appMemoryMb` (ADR 0175, «Cuarta ronda»).
+   * The most that the rows of the shape requests in progress (waiting or running) take up, added
+   * together, in MiB, according to `resultMemoryBytes` (`@mixto/query`). The heaviest factory shape
+   * fits, and with this queue full the memory is still within `appMemoryMb` (ADR 0175, «Cuarta
+   * ronda»).
    */
   shapeRowsMb: number;
 }
@@ -97,7 +98,7 @@ export const SIZE_MACHINES: Readonly<Record<SizeName, Readonly<SizeMachine>>> = 
 });
 
 /**
- * Lo que ocupa el servidor de la app sin formas, en MiB, redondeado hacia arriba: lo que queda de
- * `appMemoryMb` es para las formas. Medido en el ADR 0175 («Tercera ronda»).
+ * What the app server takes up without shapes, in MiB, rounded up: what is left of `appMemoryMb` is
+ * for the shapes. Measured in ADR 0175 («Tercera ronda»).
  */
 export const APP_SERVER_MEMORY_MB = 256;

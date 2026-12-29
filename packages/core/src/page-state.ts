@@ -1,10 +1,11 @@
 /**
- * Lo que una persona recuerda de una página (ADR 0178): el último valor que eligió en cada
- * variable marcada con `remember`. Va en `user_page_state`, una fila por persona y página.
+ * What a person remembers of a page (ADR 0178): the last value they chose in each variable marked
+ * with `remember`. It goes in `user_page_state`, one row per person and page.
  *
- * Es un documento guardado (ADR 0005). El esquema solo dice qué formas tiene un valor: si le sirve
- * a su variable lo decide `parseVariableValue` contra la página publicada al leerlo, porque la
- * página puede haber cambiado desde que se guardó. Un valor que ya no sirve se ignora.
+ * It is a saved document (ADR 0005). The schema only says which shapes a value has: whether it
+ * works for its variable is decided by `parseVariableValue` against the published page when reading
+ * it, because the page may have changed since it was saved. A value that no longer works is
+ * ignored.
  */
 import { z } from "zod";
 import { defineDocument } from "./documents";
@@ -16,8 +17,8 @@ import {
 } from "./page-document";
 
 /**
- * Un valor recordado: las formas de `PageVariableValue`, con los topes más anchos de la v1 de
- * página (un texto de 1.000, una lista de 100).
+ * A remembered value: the shapes of `PageVariableValue`, with the widest caps of page v1 (a text of
+ * 1,000, a list of 100).
  */
 const rememberedValueSchema = z.union([
   z.string().max(1000),
@@ -31,7 +32,7 @@ const rememberedValueSchema = z.union([
 ]);
 
 const pageStateV1Schema = z.strictObject({
-  /** Nombre de variable → su último valor elegido. `null` es «nada elegido», y se recuerda. */
+  /** Variable name → its last chosen value. `null` is «nothing chosen», and it is remembered. */
   variables: z.record(nameSchema, rememberedValueSchema),
 });
 

@@ -1,36 +1,36 @@
 /**
- * La función de formato del producto (ADR 0164): el único lugar que convierte un valor en el
- * texto que lee una persona. La usan el servidor y el navegador, así que no importa nada de
- * `node:`. `scripts/check-format.mjs` no deja formatear en otro lado.
+ * The product's formatting function (ADR 0164): the only place that turns a value into the text a
+ * person reads. The server and the browser use it, so it imports nothing from `node:`.
+ * `scripts/check-format.mjs` does not allow formatting anywhere else.
  *
- * Se usa en tres pasos: `createFormatter(entorno)` fija el idioma, la zona horaria y la moneda;
- * `.of(formato)` prepara la forma; y la función que devuelve convierte cada valor. El resultado es
- * un texto o la razón por la que no hay texto. Nunca un texto vacío, nunca `NaN` ni `∞`: lo que se
- * muestra en cada razón lo escribe quien llama, desde las claves de idioma.
+ * It is used in three steps: `createFormatter(environment)` fixes the language, the time zone and
+ * the currency; `.of(format)` prepares the shape; and the function it returns converts each value.
+ * The result is a text or the reason why there is no text. Never an empty text, never `NaN` or `∞`:
+ * what is shown for each reason is written by the caller, from the language keys.
  *
- * Nada aquí fija un idioma, una zona ni una moneda: llegan en el entorno.
+ * Nothing here fixes a language, a zone or a currency: they arrive in the environment.
  *
- * El navegador lo carga solo, por `@mixto/core/format` (ADR 0166): por eso **no importa nada en
- * ejecución**, solo tipos. Un import de otro módulo de `core` arrastra Zod a quien lo cargue; lo
- * comprueba `format-leaf.test.ts`.
+ * The browser loads it on its own, through `@mixto/core/format` (ADR 0166): that is why it
+ * **imports nothing at run time**, only types. An import of another `core` module drags Zod into
+ * whoever loads it; `format-leaf.test.ts` checks it.
  */
 import type { DatasetColumn, DatasetColumnType } from "./datasets";
 
-/** El tope de decimales de una columna: lo usan el esquema del dataset y el formato. */
+/** The cap on a column's decimals: the dataset schema and the format use it. */
 export const DATASET_COLUMN_MAX_DECIMALS = 10;
 
-// ── El entorno ─────────────────────────────────────────────────────────────────────────
+// ── The environment ────────────────────────────────────────────────────────────────────
 
 export interface FormatEnvironment {
-  /** Etiqueta BCP 47: `es`, `en-IN`. */
+  /** BCP 47 tag: `es`, `en-IN`. */
   readonly locale: string;
-  /** Zona IANA. Sin ella no se puede escribir un instante (`no_time_zone`). */
+  /** IANA zone. Without it an instant cannot be written (`no_time_zone`). */
   readonly timeZone?: string | undefined;
-  /** Código ISO 4217. Sin él no se puede escribir un monto (`no_currency`). */
+  /** ISO 4217 code. Without it an amount cannot be written (`no_currency`). */
   readonly currency?: string | undefined;
 }
 
-// ── Las formas ─────────────────────────────────────────────────────────────────────────
+// ── The shapes ─────────────────────────────────────────────────────────────────────────
 
 export const DATE_STYLES = ["short", "medium", "long", "weekday"] as const;
 export type DateStyle = (typeof DATE_STYLES)[number];
@@ -52,15 +52,19 @@ export const VALUE_FORMAT_KINDS = [
 export type ValueFormatKind = (typeof VALUE_FORMAT_KINDS)[number];
 
 interface NumberShape {
-  /** Decimales fijos, de 0 a 10. `null`: los que traiga el valor (en moneda, los de la moneda). */
+  /**
+   * Fixed decimals, from 0 to 10. `null`: whatever the value brings (in currency, those of the
+   * currency).
+   */
   readonly decimals: number | null;
-  /** Forma compacta: `1,2 M`. Sin decimales fijos, a lo más uno. */
+  /** Compact form: `1,2 M`. Without fixed decimals, at most one. */
   readonly compact: boolean;
-  /** Una variación: lo que sube lleva «+». El cero, y lo que redondea a cero, no lleva signo. */
+  /** A change: what goes up carries «+». Zero, and what rounds to zero, carries no sign. */
   readonly signed?: boolean | undefined;
   /**
-   * Con `decimals` en `null`, en vez de todos los que traiga: a lo más dos, y en lo que no llega a
-   * uno, tres cifras significativas, para que un promedio de 0,000123 no se lea cero (ADR 0261).
+   * With `decimals` at `null`, instead of all it brings: at most two, and for what does not reach
+   * one, three significant figures, so that an average of 0.000123 does not read as zero (ADR
+   * 0261).
    */
   readonly short?: boolean | undefined;
 }
@@ -68,30 +72,33 @@ interface NumberShape {
 export type ValueFormat =
   | ({
       readonly kind: "number";
-      /** En qué se mide (`kg`): va después del número. */
+      /** What it is measured in (`kg`): it goes after the number. */
       readonly unit?: string | undefined;
-      /** `false`: sin separador de miles (un año, un código). */
+      /** `false`: without a thousands separator (a year, a code). */
       readonly grouping?: boolean | undefined;
     } & NumberShape)
-  /** El valor es una fracción: `0.25` es 25 %. Así salen `share` y `ratio` del motor. */
+  /**
+   * The value is a fraction: `0.25` is 25 %. That is how `share` and `ratio` come out of the
+   * engine.
+   */
   | ({ readonly kind: "percent" } & NumberShape)
   | ({
       readonly kind: "currency";
-      /** La moneda de este valor (ISO 4217); sin ella, la del entorno. */
+      /** The currency of this value (ISO 4217); without it, the environment's. */
       readonly currency?: string | undefined;
     } & NumberShape)
-  /** Un tamaño en bytes, de a 1024. */
+  /** A size in bytes, in steps of 1024. */
   | { readonly kind: "bytes" }
   | { readonly kind: "date"; readonly dateStyle: DateStyle }
   | { readonly kind: "datetime"; readonly dateStyle: DateStyle; readonly timeStyle: TimeStyle }
   | { readonly kind: "time"; readonly timeStyle: TimeStyle }
-  /** Un largo de tiempo, contado en `unit`. Se escribe en días, horas, minutos y segundos. */
+  /** A length of time, counted in `unit`. It is written in days, hours, minutes and seconds. */
   | { readonly kind: "duration"; readonly unit: DurationUnit };
 
-/** Lo que un widget cambia encima del ajuste de la columna. Cada dato se cambia por separado. */
+/** What a widget changes on top of the column's setting. Each item is changed separately. */
 export interface FormatOverride {
   readonly kind?: ValueFormatKind | undefined;
-  /** `null` vuelve a «los que traiga». */
+  /** `null` goes back to «whatever it brings». */
   readonly decimals?: number | null | undefined;
   readonly compact?: boolean | undefined;
   readonly signed?: boolean | undefined;
@@ -102,7 +109,7 @@ export interface FormatOverride {
 
 const NUMERIC_TYPES: readonly DatasetColumnType[] = ["integer", "decimal", "float"];
 
-/** ¿Esta forma sirve para un valor de este tipo? Un número no se muestra como fecha. */
+/** Does this shape work for a value of this type? A number is not shown as a date. */
 export function formatKindFitsType(kind: ValueFormatKind, type: DatasetColumnType): boolean {
   switch (kind) {
     case "date":
@@ -122,7 +129,7 @@ function kindOfType(type: DatasetColumnType): ValueFormatKind | null {
   return null;
 }
 
-/** Lo que de una columna decide cómo se escribe. Un ajuste que falta es como si fuera `null`. */
+/** What in a column decides how it is written. A missing setting is as if it were `null`. */
 export interface FormattedColumn {
   readonly type: DatasetColumnType;
   readonly format?: DatasetColumn["format"] | undefined;
@@ -130,21 +137,21 @@ export interface FormattedColumn {
   readonly currency?: DatasetColumn["currency"] | undefined;
   readonly unit?: DatasetColumn["unit"] | undefined;
   /**
-   * La cifra sale de una división (un promedio, una razón, una participación): sus decimales son
-   * los de la cuenta, no los de ningún dato. Sin decimales elegidos se escribe corta (ADR 0261).
+   * The figure comes out of a division (an average, a ratio, a share): its decimals are those of
+   * the calculation, not of any data. Without chosen decimals it is written short (ADR 0261).
    */
   readonly divided?: boolean | undefined;
 }
 
-/** En qué está una cifra: una moneda o una unidad. */
+/** What a figure is in: a currency or a unit. */
 export interface Magnitude {
   readonly kind: "currency" | "unit";
   readonly name: string;
 }
 
 /**
- * En qué está la cifra de una columna, si lo dice: la moneda de un monto o la unidad (ADR 0223).
- * `currency` es la del espacio, la de un monto que no nombra la suya.
+ * What a column's figure is in, if it says so: the currency of an amount or the unit (ADR 0223).
+ * `currency` is the workspace's, that of an amount that does not name its own.
  */
 export function magnitudeOf(
   column: FormattedColumn,
@@ -158,10 +165,10 @@ export function magnitudeOf(
 }
 
 /**
- * ¿Se pueden sumar, restar o dividir entre sí las cifras de estas columnas? No, si dos dicen estar
- * en cosas distintas (dólares y pesos, kilos y cajas): la cuenta saldría, y no diría nada. Una
- * columna que no dice en qué está no contradice a ninguna. `currency` es la del espacio, la de un
- * monto que no nombra la suya.
+ * Can the figures of these columns be added, subtracted or divided among themselves? No, if two say
+ * they are in different things (dollars and pesos, kilos and boxes): the calculation would come
+ * out, and it would say nothing. A column that does not say what it is in contradicts none.
+ * `currency` is the workspace's, that of an amount that does not name its own.
  */
 export function sameMagnitude(
   columns: readonly (FormattedColumn | undefined)[],
@@ -175,9 +182,10 @@ export function sameMagnitude(
 }
 
 /**
- * La forma con que se muestra una columna: su tipo, encima el ajuste del dataset y encima lo que
- * cambie el widget. Una forma que no sirve para el tipo (la del widget o la guardada) se deja de
- * lado y queda la de abajo. `null`: el tipo no tiene forma (texto, booleano, JSON, binario).
+ * The shape a column is shown with: its type, on top of it the dataset's setting and on top of that
+ * what the widget changes. A shape that does not work for the type (the widget's or the saved one)
+ * is set aside and the one below remains. `null`: the type has no shape (text, boolean, JSON,
+ * binary).
  */
 export function resolveFormat(
   column: FormattedColumn,
@@ -185,7 +193,7 @@ export function resolveFormat(
 ): ValueFormat | null {
   const fits = (kind: ValueFormatKind | null | undefined): kind is ValueFormatKind =>
     kind !== null && kind !== undefined && formatKindFitsType(kind, column.type);
-  // «Sin separador de miles» es un número: así se le cambia lo demás desde un widget.
+  // «Without a thousands separator» is a number: that way the rest can be changed from a widget.
   const plain = column.format === "plain";
   const saved = column.format === "plain" ? "number" : column.format;
   const kind = [override.kind, saved, kindOfType(column.type)].find(fits);
@@ -197,7 +205,8 @@ export function resolveFormat(
     compact: override.compact ?? false,
     ...(override.signed ? { signed: true } : {}),
   };
-  // Quien elige decimales, en el dataset o en el widget, manda. En un monto rigen los de su moneda.
+  // Whoever chooses decimals, in the dataset or in the widget, rules. In an amount those of its
+  // currency apply.
   const short = column.divided === true && decimals === null ? { short: true } : {};
   switch (kind) {
     case "number":
@@ -205,8 +214,9 @@ export function resolveFormat(
         kind,
         ...shape,
         ...short,
-        // Un año o un código no se abrevia: «2 mil» ya no dice cuál es. Quien pide abreviar suelta
-        // los decimales de la columna (son los del número entero), y aquí el número sigue entero.
+        // A year or a code is not abbreviated: «2 thousand» no longer says which one it is. Whoever
+        // asks to abbreviate drops the column's decimals (they are those of the whole number), and
+        // here the number stays whole.
         ...(plain
           ? {
               compact: false,
@@ -235,19 +245,19 @@ export function resolveFormat(
   }
 }
 
-// ── El resultado ───────────────────────────────────────────────────────────────────────
+// ── The result ─────────────────────────────────────────────────────────────────────────
 
-/** Por qué no hay texto. Cada una tiene su texto en las claves `format.reasons` de la app. */
+/** Why there is no text. Each one has its text in the app's `format.reasons` keys. */
 export const FORMAT_REASONS = [
-  /** Nulo o ausente. */
+  /** Null or absent. */
   "missing",
   "not_a_number",
   "infinite",
-  /** El valor no es de la forma pedida: un texto que no es número, un 30 de febrero. */
+  /** The value is not of the requested form: a text that is not a number, a 30 February. */
   "invalid",
-  /** Una fecha fuera de los años 0001 a 9999 en la zona pedida. */
+  /** A date outside the years 0001 to 9999 in the requested zone. */
   "out_of_range",
-  /** Más cifras de las que se pueden escribir sin perder ninguna. */
+  /** More figures than can be written without losing any. */
   "too_large",
   "no_currency",
   "no_time_zone",
@@ -261,7 +271,7 @@ export type FormatResult =
 const done = (text: string): FormatResult => ({ ok: true, text });
 const no = (reason: FormatReason): FormatResult => ({ ok: false, reason });
 
-/** El texto de un resultado; lo que no se pudo escribir lo dice `reasonText`. */
+/** The text of a result; what could not be written is said by `reasonText`. */
 export function formatResultText(
   result: FormatResult,
   reasonText: (reason: FormatReason) => string,
@@ -269,20 +279,22 @@ export function formatResultText(
   return result.ok ? result.text : reasonText(result.reason);
 }
 
-// ── Números ────────────────────────────────────────────────────────────────────────────
+// ── Numbers ────────────────────────────────────────────────────────────────────────────
 
 /**
- * Cifras enteras que `Intl` escribe sin problema: desde 310 devuelve `∞`. El corte deja margen
- * para el porcentaje, que corre el punto dos lugares.
+ * Integer digits that `Intl` writes without trouble: from 310 it returns `∞`. The cut leaves a
+ * margin for percentages, which move the point two places.
  */
 const MAX_INTEGER_DIGITS = 300;
-/** Un texto más largo que esto no es un número de la fuente (el contrato corta en mil cifras). */
+/**
+ * A text longer than this is not a number from the source (the contract cuts at a thousand digits).
+ */
 const MAX_NUMBER_TEXT = 2_100;
-/** El máximo de decimales que acepta `Intl`. */
+/** The maximum of decimals that `Intl` accepts. */
 const MAX_FRACTION_DIGITS = 100;
-/** Cifras significativas de un valor tan chico que sus decimales no caben. */
+/** Significant figures of a value so small that its decimals do not fit. */
 const TINY_SIGNIFICANT_DIGITS = 17;
-/** La forma corta de una cuenta sin decimales elegidos (`short`). */
+/** The short form of a calculation without chosen decimals (`short`). */
 const SHORT_DECIMALS = 2;
 const SHORT_SIGNIFICANT_DIGITS = 3;
 
@@ -290,14 +302,14 @@ const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
 const FLOAT_TEXT = /^-?\d+(?:\.(\d+))?(?:e([+-]\d+))?$/;
 
 /**
- * Un número listo para `Intl`. Un texto va como texto hasta `Intl`, que lo lee cifra por cifra:
- * pasarlo antes por `Number` le cambiaría las últimas.
+ * A number ready for `Intl`. A text goes as text all the way to `Intl`, which reads it digit by
+ * digit: passing it through `Number` first would change the last ones.
  */
 interface NumberInput {
   readonly value: number | bigint | `${number}`;
-  /** Decimales que trae. */
+  /** Decimals it brings. */
   readonly fraction: number;
-  /** Menor que uno en valor absoluto y distinto de cero. */
+  /** Less than one in absolute value and different from zero. */
   readonly small: boolean;
 }
 
@@ -358,7 +370,7 @@ function numberFormatter(
     };
   }
   const base: Intl.NumberFormatOptions = {
-    // Un cero negativo, o lo que redondea a cero, se escribe sin signo.
+    // A negative zero, or what rounds to zero, is written without a sign.
     signDisplay: signed ? "exceptZero" : "negative",
     ...(kind === "percent" ? { style: "percent" } : {}),
     ...(kind === "currency" ? { style: "currency", currency } : {}),
@@ -370,16 +382,16 @@ function numberFormatter(
   const exactly = (digits: number) =>
     make({ minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-  // Lo que no depende del valor se arma una sola vez.
+  // What does not depend on the value is built only once.
   let fixed: Intl.NumberFormat | null = null;
   if (decimals !== null) fixed = exactly(decimals);
   else if (compact) fixed = make({ minimumFractionDigits: 0, maximumFractionDigits: 1 });
   else if (kind === "currency") fixed = make({});
-  // «Los que traiga»: uno por cantidad de decimales. A lo más 101, de 0 a 100.
+  // «Whatever it brings»: one per number of decimals. At most 101, from 0 to 100.
   const byDigits = new Map<number, Intl.NumberFormat>();
   let tiny: Intl.NumberFormat | null = null;
 
-  /** La forma corta: `under` dice si lo que se va a escribir no llega a uno. */
+  /** The short form: `under` says whether what is going to be written does not reach one. */
   const twoDecimals =
     fixed === null && format.short ? make({ maximumFractionDigits: SHORT_DECIMALS }) : null;
   const threeDigits =
@@ -389,7 +401,7 @@ function numberFormatter(
 
   const asItComes = (input: NumberInput): Intl.NumberFormat => {
     const digits = Math.max(0, input.fraction - (kind === "percent" ? 2 : 0));
-    // Más decimales de los que caben: redondear un valor menor que uno lo dejaría en cero.
+    // More decimals than fit: rounding a value smaller than one would leave it at zero.
     if (digits > MAX_FRACTION_DIGITS && input.small) {
       tiny ??= make({ notation: "scientific", maximumSignificantDigits: TINY_SIGNIFICANT_DIGITS });
       return tiny;
@@ -408,12 +420,12 @@ function numberFormatter(
     if (typeof input === "string") return no(input);
     const short = twoDecimals && threeDigits && (under(input) ? threeDigits : twoDecimals);
     const text = (fixed ?? short ?? asItComes(input)).format(input.value);
-    // Espacio duro: la unidad no queda sola en otra línea.
+    // Non-breaking space: the unit is not left alone on another line.
     return done(unit === undefined ? text : `${text}\u00a0${unit}`);
   };
 }
 
-// ── Tamaños ────────────────────────────────────────────────────────────────────────────
+// ── Sizes ──────────────────────────────────────────────────────────────────────────────
 
 const BYTE_UNITS = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
 
@@ -430,7 +442,7 @@ function bytesFormatter(environment: FormatEnvironment): (value: unknown) => For
   return (value) => {
     const input = readNumber(value);
     if (typeof input === "string") return no(input);
-    // Con un decimal de la unidad, la precisión de `Number` sobra.
+    // With one decimal of the unit, the precision of `Number` is more than enough.
     let size = Number(input.value);
     if (size < 0) return no("invalid");
     let step = 0;
@@ -443,7 +455,7 @@ function bytesFormatter(environment: FormatEnvironment): (value: unknown) => For
   };
 }
 
-// ── Duraciones ─────────────────────────────────────────────────────────────────────────
+// ── Durations ──────────────────────────────────────────────────────────────────────────
 
 const UNIT_MS: Record<DurationUnit, number> = {
   milliseconds: 1,
@@ -462,8 +474,8 @@ const DURATION_PARTS = [
 ] as const;
 
 /**
- * Sin `Intl.DurationFormat`: no está en todos los navegadores que corre la app. Cada parte es una
- * unidad de `Intl.NumberFormat` y la lista las junta como el idioma junta medidas.
+ * Without `Intl.DurationFormat`: it is not in all the browsers the app runs on. Each part is a unit
+ * of `Intl.NumberFormat` and the list joins them the way the language joins measures.
  */
 function durationFormatter(
   environment: FormatEnvironment,
@@ -479,7 +491,7 @@ function durationFormatter(
     }),
   }));
   const list = new Intl.ListFormat(environment.locale, { type: "unit", style: "narrow" });
-  // El signo menos del idioma, con las marcas de dirección que lo acompañen.
+  // The language's minus sign, with the direction marks that come with it.
   const negative = new Intl.NumberFormat(environment.locale).formatToParts(-1);
   const minus = negative
     .slice(
@@ -491,7 +503,7 @@ function durationFormatter(
   return (value) => {
     const input = readNumber(value);
     if (typeof input === "string") return no(input);
-    // Al milisegundo más cercano.
+    // To the closest millisecond.
     const total = Math.round(Number(input.value) * UNIT_MS[unit]);
     if (!Number.isSafeInteger(total)) return no("too_large");
     let rest = Math.abs(total);
@@ -502,14 +514,14 @@ function durationFormatter(
       if (amount > 0) found.push({ amount, format });
     }
     if (found.length === 0) {
-      // El cero se dice en la unidad en que se contó: «0 ms» no es lo mismo que «0 s».
+      // Zero is said in the unit it was counted in: «0 ms» is not the same as «0 s».
       const own = parts.find((part) => `${part.name}s` === unit);
       return own ? done(own.format.format(0)) : no("invalid");
     }
     const written = found.map(({ amount, format }) => format.format(amount));
     if (total >= 0) return done(list.format(written));
-    // El signo va una sola vez, en la primera parte. Hay idiomas que escriben «un día» con una
-    // palabra, sin número: ahí `Intl` se come el signo, y se le antepone el de ese idioma.
+    // The sign goes only once, on the first part. Some languages write «one day» with a word,
+    // without a number: there `Intl` swallows the sign, and that language's is put in front.
     const [first] = found;
     if (!first) return done(list.format(written));
     const signed = first.format.formatToParts(-first.amount);
@@ -520,13 +532,13 @@ function durationFormatter(
   };
 }
 
-// ── Fechas y horas ─────────────────────────────────────────────────────────────────────
+// ── Dates and times ────────────────────────────────────────────────────────────────────
 
 const DATE_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATETIME_TEXT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z)?$/;
 const TIME_TEXT = /^(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?$/;
 
-/** El instante UTC de una hora de reloj, o `null` si esa fecha u hora no existe. */
+/** The UTC instant of a clock time, or `null` if that date or time does not exist. */
 function utcOf(
   year: number,
   month: number,
@@ -537,15 +549,16 @@ function utcOf(
 ): Date | null {
   if (year < 1 || hour > 23 || minute > 59 || second > 59) return null;
   const date = new Date(0);
-  // `setUTCFullYear` no lee un año menor a 100 como del siglo veinte.
+  // `setUTCFullYear` does not read a year under 100 as one of the twentieth century.
   date.setUTCFullYear(year, month - 1, day);
   date.setUTCHours(hour, minute, second);
   return date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date : null;
 }
 
 /**
- * Lo que hay que escribir y en qué zona: un instante se convierte a la zona del entorno; una fecha
- * sin hora y una hora de reloj sin zona se escriben como vienen (en UTC, donde nada las corre).
+ * What has to be written and in which zone: an instant is converted to the environment's zone; a
+ * date without time and a clock time without zone are written as they come (in UTC, where nothing
+ * shifts them).
  */
 type Moment =
   | { readonly instant: boolean; readonly date: Date; readonly hasTime: boolean }
@@ -571,7 +584,7 @@ function readMoment(value: unknown): Moment {
   return date ? { instant: zone === "Z", date, hasTime: true } : "invalid";
 }
 
-/** Los primeros días del año 1: en una zona al oeste de UTC todavía son del año anterior. */
+/** The first days of year 1: in a zone west of UTC they are still from the previous year. */
 const EARLIEST_SAFE_MS = Date.parse("0001-01-03T00:00:00Z");
 
 function yearInRange(date: Date, timeZone: string): boolean {
@@ -593,13 +606,13 @@ function dateFormatter(
   format: Extract<ValueFormat, { kind: "date" | "datetime" }>,
 ): (value: unknown) => FormatResult {
   const options: Intl.DateTimeFormatOptions = {
-    // Hay idiomas cuyo calendario de siempre es otro: las fechas son las de la fuente.
+    // Some languages have another calendar as their usual one: the dates are those of the source.
     calendar: "gregory",
     ...(format.dateStyle === "weekday" ? { weekday: "long" } : { dateStyle: format.dateStyle }),
   };
   if (format.kind === "datetime") {
     if (format.dateStyle === "weekday") {
-      // `Intl` no junta el día de la semana suelto con un estilo de hora.
+      // `Intl` does not combine the standalone weekday with a time style.
       throw new RangeError("a weekday format has no time");
     }
     options.timeStyle = format.timeStyle;
@@ -613,7 +626,7 @@ function dateFormatter(
   return (value) => {
     const moment = readMoment(value);
     if (typeof moment === "string") return no(moment);
-    // Una fecha sin hora no tiene una hora que mostrar, y no se inventa la medianoche.
+    // A date without time has no hour to show, and midnight is not made up.
     if (format.kind === "datetime" && !moment.hasTime) return no("invalid");
     if (!moment.instant) return done(wall.format(moment.date));
     if (zoned === null || timeZone === undefined) return no("no_time_zone");
@@ -627,7 +640,7 @@ function timeFormatter(
   timeStyle: TimeStyle,
 ): (value: unknown) => FormatResult {
   const format = new Intl.DateTimeFormat(environment.locale, { timeStyle, timeZone: "UTC" });
-  // El fin del día, `24:00:00`, es otra hora que la medianoche con que empieza.
+  // The end of the day, `24:00:00`, is a different time from the midnight it starts with.
   const endOfDay = new Intl.DateTimeFormat(environment.locale, {
     hour: "2-digit",
     minute: "2-digit",
@@ -654,7 +667,7 @@ function timeFormatter(
   };
 }
 
-// ── Hace cuánto ────────────────────────────────────────────────────────────────────────
+// ── How long ago ───────────────────────────────────────────────────────────────────────
 
 const RELATIVE_STEPS = [
   ["second", 1, 60],
@@ -666,14 +679,14 @@ const RELATIVE_STEPS = [
   ["year", 365 * 86_400, Number.POSITIVE_INFINITY],
 ] as const;
 
-// ── Los rótulos de un eje de fechas ────────────────────────────────────────────────────
+// ── The labels of a date axis ──────────────────────────────────────────────────────────
 
 /**
- * Los rótulos de un eje que reparte fechas sin hora: lo que se repite se dice una vez. Con todas
- * las fechas en el primero de enero va solo el año; con todas en el primero de un mes, el mes; si
- * no, el día y el mes. El año acompaña solo al primer rótulo cuando todas son del mismo (el primero
- * siempre se dibuja) y a todos cuando hay varios. `null` si alguna no es una fecha sin hora: el
- * eje la escribe con su forma. Solo cambia el rótulo: el aviso dice la fecha entera.
+ * The labels of an axis that spreads dates without time: what repeats is said once. With all dates
+ * on 1 January only the year goes; with all on the first of a month, the month; if not, the day and
+ * the month. The year goes only with the first label when all are from the same one (the first is
+ * always drawn) and with all of them when there are several. `null` if any is not a date without
+ * time: the axis writes it with its shape. Only the label changes: the tooltip says the whole date.
  */
 function dateAxisLabels(
   locale: string,
@@ -706,21 +719,22 @@ function dateAxisLabels(
   };
 }
 
-// ── Un número escrito por una persona ──────────────────────────────────────────────────
+// ── A number written by a person ───────────────────────────────────────────────────────
 
 export interface WrittenNumbers {
-  /** El número escrito como lo escribe `locale`, o `null` si no se escribe así. */
+  /** The number written the way `locale` writes it, or `null` if it is not written like that. */
   read(text: string): number | null;
-  /** Un número de muestra escrito así, para decir qué se espera. */
+  /** A sample number written that way, to say what is expected. */
   readonly example: string;
-  /** Con qué se separan los decimales: una lista de números no puede separar con lo mismo. */
+  /** What decimals are separated with: a list of numbers cannot separate with the same thing. */
   readonly decimal: string;
 }
 
 /**
- * Lee números escritos en un campo como se muestran en pantalla (ADR 0229): con los dígitos, el
- * separador de miles y el de decimales de `locale`. Es estricto: los miles valen solo donde ese
- * idioma los pone, porque «1.5» en uno que escribe los miles con punto no es ni 1,5 ni 15.
+ * Reads numbers written in a field the way they are shown on screen (ADR 0229): with the digits,
+ * the thousands separator and the decimal separator of `locale`. It is strict: thousands are only
+ * valid where that language puts them, because «1.5» in one that writes thousands with a point is
+ * neither 1.5 nor 15.
  */
 export function writtenNumbers(locale: string): WrittenNumbers {
   const format = new Intl.NumberFormat(locale, { useGrouping: "always" });
@@ -728,7 +742,7 @@ export function writtenNumbers(locale: string): WrittenNumbers {
   const group = parts.find((part) => part.type === "group")?.value ?? "";
   const decimal = parts.find((part) => part.type === "decimal")?.value ?? ".";
   const digits = Array.from({ length: 10 }, (_, digit) => format.format(digit));
-  // Algunos idiomas separan los miles con un espacio duro: al escribir vale cualquier espacio.
+  // Some languages separate thousands with a non-breaking space: when typing, any space is valid.
   const spaced = (text: string) => text.replace(/\s/g, " ");
   const read = (written: string): number | null => {
     let text = spaced(written.trim()).replaceAll("\u2212", "-");
@@ -752,16 +766,16 @@ export function writtenNumbers(locale: string): WrittenNumbers {
   return { read, example: format.format(1234.5), decimal };
 }
 
-// ── El formato regional ────────────────────────────────────────────────────────────────
+// ── The regional format ────────────────────────────────────────────────────────────────
 
-/** Idioma, escritura si hace falta y país o región: `es`, `es-CL`, `es-419`, `sr-Latn-RS`. */
+/** Language, script if needed and country or region: `es`, `es-CL`, `es-419`, `sr-Latn-RS`. */
 const FORMAT_LOCALE_SHAPE = /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$/;
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /**
- * ¿Se pueden escribir números y fechas como se escriben en esta etiqueta? Solo si `Intl` trae
- * datos propios de ella: con una que no conoce (`es-JP`) usaría otra en silencio.
+ * Can numbers and dates be written the way they are written in this tag? Only if `Intl` brings data
+ * of its own for it: with one it does not know (`es-JP`) it would silently use another.
  */
 export function isFormatLocale(tag: string): boolean {
   if (!FORMAT_LOCALE_SHAPE.test(tag)) return false;
@@ -775,9 +789,9 @@ export interface FormatLocale {
 }
 
 /**
- * Los formatos regionales que se pueden elegir: por cada país o región, el de su idioma más
- * probable y los de los idiomas pedidos, si hay datos. La lista sale de los datos de `Intl` de
- * quien la pide: aquí no se escribe ningún país (ADR 0229).
+ * The regional formats that can be chosen: for each country or region, that of its most likely
+ * language and those of the requested languages, if there is data. The list comes from the `Intl`
+ * data of whoever asks for it: no country is written here (ADR 0229).
  */
 export function formatLocales(languages: readonly string[]): FormatLocale[] {
   const known = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
@@ -786,7 +800,7 @@ export function formatLocales(languages: readonly string[]): FormatLocale[] {
     for (const second of LETTERS) {
       const region = `${first}${second}`;
       if (known.of(region) === undefined) continue;
-      // Un código que ya no se usa lleva a otro (`BU` es `MM`): no se ofrece dos veces.
+      // A code that is no longer used leads to another (`BU` is `MM`): it is not offered twice.
       if (Intl.getCanonicalLocales(`und-${region}`)[0] !== `und-${region}`) continue;
       const likely = new Intl.Locale("und", { region }).maximize().language;
       for (const language of new Set([likely, ...languages])) {
@@ -798,11 +812,11 @@ export function formatLocales(languages: readonly string[]): FormatLocale[] {
   return found;
 }
 
-// ── Los nombres del calendario ─────────────────────────────────────────────────────────
+// ── The names of the calendar ──────────────────────────────────────────────────────────
 
 /**
- * Los nombres de los días, de lunes a domingo, y de los meses, de enero a diciembre, en un idioma:
- * para elegir en una lista con qué día parte la semana o qué mes abre el año.
+ * The names of the days, from Monday to Sunday, and of the months, from January to December, in one
+ * language: to choose from a list which day the week starts on or which month opens the year.
  */
 export function calendarNames(locale: string): {
   readonly weekdays: readonly string[];
@@ -811,44 +825,44 @@ export function calendarNames(locale: string): {
   const options = { calendar: "gregory", timeZone: "UTC" } as const;
   const weekday = new Intl.DateTimeFormat(locale, { ...options, weekday: "long" });
   const month = new Intl.DateTimeFormat(locale, { ...options, month: "long" });
-  // El 1 de enero de 2024 fue lunes.
+  // 1 January 2024 was a Monday.
   return {
     weekdays: Array.from({ length: 7 }, (_, at) => weekday.format(Date.UTC(2024, 0, 1 + at))),
     months: Array.from({ length: 12 }, (_, at) => month.format(Date.UTC(2024, at, 1))),
   };
 }
 
-/** Lo que escribe la hoja de un mes (ADR 0292). Cada día va como `AAAA-MM-DD`, sin zona. */
+/** What a month sheet writes (ADR 0292). Each day goes as `AAAA-MM-DD`, without a zone. */
 export interface CalendarWriter {
-  /** El mes y el año del día: «septiembre de 2026». */
+  /** The month and year of the day: «septiembre de 2026». */
   month(day: string): string;
-  /** El día de la semana en una letra o dos, para la cabecera de la hoja. */
+  /** The weekday in one or two letters, for the header of the sheet. */
   weekdayShort(day: string): string;
-  /** El día de la semana entero, para quien lee la cabecera con un lector de pantalla. */
+  /** The whole weekday, for whoever reads the header with a screen reader. */
   weekdayLong(day: string): string;
-  /** El número del día en el mes, con los números del idioma. */
+  /** The number of the day in the month, with the language's numerals. */
   dayNumber(day: string): string;
-  /** La fecha entera, con el día de la semana: lo que dice un lector de pantalla en cada día. */
+  /** The whole date, with the weekday: what a screen reader says on each day. */
   full(day: string): string;
-  /** La fecha como se lee en un campo: «14 dic 2026». */
+  /** The date as it reads in a field: «14 dic 2026». */
   date(day: string): string;
-  /** El año del día: «2026». */
+  /** The year of the day: «2026». */
   year(day: string): string;
-  /** Un período corto, con o sin año: «14–20 dic». Con un solo día, ese día. */
+  /** A short period, with or without year: «14–20 dic». With a single day, that day. */
   range(from: string, to: string, withYear: boolean): string;
 }
 
 const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** El día `AAAA-MM-DD` como el instante de su medianoche en UTC; `null` si no es un día. */
+/** The `AAAA-MM-DD` day as the instant of its midnight in UTC; `null` if it is not a day. */
 function calendarDate(day: string): Date | null {
   const match = CALENDAR_DAY.exec(day);
   if (!match) return null;
   const [year, month, dayOfMonth] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])];
   const date = new Date(0);
-  // `setUTCFullYear` y no `Date.UTC`, que lee los años 0 a 99 como 1900 a 1999.
+  // `setUTCFullYear` and not `Date.UTC`, which reads years 0 to 99 as 1900 to 1999.
   date.setUTCFullYear(year, month, dayOfMonth);
-  // Un 30 de febrero pasaría a marzo: no es un día.
+  // A 30 February would move into March: it is not a day.
   const same =
     date.getUTCFullYear() === year &&
     date.getUTCMonth() === month &&
@@ -856,7 +870,7 @@ function calendarDate(day: string): Date | null {
   return same ? date : null;
 }
 
-/** Escribe un período de calendario en un idioma; lo que no es un día se devuelve tal cual. */
+/** Writes a calendar period in one language; what is not a day is returned as is. */
 function rangeWriter(locale: string): CalendarWriter["range"] {
   const make = (withYear: boolean) => {
     const options: Intl.DateTimeFormatOptions = {
@@ -883,10 +897,10 @@ function rangeWriter(locale: string): CalendarWriter["range"] {
 }
 
 /**
- * Las formas de escribir la hoja de un mes en un idioma. Las fechas son de calendario, sin hora:
- * se escriben en UTC para que ninguna zona las corra de día. Un idioma mal escrito no tumba la
- * pantalla: se escribe con el del equipo, que es lo que hace `Intl` con un idioma que no conoce.
- * Lo que no es un día se devuelve tal cual.
+ * The ways of writing a month sheet in one language. The dates are calendar dates, without time:
+ * they are written in UTC so that no zone shifts them to another day. A badly written language does
+ * not bring the screen down: it is written with the machine's, which is what `Intl` does with a
+ * language it does not know. What is not a day is returned as is.
  */
 export function calendarWriter(locale: string): CalendarWriter {
   const make = (options: Intl.DateTimeFormatOptions): ((day: string) => string) => {
@@ -914,35 +928,39 @@ export function calendarWriter(locale: string): CalendarWriter {
   };
 }
 
-// ── El formateador ─────────────────────────────────────────────────────────────────────
+// ── The formatter ──────────────────────────────────────────────────────────────────────
 
 export interface Formatter {
   /**
-   * La zona con que escribe un instante. Quien necesite hacer cuentas en esa misma zona (las
-   * marcas de un eje de tiempo, ADR 0169) la toma de aquí: así no hay dos que puedan no coincidir.
+   * The zone it writes an instant with. Whoever needs to do calculations in that same zone (the
+   * marks of a time axis, ADR 0169) takes it from here: that way there are not two that might not
+   * match.
    */
   readonly timeZone: string | undefined;
-  /** La función que escribe valores con una forma. Armarla es lo caro: se guarda y se reusa. */
+  /**
+   * The function that writes values with one shape. Building it is the expensive part: it is stored
+   * and reused.
+   */
   of(format: ValueFormat): (value: unknown) => FormatResult;
-  /** Los rótulos de un eje de fechas sin hora, sin repetir el año (`dateAxisLabels`). */
+  /** The labels of a date axis without time, without repeating the year (`dateAxisLabels`). */
   dateAxis(values: readonly unknown[]): ((value: unknown) => string) | null;
-  /** «hace 3 minutos», «en 2 días»: de `value` (un instante) respecto de `now`. */
+  /** «3 minutes ago», «in 2 days»: from `value` (an instant) relative to `now`. */
   relative(value: unknown, now: Date): FormatResult;
-  /** «a, b y c». */
+  /** «a, b and c». */
   list(items: readonly string[]): string;
 }
 
 /**
- * Un entorno mal escrito es un error de configuración y se dice al armar el formateador. Un idioma
- * que `Intl` no conoce se rechaza: si no, usaría en silencio el de la máquina, que en el servidor
- * y en el navegador es distinto.
+ * A badly written environment is a configuration error and is reported when building the formatter.
+ * A language that `Intl` does not know is rejected: otherwise it would silently use the machine's,
+ * which on the server and in the browser is different.
  */
 export function createFormatter(environment: FormatEnvironment): Formatter {
   const { locale, timeZone, currency } = environment;
   if (Intl.NumberFormat.supportedLocalesOf([locale]).length === 0) {
     throw new RangeError(`unsupported locale: ${locale}`);
   }
-  // Lanza `RangeError` con una zona que no existe.
+  // Throws `RangeError` with a zone that does not exist.
   if (timeZone !== undefined) new Intl.DateTimeFormat(locale, { timeZone });
   if (currency !== undefined && !/^[A-Z]{3}$/.test(currency)) {
     throw new RangeError(`not an ISO 4217 currency code: ${currency}`);
@@ -970,10 +988,10 @@ export function createFormatter(environment: FormatEnvironment): Formatter {
     relative(value, now) {
       const moment = readMoment(value);
       if (typeof moment === "string") return no(moment);
-      // Solo un instante está a una distancia de otro.
+      // Only an instant is at a distance from another.
       if (!moment.instant || Number.isNaN(now.getTime())) return no("invalid");
       const seconds = (moment.date.getTime() - now.getTime()) / 1000;
-      // Las mismas unidades y el mismo redondeo que usaba la interfaz con next-intl.
+      // The same units and the same rounding that the interface used with next-intl.
       const step = RELATIVE_STEPS.find(([, , below]) => Math.abs(seconds) < below);
       if (!step) return no("invalid");
       const [unit, size] = step;
@@ -990,10 +1008,10 @@ export function createFormatter(environment: FormatEnvironment): Formatter {
 }
 
 /**
- * La función como la usa quien dibuja en un navegador. La zona de un espacio la valida el
- * servidor, y el navegador de alguien puede ser más viejo y no conocerla. Eso no puede tumbar la
- * pantalla: se sigue sin zona, y cada instante dice «sin zona horaria» en vez de mostrarse en
- * otra. Un idioma o una moneda mal escritos sí fallan.
+ * The function as used by whoever draws in a browser. A workspace's zone is validated by the
+ * server, and someone's browser may be older and not know it. That cannot bring the screen down: it
+ * goes on without a zone, and each instant says «no time zone» instead of being shown in another. A
+ * badly written language or currency do fail.
  */
 export function tolerantFormatter(environment: FormatEnvironment): Formatter {
   try {
@@ -1004,19 +1022,19 @@ export function tolerantFormatter(environment: FormatEnvironment): Formatter {
   }
 }
 
-// ── El número como queda escrito ───────────────────────────────────────────────────────
+// ── The number as it ends up written ───────────────────────────────────────────────────
 
-/** Un escritor sin idioma por cantidad de decimales: a lo más uno por cada valor de 0 a 100. */
+/** A writer without a language per number of decimals: at most one for each value from 0 to 100. */
 const roundingWriters = new Map<number, Intl.NumberFormat>();
 
 /**
- * El número que se lee en el texto de un número escrito con `decimals` decimales fijos:
- * `roundAsWritten(0.0004, 3)` es `0`, porque `0,0004` con tres decimales se escribe `0,000`. Sirve
- * para decidir con lo que la persona lee (la flecha de una variación, si una meta se cumplió) y no
- * con lo que dio la cuenta (ADR 0184). Redondea con `Intl` y su modo de fábrica, el mismo con que
- * esta función escribe; un porcentaje con `d` decimales es su fracción con `d + 2`. Un cero
- * negativo es cero; lo que no es un número finito, o unos decimales fuera de 0 a 100, se devuelve
- * igual.
+ * The number read in the text of a number written with `decimals` fixed decimals:
+ * `roundAsWritten(0.0004, 3)` is `0`, because `0,0004` with three decimals is written `0,000`. It
+ * serves to decide with what the person reads (the arrow of a change, whether a goal was met) and
+ * not with what the calculation gave (ADR 0184). It rounds with `Intl` and its default mode, the
+ * same one this function writes with; a percentage with `d` decimals is its fraction with `d + 2`.
+ * A negative zero is zero; what is not a finite number, or decimals outside 0 to 100, is returned
+ * as is.
  */
 export function roundAsWritten(value: number, decimals: number): number {
   if (

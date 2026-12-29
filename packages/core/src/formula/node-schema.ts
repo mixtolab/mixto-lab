@@ -1,14 +1,14 @@
 /**
- * La forma de una fórmula guardada, sin el catálogo de funciones: el documento de página la usa, y el
- * navegador y los hilos que dibujan gráficos cargan ese documento sin calcular ninguna fórmula.
+ * The shape of a saved formula, without the function catalog: the page document uses it, and the
+ * browser and the threads that draw charts load that document without computing any formula.
  */
 import { z } from "zod";
 import { DATASET_COLUMN_NAME_MAX_LENGTH } from "../datasets";
 import { FORMULA_MAX_NODES, FORMULA_VARIABLE_PATTERN, type FormulaNode } from "./nodes";
 
-/** Dígitos de un número escrito en una fórmula. */
+/** Digits of a number written in a formula. */
 const MAX_LITERAL_DIGITS = 100;
-/** Un número escrito: sin signo (el signo es una operación) y sin ceros de más adelante. */
+/** A written number: without sign (the sign is an operation) and without extra leading zeros. */
 const INTEGER_TEXT = /^(?:0|[1-9]\d*)$/;
 const DECIMAL_TEXT = /^(?:0|[1-9]\d*)\.\d+$/;
 
@@ -20,8 +20,8 @@ const numberText = (pattern: RegExp) =>
     .regex(pattern);
 
 /**
- * Solo la forma, sin los topes: es lo que se puede congelar dentro de un documento guardado. Quien la
- * usa mira antes `fitsFormulaLimits` y después `formulaStorageProblem`.
+ * Only the shape, without the caps: it is what can be frozen inside a saved document. Whoever uses it
+ * looks first at `fitsFormulaLimits` and then at `formulaStorageProblem`.
  */
 export const formulaNodeSchema: z.ZodType<FormulaNode> = z.lazy(() =>
   z.union([
@@ -38,7 +38,7 @@ export const formulaNodeSchema: z.ZodType<FormulaNode> = z.lazy(() =>
     z.strictObject({
       kind: z.literal("value"),
       type: z.literal("text"),
-      // Su largo entra en el de la fórmula escrita.
+      // Its length counts towards that of the written formula.
       value: z.string(),
     }),
     z.strictObject({ kind: z.literal("value"), type: z.literal("boolean"), value: z.boolean() }),
