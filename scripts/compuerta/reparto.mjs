@@ -6,6 +6,8 @@
 //     in the folder. It does not judge anything;
 //   - `--juntar <folder>`: it reads the results of the n parts instead of running those units, runs
 //     the rest and judges.
+// What is said of a machine and not of a unit (whether it was loaded, what was left behind) is left
+// by every part with `leave`, and whoever joins reads all of them with `fromEachPart`.
 //
 // A unit is the smallest piece that is handed out: the list of a package, the run of a package (or a
 // slice of it, if it is very large) or one node:test file. Every machine works out the same split,
@@ -40,6 +42,9 @@ export const weightOfPackage = (pkg, files) => SECONDS[pkg] ?? 4 + files * 0.7;
  * long as another: with two per part, the heavy ones are spread out.
  */
 const SLICES_PER_PART = 2;
+
+/** With one process per core keeping the machine busy, a run takes about three times as long. */
+export const TIMES_UNDER_LOAD = 3;
 
 export const weightOfScript = (file, bytes) => SECONDS[file] ?? 1 + bytes / 2500;
 export const weightOfList = (files) => 3 + files * 0.35;
@@ -86,6 +91,8 @@ function mapOutputs(result, change) {
   return result;
 }
 
+const partKey = (part, total) => `part ${part}/${total}`;
+
 export function createSplit(options, { main, tip }) {
   const { parte: requestedPart, juntar: joinFrom } = options;
   const leaveIn = options["dejar-en"];
@@ -114,14 +121,18 @@ export function createSplit(options, { main, tip }) {
     };
     return {
       isPart: false,
+      isJoin: true,
       slices: total * SLICES_PER_PART,
       run: async (phase, units) => units.map(({ key }) => read(phase, key)),
+      fromEachPart: (phase) =>
+        Array.from({ length: total }, (_, i) => read(phase, partKey(i + 1, total))),
     };
   }
 
   if (requestedPart === undefined) {
     return {
       isPart: false,
+      isJoin: false,
       slices: 1,
       run: (_phase, units, { maximum }) =>
         inParallel(
@@ -147,7 +158,9 @@ export function createSplit(options, { main, tip }) {
   };
   return {
     isPart: true,
+    isJoin: false,
     slices: total * SLICES_PER_PART,
+    leave: (phase, value) => save(phase, partKey(part, total), value),
     run: async (phase, units, { maximum, empty }) => {
       const owners = assign(units, loads);
       const mine = units.map((_, i) => owners[i] === part - 1);
