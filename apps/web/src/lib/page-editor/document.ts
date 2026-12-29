@@ -1,6 +1,5 @@
 /**
- * El documento como texto del editor: uno nuevo, cómo se escribe y la dirección que se propone
- * a partir del nombre.
+ * The document as editor text: a new one, how it is written and the address proposed from the name.
  */
 import { PAGE_SLUG_MAX_LENGTH, pageDocument } from "@mixto/core";
 import type { DocumentObject } from "./model";
@@ -8,7 +7,7 @@ import type { DocumentObject } from "./model";
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** El texto como documento, o `null` si no es un objeto JSON. */
+/** The text as a document, or `null` if it is not a JSON object. */
 export function parseDocument(text: string): DocumentObject | null {
   try {
     const value: unknown = JSON.parse(text);
@@ -18,7 +17,7 @@ export function parseDocument(text: string): DocumentObject | null {
   }
 }
 
-/** La página recién creada: con título y sin nada todavía. */
+/** The just created page: with a title and nothing yet. */
 export function emptyPageDocument(title: string): DocumentObject {
   return {
     schemaVersion: pageDocument.currentVersion,
@@ -30,7 +29,7 @@ export function emptyPageDocument(title: string): DocumentObject {
   };
 }
 
-/** El orden en que se leen las partes. La base no guarda el orden de las claves (`jsonb`). */
+/** The order the parts are read in. The database does not keep the key order (`jsonb`). */
 const KEY_ORDER = [
   "schemaVersion",
   "id",
@@ -86,12 +85,12 @@ function ordered(value: unknown): unknown {
   );
 }
 
-/** El documento escrito para editarlo: con sangría y las partes en orden de lectura. */
+/** The document written to be edited: indented and with the parts in reading order. */
 export function writeDocument(document: unknown): string {
   return JSON.stringify(ordered(document), null, 2);
 }
 
-/** Si dos textos dicen el mismo documento, sin mirar espacios ni el orden de las claves. */
+/** Whether two texts say the same document, without looking at spaces or key order. */
 export function sameDocument(a: string, b: string): boolean {
   if (a === b) return true;
   const x = parseDocument(a);
@@ -100,8 +99,8 @@ export function sameDocument(a: string, b: string): boolean {
 }
 
 /**
- * La dirección que se propone a partir del nombre: sin tildes, en minúsculas y con guiones. Un
- * nombre sin letras latinas ni números no propone nada: la persona la escribe.
+ * The address proposed from the name: without accents, in lowercase and with hyphens. A name
+ * without Latin letters or numbers proposes nothing: the person types it.
  */
 export function slugFromName(name: string): string {
   return name
@@ -114,7 +113,9 @@ export function slugFromName(name: string): string {
     .replace(/-+$/, "");
 }
 
-/** La dirección número `attempt` a partir de `base`: la misma, o con `-2`, `-3`, sin pasar el tope. */
+/**
+ * The address number `attempt` from `base`: the same, or with `-2`, `-3`, without going past the cap.
+ */
 export function numberedSlug(base: string, attempt: number): string {
   const suffix = attempt === 1 ? "" : `-${attempt}`;
   return `${base.slice(0, PAGE_SLUG_MAX_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;

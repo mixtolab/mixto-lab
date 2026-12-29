@@ -1,7 +1,7 @@
 /**
- * Lo que la galería usa de Vega. El peso de la candidata se mide empaquetando este archivo.
- * Las expresiones se interpretan (`vega-interpreter`): sin eso Vega compila funciones con
- * `Function`, que la política de contenido de la app no permite.
+ * What the gallery uses of Vega. The weight of the candidate is measured by bundling this file.
+ * Expressions are interpreted (`vega-interpreter`): without that Vega compiles functions with
+ * `Function`, which the app content policy does not allow.
  */
 export { parse, View, Warn } from "vega";
 export { expressionInterpreter } from "vega-interpreter";

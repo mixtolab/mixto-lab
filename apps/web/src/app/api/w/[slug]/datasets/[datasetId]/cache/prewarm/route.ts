@@ -8,9 +8,9 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
 /**
- * Enciende o apaga el precalentado del dataset. Encendido, la cola recalcula su versión
- * publicada, con los valores por defecto, apenas vence lo guardado, con los permisos de quien lo
- * encendió.
+ * Turns the prewarming of the dataset on or off. On, the queue recalculates its published version,
+ * with the default values, as soon as what was saved expires, with the permissions of whoever
+ * turned it on.
  */
 export async function PUT(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;

@@ -5,25 +5,26 @@ import { defineConfig } from "vitest/config";
 const gate = connectionGate({
   default: 8,
   files: {
-    // Más que un archivo común (medido, ADR 0086).
+    // More than a common file (measured, ADR 0086).
     "src/server/query-cache.test.ts": 20,
-    // Abre otra base para simular un segundo proceso (tarea 31).
+    // Opens another database to simulate a second process (task 31).
     "src/server/query-cache-stale.test.ts": 20,
     "src/server/connection-delete.test.ts": 10,
     "src/server/query-slots.test.ts": 14,
-    // Lanza un proceso hijo (el comando) que abre su propia conexión: cuenta en su reserva.
+    // Launches a child process (the command) that opens its own connection: it counts in its
+    // reservation.
     "src/ops/reset-link.test.ts": 10,
-    // Lanza dos procesos hijos (dos apps que entran a la vez), de hasta dos conexiones cada
-    // uno: cuentan en su reserva, además del pool de la prueba (ADR 0112).
+    // Launches two child processes (two apps signing in at once), with up to two connections each:
+    // they count in its reservation, besides the test pool (ADR 0112).
     "src/server/auth/session-cap-processes.test.ts": 12,
-    // Abre un segundo grupo de cuatro conexiones, como otra instancia de la app, para las
-    // entradas que esperan su turno: cuentan además del pool de la prueba (ADR 0112).
+    // Opens a second group of four connections, like another instance of the app, for the sign-ins
+    // that wait their turn: they count besides the test pool (ADR 0112).
     "src/server/auth/session-lifecycle.test.ts": 12,
-    // Tres instancias de verdad (procesos de Node) con un pool de 6 conexiones cada una, que no
-    // cuentan en el proceso de la prueba pero sí aquí, además de las de la prueba (5): 23 y
-    // margen (tarea 24, ADR 0114).
+    // Three real instances (Node processes) with a pool of 6 connections each, which do not count
+    // in the test process but do here, besides those of the test (5): 23 and margin (task 24, ADR
+    // 0114).
     "src/server/query-load.test.ts": 28,
-    // Dos instancias más (dos pools) además de la base de la prueba, compitiendo por un tope.
+    // Two more instances (two pools) besides the test database, competing for one cap.
     "src/server/query-slots-person.test.ts": 12,
     "src/server/query-slots-isolation.test.ts": 12,
   },
@@ -33,24 +34,24 @@ export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
-  // La app compila JSX con Next (jsx: preserve); las pruebas lo transforman aquí.
+  // The app compiles JSX with Next (jsx: preserve); the tests transform it here.
   oxc: { jsx: { runtime: "automatic" } },
   test: {
     environment: "node",
-    // La reserva de conexiones de cada archivo (ADR 0086). Toda la corrida comparte un tope.
+    // The connection reservation of each file (ADR 0086). The whole run shares one cap.
     ...gate,
-    // La compuerta trae su propio arranque; el vigía del costo real va antes. Vitest corre los
-    // afterAll de los arranques al revés y corta en el primero que lanza: así el del vigía corre
-    // último, y aunque falle, la compuerta ya soltó su reserva. El vigía falla el archivo que
-    // transforma con el costo de la app sin estar en su lista (ADR 0207).
+    // The test gate brings its own setup; the real cost watch goes before. Vitest runs the setups'
+    // afterAll in reverse and cuts at the first that throws: that way the watch's one runs last,
+    // and even if it fails, the test gate has already released its reservation. The watch fails the
+    // file that transforms with the app cost without being on its list (ADR 0207).
     setupFiles: ["./src/server/auth/testing/real-cost-watch.ts", ...gate.setupFiles],
-    // Los recorridos de e2e/ los corre Playwright, no Vitest.
+    // The e2e/ walkthroughs are run by Playwright, not by Vitest.
     exclude: ["e2e/**", "node_modules/**"],
-    // Las conexiones de toda la corrida las acota la compuerta (arriba, ADR 0086), no esto. Los 4
-    // hilos acotan el trabajo de CPU a la vez: 30 archivos de web crean su propia base de prueba,
-    // y con más hilos se pisan los plazos.
+    // The connections of the whole run are bounded by the test gate (above, ADR 0086), not this.
+    // The 4 threads bound the CPU work at once: 30 web files create their own test database, and
+    // with more threads the timeouts get trampled.
     maxWorkers: 4,
-    // Las pruebas con base crean una base nueva cada una; con más hilos se pisan los tiempos.
+    // Database tests each create a new database; with more threads the times get trampled.
     hookTimeout: 30_000,
   },
 });

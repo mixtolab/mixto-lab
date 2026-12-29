@@ -1,13 +1,13 @@
 /**
- * Arranque del servidor en Node. Valida la configuración antes de atender peticiones: si falta
- * una variable o tiene un valor inválido, escribe qué variable es y detiene el proceso.
+ * Server startup in Node. Validates the configuration before serving requests: if a variable is
+ * missing or has an invalid value, it writes which variable it is and stops the process.
  *
- * Las reglas viven en `server/startup-config.ts`, las mismas que `ops/check-config.mjs`.
+ * The rules live in `server/startup-config.ts`, the same as `ops/check-config.mjs`.
  *
- * En modo serverless, además, compara la base con las migraciones de esta versión (ADR 0065): ahí
- * la app no migra, lo hace quien publica, y nada más impediría que una versión que no es la de la
- * base la atienda. Si no calzan, o no se puede comprobar, detiene el proceso: la función no
- * arranca y no atiende ninguna petición.
+ * In serverless mode, also, it compares the database with the migrations of this version (ADR
+ * 0065): there the app does not migrate, whoever publishes does, and nothing else would prevent a
+ * version that is not that of the database from serving it. If they do not match, or it cannot be
+ * checked, it stops the process: the function does not start and serves no request.
  */
 import { createLogger, isAppError } from "@mixto/core";
 import { checkStartupConfig } from "./server/startup-config";
@@ -24,8 +24,9 @@ try {
     connectorInstallationServices: installation.destinations.length,
     connectorInstallationAllow: config.CONNECTOR_INSTALLATION_ALLOW,
   });
-  // Solo con toda la configuración aceptada: si algo falló arriba, no se sigue a la comparación de
-  // migraciones (el proceso ya termina; esto no depende de que `exit` corte la ejecución).
+  // Only with the whole configuration accepted: if something failed above, it does not go on to the
+  // migration comparison (the process is already ending; this does not depend on `exit` cutting the
+  // execution).
   runMode = config.RUN_MODE;
 } catch (error) {
   const logger = createLogger();
@@ -43,9 +44,9 @@ if (runMode === "serverless") {
     const { checkStartupMigrations } = await import("./server/startup-migrations");
     await checkStartupMigrations();
   } catch (error) {
-    // El mensaje de estos errores ya es el que se puede mostrar: no trae la dirección de la base
-    // ni rutas. Cualquier otro error no se escribe tal cual (el de `pg` nombra el servidor): solo
-    // su clase y su código.
+    // The message of these errors is already the one that can be shown: it brings neither the
+    // database address nor paths. Any other error is not written as is (that of `pg` names the
+    // server): only its class and code.
     const logger = createLogger();
     if (isAppError(error)) {
       logger.error("app.migrations_mismatch", { error: error.name });
@@ -58,10 +59,10 @@ if (runMode === "serverless") {
 }
 
 /**
- * Lo que se puede decir de un error que no se esperaba, para poder diagnosticarlo sin escribir su
- * texto (ADR 0065, "Cambios de la revisión"): la clase y el código. La clase sale de quien
- * construyó el error (un nombre del código), no de su propiedad `name`, que es un dato cualquiera.
- * Las dos pasan por una forma estricta: lo que no la cumple no se escribe.
+ * What can be said of an error that was not expected, to be able to diagnose it without writing its
+ * text (ADR 0065, "Cambios de la revisión"): the class and the code. The class comes from whoever
+ * built the error (a name in the code), not from its `name` property, which is any data. Both go
+ * through a strict shape: what does not meet it is not written.
  */
 function unexpectedErrorFields(error: unknown): { errorClass?: string; errorCode?: string } {
   if (typeof error !== "object" || error === null) return {};

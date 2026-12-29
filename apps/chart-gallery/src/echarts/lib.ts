@@ -1,6 +1,6 @@
 /**
- * Lo que la galería usa de ECharts, registrado por módulos. El peso de la candidata se mide
- * empaquetando exactamente este archivo.
+ * What the gallery uses of ECharts, registered by modules. The weight of the candidate is measured
+ * by bundling exactly this file.
  */
 import {
   BarChart,

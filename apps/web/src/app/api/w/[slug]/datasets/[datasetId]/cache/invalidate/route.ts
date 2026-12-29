@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
-/** Invalida lo guardado de un dataset. Deja una fila en la auditoría. */
+/** Invalidates what is saved of a dataset. Leaves a row in the audit. */
 export async function POST(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) => {

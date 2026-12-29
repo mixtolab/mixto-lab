@@ -7,8 +7,9 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; id: string; uploadId: string; index: string }> };
 
 /**
- * Sube un trozo del archivo: el cuerpo son los bytes tal cual. Tiene que pesar lo que dijo
- * `POST .../files` (`partSize`, y el resto en el último); volver a subir un trozo lo reemplaza.
+ * Uploads a chunk of the file: the body is the bytes as they are. It has to weigh what
+ * `POST .../files` said (`partSize`, and the rest in the last one); uploading a chunk again
+ * replaces it.
  */
 export async function PUT(request: Request, { params }: Params) {
   const { slug, id, uploadId, index } = await params;

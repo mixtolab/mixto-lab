@@ -6,7 +6,7 @@ import { describedBy, Field, FormError, inputClass } from "@/components/forms/fi
 import { buttonPrimary } from "@/components/state-panel";
 import type { ResetState } from "./types";
 
-/** Elegir la contraseña nueva, dos veces para no equivocarse al escribirla. */
+/** Choose the new password, twice so as not to make a mistake typing it. */
 export function ResetForm({
   action,
   passwordMin,

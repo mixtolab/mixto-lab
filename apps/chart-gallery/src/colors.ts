@@ -1,6 +1,6 @@
 /**
- * El tema admite colores en hexadecimal y en `oklch()`. Las librerías mezclan colores para las
- * escalas continuas y no todas entienden `oklch()`, así que la capa entrega siempre hexadecimal.
+ * The theme admits colors in hexadecimal and in `oklch()`. Libraries mix colors for continuous
+ * scales and not all understand `oklch()`, so the layer always delivers hexadecimal.
  */
 
 const OKLCH = /^oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/;
@@ -17,7 +17,7 @@ const channel = (linear: number) => {
 
 const hex2 = (value: number) => value.toString(16).padStart(2, "0");
 
-/** Un color del tema como `#rrggbb` o `#rrggbbaa`, en minúsculas. */
+/** A theme color as `#rrggbb` or `#rrggbbaa`, in lowercase. */
 export function toHex(color: string): string {
   const found = OKLCH.exec(color);
   if (!found) {

@@ -61,7 +61,7 @@ export default async function ConnectionPage({
   const manifest = getConnectorRegistry().get(detail.connectorId)?.manifest;
   const definition = manifest ? toFormDefinition(manifest, locale) : null;
   const uploadForm = manifest ? toUploadForm(manifest, locale) : null;
-  // Una conexión de archivos muestra su pantalla de carga con lo que ya hay cargado.
+  // A file connection shows its load screen with what is already loaded.
   const overview =
     uploadForm !== null && detail.problem === null
       ? overviewViewOf(
@@ -71,7 +71,7 @@ export default async function ConnectionPage({
           }),
         )
       : null;
-  // Una conexión que carga recursos por sus opciones (una API) muestra sus tablas y su formulario.
+  // A connection that loads resources by their options (an API) shows its tables and its form.
   const resourceForm = manifest ? toResourceForm(manifest, locale) : null;
   const resources =
     resourceForm !== null && detail.problem === null
@@ -82,7 +82,8 @@ export default async function ConnectionPage({
           }),
         )
       : null;
-  // La política de caché por defecto de la conexión: se lee aquí, con la pantalla, y no al abrirla.
+  // The default cache policy of the connection: it is read here, with the screen, and not on
+  // opening it.
   const cachePolicy = cacheSettingsDto.parse(
     await getConnectionCacheSettings(getCacheSettingsDeps(), ctx.actor, {
       workspaceId: ctx.workspace.id,
@@ -159,7 +160,7 @@ export default async function ConnectionPage({
                   }}
                 />
               </FormPanel>
-              {/* Lo guardado que no se puede leer tampoco se puede probar: primero se corrige. */}
+              {/* What was saved and cannot be read cannot be tested either: it is fixed first. */}
               {detail.problem === null ? (
                 <>
                   <FormPanel title={t("test.title")}>

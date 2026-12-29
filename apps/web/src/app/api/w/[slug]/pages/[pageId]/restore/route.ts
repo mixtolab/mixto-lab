@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; pageId: string }> };
 
-/** Trae de vuelta una página borrada (ADR 0252). */
+/** Brings back a deleted page (ADR 0252). */
 export async function POST(request: Request, { params }: Params) {
   const { slug, pageId } = await params;
   return handleApi(request, slug, async (ctx) =>

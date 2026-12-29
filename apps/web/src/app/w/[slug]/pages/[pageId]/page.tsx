@@ -27,17 +27,17 @@ import { getPage, getPageVersion, listPageVersions } from "@/server/pages";
 import { NONCE_HEADER } from "@/server/security-headers";
 import { getWidgetRegistry } from "@/server/widgets";
 
-/** El nombre del contenedor con el que la vista previa decide su disposición. */
+/** The name of the container the preview decides its layout with. */
 const PREVIEW_CONTAINER = "preview";
 
 /**
- * La página publicada decide su disposición por el ancho de la ventana; la vista previa solo tiene
- * el espacio que le deja la galería. Con los mismos anchos mostraría la de teléfono en un
- * computador, así que pasa a la de escritorio antes (ADR 0236).
+ * The published page decides its layout by the window width; the preview only has the space the
+ * gallery leaves it. With the same widths it would show the phone one on a computer, so it switches
+ * to the desktop one earlier (ADR 0236).
  */
 const PREVIEW_BREAKPOINTS = { tablet: breakpointScale.sm, desktop: breakpointScale.sm };
 
-/** El editor de una página (tarea 21 de F2, ADR 0236). La dirección trae las variables de la vista previa. */
+/** The editor of a page (F2 task 21, ADR 0236). The address brings the preview variables. */
 export default async function PageEditorRoute({
   params,
   searchParams,

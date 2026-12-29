@@ -1,6 +1,6 @@
 /**
- * Llamar a la API del propio espacio desde el navegador. Las pantallas usan las mismas rutas que
- * cualquier otro cliente (el agente incluido): no hay un camino aparte para la interfaz.
+ * Call the workspace's own API from the browser. The screens use the same routes as any other
+ * client (the agent included): there is no separate path for the interface.
  */
 import { type ApiProblem, parseApiProblem } from "./connector-form";
 
@@ -8,7 +8,7 @@ export type ApiResult =
   | { ok: true; status: number; body: unknown }
   | { ok: false; aborted: boolean; problem: ApiProblem };
 
-/** Pide a una ruta de la API. Nunca lanza: lo que falle vuelve como un problema que se muestra. */
+/** Asks an API route. It never throws: what fails comes back as a problem that is shown. */
 export async function callApi(
   url: string,
   options: { method: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; signal?: AbortSignal },

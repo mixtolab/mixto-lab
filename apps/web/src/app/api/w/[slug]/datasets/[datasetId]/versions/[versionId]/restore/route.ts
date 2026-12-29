@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; datasetId: string; versionId: string }> };
 
-/** Pone una versión en el borrador de quien pide. Con cambios sin guardar pide `force`. */
+/** Puts a version in the draft of whoever asks. With unsaved changes it asks for `force`. */
 export async function POST(request: Request, { params }: Params) {
   const { slug, datasetId, versionId } = await params;
   return handleApi(request, slug, async (ctx) => {

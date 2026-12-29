@@ -1,13 +1,15 @@
 /**
- * Salir. Es una ruta y no una acción del servidor porque su respuesta lleva `Clear-Site-Data`, y
- * una acción no puede poner cabeceras en la suya (ADR 0058). Se llega con un formulario normal:
- * la persona termina en una carga completa de la pantalla de entrada, sin nada de la sesión en la
- * memoria de la página.
+ * Sign out. It is a route and not a server action because its response carries `Clear-Site-Data`,
+ * and an action cannot set headers on its own (ADR 0058). One arrives with a normal form: the
+ * person ends up on a full load of the sign-in screen, with nothing of the session in the page
+ * memory.
  *
- * `proxy.ts` rechaza el envío si viene de otro sitio, como cualquier otro que cambia algo.
+ * `proxy.ts` rejects the submission if it comes from another site, like any other that changes
+ * something.
  *
- * Si la sesión no se pudo borrar, la persona no salió (ADR 0245): conserva su cookie, no se
- * le limpia el navegador y va a una pantalla que se lo dice y deja volver a intentarlo.
+ * If the session could not be deleted, the person did not sign out (ADR 0245): they keep their
+ * cookie, their browser is not cleaned and they go to a screen that tells them so and lets them try
+ * again.
  */
 import { createLogger } from "@mixto/core";
 import { type NextRequest, NextResponse } from "next/server";
@@ -20,8 +22,9 @@ import { CLEAR_SITE_DATA, NO_STORE } from "@/server/security-headers";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest): Promise<Response> {
-  // La librería borra la sesión en la base y deja en la respuesta la cookie vencida: el marco
-  // web la junta con esta respuesta, igual que en la vuelta del proveedor de identidad.
+  // The library deletes the session in the database and leaves the expired cookie in the response:
+  // the web framework joins it with this response, the same as in the return from the identity
+  // provider.
   const config = getConfig();
   try {
     await getAuthService().signOut(request.headers);

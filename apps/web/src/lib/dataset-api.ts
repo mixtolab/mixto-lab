@@ -1,7 +1,7 @@
 /**
- * La forma de lo que entran y devuelven las rutas de datasets. Lo usan el servidor (para validar
- * entrada y salida) y el editor (para saber qué recibe), así que no importa nada del servidor.
- * Las fechas viajan como texto ISO.
+ * The shape of what goes into and comes out of the dataset routes. The server uses it (to validate
+ * input and output) and the editor (to know what it receives), so it imports nothing from the
+ * server. Dates travel as ISO text.
  */
 import {
   DATASET_COLUMN_TYPES,
@@ -17,13 +17,15 @@ import { z } from "zod";
 const uuid = z.string().min(1).max(64);
 const isoDate = z.string().min(1).max(40);
 
-// ── Entrada ────────────────────────────────────────────────────────────────────────────
+// ── Input ────────────────────────────────────────────────────────────────────────────
 
-/** El cuerpo de una petición no pasa de esto, para que nadie mande megas por una ruta de texto. */
+/**
+ * The body of a request does not go past this, so that nobody sends megabytes through a text route.
+ */
 export const MAX_BODY_BYTES = 1_000_000;
 
 export const newDatasetInput = z.strictObject({
-  /** `null`: lee de otros datasets guardados, no de una conexión. */
+  /** `null`: it reads from other saved datasets, not from a connection. */
   connectionId: uuid.nullable(),
   name: z.string().max(500),
   description: z.string().max(5000).nullable().optional(),
@@ -53,7 +55,7 @@ export const restoreInput = z.strictObject({ force: z.boolean().optional() });
 
 export const deleteInput = z.strictObject({ confirm: z.boolean().optional() });
 
-/** Una punta de la comparación, como va en la dirección: `published`, `draft` o `v:<id>`. */
+/** An end of the comparison, as it goes in the address: `published`, `draft` or `v:<id>`. */
 export const compareRefText = z.string().min(1).max(80);
 
 export const listQuery = z.strictObject({
@@ -61,21 +63,21 @@ export const listQuery = z.strictObject({
   folder: z.string().max(1000).optional(),
 });
 
-// ── Salida ─────────────────────────────────────────────────────────────────────────────
+// ── Output ─────────────────────────────────────────────────────────────────────────────
 
 export const datasetSummaryDto = z.strictObject({
   id: uuid,
   name: z.string(),
   description: z.string().nullable(),
   folder: z.string().nullable(),
-  /** `null` los tres: lee de otros datasets guardados (ADR 0275). */
+  /** `null` all three: it reads from other saved datasets (ADR 0275). */
   connectionId: uuid.nullable(),
   connectionName: z.string().nullable(),
   connectorId: z.string().nullable(),
   published: z.strictObject({ id: uuid, number: z.number().int(), at: isoDate }).nullable(),
   latestNumber: z.number().int().nullable(),
   hasDraft: z.boolean(),
-  /** Nombra cada columna que cambió en la fuente respecto de la versión publicada. */
+  /** Names each column that changed in the source with respect to the published version. */
   schemaChange: z
     .strictObject({
       versionNumber: z.number().int(),
@@ -148,9 +150,9 @@ export const comparisonDto = z.strictObject({
         to: datasetColumnSchema.shape.type,
       }),
     ),
-    /** Columnas con otra etiqueta, formato, decimales o rol. */
+    /** Columns with another label, format, decimals or role. */
     adjusted: z.array(z.strictObject({ name: z.string(), fields: z.array(z.string()) })),
-    /** Las mismas columnas en otro orden. Importa: las filas van por posición. */
+    /** The same columns in another order. It matters: rows go by position. */
     reordered: z.boolean(),
   }),
 });
@@ -166,7 +168,7 @@ export const connectionChoiceDto = z.strictObject({
 });
 export type ConnectionChoiceDto = z.output<typeof connectionChoiceDto>;
 
-/** Lo que carga el editor de una vez: la ficha, el borrador, las versiones y las conexiones. */
+/** What the editor loads at once: the sheet, the draft, the versions and the connections. */
 export const editorDto = z.strictObject({
   dataset: datasetSummaryDto,
   draft: draftDto,
@@ -175,10 +177,10 @@ export const editorDto = z.strictObject({
 });
 export type EditorDto = z.output<typeof editorDto>;
 
-/** Un dataset del espacio, visto desde la pantalla de otro que puede leer de él. */
+/** A dataset of the workspace, seen from the screen of another that can read from it. */
 export const chainDatasetDto = z.strictObject({
   datasetId: uuid,
-  /** `null`: quien pide no lo ve entero. */
+  /** `null`: whoever asks does not see it whole. */
   name: z.string().nullable(),
   published: z.boolean(),
   saved: z.boolean(),
@@ -188,13 +190,13 @@ export const chainDatasetDto = z.strictObject({
 export type ChainDatasetDto = z.output<typeof chainDatasetDto>;
 export const chainDto = z.array(chainDatasetDto);
 
-// ── Ejecución ──────────────────────────────────────────────────────────────────────────
+// ── Execution ──────────────────────────────────────────────────────────────────────────
 
 /**
- * Una columna de un resultado, como la entrega la fuente (ADR 0022): el nombre puede venir
- * vacío o repetirse, porque las filas van por posición. Lo que el motor mande de más (el tipo
- * en la fuente, si admite nulos) se deja pasar sin leerlo. `masked` viene solo en una columna
- * sensible que llega vacía a quien no tiene permiso de verla (ADR 0032): sus nulos no son datos.
+ * A column of a result, as the source delivers it (ADR 0022): the name can come empty or repeat,
+ * because rows go by position. Whatever extra the engine sends (the type in the source, whether it
+ * admits nulls) is let through without reading it. `masked` comes only in a sensitive column that
+ * arrives empty to whoever does not have permission to see it (ADR 0032): its nulls are not data.
  */
 const runColumnDto = z.object({
   name: z.string(),
@@ -204,8 +206,8 @@ const runColumnDto = z.object({
 export type RunColumnDto = z.output<typeof runColumnDto>;
 
 /**
- * Lo que responde el motor de consultas a `POST /api/w/[slug]/queries/run` (tarea 9). El editor
- * solo lo lee: los valores ya vienen en la forma común de cada tipo.
+ * What the query engine answers to `POST /api/w/[slug]/queries/run` (task 9). The editor only reads
+ * it: values already come in the common form of each type.
  */
 export const runResponseDto = z.object({
   runId: z.string().optional(),
@@ -216,11 +218,16 @@ export const runResponseDto = z.object({
   ageSeconds: z.number().nullable(),
   expiresAt: z.string().nullable().optional(),
   durationMs: z.number(),
-  /** Lo guardado venció y se entregó igual porque el dataset lo pidió (ADR 0111). */
+  /**
+   * What was saved expired and was delivered all the same because the dataset asked for it (ADR
+   * 0111).
+   */
   stale: z.boolean().optional(),
-  /** Qué pasó con su refresco: lo lanzó esta ejecución, ya había uno, o no se pudo. */
+  /**
+   * What happened with its refresh: this run launched it, there already was one, or it could not.
+   */
   refresh: z.enum(["started", "pending", "unavailable"]).nullable().optional(),
-  /** Los datos son de la copia guardada del dataset (ADR 0269), y de cuándo; vacío en vivo. */
+  /** The data is from the saved copy of the dataset (ADR 0269), and from when; empty when live. */
   saved: z
     .object({
       readAt: z.string(),
@@ -233,8 +240,8 @@ export const runResponseDto = z.object({
 export type RunResponseDto = z.output<typeof runResponseDto>;
 
 /**
- * El estado de una consulta larga que corre por la cola (tarea 11 de F1). Solo lo que la pantalla
- * necesita: el resto de lo que mande la ruta se deja de lado.
+ * The state of a long query running through the queue (F1 task 11). Only what the screen needs: the
+ * rest of what the route sends is left aside.
  */
 export const jobDto = z.object({
   jobId: z.string(),
@@ -256,17 +263,17 @@ export interface RunRequest {
   source: "draft" | "published";
   params: Record<string, unknown>;
   /**
-   * Lo que quien pide aceptó leer, después de que el motor pidió confirmar (ADR 0090): los bytes
-   * que mostró el rechazo, o `null` si aceptó sin número.
+   * What whoever asks accepted to read, after the engine asked to confirm (ADR 0090): the bytes the
+   * rejection showed, or `null` if they accepted without a number.
    */
   confirmRead?: { bytesRead: number | null };
 }
 
 /**
- * Las columnas de un resultado como quedan en la definición del dataset (ADR 0038): un nombre
- * vacío o demasiado largo se corrige, y las columnas que ya estaban conservan sus ajustes
- * (`previous`). Devuelve `null` solo si hay más columnas que el tope; entonces la definición
- * conserva las que tenía, para que un resultado raro no deje un borrador que no se pueda guardar.
+ * The columns of a result as they are left in the dataset definition (ADR 0038): an empty or too
+ * long name is corrected, and the columns that were already there keep their adjustments
+ * (`previous`). It returns `null` only if there are more columns than the cap; then the definition
+ * keeps those it had, so that a strange result does not leave a draft that cannot be saved.
  */
 export function measuredColumns(
   columns: readonly RunColumnDto[],

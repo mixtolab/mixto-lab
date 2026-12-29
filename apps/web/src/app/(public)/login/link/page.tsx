@@ -11,8 +11,8 @@ export async function generateMetadata() {
 }
 
 /**
- * Primera entrada con el proveedor de identidad a una cuenta que ya existía: antes de enlazar
- * se pide la contraseña de la cuenta, una sola vez. Sin nada pendiente, vuelve a la entrada.
+ * First sign-in with the identity provider to an account that already existed: before linking, the
+ * account password is asked for, only once. With nothing pending, it goes back to sign-in.
  */
 export default async function LinkPage() {
   const oidc = getOidc();

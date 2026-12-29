@@ -1,14 +1,14 @@
 /**
- * El valor de cada variable al abrir una página (ADR 0178). La precedencia es fija: dirección web,
- * luego preferencia de la persona, luego valor por defecto de la página.
+ * The value of each variable on opening a page (ADR 0178). Precedence is fixed: web address, then
+ * the person's preference, then the page's default value.
  *
- * La dirección web es una entrada de afuera: cada valor se revisa contra el tipo de su variable
- * (`parseVariableValue`). Uno que no calza vuelve al valor por defecto, no a la preferencia, y se
- * anota en `rejected` para decirlo. Nada de lo que llega puede romper la página. Solo existen las
- * variables que declara la versión publicada: lo demás se ignora y se anota en `unknown`.
+ * The web address is an outside input: each value is checked against the type of its variable
+ * (`parseVariableValue`). One that does not fit goes back to the default value, not to the
+ * preference, and is noted in `rejected` to say so. Nothing that arrives can break the page. Only
+ * the variables the published version declares exist: the rest is ignored and noted in `unknown`.
  *
- * Corre en el servidor: trae `@mixto/core`, que el navegador no carga. Quien escribe la dirección
- * es `variables-url.ts`.
+ * It runs on the server: it brings `@mixto/core`, which the browser does not load. What writes the
+ * address is `variables-url.ts`.
  */
 import {
   DATE_PRESETS,
@@ -29,19 +29,19 @@ import {
 
 export interface VariableResolution {
   readonly values: PageVariableValues;
-  /** Variables de la página cuyo valor en la dirección no sirvió. */
+  /** Page variables whose value in the address did not serve. */
   readonly rejected: readonly string[];
-  /** La dirección nombra variables que la página no tiene. */
+  /** The address names variables the page does not have. */
   readonly unknown: boolean;
 }
 
 export interface VariableSources {
   readonly query?: URLSearchParams;
-  /** Lo recordado de la persona: nombre → valor guardado, sin revisar. */
+  /** What is remembered of the person: name → saved value, unchecked. */
   readonly preference?: Readonly<Record<string, unknown>> | null;
 }
 
-/** Lo que no es ningún valor: `parseVariableValue` lo rechaza con cualquier tipo. */
+/** What is no value: `parseVariableValue` rejects it with any type. */
 const NOT_A_VALUE = Symbol("not a value");
 
 const NUMBER = /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/;
@@ -76,7 +76,7 @@ function comparisonFrom(text: string): unknown {
   return first === undefined ? { kind } : NOT_A_VALUE;
 }
 
-/** Lo que dicen los `v.<nombre>` de una variable, según su tipo. */
+/** What the `v.<name>` of a variable say, according to its type. */
 function rawFrom(declared: PageVariable, texts: readonly string[]): unknown {
   if (declared.type === "list") {
     return declared.itemType === "number" ? texts.map(numberFrom) : [...texts];
@@ -122,7 +122,7 @@ export function resolveVariables(
       }
       return [name, defaultVariableValue(variable)] as const;
     }
-    // Dos maneras a la vez (un valor y «nada», por ejemplo) no dicen cuál vale.
+    // Two ways at once (a value and "nothing", for example) do not say which one counts.
     if (given === 1) {
       if (defaults.has(name)) return [name, defaultVariableValue(variable)] as const;
       const raw = nulls.has(name)
@@ -149,7 +149,7 @@ export function resolveVariables(
   };
 }
 
-/** Los parámetros de la dirección como los entrega Next (`searchParams`). */
+/** The address parameters as Next delivers them (`searchParams`). */
 export function queryFrom(
   params: Readonly<Record<string, string | readonly string[] | undefined>>,
 ): URLSearchParams {

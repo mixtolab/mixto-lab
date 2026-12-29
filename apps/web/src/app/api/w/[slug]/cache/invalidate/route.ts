@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string }> };
 
-/** Invalida todo lo guardado de las consultas del espacio. Deja una fila en la auditoría. */
+/** Invalidates everything saved of the workspace queries. Leaves a row in the audit. */
 export async function POST(request: Request, { params }: Params) {
   const { slug } = await params;
   return handleApi(request, slug, async (ctx) => {

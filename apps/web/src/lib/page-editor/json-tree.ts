@@ -1,8 +1,8 @@
 /**
- * Lectura tolerante de un texto JSON con sus posiciones. El editor la usa para dos cosas: llevar al
- * campo que la validación señala (un JSON Pointer) y saber dónde está el cursor para completar. A
- * medio escribir el texto no es JSON válido, así que lee lo que puede y nunca lanza. Cada vuelta
- * avanza al menos un carácter.
+ * Tolerant reading of a JSON text with its positions. The editor uses it for two things: taking to
+ * the field the validation points at (a JSON Pointer) and knowing where the cursor is to complete.
+ * Half-written, the text is not valid JSON, so it reads what it can and never throws. Each turn
+ * advances at least one character.
  */
 
 export type JsonNode =
@@ -19,12 +19,12 @@ export interface JsonEntry {
   key: string;
   keyFrom: number;
   keyTo: number;
-  /** Donde están los dos puntos; `null` si todavía no se escribieron. */
+  /** Where the colon is; `null` if not typed yet. */
   colon: number | null;
   value: JsonNode | null;
 }
 
-/** Más hondo que esto no se lee: ningún documento válido llega (`PAGE_MAX_DEPTH` es 32). */
+/** Deeper than this is not read: no valid document gets there (`PAGE_MAX_DEPTH` is 32). */
 const MAX_DEPTH = 64;
 
 export function readJson(text: string): JsonNode | null {
@@ -34,7 +34,7 @@ export function readJson(text: string): JsonNode | null {
     while (i < length && /\s/.test(text.charAt(i))) i += 1;
   };
 
-  /** Un texto entre comillas. Sin cerrar, termina en el fin de la línea. */
+  /** A text in quotes. Unclosed, it ends at the end of the line. */
   const quoted = (): { value: string; from: number; to: number } => {
     const from = i;
     i += 1;
@@ -48,7 +48,7 @@ export function readJson(text: string): JsonNode | null {
     try {
       value = JSON.parse(`"${raw}"`) as string;
     } catch {
-      // A medio escribir: se usa tal cual.
+      // Half-written: it is used as is.
     }
     return { value, from, to: i };
   };
@@ -87,7 +87,7 @@ export function readJson(text: string): JsonNode | null {
         closed = true;
         break;
       }
-      // Un corchete suelto cierra a quien lo abrió, no a este objeto.
+      // A loose bracket closes whoever opened it, not this object.
       if (text[i] === "]") break;
       if (text[i] !== '"') {
         i += 1;
@@ -107,7 +107,7 @@ export function readJson(text: string): JsonNode | null {
         entry.colon = i;
         i += 1;
         space();
-        // Si lo que sigue es otra clave en la línea de abajo, a esta le falta el valor.
+        // If what follows is another key on the line below, this one is missing its value.
         if (!/["][^"\n]*"\s*:/y.test(text.slice(i))) entry.value = value(depth + 1);
       }
     }
@@ -140,8 +140,8 @@ export function readJson(text: string): JsonNode | null {
 const unescapePointer = (part: string) => part.replaceAll("~1", "/").replaceAll("~0", "~");
 
 /**
- * Dónde está en el texto lo que nombra un JSON Pointer: la clave y su valor. Si la ruta no está (un
- * campo que falta), lo más cercano que sí está.
+ * Where in the text is what a JSON Pointer names: the key and its value. If the path is not there
+ * (a missing field), the closest one that is.
  */
 export function rangeOfPointer(text: string, pointer: string): { from: number; to: number } {
   let node = readJson(text);
@@ -165,13 +165,13 @@ export function rangeOfPointer(text: string, pointer: string): { from: number; t
 }
 
 export interface CursorContext {
-  /** La ruta hasta el objeto o la lista que contiene el cursor, más la clave o el índice. */
+  /** The path to the object or list that contains the cursor, plus the key or the index. */
   readonly path: readonly (string | number)[];
-  /** Si ahí va una clave o un valor. */
+  /** Whether a key or a value goes there. */
   readonly position: "key" | "value";
-  /** Las claves que el objeto ya tiene, sin contar la que se está escribiendo. */
+  /** The keys the object already has, not counting the one being typed. */
   readonly keys: readonly string[];
-  /** Lo que se reemplaza al elegir: el texto a medio escribir, con sus comillas. */
+  /** What is replaced on choosing: the half-written text, with its quotes. */
   readonly from: number;
   readonly to: number;
 }
@@ -184,7 +184,7 @@ function wordAround(text: string, at: number): { from: number; to: number } {
   return { from, to: at };
 }
 
-/** El cursor está escribiendo dentro de este valor (no pegado por fuera de él). */
+/** The cursor is typing inside this value (not stuck to it from outside). */
 function inside(text: string, node: JsonNode, at: number): boolean {
   if (at <= node.from) return false;
   if (node.kind === "scalar") {
@@ -195,7 +195,7 @@ function inside(text: string, node: JsonNode, at: number): boolean {
   return node.closed ? at < node.to : at <= node.to;
 }
 
-/** Qué se puede escribir donde está el cursor, o `null` si está fuera del documento. */
+/** What can be typed where the cursor is, or `null` if it is outside the document. */
 export function cursorContext(text: string, at: number): CursorContext | null {
   let node = readJson(text);
   if (node === null || node.kind === "scalar" || !inside(text, node, at)) return null;
@@ -243,7 +243,7 @@ export function cursorContext(text: string, at: number): CursorContext | null {
   }
 }
 
-/** Lo que se alcanza a leer de un texto a medio escribir, como valor llano. */
+/** What can be read of a half-written text, as a plain value. */
 export function valueOfNode(node: JsonNode | null): unknown {
   if (node === null) return undefined;
   if (node.kind === "scalar") return node.value;

@@ -6,7 +6,10 @@ import { describedBy, Field, FormError, inputClass } from "@/components/forms/fi
 import { buttonPrimary } from "@/components/state-panel";
 import type { AcceptState } from "./types";
 
-/** Aceptar: con cuenta nueva pide nombre y contraseña; con la cuenta ya abierta, solo confirmar. */
+/**
+ * Accept: with a new account it asks for name and password; with the account already open, only to
+ * confirm.
+ */
 export function AcceptForm({
   action,
   newAccount,

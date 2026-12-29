@@ -1,7 +1,7 @@
 /**
- * Las medidas de la prueba (ADR 0137). Cada tabla se pide por su nombre:
- *   pnpm --filter @mixto/chart-gallery measure weight draw interaction a11y export theme csp
- * Sin nombres corre todas. Imprime tablas y deja los datos en `dist/measures/`.
+ * The measurements of the test (ADR 0137). Each table is asked by its name: pnpm --filter
+ * @mixto/chart-gallery measure weight draw interaction a11y export theme csp Without names it runs
+ * all. It prints tables and leaves the data in `dist/measures/`.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { arch, cpus, loadavg, platform, release, totalmem } from "node:os";
@@ -97,7 +97,7 @@ async function draw(browser: Browser, url: string) {
     ["Vega-Lite, SVG, intérprete", "vega", "svg", {}],
   ];
   const times = variants.map(() => [] as number[]);
-  // Se alternan las variantes: una subida de carga de la máquina les pega a todas por igual.
+  // The variants are alternated: a rise in the machine load hits all of them alike.
   for (let run = 0; run < RUNS; run++) {
     for (const [index, [, library, renderer, extras]] of variants.entries()) {
       const page = await browser.newPage({ viewport: DESKTOP });
@@ -134,9 +134,9 @@ const frames = (page: Page) =>
   );
 
 /**
- * ¿Hay un aviso a la vista? vega-tooltip lo cuelga del cuerpo de la página. ECharts lo dibuja
- * dentro del gráfico, por sobre las marcas (su `z` de fábrica es 60); el aviso en HTML, que solo
- * usa la medida de la política, es una capa suelta dentro del hueco.
+ * Is there a tooltip in view? vega-tooltip hangs it from the page body. ECharts draws it inside the
+ * chart, above the marks (its factory `z` is 60); the HTML tooltip, which only the policy
+ * measurement uses, is a loose layer inside the slot.
  */
 const tooltipShown = (page: Page, library: Library) =>
   page.evaluate((lib) => {
@@ -165,7 +165,7 @@ const tooltipShown = (page: Page, library: Library) =>
     });
   }, library);
 
-/** Recorre el hueco del gráfico con el cursor hasta que aparezca un aviso. */
+/** Moves the cursor around the chart slot until a tooltip appears. */
 async function hoverUntilTooltip(page: Page, library: Library) {
   const box = await page.locator(".target").boundingBox();
   if (!box) throw new Error("sin gráfico");
@@ -179,7 +179,7 @@ async function hoverUntilTooltip(page: Page, library: Library) {
   return false;
 }
 
-/** Corre una acción y dice si el dibujo cambió. Espera a que la imagen deje de moverse. */
+/** Runs an action and says whether the drawing changed. Waits for the image to stop moving. */
 async function changes(page: Page, action: () => Promise<void>) {
   const picture = async () => {
     await page.mouse.move(0, 0);
@@ -259,7 +259,7 @@ async function interaction(browser: Browser, url: string) {
         const from = await at(page, 0.3, 0.3);
         const to = await at(page, 0.6, 0.7);
         if (library === "echarts") {
-          // El botón de la herramienta de selección: el primero, arriba a la derecha.
+          // The button of the selection tool: the first one, top right.
           const box = await page.locator(".target").boundingBox();
           if (!box) throw new Error("sin gráfico");
           await page.mouse.click(box.x + box.width - 63, box.y + 23);
@@ -321,7 +321,7 @@ async function interaction(browser: Browser, url: string) {
             await frames(page);
             tooltip ||= await tooltipShown(page, library);
           }
-          // El foco puede haber quedado en un botón de la página: se suelta antes de comparar.
+          // Focus may have stayed on a button of the page: it is released before comparing.
           await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         });
         if (changed || tooltip) reacted += 1;
@@ -334,8 +334,8 @@ async function interaction(browser: Browser, url: string) {
 }
 
 /**
- * Los nodos con nombre que Chromium entrega a las ayudas técnicas dentro del hueco del gráfico,
- * sin contar los textos sueltos. Se le pide su árbol, no se deduce de los atributos.
+ * The named nodes Chromium hands to assistive technologies inside the chart slot, without counting
+ * loose texts. Its tree is asked for, it is not deduced from the attributes.
  */
 async function namedInBrowserTree(page: Page) {
   const session = await page.context().newCDPSession(page);
@@ -450,21 +450,21 @@ async function exportImages(browser: Browser, url: string) {
 
 type Mixer = Parameters<ReturnType<ReturnType<typeof scale>>["interpolate"]>[0];
 
-// Vega exporta `interpolate`, pero sus tipos no lo declaran.
+// Vega exports `interpolate`, but its types do not declare it.
 const { interpolate } = vegaRuntime as unknown as { interpolate(name: string): Mixer };
 
-/** La escala continua entre los dos extremos, como la mezcla cada librería. */
+/** The continuous scale between the two ends, as each library mixes it. */
 async function ramp(library: Library, [from, to]: [string, string]) {
   const { color } = await import("echarts");
   const mix =
     library === "echarts"
       ? (t: number) => String(color.lerp(t, [from, to]))
-      : // Vega mezcla sus rampas en HCL.
+      : // Vega mixes its ramps in HCL.
         scale("linear")().domain([0, 1]).range([from, to]).interpolate(interpolate("hcl"));
   return Array.from({ length: 1001 }, (_, step) => String(mix(step / 1000)));
 }
 
-/** El aclarado con que ECharts resalta una marca, calculado desde un color del tema. */
+/** The lightening ECharts highlights a mark with, calculated from a theme color. */
 async function lifted(tokens: ReturnType<typeof chartTokens>) {
   const { color } = await import("echarts");
   return [...tokens.categorical, ...tokens.sequential].map((value) =>
@@ -523,9 +523,9 @@ async function theme(browser: Browser, url: string) {
   await rawOklch();
 }
 
-/** Un token en `oklch()`, que el esquema del tema permite, mezclado tal cual por cada librería. */
+/** A token in `oklch()`, which the theme schema allows, mixed as is by each library. */
 async function rawOklch() {
-  // Rojo y azul puros escritos en oklch(): el punto medio correcto en sRGB es un morado.
+  // Pure red and blue written in oklch(): the correct midpoint in sRGB is a purple.
   const ends = ["oklch(0.628 0.2577 29.23)", "oklch(0.452 0.3132 264.05)"];
   const { color } = await import("echarts");
   const attempt = (mix: () => unknown) => {

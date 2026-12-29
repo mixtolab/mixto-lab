@@ -1,8 +1,8 @@
 /**
- * El catálogo de tokens como datos (ADR 0141). No tiene una lista propia: recorre el tema ya
- * resuelto, las escalas de `@mixto/core` y las mismas declaraciones que se compilan a CSS. Una
- * prueba (`components/catalog/token-catalog.test.tsx`) saca los tokens del esquema y de las
- * escalas, por su lado, y exige que cada uno aparezca en los dos modos.
+ * The token catalog as data (ADR 0141). It has no list of its own: it goes through the already
+ * resolved theme, the scales of `@mixto/core` and the same declarations that are compiled to CSS. A
+ * test (`components/catalog/token-catalog.test.tsx`) takes the tokens from the schema and the
+ * scales, on its side, and demands that each one appear in both modes.
  */
 import {
   CHART_CATEGORICAL_TOKENS,
@@ -31,12 +31,12 @@ import {
 
 export interface CatalogEntry {
   token: string;
-  /** La variable CSS, si el token sale como una. */
+  /** The CSS variable, if the token comes out as one. */
   variable: string | null;
   value: string;
-  /** Un color que se muestra como muestra; es el dato del tema, no uno escrito aquí. */
+  /** A color shown as a sample; it is theme data, not one written here. */
   swatch?: string;
-  /** El token al que sigue si el tema no lo cambia. */
+  /** The token it follows if the theme does not change it. */
   follows?: string;
 }
 
@@ -83,7 +83,7 @@ const declared = (d: Declaration): CatalogEntry => ({
   value: d.value,
 });
 
-/** El catálogo de un modo. */
+/** The catalog of a mode. */
 export function tokenCatalog(tokens: ThemeTokens, mode: ThemeMode): CatalogGroup[] {
   const colors = new Map(colorDeclarations(tokens, mode).map((d) => [d.token, d]));
   const follows = new Map<string, string>(Object.entries(COLOR_FOLLOWS));

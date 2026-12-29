@@ -1,4 +1,4 @@
-/** La forma de lo que entra y sale de las rutas de reglas de comparación (ADR 0162). */
+/** The shape of what goes into and comes out of the comparison rule routes (ADR 0162). */
 import { comparisonRuleV1Schema } from "@mixto/core";
 import { z } from "zod";
 
@@ -11,7 +11,7 @@ export const newComparisonRuleInput = z.strictObject({
 
 export const comparisonRuleChangeInput = z.strictObject({
   alignment,
-  /** La revisión que vio quien cambia. Si ya hay una más nueva, se rechaza. */
+  /** The revision whoever changes saw. If there is already a newer one, it is rejected. */
   baseRevision: z.number().int().min(1),
 });
 

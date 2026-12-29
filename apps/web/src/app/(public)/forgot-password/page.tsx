@@ -9,7 +9,7 @@ import { getMailer } from "@/server/mail";
 import { hasAnyUser } from "@/server/setup";
 import { ForgotForm } from "./forgot-form";
 
-// Depende de la instalación (si tiene usuarios y correo): se arma en cada petición.
+// It depends on the installation (whether it has users and mail): it is built on each request.
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata() {
@@ -18,8 +18,8 @@ export async function generateMetadata() {
 }
 
 /**
- * Recuperar la contraseña. Con correo configurado, la persona pide aquí su enlace. Sin correo,
- * la pantalla dice a quién pedírselo: lo genera quien administra su espacio.
+ * Recover the password. With mail configured, the person asks here for their link. Without mail,
+ * the screen says whom to ask: whoever administers their workspace generates it.
  */
 export default async function ForgotPasswordPage() {
   if (!(await hasAnyUser(getDb()))) redirect("/setup");

@@ -1,16 +1,16 @@
 /**
- * Autocompletado del editor a partir del esquema JSON del documento de página (ADR 0151) y de los
- * esquemas de opciones de cada tipo de widget (ADR 0157). Sobre eso van los nombres que solo se
- * saben mirando el documento: datasets, columnas, variables, widgets y tipos.
+ * Editor autocomplete from the JSON schema of the page document (ADR 0151) and the option schemas
+ * of each widget type (ADR 0157). On top of that go the names that are only known by looking at the
+ * document: datasets, columns, variables, widgets and types.
  */
 import { isRecord } from "./document";
 import type { CursorContext } from "./json-tree";
 import type { EditorDataset, EditorWidgetType } from "./model";
 
 export interface Suggestion {
-  /** Lo que se muestra. */
+  /** What is shown. */
   readonly label: string;
-  /** Lo que se escribe, ya como JSON. */
+  /** What is typed, already as JSON. */
   readonly insert: string;
   readonly kind: "key" | "value";
 }
@@ -26,7 +26,7 @@ type Schema = Record<string, unknown>;
 const record = (value: unknown): Schema => (isRecord(value) ? value : {});
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** Las ramas de un esquema: sigue `$ref` y abre `anyOf`, `oneOf` y `allOf`. */
+/** The branches of a schema: follows `$ref` and opens `anyOf`, `oneOf` and `allOf`. */
 function branches(schema: unknown, root: Schema, depth = 0): Schema[] {
   if (!isRecord(schema) || depth > 24) return [];
   if (typeof schema.$ref === "string") {
@@ -39,7 +39,9 @@ function branches(schema: unknown, root: Schema, depth = 0): Schema[] {
   return [schema];
 }
 
-/** Descarta las ramas que lo ya escrito contradice: `{"type":"text",…}` no es un rango. */
+/**
+ * Discards the branches that what is already typed contradicts: `{"type":"text",…}` is not a range.
+ */
 function fitting(candidates: Schema[], value: unknown, root: Schema): Schema[] {
   if (!isRecord(value)) return candidates;
   const fit = candidates.filter((candidate) =>
@@ -69,7 +71,7 @@ function locate(
   let schemas = fitting(branches(root, root), value, root);
   for (const [i, part] of path.entries()) {
     value = isRecord(value) || Array.isArray(value) ? Reflect.get(value, part) : undefined;
-    // Las opciones de un widget las describe su tipo, no el documento de página.
+    // A widget's options are described by its type, not by the page document.
     if (i === 2 && part === "options" && path[0] === "widgets") {
       const type = record(record(list(record(document).widgets)[Number(path[1])])).type;
       root = record(sources.widgets.find((w) => w.type === type)?.optionSchema);
@@ -89,7 +91,7 @@ function locate(
 
 const quote = (text: string) => JSON.stringify(text);
 
-/** El widget en el que está el cursor y el dataset que usa. */
+/** The widget the cursor is in and the dataset it uses. */
 function datasetAt(
   sources: CompletionSources,
   document: unknown,
@@ -102,7 +104,7 @@ function datasetAt(
   return sources.datasets.find((d) => d.id === String(id).toLowerCase());
 }
 
-/** Los nombres que salen del documento y de los datos, según dónde está el cursor. */
+/** The names that come from the document and the data, according to where the cursor is. */
 function names(
   sources: CompletionSources,
   document: unknown,
@@ -140,7 +142,7 @@ function names(
   return shape.measures || shape.groupBy ? [...list(shape.groupBy).map(String), ...made] : columns;
 }
 
-/** Lo que se puede escribir donde está el cursor. */
+/** What can be typed where the cursor is. */
 export function suggest(
   sources: CompletionSources,
   document: unknown,

@@ -1,7 +1,7 @@
 /**
- * Vuelta desde el proveedor de identidad. Es la única ruta de la entrada con proveedor que se
- * llama desde afuera, y hay que registrarla en el proveedor: APP_URL + /api/auth/oidc/callback.
- * Sin proveedor configurado responde 404, como cualquier ruta que no existe.
+ * Return from the identity provider. It is the only route of the provider sign-in that is called
+ * from outside, and it has to be registered in the provider: APP_URL + /api/auth/oidc/callback.
+ * Without a configured provider it answers 404, like any route that does not exist.
  */
 import { cookies } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
@@ -27,16 +27,16 @@ export async function GET(request: NextRequest): Promise<Response> {
       params: request.nextUrl.searchParams,
       flowCookie: jar.get(oidcCookieNames(secure).flow)?.value,
       headers: request.headers,
-      // Solo si la instalación dijo de qué cabecera sale (CLIENT_IP_HEADER): si no, el límite por
-      // dirección no corre y quedan el del flujo y el de todos (ADR 0125).
+      // Only if the installation said which header it comes from (CLIENT_IP_HEADER): if not, the
+      // per-address limit does not run and those of the flow and of everyone remain (ADR 0125).
       address: addressOfRequest(request.headers),
     },
   );
-  // Las cookies se dejan por el marco web, igual que lo hace la librería con la de sesión: él
-  // las junta en la respuesta. Al juntarlas descarta la vida cero, así que las que se borran
-  // llevan además una fecha ya pasada.
+  // Cookies are left through the web framework, the same as the library does with the session one:
+  // it gathers them in the response. On gathering them it discards zero life, so those being
+  // deleted also carry an already past date.
   for (const { name, value, attributes } of result.cookies) jar.set(name, value, attributes);
-  // La dirección de destino se arma con la de la app, no con la que traiga la petición.
+  // The destination address is built with that of the app, not with whatever the request brings.
   const response = NextResponse.redirect(new URL(result.location, getConfig().APP_URL), 303);
   response.headers.set("cache-control", "no-store");
   return response;

@@ -4,12 +4,12 @@ import { handleApi, readBody, respond } from "@/server/api";
 import { comparisonRuleDtoOf, getComparisonRuleDeps } from "@/server/comparison-rule-api";
 import { createComparisonRule, listComparisonRules } from "@/server/comparison-rules";
 
-// Cada petición lee la base y la sesión: nunca se guarda una respuesta.
+// Each request reads the database and the session: a response is never saved.
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string }> };
 
-/** Las reglas de comparación del espacio. */
+/** The comparison rules of the workspace. */
 export async function GET(request: Request, { params }: Params) {
   const { slug } = await params;
   return handleApi(request, slug, async (ctx) => {
@@ -18,7 +18,7 @@ export async function GET(request: Request, { params }: Params) {
   });
 }
 
-/** Crea una regla. */
+/** Creates a rule. */
 export async function POST(request: Request, { params }: Params) {
   const { slug } = await params;
   return handleApi(request, slug, async (ctx) => {

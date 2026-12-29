@@ -31,7 +31,7 @@ export default async function NewConnectionPage({
   const registry = getConnectorRegistry();
   const definitions = registry.list().map((manifest) => toFormDefinition(manifest, locale));
   const asked = Array.isArray(query.connector) ? query.connector[0] : query.connector;
-  // Con un solo conector no hay nada que elegir.
+  // With a single connector there is nothing to choose.
   const chosen =
     definitions.find((d) => d.connectorId === asked) ??
     (asked === undefined && definitions.length === 1 ? definitions[0] : undefined);

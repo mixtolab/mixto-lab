@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string }> };
 
-/** Las conexiones entre las que se puede elegir al crear un dataset: sin su configuración. */
+/** The connections one can choose among on creating a dataset: without their configuration. */
 export async function GET(request: Request, { params }: Params) {
   const { slug } = await params;
   return handleApi(request, slug, async (ctx) =>

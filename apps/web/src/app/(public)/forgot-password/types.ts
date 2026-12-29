@@ -1,8 +1,8 @@
-/** Estado del formulario de pedir el enlace. El correo escrito nunca vuelve a la pantalla. */
+/** State of the form for asking for the link. The typed email never goes back to the screen. */
 export type ForgotState =
   | { status: "idle" }
   | { status: "invalid" }
   | { status: "blocked"; minutes: number }
-  /** La instalación no envía correos: el enlace lo genera un administrador. */
+  /** The installation sends no mail: an administrator generates the link. */
   | { status: "unavailable" }
   | { status: "sent" };

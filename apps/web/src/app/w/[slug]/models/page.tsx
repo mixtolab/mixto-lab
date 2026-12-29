@@ -11,7 +11,7 @@ import { getWorkspaceContext } from "@/server/access";
 import { getDataModelDeps } from "@/server/data-model-api";
 import { listDataModels } from "@/server/data-models";
 
-/** Los modelos de datos del espacio. */
+/** The data models of the workspace. */
 export default async function ModelsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const [ctx, t] = await Promise.all([getWorkspaceContext(slug), getTranslations("models.list")]);

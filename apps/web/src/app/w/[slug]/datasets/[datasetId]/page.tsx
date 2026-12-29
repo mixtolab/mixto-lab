@@ -5,7 +5,7 @@ import { Forbidden } from "@/components/forbidden";
 import { getWorkspaceContext } from "@/server/access";
 import { datasetEditor, getDatasetDeps } from "@/server/dataset-api";
 
-/** El editor de un dataset. Al abrirlo se asegura el borrador de quien lo abre. */
+/** The editor of a dataset. On opening it the draft of whoever opens it is ensured. */
 export default async function DatasetEditorPage({
   params,
 }: {

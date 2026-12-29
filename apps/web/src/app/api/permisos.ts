@@ -1,49 +1,52 @@
 /**
- * Qué permiso pide cada ruta de la API, en un solo lugar (ADR 0136). La prueba de al lado
- * (`permisos.test.ts`) encuentra las rutas leyendo el disco y, con la app y una base de prueba,
- * comprueba por cada una y cada método lo que de verdad hace: sin sesión responde que falta entrar,
- * una persona de otro espacio no recibe nada, una del espacio sin el permiso recibe el rechazo y
- * una con solo ese permiso no. Una ruta o un método que no esté aquí da rojo.
+ * Which permission each API route asks for, in a single place (ADR 0136). The test next to it
+ * (`permisos.test.ts`) finds the routes by reading the disk and, with the app and a test database,
+ * checks for each one and each method what it really does: without a session it answers that
+ * signing in is missing, a person of another workspace receives nothing, one of the workspace
+ * without the permission receives the rejection and one with only that permission does not. A route
+ * or a method that is not here gives red.
  *
- * Una ruta del espacio declara la lista de permisos que pide (todos a la vez). Si basta uno de
- * varios caminos, declara cada camino: `anyOf`. Las rutas públicas van aparte, cada una con su
- * razón; una sin razón da rojo.
+ * A workspace route declares the list of permissions it asks for (all at once). If one of several
+ * paths is enough, it declares each path: `anyOf`. Public routes go apart, each with its reason;
+ * one without a reason gives red.
  *
- * Este archivo no lo importa la app: es la declaración que la prueba hace cumplir.
+ * The app does not import this file: it is the declaration the test enforces.
  */
 import type { Permission } from "@mixto/core";
 
 export const HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const;
 export type HttpMethod = (typeof HTTP_METHODS)[number];
 
-/** Lo que pide un método: uno o más caminos, y cada camino es una lista de permisos que van juntos. */
+/**
+ * What a method asks for: one or more paths, and each path is a list of permissions that go together.
+ */
 export interface RouteNeed {
   readonly anyOf: readonly (readonly Permission[])[];
   /**
-   * Si a quien no tiene el permiso no le responde 403, cómo le responde y por qué. Solo cuando el
-   * rechazo no debe confirmar que el objeto existe.
+   * If it does not answer 403 to whoever does not have the permission, how it answers them and why.
+   * Only when the rejection must not confirm that the object exists.
    */
   readonly deniedAs?: { readonly status: number; readonly why: string };
 }
 
 /**
- * Una ruta que hoy no cumple y su issue: la prueba exige que falle justo así (ni más ni otra
- * cosa), y da rojo el día que deje de fallar, para que se borre de aquí. Es un parche con fecha
- * (CLAUDE.md): solo mientras el arreglo de la ruta no entra.
+ * A route that today does not comply and its issue: the test demands that it fail just like that
+ * (no more and nothing else), and gives red the day it stops failing, so that it is deleted from
+ * here. It is a patch with a date (CLAUDE.md): only while the fix of the route does not get in.
  */
 export interface KnownGap {
   readonly issue: string;
   readonly problems: readonly string[];
 }
 
-/** Pide todos estos permisos a la vez. */
+/** Asks for all these permissions at once. */
 const needs = (...permissions: Permission[]): RouteNeed => ({ anyOf: [permissions] });
-/** Basta con uno de estos caminos. */
+/** One of these paths is enough. */
 const either = (...paths: (readonly Permission[])[]): RouteNeed => ({ anyOf: paths });
 
-/** Las rutas del espacio, por su carpeta desde `src/app` y su método. */
+/** The workspace routes, by their folder from `src/app` and their method. */
 export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMethod, RouteNeed>>>> = {
-  // ── Caché ──────────────────────────────────────────────────────────────────────────────
+  // ── Cache ──────────────────────────────────────────────────────────────────────────────
   "api/w/[slug]/cache/invalidate": { POST: needs("workspace.configure") },
   "api/w/[slug]/connections/[id]/cache/invalidate": { POST: needs("connection.manage") },
   "api/w/[slug]/connections/[id]/cache": {
@@ -57,13 +60,13 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   "api/w/[slug]/datasets/[datasetId]/saved": { GET: needs("query.edit"), PUT: needs("query.edit") },
   "api/w/[slug]/datasets/[datasetId]/saved/refresh": { POST: needs("query.edit") },
 
-  // ── Catálogo ───────────────────────────────────────────────────────────────────────────
+  // ── Catalog ───────────────────────────────────────────────────────────────────────────
   "api/w/[slug]/connections/[id]/catalog": { GET: needs("connection.manage") },
   "api/w/[slug]/connections/[id]/catalog/hints": { GET: needs("query.edit") },
   "api/w/[slug]/connections/[id]/catalog/refresh": { POST: needs("connection.manage") },
   "api/w/[slug]/connections/[id]/catalog/resource": { GET: needs("connection.manage") },
 
-  // ── Conexiones ─────────────────────────────────────────────────────────────────────────
+  // ── Connections ─────────────────────────────────────────────────────────────────────────
   "api/w/[slug]/connections": { GET: needs("connection.manage"), POST: needs("connection.manage") },
   "api/w/[slug]/connections/test": { POST: needs("connection.manage") },
   "api/w/[slug]/connections/[id]": {
@@ -74,7 +77,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   "api/w/[slug]/connections/[id]/test": { POST: needs("connection.manage") },
   "api/w/[slug]/connectors": { GET: needs("connection.manage") },
 
-  // ── Archivos subidos y tablas cargadas ─────────────────────────────────────────────────
+  // ── Uploaded files and loaded tables ─────────────────────────────────────────────────
   "api/w/[slug]/connections/[id]/files": {
     GET: needs("connection.manage"),
     POST: needs("connection.manage"),
@@ -88,7 +91,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   "api/w/[slug]/connections/[id]/files/[uploadId]/load": { POST: needs("connection.manage") },
   "api/w/[slug]/connections/[id]/tables/[tableId]": { DELETE: needs("connection.manage") },
 
-  // ── Recursos de una fuente ─────────────────────────────────────────────────────────────
+  // ── Resources of a source ─────────────────────────────────────────────────────────────
   "api/w/[slug]/connections/[id]/resources": { GET: needs("connection.manage") },
   "api/w/[slug]/connections/[id]/resources/preview": { POST: needs("connection.manage") },
   "api/w/[slug]/connections/[id]/resources/load": { POST: needs("connection.manage") },
@@ -105,7 +108,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   "api/w/[slug]/datasets/[datasetId]/draft": { GET: needs("query.edit"), PUT: needs("query.edit") },
   "api/w/[slug]/datasets/[datasetId]/usages": { GET: needs("query.edit") },
   "api/w/[slug]/datasets/[datasetId]/chain": { GET: needs("query.edit") },
-  // La clase de cada columna la decide quien administra el acceso a datos, no quien edita la consulta.
+  // The class of each column is decided by whoever administers data access, not by whoever edits the
+  // query.
   "api/w/[slug]/datasets/[datasetId]/access": {
     GET: needs("data_access.manage"),
     PATCH: needs("data_access.manage"),
@@ -120,7 +124,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   "api/w/[slug]/datasets/[datasetId]/versions/[versionId]/publish": { POST: needs("query.edit") },
   "api/w/[slug]/datasets/[datasetId]/versions/[versionId]/restore": { POST: needs("query.edit") },
 
-  // ── Modelos de datos ───────────────────────────────────────────────────────────────────
+  // ── Data models ───────────────────────────────────────────────────────────────────
   "api/w/[slug]/models": { GET: needs("query.edit"), POST: needs("query.edit") },
   "api/w/[slug]/models/[modelId]": {
     GET: needs("query.edit"),
@@ -138,14 +142,15 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   "api/w/[slug]/models/[modelId]/measures": { GET: needs("query.edit") },
   "api/w/[slug]/models/[modelId]/query": { POST: needs("query.edit") },
   "api/w/[slug]/models/[modelId]/measures/[measure]/history": { GET: needs("query.edit") },
-  // Verificar es de quien administra, y además tiene que poder ver el modelo.
+  // Verifying belongs to whoever administers, and they also have to be able to see the model.
   "api/w/[slug]/models/[modelId]/measures/[measure]/verification": {
     PUT: needs("query.edit", "content.verify"),
     DELETE: needs("query.edit", "content.verify"),
   },
 
-  // ── Páginas ────────────────────────────────────────────────────────────────────────────
-  // `page.view` lee la publicada y nada más; borradores, versiones y cambios piden `page.edit`.
+  // ── Pages ────────────────────────────────────────────────────────────────────────────
+  // `page.view` reads the published one and nothing else; drafts, versions and changes ask for
+  // `page.edit`.
   "api/w/[slug]/pages": { GET: needs("page.view"), POST: needs("page.edit") },
   "api/w/[slug]/pages/validate": { POST: needs("page.edit") },
   "api/w/[slug]/pages/[pageId]": {
@@ -156,22 +161,23 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   "api/w/[slug]/pages/[pageId]/data": { POST: needs("page.view") },
   "api/w/[slug]/pages/[pageId]/analyst": { POST: needs("page.view", "agent.use") },
   "api/w/[slug]/pages/[pageId]/favorite": { POST: needs("page.view"), DELETE: needs("page.view") },
-  // Las imágenes de otro origen de la publicada (ADR 0212): la misma puerta que los datos.
+  // The images of another origin of the published one (ADR 0212): the same door as the data.
   "api/w/[slug]/pages/[pageId]/images": { GET: needs("page.view") },
   "api/w/[slug]/pages/[pageId]/restore": { POST: needs("page.edit") },
   "api/w/[slug]/pages/[pageId]/state": { PATCH: needs("page.view") },
   "api/w/[slug]/pages/[pageId]/versions": { GET: needs("page.edit"), POST: needs("page.edit") },
   "api/w/[slug]/pages/[pageId]/versions/[versionId]": { GET: needs("page.edit") },
-  // La vista previa del editor (ADR 0236). Los datos, además, con el permiso de cada dataset.
+  // The editor preview (ADR 0236). The data, also, with the permission of each dataset.
   "api/w/[slug]/pages/[pageId]/versions/[versionId]/data": { POST: needs("page.edit") },
-  // Publicar una versión que declara datasets pide además leerlos (ADR 0183, punto 3): la de la
-  // receta declara uno. Una versión sin datasets se publica solo con `page.edit`.
+  // Publishing a version that declares datasets also asks for reading them (ADR 0183, point 3):
+  // that of the recipe declares one. A version without datasets is published with `page.edit`
+  // alone.
   "api/w/[slug]/pages/[pageId]/versions/[versionId]/publish": {
     POST: needs("page.edit", "query.edit"),
   },
 
-  // ── Reglas de comparación ──────────────────────────────────────────────────────────────
-  // Son de quien arma páginas: quien mira no las lee, el servidor las aplica por él.
+  // ── Comparison rules ────────────────────────────────────────────────────────────── They belong
+  // to whoever builds pages: whoever looks does not read them, the server applies them for them.
   "api/w/[slug]/comparison-rules": { GET: needs("page.edit"), POST: needs("page.edit") },
   "api/w/[slug]/comparison-rules/[ruleId]": {
     GET: needs("page.edit"),
@@ -179,7 +185,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
     DELETE: needs("page.edit"),
   },
 
-  // ── Consultas ──────────────────────────────────────────────────────────────────────────
+  // ── Queries ──────────────────────────────────────────────────────────────────────────
   "api/w/[slug]/queries/run": { POST: needs("query.edit") },
   "api/w/[slug]/queries/estimate": { POST: needs("query.edit") },
   "api/w/[slug]/queries/jobs": { POST: needs("query.edit") },
@@ -201,16 +207,16 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
       },
     },
   },
-  // Quien ve la auditoría ve las de todos; quien edita consultas, solo las suyas.
+  // Whoever sees the audit sees everyone's; whoever edits queries, only their own.
   "api/w/[slug]/queries/runs": { GET: either(["audit.view"], ["query.edit"]) },
 };
 
-/** Las rutas del espacio que hoy no cumplen, con lo que la prueba encuentra en cada una. */
+/** The workspace routes that today do not comply, with what the test finds in each one. */
 export const KNOWN_GAPS: Readonly<Record<string, Partial<Record<HttpMethod, KnownGap>>>> = {};
 
 /**
- * Las rutas que no piden sesión, cada una con su razón. Lo que sí cuidan lo prueban sus propias
- * pruebas (dice cuál en la razón).
+ * The routes that do not ask for a session, each with its reason. What they do take care of is
+ * tested by their own tests (the reason says which).
  */
 export const PUBLIC_ROUTES: Readonly<Record<string, Partial<Record<HttpMethod, string>>>> = {
   "api/health": {

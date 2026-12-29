@@ -1,4 +1,4 @@
-/** Sirve una carpeta en la propia máquina, en el puerto que dé el sistema. */
+/** Serves a folder on the machine itself, on whatever port the system gives. */
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, resolve, sep } from "node:path";

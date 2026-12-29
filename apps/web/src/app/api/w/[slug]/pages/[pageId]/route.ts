@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; pageId: string }> };
 
-/** La página con su documento publicado. */
+/** The page with its published document. */
 export async function GET(request: Request, { params }: Params) {
   const { slug, pageId } = await params;
   return handleApi(request, slug, async (ctx) =>
@@ -19,7 +19,7 @@ export async function GET(request: Request, { params }: Params) {
   );
 }
 
-/** Cambia el nombre y la carpeta de la página. */
+/** Changes the name and folder of the page. */
 export async function PATCH(request: Request, { params }: Params) {
   const { slug, pageId } = await params;
   return handleApi(request, slug, async (ctx) => {
@@ -34,7 +34,7 @@ export async function PATCH(request: Request, { params }: Params) {
   });
 }
 
-/** Borra la página. Se puede restaurar (ADR 0252). */
+/** Deletes the page. It can be restored (ADR 0252). */
 export async function DELETE(request: Request, { params }: Params) {
   const { slug, pageId } = await params;
   return handleApi(request, slug, async (ctx) => {

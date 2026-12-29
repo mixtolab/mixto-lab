@@ -1,4 +1,4 @@
-/** La configuración de Vega-Lite armada solo con los tokens de gráficos. */
+/** The Vega-Lite configuration built only with the chart tokens. */
 import type { Config } from "vega-lite";
 import type { ChartTokens } from "../tokens";
 

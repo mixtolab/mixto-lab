@@ -1,11 +1,11 @@
 /**
- * Duplicar una página (ADR 0252) es crear otra con lo último guardado de la primera, por las mismas
- * rutas que ya hay: así los permisos y la revisión son los de crear.
+ * Duplicating a page (ADR 0252) is creating another with the last saved of the first, through the
+ * same routes there already are: that way the permissions and the check are those of creating.
  */
 import type { PageApiResult, PageClient } from "./client";
 import { numberedSlug, slugFromName } from "./document";
 
-/** Cuántas direcciones se prueban antes de decir que no se pudo. */
+/** How many addresses are tried before saying it could not be done. */
 const ADDRESS_ATTEMPTS = 50;
 
 export async function duplicatePage(
@@ -20,7 +20,7 @@ export async function duplicatePage(
   const version = await client.version(source.id, latest.id);
   if (!version.ok) return version;
   const original = version.value.document;
-  // El título que seguía al nombre sigue al nuevo; uno escrito aparte se copia tal cual.
+  // The title that followed the name follows the new one; one written apart is copied as is.
   const document =
     original.title === source.name ? { ...original, title: copy.name.trim() } : original;
   const base = slugFromName(copy.name) || "page";

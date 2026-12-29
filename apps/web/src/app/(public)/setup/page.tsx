@@ -5,7 +5,7 @@ import { hasAnyUser } from "@/server/setup";
 import { setupAction } from "./actions";
 import { SetupForm } from "./setup-form";
 
-/** Primer arranque: solo existe mientras la base no tenga usuarios. Después, 404. */
+/** First run: it only exists while the database has no users. Afterwards, 404. */
 export default async function SetupPage() {
   if (await hasAnyUser(getDb())) notFound();
   return <SetupForm action={setupAction} passwordMin={PASSWORD_MIN_LENGTH} />;

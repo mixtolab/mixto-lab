@@ -8,9 +8,9 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; id: string }> };
 
 /**
- * Cómo se leería un recurso con las opciones que se pidan: las columnas con el tipo que infiere el
- * conector y las primeras filas. No carga nada (ADR 0091). Un recurso que no se lee dice además lo que
- * dijo el conector, como la vista previa de un archivo subido.
+ * How a resource would be read with the options asked for: the columns with the type the connector
+ * infers and the first rows. It loads nothing (ADR 0091). A resource that cannot be read also says
+ * what the connector said, like the preview of an uploaded file.
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug, id } = await params;

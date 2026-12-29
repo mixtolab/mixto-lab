@@ -7,7 +7,7 @@ export type Language = (typeof LANGUAGES)[number];
 
 export const MESSAGES: Record<Language, Messages> = { es, en };
 
-/** El texto de una lista traducida; si el índice no existe es un error de datos. */
+/** The text of a translated list; if the index does not exist it is a data error. */
 export function label(list: readonly string[], index: number): string {
   const found = list[index];
   if (found === undefined) throw new Error(`label ${index} out of range`);

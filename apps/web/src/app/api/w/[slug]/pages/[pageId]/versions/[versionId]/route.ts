@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; pageId: string; versionId: string }> };
 
-/** Una versión con su documento, para quien edita páginas. */
+/** A version with its document, for whoever edits pages. */
 export async function GET(request: Request, { params }: Params) {
   const { slug, pageId, versionId } = await params;
   return handleApi(request, slug, async (ctx) => {

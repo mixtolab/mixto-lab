@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { NewPageForm } from "@/components/pages/new-page-form";
 import { getWorkspaceContext } from "@/server/access";
 
-/** Crear una página: su nombre y su dirección. Lo demás se arma en el editor. */
+/** Create a page: its name and its address. The rest is built in the editor. */
 export default async function NewPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const [ctx, t] = await Promise.all([getWorkspaceContext(slug), getTranslations("pages.new")]);

@@ -22,7 +22,7 @@ export async function GET(request: Request, { params }: Params) {
   });
 }
 
-/** Cambia cómo alinea. El nombre no cambia: es con lo que las páginas la nombran. */
+/** Changes how it aligns. The name does not change: it is what pages name it by. */
 export async function PATCH(request: Request, { params }: Params) {
   const { slug, ruleId } = await params;
   return handleApi(request, slug, async (ctx) => {
@@ -36,7 +36,7 @@ export async function PATCH(request: Request, { params }: Params) {
   });
 }
 
-/** Borra la regla. Si una página la nombra, hay que confirmar: `{"confirm": true}`. */
+/** Deletes the rule. If a page names it, it has to be confirmed: `{"confirm": true}`. */
 export async function DELETE(request: Request, { params }: Params) {
   const { slug, ruleId } = await params;
   return handleApi(request, slug, async (ctx) => {

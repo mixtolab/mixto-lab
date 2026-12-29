@@ -1,6 +1,6 @@
 import type { FieldErrors } from "@/lib/workspace-settings";
 
-/** Estado del formulario de aceptar una invitación. La contraseña nunca vuelve a la pantalla. */
+/** State of the form for accepting an invitation. The password never goes back to the screen. */
 export interface AcceptState {
   errors: FieldErrors;
   name?: string;

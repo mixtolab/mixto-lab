@@ -9,11 +9,11 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string }> };
 
 /**
- * Estima lo que costaría una consulta sin ejecutarla: el mismo cuerpo que `queries/run` (sin
- * `confirmRead`: aquí no hay nada que confirmar), con
- * los mismos permisos y el mismo acceso a datos, y la fuente solo responde su estimación. Una
- * fuente que no sabe estimar lo dice (`unsupported`); una que no informó nada también
- * (`unknown`): no se inventa un número (ADR 0090). No deja fila en el historial.
+ * Estimates what a query would cost without running it: the same body as `queries/run` (without
+ * `confirmRead`: here there is nothing to confirm), with the same permissions and the same data
+ * access, and the source only answers its estimate. A source that cannot estimate says so
+ * (`unsupported`); one that reported nothing too (`unknown`): no number is invented (ADR 0090). It
+ * leaves no row in the history.
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug } = await params;

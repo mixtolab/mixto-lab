@@ -1,9 +1,9 @@
 /**
- * El modo de color. Va aparte de `theme-css.ts`, que importa `@mixto/core` y con él Zod: lo que
- * el navegador usa del modo no puede traer eso al armazón (ADR 0166, el peso del visor).
+ * The color mode. It goes apart from `theme-css.ts`, which imports `@mixto/core` and with it Zod:
+ * what the browser uses of the mode cannot bring that into the shell (ADR 0166, the viewer weight).
  */
 
-/** Modo de color que elige la persona. `system` sigue la preferencia del sistema operativo. */
+/** Color mode the person chooses. `system` follows the operating system preference. */
 export const MODES = ["light", "dark", "system"] as const;
 export type Mode = (typeof MODES)[number];
 export const MODE_COOKIE = "mixto-mode";

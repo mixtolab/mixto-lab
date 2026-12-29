@@ -1,14 +1,14 @@
-/** Junta los colores de un dibujo vectorial y dice cuáles no salen de los tokens. */
+/** Gathers the colors of a vector drawing and says which do not come from the tokens. */
 import type { Page } from "@playwright/test";
 import type { ChartTokens } from "../src/tokens";
 
-/** Los colores pintados dentro de `selector` (atributos y estilo calculado), con dónde aparecen. */
+/** The colors painted inside `selector` (attributes and computed style), with where they appear. */
 export function colorsIn(page: Page, selector: string) {
   return page.evaluate((query) => {
     const found = new Map<string, string>();
     for (const root of document.querySelectorAll(query)) {
       for (const element of [root, ...root.querySelectorAll("*")]) {
-        // De las definiciones solo pintan los extremos de una escala y la sombra de un filtro.
+        // Of the definitions only the ends of a scale and the shadow of a filter paint.
         const painted = /^(stop|feDropShadow|feFlood)$/.test(element.tagName);
         if (element.closest("defs") && !painted) continue;
         const style = getComputedStyle(element);
@@ -19,7 +19,7 @@ export function colorsIn(page: Page, selector: string) {
           (n) => n.nodeType === 3 && n.textContent?.trim(),
         );
         if (svg) {
-          // Un trazo recto no tiene área: su relleno no se pinta.
+          // A straight stroke has no area: its fill is not painted.
           const box = element instanceof SVGGraphicsElement ? element.getBBox() : null;
           const flat = box !== null && (box.width === 0 || box.height === 0);
           const shape = /^(path|rect|circle|ellipse|line|polyline|polygon|text|tspan)$/.test(where);
@@ -62,8 +62,8 @@ const ofHex = (hex: string): [number, number, number] => [
 ];
 
 /**
- * Un color sale del tema si es el de un token (con cualquier transparencia) o un punto de la
- * escala continua tal como la mezcla la librería (`ramp`).
+ * A color comes from the theme if it is that of a token (with any transparency) or a point of the
+ * continuous scale as the library mixes it (`ramp`).
  */
 export function outsideTheme(color: string, tokens: ChartTokens, ramp: string[] = []): boolean {
   const parsed = parse(color);

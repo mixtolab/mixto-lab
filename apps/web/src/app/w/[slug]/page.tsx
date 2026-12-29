@@ -23,7 +23,7 @@ const STEPS = [
   { key: "page", Icon: LayoutDashboard, path: "/pages" },
 ] as const;
 
-/** Cuántas filas muestra cada tarjeta de la portada. */
+/** How many rows each card of the home shows. */
 const SHOWN = 6;
 
 const linkClass =
@@ -33,9 +33,9 @@ const rowClass =
   "flex min-h-12 items-center gap-3 border-t px-4 py-2 text-body hover:bg-accent hover:text-accent-foreground";
 
 /**
- * Inicio del espacio: sus cifras, los pasos para dejarlo listo y lo que hay para abrir. Cada paso
- * lleva a su pantalla si la persona puede usarla; con lo hecho, se marca y su enlace lleva a la
- * lista.
+ * Workspace home: its figures, the steps to leave it ready and what there is to open. Each step
+ * leads to its screen if the person can use it; with what is done, it is checked and its link leads
+ * to the list.
  */
 export default async function WorkspaceHome({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -171,7 +171,7 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
         </ol>
       </Panel>
 
-      {/* Las dos tarjetas de una fila miden lo mismo de alto (ADR 0240). */}
+      {/* The two cards of a row are the same height (ADR 0240). */}
       <div className={`grid gap-4 ${canView && recent ? "lg:grid-cols-[1.55fr_1fr]" : ""}`}>
         {canView ? (
           <Panel title={t("pages.title")}>

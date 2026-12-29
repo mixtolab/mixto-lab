@@ -1,11 +1,10 @@
 /**
- * El nonce de la política de contenido del documento abierto (ADR 0058).
+ * The content policy nonce of the open document (ADR 0058).
  *
- * Lo que se agrega a la página después de cargarla (el tema al pasar a otro espacio, los estilos
- * del editor de SQL) tiene que llevar el nonce con que se cargó el documento, no el de la última
- * petición: al navegar dentro de la app el documento no se recarga y su política sigue siendo la
- * de la primera respuesta. El navegador esconde el atributo `nonce` de los scripts, pero la
- * propiedad lo conserva.
+ * What is added to the page after loading it (the theme on moving to another workspace, the SQL
+ * editor styles) has to carry the nonce the document was loaded with, not that of the last request:
+ * on navigating inside the app the document is not reloaded and its policy is still that of the
+ * first response. The browser hides the `nonce` attribute of scripts, but the property keeps it.
  */
 let cached: string | undefined;
 
@@ -21,8 +20,8 @@ export function documentNonce(): string | undefined {
 }
 
 /**
- * El nonce para lo que se pinta: en el servidor, el de la petición; en el navegador, el del
- * documento. Al hidratar los dos son el mismo.
+ * The nonce for what is painted: on the server, that of the request; in the browser, that of the
+ * document. On hydrating both are the same.
  */
 export function nonceForRender(fromServer: string | undefined): string | undefined {
   return documentNonce() ?? fromServer;

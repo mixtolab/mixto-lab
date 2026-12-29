@@ -1,6 +1,6 @@
 import type { FieldErrors } from "@/lib/workspace-settings";
 
-/** Estado del formulario de elegir otra contraseña. La contraseña nunca vuelve a la pantalla. */
+/** State of the form for choosing another password. The password never goes back to the screen. */
 export interface ResetState {
   errors: FieldErrors;
 }

@@ -9,7 +9,7 @@ import type { CloseSessionsState, FormState, InviteState, ResetLinkState } from 
 
 type Action<S> = (state: S, form: FormData) => Promise<S>;
 
-/** Nombre de un rol en el idioma de la pantalla. Un rol a medida (F4) se muestra por su clave. */
+/** Name of a role in the screen language. A custom role (F4) is shown by its key. */
 function useRoleName() {
   const t = useTranslations("roles");
   const known = useMessages().roles;
@@ -25,8 +25,8 @@ export function RoleLabel({ role, inline = false }: { role: string; inline?: boo
 }
 
 /**
- * Cambiar el rol, quitar a un miembro y cerrar sus sesiones. Quitar y cerrar las sesiones piden
- * una segunda confirmación en la pantalla.
+ * Change the role, remove a member and close their sessions. Removing and closing sessions ask for
+ * a second confirmation on screen.
  */
 export function MemberActions({
   userId,
@@ -63,7 +63,8 @@ export function MemberActions({
   const [closeState, closeAction, closePending] = useActionState(closeSessions, { errors: {} });
   const [confirming, setConfirming] = useState(false);
   const [confirmingClose, setConfirmingClose] = useState(false);
-  // Hecho el cierre, vuelve el botón: la persona sigue en la lista y se lee cuántas se cerraron.
+  // The closing done, the button comes back: the person is still on the list and one reads how many
+  // were closed.
   useEffect(() => {
     if (closeState.closed !== undefined) setConfirmingClose(false);
   }, [closeState]);
@@ -176,7 +177,7 @@ export function MemberActions({
   );
 }
 
-/** El enlace recién generado, a la vista una sola vez para copiarlo y entregarlo. */
+/** The just generated link, in view only once to copy and hand it over. */
 function ResetLinkResult({
   userId,
   created,
@@ -226,7 +227,7 @@ function ResetLinkResult({
   );
 }
 
-/** Invitar por correo con un rol. El enlace se muestra una sola vez para copiarlo. */
+/** Invite by mail with a role. The link is shown only once to copy it. */
 export function InviteForm({ roles, action }: { roles: string[]; action: Action<InviteState> }) {
   const t = useTranslations("settings.invitations");
   const roleName = useRoleName();

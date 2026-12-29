@@ -1,27 +1,27 @@
 import type { FieldErrors } from "@/lib/workspace-settings";
 
-/** Estado del formulario de cambiar la contraseña. Ninguna contraseña vuelve a la pantalla. */
+/** State of the change-password form. No password goes back to the screen. */
 export interface PasswordState {
   errors: FieldErrors;
-  /** Bloqueado por intentos fallidos: cuántos minutos faltan. */
+  /** Blocked for failed attempts: how many minutes are left. */
   blockedMinutes?: number;
-  /** La contraseña cambió: cuántas otras sesiones se cerraron. */
+  /** The password changed: how many other sessions were closed. */
   sessionsClosed?: number;
 }
 
 /**
- * Estado de volver a identificarse con la contraseña para ver y cerrar sesiones (ADR 0117).
- * Ninguna contraseña vuelve a la pantalla.
+ * State of identifying again with the password to see and close sessions (ADR 0117). No password
+ * goes back to the screen.
  */
 export interface IdentifyState {
   errors: FieldErrors;
-  /** Bloqueado por intentos fallidos en esta sesión: cuántos minutos faltan. */
+  /** Blocked for failed attempts on this session: how many minutes are left. */
   blockedMinutes?: number;
 }
 
-/** Estado de cerrar una sesión o las demás. */
+/** State of closing a session or the others. */
 export interface SessionsState {
   errors: FieldErrors;
-  /** Cuántas se cerraron. */
+  /** How many were closed. */
   closed?: number;
 }

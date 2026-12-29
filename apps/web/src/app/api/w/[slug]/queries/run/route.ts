@@ -8,14 +8,14 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string }> };
 
 /**
- * Ejecuta una consulta: un dataset (su versión publicada o el borrador de quien pide) o una
- * consulta suelta sobre una conexión. Responde las filas, ya con los límites aplicados. Espera
- * la respuesta dentro de la petición: lo que pase del tiempo máximo se pide por `queries/jobs`.
- * Si quien pide corta la conexión, la consulta se cancela en la fuente.
+ * Runs a query: a dataset (its published version or the draft of whoever asks) or a loose query
+ * over a connection. It answers the rows, already with the limits applied. It waits for the answer
+ * inside the request: what goes past the maximum time is asked through `queries/jobs`. If whoever
+ * asks cuts the connection, the query is cancelled in the source.
  *
- * Si la conexión tiene umbral de aviso y lo que la fuente estima lo alcanza, responde 409 con
- * `read_confirmation_required`, lo estimado y el umbral, sin ejecutar: quien pide vuelve a
- * llamar con `confirmRead`, lo que aceptó leer (ADR 0090).
+ * If the connection has a warning threshold and what the source estimates reaches it, it answers
+ * 409 with `read_confirmation_required`, what was estimated and the threshold, without running:
+ * whoever asks calls again with `confirmRead`, what they accepted to read (ADR 0090).
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug } = await params;

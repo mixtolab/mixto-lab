@@ -1,12 +1,12 @@
 /**
- * La forma de lo que entran y devuelven las rutas de la política de caché (tarea 10 de F1, ADR
- * 0041). Lo usan el servidor (para validar) y el editor (para saber qué recibe), así que no
- * importa nada del servidor.
+ * The shape of what goes into and comes out of the cache policy routes (F1 task 10, ADR 0041). The
+ * server uses it (to validate) and the editor (to know what it receives), so it imports nothing
+ * from the server.
  */
 import { CACHE_DURATION_MAX_SECONDS, CACHE_DURATION_MIN_SECONDS } from "@mixto/core";
 import { z } from "zod";
 
-/** Lo más que se entrega lo vencido: siete días. */
+/** The longest the expired is delivered: seven days. */
 export const STALE_MAX_SECONDS = 7 * 24 * 60 * 60;
 
 export const cachePolicyDto = z.discriminatedUnion("kind", [
@@ -23,26 +23,27 @@ export const cachePolicyDto = z.discriminatedUnion("kind", [
 ]);
 export type CachePolicyDto = z.output<typeof cachePolicyDto>;
 
-/** Cambiar la política: `null` quita la propia y vuelve a heredar. */
+/** Change the policy: `null` removes the own one and inherits again. */
 export const cachePolicyInput = z.strictObject({ policy: cachePolicyDto.nullable() });
 
 export const cacheSettingsDto = z.strictObject({
-  /** La propia; `null` si hereda. */
+  /** The own one; `null` if it inherits. */
   own: cachePolicyDto.nullable(),
-  /** La de la conexión del dataset, si tiene. Solo en la ficha de un dataset. */
+  /** That of the dataset's connection, if it has one. Only in a dataset's sheet. */
   connection: cachePolicyDto.nullable().optional(),
-  /** La de la instalación. */
+  /** That of the installation. */
   installation: cachePolicyDto,
-  /** La que rige hoy y de dónde sale. */
+  /** The one that rules today and where it comes from. */
   effective: z.strictObject({
     policy: cachePolicyDto,
     source: z.enum(["dataset", "connection", "installation"]),
   }),
   /**
-   * "Servir y refrescar" (ADR 0111). Solo en la ficha de un dataset. `seconds`: cuánto después de
-   * vencido se entrega lo guardado, o `null` si nunca. `available`: la fuente lo permite.
-   * `applies`: la política que rige hoy vence por tiempo (con "manual" o "sin caché" no hace nada).
-   * `unconfirmedReads`: la conexión tiene umbral de aviso, y los refrescos no piden confirmar.
+   * "Serve and refresh" (ADR 0111). Only in a dataset's sheet. `seconds`: how long after expiry
+   * what was saved is delivered, or `null` if never. `available`: the source allows it. `applies`:
+   * the policy that rules today expires by time (with "manual" or "no cache" it does nothing).
+   * `unconfirmedReads`: the connection has a warning threshold, and refreshes do not ask to
+   * confirm.
    */
   stale: z
     .strictObject({
@@ -52,22 +53,22 @@ export const cacheSettingsDto = z.strictObject({
       unconfirmedReads: z.boolean(),
     })
     .optional(),
-  /** El precalentado (ADR 0043). Solo en la ficha de un dataset. */
+  /** Prewarming (ADR 0043). Only in a dataset's sheet. */
   prewarm: z
     .strictObject({
       enabled: z.boolean(),
-      /** Quién lo encendió: el precalentado corre con sus permisos. */
+      /** Who turned it on: prewarming runs with their permissions. */
       byUserId: z.string().nullable(),
-      /** Si quien lo encendió ya puede hacerlo correr y no le falta ningún valor por defecto. */
+      /** Whether whoever turned it on can already make it run and no default value is missing. */
       active: z.boolean(),
-      /** Los parámetros obligatorios sin valor por defecto de la versión publicada (ADR 0116). */
+      /** The required parameters without a default value of the published version (ADR 0116). */
       blocked: z.array(z.string()),
     })
     .optional(),
 });
 export type CacheSettingsDto = z.output<typeof cacheSettingsDto>;
 
-/** Las unidades en que se escribe una duración. Se guarda en segundos. */
+/** The units a duration is written in. It is saved in seconds. */
 export const DURATION_UNITS = [
   { unit: "seconds", factor: 1 },
   { unit: "minutes", factor: 60 },
@@ -75,7 +76,7 @@ export const DURATION_UNITS = [
 ] as const;
 export type DurationUnit = (typeof DURATION_UNITS)[number]["unit"];
 
-/** La unidad más grande en que una duración da un entero, para mostrarla ("2 horas", no "7200 s"). */
+/** The largest unit in which a duration gives an integer, to show it ("2 hours", not "7200 s"). */
 export function splitDuration(seconds: number): { amount: number; unit: DurationUnit } {
   for (const { unit, factor } of [...DURATION_UNITS].reverse()) {
     if (seconds % factor === 0) return { amount: seconds / factor, unit };
@@ -88,15 +89,15 @@ export function joinDuration(amount: number, unit: DurationUnit): number {
   return amount * (found?.factor ?? 1);
 }
 
-/** Encender o apagar "servir y refrescar" de un dataset: `null` lo apaga. */
+/** Turn a dataset's "serve and refresh" on or off: `null` turns it off. */
 export const staleInput = z.strictObject({
   seconds: z.number().int().min(1).max(STALE_MAX_SECONDS).nullable(),
 });
 
-/** Encender o apagar el precalentado de un dataset. */
+/** Turn a dataset's prewarming on or off. */
 export const prewarmInput = z.strictObject({ enabled: z.boolean() });
 
-/** Lo que responde invalidar: hasta dónde y cuándo. */
+/** What invalidating answers: how far and when. */
 export const cacheInvalidationDto = z.strictObject({
   scope: z.enum(["all", "connection", "dataset"]),
   invalidatedAt: z.string(),

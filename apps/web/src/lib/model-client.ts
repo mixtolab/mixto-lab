@@ -1,6 +1,6 @@
 /**
- * Lo que usa el editor de modelos para hablar con sus rutas desde el navegador. Toda respuesta pasa
- * por el esquema de `data-model-api`, y todo fallo vuelve como un valor, nunca como una excepción.
+ * What the model editor uses to talk to its routes from the browser. Every response goes through
+ * the `data-model-api` schema, and every failure comes back as a value, never as an exception.
  */
 import { type DataModel, serializeDataModel } from "@mixto/core/data-model";
 import { z } from "zod";
@@ -18,7 +18,7 @@ export type ModelDraftDto = z.output<typeof dataModelDraftDto>;
 export type ModelVersionDto = z.output<typeof dataModelVersionDto>;
 export type ModelProblem = z.output<typeof dataModelProblemDto>;
 
-/** Lo que puede rechazar el modelo dice además qué está mal y dónde. */
+/** What can reject the model also says what is wrong and where. */
 export type ModelResult<T> =
   | { ok: true; value: T }
   | (ApiFailure & { problems?: ModelProblem[] | undefined });
@@ -56,7 +56,7 @@ export function createModelClient(slug: string, fetchImpl: typeof fetch = fetch)
   return {
     create: (input) => callJson(fetchImpl, base, dataModelDto, { method: "POST", body: input }),
     load: (id) => callJson(fetchImpl, model(id), dataModelDto, { method: "GET" }),
-    // El servidor lee un documento completo, con la versión de su esquema.
+    // The server reads a whole document, with the version of its schema.
     saveDraft: (id, { document, expectedRevision }) =>
       withProblems(
         callJson(fetchImpl, `${model(id)}/draft`, dataModelDraftDto, {

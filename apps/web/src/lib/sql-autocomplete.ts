@@ -1,36 +1,36 @@
 /**
- * Autocompletado del editor de consultas, como función pura: recibe el texto, la posición del
- * cursor y lo que el dataset ya declara, y devuelve qué ofrecer. El editor (CodeMirror) solo
- * pinta el resultado, así que esto se prueba sin navegador.
+ * Query editor autocomplete, as a pure function: it receives the text, the cursor position and what
+ * the dataset already declares, and returns what to offer. The editor (CodeMirror) only paints the
+ * result, so this is tested without a browser.
  *
- * Qué ofrece:
- * - dentro de `{{ ... }}`: los parámetros declarados y las variables del contexto, cada una
- *   completa (`user.email`): `{{user}}` sola no existe para el motor de consultas;
- * - en el resto del código: las columnas del último resultado medido y las palabras de SQL.
- * Dentro de un texto entre comillas o de un comentario no ofrece nada.
+ * What it offers:
+ * - inside `{{ ... }}`: the declared parameters and the context variables, each one complete
+ *   (`user.email`): `{{user}}` alone does not exist for the query engine;
+ * - in the rest of the code: the columns of the last measured result and the SQL words. Inside a
+ *   text in quotes or a comment it offers nothing.
  *
- * El catálogo de la conexión (tarea 31) entra aparte, porque se pide a la red: `catalogNeedAt` dice
- * qué nombres hacen falta en el cursor (tablas después de `FROM` o `JOIN`, columnas de las tablas
- * que la consulta ya nombra) y `catalogCompletions` los vuelve opciones con lo que respondió el
- * servidor. Las dos son puras. Lo que el servidor no entrega (quien no ve toda la conexión) no se
- * ofrece: aquí no hay otra fuente de nombres.
+ * The connection catalog (task 31) comes in separately, because it is asked over the network:
+ * `catalogNeedAt` says which names are needed at the cursor (tables after `FROM` or `JOIN`, columns
+ * of the tables the query already names) and `catalogCompletions` turns them into options with what
+ * the server answered. Both are pure. What the server does not deliver (whoever does not see the
+ * whole connection) is not offered: there is no other source of names here.
  */
 import { RESERVED_PARAMETER_NAMES } from "@mixto/core";
 
 export type CompletionKind = "parameter" | "variable" | "column" | "keyword" | "table";
 
 export interface Completion {
-  /** Lo que se ve en la lista. */
+  /** What is seen in the list. */
   label: string;
   kind: CompletionKind;
-  /** Lo que se escribe al elegirla (puede incluir el cierre `}}`). */
+  /** What is typed on choosing it (it may include the closing `}}`). */
   insert: string;
-  /** El tipo del parámetro o de la columna, para mostrarlo al lado. */
+  /** The type of the parameter or column, to show it beside. */
   detail?: string;
 }
 
 export interface CompletionResult {
-  /** Desde dónde se reemplaza (la palabra que se está escribiendo). */
+  /** From where it is replaced (the word being typed). */
   from: number;
   to: number;
   options: Completion[];
@@ -41,7 +41,7 @@ export interface CompletionSources {
   columns: readonly { name: string; type: string }[];
 }
 
-/** Palabras de SQL que se ofrecen. Son las comunes a casi todas las fuentes. */
+/** SQL words that are offered. They are those common to almost all sources. */
 export const SQL_KEYWORDS: readonly string[] = [
   "ALL",
   "AND",
@@ -89,10 +89,10 @@ export const SQL_KEYWORDS: readonly string[] = [
 ];
 
 /**
- * Las variables que el servidor llena en cada consulta, como se escriben dentro de `{{ }}`. Son
- * las del motor de consultas (ADR 0030): una raíz sola (`{{user}}`) o con otra parte
- * (`{{user.otra}}`) es un error allá, así que aquí se ofrece siempre la variable completa.
- * Cuando el motor esté en `main`, esta lista se lee de su paquete.
+ * The variables the server fills in each query, as written inside `{{ }}`. They are those of the
+ * query engine (ADR 0030): a root alone (`{{user}}`) or with another part (`{{user.otra}}`) is an
+ * error there, so here the whole variable is always offered. When the engine is on `main`, this
+ * list is read from its package.
  */
 export const CONTEXT_VARIABLES: readonly string[] = [
   "now",
@@ -101,12 +101,12 @@ export const CONTEXT_VARIABLES: readonly string[] = [
   "workspace.timezone",
 ];
 
-/** Tope de opciones que se devuelven a la vez. */
+/** Cap of options returned at once. */
 export const MAX_COMPLETIONS = 40;
 
 export type TextContext = "code" | "string" | "comment";
 
-/** ¿Qué hay en la posición `pos`: código, un texto entre comillas o un comentario? */
+/** What is at position `pos`: code, a text in quotes or a comment? */
 export function textContextAt(text: string, pos: number): TextContext {
   let state: TextContext = "code";
   let quote = "";
@@ -125,7 +125,7 @@ export function textContextAt(text: string, pos: number): TextContext {
       i += 1;
     } else if (state === "string") {
       if (ch === quote) {
-        // Una comilla doble seguida de otra es una comilla dentro del texto.
+        // A double quote followed by another is a quote inside the text.
         if (next === quote) {
           i += 2;
           continue;
@@ -153,7 +153,7 @@ export function textContextAt(text: string, pos: number): TextContext {
 }
 
 const PLACEHOLDER_OPEN = /\{\{\s*([a-z0-9_]*)$/;
-/** `{{nombre.` con una parte a medias: así se usa un rango de fechas. */
+/** `{{name.` with a half-written part: this is how a date range is used. */
 const PART_OPEN = /\{\{\s*([a-z][a-z0-9_]*)\.([a-z_]*)$/;
 const RANGE_PARTS = ["from", "to"] as const;
 const WORD_BEFORE = /[A-Za-z_][A-Za-z0-9_]*$/;
@@ -175,7 +175,7 @@ export function completionsAt(
   const before = text.slice(0, cursor);
   const after = text.slice(cursor);
 
-  // Si el cierre ya está escrito, no se repite.
+  // If the closing is already written, it is not repeated.
   const closing = after.startsWith("}}") ? "" : "}}";
 
   const part = PART_OPEN.exec(before);
@@ -184,7 +184,7 @@ export function completionsAt(
     const reserved: readonly string[] = RESERVED_PARAMETER_NAMES;
     let options: Completion[];
     if (reserved.includes(name)) {
-      // `{{user.`: las partes de esa variable del contexto.
+      // `{{user.`: the parts of that context variable.
       options = CONTEXT_VARIABLES.filter((v) => v.startsWith(`${name}.`))
         .map((v) => v.slice(name.length + 1))
         .filter((x) => startsWith(x, prefix))
@@ -205,7 +205,7 @@ export function completionsAt(
   const placeholder = PLACEHOLDER_OPEN.exec(before);
   if (placeholder) {
     const prefix = placeholder[1] ?? "";
-    // Un rango de fechas se usa por sus dos extremos: se ofrece cada uno, no el nombre solo.
+    // A date range is used by its two ends: each one is offered, not the name alone.
     const declared: Completion[] = sources.parameters
       .flatMap((p) =>
         p.type === "date_range"
@@ -245,27 +245,29 @@ export function completionsAt(
   return options.length > 0 ? { from: cursor - word.length, to: cursor, options } : null;
 }
 
-// ── El catálogo de la conexión ─────────────────────────────────────────────────────────────────
+// ── The connection catalog ─────────────────────────────────────────────────────────────────
 
-/** Una tabla que ofrece el catálogo: su ruta, de lo general a lo particular. */
+/** A table the catalog offers: its path, from the general to the particular. */
 export interface CatalogTableHint {
   path: readonly string[];
   kind: "table" | "view" | "other";
 }
 
-/** Las columnas de una tabla del catálogo. */
+/** The columns of a catalog table. */
 export interface CatalogColumnsHint {
   path: readonly string[];
   columns: readonly { name: string; type: string }[];
 }
 
-/** De dónde sale el catálogo: dos preguntas al servidor. Quien no puede verlo recibe listas vacías. */
+/**
+ * Where the catalog comes from: two questions to the server. Whoever cannot see it gets empty lists.
+ */
 export interface CatalogLookup {
   tables(query: string): Promise<readonly CatalogTableHint[]>;
   columns(paths: readonly (readonly string[])[]): Promise<readonly CatalogColumnsHint[]>;
 }
 
-/** Una tabla que la consulta nombra después de `FROM` o `JOIN`, con su alias si lo trae. */
+/** A table the query names after `FROM` or `JOIN`, with its alias if it brings one. */
 export interface TableRef {
   path: string[];
   alias: string | null;
@@ -275,7 +277,7 @@ export type CatalogNeed =
   | { kind: "tables"; query: string; from: number; to: number }
   | {
       kind: "columns";
-      /** Lo que se escribió antes del punto (`p.`), o `null` si no hay. */
+      /** What was typed before the dot (`p.`), or `null` if there is none. */
       qualifier: string | null;
       prefix: string;
       from: number;
@@ -305,9 +307,9 @@ const unquote = (name: string): string =>
   name.startsWith('"') && name.endsWith('"') ? name.slice(1, -1) : name;
 
 /**
- * El texto con los comentarios y los textos entre comillas simples o invertidas borrados (mismo
- * largo), para buscar solo en lo que es código. Lo que va entre comillas dobles se conserva: es un
- * nombre. Una pasada, sin volver a leer desde el principio.
+ * The text with comments and texts in single or back quotes erased (same length), to search only in
+ * what is code. What goes in double quotes is kept: it is a name. One pass, without reading from
+ * the start again.
  */
 function codeOnly(text: string): string {
   let out = "";
@@ -355,7 +357,7 @@ function codeOnly(text: string): string {
   return out;
 }
 
-/** Las tablas que nombra la consulta después de `FROM` y `JOIN`. No ve las de una lista con comas. */
+/** The tables the query names after `FROM` and `JOIN`. It does not see those of a comma list. */
 export function tableRefsIn(text: string): TableRef[] {
   const refs: TableRef[] = [];
   for (const match of codeOnly(text).matchAll(TABLE_REF)) {
@@ -371,11 +373,11 @@ export function tableRefsIn(text: string): TableRef[] {
   return refs;
 }
 
-/** Qué nombres del catálogo hacen falta en el cursor, o `null` si ahí no se ofrece ninguno. */
+/** Which catalog names are needed at the cursor, or `null` if none is offered there. */
 export function catalogNeedAt(text: string, cursor: number): CatalogNeed | null {
   if (textContextAt(text, cursor) !== "code") return null;
   const before = codeOnly(text.slice(0, cursor));
-  // Dentro de `{{ }}` mandan los parámetros, no el catálogo.
+  // Inside `{{ }}` the parameters rule, not the catalog.
   if (PLACEHOLDER_OPEN.test(before) || PART_OPEN.test(before)) return null;
   const typing = TABLE_TYPING.exec(before);
   if (typing) {
@@ -415,14 +417,14 @@ export function catalogNeedAt(text: string, cursor: number): CatalogNeed | null 
 
 const SIMPLE_NAME = /^[A-Za-z_][A-Za-z0-9_$]*$/;
 
-/** Un nombre de la fuente tal como se escribe: llano si lo es, entre comillas dobles si no. */
+/** A source name as it is written: plain if it is, in double quotes if not. */
 export function writeName(name: string): string {
   return SIMPLE_NAME.test(name) ? name : `"${name.replaceAll('"', '""')}"`;
 }
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** Las tablas de la consulta a las que se refiere `qualifier`: por su alias, o por su nombre. */
+/** The query tables `qualifier` refers to: by their alias, or by their name. */
 export function refsFor(refs: readonly TableRef[], qualifier: string | null): TableRef[] {
   if (qualifier === null) return [...refs];
   const byAlias = refs.filter((ref) => ref.alias !== null && sameName(ref.alias, qualifier));
@@ -434,7 +436,7 @@ export function refsFor(refs: readonly TableRef[], qualifier: string | null): Ta
   );
 }
 
-/** Las opciones del catálogo para lo que hace falta en el cursor. `null` si no hay ninguna. */
+/** The catalog options for what is needed at the cursor. `null` if there are none. */
 export function catalogCompletions(
   need: CatalogNeed,
   found: { tables: readonly CatalogTableHint[]; columns: readonly CatalogColumnsHint[] },
@@ -478,8 +480,8 @@ export function catalogCompletions(
 }
 
 /**
- * Pregunta al catálogo lo que hace falta en el cursor y arma las opciones. Un fallo del catálogo
- * no ofrece nada y no interrumpe: completar es una ayuda.
+ * Asks the catalog what is needed at the cursor and builds the options. A catalog failure offers
+ * nothing and does not interrupt: completing is a help.
  */
 export async function completeFromCatalog(
   text: string,
@@ -501,9 +503,9 @@ export async function completeFromCatalog(
 }
 
 /**
- * Junta las opciones del catálogo con las de siempre. Si empiezan en el mismo lugar van las del
- * catálogo primero y sin repetir un nombre; si no, mandan las del catálogo (son las de lo escrito
- * hasta el punto o la tabla).
+ * Joins the catalog options with the usual ones. If they start at the same place, the catalog ones
+ * go first and without repeating a name; if not, the catalog ones rule (they are those of what was
+ * typed up to the dot or the table).
  */
 export function mergeCompletions(
   own: CompletionResult | null,

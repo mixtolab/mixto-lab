@@ -1,12 +1,12 @@
 /**
- * `visibleWhen` con lo que se sabe hoy (ADR 0166). Se resuelve en el servidor: lo que no se ve no
- * viaja al navegador ni se le piden datos.
+ * `visibleWhen` with what is known today (ADR 0166). It is resolved on the server: what is not seen
+ * does not travel to the browser or get data asked for.
  *
- * - Grupo: todavía no hay grupos de personas que preguntar (F3), así que nadie está en ninguno y
- *   la condición no se cumple. Se cierra a propósito: mostrarlo abriría un acceso.
- * - Variables: contra el valor con que se está viendo la página, que sale de la dirección web, la
- *   preferencia o el valor por defecto (ADR 0178). Decide qué se dibuja; no es un permiso: quien ve
- *   la página puede elegir el valor de cualquier variable.
+ * - Group: there are no groups of people to ask about yet (F3), so nobody is in any and the
+ *   condition is not met. It is closed on purpose: showing it would open an access.
+ * - Variables: against the value the page is being seen with, which comes from the web address, the
+ *   preference or the default value (ADR 0178). It decides what is drawn; it is not a permission:
+ *   whoever sees the page can choose the value of any variable.
  */
 import {
   defaultVariableValue,
@@ -17,7 +17,7 @@ import {
 
 type Condition = NonNullable<PageWidget["visibleWhen"]>[number];
 
-/** El valor por defecto de cada variable de la página. */
+/** The default value of each page variable. */
 export function defaultValues(variables: Page["variables"]): PageVariableValues {
   return Object.fromEntries(
     Object.entries(variables).map(([name, v]) => [name, defaultVariableValue(v)]),
@@ -42,8 +42,8 @@ function holds(condition: Condition, values: Readonly<Record<string, unknown>>):
 }
 
 /**
- * Los widgets que se ven: los que cumplen todas sus condiciones y cuyos contenedores, hasta
- * arriba, también se ven. Un ciclo de contenedores (que el documento rechaza) no se ve.
+ * The widgets that are seen: those that meet all their conditions and whose containers, all the way
+ * up, are also seen. A cycle of containers (which the document rejects) is not seen.
  */
 export function visibleWidgets(
   widgets: readonly PageWidget[],

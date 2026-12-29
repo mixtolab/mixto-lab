@@ -7,7 +7,9 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; id: string }> };
 
-/** La política de caché por defecto de una conexión: la que heredan sus datasets sin política propia. */
+/**
+ * The default cache policy of a connection: the one its datasets without a policy of their own inherit.
+ */
 export async function GET(request: Request, { params }: Params) {
   const { slug, id } = await params;
   return handleApi(request, slug, async (ctx) =>
@@ -21,7 +23,7 @@ export async function GET(request: Request, { params }: Params) {
   );
 }
 
-/** Elige la política por defecto de la conexión. `{"policy": null}` la quita. */
+/** Chooses the default policy of the connection. `{"policy": null}` removes it. */
 export async function PUT(request: Request, { params }: Params) {
   const { slug, id } = await params;
   return handleApi(request, slug, async (ctx) => {

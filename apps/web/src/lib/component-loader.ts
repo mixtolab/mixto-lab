@@ -1,20 +1,20 @@
 /**
- * Pide el código de un componente cuando se usa: el de cada tipo de widget del visor y el de los
- * menús del armazón (ADR 0166). La carga se corta a los `COMPONENT_LOAD_MS`; quien la pidió
- * muestra la falla y puede volver a pedirla.
+ * Asks for the code of a component when it is used: that of each widget type of the viewer and that
+ * of the shell menus (ADR 0166). The load is cut at `COMPONENT_LOAD_MS`; whoever asked for it shows
+ * the failure and can ask for it again.
  */
 
 export const COMPONENT_LOAD_MS = 20_000;
 
-/** Algo que React sabe dibujar: una función, o un componente envuelto (`memo`, `forwardRef`). */
+/** Something React knows how to draw: a function, or a wrapped component (`memo`, `forwardRef`). */
 const isComponent = (value: unknown): boolean =>
   typeof value === "function" ||
   (value !== null && typeof value === "object" && "$$typeof" in value);
 
 export interface ComponentLoader<Component> {
   /**
-   * El componente del tipo. Una carga en curso se comparte. La que falla no se recuerda: la
-   * siguiente vuelve a pedir. La memoria tiene a lo más una entrada por cada carga declarada.
+   * The component of the type. A load in progress is shared. One that fails is not remembered: the
+   * next one asks again. The memory has at most one entry per declared load.
    */
   load(type: string): Promise<Component>;
 }

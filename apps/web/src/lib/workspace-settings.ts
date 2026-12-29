@@ -1,31 +1,32 @@
 /**
- * Ajustes de un espacio de trabajo: nombre, dirección (slug), zona horaria, idioma, moneda e
- * inicio de semana. Los usa el primer arranque (tarea 6) y la pantalla de ajustes (tarea 9).
+ * Settings of a workspace: name, address (slug), time zone, language, currency and start of week.
+ * First run (task 6) and the settings screen (task 9) use them.
  *
- * Ninguna zona horaria ni moneda va fija: las listas salen de los datos de idioma del motor
- * (Intl), y los valores por defecto del formulario salen del navegador de quien lo llena.
+ * No time zone or currency is fixed: the lists come from the engine's language data (Intl), and the
+ * form defaults come from the browser of whoever fills it.
  */
 import { isFormatLocale, isKnownTimeZone, isZoneName } from "@mixto/core";
 import { z } from "zod";
 import { LOCALES } from "@/i18n/locales";
 
-/** Igual que la regla de la base (`workspace_slug_check`). */
+/** The same as the database rule (`workspace_slug_check`). */
 export const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/;
 
 /**
- * Zona horaria que el motor reconoce (incluye alias como UTC), y por su nombre: un desfase no se
- * guarda. La pregunta el lector de zonas de `@mixto/core`, el mismo que después la lee (ADR 0187).
+ * Time zone the engine recognizes (includes aliases such as UTC), and by its name: an offset is not
+ * saved. The zone reader of `@mixto/core` asks the question, the same one that reads it afterwards
+ * (ADR 0187).
  */
 export function isTimeZone(value: string): boolean {
   return value.length > 0 && value.length <= 64 && isZoneName(value) && isKnownTimeZone(value);
 }
 
-/** Código de moneda ISO 4217 que el motor reconoce. */
+/** ISO 4217 currency code the engine recognizes. */
 export function isCurrency(value: string): boolean {
   return /^[A-Z]{3}$/.test(value) && Intl.supportedValuesOf("currency").includes(value);
 }
 
-/** Dirección sugerida a partir del nombre: sin tildes, en minúsculas y con guiones. */
+/** Address suggested from the name: without accents, in lowercase and with hyphens. */
 export function slugify(name: string): string {
   return name
     .normalize("NFKD")
@@ -38,15 +39,14 @@ export function slugify(name: string): string {
 }
 
 /**
- * Los mensajes de error son claves de idioma bajo `forms.errors`, no textos: la pantalla los
- * traduce.
+ * Error messages are language keys under `forms.errors`, not texts: the screen translates them.
  */
 export const workspaceSettingsSchema = z.object({
   name: z.string().trim().min(1, "required").max(80, "tooLong"),
   slug: z.string().trim().toLowerCase().regex(SLUG_PATTERN, "slug"),
   timezone: z.string().refine(isTimeZone, "timezone"),
   locale: z.enum(LOCALES, { error: "locale" }),
-  /** `null`: nadie eligió un formato, y se escribe como en el idioma del espacio. */
+  /** `null`: nobody chose a format, and it is written as in the workspace language. */
   formatLocale: z.string().refine(isFormatLocale, "formatLocale").nullable(),
   currency: z.string().trim().toUpperCase().refine(isCurrency, "currency"),
   weekStart: z.coerce
@@ -58,7 +58,7 @@ export const workspaceSettingsSchema = z.object({
 
 export type WorkspaceSettings = z.infer<typeof workspaceSettingsSchema>;
 
-/** Campo con error y la clave del mensaje, para devolver a la pantalla. */
+/** Field with an error and the message key, to return to the screen. */
 export type FieldErrors = Partial<Record<string, string>>;
 
 export function fieldErrors(error: z.ZodError): FieldErrors {
@@ -70,7 +70,7 @@ export function fieldErrors(error: z.ZodError): FieldErrors {
   return out;
 }
 
-/** Lee los ajustes de un formulario enviado. */
+/** Reads the settings of a submitted form. */
 export function settingsFromForm(form: FormData): Record<string, unknown> {
   const get = (key: string) => {
     const v = form.get(key);
@@ -81,7 +81,7 @@ export function settingsFromForm(form: FormData): Record<string, unknown> {
     slug: get("slug"),
     timezone: get("timezone"),
     locale: get("locale"),
-    // Vacío es "como el idioma": no se guarda ningún formato que nadie eligió.
+    // Empty is "like the language": no format nobody chose is saved.
     formatLocale: get("formatLocale") || null,
     currency: get("currency"),
     weekStart: get("weekStart"),

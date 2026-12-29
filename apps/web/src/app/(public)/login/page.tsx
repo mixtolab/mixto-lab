@@ -16,8 +16,8 @@ export async function generateMetadata() {
 }
 
 /**
- * Entrar: con correo y contraseña y, si la instalación configuró uno, con su proveedor de
- * identidad. Sin usuarios todavía no hay a quién dejar entrar: lleva al primer arranque.
+ * Sign in: with email and password and, if the installation configured one, with its identity
+ * provider. Without users yet there is nobody to let in: it leads to first run.
  */
 export default async function LoginPage({
   searchParams,
@@ -55,8 +55,9 @@ export default async function LoginPage({
         {t("forgot")}
       </Link>
       {oidc ? (
-        // Un envío normal a una ruta, no una acción: va igual con la página lista, antes de que
-        // carguen sus scripts y sin JavaScript, y la respuesta lleva `Refresh` (ADR 0058).
+        // A normal submission to a route, not an action: it works the same with the page ready,
+        // before its scripts load and without JavaScript, and the response carries `Refresh` (ADR
+        // 0058).
         <form method="post" action={OIDC_START_PATH} className="flex flex-col gap-4">
           <p className="text-center text-body text-muted-foreground">{t("or")}</p>
           <input type="hidden" name="next" value={returnPath} />
