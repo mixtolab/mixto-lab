@@ -6,58 +6,58 @@
 
 ## Context
 
-The local check of another change went red on the unannounced-cap test: `/sin-anunciar` gave `unavailable` and
-not `limit_exceeded`. Its log (`~/.mixto/encargos/ci-555-rojo-connector-api.log`) only brings the class.
-`readBody` turned any read failure into "The service cut the answer short" without saving either the cause or
-its code.
+Another change's local check went red on the unannounced-cap test: `/sin-anunciar` gave `unavailable`,
+not `limit_exceeded`. Its log (`~/.mixto/encargos/ci-555-rojo-connector-api.log`) carries only the
+class. `readBody` turned any read failure into "The service cut the answer short", saving neither cause
+nor code.
 
-It was not reproduced (what was tried is in the F2 logbook). This does not fix another change: it makes the next
-red, or the next failure in an installation, say what happened.
+Not reproduced (attempts are in the F2 logbook). This does not fix that change: it makes the next red,
+or installation failure, say what happened.
 
 ## Decision
 
-1. Each `unavailable` on requesting or on reading leaves a `warn` line in the context's log,
-   "The service was unavailable", with the stage (`request`, `redirect`, `status`, `body`) and **only** the root
-   code or the HTTP status.
-2. The code comes from `underlyingCode`: that of the deepest cause (up to five), and only if it is shaped like a
-   code (`^[A-Z][A-Z0-9_]{1,63}$`). The whole error is not saved even as a cause: that of the HTTP reader brings
-   the server's bytes stuck to it.
-3. In the cut body and in redirects, the code or the status also go in `sourceMessage`. In the failure on
-   requesting, the error of the gateway passes without changes.
-4. When the gateway does not save the cause (`HPE_*`) or there is none (an impossible status), the code or the
-   number are taken from the start of its `sourceMessage` (`CÓDIGO servidor`, `status N from ...`). It is a
-   format that lives in `packages/connectors`; two tests with the real gateway compare it. If it changes, the
-   line comes out without a code: no data is lost or corrupted.
+1. Every `unavailable` on request or read logs a `warn` line in the context log, "The service was
+   unavailable", with the stage (`request`, `redirect`, `status`, `body`) and **only** the root code or
+   HTTP status.
+2. The code comes from `underlyingCode`: the deepest cause's (up to five), only if code-shaped
+   (`^[A-Z][A-Z0-9_]{1,63}$`). The full error is not saved even as a cause: the HTTP reader's carries
+   server bytes.
+3. For cut bodies and redirects, code or status also go in `sourceMessage`. For request failures, the
+   gateway error passes unchanged.
+4. When the gateway keeps no cause (`HPE_*`) or there is none (impossible status), code or number come
+   from the start of its `sourceMessage` (`CÓDIGO servidor`, `status N from ...`). That format lives in
+   `packages/connectors`; two tests with the real gateway compare it. If it changes, the line has no
+   code: no data lost or corrupted.
 
-`Service` adds `log` (that of the context). The class and the fixed message of each error do not change.
+`Service` gains `log` (the context's). Error classes and fixed messages are unchanged.
 
 ## For the tasks that follow
 
-- A malformed chunk **in the middle** of the body is logged as `ECONNRESET`: the gateway to the network does not
-  deliver to the body the error of the HTTP reader (the test "un trozo mal formado a mitad del cuerpo se ve
-  como un corte" pins it down). An `ECONNRESET` in the `body` stage does not tell that case apart from a cut.
-  Telling them apart asks to change the gateway (`packages/connectors/src/network/`).
-- `packages/source-kit/src/http.ts` and `packages/connector-online-spreadsheet/src/http.ts` have reads with the
-  same message; they were not touched here.
-- To follow up another change: in a trace of `open`, `/anuncia` and `/sin-anunciar`, `/anuncia` went out on a
-  new connection that its discard destroyed, and `/sin-anunciar` reused that of the `open` test, returned to the
-  pool, and ended well. It is not known whether that reuse has to do with the failure.
+- A malformed chunk **mid-body** logs `ECONNRESET`: the network gateway does not pass the HTTP reader's
+  error to the body (the test "un trozo mal formado a mitad del cuerpo se ve como un corte" pins it
+  down). `ECONNRESET` at the `body` stage cannot distinguish it from a cut. Distinguishing needs a
+  gateway change (`packages/connectors/src/network/`).
+- `packages/source-kit/src/http.ts` and `packages/connector-online-spreadsheet/src/http.ts` have reads
+  with the same message; untouched here.
+- To follow up that change: in a trace of `open`, `/anuncia` and `/sin-anunciar`, `/anuncia` used a new
+  connection that its discard destroyed, and `/sin-anunciar` reused the `open` test's, returned to the
+  pool, and finished fine. Whether that reuse relates to the failure is unknown.
 
 ## Changes from the review
 
-The review (25-Nov-2026) found no serious ones and changed no code. What it checked, with temporary tests that
-did not stay in the repo:
+The review (25-Nov-2026) found no serious findings and changed no code. Checked with temporary tests not
+committed:
 
-- No `unavailable` path (request, redirect, status, body) leaves server bytes, a header, an address or the whole
-  error in the log or in `sourceMessage`. The code that is taken from the start of `sourceMessage` is written by
-  the gateway to the network, not by the server.
-- A raw error of the gateway (without `SourceError`) is not `unavailable` for anyone: the session gives it no
-  class, so it is not missing a line.
-- **A deadline that expires in the middle of the body also looks like a cut.** With a server that sends a chunk
-  and goes silent, the connection's deadline (`timeoutMs` of the gateway; 5 s in the test bench) cuts the read
-  and the line says `body` with `ECONNRESET`, the same as a cut by the server or a malformed chunk. The line
-  does not save the bytes read or the time since the last chunk, which would separate those cases. It stays as a
-  minor one of the review.
-- A process without CPU for longer than the deadline, with data already arrived, does **not** expire the
-  deadline: with 64 MB and a busy wait of 600 ms over a deadline of 300 ms the read ended whole. It does not
-  reproduce another change.
+- No `unavailable` path (request, redirect, status, body) puts server bytes, a header, an address or the
+  full error in the log or `sourceMessage`. The code read from the start of `sourceMessage` is written
+  by the network gateway, not the server.
+- A raw gateway error (no `SourceError`) is nobody's `unavailable`: the session gives it no class, so no
+  line is missing.
+- **A deadline expiring mid-body also looks like a cut.** With a server sending one chunk then going
+  silent, the connection deadline (gateway `timeoutMs`; 5 s on the test bench) cuts the read and the
+  line says `body` with `ECONNRESET`, like a server cut or malformed chunk. The line records neither
+  bytes read nor time since the last chunk, which would separate the cases. Remains a minor finding of
+  the review.
+- A CPU-starved process past the deadline, with data already arrived, does **not** trigger it: with 64
+  MB and a 600 ms busy wait over a 300 ms deadline, the read completed. It does not reproduce that
+  change.

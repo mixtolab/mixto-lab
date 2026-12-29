@@ -1,7 +1,7 @@
 # 0164. The single format function
 
-Date: 2026-11-26. Status: in main, not reviewed. F2 task 11. What is marked as a proposal was not asked
-for by the plan.
+Date: 2026-11-26. Status: in main, not reviewed. F2 task 11. Anything marked as a proposal was not
+requested by the plan.
 
 ## Context
 
@@ -118,135 +118,125 @@ exception misused inside its own file, or a format built by hand with `String()`
 **Exceptions** (they write no values for people): the zone arithmetic of `query` (`dates.ts`,
 `cache-expiry.ts`) and of the history cleanup; the validation of a zone; the server's zone and the
 browser's; the names of currencies and languages of the lists (`Intl.DisplayNames`); a CSS measure; and
-development warnings. The names of the days of the form did move to the function.
+development warnings. The form's day names did move to the function.
 
 ## The charts
 
-ECharts writes numbers and dates on its own. Since `@mixto/charts` is its only door (ADR 0142), the
-function is hooked there and not in each widget.
+ECharts writes numbers and dates itself. Since `@mixto/charts` is its single entry point (ADR 0142), the
+function is hooked there, not per widget.
 
 **9. What the layer receives.** `createChart` asks for `values`: `format`, a `Formatter` from
-`createFormatter`, and `reasonText`, the text of each reason. In the app
-`components/charts/chart-format.tsx` builds them with the language, the zone and the currency **of the
-workspace**, which the layout sends down with the screen; the reasons come from `format.reasons` in the
-screen's language. The layer has no texts of its own for this. The object is the same while its values do
-not change: a screen that is asked for again does not build the chart again. A zone the browser does not
-know is treated as in the rest of the interface (point 3).
+`createFormatter`, and `reasonText`, each reason's text. In the app `components/charts/chart-format.tsx`
+builds them with the **workspace's** language, zone and currency, sent by the layout with the screen;
+reasons come from `format.reasons` in the screen language. The layer has no texts of its own for this.
+The object stays the same while its values do: a refetched screen does not rebuild the chart. A zone
+unknown to the browser is handled as elsewhere (point 3).
 
 **10. The option is only data.** Each axis (`xAxis`, `yAxis`), each series and each `visualMap` can say
-`valueFormat`, a whole `ValueFormat` without extra keys; anywhere else it is rejected. The layer installs
-its functions **always**, whether it is declared or not:
+`valueFormat`, a full `ValueFormat` without extra keys; elsewhere it is rejected. The layer **always**
+installs its functions, declared or not:
 
-- a numeric axis without a form is a number with whatever decimals it brings; a time one, short date and
-  time; a **category** one without a form shows the category as it comes (it is a name: a year carries no
-  thousands separator). With a form, the category is formatted on the marks, the header and the name of
-  the tooltip and in the summary;
-- a series without a form uses that of its value axis; that of a heat map, that of the scale (and the other
-  way round); in a pie and a funnel, number. There the factory label is the name and it is not touched;
-- with two numeric or time axes, each part of the pair is written with that of its axis;
-- what a pointer points at arrives unrounded: with "whatever decimals it brings", it is rounded to two more
-  than the drawn marks (four digits if there are no marks). The continuous scale, to a thousandth of its
-  range.
+- a numeric axis without a format shows numbers with their own decimals; a time one, short date and
+  time; a **category** one shows the category as is (a name: years take no thousands separator). With a
+  format, categories are formatted on ticks, tooltip header and name, and in the summary;
+- a series without a format uses its value axis's; a heat map's uses the scale's (and vice versa); pie
+  and funnel, number. Their factory label is the name, left untouched;
+- with two numeric or time axes, each pair member uses its axis's format;
+- pointer values arrive unrounded: with own decimals, rounded to two more than drawn ticks (four digits
+  without ticks). Continuous scales, to a thousandth of their range.
 
-The axis marks, the data labels (also the one at the end of a line), the tooltip, the pointer, the scale of
-the heat map and the summary for screen readers are written this way.
+Axis ticks, data labels (end-of-line too), tooltip, pointer, heat map scale and screen-reader summary
+are written this way.
 
-**11. What is written by hand is rejected.** Every key matching `/formatter|precision/i`, whether function
-or template, and `useUTC`. A test reads the types of ECharts 6.1.0 and requires a case for each key of that
-name they declare: `formatter`, `valueFormatter`, `labelFormatter`, `pageFormatter`, `itemNameFormatter`,
-`formatterParams`, `precision`, `labelPrecision` and `percentPrecision`. `check-format` also does not allow
-writing a property with the name of one of the library's formatters outside `value-format.ts`. That part of
-the rule reads text: it does not see the shorthand form (`{ formatter }`); the layer cuts that one on
-drawing.
+**11. Handwritten formatting is rejected.** Every key matching `/formatter|precision/i`, function or
+template, and `useUTC`. A test reads ECharts 6.1.0's types and requires a case per declared key of that
+name: `formatter`, `valueFormatter`, `labelFormatter`, `pageFormatter`, `itemNameFormatter`,
+`formatterParams`, `precision`, `labelPrecision` and `percentPrecision`. `check-format` also forbids
+writing a property named like a library formatter outside `value-format.ts`. That rule reads text: it
+misses shorthand (`{ formatter }`); the layer strips that at draw time.
 
-**12. Time axis.** ECharts reads a text without a zone in the browser's local time, and of an offset like
-`+05:30` it swallows the minutes (`parseDate`, in `echarts/lib/util/number.js`). A time axis only accepts
-milliseconds, `Date` or ISO text in `Z`, in the data of each series, `min`, `max`, the pointer and the zoom;
-it does not admit `dataset` or `encode` (they could not be checked), and its form is `datetime`. A date
-without a time goes on a category axis with the `date` form, which is written as it comes. **Where** each
-mark falls is decided by the library with the browser's zone: each one says the workspace's time correctly,
-but it may not be a round hour there.
+**12. Time axis.** ECharts reads zoneless text as browser local time and drops the minutes of offsets
+like `+05:30` (`parseDate`, in `echarts/lib/util/number.js`). Time axes accept only milliseconds, `Date`
+or ISO `Z` text, in series data, `min`, `max`, pointer and zoom; `dataset` and `encode` are not admitted
+(uncheckable), and the format is `datetime`. A timeless date goes on a category axis with the `date`
+format, written as is. **Where** ticks fall is the library's choice using the browser zone: each shows
+workspace time correctly but may not be a round hour there.
 
-**13. Two places without a formatter.** The summary for screen readers joins the values as they arrive
-(`value.join`), and the tooltip of a data point uses the raw category as its name. `spoken-values.ts`
-registers one stage before and another after the summary's, between which each series hands over its
-values already written, and wraps each series' `formatTooltip` to change that name. In the summary, ";"
-goes between one value and the next: the comma is the decimal mark of many languages. **It assumes** that
-ECharts 6.1.0, the exact version of `package.json`, keeps building both this way; if another version
-changes it, `written-values.test.ts` goes red. What would be seen is an unformatted value, not a different
-piece of data.
+**13. Two places without a formatter.** The screen-reader summary joins raw values (`value.join`), and a
+data point tooltip uses the raw category as name. `spoken-values.ts` registers one stage before and one
+after the summary's, between which each series hands over preformatted values, and wraps each series'
+`formatTooltip` to change that name. In the summary ";" separates values: the comma is many languages'
+decimal mark. **It assumes** ECharts 6.1.0, `package.json`'s exact version, keeps building both this
+way; if another version changes it, `written-values.test.ts` goes red. The symptom would be an
+unformatted value, not different data.
 
-An infinity or a `NaN` is not drawn: the library treats them as a missing value. The reason is seen where
-it does draw something the function cannot write (a category that is not a date on a `date` axis).
+Infinity and `NaN` are not drawn: the library treats them as missing. The reason shows where it draws
+something the function cannot write (a non-date category on a `date` axis).
 
-**How it is checked.** `written-values.test.ts` draws the samples, the variants and cases with big figures
-and dates, and fails on any figure that the formatter did not write, in what is drawn or in the summary.
-`exact-values.test.ts` compares hand-written texts with the real function. The walks `graficos` and
-`graficos-telefono` record what is painted on the canvas (`fillText`) with the workspace in `es` and the
-screen in `en`.
+**How it is checked.** `written-values.test.ts` draws samples, variants and cases with large figures and
+dates, failing on any figure the formatter did not write, drawn or in the summary.
+`exact-values.test.ts` compares handwritten texts against the real function. The `graficos` and
+`graficos-telefono` walkthroughs record canvas text (`fillText`) with workspace `es` and screen `en`.
 
 ## What does not go through the function yet, and why
 
 - **The ICU marks of the messages** (`{count, plural, one {# fila} other {# filas}}` and
-  `{minutes, plural, …}`). The number is part of the grammar of the sentence: next-intl chooses the plural
-  and writes the number in the screen's language, which is the same one the function would use. Taking it
-  out would force choosing the plural by hand in each place. Those that carried a unit by hand (`{ms} ms`,
-  `{percent} %`, the age in seconds and `{megabytes, number} MB`) did move.
-- **The results grid** shows the values as they arrive, on purpose (ADR 0029): it is the view of whoever
-  builds the query and they have to see what the source returned.
-- **Loose numbers** that the interface puts as they are (a row count in a list): they are not formatted
-  anywhere.
+  `{minutes, plural, …}`). The number is part of the sentence's grammar: next-intl picks the plural and
+  writes the number in the screen language, the same the function would use. Extracting it would force
+  manual plural selection everywhere. Those carrying a handwritten unit (`{ms} ms`, `{percent} %`, the
+  age in seconds and `{megabytes, number} MB`) did move.
+- **The results grid** shows values as received, deliberately (ADR 0029): it is the query builder's view
+  and they must see what the source returned.
+- **Loose numbers** the interface shows as is (a row count in a list): formatted nowhere.
 - **The library gallery** (`apps/chart-gallery`) is not product (ADR 0142).
 
 ## For the tasks that follow
 
-- **Task 8 and widgets:** format with `createFormatter` with the language, the zone and the currency of the
-  workspace, and `resolveFormat` over the columns of the shape's result. Prepare one function per column,
-  not per cell. The text of each reason comes from `format.reasons`.
-- **Chart widgets:** build the option only with data and one `valueFormat` per axis, series or scale (what
-  `resolveFormat` gives over the column), and pass `Chart` its option; the app already puts in the
-  workspace's values. A date without a time goes on a category axis with the `date` form.
-- A pie or funnel label that besides the name says the value or the percent cannot be asked for yet: it
-  would be a new declarative key of the layer, not a template.
-- A component of the library that writes values and is registered later (zoom with a bar, marks, piecewise
-  scale) comes in with its hook in `value-format.ts` and its case in `written-values.test.ts`.
-- If time marks on round hours of the workspace are wanted, the layer will have to compute them.
-- **The widget contract:** if the options keep a `FormatOverride`, their schema uses the exported lists
-  (`VALUE_FORMAT_KINDS`, `DATE_STYLES`, `TIME_STYLES`, `DURATION_UNITS`) and carries the version and the
-  conversion of the type (ADR 0157).
-- There is no `duration` as a column format of the dataset. If the dataset is to declare it, that is version 3
-  of `dataset-definition`, with its conversion.
-- There is no "change the currency" per widget: changing the label of an amount without converting it would
-  falsify it. Columns keep no currency; today it is the workspace's.
-- A zone written as a fixed offset or a language with extensions (`-u-nu-latn`) go to `Intl` as they are.
+- **Task 8 and widgets:** format with `createFormatter` using workspace language, zone and currency, and
+  `resolveFormat` over the shape result's columns. One function per column, not per cell. Reason texts
+  come from `format.reasons`.
+- **Chart widgets:** build options only from data plus one `valueFormat` per axis, series or scale (from
+  `resolveFormat` on the column), and pass `Chart` its option; the app already supplies workspace
+  values. Timeless dates go on a category axis with `date`.
+- A pie or funnel label showing value or percent besides name cannot be requested yet: it would be a new
+  declarative layer key, not a template.
+- A library component writing values registered later (slider zoom, mark components, piecewise scale)
+  arrives with its hook in `value-format.ts` and its case in `written-values.test.ts`.
+- If round workspace-hour ticks are wanted, the layer must compute them.
+- **The widget contract:** if options store a `FormatOverride`, their schema uses the exported lists
+  (`VALUE_FORMAT_KINDS`, `DATE_STYLES`, `TIME_STYLES`, `DURATION_UNITS`) and carries the type's version
+  and conversion (ADR 0157).
+- Datasets have no `duration` column format. Declaring it needs `dataset-definition` version 3, with its
+  conversion.
+- No per-widget "change currency": relabeling an amount without converting would falsify it. Columns
+  store no currency; today it is the workspace's.
+- A fixed-offset zone or extended language tag (`-u-nu-latn`) goes to `Intl` as is.
 
 ## Note of 2026-11-26 (F2 task 9)
 
-It changes where three things live, not what the function does: `format.ts` no longer imports anything at
-run time and is loaded on its own as `@mixto/core/format`; `tolerantFormatter` (point 3) is in it, not in
-the app's `lib/format.ts`, so that a widget can use it too; and `ChartFormatProvider` (point 9) is in
-`components/charts/chart-format-provider.tsx`. Widgets receive the language, the zone, the currency and the
-week start of the workspace as data. See [ADR 0166](0166-the-page-viewer.md).
+Moves three things without changing the function: `format.ts` has no runtime imports and loads alone as
+`@mixto/core/format`; `tolerantFormatter` (point 3) lives there, not in the app's `lib/format.ts`, so
+widgets can use it; and `ChartFormatProvider` (point 9) is in
+`components/charts/chart-format-provider.tsx`. Widgets receive workspace language, zone, currency and
+week start as data. See [ADR 0166](0166-the-page-viewer.md).
 
 ## Note of 26-Nov-2026: version 3 already exists (ADR 0176)
 
-Version 3 of `dataset-definition` was taken by the column of the range. A per-column `duration` format goes
-in version 4, with its conversion from 3.
+The range column took `dataset-definition` version 3. A per-column `duration` format goes in version 4,
+with its conversion from 3.
 
 ## Note of 26-Nov-2026
 
-The last sentence of point 12 no longer holds, and of "For the tasks that follow" the part about the marks
-on round hours of the workspace is done: **where** each mark of a time axis falls is computed by the layer
-in the workspace's zone, and `Formatter` says which it is (`timeZone`). What the layer receives (point 9)
-adds the first day of the week, and an option does not fix marks with `customValues`. `useUTC`, which an
-option still cannot write (point 11), is now used by the layer. See
+Point 12's last sentence no longer holds, and "For the tasks that follow"'s round-hour ticks are done:
+the layer computes **where** time-axis ticks fall in the workspace zone, and `Formatter` states which
+(`timeZone`). The layer's input (point 9) adds week start, and options cannot fix ticks with
+`customValues`. `useUTC`, which options still cannot write (point 11), is now used by the layer. See
 [ADR 0169](0169-time-axis-marks-in-the-workspace-zone.md).
 
 ## Note of 27-Nov-2026: without exceptions for zone arithmetic (ADR 0187)
 
-The exceptions for the zone arithmetic of `query` and of the history cleanup, the one for the validation of
-a zone and those for the server's zone and the browser's were deleted. Those files read with `zoneClock`,
-`isKnownTimeZone` and `deviceTimeZone` of `@mixto/core`, and `zone-clock.ts` is the only file, outside
-`format.ts`, that uses `Intl.DateTimeFormat`. The workspace form keeps its exception only for
-`Intl.DisplayNames`. A separate rule, `scripts/check-zone-reader.mjs`, goes red on any `DateTimeFormat`
-outside the reader and `format.ts`.
+Deleted: the exceptions for `query`'s and history cleanup's zone arithmetic, zone validation, and server
+and browser zones. Those files read with `zoneClock`, `isKnownTimeZone` and `deviceTimeZone` of
+`@mixto/core`, and `zone-clock.ts` is the only file besides `format.ts` using `Intl.DateTimeFormat`. The
+workspace form keeps its exception only for `Intl.DisplayNames`. A separate rule,
+`scripts/check-zone-reader.mjs`, goes red on any `DateTimeFormat` outside the reader and `format.ts`.
