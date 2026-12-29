@@ -27,13 +27,13 @@ const timeOf = (day: string): number => Date.parse(`${day}T00:00:00Z`);
  * Whole weeks, up to the last one that is over in `today`. A week cut in half would look like a
  * fall in the last point of the chart.
  */
-export function sampleDates(today: string, weekStart: number): SampleDates {
+export function sampleDates(today: string, weekStart: number, weeks = TOTAL_WEEKS): SampleDates {
   const now = timeOf(today);
   // 1 is Monday and 7 is Sunday, like in the workspace.
   const weekday = new Date(now).getUTCDay() || WEEK;
   const thisWeek = now - ((weekday - weekStart + WEEK) % WEEK) * DAY_MS;
   return {
-    first: dateOf(thisWeek - TOTAL_WEEKS * WEEK * DAY_MS),
+    first: dateOf(thisWeek - weeks * WEEK * DAY_MS),
     from: dateOf(thisWeek - SHOWN_WEEKS * WEEK * DAY_MS),
     to: dateOf(thisWeek - DAY_MS),
   };

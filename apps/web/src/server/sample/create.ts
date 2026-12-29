@@ -39,6 +39,8 @@ export interface SampleDeps {
   readonly pages: PageDeps;
   readonly logger: Logger;
   readonly now?: () => Date;
+  /** How many weeks of sales the file brings. Loading them is almost all the time this takes. */
+  readonly weeks?: number;
 }
 
 export interface SampleInput {
@@ -93,7 +95,7 @@ export async function createSample(
 
   const words = SAMPLE_CONTENT[locale];
   const now = (deps.now?.() ?? new Date()).getTime();
-  const dates = sampleDates(zoneClock(space.timezone).dateAt(now), space.weekStart);
+  const dates = sampleDates(zoneClock(space.timezone).dateAt(now), space.weekStart, deps.weeks);
   const bytes = new TextEncoder().encode(sampleFile(words, dates, space.currency));
 
   // What to undo, the last thing first, if a step fails.

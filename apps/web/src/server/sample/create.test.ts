@@ -202,8 +202,10 @@ describe("creating the sample", () => {
   });
 
   it("a second one takes other names and touches nothing of the first", async () => {
-    const first = await createSample(deps, owner, { workspaceId, locale: "en" });
-    const second = await createSample(deps, owner, { workspaceId, locale: "en" });
+    // The names do not depend on how much the file brings.
+    const short: SampleDeps = { ...deps, weeks: 2 };
+    const first = await createSample(short, owner, { workspaceId, locale: "en" });
+    const second = await createSample(short, owner, { workspaceId, locale: "en" });
     expect([first.pageSlug, second.pageSlug]).toEqual(["sample-sales", "sample-sales-2"]);
     const found = await left();
     expect(found.connections.map((c) => c.name).sort()).toEqual([
@@ -220,6 +222,7 @@ describe("creating the sample", () => {
   it("if a step fails, nothing is left halfway and the error is the one of that step", async () => {
     const broken: SampleDeps = {
       ...deps,
+      weeks: 2,
       pages: { ...deps.pages, reviewer: { review: () => Promise.reject(new Error("no thread")) } },
     };
     await expect(createSample(broken, owner, { workspaceId, locale: "en" })).rejects.toThrow(
