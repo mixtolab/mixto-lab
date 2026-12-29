@@ -1,74 +1,75 @@
-// Lo que la compuerta guarda de una prueba que cae (ADR 0206). Sus árboles y lo que dejan
-// las corridas viven en una carpeta temporal que se borra al terminar; sin esto, de una caída solo
-// quedaba la primera línea del motivo y nadie podía ver qué pasó.
+// What the gate keeps of a test that fails (ADR 0206). Its trees and what the runs leave live in a
+// temporary folder that is deleted at the end; without this, all that was left of a failure was the
+// first line of the reason and nobody could see what had happened.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 /**
- * Si la corrida de vitest de un paquete cayó en su fase: no terminó, no dejó informe, no se pudo
- * leer, su configuración apaga reglas o no dejó ninguna prueba. Con `fallasCuentan`, también una
- * prueba que no pasó o un archivo que no cargó. En la fase C no cuentan: ahí una prueba nueva que
- * falla con el código de main es lo que se espera.
+ * Whether a package's vitest run failed in its phase: it did not finish, left no report, could not
+ * be read, its configuration switches rules off or it left no test. With `failuresCount`, also a
+ * test that did not pass or a file that did not load. In phase C those do not count: there a new
+ * test that fails with main's code is what is expected.
  */
-export function cayo(corrida, { fallasCuentan }) {
-  if (corrida.noTermino || corrida.sinInforme || corrida.problema) return true;
-  if (corrida.apagadas.length > 0 || corrida.pruebas.length === 0) return true;
-  if (!fallasCuentan) return false;
-  return corrida.archivosFallidos.length > 0 || corrida.pruebas.some((p) => p.estado !== "passed");
+export function failed(run, { failuresCount }) {
+  if (run.notFinished || run.withoutReport || run.problem) return true;
+  if (run.switchedOff.length > 0 || run.tests.length === 0) return true;
+  if (!failuresCount) return false;
+  return run.failedFiles.length > 0 || run.tests.some((p) => p.status !== "passed");
 }
 
 /**
- * Si un archivo de node:test cayó: no se pudo leer, no terminó o no dejó pruebas y, con
- * `fallasCuentan`, una de sus pruebas no pasó. Es lo de cada archivo que devuelve `correrNode`.
+ * Whether a node:test file failed: it could not be read, did not finish or left no tests and, with
+ * `failuresCount`, one of its tests did not pass. This is for each file that `runNode` returns.
  */
-export function cayoNode(archivo, { fallasCuentan }) {
-  if (archivo.problema !== null || archivo.pruebas.length === 0) return true;
-  return fallasCuentan && archivo.pruebas.some((p) => p.estado !== "passed");
+export function failedNode(file, { failuresCount }) {
+  if (file.problem !== null || file.tests.length === 0) return true;
+  return failuresCount && file.tests.some((p) => p.status !== "passed");
 }
 
 /**
- * Dónde guardar, de lo que pidió quien la lanzó: `--guardar-en`, o si no, junto a `--cuerpo`. Con
- * una carpeta de `--guardar-en` que ya tiene algo, se guarda en una nueva dentro de ella, para no
- * mezclar corridas ni pisar nada. Sin ninguno de los dos, `null`: no hay dónde.
+ * Where to save, from what the caller asked for: `--guardar-en`, or else next to `--cuerpo`. With a
+ * `--guardar-en` folder that already holds something, it saves into a new one inside it, so as not
+ * to mix runs or overwrite anything. With neither of the two, `null`: there is nowhere to save.
  */
-export function carpetaParaGuardar(opciones) {
-  const pedida = opciones["guardar-en"];
-  if (pedida !== undefined) {
-    const carpeta = resolve(pedida);
-    mkdirSync(carpeta, { recursive: true });
-    if (readdirSync(carpeta).length === 0) return carpeta;
-    return mkdtempSync(join(carpeta, "corrida-"));
+export function folderToSaveIn(options) {
+  const requestedFolder = options["guardar-en"];
+  if (requestedFolder !== undefined) {
+    const folder = resolve(requestedFolder);
+    mkdirSync(folder, { recursive: true });
+    if (readdirSync(folder).length === 0) return folder;
+    return mkdtempSync(join(folder, "corrida-"));
   }
-  if (opciones.cuerpo !== undefined) {
-    return mkdtempSync(join(dirname(resolve(opciones.cuerpo)), "compuerta-caidas-"));
+  if (options.cuerpo !== undefined) {
+    return mkdtempSync(join(dirname(resolve(options.cuerpo)), "compuerta-caidas-"));
   }
   return null;
 }
 
 /**
- * Copia las salidas de cada paquete que cayó (su informe, su reporte y su salida cruda) y de cada
- * archivo de node:test que cayó (su salida cruda), una carpeta por fase, y devuelve el motivo que lo dice. Solo se llama con el resultado en rojo.
+ * Copies the outputs of each package that failed (its report, its results file and its raw output)
+ * and of each node:test file that failed (its raw output), one folder per phase, and returns the
+ * reason that says so. It is only called when the result is red.
  */
-export function guardarCaidas(caidas, opciones) {
-  const quienes = caidas.map((c) => `${c.fase}: ${c.paquete}`).join(", ");
-  let destino;
+export function saveFailures(failures, options) {
+  const who = failures.map((c) => `${c.phase}: ${c.pkg}`).join(", ");
+  let destination;
   try {
-    destino = carpetaParaGuardar(opciones);
-    if (destino === null) {
+    destination = folderToSaveIn(options);
+    if (destination === null) {
       return (
-        `La salida de las pruebas que cayeron (${quienes}) no se guardó: falta --guardar-en ` +
-        "y no hay --cuerpo junto al que dejarla"
+        `The output of the tests that failed (${who}) was not saved: --guardar-en is missing ` +
+        "and there is no --cuerpo to leave it next to"
       );
     }
-    for (const { fase, salidas } of caidas) {
-      const carpetaDeFase = join(destino, fase);
-      mkdirSync(carpetaDeFase, { recursive: true });
-      for (const archivo of salidas.filter((s) => s !== null && existsSync(s))) {
-        cpSync(archivo, join(carpetaDeFase, basename(archivo)));
+    for (const { phase, outputs } of failures) {
+      const phaseFolder = join(destination, phase);
+      mkdirSync(phaseFolder, { recursive: true });
+      for (const file of outputs.filter((s) => s !== null && existsSync(s))) {
+        cpSync(file, join(phaseFolder, basename(file)));
       }
     }
   } catch (error) {
-    return `La salida de las pruebas que cayeron (${quienes}) no se pudo guardar${destino ? ` en ${destino}` : ""}: ${error.message}`;
+    return `The output of the tests that failed (${who}) could not be saved${destination ? ` to ${destination}` : ""}: ${error.message}`;
   }
-  return `La salida de las pruebas que cayeron (${quienes}) quedó en ${destino}`;
+  return `The output of the tests that failed (${who}) is in ${destination}`;
 }

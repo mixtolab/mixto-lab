@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; pageId: string; versionId: string }> };
 
 /**
- * Los datos de la vista previa de una versión guardada, para quien edita páginas (ADR 0236). El
- * cuerpo es el de la ruta de la página publicada; los enlaces salen de la versión guardada.
+ * The data of the preview of a saved version, for whoever edits pages (ADR 0236). The body is that
+ * of the published page route; the links come from the saved version.
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug, pageId, versionId } = await params;

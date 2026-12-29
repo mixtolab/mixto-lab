@@ -1,7 +1,7 @@
 /**
- * Agregar un widget desde la galería: arma su parte del documento a partir de lo que declara su
- * tipo (ADR 0157) y de lo que la persona eligió, sin nombrar ningún tipo. El resultado es texto
- * que se puede seguir editando; quien decide si vale es la validación del servidor.
+ * Add a widget from the gallery: it builds its part of the document from what its type declares
+ * (ADR 0157) and from what the person chose, without naming any type. The result is text that can
+ * go on being edited; whoever decides whether it is valid is the server validation.
  */
 
 import {
@@ -28,14 +28,16 @@ import { starterOptions } from "./starter";
 
 export type Aggregation = (typeof FIELD_AGGREGATIONS)[number];
 
-/** El valor de una opción que se pregunta al agregar. */
+/** The value of an option asked on adding. */
 export type AskedValue = string | boolean;
 
-/** Un campo elegido para una ranura. `agg` vacío: entra como agrupación, sin agregar. */
+/** A field chosen for a slot. Empty `agg`: it enters as a grouping, without adding. */
 export interface FieldPick {
   readonly column: string;
   readonly agg: Aggregation | null;
-  /** Lo elegido solo para este campo (`lista.*.clave`): viaja con él si se quitan otros. */
+  /**
+   * What was chosen only for this field (`list.*.key`): it travels with it if others are removed.
+   */
   readonly options?: Readonly<Record<string, AskedValue>>;
 }
 
@@ -43,21 +45,21 @@ export interface WidgetChoice {
   readonly title: string;
   readonly dataset: EditorDataset | null;
   readonly fields: Readonly<Record<string, readonly FieldPick[]>>;
-  /** El nombre del tipo en el idioma de la persona: el texto de partida de lo que exija uno. */
+  /** The type name in the person's language: the starting text of whatever requires one. */
   readonly typeName: string;
-  /** El valor, ya leído, de cada parámetro que lo pide (`pendingParameters`). */
+  /** The value, already read, of each parameter that asks for it (`pendingParameters`). */
   readonly values?: Readonly<Record<string, unknown>>;
-  /** El widget le pregunta a un modelo en vez de leer un dataset: entonces `dataset` es `null`. */
+  /** The widget asks a model instead of reading a dataset: then `dataset` is `null`. */
   readonly model?: ModelChoice | undefined;
-  /** Con qué se compara y qué parámetro de período se desplaza (ADR 0264). */
+  /** What it is compared with and which period parameter is shifted (ADR 0264). */
   readonly compare?: CompareChoice | undefined;
-  /** La columna de fecha por la que se dibuja la minitendencia. */
+  /** The date column the sparkline is drawn by. */
   readonly trend?: string | undefined;
-  /** Lo elegido de las opciones del widget que se preguntan al agregar, por su camino. */
+  /** What was chosen of the widget options asked on adding, by their path. */
   readonly asked?: Readonly<Record<string, AskedValue>>;
 }
 
-/** Los períodos contra los que la galería sabe comparar sin preguntar nada más. */
+/** The periods the gallery knows how to compare against without asking anything else. */
 export const GALLERY_COMPARISONS = ["previous_period", "previous_year"] as const;
 
 export interface CompareChoice {
@@ -65,19 +67,19 @@ export interface CompareChoice {
   readonly rangeParam: string;
 }
 
-/** Los parámetros del dataset que dicen un período: solo con uno hay con qué comparar. */
+/** The dataset parameters that say a period: only with one is there something to compare with. */
 export function periodParameters(dataset: EditorDataset): readonly EditorParameter[] {
   return dataset.parameters.filter((parameter) => parameter.type === "date_range");
 }
 
-/** Las columnas por las que se puede seguir algo en el tiempo: fechas sin hora. */
+/** The columns by which something can be followed over time: dates without time. */
 export function trendColumns(dataset: EditorDataset) {
   return dataset.columns.filter((column) => column.type === "date");
 }
 
 const NUMERIC: readonly DatasetColumnType[] = ["integer", "decimal", "float"];
 
-/** Las agregaciones que se ofrecen para una columna en una ranura; `null` es «agrupar por ella». */
+/** The aggregations offered for a column in a slot; `null` is "group by it". */
 export function aggregationsFor(
   slot: Pick<EditorSlot, "roles">,
   type: DatasetColumnType,
@@ -90,21 +92,21 @@ export function aggregationsFor(
     );
   }
   if (slot.roles.includes("dimension")) {
-    // Un número se propone primero sumado; lo demás, primero como agrupación.
+    // A number is proposed summed first; the rest, as a grouping first.
     if (numeric) out.push(null);
     else out.unshift(null);
   }
   return out;
 }
 
-/** Las columnas del dataset que una ranura acepta. */
+/** The dataset columns a slot accepts. */
 export function columnsFor(slot: EditorSlot, dataset: EditorDataset) {
   return dataset.columns.filter(
     (c) => slot.types.includes(c.type) && aggregationsFor(slot, c.type).length > 0,
   );
 }
 
-/** El campo que se propone para una ranura: la primera columna que sirve y aún no está. */
+/** The field proposed for a slot: the first column that serves and is not there yet. */
 export function nextPick(
   slot: EditorSlot,
   dataset: EditorDataset,
@@ -117,8 +119,8 @@ export function nextPick(
 }
 
 /**
- * Lo que se propone al elegir un dataset. Una tabla parte mostrando las filas tal cual, con todas
- * las columnas que le caben; lo demás, con un campo en cada ranura obligatoria.
+ * What is proposed on choosing a dataset. A table starts showing the rows as they are, with all the
+ * columns that fit in it; the rest, with one field in each required slot.
  */
 export function initialPicks(
   type: EditorWidgetType,
@@ -143,7 +145,7 @@ export function initialPicks(
   return out;
 }
 
-/** Las ranuras obligatorias que todavía no tienen los campos que piden. */
+/** The required slots that do not yet have the fields they ask for. */
 export function missingSlots(type: EditorWidgetType, choice: WidgetChoice): readonly EditorSlot[] {
   if (type.data === null) return [];
   const picked = Object.values(choice.fields).some((list) => list.length > 0);
@@ -153,7 +155,7 @@ export function missingSlots(type: EditorWidgetType, choice: WidgetChoice): read
 
 const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 
-/** Un nombre válido del documento a partir de un texto cualquiera. */
+/** A valid document name from any text. */
 function nameFrom(text: string, fallback: string): string {
   const clean = text
     .normalize("NFD")
@@ -185,11 +187,11 @@ const isBox = (value: unknown): value is Box =>
   isRecord(value) && ["x", "y", "w", "h"].every((k) => typeof value[k] === "number");
 
 /**
- * Dónde va una pieza nueva sin dejar huecos: cada fila suma el ancho de la grilla y sus piezas
- * tienen el mismo alto. Toma lo que sobra de la última fila; si esa fila está repartida en partes
- * iguales y su alto se parece al que pide la nueva (a lo más una fila de diferencia), se reparte de
- * nuevo con ella, sin bajar de su ancho recomendado; si no, abre una fila entera. Al repartir,
- * cambia las cajas que recibe.
+ * Where a new piece goes without leaving gaps: each row adds up to the grid width and its pieces
+ * have the same height. It takes what is left over of the last row; if that row is split into equal
+ * parts and its height resembles what the new one asks (at most one row of difference), it is split
+ * again with it, without going below its recommended width; if not, it opens a whole row. On
+ * splitting, it changes the boxes it receives.
  */
 export function placeBox(taken: readonly Box[], size: EditorBox, min: EditorBox): Box {
   const h = Math.max(size.h, 1);
@@ -248,7 +250,7 @@ function layoutFor(
     const taken = widgets.flatMap((widget) => {
       const layout = record(record(widget).layout);
       const box = layout[breakpoint];
-      // Los de un contenedor tienen su propia grilla.
+      // Those of a container have their own grid.
       const parent = layout.parent === undefined ? null : record(layout.parent);
       const beside =
         inside === null
@@ -267,7 +269,7 @@ function layoutFor(
 }
 
 /**
- * El alias de un dataset o un modelo en la página: el que ya tenga, o uno nuevo por su nombre.
+ * The alias of a dataset or a model on the page: the one it already has, or a new one by its name.
  */
 function aliasOf(
   declared: Record<string, unknown>,
@@ -283,7 +285,7 @@ function aliasOf(
   return alias;
 }
 
-/** El valor de partida de una variable que se crea para que un parámetro tenga con qué llenarse. */
+/** The starting value of a variable created so that a parameter has something to be filled with. */
 function parameterDefault(parameter: EditorParameter): unknown {
   if (parameter.type === "date_range") {
     return { kind: "relative", preset: "last_days", days: 30, previous: false };
@@ -296,9 +298,9 @@ const isPeriod = (parameter: EditorParameter) =>
   parameter.type === "date" || parameter.type === "date_range";
 
 /**
- * La variable de la página que ya sirve para un parámetro. Un período sirve para todos los que
- * piden uno (la página se filtra por uno solo); lo demás, solo la de su mismo nombre: dos textos
- * distintos no comparten valor.
+ * The page variable that already serves a parameter. A period serves all that ask for one (the page
+ * is filtered by a single one); the rest, only the one of its same name: two different texts do not
+ * share a value.
  */
 function variableFor(
   variables: Record<string, unknown>,
@@ -317,9 +319,9 @@ function variableFor(
 }
 
 /**
- * Los parámetros cuyo valor hay que pedir: obligatorios, sin valor en el dataset y sin una variable
- * de la página que ya traiga uno. Sin él, el widget fallaría siempre. Los períodos parten con uno
- * relativo.
+ * The parameters whose value has to be asked: required, without a value in the dataset and without
+ * a page variable that already brings one. Without it, the widget would always fail. Periods start
+ * with a relative one.
  */
 export function pendingParameters(
   variables: unknown,
@@ -335,8 +337,8 @@ export function pendingParameters(
 }
 
 /**
- * El valor escrito para un parámetro, en su tipo; `undefined` si no vale. Los números se leen como
- * los escribe el espacio (ADR 0229).
+ * The value typed for a parameter, in its type; `undefined` if not valid. Numbers are read as the
+ * workspace writes them (ADR 0229).
  */
 export function parameterInput(
   parameter: EditorParameter,
@@ -362,14 +364,17 @@ export function parameterInput(
   return values.length > 0 && values.every((v) => v !== undefined) ? values : undefined;
 }
 
-/** Con qué se separa una lista: una de números no puede usar la coma si es la de los decimales. */
+/**
+ * What a list is separated with: one of numbers cannot use the comma if it is that of the decimals.
+ */
 export function listSeparator(parameter: EditorParameter, numbers: WrittenNumbers): "," | ";" {
   return parameter.itemType === "number" && numbers.decimal === "," ? ";" : ",";
 }
 
 /**
- * Los parámetros que el dataset exige: cada uno lee una variable de la página, que se crea si falta.
- * El período que se compara también, si el dataset no trae uno: sin período no hay contra qué.
+ * The parameters the dataset requires: each one reads a page variable, which is created if missing.
+ * The period being compared too, if the dataset brings none: without a period there is nothing to
+ * compare against.
  */
 function parameterValues(
   variables: Record<string, unknown>,
@@ -400,7 +405,7 @@ function parameterValues(
   return out;
 }
 
-/** La variable que escribe un control: una de un tipo que sabe escribir, o una nueva. */
+/** The variable a control writes: one of a type it knows how to write, or a new one. */
 function controlVariable(
   variables: Record<string, unknown>,
   writes: readonly PageVariableType[],
@@ -411,7 +416,7 @@ function controlVariable(
     (writes as readonly string[]).includes(String(record(variables[name]).type)),
   );
   if (found !== undefined) return found;
-  // Una variable de campo pide sus candidatos: la escribe la persona.
+  // A field variable asks for its candidates: the person types it.
   const type = writes.find((t) => t !== "field");
   if (type === undefined) return null;
   const name = unused(base, new Set(Object.keys(variables)));
@@ -439,7 +444,7 @@ function dataFor(
   const measureName = (column: string, agg: Aggregation) => {
     const known = measures.find((m) => m.field === column && m.agg === agg);
     if (known) return known.name;
-    // Una suma se llama como su columna: ese nombre es el que algunos widgets muestran.
+    // A sum is called like its column: that name is what some widgets show.
     const name = unused(nameFrom(agg === "sum" ? column : `${agg}_${column}`, agg), taken);
     taken.add(name);
     measures.push({ name, agg, field: column });
@@ -454,13 +459,13 @@ function dataFor(
       return pick.column;
     });
   }
-  // Sin medidas, una tabla muestra las filas tal cual; lo demás agrupa para no repetir.
+  // Without measures, a table shows the rows as they are; the rest groups so as not to repeat.
   const group = groupBy.length > 0 && (measures.length > 0 || type.category !== "tables");
   const shape = {
     ...(group ? { groupBy } : {}),
     ...(measures.length > 0 ? { measures } : {}),
   };
-  // Sin medidas no hay cifra que comparar (la revisión de la página lo rechaza).
+  // Without measures there is no figure to compare (the page check rejects it).
   const compare = measures.length === 0 ? null : compareFor(type, choice);
   const extra = {
     ...trendFor(type, choice, slots, measures),
@@ -476,7 +481,7 @@ function dataFor(
   };
 }
 
-/** La comparación elegida, si el tipo la sabe mostrar y el dataset tiene ese período. */
+/** The chosen comparison, if the type knows how to show it and the dataset has that period. */
 function compareFor(type: EditorWidgetType, choice: WidgetChoice) {
   const { compare, dataset } = choice;
   if (type.data?.compare !== true || compare === undefined || dataset === null) return null;
@@ -484,14 +489,15 @@ function compareFor(type: EditorWidgetType, choice: WidgetChoice) {
   if (!periods.some((p) => p.name === compare.rangeParam)) return null;
   return {
     against: { kind: compare.against },
-    // Con un solo período no hace falta decir cuál (así se lee mejor el documento).
+    // With a single period there is no need to say which (the document reads better that way).
     ...(periods.length > 1 ? { rangeParam: compare.rangeParam } : {}),
   };
 }
 
 /**
- * El total de las medidas elegidas, con el nombre de sus columnas. Solo con grupos: sin ellos el
- * total sería la misma fila, y con las filas tal cual no hay cómo saber qué se puede sumar.
+ * The total of the chosen measures, with the name of their columns. Only with groups: without them
+ * the total would be the same row, and with the rows as they are there is no way to know what can
+ * be summed.
  */
 function totalsFor(
   type: EditorWidgetType,
@@ -511,7 +517,7 @@ function totalsFor(
   };
 }
 
-/** La forma que sigue en el tiempo las medidas elegidas, por la columna de fecha que se pidió. */
+/** The shape that follows the chosen measures over time, by the date column that was asked. */
 function trendFor(
   type: EditorWidgetType,
   choice: WidgetChoice,
@@ -525,7 +531,7 @@ function trendFor(
   const followed = (slots[trend.source] ?? [])
     .slice(0, trend.max)
     .flatMap((name) => measures.find((m) => m.name === name) ?? []);
-  // Una posición por cada indicador: si alguno no es una medida, no hay cómo emparejarlos.
+  // One position per indicator: if any is not a measure, there is no way to pair them.
   if (
     followed.length === 0 ||
     followed.length !== Math.min(slots[trend.source]?.length ?? 0, trend.max)
@@ -542,9 +548,9 @@ function trendFor(
 }
 
 /**
- * Las opciones que la persona cambió al agregar (`askOnAdd`, ADR 0264). Solo las de lo que de
- * verdad quedó puesto en los datos, y solo las que no quedan en su valor inicial. Las de una lista
- * (`lista.*.clave`) van en el orden de los campos de la primera ranura del tipo.
+ * The options the person changed on adding (`askOnAdd`, ADR 0264). Only those of what really ended
+ * up in the data, and only those not left at their initial value. Those of a list (`list.*.key`) go
+ * in the order of the fields of the first slot of the type.
  */
 function askedOptions(
   type: EditorWidgetType,
@@ -554,7 +560,7 @@ function askedOptions(
   const spec = type.data;
   if (spec === null || data === null) return {};
   const followed = spec.trend !== null && data.extra?.[spec.trend.extra] !== undefined;
-  // Cada opción con cuántos campos de la primera ranura alcanza.
+  // Each option with how many fields of the first slot it reaches.
   const wanted = [
     ...(data.compare === undefined
       ? []
@@ -584,7 +590,10 @@ function askedOptions(
   return { ...single, ...Object.fromEntries(lists) };
 }
 
-/** El documento con un widget más, al final de la página (`placeBox`). No cambia el que recibe. */
+/**
+ * The document with one more widget, at the end of the page (`placeBox`). It does not change the
+ * one it receives.
+ */
 export function addWidget(
   document: DocumentObject,
   type: EditorWidgetType,
@@ -647,7 +656,7 @@ export function addWidget(
   next.datasets = datasets;
   if (modelData !== null) {
     next.models = models;
-    // Preguntar a un modelo es de la versión de hoy; una página anterior ya es una de ella.
+    // Asking a model belongs to today's version; an earlier page is already one of it.
     next.schemaVersion = pageDocument.currentVersion;
   }
   next.variables = variables;

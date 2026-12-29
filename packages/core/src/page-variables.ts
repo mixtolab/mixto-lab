@@ -1,11 +1,11 @@
 /**
- * Los valores de las variables de una página (ADR 0178). Un valor tiene la forma del `default` de
- * su variable en el documento v1 (ADR 0151): un rango de fechas es `{ kind: "fixed", from, to }`
- * o `{ kind: "relative", preset, days, previous }`, y «nada elegido» es `null`.
+ * The values of a page's variables (ADR 0178). A value has the shape of the `default` of its
+ * variable in the v1 document (ADR 0151): a date range is `{ kind: "fixed", from, to }` or
+ * `{ kind: "relative", preset, days, previous }`, and «nothing chosen» is `null`.
  *
- * El valor llega de afuera (la dirección web, la preferencia guardada, la petición de datos) y no
- * pasa por `validatePage`. Aquí se revisa con el mismo esquema y las mismas reglas que el valor
- * por defecto: no hay una segunda lista de lo que vale.
+ * The value arrives from outside (the web address, the saved preference, the data request) and does
+ * not go through `validatePage`. Here it is checked with the same schema and the same rules as the
+ * default value: there is no second list of what is valid.
  */
 import { pageComparisonRuleNames } from "./comparison-rule";
 import {
@@ -27,7 +27,7 @@ export type ParsedVariableValue =
 
 const INVALID: ParsedVariableValue = { ok: false };
 
-/** Ningún texto del valor puede ser uno que la base no guarda (U+0000, medio par sustituto). */
+/** No text of the value can be one the database does not store (U+0000, a lone surrogate). */
 function storable(value: PageVariableValue): boolean {
   if (typeof value === "string") return isStorableText(value);
   if (Array.isArray(value)) return value.every((v) => typeof v !== "string" || isStorableText(v));
@@ -38,12 +38,12 @@ function storable(value: PageVariableValue): boolean {
 }
 
 /**
- * `raw` como valor de la variable `declared`, o `{ ok: false }` si no le calza: otro tipo, fuera
- * de rango, una fecha que no existe, un rango al revés, un campo que no es candidato, o una
- * comparación por una regla que la página no nombra (`pageRules`, de `pageComparisonRuleNames`: lo
- * que llega de afuera no suma reglas ni sus calendarios, ADR 0162). El valor que
- * sale tiene sus claves siempre en el mismo orden (el del esquema), así dos valores iguales se
- * escriben igual vengan de donde vengan.
+ * `raw` as the value of the `declared` variable, or `{ ok: false }` if it does not fit: another
+ * type, out of range, a date that does not exist, a reversed range, a field that is not a
+ * candidate, or a comparison by a rule that the page does not name (`pageRules`, from
+ * `pageComparisonRuleNames`: what arrives from outside does not add rules or their calendars, ADR
+ * 0162). The value that comes out has its keys always in the same order (that of the schema), so
+ * two equal values are written the same wherever they come from.
  */
 export function parseVariableValue(
   declared: PageVariable,
@@ -57,7 +57,7 @@ export function parseVariableValue(
   return isRule && value.kind === "rule" && !pageRules.has(value.name) ? INVALID : parsed;
 }
 
-/** `raw` contra el tipo de la variable, sin mirar el resto de la página. */
+/** `raw` against the variable's type, without looking at the rest of the page. */
 function parseShape(declared: PageVariable, raw: unknown): ParsedVariableValue {
   const parsed = pageVariableSchema.safeParse({ ...declared, default: raw });
   if (!parsed.success) return INVALID;
@@ -67,17 +67,17 @@ function parseShape(declared: PageVariable, raw: unknown): ParsedVariableValue {
   return problems.length === 0 && storable(value) ? { ok: true, value } : INVALID;
 }
 
-/** El valor por defecto de una variable, escrito como cualquier otro valor. */
+/** The default value of a variable, written like any other value. */
 export function defaultVariableValue(declared: PageVariable): PageVariableValue {
-  // Sin mirar las reglas: la que nombra un valor por defecto es de la página por definición.
+  // Without looking at the rules: the one a default value names is the page's by definition.
   const parsed = parseShape(declared, declared.default);
   return parsed.ok ? parsed.value : declared.default;
 }
 
 /**
- * Los valores de todas las variables de la página: de `given`, los que calzan con su tipo; lo que
- * falta o no calza, su valor por defecto. Los nombres que la página no declara se ignoran, y si
- * `given` no es un objeto, todas quedan en su valor por defecto.
+ * The values of all the page's variables: from `given`, those that fit their type; for what is
+ * missing or does not fit, its default value. Names that the page does not declare are ignored, and
+ * if `given` is not an object, all stay at their default value.
  */
 export function variableValuesFrom(
   page: Pick<Page, "variables" | "widgets">,
@@ -98,13 +98,12 @@ export function variableValuesFrom(
 }
 
 /**
- * Las variables de las que dependen los datos de un widget: las que nombra su enlace (`data` o
- * `modelData`), en
- * un parámetro, un filtro, una ranura, el orden o la comparación, también en sus formas
- * adicionales. Cambiar otra variable no cambia lo que el servidor le entrega. En `data`, un objeto
- * con `kind: "variable"` es siempre una referencia: un valor fijo es un texto, un número, un
- * booleano, `null` o una lista de ellos. Así un lugar nuevo que acepte una variable queda incluido
- * sin tocar esta función. `visibleWhen` no está aquí: decide si el widget se ve, no sus datos.
+ * The variables a widget's data depends on: those its binding names (`data` or `modelData`), in a
+ * parameter, a filter, a slot, the order or the comparison, also in its additional shapes. Changing
+ * another variable does not change what the server delivers to it. In `data`, an object with
+ * `kind: "variable"` is always a reference: a fixed value is a text, a number, a boolean, `null` or
+ * a list of them. So a new place that accepts a variable is included without touching this
+ * function. `visibleWhen` is not here: it decides whether the widget is seen, not its data.
  */
 export function widgetDataVariables(widget: PageWidget): readonly string[] {
   const names = new Set<string>();

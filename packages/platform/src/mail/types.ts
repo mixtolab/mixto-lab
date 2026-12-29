@@ -1,21 +1,21 @@
 /**
- * Envío de correo. Es lo mínimo que F0 necesita: un mensaje de texto a una persona. Las fases
- * siguientes (el canal de correo de F4) suman lo suyo sobre este mismo contrato.
+ * Mail sending. It is the minimum F0 needs: a text message to a person. Later phases (the mail
+ * channel of F4) add theirs on this same contract.
  */
 export interface MailMessage {
-  /** Una sola dirección de destino. */
+  /** A single destination address. */
   to: string;
   subject: string;
-  /** Texto plano. Los saltos de línea se respetan. */
+  /** Plain text. Line breaks are respected. */
   text: string;
-  /** Nombre que acompaña a la dirección del remitente. */
+  /** Name that goes with the sender's address. */
   fromName?: string;
 }
 
 export interface Mailer {
   /**
-   * Entrega el mensaje al servidor de correo. Termina cuando el servidor lo aceptó; si no lo
-   * aceptó, lanza. Que el servidor lo acepte no prueba que llegue a la casilla.
+   * Delivers the message to the mail server. It ends when the server accepted it; if it did not
+   * accept it, it throws. The server accepting it does not prove that it reaches the mailbox.
    */
   send(message: MailMessage): Promise<void>;
 }

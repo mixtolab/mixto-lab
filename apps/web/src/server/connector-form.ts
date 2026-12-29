@@ -1,6 +1,6 @@
 /**
- * Del manifiesto de un conector al formulario que ve la persona, en su idioma. Lo único que
- * necesita saber de un conector es su declaración.
+ * From a connector's manifest to the form the person sees, in their language. The only thing it
+ * needs to know of a connector is its declaration.
  */
 import {
   type ConnectorField,
@@ -38,8 +38,8 @@ function toFormField(field: ConnectorField, locale: string): FormField {
     case "secret":
       base.multiline = field.multiline === true;
       if (field.maxLength !== undefined) base.maxLength = field.maxLength;
-      // Un secreto de varias líneas se puede cargar desde un archivo: sin tope declarado, la
-      // pantalla usa el del servidor para no leer un archivo que el servidor va a rechazar.
+      // A multi-line secret can be loaded from a file: without a declared cap, the screen uses the
+      // server's so as not to read a file the server is going to reject.
       else if (base.multiline) base.maxLength = DEFAULT_SECRET_MAX_LENGTH;
       break;
     case "integer":
@@ -72,17 +72,17 @@ export function toFormDefinition(manifest: ConnectorManifest, locale: string): F
   };
 }
 
-/** Lo que la pantalla de carga necesita de un conector que lee archivos que se suben. */
+/** What the load screen needs from a connector that reads uploaded files. */
 export interface UploadForm {
-  /** Las extensiones que acepta, sin punto. */
+  /** The extensions it accepts, without the dot. */
   extensions: string[];
-  /** Los campos con que se dice cómo leer cada archivo, en el idioma de la persona. */
+  /** The fields with which it is said how to read each file, in the person's language. */
   fields: FormField[];
 }
 
 /**
- * La pantalla de carga de un conector, o `null` si el conector no lee archivos que se suben. Sale
- * del manifiesto igual que el formulario de la conexión: ningún conector trae pantalla propia.
+ * The load screen of a connector, or `null` if the connector does not read uploaded files. It comes
+ * from the manifest just like the connection form: no connector brings its own screen.
  */
 export function toUploadForm(manifest: ConnectorManifest, locale: string): UploadForm | null {
   if (manifest.family === "sql" || manifest.resource.upload === undefined) return null;
@@ -93,10 +93,10 @@ export function toUploadForm(manifest: ConnectorManifest, locale: string): Uploa
 }
 
 /**
- * ¿Define sus recursos con las opciones de `read`? Es el conector que ni consulta en su fuente
- * (SQL), ni lee lo que una persona sube (archivos), ni pide elegir del catálogo: lo que se lee lo
- * dicen sus opciones, como la ruta de una API (ADR 0091). Uno con catálogo necesita elegir un
- * recurso de él, y esa pantalla es de otra tarea.
+ * Does it define its resources with the `read` options? It is the connector that neither queries in
+ * its source (SQL), nor reads what a person uploads (files), nor asks to choose from the catalog:
+ * what is read is said by its options, like the route of an API (ADR 0091). One with a catalog
+ * needs a resource to be chosen from it, and that screen belongs to another task.
  */
 export function readsByOptions(manifest: ConnectorManifest): boolean {
   return (
@@ -107,9 +107,9 @@ export function readsByOptions(manifest: ConnectorManifest): boolean {
 }
 
 /**
- * La pantalla de recursos de un conector, o `null` si el conector no define sus recursos con
- * opciones (`readsByOptions`). Sale del manifiesto igual que el formulario de la conexión: ningún
- * conector trae pantalla propia (ADR 0091).
+ * The resources screen of a connector, or `null` if the connector does not define its resources
+ * with options (`readsByOptions`). It comes from the manifest just like the connection form: no
+ * connector brings its own screen (ADR 0091).
  */
 export function toResourceForm(
   manifest: ConnectorManifest,

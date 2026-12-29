@@ -1,17 +1,16 @@
-// El caso de este conector para la prueba de la imagen del modo servidor
-// (`deploy/server/image-connectors.test.mjs`): firma una llave de cuenta de servicio, prueba
-// y guarda una conexión contra una planilla de mentira (`fuente-simulada.mjs`, con su API de
-// archivos para la advertencia de escritura), carga una hoja al
-// almacén y la consulta con SQL, todo dentro de la imagen real. Qué tiene que probar un caso:
+// This connector's case for the server mode image test (`deploy/server/image-connectors.test.mjs`):
+// signs a service account key, tests and saves a connection against a fake spreadsheet
+// (`fuente-simulada.mjs`, with its files API for the write warning), loads a sheet into the store
+// and queries it with SQL, all inside the real image. What a case has to test:
 // `docs/connectors/guide.md`, "The image case".
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { SHEET_EMAIL, SHEET_ID } from "./fuente-simulada.mjs";
 
-/** El `id` del manifiesto del conector. */
+/** The `id` of the connector manifest. */
 export const connectorId = "online-spreadsheet";
 
-/** `ctx`: ver `packages/connector-postgres/imagen/caso.mjs`. */
+/** `ctx`: see `packages/connector-postgres/imagen/caso.mjs`. */
 export async function run(ctx) {
   const { privateKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,
@@ -41,7 +40,7 @@ export async function run(ctx) {
   });
   assert.equal(tested.status, 200, tested.text);
   assert.equal(tested.json.report.ok, true, tested.text);
-  // La cuenta de la fuente solo lee: la prueba lo averigua con el segundo permiso.
+  // The source account only reads: the test finds it out with the second permission.
   assert.equal(tested.json.report.writeAccess, "not_detected", tested.text);
 
   const created = await ctx.api("/connections", {
@@ -84,7 +83,7 @@ export async function run(ctx) {
     [2, "sur", "250.5", "2031-03-05"],
     [3, null, null, null],
   ]);
-  // La columna de fechas llegó como `date`, por el formato de sus celdas.
+  // The date column arrived as `date`, through the format of its cells.
   const column = done.table.columns?.find((one) => one.name === "fecha");
   assert.equal(column?.type, "date", loaded.text);
 }

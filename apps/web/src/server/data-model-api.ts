@@ -1,4 +1,4 @@
-/** Lo que necesitan las rutas de modelos de datos además del servicio. */
+/** What the data model routes need besides the service. */
 import type { SqlDialect } from "@mixto/connectors";
 import { getConnectorRegistry } from "./connectors";
 import type {
@@ -11,12 +11,12 @@ import { getDb } from "./db";
 import { getMaterializationStore } from "./platform";
 
 /**
- * En qué dialecto se escribe la consulta de un dataset: el del conector si la corre él, y si no
- * (archivos, una API, otros datasets), el del almacén donde quedan sus filas (igual que el motor de
- * consultas).
+ * In which dialect the query of a dataset is written: that of the connector if it runs it, and if
+ * not (files, an API, other datasets), that of the store where its rows end up (the same as the
+ * query engine).
  */
 function dialectOf(connectorId: string | null): SqlDialect | null {
-  // Un dataset que lee de otros se escribe en el SQL del almacén (ADR 0275).
+  // A dataset that reads from others is written in the SQL of the store (ADR 0275).
   if (connectorId === null) return getMaterializationStore().dialect;
   const manifest = getConnectorRegistry().get(connectorId)?.manifest;
   if (!manifest) return null;

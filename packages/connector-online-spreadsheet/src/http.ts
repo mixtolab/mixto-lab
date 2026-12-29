@@ -1,16 +1,17 @@
 /**
- * Hablar con un proveedor por HTTP: pedir por la puerta a la red del contexto, esperar cuando el
- * proveedor pide ir más despacio, leer el cuerpo con tope y llevar cada estado a una de las
- * siete clases de error.
+ * Talking to a provider over HTTP: requesting through the context's network gateway, waiting when
+ * the provider asks to go slower, reading the body with a cap and carrying each status to one of
+ * the seven error classes.
  *
- * Reglas:
- * - Toda petición sale por `network.fetch`, que revisa el destino. Aquí no hay otro camino.
- * - Una redirección no se sigue: la credencial viaja en cada petición y el proveedor no elige a
- *   qué otro servidor va.
- * - Un mensaje de error es fijo, en inglés, y no trae nada de la respuesta del proveedor ni de la
- *   petición. Lo que sí va en `sourceMessage` es el estado y qué se pedía, nunca una dirección
- *   ni el cuerpo.
- * - Una petición cancelada termina con el motivo de quien canceló.
+ * Rules:
+ * - Every request goes out through `network.fetch`, which checks the destination. There is no other
+ *   path here.
+ * - A redirect is not followed: the credential travels in each request and the provider does not
+ *   choose which other server it goes to.
+ * - An error message is fixed, in English, and carries nothing of the provider's response or of the
+ *   request. What does go in `sourceMessage` is the status and what was being requested, never an
+ *   address or the body.
+ * - A cancelled request ends with the reason of whoever cancelled.
  */
 import {
   ByteCollector,
@@ -19,17 +20,17 @@ import {
   type SourceErrorClass,
 } from "@mixto/connectors";
 
-/** Tope de lo que se lee de una respuesta. Una hoja más grande es un error, no un corte. */
+/** Cap of what is read from a response. A larger sheet is an error, not a cut. */
 export const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
-/** Cuántas veces se vuelve a pedir cuando el proveedor pide esperar. */
+/** How many times it is requested again when the provider asks to wait. */
 export const MAX_RETRIES = 3;
-/** Lo más que se espera por una petición. Si el proveedor pide más, se devuelve esa respuesta. */
+/** The most waited for one request. If the provider asks for more, that response is returned. */
 export const MAX_RETRY_WAIT_MS = 10_000;
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const USER_AGENT = "mixto-connector-online-spreadsheet/1.0";
 
-/** Espera sin pasar de la cancelación: al cancelarse, falla con el motivo. */
+/** Waits without going past cancellation: on being cancelled, it fails with the reason. */
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -49,9 +50,9 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Espera algo que no se puede cancelar (la puerta a la red no recibe la señal al revisar un
- * destino), pero no más allá de la cancelación: al cancelarse se deja de esperar, con el motivo, y
- * lo que llegue después se descarta.
+ * Waits for something that cannot be cancelled (the network gateway does not receive the signal
+ * when checking a destination), but not beyond cancellation: on being cancelled it stops waiting,
+ * with the reason, and what arrives later is discarded.
  */
 export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   let onAbort = () => {};
@@ -68,7 +69,7 @@ export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Pr
   }
 }
 
-/** Cuánto pide esperar el proveedor, en milisegundos, o `null` si no lo dice. */
+/** How long the provider asks to wait, in milliseconds, or `null` if it does not say. */
 export function retryAfterMs(headers: Headers, now = Date.now()): number | null {
   const value = headers.get("retry-after")?.trim();
   if (value === undefined || value === "") return null;
@@ -77,24 +78,24 @@ export function retryAfterMs(headers: Headers, now = Date.now()): number | null 
   return Number.isNaN(date) ? null : Math.max(0, date - now);
 }
 
-/** Suelta el cuerpo de una respuesta que ya no importa. */
+/** Releases the body of a response that no longer matters. */
 export async function discardBody(response: Response): Promise<void> {
   try {
     await response.body?.cancel();
   } catch {
-    // Ya no importa lo que traía.
+    // What it brought no longer matters.
   }
 }
 
-/** Un 429, o un 503 con `Retry-After`: el proveedor pide ir más despacio. */
+/** A 429, or a 503 with `Retry-After`: the provider asks to go slower. */
 export function isThrottled(status: number, headers: Headers): boolean {
   return status === 429 || (status === 503 && headers.has("retry-after"));
 }
 
 /**
- * Hace una petición. Si el proveedor pide ir más despacio espera lo que dice, hasta tres veces y
- * sin pasar de diez segundos cada una, y vuelve a pedir. Devuelve la respuesta sin mirar su estado
- * y con el cuerpo sin leer: quien llama lo lee o lo descarta con `discardBody`.
+ * Makes a request. If the provider asks to go slower it waits what it says, up to three times and
+ * never more than ten seconds each, and requests again. It returns the response without looking at
+ * its status and with the body unread: the caller reads it or discards it with `discardBody`.
  */
 export async function request(
   network: ConnectorNetwork,
@@ -120,7 +121,7 @@ export async function request(
     } catch (error) {
       if (signal.aborted) throw signal.reason;
       if (error instanceof SourceError) throw error;
-      // El error de `fetch` puede repetir la dirección o lo que se mandó: no se guarda.
+      // The error of `fetch` may repeat the address or what was sent: it is not stored.
       throw new SourceError("unavailable", "The service could not be reached");
     }
     if (REDIRECT_STATUSES.has(response.status)) {
@@ -138,8 +139,8 @@ export async function request(
 }
 
 /**
- * El error de un estado que no es de éxito. `what` dice qué se pedía con palabras fijas del
- * conector (nunca la dirección ni lo que escribió la persona).
+ * The error of a status that is not a success one. `what` says what was being requested with fixed
+ * words of the connector (never the address or what the person wrote).
  */
 export function errorForStatus(status: number, headers: Headers, what: string): SourceError {
   const sourceMessage = `HTTP ${status} on ${what}`;
@@ -165,7 +166,7 @@ export interface Body {
   readonly bytes: number;
 }
 
-/** El error de un cuerpo que pasa su tope. */
+/** The error of a body that goes over its cap. */
 export type OverLimit = (maxBytes: number) => SourceError;
 
 const answerOverLimit: OverLimit = (maxBytes) =>
@@ -174,13 +175,13 @@ const answerOverLimit: OverLimit = (maxBytes) =>
   });
 
 /**
- * Lee el cuerpo entero, sin pasar de `maxBytes`. Un cuerpo más grande no se corta a medias: es un
- * error, porque el JSON cortado no se puede leer. Y un cuerpo que la red corta a la mitad también:
- * nunca se entrega lo que llegó.
+ * Reads the whole body, without going over `maxBytes`. A larger body is not cut halfway: it is an
+ * error, because cut JSON cannot be read. And a body the network cuts halfway too: what arrived is
+ * never delivered.
  *
- * Las comparaciones preguntan si cabe (`<= maxBytes`) y cortan si la respuesta no es que sí: con
- * un tope que no es un número ninguna comparación da verdadero, y preguntando si se pasó
- * (`> maxBytes`) se leería el cuerpo entero, sin tope.
+ * The comparisons ask whether it fits (`<= maxBytes`) and cut if the answer is not yes: with a cap
+ * that is not a number no comparison is true, and asking whether it went over (`> maxBytes`) the
+ * whole body would be read, without a cap.
  */
 export async function readBody(
   response: Response,
@@ -218,7 +219,7 @@ export async function readBody(
   }
 }
 
-/** El cuerpo como JSON, o `undefined` si no lo es. Nunca lanza con el contenido. */
+/** The body as JSON, or `undefined` if it is not. It never throws with the content. */
 export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;

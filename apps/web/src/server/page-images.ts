@@ -1,7 +1,7 @@
 /**
- * Las imágenes de una página publicada (ADR 0212). La ruta nunca recibe una dirección: recibe qué
- * opción de imagen de qué widget (y de qué fila), y la dirección sale de aquí, del documento
- * publicado o del resultado de los datos, con los permisos de quien mira.
+ * The images of a published page (ADR 0212). The route never receives an address: it receives which
+ * image option of which widget (and of which row), and the address comes from here, from the
+ * published document or from the data result, with the permissions of whoever looks.
  */
 import { createHash } from "node:crypto";
 import type { ConnectorNetwork } from "@mixto/connectors";
@@ -24,17 +24,17 @@ import { openPageData } from "./page-viewer";
 import type { PageDeps, PageTarget } from "./pages";
 import type { QueryRunDeps } from "./query-run";
 
-/** Cuánto vale la copia de una imagen. */
+/** How long the copy of an image holds. */
 export const IMAGE_COPY_TTL_MS = 60 * 60_000;
-/** Cuánto se recuerda que una dirección no se pudo traer. */
+/** How long it is remembered that an address could not be fetched. */
 export const IMAGE_FAILURE_TTL_MS = 5 * 60_000;
-/** La carpeta de las copias en el almacén de archivos. */
+/** The folder of the copies in the file store. */
 export const IMAGE_COPY_FOLDER = "image-copies/";
 
 export interface ImageAsk {
   readonly versionId: string;
   readonly widget: string;
-  /** El camino concreto de la opción: `image`, `columns.2.image`. */
+  /** The concrete path of the option: `image`, `columns.2.image`. */
   readonly image: string;
   readonly row?: number | undefined;
   readonly variables?: Readonly<Record<string, unknown>> | undefined;
@@ -45,13 +45,13 @@ const invalid = (reason: string) =>
     details: { reason },
   });
 
-/** Si el camino concreto calza con uno declarado: `*` vale por un número o una clave. */
+/** Whether the concrete path matches a declared one: `*` stands for a number or a key. */
 function matches(declared: string, concrete: readonly string[]): boolean {
   const parts = declared.split(".");
   return parts.length === concrete.length && parts.every((p, i) => p === "*" || p === concrete[i]);
 }
 
-/** El valor en ese camino, sin pasar por lo heredado. */
+/** The value at that path, without passing through what is inherited. */
 function valueAt(root: unknown, path: readonly string[]): unknown {
   let node: unknown = root;
   for (const key of path) {
@@ -75,8 +75,8 @@ function fieldOf(value: unknown): string | null {
 }
 
 /**
- * La dirección de la imagen pedida, leída como la vería quien mira. Pasa por la misma puerta que
- * la ruta de datos (`openPageData`): una página que no ve es `not_found`.
+ * The address of the requested image, read as whoever looks would see it. It passes through the
+ * same door as the data route (`openPageData`): a page they do not see is `not_found`.
  */
 export async function imageUrlFor(
   pageDeps: PageDeps,
@@ -91,7 +91,7 @@ export async function imageUrlFor(
     widgets: [ask.widget],
     ...(ask.variables === undefined ? {} : { variables: ask.variables }),
     strict: true,
-    // La dirección escrita por el autor puede estar en un widget sin datos (el de imagen).
+    // The address written by the author may be in a widget without data (the image one).
     withoutData: true,
   });
   const widget: PageWidget | undefined = open.widgets[0];
@@ -103,15 +103,15 @@ export async function imageUrlFor(
   }
   const value = valueAt(resolveWidgetOptions(pageDeps.widgets, widget), path);
   if (typeof value === "string") {
-    // La escribió el autor: no hay fila que elegir.
+    // The author wrote it: there is no row to choose.
     if (ask.row !== undefined) throw invalid("bad_row");
     return value;
   }
   const field = fieldOf(value);
   if (field === null) throw invalid("unknown_image");
   if (ask.row === undefined || widget.data === undefined) throw invalid("bad_row");
-  // Los datos del widget como los calcula la ruta de datos, con los permisos de quien mira: casi
-  // siempre los da la caché de resultados, que el visor acaba de llenar.
+  // The widget data as the data route calculates them, with the permissions of whoever looks:
+  // almost always the result cache gives them, which the viewer has just filled.
   const provide = pageDataProvider(queryDeps, actor, target.workspaceId, data);
   for await (const part of provide({ page: open.page, widgets: [widget] })) {
     if (part.widget !== widget.id) continue;
@@ -133,7 +133,7 @@ export async function imageUrlFor(
   throw new AppError("internal", "The widget data did not come back");
 }
 
-// ── La copia ───────────────────────────────────────────────────────────────────────────
+// ── The copy ───────────────────────────────────────────────────────────────────────────
 
 type CopyEntry =
   | { readonly type: ImageType; readonly size: number }
@@ -141,11 +141,11 @@ type CopyEntry =
 
 const digestOf = (url: string) => createHash("sha256").update(url).digest("hex");
 const metaKey = (workspaceId: string, digest: string) => `image-copy:${workspaceId}:${digest}`;
-/** El almacén pide un nombre con extensión: la copia es `<sha256>.img`, sea del tipo que sea. */
+/** The store asks for a name with an extension: the copy is `<sha256>.img`, whatever type it is. */
 const COPY_EXTENSION = ".img";
 const fileKey = (workspaceId: string, digest: string) =>
   `${IMAGE_COPY_FOLDER}${workspaceId}/${digest}${COPY_EXTENSION}`;
-/** El espacio y la huella de una copia por su llave, o `null` si no es una copia. */
+/** The workspace and fingerprint of a copy by its key, or `null` if it is not a copy. */
 function copyOf(key: string): { workspaceId: string; digest: string } | null {
   const [workspaceId, name, ...rest] = key.slice(IMAGE_COPY_FOLDER.length).split("/");
   const digest = name?.endsWith(COPY_EXTENSION) ? name.slice(0, -COPY_EXTENSION.length) : "";
@@ -168,18 +168,20 @@ export interface ImageCopyDeps {
   readonly cache: Cache;
   readonly files: FileStore;
   readonly network: ConnectorNetwork;
-  /** Los topes de descargas a la vez y la junta de pedidos iguales (`image-fetch-slots.ts`). */
+  /**
+   * The caps of downloads at once and the joining of identical requests (`image-fetch-slots.ts`).
+   */
   readonly fetches: ImageFetches;
 }
 
 export interface ImageCopyAsk {
-  /** Quien pide (`userId`): su tope de descargas a la vez. */
+  /** Whoever asks (`userId`): their cap of downloads at once. */
   readonly person: string;
-  /** La señal de quien pide: si se va, deja de esperar. */
+  /** The signal of whoever asks: if they leave, they stop waiting. */
   readonly signal?: AbortSignal | undefined;
 }
 
-/** La copia vigente, `null` si no hay, o el rechazo recordado. */
+/** The current copy, `null` if there is none, or the remembered rejection. */
 async function keptCopy(
   deps: Pick<ImageCopyDeps, "cache" | "files">,
   workspaceId: string,
@@ -189,14 +191,14 @@ async function keptCopy(
   if (entry === null) return null;
   if ("failure" in entry) throw imageFailure(entry.failure);
   const body = await deps.files.get(fileKey(workspaceId, digest));
-  // Sin el archivo (la limpieza lo borró entre medio), se vuelve a traer.
+  // Without the file (the cleanup deleted it in between), it is fetched again.
   return body !== undefined && body.byteLength === entry.size ? { type: entry.type, body } : null;
 }
 
 /**
- * La imagen de `url` para el espacio: la copia si sigue vigente, o la trae y la guarda. Un rechazo
- * se recuerda `IMAGE_FAILURE_TTL_MS` y vuelve a lanzarse igual. La descarga pasa por los topes de
- * `deps.fetches`, y dos pedidos iguales a la vez esperan la misma.
+ * The image of `url` for the workspace: the copy if it still holds, or it fetches and saves it. A
+ * rejection is remembered for `IMAGE_FAILURE_TTL_MS` and thrown again the same. The download passes
+ * through the caps of `deps.fetches`, and two identical requests at once wait for the same one.
  */
 export async function imageCopy(
   deps: ImageCopyDeps,
@@ -208,7 +210,8 @@ export async function imageCopy(
   const kept = await keptCopy(deps, workspaceId, digest);
   if (kept !== null) return kept;
   return deps.fetches.run(`${workspaceId}:${digest}`, ask.person, ask.signal, async (signal) => {
-    // Entre la primera mirada y tener lugar, otra descarga de la misma imagen pudo terminar.
+    // Between the first look and having a slot, another download of the same image may have
+    // finished.
     const again = await keptCopy(deps, workspaceId, digest);
     if (again !== null) return again;
     let fetched: FetchedImage;
@@ -217,7 +220,7 @@ export async function imageCopy(
     } catch (error) {
       const reason: unknown = isAppError(error) ? error.details.reason : undefined;
       const failure = IMAGE_FAILURES.find((f) => f === reason);
-      // Ya nadie la esperaba: eso no dice nada de la dirección.
+      // Nobody was waiting for it anymore: that says nothing about the address.
       if (failure !== undefined && !signal.aborted) {
         await deps.cache.set(
           metaKey(workspaceId, digest),
@@ -227,7 +230,7 @@ export async function imageCopy(
       }
       throw error;
     }
-    // Primero el archivo y después lo que dice de él: quien lee la entrada encuentra el archivo.
+    // First the file and then what it says about it: whoever reads the entry finds the file.
     await deps.files.put(fileKey(workspaceId, digest), fetched.body);
     await deps.cache.set(
       metaKey(workspaceId, digest),
@@ -239,9 +242,9 @@ export async function imageCopy(
 }
 
 /**
- * Borra las copias cuya entrada en la caché ya venció. La llama la tarea de cada hora. Una copia
- * que se escribe mientras corre puede borrarse antes de su entrada: la próxima vista la trae otra
- * vez (`imageCopy` no confía en un archivo sin entrada).
+ * Deletes the copies whose cache entry already expired. The hourly task calls it. A copy written
+ * while it runs may be deleted before its entry: the next view fetches it again (`imageCopy` does
+ * not trust a file without an entry).
  */
 export async function sweepImageCopies(
   deps: Pick<ImageCopyDeps, "cache" | "files">,

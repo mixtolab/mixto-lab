@@ -13,10 +13,10 @@ type State =
   | { kind: "error"; reason: "forbidden" | "other" };
 
 /**
- * La política de caché por defecto de una conexión (ADR 0041): la que heredan sus datasets que no
- * eligieron una. Muestra cuál rige hoy y de dónde sale, y deja fijar la de la conexión o quitarla
- * (entonces rige la de la instalación). Habla con `/api/w/[slug]/connections/[id]/cache`, igual
- * que cualquier otro cliente.
+ * The default cache policy of a connection (ADR 0041): the one its datasets that did not choose one
+ * inherit. It shows which one rules today and where it comes from, and lets you set that of the
+ * connection or remove it (then that of the installation rules). It talks to
+ * `/api/w/[slug]/connections/[id]/cache`, the same as any other client.
  */
 export function ConnectionCachePolicyForm({
   slug,
@@ -25,7 +25,7 @@ export function ConnectionCachePolicyForm({
 }: {
   slug: string;
   connectionId: string;
-  /** Lo que ya leyó el servidor al armar la pantalla: no hace falta pedirlo de nuevo. */
+  /** What the server already read on building the screen: there is no need to ask for it again. */
   initial: CacheSettingsDto;
 }) {
   const t = useTranslations("connections.cache.policy");

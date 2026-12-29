@@ -27,9 +27,9 @@ function switchLabel(
 }
 
 /**
- * El alternador de comparación: una fila de opciones o un interruptor. Si la variable trae una comparación que no
- * es de las ofrecidas (un corrimiento o una regla del espacio, desde el documento o la dirección),
- * se muestra también, elegida, para que la persona vea qué se está comparando.
+ * The comparison toggle: a row of options or a switch. If the variable brings a comparison that is not among
+ * those offered (a shift or a workspace rule, from the document or the address), it is shown too, chosen, so
+ * that the person sees what is being compared.
  */
 export default function ControlComparison({
   options,

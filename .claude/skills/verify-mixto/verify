@@ -1,0 +1,5 @@
+#!/bin/sh
+# The commands of the verify-mixto skill. It can be called from any folder of the copy.
+root=$(cd "$(dirname "$0")/../../.." && pwd) || exit 1
+cd "$root/apps/web" || exit 1
+exec node --import tsx e2e/verificar/cli.ts "$@"

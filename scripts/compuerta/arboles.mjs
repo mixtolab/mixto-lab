@@ -1,90 +1,90 @@
-// Los árboles de trabajo de la compuerta (ADR 0119). Todos salen de objetos de git, nunca del
-// disco del PR, y viven en una carpeta temporal que la compuerta crea y borra.
+// The test gate's working trees (ADR 0119). All of them come from git objects, never from the
+// PR's disk, and live in a temporary folder that the gate creates and deletes.
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ajuste, correr } from "./ejecutar.mjs";
-import { carpetaDePaquete, esDelLadoDePruebas } from "./lado-de-pruebas.mjs";
+import { runCommand, setting } from "./ejecutar.mjs";
+import { isTestSide, packageFolder } from "./lado-de-pruebas.mjs";
 
-/** Las rutas de archivos de una carpeta, sin entrar a `node_modules`. */
-export function listar(raiz, dir = "") {
-  const rutas = [];
-  for (const entrada of readdirSync(join(raiz, dir), { withFileTypes: true })) {
-    if (entrada.name === "node_modules" || entrada.name === ".git") continue;
-    const ruta = dir === "" ? entrada.name : `${dir}/${entrada.name}`;
-    if (entrada.isDirectory()) rutas.push(...listar(raiz, ruta));
-    else rutas.push(ruta);
+/** The file paths of a folder, without going into `node_modules`. */
+export function list(root, dir = "") {
+  const filePaths = [];
+  for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name === ".git") continue;
+    const filePath = dir === "" ? entry.name : `${dir}/${entry.name}`;
+    if (entry.isDirectory()) filePaths.push(...list(root, filePath));
+    else filePaths.push(filePath);
   }
-  return rutas;
+  return filePaths;
 }
 
 /**
- * Deja el lado de las pruebas de `destino` exactamente como está en `origen`: borra lo que el
- * destino tiene de ese lado y el origen no, y copia lo del origen. Lo de las carpetas de paquete de
- * `fuera` no se toca: así el árbol de main recibe solo las pruebas del PR que main puede correr, y
- * no una carpeta de un paquete que main no tiene, a medias, que el paso previo de otro paquete
- * recorre.
+ * Leaves the test side of `destination` exactly as it is in `origin`: deletes what the
+ * destination has on that side and the origin does not, and copies what the origin has. Whatever is
+ * in the package folders in `outside` is not touched: this way main's tree only receives the PR's
+ * tests that main can run, and not a folder of a package main does not have, half filled, which
+ * another package's previous step walks through.
  */
-export function superponerLadoDePruebas(destino, origen, fuera = new Set()) {
-  reponerDeMain(
-    destino,
-    origen,
-    (ruta) => esDelLadoDePruebas(ruta) && !fuera.has(carpetaDePaquete(ruta)),
+export function overlayTestSide(destination, source, outside = new Set()) {
+  restoreFromMain(
+    destination,
+    source,
+    (filePath) => isTestSide(filePath) && !outside.has(packageFolder(filePath)),
   );
 }
 
 /**
- * Deja en `destino` los archivos que cumplen `cuales` exactamente como están en `origen`: borra los
- * que el destino tiene y el origen no, y copia los del origen.
+ * Leaves in `destination` the files matching `which` exactly as they are in `origin`: deletes the
+ * ones the destination has and the origin does not, and copies the origin's.
  */
-export function reponerDeMain(destino, origen, cuales) {
-  const delOrigen = listar(origen).filter(cuales);
-  const permitidas = new Set(delOrigen);
-  for (const ruta of listar(destino).filter(cuales)) {
-    if (!permitidas.has(ruta)) rmSync(join(destino, ruta), { force: true });
+export function restoreFromMain(destination, source, which) {
+  const fromSource = list(source).filter(which);
+  const permitted = new Set(fromSource);
+  for (const filePath of list(destination).filter(which)) {
+    if (!permitted.has(filePath)) rmSync(join(destination, filePath), { force: true });
   }
-  for (const ruta of delOrigen) {
-    mkdirSync(dirname(join(destino, ruta)), { recursive: true });
-    cpSync(join(origen, ruta), join(destino, ruta), { verbatimSymlinks: true });
+  for (const filePath of fromSource) {
+    mkdirSync(dirname(join(destination, filePath)), { recursive: true });
+    cpSync(join(source, filePath), join(destination, filePath), { verbatimSymlinks: true });
   }
 }
 
-/** Copia un árbol extraído a otro lugar (todavía sin `node_modules`, así que es barata). */
-export function copiarArbol(origen, destino) {
-  cpSync(origen, destino, { recursive: true, verbatimSymlinks: true });
+/** Copies an extracted tree somewhere else (still without `node_modules`, so it is cheap). */
+export function copyTree(source, destination) {
+  cpSync(source, destination, { recursive: true, verbatimSymlinks: true });
 }
 
 /**
- * Le pone a un árbol una historia de git de un solo commit. Algunas pruebas piden a git los archivos
- * del repo (`git ls-files`), y un árbol sacado con `git archive` no trae `.git`.
+ * Gives a tree a git history of a single commit. Some tests ask git for the files of the repo
+ * (`git ls-files`), and a tree taken out with `git archive` has no `.git`.
  */
-export async function iniciarGit(arbol, env) {
-  const orden =
-    "git init -q && git add -A && git -c user.name=compuerta -c user.email=compuerta@example.invalid commit -q -m arbol --no-gpg-sign";
-  const r = await correr("sh", ["-c", orden], { cwd: arbol, env, limiteMs: 5 * 60 * 1000 });
-  return r.codigo === 0
-    ? null
-    : `No se pudo iniciar git en el árbol de trabajo:\n${r.salida.slice(-800)}`;
+export async function initGit(tree, env) {
+  const commandLine =
+    "git init -q && git add -A && git -c user.name=compuerta -c user.email=compuerta@example.invalid commit -q -m tree --no-gpg-sign";
+  const r = await runCommand("sh", ["-c", commandLine], { cwd: tree, env, limitMs: 5 * 60 * 1000 });
+  return r.code === 0 ? null : `Could not start git in the working tree:\n${r.output.slice(-800)}`;
 }
 
-/** Guarda en la historia de git del árbol lo que cambió después de iniciarla. */
-export async function guardarGit(arbol, env) {
-  const orden =
-    "git add -A && git -c user.name=compuerta -c user.email=compuerta@example.invalid commit -q --allow-empty -m pruebas --no-gpg-sign";
-  const r = await correr("sh", ["-c", orden], { cwd: arbol, env, limiteMs: 5 * 60 * 1000 });
-  return r.codigo === 0
-    ? null
-    : `No se pudo guardar en git el árbol de trabajo:\n${r.salida.slice(-800)}`;
+/** Records in the tree's git history what changed after it was started. */
+export async function commitGit(tree, env) {
+  const commandLine =
+    "git add -A && git -c user.name=compuerta -c user.email=compuerta@example.invalid commit -q --allow-empty -m tests --no-gpg-sign";
+  const r = await runCommand("sh", ["-c", commandLine], { cwd: tree, env, limitMs: 5 * 60 * 1000 });
+  return r.code === 0 ? null : `Could not commit the working tree in git:\n${r.output.slice(-800)}`;
 }
 
-/** Instala las dependencias de un árbol con su archivo de bloqueo. */
-export async function instalar(arbol, env) {
-  const orden = ajuste("COMPUERTA_INSTALACION", "pnpm install --frozen-lockfile");
-  const r = await correr("sh", ["-c", orden], { cwd: arbol, env, limiteMs: 10 * 60 * 1000 });
-  return r.codigo === 0
+/** Installs a tree's dependencies with its lockfile. */
+export async function installDependencies(tree, env) {
+  const commandLine = setting("COMPUERTA_INSTALACION", "pnpm install --frozen-lockfile");
+  const r = await runCommand("sh", ["-c", commandLine], {
+    cwd: tree,
+    env,
+    limitMs: 10 * 60 * 1000,
+  });
+  return r.code === 0
     ? null
-    : `No se pudieron instalar las dependencias (${orden}):\n${r.salida.slice(-1500)}`;
+    : `Could not install the dependencies (${commandLine}):\n${r.output.slice(-1500)}`;
 }
 
-export function existe(arbol, ruta) {
-  return existsSync(join(arbol, ruta));
+export function exists(tree, filePath) {
+  return existsSync(join(tree, filePath));
 }

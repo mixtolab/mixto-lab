@@ -1,6 +1,6 @@
 /**
- * Una tabla de hechos frente a una pregunta (ADR 0225, regla 3.1: cada una se agrega sola):
- * cómo se corta y se filtra, qué medidas se pueden dar y qué filas le tocan a quien pide.
+ * A fact table facing a question (ADR 0225, rule 3.1: each one is aggregated alone): how it is cut
+ * and filtered, which measures can be given and which rows belong to whoever asks.
  */
 import { type CommonType, isCommonValue, toCommonValue } from "@mixto/connectors";
 import { type FormulaSqlOptions, formulaSql, formulaSummarySql } from "@mixto/connectors/formula";
@@ -41,14 +41,14 @@ import { calendarLevels, canCut, isPeriodLevel, type PeriodLevel, periodStart } 
 
 export type Filter = DataModelQuestion["filters"][number];
 
-/** La fecha de una tabla de hechos para esta pregunta: la suya, o la otra que se pidió. */
+/** The date of a fact table for this question: its own, or the other one asked for. */
 export interface FactDate {
   readonly column: string;
   readonly kind: DataModelDateKind;
   readonly grain: string;
 }
 
-/** De dónde sale un corte (o lo que un filtro compara). */
+/** Where a cut comes from (or what a filter compares). */
 export type Target =
   | {
       readonly kind: "column";
@@ -67,10 +67,10 @@ export type Target =
 
 export interface Cut {
   readonly name: string;
-  /** `null`: la columna le llega vacía a quien pide, y no se agrupa por ella. */
+  /** `null`: the column arrives empty for whoever asks, and it is not grouped by. */
   readonly target: Target | null;
   readonly type: CommonType;
-  /** Sale de la fecha de la fila: en una foto, es la fecha de la foto. */
+  /** Comes from the date of the row: in a snapshot, it is the date of the snapshot. */
   readonly ofTime: boolean;
 }
 
@@ -78,7 +78,7 @@ export interface Condition {
   readonly filter: Filter;
   readonly target: Target;
   readonly ofTime: boolean;
-  /** En el otro período, mira el día con que se compara la fila y no el suyo. */
+  /** In the other period, it looks at the day the row is compared with and not its own. */
   readonly placed: boolean;
 }
 
@@ -92,22 +92,22 @@ export interface FactPlan {
   readonly date: FactDate | null;
   readonly cuts: readonly Cut[];
   readonly conditions: readonly Condition[];
-  /** Sus filas son las del período con que se compara. `null`: las de la pregunta. */
+  /** Its rows are those of the period compared with. `null`: those of the question. */
   readonly compared: ComparedPeriod | null;
-  /** Si algo de la pregunta no alcanza a la tabla: ninguna de sus medidas se entrega. */
+  /** If something of the question does not reach the table: none of its measures is delivered. */
   readonly unavailable: Unavailable | null;
 }
 
-/** Hasta dónde se junta un corte por la fecha de la fila: su período, o el día. */
+/** Up to where a cut by the date of the row is joined: its period, or the day. */
 export const levelOf = (target: Target): ComparedLevel =>
   target.kind === "bucket" ? target.level : null;
 
-/** Una foto por día: su fecha es un día, aunque su columna sea un momento. */
+/** One snapshot per day: its date is a day, although its column is a moment. */
 const isDaily = ({ definition }: PreparedTable): boolean =>
   definition.kind === "snapshot" &&
   (definition.date.grain !== "hour" || definition.gaps === "carry");
 
-/** Si en el otro período quedan fuera los días que no se comparan con ninguno. */
+/** Whether in the other period the days that are not compared with any are left out. */
 export function pairedOnly({ compared, cuts, conditions }: FactPlan): boolean {
   if (compared === null) return false;
   return (
@@ -117,7 +117,7 @@ export function pairedOnly({ compared, cuts, conditions }: FactPlan): boolean {
   );
 }
 
-// ── La fecha de la tabla ───────────────────────────────────────────────────────────────
+// ── The date of the table ───────────────────────────────────────────────────────────────
 
 export function factDate(engine: Engine, fact: string): FactDate | null {
   const { definition } = engine.table(fact);
@@ -132,10 +132,10 @@ export function factDate(engine: Engine, fact: string): FactDate | null {
   return definition.date ?? null;
 }
 
-/** La primera y la última fecha del período de `grain` son bordes: un filtro no lo puede partir. */
+/** The first and last date of the period of `grain` are edges: a filter cannot split it. */
 function alignedWithGrain(engine: Engine, grain: string, filter: Filter): boolean {
   if (grain === "day" || grain === "hour" || !("value" in filter)) return true;
-  // Un nivel propio no tiene un largo que se pueda calcular sin mirar el calendario.
+  // A level of one's own has no length that can be calculated without looking at the calendar.
   const time = engine.prepared.model.time;
   if (!isPeriodLevel(grain) || time === undefined) return false;
   const start = (value: unknown) =>
@@ -159,7 +159,7 @@ function alignedWithGrain(engine: Engine, grain: string, filter: Filter): boolea
       return start(list[0]) && end(list[1]);
     case "eq":
     case "in":
-      // Igual a un día es pedir un día: solo si el período es de un día, y no lo es.
+      // Equal to a day is asking for a day: only if the period is of one day, and it is not.
       return false;
     case "ne":
     case "not_in":
@@ -169,11 +169,11 @@ function alignedWithGrain(engine: Engine, grain: string, filter: Filter): boolea
   }
 }
 
-// ── Cortes y filtros ───────────────────────────────────────────────────────────────────
+// ── Cuts and filters ───────────────────────────────────────────────────────────────────
 
 const RANGES: ReadonlySet<string> = new Set(["gt", "gte", "lt", "lte", "between"]);
 
-/** Los valores de un filtro tienen que ser del tipo de su columna. */
+/** The values of a filter have to be of the type of its column. */
 function checkValues(filter: Filter, type: CommonType, name: string): void {
   if (!("value" in filter)) return;
   const bad = () => {
@@ -205,7 +205,7 @@ function checkValues(filter: Filter, type: CommonType, name: string): void {
   }
 }
 
-/** Si un filtro sobre una fecha compara días, y no momentos. */
+/** Whether a filter over a date compares days, and not moments. */
 const ofDays = (filter: Filter): boolean =>
   !("value" in filter) ||
   (Array.isArray(filter.value) ? filter.value : [filter.value]).every(isCalendarDate);
@@ -215,12 +215,12 @@ class Refused extends Error {
     super(unavailable.reason);
   }
 }
-/** Quien pide no puede ver una de las columnas. */
+/** Whoever asks cannot see one of the columns. */
 class Restricted extends Error {}
 
 /**
- * Si de una tabla con un dato cada `grain` se puede leer esa columna del calendario. El calendario no dice de
- * qué detalle es cada columna: un nivel, sí.
+ * Whether from a table with a piece of data every `grain` that column of the calendar can be read. The
+ * calendar does not say of what detail each column is: a level does.
  */
 function calendarFits(model: DataModel, grain: string, column: string): boolean {
   const level = model.time?.calendar?.levels.find((one) => one.column === column)?.name;
@@ -228,8 +228,8 @@ function calendarFits(model: DataModel, grain: string, column: string): boolean 
 }
 
 /**
- * Cómo llega una tabla de hechos a cada corte y filtro de la pregunta. `kept`: solo esos cortes, por su
- * posición (los que conserva un `TOTAL`). `moved`: en el período con que se compara la pregunta.
+ * How a fact table reaches each cut and filter of the question. `kept`: only those cuts, by their
+ * position (those a `TOTAL` keeps). `moved`: in the period the question is compared with.
  */
 export function planFact(
   engine: Engine,
@@ -248,7 +248,7 @@ export function planFact(
     throw new Refused({ reason, name });
   };
 
-  /** El camino a una tabla, con sus relaciones sanas. */
+  /** The path to a table, with its relationships sound. */
   const reach = (to: string, name: string): Path => {
     const found = prepared.route(fact, to);
     if (found.kind === "none") return refuse("grain_not_available", name);
@@ -269,7 +269,7 @@ export function planFact(
 
   const own = (name: string): FactDate => date ?? refuse("grain_not_available", name);
 
-  /** La clase de la columna para quien pide: una oculta no existe. */
+  /** The class of the column for whoever asks: a hidden one does not exist. */
   const classOf = (at: string, column: string, name: string) => {
     const found = prepared.classOf(at, column);
     if (found === "hidden") throw modelError("unknown_name", { name });
@@ -279,13 +279,13 @@ export function planFact(
   type Found = { target: Target; behind: [string, string][]; type: CommonType; ofTime: boolean };
 
   /**
-   * Si quien pide no puede ver alguna de las columnas que hay detrás. Lo que dice el calendario de un día
-   * dice algo de la fecha por la que se llega a él, así que esa fecha también cuenta.
+   * Whether whoever asks cannot see any of the columns behind it. What the calendar says of a day says
+   * something of the date it is reached by, so that date also counts.
    */
   const masked = (behind: Found["behind"], name: string): boolean =>
     behind.map(([at, column]) => classOf(at, column, name)).includes("masked");
 
-  /** Qué columna hay detrás de un nombre de dimensión, con su camino. */
+  /** Which column is behind a dimension name, with its path. */
   const resolve = (name: string, level: string | undefined): Found => {
     const common = model.time?.dimension === name;
     const dimension = Object.hasOwn(model.dimensions, name) ? model.dimensions[name] : undefined;
@@ -348,7 +348,7 @@ export function planFact(
   for (const { dimension: name, level } of kept.flatMap((at) => question.by[at] ?? [])) {
     try {
       const found = resolve(name, level);
-      // Un momento suelto no tiene con cuál compararse: solo su día.
+      // A loose moment has nothing to be compared with: only its day.
       if (compared !== null && found.ofTime && found.type === "datetime" && !isDaily(table)) {
         refuse("grain_not_available", name);
       }
@@ -361,7 +361,7 @@ export function planFact(
   }
   const common = model.time?.dimension;
   const fetch = compared?.fetch ?? null;
-  // Los días que se piden del otro período van en lugar de los de la pregunta.
+  // The days asked of the other period go in place of those of the question.
   const filters: readonly Filter[] =
     fetch === null || common === undefined
       ? question.filters
@@ -372,7 +372,7 @@ export function planFact(
   for (const filter of filters) {
     const name = filter.field;
     try {
-      // Un filtro compara la columna, no su período.
+      // A filter compares the column, not its period.
       const found = resolve(name, undefined);
       if (masked(found.behind, name)) throw shapeError("field_masked", { field: name });
       checkValues(filter, found.type, name);
@@ -397,7 +397,7 @@ export function planFact(
   return { table, date, cuts, conditions, compared, unavailable };
 }
 
-// ── Medidas ────────────────────────────────────────────────────────────────────────────
+// ── Measures ────────────────────────────────────────────────────────────────────────────
 
 export type CurrencySource =
   | { readonly kind: "fixed"; readonly currency: string }
@@ -407,58 +407,58 @@ export type CurrencySource =
       readonly fallback: string | null;
     };
 
-/** Una columna que se agrega tal cual. */
+/** A column that is aggregated as is. */
 export interface ColumnInput extends Spot {
   readonly kind: "column";
   readonly type: CommonType;
 }
 
-/** Una columna que nombra una fórmula, desde la tabla que se agrega. */
+/** A column a formula names, from the table that is aggregated. */
 export interface FormulaColumnAt extends Spot {
-  /** Solo de una `datetime`: cómo se declaró en el modelo. */
+  /** Only of a `datetime`: how it was declared in the model. */
   readonly dateKind: DataModelDateKind | null;
 }
 
-/** Lo que se agrega es una fórmula por fila (ADR 0251). */
+/** What is aggregated is a formula per row (ADR 0251). */
 export interface FormulaInput {
   readonly kind: "formula";
   readonly summary: FormulaCallNode;
   readonly kinds: ReadonlyMap<FormulaNode, FormulaKind>;
   readonly type: CommonType;
   readonly columns: readonly FormulaColumnAt[];
-  /** La fórmula que dice en qué filas faltaba una parte, o `null` si nunca. */
+  /** The formula that says in which rows a part was missing, or `null` if never. */
   readonly missing: {
     readonly formula: FormulaNode;
     readonly kinds: ReadonlyMap<FormulaNode, FormulaKind>;
   } | null;
-  /** La moneda está abajo (kilos por dólar): al convertir se divide por la tasa. */
+  /** The currency is below (kilos per dollar): on converting it is divided by the rate. */
   readonly inverse: boolean;
 }
 
-/** Lo que la fuente resume: una medida que junta una columna, o un resumen de una fórmula. */
+/** What the source summarizes: a measure that gathers a column, or a summary of a formula. */
 export interface MeasurePlan {
-  /** Con qué nombre vuelve su resultado. */
+  /** With which name its result comes back. */
   readonly name: string;
   readonly table: string;
   readonly agg: SourceMeasure["agg"];
-  /** Cómo se junta en el tiempo, si es de fotos. */
+  /** How it is joined over time, if it is of snapshots. */
   readonly overTime: DataModelAggregateMeasure["overTime"];
-  /** `null` al contar filas. */
+  /** `null` when counting rows. */
   readonly value: ColumnInput | FormulaInput | null;
   /**
-   * De dónde sale la moneda de cada fila; `null` si no es un monto con moneda. Una cuenta que va con un monto
-   * separado por moneda también la lleva, para separarse igual (`separate`).
+   * Where the currency of each row comes from; `null` if it is not an amount with a currency. A count that
+   * goes with an amount separated by currency also carries it, to be separated the same (`separate`).
    */
   readonly currency: CurrencySource | null;
-  /** Hay que llevar cada fila a la moneda pedida. */
+  /** Each row has to be taken to the requested currency. */
   readonly converts: boolean;
-  /** La forma de la cifra, ya con lo que dice su columna (ADR 0223). */
+  /** The shape of the figure, already with what its column says (ADR 0223). */
   readonly format: DataModelAggregateMeasure["format"];
-  /** Cómo se escribe: viaja en la columna de la respuesta. */
+  /** How it is written: it travels in the column of the response. */
   readonly shown: ColumnShape;
 }
 
-/** Cómo se escribe una columna de la respuesta. */
+/** How a column of the response is written. */
 export interface ColumnShape {
   readonly format?: DatasetColumnFormat;
   readonly decimals?: number;
@@ -470,15 +470,16 @@ export type MeasureOutcome =
   | { readonly kind: "restricted" };
 
 type MeasureFormat = DataModelAggregateMeasure["format"];
-/** De dónde sale una moneda, como lo dice el modelo. */
+/** Where a currency comes from, as the model says it. */
 export type ModelCurrency = Extract<MeasureFormat, { kind: "currency" }>["currency"];
 
 const MAGNITUDE_KEPT: ReadonlySet<string> = new Set(["sum", "avg", "min", "max"]);
 
 /**
- * En qué va la cifra de una medida (ADR 0223): lo que dice el modelo y, si no dice moneda ni
- * unidad, lo que dice la columna del dataset que agrega. Contar no hereda nada. `conflict`: los dos
- * dicen y no es lo mismo, así que no hay cómo saber en qué están los números y no se entregan.
+ * What the figure of a measure goes in (ADR 0223): what the model says and, if it does not say a
+ * currency or unit, what the dataset column it aggregates says. Counting inherits nothing.
+ * `conflict`: the two say and it is not the same, so there is no way to know what the numbers are
+ * in and they are not delivered.
  */
 function measureFormat(
   prepared: Prepared,
@@ -507,7 +508,8 @@ function measureFormat(
   }
   if (format.kind !== "currency") return { format };
   if (unit !== null) return "conflict";
-  // Una columna de montos que no nombra su moneda no contradice a la que declara el modelo.
+  // A column of amounts that does not name its currency does not contradict the one the model
+  // declares.
   if (named === null) return { format };
   const source = format.currency;
   const own = prepared.input.workspace.currency;
@@ -519,8 +521,8 @@ function measureFormat(
 }
 
 /**
- * Cómo se escribe la cifra de una medida: lo que dice el modelo (ya con su moneda y su unidad) y, en
- * lo que no dice, la columna que agrega. Contar no hereda nada.
+ * How the figure of a measure is written: what the model says (already with its currency and its
+ * unit) and, in what it does not say, the column it aggregates. Counting inherits nothing.
  */
 function shownShape(
   prepared: Prepared,
@@ -534,13 +536,14 @@ function shownShape(
     const table = ("columnTable" in value ? value.columnTable : undefined) ?? measure.table;
     column = prepared.tables.get(table)?.columns.get(value.column);
   }
-  // «Sin separador de miles» es un número: los decimales del modelo no le devuelven el separador.
+  // "Without a thousands separator" is a number: the model's decimals do not give it back the
+  // separator.
   const kind = column?.format === "plain" ? "number" : column?.format;
   const format =
     said === undefined || (column?.format === "plain" && said.kind === "number")
       ? (column?.format ?? said?.kind)
       : said.kind;
-  // Al convertir, los decimales de la columna eran los de otra moneda: mandan los de la nueva.
+  // On converting, the column's decimals were those of another currency: those of the new one rule.
   const inherits = !converts && (said === undefined || said.kind === kind);
   const decimals = said?.decimals ?? (inherits ? column?.decimals : undefined);
   return {
@@ -553,14 +556,14 @@ const refuse = (reason: DataModelErrorCode, name: string | null = null): never =
   throw new Refused({ reason, name });
 };
 
-/** Lo que una medida necesita de su tabla de hechos: caminos, columnas que se ven, moneda. */
+/** What a measure needs from its fact table: paths, columns that are seen, currency. */
 class MeasurePlanner {
   constructor(
     private readonly engine: Engine,
     private readonly fact: FactPlan,
   ) {}
 
-  /** El camino a una tabla, con todo sano. */
+  /** The path to a table, with everything sound. */
   reach(to: string): Path {
     const { prepared } = this.engine;
     const from = this.fact.table.name;
@@ -580,14 +583,14 @@ class MeasurePlanner {
     return found.steps;
   }
 
-  /** Quien pide tiene que ver la columna: si no, no hay medida. */
+  /** Whoever asks has to see the column: if not, there is no measure. */
   see(table: string, column: string): void {
     if (ownClass(this.engine.prepared.tables.get(table), column) !== "normal") {
       throw new Restricted();
     }
   }
 
-  /** La fecha por la que se llega a una columna del calendario. */
+  /** The date by which a column of the calendar is reached. */
   day(calendar: string, column: string): DateRef {
     const { prepared } = this.engine;
     const { date, table } = this.fact;
@@ -597,7 +600,7 @@ class MeasurePlanner {
     if (prepared.brokenCalendar || prepared.tables.get(calendar)?.broken === true) {
       return refuse("unknown_name", calendar);
     }
-    // Lo que dice el calendario de un día dice algo de la fecha.
+    // What the calendar says of a day says something of the date.
     this.see(table.name, date.column);
     return { path: [], column: date.column, kind: date.kind };
   }
@@ -612,7 +615,7 @@ class MeasurePlanner {
     return { kind: "column", table, path, day, column, type };
   }
 
-  /** De dónde sale la moneda de cada fila, o `null` si no hay cómo saberlo. */
+  /** Where the currency of each row comes from, or `null` if there is no way of knowing it. */
   currency(source: ModelCurrency): CurrencySource | null {
     if (source.kind === "fixed") return source;
     if (source.kind === "workspace") {
@@ -623,7 +626,7 @@ class MeasurePlanner {
     return { kind: "columns", columns, fallback: source.fallback ?? null };
   }
 
-  /** Si hay que convertir un monto que está en `currency`. */
+  /** Whether an amount in `currency` has to be converted. */
   converts(currency: CurrencySource | null): boolean {
     const { prepared } = this.engine;
     const target = prepared.question.currency;
@@ -632,7 +635,7 @@ class MeasurePlanner {
     }
     const { rates } = prepared.model;
     if (rates === undefined) return true;
-    // La tasa es la de la fecha propia de la tabla, se corte por la fecha que se corte.
+    // The rate is that of the table's own date, whatever date it is cut by.
     if (this.fact.table.definition.date === undefined) return refuse("grain_not_available");
     if (prepared.brokenRates || prepared.tables.get(rates.table)?.broken === true) {
       return refuse("unknown_name", rates.table);
@@ -640,11 +643,11 @@ class MeasurePlanner {
     for (const column of [rates.dateColumn, rates.currencyColumn, rates.valueColumn]) {
       this.see(rates.table, column);
     }
-    // Sin moneda en el espacio, ninguna fila dice en cuál está: no hay qué convertir.
+    // Without a currency in the workspace, no row says in which it is: there is nothing to convert.
     return true;
   }
 
-  /** De una foto, el menor o el mayor de cada fecha no siempre se puede promediar. */
+  /** From a snapshot, the minimum or maximum of each date cannot always be averaged. */
   checkOverTime(agg: string, overTime: MeasurePlan["overTime"], type: CommonType): void {
     const orderless = ["date", "datetime", "text", "time", "boolean"].includes(type);
     if (overTime === "average" && orderless && (agg === "min" || agg === "max")) {
@@ -652,7 +655,7 @@ class MeasurePlanner {
     }
   }
 
-  /** Corre `plan`, y lo que no se pueda dar sale dicho. */
+  /** Runs `plan`, and what cannot be given comes out said. */
   outcome(plan: () => MeasurePlan): MeasureOutcome {
     if (this.fact.table.broken) {
       const unavailable = { reason: "unknown_name" as const, name: this.fact.table.name };
@@ -671,7 +674,7 @@ class MeasurePlanner {
   }
 }
 
-/** Una medida que junta una columna. `as`: con qué nombre vuelve su resultado. */
+/** A measure that gathers a column. `as`: with which name its result comes back. */
 export function planMeasure(
   engine: Engine,
   fact: FactPlan,
@@ -695,7 +698,8 @@ export function planMeasure(
       input = planner.column(table, value.column);
       planner.checkOverTime(value.agg, overTime, input.type);
     }
-    // Después de ver que la columna no está oculta: un choque de unidades no delata la que no se ve.
+    // After seeing that the column is not hidden: a clash of units does not give away the one that
+    // is not seen.
     const said = measureFormat(prepared, measure);
     if (said === "conflict") {
       return refuse("mixed_units", "column" in value ? value.column : null);
@@ -719,24 +723,24 @@ export function planMeasure(
   });
 }
 
-/** Un resumen de una fórmula del modelo, con lo que dice la medida donde está escrito. */
+/** A summary of a formula of the model, with what the measure where it is written says. */
 export interface ModelSummary {
   readonly node: FormulaCallNode;
   readonly kinds: ReadonlyMap<FormulaNode, FormulaKind>;
-  /** La moneda de los montos que no nombran la suya. */
+  /** The currency of the amounts that do not name their own. */
   readonly currency: ModelCurrency | undefined;
-  /** Cómo se junta en el tiempo, si su tabla es de fotos. */
+  /** How it is joined over time, if its table is of snapshots. */
   readonly overTime: MeasurePlan["overTime"];
 }
 
-/** Lo que resume, si su magnitud pasa al resultado: contar no hereda ninguna. */
+/** What it summarizes, if its magnitude passes to the result: counting inherits none. */
 export function summedMagnitude({ node, kinds }: ModelSummary): FormulaMagnitude | null {
   const [value] = node.args;
   if (!["sum", "average", "min", "max"].includes(node.fn) || value === undefined) return null;
   return kinds.get(value)?.magnitude ?? null;
 }
 
-/** Un resumen de una fórmula, como una medida más de su tabla. */
+/** A summary of a formula, as one more measure of its table. */
 export function planSummary(
   engine: Engine,
   fact: FactPlan,
@@ -751,7 +755,7 @@ export function planSummary(
     const columns = namesIn(node).columns.map((one): FormulaColumnAt => {
       const at = one.table ?? table;
       const { path, day, column, type } = planner.column(at, one.name);
-      // Con `carry` la fecha de una fila es el día que se pide, no el momento de su último cambio.
+      // With `carry` the date of a row is the day asked for, not the moment of its last change.
       const moved = definition.kind === "snapshot" && definition.gaps === "carry" && at === table;
       if (moved && column === definition.date.column && type !== "date") {
         refuse("grain_not_available", column);
@@ -771,7 +775,7 @@ export function planSummary(
     }
     const converts = money && planner.converts(currency);
 
-    // Se escribe una vez aquí para saber si la fuente puede; de verdad, al armar la consulta.
+    // It is written once here to know whether the source can; for real, when building the query.
     engine.use(table);
     if (engine.dialect.formulas?.barrier === undefined) {
       refuse("formula_not_available", node.fn);
@@ -797,15 +801,15 @@ export function planSummary(
       currency,
       converts,
       format: undefined,
-      // Cómo se escribe una fórmula lo dice su medida, no sus resúmenes.
+      // How a formula is written is said by its measure, not by its summaries.
       shown: {},
     };
   });
 }
 
 /**
- * Un total que no es plata (un conteo, unas unidades) y que una fórmula junta con un monto separado por moneda:
- * sale separado por la misma, para que las dos partes miren las mismas filas.
+ * A total that is not money (a count, some units) and that a formula joins with an amount separated by
+ * currency: it comes out separated by the same, so that the two parts look at the same rows.
  */
 export function separate(
   engine: Engine,
@@ -819,13 +823,14 @@ export function separate(
     ...outcome.plan,
     currency: planner.currency(source),
   }));
-  // Si su tabla no llega a la columna, no se sabe cuáles de sus filas van con cada moneda.
+  // If its table does not reach the column, it is not known which of its rows go with each
+  // currency.
   return separated.kind === "unavailable" && separated.unavailable.reason === "grain_not_available"
     ? { kind: "unavailable", unavailable: { reason: "mixed_units", name: null } }
     : separated;
 }
 
-/** Los tipos de una fórmula por fila que se armó con las partes de otra ya revisada. */
+/** The types of a formula per row that was built with the parts of another already checked. */
 function rowKinds(
   known: ReadonlyMap<FormulaNode, FormulaKind>,
   formula: FormulaNode,
@@ -836,7 +841,7 @@ function rowKinds(
     if (node.kind === "column") types.set(key(node.table, node.name), kind);
   }
   const checked = checkFormula(formula, {
-    // Solo importa el tipo: en qué está cada cifra ya se revisó.
+    // Only the type matters: what each figure is in was already checked.
     column: (name, table) => {
       const kind = types.get(key(table, name));
       return kind ? { type: kind.type, magnitude: null } : null;
@@ -849,7 +854,9 @@ function rowKinds(
   return checked.kinds;
 }
 
-/** Lo que la fuente no sabe hacer deja a la medida sin cifra, no a la pregunta. */
+/**
+ * What the source does not know how to do leaves the measure without a figure, not the question.
+ */
 function inSource<T>(write: () => T): T {
   try {
     return write();
@@ -861,7 +868,7 @@ function inSource<T>(write: () => T): T {
   }
 }
 
-/** Cómo escribe la fuente las fórmulas de esta pregunta. `read`: cómo se nombra cada columna. */
+/** How the source writes the formulas of this question. `read`: how each column is named. */
 export function formulaOptions(
   engine: Engine,
   columns: readonly FormulaColumnAt[],
@@ -882,16 +889,16 @@ export function formulaOptions(
   };
 }
 
-// ── Permisos ───────────────────────────────────────────────────────────────────────────
+// ── Permissions ───────────────────────────────────────────────────────────────────────────
 
 export interface Restrictions {
-  /** Alguna política no deja pasar ninguna fila a quien pide. */
+  /** Some policy lets no row through for whoever asks. */
   readonly none: boolean;
   readonly paths: readonly { readonly path: Path; readonly filters: readonly RowFilter[] }[];
   readonly calendar: readonly { readonly date: DateRef; readonly filters: readonly RowFilter[] }[];
 }
 
-/** Los caminos que las medidas y la pregunta recorren desde la tabla de hechos. */
+/** The paths the measures and the question walk from the fact table. */
 export function usedPaths(fact: FactPlan, measures: readonly MeasurePlan[]): Path[] {
   const paths: Path[] = [];
   const target = (one: Target | null) => {
@@ -913,10 +920,10 @@ export function usedPaths(fact: FactPlan, measures: readonly MeasurePlan[]): Pat
 }
 
 /**
- * Qué filas de la tabla le tocan a quien pide, o `null` si no se puede saber y entonces nada se
- * entrega (ADR 0225, permisos 1 a 5). Las políticas siguen las relaciones: la de cada tabla a la
- * que se llega limita a la de hechos, por el camino que vale por defecto y además por el que la
- * pregunta use; sin uno por defecto, por todos.
+ * Which rows of the table belong to whoever asks, or `null` if it cannot be known and then nothing
+ * is delivered (ADR 0225, permissions 1 to 5). The policies follow the relationships: that of each
+ * table reached limits the fact one, through the path that holds by default and besides through the
+ * one the question uses; without a default one, through all.
  */
 export function restrictionsFor(
   engine: Engine,
@@ -930,8 +937,8 @@ export function restrictionsFor(
   const paths: { path: Path; filters: readonly RowFilter[] }[] = [];
   const calendarAt: { date: DateRef; filters: readonly RowFilter[] }[] = [];
   let none = false;
-  // Una tabla cerrada (un dataset que lee de otros que quien pide no ve enteros) limita como una
-  // política que no deja pasar nada, aunque el dataset no tenga política propia.
+  // A closed table (a dataset that reads from others that whoever asks does not see whole) limits
+  // like a policy that lets nothing through, even if the dataset has no policy of its own.
   const closed = [...prepared.tables.values()].some((table) => table.dataset?.closed === true);
   if (prepared.attributes.length === 0 && !closed) return { none, paths, calendar: calendarAt };
 
@@ -951,7 +958,7 @@ export function restrictionsFor(
   );
   if (calendar !== undefined && dates.length > 0) reachable.add(calendar.table);
 
-  /** Cada tabla por la que ya se pasó y su camino. */
+  /** Each table already passed through and its path. */
   const passed = new Map<string, Path>();
   for (const path of used) {
     for (let length = 1; length <= path.length; length += 1) {
@@ -964,7 +971,7 @@ export function restrictionsFor(
 
   for (const name of reachable) {
     const table = prepared.tables.get(name);
-    // Sin su dataset no se sabe qué protege.
+    // Without its dataset it is not known what it protects.
     if (table === undefined || table.dataset === null) return null;
     if (table.dataset.closed === true) {
       none = true;

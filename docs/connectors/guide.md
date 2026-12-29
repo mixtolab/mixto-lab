@@ -407,7 +407,7 @@ each one checks that may affect you:
 - **No connector depends on another.** Your `package.json` declares no `@mixto/connector-*`, in any
   dependency field: removing a connector means deleting its folder, and that stops being true if
   another one uses it. `pnpm lint` checks it (`check:deps`), and
-  `scripts/conectores-independientes.test.mjs` deletes each connector in a copy and checks that the
+  `scripts/independent-connectors.test.mjs` deletes each connector in a copy and checks that the
   others install.
 - **What two connectors share goes in `packages/source-kit`** (`@mixto/source-kit`, ADR 0095), never
   in one of them: it is moved there, its `exports` line is added, and each connector that uses it
@@ -448,7 +448,7 @@ discovers them by itself (ADR 0081). You already did what is needed in the previ
 2. `pnpm install`: `.pnpmfile.cjs` adds the connector to the app (`@mixto/web`) and writes the
    connector in `pnpm-lock.yaml` (do not edit it by hand). Commit your folder and the lockfile.
 
-On every `build`, `dev`, test and `typecheck` of the app, `scripts/generar-conectores.mjs` builds
+On every `build`, `dev`, test and `typecheck` of the app, `scripts/generate-connectors.mjs` builds
 `apps/web/src/server/connectors.generated.ts` (not committed to the repo) with one `import` per
 connector, and `connectors.ts` registers them. With that the app shows it in the "New connection"
 gallery, draws its form from the manifest, encrypts its secrets, explores its catalog and offers it
@@ -488,7 +488,7 @@ module itself makes up whatever password it needs when it loads. The model is in
 `packages/connector-mysql/imagen/`.
 
 The test discovers the cases the way the app discovers the connectors
-(`scripts/connectors-installed.cjs` and `scripts/imagen-casos.mjs`): **there is no list to add
+(`scripts/connectors-installed.cjs` and `scripts/image-cases.mjs`): **there is no list to add
 yourself to**, and nothing in `deploy/` changes. A connector without `imagen/caso.mjs` makes the
 test fail with a message that names it; it is never skipped.
 
@@ -527,7 +527,7 @@ node --test deploy/server/image-connectors.test.mjs   # needs Docker; builds the
 ```
 
 **When it runs.** In CI, and in the local check, only if the change can affect the image:
-`node scripts/imagen-afectada.mjs <base> <head>` writes `si` ("yes") or `no` by looking at which
+`node scripts/image-affected.mjs <base> <head>` writes `si` ("yes") or `no` by looking at which
 files changed (`deploy/`, the lockfile, `pnpm-workspace.yaml`, the `package.json` files,
 `.pnpmfile.cjs`, the scripts that build the registry and a connector's folder, yours included). When
 in doubt it says `si`. A change only in the app's code does not run it.

@@ -1,18 +1,18 @@
 /**
- * Lleva lo que falla en la librería de Postgres a las siete clases de error del contrato.
+ * Carries what fails in the Postgres library to the seven error classes of the contract.
  *
- * El mensaje fijo es nuestro y no repite nada de lo que se le mandó a la fuente: ni la consulta,
- * ni nombres, ni valores. El mensaje original de la fuente va aparte (`sourceMessage`) y solo lo
- * ve quien administra la conexión.
+ * The fixed message is ours and repeats nothing of what was sent to the source: not the query, not
+ * names, not values. The original message of the source goes apart (`sourceMessage`) and only
+ * whoever administers the connection sees it.
  */
 import { isSourceError, SourceError, type SourceErrorClass } from "@mixto/connectors";
 
-/** Un error que trae el servidor, con su código de cinco caracteres (SQLSTATE). */
+/** An error the server brings, with its five-character code (SQLSTATE). */
 export function sqlStateOf(error: unknown): string | undefined {
   if (error === null || typeof error !== "object") return undefined;
   const code: unknown = Reflect.get(error, "code");
   const severity: unknown = Reflect.get(error, "severity");
-  // Un error del servidor trae su gravedad; los de red traen un código como `ECONNREFUSED`.
+  // A server error brings its severity; network ones bring a code like `ECONNREFUSED`.
   return typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) && typeof severity === "string"
     ? code
     : undefined;
@@ -49,7 +49,7 @@ function byStateCode(code: string): Classified {
   if (code === "42501") {
     return { errorClass: "permission", message: "The credential is not allowed to read that" };
   }
-  // 25006: escribir en una transacción de solo lectura. 25001: cambiarle el modo a la sesión.
+  // 25006: writing in a read-only transaction. 25001: changing the session mode.
   if (code === "25006" || code === "25001") {
     return { errorClass: "permission", message: "The session is read-only" };
   }
@@ -68,8 +68,8 @@ function byStateCode(code: string): Classified {
   if (code.startsWith("08") || code.startsWith("57P") || code.startsWith("58")) {
     return { errorClass: "unavailable", message: "The source is not available" };
   }
-  // 42: sintaxis y reglas de acceso (también tabla o columna que no existe). 22: un dato que no
-  // calza con su tipo. 2F, 0A, 44: lo que la fuente no entiende de la consulta.
+  // 42: syntax and access rules (also a table or column that does not exist). 22: a value that does
+  // not match its type. 2F, 0A, 44: what the source does not understand of the query.
   if (/^(42|22|2F|0A|44|26|34|3F)/.test(code)) {
     return { errorClass: "syntax", message: "The source could not run the query" };
   }
@@ -104,12 +104,12 @@ function byNetworkError(error: unknown, text: string): Classified | undefined {
   return undefined;
 }
 
-/** Los errores que nacieron de una respuesta del servidor, y no de la red ni de la librería. */
+/** The errors born from a response of the server, and not from the network or the library. */
 const FROM_SERVER = new WeakSet<object>();
 
 /**
- * Convierte cualquier falla en un error de la fuente. Lo que ya lo es pasa tal cual; lo que no
- * se reconoce se trata como una fuente que no está disponible, con el mensaje original aparte.
+ * Turns any failure into a source error. What already is one passes as is; what is not recognized
+ * is treated as a source that is not available, with the original message apart.
  */
 export function toSourceError(error: unknown): SourceError {
   if (isSourceError(error) && error instanceof SourceError) return error;
@@ -120,16 +120,16 @@ export function toSourceError(error: unknown): SourceError {
     errorClass: "unavailable" as const,
     message: "The source failed",
   };
-  // No se guarda el error original como causa: un error del servidor trae campos con datos de
-  // la fuente (el detalle de una fila, la consulta interna) que nadie debe arrastrar por el registro.
+  // The original error is not kept as cause: a server error brings fields with data of the source
+  // (the detail of a row, the internal query) that no one should drag around in the log.
   const converted = new SourceError(errorClass, message, { sourceMessage: text });
   if (state !== undefined) FROM_SERVER.add(converted);
   return converted;
 }
 
 /**
- * Cierto si el error es una respuesta del servidor: se llegó hasta él y fue él quien dijo que no.
- * La prueba de conexión lo usa para saber hasta qué paso se avanzó.
+ * True if the error is a response of the server: it was reached and it was the one that said no.
+ * The connection test uses it to know up to which step it got.
  */
 export function answeredByServer(error: unknown): boolean {
   return error !== null && typeof error === "object" && FROM_SERVER.has(error);

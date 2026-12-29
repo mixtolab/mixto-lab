@@ -1,55 +1,55 @@
-// La foto de un Postgres para «sin residuos» (K3, ADR 0139): sus bases, sus roles y las sesiones
-// que están haciendo algo. La lanza la compuerta como un proceso aparte, con un plazo duro que ella
-// hace valer: si la base no contesta, la compuerta lo mata.
+// The snapshot of a Postgres for "no leftovers" (K3, ADR 0139): its databases, its roles and the
+// sessions that are doing something. The gate launches it as a separate process, with a hard
+// deadline it enforces: if the database does not answer, the gate kills it.
 //
-//   node residuos-base.mjs <árbol> <variable con la URL>
+//   node residuos-base.mjs <tree> <variable with the URL>
 //
-// Escribe una sola línea de JSON con prefijo. Las consultas salen ya sin valores y la URL no se
-// escribe.
-import { limpiarConsulta, limpiarLinea } from "./limpieza.mjs";
-import { cargarPg } from "./pg-del-arbol.mjs";
-import { PREFIJO_DE_LA_FOTO } from "./residuos.mjs";
+// It writes a single line of JSON with a prefix. The queries come out already without values and the
+// URL is not written.
+import { cleanLine, cleanQuery } from "./limpieza.mjs";
+import { loadPg } from "./pg-del-arbol.mjs";
+import { SNAPSHOT_PREFIX } from "./residuos.mjs";
 
-const BASES = "select datname as nombre from pg_database where not datistemplate order by 1";
-const ROLES = "select rolname as nombre from pg_roles order by 1";
-// Una sesión ociosa fuera de una transacción no está haciendo nada: es la reserva de alguien.
-const SESIONES = `
+const DATABASES_SQL = "select datname as name from pg_database where not datistemplate order by 1";
+const ROLES_SQL = "select rolname as name from pg_roles order by 1";
+// An idle session outside a transaction is doing nothing: it is someone's reservation.
+const SESSIONS_SQL = `
   select pid::text || ' ' || extract(epoch from backend_start)::text as id,
-         datname as base, state as estado, query as consulta
+         datname as base, state as status, query as "queryText"
     from pg_stat_activity
    where pid <> pg_backend_pid() and backend_type = 'client backend'
      and state is distinct from 'idle'`;
 
-async function fotografiar(arbol, variable) {
+async function snapshot(tree, variable) {
   const url = process.env[variable] ?? "";
-  if (url.trim() === "") throw new Error(`no hay ${variable}`);
-  const pg = cargarPg(arbol);
-  if (pg === null) throw new Error("no se encontró `pg` en el árbol");
-  const cliente = new pg.Client({ connectionString: url, application_name: "compuerta-residuos" });
-  cliente.on("error", () => {});
-  await cliente.connect();
+  if (url.trim() === "") throw new Error(`there is no ${variable}`);
+  const pg = loadPg(tree);
+  if (pg === null) throw new Error("`pg` was not found in the tree");
+  const client = new pg.Client({ connectionString: url, application_name: "compuerta-residuos" });
+  client.on("error", () => {});
+  await client.connect();
   try {
-    const bases = await cliente.query(BASES);
-    const roles = await cliente.query(ROLES);
-    const sesiones = await cliente.query(SESIONES);
+    const databases = await client.query(DATABASES_SQL);
+    const roles = await client.query(ROLES_SQL);
+    const sessions = await client.query(SESSIONS_SQL);
     return {
-      bases: bases.rows.map((f) => f.nombre),
-      roles: roles.rows.map((f) => f.nombre),
-      sesiones: sesiones.rows.map((f) => ({
+      databases: databases.rows.map((f) => f.name),
+      roles: roles.rows.map((f) => f.name),
+      sessions: sessions.rows.map((f) => ({
         id: f.id,
-        texto: `${limpiarLinea(f.base)} (${f.estado}): ${limpiarConsulta(f.consulta)}`,
+        text: `${cleanLine(f.base)} (${f.status}): ${cleanQuery(f.queryText)}`,
       })),
     };
   } finally {
-    await cliente.end().catch(() => {});
+    await client.end().catch(() => {});
   }
 }
 
-let respuesta;
+let answer;
 try {
-  respuesta = await fotografiar(process.argv[2] ?? process.cwd(), process.argv[3] ?? "");
+  answer = await snapshot(process.argv[2] ?? process.cwd(), process.argv[3] ?? "");
 } catch (error) {
-  respuesta = { error: limpiarLinea(error instanceof Error ? error.message : String(error)) };
+  answer = { error: cleanLine(error instanceof Error ? error.message : String(error)) };
 }
-process.stdout.write(`\n${PREFIJO_DE_LA_FOTO}${JSON.stringify(respuesta)}\n`);
+process.stdout.write(`\n${SNAPSHOT_PREFIX}${JSON.stringify(answer)}\n`);
 process.exit(0);

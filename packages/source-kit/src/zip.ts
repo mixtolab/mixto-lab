@@ -1,29 +1,31 @@
 /**
- * Leer las partes de un archivo zip que está entero en memoria: el índice (el directorio central)
- * y el contenido de una parte, descomprimido de a pedazos. Es lo que necesita el lector de libros
- * de Excel (`workbook.ts`): un libro es un zip de partes XML.
+ * Reading the parts of a zip file that is whole in memory: the index (the central directory) and
+ * the content of a part, decompressed in pieces. It is what the Excel workbook reader needs
+ * (`workbook.ts`): a workbook is a zip of XML parts.
  *
- * Lo que se acepta es lo que escribe una planilla, y nada más: sin zip64 (un libro de más de 4 GB
- * no se lee en memoria de todos modos), sin cifrado, en un solo disco, guardado tal cual o con
- * deflate. Todo lo demás se rechaza con un mensaje que lo dice, nunca se adivina.
+ * What is accepted is what a spreadsheet writes, and nothing more: no zip64 (a workbook of more
+ * than 4 GB is not read into memory anyway), no encryption, on a single disk, stored as is or with
+ * deflate. Everything else is rejected with a message that says it, never guessed.
  *
- * Un zip puede decir que una parte pesa poco y descomprimir gigabytes (una "bomba"). Por eso:
- * - El tamaño de cada parte sale del índice, se compara con un tope antes de empezar y se vuelve a
- *   contar mientras se descomprime: si lo que sale pasa lo que dijo el índice o el tope, se corta.
- * - Lo comprimido se empuja de a `INFLATE_INPUT_BYTES`. Cada empuje entrega de una vez todo lo que
- *   descomprime (así trabaja `fflate`), y deflate no da más de unas mil veces lo que entra: lo más
- *   que se tiene en memoria de un empuje son unos pocos megabytes, nunca el tamaño declarado.
- * - Al final se revisa el CRC-32 de la parte: un archivo dañado no da una tabla equivocada.
+ * A zip may say a part weighs little and decompress gigabytes (a "bomb"). That is why:
+ * - The size of each part comes from the index, is compared with a cap before starting and is
+ *   counted again while decompressing: if what comes out goes past what the index said or the cap,
+ *   it is cut.
+ * - The compressed is pushed `INFLATE_INPUT_BYTES` at a time. Each push delivers at once all it
+ *   decompresses (that is how `fflate` works), and deflate gives no more than about a thousand
+ *   times what goes in: the most held in memory of a push is a few megabytes, never the declared
+ *   size.
+ * - At the end the CRC-32 of the part is checked: a damaged file does not give a wrong table.
  */
 import { Inflate } from "fflate";
 
-/** Cuánto de lo comprimido se descomprime de una vez. Ver arriba. */
+/** How much of the compressed is decompressed at once. See above. */
 export const INFLATE_INPUT_BYTES = 4 * 1024;
-/** Cuánto entrega de una vez una parte guardada sin comprimir. */
+/** How much a part stored without compression delivers at once. */
 const STORED_PIECE_BYTES = 64 * 1024;
-/** Lo más largo que es el final del índice: 22 bytes y un comentario de hasta 65535. */
+/** The longest the end of the index is: 22 bytes and a comment of up to 65535. */
 const MAX_END_RECORD_BYTES = 22 + 0xffff;
-/** Las partes de un zip que se leen, como mucho. Un libro trae decenas. */
+/** The parts of a zip that are read, at most. A workbook brings dozens. */
 export const MAX_ZIP_ENTRIES = 10_000;
 
 const END_OF_CENTRAL_DIRECTORY = 0x06054b50;
@@ -34,15 +36,15 @@ const LOCAL_FILE_HEADER = 0x04034b50;
 const STORED = 0;
 const DEFLATED = 8;
 
-/** Por qué no se pudo leer el zip. Quien lo usa lo pasa a su propio error. */
+/** Why the zip could not be read. Whoever uses it passes it to their own error. */
 export type ZipProblem =
-  /** No es un zip. */
+  /** It is not a zip. */
   | "not_zip"
-  /** Es un zip, pero de una forma que este lector no lee (zip64, cifrado, varios discos...). */
+  /** It is a zip, but in a way this reader does not read (zip64, encrypted, multiple disks...). */
   | "unsupported"
-  /** Es un zip dañado: sus datos no cuadran con lo que dice su índice. */
+  /** It is a damaged zip: its data does not add up with what its index says. */
   | "damaged"
-  /** Una parte pesa, descomprimida, más que el tope. */
+  /** A part weighs, decompressed, more than the cap. */
   | "too_large";
 
 export class ZipError extends Error {
@@ -55,16 +57,16 @@ export class ZipError extends Error {
   }
 }
 
-/** Una parte del zip, como la describe su índice. */
+/** A part of the zip, as its index describes it. */
 export interface ZipEntry {
-  /** El nombre tal como viene, con `/` entre carpetas. */
+  /** The name as it comes, with `/` between folders. */
   readonly name: string;
   readonly method: typeof STORED | typeof DEFLATED;
   readonly compressedSize: number;
-  /** Lo que pesa descomprimida, según el índice. */
+  /** What it weighs decompressed, according to the index. */
   readonly size: number;
   readonly crc: number;
-  /** Dónde empiezan sus datos dentro del archivo. */
+  /** Where its data starts inside the file. */
   readonly dataStart: number;
 }
 
@@ -79,13 +81,13 @@ function u32(bytes: Uint8Array, at: number): number {
   );
 }
 
-/** Dónde empieza el final del índice, buscándolo desde atrás. */
+/** Where the end of the index starts, looking for it from the back. */
 function endRecordAt(bytes: Uint8Array): number {
   const last = bytes.byteLength - 22;
   const first = Math.max(0, bytes.byteLength - MAX_END_RECORD_BYTES);
   for (let at = last; at >= first; at -= 1) {
     if (u32(bytes, at) !== END_OF_CENTRAL_DIRECTORY) continue;
-    // El comentario tiene que llegar justo al final: si no, la firma era parte de otra cosa.
+    // The comment has to reach right to the end: if not, the signature was part of something else.
     if (at + 22 + u16(bytes, at + 20) === bytes.byteLength) return at;
   }
   throw new ZipError("not_zip", "there is no end of central directory");
@@ -94,7 +96,7 @@ function endRecordAt(bytes: Uint8Array): number {
 const NAME_UTF8 = 1 << 11;
 const ENCRYPTED = 1;
 
-/** El nombre de una parte: en UTF-8 si lo dice su marca; si no, cada byte es un carácter. */
+/** The name of a part: in UTF-8 if its mark says so; if not, each byte is a character. */
 function nameOf(bytes: Uint8Array, flags: number): string {
   if (flags & NAME_UTF8) {
     try {
@@ -107,9 +109,9 @@ function nameOf(bytes: Uint8Array, flags: number): string {
 }
 
 /**
- * Las partes del zip, por su nombre en minúsculas (los nombres de las partes de un libro no
- * distinguen mayúsculas). Dos partes con el mismo nombre son un zip que no se lee: cuál vale
- * dependería del lector.
+ * The parts of the zip, by their name in lowercase (the names of the parts of a workbook are case
+ * insensitive). Two parts with the same name are a zip that is not read: which one holds would
+ * depend on the reader.
  */
 export function zipEntries(bytes: Uint8Array): Map<string, ZipEntry> {
   if (bytes.byteLength < 22) throw new ZipError("not_zip", "it is shorter than an empty zip");
@@ -174,7 +176,7 @@ export function zipEntries(bytes: Uint8Array): Map<string, ZipEntry> {
     if (method === STORED && compressedSize !== size) {
       throw new ZipError("damaged", "a stored part has two different sizes");
     }
-    // Los datos empiezan después de la cabecera local, que tiene sus propios largos.
+    // The data starts after the local header, which has its own lengths.
     if (localStart + 30 > directoryStart || u32(bytes, localStart) !== LOCAL_FILE_HEADER) {
       throw new ZipError("damaged", "a part is not where the central directory says");
     }
@@ -201,7 +203,7 @@ const CRC_TABLE = (() => {
   return table;
 })();
 
-/** Suma `bytes` a un CRC-32 en curso. Se empieza con `0`. */
+/** Adds `bytes` to a CRC-32 in progress. It starts with `0`. */
 export function crc32(crc: number, bytes: Uint8Array): number {
   let c = (crc ^ 0xffffffff) >>> 0;
   for (let i = 0; i < bytes.byteLength; i += 1) {
@@ -210,12 +212,12 @@ export function crc32(crc: number, bytes: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-// ── El contenido de una parte ──────────────────────────────────────────────────────────
+// ── The content of a part ──────────────────────────────────────────────────────────
 
 /**
- * El contenido de una parte, descomprimido, de a pedazos. Lo que sale se cuenta: si pasa lo que
- * dice el índice o `maxBytes`, se corta con `damaged` o `too_large`. Al terminar revisa que haya
- * salido justo lo que dice el índice y que el CRC-32 coincida.
+ * The content of a part, decompressed, in pieces. What comes out is counted: if it goes past what
+ * the index says or `maxBytes`, it is cut with `damaged` or `too_large`. On finishing it checks
+ * that exactly what the index says came out and that the CRC-32 matches.
  */
 export function* entryContent(
   bytes: Uint8Array,

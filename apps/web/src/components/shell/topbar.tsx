@@ -23,7 +23,7 @@ interface Crumb {
   href?: string | undefined;
 }
 
-/** Dónde está la persona: la sección y, en una página publicada, su nombre. */
+/** Where the person is: the section and, on a published page, its name. */
 function useCrumbs(workspaceSlug: string, items: NavItem[], pages: readonly ShellPage[]): Crumb[] {
   const nav = useTranslations("nav");
   const t = useTranslations("shell");
@@ -42,7 +42,7 @@ function useCrumbs(workspaceSlug: string, items: NavItem[], pages: readonly Shel
   return [];
 }
 
-/** El encabezado de escritorio y tableta: dónde estás, el buscador y «Nuevo». */
+/** The header of desktop and tablet: where you are, the search box and «Nuevo». */
 export function Topbar({
   workspaceSlug,
   items,
@@ -55,7 +55,7 @@ export function Topbar({
   items: NavItem[];
   pages: readonly ShellPage[];
   actions: readonly CreateAction[];
-  /** Abre «Buscar o ir a…». */
+  /** Opens «Buscar o ir a…». */
   onSearch: () => void;
   mac: boolean;
 }) {
@@ -109,7 +109,7 @@ export function Topbar({
           panelProps={{ actions }}
           noticePosition="top-full right-0 mt-2"
           trigger={{
-            // El mismo texto que se ve: quien usa la voz la pide por lo que lee.
+            // The same text that is seen: whoever uses voice asks for it by what they read.
             "aria-label": t("create.label"),
             className: `${buttonSecondary} gap-1.5 shadow-raised`,
             children: (

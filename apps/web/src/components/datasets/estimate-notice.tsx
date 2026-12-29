@@ -13,13 +13,13 @@ import type { EstimateDto } from "@/lib/run-history-api";
 import { useAppFormat } from "@/lib/use-format";
 import { RunFailureList } from "./run-info";
 
-/** Lo que muestra el aviso: pidiendo, la respuesta de la fuente, o por qué no se pudo estimar. */
+/** What the notice shows: asking, the source's answer, or why it could not be estimated. */
 export type EstimateState =
   | { kind: "loading" }
   | { kind: "done"; value: EstimateDto; published: boolean }
   | { kind: "failed"; error: ErrorKey; run?: RunFailureDetails };
 
-/** Lo que responde la ruta de estimar, como lo muestra el aviso. */
+/** What the estimate route answers, as the notice shows it. */
 export function estimateStateOf(
   response: ApiResult<EstimateDto>,
   published: boolean,
@@ -33,9 +33,9 @@ export function estimateStateOf(
 }
 
 /**
- * Lo que la fuente estima que leería la consulta, antes de ejecutarla (ADR 0090). Dice las tres
- * cosas por separado: la fuente no sabe estimar, sabe pero no informó, o lo que informó. Nunca
- * un precio: el producto no sabe cuánto cobra la fuente, solo lo que ella estima.
+ * What the source estimates the query would read, before running it (ADR 0090). It says the three
+ * things separately: the source cannot estimate, it can but did not report, or what it reported.
+ * Never a price: the product does not know how much the source charges, only what it estimates.
  */
 export function EstimateNotice({ state, onClose }: { state: EstimateState; onClose: () => void }) {
   const t = useTranslations("datasets.estimate");
@@ -66,7 +66,7 @@ export function EstimateNotice({ state, onClose }: { state: EstimateState; onClo
           {state.value.bytesRead === null ? null : (
             <li>{t("bytes", { size: format.bytes(state.value.bytesRead) })}</li>
           )}
-          {/* Con un filtro de filas de por medio el número no llega: se dice por qué. */}
+          {/* With a row filter involved the number does not arrive: why is said. */}
           {state.value.withheld ? <li>{t("withheld")}</li> : null}
           {state.value.rows === null ? null : (
             <li>{t("rows", { rows: format.number(state.value.rows) })}</li>
@@ -96,10 +96,10 @@ export function EstimateNotice({ state, onClose }: { state: EstimateState; onClo
 }
 
 /**
- * El motor pidió confirmar la lectura antes de ejecutar (ADR 0090): la conexión tiene umbral de
- * aviso y lo que la fuente estima lo alcanza, o la fuente no dijo cuánto leería. Nada se ejecutó.
- * "Ejecutar" vuelve a pedir la ejecución con lo que aquí se aceptó; "Cancelar" no ejecuta nada.
- * Lo que se muestra es lo que dijo el servidor en su rechazo, no una estimación de la pantalla.
+ * The engine asked to confirm the read before running (ADR 0090): the connection has a warning
+ * threshold and what the source estimates reaches it, or the source did not say how much it would
+ * read. Nothing ran. "Run" asks for the run again with what was accepted here; "Cancel" runs
+ * nothing. What is shown is what the server said in its rejection, not an estimate of the screen.
  */
 export function ReadConfirmNotice({
   ask,
@@ -119,7 +119,8 @@ export function ReadConfirmNotice({
         {ask.estimatedBytesRead !== null ? (
           <li>{t("bytes", { size: format.bytes(ask.estimatedBytesRead) })}</li>
         ) : (
-          // Sin número: no se le entrega a quien tiene un filtro de filas, o la fuente no lo dijo.
+          // Without a number: it is not given to whoever has a row filter, or the source did not
+          // say.
           <li>{ask.withheld ? t("withheld") : t("askUnknown")}</li>
         )}
         <li>{t("threshold", { size: format.bytes(ask.confirmReadBytes) })}</li>

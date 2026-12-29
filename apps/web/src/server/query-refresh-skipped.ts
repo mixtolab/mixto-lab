@@ -1,9 +1,10 @@
 /**
- * El refresco de lo vencido no tenía nada que hacer (ADR 0111): otro ya calcula esa llave (`busy`),
- * ya hay algo vigente (`fresh`), la caché no respondió (`unavailable`), la política de hoy no
- * guarda nada (`no_cache`) o los límites de la instalación cambiaron desde que se pidió y lo que
- * saldría ya no sería lo de esa llave (`limits_changed`). No es una falla ni una ejecución: no deja
- * fila en el historial, y la consulta larga que lo pidió termina sin resultado.
+ * The refresh of what expired had nothing to do (ADR 0111): another already calculates that key
+ * (`busy`), there is already something current (`fresh`), the cache did not respond
+ * (`unavailable`), today's policy saves nothing (`no_cache`) or the installation limits changed
+ * since it was asked and what would come out would no longer be that of that key
+ * (`limits_changed`). It is not a failure or a run: it leaves no row in the history, and the long
+ * query that asked for it ends without a result.
  */
 export type RefreshSkipReason = "busy" | "fresh" | "unavailable" | "no_cache" | "limits_changed";
 

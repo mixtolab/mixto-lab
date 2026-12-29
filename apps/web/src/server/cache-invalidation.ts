@@ -1,14 +1,15 @@
 /**
- * Invalidar la caché de resultados a mano (tarea 19 de F1, ADR 0043): de un dataset, de una
- * conexión o de todo el espacio. La función que cambia la generación es `invalidateQueryCache`
- * (ADR 0041); aquí está lo que le faltaba: quién puede pedirlo, que el objetivo sea del espacio y
- * que quede en la auditoría.
+ * Invalidating the result cache by hand (F1 task 19, ADR 0043): of a dataset, of a connection or of
+ * the whole workspace. The function that changes the generation is `invalidateQueryCache` (ADR
+ * 0041); here is what it lacked: who can ask for it, that the target belongs to the workspace and
+ * that it stays in the audit.
  *
- * Permisos, con los que ya existen: un dataset pide `query.edit`; una conexión, `connection.manage`
- * (los mismos que para elegir su política de caché); todo el espacio, `workspace.configure`.
+ * Permissions, with those that already exist: a dataset asks for `query.edit`; a connection,
+ * `connection.manage` (the same as for choosing its cache policy); the whole workspace,
+ * `workspace.configure`.
  *
- * La fila de auditoría y el cambio de la generación van juntos: si la caché falla, la transacción
- * se deshace y no queda una fila que diga lo que no pasó.
+ * The audit row and the change of generation go together: if the cache fails, the transaction is
+ * undone and no row is left saying what did not happen.
  */
 import {
   type Actor,
@@ -27,7 +28,7 @@ export interface CacheInvalidationDeps {
   queryCache: Pick<QueryCacheDeps, "cache" | "maxAgeMs">;
 }
 
-/** Lo que se invalida y lo que se contesta: el alcance y cuándo se hizo. */
+/** What is invalidated and what is answered: the scope and when it was done. */
 export interface CacheInvalidation {
   scope: InvalidationScope;
   invalidatedAt: Date;

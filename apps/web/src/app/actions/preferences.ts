@@ -1,8 +1,8 @@
 "use server";
 
 /**
- * Cambiar el modo de color o el idioma. Las acciones de servidor de Next comprueban que la
- * petición venga de la misma app (cabecera Origin), así que otro sitio no puede llamarlas.
+ * Change the color mode or the language. Next server actions check that the request comes from the
+ * same app (Origin header), so another site cannot call them.
  */
 import { cookies } from "next/headers";
 import { isLocale, LOCALE_COOKIE } from "@/i18n/locales";

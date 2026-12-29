@@ -1,35 +1,35 @@
 /**
- * Contrato de permisos. Una sola pregunta decide todo acceso: `can(actor, permiso, recurso)`.
- * La usan igual las rutas, la interfaz, las tareas programadas y el agente (ADR 0006).
+ * Permission contract. A single question decides all access: `can(actor, permiso, recurso)`.
+ * Routes, the interface, scheduled tasks and the agent use it the same way (ADR 0006).
  *
- * Reglas que no cambian:
- * - Cerrado por defecto: lo que no se reconoce (rol, permiso, recurso, espacio) se niega.
- * - Un rol es una lista de permisos sueltos. Nadie pregunta por el rol: se pregunta con `can`.
- * - No existe un actor del sistema que lo ve todo. Todo corre con los permisos de una persona.
- * - Nadie da un permiso que no tiene.
+ * Rules that do not change:
+ * - Closed by default: what is not recognized (role, permission, resource, workspace) is denied.
+ * - A role is a list of individual permissions. Nobody asks about the role: they ask with `can`.
+ * - There is no system actor that sees everything. Everything runs with a person's permissions.
+ * - Nobody grants a permission they do not have.
  *
- * Este archivo no lee la base: recibe los hechos (miembro, rol, recurso) y decide.
+ * This file does not read the database: it receives the facts (member, role, resource) and decides.
  */
 import { AppError } from "./errors";
 
-// ── Recursos ───────────────────────────────────────────────────────────────────────────
+// ── Resources ──────────────────────────────────────────────────────────────────────────
 
-/** Tipos de recurso sobre los que se pregunta. Cada permiso declara el suyo. */
+/** Types of resource that are asked about. Each permission declares its own. */
 export const RESOURCE_TYPES = ["workspace", "page", "query", "connection"] as const;
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
 
-/** El espacio de trabajo completo: ajustes, miembros, auditoría, agente, apariencia. */
+/** The whole workspace: settings, members, audit, agent, appearance. */
 export interface WorkspaceResource {
   readonly type: "workspace";
   readonly workspaceId: string;
 }
 
 /**
- * Un objeto dentro de un espacio. `workspaceId` es el espacio del objeto guardado, nunca el que
- * dice la petición. Sin `id` se pregunta por el conjunto: crear uno nuevo o listar.
+ * An object inside a workspace. `workspaceId` is the workspace of the stored object, never the one
+ * the request says. Without `id` the question is about the set: creating a new one or listing.
  *
- * Cuando una fase sume un dato que restringe el acceso (por ejemplo, quién entra a una página),
- * lo agrega aquí como obligatorio: así el compilador obliga a cada llamada a entregarlo.
+ * When a phase adds a piece of data that restricts access (for example, who gets into a page), it
+ * adds it here as mandatory: that way the compiler forces every call to provide it.
  */
 export interface ObjectResource<T extends Exclude<ResourceType, "workspace">> {
   readonly type: T;
@@ -43,9 +43,12 @@ export type Resource =
   | ObjectResource<"query">
   | ObjectResource<"connection">;
 
-// ── Permisos ───────────────────────────────────────────────────────────────────────────
+// ── Permissions ────────────────────────────────────────────────────────────────────────
 
-/** Deja el catálogo fijo: al correr, nadie le suma un permiso ni le cambia el recurso a uno. */
+/**
+ * Leaves the catalog fixed: at run time, nobody adds a permission to it or changes the resource of
+ * one.
+ */
 function defineCatalog<const T extends Record<string, { readonly on: ResourceType }>>(
   catalog: T,
 ): Readonly<T> {
@@ -54,38 +57,38 @@ function defineCatalog<const T extends Record<string, { readonly on: ResourceTyp
 }
 
 /**
- * Catálogo de permisos. Cada función nueva del producto declara aquí los suyos, y la pantalla
- * de roles los muestra sin más cambios. Una clave no se renombra ni se reutiliza desde que haya
- * roles guardados con ella (F4).
+ * Permission catalog. Each new feature of the product declares its own here, and the roles screen
+ * shows them with no further changes. A key is not renamed or reused once there are roles saved
+ * with it (F4).
  */
 export const PERMISSIONS = defineCatalog({
-  /** Ver páginas publicadas a las que tiene acceso. */
+  /** View published pages one has access to. */
   "page.view": { on: "page" },
-  /** Usar el agente. */
+  /** Use the agent. */
   "agent.use": { on: "workspace" },
-  /** Crear y editar páginas. */
+  /** Create and edit pages. */
   "page.edit": { on: "page" },
-  /** Crear y editar consultas guardadas. */
+  /** Create and edit saved queries. */
   "query.edit": { on: "query" },
-  /** Crear y editar conexiones, incluida su credencial. */
+  /** Create and edit connections, including their credential. */
   "connection.manage": { on: "connection" },
-  /** Editar tema y navegación. */
+  /** Edit theme and navigation. */
   "appearance.edit": { on: "workspace" },
-  /** Configurar el agente. */
+  /** Configure the agent. */
   "agent.configure": { on: "workspace" },
-  /** Invitar, cambiar roles y quitar miembros. */
+  /** Invite, change roles and remove members. */
   "member.manage": { on: "workspace" },
-  /** Ver auditoría y uso. */
+  /** View audit and usage. */
   "audit.view": { on: "workspace" },
-  /** Cambiar ajustes del espacio de trabajo. */
+  /** Change workspace settings. */
   "workspace.configure": { on: "workspace" },
-  /** Transferir la propiedad o borrar el espacio. */
+  /** Transfer ownership or delete the workspace. */
   "workspace.own": { on: "workspace" },
-  /** Definir atributos de usuario, darles valor y fijar políticas de fila y clases de columna. */
+  /** Define user attributes, give them values and set row policies and column classes. */
   "data_access.manage": { on: "workspace" },
-  /** Ver el valor de las columnas marcadas como sensibles (ADR 0032). */
+  /** View the value of columns marked as sensitive (ADR 0032). */
   "sensitive_data.view": { on: "query" },
-  /** Marcar algo como verificado y quitar la marca (ADR 0239). */
+  /** Mark something as verified and remove the mark (ADR 0239). */
   "content.verify": { on: "workspace" },
 });
 
@@ -93,7 +96,7 @@ export type Permission = keyof typeof PERMISSIONS;
 
 export const PERMISSION_KEYS = Object.freeze(Object.keys(PERMISSIONS)) as readonly Permission[];
 
-/** El recurso que corresponde a cada permiso. */
+/** The resource that corresponds to each permission. */
 export type ResourceFor<P extends Permission> = Extract<
   Resource,
   { readonly type: (typeof PERMISSIONS)[P]["on"] }
@@ -107,7 +110,7 @@ const isId = (value: unknown): value is string => typeof value === "string" && v
 
 // ── Roles ──────────────────────────────────────────────────────────────────────────────
 
-/** Un rol: una clave y su lista de permisos. En `member.role` se guarda solo la clave. */
+/** A role: a key and its list of permissions. In `member.role` only the key is stored. */
 export interface RoleDefinition {
   readonly key: string;
   readonly permissions: readonly Permission[];
@@ -116,15 +119,15 @@ export interface RoleDefinition {
 export const BUILT_IN_ROLE_KEYS = ["owner", "admin", "editor", "viewer"] as const;
 export type BuiltInRoleKey = (typeof BUILT_IN_ROLE_KEYS)[number];
 
-/** Rol del propietario. Todo espacio conserva al menos una persona con este rol. */
+/** The owner role. Every workspace keeps at least one person with this role. */
 export const OWNER_ROLE = "owner" satisfies BuiltInRoleKey;
 
 const defineRole = (key: string, permissions: readonly Permission[]): RoleDefinition =>
   Object.freeze({ key, permissions: Object.freeze([...permissions]) });
 
 /**
- * Los cuatro roles de fábrica. Son listas escritas completas, no una escalera: sumar un permiso
- * a un rol no lo suma a los demás. No se editan; los roles a medida llegan en F4.
+ * The four built-in roles. They are lists written out in full, not a ladder: adding a permission to
+ * one role does not add it to the others. They are not edited; custom roles arrive in F4.
  */
 export const BUILT_IN_ROLES: Readonly<Record<BuiltInRoleKey, RoleDefinition>> = Object.freeze({
   owner: defineRole("owner", [
@@ -167,10 +170,10 @@ export function isBuiltInRole(key: unknown): key is BuiltInRoleKey {
 }
 
 /**
- * Busca un rol por su clave: primero los de fábrica, después los a medida del espacio.
- * Un rol a medida no puede usar la clave de uno de fábrica ni tener más que el administrador:
- * lo que sobre se descarta, igual que un permiso que esta versión no conoce.
- * Si la clave no existe devuelve `undefined`, y quien lo tenga no puede nada.
+ * Looks up a role by its key: first the built-in ones, then the workspace's custom ones. A custom
+ * role cannot use the key of a built-in one or have more than the administrator: whatever is extra
+ * is discarded, as is a permission that this version does not know. If the key does not exist it
+ * returns `undefined`, and whoever has it can do nothing.
  */
 export function resolveRole(
   key: string,
@@ -178,7 +181,8 @@ export function resolveRole(
 ): RoleDefinition | undefined {
   if (isBuiltInRole(key)) return BUILT_IN_ROLES[key];
   if (!isId(key) || !Array.isArray(customRoles)) return undefined;
-  // La lista viene de datos guardados: una entrada rota no da nada, y tampoco bota la decisión.
+  // The list comes from stored data: a broken entry gives nothing, and does not bring down the
+  // decision either.
   const custom = customRoles.find((r: RoleDefinition | null | undefined) => r?.key === key);
   if (!custom || !Array.isArray(custom.permissions)) return undefined;
   const ceiling = BUILT_IN_ROLES.admin.permissions;
@@ -191,11 +195,12 @@ export function resolveRole(
 // ── Actor ──────────────────────────────────────────────────────────────────────────────
 
 /**
- * Quien pregunta: una persona dentro de un espacio. Se crea solo con `actorFromMember`, a partir
- * de su fila de miembro. Es un objeto plano, para que el servidor se lo pueda pasar a la interfaz.
+ * Whoever asks: a person inside a workspace. It is only created with `actorFromMember`, from their
+ * member row. It is a flat object, so that the server can pass it to the interface.
  *
- * `permissions` es para `can`. El resto del código no lee esa lista ni compara `role`: pregunta
- * con `can`, para que el alcance de un permiso pueda afinarse después sin tocar a quien pregunta.
+ * `permissions` is for `can`. The rest of the code does not read that list or compare `role`: it
+ * asks with `can`, so that the reach of a permission can be refined later without touching whoever
+ * asks.
  */
 export interface Actor {
   readonly userId: string;
@@ -210,7 +215,7 @@ export interface MemberRef {
   readonly role: string;
 }
 
-/** Arma el actor de un miembro. Un rol desconocido deja un actor sin ningún permiso. */
+/** Builds a member's actor. An unknown role leaves an actor without any permission. */
 export function actorFromMember(
   member: MemberRef,
   customRoles: readonly RoleDefinition[] = [],
@@ -224,30 +229,33 @@ export function actorFromMember(
   });
 }
 
-// ── Decisión ───────────────────────────────────────────────────────────────────────────
+// ── Decision ───────────────────────────────────────────────────────────────────────────
 
 export const DENY_REASONS = [
-  /** No hay actor: la persona no es miembro del espacio (o no hay sesión). */
+  /** There is no actor: the person is not a member of the workspace (or there is no session). */
   "not_member",
-  /** El permiso no existe en esta versión. */
+  /** The permission does not exist in this version. */
   "unknown_permission",
-  /** El recurso no es del tipo que el permiso espera. */
+  /** The resource is not of the type the permission expects. */
   "wrong_resource",
-  /** El recurso es de otro espacio de trabajo. */
+  /** The resource belongs to another workspace. */
   "other_workspace",
-  /** El rol del actor no trae ese permiso. */
+  /** The actor's role does not carry that permission. */
   "missing_permission",
-  /** El rol que se quiere dar no existe. */
+  /** The role to be given does not exist. */
   "unknown_role",
-  /** El rol que se quiere dar trae permisos que el actor no tiene. */
+  /** The role to be given carries permissions that the actor does not have. */
   "role_exceeds_actor",
-  /** La persona sobre la que se actúa tiene permisos que el actor no tiene. */
+  /** The person being acted on has permissions that the actor does not have. */
   "target_exceeds_actor",
-  /** El espacio se quedaría sin propietario. */
+  /** The workspace would be left without an owner. */
   "last_owner",
-  /** El cambio pedido no es invitar, cambiar un rol, quitar ni reponer el acceso, o viene mal armado. */
+  /**
+   * The requested change is not inviting, changing a role, removing or restoring access, or it comes
+   * badly formed.
+   */
   "unknown_change",
-  /** El actor quiere reponer su propio acceso: eso no se hace desde su sesión. */
+  /** The actor wants to restore their own access: that is not done from their session. */
   "self_target",
 ] as const;
 export type DenyReason = (typeof DENY_REASONS)[number];
@@ -260,8 +268,8 @@ const ALLOW: Decision = Object.freeze({ allowed: true });
 const deny = (reason: DenyReason): Decision => Object.freeze({ allowed: false, reason });
 
 /**
- * Decide y dice por qué. Las entradas se revisan también al correr, no solo con los tipos:
- * cualquier dato que falte o no calce termina en "no".
+ * Decides and says why. The inputs are also checked at run time, not only with types: any data that
+ * is missing or does not fit ends in "no".
  */
 export function decide<P extends Permission>(
   actor: Actor | null | undefined,
@@ -281,7 +289,7 @@ export function decide<P extends Permission>(
   return ALLOW;
 }
 
-/** ¿Puede este actor hacer esto sobre este recurso? */
+/** Can this actor do this on this resource? */
 export function can<P extends Permission>(
   actor: Actor | null | undefined,
   permission: P,
@@ -290,7 +298,7 @@ export function can<P extends Permission>(
   return decide(actor, permission, resource).allowed;
 }
 
-/** Lanza `forbidden` si la decisión es "no". El motivo viaja en `details.reason`. */
+/** Throws `forbidden` if the decision is "no". The reason travels in `details.reason`. */
 export function assertAllowed(decision: Decision, action: string): void {
   if (decision.allowed) return;
   throw new AppError("forbidden", `Not allowed: ${action} (${decision.reason})`, {
@@ -298,7 +306,7 @@ export function assertAllowed(decision: Decision, action: string): void {
   });
 }
 
-/** Igual que `can`, pero lanza `forbidden` en vez de devolver falso. Para las rutas. */
+/** Like `can`, but throws `forbidden` instead of returning false. For routes. */
 export function assertCan<P extends Permission>(
   actor: Actor | null | undefined,
   permission: P,
@@ -307,9 +315,9 @@ export function assertCan<P extends Permission>(
   assertAllowed(decide(actor, permission, resource), permission);
 }
 
-// ── Miembros: dar roles y cuidar al último propietario ─────────────────────────────────
+// ── Members: giving roles and looking after the last owner ─────────────────────────────
 
-/** Cambio sobre los miembros de un espacio. `ownerCount` es cuántos propietarios hay hoy. */
+/** A change to the members of a workspace. `ownerCount` is how many owners there are today. */
 export type MemberChange =
   | { readonly kind: "invite"; readonly role: string }
   | {
@@ -319,7 +327,7 @@ export type MemberChange =
       readonly ownerCount: number;
     }
   | { readonly kind: "remove"; readonly target: MemberRef; readonly ownerCount: number }
-  /** Reponer el acceso de alguien: generarle un enlace para que elija otra contraseña. */
+  /** Restoring someone's access: generating a link for them to choose another password. */
   | { readonly kind: "resetAccess"; readonly target: MemberRef };
 
 const MEMBER_CHANGE_KINDS: readonly string[] = ["invite", "setRole", "remove", "resetAccess"];
@@ -334,14 +342,17 @@ const within = (permissions: readonly Permission[], actor: Actor): boolean =>
   permissions.every((p) => actor.permissions.includes(p));
 
 /**
- * Decide un cambio de miembros: invitar con un rol, cambiar el rol de alguien o quitarlo.
+ * Decides a change of members: inviting with a role, changing someone's role or removing them.
  *
- * - Hace falta el permiso de administrar miembros en ese espacio.
- * - Nadie da un permiso que no tiene: el rol que se entrega no puede traer más que el del actor.
- * - Nadie cambia ni quita a quien tiene permisos que el actor no tiene, ni le repone el acceso.
- * - Nadie se repone el acceso a sí mismo: quien tenga una sesión ajena no la vuelve permanente.
- * - El espacio conserva al menos un propietario: quitar o degradar al último se rechaza.
- *   La base lo vuelve a comprobar (migración 0004), por si dos cambios llegan a la vez.
+ * - The permission to manage members in that workspace is needed.
+ * - Nobody grants a permission they do not have: the role being given cannot carry more than the
+ *   actor's.
+ * - Nobody changes or removes someone who has permissions the actor does not have, or restores
+ *   their access.
+ * - Nobody restores access to themselves: whoever has someone else's session does not make it
+ *   permanent.
+ * - The workspace keeps at least one owner: removing or demoting the last one is rejected. The
+ *   database checks it again (migration 0004), in case two changes arrive at once.
  */
 export function decideMemberChange(
   actor: Actor | null | undefined,
@@ -354,7 +365,8 @@ export function decideMemberChange(
   if (!change || !MEMBER_CHANGE_KINDS.includes(change.kind)) return deny("unknown_change");
 
   if (change.kind !== "invite") {
-    // Sin saber a quién se cambia ni qué rol tiene hoy no se puede cuidar a nadie: se niega.
+    // Without knowing who is being changed or what role they have today, nobody can be looked
+    // after: it is denied.
     if (!isMemberRef(change.target)) return deny("unknown_change");
     if (change.target.workspaceId !== workspaceId) return deny("other_workspace");
     const current = resolveRole(change.target.role, customRoles);
@@ -376,7 +388,7 @@ export function decideMemberChange(
   return ALLOW;
 }
 
-/** Roles que este actor puede entregar en este espacio, para armar el selector de la interfaz. */
+/** Roles that this actor can give in this workspace, to build the interface's selector. */
 export function assignableRoles(
   actor: Actor | null | undefined,
   workspaceId: string,

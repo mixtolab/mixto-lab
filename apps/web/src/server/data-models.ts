@@ -1,15 +1,17 @@
 /**
- * Modelos de datos guardados (F5a tarea 3, ADR 0239): borradores, versiones publicadas que no
- * cambian, vuelta a una anterior y marcas de verificada en sus medidas.
+ * Saved data models (F5a task 3, ADR 0239): drafts, published versions that do not change, going
+ * back to an earlier one and verified marks on their measures.
  *
- * - El documento es `data-model` (ADR 0225). Una métrica con nombre es una medida suya, así que
- *   se versiona y se devuelve con el modelo, entera o de a una.
- * - Cada persona tiene su **borrador**. Publicar una versión no toca el borrador de nadie.
- * - Ver y editar pide `query.edit` en cada dataset que el modelo nombra. Publicar y borrar piden
- *   además ver todo lo que hay en las conexiones de esos datasets, los de antes y los de ahora.
- *   Cambiar `openTables` pide `data_access.manage`, y queda en la auditoría.
- * - La marca de verificada no se apaga a mano cuando algo cambia: al leer se compara lo que se
- *   verificó con lo publicado hoy, y si la medida calcula otra cosa queda «por revisar».
+ * - The document is `data-model` (ADR 0225). A named metric is a measure of its own, so it is
+ *   versioned and returned with the model, whole or one by one.
+ * - Each person has their **draft**. Publishing a version touches nobody's draft.
+ * - Seeing and editing asks for `query.edit` in each dataset the model names. Publishing and
+ *   deleting also ask to see everything there is in the connections of those datasets, the earlier
+ *   ones and those of now. Changing `openTables` asks for `data_access.manage`, and stays in the
+ *   audit.
+ * - The verified mark is not turned off by hand when something changes: on reading, what was
+ *   verified is compared with what is published today, and if the measure calculates something else
+ *   it is left «por revisar».
  */
 import type { SqlDialect } from "@mixto/connectors";
 import {
@@ -68,8 +70,8 @@ import { stable } from "./query-cache";
 export interface DataModelDeps {
   db: Database;
   /**
-   * El dialecto en que se escribe la consulta de un dataset de este conector, o del almacén con
-   * `null` (un dataset que lee de otros, ADR 0275); `null` si no se sabe.
+   * The dialect in which the query of a dataset of this connector is written, or of the store with
+   * `null` (a dataset that reads from others, ADR 0275); `null` if it is not known.
    */
   dialectOf: (connectorId: string | null) => SqlDialect | null;
 }
@@ -93,9 +95,9 @@ export interface DataModelDraftState {
   document: DataModel;
   baseVersionId: string | null;
   revision: number;
-  /** Difiere de su versión base (o no tiene ninguna). */
+  /** It differs from its base version (or has none). */
   dirty: boolean;
-  /** Lo que hoy impide guardarlo como versión, mirando los datasets publicados. */
+  /** What today prevents saving it as a version, looking at the published datasets. */
   problems: readonly DataModelProblem[];
   updatedAt: Date;
 }
@@ -118,16 +120,16 @@ export type MeasureVerificationStatus = "verified" | "needs_review";
 export interface MeasureSummary {
   name: string;
   measure: DataModelMeasure;
-  /** La versión publicada de cada dataset del que depende. Verificar la devuelve tal cual. */
+  /** The published version of each dataset it depends on. Verifying returns it as is. */
   datasetVersions: Record<string, string | null>;
-  /** Los ajustes del espacio con que se calcula hoy. Verificar los devuelve tal cual. */
+  /** The workspace settings it is calculated with today. Verifying returns them as is. */
   workspaceSettings: DataModelMeasureSettings;
-  /** `null`: nadie la ha verificado. */
+  /** `null`: nobody has verified it. */
   verification: {
     status: MeasureVerificationStatus;
     verifiedByName: string | null;
     verifiedAt: Date;
-    /** La versión del modelo que se miró al verificar. */
+    /** The model version that was looked at on verifying. */
     versionNumber: number;
   } | null;
 }
@@ -138,7 +140,7 @@ export interface MeasureHistoryEntry {
   authorName: string | null;
   note: string | null;
   createdAt: Date;
-  /** `null`: desde esta versión la medida ya no está. */
+  /** `null`: from this version the measure is no longer there. */
   measure: DataModelMeasure | null;
 }
 
@@ -164,9 +166,9 @@ function staleDraft(revision?: number): AppError {
   });
 }
 
-// ── Permisos ───────────────────────────────────────────────────────────────────────────
+// ── Permissions ───────────────────────────────────────────────────────────────────────────
 
-/** Vuelve a leer a quien pide y comprueba que puede editar consultas. Devuelve su actor de hoy. */
+/** Reads again whoever asks and checks that they can edit queries. Returns their actor of today. */
 async function assertEditor(
   db: DatabaseExecutor,
   actor: Actor,
@@ -178,7 +180,7 @@ async function assertEditor(
   return current;
 }
 
-/** Quien ve o cambia un modelo puede editar consultas en cada dataset que nombra. */
+/** Whoever sees or changes a model can edit queries in each dataset it names. */
 function assertOverDatasets(actor: Actor, workspaceId: string, model: DataModel): void {
   for (const id of dataModelDatasetIds(model)) {
     assertCan(actor, "query.edit", { type: "query", workspaceId, id });
@@ -187,14 +189,14 @@ function assertOverDatasets(actor: Actor, workspaceId: string, model: DataModel)
 
 export interface ModelDatasetRow {
   id: string;
-  /** `null`: lee de otros datasets (ADR 0275); sus datos salen de las conexiones de ellos. */
+  /** `null`: it reads from other datasets (ADR 0275); its data comes from their connections. */
   connectionId: string | null;
   connectorId: string | null;
-  /** `null`: sin versión publicada. */
+  /** `null`: without a published version. */
   published: { versionId: string; query: string; definition: DatasetDefinition } | null;
 }
 
-/** Los datasets del espacio entre los pedidos, con lo que tienen publicado. */
+/** The workspace datasets among those asked for, with what they have published. */
 export async function datasetsOf(
   db: DatabaseExecutor,
   workspaceId: string,
@@ -236,9 +238,9 @@ export async function datasetsOf(
 }
 
 /**
- * Las conexiones de donde salen los datos de lo que nombran esas referencias, directas e
- * indirectas, sin repetir. `null` si alguno de los orígenes ya no está o no tiene versión publicada:
- * entonces no se sabe de dónde salen.
+ * The connections the data of what those references name comes from, direct and indirect, without
+ * repeating. `null` if some of the origins is no longer there or has no published version: then it
+ * is not known where it comes from.
  */
 export async function originConnections(
   db: DatabaseExecutor,
@@ -269,7 +271,7 @@ export async function originConnections(
   return [...found].sort();
 }
 
-/** Las conexiones de donde salen los datos de un dataset: la suya, o las de sus orígenes. */
+/** The connections a dataset's data comes from: its own, or those of its origins. */
 export async function connectionsOf(
   db: DatabaseExecutor,
   workspaceId: string,
@@ -281,8 +283,8 @@ export async function connectionsOf(
 }
 
 /**
- * Exige ver todo lo que hay en las conexiones de los datasets de estos modelos. De uno que lee de
- * otros, en las de sus orígenes.
+ * Demands seeing everything there is in the connections of the datasets of these models. Of one
+ * that reads from others, in those of its origins.
  */
 async function assertFullAccessTo(
   db: DatabaseExecutor,
@@ -307,8 +309,8 @@ async function assertFullAccessTo(
 }
 
 /**
- * Las tablas cuyo dataset filtra por quien pregunta (`{{user.*}}`): en un modelo no sirven (ADR
- * 0225, punto 1). Si no se sabe leer la consulta, cuenta como que sí.
+ * The tables whose dataset filters by who asks (`{{user.*}}`): in a model they do not serve (ADR
+ * 0225, point 1). If the query cannot be read, it counts as if it did.
  */
 export function personTables(
   deps: Pick<DataModelDeps, "dialectOf">,
@@ -340,14 +342,15 @@ function assertNoPersonTables(
   });
 }
 
-/** Lo que impide guardar este modelo como versión, contra lo publicado de sus datasets. */
+/** What prevents saving this model as a version, against what its datasets have published. */
 async function datasetProblems(
   db: DatabaseExecutor,
   workspaceId: string,
   model: DataModel,
   datasets: ReadonlyMap<string, ModelDatasetRow>,
 ): Promise<readonly DataModelProblem[]> {
-  // Un monto que no dice su moneda está en la del espacio: una fórmula puede juntarlo con otro.
+  // An amount that does not say its currency is in that of the workspace: a formula may join it
+  // with another.
   const [space] = await db
     .select({ currency: workspace.currency })
     .from(workspace)
@@ -360,7 +363,7 @@ async function datasetProblems(
   return checkDataModelDatasets(model, definitions, space?.currency ?? null).problems;
 }
 
-// ── Filas ──────────────────────────────────────────────────────────────────────────────
+// ── Rows ──────────────────────────────────────────────────────────────────────────────
 
 async function findRow(db: DatabaseExecutor, target: DataModelTarget, lock = false) {
   if (!isUuid(target.modelId) || !isUuid(target.workspaceId)) throw notFound();
@@ -391,8 +394,8 @@ async function publishedModel(db: DatabaseExecutor, row: ModelRow): Promise<Data
 }
 
 /**
- * Lo publicado de un modelo del espacio; `null` si no tiene versión publicada. No mira permisos:
- * lo hace quien llama.
+ * What is published of a workspace model; `null` if it has no published version. It looks at no
+ * permissions: the caller does.
  */
 export async function publishedDataModel(
   db: DatabaseExecutor,
@@ -405,9 +408,10 @@ export async function publishedDataModel(
 }
 
 /**
- * Lo publicado de cada modelo del espacio entre los pedidos: `null` si no tiene versión publicada;
- * el que no está en el espacio no aparece. Con `lock`, sus filas quedan tomadas hasta el fin de la
- * transacción, en orden de id: borrar uno espera. No mira permisos: lo hace quien llama.
+ * What is published of each workspace model among those asked for: `null` if it has no published
+ * version; the one not in the workspace does not appear. With `lock`, their rows are left taken
+ * until the end of the transaction, in id order: deleting one waits. It looks at no permissions:
+ * the caller does.
  */
 export async function publishedDataModels(
   db: DatabaseExecutor,
@@ -428,7 +432,7 @@ export async function publishedDataModels(
   return found;
 }
 
-/** Lee un documento guardado, en la versión de hoy. Una versión más nueva se rechaza. */
+/** Reads a saved document, in today's version. A newer version is rejected. */
 const read = (raw: unknown): DataModel => dataModelDocument.parse(raw).value;
 
 const same = (a: unknown, b: unknown): boolean =>
@@ -456,7 +460,7 @@ async function namesOf(
   return new Map(rows.map((row) => [row.id, row.name]));
 }
 
-// ── Modelos ────────────────────────────────────────────────────────────────────────────
+// ── Models ────────────────────────────────────────────────────────────────────────────
 
 function cleanName(name: string): string {
   const clean = name.trim();
@@ -609,7 +613,7 @@ export async function updateDataModel(
   }
 }
 
-/** Borra el modelo con sus versiones, borradores y marcas. */
+/** Deletes the model with its versions, drafts and marks. */
 export async function deleteDataModel(
   deps: Pick<DataModelDeps, "db">,
   actor: Actor,
@@ -618,14 +622,14 @@ export async function deleteDataModel(
   await deps.db.transaction(async (tx) => {
     const current = await assertEditor(tx, actor, target.workspaceId);
     const row = await findRow(tx, target, true);
-    // Lo que se publicó lo usan otros: no lo borra quien no ve todo lo que hay detrás.
+    // Others use what was published: whoever does not see everything behind it does not delete it.
     const published = await publishedModel(tx, row);
     if (published) {
       assertOverDatasets(current, row.workspaceId, published);
       await assertFullAccessTo(tx, current, row.workspaceId, [published]);
     }
-    // Una página publicada que lo usa dejaría de mostrar sus cifras. Se mira con el candado del
-    // modelo tomado: publicar una página lo toma para compartir.
+    // A published page that uses it would stop showing its figures. It is looked at with the model
+    // lock taken: publishing a page takes it for share.
     const using = await tx
       .select({ id: page.id })
       .from(page)
@@ -633,7 +637,7 @@ export async function deleteDataModel(
       .where(
         and(
           eq(page.workspaceId, row.workspaceId),
-          // Una página borrada no retiene nada (ADR 0252).
+          // A deleted page holds nothing back (ADR 0252).
           isNull(page.deletedAt),
           versionDeclaresModel(row.id),
         ),
@@ -656,7 +660,7 @@ export async function deleteDataModel(
   });
 }
 
-// ── Borrador ───────────────────────────────────────────────────────────────────────────
+// ── Draft ───────────────────────────────────────────────────────────────────────────
 
 async function draftState(
   db: DatabaseExecutor,
@@ -680,7 +684,10 @@ async function draftState(
   };
 }
 
-/** El borrador de quien pregunta; si no tiene, se arma con lo publicado, la última versión o vacío. */
+/**
+ * The draft of whoever asks; if they have none, it is built from what is published, the last version
+ * or empty.
+ */
 async function ensureDraft(db: DatabaseExecutor, row: ModelRow, userId: string) {
   const existing = await draftRow(db, row.id, userId, true);
   if (existing) return existing;
@@ -745,10 +752,10 @@ async function writeDraft(
   return updated;
 }
 
-/** Guarda el borrador de quien pregunta. No crea versión: es la copia de trabajo. */
+/** Saves the draft of whoever asks. It does not create a version: it is the working copy. */
 /**
- * Lo que entra nuevo al borrador tiene que ser un dataset de este espacio. Uno que ya estaba y se
- * borró después se queda, y sale como problema del borrador.
+ * What enters the draft new has to be a dataset of this workspace. One that was already there and
+ * was deleted afterwards stays, and comes out as a problem of the draft.
  */
 async function assertKnownDatasets(
   db: DatabaseExecutor,
@@ -759,7 +766,7 @@ async function assertKnownDatasets(
   const kept = new Set(dataModelDatasetIds(before));
   const ids = dataModelDatasetIds(after);
   const here = await datasetsOf(db, workspaceId, ids);
-  // La revisión solo mira qué ids están: las columnas de cada uno no importan aquí.
+  // The check only looks at which ids there are: the columns of each one do not matter here.
   const none: Pick<DatasetDefinition, "columns" | "parameters"> = { columns: [], parameters: [] };
   const known = new Map(
     ids.filter((id) => kept.has(id) || here.has(id)).map((id) => [id, none] as const),
@@ -784,14 +791,14 @@ export async function saveDataModelDraft(
     const draft = await draftRow(tx, row.id, actor.userId, true);
     if (!draft) throw new AppError("not_found", "Draft not found");
     if (draft.revision !== change.expectedRevision) throw staleDraft(draft.revision);
-    // Un borrador escrito por una versión más nueva de la app no se guarda encima.
+    // A draft written by a newer version of the app is not saved over.
     const before = read(draft.document);
     await assertKnownDatasets(tx, row.workspaceId, before, checked.model);
     return draftState(tx, row, await writeDraft(tx, draft, { model: checked.model }));
   });
 }
 
-// ── Versiones ──────────────────────────────────────────────────────────────────────────
+// ── Versions ──────────────────────────────────────────────────────────────────────────
 
 type VersionRow = Awaited<ReturnType<typeof versionRow>>;
 
@@ -810,7 +817,7 @@ function versionSummary(
   };
 }
 
-/** Todas las versiones, de la más nueva a la más vieja. */
+/** All the versions, from the newest to the oldest. */
 export async function listDataModelVersions(
   deps: Pick<DataModelDeps, "db">,
   actor: Actor,
@@ -845,8 +852,8 @@ export async function getDataModelVersion(
 }
 
 /**
- * Publica una versión: desde ahora es la que responde preguntas. Publicar una más vieja que la
- * actual es volver a ella, y queda anotado así.
+ * Publishes a version: from now on it is the one that answers questions. Publishing one older than
+ * the current one is going back to it, and is noted that way.
  */
 async function publishRow(
   tx: DatabaseExecutor,
@@ -862,7 +869,7 @@ async function publishRow(
   const models = previous === null ? [model] : [model, previous];
   for (const one of models) assertOverDatasets(actor, row.workspaceId, one);
   await assertFullAccessTo(tx, actor, row.workspaceId, models);
-  // Un dataset pudo cambiar desde que se guardó la versión: se mira otra vez.
+  // A dataset may have changed since the version was saved: it is looked at again.
   assertNoPersonTables(
     deps,
     model,
@@ -902,7 +909,7 @@ async function publishRow(
   });
 }
 
-/** Guarda el borrador de quien pregunta como una versión nueva, y si se pide la publica. */
+/** Saves the draft of whoever asks as a new version, and publishes it if asked. */
 export async function saveDataModelVersion(
   deps: DataModelDeps,
   actor: Actor,
@@ -915,7 +922,7 @@ export async function saveDataModelVersion(
   const note = cleanText("note", input.note, DATA_MODEL_NOTE_MAX_LENGTH);
   return deps.db.transaction(async (tx) => {
     const current = await assertEditor(tx, actor, input.workspaceId);
-    // El candado del modelo ordena los números de versión y las publicaciones.
+    // The model lock orders the version numbers and the publications.
     const row = await findRow(tx, input, true);
     const draft = await draftRow(tx, row.id, actor.userId, true);
     if (!draft) throw new AppError("not_found", "Draft not found");
@@ -1003,9 +1010,9 @@ export async function publishDataModelVersion(
 }
 
 /**
- * Pone una versión en el borrador de quien pregunta, entera o solo una medida. No cambia lo
- * publicado. Entera, si el borrador tiene cambios sin guardar, se pide `force` para pisarlos; una
- * medida sola deja lo demás del borrador como está.
+ * Puts a version in the draft of whoever asks, whole or only one measure. It does not change what
+ * is published. Whole, if the draft has unsaved changes, `force` is asked for to overwrite them; a
+ * single measure leaves the rest of the draft as it is.
  */
 export async function restoreDataModelVersion(
   deps: Pick<DataModelDeps, "db">,
@@ -1026,7 +1033,7 @@ export async function restoreDataModelVersion(
     const model = read(draft.document);
     if (target.measure === undefined) {
       const state = await draftState(tx, row, draft);
-      // Un borrador sin versión base tiene cambios solo si ya no está vacío.
+      // A draft without a base version has changes only if it is no longer empty.
       const changed = draft.baseVersionId === null ? !same(model, emptyDataModel()) : state.dirty;
       if (changed && target.force !== true) {
         throw new AppError("conflict", "The draft has changes that were not saved as a version", {
@@ -1043,7 +1050,7 @@ export async function restoreDataModelVersion(
       ? old.measures[target.measure]
       : undefined;
     if (measure === undefined) throw measureNotFound();
-    // La medida de antes puede nombrar tablas o relaciones que el borrador ya no tiene.
+    // The earlier measure may name tables or relationships the draft no longer has.
     const checked = validateDataModel(
       serializeDataModel({
         ...model,
@@ -1056,9 +1063,9 @@ export async function restoreDataModelVersion(
   });
 }
 
-// ── Medidas ────────────────────────────────────────────────────────────────────────────
+// ── Measures ────────────────────────────────────────────────────────────────────────────
 
-/** La versión publicada de cada dataset del que puede depender una medida. */
+/** The published version of each dataset a measure can depend on. */
 function datasetVersionsOf(
   model: DataModel,
   measure: string,
@@ -1073,7 +1080,7 @@ function datasetVersionsOf(
   );
 }
 
-/** Los ajustes del espacio que pueden cambiar la cifra de una medida. */
+/** The workspace settings that can change the figure of a measure. */
 async function settingsReader(db: DatabaseExecutor, workspaceId: string) {
   const [row] = await db
     .select({
@@ -1091,7 +1098,7 @@ async function settingsReader(db: DatabaseExecutor, workspaceId: string) {
   };
 }
 
-/** Las medidas de la versión publicada, con su marca. */
+/** The measures of the published version, with their mark. */
 export async function listDataModelMeasures(
   deps: Pick<DataModelDeps, "db">,
   actor: Actor,
@@ -1157,10 +1164,10 @@ async function assertVerifier(db: DatabaseExecutor, actor: Actor, workspaceId: s
 }
 
 /**
- * Marca como verificada una medida de lo publicado. `versionId`, `datasetVersions` y
- * `workspaceSettings` son lo que quien verifica tiene a la vista: si ya se publicó otra versión
- * del modelo o de alguno de sus datasets, o cambiaron los ajustes del espacio, se rechaza, para no
- * marcar algo que nadie miró.
+ * Marks as verified a measure of what is published. `versionId`, `datasetVersions` and
+ * `workspaceSettings` are what whoever verifies has in sight: if another version of the model or of
+ * some of its datasets was already published, or the workspace settings changed, it is rejected, so
+ * as not to mark something nobody looked at.
  */
 export async function verifyDataModelMeasure(
   deps: Pick<DataModelDeps, "db">,
@@ -1189,7 +1196,7 @@ export async function verifyDataModelMeasure(
       throw invalid("description", "required", "A measure needs a description to be verified");
     }
     assertOverDatasets(current, row.workspaceId, model);
-    // Quien dice que la cifra está bien tiene que poder verla entera.
+    // Whoever says the figure is right has to be able to see it whole.
     await assertFullAccessTo(tx, current, row.workspaceId, [model]);
     const datasets = await datasetsOf(tx, row.workspaceId, dataModelDatasetIds(model));
     const datasetVersions = datasetVersionsOf(model, target.measure, datasets);
@@ -1265,7 +1272,7 @@ export async function unverifyDataModelMeasure(
   });
 }
 
-/** Las versiones en que cambió lo que calcula una medida, de la más nueva a la más vieja. */
+/** The versions in which what a measure calculates changed, from the newest to the oldest. */
 export async function dataModelMeasureHistory(
   deps: Pick<DataModelDeps, "db">,
   actor: Actor,
@@ -1306,9 +1313,9 @@ export async function dataModelMeasureHistory(
   return out.reverse();
 }
 
-// ── Dónde se usa un dataset ────────────────────────────────────────────────────────────
+// ── Where a dataset is used ────────────────────────────────────────────────────────────
 
-/** Los modelos que usan un dataset en lo publicado o en su última versión. */
+/** The models that use a dataset in what is published or in their last version. */
 export const dataModelDatasetUsages: DatasetUsageProvider = async (db, target) => {
   const latest = sql`${dataModelVersion.number} = (select max(v.number) from data_model_version v where v.model_id = ${dataModel.id})`;
   const declares = sql`${dataModelVersion.datasetIds} @> array[${target.datasetId.toLowerCase()}]::uuid[]`;

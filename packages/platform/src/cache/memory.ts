@@ -1,7 +1,7 @@
 /**
- * Caché en memoria del proceso. Solo sirve con una instancia: la configuración impide usarla
- * con más de una o en modo serverless. Tiene un tope de entradas para no crecer sin fin; al
- * llegar al tope sale la que lleva más tiempo sin usarse.
+ * In-memory cache of the process. It only works with one instance: the configuration prevents using
+ * it with more than one or in serverless mode. It has an entry cap so as not to grow endlessly; on
+ * reaching the cap, the one unused for longest goes out.
  */
 import {
   assertCacheKey,
@@ -17,7 +17,7 @@ import {
 
 export interface MemoryCacheOptions {
   now?: Clock;
-  /** Tope de entradas. Por defecto 10 000. */
+  /** Entry cap. By default 10,000. */
   maxEntries?: number;
 }
 
@@ -29,7 +29,7 @@ interface Entry {
 export function createMemoryCache(options: MemoryCacheOptions = {}): Cache {
   const now = options.now ?? (() => new Date());
   const maxEntries = options.maxEntries ?? 10_000;
-  // Un Map recuerda el orden de inserción: volver a insertar al leer deja al final lo usado.
+  // A Map remembers the insertion order: reinserting on reading leaves what is used at the end.
   const entries = new Map<string, Entry>();
 
   const alive = (entry: Entry, at: number) => entry.expiresAt === undefined || entry.expiresAt > at;
@@ -74,7 +74,7 @@ export function createMemoryCache(options: MemoryCacheOptions = {}): Cache {
       const text = encodeCacheValue(value);
       const current = entries.get(key);
       if (current && alive(current, now().getTime())) return false;
-      // No hay nada entre el chequeo y la escritura: el proceso de Node no se interrumpe aquí.
+      // There is nothing between the check and the write: the Node process is not interrupted here.
       entries.delete(key);
       entries.set(key, {
         text,
@@ -94,9 +94,10 @@ export function createMemoryCache(options: MemoryCacheOptions = {}): Cache {
       const text = encodeCacheOwner(owner);
       const current = entries.get(key);
       const at = now().getTime();
-      // Vencida cuenta como ausente. Sin nada entre comparar y escribir: Node no se interrumpe.
+      // Expired counts as absent. With nothing between comparing and writing: Node is not
+      // interrupted.
       if (!current || !alive(current, at) || current.text !== text) return false;
-      // Se reinserta para que el tope de entradas no saque un reclamo vivo.
+      // It is reinserted so that the entry cap does not take out a live claim.
       entries.delete(key);
       entries.set(key, { text: current.text, expiresAt: at + ttl });
       return true;

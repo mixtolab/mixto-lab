@@ -1,16 +1,16 @@
 /**
- * Si el dataset de un calendario sirve: lo preguntan guardar la regla y publicar una página que la
- * nombra (ADR 0162). Es pura: recibe lo que se sabe del dataset.
+ * Whether the dataset of a calendar serves: saving the rule and publishing a page that names it ask
+ * this (ADR 0162). It is pure: it receives what is known of the dataset.
  */
 import type { CalendarAlignmentRule, DatasetDefinition } from "@mixto/core";
 
 export type CalendarProblemKind =
-  /** El dataset no existe en el espacio. */
+  /** The dataset does not exist in the workspace. */
   | "calendar_not_found"
   | "calendar_not_published"
-  /** Su versión publicada no guardó columnas. */
+  /** Its published version saved no columns. */
   | "calendar_not_measured"
-  /** `column` no está, está dos veces o no es una fecha. `problem` dice cuál. */
+  /** `column` is not there, is there twice or is not a date. `problem` says which. */
   | "calendar_column";
 
 export interface CalendarProblem {

@@ -1,10 +1,10 @@
 /**
- * La credencial: el archivo JSON de una cuenta de servicio. Con su llave se firma un pedido que
- * la fuente cambia por una ficha de acceso de corta vida (una hora).
+ * The credential: the JSON file of a service account. With its key a request is signed that the
+ * source exchanges for a short-lived access token (one hour).
  *
- * Nada de lo que hay aquí escribe el contenido del archivo ni de la llave en un error: los
- * errores de lectura de JSON y de llaves repiten lo que se les dio, así que se descartan y sale
- * un mensaje fijo, sin causa.
+ * Nothing here writes the content of the file or of the key in an error: the errors of reading JSON
+ * and keys repeat what was given to them, so they are discarded and a fixed message comes out,
+ * without cause.
  */
 import { createPrivateKey, createSign, type KeyObject } from "node:crypto";
 import { SourceError } from "@mixto/connectors";
@@ -12,10 +12,10 @@ import { SourceError } from "@mixto/connectors";
 export interface ServiceAccountKey {
   readonly clientEmail: string;
   readonly privateKey: KeyObject;
-  /** El texto de la llave, para quitarlo de cualquier mensaje. */
+  /** The text of the key, to remove it from any message. */
   readonly privateKeyText: string;
   readonly privateKeyId: string | undefined;
-  /** El proyecto de la cuenta, para cuando la conexión no dice cuál usar. */
+  /** The project of the account, for when the connection does not say which to use. */
   readonly projectId: string | undefined;
 }
 
@@ -31,7 +31,7 @@ function textOf(record: Readonly<Record<string, unknown>>, key: string): string 
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
-/** Lee el archivo de la credencial. Lanza un error de clase `configuration` sin repetir nada. */
+/** Reads the credential file. Throws a `configuration` class error without repeating anything. */
 export function parseCredentials(text: string): ServiceAccountKey {
   let parsed: unknown;
   try {
@@ -64,12 +64,12 @@ function base64Url(input: Buffer | string): string {
   return Buffer.from(input).toString("base64url");
 }
 
-/** Cuánto dura el pedido firmado y la ficha que se pide con él, en segundos. */
+/** How long the signed request and the token asked with it last, in seconds. */
 export const ASSERTION_LIFETIME_SECONDS = 3600;
 
 /**
- * El pedido firmado (JWT, RS256) que se cambia por una ficha de acceso. `audience` es la
- * dirección donde se cambia: la ficha de acceso de la conexión.
+ * The signed request (JWT, RS256) that is exchanged for an access token. `audience` is the address
+ * where it is exchanged: the access token one of the connection.
  */
 export function signAssertion(
   key: ServiceAccountKey,

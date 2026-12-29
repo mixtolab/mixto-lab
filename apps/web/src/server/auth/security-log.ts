@@ -1,17 +1,18 @@
 /**
- * El registro de seguridad: quién entró, quién salió, quién falló al entrar y a quién se le negó
- * un permiso (SR-07, ADR 0122). Es un registro técnico, una línea por evento; no es `audit_log`,
- * que anota cambios de datos.
+ * The security log: who signed in, who signed out, who failed to sign in and who was denied a
+ * permission (SR-07, ADR 0122). It is a technical log, one line per event; it is not `audit_log`,
+ * which notes data changes.
  *
- * Tres reglas, las tres con prueba:
- * - **Nunca un secreto.** Cada evento se arma con una lista cerrada de campos que salen de la
- *   sesión, de la decisión de permisos y de la ruta; jamás del cuerpo de la petición. El correo
- *   que escribe quien falla no se anota, ni su huella: solo el id de la cuenta si existe.
- * - **Un solo punto por evento.** Las rutas y las acciones llaman a las funciones de aquí; quien
- *   las llama no arma líneas de seguridad por su cuenta.
- * - **Volumen acotado.** Quien prueba miles de contraseñas o tantea miles de rutas no llena el
- *   disco ni tapa los demás eventos: cada evento tiene su tope por ventana, por sujeto y en total
- *   (`SECURITY_LOG_LIMITS`). Lo que pasa del tope se cuenta y sale en una línea de resumen.
+ * Three rules, all three with a test:
+ * - **Never a secret.** Each event is built with a closed list of fields that come from the
+ *   session, from the permission decision and from the route; never from the request body. The
+ *   email whoever fails types is not noted, nor its fingerprint: only the account id if it exists.
+ * - **A single point per event.** Routes and actions call the functions here; whoever calls them
+ *   does not build security lines on their own.
+ * - **Bounded volume.** Whoever tries thousands of passwords or probes thousands of routes does not
+ *   fill the disk or cover the other events: each event has its cap per window, by subject and in
+ *   total (`SECURITY_LOG_LIMITS`). What goes past the cap is counted and comes out in a summary
+ *   line.
  */
 import { isAppError, isUuid, type Logger } from "@mixto/core";
 import { REQUEST_ID_HEADER, REQUEST_PATH_HEADER } from "../request-guard";
@@ -26,13 +27,13 @@ import { isSharedLimit, type RateLimitBy, type RateLimitScope } from "./rate-lim
 
 export type SecurityEventName = keyof typeof SECURITY_LOG_LIMITS;
 
-/** De dónde llegó la petición, tal como puede ir al registro. */
+/** Where the request arrived from, as it may go to the log. */
 export interface RequestInfo {
   requestId?: string | undefined;
-  /** La ruta, sin parámetros de la dirección y con los tokens de un solo uso tapados. */
+  /** The route, without address parameters and with the single-use tokens covered. */
   route?: string | undefined;
   method?: string | undefined;
-  /** Solo si la instalación dijo de qué cabecera sale la dirección. */
+  /** Only if the installation said from which header the address comes. */
   address?: string | null | undefined;
 }
 
@@ -46,22 +47,22 @@ export interface DeniedEvent extends RequestInfo {
   userId?: string | null | undefined;
   workspaceId?: string | undefined;
   slug?: string | undefined;
-  /** El permiso o la acción que se negó. */
+  /** The permission or the action that was denied. */
   action?: string | undefined;
-  /** El motivo de la decisión de permisos. */
+  /** The reason of the permission decision. */
   reason?: string | undefined;
 }
 
-/** Una petición que el límite de peticiones rechazó (ADR 0125). */
+/** A request the request limit rejected (ADR 0125). */
 export interface RateLimitedEvent {
   scope: RateLimitScope;
-  /** Qué llave se agotó. `global`, `connection` y `workspace` son de todos, no de una persona. */
+  /** Which key ran out. `global`, `connection` and `workspace` are everyone's, not a person's. */
   by: RateLimitBy;
-  /** Hasta cuándo no cabe. */
+  /** Until when there is no room. */
   until: Date;
   /**
-   * Quién gastó la llave (la huella de un flujo, una dirección, un id). Reparte el cupo del
-   * registro y no se escribe: la huella de una cookie no tiene por qué quedar en un archivo.
+   * Who spent the key (the fingerprint of a flow, an address, an id). It distributes the log quota
+   * and is not written: the fingerprint of a cookie has no reason to stay in a file.
    */
   subject: string;
   userId?: string | undefined;
@@ -69,22 +70,22 @@ export interface RateLimitedEvent {
   connectionId?: string | undefined;
 }
 
-/** La marca con que `pathForLog` tapa el token de una ruta de un solo uso. */
+/** The placeholder with which `pathForLog` covers the token of a single-use route. */
 const TOKEN_MARK = "[token]";
 const MAX_ROUTE_LENGTH = 200;
 const MAX_SEGMENT_LENGTH = 64;
 const SAFE_SEGMENT = /^[A-Za-z0-9._~-]+$/;
-/** Un código de permiso o de motivo: letras, números y unos signos. Un texto libre no pasa. */
+/** A permission or reason code: letters, numbers and a few signs. A free text does not pass. */
 const SAFE_CODE = /^[A-Za-z0-9._:-]{1,80}$/;
 const OVERFLOW_SUBJECT = "\u0000overflow";
-/** Cuánto de un mensaje de la librería se usa para repartir su cupo. */
+/** How much of a library message is used to distribute its quota. */
 const MAX_LIBRARY_SUBJECT_LENGTH = 120;
 
 /**
- * La ruta tal como va al registro: las rutas de un solo uso con su token tapado (`pathForLog`) y,
- * de lo que queda, un segmento que no tiene forma de identificador o de nombre (largo o con
- * signos) se reemplaza por una marca. Quien escribe en una dirección algo que no es una ruta no
- * lo deja en el registro.
+ * The route as it goes to the log: single-use routes with their token covered (`pathForLog`) and,
+ * of what is left, a segment that does not have the shape of an identifier or a name (long or with
+ * signs) is replaced by a placeholder. Whoever types into an address something that is not a route
+ * does not leave it in the log.
  */
 export function routeForLog(pathname: string): string {
   const path = pathForLog(pathname.split(/[?#]/, 1)[0] ?? "");
@@ -102,9 +103,9 @@ export function routeForLog(pathname: string): string {
 }
 
 /**
- * De dónde llegó una petición: su identificador, su ruta y su dirección. De una petición se toma
- * la ruta de su dirección; de unas cabeceras solas (una acción del servidor), la que puso el paso
- * previo (`proxy.ts`), que nadie de afuera puede dictar.
+ * Where a request arrived from: its identifier, its route and its address. From a request the route
+ * of its address is taken; from headers alone (a server action), the one set by the pre-step
+ * (`proxy.ts`), which nobody outside can dictate.
  */
 export function requestInfoFrom(
   source: Request | Headers,
@@ -122,7 +123,7 @@ export function requestInfoFrom(
   };
 }
 
-/** Los campos de una línea, sin los que no vienen. */
+/** The fields of a line, without those that do not come. */
 function compact(fields: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(fields).filter(([, value]) => value !== undefined && value !== null),
@@ -151,8 +152,8 @@ export interface SecurityLogOptions {
   logger: Logger;
   now?: () => Date;
   /**
-   * Si al primer suprimido se agenda el resumen de la ventana. Sin esto, el resumen sale con el
-   * siguiente evento de ese nombre o con `flush`. Por defecto sí.
+   * Whether on the first suppressed one the window summary is scheduled. Without this, the summary
+   * comes out with the next event of that name or with `flush`. Yes by default.
    */
   timers?: boolean;
   limits?: Readonly<Record<SecurityEventName, SecurityLogLimit>>;
@@ -188,11 +189,11 @@ export function createSecurityLog(options: SecurityLogOptions) {
     });
   }
 
-  /** Cierra las ventanas que ya terminaron y escribe su resumen. */
+  /** Closes the windows that already ended and writes their summary. */
   function flush(): void {
     const at = clock().getTime();
     for (const [event, window] of windows) {
-      // Un reloj que retrocede no deja la ventana congelada: se cierra igual.
+      // A clock that goes back does not leave the window frozen: it closes all the same.
       const elapsed = at - window.startedAt;
       if (elapsed >= 0 && elapsed < windowMs) continue;
       windows.delete(event);
@@ -200,7 +201,10 @@ export function createSecurityLog(options: SecurityLogOptions) {
     }
   }
 
-  /** Si esta línea cabe en el cupo de su evento y de su sujeto. Lo que no cabe se cuenta. */
+  /**
+   * Whether this line fits in the quota of its event and of its subject. What does not fit is
+   * counted.
+   */
   function admit(event: SecurityEventName, subject: string): boolean {
     flush();
     const at = clock().getTime();
@@ -258,9 +262,10 @@ export function createSecurityLog(options: SecurityLogOptions) {
   }
 
   /**
-   * Un permiso negado. Es el único punto donde se escribe `authz.denied`. No descarta nada por su
-   * cuenta: lo que no se escribe es porque pasó del cupo, y queda contado. Quien llama cuida de no
-   * anotar dos veces lo mismo dentro de una petición (`registerDenied`, `./denied`).
+   * A denied permission. It is the only point where `authz.denied` is written. It discards nothing
+   * on its own: what is not written is because it went past the quota, and stays counted. The
+   * caller takes care not to note the same thing twice within a request (`registerDenied`,
+   * `./denied`).
    */
   function denied(event: DeniedEvent): void {
     write("authz.denied", "warn", event.userId ?? event.address ?? "anon", {
@@ -277,7 +282,7 @@ export function createSecurityLog(options: SecurityLogOptions) {
   return {
     flush,
 
-    /** Una entrada que funcionó. `method` dice por dónde: contraseña, o sesión abierta sin ella. */
+    /** A sign-in that worked. `method` says by where: password, or session opened without it. */
     signedIn(event: { userId: string; method: SignInMethod }, request: RequestInfo): void {
       write("auth.signed_in", "info", event.userId, {
         userId: event.userId,
@@ -294,8 +299,9 @@ export function createSecurityLog(options: SecurityLogOptions) {
     },
 
     /**
-     * Un intento que no entró. `userId` es la cuenta del correo escrito, solo si existe; el correo
-     * mismo nunca se anota. Un intento bloqueado por demasiados fallos va en `signInBlocked`.
+     * An attempt that did not get in. `userId` is the account of the typed email, only if it
+     * exists; the email itself is never noted. An attempt blocked because of too many failures goes
+     * in `signInBlocked`.
      */
     signInFailed(
       event: { reason: "invalid_credentials" | "session_superseded"; userId: string | null },
@@ -310,9 +316,10 @@ export function createSecurityLog(options: SecurityLogOptions) {
     },
 
     /**
-     * Un intento que el límite de fallos rechazó. `subject` distingue a quién se bloquea (la huella
-     * del correo o la dirección); se usa solo para el cupo, nunca se escribe. Con `by: "queue"`, lo
-     * rechazó la fila de contraseñas llena del proceso (ADR 0133): no tiene hasta cuándo.
+     * An attempt the failure limit rejected. `subject` distinguishes who is blocked (the
+     * fingerprint of the email or the address); it is used only for the quota, it is never written.
+     * With `by: "queue"`, the full password queue of the process rejected it (ADR 0133): it has no
+     * until when.
      */
     signInBlocked(
       event:
@@ -328,17 +335,18 @@ export function createSecurityLog(options: SecurityLogOptions) {
     },
 
     /**
-     * La instalación pidió limitar por dirección y la petición no la trae. Todas comparten un
-     * solo cupo: quien manda miles de intentos sin dirección no deja una línea por cada uno.
+     * The installation asked to limit by address and the request does not bring it. All share a
+     * single quota: whoever sends thousands of attempts without an address does not leave one line
+     * for each.
      */
     addressUnresolved(request: RequestInfo): void {
       write("auth.address_unresolved", "warn", "all", { requestId: request.requestId });
     },
 
     /**
-     * Lo que dice la librería de sesiones. Cada mensaje tiene su cupo: en cada intento fallido
-     * ella escribe el suyo ("User not found", "Invalid password"), y sin tope quien prueba miles
-     * de contraseñas dejaría miles de líneas aunque `auth.sign_in_failed` esté acotado.
+     * What the session library says. Each message has its quota: on each failed attempt it writes
+     * its own ("User not found", "Invalid password"), and without a cap whoever tries thousands of
+     * passwords would leave thousands of lines even though `auth.sign_in_failed` is bounded.
      */
     library(
       level: "debug" | "info" | "warn" | "error",
@@ -354,13 +362,13 @@ export function createSecurityLog(options: SecurityLogOptions) {
     },
 
     /**
-     * Una petición que el límite de peticiones rechazó: la vuelta del proveedor o una prueba de
-     * conexión (ADR 0125). Las llaves compartidas (`by` `global`, `connection`, `workspace`) van en
-     * su propio evento, con su propio cupo: una rociada de llaves personales no tapa el aviso de
-     * que se agotó lo de todos, que es lo que explica por qué falla la entrada a quien opera.
+     * A request the request limit rejected: the return of the provider or a connection test (ADR
+     * 0125). The shared keys (`by` `global`, `connection`, `workspace`) go in their own event, with
+     * their own quota: a spray of personal keys does not cover the notice that everyone's ran out,
+     * which is what explains to whoever operates why sign-in fails.
      *
-     * `connectionId` pasa solo si tiene forma de identificador: en un borrador lo escribe quien
-     * pide, y un texto libre no llega al registro (la lista cerrada de campos del ADR 0122).
+     * `connectionId` passes only if it has the shape of an identifier: in a draft whoever asks
+     * writes it, and a free text does not reach the log (the closed list of fields of ADR 0122).
      */
     rateLimited(event: RateLimitedEvent, request: RequestInfo): void {
       write(
@@ -396,15 +404,15 @@ export function createSecurityLog(options: SecurityLogOptions) {
       });
     },
 
-    /** Un intento de entrar por la puerta de los agentes con una llave que no vale (ADR 0262). */
+    /** An attempt to get in through the agents' door with a key that does not hold (ADR 0262). */
     agentKeyRejected(request: RequestInfo): void {
       write("auth.agent_key_rejected", "warn", request.address ?? "anon", requestFields(request));
     },
 
     /**
-     * Anota el error si es un `403`, y solo una vez por error: si el mismo error pasa por dos
-     * fronteras (una acción que llama a una ruta), queda una sola línea. Cualquier otro error se
-     * ignora, así que es seguro llamarla desde cualquier `catch`.
+     * Notes the error if it is a `403`, and only once per error: if the same error goes through two
+     * borders (an action that calls a route), a single line stays. Any other error is ignored, so
+     * it is safe to call it from any `catch`.
      */
     registerDenied(error: unknown, context: Omit<DeniedEvent, "action" | "reason">): void {
       if (!isAppError(error) || error.code !== "forbidden") return;

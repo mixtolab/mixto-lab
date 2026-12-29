@@ -1,10 +1,10 @@
 /**
- * El conector de MongoDB: declara su manifiesto, prueba la conexión por pasos y abre sesiones que leen
- * una colección como tabla. Todo lo demás (el formulario, qué se guarda cifrado, la carga al almacén)
- * sale del manifiesto o de la app.
+ * The MongoDB connector: it declares its manifest, tests the connection step by step and opens
+ * sessions that read a collection as a table. Everything else (the form, what is stored encrypted, the
+ * load into the store) comes from the manifest or the app.
  *
- * Solo sabe leer: al servidor le pide `find` con una condición, y nada de lo que escribe una persona
- * llega como orden (ADR 0278).
+ * It only knows how to read: it asks the server for `find` with a condition, and nothing a person
+ * writes arrives as a command (ADR 0278).
  */
 import {
   type ConnectorContext,
@@ -28,20 +28,20 @@ import { collectionSettingsOf, type MongodbSettings, settingsOf } from "./settin
 
 const REACH_STEPS = ["resolve", "connect", "authenticate"] as const;
 
-/** Los permisos de la credencial, o `null` si el servidor no los dice. */
+/** The permissions of the credential, or `null` if the server does not say them. */
 async function privileges(client: MongoClient, signal: AbortSignal): Promise<Privilege[] | null> {
   try {
     const status = client.db("admin").command({ connectionStatus: 1, showPrivileges: true });
     return privilegesOf(await untilAborted(status, signal));
   } catch (error) {
     if (signal.aborted) throw error;
-    // Un servicio compatible puede no tener la orden: no saberlo no impide leer.
+    // A compatible service may not have the command: not knowing it does not prevent reading.
     if (serverCodeOf(error) !== undefined) return null;
     throw toSourceError(error);
   }
 }
 
-/** Comprueba que la credencial puede leer algo de la base. */
+/** Checks that the credential can read something of the database. */
 async function checkRead(
   client: MongoClient,
   settings: MongodbSettings,
@@ -64,7 +64,7 @@ async function checkRead(
     found = answer.cursor?.firstBatch;
   } catch (error) {
     if (signal.aborted) throw error;
-    // Sin credencial, un servidor que pide una contesta que no está permitido.
+    // Without a credential, a server that asks for one answers that it is not permitted.
     if (settings.credential === null && serverCodeOf(error) === 13) {
       throw new SourceError("authentication", "The server asks for a credential", {
         sourceMessage: error instanceof Error ? error.message : "the server asks for a credential",
@@ -73,7 +73,7 @@ async function checkRead(
     throw toSourceError(error);
   }
   if (!Array.isArray(found) || found.length === 0) {
-    // MongoDB no distingue una base vacía de una mal escrita.
+    // MongoDB does not tell an empty database from a misspelled one.
     throw new SourceError("configuration", "The database does not exist or has no collections", {
       sourceMessage: `no collections in "${settings.database}": check that the name is written as in the server, capital letters included`,
     });
@@ -81,9 +81,9 @@ async function checkRead(
 }
 
 /**
- * Si la credencial puede escribir. Un servidor puede tener el control de acceso apagado, y entonces
- * cualquiera escribe digan lo que digan los permisos: se nota porque contesta algo que la credencial no
- * tiene permitido preguntar.
+ * Whether the credential can write. A server may have access control turned off, and then anyone writes
+ * whatever the permissions say: it shows because it answers something the credential is not allowed to
+ * ask.
  */
 async function writeAccess(
   client: MongoClient,
@@ -163,7 +163,7 @@ async function testMongodb(
 export function createMongodbConnector() {
   return defineConnector({
     manifest: MONGODB_MANIFEST,
-    // Primera versión de lo guardado: todavía no hay nada que convertir.
+    // First version of what is stored: there is nothing to convert yet.
     upgrades: {},
 
     async test(config, context): Promise<TestReport> {
@@ -229,7 +229,7 @@ export function createMongodbConnector() {
 
         async close() {
           if (closing.signal.aborted) return;
-          // Corta también la lectura que todavía elige sus columnas, y suelta lo que quedó abierto.
+          // It also cuts the read still choosing its columns, and releases what was left open.
           closing.abort(closed());
           await Promise.all([...cursors].map((cursor) => cursor.close().catch(() => undefined)));
           await Promise.all(kills);

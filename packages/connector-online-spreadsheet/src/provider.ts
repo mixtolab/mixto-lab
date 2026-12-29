@@ -1,13 +1,14 @@
 /**
- * Lo que un proveedor de planillas en línea le entrega al conector. Todo lo propio de un
- * proveedor (cómo se identifica, a qué direcciones llama, cómo pide los valores de una hoja y qué
- * dice cada error) vive en un adaptador que cumple `SheetsProvider`; el resto del conector no sabe
- * de ningún proveedor. Sumar otro es escribir su adaptador y anotarlo en `providers.ts`.
+ * What an online spreadsheet provider delivers to the connector. Everything particular to a
+ * provider (how it identifies itself, which addresses it calls, how it asks for the values of a
+ * sheet and what each error says) lives in an adapter that meets `SheetsProvider`; the rest of the
+ * connector knows of no provider. Adding another one is writing its adapter and noting it in
+ * `providers.ts`.
  *
- * Un adaptador entrega las celdas ya como texto o vacías (`Cell`): es lo que lee la inferencia de
- * tipos de la tarea 17, la misma que usa una tabla de texto. Una fecha, una hora o una fecha con
- * hora entra como su texto ISO (`2031-03-04`, `08:15:30`, `2031-03-04T08:15:30`, sin zona), sea
- * cual sea el idioma de la planilla y el formato con que se muestra.
+ * An adapter delivers the cells already as text or empty (`Cell`): it is what the type inference of
+ * task 17 reads, the same one a text table uses. A date, a time or a date with time goes in as its
+ * ISO text (`2031-03-04`, `08:15:30`, `2031-03-04T08:15:30`, without a zone), whatever the
+ * spreadsheet language and the format it is shown with.
  */
 import type {
   ConnectorField,
@@ -18,44 +19,49 @@ import type {
   WriteAccess,
 } from "@mixto/connectors";
 
-/** Una celda: su texto, o `null` si está vacía. */
+/** A cell: its text, or `null` if it is empty. */
 export type Cell = string | null;
 
-/** Lo que se lee de una hoja: sus filas (cada una puede ser más corta o más larga que otra). */
+/** What is read from a sheet: its rows (each one may be shorter or longer than another). */
 export interface Grid {
   readonly rows: Cell[][];
-  /** Lo que pesó la respuesta, en bytes. */
+  /** What the response weighed, in bytes. */
   readonly bytes: number;
 }
 
-/** Qué leer: la planilla, la hoja y, si se pidió, un rango dentro de ella. */
+/** What to read: the spreadsheet, the sheet and, if requested, a range within it. */
 export interface GridTarget {
-  /** La planilla, ya reducida a su identificador. */
+  /** The spreadsheet, already reduced to its identifier. */
   readonly spreadsheet: string;
   readonly sheet: string;
-  /** El rango dentro de la hoja, o `null` para toda la hoja. */
+  /** The range within the sheet, or `null` for the whole sheet. */
   readonly range: string | null;
 }
 
-/** La conexión ya abierta contra un proveedor. No guarda nada fuera de su memoria. */
+/** The connection already open against a provider. It stores nothing outside its memory. */
 export interface ProviderSession {
-  /** A qué servidores va a llamar: la puerta a la red revisa cada destino antes de la prueba. */
+  /**
+   * Which servers it is going to call: the network gateway checks each destination before the test.
+   */
   readonly targets: readonly NetworkTarget[];
-  /** Se identifica ante el proveedor. Falla con `authentication` si la credencial no sirve. */
+  /**
+   * Identifies itself to the provider. It fails with `authentication` if the credential is no good.
+   */
   authenticate(signal: AbortSignal): Promise<void>;
-  /** Comprueba que la credencial puede leer una planilla. */
+  /** Checks that the credential can read a spreadsheet. */
   checkRead(spreadsheet: string, signal: AbortSignal): Promise<void>;
   /**
-   * Averigua si la cuenta puede editar alguna planilla. Es solo para la prueba de conexión: pide su
-   * propio permiso, también de solo lectura, que la carga y la lectura nunca piden, y habla con un
-   * servidor que `targets` no nombra (si no responde, la prueba sigue). Revisa `spreadsheet` (la
-   * planilla de prueba, si hay) y todas las que la cuenta ve, hasta `maxFiles`:
-   * - alguna se puede editar: `detected`;
-   * - se vieron todas y ninguna: `not_detected`;
-   * - la cuenta no ve ninguna planilla: `unknown`, sin motivo que dar (no se miró nada);
-   * - cualquier otra cosa (no se concedió el permiso, no respondió, hay más que el tope): lanza
-   *   `SourceError`, y quien llama lo toma como `unknown` con ese motivo.
-   * Del listado no sale ningún nombre, identificador ni dirección.
+   * Finds out whether the account can edit some spreadsheet. It is only for the connection test: it
+   * asks for its own permission, also read-only, which the load and the read never ask for, and
+   * talks to a server `targets` does not name (if it does not answer, the test goes on). It checks
+   * `spreadsheet` (the test spreadsheet, if any) and all the ones the account sees, up to
+   * `maxFiles`:
+   * - some can be edited: `detected`;
+   * - all were seen and none: `not_detected`;
+   * - the account sees no spreadsheet: `unknown`, with no reason to give (nothing was looked at);
+   * - anything else (the permission was not granted, it did not answer, there are more than the
+   *   cap): it throws `SourceError`, and the caller takes it as `unknown` with that reason. No
+   *   name, identifier or address comes out of the listing.
    */
   checkWrite(options: {
     readonly spreadsheet: string | null;
@@ -63,11 +69,11 @@ export interface ProviderSession {
     readonly signal: AbortSignal;
   }): Promise<WriteAccess>;
   /**
-   * Lee la hoja entera de una vez: lo que entrega son los valores de una sola lectura, aunque
-   * para saber cuáles son fechas el adaptador haga más pedidos (las celdas de las columnas con
-   * números, con su valor y su formato, ADR 0128) y compruebe celda por celda que traen los
-   * mismos valores: ningún valor sale con el formato de otro. Si lo leído pasa de `maxBytes`
-   * (todos los pedidos suman), falla con `limit_exceeded`: nunca entrega la hoja cortada.
+   * Reads the whole sheet at once: what it delivers are the values of a single read, even if to
+   * know which are dates the adapter makes more requests (the cells of the columns with numbers,
+   * with their value and their format, ADR 0128) and checks cell by cell that they bring the same
+   * values: no value comes out with another's format. If what was read goes over `maxBytes` (all
+   * requests add up), it fails with `limit_exceeded`: it never delivers the sheet cut off.
    */
   readGrid(
     target: GridTarget,
@@ -76,19 +82,24 @@ export interface ProviderSession {
 }
 
 export interface SheetsProvider {
-  /** Cómo se nombra en el campo `provider` de la conexión. */
+  /** How it is named in the connection's `provider` field. */
   readonly id: string;
-  /** Los campos de la conexión que son de este proveedor, todos con `visibleWhen` por su `id`. */
+  /** The connection fields that belong to this provider, all with `visibleWhen` by its `id`. */
   readonly fields: readonly ConnectorField[];
-  /** De lo que escribió la persona (una dirección o un identificador) a la planilla. */
+  /** From what the person wrote (an address or an identifier) to the spreadsheet. */
   spreadsheetOf(text: string): string;
-  /** Revisa lo que se pidió leer, sin tocar la red. Lanza `configuration` si no sirve. */
+  /**
+   * Checks what was asked to be read, without touching the network. It throws `configuration` if it
+   * is no good.
+   */
   targetOf(options: {
     readonly spreadsheet: string;
     readonly sheet: string;
     readonly range: string;
   }): GridTarget;
-  /** Lee los datos de la conexión y arma la sesión. Lanza `configuration` si no sirven. */
-  /** `log` es el registro del contexto: sin él (una prueba sin contexto) lo que se anota se omite. */
+  /**
+   * Reads the connection data and sets up the session. It throws `configuration` if it is no good.
+   */
+  /** `log` is the context's log: without it (a test without context) what is noted is left out. */
   open(config: FieldValues, network: ConnectorNetwork, log?: ConnectorLog): ProviderSession;
 }

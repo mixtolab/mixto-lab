@@ -1,19 +1,19 @@
 /**
- * Ejecutar una llamada. Es el único camino: ni el servidor de la puerta ni el ciclo de un agente
- * llaman a `run` de una herramienta por su cuenta. Lo que es igual para todas vive aquí, y así una
- * herramienta no lo puede olvidar (ADR 0258). En orden:
+ * Running a call. It is the only path: neither the door server nor an agent's loop call a tool's
+ * `run` on their own. What is the same for all lives here, and that way a tool cannot forget it
+ * (ADR 0258). In order:
  *
- * 1. Se lee quién llama, de nuevo en cada llamada: una llave revocada o un permiso quitado cortan
- *    la siguiente.
- * 2. Turno. Una llamada sin turno se suma a una cuenta, no deja su propia nota: si la dejara, un
- *    agente en bucle escribiría sin tope justo cuando el límite lo frena.
- * 3. La llamada queda anotada antes de hacer nada más. Si no se puede anotar, no se hace.
- *    Después, ámbito, permisos y entrada. Con cualquiera de ellos en contra, `run` no corre.
- * 4. `run`, con su plazo.
- * 5. La salida se valida, se acorta si hace falta y se avisa el corte.
- * 6. Se anota cómo terminó. Si no se puede anotar, los datos no salen.
+ * 1. Who is calling is read, again on each call: a revoked key or a removed permission cut the next
+ *    one.
+ * 2. Turn. A call without a turn is added to a count, it does not leave its own note: if it did, an
+ *    agent in a loop would write without a cap just when the limit holds it back.
+ * 3. The call is recorded before doing anything else. If it cannot be recorded, it is not done.
+ *    Then, scope, permissions and input. With any of them against, `run` does not run.
+ * 4. `run`, with its deadline.
+ * 5. The output is validated, shortened if needed and the cut is reported.
+ * 6. How it ended is recorded. If it cannot be recorded, the data does not come out.
  *
- * `runTool` no lanza: todo termina en una respuesta para el agente.
+ * `runTool` does not throw: everything ends in a response for the agent.
  */
 import { type Logger, problemsFromZod, uuidv7 } from "@mixto/core";
 import {
@@ -42,9 +42,9 @@ import {
 } from "./reply";
 import { RUNNER } from "./runner";
 
-/** Quién llamó y a qué. */
+/** Who called and what. */
 export interface ToolCallSubject {
-  /** Nulo si el agente nombró una herramienta que no existe. */
+  /** Null if the agent named a tool that does not exist. */
   readonly tool: string | null;
   readonly effect: ToolEffect | null;
   readonly userId: string;
@@ -52,26 +52,29 @@ export interface ToolCallSubject {
   readonly grantId: string | null;
 }
 
-/** Una llamada recién empezada, como se anota. Nunca lleva la entrada ni un valor. */
+/** A call just started, as it is recorded. It never carries the input or a value. */
 export interface ToolCallStart extends ToolCallSubject {
   readonly callId: string;
-  /** Huella con llave de la entrada (`ToolHost.fingerprint`): sirve para ver repetidas. */
+  /** Keyed fingerprint of the input (`ToolHost.fingerprint`): it serves to see repeats. */
   readonly inputFingerprint: string;
 }
 
 export const TOOL_CALL_OUTCOMES = [
   "ok",
-  /** La persona o el ámbito no alcanzan. */
+  /** The person or the scope are not enough. */
   "denied",
-  /** Un servicio pidió esperar. La que pasa el límite de llamadas no llega aquí: va a la cuenta. */
+  /**
+   * A service asked to wait. The one that goes past the call limit does not get here: it goes to
+   * the count.
+   */
   "limited",
-  /** La entrada está mal, o el servicio la rechazó con un motivo. */
+  /** The input is wrong, or the service rejected it with a reason. */
   "rejected",
-  /** Venció el plazo, o quien pidió se fue. */
+  /** The deadline expired, or whoever asked left. */
   "interrupted",
-  /** Salió bien, pero quien atiende al agente retuvo la respuesta (`ToolHost.holdReply`). */
+  /** It went well, but whoever serves the agent held back the response (`ToolHost.holdReply`). */
   "withheld",
-  /** Una falla de la app. */
+  /** A failure of the app. */
   "failed",
 ] as const;
 export type ToolCallOutcome = (typeof TOOL_CALL_OUTCOMES)[number];
@@ -79,30 +82,30 @@ export type ToolCallOutcome = (typeof TOOL_CALL_OUTCOMES)[number];
 export interface ToolCallEnd {
   readonly callId: string;
   readonly outcome: ToolCallOutcome;
-  /** Nulo si salió bien. */
+  /** Null if it went well. */
   readonly reason: string | null;
   readonly durationMs: number;
   readonly replyBytes: number;
-  /** Filas de datos que salieron. */
+  /** Data rows that came out. */
   readonly rows: number;
   readonly cut: boolean;
   readonly sources: readonly ToolSource[];
-  /** Una escritura que falló después de empezar: el borrador pudo quedar guardado. */
+  /** A write that failed after starting: the draft may have been saved. */
   readonly uncertain: boolean;
 }
 
-/** Dónde quedan anotadas las llamadas. Una que empezó y no terminó es una que se cortó. */
+/** Where the calls are recorded. One that started and did not end is one that was cut. */
 export interface ToolJournal {
   /**
-   * Suma una llamada sin turno a la cuenta de su autorización, su herramienta y su minuto. Escribe
-   * siempre sobre la misma cuenta: nunca una fila por llamada.
+   * Adds a call without a turn to the count of its authorization, its tool and its minute. It
+   * always writes on the same count: never a row per call.
    */
   limited(call: ToolCallSubject): Promise<void>;
   start(call: ToolCallStart): Promise<void>;
   finish(call: ToolCallEnd): Promise<void>;
 }
 
-/** Por qué quien atiende al agente no entrega una respuesta que ya se calculó. */
+/** Why whoever serves the agent does not deliver an already calculated response. */
 export interface ToolHold {
   readonly reason: string;
   readonly message: string;
@@ -113,27 +116,28 @@ export type ToolTurn =
   | { readonly granted: true }
   | { readonly granted: false; readonly retryAfterSeconds: number };
 
-/** Lo que pone quien atiende al agente. */
+/** What whoever serves the agent provides. */
 export interface ToolHost<Services> {
-  /** Quién llama, leído ahora. Lanza `unauthenticated` si la autorización ya no vale. */
+  /** Who is calling, read now. Throws `unauthenticated` if the authorization is no longer valid. */
   caller(): Promise<ToolCaller>;
   readonly services: Services;
   readonly journal: ToolJournal;
-  /** Cuenta la llamada y dice si cabe. `perMinute` es nulo si la herramienta no existe. */
+  /** Counts the call and says whether it fits. `perMinute` is null if the tool does not exist. */
   takeTurn(use: {
     readonly caller: ToolCaller;
     readonly tool: string | null;
     readonly perMinute: number | null;
   }): Promise<ToolTurn>;
   /**
-   * Se pregunta con la respuesta ya lista y antes de anotar el final. Si contesta una retención, la
-   * respuesta no sale: el agente recibe el motivo y la nota dice `withheld`, con lo que se leyó. No es
-   * una falla de la nota, ni se loguea como tal. Es lo que deja cortar el acceso con una llamada en marcha.
+   * It is asked with the response already ready and before recording the end. If it answers with a hold,
+   * the response does not go out: the agent receives the reason and the note says `withheld`, with what was
+   * read. It is not a failure of the note, nor logged as such. It is what allows cutting access with a call
+   * in progress.
    */
   holdReply?(caller: ToolCaller): Promise<ToolHold | null>;
-  /** Una huella con llave: sin ella, una entrada corta se adivina probando. */
+  /** A keyed fingerprint: without it, a short input is guessed by trying. */
   fingerprint(text: string): string;
-  /** Se corta si quien pidió se va. */
+  /** It is cut if whoever asked leaves. */
   readonly signal: AbortSignal;
   readonly logger: Logger;
 }
@@ -141,24 +145,24 @@ export interface ToolHost<Services> {
 export interface ToolOutcome {
   readonly callId: string;
   readonly reply: ToolReply;
-  /** El texto exacto que se midió. Es lo que se le manda al modelo. */
+  /** The exact text that was measured. It is what is sent to the model. */
   readonly text: string;
-  /** Lo que se dibuja en la app. No se le manda al modelo. */
+  /** What is drawn in the app. It is not sent to the model. */
   readonly screen: unknown;
 }
 
-/** Plazo de una llamada a una herramienta que no existe: solo se cuenta, se anota y se rechaza. */
+/** Deadline of a call to a tool that does not exist: it is only counted, recorded and rejected. */
 const DEFAULT_TIMEOUT_MS = 30_000;
-/** Plazo propio para anotar el final: el de la llamada puede estar ya vencido. */
+/** A deadline of its own to record the end: that of the call may already be expired. */
 const FINISH_TIMEOUT_MS = 10_000;
 
 const UNCERTAIN_HINT =
   "The draft may have been saved anyway. Read it before trying again, so it is not written twice.";
 
-/** La espera se cortó por su señal. */
+/** The wait was cut by its signal. */
 class Interrupted extends Error {}
 
-/** Espera `work`, y deja de esperar cuando se corta la señal aunque `work` no le haga caso. */
+/** Waits for `work`, and stops waiting when the signal is cut even if `work` does not heed it. */
 function within<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     if (signal.aborted) {
@@ -174,14 +178,14 @@ function within<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
   });
 }
 
-/** Un plazo que se puede soltar. */
+/** A deadline that can be released. */
 function deadline(ms: number) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   return { signal: controller.signal, release: () => clearTimeout(timer) };
 }
 
-/** Cómo quedó una llamada antes de anotarla. */
+/** How a call ended up before recording it. */
 interface Settled {
   readonly outcome: ToolCallOutcome;
   readonly reply: string;
@@ -199,7 +203,7 @@ const refused = (outcome: ToolCallOutcome, error: ToolReplyError): Settled => ({
   reason: error.reason,
 });
 
-/** Un resultado de `run` que no cumple lo que su manifiesto promete. */
+/** A result of `run` that does not meet what its manifest promises. */
 const badResult = (detail: string) => new Error(`The tool returned a bad result: ${detail}`);
 
 const isCount = (value: unknown): value is number =>
@@ -222,7 +226,7 @@ function parseInput<S>(tool: RegisteredTool<S>, input: unknown, bytes: number): 
   });
 }
 
-/** Valida lo que devolvió `run` contra lo que la herramienta declara, y arma la respuesta. */
+/** Validates what `run` returned against what the tool declares, and builds the response. */
 function settle<S>(tool: RegisteredTool<S>, raw: unknown): Settled {
   const { manifest, definition } = tool;
   const { list, effect } = manifest;
@@ -235,7 +239,8 @@ function settle<S>(tool: RegisteredTool<S>, raw: unknown): Settled {
     const at = problemsFromZod(output.error.issues, result.output).map((p) => p.path || "/");
     throw badResult(`the output does not match its schema at ${at.slice(0, 5).join(", ")}`);
   }
-  // Como va a viajar: lo que JSON no sabe decir se resuelve aquí, antes de medir.
+  // As it is going to travel: what JSON does not know how to say is resolved here, before
+  // measuring.
   const data = JSON.parse(JSON.stringify(output.data)) as Record<string, unknown>;
 
   const listed = list ? data[list.field] : [];
@@ -301,7 +306,7 @@ export async function runTool<Services>(
   const failed = (error: unknown): Settled => {
     if (error instanceof Interrupted) {
       const late = limit.signal.aborted;
-      // Sin nota de comienzo, el registro es lo único que cuenta que la llamada existió.
+      // Without a start note, the log is the only thing that tells the call existed.
       if (!recorded) log.warn("tool.interrupted_before_start", { late });
       return {
         ...refused("interrupted", {
@@ -351,7 +356,8 @@ export async function runTool<Services>(
       try {
         await within(signal, () => host.journal.limited(subject));
       } catch (error) {
-        // No se hizo nada ni salen datos: el rechazo vale igual, y la falta queda en el registro.
+        // Nothing was done and no data comes out: the rejection holds all the same, and the lack
+        // stays in the log.
         log.error("tool.not_recorded", { error, outcome: "limited" });
       }
       throw toolError("rate_limited", "Too many calls", {
@@ -406,13 +412,14 @@ export async function runTool<Services>(
     try {
       ready = settle(tool, result);
     } catch (error) {
-      // La escritura ya se hizo: que la respuesta no quepa no la deshace, y hay que decirlo.
+      // The write is already done: that the response does not fit does not undo it, and it has to
+      // be said.
       if (write && isRejection(error)) throw badResult(error.message);
       throw error;
     }
     const hold = await within(signal, async () => host.holdReply?.(caller) ?? null);
     if (hold === null) return ready;
-    // Lo leído queda anotado; lo que sale es el motivo. Una escritura ya se hizo: se dice.
+    // What was read is recorded; what comes out is the reason. A write is already done: it is said.
     return {
       ...ready,
       ...refused("withheld", {
@@ -452,7 +459,7 @@ export async function runTool<Services>(
       await within(finish.signal, () => host.journal.finish(end));
     } catch (error) {
       log.error("tool.not_recorded", { error, outcome: end.outcome });
-      // Sin nota no salen datos. Un rechazo no los lleva: sale igual.
+      // Without a note no data comes out. A rejection carries none: it comes out all the same.
       if (settled.outcome === "ok") {
         settled = refused("failed", {
           ...replyError(null),

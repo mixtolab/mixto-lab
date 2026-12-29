@@ -1,29 +1,29 @@
 /**
- * El adaptador de carpeta en la nube: una carpeta de Google Drive, leída con una cuenta de servicio.
- * Lo único del conector que sabe de ese proveedor.
+ * The cloud folder adapter: a Google Drive folder, read with a service account. The only thing in the
+ * connector that knows about that provider.
  *
- * Los dos límites de lo que se lee (decisión del equipo, 22-nov-2026, ADR 0108):
- * - **La cuenta ve solo lo que se le comparte.** Una cuenta de servicio no tiene archivos propios
- *   que importen ni ve los de nadie: la persona le comparte la carpeta, como lectora. Lo que no se
- *   le compartió no existe para ella (el proveedor responde que no está).
- * - **La conexión fija la carpeta y lee solo lo que está directamente en ella.** El nombre de un
- *   recurso es un nombre de archivo, sin `/`: no hay subcarpetas. Se busca por nombre entre los
- *   archivos cuyo padre es la carpeta (`'carpeta' in parents`), así un archivo de otra carpeta que
- *   la cuenta también vea, o de una subcarpeta, no se encuentra. Un acceso directo no se sigue: lleva
- *   a un archivo que puede estar en cualquier parte.
+ * The two limits of what is read (the team's decision, 22 November 2026, ADR 0108):
+ * - **The account only sees what is shared with it.** A service account has no files of its own that
+ *   matter and sees no one's: the person shares the folder with it, as a reader. What was not shared
+ *   with it does not exist for it (the provider answers it is not there).
+ * - **The connection fixes the folder and reads only what is directly in it.** The name of a resource
+ *   is a file name, without `/`: there are no subfolders. It is looked for by name among the files
+ *   whose parent is the folder (`'folder' in parents`), so a file of another folder the account also
+ *   sees, or of a subfolder, is not found. A shortcut is not followed: it leads to a file that may be
+ *   anywhere.
  *
- * Cómo se identifica: la llave de la cuenta firma un pedido (JWT, RS256) que el proveedor cambia por
- * una ficha de acceso de corta vida (`@mixto/source-kit/service-account`, la misma credencial que
- * usan el conector de planillas y el de la bodega). El permiso que se pide es `drive.readonly`: con
- * él el proveedor rechaza toda escritura aunque la cuenta sea editora.
+ * How it identifies itself: the account key signs a request (JWT, RS256) that the provider exchanges
+ * for a short-lived access token (`@mixto/source-kit/service-account`, the same credential the
+ * spreadsheet and warehouse connectors use). The permission requested is `drive.readonly`: with it the
+ * provider rejects every write even if the account is an editor.
  *
- * Si la cuenta podría escribir: la prueba de conexión mira, con esa misma ficha de lectura, si la
- * cuenta puede editar la carpeta o alguno de los archivos que ve, hasta un tope
- * (`MAX_WRITE_CHECK_FILES`), como el conector de planillas. Si lo puede, `detected`: la persona debería
- * compartirle la carpeta solo como lectora.
+ * Whether the account could write: the connection test looks, with that same read token, at whether the
+ * account can edit the folder or any of the files it sees, up to a cap (`MAX_WRITE_CHECK_FILES`), like
+ * the spreadsheet connector. If it can, `detected`: the person should share the folder with it only as
+ * a reader.
  *
- * Lo que nunca sale: la llave, el pedido firmado y la ficha de acceso. Ningún error repite una
- * respuesta del proveedor; a lo más, el motivo con que respondió (`notFound`, `rateLimitExceeded`).
+ * What never comes out: the key, the signed request and the access token. No error repeats a provider
+ * response; at most, the reason it answered with (`notFound`, `rateLimitExceeded`).
  */
 import {
   type ConnectorField,
@@ -55,34 +55,34 @@ import { addressOf, plainHttpAllowed, targetOfUrl, textOf } from "./address";
 
 export const DRIVE_ID = "google-drive";
 
-/** Dirección pública de la API de archivos. Se usa cuando el campo queda vacío. */
+/** Public address of the files API. Used when the field is left empty. */
 export const DEFAULT_DRIVE_API_URL = "https://www.googleapis.com";
-/** Dirección pública donde se pide la ficha de acceso. Se usa cuando el campo queda vacío. */
+/** Public address where the access token is requested. Used when the field is left empty. */
 export const DEFAULT_DRIVE_TOKEN_URL = "https://oauth2.googleapis.com/token";
-/** El permiso que se pide: leer archivos y su contenido, nada más. */
+/** The permission requested: reading files and their content, nothing more. */
 export const DRIVE_READ_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 
-/** El tipo de una carpeta, de un acceso directo y el comienzo de los documentos propios. */
+/** The type of a folder, of a shortcut and the beginning of its own documents. */
 const FOLDER_TYPE = "application/vnd.google-apps.folder";
 const SHORTCUT_TYPE = "application/vnd.google-apps.shortcut";
 const NATIVE_PREFIX = "application/vnd.google-apps.";
 
-/** Cuántos archivos mira, como mucho, la revisión de si la cuenta puede escribir. */
+/** How many files, at most, the check of whether the account can write looks at. */
 export const MAX_WRITE_CHECK_FILES = 1000;
 const FILES_PAGE = 100;
 /**
- * Cuántas páginas recorre, como mucho, la búsqueda de un nombre en la carpeta. El proveedor puede
- * entregar páginas cortas o vacías antes del final, así que no basta con la primera; un nombre da
- * a lo más unos pocos archivos, y este tope solo corta a un proveedor que no termina nunca.
+ * How many pages, at most, the search for a name in the folder walks. The provider may deliver
+ * short or empty pages before the end, so the first is not enough; a name gives at most a few
+ * files, and this cap only cuts off a provider that never finishes.
  */
 export const MAX_FIND_PAGES = 50;
-/** Lo más que pesa una respuesta de datos (no de contenido). */
+/** The most a data (not content) response weighs. */
 const METADATA_BYTES = 1024 * 1024;
-/** Una ficha se renueva un minuto antes de vencer. */
+/** A token is renewed one minute before expiring. */
 const RENEW_BEFORE_MS = 60_000;
-/** Lo más largo del archivo de la llave. */
+/** The longest the key file is. */
 const CREDENTIALS_MAX_LENGTH = 20_000;
-/** Un identificador de carpeta: letras, dígitos, `-` y `_`. */
+/** A folder identifier: letters, digits, `-` and `_`. */
 const FOLDER_ID = /^[A-Za-z0-9_-]{10,200}$/;
 const USER_AGENT = "mixto-connector-remote-file/1.0";
 
@@ -153,12 +153,12 @@ function invalid(message: string, sourceMessage?: string): SourceError {
   );
 }
 
-/** Un nombre escrito dentro de una búsqueda: entre comillas, con `\` y `'` escapadas. */
+/** A name written inside a search: between quotes, with `\` and `'` escaped. */
 function quoted(text: string): string {
   return `'${text.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 }
 
-/** El motivo con que el proveedor rechazó un pedido, si lo dice. */
+/** The reason the provider rejected a request with, if it says. */
 async function reasonOf(response: Response, signal: AbortSignal): Promise<string | undefined> {
   try {
     const body = await readBody(response, METADATA_BYTES, signal);
@@ -174,7 +174,9 @@ async function reasonOf(response: Response, signal: AbortSignal): Promise<string
   }
 }
 
-/** El error de una respuesta que no es de éxito. `what` nombra lo pedido con palabras fijas. */
+/**
+ * The error of a response that is not a success. `what` names what was requested with fixed words.
+ */
 async function failure(
   response: Response,
   what: string,
@@ -200,7 +202,7 @@ async function failure(
   return new SourceError(error.errorClass, error.message, { sourceMessage: said });
 }
 
-/** Lo que guarda cada `FileTarget` que armó este adaptador: el nombre a buscar en la carpeta. */
+/** What each `FileTarget` this adapter built holds: the name to look for in the folder. */
 const NAMES = new WeakMap<FileTarget, string>();
 
 interface FoundFile {
@@ -251,14 +253,14 @@ class DriveSession implements ProviderSession {
       signal,
     );
     if (REDIRECT_STATUSES.has(response.status)) {
-      // El pedido firmado va solo a la dirección de la ficha: una redirección no se sigue.
+      // The signed request goes only to the token address: a redirect is not followed.
       await discardBody(response);
       throw redirectNotFollowed(response.status);
     }
     if (response.status < 200 || response.status > 299) {
       await discardBody(response);
-      // Un 4xx del cambio de ficha es la credencial: una llave que no es de la cuenta, una cuenta
-      // borrada, un reloj desfasado. Un 5xx es del proveedor.
+      // A 4xx of the token exchange is the credential: a key that is not the account's, a deleted
+      // account, a skewed clock. A 5xx is the provider's.
       if (response.status >= 400 && response.status < 500 && response.status !== 429) {
         throw new SourceError("authentication", "The service rejected the credential", {
           sourceMessage: `HTTP ${response.status} on the access token exchange`,
@@ -296,7 +298,10 @@ class DriveSession implements ProviderSession {
     return url;
   }
 
-  /** Pide con la ficha; si el proveedor la rechaza por vencida, pide otra y vuelve una vez. */
+  /**
+   * Requests with the token; if the provider rejects it as expired, requests another and tries once
+   * again.
+   */
   private async get(url: URL, signal: AbortSignal, headers: Record<string, string> = {}) {
     for (let attempt = 0; ; attempt += 1) {
       const bearer = await this.bearer(signal);
@@ -334,13 +339,14 @@ class DriveSession implements ProviderSession {
     return true;
   }
 
-  /** La carpeta de la conexión: tiene que verse y ser una carpeta. */
+  /** The connection folder: it has to be visible and be a folder. */
   private async checkFolder(signal: AbortSignal): Promise<void> {
     const url = this.url(`files/${encodeURIComponent(this.folder)}`, {
       fields: "id,mimeType,trashed",
     });
     const response = await this.get(url, signal, { accept: "application/json" });
-    // El proveedor no dice si existe: para la cuenta, lo que no se le compartió no está.
+    // The provider does not say whether it exists: for the account, what was not shared with it is
+    // not there.
     if (response.status === 404) {
       await discardBody(response);
       throw new SourceError("permission", "The folder is not shared with the account", {
@@ -366,10 +372,9 @@ class DriveSession implements ProviderSession {
   }
 
   /**
-   * El archivo con ese nombre directamente en la carpeta. Recorre todas las páginas de la búsqueda
-   * (pueden venir cortas o vacías antes del final) y solo confía en una que el proveedor da por
-   * completa: si no, un archivo que está podría salir como que falta, o un nombre repetido como
-   * uno solo.
+   * The file with that name directly in the folder. It walks all the pages of the search (they may
+   * come short or empty before the end) and only trusts one the provider takes as complete: if not,
+   * a file that is there could come out as missing, or a repeated name as a single one.
    */
   private async find(name: string, signal: AbortSignal): Promise<FoundFile> {
     const files: { id?: unknown; mimeType?: unknown }[] = [];
@@ -400,7 +405,7 @@ class DriveSession implements ProviderSession {
         throw new SourceError("unavailable", "The service did not say the list is complete");
       }
       files.push(...(page.files as { id?: unknown; mimeType?: unknown }[]));
-      // Dos con el mismo nombre ya dicen lo que hay que decir: no hace falta seguir.
+      // Two with the same name already say what there is to say: no need to go on.
       if (files.length > 1) break;
       if (page.nextPageToken === undefined || page.nextPageToken === null) break;
       if (typeof page.nextPageToken !== "string" || page.nextPageToken === "") {
@@ -409,8 +414,8 @@ class DriveSession implements ProviderSession {
       pageToken = page.nextPageToken;
     }
     if (files.length === 0) {
-      // La búsqueda no distingue una carpeta que la cuenta no ve de una que no tiene el archivo:
-      // se mira la carpeta, y si no se ve es una falta de permiso.
+      // The search does not tell a folder the account does not see from one that does not have the
+      // file: the folder is looked at, and if it is not visible it is a lack of permission.
       await this.checkFolder(signal);
       throw invalid(
         "The file is not in the folder",
@@ -430,7 +435,7 @@ class DriveSession implements ProviderSession {
       throw new SourceError("unavailable", "The service answered a file without its data");
     }
     if (mimeType === FOLDER_TYPE) throw invalid("That name is of a folder, not a file");
-    // Un acceso directo lleva a un archivo que puede estar fuera de la carpeta: no se sigue.
+    // A shortcut leads to a file that may be outside the folder: it is not followed.
     if (mimeType === SHORTCUT_TYPE) {
       throw invalid("That name is of a shortcut", "only files directly in the folder are read");
     }
@@ -463,7 +468,8 @@ class DriveSession implements ProviderSession {
     await this.checkFolder(signal);
     if (this.testFile === undefined) return true;
     const file = await this.find(this.nameOf(this.testFile), signal);
-    // El primer byte alcanza: un archivo vacío responde que no hay ese byte, y también se leyó.
+    // The first byte is enough: an empty file answers that there is no such byte, and it was also
+    // read.
     const response = await this.open(file, signal, { range: "bytes=0-0" });
     if (response.status === 200 || response.status === 206 || response.status === 416) {
       await discardBody(response);
@@ -481,13 +487,13 @@ class DriveSession implements ProviderSession {
       }
       return flag;
     };
-    // Primero la carpeta: es lo que la persona eligió.
+    // First the folder: it is what the person chose.
     const folder = this.url(`files/${encodeURIComponent(this.folder)}`, {
       fields: "capabilities/canEdit",
     });
     if (editable(await this.json(folder, "the folder", signal))) return "detected";
 
-    // Después, todo lo que la cuenta ve, hasta el tope: con poder editar uno, puede escribir.
+    // Then, everything the account sees, up to the cap: being able to edit one, it can write.
     let seen = 0;
     let pageToken: string | undefined;
     for (;;) {
@@ -506,7 +512,7 @@ class DriveSession implements ProviderSession {
       if (page === null || typeof page !== "object" || !Array.isArray(page.files)) {
         throw new SourceError("unavailable", "The service answered something that is not a list");
       }
-      // Solo una búsqueda que el proveedor dice completa permite decir que nada se edita.
+      // Only a search the provider says is complete allows saying that nothing can be edited.
       if (page.incompleteSearch !== false) {
         throw new SourceError("unavailable", "The service did not say the list is complete");
       }
@@ -529,7 +535,7 @@ class DriveSession implements ProviderSession {
     }
   }
 
-  /** Un nombre de archivo de la carpeta: una sola parte, sin subcarpetas. */
+  /** A file name of the folder: a single part, without subfolders. */
   private nameOf(file: string): string {
     const parts = nameParts(file, "name of the file");
     if (parts.length !== 1) {
@@ -558,7 +564,8 @@ class DriveSession implements ProviderSession {
     const file = await this.find(name, signal);
     const response = await this.open(file, signal);
     if (response.status !== 200) {
-      // Se acaba de encontrar en la carpeta: si ahora no está, se borró mientras tanto.
+      // It has just been found in the folder: if it is not there now, it was deleted in the
+      // meantime.
       if (response.status === 404) {
         await discardBody(response);
         throw invalid("The file is not in the folder", "it was removed while it was being read");

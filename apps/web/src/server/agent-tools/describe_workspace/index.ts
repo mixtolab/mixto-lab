@@ -22,11 +22,11 @@ export const tool = defineTool<AgentToolServices>()({
   output: z.strictObject({
     name: z.string(),
     language: z.string(),
-    /** Nulo: números y fechas se escriben como en `language`. */
+    /** Null: numbers and dates are written as in `language`. */
     formatLocale: z.string().nullable(),
     timeZone: z.string(),
     currency: z.string(),
-    /** 1 lunes ... 7 domingo (ISO 8601). */
+    /** 1 Monday ... 7 Sunday (ISO 8601). */
     weekStart: z.int(),
   }),
   async run(_input, { actor, services }) {

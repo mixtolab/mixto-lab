@@ -7,7 +7,7 @@ import { ZONE_READER, zoneReaderProblems, zoneReads } from "./check-zone-reader.
 const root = fileURLToPath(new URL("..", import.meta.url));
 const uses = (text) => zoneReads(text).map((found) => found.use);
 
-/** La copia que tenía `dates.ts` antes, tal cual. */
+/** The copy `dates.ts` had before, as it was. */
 const OLD_COPY = `
 export function calendarDayIn(timezone: string): (instant: Date) => string {
   let format: Intl.DateTimeFormat;
@@ -26,25 +26,25 @@ export function calendarDayIn(timezone: string): (instant: Date) => string {
 }
 `;
 
-test("en el repo solo el lector y la función de formato leen una zona", () => {
+test("in the repo only the reader and the format function read a zone", () => {
   const files = productFiles(root);
   assert.ok(files.some(([path]) => path === ZONE_READER));
   assert.ok(files.some(([path]) => path === FORMAT_MODULE));
   assert.deepEqual(zoneReaderProblems(files), []);
 });
 
-test("una quinta copia da rojo, aunque esté en un archivo que ya pasa", () => {
+test("a fifth copy goes red, even in a file that already passes", () => {
   const files = productFiles(root).map(([path, text]) =>
     path === "packages/query/src/dates.ts" ? [path, `${text}\n${OLD_COPY}`] : [path, text],
   );
   const problems = zoneReaderProblems(files);
   assert.equal(problems.length, 2);
   for (const problem of problems) {
-    assert.match(problem, /^packages\/query\/src\/dates\.ts:\d+: DateTimeFormat lee una zona/);
+    assert.match(problem, /^packages\/query\/src\/dates\.ts:\d+: DateTimeFormat reads a zone/);
   }
 });
 
-test("ve cada forma de pedir una zona", () => {
+test("it sees each way of asking for a zone", () => {
   assert.deepEqual(uses('new Intl.DateTimeFormat("es", { timeZone: zone })'), ["DateTimeFormat"]);
   assert.deepEqual(uses("new Intl.DateTimeFormat(undefined, options).format(x)"), [
     "DateTimeFormat",
@@ -63,7 +63,7 @@ test("ve cada forma de pedir una zona", () => {
   ]);
 });
 
-test("la zona del equipo también se pide al lector", () => {
+test("the device's zone is asked to the reader too", () => {
   assert.deepEqual(uses("const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;"), [
     "DateTimeFormat",
   ]);
@@ -72,17 +72,17 @@ test("la zona del equipo también se pide al lector", () => {
   ]);
 });
 
-test("deja pasar los tipos de las partes y los comentarios", () => {
+test("it lets through the types of the parts and comments", () => {
   const harmless = [
     "let o: Intl.DateTimeFormatOptions; let p: Intl.DateTimeFormatPart[];",
     "let t: Intl.DateTimeFormatPartTypes;",
     '// new Intl.DateTimeFormat("es", { timeZone })',
-    "/**\n * Temporal y DateTimeFormat en un bloque\n */",
+    "/**\n * Temporal and DateTimeFormat in a block\n */",
   ].join("\n");
   assert.deepEqual(uses(harmless), []);
 });
 
-test("el lector, la función de formato y las pruebas pueden leer zonas", () => {
+test("the reader, the format function and the tests can read zones", () => {
   const copy = 'new Intl.DateTimeFormat("es", { timeZone: zone });';
   const files = [
     [ZONE_READER, copy],
@@ -93,6 +93,6 @@ test("el lector, la función de formato y las pruebas pueden leer zonas", () => 
     ["packages/query/src/dates.ts", copy],
   ];
   assert.deepEqual(zoneReaderProblems(files), [
-    `packages/query/src/dates.ts:1: DateTimeFormat lee una zona fuera de ${ZONE_READER}`,
+    `packages/query/src/dates.ts:1: DateTimeFormat reads a zone outside ${ZONE_READER}`,
   ]);
 });

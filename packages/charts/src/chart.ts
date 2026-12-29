@@ -1,4 +1,6 @@
-/** Un gráfico en pantalla. Quien lo usa le da datos y el tema activo; nunca ve la librería. */
+/**
+ * A chart on screen. Whoever uses it gives it data and the active theme; it never sees the library.
+ */
 import type { ChartTheme } from "@mixto/core";
 import { roundStackEnds } from "./bar-shape";
 import { categoryLabels } from "./category-labels";
@@ -17,31 +19,31 @@ export interface ChartSettings {
   theme: ChartTheme;
   option: ChartOption;
   language: ChartLanguage;
-  /** Cómo se escriben los números y las fechas: la función de formato del espacio. */
+  /** How numbers and dates are written: the workspace's format function. */
   values: ChartValues;
-  /** Falso cuando la persona pide menos movimiento: el gráfico no se anima. */
+  /** False when the person asks for less motion: the chart is not animated. */
   motion: boolean;
   /**
-   * Cada clic en un punto con fila declarada (`row`), o en una categoría de un gráfico con aviso
-   * por eje (`pick.ts`, ADR 0205). Sin ella, el gráfico no escucha clics.
+   * Each click on a point with a declared row (`row`), or on a category of a chart with an axis
+   * tooltip (`pick.ts`, ADR 0205). Without it, the chart does not listen to clicks.
    */
   onPick?: ((pick: ChartPick) => void) | undefined;
 }
 
 export interface ChartHandle {
   /**
-   * Cambia los datos. Reemplaza la opción entera: lo que no viene, se va. Con la misma opción de
-   * antes no hace nada.
+   * Changes the data. It replaces the whole option: what does not come, goes. With the same option
+   * as before it does nothing.
    */
   setOption(option: ChartOption): void;
-  /** Redibuja con otro tema, con los mismos datos y sin recargar. */
+  /** Redraws with another theme, with the same data and without reloading. */
   setTheme(theme: ChartTheme): void;
-  /** Mide de nuevo su caja. */
+  /** Measures its box again. */
   resize(): void;
   dispose(): void;
 }
 
-/** La opción tal como se entrega a la librería, con la punta de cada pila de barras. */
+/** The option as it is delivered to the library, with the tip of each stack of bars. */
 function finished(settings: ChartSettings, option: ChartOption, theme: ChartTheme) {
   return roundStackEnds(
     drawableOption(option, settings.motion, settings.values, declaredTones(theme)),
@@ -49,8 +51,8 @@ function finished(settings: ChartSettings, option: ChartOption, theme: ChartThem
 }
 
 /**
- * La parte común de `createChart` y de las pruebas del dibujo, que además necesitan la instancia
- * de la librería para mirar lo pintado. No sale por `index.ts`.
+ * The common part of `createChart` and of the drawing tests, which also need the library instance
+ * to look at what was painted. It does not leave through `index.ts`.
  */
 export function openChart(
   element: HTMLElement | null,
@@ -58,7 +60,7 @@ export function openChart(
   surface: Parameters<typeof init>[2],
 ) {
   const locale = settings.language === "es" ? "ES" : "EN";
-  // Primero se revisa la opción: una que no se dibuja no deja un gráfico a medias en la página.
+  // The option is checked first: one that cannot be drawn does not leave a half chart on the page.
   const option = finished(settings, settings.option, settings.theme);
   const chart = init(element, chartStyle(settings.theme), { ...surface, locale });
   chart.setOption(option);
@@ -68,8 +70,8 @@ export function openChart(
   let theme = settings.theme;
   const measured = (text: string) => textWidth(text, `${font.size}px ${font.family}`);
   /**
-   * Cuántos nombres caben en el eje depende del ancho y de la letra: se ajusta al dibujar, al
-   * volver a medir y al cambiar de tema (que es también cuando llega la letra).
+   * How many names fit on the axis depends on the width and the font: it is adjusted on drawing, on
+   * measuring again and on changing theme (which is also when the font arrives).
    */
   const fitLabels = () => {
     // The room for the values at the end of the lines comes first: it narrows the plot.
@@ -117,7 +119,7 @@ export function openChart(
   return { chart, handle };
 }
 
-/** Las caras de letra que declara la página. */
+/** The font faces the page declares. */
 function pageFaces() {
   const faces: FontFaceLike[] = [];
   document.fonts.forEach((face) => {
@@ -127,8 +129,8 @@ function pageFaces() {
 }
 
 /**
- * Un gráfico dibujado en lienzo dentro de `element`, que tiene que tener ancho y alto. Se dibuja
- * cuando la letra del tema está cargada (`fonts.ts`); el manejo se entrega al instante.
+ * A chart drawn on a canvas inside `element`, which has to have width and height. It is drawn when
+ * the theme font is loaded (`fonts.ts`); the handle is delivered at once.
  */
 export function createChart(element: HTMLElement, settings: ChartSettings): ChartHandle {
   return chartAfterFonts(

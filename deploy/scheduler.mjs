@@ -1,36 +1,36 @@
-// Programador mínimo de Mixto Lab. Llama a `POST /api/internal/tick` con el secreto de la
-// instalación cada tantos segundos; cada llamada corre las tareas vencidas (ADR 0012).
+// Minimal scheduler of Mixto Lab. It calls `POST /api/internal/tick` with the installation's
+// secret every so many seconds; each call runs the due tasks (ADR 0012).
 //
-// Sirve en cualquier lado donde corra Node 24, sin dependencias:
-// - En modo servidor, como un contenedor más del compose (deploy/server/compose.yaml).
-// - En modo serverless, en cualquier máquina o servicio que pueda dejar un proceso corriendo,
-//   o con `--once` desde el cron de un sistema (una llamada y termina).
+// It works anywhere Node 24 runs, without dependencies:
+// - In server mode, as one more container of the compose file (deploy/server/compose.yaml).
+// - In serverless mode, on any machine or service that can keep a process running,
+//   or with `--once` from a system's cron (one call and it ends).
 //
-// Va con `llamado-directo.mjs` a su lado: quien lo copie fuera del repo copia los dos.
+// It goes with `direct-call.mjs` beside it: whoever copies it outside the repo copies both.
 //
 // Variables:
-//   TICK_URL               dirección completa del punto de entrada
-//   TICK_SECRET            el mismo secreto que tiene la app
-//   TICK_INTERVAL_SECONDS  cada cuánto llama (por defecto 20, mínimo 5, máximo 60)
-//   TICK_TIMEOUT_SECONDS   cuánto espera una respuesta (por defecto 330: una tarea puede durar
-//                          hasta cinco minutos y la llamada responde cuando terminan)
+//   TICK_URL               full address of the entry point
+//   TICK_SECRET            the same secret the app has
+//   TICK_INTERVAL_SECONDS  how often it calls (default 20, minimum 5, maximum 60)
+//   TICK_TIMEOUT_SECONDS   how long it waits for an answer (default 330: a task can last
+//                          up to five minutes and the call answers when they finish)
 //
-// Las llamadas pueden quedar superpuestas si una tarda: la app reparte las tareas con un
-// bloqueo de fila, así que dos llamadas a la vez no duplican nada. Se limita a cuatro en
-// curso para no apilar llamadas contra una app que no responde.
+// Calls can overlap if one is slow: the app hands out the tasks with a row
+// lock, so two calls at once duplicate nothing. It is limited to four in
+// flight so as not to pile up calls against an app that does not answer.
 //
-// El registro va en JSON, una línea por evento, en inglés como el de la app. Nunca escribe el
-// secreto.
+// The log is JSON, one line per event, in English like the app's. It never writes the
+// secret.
 
-import { llamadoDirecto } from "./llamado-directo.mjs";
+import { calledDirectly } from "./direct-call.mjs";
 
 const DEFAULT_INTERVAL_SECONDS = 20;
 const DEFAULT_TIMEOUT_SECONDS = 330;
 const MAX_IN_FLIGHT = 4;
 
 /**
- * Lee y valida la configuración. Devuelve `{ ok: true, config }` o `{ ok: false, problems }`,
- * con cada problema nombrando su variable.
+ * Reads and validates the configuration. Returns `{ ok: true, config }` or `{ ok: false, problems }`,
+ * with each problem naming its variable.
  */
 export function readSchedulerConfig(env) {
   const problems = [];
@@ -75,22 +75,22 @@ export function readSchedulerConfig(env) {
   return { ok: true, config: { url, secret, intervalSeconds, timeoutSeconds } };
 }
 
-/** Escribe una línea de registro en JSON. */
+/** Writes a log line in JSON. */
 export function logLine(level, msg, fields = {}, write = (line) => process.stdout.write(line)) {
   write(`${JSON.stringify({ time: new Date().toISOString(), level, msg, ...fields })}\n`);
 }
 
 /**
- * Hace una llamada. Devuelve `{ ok, status, result }` o `{ ok: false, error }`; nunca lanza.
- * `result` es lo que respondió la app (corridas tomadas, exitosas y fallidas).
+ * Makes one call. Returns `{ ok, status, result }` or `{ ok: false, error }`; it never throws.
+ * `result` is what the app answered (runs taken, successful and failed).
  */
 export async function callTick(config, fetchImpl = fetch) {
   try {
     const response = await fetchImpl(config.url, {
       method: "POST",
       headers: { authorization: `Bearer ${config.secret}`, "content-length": "0" },
-      // Una redirección no se sigue: el secreto no viaja a otra dirección que la configurada,
-      // y la llamada queda como falla con su código para que se corrija TICK_URL.
+      // A redirect is not followed: the secret does not travel to an address other than the configured one,
+      // and the call stays as a failure with its code so that TICK_URL gets fixed.
       redirect: "manual",
       signal: AbortSignal.timeout(config.timeoutSeconds * 1000),
     });
@@ -119,8 +119,8 @@ function report(outcome, log) {
 }
 
 /**
- * Llama cada `intervalSeconds` hasta que `signal` se active. Las llamadas se cuentan desde el
- * inicio de la anterior, no desde que respondió.
+ * Calls every `intervalSeconds` until `signal` is aborted. Calls are counted from the
+ * start of the previous one, not from when it answered.
  */
 export async function runScheduler(config, { fetchImpl = fetch, signal, log = logLine } = {}) {
   let inFlight = 0;
@@ -142,7 +142,7 @@ export async function runScheduler(config, { fetchImpl = fetch, signal, log = lo
     } else {
       log("warn", "scheduler.skipped", { reason: "too many calls in flight" });
     }
-    // El oyente de "abort" se quita al terminar cada espera: si no, queda uno por vuelta.
+    // The "abort" listener is removed when each wait ends: otherwise one is left per round.
     await new Promise((resolve) => {
       const onAbort = () => {
         clearTimeout(timer);
@@ -177,6 +177,6 @@ async function main() {
   await runScheduler(read.config, { signal: controller.signal });
 }
 
-if (llamadoDirecto(import.meta.url)) {
+if (calledDirectly(import.meta.url)) {
   await main();
 }

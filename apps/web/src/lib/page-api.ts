@@ -1,12 +1,12 @@
 /**
- * La forma de lo que entra y sale de las rutas de páginas (ADR 0159). El documento viaja como
- * JSON llano: quien lo revisa es `validatePage`, que responde con la ruta y la razón de cada
- * error; este esquema solo cuida el sobre.
+ * The shape of what goes into and comes out of the page routes (ADR 0159). The document travels as
+ * plain JSON: whoever checks it is `validatePage`, which answers with the path and reason of each
+ * error; this schema only takes care of the envelope.
  */
 import { PAGE_MAX_BYTES, PAGE_MAX_VARIABLES, PAGE_NOTE_MAX_LENGTH } from "@mixto/core";
 import { z } from "zod";
 
-/** El documento en su tope, más el sobre: nombre, dirección, carpeta y nota. */
+/** The document at its cap, plus the envelope: name, address, folder and note. */
 export const PAGE_MAX_BODY_BYTES = PAGE_MAX_BYTES + 16 * 1024;
 
 const note = z
@@ -28,27 +28,27 @@ export const pageVersionInput = z.strictObject({
   baseNumber: z.number().int().min(1),
 });
 
-/** El nombre y la carpeta de la ficha (ADR 0252). La dirección no cambia. */
+/** The name and folder of the sheet (ADR 0252). The address does not change. */
 export const pageRenameInput = z.strictObject({
   name: z.string().max(1000),
   folder: z.string().max(2000).nullish(),
-  /** El nombre y la carpeta que veía quien cambia: si ya son otros, no se cambia nada. */
+  /** The name and folder whoever changes saw: if they are already others, nothing is changed. */
   from: z.strictObject({ name: z.string().max(1000), folder: z.string().max(2000).nullable() }),
 });
 
-/** `retitled`: el título de la página siguió al nombre en una versión nueva, aún sin publicar. */
+/** `retitled`: the page title followed the name in a new version, still unpublished. */
 export const pageRenamedDto = z.strictObject({ retitled: z.boolean() });
-/** La dirección con la que volvió una página restaurada. */
+/** The address a restored page came back with. */
 export const pageRestoredDto = z.strictObject({ slug: z.string() });
 
-/** Con `baseNumber`, publicar se rechaza si alguien guardó una versión más nueva (ADR 0236). */
+/** With `baseNumber`, publishing is rejected if someone saved a newer version (ADR 0236). */
 export const pagePublishInput = z.strictObject({
   baseNumber: z.number().int().min(1).optional(),
 });
 
 /**
- * Lo que la persona eligió en las variables que se recuerdan (ADR 0178). Los valores van como JSON
- * llano: quien los revisa es el servicio, contra la versión publicada.
+ * What the person chose in the variables that are remembered (ADR 0178). Values go as plain JSON:
+ * whoever checks them is the service, against the published version.
  */
 export const pageStateInput = z.strictObject({
   versionId: z.uuid(),
@@ -60,7 +60,7 @@ export const pageStateInput = z.strictObject({
 
 export const pageValidateInput = z.strictObject({
   document: z.unknown(),
-  /** La página que se está editando, si ya existe: sirve para la navegación a sí misma. */
+  /** The page being edited, if it already exists: it serves for navigation to itself. */
   pageId: z.uuid().optional(),
 });
 

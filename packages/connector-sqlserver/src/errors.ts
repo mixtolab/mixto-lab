@@ -1,9 +1,9 @@
 /**
- * Lleva lo que falla en el controlador de SQL Server a las siete clases de error del contrato.
+ * Carries what fails in the SQL Server driver to the seven error classes of the contract.
  *
- * El mensaje fijo es nuestro y no repite nada de lo que se le mandó a la fuente: ni la consulta,
- * ni nombres, ni valores. El mensaje original de la fuente va aparte (`sourceMessage`) y solo lo
- * ve quien administra la conexión.
+ * The fixed message is ours and repeats nothing of what was sent to the source: not the query, not
+ * names, not values. The original message of the source goes apart (`sourceMessage`) and only
+ * whoever administers the connection sees it.
  */
 import { isSourceError, SourceError, type SourceErrorClass } from "@mixto/connectors";
 
@@ -46,21 +46,20 @@ const BAD_QUERY: Classified = {
 };
 
 /**
- * Los números de error del servidor que no son un problema de la consulta. El orden importa: si
- * hay varios (una entrada fallida trae el motivo y después "login failed"), manda el primero de
- * esta lista.
+ * The server error numbers that are not a problem of the query. The order matters: if there are
+ * several (a failed login brings the reason and then "login failed"), the first of this list rules.
  */
 const BY_NUMBER: readonly (readonly [number, Classified])[] = [
-  // La base que se pide no existe o la cuenta no entra en ella.
+  // The requested database does not exist or the account does not get into it.
   [4060, NO_DATABASE],
   [911, NO_DATABASE],
-  // Entrada fallida, cuenta bloqueada o contraseña vencida.
+  // Failed login, locked account or expired password.
   [18456, REJECTED],
   [18452, REJECTED],
   [18486, REJECTED],
   [18487, REJECTED],
   [18488, REJECTED],
-  // Sin permiso sobre el objeto, la columna o la base.
+  // Without permission on the object, the column or the database.
   [229, NOT_ALLOWED],
   [230, NOT_ALLOWED],
   [262, NOT_ALLOWED],
@@ -68,7 +67,7 @@ const BY_NUMBER: readonly (readonly [number, Classified])[] = [
   [300, NOT_ALLOWED],
   [916, NOT_ALLOWED],
   [3906, { errorClass: "permission", message: "The session is read-only" }],
-  // Sin memoria, sin disco, demasiadas conexiones o el tope de un servicio administrado.
+  // Out of memory, out of disk, too many connections or the cap of a managed service.
   [701, NO_RESOURCE],
   [802, NO_RESOURCE],
   [1101, NO_RESOURCE],
@@ -78,17 +77,17 @@ const BY_NUMBER: readonly (readonly [number, Classified])[] = [
   [10929, NO_RESOURCE],
   [17809, NO_RESOURCE],
   [9002, NO_RESOURCE],
-  // La consulta es más grande de lo que el servidor admite: demasiado anidada, o con cuentas demasiado largas.
+  // The query is larger than the server admits: too nested, or with calculations too long.
   [125, TOO_BIG],
   [191, TOO_BIG],
   [8621, TOO_BIG],
   [8623, TOO_BIG],
   [8631, TOO_BIG],
   [8632, TOO_BIG],
-  // Se acabó lo que se podía esperar un candado: es el plazo de la consulta (`beginStatement`), que el
-  // servidor cuenta aparte. Dé la hora quien la dé primero, es la misma falla.
+  // What could be waited for a lock ran out: it is the query deadline (`beginStatement`), which the
+  // server counts apart. Whoever gives the time first, it is the same failure.
   [1222, { errorClass: "timeout", message: "The source took too long" }],
-  // Un interbloqueo, el servidor apagándose o moviéndose.
+  // A deadlock, the server shutting down or moving.
   [1205, BUSY],
   [6005, BUSY],
   [40197, BUSY],
@@ -96,7 +95,10 @@ const BY_NUMBER: readonly (readonly [number, Classified])[] = [
   [40613, BUSY],
 ];
 
-/** Los errores que contestó el servidor: si son varios (dos columnas que no existen), el controlador los junta. */
+/**
+ * The errors the server answered: if there are several (two columns that do not exist), the driver joins
+ * them.
+ */
 function answersOf(error: unknown): readonly unknown[] {
   return error instanceof AggregateError ? error.errors : [error];
 }
@@ -108,7 +110,7 @@ function numbersOf(error: unknown): number[] {
   });
 }
 
-/** El número de error del servidor, si el error trae uno (una consulta que falló). */
+/** The server error number, if the error brings one (a query that failed). */
 export function serverNumberOf(error: unknown): number | undefined {
   return numbersOf(error)[0];
 }
@@ -117,7 +119,7 @@ function byNumber(numbers: readonly number[]): Classified | undefined {
   for (const [number, classified] of BY_NUMBER) {
     if (numbers.includes(number)) return classified;
   }
-  // Lo demás que contesta el servidor es algo que no pudo hacer con la consulta.
+  // Anything else the server answers is something it could not do with the query.
   return numbers.length === 0 ? undefined : BAD_QUERY;
 }
 
@@ -142,12 +144,12 @@ function byCode(error: unknown, text: string): Classified | undefined {
   return undefined;
 }
 
-/** Los errores que nacieron de una respuesta del servidor, y no de la red ni del controlador. */
+/** The errors born from a response of the server, and not from the network or the driver. */
 const FROM_SERVER = new WeakSet<object>();
 
 /**
- * Convierte cualquier falla en un error de la fuente. `numbers` son los números de error que el
- * servidor mandó antes de que fallara (al entrar, el controlador no los deja en el error).
+ * Turns any failure into a source error. `numbers` are the error numbers the server sent before it
+ * failed (on logging in, the driver does not leave them in the error).
  */
 export function toSourceError(error: unknown, numbers: readonly number[] = []): SourceError {
   if (isSourceError(error) && error instanceof SourceError) return error;
@@ -161,16 +163,16 @@ export function toSourceError(error: unknown, numbers: readonly number[] = []): 
     errorClass: "unavailable" as const,
     message: "The source failed",
   };
-  // No se guarda el error original como causa: trae la consulta y datos de la fuente que nadie
-  // debe arrastrar por el registro.
+  // The original error is not kept as cause: it brings the query and data of the source that no one
+  // should drag around in the log.
   const converted = new SourceError(errorClass, message, { sourceMessage: text });
   if (all.length > 0) FROM_SERVER.add(converted);
   return converted;
 }
 
 /**
- * Cierto si el error es una respuesta del servidor: se llegó hasta él y fue él quien dijo que no.
- * La prueba de conexión lo usa para saber hasta qué paso se avanzó.
+ * True if the error is a response of the server: it was reached and it was the one that said no.
+ * The connection test uses it to know up to which step it got.
  */
 export function answeredByServer(error: unknown): boolean {
   return error !== null && typeof error === "object" && FROM_SERVER.has(error);

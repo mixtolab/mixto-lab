@@ -5,15 +5,16 @@ import { useState } from "react";
 import { buttonSecondary } from "@/components/state-panel";
 import { callApi } from "@/lib/api-client";
 
-/** Hasta dónde invalida el botón. Cada alcance tiene sus textos en `cacheInvalidate`. */
+/** How far the button invalidates. Each scope has its texts in `cacheInvalidate`. */
 export type InvalidateScope = "dataset" | "connection" | "all";
 
-/** Lo que dice quien invalida: salió bien, o no por qué. */
+/** What whoever invalidates says: it went well, or why not. */
 export type InvalidateOutcome = { ok: true } | { ok: false; reason: "forbidden" | "other" };
 
 /**
- * El botón de invalidar la caché (ADR 0043): dice qué invalida, pide la invalidación y cuenta
- * cómo salió. Quien lo usa pone cómo se pide (`run`); los textos salen de las claves de idioma.
+ * The button to invalidate the cache (ADR 0043): it says what it invalidates, asks for the
+ * invalidation and tells how it went. Whoever uses it sets how it is asked (`run`); the texts come
+ * from the language keys.
  */
 export function InvalidateCache({
   scope,
@@ -58,7 +59,7 @@ export function InvalidateCache({
   );
 }
 
-/** El mismo botón, para quien lo pide con una llamada a una ruta del espacio. */
+/** The same button, for whoever asks with a call to a route of the workspace. */
 export function InvalidateCacheByUrl({ scope, url }: { scope: InvalidateScope; url: string }) {
   return (
     <InvalidateCache

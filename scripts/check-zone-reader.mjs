@@ -1,24 +1,24 @@
-// Regla del lector único de zonas (ADR 0187): la hora de reloj de una zona horaria la lee solo
-// `packages/core/src/zone-clock.ts`, y la escribe para personas solo `packages/core/src/format.ts`.
-// Falla si, fuera de esos dos archivos, el código del producto:
-//   1. nombra `DateTimeFormat`, también para leer la zona del equipo (eso es `deviceTimeZone`, del
-//      lector);
-//   2. nombra `Temporal`, que también sabe leer una zona.
-// Es más estricta que «un `DateTimeFormat` con `timeZone`»: las opciones pueden llegar en una
-// variable, y eso no se ve en el texto. No tiene excepciones: un archivo que necesite leer una zona
-// usa el lector. No lee los comentarios.
+// Single zone reader rule (ADR 0187): the clock time of a time zone is read only by
+// `packages/core/src/zone-clock.ts`, and written for people only by `packages/core/src/format.ts`.
+// It fails if, outside those two files, the product's code:
+//   1. names `DateTimeFormat`, also to read the device's zone (that is `deviceTimeZone`, of the
+//      reader);
+//   2. names `Temporal`, which can also read a zone.
+// It is stricter than "a `DateTimeFormat` with `timeZone`": the options may arrive in a
+// variable, and that is not seen in the text. It has no exceptions: a file that needs to read a zone
+// uses the reader. It does not read comments.
 import { fileURLToPath } from "node:url";
-import { llamadoDirecto } from "../deploy/llamado-directo.mjs";
+import { calledDirectly } from "../deploy/direct-call.mjs";
 import { codeLines, FORMAT_MODULE, isProductCode, productFiles } from "./check-format.mjs";
 
 export const ZONE_READER = "packages/core/src/zone-clock.ts";
 
-/** Los únicos que preguntan por una zona: el lector, y la función que escribe valores. */
+/** The only ones that ask about a zone: the reader, and the function that writes values. */
 export const ZONE_READERS = new Set([ZONE_READER, FORMAT_MODULE]);
 
 const NAMES = /\b(DateTimeFormat|Temporal)\b/g;
 
-/** Las lecturas de zona de un texto: `{ line, use }`. */
+/** The zone reads of a text: `{ line, use }`. */
 export function zoneReads(text) {
   const code = codeLines(text).join("\n");
   const found = [];
@@ -30,24 +30,24 @@ export function zoneReads(text) {
   return found;
 }
 
-/** `files`: `[ruta con /, texto]`. Devuelve los problemas, uno por línea. */
+/** `files`: `[path with /, text]`. Returns the problems, one per line. */
 export function zoneReaderProblems(files) {
   const problems = [];
   for (const [path, text] of files) {
     if (ZONE_READERS.has(path) || !isProductCode(path)) continue;
     for (const { line, use } of zoneReads(text)) {
-      problems.push(`${path}:${line}: ${use} lee una zona fuera de ${ZONE_READER}`);
+      problems.push(`${path}:${line}: ${use} reads a zone outside ${ZONE_READER}`);
     }
   }
   return problems;
 }
 
-if (llamadoDirecto(import.meta.url)) {
+if (calledDirectly(import.meta.url)) {
   const root = fileURLToPath(new URL("..", import.meta.url));
   const problems = zoneReaderProblems(productFiles(root));
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     process.exit(1);
   }
-  console.log("Lector único de zonas: nadie más lee una zona.");
+  console.log("Single zone reader: nobody else reads a zone.");
 }

@@ -22,7 +22,7 @@ import { variableTypesOf } from "../../formula-context";
 import { fieldChoices, groupWidgets, resolveVariables } from "../../page-data";
 import { variablesMisfit } from "../../page-viewer";
 
-/** La forma principal del widget; las demás se piden por su nombre en `data.extra`. */
+/** The main shape of the widget; the others are asked for by their name in `data.extra`. */
 const MAIN = "main";
 
 export const tool = defineTool<AgentToolServices>()({

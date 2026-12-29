@@ -1,6 +1,6 @@
 /**
- * Las opciones de la tabla, leídas en el navegador sin Zod. Las listas son las mismas que usa el
- * esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo (ADR 0173 y 0191).
+ * The table options, read in the browser without Zod. The lists are the same ones the schema of
+ * `index.ts` uses; `options.test.ts` checks that both give the same (ADR 0173 and 0191).
  */
 import {
   ABBREVIATE,
@@ -17,34 +17,37 @@ import {
   option,
 } from "@mixto/widgets-kit/choices";
 
-/** Tope de columnas de una tabla: el `max` de la ranura `columns`. */
+/** Cap of columns of a table: the `max` of the `columns` slot. */
 export const MAX_COLUMNS = 30;
-/** Largo máximo del nombre que la persona le pone a una columna. */
+/** Maximum length of the name the person gives a column. */
 export const MAX_LABEL_LENGTH = 60;
-/** Tope de reglas de formato condicional de una columna. */
+/** Cap of conditional formatting rules of a column. */
 export const MAX_RULES = 4;
-/** Filas por página: lo menos y lo más que se puede pedir. */
+/** Rows per page: the least and the most that can be asked for. */
 export const MIN_PAGE_SIZE = 5;
 export const MAX_PAGE_SIZE = 500;
 export const DEFAULT_PAGE_SIZE = 25;
 
 /**
- * Cómo se dibuja una celda. `auto`: el valor escrito. `bar`: el valor y una barra contra el mayor
- * de su columna. `change`: la variación frente a su medida de comparación. `link`: un enlace.
- * `trend`: el minigráfico de la fila (forma adicional `trend`).
+ * How a cell is drawn. `auto`: the written value. `bar`: the value and a bar against the largest of
+ * its column. `change`: the change against its comparison measure. `link`: a link. `trend`: the
+ * row's sparkline (additional `trend` shape).
  */
 export const DISPLAYS_V1 = ["auto", "bar", "change", "link", "trend"] as const;
-/** Desde la versión 3 (ADR 0243): `status`, el valor como estado, y `progress`, cuánto se avanzó. */
+/**
+ * Since version 3 (ADR 0243): `status`, the value as a status, and `progress`, how much was
+ * advanced.
+ */
 export const DISPLAYS_V3 = [...DISPLAYS_V1, "status", "progress"] as const;
 /** Since version 5 (ADR 0296): `tile` and `avatar`, a name with its mark. */
 export const DISPLAYS = [...DISPLAYS_V3, "tile", "avatar"] as const;
 export type Display = (typeof DISPLAYS)[number];
 
-/** El tono de un estado: los de estado del tema, o ninguno. */
+/** The tone of a status: the theme's status ones, or none. */
 export const MARK_TONES = ["neutral", "success", "warning", "danger"] as const;
 export type MarkTone = (typeof MARK_TONES)[number];
 
-/** Los íconos que puede llevar un estado: una lista cerrada del juego de la app. */
+/** The icons a status can carry: a closed list of the app's set. */
 export const MARK_ICONS = [
   "dot",
   "check",
@@ -61,31 +64,31 @@ export const MARK_ICONS = [
 ] as const;
 export type MarkIcon = (typeof MARK_ICONS)[number];
 
-/** Tope de valores con estado propio de una columna, y el largo de cada uno. */
+/** Cap of values with their own status of a column, and the length of each one. */
 export const MAX_MARKS = 30;
 export const MAX_MARK_LENGTH = 200;
 
-/** Hacia dónde se alinea. `auto`: los números a la derecha, lo demás a la izquierda. */
+/** Which way it aligns. `auto`: numbers to the right, the rest to the left. */
 export const ALIGNS = ["auto", "start", "end"] as const;
 export type Align = (typeof ALIGNS)[number];
 
-/** Cuándo se cumple una regla de formato condicional, frente a su valor. */
+/** When a conditional formatting rule is met, against its value. */
 export const RULE_WHEN = ["above", "atLeast", "below", "atMost"] as const;
 export type RuleWhen = (typeof RULE_WHEN)[number];
 
-/** El tono que pone una regla: un color de estado del tema, nunca uno libre. */
+/** The tone a rule sets: a theme status color, never a free one. */
 export const RULE_TONES = ["success", "warning", "danger"] as const;
 export type RuleTone = (typeof RULE_TONES)[number];
 
-/** Cómo se recorren las filas: todas con desplazamiento (solo se dibujan las visibles) o por páginas. */
+/** How rows are gone through: all with scrolling (only the visible ones are drawn) or by pages. */
 export const ROW_MODES = ["scroll", "pages"] as const;
 export type RowMode = (typeof ROW_MODES)[number];
 
-/** El alto máximo de la zona que se desplaza. */
+/** The maximum height of the scrolling area. */
 export const HEIGHTS = ["short", "medium", "tall"] as const;
 export type Height = (typeof HEIGHTS)[number];
 
-/** La tabla en teléfono (D4): una tarjeta por fila, o la tabla con la primera columna fija. */
+/** The table on a phone (D4): one card per row, or the table with the first column fixed. */
 export const PHONE_MODES = ["cards", "pinned"] as const;
 export type PhoneMode = (typeof PHONE_MODES)[number];
 
@@ -95,35 +98,40 @@ export interface Rule {
   readonly tone: RuleTone;
 }
 
-/** Cómo se ve un valor exacto de una columna de estados: lo elige quien arma la página. */
+/** How an exact value of a status column looks: whoever builds the page chooses it. */
 export interface Mark {
-  /** El valor como viene en los datos; vacío, lo que falta. */
+  /** The value as it comes in the data; empty, what is missing. */
   readonly value: string;
   readonly tone: MarkTone;
   readonly icon: MarkIcon;
 }
 
-/** Lo que la persona ajusta de una columna. Van en el orden de la ranura `columns`. */
+/** What the person adjusts of a column. They go in the order of the `columns` slot. */
 export interface ColumnOptions {
-  /** Su nombre. Vacío: el de su campo. */
+  /** Its name. Empty: that of its field. */
   readonly label: string;
   readonly format: FormatChoice;
-  /** `null`: los de la columna del dataset. */
+  /** `null`: those of the dataset column. */
   readonly decimals: number | null;
   readonly display: Display;
   readonly align: Align;
-  /** Con qué campo de la ranura `against` se compara (su lugar). `null`: con ninguno. */
+  /** Which field of the `against` slot it is compared with (its place). `null`: with none. */
   readonly against: number | null;
   readonly goodWhen: GoodWhen;
-  /** El color de la barra y del minigráfico, dentro de la paleta del tema. */
+  /** The color of the bar and of the sparkline, within the theme palette. */
   readonly accent: Accent;
-  /** El formato condicional: gana la primera regla que se cumple. */
+  /** Conditional formatting: the first rule that is met wins. */
   readonly rules: readonly Rule[];
-  /** Parte escondida; quien mira la puede mostrar si la tabla deja elegir columnas. */
+  /** Starts hidden; whoever looks can show it if the table lets columns be chosen. */
   readonly hidden: boolean;
-  /** Los estados de `status`, por valor; lo que no está usa las reglas, o queda sin tono. */
+  /**
+   * The states of `status`, by value; what is not there uses the rules, or is left without tone.
+   */
   readonly marks: readonly Mark[];
-  /** En `progress` sin comparación: el valor que es 100 %. `null`: 1 (el dato ya es una fracción). */
+  /**
+   * In `progress` without comparison: the value that is 100 %. `null`: 1 (the data is already a
+   * fraction).
+   */
   readonly full: number | null;
 }
 
@@ -149,36 +157,36 @@ export interface TableOptions {
   readonly pageSize: number;
   readonly height: Height;
   readonly phone: PhoneMode;
-  /** La primera columna queda a la vista al desplazarse de lado. */
+  /** The first column stays in sight on scrolling sideways. */
   readonly pinFirst: boolean;
-  /** Quien mira puede ordenar por una columna. */
+  /** Whoever looks can sort by a column. */
   readonly sortable: boolean;
-  /** La fila de totales, si la página trae la forma adicional `totals`. */
+  /** The totals row, if the page brings the additional `totals` shape. */
   readonly showTotals: boolean;
   /** Each column's name carries the icon of what it holds. */
   readonly headerIcons: boolean;
-  /** Quien mira puede esconder y mostrar columnas. */
+  /** Whoever looks can hide and show columns. */
   readonly chooseColumns: boolean;
-  /** Los grupos parten abiertos. */
+  /** The groups start open. */
   readonly expanded: boolean;
-  /** Quien mira puede buscar en las filas. */
+  /** Whoever looks can search the rows. */
   readonly search: boolean;
-  /** Quien mira puede filtrar por columna. */
+  /** Whoever looks can filter by column. */
   readonly columnFilters: boolean;
-  /** Quien mira puede elegir filas. */
+  /** Whoever looks can choose rows. */
   readonly selectable: boolean;
-  /** La primera columna de medida sin otra forma pedida lleva su barra. */
+  /** The first measure column without another form asked for carries its bar. */
   readonly bars: boolean;
-  /** Las cifras comparadas con otro período dicen cuánto cambiaron. */
+  /** Figures compared with another period say how much they changed. */
   readonly showChange: boolean;
-  /** Decir con qué fechas se compara, y juzgar el cambio con el período sin terminar. */
+  /** Say which dates it compares with, and judge the change with the unfinished period. */
   readonly showPeriods: boolean;
   readonly judgeOpenPeriod: boolean;
 }
 
 export const DEFAULT_OPTIONS: TableOptions = {
   columns: [],
-  // En una tabla se comparan cifras entre filas: enteras, no abreviadas.
+  // In a table figures are compared between rows: whole, not abbreviated.
   abbreviate: "never",
   rows: "scroll",
   pageSize: DEFAULT_PAGE_SIZE,
@@ -251,7 +259,10 @@ function readColumn(given: unknown): ColumnOptions {
   };
 }
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): TableOptions {
   const columns = option(options, "columns");
   return {

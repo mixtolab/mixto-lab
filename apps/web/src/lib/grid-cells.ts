@@ -1,18 +1,18 @@
 /**
- * Cómo se muestra el valor de una celda de resultados. Los valores llegan en la forma común de
- * su tipo (fechas como texto ISO, decimales como texto, binarios codificados), así que aquí solo
- * se decide el texto y la alineación; no se cambia ninguna zona horaria ni formato de número.
+ * How the value of a result cell is shown. Values arrive in the common form of their type (dates as
+ * ISO text, decimals as text, binaries encoded), so here only the text and the alignment are
+ * decided; no time zone or number format is changed.
  */
 import type { DatasetColumnType } from "@mixto/core";
 
 export interface CellView {
   text: string;
-  /** `null`: el valor es nulo y la tabla muestra su marca. */
+  /** `null`: the value is null and the table shows its mark. */
   isNull: boolean;
   align: "start" | "end";
 }
 
-/** Una celda no ocupa más que esto en pantalla; el resto se corta. */
+/** A cell takes no more than this on screen; the rest is cut. */
 export const MAX_CELL_CHARS = 300;
 
 const NUMERIC: ReadonlySet<DatasetColumnType> = new Set(["integer", "decimal", "float"]);

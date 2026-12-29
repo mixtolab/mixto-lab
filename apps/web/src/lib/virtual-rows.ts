@@ -1,15 +1,15 @@
 /**
- * Qué filas de una tabla larga se pintan. La tabla de resultados solo dibuja las que se ven (más
- * unas pocas de margen), para que mil filas no pesen más que veinte.
+ * Which rows of a long table are painted. The result table only draws those in view (plus a few of
+ * margin), so that a thousand rows weigh no more than twenty.
  */
 export interface RowWindow {
-  /** Primera fila que se pinta. */
+  /** First row that is painted. */
   start: number;
-  /** Una después de la última que se pinta. */
+  /** One after the last that is painted. */
   end: number;
-  /** Alto que ocupan las filas de arriba que no se pintan. */
+  /** Height taken by the rows above that are not painted. */
   offsetTop: number;
-  /** Alto de la tabla completa. */
+  /** Height of the whole table. */
   totalHeight: number;
 }
 

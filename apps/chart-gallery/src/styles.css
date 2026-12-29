@@ -1,4 +1,4 @@
-/* Ningún color va escrito aquí: la página define las variables --g-* desde el tema. */
+/* No color is written here: the page defines the --g-* variables from the theme. */
 * {
   box-sizing: border-box;
 }
@@ -87,7 +87,7 @@ figcaption {
 .actions button {
   font-size: 0.75rem;
 }
-/* El ancho y el alto del lugar los fija la página: las dos candidatas dibujan en el mismo hueco. */
+/* The page sets the width and height of the place: both candidates draw in the same slot. */
 .target {
   width: 100%;
   height: 320px;

@@ -1,12 +1,14 @@
 /**
- * El aviso de los vacíos (ADR 0228, punto 5.3): cuándo una cuenta quedó vacía porque faltaba una de
- * sus partes y otra no, o cuándo una condición quedó sin saber.
+ * The notice of the empties (ADR 0228, point 5.3): when a calculation was left empty because one of
+ * its parts was missing and another was not, or when a condition was left unknown.
  *
- * El aviso se escribe con el mismo lenguaje: `emptyOperands` devuelve otra fórmula, de sí o no y
- * nunca vacía. Contar las filas donde se cumple es un resumen más, que hace la fuente o el servidor.
+ * The notice is written with the same language: `emptyOperands` returns another formula, yes or no
+ * and never empty. Counting the rows where it holds is one more summary, done by the source or the
+ * server.
  *
- * Una cuenta larga se mira de una vez, por sus datos: `a + b + c` avisa si falta alguno de los tres y
- * otro está. Preguntar en cada signo si lo de la izquierda quedó vacío la copiaría una vez por signo.
+ * A long calculation is looked at all at once, by its data: `a + b + c` warns if any of the three is
+ * missing and another is there. Asking at each sign whether the left side was left empty would copy
+ * it once per sign.
  */
 import { FORMULA_FUNCTIONS } from "./catalog";
 import type { FormulaCallNode, FormulaNode } from "./nodes";
@@ -18,8 +20,8 @@ const call = (fn: string, ...args: FormulaNode[]): FormulaNode => ({ kind: "call
 const isEmpty = (node: FormulaNode) => call("isempty", node);
 
 /**
- * Las que quedan vacías si falta un argumento y solo por eso; la división, además, si divide por cero.
- * Una función que no está aquí se trata igual de bien, pero el aviso la copia entera.
+ * Those that are left empty if an argument is missing and only for that; division, also, if it divides
+ * by zero. A function that is not here is treated just as well, but the notice copies it whole.
  */
 const EMPTY_WITH_ARGUMENT: ReadonlySet<string> = new Set([
   ...["add", "subtract", "multiply", "divide", "negate", "abs", "round", "floor", "ceiling"],
@@ -29,7 +31,7 @@ const EMPTY_WITH_ARGUMENT: ReadonlySet<string> = new Set([
   ...["year", "quarter", "month", "day", "weekday", "hour", "datediff"],
 ]);
 
-/** `null` es «nunca»: así no se arma lo que no hace falta. */
+/** `null` is «never»: that way what is not needed is not built. */
 type Flag = FormulaNode | null;
 function any(...flags: Flag[]): Flag {
   const real = flags.filter((flag) => flag !== null);
@@ -44,7 +46,7 @@ function choose(condition: FormulaNode, yes: Flag, no: Flag): Flag {
   return call("if", condition, yes ?? FALSE, no ?? FALSE);
 }
 
-/** Si un divisor es cero. Uno vacío no lo es: ese dato ya se mira aparte. */
+/** Whether a divisor is zero. An empty one is not: that data is already looked at apart. */
 function isZero(node: FormulaNode): Flag {
   if (node.kind === "value") return /^[0.]+$/.test(String(node.value)) ? TRUE : null;
   if (node.kind === "call") {
@@ -56,16 +58,19 @@ function isZero(node: FormulaNode): Flag {
 }
 
 interface Flags {
-  /** El valor quedó vacío por faltar una parte. */
+  /** The value was left empty because a part was missing. */
   readonly value: Flag;
-  /** Se tomó un camino sin saber si la condición se cumplía: vale aunque el valor no sea vacío. */
+  /**
+   * A path was taken without knowing whether the condition held: it counts even if the value is not
+   * empty.
+   */
   readonly condition: Flag;
 }
 const NEVER: Flags = { value: null, condition: null };
 
 /**
- * La fórmula que dice en qué filas avisar, o `null` si nunca. `isFixed`: si un nodo vale lo mismo
- * siempre (nivel `value`); un vacío ahí no es un dato que falte.
+ * The formula that says in which rows to warn, or `null` if never. `isFixed`: whether a node is
+ * always worth the same (level `value`); an empty there is not missing data.
  */
 export function emptyOperands(
   formula: FormulaNode,
@@ -89,14 +94,15 @@ export function emptyOperands(
     if (fn?.use === "summary") return NEVER;
     const [first, second, third] = node.args;
     if (node.fn === "change" && first) {
-      // Mira dos grupos y divide por uno: avisa donde avisaría la misma cuenta escrita entera.
+      // It looks at two groups and divides by one: it warns where the same calculation written out
+      // whole would.
       const before = call("compared", first);
       return visit(call("divide", call("subtract", first, before), call("abs", before)));
     }
     if (fn?.use === "context") {
       const flags = first ? visit(first) : NEVER;
       if (fn.args[0] !== "any") return flags;
-      // `TOTAL` y `COMPARED` traen el valor de otro grupo: el aviso también es el de ese grupo.
+      // `TOTAL` and `COMPARED` bring the value of another group: the notice is also that group's.
       const there = (flag: Flag): Flag => flag && call(node.fn, flag, ...node.args.slice(1));
       return { value: there(flags.value), condition: there(flags.condition) };
     }
@@ -122,11 +128,14 @@ export function emptyOperands(
     return branch(condition, visit(value), cases(args.slice(2)));
   };
 
-  /** Una cuenta: le falta algo si un dato está vacío y otro no, o si ya le faltaba a una parte. */
+  /**
+   * A calculation: it is missing something if one piece of data is empty and another is not, or if
+   * a part was already missing it.
+   */
   const parts = (node: FormulaCallNode): Flags => {
     const data: FormulaNode[] = [];
     const zeros: Flag[] = [];
-    /** `joined`: si lo que salga de aquí se junta con otro dato más arriba. */
+    /** `joined`: whether what comes out of here is joined with other data higher up. */
     const collect = (args: readonly FormulaNode[], joined: boolean): void => {
       const moving = args.filter((arg) => !isFixed(arg));
       const together = joined || moving.length > 1;
@@ -150,7 +159,8 @@ export function emptyOperands(
           )
         : null;
     const missing = any(...inside.map((flags) => flags.value), uneven);
-    // `OR`, `AND` e `IN` pueden decidir aunque falte una parte: solo cuenta si no decidieron.
+    // `OR`, `AND` and `IN` can decide even if a part is missing: it only counts if they did not
+    // decide.
     const decides = node.fn === "and" || node.fn === "or" || node.fn === "in";
     return {
       value: decides ? both(isEmpty(node), missing) : missing,
@@ -159,7 +169,7 @@ export function emptyOperands(
   };
 
   if (formula.kind === "call" && FORMULA_FUNCTIONS.get(formula.fn)?.use === "summary") {
-    // De un resumen: lo que resume, en las filas que su condición deja pasar.
+    // Of a summary: what it summarizes, in the rows that its condition lets through.
     const condition = formula.args.find((_, i) => ruleOf(formula, i) === "boolean");
     const value = formula.args.find((_, i) => !["boolean", "table"].includes(ruleOf(formula, i)));
     const flags = value ? visit(value) : NEVER;
@@ -170,7 +180,7 @@ export function emptyOperands(
   return any(flags.value, flags.condition);
 }
 
-/** Qué es el argumento `i` de un resumen: en un dataset, `COUNTROWS` no lleva su tabla. */
+/** What argument `i` of a summary is: in a dataset, `COUNTROWS` does not carry its table. */
 function ruleOf(node: FormulaCallNode, i: number): string {
   const rules = FORMULA_FUNCTIONS.get(node.fn)?.args ?? [];
   const skip = rules[0] === "table" && node.args[0]?.kind !== "table" ? 1 : 0;

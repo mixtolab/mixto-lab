@@ -1,6 +1,6 @@
 /**
- * Contrato del conector: lo que cumple cualquier fuente de datos para conectarse al producto.
- * El detalle de cada parte está en su archivo y la decisión, en el ADR 0022.
+ * Connector contract: what any data source meets to connect to the product. The detail of each part
+ * is in its file and the decision, in ADR 0022.
  */
 export * from "./address-format";
 export * from "./bytes";
@@ -19,5 +19,5 @@ export * from "./text";
 export * from "./uploads";
 export * from "./values";
 
-/** Nombre del paquete, usado por la prueba de humo. */
+/** Package name, used by the smoke test. */
 export const PACKAGE_NAME = "@mixto/connectors";

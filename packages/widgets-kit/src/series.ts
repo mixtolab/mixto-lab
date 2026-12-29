@@ -1,13 +1,13 @@
 /**
- * Lo que comparten los widgets de series (tarea 14 de F2, ADR 0192): leer el resultado como un eje
- * de categorías o de tiempo con una o más series, y armar la opción del gráfico con las marcas que
- * la persona pide sobre ellas (líneas de referencia, bandas y anotaciones). Es lo mismo en la
- * línea, las barras y el combinado: cada widget dice qué series van y de qué tipo, y aquí se arma
- * el resto. No lleva Zod: lo lee el navegador. El esquema de las marcas está en `series-schema.ts`.
+ * What series widgets share (task 14 of F2, ADR 0192): reading the result as an axis of categories
+ * or time with one or more series, and building the chart option with the marks the person asks for
+ * on them (reference lines, bands and annotations). It is the same in line, bars and combo: each
+ * widget says which series go and of which kind, and here the rest is built. It carries no Zod: the
+ * browser reads it. The schema of the marks is in `series-schema.ts`.
  *
- * Nada de esto escribe estilo: los colores, los grosores y el punteado de una proyección los pone
- * la capa con el tema (ADR 0194). Los números del eje y del aviso salen de la función de formato
- * con la forma que declara cada eje (`valueFormat`).
+ * None of this writes style: the colors, thicknesses and dotting of a projection are set by the
+ * layer with the theme (ADR 0194). The numbers of the axis and the tooltip come from the format
+ * function with the shape each axis declares (`valueFormat`).
  */
 import type { ChartOption, ChartPick } from "@mixto/charts";
 import { resolveFormat, sameMagnitude, type ValueFormat } from "@mixto/core/format";
@@ -16,45 +16,47 @@ import { choice, option, type ValueForm } from "./choices";
 import type { PointSelection } from "./control";
 import { ABBREVIATE_FROM, comparedValue, slotIndex, toNumber } from "./numbers";
 
-/** Tope de series de un widget de series: el `max` de sus ranuras de medidas. */
+/** Cap of series of a series widget: the `max` of its measure slots. */
 export const MAX_SERIES = 6;
-/** Tope de cada lista de marcas. */
+/** Cap of each list of marks. */
 export const MAX_MARKS = 6;
-/** Largo máximo del nombre que la persona le pone a una marca. */
+/** Maximum length of the name the person gives a mark. */
 export const MAX_MARK_LABEL = 40;
-/** Cómo sale el valor de una línea de referencia: escrito por la persona o calculado de la serie. */
+/**
+ * How the value of a reference line comes out: written by the person or calculated from the series.
+ */
 export const REFERENCE_KINDS = ["value", "average", "median", "min", "max"] as const;
 export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 
-/** Una línea de referencia sobre el eje de valores (una meta, un promedio). */
+/** A reference line on the value axis (a goal, an average). */
 export interface ReferenceLine {
   readonly label: string;
   readonly kind: ReferenceKind;
-  /** El valor, solo con `kind: "value"`. */
+  /** The value, only with `kind: "value"`. */
   readonly value: number | null;
 }
 
-/** Una banda sobre el eje de valores: un rango sano, una zona de alerta. */
+/** A band on the value axis: a healthy range, an alert zone. */
 export interface ValueBand {
   readonly label: string;
   readonly from: number;
   readonly to: number;
 }
 
-/** Una banda sobre el eje de categorías o de tiempo: una campaña, un feriado largo. */
+/** A band on the category or time axis: a campaign, a long holiday. */
 export interface PeriodBand {
   readonly label: string;
-  /** El valor del eje donde empieza y donde termina, escrito como viene en el resultado. */
+  /** The axis value where it starts and where it ends, written as it comes in the result. */
   readonly from: string;
   readonly to: string;
 }
 
-/** Una anotación: un nombre sobre el punto de una serie. */
+/** An annotation: a name on the point of a series. */
 export interface Annotation {
   readonly label: string;
-  /** El valor del eje del punto, escrito como viene en el resultado. */
+  /** The axis value of the point, written as it comes in the result. */
   readonly at: string;
-  /** La serie, por su lugar (desde 0) en el orden en que el widget las dibuja. */
+  /** The series, by its place (from 0) in the order the widget draws them. */
   readonly series: number;
 }
 
@@ -74,7 +76,9 @@ const finite = (value: unknown): number | null =>
 const listOf = (value: unknown): readonly unknown[] =>
   Array.isArray(value) ? value.slice(0, MAX_MARKS) : [];
 
-/** Las marcas que el visor entrega ya validadas. Lo que no sirve se deja fuera, no se inventa. */
+/**
+ * The marks the viewer delivers already validated. What does not serve is left out, not invented.
+ */
 export function readMarks(options: unknown): Marks {
   const references = listOf(option(options, "references")).flatMap((given) => {
     const kind = choice(REFERENCE_KINDS, option(given, "kind"), "value");
@@ -108,40 +112,40 @@ export function readMarks(options: unknown): Marks {
 export const SERIES_TONES = ["solid", "muted", "target"] as const;
 export type SeriesTone = Exclude<(typeof SERIES_TONES)[number], "solid">;
 
-/** Una serie que el widget pide dibujar. */
+/** A series the widget asks to draw. */
 export interface SeriesPart {
   readonly type: "line" | "bar";
-  /** El nombre que ve la persona: el de la opción o el de su columna. */
+  /** The name the person sees: that of the option or that of its column. */
   readonly name: string;
-  /** La ranura y el lugar en ella de su columna. */
+  /** The slot and the place in it of its column. */
   readonly slot: string;
   readonly position: number;
-  /** La ranura de su proyección, que se empareja por lugar; `null` sin proyección. */
+  /** The slot of its projection, which is paired by place; `null` without projection. */
   readonly projection: string | null;
-  /** 0, el eje de la izquierda (o el de abajo, de lado); 1, el de la derecha. */
+  /** 0, the left axis (or the bottom one, sideways); 1, the right one. */
   readonly valueAxis: 0 | 1;
-  /** Las series con la misma pila se suman una encima de otra. */
+  /** Series with the same stack add up one on top of another. */
   readonly stack: string | null;
-  /** Rellenar bajo la línea. */
+  /** Fill under the line. */
   readonly area: boolean;
   /** On a line: a quiet gray to compare against, or a dashed goal. Absent, its theme color. */
   readonly tone?: SeriesTone | undefined;
-  /** En una línea, el nombre con que se dibuja su período de comparación, si el resultado lo trae. */
+  /** On a line, the name its comparison period is drawn with, if the result brings it. */
   readonly compared?: string | undefined;
 }
 
-/** La forma de un eje de valores: la de su primera columna, con lo que la persona fijó. */
+/** The shape of a value axis: that of its first column, with what the person fixed. */
 export interface ValueAxisPlan {
   readonly slot: string;
   readonly form: ValueForm;
 }
 
 export interface SeriesPlan {
-  /** La ranura del eje de categorías o de tiempo. */
+  /** The slot of the category or time axis. */
   readonly axis: string;
   readonly series: readonly SeriesPart[];
   readonly valueAxes: readonly [ValueAxisPlan] | readonly [ValueAxisPlan, ValueAxisPlan];
-  /** Barras de lado: las categorías van de arriba abajo. */
+  /** Bars sideways: the categories go from top to bottom. */
   readonly horizontal: boolean;
   readonly marks: Marks;
   /** Write each line's last value at its end (ADR 0296). */
@@ -150,14 +154,14 @@ export interface SeriesPlan {
   readonly fromZero?: boolean | undefined;
 }
 
-/** El lugar de una columna en el resultado, o `-1` si la ranura no la tiene. */
+/** The place of a column in the result, or `-1` if the slot does not have it. */
 const at = (result: WidgetResult, slot: string, position: number) =>
   (result.slots[slot]?.length ?? 0) > position ? slotIndex(result, slot, position) : -1;
 
-/** Lo que la capa entiende como «sin dato» en una categoría (`value-format.ts` de la capa). */
+/** What the layer understands as «no data» in a category (the layer's `value-format.ts`). */
 const NO_CATEGORY = "-";
 
-/** Cómo va el eje de categorías: fechas sin hora como categorías, instantes en un eje de tiempo. */
+/** How the category axis goes: dates without time as categories, instants on a time axis. */
 function categoryAxis(column: WidgetColumn | undefined) {
   if (column?.type === "datetime") return { kind: "time" as const, shape: shape(column, {}) };
   if (column?.type === "date") return { kind: "category" as const, shape: shape(column, {}) };
@@ -171,11 +175,11 @@ function shape(
   return column ? resolveFormat(column, override) : null;
 }
 
-/** Una columna sin lo que dice en qué está: para el eje que junta varias cosas. */
+/** A column without what says what it is in: for the axis that gathers several things. */
 const unnamed = (column: WidgetColumn | undefined): WidgetColumn | undefined =>
   column && { ...column, format: undefined, currency: undefined, unit: undefined };
 
-/** La forma de un eje de valores. Abrevia como la cifra de un indicador (`writers.value`). */
+/** The shape of a value axis. It abbreviates like the figure of an indicator (`writers.value`). */
 function valueShape(
   column: WidgetColumn | undefined,
   form: ValueForm,
@@ -190,7 +194,7 @@ function valueShape(
   });
 }
 
-/** La forma de cada valor en el aviso: entera, sin abreviar. */
+/** The shape of each value in the tooltip: whole, without abbreviating. */
 function pointShape(column: WidgetColumn | undefined, form: ValueForm): ValueFormat | null {
   return shape(column, {
     ...(form.format === "auto" ? {} : { kind: form.format }),
@@ -199,13 +203,13 @@ function pointShape(column: WidgetColumn | undefined, form: ValueForm): ValueFor
   });
 }
 
-/** El valor del eje como lo escribe la persona en una marca: el texto que trae el resultado. */
+/** The axis value as the person writes it in a mark: the text the result brings. */
 const written = (raw: unknown): string =>
   raw === null || raw === undefined ? "" : typeof raw === "string" ? raw : String(raw);
 
 /**
- * La opción del gráfico. Las filas van en el orden en que llegan: el orden lo decide la forma.
- * Una fila sin valor en el eje se dibuja como «sin dato», no se pierde.
+ * The chart option. Rows go in the order they arrive: the order is decided by the shape. A row
+ * without a value on the axis is drawn as «no data», it is not lost.
  */
 export function seriesOption(
   result: WidgetResult,
@@ -233,7 +237,7 @@ export function seriesOption(
   };
   const columnAt = (slot: string | null, position: number) =>
     slot === null ? undefined : result.columns[at(result, slot, position)];
-  /** ¿Las columnas que dibujan estas partes están en la misma moneda o unidad? */
+  /** Are the columns these parts draw in the same currency or unit? */
   const together = (parts: readonly SeriesPart[]) =>
     sameMagnitude(
       parts.flatMap((part) => [
@@ -242,7 +246,8 @@ export function seriesOption(
       ]),
       currency,
     );
-  // Una pila que juntaría monedas o unidades distintas no se apila: su altura no diría nada.
+  // A stack that would join distinct currencies or units is not stacked: its height would say
+  // nothing.
   const parts = plan.series.map((part) => {
     if (part.stack === null) return part;
     const pile = plan.series.filter(
@@ -251,9 +256,9 @@ export function seriesOption(
     return together(pile) ? part : { ...part, stack: null };
   });
   /**
-   * Dónde termina, en una fila, cada serie que se dibuja: su valor o, en una pila, la suma que
-   * arma la librería (`samesign`: cada valor se suma sobre la serie anterior de su pila cuyo total
-   * tiene su signo). Va en el orden de la opción: cada real y, detrás, su proyección.
+   * Where each drawn series ends in a row: its value or, in a stack, the sum the library builds
+   * (`samesign`: each value is added on the previous series of its stack whose total has its sign).
+   * It goes in the order of the option: each real one and, behind it, its projection.
    */
   const reached = (row: readonly unknown[]) => {
     const drawn: { order: number; projected: boolean; pile: string | null; top: number | null }[] =
@@ -286,7 +291,7 @@ export function seriesOption(
     }
     return drawn;
   };
-  /** El valor más grande que alcanza un eje, para saber si se abrevia: en una pila, su suma. */
+  /** The largest value an axis reaches, to know whether it is abbreviated: in a stack, its sum. */
   const largest = (axis: 0 | 1) => {
     let top = 0;
     for (const row of rows) {
@@ -301,9 +306,9 @@ export function seriesOption(
   const pointsOf = (index: number): (number | null)[] =>
     rows.map((row) => (index < 0 ? null : toNumber(row[index])));
   /**
-   * Cada punto lleva su fila (`row`, ADR 0205): por ella se elige al hacer clic. En un eje de
-   * tiempo una fila sin instante no se dibuja, así que el lugar del punto no es la fila. Un punto
-   * sin valor también la lleva: su categoría sigue siendo esa fila.
+   * Each point carries its row (`row`, ADR 0205): by it it is chosen on clicking. On a time axis a
+   * row without an instant is not drawn, so the place of the point is not the row. A point without
+   * a value carries it too: its category is still that row.
    */
   const pair = (values: readonly (number | null)[]) =>
     time
@@ -317,7 +322,9 @@ export function seriesOption(
 
   const series: DrawnSeries[] = [];
   const firstOnAxis = new Map<0 | 1, number>();
-  /** Dónde quedó en la opción la serie real de cada parte: una proyección suma otra detrás. */
+  /**
+   * Where the real series of each part ended up in the option: a projection adds another behind.
+   */
   const placed: number[] = [];
   parts.forEach((part, order) => {
     const index = at(result, part.slot, part.position);
@@ -327,7 +334,7 @@ export function seriesOption(
     const valueFormat = pointShape(column, own?.form ?? DEFAULT_SERIES_FORM);
     const projectedAt = projectionAt(result, part);
     const projected = projectedAt < 0 ? null : pointsOf(projectedAt);
-    // La proyección empieza en el último punto real: el trazo no se corta entre las dos.
+    // The projection starts at the last real point: the line is not cut between the two.
     let last = -1;
     for (const [i, value] of real.entries()) if (value !== null) last = i;
     const base = {
@@ -350,7 +357,8 @@ export function seriesOption(
     series.push(drawn);
     if (projected) {
       const projectedColumn = result.columns[projectedAt];
-      // Solo en la misma moneda o unidad la proyección parte del último real y se escribe como él.
+      // Only in the same currency or unit does the projection start from the last real one and is
+      // written like it.
       const joins = sameMagnitude([column, projectedColumn], currency);
       const continued = projected.map((value, i) =>
         i < last ? null : i === last && joins ? (real[i] ?? null) : value,
@@ -358,7 +366,8 @@ export function seriesOption(
       const otherFormat = joins
         ? null
         : pointShape(projectedColumn, own?.form ?? DEFAULT_SERIES_FORM);
-      // En una pila, las proyecciones se apilan entre ellas: sobre la real se contaría dos veces.
+      // In a stack, the projections stack among themselves: over the real one it would be counted
+      // twice.
       series.push({
         ...base,
         ...(otherFormat ? { valueFormat: otherFormat } : {}),
@@ -367,7 +376,7 @@ export function seriesOption(
         data: pair(continued),
       });
     }
-    // Justo detrás de la suya: la capa le da su color por ese lugar.
+    // Right behind its own: the layer gives it its color by that place.
     const name = comparedName(result, part);
     if (name !== null) {
       const field = result.slots[part.slot]?.[part.position] ?? "";
@@ -392,7 +401,7 @@ export function seriesOption(
     },
     valueOf: (order, raw) => {
       const row = rows[keys.findIndex((key) => written(key) === raw)];
-      // En una pila el punto va donde termina su tramo, no a la altura de su valor.
+      // In a stack the point goes where its segment ends, not at the height of its value.
       const drawn = row ? reached(row).find((one) => one.order === order && !one.projected) : null;
       return drawn?.top ?? null;
     },
@@ -408,16 +417,16 @@ export function seriesOption(
         ...(plan.horizontal ? { inverse: true } : {}),
       };
   const valueAxes = plan.valueAxes.map((axis, i) => {
-    // Un eje con series en monedas o unidades distintas no nombra ninguna: cada serie dice la suya
-    // en el aviso.
+    // An axis with series in different currencies or units names none: each series says its own in
+    // the tooltip.
     const one = together(parts.filter((part) => part.valueAxis === i));
     const shown = valueShape(
       one ? columnsOf(axis.slot) : unnamed(columnsOf(axis.slot)),
       one ? axis.form : { ...axis.form, format: "number" },
       largest(i === 0 ? 0 : 1),
     );
-    // Con dos ejes de valores, la grilla es la del primero: dos grillas no coinciden y no se sabe
-    // a cuál mirar (ADR 0215).
+    // With two value axes, the grid is that of the first: two grids do not coincide and one does
+    // not know which to look at (ADR 0215).
     return {
       type: "value",
       ...(plan.fromZero === false ? { scale: true } : {}),
@@ -435,22 +444,24 @@ export function seriesOption(
   };
 }
 
-/** El nombre de la serie de comparación de una parte, o `null` si no lleva una. */
+/** The name of the comparison series of a part, or `null` if it carries none. */
 function comparedName(result: WidgetResult, part: SeriesPart): string | null {
   const field = result.slots[part.slot]?.[part.position];
   if (part.compared === undefined || part.type !== "line" || field === undefined) return null;
-  // Sin comparar (o sin poder), no hay valor que pedir: `undefined`, haya filas o no.
+  // Without comparing (or without being able to), there is no value to ask for: `undefined`,
+  // whether there are rows or not.
   return comparedValue(result, 0, field) === undefined ? null : part.compared;
 }
 
-/** El lugar de la columna de la proyección de una parte, o `-1` si no la tiene. */
+/** The place of the column of a part's projection, or `-1` if it does not have it. */
 const projectionAt = (result: WidgetResult, part: SeriesPart) =>
   part.projection === null ? -1 : at(result, part.projection, part.position);
 
 /**
- * El campo que dibuja cada serie de la opción, en su orden: el de su columna. Una proyección dice
- * el de la serie que continúa: la persona ve una sola serie, con su tramo punteado, y lo que elige
- * es esa medida (ADR 0192, «El clic»). Va en el mismo orden que `seriesOption`.
+ * The field each series of the option draws, in its order: that of its column. A projection says
+ * that of the series it continues: the person sees a single series, with its dotted stretch, and
+ * what they choose is that measure (ADR 0192, «El clic»). It goes in the same order as
+ * `seriesOption`.
  */
 export function seriesFields(result: WidgetResult, plan: SeriesPlan): readonly string[] {
   return plan.series.flatMap((part) => {
@@ -462,10 +473,10 @@ export function seriesFields(result: WidgetResult, plan: SeriesPlan): readonly s
 }
 
 /**
- * El clic en un gráfico de series, o `undefined` si el documento no le da interacciones a `select`
- * (ADR 0205): entonces la capa no escucha. Sobre un punto, la fila y el campo de su serie; sobre
- * una categoría entera, solo la fila. Una serie que no está en `fields` no elige nada: no se
- * escribe un campo que no se sabe.
+ * The click on a series chart, or `undefined` if the document gives `select` no interactions (ADR
+ * 0205): then the layer does not listen. On a point, the row and the field of its series; on a
+ * whole category, only the row. A series that is not in `fields` chooses nothing: a field that is
+ * not known is not written.
  */
 export function seriesPick(
   selection: PointSelection | null,
@@ -482,29 +493,29 @@ export function seriesPick(
   };
 }
 
-/** La pila de las proyecciones de una pila: aparte, para no sumarse sobre las series reales. */
+/** The stack of the projections of a stack: apart, so as not to add on top of the real series. */
 const projectionStack = (stack: string) => `${stack}:projection`;
 
-/** Una serie ya armada: la forma de la librería, con el tipo que la capa pide. */
+/** A series already built: the library's shape, with the type the layer asks for. */
 type DrawnSeries = Record<string, unknown> & { type: SeriesPart["type"] };
 
 const DEFAULT_SERIES_FORM: ValueForm = { format: "auto", decimals: null, abbreviate: "auto" };
 
 interface MarkPlace {
-  /** La parte sobre la que van las líneas y las bandas: la primera del eje de la izquierda. */
+  /** The part the lines and bands go on: the first of the left axis. */
   readonly first: number;
-  /** El valor del eje de una fila, por cómo lo escribe la persona; `null` si no hay tal fila. */
+  /** The axis value of a row, by how the person writes it; `null` if there is no such row. */
   readonly keyOf: (raw: string) => unknown;
   readonly valueOf: (order: number, raw: string) => number | null;
   readonly seriesAt: (order: number) => number;
 }
 
 /**
- * Las marcas van sobre las series con la forma de la librería, sin estilo (ADR 0194, punto 4). Una
- * banda o una anotación que nombra un valor del eje que el resultado no trae no se dibuja: no se
- * inventa dónde iría. Una línea de `kind: "value"` la escribió la persona en las opciones y lo
- * declara (`valueIs: "entered"`); las de cálculo son `type`, que calcula la librería. Las bandas
- * solo dicen su nombre y las anotaciones van en `coord`, sobre un dato: no declaran nada.
+ * The marks go on the series with the library's shape, without style (ADR 0194, point 4). A band or
+ * an annotation that names an axis value the result does not bring is not drawn: where it would go
+ * is not invented. A line of `kind: "value"` was written by the person in the options and declares
+ * it (`valueIs: "entered"`); the calculation ones are `type`, which the library calculates. Bands
+ * only say their name and annotations go in `coord`, on a data point: they declare nothing.
  */
 function addMarks(series: DrawnSeries[], plan: SeriesPlan, place: MarkPlace): void {
   const { marks, horizontal } = plan;
@@ -548,10 +559,10 @@ function addMarks(series: DrawnSeries[], plan: SeriesPlan, place: MarkPlace): vo
   }
 }
 
-/** Largo máximo del nombre que la persona le pone a una serie. */
+/** Maximum length of the name the person gives a series. */
 export const MAX_SERIES_NAME = 60;
 
-/** Los nombres que la persona les puso a las series de una ranura, en su orden. */
+/** The names the person gave the series of a slot, in their order. */
 export function readNames(options: unknown, key: string): readonly string[] {
   const given = option(options, key);
   return Array.isArray(given)
@@ -559,7 +570,7 @@ export function readNames(options: unknown, key: string): readonly string[] {
     : [];
 }
 
-/** Las partes de una ranura de medidas: una por columna, con su nombre. */
+/** The parts of a measure slot: one per column, with its name. */
 export function partsOf(
   result: WidgetResult,
   slot: string,

@@ -1,6 +1,7 @@
 /**
- * Conector de API, la referencia de la familia que lee de un servicio HTTP con JSON (tarea 18 de
- * F1, ADR 0036). La app lo descubre sola: su `package.json` dice en `mixto.factory` que `createApiConnector()` lo crea (ADR 0081).
+ * API connector, the reference of the family that reads from an HTTP service with JSON (F1 task 18, ADR
+ * 0036). The app discovers it on its own: its `package.json` says in `mixto.factory` that
+ * `createApiConnector()` creates it (ADR 0081).
  */
 export { createApiConnector } from "./connector";
 export {

@@ -1,19 +1,17 @@
 /**
- * Cuándo vence un resultado guardado (tarea 10 de F1, ADR 0041). Calcula, para una política de
- * caché y el instante en que se guardó el resultado, hasta cuándo vale.
+ * When a stored result expires (F1 task 10, ADR 0041). It calculates, for a cache policy and the instant
+ * the result was stored, until when it is good.
  *
- * - `duration`: el instante de guardado más la duración.
- * - `daily_at`: la próxima vez que el reloj de la zona marca la hora de la política, estrictamente
- *   después del instante de guardado. La zona es la del espacio y llega por parámetro: aquí no se
- *   fija ninguna.
- * - `manual`: no vence (`null`). La instalación le pone un tope de vida aparte.
- * - `none`: nunca vale (vence en el mismo instante en que se guardó).
+ * - `duration`: the storing instant plus the duration.
+ * - `daily_at`: the next time the zone's clock shows the policy's time, strictly after the storing
+ *   instant. The zone is the workspace's and arrives as a parameter: none is fixed here.
+ * - `manual`: does not expire (`null`). The installation puts a separate life cap on it.
+ * - `none`: never good (expires at the same instant it was stored).
  *
- * Los cambios de hora no corren nada que no deban. Una hora que no existe ese día (el reloj salta
- * de las 02:00 a las 03:00) vence cuando termina el salto, en la primera hora que existe después:
- * las 02:30 de ese día vencen a las 03:00 (lo decidió el equipo, decisión 4 de otro cambio). Una hora que
- * ocurre dos veces (el reloj retrocede) vale en su primera ocurrencia si todavía no pasó, y si no,
- * en la segunda.
+ * Clock changes shift nothing they should not. A time that does not exist that day (the clock jumps from
+ * 02:00 to 03:00) expires when the jump ends, at the first time that exists afterwards: 02:30 of that day
+ * expires at 03:00 (the team decided it, decision 4 of another change). A time that happens twice (the
+ * clock goes back) holds at its first occurrence if it has not passed yet, and if it has, at the second.
  */
 import {
   AppError,
@@ -27,16 +25,16 @@ import { addDays, dayNumber } from "./dates";
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
-/** Los instantes en que el reloj de la zona marca esa hora ese día, preguntados al lector. */
+/** The instants at which the zone's clock shows that time that day, asked of the reader. */
 function instantsOn(clock: ZoneClock, date: string, minutesOfDay: number): number[] {
-  // Esa fecha y hora leídas como si fueran UTC: es la hora de reloj que se busca.
+  // That date and time read as if they were UTC: it is the clock time looked for.
   return clock.instantsAt(dayNumber(date) * DAY_MS + minutesOfDay * MINUTE_MS);
 }
 
 /**
- * Los instantes en que el reloj de la zona marca esa hora ese día, de menor a mayor: uno casi
- * siempre, dos si la hora ocurre dos veces, y si no existe, el instante en que termina el salto
- * (las 02:30 de un salto de 02:00 a 03:00 dan las 03:00). La zona la lee el lector de
+ * The instants at which the zone's clock shows that time that day, from earliest to latest: almost
+ * always one, two if the time happens twice, and if it does not exist, the instant the jump ends
+ * (02:30 of a jump from 02:00 to 03:00 gives 03:00). The zone is read by the reader of
  * `@mixto/core` (ADR 0187).
  */
 export function instantsAtLocalTime(
@@ -48,8 +46,8 @@ export function instantsAtLocalTime(
 }
 
 /**
- * Hasta cuándo vale un resultado guardado en `storedAt`. `null` es "sin vencimiento". Una zona
- * que no existe es un error del servidor.
+ * Until when a result stored at `storedAt` is good. `null` is "no expiry". A zone that does not
+ * exist is a server error.
  */
 export function cacheExpiresAt(policy: CachePolicy, storedAt: Date, timezone: string): Date | null {
   switch (policy.kind) {
@@ -63,7 +61,7 @@ export function cacheExpiresAt(policy: CachePolicy, storedAt: Date, timezone: st
       const minutes = cacheTimeMinutes(policy.time);
       const clock = zoneClock(timezone);
       const today = clock.dateAt(storedAt.getTime());
-      // Hoy, mañana y pasado: con eso alcanza para cualquier salto del reloj.
+      // Today, tomorrow and the day after: that is enough for any clock jump.
       for (let ahead = 0; ahead <= 2; ahead += 1) {
         const next = instantsOn(clock, addDays(today, ahead), minutes).find(
           (instant) => instant > storedAt.getTime(),

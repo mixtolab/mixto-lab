@@ -1,4 +1,4 @@
-/** Lee los filtros de la actividad de los agentes desde la dirección. Lo inválido se ignora. */
+/** Reads the agent activity filters from the address. The invalid is ignored. */
 import { AGENT_CALL_OUTCOMES, type AgentCallOutcome, isUuid } from "@mixto/core";
 import { type AuditCursor, encodeAuditCursor, parseAuditCursor } from "@mixto/db";
 
@@ -6,7 +6,10 @@ export interface AgentActivityQuery {
   grantId?: string;
   outcome?: AgentCallOutcome | "unfinished";
   after?: AuditCursor;
-  /** La dirección traía un cursor que no sirve: la lista parte del principio y se avisa. */
+  /**
+   * The address brought a cursor that does not serve: the list starts from the beginning and it is
+   * warned.
+   */
   staleCursor?: true;
 }
 

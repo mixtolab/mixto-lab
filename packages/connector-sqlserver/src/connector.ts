@@ -1,7 +1,7 @@
 /**
- * El conector de SQL Server (y compatibles): declara su manifiesto, prueba la conexión por pasos y
- * abre sesiones de consulta. Todo lo demás (el formulario, qué se guarda cifrado, los límites) sale
- * del manifiesto o del motor.
+ * The SQL Server (and compatibles) connector: it declares its manifest, tests the connection step
+ * by step and opens query sessions. Everything else (the form, what is stored encrypted, the
+ * limits) comes from the manifest or the engine.
  */
 import {
   type ConnectorContext,
@@ -31,11 +31,11 @@ import { accountError } from "./refusal";
 import { openSqlServerSession } from "./session";
 
 /**
- * ¿Puede leer algo? Si hay una tabla o vista que puede leer, al menos en una columna. Este servidor no
- * le muestra a una cuenta los objetos sobre los que no tiene ningún permiso, así que no se puede
- * distinguir una base sin tablas de una cuenta que no puede leer ninguna: las dos fallan.
+ * Can it read something? If there is a table or view it can read, at least in one column. This server
+ * does not show an account the objects on which it has no permission, so a database without tables
+ * cannot be told from an account that can read none: both fail.
  */
-// Para en la primera que encuentra: contarlas todas crece con el tamaño de la base.
+// It stops at the first one it finds: counting them all grows with the size of the database.
 const READ_CHECK_SQL = `
 SELECT COUNT(*) FROM (
   SELECT TOP (1) 1 AS found FROM sys.objects o
@@ -63,10 +63,11 @@ async function testSqlServer(
   try {
     connection = await connectDriver(settings, context, signal);
   } catch (error) {
-    // Una prueba cancelada no es un paso que falló: sale con el motivo de quien la canceló.
+    // A cancelled test is not a step that failed: it comes out with the reason of whoever cancelled
+    // it.
     if (signal.aborted) throw error;
-    // Quien conecta y presenta la credencial es un solo paso del controlador: si el servidor
-    // contestó y fue él quien rechazó la entrada, se llegó hasta ahí.
+    // Connecting and presenting the credential is a single step of the driver: if the server
+    // answered and it was the one that rejected the login, it got that far.
     const failure = toSourceError(error);
     const answered = answeredByServer(failure);
     if (answered) steps.push({ step: "connect", status: "passed" });
@@ -89,7 +90,7 @@ async function testSqlServer(
       }
       const [row] = await retryPassing(signal, () => ask(READ_CHECK_SQL));
       if (!(Number(row?.[0]) > 0)) {
-        // Puede leer y que se le esconda qué: entonces se dice eso, y no que no puede.
+        // It can read and have what hidden from it: then that is said, and not that it cannot.
         const found = await retryPassing(signal, () =>
           findWriting(ask, engineEdition, settings.database),
         );
@@ -113,7 +114,8 @@ async function testSqlServer(
         findWriting(ask, engineEdition, settings.database),
       );
       if (found && "unseen" in found) {
-        // No se sabe si escribe, así que no se consulta con ella. El paso se salta diciendo por qué.
+        // It is not known whether it writes, so no query is made with it. The step is skipped saying
+        // why.
         const { error: why } = failedStep(
           "write_check",
           accountError(settings.database, settings.user, found),
@@ -128,7 +130,8 @@ async function testSqlServer(
       });
     } catch (error) {
       if (signal.aborted) throw error;
-      // No poder averiguarlo no es un fallo de la prueba: la interfaz muestra que no se sabe.
+      // Not being able to find out is not a failure of the test: the interface shows that it is not
+      // known.
       steps.push({ step: "write_check", status: "skipped" });
       return testReport(steps, { sourceVersion: version });
     }
@@ -140,7 +143,7 @@ async function testSqlServer(
 export function createSqlServerConnector() {
   return defineConnector({
     manifest: SQLSERVER_MANIFEST,
-    // Primera versión de lo guardado: todavía no hay nada que convertir.
+    // First version of what is stored: there is nothing to convert yet.
     upgrades: {},
 
     test: (config, context) => testSqlServer(settingsOf(config), context),

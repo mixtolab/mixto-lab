@@ -1,11 +1,10 @@
 "use client";
 
 /**
- * El catálogo vivo de las piezas base (ADR 0161). Se arma de `UI_CATALOG`, la misma lista que
- * miran las pruebas: las variantes y los estados salen de ahí, y `DEMOS` tiene que traer una
- * muestra por cada componente (lo exige su tipo). Se dibuja en el modo de la persona: así los
- * diálogos y menús, que se montan fuera de la pantalla, salen con los mismos colores.
- * Los datos son inventados.
+ * The live catalog of the base pieces (ADR 0161). It is built from `UI_CATALOG`, the same list the
+ * tests look at: the variants and states come from there, and `DEMOS` has to bring a sample per
+ * component (its type demands it). It is drawn in the person's mode: that way the dialogs and
+ * menus, which are mounted outside the screen, come out with the same colors. The data are made up.
  */
 import {
   BADGE_TONES,
@@ -58,7 +57,7 @@ import { type ComponentType, type ReactNode, useId, useState } from "react";
 import { AppDataState } from "@/components/states/app-data-state";
 import { useAppFormat } from "@/lib/use-format";
 
-/** Una muestra rotulada. `data-variant` y `data-state` son lo que buscan las pruebas. */
+/** A labeled sample. `data-variant` and `data-state` are what the tests look for. */
 function Spec({
   variant,
   state,
@@ -154,7 +153,7 @@ function DateInputDemo() {
   const locale = useLocale();
   const base = {
     locale,
-    // Una muestra: en una pantalla, el día en que empieza la semana es el del espacio.
+    // A sample: on a screen, the day the week starts is that of the workspace.
     weekStart: 1,
     labels: {
       previousMonth: t("previousMonth"),

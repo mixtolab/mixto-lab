@@ -1,15 +1,15 @@
 /**
- * La hora de reloj de una zona horaria: qué dice el reloj en un instante, cuánto se adelanta a UTC,
- * en qué instantes marca una hora y en qué instante empieza un día (ADR 0169 y 0187). Es solo
- * aritmética: no escribe texto para personas (eso es `format.ts`). Es el único lector de zonas del
- * producto (`scripts/check-zone-reader.mjs` falla con otro); lo usan el servidor y el navegador, así
- * que no importa nada de `node:`. La zona llega siempre de quien llama.
+ * The clock time of a time zone: what the clock says at an instant, how far it is ahead of UTC, at
+ * which instants it reads a time and at which instant a day starts (ADR 0169 and 0187). It is only
+ * arithmetic: it writes no text for people (that is `format.ts`). It is the only zone reader of the
+ * product (`scripts/check-zone-reader.mjs` fails with another); the server and the browser use it,
+ * so it imports nothing from `node:`. The zone always comes from the caller.
  *
- * La **hora de reloj** se da en milisegundos, contada como si fuera UTC: el 1970-01-02 a las 00:00
- * de cualquier zona es 86.400.000. Un **día** es su número de días desde el 1970-01-01.
+ * The **clock time** is given in milliseconds, counted as if it were UTC: 1970-01-02 at 00:00 in any
+ * zone is 86.400.000. A **day** is its number of days since 1970-01-01.
  *
- * Para los instantes de una hora y el comienzo de un día supone que una zona no cambia de adelanto
- * dos veces entre dos días seguidos. Si lo hiciera, uno de esos podría salir corrido.
+ * For the instants of a time and the start of a day it assumes that a zone does not change its
+ * offset twice between two consecutive days. If it did, one of those could come out shifted.
  */
 import { AppError } from "./errors";
 
@@ -18,21 +18,24 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** La medianoche UTC de una fecha. `Date.UTC` leería un año menor a 100 como del siglo veinte. */
+/**
+ * The UTC midnight of a date. `Date.UTC` would read a year under 100 as one of the twentieth
+ * century.
+ */
 function utcMidnight(year: number, month: number, day: number): number {
   const date = new Date(0);
   date.setUTCFullYear(year, month - 1, day);
   return date.getTime();
 }
 
-/** El primer y el último día que se pueden escribir: 0001-01-01 y 9999-12-31. */
+/** The first and last day that can be written: 0001-01-01 and 9999-12-31. */
 const FIRST_DAY = utcMidnight(1, 1, 1) / DAY;
 const LAST_DAY = utcMidnight(9999, 12, 31) / DAY;
 
 /**
- * Lo que puede caer en esos días en alguna zona: ninguna se adelanta ni se atrasa un día entero.
- * Fuera de aquí ni se pregunta, y todo lo que se mira alrededor (dos o tres días) es un instante
- * que `Date` puede contar.
+ * What can fall on those days in some zone: none is a whole day ahead or behind. Outside of here it
+ * is not even asked, and everything looked at around (two or three days) is an instant that `Date`
+ * can count.
  */
 const FIRST_INSTANT = (FIRST_DAY - 1) * DAY;
 const LAST_INSTANT = (LAST_DAY + 2) * DAY;
@@ -51,94 +54,94 @@ function invalidZone(): AppError {
 
 const pad = (value: number, length = 2): string => String(value).padStart(length, "0");
 
-/** La fecha `AAAA-MM-DD` de un número de día. */
+/** The `YYYY-MM-DD` date of a day number. */
 function dayText(day: number): string {
   const date = new Date(day * DAY);
   return `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 }
 
 export interface ZoneReading {
-  /** La hora de reloj de la zona. */
+  /** The clock time of the zone. */
   readonly wall: number;
-  /** Cuánto se adelanta la zona a UTC, en milisegundos: negativo al oeste. */
+  /** How far the zone is ahead of UTC, in milliseconds: negative to the west. */
   readonly offset: number;
 }
 
-/** Un instante leído entero en la zona: lo que necesita quien empareja puntos de una serie. */
+/** An instant read whole in the zone: what whoever pairs points of a series needs. */
 export interface ZonePoint extends ZoneReading {
-  /** La fecha de calendario, `AAAA-MM-DD`. */
+  /** The calendar date, `YYYY-MM-DD`. */
   readonly date: string;
-  /** La hora del reloj, `HH:MM:SS`, sin los milisegundos. */
+  /** The clock time, `HH:MM:SS`, without the milliseconds. */
   readonly time: string;
-  /** 0 la primera vez que el reloj marca esa hora; 1 la segunda (el reloj se atrasó). */
+  /** 0 the first time the clock reads that time; 1 the second (the clock went back). */
   readonly turn: 0 | 1;
-  /** Es el primer instante de su día: el de `startOfDay`. */
+  /** It is the first instant of its day: that of `startOfDay`. */
   readonly dayStart: boolean;
 }
 
 export interface ZoneClock {
-  /** Lo que dice el reloj en un instante (milisegundos desde 1970). */
+  /** What the clock says at an instant (milliseconds since 1970). */
   at(instant: number): ZoneReading;
   /**
-   * Lo mismo, con la fecha y la hora escritas, la vuelta y si empieza el día. Mira el reloj un día
-   * antes y un milisegundo antes del instante, también fuera de los años 0001 a 9999: los bordes
-   * del calendario se leen. Con la forma para series, esas miradas caen casi siempre en horas que
-   * la serie ya preguntó.
+   * The same, with the date and time written, the turn and whether the day starts. It looks at the
+   * clock a day before and a millisecond before the instant, also outside the years 0001 to 9999:
+   * the edges of the calendar are read. With the form for series, those looks fall almost always on
+   * hours the series already asked about.
    */
   point(instant: number): ZonePoint;
-  /** La fecha de calendario (`AAAA-MM-DD`) que es en la zona en un instante. */
+  /** The calendar date (`YYYY-MM-DD`) that it is in the zone at an instant. */
   dateAt(instant: number): string;
   /**
-   * Los instantes en que el reloj marca una hora de reloj, de menor a mayor: uno casi siempre, dos
-   * si esa hora se repite (el reloj se atrasó). Si no existe (el reloj saltó por encima), el primer
-   * instante en que el reloj ya la pasó: con un salto de las 02:00 a las 03:00, las 02:30 dan el
-   * instante de las 03:00. Nunca vuelve vacío.
+   * The instants at which the clock reads a clock time, from lowest to highest: one almost always,
+   * two if that time repeats (the clock went back). If it does not exist (the clock jumped over
+   * it), the first instant at which the clock already passed it: with a jump from 02:00 to 03:00,
+   * 02:30 gives the instant of 03:00. It never comes back empty.
    */
   instantsAt(wall: number): number[];
   /**
-   * El primer instante de un día. Si la medianoche se repite, la primera; si no existe (el reloj
-   * salta por encima), el primer instante que ya la pasó. Un día que la zona se saltó entero
-   * empieza donde el siguiente.
+   * The first instant of a day. If midnight repeats, the first one; if it does not exist (the clock
+   * jumps over it), the first instant that already passed it. A day that the zone skipped entirely
+   * starts where the next one does.
    */
   startOfDay(day: number): number;
 }
 
 export interface ZoneClockOptions {
   /**
-   * Para leer muchos instantes cercanos, como los de una serie (ADR 0187). El adelanto se pregunta
-   * a `Intl` en los dos bordes de cada hora UTC y, si es el mismo, vale para toda la hora: los
-   * instantes de una misma hora, y los que se miran alrededor de cada uno, no vuelven a preguntar.
-   * Supone que ninguna zona cambia de adelanto dos veces en una misma hora (ADR 0162).
+   * For reading many nearby instants, like those of a series (ADR 0187). The offset is asked of
+   * `Intl` at both edges of each UTC hour and, if it is the same, it holds for the whole hour: the
+   * instants of one same hour, and those looked at around each one, do not ask again. It assumes
+   * that no zone changes its offset twice within one same hour (ADR 0162).
    *
-   * Recuerda cada borde que preguntó mientras el lector vive, sin olvidar ninguno: lo que ocupa
-   * crece con lo leído (cada lectura suma a lo más unas decenas de bordes, y en una serie casi todos
-   * se comparten), como la serie misma, que ya está en memoria. Por eso se arma uno por serie y se
-   * suelta con ella. Un tope fijo que olvida lo más viejo hacía que una serie revuelta de más horas
-   * que el tope volviera a preguntar casi todo: treinta veces más lento (revisión, ADR
-   * 0187). Sin esta opción cada lectura es una pregunta, que es lo barato para pocos instantes
-   * sueltos.
+   * It remembers each edge it asked about while the reader lives, forgetting none: what it takes up
+   * grows with what is read (each reading adds at most a few tens of edges, and in a series almost
+   * all are shared), like the series itself, which is already in memory. That is why one is built
+   * per series and released with it. A fixed cap that forgets the oldest made a shuffled series of
+   * more hours than the cap ask almost everything again: thirty times slower (review, ADR 0187).
+   * Without this option each reading is one question, which is the cheap way for a few loose
+   * instants.
    */
   readonly series?: boolean;
 }
 
 /**
- * La zona del equipo que corre esto: la del servidor, o la del navegador. Sirve para proponer una
- * zona o para las pantallas que no son de un espacio; la hora de un espacio se lee con su zona.
+ * The zone of the machine running this: the server's, or the browser's. It serves to propose a zone
+ * or for the screens that do not belong to a workspace; a workspace's time is read with its zone.
  */
 export function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 /**
- * Si la zona viene por su nombre: empieza con una letra. `Intl` también lee un desfase (`+05:30`,
- * `-03`, con cualquiera de los dos signos menos), pero hay motores (Postgres) que le entienden el
- * signo al revés, y un desfase no sabe de cambios de hora.
+ * Whether the zone comes by its name: it starts with a letter. `Intl` also reads an offset
+ * (`+05:30`, `-03`, with either of the two minus signs), but there are engines (Postgres) that
+ * understand its sign backwards, and an offset knows nothing about daylight saving changes.
  */
 export function isZoneName(timeZone: string): boolean {
   return /^[A-Za-z]/.test(timeZone);
 }
 
-/** Si el equipo conoce la zona (un nombre IANA, un alias como `UTC` o un desfase). */
+/** Whether the machine knows the zone (an IANA name, an alias like `UTC` or an offset). */
 export function isKnownTimeZone(timeZone: string): boolean {
   try {
     zoneClock(timeZone);
@@ -149,14 +152,16 @@ export function isKnownTimeZone(timeZone: string): boolean {
 }
 
 /**
- * El lector de una zona. Armarlo es lo caro: se arma una vez y se pregunta muchas. Una zona que el
- * equipo no conoce es un `AppError` con la razón `invalid_timezone`; un instante, una hora o un día
- * fuera de los años 0001 a 9999 en esa zona, uno con la razón `date_out_of_range`.
+ * The reader of a zone. Building it is the expensive part: it is built once and asked many times. A
+ * zone the machine does not know is an `AppError` with the reason `invalid_timezone`; an instant, a
+ * time or a day outside the years 0001 to 9999 in that zone, one with the reason
+ * `date_out_of_range`.
  */
 export function zoneClock(timeZone: string, options: ZoneClockOptions = {}): ZoneClock {
   let format: Intl.DateTimeFormat;
   try {
-    // El idioma solo decide cómo se escriben las partes; se leen por su tipo, no por su orden.
+    // The language only decides how the parts are written; they are read by their type, not by
+    // their order.
     format = new Intl.DateTimeFormat("en-US-u-ca-gregory-nu-latn", {
       timeZone,
       hourCycle: "h23",
@@ -172,7 +177,7 @@ export function zoneClock(timeZone: string, options: ZoneClockOptions = {}): Zon
     throw invalidZone();
   }
 
-  /** La hora de reloj preguntada a `Intl`, también la de un instante fuera de los años que se dan. */
+  /** The clock time asked of `Intl`, also that of an instant outside the years that are given. */
   const ask = (instant: number): number => {
     const parts: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
     for (const part of format.formatToParts(instant)) parts[part.type] = part.value;
@@ -205,9 +210,9 @@ export function zoneClock(timeZone: string, options: ZoneClockOptions = {}): Zon
     return { wall, offset: wall - instant };
   };
 
-  /** Los instantes de una hora de reloj de un día que se puede escribir. */
+  /** The instants of a clock time of a day that can be written. */
   const instantsOf = (wall: number): number[] => {
-    // La hora con cada uno de los adelantos que rigen cerca de ella.
+    // The time with each of the offsets that apply near it.
     const candidates = new Set<number>();
     for (const shift of [-2, -1, 0, 1, 2]) {
       const near = wall + shift * DAY;
@@ -215,8 +220,8 @@ export function zoneClock(timeZone: string, options: ZoneClockOptions = {}): Zon
     }
     const exact = [...candidates].filter((instant) => wallOf(instant) === wall);
     if (exact.length > 0) return exact.sort((a, b) => a - b);
-    // Esa hora no existe. Se busca por mitades el primer instante que ya la pasó; son menos de 30
-    // pasos.
+    // That time does not exist. The first instant that already passed it is searched by halves; it
+    // is fewer than 30 steps.
     let before = wall - 3 * DAY;
     let after = wall + 3 * DAY;
     while (after - before > 1) {
@@ -231,8 +236,8 @@ export function zoneClock(timeZone: string, options: ZoneClockOptions = {}): Zon
     at,
     point(instant) {
       const { wall, offset } = at(instant);
-      // Si un día antes el reloj iba más adelantado, se atrasó entre medio: es la segunda vuelta
-      // si ese mismo atraso antes ya marcaba esta hora.
+      // If a day earlier the clock was further ahead, it went back in between: it is the second
+      // turn if that same setback had already read this time earlier.
       const dayBefore = instant - DAY;
       const setBack = wallOf(dayBefore) - dayBefore - offset;
       const turn: 0 | 1 = setBack > 0 && wallOf(instant - setBack) === wall ? 1 : 0;
@@ -258,8 +263,8 @@ export function zoneClock(timeZone: string, options: ZoneClockOptions = {}): Zon
 }
 
 /**
- * La hora de reloj con el adelanto preguntado en los bordes de cada hora UTC (ver `series`). Una
- * hora cuyos dos bordes tienen distinto adelanto es la de un cambio: ahí se pregunta por el instante.
+ * The clock time with the offset asked at the edges of each UTC hour (see `series`). An hour whose
+ * two edges have different offsets is that of a change: there the instant is asked about.
  */
 function byHour(ask: (instant: number) => number): (instant: number) => number {
   const edges = new Map<number, number>();

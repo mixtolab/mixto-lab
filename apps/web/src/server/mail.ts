@@ -1,6 +1,6 @@
 /**
- * El envío de correo de la instalación, uno por proceso, armado desde la configuración. Nulo si
- * la instalación no configuró un servidor de correo: lo que dependa del correo pregunta primero.
+ * The installation's mail sending, one per process, built from the configuration. Null if the
+ * installation did not configure a mail server: whatever depends on mail asks first.
  */
 import { createMailerFromConfig, type Mailer } from "@mixto/platform";
 import { getConfig } from "./config";

@@ -1,5 +1,5 @@
 /**
- * El ayudante de la habilidad `verificar-mixto` (ADR 0148): lo que decide qué se hace, sin
+ * El ayudante de la habilidad `verify-mixto` (ADR 0148): lo que decide qué se hace, sin
  * navegador. Aquí se comprueba también que cada receta del mapa se pueda leer y que la tabla de
  * pasos de la habilidad sea la del ayudante.
  */
@@ -36,7 +36,7 @@ import {
 import { conPlazo, conTurno } from "../e2e/verificar/turno";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
-const HABILIDAD = join(RAIZ, ".claude/skills/verificar-mixto");
+const HABILIDAD = join(RAIZ, ".claude/skills/verify-mixto");
 const mensajes = JSON.parse(
   readFileSync(join(RAIZ, "apps/web/messages/es.json"), "utf8"),
 ) as Mensajes;
@@ -302,7 +302,7 @@ function argumentos(linea: string): string[] {
 }
 
 describe("la habilidad y su mapa", () => {
-  const funciones = join(HABILIDAD, "funciones");
+  const funciones = join(HABILIDAD, "features");
   const recetas = readdirSync(funciones).flatMap((archivo) =>
     [...readFileSync(join(funciones, archivo), "utf8").matchAll(/`(V manejar [^`]*)`/g)].map(
       (m) => [archivo, m[1] ?? ""] as const,

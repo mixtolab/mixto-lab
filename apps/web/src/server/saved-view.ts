@@ -1,4 +1,4 @@
-/** Lo que se sabe de un dataset guardado, como sale por la ruta: con las fechas en texto. */
+/** What is known of a saved dataset, as it comes out through the route: with the dates as text. */
 import type { SavedDatasetDto } from "@/lib/saved-api";
 import type { SavedDatasetView } from "./saved-datasets";
 

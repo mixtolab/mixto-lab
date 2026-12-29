@@ -1,6 +1,6 @@
 /**
- * Qué cambia al pasar de un tema a otro y qué textos quedan sin leerse bien: lo que se muestra antes
- * de aceptar un tema de fábrica nuevo (ADR 0276).
+ * What changes on moving from one theme to another and which texts are left not reading well: what
+ * is shown before accepting a new factory theme (ADR 0276).
  */
 import {
   isReadable,
@@ -17,16 +17,16 @@ import {
 export interface PairComparison extends Omit<PairContrast, "ratio"> {
   now: number | null;
   next: number | null;
-  /** Los colores que tendría: el texto y su fondo. */
+  /** The colors it would have: the text and its background. */
   colors: { text: string; background: string };
 }
 
 export interface ThemeComparison {
-  /** Cuántas combinaciones de texto y fondo se miden. */
+  /** How many text and background combinations are measured. */
   pairs: number;
-  /** Cuántas no llegan al mínimo hoy. */
+  /** How many do not reach the minimum today. */
   unreadableNow: number;
-  /** Las que no llegarían al mínimo con el otro tema. */
+  /** Those that would not reach the minimum with the other theme. */
   unreadableNext: PairComparison[];
   colors: { mode: ThemeMode; token: ThemeColorToken; now: string; next: string }[];
   settings: { key: ThemeSetting; now: string | number; next: string | number }[];

@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import type { FileProblem } from "@/lib/file-upload";
 
-/** Un error de la pantalla de recursos, con su detalle si lo trae. */
+/** An error of the resources screen, with its detail if it brings it. */
 export function ResourceProblem({ problem }: { problem: FileProblem }) {
   const t = useTranslations("resources.errors");
   const key = problem.key as Parameters<typeof t>[0];

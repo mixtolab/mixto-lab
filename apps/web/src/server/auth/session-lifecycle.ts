@@ -1,26 +1,27 @@
 /**
- * Cómo nace una sesión, cuánto vive y cuántas puede tener abiertas una cuenta (ADR 0112, otro cambio;
- * SA-12 y SA-13 de la lista de control). Es un complemento de la librería: `./auth` lo engancha y
- * así lo cumple todo camino que abre o lee una sesión, sin que cada pantalla tenga que acordarse.
+ * How a session is born, how long it lives and how many an account can have open (ADR 0112, another
+ * change; SA-12 and SA-13 of the control list). It is a plugin of the library: `./auth` hooks it and
+ * thus every way that opens or reads a session complies with it, without each screen having to
+ * remember.
  *
- * - **Nace pendiente.** La librería escribe la fila nueva fuera de cualquier transacción nuestra.
- *   Por eso nace con un vencimiento ya pasado (`PENDING_EXPIRES_AT`): no abre nada hasta que
- *   `activateSession` la deja vigente. Una entrada que se corta entre las dos cosas deja una fila
- *   que no abre nada. La limpieza de cada hora no la borra mientras pudiera servir: la deja tanto
- *   como la vida máxima más larga que se puede configurar (`RETENTION.pendingSessionsMs`).
- * - **La sesión que traía la cookie deja de valer** al nacer la nueva (SA-12), sea de la misma
- *   cuenta o de otra. Pasa solo cuando la librería ya comprobó quién entra: si la entrada falla, la
- *   sesión de antes sigue.
- * - **El tope de sesiones por cuenta** lo cuida `activateSession`, con el turno de la cuenta (su
- *   fila de persona, tomada con candado) y después todas sus sesiones: las entradas de una misma
- *   cuenta van en fila, de a una, y cada una ve lo que dejó la anterior. Al pasarse, se cierra la
- *   usada hace más tiempo.
- * - **La vida máxima** se mira en cada lectura de la sesión: una sesión abierta hace más que eso se
- *   borra aunque se haya usado ayer. Se mide con la hora de la base en las dos puntas: la base pone
- *   la hora de apertura al dejar vigente la sesión y la base la compara con su propia hora. Así no
- *   depende del reloj de cada instancia de la app.
+ * - **It is born pending.** The library writes the new row outside any transaction of ours. That is
+ *   why it is born with an already past expiry (`PENDING_EXPIRES_AT`): it opens nothing until
+ *   `activateSession` makes it current. A sign-in cut between the two things leaves a row that opens
+ *   nothing. The hourly cleanup does not delete it while it could serve: it leaves it as long as the
+ *   longest maximum lifetime that can be configured (`RETENTION.pendingSessionsMs`).
+ * - **The session the cookie brought stops holding** when the new one is born (SA-12), whether of the
+ *   same account or another. It happens only when the library already checked who gets in: if the
+ *   sign-in fails, the earlier session goes on.
+ * - **The cap of sessions per account** is looked after by `activateSession`, with the account's turn
+ *   (its person row, locked) and then all its sessions: sign-ins of the same account go in line, one
+ *   at a time, and each sees what the previous one left. On going over, the one used longest ago is
+ *   closed.
+ * - **The maximum lifetime** is looked at on each read of the session: a session opened longer ago
+ *   than that is deleted even if it was used yesterday. It is measured with the database's time at
+ *   both ends: the database sets the opening time on making the session current and the database
+ *   compares it with its own time. That way it does not depend on the clock of each app instance.
  *
- * Nada de esto escribe un token en el registro.
+ * None of this writes a token in the log.
  */
 import {
   type AppConfig,
@@ -39,20 +40,20 @@ import { lockSessionsOf } from "./users";
 
 const SIGN_OUT_ENDPOINT = "/sign-out";
 
-/** La ruta de la librería que lee la sesión. Toda lectura de la app pasa por ella. */
+/** The library route that reads the session. Every read of the app goes through it. */
 export const GET_SESSION_ENDPOINT = "/get-session";
 
-/** Lo que responde una entrada cuya sesión se cerró antes de quedar vigente. */
+/** What a sign-in whose session was closed before becoming current answers. */
 export const SESSION_CLOSED_MEANWHILE = "SESSION_CLOSED_MEANWHILE";
 
 export interface SessionLimits {
-  /** Segundos que vive como máximo una sesión desde que se abrió, se use o no. */
+  /** Seconds a session lives at most since it was opened, whether used or not. */
   maxAgeSeconds: number;
-  /** Sesiones vigentes que puede tener abiertas una misma cuenta. */
+  /** Current sessions a same account can have open. */
   maxPerAccount: number;
 }
 
-/** Lo que mira este módulo de la configuración. Lo que falta toma el valor de fábrica. */
+/** What this module looks at in the configuration. What is missing takes the factory value. */
 export type SessionLimitsConfig = Partial<
   Pick<AppConfig, "SESSION_MAX_AGE_HOURS" | "SESSION_MAX_PER_ACCOUNT">
 >;
@@ -65,14 +66,14 @@ export function sessionLimitsFrom(config: SessionLimitsConfig): SessionLimits {
 }
 
 /**
- * Un token de sesión nuevo, con la misma forma y el mismo largo que los que pone la librería al
- * abrir una sesión. Lo usa el cambio de contraseña para la sesión que lo pide (`./account`).
+ * A new session token, with the same shape and the same length as those the library sets on opening
+ * a session. The password change uses it for the session that asks for it (`./account`).
  */
 export const newSessionToken = (): string => generateRandomString(32, "a-z", "A-Z", "0-9");
 
 /**
- * El vencimiento con que nace toda sesión. Ya pasó, así que la librería no la acepta hasta que
- * `activateSession` le pone el de verdad. Ninguna sesión vigente lo tiene.
+ * The expiry every session is born with. It already passed, so the library does not accept it until
+ * `activateSession` sets the real one. No current session has it.
  */
 export const PENDING_EXPIRES_AT = new Date(SESSION_PENDING_EXPIRES_AT_MS);
 
@@ -80,25 +81,26 @@ const isPending = (expiresAt: Date): boolean =>
   expiresAt.getTime() === PENDING_EXPIRES_AT.getTime();
 
 /**
- * La sesión se abrió hace la vida máxima o más, mirado con la hora de la base. La hora de apertura
- * (`created_at`) también la pone la base, al dejar vigente la sesión (`activateSession`): las dos
- * puntas salen del mismo reloj, y un reloj corrido en una instancia de la app no le alarga ni le
- * acorta la vida a nadie.
+ * The session was opened the maximum lifetime ago or more, looked at with the database's time. The
+ * opening time (`created_at`) is also set by the database, on making the session current
+ * (`activateSession`): both ends come from the same clock, and a skewed clock on an app instance
+ * neither lengthens nor shortens anyone's lifetime.
  */
 export const tooOld = (limits: SessionLimits): SQL<boolean> =>
   sql<boolean>`${session.createdAt} <= now() - make_interval(secs => ${limits.maxAgeSeconds})`;
 
 /**
- * La sesión ya no abre nada: vencida (con la misma regla de la librería, que la acepta hasta su
- * hora de vencimiento y lo mira con la hora de la app) o vieja (`tooOld`, que lo dice la base).
+ * The session no longer opens anything: expired (with the library's own rule, which accepts it
+ * until its expiry time and looks at it with the app's time) or old (`tooOld`, which the database
+ * says).
  */
 const ended = (row: { expiresAt: Date; tooOld: boolean }, now: Date) =>
   row.expiresAt.getTime() < now.getTime() || row.tooOld;
 
 /**
- * Borra la sesión de ese token si se abrió hace la vida máxima o más, y dice de quién era. Corre
- * antes de cada lectura de la librería: una sesión vieja llega a la lectura ya borrada, y la
- * librería responde que no hay sesión y quita la cookie.
+ * Deletes the session of that token if it was opened the maximum lifetime ago or more, and says
+ * whose it was. It runs before each read of the library: an old session reaches the read already
+ * deleted, and the library answers that there is no session and removes the cookie.
  */
 export async function closeIfTooOld(
   db: DatabaseExecutor,
@@ -112,7 +114,7 @@ export async function closeIfTooOld(
   return closed?.userId ?? null;
 }
 
-/** El token de la cookie de sesión de la petición, si trae una con buena firma. */
+/** The token of the request's session cookie, if it brings one with a good signature. */
 async function cookieToken(ctx: GenericEndpointContext): Promise<string | null> {
   const token = await ctx.getSignedCookie(
     ctx.context.authCookies.sessionToken.name,
@@ -123,43 +125,45 @@ async function cookieToken(ctx: GenericEndpointContext): Promise<string | null> 
 
 export type ActivateResult = { ok: true; closed: number } | { ok: false };
 
-/** Cómo se toman con candado las sesiones de una cuenta. `lockSessionsOf`, salvo en las pruebas. */
+/** How the sessions of an account are locked. `lockSessionsOf`, except in tests. */
 export type LockSessions = (tx: DatabaseExecutor, userId: string) => Promise<string[]>;
 
 export interface ActivateOptions {
-  /** La hora de la app, con la que la librería mira el vencimiento: la de la máquina. */
+  /** The app's time, with which the library looks at the expiry: that of the machine. */
   clock?: () => Date;
   lock?: LockSessions;
 }
 
 /**
- * Deja vigente una sesión que nació pendiente y cuida el tope de su cuenta, en una transacción:
+ * Makes current a session that was born pending and looks after the cap of its account, in one
+ * transaction:
  *
- * 1. Toma el turno de la cuenta: su fila de persona, con candado (`for no key update`). Solo las
- *    activaciones lo toman así, y es lo primero que toman: las de una misma cuenta van en fila, de
- *    a una. Si la persona ya no existe, no hace nada.
- * 2. Toma con candado todas las sesiones de la cuenta, en el orden de su identificador
- *    (`lockSessionsOf`), igual que todo el que cierra sesiones (ADR 0060). Si la nueva ya no está
- *    (la cerró otra cosa en ese instante), no hace nada.
- * 3. Vuelve a leer las sesiones de la cuenta, con lo que la base dice de su edad.
- * 4. Borra las que ya no abren nada (vencidas o con más edad que la vida máxima). Las pendientes
- *    de otras entradas de la misma cuenta no se tocan: son de esas entradas.
- * 5. Si con la nueva la cuenta pasaría del tope, cierra las vigentes usadas hace más tiempo (la
- *    renovación más vieja; a igual renovación, la más vieja en abrirse).
- * 6. Deja vigente la nueva, con el vencimiento que le habría puesto la librería. La hora de
- *    apertura la pone la base en este paso: desde ahí cuenta la vida máxima.
+ * 1. Takes the account's turn: its person row, locked (`for no key update`). Only activations take
+ *    it this way, and it is the first thing they take: those of a same account go in line, one at a
+ *    time. If the person no longer exists, it does nothing.
+ * 2. Locks all the sessions of the account, in the order of their identifier (`lockSessionsOf`),
+ *    the same as everyone who closes sessions (ADR 0060). If the new one is no longer there
+ *    (something else closed it at that instant), it does nothing.
+ * 3. Reads the account's sessions again, with what the database says of their age.
+ * 4. Deletes those that no longer open anything (expired or older than the maximum lifetime). The
+ *    pending ones of other sign-ins of the same account are not touched: they belong to those
+ *    sign-ins.
+ * 5. If with the new one the account would go past the cap, it closes the current ones used longest
+ *    ago (the oldest renewal; with equal renewal, the oldest to be opened).
+ * 6. Makes the new one current, with the expiry the library would have set. The opening time is set
+ *    by the database in this step: the maximum lifetime counts from there.
  *
- * Por qué no se pasa del tope, entren cuantas entren a la vez. Una sesión solo queda vigente en el
- * paso 6, con el turno de su cuenta en la mano. Quien tiene el turno ve, en el paso 2, todas las
- * sesiones que ya quedaron vigentes: las dejaron activaciones que tuvieron el turno antes y ya
- * terminaron. Las que nacen mientras tanto están pendientes, no abren nada y su activación espera
- * el turno. No hay nada que volver a intentar.
+ * Why the cap is not passed, however many get in at once. A session only becomes current in step 6,
+ * with its account's turn in hand. Whoever has the turn sees, in step 2, all the sessions that
+ * already became current: activations that had the turn earlier and already finished left them.
+ * Those born meanwhile are pending, open nothing and their activation waits for the turn. There is
+ * nothing to retry.
  *
- * Por qué no se traba con nadie. El orden es siempre la persona y después sus sesiones. Los demás
- * que toman sesiones (cerrar las propias, cambiar la contraseña, cerrar las de un miembro, usar un
- * enlace de contraseña) o no tocan la fila de la persona o la tocan antes de las sesiones
- * (`completePasswordReset`). Escribir una sesión nueva o una fila de auditoría mira la fila de la
- * persona sin chocar con este candado.
+ * Why it deadlocks with nobody. The order is always the person and then their sessions. The others
+ * that take sessions (closing one's own, changing the password, closing a member's, using a
+ * password link) either do not touch the person row or touch it before the sessions
+ * (`completePasswordReset`). Writing a new session or an audit row looks at the person row without
+ * colliding with this lock.
  */
 export async function activateSession(
   db: Database,
@@ -178,7 +182,7 @@ export async function activateSession(
     if (turn.length === 0) return { ok: false };
     const locked = new Set(await lock(tx, input.userId));
     if (!locked.has(input.sessionId)) return { ok: false };
-    // La hora de la app se mira con los candados ya tomados: la espera no la deja atrasada.
+    // The app's time is looked at with the locks already taken: the wait does not leave it behind.
     const now = clock();
     const rows = await tx
       .select({ id: session.id, expiresAt: session.expiresAt, tooOld: tooOld(limits) })
@@ -187,15 +191,15 @@ export async function activateSession(
       .orderBy(asc(session.updatedAt), asc(session.createdAt), asc(session.id));
     const open = (row: (typeof rows)[number]) =>
       row.id !== input.sessionId && !isPending(row.expiresAt) && !ended(row, now);
-    // Inalcanzable con el turno: una sesión solo queda vigente con el turno de su cuenta tomado.
-    // Si pasara (una fila escrita a mano), no se cuenta a ciegas: se deshace todo y la entrada
-    // falla sin cerrar nada.
+    // Unreachable with the turn: a session only becomes current with its account's turn taken. If
+    // it happened (a row written by hand), it is not counted blindly: everything is undone and the
+    // sign-in fails without closing anything.
     if (rows.some((row) => !locked.has(row.id) && open(row))) {
       throw new Error("a session became active outside the turn of its account");
     }
 
     const own = rows.find((row) => row.id === input.sessionId);
-    // Ya no está pendiente: otra cosa la dejó vigente o la cambió. No se toca.
+    // It is no longer pending: something else made it current or changed it. It is not touched.
     if (!own || !isPending(own.expiresAt)) return { ok: false };
     const mine = rows.filter((row) => locked.has(row.id) && row.id !== input.sessionId);
     const finished = mine
@@ -211,13 +215,14 @@ export async function activateSession(
       .update(session)
       .set({
         expiresAt: new Date(now.getTime() + SESSION_EXPIRES_IN_SECONDS * 1000),
-        // La hora de apertura es de la base: la vida máxima se mide contra ella (`tooOld`).
+        // The opening time is the database's: the maximum lifetime is measured against it
+        // (`tooOld`).
         createdAt: sql`now()`,
       })
       .where(and(eq(session.id, input.sessionId), eq(session.expiresAt, PENDING_EXPIRES_AT)))
       .returning({ id: session.id });
-    // Inalcanzable: la fila está tomada y se acaba de ver pendiente. Si pasara, se deshace todo,
-    // también los cierres de arriba, en vez de cerrar sesiones sin abrir la nueva.
+    // Unreachable: the row is taken and was just seen pending. If it happened, everything is
+    // undone, also the closings above, instead of closing sessions without opening the new one.
     if (activated.length === 0) throw new Error("the pending session changed while locked");
     return { ok: true, closed: evicted.length };
   });
@@ -230,10 +235,10 @@ export interface SessionLifecycleOptions {
 }
 
 /**
- * El complemento que engancha todo esto a la librería:
- * - antes de escribir una sesión nueva, borra la de la cookie y deja la nueva pendiente;
- * - después de cualquier ruta que entregó una sesión pendiente, la activa;
- * - antes de cada lectura de la sesión, borra la de la cookie si pasó la vida máxima.
+ * The plugin that hooks all this to the library:
+ * - before writing a new session, it deletes that of the cookie and leaves the new one pending;
+ * - after any route that delivered a pending session, it activates it;
+ * - before each read of the session, it deletes that of the cookie if the maximum lifetime passed.
  */
 export function sessionLifecycle({
   db,
@@ -249,7 +254,8 @@ export function sessionLifecycle({
             session: {
               create: {
                 async before(_data, ctx) {
-                  // Sin la petición no hay cookie que cerrar: la sesión nace igual, pendiente.
+                  // Without the request there is no cookie to close: the session is born all the
+                  // same, pending.
                   const previous = ctx ? await cookieToken(ctx) : null;
                   if (previous !== null) {
                     const [closed] = await db
@@ -271,9 +277,10 @@ export function sessionLifecycle({
     hooks: {
       before: [
         {
-          // Salir borra la sesión aquí, antes que la librería: ella atrapa el error de su borrado,
-          // vence la cookie igual y responde que salió, con la sesión viva (ADR 0245). Si
-          // este borrado falla, el error sale entero y la cookie queda como estaba.
+          // Signing out deletes the session here, before the library: it catches the error of its
+          // deletion, expires the cookie anyway and answers that it signed out, with the session
+          // alive (ADR 0245). If this deletion fails, the error comes out whole and the cookie
+          // stays as it was.
           matcher: (ctx) => ctx.path === SIGN_OUT_ENDPOINT,
           handler: createAuthMiddleware(async (ctx) => {
             const token = await cookieToken(ctx);
@@ -292,9 +299,9 @@ export function sessionLifecycle({
       ],
       after: [
         {
-          // Toda ruta que entrega una sesión recién nacida: la entrada con contraseña, la que no
-          // la pide (`./start-session`) y las que la librería sume. Una renovación entrega una
-          // sesión vigente y no hace nada aquí.
+          // Every route that delivers a newly born session: the sign-in with password, the one that
+          // does not ask for it (`./start-session`) and those the library adds. A renewal delivers
+          // a current session and does nothing here.
           matcher: () => true,
           handler: createAuthMiddleware(async (ctx) => {
             const created = ctx.context.newSession?.session;

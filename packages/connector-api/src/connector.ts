@@ -1,11 +1,11 @@
 /**
- * El conector de API: la referencia de la familia que lee de un servicio HTTP con JSON. Declara su
- * manifiesto, prueba la conexión por pasos y abre sesiones que leen un recurso, página a página.
- * Todo lo demás (el formulario, qué se guarda cifrado, los límites) sale del manifiesto o del
- * motor.
+ * The API connector: the reference of the family that reads from an HTTP service with JSON. It
+ * declares its manifest, tests the connection step by step and opens sessions that read a resource,
+ * page by page. Everything else (the form, what is stored encrypted, the limits) comes from the
+ * manifest or the engine.
  *
- * Abrir una sesión pide una vez la ruta de prueba, igual que la prueba de conexión: así una
- * credencial mala o un servicio caído se ven al abrir y no en la primera lectura.
+ * Opening a session requests the test path once, the same as the connection test: that way a bad
+ * credential or a down service shows on opening and not on the first read.
  */
 import {
   type ConnectorContext,
@@ -28,7 +28,7 @@ const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
 
 interface Probe {
   readonly steps: TestStepResult[];
-  /** El error del primer paso que falló, tal como lo lanzaría `open`. */
+  /** The error of the first step that failed, as `open` would throw it. */
   readonly error: SourceError | null;
   readonly writeAccess: WriteAccess;
 }
@@ -38,9 +38,9 @@ function serviceOf(config: ApiConfig, context: ConnectorContext): Service {
 }
 
 /**
- * Si la credencial puede escribir, según lo que el servicio dice de sí mismo: `OPTIONS` sobre la
- * ruta de prueba y las acciones que anuncia en `Allow`. Nunca se manda una petición que escriba.
- * Que no anuncie escritura no prueba que no pueda: por eso nunca dice `not_detected`.
+ * Whether the credential can write, according to what the service says of itself: `OPTIONS` on the
+ * test path and the actions it announces in `Allow`. A request that writes is never sent. That it
+ * does not announce writing does not prove it cannot: that is why it never says `not_detected`.
  */
 async function writeCheck(
   service: Service,
@@ -61,16 +61,16 @@ async function writeCheck(
       access: writes ? "detected" : "unknown",
     };
   } catch (error) {
-    // Cancelar sí corta la prueba; cualquier otra falla solo deja sin averiguar.
+    // Cancelling does cut the test; any other failure only leaves it undetermined.
     if (signal.aborted) throw error;
     return { step: { step: "write_check", status: "skipped" }, access: "unknown" };
   }
 }
 
 /**
- * Los pasos de la prueba: la dirección (`resolve`), una respuesta del servicio (`connect`), que no
- * rechace la credencial (`authenticate`), que deje leer la ruta de prueba (`read`) y, si se pide,
- * si la credencial puede escribir (`write_check`).
+ * The steps of the test: the address (`resolve`), an answer from the service (`connect`), that it
+ * does not reject the credential (`authenticate`), that it lets the test path be read (`read`) and,
+ * if asked, whether the credential can write (`write_check`).
  */
 async function probe(
   service: Service,
@@ -79,7 +79,8 @@ async function probe(
 ): Promise<Probe> {
   const steps: TestStepResult[] = [];
   const failed = (step: "resolve" | "connect" | "authenticate" | "read", error: unknown): Probe => {
-    // Una prueba cancelada no es un paso que falló: sale con el motivo de quien la canceló.
+    // A cancelled test is not a step that failed: it comes out with the reason of whoever cancelled
+    // it.
     if (signal.aborted) throw error;
     steps.push(failedStep(step, error));
     return {
@@ -143,7 +144,7 @@ export function createApiConnector() {
       if (result.error) throw result.error;
 
       const cursors = new Set<ResultCursor>();
-      // Cerrar la sesión corta también la lectura que todavía espera su primera página.
+      // Closing the session also cuts the read still waiting for its first page.
       const closing = new AbortController();
       let open = true;
       return {
@@ -167,13 +168,13 @@ export function createApiConnector() {
             typeOverrides: request.typeOverrides,
             limits: request.limits,
             signal: AbortSignal.any([call.signal, closing.signal]),
-            // Un resultado cerrado ya no hay que soltarlo al cerrar la sesión.
+            // A closed result no longer has to be released when closing the session.
             onClose: () => {
               if (opened) cursors.delete(opened);
             },
           });
           if (!open) {
-            // La sesión se cerró justo cuando llegaba la primera página.
+            // The session closed just as the first page was arriving.
             await opened.close();
             throw new AppError("internal", "The session is closed");
           }
@@ -185,7 +186,7 @@ export function createApiConnector() {
           if (!open) return;
           open = false;
           closing.abort(new AppError("internal", "The session is closed"));
-          // Cerrar la sesión suelta los resultados que hayan quedado abiertos.
+          // Closing the session releases the results that were left open.
           const left = [...cursors];
           cursors.clear();
           await Promise.all(left.map((cursor) => cursor.close().catch(() => undefined)));

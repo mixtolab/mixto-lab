@@ -1,18 +1,17 @@
-// El caso de este conector para la prueba de la imagen del modo servidor
-// (`deploy/server/image-connectors.test.mjs`): prueba y guarda una conexión con un enlace a
-// una carpeta de mentira (`fuente-simulada.mjs`), carga de ella un CSV y un libro de Excel con las
-// mismas filas y los consulta con SQL, todo dentro de la imagen real: el libro ejercita las
-// dependencias de su lector tal como la imagen las instaló. Comprueba también que el enlace, que es
-// un secreto, no vuelve en lo que responde la app. Las tablas llevan nombres que ningún otro caso
-// usa: todos cargan en el mismo espacio. Qué tiene que probar un caso: `docs/connectors/guide.md`,
-// "The image case".
+// This connector's case for the server mode image test (`deploy/server/image-connectors.test.mjs`):
+// tests and saves a connection with a link to a fake folder (`fuente-simulada.mjs`), loads from it
+// a CSV and an Excel workbook with the same rows and queries them with SQL, all inside the real
+// image: the workbook exercises the dependencies of its reader just as the image installed them. It
+// also checks that the link, which is a secret, does not come back in what the app answers. The
+// tables carry names no other case uses: they all load into the same workspace. What a case has to
+// test: `docs/connectors/guide.md`, "The image case".
 import assert from "node:assert/strict";
 import { FILE_NAME, LINK_KEY, WORKBOOK_NAME } from "./fuente-simulada.mjs";
 
-/** El `id` del manifiesto del conector. */
+/** The `id` of the connector manifest. */
 export const connectorId = "remote-file";
 
-/** `ctx`: ver `packages/connector-postgres/imagen/caso.mjs`. */
+/** `ctx`: see `packages/connector-postgres/imagen/caso.mjs`. */
 export async function run(ctx) {
   const fuente = ctx.fuenteUrl(connectorId);
   const config = {
@@ -29,7 +28,7 @@ export async function run(ctx) {
   });
   assert.equal(tested.status, 200, tested.text);
   assert.equal(tested.json.report.ok, true, tested.text);
-  // Con un enlace no se puede saber si la credencial escribe: la prueba lo dice.
+  // With a link it cannot be known whether the credential writes: the test says so.
   assert.equal(tested.json.report.writeAccess, "unknown", tested.text);
   assert.ok(!tested.text.includes(LINK_KEY), "el enlace volvió en la prueba de conexión");
 
@@ -42,7 +41,7 @@ export async function run(ctx) {
   assert.ok(!created.text.includes(LINK_KEY), "el enlace volvió al guardar la conexión");
   const connectionId = created.json.connection.id;
 
-  // Los dos archivos dan la misma tabla: la misma lectura, con los mismos tipos.
+  // The two files give the same table: the same reading, with the same types.
   const rows = [
     [1, "norte", "100"],
     [2, "sur", "250.5"],

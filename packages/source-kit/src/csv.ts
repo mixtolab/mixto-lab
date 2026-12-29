@@ -1,13 +1,12 @@
 /**
- * Leer texto separado por un carácter (CSV y parecidos), a medida que llega, sin tener el archivo
- * entero en memoria. Reglas:
- * - Un valor puede ir entre comillas dobles. Dentro, el separador y los saltos de línea son parte
- *   del valor, y dos comillas seguidas son una comilla. Los saltos de línea de dentro de las
- *   comillas se conservan tal como vienen.
- * - Una comilla en medio de un valor sin comillas es un carácter más.
- * - Una fila termina con `\n`, `\r\n` o `\r`. Una línea en blanco no es una fila.
- * - Un valor sin comillas y vacío es un valor nulo (`null`); entre comillas y vacío (`""`) es un
- *   texto vacío. Así un texto vacío y un dato que falta no se confunden.
+ * Reading text separated by a character (CSV and the like), as it arrives, without having the whole
+ * file in memory. Rules:
+ * - A value may go in double quotes. Inside, the separator and line breaks are part of the value,
+ *   and two quotes in a row are one quote. Line breaks inside the quotes are kept as they come.
+ * - A quote in the middle of a value without quotes is one more character.
+ * - A row ends with `\n`, `\r\n` or `\r`. A blank line is not a row.
+ * - A value without quotes and empty is a null value (`null`); in quotes and empty (`""`) it is an
+ *   empty text. That way an empty text and missing data are not confused.
  */
 import { SourceError } from "@mixto/connectors";
 import { type Cell, MAX_CELL_CHARS, MAX_ROW_CELLS, MAX_ROW_CHARS } from "./limits";
@@ -17,27 +16,27 @@ const QUOTE = 34;
 const CR = 13;
 const LF = 10;
 
-// Qué es una celda y los topes de una tabla de texto viven en `@mixto/source-kit/limits`: los
-// comparte todo conector que arma una tabla desde texto. Se vuelven a exportar para quien los lee
-// de aquí.
+// What a cell is and the caps of a text table live in `@mixto/source-kit/limits`: every connector
+// that builds a table from text shares them. They are exported again for whoever reads them from
+// here.
 export { type Cell, MAX_CELL_CHARS, MAX_ROW_CELLS, MAX_ROW_CHARS };
 
-/** En qué punto de un valor va la lectura. */
+/** At which point of a value the reading is. */
 const State = { Start: 0, Unquoted: 1, Quoted: 2, AfterQuote: 3 } as const;
 type State = (typeof State)[keyof typeof State];
 
 /**
- * Recibe cada fila entera. `chars` es cuánto texto del archivo se leyó para llegar a ella desde
- * que terminó la fila anterior: la fila con sus separadores, comillas y salto de línea, más las
- * líneas en blanco que hubo antes. La suma de todas es el archivo, hasta su última fila. (El
- * `\n` de un `\r\n` que llega partido entre dos trozos se le cuenta a la fila siguiente.)
+ * Receives each whole row. `chars` is how much text of the file was read to reach it since the
+ * previous row ended: the row with its separators, quotes and line break, plus the blank lines
+ * there were before. The sum of all is the file, up to its last row. (The `\n` of a `\r\n` that
+ * arrives split between two chunks is counted to the next row.)
  */
 export type RowListener = (cells: Cell[], chars: number) => void;
 
 export interface CsvParser {
-  /** Lee otro trozo de texto. Cada fila entera que complete se entrega a `onRow`. */
+  /** Reads another piece of text. Each whole row it completes is delivered to `onRow`. */
   push(text: string): void;
-  /** No hay más texto: entrega la última fila si quedó una a medias. */
+  /** There is no more text: it delivers the last row if one was left half done. */
   end(): void;
 }
 
@@ -59,38 +58,38 @@ function tooWide(): SourceError {
   });
 }
 
-/** `delimiter` es un solo carácter. */
+/** `delimiter` is a single character. */
 export function createCsvParser(delimiter: string, onRow: RowListener): CsvParser {
   const delimiterCode = delimiter.charCodeAt(0);
   let state: State = State.Start;
   let cells: Cell[] = [];
   let current = "";
   let quoted = false;
-  // Una fila terminó en `\r` al final de un trozo: si el trozo siguiente empieza con `\n`, es el
-  // mismo salto de línea.
+  // A row ended in `\r` at the end of a chunk: if the next chunk starts with `\n`, it is the same
+  // line break.
   let skipLineFeed = false;
-  // Cuánto texto lleva la línea en curso de los trozos anteriores, y cuánto ocuparon las líneas
-  // en blanco desde la última fila entregada.
+  // How much text the current line carries from previous chunks, and how much the blank lines took
+  // since the last delivered row.
   let lineChars = 0;
   let blankChars = 0;
 
-  /** `chars`: lo que la línea lleva leído hasta este valor, con su separador. */
+  /** `chars`: what the line has read up to this value, with its separator. */
   const endField = (chars: number) => {
     if (cells.length >= MAX_ROW_CELLS) throw tooWide();
     if (chars > MAX_ROW_CHARS) throw tooHeavy();
-    // La celda se copia: un texto cortado del trozo retiene el trozo entero (ADR 0181).
+    // The cell is copied: a text cut from the chunk retains the whole chunk (ADR 0181).
     cells.push(quoted || current !== "" ? ownText(current) : null);
     current = "";
     quoted = false;
   };
 
-  /** `chars`: lo que ocupó la línea entera, con su salto. */
+  /** `chars`: what the whole line took up, with its break. */
   const endRow = (chars: number) => {
     endField(chars);
     const only = cells.length === 1 ? cells[0] : undefined;
     const row = cells;
     cells = [];
-    // Una línea en blanco no es una fila: lo que ocupó se le cuenta a la fila que venga.
+    // A blank line is not a row: what it took up is counted to the row that comes.
     if (row.length === 1 && only === null) {
       blankChars += chars;
       return;
@@ -106,13 +105,14 @@ export function createCsvParser(delimiter: string, onRow: RowListener): CsvParse
       let i = 0;
       if (skipLineFeed && length > 0) {
         if (text.charCodeAt(0) === LF) {
-          // El `\n` de un `\r\n` partido entre dos trozos: es del salto de la fila anterior.
+          // The `\n` of a `\r\n` split between two chunks: it belongs to the break of the previous
+          // row.
           i = 1;
           blankChars += 1;
         }
         skipLineFeed = false;
       }
-      // Dónde empieza, en este trozo, la línea en curso.
+      // Where, in this chunk, the current line starts.
       let from = i;
       while (i < length) {
         if (state === State.Quoted) {
@@ -136,7 +136,7 @@ export function createCsvParser(delimiter: string, onRow: RowListener): CsvParse
             state = State.Quoted;
             continue;
           }
-          // La comilla cerraba el valor. Lo que siga se lee como en un valor sin comillas.
+          // The quote closed the value. What follows is read as in a value without quotes.
           state = State.Unquoted;
         } else if (state === State.Start) {
           if (text.charCodeAt(i) === QUOTE) {
@@ -180,7 +180,7 @@ export function createCsvParser(delimiter: string, onRow: RowListener): CsvParse
         from = i;
         endRow(chars);
       }
-      // Lo que quedó de la línea en curso sigue en el trozo que venga.
+      // What was left of the current line goes on in the chunk that comes.
       lineChars += i - from;
     },
 
@@ -202,15 +202,15 @@ const CANDIDATES = [",", ";", "\t", "|"] as const;
 const SAMPLE_ROWS = 30;
 
 /**
- * Qué separador usa un texto, mirando sus primeras filas: el que parte las filas en el mismo
- * número de valores, y más de uno. Si ninguno sirve, la coma.
+ * Which separator a text uses, looking at its first rows: the one that splits the rows into the
+ * same number of values, and more than one. If none serves, the comma.
  *
- * `complete` dice si `sample` es el archivo entero. Si lo es, se termina de leer (`end()`) antes de
- * decidir: la última fila, sin salto de línea, cuenta. Si es solo el comienzo, su último trozo
- * puede estar a medias y no cuenta, salvo que no haya ninguna fila entera (una primera línea más
- * larga que la muestra): esa fila a medias es lo único que hay para decidir. Aunque termine con
- * un valor entre comillas que no se cierra, eso no descarta el separador: las filas anteriores ya
- * hablaron.
+ * `complete` says whether `sample` is the whole file. If it is, it is read to the end (`end()`)
+ * before deciding: the last row, without a line break, counts. If it is only the beginning, its
+ * last piece may be half done and does not count, unless there is no whole row (a first line longer
+ * than the sample): that half row is the only thing there is to decide with. Even if it ends with a
+ * quoted value that is not closed, that does not discard the separator: the earlier rows have
+ * already spoken.
  */
 export function detectDelimiter(sample: string, complete = true): string {
   let best: string = ",";
@@ -226,15 +226,15 @@ export function detectDelimiter(sample: string, complete = true): string {
     try {
       parser.push(sample);
     } catch {
-      // Con este separador el texto no se puede leer: no es el elegido.
+      // With this separator the text cannot be read: it is not the chosen one.
       continue;
     }
     if (complete || rows === 0) {
       try {
         parser.end();
       } catch {
-        // Una última fila con comillas sin cerrar, o demasiado ancha, no se cuenta. Lo que se
-        // leyó antes sigue valiendo.
+        // A last row with unclosed quotes, or too wide, is not counted. What was read before still
+        // holds.
       }
     }
     let score = 0;

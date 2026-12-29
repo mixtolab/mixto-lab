@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * La ficha de un filtro de la página (ADR 0292): un botón del alto de un campo que dice qué filtra
- * y qué hay elegido, y abre un cuadro con las opciones. Varias fichas van en una fila bajo el
- * título, como en la muestra aprobada el 26-dic-2026.
+ * The chip of a page filter (ADR 0292): a button as tall as a field that says what it filters and
+ * what is chosen, and opens a box with the options. Several chips go in a row under the title, as
+ * in the sample approved on 26-Dec-2026.
  */
 import { chipClass, Icon, Popover } from "@mixto/ui";
 import type { ReactNode } from "react";
@@ -19,21 +19,23 @@ export function FilterChip({
   menu,
   children,
 }: {
-  /** Qué filtra: la etiqueta de la variable, ya traducida. Siempre va en el nombre del botón. */
+  /**
+   * What it filters: the variable's label, already translated. It always goes in the button's name.
+   */
   readonly label: string;
-  /** Si la etiqueta se ve también, antes de lo elegido. */
+  /** Whether the label is also seen, before what is chosen. */
   readonly showLabel: boolean;
-  /** Lo elegido, ya escrito para la persona. */
+  /** What is chosen, already written for the person. */
   readonly value: string;
-  /** Lo que aclara lo elegido, en un tono apagado: las fechas de un período. */
+  /** What clarifies what is chosen, in a muted tone: the dates of a period. */
   readonly detail?: string | null;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  /** Lo que va antes del texto: un ícono. */
+  /** What goes before the text: an icon. */
   readonly lead?: ReactNode;
-  /** El cuadro es una lista de opciones. */
+  /** The box is a list of options. */
   readonly menu?: boolean;
-  /** Lo que tiene el cuadro. */
+  /** What the box holds. */
   readonly children: ReactNode;
 }) {
   return (

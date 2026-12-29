@@ -6,7 +6,7 @@ import { useState } from "react";
 import { inputClass } from "@/components/forms/field";
 import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 
-/** Guarda lo que hay en el borrador como una versión, con una nota y, si se quiere, publicándola. */
+/** Saves what is in the draft as a version, with a note and, if wanted, publishing it. */
 export function SaveVersionForm({
   busy,
   publishedChanged,
@@ -16,12 +16,12 @@ export function SaveVersionForm({
 }: {
   busy: boolean;
   /**
-   * Lo publicado hoy no es la versión de la que partió el borrador: publicar lo deja atrás. Pasa
-   * cuando otra persona publicó, y también cuando se guardó una versión sin publicarla. Se avisa
-   * antes, porque lo publicado puede ser el trabajo de otra persona.
+   * What is published today is not the version the draft started from: publishing leaves it behind.
+   * It happens when another person published, and also when a version was saved without publishing
+   * it. It is warned before, because what is published may be another person's work.
    */
   publishedChanged: boolean;
-  /** Si «Publicarla ahora» empieza marcada. */
+  /** Whether «Publicarla ahora» starts checked. */
   defaultPublish?: boolean;
   onSave: (input: { note: string | null; publish: boolean }) => void;
   onCancel: () => void;

@@ -1,7 +1,7 @@
 /**
- * Los tokens de gráficos que usan las dos candidatas, derivados del tema guardado. El tema de F0
- * solo trae `chart1` a `chart6` como colores propios de gráficos; los de ejes, grilla, aviso y
- * escala continua salen de otros tokens del mismo tema. La tarea 24 define los definitivos.
+ * The chart tokens the two candidates use, derived from the saved theme. The F0 theme only brings
+ * `chart1` to `chart6` as colors of its own for charts; those of axes, grid, tooltip and continuous
+ * scale come from other tokens of the same theme. Task 24 defines the final ones.
  */
 import type { ThemeTokens } from "@mixto/core";
 import { toHex } from "./colors";
@@ -20,9 +20,9 @@ export interface ChartTokens {
   tooltipBorder: string;
   focus: string;
   categorical: string[];
-  /** Extremos de la escala continua, de menor a mayor. */
+  /** Ends of the continuous scale, from lowest to highest. */
   sequential: [string, string];
-  /** El tema no trae letra de gráfico: se usa la de la interfaz. */
+  /** The theme brings no chart font: that of the interface is used. */
   font: string;
   radius: number;
 }

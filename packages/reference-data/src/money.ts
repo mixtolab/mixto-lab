@@ -1,7 +1,7 @@
 /**
- * El dinero va en la unidad mínima de la moneda, como entero, y se escribe como decimal exacto.
- * Los precios se piensan en "unidades de precio" de dos decimales y se ajustan a los decimales
- * que diga la configuración.
+ * Money goes in the minimum unit of the currency, as an integer, and is written as an exact
+ * decimal. Prices are thought in "price units" of two decimals and adjusted to the decimals the
+ * configuration says.
  */
 export function formatMoney(minor: number, decimals: number): string {
   const sign = minor < 0 ? "-" : "";
@@ -10,12 +10,12 @@ export function formatMoney(minor: number, decimals: number): string {
   return `${sign}${digits.slice(0, -decimals)}.${digits.slice(-decimals)}`;
 }
 
-/** `percent` por ciento de un importe, truncado hacia cero. */
+/** `percent` percent of an amount, truncated toward zero. */
 export function percentOf(minor: number, percent: number): number {
   return Math.trunc((minor * percent) / 100);
 }
 
-/** Reparte `total` en proporción a `weights`, sin que sobre ni falte una unidad mínima. */
+/** Splits `total` in proportion to `weights`, without a minimum unit left over or missing. */
 export function prorate(total: number, weights: readonly number[]): number[] {
   const sum = weights.reduce((all, weight) => all + weight, 0);
   let given = 0;

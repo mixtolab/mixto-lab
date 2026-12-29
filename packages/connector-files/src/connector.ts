@@ -1,8 +1,9 @@
 /**
- * El conector de archivos: la referencia de la familia que lee un contenido que sube una persona.
- * No sale a ninguna red ni guarda nada: recibe el contenido en cada lectura y entrega sus filas
- * por lotes. Un archivo de texto, un libro de Excel y un JSON se leen con la misma lectura
- * (`@mixto/source-kit/file-reader`), que es también la de un archivo remoto. Dónde se guarda el archivo y en qué tabla quedan las filas lo decide la app.
+ * The files connector: the reference of the family that reads content a person uploads. It does not go out to
+ * any network or store anything: it receives the content on each read and delivers its rows in batches. A
+ * text file, an Excel workbook and a JSON are read with the same reading (`@mixto/source-kit/file-reader`),
+ * which is also that of a remote file. Where the file is kept and in which table the rows end up is decided
+ * by the app.
  */
 import {
   type ConnectorContext,
@@ -20,22 +21,23 @@ import { FILES_MANIFEST } from "./manifest";
 export function createFilesConnector() {
   return defineConnector({
     manifest: FILES_MANIFEST,
-    // Versión 2: las opciones de un recurso suman la hoja de un libro (`sheet`), opcional y sin
-    // valor en lo guardado antes, que lee entonces la primera hoja visible. Lo de la versión 1 vale
-    // tal cual. La 3 suma las opciones de un JSON, con valor por defecto: lo de la 2 también vale.
-    // La 4 lee la marca decimal y las fechas solas: lo anterior se sigue leyendo como antes. La 5
-    // suma las opciones que dicen eso mismo, y lo de la 4 vale tal cual.
+    // Version 2: a resource's options add the sheet of a workbook (`sheet`), optional and without a
+    // value in what was stored before, which then reads the first visible sheet. What is from
+    // version 1 holds as is. Version 3 adds the options of a JSON, with a default value: what is
+    // from 2 also holds. Version 4 reads the decimal mark and dates on its own: earlier ones keep
+    // being read as before. Version 5 adds the options that say that same thing, and what is from 4
+    // holds as is.
     upgrades: { 1: {}, 2: {}, 3: { resource: readAsBefore }, 4: {} },
 
-    // No hay nada a lo que conectarse: la prueba solo deja ver que el conector está listo. Un
-    // archivo no se puede escribir por aquí, así que no hay credencial que advertir.
+    // There is nothing to connect to: the test only shows that the connector is ready. A file
+    // cannot be written from here, so there is no credential to warn about.
     async test(_config, _context: ConnectorContext): Promise<TestReport> {
       return testReport([{ step: "read", status: "passed" }], { writeAccess: "not_detected" });
     },
 
     async open() {
       const cursors = new Set<ResultCursor>();
-      // Cerrar la sesión corta también la lectura que todavía espera su primer trozo.
+      // Closing the session also cuts the read still waiting for its first chunk.
       const closing = new AbortController();
       let open = true;
       return {
@@ -50,13 +52,13 @@ export function createFilesConnector() {
           let opened: ResultCursor | undefined;
           opened = await readFile({
             upload: request.upload,
-            // La app solo acepta las extensiones del manifiesto: cada una dice cómo se lee.
+            // The app only accepts the extensions of the manifest: each one says how it is read.
             kind: fileKindOf(request.upload.name) ?? "text",
             options: fileOptionsOf(request.options),
             typeOverrides: request.typeOverrides ?? {},
             limits: request.limits,
             signal: AbortSignal.any([call.signal, closing.signal]),
-            // Un resultado cerrado ya no hay que soltarlo al cerrar la sesión.
+            // A closed result no longer has to be released when closing the session.
             onClose: () => {
               if (opened) cursors.delete(opened);
             },
@@ -73,7 +75,7 @@ export function createFilesConnector() {
           if (!open) return;
           open = false;
           closing.abort(new AppError("internal", "The session is closed"));
-          // Cerrar la sesión suelta los resultados que hayan quedado abiertos.
+          // Closing the session releases the results that were left open.
           const left = [...cursors];
           cursors.clear();
           await Promise.all(left.map((cursor) => cursor.close().catch(() => undefined)));

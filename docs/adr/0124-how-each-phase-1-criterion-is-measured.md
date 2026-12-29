@@ -66,7 +66,7 @@ de hoy" en esta máquina.
 
 Una corrida de los recorridos levanta las instalaciones en modo servidor y, con S3, las de serverless. La
 combinación del criterio (modo × adaptador de caché) es una de esas corridas con un adaptador distinto:
-`scripts/recorridos-por-combinacion.mjs`. Hoy las instalaciones fijan `CACHE_DRIVER=postgres` en
+`scripts/e2e-by-combination.mjs`. Hoy las instalaciones fijan `CACHE_DRIVER=postgres` en
 `apps/web/e2e/env.ts` (archivo de otro cambio, que no se toca aquí): el guion **no corre** los demás adaptadores
 mientras `env.ts` no lea `FLOWS_CACHE_DRIVER`, porque darían un verde que no dice nada. El cambio que hay
 que hacer allí está en el propio guion (`ENV_TS_CHANGE`) y en "Queda abierto" del PR.
@@ -92,8 +92,8 @@ que hacer allí está en el propio guion (`ENV_TS_CHANGE`) y en "Queda abierto" 
   hace antes de responder) puede volver a correr `medir:f1` para ver el efecto; si una cifra queda sobre su
   umbral, no se sube el umbral: se arregla la causa.
 - Cuando entre otro cambio, sumar a `env.ts` lo que dice `ENV_TS_CHANGE` y correr
-  `node scripts/recorridos-por-combinacion.mjs` (con `--comando="$HOME/.mixto/e2e-con-turno.sh"`).
+  `node scripts/e2e-by-combination.mjs` (con `--comando="$HOME/.mixto/e2e-con-turno.sh"`).
 - Una acción de auditoría nueva se suma a `AUDIT_ACTIONS` con su prueba: `audit-coverage.test.ts` da rojo
   si se queda sin ella.
-- Un conector nuevo no trae `.tsx`, `.css` ni librerías de interfaz: `sin-interfaz-por-conector.test.mjs`
+- Un conector nuevo no trae `.tsx`, `.css` ni librerías de interfaz: `no-ui-per-connector.test.mjs`
   da rojo.

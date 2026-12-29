@@ -1,5 +1,6 @@
 /**
- * Idioma y textos de cada petición. Las rutas no llevan el idioma: se elige con `pickLocale`.
+ * Language and texts of each request. Routes do not carry the language: it is chosen with
+ * `pickLocale`.
  */
 import { deviceTimeZone } from "@mixto/core";
 import { cookies, headers } from "next/headers";
@@ -15,8 +16,8 @@ import { LOCALE_COOKIE, type Locale, pickLocale } from "./locales";
 import { loadMessages } from "./messages";
 
 /**
- * Idioma del espacio que se está mirando, solo para quien es miembro: a quien no lo es no se le
- * muestra nada que dependa de si el espacio existe.
+ * Language of the workspace being looked at, only for whoever is a member: whoever is not is shown
+ * nothing that depends on whether the workspace exists.
  */
 async function workspaceLocale(
   pathname: string | null,
@@ -29,8 +30,8 @@ async function workspaceLocale(
 
 export default getRequestConfig(async () => {
   const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
-  // La pantalla de "no se pudo cerrar la sesión" aparece cuando la base falla: su idioma sale del
-  // navegador, sin leer la sesión (ADR 0245).
+  // The "could not sign out" screen appears when the database fails: its language comes from the
+  // browser, without reading the session (ADR 0245).
   const session =
     headerStore.get(REQUEST_PATH_HEADER) === SIGN_OUT_FAILED_PATH ? null : await getSession();
   const locale: Locale = pickLocale({
@@ -42,8 +43,8 @@ export default getRequestConfig(async () => {
   return {
     locale,
     messages: await loadMessages(locale),
-    // La zona horaria nunca va fija en el código: dentro de un espacio la pone su ajuste; fuera,
-    // la del servidor donde está instalada la app.
+    // The time zone is never fixed in the code: inside a workspace its setting gives it; outside,
+    // that of the server where the app is installed.
     timeZone: deviceTimeZone(),
   };
 });

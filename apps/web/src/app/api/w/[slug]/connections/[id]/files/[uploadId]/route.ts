@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; id: string; uploadId: string }> };
 
-/** Descarta un archivo subido que no se cargó. Uno que alimenta una tabla se va con ella. */
+/** Discards an uploaded file that was not loaded. One that feeds a table goes with it. */
 export async function DELETE(request: Request, { params }: Params) {
   const { slug, id, uploadId } = await params;
   return handleApi(request, slug, async (ctx) => {

@@ -1,6 +1,6 @@
 /**
- * Puente entre la base y el contrato de permisos de @mixto/core: lee los hechos (la fila de
- * miembro) y arma el actor con el que se pregunta `can`.
+ * Bridge between the database and the permissions contract of @mixto/core: it reads the facts (the
+ * member row) and builds the actor that `can` is asked with.
  */
 import { type Actor, actorFromMember, isUuid, OWNER_ROLE } from "@mixto/core";
 import { and, asc, count, eq, isNull } from "drizzle-orm";
@@ -8,8 +8,9 @@ import type { DatabaseExecutor } from "./client";
 import { member, workspace } from "./schema";
 
 /**
- * El actor de una persona en un espacio, o `null` si no es miembro. Un espacio borrado no da
- * acceso a nadie. Se lee en cada petición: quitar a un miembro corta su acceso en la siguiente.
+ * The actor of a person in a workspace, or `null` if they are not a member. A deleted workspace
+ * gives no one access. It is read on every request: removing a member cuts their access on the next
+ * one.
  */
 export async function findActor(
   db: DatabaseExecutor,
@@ -32,8 +33,8 @@ export async function findActor(
 }
 
 /**
- * Los actores de una persona en todos sus espacios vigentes, del más antiguo al más nuevo.
- * Sirve para lo que toca a la cuenta entera y no a un solo espacio (reponer su acceso).
+ * The actors of a person in all their current workspaces, from oldest to newest. It serves what
+ * concerns the whole account and not a single workspace (restoring their access).
  */
 export async function findActorsOfUser(db: DatabaseExecutor, userId: string): Promise<Actor[]> {
   if (!isUuid(userId)) return [];
@@ -46,7 +47,7 @@ export async function findActorsOfUser(db: DatabaseExecutor, userId: string): Pr
   return rows.map((row) => actorFromMember(row));
 }
 
-/** Cuántos propietarios tiene un espacio. Es el dato que pide `decideMemberChange`. */
+/** How many owners a workspace has. It is the fact that `decideMemberChange` asks for. */
 export async function countOwners(db: DatabaseExecutor, workspaceId: string): Promise<number> {
   if (!isUuid(workspaceId)) return 0;
   const rows = await db

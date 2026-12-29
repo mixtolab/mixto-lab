@@ -1,6 +1,7 @@
 /**
- * Conector de archivos, la referencia de la familia que lee un contenido que sube una persona
- * (tarea 17 de F1, ADR 0040; JSON, ADR 0221). La app lo descubre sola: su `package.json` dice en `mixto.factory` que `createFilesConnector()` lo crea (ADR 0081).
+ * Files connector, the reference of the family that reads content a person uploads (F1 task 17, ADR 0040;
+ * JSON, ADR 0221). The app discovers it on its own: its `package.json` says in `mixto.factory` that
+ * `createFilesConnector()` creates it (ADR 0081).
  */
 export { createFilesConnector } from "./connector";
 export {

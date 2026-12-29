@@ -1,4 +1,4 @@
-/** El tema de ECharts armado solo con los tokens de gráficos. Las opciones no llevan colores. */
+/** The ECharts theme built only with the chart tokens. The options carry no colors. */
 import type { ChartTokens } from "../tokens";
 
 export function echartsTheme(tokens: ChartTokens) {
@@ -28,7 +28,8 @@ export function echartsTheme(tokens: ChartTokens) {
       pageIconInactiveColor: tokens.grid,
     },
     tooltip: {
-      // La sombra de fábrica es negra y fija; el tema no trae sombras, así que el aviso va sin ella.
+      // The factory shadow is black and fixed; the theme brings no shadows, so the tooltip goes
+      // without it.
       shadowBlur: 0,
       shadowOffsetX: 0,
       shadowOffsetY: 0,
@@ -57,7 +58,7 @@ export function echartsTheme(tokens: ChartTokens) {
       emphasis: { iconStyle: { borderColor: tokens.focus, textFill: tokens.text } },
     },
     brush: { brushStyle: { color: "transparent", borderColor: tokens.focus } },
-    // El símbolo de fábrica es un círculo hueco con relleno blanco fijo: se pide uno lleno.
+    // The factory symbol is a hollow circle with a fixed white fill: a filled one is asked for.
     line: { lineStyle: { width: 2 }, symbol: "circle" },
     bar: { itemStyle: { borderRadius: Math.min(tokens.radius, 4) } },
     pie: { itemStyle: { borderColor: tokens.background }, label: { color: tokens.text } },

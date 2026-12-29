@@ -1,20 +1,20 @@
-// Prueba de extremo a extremo de la imagen del modo servidor (`deploy/server/Dockerfile`):
-// construye la imagen real, aplica sus migraciones contra un Postgres temporal, levanta el
-// servidor autónomo y le corre a cada conector instalado su caso dentro de la imagen.
+// End-to-end test of the server mode image (`deploy/server/Dockerfile`):
+// it builds the real image, applies its migrations against a temporary Postgres, brings up the
+// standalone server and runs each installed connector's case inside the image.
 //
-// Los casos no viven aquí: cada conector trae el suyo en `packages/connector-<id>/imagen/caso.mjs`
-// y esta prueba los descubre como el registro de la app (`scripts/imagen-casos.mjs`, ADR 0087).
-// Sumar un conector no obliga a tocar este archivo ni nada de `deploy/`; un conector instalado
-// sin caso la hace fallar y nombra al conector. Cuándo corre en el CI y en el control local lo
-// decide `scripts/imagen-afectada.mjs`.
+// The cases do not live here: each connector brings its own in `packages/connector-<id>/imagen/caso.mjs`
+// and this test discovers them like the app's registry (`scripts/image-cases.mjs`, ADR 0087).
+// Adding a connector does not force anyone to touch this file or anything in `deploy/`; an installed
+// connector without a case makes it fail and names the connector. When it runs in CI and in the local check
+// is decided by `scripts/image-affected.mjs`.
 //
-// Cómo se corre:
+// How to run it:
 //   node --test deploy/server/image-connectors.test.mjs
 //
-// Variables opcionales:
-//   NODE_IMAGE         imagen base de Node (por defecto la declarada en el Dockerfile)
-//   POSTGRES_IMAGE     imagen de Postgres para la prueba (por defecto postgres:16)
-//   SERVER_DOCKERFILE  ruta al Dockerfile a probar (por defecto deploy/server/Dockerfile)
+// Optional variables:
+//   NODE_IMAGE         Node base image (by default the one declared in the Dockerfile)
+//   POSTGRES_IMAGE     Postgres image for the test (by default postgres:16)
+//   SERVER_DOCKERFILE  path to the Dockerfile to test (by default deploy/server/Dockerfile)
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
@@ -22,27 +22,27 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { compareWithImage, loadCases } from "../../scripts/imagen-casos.mjs";
-import { pedir } from "../../scripts/imagen-pedidos.mjs";
+import { compareWithImage, loadCases } from "../../scripts/image-cases.mjs";
+import { requestJson } from "../../scripts/image-requests.mjs";
 import {
   findTestWidgets,
   TEST_WIDGET_MARK,
   testWidgetMarks,
-} from "../../scripts/widgets-de-prueba-en-armado.mjs";
+} from "../../scripts/test-widgets-in-build.mjs";
 
 const REPO = join(import.meta.dirname, "..", "..");
 const readEnv = (name) => process.env[name];
 const DOCKERFILE = resolve(REPO, readEnv("SERVER_DOCKERFILE") ?? "deploy/server/Dockerfile");
 const POSTGRES_IMAGE = readEnv("POSTGRES_IMAGE") ?? "postgres:16";
-const WORKSPACE_SLUG = "prueba-imagen";
+const WORKSPACE_SLUG = "image-test";
 const MOCK_HOST = "mock-sources";
 const MOCK_PORT = 8080;
-// Cuánto se espera a que un servidor de un caso termine de prepararse. Solo es una red contra un
-// cuelgue: la primera vez hay que bajar su imagen y crear su base.
+// How long we wait for a case's server to finish getting ready. It is only a net against a
+// hang: the first time its image has to be downloaded and its database created.
 const SERVICE_TIMEOUT_MS = 300_000;
 
-// Los casos de los conectores instalados. Si falta uno, el error nombra al conector: se guarda
-// para que lo diga una prueba y no se pierda en la carga del archivo.
+// The cases of the installed connectors. If one is missing, the error names the connector: it is kept
+// so that a test says it and it is not lost while loading the file.
 let cases = [];
 let casesError;
 try {
@@ -68,7 +68,7 @@ function docker(args, options = {}) {
   });
   if (result.status !== 0) {
     throw new Error(
-      `docker ${args.join(" ")} falló (código ${result.status}):\n${result.stdout ?? ""}\n${result.stderr ?? ""}`,
+      `docker ${args.join(" ")} failed (code ${result.status}):\n${result.stdout ?? ""}\n${result.stderr ?? ""}`,
     );
   }
   return result.stdout ?? "";
@@ -95,22 +95,22 @@ async function waitFor(description, check, timeoutMs = 60_000, intervalMs = 500)
     await sleep(intervalMs);
   }
   throw new Error(
-    `Tiempo agotado esperando ${description}${lastError ? `: ${lastError.message}` : ""}`,
+    `Timed out waiting for ${description}${lastError ? `: ${lastError.message}` : ""}`,
   );
 }
 
-/** Firma el valor de la cookie de sesión con el mismo esquema HMAC-SHA256 que better-auth. */
+/** Signs the session cookie value with the same HMAC-SHA256 scheme as better-auth. */
 function signedSessionCookie(token, secret) {
   const signature = createHmac("sha256", secret).update(token).digest("base64");
   return `mixto.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
 }
 
 /**
- * Servidor HTTP mínimo para las fuentes que no corren localmente. Corre dentro de un contenedor de
- * Node en la misma red Docker que la app. No sabe de ningún conector: cada uno trae su fuente
- * simulada (`imagen/fuente-simulada.mjs`, un módulo suelto cuyo `default` atiende peticiones) y la
- * prueba se las pasa en `FUENTES` como `{ id: módulo en base64 }`. La del conector `<id>` atiende
- * bajo `/<id>/`.
+ * Minimal HTTP server for the sources that do not run locally. It runs inside a Node container
+ * on the same Docker network as the app. It knows of no connector: each one brings its mock
+ * source (`imagen/fuente-simulada.mjs`, a standalone module whose `default` serves requests) and the
+ * test passes them in `FUENTES` as `{ id: module in base64 }`. The one of connector `<id>` serves
+ * under `/<id>/`.
  */
 const MOCK_SOURCES_SCRIPT = `
 import { createServer } from "node:http";
@@ -145,7 +145,7 @@ const server = createServer(async (req, res) => {
   const [, id = "", ...rest] = url.pathname.split("/");
   const handler = handlers[id];
   if (handler) {
-    const peticion = {
+    const request = {
       path: "/" + rest.join("/"),
       search: url.search,
       method: req.method,
@@ -154,9 +154,9 @@ const server = createServer(async (req, res) => {
       sendJson,
     };
     try {
-      if (await handler(req, res, peticion)) return;
+      if (await handler(req, res, request)) return;
     } catch (error) {
-      return sendJson(res, 500, { error: "fuente_simulada", message: String(error) });
+      return sendJson(res, 500, { error: "mock_source", message: String(error) });
     }
   }
   return sendJson(res, 404, { error: "not_found", path: url.pathname });
@@ -165,21 +165,21 @@ const server = createServer(async (req, res) => {
 server.listen(${MOCK_PORT}, "0.0.0.0");
 `;
 
-describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }, () => {
+describe("server mode image: installed connectors", { timeout: 900_000 }, () => {
   const suffix = randomBytes(4).toString("hex");
   const imageTag = `mixto-img-test:${suffix}`;
   const networkName = `mixto-img-net-${suffix}`;
   const dbName = `mixto-img-db-${suffix}`;
   const mockName = `mixto-img-mock-${suffix}`;
   const appName = `mixto-img-app-${suffix}`;
-  // Los servidores que los casos declaran (`servicio`): un contenedor por conector, en la red.
+  // The servers the cases declare (`servicio`): one container per connector, on the network.
   const services = cases
-    .filter((item) => item.servicio !== null)
+    .filter((item) => item.service !== null)
     .map((item) => ({
       id: item.connectorId,
       name: `mixto-img-${item.connectorId}-${suffix}`,
-      host: `fuente-${item.connectorId}`,
-      ...item.servicio,
+      host: `source-${item.connectorId}`,
+      ...item.service,
     }));
   const dbPassword = randomBytes(16).toString("hex");
   const authSecret = randomBytes(48).toString("base64");
@@ -191,19 +191,22 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
   let baseUrl = "";
   let installedIds = [];
 
-  // Cada pedido por una conexión nueva: una guardada puede estar cerrada por la app (ver
-  // `scripts/imagen-pedidos.mjs`).
+  // Each request over a new connection: a kept one may have been closed by the app (see
+  // `scripts/image-requests.mjs`).
   const api = (path, options = {}) =>
-    pedir(`${baseUrl}${path}`, { ...options, headers: { cookie, ...(options.headers ?? {}) } });
+    requestJson(`${baseUrl}${path}`, {
+      ...options,
+      headers: { cookie, ...(options.headers ?? {}) },
+    });
 
   before(async () => {
-    // Sin el caso de cada conector no hay nada que correr: falla antes de construir la imagen.
+    // Without each connector's case there is nothing to run: it fails before building the image.
     if (casesError) throw casesError;
 
-    // Comprobar que Docker responde antes de empezar.
+    // Check that Docker answers before starting.
     execFileSync("docker", ["info"], { stdio: "ignore" });
 
-    // 1. Construir la imagen real del modo servidor.
+    // 1. Build the real server mode image.
     docker([
       "build",
       "-f",
@@ -215,10 +218,10 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
       ".",
     ]);
 
-    // 2. Red efímera para la base, las fuentes simuladas y la app.
+    // 2. Ephemeral network for the database, the mock sources and the app.
     docker(["network", "create", networkName]);
 
-    // Los servidores de los casos se lanzan ya, para que se preparen mientras sigue lo demás.
+    // The cases' servers are launched now, so they get ready while the rest goes on.
     for (const service of services) {
       docker([
         "run",
@@ -237,7 +240,7 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
       ]);
     }
 
-    // 3. Postgres temporal.
+    // 3. Temporary Postgres.
     docker([
       "run",
       "-d",
@@ -256,11 +259,11 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
       POSTGRES_IMAGE,
     ]);
 
-    // Listo por TCP, como lo alcanzan las migraciones y la app. Mientras la imagen de Postgres
-    // inicia la base corre un servidor temporal que solo escucha en el socket local: `pg_isready`
-    // sin `-h` ya contesta que sí y después ese servidor se apaga para dar paso al de verdad. Con
-    // carga, las migraciones caían en ese hueco con ECONNREFUSED.
-    await waitFor("Postgres listo", () => {
+    // Ready over TCP, as the migrations and the app reach it. While the Postgres image
+    // initializes the database it runs a temporary server that only listens on the local socket: `pg_isready`
+    // without `-h` already answers yes and then that server shuts down to make way for the real one. Under
+    // load, the migrations fell into that gap with ECONNREFUSED.
+    await waitFor("Postgres ready", () => {
       const check = spawnSync("docker", [
         "exec",
         dbName,
@@ -277,7 +280,7 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
 
     const databaseUrl = `postgres://mixto:${dbPassword}@db:5432/mixto`;
 
-    // 4. Aplicar migraciones usando el propio paquete `ops/migrate.mjs` de la imagen.
+    // 4. Apply migrations using the image's own `ops/migrate.mjs` bundle.
     docker([
       "run",
       "--rm",
@@ -292,7 +295,7 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
       "ops/migrate.mjs",
     ]);
 
-    // La imagen trae lo que `install.sh` corre antes de actualizar.
+    // The image carries what `install.sh` runs before updating.
     docker([
       "run",
       "--rm",
@@ -303,7 +306,7 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
       "-e",
       "PLAINTEXT_NETWORKS=db",
       "-e",
-      "APP_URL=https://bi.ejemplo.test",
+      "APP_URL=https://bi.example.test",
       "-e",
       `AUTH_SECRET=${authSecret}`,
       "-e",
@@ -317,16 +320,16 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
       "ops/check-config.mjs",
     ]);
 
-    // 5. Sembrar persona propietaria, espacio y sesión. Los datos de cada fuente los siembra su caso.
+    // 5. Seed the owner, the workspace and the session. Each source's data is seeded by its case.
     const userId = randomUUID();
     const workspaceId = randomUUID();
     const memberId = randomUUID();
     const sessionId = randomUUID();
     const seedSql = `
       INSERT INTO "user" (id, name, email, email_verified)
-      VALUES ('${userId}', 'Ana Prueba', 'ana@ejemplo.test', true);
+      VALUES ('${userId}', 'Ana Test', 'ana@example.test', true);
       INSERT INTO workspace (id, slug, name, timezone, locale, currency, week_start)
-      VALUES ('${workspaceId}', '${WORKSPACE_SLUG}', 'Espacio prueba', 'UTC', 'es', 'XXX', 1);
+      VALUES ('${workspaceId}', '${WORKSPACE_SLUG}', 'Test workspace', 'UTC', 'es', 'XXX', 1);
       INSERT INTO member (id, workspace_id, user_id, role)
       VALUES ('${memberId}', '${workspaceId}', '${userId}', 'owner');
       INSERT INTO session (id, user_id, token, expires_at)
@@ -336,12 +339,12 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
       input: seedSql,
     });
 
-    // 6. Fuentes simuladas de los conectores que traen la suya en la misma red Docker .
-    // Se usa la misma imagen recién construida para no depender de bajar otra imagen de Node.
-    const fuentes = Object.fromEntries(
+    // 6. Mock sources of the connectors that bring their own, on the same Docker network.
+    // The image just built is used so as not to depend on downloading another Node image.
+    const sources = Object.fromEntries(
       cases
-        .filter((item) => item.fuente !== null)
-        .map((item) => [item.connectorId, readFileSync(item.fuente).toString("base64")]),
+        .filter((item) => item.source !== null)
+        .map((item) => [item.connectorId, readFileSync(item.source).toString("base64")]),
     );
     docker([
       "run",
@@ -354,7 +357,7 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
       "mock-sources",
       "--no-healthcheck",
       "-e",
-      `FUENTES=${JSON.stringify(fuentes)}`,
+      `FUENTES=${JSON.stringify(sources)}`,
       imageTag,
       "node",
       "--input-type=module",
@@ -362,7 +365,7 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
       MOCK_SOURCES_SCRIPT,
     ]);
 
-    await waitFor("fuentes simuladas listas", () => {
+    await waitFor("mock sources ready", () => {
       const check = spawnSync("docker", [
         "exec",
         mockName,
@@ -375,13 +378,13 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
 
     for (const service of services) {
       await waitFor(
-        `el servidor de ${service.id} listo`,
+        `the server of ${service.id} ready`,
         () => spawnSync("docker", ["exec", service.name, ...service.listo]).status === 0,
         SERVICE_TIMEOUT_MS,
       );
     }
 
-    // 7. Arrancar la app desde la imagen construida en un puerto libre de localhost.
+    // 7. Start the app from the built image on a free localhost port.
     docker([
       "run",
       "-d",
@@ -415,24 +418,24 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
       "FILES_DIR=/data/files",
       "-e",
       "CONNECTOR_PRIVATE_NETWORKS=allow",
-      // El caso de Postgres lee de la misma base que la app (`db:5432`): es el caso de quien tiene
-      // sus datos en el mismo servidor, y su salida es abrir solo la base (ADR 0121).
+      // The Postgres case reads from the same database as the app (`db:5432`): it is the case of whoever has
+      // their data on the same server, and their way out is to open only the database (ADR 0121).
       "-e",
       "CONNECTOR_INSTALLATION_ALLOW=database",
-      // Con la variable de ejecución encendida: la imagen se arma sin los widgets de prueba, así que
-      // no tiene qué registrar (ADR 0166).
+      // With the runtime variable on: the image is built without the test widgets, so
+      // it has nothing to register (ADR 0166).
       "-e",
       "ENABLE_TEST_WIDGETS=1",
       imageTag,
     ]);
 
     const mapped = docker(["port", appName, "3000/tcp"]).trim().split("\n")[0]?.trim() ?? "";
-    assert.ok(mapped.includes(":"), `no se pudo leer el puerto publicado: "${mapped}"`);
+    assert.ok(mapped.includes(":"), `the published port could not be read: "${mapped}"`);
     baseUrl = `http://${mapped}`;
 
     try {
-      await waitFor("app saludable (/api/health)", async () => {
-        const health = await pedir(`${baseUrl}/api/health`);
+      await waitFor("healthy app (/api/health)", async () => {
+        const health = await requestJson(`${baseUrl}/api/health`);
         return health.status >= 200 && health.status < 300 && health.json?.status === "ok";
       });
     } catch (error) {
@@ -442,27 +445,27 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
       );
     }
 
-    // Comprobar qué conectores anuncia la imagen en ejecución.
+    // Check which connectors the running image announces.
     const listed = await api(`/api/w/${WORKSPACE_SLUG}/connectors`);
-    assert.equal(listed.status, 200, `GET connectors falló: ${listed.text}`);
+    assert.equal(listed.status, 200, `GET connectors failed: ${listed.text}`);
     installedIds = listed.json.connectors.map((c) => c.id).sort();
   });
 
   after(() => {
-    // `-v`: con sus volúmenes anónimos, que la imagen de un servidor de base suele declarar.
+    // `-v`: with their anonymous volumes, which the image of a database server usually declares.
     dockerQuiet(["rm", "-f", "-v", appName, mockName, dbName, ...services.map((s) => s.name)]);
     dockerQuiet(["network", "rm", networkName]);
     dockerQuiet(["rmi", "-f", imageTag]);
   });
 
-  it("cubre todos los conectores instalados en la imagen", () => {
-    assert.ok(installedIds.length > 0, "la imagen no expuso ningún conector instalado");
+  it("covers every connector installed in the image", () => {
+    assert.ok(installedIds.length > 0, "the image did not expose any installed connector");
     assert.deepEqual(compareWithImage(cases, installedIds), []);
   });
 
-  // La imagen se arma sin `MIXTO_BUILD_TEST_WIDGETS`: su código no está, y por eso ni con
-  // `ENABLE_TEST_WIDGETS=1`, con que arranca aquí la app, esos tipos existen (ADR 0166).
-  it("ni con ENABLE_TEST_WIDGETS=1, un widget de prueba se publica", async () => {
+  // The image is built without `MIXTO_BUILD_TEST_WIDGETS`: their code is not there, so not even with
+  // `ENABLE_TEST_WIDGETS=1`, which the app starts with here, do those types exist (ADR 0166).
+  it("not even with ENABLE_TEST_WIDGETS=1 is a test widget published", async () => {
     const box = { x: 0, y: 0, w: 12, h: 2 };
     const post = (path, body) =>
       api(`/api/w/${WORKSPACE_SLUG}${path}`, {
@@ -471,16 +474,16 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
         body: JSON.stringify(body),
       });
     const created = await post("/pages", {
-      name: "Con un widget de prueba",
-      slug: "con-widget-de-prueba",
+      name: "With a test widget",
+      slug: "with-test-widget",
       document: {
         schemaVersion: 1,
-        title: "Con un widget de prueba",
+        title: "With a test widget",
         datasets: {},
         variables: {},
         widgets: [
           {
-            id: "uno",
+            id: "one",
             type: "x-mixto-prueba-rota",
             typeVersion: 1,
             layout: { phone: box, tablet: box, desktop: box },
@@ -502,18 +505,18 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
     assert.equal(published.status, 400, published.text);
   });
 
-  // Ni un rastro en la imagen: ni la marca de sus componentes, ni su tipo en el mapa de cargas ni
-  // en las trazas, ni sus paquetes (ADR 0166). Se copia la carpeta de la app y se revisa aquí.
-  it("la imagen no trae ningún widget de prueba", () => {
+  // Not a trace in the image: neither their components' mark, nor their type in the load map or
+  // in the traces, nor their packages (ADR 0166). The app's folder is copied and checked here.
+  it("the image carries no test widget", () => {
     const copy = mkdtempSync(join(tmpdir(), "mixto-img-app-"));
-    const holder = `${appName}-copia`;
+    const holder = `${appName}-copy`;
     try {
       docker(["create", "--name", holder, imageTag]);
       docker(["cp", `${holder}:/app`, copy]);
       const marks = testWidgetMarks(REPO);
       assert.ok(marks.includes(TEST_WIDGET_MARK));
       const { files, found } = findTestWidgets(join(copy, "app"), marks);
-      assert.ok(files > 100, `la copia de la imagen tiene ${files} archivos`);
+      assert.ok(files > 100, `the copy of the image has ${files} files`);
       assert.deepEqual(found, []);
     } finally {
       dockerQuiet(["rm", "-f", "-v", holder]);
@@ -521,7 +524,7 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
     }
   });
 
-  /** Lo que recibe cada caso (ver `packages/connector-postgres/imagen/caso.mjs`). */
+  /** What each case receives (see `packages/connector-postgres/imagen/caso.mjs`). */
   const ctx = {
     api: (path, options) => api(`/api/w/${WORKSPACE_SLUG}${path}`, options),
     get db() {
@@ -535,10 +538,10 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
         },
       ),
     fuenteUrl: (id) => `http://${MOCK_HOST}:${MOCK_PORT}/${id}`,
-    /** El servidor que declaró el caso `id`: su nombre en la red y cómo correr algo dentro. */
+    /** The server that case `id` declared: its name on the network and how to run something inside. */
     servicio: (id) => {
       const service = services.find((item) => item.id === id);
-      assert.ok(service, `el caso "${id}" no declara \`servicio\``);
+      assert.ok(service, `the case "${id}" does not declare \`servicio\``);
       return {
         host: service.host,
         exec: (args, options) => docker(["exec", "-i", service.name, ...args], options),
@@ -547,15 +550,15 @@ describe("imagen del modo servidor: conectores instalados", { timeout: 900_000 }
   };
 
   for (const item of cases) {
-    it(`${item.connectorId}: su caso (${item.dir}/imagen)`, () => item.run(ctx));
+    it(`${item.connectorId}: its case (${item.dir}/imagen)`, () => item.run(ctx));
   }
 });
 
-// Fuera de la imagen y sin Docker: el mensaje que nombra al conector sin caso se ve aunque la
-// imagen no se pueda construir.
-describe("casos de la imagen", () => {
-  it("cada conector instalado trae su caso", () => {
+// Outside the image and without Docker: the message that names the connector without a case is seen even if
+// the image cannot be built.
+describe("image cases", () => {
+  it("every installed connector brings its case", () => {
     if (casesError) throw casesError;
-    assert.ok(cases.length > 0, "no se encontró ningún conector instalado");
+    assert.ok(cases.length > 0, "no installed connector was found");
   });
 });

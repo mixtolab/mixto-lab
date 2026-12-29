@@ -1,30 +1,30 @@
 /**
- * Concurrencia por conexión (tarea 11 de F1, ADR 0034): cuántas consultas corren a la vez contra
- * una misma fuente, sumando todas las instancias, y una cola corta para las que no caben.
+ * Concurrency per connection (F1 task 11, ADR 0034): how many queries run at once against one same source,
+ * adding up all instances, and a short queue for those that do not fit.
  *
- * El estado vive en la base, en filas con vencimiento (`query_slot`), y se toma y se suelta en
- * transacciones cortas bajo el bloqueo de la fila de la conexión (`for no key update`, y nunca
- * esperándolo más que un tramo corto: ADR 0034, "El candado del reparto"). Nada depende de la memoria de
- * un proceso ni de una conexión a la base que dure más que la transacción: sirve con varias
- * instancias y con un intermediario de conexiones en modo transacción (ADR 0017). Una fila
- * vence sola, así un proceso que se cayó no deja la conexión ocupada para siempre.
+ * The state lives in the database, in rows with expiry (`query_slot`), and is taken and released in short
+ * transactions under the lock of the connection row (`for no key update`, and never waiting for it more
+ * than a short stretch: ADR 0034, "El candado del reparto"). Nothing depends on the memory of a process or
+ * on a database connection lasting longer than the transaction: it serves with several instances and with
+ * a connection intermediary in transaction mode (ADR 0017). A row expires on its own, so a process that
+ * crashed does not leave the connection occupied forever.
  *
- * Desde la tarea 24 (ADR 0114) el reparto también cuida a la persona: nunca más de N consultas de
- * primer plano suyas corriendo en todas las conexiones, a lo más Q esperando en una conexión, y en
- * una conexión de tope 3 o más siempre queda un lugar para otra persona. Para contar lo de una
- * persona sin que dos pasos lo cuenten a la vez, cada paso toma primero la fila de la persona
- * (`query_person_lock`) y después la de la conexión, siempre en ese orden, en una transacción en
- * `read committed`.
+ * Since task 24 (ADR 0114) the sharing also takes care of the person: never more than N foreground queries
+ * of theirs running across all connections, at most Q waiting on one connection, and on a connection with
+ * cap 3 or more a slot is always left for another person. To count what belongs to a person without two
+ * steps counting it at once, each step takes first the person row (`query_person_lock`) and then that of
+ * the connection, always in that order, in a transaction in `read committed`.
  *
- * Quién recibe el lugar que se libera: entre los que pueden tomarlo (la conexión tiene lugar, su
- * persona no está en su tope, y si es de segundo plano la conexión no le dio ya la mitad), el que
- * lleva menos lugares de su persona en esta conexión; si empatan, el que llegó primero. Quien no
- * puede tomarlo (su persona está en su tope) no frena a los que esperan detrás.
+ * Who receives the slot that is freed: among those who can take it (the connection has a slot, their
+ * person is not at their cap, and if background the connection has not already given it the half), the one
+ * whose person holds the fewest slots on this connection; if they tie, the one that arrived first. Whoever
+ * cannot take it (their person is at their cap) does not hold back those waiting behind.
  *
- * Desde otro cambio (ADR 0118, segunda ronda) la consulta larga que la próxima toma va a correr retiene su
- * lugar: la señal (`query_job_signal`, ver `query-signal.ts`) nombra, por familia, a lo más una activa
- * en toda la instalación. Quien espera en la cola directa de su conexión la ve como un asiento más y
- * le deja el lugar que le toca. Las demás consultas largas no retienen nada. Ver `signalSeats`.
+ * Since another change (ADR 0118, second round) the long query the next taking is going to run holds its
+ * slot: the signal (`query_job_signal`, see `query-signal.ts`) names, per family, at most one active one
+ * in the whole installation. Whoever waits in the direct queue of their connection sees it as one more
+ * seat and leaves it the slot that corresponds to it. The other long queries hold nothing. See
+ * `signalSeats`.
  */
 import { AppError, type Logger } from "@mixto/core";
 import {
@@ -39,47 +39,50 @@ import { cancelledError } from "@mixto/query";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 
 export interface SlotPolicy {
-  /** Cuántas corren a la vez. */
+  /** How many run at once. */
   maxConcurrent: number;
-  /** Cuántas pueden esperar su turno, como máximo. */
+  /** How many can wait their turn, at most. */
   maxWaiting: number;
-  /** Cuánto espera cada una, como máximo. */
+  /** How long each one waits, at most. */
   maxWaitMs: number;
   /**
-   * Cuántas consultas de primer plano puede tener corriendo una persona, sumando todas sus
-   * conexiones. Sin él, el de la conexión: un tope por persona mayor que el total no es un error,
-   * manda el menor.
+   * How many foreground queries a person can have running, adding up all their connections. Without
+   * it, that of the connection: a per-person cap greater than the total is not an error, the lower
+   * rules.
    */
   maxPerPerson?: number;
-  /** Cuántas puede tener una persona esperando en la cola de una conexión. Sin él, `maxWaiting`. */
+  /**
+   * How many a person can have waiting in the queue of one connection. Without it, `maxWaiting`.
+   */
   maxWaitingPerPerson?: number;
 }
 
 /**
- * En una conexión de tope 3 o más, una persona ocupa a lo más el tope menos 1: siempre queda un
- * lugar para otra. Con tope 1 o 2 no hay reserva (ADR 0114: una persona puede ocupar la conexión
- * entera, y quien trabaja solo pierde un lugar con tope 3 o más).
+ * On a connection with cap 3 or more, a person occupies at most the cap minus 1: a slot is always
+ * left for another. With cap 1 or 2 there is no reserve (ADR 0114: a person may occupy the whole
+ * connection, and whoever works alone loses a slot only with cap 3 or more).
  */
 export function personShareOnConnection(cap: number): number {
   return cap >= 3 ? cap - 1 : cap;
 }
 
 /**
- * Cuántos lugares de una conexión pueden estar ocupados por trabajos de segundo plano (refrescos y
- * precalentado): la mitad hacia abajo, y uno como mínimo. Con tope 1 la mitad es cero y el segundo
- * plano nunca correría: se le deja el único lugar, pero detrás de quien llegó antes (ADR 0114).
+ * How many slots of a connection can be occupied by background jobs (refreshes and prewarming):
+ * half rounded down, and one at least. With cap 1 the half is zero and the background would never
+ * run: it is left the only slot, but behind whoever arrived before (ADR 0114).
  */
 export function backgroundShare(cap: number): number {
   return Math.max(1, Math.floor(cap / 2));
 }
 
 /**
- * Sin lugar por su conexión: está llena o, para una de segundo plano, su mitad ya está tomada aunque
- * queden lugares libres. Es una sola función a propósito (revisión de la segunda ronda): la
- * usan el reparto (`planSeats`), que es con lo que quien escribe la señal anota a una consulta como
- * sin lugar, y quien lee la señal para saber cuál es la activa (`looksFull`, `signalSeats`). Con dos
- * reglas distintas, un refresco sin lugar por la mitad quedaba anotado como sin lugar y, al leerlo,
- * pasaba por la activa: no podía tomar su lugar, y la que sí podía en otra conexión dejaba de retener.
+ * Without a slot because of its connection: it is full or, for a background one, its half is already
+ * taken even if free slots remain. It is a single function on purpose (second round review): the
+ * sharing uses it (`planSeats`), which is what whoever writes the signal notes a query as without a
+ * slot with, and whoever reads the signal to know which one is active (`looksFull`, `signalSeats`).
+ * With two different rules, a refresh without a slot because of the half was noted as without a slot
+ * and, on reading it, passed as the active one: it could not take its slot, and the one that could on
+ * another connection stopped holding.
  */
 export function noRoom(
   background: boolean,
@@ -90,7 +93,7 @@ export function noRoom(
   return running >= cap || (background && backgroundRunning >= backgroundShare(cap));
 }
 
-/** La política de una conexión: la de la instalación, bajada por lo que la conexión pida. */
+/** The policy of a connection: that of the installation, lowered by what the connection asks. */
 export function slotPolicyFor(install: SlotPolicy, connectionMax: number | null): SlotPolicy {
   return {
     ...install,
@@ -98,85 +101,92 @@ export function slotPolicyFor(install: SlotPolicy, connectionMax: number | null)
   };
 }
 
-/** Por qué no entra una consulta ahora: la conexión no tiene lugar, o su persona está en su tope. */
+/** Why a query does not get in now: the connection has no slot, or its person is at their cap. */
 export type SlotBlock = "connection" | "person";
 
 export interface SlotOptions {
-  /** De quién es la consulta. Los topes por persona cuentan sus lugares en todas las conexiones. */
+  /** Whose the query is. The per-person caps count their slots across all connections. */
   userId: string;
-  /** Cuánto se queda el lugar, como máximo, aunque quien lo tomó no lo suelte. */
+  /** How long the slot stays, at most, even if whoever took it does not release it. */
   holdMs: number;
-  /** Con `false` no se espera: si no hay lugar, `acquireSlot` devuelve `null`. */
+  /** With `false` it does not wait: if there is no slot, `acquireSlot` returns `null`. */
   wait: boolean;
   /**
-   * De segundo plano (refrescos de lo vencido y precalentado): nadie espera su respuesta. No cuenta
-   * para los topes de la persona, y la conexión le da a lo más la mitad de sus lugares.
+   * Background (refreshes of what expired and prewarming): nobody waits for its answer. It does not
+   * count for the person's caps, and the connection gives it at most half of its slots.
    */
   background?: boolean | undefined;
   /**
-   * Desde cuándo está pidiendo quien no espera en la cola (`wait: false`, la cola de consultas
-   * largas): su turno es el de su llegada y no el de cada vez que vuelve a preguntar. Así una
-   * consulta larga que lleva más que cualquiera de las que esperan no queda detrás de las que
-   * llegaron después.
+   * Since when whoever does not wait in the queue (`wait: false`, the long query queue) has been
+   * asking: their turn is that of their arrival and not that of each time they ask again. That way
+   * a long query that has been longer than any of those waiting is not left behind those that
+   * arrived later.
    */
   arrivedAt?: Date | undefined;
-  /** Se activa si quien espera deja de esperar. */
+  /** It is activated if whoever waits stops waiting. */
   signal?: AbortSignal | undefined;
   /**
-   * Cómo duerme quien espera su turno entre un sondeo y el siguiente. Por omisión, `pause`. Toda
-   * espera de la cola pasa por aquí, así quien la prueba la recibe desde afuera: ve si una
-   * respuesta durmió y le puede dar una espera corta, sin medir tiempo (ADR 0092, revisión). Debe volver cuando `signal` se activa.
+   * How whoever waits their turn sleeps between one poll and the next. By default, `pause`. Every wait of the
+   * queue goes through here, so whoever tests it receives it from outside: they see whether a response slept
+   * and can give it a short wait, without measuring time (ADR 0092, revision). It must return when `signal`
+   * is activated.
    */
   sleep?: ((ms: number, signal: AbortSignal | undefined) => Promise<void>) | undefined;
   /**
-   * Se llama dentro de la misma transacción que toma el lugar, con su número: lo que hace queda
-   * hecho o deshecho junto con el lugar (otro cambio: tomar el lugar y anotarlo en la consulta no son dos
-   * escrituras). Debe ser corta: corre con los candados de la persona y de la conexión tomados.
+   * It is called inside the same transaction that takes the slot, with its number: what it does is done
+   * or undone together with the slot (another change: taking the slot and noting it on the query are not
+   * two writes). It must be short: it runs with the person and connection locks taken.
    */
   onTaken?: ((tx: DatabaseExecutor, slotId: string) => Promise<boolean | undefined>) | undefined;
   /**
-   * El intento de una consulta larga (`wait: false`), con su número y su hora de llegada. Si hay
-   * lugar, la fila del lugar lleva el número de la consulta (`query_slot.id = query_job.id`). Si no,
-   * devuelve `null` sin escribir nada: la consulta larga no espera dentro de la llamada (ADR 0034) ni
-   * deja una fila en la cola (ADR 0118, segunda ronda: lo que retiene lugar es la señal). Con `turn`,
-   * el paso toma el candado de la fila de la consulta antes de tocar ninguna fila de lugar (consulta →
-   * lugar, el orden con que `finish` cierra una consulta). `onTaken` corre con ese candado tomado,
-   * antes de escribir la fila del lugar, y `false` dice que la consulta ya no está pendiente y no se
-   * toma el lugar.
+   * The attempt of a long query (`wait: false`), with its number and its arrival time. If there is a
+   * slot, the slot row carries the number of the query (`query_slot.id = query_job.id`). If not, it
+   * returns `null` without writing anything: the long query does not wait inside the call (ADR 0034)
+   * or leave a row in the queue (ADR 0118, second round: what holds a slot is the signal). With
+   * `turn`, the step takes the lock of the query row before touching any slot row (query → slot, the
+   * order in which `finish` closes a query). `onTaken` runs with that lock taken, before writing the
+   * slot row, and `false` says the query is no longer pending and the slot is not taken.
    */
   turn?: TurnOptions | undefined;
-  /** Se llama al soltar el lugar que tomó esta petición (ver `slotById`). */
+  /** It is called on releasing the slot this request took (see `slotById`). */
   afterRelease?: ((connectionId: string) => void) | undefined;
-  /** Por qué no hubo lugar la última vez que se miró (para quien no espera y recibe `null`). */
+  /**
+   * Why there was no slot the last time it was looked at (for whoever does not wait and receives
+   * `null`).
+   */
   explain?: ((block: SlotBlock) => void) | undefined;
-  /** Dónde se avisa que las instancias usan topes distintos (`query.slots.policy_mismatch`). */
+  /** Where it is warned that the instances use different caps (`query.slots.policy_mismatch`). */
   logger?: Pick<Logger, "warn"> | undefined;
   /**
-   * Se llama dentro de cada paso, con sus candados tomados, después de leer el estado de la conexión
-   * y la señal y antes de decidir. Es para las pruebas: ordenan dos pasos con una barrera, sin
-   * esperas de tiempo (ADR 0118, segunda ronda, "Lo que se supone"). Nadie más la usa.
+   * It is called inside each step, with its locks taken, after reading the state of the connection
+   * and the signal and before deciding. It is for tests: they order two steps with a barrier,
+   * without time waits (ADR 0118, second round, "Lo que se supone"). Nobody else uses it.
    */
   afterLook?: (() => Promise<void>) | undefined;
 }
 
-/** El intento de una consulta larga (`SlotOptions.turn`). */
+/** The attempt of a long query (`SlotOptions.turn`). */
 export interface TurnOptions {
-  /** El número de la consulta larga: es también el de su fila en `query_slot` si toma lugar. */
+  /**
+   * The number of the long query: it is also that of its row in `query_slot` if it takes a slot.
+   */
   id: string;
-  /** Cuándo se pidió: su turno es el de su llegada y no el de cada vez que vuelve a intentar. */
+  /**
+   * When it was asked: its turn is that of its arrival and not that of each time it tries again.
+   */
   arrivedAt: Date;
 }
 
 export interface Slot {
   readonly id: string;
-  /** Suelta el lugar. Soltarlo dos veces no es un error. */
+  /** Releases the slot. Releasing it twice is not an error. */
   release(): Promise<void>;
 }
 
 /**
- * Un lugar tomado en una conexión, por su número. Lo usan los trabajos entre una llamada y otra.
- * `afterRelease` corre al soltarlo, con la conexión: en modo servidor, despierta a la corredora de
- * consultas largas (ADR 0118).
+ * A slot taken on a connection, by its number. Jobs use it between one call and another.
+ * `afterRelease` runs on releasing it, with the connection: in server mode, it wakes the long query
+ * runner (ADR 0118).
  */
 export function slotById(
   db: Database,
@@ -194,13 +204,15 @@ export function slotById(
       try {
         afterRelease?.(gone.connectionId);
       } catch {
-        // Despertar es una ayuda: no deshace haber soltado el lugar.
+        // Waking is a help: it does not undo having released the slot.
       }
     },
   };
 }
 
-/** Cierto si el lugar sigue tomado (`running`) y no venció: una fila que espera no es un lugar. */
+/**
+ * True if the slot is still taken (`running`) and did not expire: a row that waits is not a slot.
+ */
 export async function slotExists(db: Database, id: string): Promise<boolean> {
   const [row] = await db
     .select({ id: querySlot.id })
@@ -215,7 +227,7 @@ export async function slotExists(db: Database, id: string): Promise<boolean> {
   return row !== undefined;
 }
 
-/** Lo que el reparto vio de los topes de las demás instancias, para avisarlo. */
+/** What the sharing saw of the caps of the other instances, to warn of it. */
 interface Mismatch {
   own: { maxConcurrent: number; maxPerPerson: number };
   seen: { maxConcurrent: number[]; maxPerPerson: number[] };
@@ -226,27 +238,29 @@ type Step =
   | { kind: "waiting"; id: string; block: SlotBlock; mismatch?: Mismatch }
   | { kind: "full"; block: SlotBlock; reason: "queue_full" | "person_full"; mismatch?: Mismatch }
   | { kind: "missing" }
-  /** El candado de la conexión no se soltó en el tramo: no se tocó nada, se vuelve a intentar. */
+  /**
+   * The connection lock was not released in the stretch: nothing was touched, it is tried again.
+   */
   | { kind: "contended" };
 
 /**
- * Cuánto espera un paso del reparto los candados de la base, como máximo, en cada intento. Es un
- * tramo corto a propósito: pasado, el paso se deshace entero y quien lo pidió mira su señal y lo
- * que le queda de `maxWaitMs` antes de intentarlo de nuevo. Así ningún candado ajeno (una
- * transacción lenta que cambia la conexión) deja una llamada colgada, ni la señal sin efecto, ni
- * al plazo de una sentencia de la base (ADR 0088) cortando la conexión en medio de la espera.
+ * How long a sharing step waits for the database locks, at most, on each attempt. It is a short
+ * stretch on purpose: past it, the step is undone whole and whoever asked for it looks at their
+ * signal and what is left of `maxWaitMs` before trying again. That way no foreign lock (a slow
+ * transaction that changes the connection) leaves a call hanging, or the signal without effect, or
+ * the deadline of a database statement (ADR 0088) cutting the connection in the middle of the wait.
  */
 export const LOCK_WAIT_MS = 250;
 
 /**
- * Cuántas veces un paso del reparto esperó un candado más que su tramo (`lock_timeout`) y se
- * deshizo para reintentar (`contended`), y cuántas la base lo deshizo por un interbloqueo
- * (`deadlocked`, 40P01). Es una medida de esta instancia (punto 2): la prueba de carga la
- * lee. Nunca le llega a nadie como error: se reintenta dentro del plazo de la espera.
+ * How many times a sharing step waited for a lock longer than its stretch (`lock_timeout`) and was
+ * undone to retry (`contended`), and how many the database undid it because of a deadlock
+ * (`deadlocked`, 40P01). It is a measure of this instance (point 2): the load test reads it. It
+ * never reaches anyone as an error: it is retried within the deadline of the wait.
  */
 export const slotCounters = { contended: 0, deadlocked: 0 };
 
-/** El código de un error de la base, buscado en la cadena de `cause` que arma drizzle. */
+/** The code of a database error, looked for in the `cause` chain drizzle builds. */
 function databaseErrorCode(error: unknown): string | undefined {
   let current: unknown = error;
   for (let depth = 0; depth < 6 && typeof current === "object" && current !== null; depth++) {
@@ -256,10 +270,10 @@ function databaseErrorCode(error: unknown): string | undefined {
   return undefined;
 }
 
-/** Cierto si el error, o alguno de los que envuelve (`cause`), tiene ese código de la base. */
+/** True if the error, or any of those it wraps (`cause`), has that database code. */
 function hasDatabaseCode(error: unknown, code: string): boolean {
   let current: unknown = error;
-  // drizzle pone el error del controlador en `cause`, y puede haber más de uno envuelto.
+  // drizzle puts the driver error in `cause`, and there may be more than one wrapped.
   for (let depth = 0; depth < 6 && typeof current === "object" && current !== null; depth++) {
     if ("code" in current && current.code === code) return true;
     current = "cause" in current ? current.cause : undefined;
@@ -267,17 +281,17 @@ function hasDatabaseCode(error: unknown, code: string): boolean {
   return false;
 }
 
-/** Cierto si el error es el de un candado que no se soltó a tiempo (`lock_timeout`, 55P03). */
+/** True if the error is that of a lock not released in time (`lock_timeout`, 55P03). */
 export function isLockTimeout(error: unknown): boolean {
   return hasDatabaseCode(error, "55P03");
 }
 
 /**
- * Cierto si la base deshizo la transacción por un interbloqueo (40P01, ADR 0118, "El orden de los
- * candados"). Como con el 55P03, no quedó nada escrito y se puede volver a intentar. Postgres se lo
- * da a quien revisa el interbloqueo, y revisa quien lleva `deadlock_timeout` esperando: un camino
- * que espera menos (`LOCK_WAIT_MS`) sale antes por 55P03, salvo en una instalación con un
- * `deadlock_timeout` más corto.
+ * True if the database undid the transaction because of a deadlock (40P01, ADR 0118, "El orden de
+ * los candados"). As with 55P03, nothing was left written and it can be tried again. Postgres gives
+ * it to whoever checks for the deadlock, and whoever has been waiting `deadlock_timeout` checks: a
+ * path that waits less (`LOCK_WAIT_MS`) comes out before with 55P03, except in an installation with
+ * a shorter `deadlock_timeout`.
  */
 export function isDeadlock(error: unknown): boolean {
   return hasDatabaseCode(error, "40P01");
@@ -287,18 +301,18 @@ const interval = (ms: number) =>
   sql`(${Math.max(1, Math.round(ms))}::int * interval '1 millisecond')`;
 
 /**
- * Cuánto vive el turno de quien espera si deja de mirar. Quien espera lo renueva en cada vuelta
- * (a lo más cada 250 ms): si su proceso se cae, su turno se va en unos segundos y no deja
- * detenidos a los que vienen detrás hasta que se acabe su espera entera (revisión).
+ * How long the turn of whoever waits lives if they stop looking. Whoever waits renews it on each
+ * turn (at most every 250 ms): if their process crashes, their turn goes away in a few seconds and
+ * does not leave those coming behind stopped until their whole wait ends (review).
  */
 export const WAITING_TTL_MS = 5000;
 
 /**
- * Toma la fila de la persona (`for no key update`), creándola la primera vez. Va siempre antes que
- * la de la conexión: ese orden, el mismo en todos los caminos, es lo que evita el interbloqueo
- * entre dos personas y dos conexiones. Es una fila propia y no la de `user`, que escriben el
- * perfil, la entrada por OIDC y las sesiones. Con `lock_timeout` ya puesto, un candado que no se
- * suelta termina en 55P03 y el paso se deshace.
+ * Takes the person row (`for no key update`), creating it the first time. It always goes before
+ * that of the connection: that order, the same on all paths, is what avoids the deadlock between
+ * two people and two connections. It is a row of its own and not that of `user`, which the profile,
+ * the OIDC sign-in and the sessions write. With `lock_timeout` already set, a lock that is not
+ * released ends in 55P03 and the step is undone.
  */
 export async function lockPerson(tx: DatabaseExecutor, userId: string): Promise<void> {
   const mine = () =>
@@ -314,11 +328,15 @@ export async function lockPerson(tx: DatabaseExecutor, userId: string): Promise<
     if (databaseErrorCode(error) === "23503") throw new AppError("not_found", "Person not found");
     throw error;
   }
-  // Si otro la creó a la vez, el `insert` esperó a que confirmara y no hizo nada: ahora está.
+  // If another created it at the same time, the `insert` waited for them to commit and did nothing:
+  // now it is there.
   if ((await mine()).length === 0) throw new AppError("internal", "The person lock was not saved");
 }
 
-/** `set_config('lock_timeout', …)` local a la transacción. Un entero de 1 en adelante: con 0 no hay plazo. */
+/**
+ * `set_config('lock_timeout', …)` local to the transaction. An integer from 1 up: with 0 there is no
+ * deadline.
+ */
 export function setLockTimeout(tx: DatabaseExecutor, ms: number) {
   return tx.execute(
     sql`select set_config('lock_timeout', ${`${Math.max(1, Math.floor(ms))}ms`}, true)`,
@@ -326,21 +344,21 @@ export function setLockTimeout(tx: DatabaseExecutor, ms: number) {
 }
 
 /**
- * Las transacciones del reparto corren en `read committed` a propósito, y no en lo que la base
- * traiga por defecto: con `repeatable read` el paso vería los lugares de antes de esperar el candado
- * y el tope no se sostendría (ADR 0034 lo suponía; el ADR 0114 lo pide y lo prueba).
+ * The sharing transactions run in `read committed` on purpose, and not in what the database brings
+ * by default: with `repeatable read` the step would see the slots from before waiting for the lock
+ * and the cap would not hold (ADR 0034 assumed it; ADR 0114 asks for it and tests it).
  */
 export const SLOT_ISOLATION = { isolationLevel: "read committed" } as const;
 
-/** Cuánto se reintenta, como máximo, un candado de la persona que no se suelta, antes de rechazar. */
+/** How long a person lock that is not released is retried, at most, before rejecting. */
 export const PERSON_LOCK_BUDGET_MS = 5000;
 
 /**
- * Corre `work` en una transacción con el candado de la persona tomado, en `read committed`. Es lo
- * que usa quien cuenta algo de la persona y escribe según lo contado (el tope de consultas largas):
- * dos pedidos a la vez, en dos instancias, se ponen en fila y el segundo cuenta lo que dejó el
- * primero. Un candado que no se suelta en un tramo se reintenta hasta `budgetMs`; pasado eso, el
- * pedido se rechaza como `rate_limited` (`person_busy`), nunca como otro error.
+ * Runs `work` in a transaction with the person lock taken, in `read committed`. It is what whoever
+ * counts something of the person and writes according to what was counted uses (the cap of long
+ * queries): two requests at once, on two instances, queue up and the second counts what the first
+ * left. A lock not released in a stretch is retried up to `budgetMs`; past that, the request is
+ * rejected as `rate_limited` (`person_busy`), never as another error.
  */
 export async function inPersonLock<T>(
   db: Database,
@@ -357,7 +375,7 @@ export async function inPersonLock<T>(
         return work(tx);
       }, SLOT_ISOLATION);
     } catch (error) {
-      // Un candado que no se soltó a tiempo, o un interbloqueo: la transacción se deshizo entera.
+      // A lock not released in time, or a deadlock: the transaction was undone whole.
       const cause = isLockTimeout(error) ? "lock_timeout" : isDeadlock(error) ? "deadlock" : null;
       if (cause === null) throw error;
       if (cause === "lock_timeout") slotCounters.contended += 1;
@@ -371,21 +389,22 @@ export async function inPersonLock<T>(
   }
 }
 
-/** Un asiento en la cola de una conexión: quien espera su turno, o la consulta larga que retiene lugar. */
+/** A seat in the queue of a connection: whoever waits their turn, or the long query that holds a slot. */
 export interface PlanSeat {
   id: string;
   userId: string;
   background: boolean;
-  /** La hora de llegada, en milisegundos. */
+  /** The arrival time, in milliseconds. */
   createdAt: number;
   /**
-   * `direct`: quien espera en la cola directa. `turn`: una consulta larga, la activa de la señal o la
-   * que intenta ahora. `me`: quien pide ahora por la cola directa, haya o no escrito su fila.
+   * `direct`: whoever waits in the direct queue. `turn`: a long query, the active one of the signal
+   * or the one it tries now. `me`: whoever asks now through the direct queue, whether or not they
+   * have written their row.
    */
   kind: "direct" | "turn" | "me";
 }
 
-/** Lo de primer plano que tiene corriendo una persona, en cualquier conexión. */
+/** What a person has running in the foreground, on any connection. */
 export interface HeldSlot {
   userId: string;
   connectionId: string;
@@ -393,9 +412,9 @@ export interface HeldSlot {
 }
 
 export interface PlanInput {
-  /** El tope de la conexión de quien pregunta (ya bajado por la conexión). */
+  /** The cap of the connection of whoever asks (already lowered by the connection). */
   maxConcurrent: number;
-  /** El tope por persona de quien pregunta. */
+  /** The per-person cap of whoever asks. */
   maxPerPerson: number;
   connectionId: string;
   running: readonly { background: boolean; maxConcurrent: number }[];
@@ -404,48 +423,48 @@ export interface PlanInput {
 }
 
 export interface Plan {
-  /** El tope que vale: el menor entre el propio y los de los lugares que están corriendo. */
+  /** The cap that holds: the lower of one's own and those of the running slots. */
   cap: number;
-  /** Cuántos lugares hay libres. */
+  /** How many slots are free. */
   free: number;
-  /** Por qué no puede tomar un lugar ahora un asiento; `null` si puede. */
+  /** Why a seat cannot take a slot now; `null` if it can. */
   blockOf(seat: PlanSeat): SlotBlock | null;
-  /** Los asientos que pueden tomar un lugar, en el orden en que se reparten. */
+  /** The seats that can take a slot, in the order in which they are shared out. */
   order: readonly PlanSeat[];
   /**
-   * Los asientos que tienen un lugar esperándolos: de `order`, los primeros que caben en los lugares
-   * libres contando los que van delante. Un asiento que ya no podría tomar el suyo cuando los de
-   * delante tomen el que les toca (su persona llegaría a su tope, o el segundo plano a su mitad) no
-   * está aquí: no retiene nada.
+   * The seats that have a slot waiting for them: of `order`, the first ones that fit in the free
+   * slots counting those ahead. A seat that could no longer take its own when those ahead take
+   * theirs (its person would reach their cap, or the background its half) is not here: it holds
+   * nothing.
    */
   seated: readonly PlanSeat[];
   /**
-   * Por qué no tiene lugar un asiento de `order` que no está en `seated`: los asientos de delante
-   * dejan a su persona en su tope (`person`), o no quedan lugares para él (`connection`).
+   * Why a seat of `order` that is not in `seated` has no slot: the seats ahead leave its person at
+   * their cap (`person`), or there are no slots left for it (`connection`).
    */
   waitOf(seat: PlanSeat): SlotBlock;
 }
 
 /**
- * La función con que se reparte el lugar que se libera. La usan el paso del reparto (que decide si
- * quien pide toma el lugar) y quien escribe la señal (`writeSignal`, que mira si una consulta larga
- * tiene lugar): una sola, para que nunca digan cosas distintas.
+ * The function with which the freed slot is shared out. The sharing step uses it (which decides
+ * whether whoever asks takes the slot) and whoever writes the signal (`writeSignal`, which looks
+ * whether a long query has a slot): a single one, so that they never say different things.
  *
- * Entre los asientos que pueden tomar un lugar (la conexión tiene lugar; su persona está bajo su tope
- * y bajo el tope menos 1 de la conexión; si es de segundo plano, la conexión no le dio ya la mitad),
- * van primero los de quien lleva menos lugares de su persona en la conexión, contando como ya
- * ocupados los asientos suyos que van delante: una persona con tres esperando no se pone delante de
- * otra con uno. Si empatan, el que llegó primero. Los primeros `free` de esa lista que siguen pudiendo
- * tomar un lugar cuando los de delante toman el suyo son los que tienen un lugar esperándolos
- * (`seated`): un asiento de consulta larga delante retiene a lo más un lugar, y quien espera en la
- * cola directa toma el siguiente. Desde la segunda ronda hay a lo más una consulta larga por
- * familia retenida en toda la instalación (la activa de la señal).
+ * Among the seats that can take a slot (the connection has a slot; their person is under their cap and
+ * under the connection cap minus 1; if background, the connection has not already given it the half),
+ * first go those of whoever holds the fewest slots of their person on the connection, counting as
+ * already occupied the seats of theirs that go ahead: a person with three waiting does not get ahead
+ * of another with one. If they tie, the one that arrived first. The first `free` of that list that can
+ * still take a slot when those ahead take theirs are the ones that have a slot waiting for them
+ * (`seated`): a long query seat ahead holds at most one slot, and whoever waits in the direct queue
+ * takes the next one. Since the second round there is at most one long query per family held in the
+ * whole installation (the active one of the signal).
  *
- * Los topes se cuentan también entre los asientos: cada asiento que recibe lugar
- * suma a su persona, y si es de segundo plano, a la mitad de la conexión. Sin eso, cuatro refrescos de
- * cuatro personas retenían los cuatro lugares de una conexión de tope 4, donde el segundo plano corre
- * a lo más dos a la vez, y nadie entraba por la cola directa con la conexión vacía. Un asiento que no
- * puede tomar su lugar no retiene ninguno ni frena a los de detrás.
+ * The caps are counted also between the seats: each seat that receives a slot adds to its person, and
+ * if background, to the half of the connection. Without that, four refreshes of four people held the
+ * four slots of a connection with cap 4, where the background runs at most two at once, and nobody got
+ * in through the direct queue with the connection empty. A seat that cannot take its slot holds none
+ * and does not hold back those behind.
  */
 export function planSeats(input: PlanInput): Plan {
   const cap = Math.min(input.maxConcurrent, ...input.running.map((slot) => slot.maxConcurrent));
@@ -461,7 +480,7 @@ export function planSeats(input: PlanInput): Plan {
 
   const blockOf = (seat: PlanSeat): SlotBlock | null => {
     if (noRoom(seat.background, input.running.length, bgRunning, cap)) return "connection";
-    // Lo de segundo plano no cuenta para los topes de la persona.
+    // Background does not count for the person's caps.
     if (seat.background) return null;
     if (totalOf(seat.userId) >= personCapOf(seat.userId)) return "person";
     if (hereOf(seat.userId) >= share) return "person";
@@ -470,7 +489,7 @@ export function planSeats(input: PlanInput): Plan {
   const byArrival = (a: PlanSeat, b: PlanSeat) =>
     a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const able = input.seats.filter((seat) => blockOf(seat) === null).sort(byArrival);
-  // El lugar que le toca a cada asiento de una persona cuenta los que van delante de ella.
+  // The slot each seat of a person gets counts those ahead of it.
   const ahead = new Map<string, number>();
   const rank = new Map<PlanSeat, number>();
   for (const seat of able) {
@@ -482,8 +501,8 @@ export function planSeats(input: PlanInput): Plan {
     (a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0) || byArrival(a, b),
   );
   const free = Math.max(0, cap - input.running.length);
-  // Quién tiene un lugar esperándolo: se recorre el orden y cada asiento que recibe lugar cuenta para
-  // los topes de los que vienen detrás.
+  // Who has a slot waiting for them: the order is walked and each seat that receives a slot counts
+  // for the caps of those coming behind.
   const seated: PlanSeat[] = [];
   const overPerson = new Set<PlanSeat>();
   let bgSeated = 0;
@@ -512,17 +531,17 @@ export function planSeats(input: PlanInput): Plan {
 
 interface ConnectionState {
   running: { background: boolean; maxConcurrent: number }[];
-  /** Todas las filas vigentes de la conexión, para ver si los topes coinciden entre instancias. */
+  /** All the current rows of the connection, to see whether the caps match between instances. */
   rows: { maxConcurrent: number; maxPerPerson: number }[];
-  /** Quienes esperan en la cola directa: todas las filas `waiting` vigentes. */
+  /** Those waiting in the direct queue: all the current `waiting` rows. */
   waiting: { id: string; userId: string; background: boolean; createdAt: Date }[];
   held: HeldSlot[];
 }
 
 /**
- * Lo que el reparto necesita saber de unas conexiones, sin candados: los lugares que corren, quienes
- * esperan en la cola directa y lo de primer plano que tienen las personas implicadas en todas sus
- * conexiones. Lee todas las conexiones de una vez: quien escribe la señal mira varias.
+ * What the sharing needs to know of some connections, without locks: the running slots, those
+ * waiting in the direct queue and what the people involved have in the foreground across all their
+ * connections. It reads all the connections at once: whoever writes the signal looks at several.
  */
 export async function readStates(
   exec: DatabaseExecutor,
@@ -581,7 +600,7 @@ export async function readStates(
   return states;
 }
 
-/** Una fila vigente de `query_slot`, como la cuenta el reparto. */
+/** A current `query_slot` row, as the sharing counts it. */
 interface LiveSlot {
   id: string;
   connectionId: string;
@@ -603,16 +622,17 @@ function addRow(state: ConnectionState, row: LiveSlot): void {
 }
 
 /**
- * Lo que mira un paso del reparto, con los candados de la persona y de la conexión ya tomados, en una
- * sola sentencia: limpia lo vencido de la conexión, lee la señal (y anota la versión leída),
- * las filas vigentes de la conexión y lo de primer plano que tienen las personas implicadas en todas
- * sus conexiones. Antes eran cuatro idas y vueltas con el candado de la persona tomado, y entre una y
- * otra la transacción quedaba `idle in transaction` esperando a Node: con la CPU llena, los pedidos de
- * una misma persona hacían fila detrás de ese tiempo (ADR 0201).
+ * What a sharing step looks at, with the person and connection locks already taken, in a single
+ * statement: it cleans what expired of the connection, reads the signal (and notes the version read),
+ * the current rows of the connection and what the people involved have in the foreground across all
+ * their connections. Before, it was four round trips with the person lock taken, and between one and
+ * another the transaction was left `idle in transaction` waiting for Node: with the CPU full, the
+ * requests of one same person queued behind that time (ADR 0201).
  *
- * Todo sale de la misma foto. La limpieza no se ve en lo que se lee, pero no hace falta: lo que borra
- * está vencido y lo leído filtra `expires_at >= now()`. Las personas implicadas son las mismas que
- * antes: quien pide, quienes esperan en la cola directa de la conexión y las de la señal en ella.
+ * Everything comes from the same snapshot. The cleanup is not seen in what is read, but it is not
+ * needed: what it deletes is expired and what is read filters `expires_at >= now()`. The people
+ * involved are the same as before: whoever asks, those waiting in the direct queue of the connection
+ * and those of the signal on it.
  */
 export function lookStatement(connectionId: string, userId: string): SQL {
   return sql`
@@ -690,7 +710,7 @@ async function look(
   return { signal: membersOf(row.signal), state };
 }
 
-/** El tope que vale en una conexión: el propio, bajado por los de los lugares que corren. */
+/** The cap that holds on a connection: one's own, lowered by those of the running slots. */
 export function capOf(maxConcurrent: number, state: Pick<ConnectionState, "running">): number {
   return Math.min(maxConcurrent, ...state.running.map((slot) => slot.maxConcurrent));
 }
@@ -706,55 +726,62 @@ const seatOf = (
   kind,
 });
 
-// ── La señal (ADR 0118, segunda ronda) ────────────────────────────────────────────────────
+// ── The signal (ADR 0118, second round) ────────────────────────────────────────────────────
 
 /**
- * Cuánto vale la señal desde la última vez que la renovó alguien que corre (la llamada de tareas o
- * una corredora local). Un pedido o un cierre cambian la lista, nunca el reloj. Sin renovación por
- * este tiempo, nada retiene lugar y la cola directa queda como en main.
+ * How long the signal holds since the last time someone who runs renewed it (the task call or a
+ * local runner). A request or a close change the list, never the clock. Without renewal for this
+ * time, nothing holds a slot and the direct queue is left as in main.
  */
 export const SIGNAL_TTL_MS = 120_000;
 
 /**
- * El nombre del ajuste local de la transacción donde el paso anota qué versión de la señal leyó
- * (`whole:<n>,async:<n>`). Lo lee el vigilante de la prueba de carga.
+ * The name of the local transaction setting where the step notes which version of the signal it
+ * read (`whole:<n>,async:<n>`). The load test watcher reads it.
  */
 export const SIGNAL_SEEN_SETTING = "mixto.signal_seen";
 
-/** Una consulta de la señal, como la ve el paso: lo justo para saber si es la activa. */
+/** A query of the signal, as the step sees it: just enough to know whether it is the active one. */
 export interface SignalMember {
   family: string;
   version: number;
   lastGranted: boolean;
-  /** La renovó alguien que corre hace menos de `SIGNAL_TTL_MS`. */
+  /** Someone who runs renewed it less than `SIGNAL_TTL_MS` ago. */
   valid: boolean;
-  /** El puesto en la lista, desde 1; `null` en la fila de una familia sin consultas. */
+  /** The position on the list, from 1; `null` in the row of a family without queries. */
   ord: number | null;
   id: string | null;
   /**
-   * Sin cancelación pedida, y en cola sin una toma vigente, o tomada por una llamada que todavía pide
-   * su lugar (`running`, sin lugar ni trabajo lanzado y con la toma vigente). La que corre, se cerró o
-   * se pidió cancelar ya no lo está. Si la que se está intentando dejara de estarlo, en ese rato su
-   * conexión ya no le retenía el lugar y quien espera en la cola directa se lo quitaba.
+   * Without a requested cancellation, and queued without a current taking, or taken by a call that is
+   * still asking for its slot (`running`, without a slot or a launched job and with the taking
+   * current). The one that runs, was closed or was asked to cancel no longer is. If the one being
+   * tried stopped being so, in that while its connection no longer held the slot for it and whoever
+   * waits in the direct queue took it away.
    */
   pending: boolean;
   connectionId: string | null;
   userId: string | null;
-  /** Ocupa la mitad del segundo plano en su conexión (un refresco o un precalentado). */
+  /** Occupies the background half on its connection (a refresh or a prewarming). */
   background: boolean;
-  /** Es un refresco de lo vencido: va detrás de lo que pidió una persona (ADR 0111). */
+  /** It is a refresh of what expired: it goes behind what a person asked for (ADR 0111). */
   refresh: boolean;
-  /** Un refresco cuya conexión se vio llena mientras seguía en la lista: si es la activa, retiene. */
+  /**
+   * A refresh whose connection was seen full while it was still on the list: if it is the active one,
+   * it holds.
+   */
   granted: boolean;
   createdAt: Date | null;
-  /** Lugares tomados en su conexión, y el menor tope con que se tomaron (`null` sin ninguno). */
+  /**
+   * Slots taken on its connection, and the lowest cap with which they were taken (`null` without
+   * any).
+   */
   running: number;
   capSeen: number | null;
-  /** De esos lugares, los de segundo plano: los que cuentan para la mitad del segundo plano. */
+  /** Of those slots, the background ones: those that count for the background half. */
   backgroundRunning: number;
 }
 
-/** Una fila de la sentencia de la señal, como llega de la base o dentro de un `json`. */
+/** A row of the signal statement, as it arrives from the database or inside a `json`. */
 type SignalRow = {
   family: string | null;
   version: string | number | null;
@@ -802,10 +829,10 @@ function membersOf(rows: readonly SignalRow[]): SignalMember[] {
 }
 
 /**
- * Lee la señal de las dos familias, con lo que hace falta de cada consulta y de su conexión, en una
- * sola sentencia: todo es de la misma foto. El paso deja anotadas en la misma sentencia las versiones
- * leídas en `SIGNAL_SEEN_SETTING`, local a la transacción (`record`); quien escribe la señal la lee
- * sin anotar nada.
+ * Reads the signal of both families, with what is needed of each query and of its connection, in a
+ * single statement: everything is from the same snapshot. The step leaves noted in the same statement
+ * the versions read in `SIGNAL_SEEN_SETTING`, local to the transaction (`record`); whoever writes the
+ * signal reads it without noting anything.
  */
 export async function readSignal(
   exec: DatabaseExecutor,
@@ -816,9 +843,9 @@ export async function readSignal(
 }
 
 /**
- * La sentencia de `readSignal`. Va aparte para que una prueba mire su costo estimado: corre en cada
- * paso del reparto, y si ese costo pasa el umbral del compilador de Postgres (`jit_above_cost`) cada
- * paso paga la compilación (revisión de la segunda ronda, ADR 0118).
+ * The statement of `readSignal`. It goes apart so that a test looks at its estimated cost: it runs
+ * on each step of the sharing, and if that cost goes past the threshold of the Postgres compiler
+ * (`jit_above_cost`) each step pays the compilation (second round review, ADR 0118).
  */
 export function signalStatement(record: boolean): SQL {
   const ttl = interval(SIGNAL_TTL_MS);
@@ -870,18 +897,19 @@ export function signalStatement(record: boolean): SQL {
 }
 
 /**
- * La activa de una familia: la primera de su lista que sigue pendiente y cuya conexión no está llena.
+ * The active one of a family: the first of its list that is still pending and whose connection is not
+ * full.
  *
- * - Una de la lista que ya no está pendiente (corre, se cerró, se pidió cancelarla) corta la lista:
- *   detrás de ella no hay activa hasta que se vuelva a escribir la señal. Así quien deja de estar
- *   pendiente nunca le pasa su lugar a otra sin que lo escriba alguien.
- * - Una sin lugar por su conexión (`isFull`: llena, o con la mitad del segundo plano tomada si es de
- *   segundo plano, `noRoom`) deja pasar a la siguiente (la cabeza de fila no frena a las de otras
- *   conexiones). Si su conexión se libera, pasa a ser la activa.
- * - La última solo cuenta si quien la escribió tenía tomada su conexión (`lastGranted`).
- * - Sin renovación por `SIGNAL_TTL_MS`, no hay activa.
+ * - One of the list that is no longer pending (it runs, was closed, was asked to cancel) cuts the
+ *   list: behind it there is no active one until the signal is written again. That way whoever stops
+ *   being pending never passes their slot to another without someone writing it.
+ * - One without a slot because of its connection (`isFull`: full, or with the background half taken
+ *   if background, `noRoom`) lets the next one pass (the head of the queue does not hold back those
+ *   of other connections). If its connection is freed, it becomes the active one.
+ * - The last one only counts if whoever wrote it had its connection taken (`lastGranted`).
+ * - Without renewal for `SIGNAL_TTL_MS`, there is no active one.
  *
- * La activa no siempre retiene: ver `retains`. `list` es de una sola familia.
+ * The active one does not always hold: see `retains`. `list` is of a single family.
  */
 export function signalActive(
   list: readonly SignalMember[],
@@ -902,22 +930,24 @@ export function signalActive(
 }
 
 /**
- * Si la activa retiene su lugar (ADR 0118, segunda ronda, D3). Lo de primer plano, siempre: la
- * llamada siguiente la corre primero (la activa honrada). Un refresco, solo si su conexión se vio
- * llena mientras seguía en la lista (`granted`): uno que tiene lugar y no corre es porque lo de primer
- * plano va antes (ADR 0111), y retenerle el lugar lo dejaba cerrado para nada.
+ * Whether the active one holds its slot (ADR 0118, second round, D3). Foreground, always: the
+ * following call runs it first (the honored active one). A refresh, only if its connection was seen
+ * full while it was still on the list (`granted`): one that has a slot and does not run is because
+ * foreground goes first (ADR 0111), and holding the slot for it left it closed for nothing.
  */
 export const retains = (member: SignalMember): boolean => !member.refresh || member.granted;
 
 /**
- * Una consulta sin lugar por su conexión, vista sin su candado: sus lugares tomados contra el menor
- * tope con que se tomaron, con la misma regla del reparto (`noRoom`).
+ * A query without a slot because of its connection, seen without its lock: its taken slots against
+ * the lowest cap with which they were taken, with the same rule as the sharing (`noRoom`).
  */
 export const looksFull = (member: SignalMember): boolean =>
   member.capSeen !== null &&
   noRoom(member.background, member.running, member.backgroundRunning, member.capSeen);
 
-/** Los lugares tomados de la conexión de quien pide, leídos bajo su candado, y el tope que vale. */
+/**
+ * The taken slots of the connection of whoever asks, read under its lock, and the cap that holds.
+ */
 export interface OwnRoom {
   running: number;
   backgroundRunning: number;
@@ -925,13 +955,13 @@ export interface OwnRoom {
 }
 
 /**
- * Las consultas largas que retienen lugar en una conexión: la activa de cada familia, si es de esta
- * conexión y retiene (`signalActive`, `retains`).
+ * The long queries that hold a slot on a connection: the active one of each family, if it is of this
+ * connection and holds (`signalActive`, `retains`).
  *
- * La conexión propia se mira con su estado de verdad (`own`, leído bajo su candado); las otras,
- * contando sus lugares tomados contra el menor tope con que se tomaron. En las dos, "sin lugar" es lo
- * mismo que para el reparto (`noRoom`). Leer otra conexión sin su candado solo puede quitarle retención
- * a esta, nunca agregar una espera que no venga de su cola.
+ * One's own connection is looked at with its real state (`own`, read under its lock); the others,
+ * counting their taken slots against the lowest cap with which they were taken. In both, "without a
+ * slot" is the same as for the sharing (`noRoom`). Reading another connection without its lock can only
+ * take holding away from this one, never add a wait that does not come from its queue.
  */
 export function signalSeats(
   members: readonly SignalMember[],
@@ -974,7 +1004,7 @@ export function signalSeats(
 const MISMATCH_LOG_EVERY_MS = 60_000;
 const mismatchLoggedAt = new Map<string, number>();
 
-/** Avisa, a lo más una vez por minuto por conexión y por proceso, que los topes no coinciden. */
+/** Warns, at most once per minute per connection and per process, that the caps do not match. */
 function reportMismatch(
   options: SlotOptions,
   connectionId: string,
@@ -994,10 +1024,11 @@ function reportMismatch(
 }
 
 /**
- * Un paso del reparto, bajo el bloqueo de la persona y de la conexión: limpia lo vencido y, según
- * haya lugar, toma el lugar, se pone en la cola o dice que está llena. `waitingId` es la fila de
- * quien ya espera, si ya se puso en la cola. `lockWaitMs` es lo que puede esperar cualquier candado
- * del paso; si no se suelta, el paso se deshace y devuelve `contended`.
+ * A step of the sharing, under the lock of the person and of the connection: it cleans what expired
+ * and, according to whether there is a slot, takes the slot, gets in the queue or says it is full.
+ * `waitingId` is the row of whoever is already waiting, if they already got in the queue.
+ * `lockWaitMs` is what any lock of the step may wait; if it is not released, the step is undone and
+ * returns `contended`.
  */
 async function step(
   db: Database,
@@ -1014,7 +1045,7 @@ async function step(
       slotCounters.contended += 1;
       return { kind: "contended" };
     }
-    // Un interbloqueo deshizo el paso entero, como un candado que no se soltó: se vuelve a intentar.
+    // A deadlock undid the whole step, like a lock that was not released: it is tried again.
     if (isDeadlock(error)) {
       slotCounters.deadlocked += 1;
       return { kind: "contended" };
@@ -1036,13 +1067,13 @@ async function attempt(
   const background = options.background === true;
   const { turn } = options;
   return db.transaction(async (tx: DatabaseExecutor) => {
-    // Primera sentencia: vale para todo lo que sigue en la transacción.
+    // First statement: it holds for everything that follows in the transaction.
     await setLockTimeout(tx, lockWaitMs);
-    // Primero la persona y después la conexión, siempre.
+    // First the person and then the connection, always.
     await lockPerson(tx, options.userId);
-    // `for no key update` y no `for update`: los dos hacen fila a quien reparte, pero este no
-    // choca con el `for key share` que toma cualquier inserción en una tabla que apunta a la
-    // conexión (`dataset`, `materialization`, `file_upload`, `query_slot`...).
+    // `for no key update` and not `for update`: both queue whoever shares out, but this one does
+    // not collide with the `for key share` any insert takes on a table that points to the
+    // connection (`dataset`, `materialization`, `file_upload`, `query_slot`...).
     const [row] = await tx
       .select({ id: connection.id })
       .from(connection)
@@ -1050,27 +1081,26 @@ async function attempt(
       .for("no key update");
     if (!row) return { kind: "missing" };
     if (turn !== undefined) {
-      // La consulta antes que cualquier fila de lugar: persona → conexión →
-      // consulta → lugar. La limpieza de abajo borra filas de lugar vencidas. Sin este candado, el
-      // paso las borraba y después esperaba su consulta en `onTaken`, al revés que quien cierra
-      // consultas (`finish`, `failAbandoned`): los dos se esperaban el uno al otro y solo los separaba
-      // `lock_timeout`. Con la consulta tomada primero, el paso ya no espera ninguna consulta mientras
-      // tiene una fila de lugar. Solo toma el candado: qué pasa con una consulta que ya se cerró no
-      // cambia (lo decide `onTaken`).
+      // The query before any slot row: person → connection → query → slot. The cleanup below deletes
+      // expired slot rows. Without this lock, the step deleted them and then waited for its query in
+      // `onTaken`, the reverse of whoever closes queries (`finish`, `failAbandoned`): the two waited
+      // for each other and only `lock_timeout` separated them. With the query taken first, the step no
+      // longer waits for any query while it has a slot row. It only takes the lock: what happens with
+      // a query that was already closed does not change (`onTaken` decides it).
       await tx
         .select({ id: queryJob.id })
         .from(queryJob)
         .where(eq(queryJob.id, turn.id))
         .for("no key update");
     }
-    // Limpia, lee la señal y el estado en una sola ida y vuelta (ADR 0201). La limpieza salta
-    // las filas vencidas que otro tiene tomadas (ADR 0118, "El orden de los candados"): el paso nunca
-    // espera una fila de lugar. Las escribe también quien da por perdidas las consultas largas
-    // (`failAbandoned`), varias, en su orden y sin la conexión; esperarlas aquí, con la conexión
-    // tomada y en el orden del recorrido, podía cruzarse con él. Una vencida no cuenta para nada (lo
-    // leído mira solo las vigentes): la borra el paso siguiente. La señal se lee sin candado (ADR
-    // 0118, segunda ronda): la escriben otros, y este paso solo necesita saber si una consulta larga
-    // retiene lugar aquí. Con la señal se cuenta también lo que tiene corriendo la persona de su activa.
+    // Cleans, reads the signal and the state in a single round trip (ADR 0201). The cleanup skips the
+    // expired rows another has taken (ADR 0118, "El orden de los candados"): the step never waits for a
+    // slot row. Whoever gives long queries as lost (`failAbandoned`) also writes them, several, in their
+    // order and without the connection; waiting for them here, with the connection taken and in the
+    // order of the walk, could cross with it. An expired one counts for nothing (what is read looks only
+    // at the current ones): the next step deletes it. The signal is read without a lock (ADR 0118,
+    // second round): others write it, and this step only needs to know whether a long query holds a slot
+    // here. With the signal what the person of its active one has running is also counted.
     const { signal, state } = await look(tx, connectionId, options.userId);
     const turns = signalSeats(signal, connectionId, {
       running: state.running.length,
@@ -1079,15 +1109,17 @@ async function attempt(
     });
     await options.afterLook?.();
 
-    // Quien ya esperaba: su fila de la cola directa. Si no está (la dieron por vencida tras una
-    // pausa larga de su proceso), sigue abajo como si llegara de nuevo: vuelve a la cola, no falla.
+    // Whoever was already waiting: their row of the direct queue. If it is not there (it was given
+    // as expired after a long pause of their process), it goes on below as if they arrived again:
+    // it goes back to the queue, it does not fail.
     const mineId = turn === undefined ? waitingId : null;
     const mine = mineId === null ? undefined : state.waiting.find((slot) => slot.id === mineId);
     const me: PlanSeat = {
       id: mine?.id ?? turn?.id ?? "",
       userId: options.userId,
       background,
-      // Quien llega y no está en la cola va detrás de todos, salvo que traiga su hora de llegada.
+      // Whoever arrives and is not in the queue goes behind everyone, unless they bring their
+      // arrival time.
       createdAt:
         mine?.createdAt.getTime() ??
         turn?.arrivedAt.getTime() ??
@@ -1125,8 +1157,8 @@ async function attempt(
     const withMismatch = <T extends Step>(result: T): T =>
       mismatch === undefined ? result : { ...result, mismatch };
 
-    // Toma el lugar quien está entre los primeros `free` de los que pueden tomarlo: los asientos de
-    // consultas largas que van delante retienen cada uno a lo más un lugar, y el que sigue lo toma.
+    // The slot is taken by whoever is among the first `free` of those who can take it: the long
+    // query seats that go ahead each hold at most one slot, and the next one takes it.
     if (plan.seated.includes(me)) {
       const hold = interval(options.holdMs);
       const values = {
@@ -1139,13 +1171,14 @@ async function attempt(
         expiresAt: sql`now() + ${hold}`,
       };
       if (turn !== undefined) {
-        // Consulta → lugar, el orden con que `finish` cierra una consulta. Si la consulta ya no está
-        // pendiente, no se toma el lugar.
+        // Query → slot, the order in which `finish` closes a query. If the query is no longer
+        // pending, the slot is not taken.
         if ((await options.onTaken?.(tx, turn.id)) === false) {
           return withMismatch({ kind: "full", block: "connection", reason: "queue_full" });
         }
-        // El lugar lleva el número de la consulta. `on conflict do update` por si quedó una fila con
-        // ese número (un lugar suyo que venció y nadie limpió): el lugar siempre queda tomado de verdad.
+        // The slot carries the number of the query. `on conflict do update` in case a row with that
+        // number was left (a slot of theirs that expired and nobody cleaned): the slot is always really
+        // taken.
         await tx
           .insert(querySlot)
           .values({ ...values, id: turn.id, createdAt: turn.arrivedAt })
@@ -1166,8 +1199,8 @@ async function attempt(
     }
     const block: SlotBlock = myBlock ?? plan.waitOf(me);
     if (turn !== undefined) {
-      // La consulta larga no espera dentro de la llamada ni deja nada escrito: lo que la pone delante
-      // de la cola directa, si le toca, es la señal (ADR 0118, segunda ronda).
+      // The long query does not wait inside the call or leave anything written: what puts it ahead of
+      // the direct queue, if it is its turn, is the signal (ADR 0118, second round).
       return withMismatch({ kind: "waiting", id: turn.id, block });
     }
     if (mine) {
@@ -1178,11 +1211,12 @@ async function attempt(
       return withMismatch({ kind: "waiting", id: mine.id, block });
     }
     if (!options.wait) return withMismatch({ kind: "full", block, reason: "queue_full" });
-    // La cola directa tiene sus lugares: las consultas largas no los gastan.
+    // The direct queue has its slots: long queries do not spend them.
     if (state.waiting.length >= policy.maxWaiting) {
       return withMismatch({ kind: "full", block: "connection", reason: "queue_full" });
     }
-    // Una persona no se queda con la cola de una conexión: lo de segundo plano no cuenta aquí.
+    // A person does not keep the queue of a connection to themselves: background does not count
+    // here.
     if (
       !background &&
       state.waiting.filter((slot) => slot.userId === options.userId && !slot.background).length >=
@@ -1207,7 +1241,9 @@ async function attempt(
   }, SLOT_ISOLATION);
 }
 
-/** Lo que se le dice a quien no cupo: la conexión, o él mismo con sus propias consultas. */
+/**
+ * What is told to whoever did not fit: the connection, or they themselves with their own queries.
+ */
 function busy(
   reason: "queue_full" | "queue_timeout" | "person_full",
   block: SlotBlock,
@@ -1233,7 +1269,7 @@ function busy(
   });
 }
 
-/** La espera por omisión de la cola: dura `ms`, o menos si `signal` se activa. */
+/** The default wait of the queue: it lasts `ms`, or less if `signal` is activated. */
 export function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(done, ms);
@@ -1247,14 +1283,14 @@ export function pause(ms: number, signal: AbortSignal | undefined): Promise<void
 }
 
 /**
- * Toma un lugar en la conexión. Si no hay, espera su turno hasta `maxWaitMs`, con a lo más
- * `maxWaiting` esperando; pasado eso, o con la cola llena, lanza `rate_limited`. Con
- * `wait: false` no espera: devuelve `null`. Si `signal` se activa mientras espera, sale con
- * `cancelled` y deja su turno.
+ * Takes a slot on the connection. If there is none, it waits its turn up to `maxWaitMs`, with at
+ * most `maxWaiting` waiting; past that, or with the queue full, it throws `rate_limited`. With
+ * `wait: false` it does not wait: it returns `null`. If `signal` is activated while it waits, it
+ * leaves with `cancelled` and gives up its turn.
  *
- * Lo único que sale de aquí como error es `rate_limited` (con la razón `connection_busy` o
- * `person_busy`), `cancelled` y `not_found`. Un candado que no se suelta a tiempo se reintenta
- * dentro del plazo de la espera y nunca le llega a quien pide.
+ * The only things that come out of here as errors are `rate_limited` (with the reason
+ * `connection_busy` or `person_busy`), `cancelled` and `not_found`. A lock not released in time is
+ * retried within the deadline of the wait and never reaches whoever asks.
  */
 export async function acquireSlot(
   db: Database,
@@ -1264,13 +1300,17 @@ export async function acquireSlot(
 ): Promise<Slot | null> {
   const { signal } = options;
   const sleep = options.sleep ?? pause;
-  // Quien se fue antes de tomar lugar canceló: sale con `cancelled`, no con el error crudo.
+  // Whoever left before taking a slot cancelled: it leaves with `cancelled`, not with the raw
+  // error.
   if (signal?.aborted) throw cancelledError();
   const started = performance.now();
-  /** Lo que queda de la espera de la cola. */
+  /** What is left of the queue wait. */
   const remainingMs = () => policy.maxWaitMs - (performance.now() - started);
   let waitingId: string | null = null;
-  /** Por qué no entró la última vez que se miró: dice cómo se rechaza si se acaba el plazo. */
+  /**
+   * Why it did not get in the last time it was looked at: it says how it is rejected if the
+   * deadline runs out.
+   */
   let lastBlock: SlotBlock = "connection";
   let delay = 25;
   const leave = async () => {
@@ -1283,13 +1323,14 @@ export async function acquireSlot(
   };
   try {
     for (;;) {
-      // Quien no espera no se queda esperando un candado más que un tramo; quien espera, hasta
-      // donde le queda de `maxWaitMs`, de a tramos para poder mirar su señal entre uno y otro.
+      // Whoever does not wait is not left waiting for a lock longer than a stretch; whoever waits,
+      // up to what is left of `maxWaitMs`, in stretches so as to look at their signal between one
+      // and another.
       const lockWaitMs = Math.min(LOCK_WAIT_MS, options.wait ? remainingMs() : LOCK_WAIT_MS);
       const result = await step(db, connectionId, policy, options, waitingId, lockWaitMs);
       if (result.kind === "missing") throw new AppError("not_found", "Connection not found");
       if (result.kind === "contended") {
-        // Sin lugar que dar ahora: lo mismo que "no cabe" para quien no espera.
+        // No slot to give now: the same as "does not fit" for whoever does not wait.
         if (!options.wait) return null;
         if (signal?.aborted) throw cancelledError();
         if (remainingMs() <= 0) throw busy("queue_timeout", lastBlock, policy);
@@ -1305,7 +1346,7 @@ export async function acquireSlot(
       }
       lastBlock = result.block;
       if (options.turn !== undefined || !options.wait) {
-        // La consulta larga se va sin lugar: no espera dentro de la llamada.
+        // The long query leaves without a slot: it does not wait inside the call.
         options.explain?.(result.block);
         return null;
       }

@@ -1,15 +1,16 @@
 /**
- * Lo que de una forma depende de las columnas reales del dataset, preguntado al motor de forma
- * (ADR 0177). Aquí no hay ninguna regla de tipos: se corre `shapeResult` sobre las columnas de
- * la versión publicada, sin filas, y si la forma compara, el motor de comparación: `compareMeasure`
- * contra otra medida; `pickRangeParam` y `comparePeriod` contra otro período. Lo que el motor
- * rechaza no se publica. Una regla nueva del motor vale al publicar sin tocar este archivo.
+ * What in a shape depends on the real columns of the dataset, asked to the shape engine (ADR 0177).
+ * Here there is no type rule: `shapeResult` is run over the columns of the published version,
+ * without rows, and if the shape compares, the comparison engine: `compareMeasure` against another
+ * measure; `pickRangeParam` and `comparePeriod` against another period. What the engine rejects is
+ * not published. A new rule of the engine holds on publishing without touching this file.
  *
- * No lee datos: las filas que ve el motor son ninguna o una inventada (abajo, `DATETIME_PROBES`).
+ * It reads no data: the rows the engine sees are none or an invented one (below,
+ * `DATETIME_PROBES`).
  *
- * El motor se detiene en el primer problema y no dice dónde está. La ruta se ubica corriendo otra
- * vez la forma por partes. Si la forma entera falla y ninguna parte lo explica, el problema sale
- * igual, sobre la forma entera: publicar nunca queda en verde con el motor en rojo.
+ * The engine stops at the first problem and does not say where it is. The path is located by
+ * running the shape again in parts. If the whole shape fails and no part explains it, the problem
+ * comes out all the same, on the whole shape: publishing never stays green with the engine red.
  */
 import {
   type DatasetColumn,
@@ -38,25 +39,29 @@ import {
 import { formulaColumns, variableTypesOf } from "./formula-context";
 
 /**
- * Lo que una fórmula puede tener mal contra las columnas de verdad (ADR 0274). Va con `formula_` delante:
- * `wrong_type` y otras ya dicen algo de lo demás de la forma.
+ * What a formula may have wrong against the real columns (ADR 0274). It goes with `formula_` in front:
+ * `wrong_type` and others already say something about the rest of the shape.
  */
 export const FORMULA_REASONS = FORMULA_PROBLEM_REASONS.map(
   (reason): `formula_${FormulaProblemReason}` => `formula_${reason}`,
 );
 
-/** Con qué razón sale cada problema del motor. Uno nuevo no compila hasta que esté aquí. */
+/**
+ * With what reason each problem of the engine comes out. A new one does not compile until it is
+ * here.
+ */
 const REASONS = {
   wrong_type: "wrong_type",
   invalid_value: "invalid_value",
   duplicate_field: "duplicate_field",
-  // Los demás los dice antes `validatePage` o la revisión de columnas, o dependen de quién mira.
-  // Si el motor llega a dar uno al publicar, sale sin ubicar, con su nombre en `params.problem`.
+  // The rest are said earlier by `validatePage` or the column check, or depend on who looks. If the
+  // engine gets to give one on publishing, it comes out unlocated, with its name in
+  // `params.problem`.
   unknown_field: "shape_not_applicable",
   ambiguous_field: "shape_not_applicable",
   field_masked: "shape_not_applicable",
   unknown_variable: "shape_not_applicable",
-  // Con la causa a la vista sale su propia razón (`FORMULA_REASONS`).
+  // With the cause in sight its own reason comes out (`FORMULA_REASONS`).
   invalid_formula: "shape_not_applicable",
   rest_needs_measures: "shape_not_applicable",
   sort_by_cumulative: "shape_not_applicable",
@@ -64,9 +69,9 @@ const REASONS = {
 } as const satisfies Record<ShapeProblem, string>;
 
 /**
- * Lo que el motor de comparación rechaza por las columnas y los parámetros del dataset. Otro
- * problema suyo sale sin ubicar, con su nombre en `params.problem`: publicar no queda en verde con
- * la comparación en rojo.
+ * What the comparison engine rejects because of the columns and parameters of the dataset. Another
+ * problem of its own comes out unlocated, with its name in `params.problem`: publishing does not
+ * stay green with the comparison red.
  */
 const COMPARISON_REASONS = [
   "against_not_numeric",
@@ -83,7 +88,7 @@ export type ShapeCheckReason =
   | (typeof REASONS)[ShapeProblem]
   | (typeof FORMULA_REASONS)[number]
   | (typeof COMPARISON_REASONS)[number]
-  /** Una variable que filtra columnas sin ningún valor en común (`commonValueProblems`). */
+  /** A variable that filters columns without any value in common (`commonValueProblems`). */
   | "no_common_value";
 
 export interface ShapeCheckProblem {
@@ -92,19 +97,19 @@ export interface ShapeCheckProblem {
   readonly params: ComparisonProblem["params"];
 }
 
-/** Un filtro por una variable y los valores de prueba de esa variable que su columna admite. */
+/** A filter by a variable and the test values of that variable its column admits. */
 export interface VariableUse {
   readonly variable: string;
   readonly path: readonly PropertyKey[];
-  /** `name` y `actual` del filtro, para el problema. */
+  /** `name` and `actual` of the filter, for the problem. */
   readonly params: ComparisonProblem["params"];
-  /** Posiciones en la lista de valores de prueba, que es la misma en cada uso de la variable. */
+  /** Positions in the list of test values, which is the same on each use of the variable. */
   readonly accepted: ReadonlySet<number>;
 }
 
 /**
- * El idioma y la zona del espacio, que el motor pide para ordenar y para cortar los días, y su moneda: la de
- * un monto que no nombra la suya.
+ * The language and zone of the workspace, which the engine asks for to sort and to cut the days, and its
+ * currency: that of an amount that does not name its own.
  */
 export type ShapeSettings = Pick<ShapeContext, "locale" | "timezone"> & {
   readonly currency: string;
@@ -116,69 +121,73 @@ type Result = Pick<Data, "shape" | "slots" | "compare">;
 export interface ShapeCheck {
   readonly problems: readonly ShapeCheckProblem[];
   /**
-   * Cada corrida que el motor aplicó, una por cada candidato de las variables de campo: de ahí
-   * salen los tipos que llegan a las ranuras. Vacío si la forma no se aplica.
+   * Each run the engine applied, one for each candidate of the field variables: from there come the
+   * types that reach the slots. Empty if the shape is not applied.
    */
   readonly applied: readonly ShapedResult[];
-  /** Solo los filtros por variable que algún valor hace servir; los demás ya tienen su problema. */
+  /**
+   * Only the filters by variable that some value makes serve; the rest already have their problem.
+   */
   readonly uses: readonly VariableUse[];
-  /** Los filtros sobre un `datetime` que alguna forma de fila deja aplicar (`rowFormProblems`). */
+  /** The filters on a `datetime` that some row form lets apply (`rowFormProblems`). */
   readonly rowForms: readonly RowFormUse[];
 }
 
 /**
- * Un filtro sobre un `datetime` y las formas de fila que admite: instante, hora de reloj o las dos
- * (posiciones en `DATETIME_PROBES`). Una columna entrega una sola de las dos en toda la página
- *.
+ * A filter on a `datetime` and the row forms it admits: instant, clock time or both (positions in
+ * `DATETIME_PROBES`). A column delivers only one of the two on the whole page.
  */
 export interface RowFormUse {
   readonly field: string;
   readonly path: readonly PropertyKey[];
-  /** `name`, `actual` y `variable` del filtro, para el problema. */
+  /** `name`, `actual` and `variable` of the filter, for the problem. */
   readonly params: ComparisonProblem["params"];
   readonly accepted: ReadonlySet<number>;
 }
 
-/** Lo que se sabe del widget y no está en la forma. */
+/** What is known of the widget and is not in the shape. */
 export interface ShapeCheckInput {
   readonly columns: readonly DatasetColumn[];
-  /** Los de la versión publicada: la comparación contra otro período elige ahí su rango. */
+  /**
+   * Those of the published version: the comparison against another period chooses its range there.
+   */
   readonly parameters: readonly DatasetParameter[];
   readonly settings: ShapeSettings;
-  /** Lo que además tiene que viajar (el punto elegido y las opciones): la comparación lo cuenta. */
+  /** What also has to travel (the chosen point and the options): the comparison counts it. */
   readonly keep: readonly string[];
 }
 
 interface Failure {
   readonly problem: ShapeProblem;
   readonly field?: string | undefined;
-  /** Con `invalid_formula`, qué tiene mal. */
+  /** With `invalid_formula`, what is wrong. */
   readonly cause?: string | undefined;
 }
 
 type Run = { ok: true; result: ShapedResult } | ({ ok: false } & Failure);
 
-// ── Los valores de prueba ──────────────────────────────────────────────────────────────
+// ── The test values ──────────────────────────────────────────────────────────────
 
 const DAY = "2026-01-01";
 const INSTANT = `${DAY}T00:00:00Z`;
 const CLOCK_TIME = `${DAY}T00:00:00`;
 
 /**
- * Textos que una persona podría escribir, uno por cada forma de valor que el motor lee de un texto.
- * Si falta uno, publicar rechaza un filtro que un valor sí haría servir; la prueba que ata esta
- * revisión con el motor lo busca con su propia lista, por cada tipo de columna.
+ * Texts a person could write, one for each form of value the engine reads from a text. If one is
+ * missing, publishing rejects a filter that a value would make serve; the test that ties this check
+ * to the engine looks for it with its own list, for each column type.
  */
 const TEXT_SAMPLES = ["a", "1", DAY, "00:00:00", INSTANT, CLOCK_TIME] as const;
 
 /**
- * El valor de una variable llega al mirar la página. Aquí se pregunta si algún valor de su tipo
- * deja aplicar el filtro. Con un valor por defecto escrito se pregunta por ese, que es el que ve
- * quien abre la página. Los de fecha son relativos a hoy: se prueban con una fecha cualquiera.
+ * The value of a variable arrives on looking at the page. Here it is asked whether some value of
+ * its type lets the filter apply. With a written default value it is asked about that one, which is
+ * the one whoever opens the page sees. Date ones are relative to today: they are tested with any
+ * date.
  *
- * La lista depende solo de la variable, no del filtro: así se puede preguntar si un mismo valor
- * sirve a todos los filtros que la usan. Por eso las listas de prueba tienen dos elementos, que es
- * lo que pide `between` y que `in` también admite.
+ * The list depends only on the variable, not on the filter: that way it can be asked whether one
+ * same value serves all the filters that use it. That is why the test lists have two elements,
+ * which is what `between` asks for and `in` also admits.
  */
 function variableCandidates(variable: PageVariable): readonly unknown[] {
   switch (variable.type) {
@@ -200,7 +209,7 @@ function variableCandidates(variable: PageVariable): readonly unknown[] {
       const items: readonly unknown[] = variable.itemType === "number" ? [1] : TEXT_SAMPLES;
       return items.map((v) => [v, v]);
     }
-    // Ningún filtro las admite (`FILTER_VARIABLE_TYPES`).
+    // No filter admits them (`FILTER_VARIABLE_TYPES`).
     case "comparison":
     case "field":
       return [];
@@ -208,20 +217,20 @@ function variableCandidates(variable: PageVariable): readonly unknown[] {
 }
 
 /**
- * Un `datetime` llega como instante (con `Z`) o como hora de reloj, y el motor solo ve cuál es al
- * leer una fila: sin filas, un filtro que pide uno y otro que pide el otro pasarían. Por eso cada
- * filtro sobre un `datetime` se corre además con una fila inventada de cada forma. La fecha es la
- * última del calendario, así `between` llega a mirar sus dos extremos.
+ * A `datetime` arrives as instant (with `Z`) or as clock time, and the engine only sees which it is
+ * on reading a row: without rows, a filter that asks for one and another that asks for the other
+ * would pass. That is why each filter on a `datetime` is also run with an invented row of each
+ * form. The date is the last of the calendar, so `between` gets to look at its two ends.
  */
 const DATETIME_PROBES = ["9999-12-31T23:59:59Z", "9999-12-31T23:59:59"] as const;
 
 /**
- * El rango con que se planea la comparación contra otro período. Sin filas no se empareja ninguna
- * fecha: sirve cualquiera.
+ * The range with which the comparison against another period is planned. Without rows no date is
+ * paired: any serves.
  */
 const PROBE_RANGE = { from: DAY, to: DAY } as const;
 
-// ── La revisión ────────────────────────────────────────────────────────────────────────
+// ── The check ────────────────────────────────────────────────────────────────────────
 
 export function checkShape(
   page: Page,
@@ -230,19 +239,20 @@ export function checkShape(
   at: readonly PropertyKey[],
 ): ShapeCheck {
   const formulas = (result.shape?.calculated ?? []).filter((c) => c.op === "formula");
-  // De qué tipo es cada variable basta para revisar una fórmula: sin elegir, vale vacío.
+  // Knowing the type of each variable is enough to check a formula: unchosen, it counts as empty.
   const unchosen = Object.fromEntries(
     formulas.flatMap((c) => namesIn(c.formula).variables.map(({ name }) => [name, null] as const)),
   );
   const settings: Pick<ShapeContext, "locale" | "timezone" | "formulas"> = {
     locale: space.locale,
     timezone: space.timezone,
-    // Un dataset puede traer mil columnas y una página, miles de formas: solo se arma si hace falta.
+    // A dataset may bring a thousand columns and a page, thousands of shapes: it is only built if
+    // needed.
     ...(formulas.length === 0
       ? {}
       : {
           formulas: {
-            // Sin filas, ni el día ni la semana cambian lo que se revisa.
+            // Without rows, neither the day nor the week change what is checked.
             today: DAY,
             weekStart: 1,
             columns: formulaColumns(columns, columns, space.currency),
@@ -303,9 +313,11 @@ export function checkShape(
   const shapeAt = [...at, "shape"];
   const { filters, ...rest } = result.shape ?? {};
 
-  // ── Los filtros, uno por uno: así cada uno que no sirve sale con su ruta ──
+  // ── The filters, one by one: that way each one that does not serve comes out with its path ──
   const uses: VariableUse[] = [];
-  /** Los filtros sobre un `datetime` y las formas de fila que admiten: se cruzan en toda la página. */
+  /**
+   * The filters on a `datetime` and the row forms they admit: they are crossed over the whole page.
+   */
   const rowForms: RowFormUse[] = [];
   filters?.forEach((filter, i) => {
     const path = [...shapeAt, "filters", i];
@@ -315,7 +327,8 @@ export function checkShape(
     const candidates = declared === undefined ? [undefined] : variableCandidates(declared);
     const probes: readonly (string | null)[] =
       types.get(filter.field) === "datetime" ? DATETIME_PROBES : [null];
-    // Un filtro solo mira su columna: así probarlo no cuesta más con un dataset ancho.
+    // A filter only looks at its column: that way testing it does not cost more with a wide
+    // dataset.
     const own = input.filter((c) => c.name === filter.field);
     const accepted = new Set<number>();
     const values = new Set<number>();
@@ -357,7 +370,7 @@ export function checkShape(
     }
   });
 
-  // ── Lo demás de la forma, con cada candidato de las variables de campo ──
+  // ── The rest of the shape, with each candidate of the field variables ──
   const choices = new Map<string, readonly string[]>();
   for (const ref of [
     ...(rest.sort?.map((s) => s.field) ?? []),
@@ -372,8 +385,8 @@ export function checkShape(
       );
     }
   }
-  // No hace falta cruzar las variables: el motor revisa cada campo elegido por su cuenta. Se
-  // avanza en todas a la vez y cada candidato de cada una se prueba al menos una vez.
+  // There is no need to cross the variables: the engine checks each chosen field on its own. It
+  // advances in all at once and each candidate of each one is tested at least once.
   const rounds = Math.max(1, ...[...choices.values()].map((c) => c.length));
   const compare = result.compare;
   const withoutFilters = {
@@ -405,19 +418,19 @@ export function checkShape(
       return { problems, applied: [], uses, rowForms };
     }
     applied.push(whole.result);
-    // Con cada candidato: de lo elegido depende qué medidas quedan para comparar.
+    // With each candidate: which measures are left to compare depends on what was chosen.
     if (!compares(fields)) break;
   }
   return { problems, applied: problems.length === 0 ? applied : [], uses, rowForms };
 
-  /** Si la forma compara, el motor de comparación también tiene que aplicarla. */
+  /** If the shape compares, the comparison engine also has to apply it. */
   function compares(fields: NonNullable<ShapeContext["fields"]>): boolean {
     if (compare === undefined) return true;
     const empty = { columns: input, rows: [], truncated: false };
     const common = {
       context: { ...settings, variables: unchosen, fields },
       datasetMeasures,
-      // La ruta del motor sale relativa a `compare`.
+      // The path of the engine comes out relative to `compare`.
       path: "",
     };
     const against = compare.against;
@@ -427,7 +440,7 @@ export function checkShape(
           {
             ...common,
             request: { ...withoutFilters, compare, keep },
-            // Solo lo mira la comparación contra otro período.
+            // Only the comparison against another period looks at it.
             rangeColumn: null,
           },
           empty,
@@ -435,16 +448,16 @@ export function checkShape(
         ),
       );
     }
-    // Contra otro período, con cualquier alineación: sin filas, lo que miran sus reglas de columnas
-    // no depende de cuál (la del calendario depende de sus filas: ADR 0177).
+    // Against another period, with any alignment: without rows, what its column rules look at does
+    // not depend on which (that of the calendar depends on its rows: ADR 0177).
     const range = attempt(
       () => pickRangeParam(parameters, compare.rangeParam, ""),
-      // Un `rangeParam` que no es un rango del dataset ya lo dijo la revisión de parámetros.
+      // A `rangeParam` that is not a range of the dataset was already said by the parameter check.
       (reason) => reason !== "range_param_unknown",
     );
     if (!range.ok) return false;
-    // Los filtros van enteros: uno sobre una fecha recorta el otro período. Una variable que
-    // filtra va con un valor que su columna admite, como lo elegiría quien mira la página.
+    // The filters go whole: one on a date clips the other period. A variable that filters goes with
+    // a value its column admits, as whoever looks at the page would choose it.
     const variables = filterValues();
     if (variables === null) return true;
     const period: CompareInput = {
@@ -463,8 +476,8 @@ export function checkShape(
   }
 
   /**
-   * Corre el motor de comparación y anota lo que rechaza. `report` dice si un rechazo se anota
-   * (`false`: ya está dicho).
+   * Runs the comparison engine and notes what it rejects. `report` says whether a rejection is
+   * noted (`false`: it is already said).
    */
   function attempt<T>(
     apply: () => T,
@@ -475,8 +488,8 @@ export function checkShape(
     } catch (error) {
       if (!isAppError(error)) throw error;
       const why = error.details.reason;
-      // Con un valor que el filtro admite, la forma ya se aplicó sin la comparación: si aquí la
-      // rechaza, se dice sin ubicar y no se publica.
+      // With a value the filter admits, the shape was already applied without the comparison: if
+      // here it rejects it, it is said unlocated and it is not published.
       if (why === "shape_not_applicable") {
         const { problem, field } = error.details;
         problems.push({
@@ -507,8 +520,8 @@ export function checkShape(
   }
 
   /**
-   * Un valor por cada variable que filtra esta forma: el primero de sus valores de prueba que
-   * admiten todos sus filtros. `null` si alguna no tiene ninguno: eso ya tiene su problema.
+   * A value for each variable that filters this shape: the first of its test values that all its
+   * filters admit. `null` if some has none: that already has its problem.
    */
   function filterValues(): Record<string, unknown> | null {
     const out: Record<string, unknown> = {};
@@ -520,7 +533,7 @@ export function checkShape(
       if (position < 0) return null;
       out[name] = candidates[position];
     }
-    // Un filtro que no se aplica con ningún valor no deja un uso: no hay valor que darle.
+    // A filter that is not applied with any value leaves no use: there is no value to give it.
     for (const filter of filters ?? []) {
       if (
         "value" in filter &&
@@ -533,10 +546,10 @@ export function checkShape(
     return out;
   }
 
-  /** Dónde está lo que el motor rechazó: la forma, por partes y en su orden. */
+  /** Where what the engine rejected is: the shape, in parts and in their order. */
   function locate(failure: Failure, fields: NonNullable<ShapeContext["fields"]>): void {
     const found = problems.length;
-    // Las medidas no dependen unas de otras: salen todas las que fallan.
+    // The measures do not depend on each other: all those that fail come out.
     rest.measures?.forEach((measure, i) => {
       const outcome = run({ shape: { measures: [measure] }, slots: {} });
       if (!outcome.ok) report([...shapeAt, "measures", i, "field"], outcome);
@@ -546,7 +559,8 @@ export function checkShape(
       ...(rest.groupBy === undefined ? {} : { groupBy: rest.groupBy }),
       ...(rest.measures === undefined ? {} : { measures: rest.measures }),
     };
-    // Un calculado puede usar los anteriores: se suman de a uno y vale el primero que falla.
+    // A calculated one may use the previous ones: they are added one at a time and the first that
+    // fails counts.
     const calculated = rest.calculated ?? [];
     for (const [i, spec] of calculated.entries()) {
       const outcome = run({
@@ -570,7 +584,7 @@ export function checkShape(
       report([...shapeAt, "calculated", i, key], outcome);
       return;
     }
-    // Solo se culpa a un orden si la forma sin ordenar sí se aplica.
+    // An order is only blamed if the unsorted shape does apply.
     const unsorted = run({
       shape: { ...entry, ...(rest.calculated === undefined ? {} : { calculated }) },
       slots: {},
@@ -595,7 +609,7 @@ export function checkShape(
         typeof sort.field === "string" ? {} : { variable: sort.field.name },
       );
     });
-    // El último recurso: ninguna parte lo explica sola.
+    // The last resort: no part explains it on its own.
     if (problems.length === found) {
       problems.push({
         path: result.shape === undefined ? at : shapeAt,
@@ -610,11 +624,11 @@ export function checkShape(
 }
 
 /**
- * Una columna `datetime` entrega instantes o horas de reloj, no las dos, y es la misma en todos los
- * widgets y resultados que leen ese dataset. Si ninguna forma sirve a todos los filtros sobre la
- * columna, alguno muestra su error con cualquier fila (`invalid_value` del motor). El problema va
- * en cada filtro que no admite lo que admiten los anteriores, en el orden de la página. `dataset`
- * es el id del dataset, no el alias: dos alias pueden nombrar el mismo.
+ * A `datetime` column delivers instants or clock times, not both, and it is the same in all the
+ * widgets and results that read that dataset. If no form serves all the filters on the column, one
+ * shows its error with any row (`invalid_value` of the engine). The problem goes on each filter
+ * that does not admit what the previous ones admit, in page order. `dataset` is the dataset id, not
+ * the alias: two aliases may name the same one.
  */
 export function rowFormProblems(
   uses: readonly (RowFormUse & { readonly dataset: string })[],
@@ -632,12 +646,12 @@ export function rowFormProblems(
 }
 
 /**
- * Una variable tiene un solo valor en toda la página: si ninguno sirve a todos los filtros que la
- * usan, al elegirlo alguno muestra su error. El problema va en el primer filtro que deja sin
- * valores a los anteriores, uno por variable.
+ * A variable has a single value on the whole page: if none serves all the filters that use it, on
+ * choosing it one shows its error. The problem goes on the first filter that leaves the previous
+ * ones without values, one per variable.
  */
 export function commonValueProblems(uses: readonly VariableUse[]): ShapeCheckProblem[] {
-  /** `null`: la variable ya tiene su problema. */
+  /** `null`: the variable already has its problem. */
   const left = new Map<string, ReadonlySet<number> | null>();
   const problems: ShapeCheckProblem[] = [];
   for (const use of uses) {

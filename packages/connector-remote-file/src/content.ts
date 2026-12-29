@@ -1,29 +1,29 @@
 /**
- * Un archivo que vive afuera, visto como el contenido de una subida (`UploadedContent`): así lo lee
- * la misma lectura que un archivo subido, sin una copia.
+ * A file that lives outside, seen as the content of an upload (`UploadedContent`): that way the
+ * same reading as an uploaded file reads it, without a copy.
  *
- * Cada vez que se pide el contenido se baja de nuevo. La lectura de texto lo recorre dos veces
- * cuando tiene que inferir los tipos (una para mirarlos, otra para entregar las filas), y entre una
- * descarga y la otra el archivo puede cambiar. Por eso todas las descargas de una lectura tienen
- * que dar los mismos bytes, y eso se comprueba antes de entregarlos:
+ * Each time the content is asked for it is downloaded again. The text reading walks it twice when
+ * it has to infer the types (once to look at them, another to deliver the rows), and between one
+ * download and the other the file may change. That is why all the downloads of a read have to give
+ * the same bytes, and that is checked before delivering them:
  *
- * - El archivo se mira por bloques de `BLOCK_BYTES`, y de cada bloque se guarda su huella
- *   (SHA-256). La primera descarga que llega a un bloque fija su huella, y también dónde termina el
- *   archivo si llega al final.
- * - Una descarga que pasa por un bloque que ya tiene huella lo retiene hasta tenerlo entero, lo
- *   compara y solo entonces lo entrega. Si no coincide, si trae más de lo que tenía el archivo o si
- *   termina antes, falla con `unavailable` sin entregar ese bloque.
+ * - The file is looked at in blocks of `BLOCK_BYTES`, and of each block its fingerprint (SHA-256)
+ *   is kept. The first download that reaches a block sets its fingerprint, and also where the file
+ *   ends if it reaches the end.
+ * - A download that goes through a block that already has a fingerprint holds it until it has it
+ *   whole, compares it and only then delivers it. If it does not match, if it brings more than the
+ *   file had or if it ends earlier, it fails with `unavailable` without delivering that block.
  *
- * Así lo que recibe la lectura es siempre lo de la primera descarga, aunque la segunda se corte
- * antes del final (cuando ya tiene las filas que se pidieron). Quien carga recibe el error y la
- * tabla anterior queda entera (la carga cambia la tabla solo si termina, ADR 0091): nunca queda una
- * tabla con los tipos de un archivo y las filas de otro.
+ * That way what the reading receives is always what the first download had, even if the second is
+ * cut before the end (when it already has the requested rows). Whoever loads receives the error and
+ * the previous table is left whole (the load swaps the table only if it finishes, ADR 0091): a
+ * table with the types of one file and the rows of another is never left.
  */
 import { createHash } from "node:crypto";
 import { SourceError, type UploadedContent } from "@mixto/connectors";
 import type { Download } from "./provider";
 
-/** El tamaño de un bloque: lo más que una descarga retiene antes de entregar. */
+/** The size of a block: the most a download holds before delivering. */
 export const BLOCK_BYTES = 256 * 1024;
 
 function changed(): SourceError {
@@ -33,7 +33,7 @@ function changed(): SourceError {
 }
 
 export interface RemoteContent extends UploadedContent {
-  /** Cuántas descargas se pidieron, para las pruebas. */
+  /** How many downloads were requested, for tests. */
   readonly downloads: number;
 }
 
@@ -44,13 +44,13 @@ function digestOf(parts: readonly Uint8Array[]): string {
 }
 
 /**
- * El archivo como contenido. `name` es el nombre del archivo (nunca la dirección: puede ser un
- * secreto) y `download` lo baja entero, una vez por llamado.
+ * The file as content. `name` is the file name (never the address: it may be a secret) and
+ * `download` downloads it whole, once per call.
  */
 export function remoteContent(name: string, download: () => Promise<Download>): RemoteContent {
-  /** La huella de cada bloque, tal como lo vio la primera descarga que lo cerró. */
+  /** The fingerprint of each block, as seen by the first download that closed it. */
   const blocks: (string | undefined)[] = [];
-  /** Cuántos bloques tiene el archivo, si una descarga llegó al final. */
+  /** How many blocks the file has, if a download reached the end. */
   let blockCount: number | null = null;
   let size = 0;
   let downloads = 0;
@@ -69,12 +69,13 @@ export function remoteContent(name: string, download: () => Promise<Download>): 
       if (blockCount === null && opened.size !== null) size = opened.size;
       let index = 0;
       let bytes = 0;
-      // El bloque que se está juntando: sus pedazos, cuántos bytes lleva y si ya tenía huella al
-      // empezarlo (entonces se retiene hasta compararlo; si no, cada pedazo sale al llegar).
+      // The block being gathered: its pieces, how many bytes it has and whether it already had a
+      // fingerprint when starting it (then it is held until compared; if not, each piece goes out
+      // on arriving).
       let held: Uint8Array[] = [];
       let heldBytes = 0;
       let checked = false;
-      /** Cierra el bloque: fija su huella o la compara. Lanza si el archivo cambió. */
+      /** Closes the block: sets its fingerprint or compares it. It throws if the file changed. */
       const close = (): Uint8Array[] => {
         const digest = digestOf(held);
         const known = blocks[index];
@@ -91,7 +92,7 @@ export function remoteContent(name: string, download: () => Promise<Download>): 
         let rest = chunk;
         while (rest.byteLength > 0) {
           if (heldBytes === 0) {
-            // Un bloque más de los que tenía el archivo: creció entre una descarga y otra.
+            // One block more than the file had: it grew between one download and another.
             if (blockCount !== null && index >= blockCount) throw changed();
             checked = blocks[index] !== undefined;
           }
@@ -107,7 +108,7 @@ export function remoteContent(name: string, download: () => Promise<Download>): 
           }
         }
       }
-      // El final: lo que queda es el último bloque, más corto.
+      // The end: what is left is the last block, shorter.
       if (heldBytes > 0) {
         const out = close();
         if (checked) yield* out;
@@ -116,7 +117,7 @@ export function remoteContent(name: string, download: () => Promise<Download>): 
         blockCount = index;
         size = bytes;
       } else if (index !== blockCount) {
-        // Terminó antes: el archivo se achicó.
+        // It ended earlier: the file shrank.
         throw changed();
       }
     },

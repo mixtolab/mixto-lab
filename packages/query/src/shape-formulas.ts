@@ -1,10 +1,11 @@
 /**
- * Las fórmulas de un widget sin modelo de datos (ADR 0274): qué piden, y los resúmenes que el servidor hace
- * sobre un resultado que cabe entero. Con uno que no cabe, los hace la fuente (`source-shape.ts`). La cuenta
- * entre totales es la misma en los dos caminos (`formula-cells.ts`).
+ * The formulas of a widget without a data model (ADR 0274): what they ask for, and the summaries the server
+ * makes over a result that fits whole. With one that does not fit, the source makes them
+ * (`source-shape.ts`). The calculation between totals is the same on both paths (`formula-cells.ts`).
  *
- * Una fórmula que nombra una columna que a quien pide le llega vacía no se calcula, ni sus resúmenes:
- * `IFEMPTY(SUM([sueldo]), 0)` no da cero, llega vacía y marcada (ADR 0228, punto 10).
+ * A formula that names a column that arrives empty for whoever asks is not calculated, nor are its
+ * summaries: `IFEMPTY(SUM([sueldo]), 0)` does not give zero, it arrives empty and marked (ADR 0228, point
+ * 10).
  */
 import type { CommonType, CommonValue } from "@mixto/connectors";
 import {
@@ -61,21 +62,23 @@ export type PageCalculated = NonNullable<PageShape["calculated"]>[number];
 export type PageMeasure = NonNullable<PageShape["measures"]>[number];
 type FormulaSpec = Extract<PageCalculated, { op: "formula" }>;
 
-/** Lo que una fórmula necesita saber y no está en el resultado. Viaja al hilo de formas: es JSON. */
+/**
+ * What a formula needs to know and is not in the result. It travels to the shape thread: it is JSON.
+ */
 export interface ShapeFormulaContext {
-  /** El día de hoy en la zona del espacio, resuelto una sola vez por pedido. */
+  /** Today in the workspace's zone, resolved once per request. */
   readonly today: string;
-  /** El primer día de la semana: 1 lunes … 7 domingo. */
+  /** The first day of the week: 1 Monday … 7 Sunday. */
   readonly weekStart: number;
   /**
-   * En qué está cada columna del dataset, según su ajuste (`magnitudeOf`), o `null` si no lo dice. Una
-   * columna que una fórmula nombra y no está aquí es una falla de quien llama: así dólares y pesos no se
-   * suman porque a alguien se le olvidó decirlo.
+   * What each dataset column is in, according to its setting (`magnitudeOf`), or `null` if it does not
+   * say. A column that a formula names and is not here is a failure of the caller: that way dollars and
+   * pesos are not added because someone forgot to say it.
    */
   readonly columns: Readonly<
     Record<string, { readonly magnitude: Magnitude | null; readonly varies?: boolean }>
   >;
-  /** El tipo con que la página declara cada variable que nombran las fórmulas. */
+  /** The type with which the page declares each variable the formulas name. */
   readonly variables: Readonly<Record<string, PageVariableType>>;
 }
 
@@ -96,65 +99,71 @@ export type FormulaFieldProblem = (
 
 export interface FormulaFieldsInput {
   readonly calculated: readonly PageCalculated[];
-  /** Si la forma agrupa o resume. Si no, una fórmula va fila por fila. */
+  /** Whether the shape groups or summarizes. If not, a formula goes row by row. */
   readonly aggregated: boolean;
   readonly groupBy: readonly string[];
   readonly measures: readonly PageMeasure[];
-  /** Una columna del dataset, o `null` si no está o quien pide no la ve: no se distinguen. */
+  /**
+   * A column of the dataset, or `null` if it is not there or whoever asks does not see it: they are
+   * not told apart.
+   */
   readonly column: (name: string) => FormulaSourceColumn | null;
-  /** El tipo con que sale una medida de la forma. */
+  /** The type with which a measure of the shape comes out. */
   readonly output: (name: string) => FormulaSourceColumn | null;
   readonly timezone: string;
   readonly values: Readonly<Record<string, unknown>>;
   readonly context: ShapeFormulaContext | undefined;
   readonly problem: FormulaFieldProblem;
   /**
-   * Si hay un período con que comparar (`COMPARED`, `CHANGE`, ADR 0283). Sin él, una fórmula que lo mira
-   * no se calcula: llega vacía y con el aviso `comparison_required`.
+   * Whether there is a period to compare with (`COMPARED`, `CHANGE`, ADR 0283). Without it, a formula
+   * that looks at it is not calculated: it arrives empty and with the `comparison_required` warning.
    */
   readonly compared?: boolean | undefined;
 }
 
-/** Un campo calculado por una fórmula, listo para llenar su columna. */
+/** A field calculated by a formula, ready to fill its column. */
 export interface FormulaField {
   readonly name: string;
   readonly type: CommonType;
   readonly masked: boolean;
-  /** En qué está, para mostrarla. */
+  /** What it is in, to show it. */
   readonly magnitude: Magnitude | null;
-  /** Las medidas de la forma que lee; sin agrupar, las columnas y los calculados. */
+  /** The measures of the shape it reads; without grouping, the columns and the calculated ones. */
   readonly inputs: readonly string[];
-  /** Variables sin elegir que usa. */
+  /** Variables not chosen that it uses. */
   readonly emptyVariables: readonly string[];
-  /** La fórmula desplegada, y cuándo avisar de un vacío. */
+  /** The expanded formula, and when to warn of an empty. */
   readonly formula: FormulaNode;
   readonly flag: FormulaNode | null;
-  /** Mira el período con que se compara y no hay ninguno: no se calcula (ADR 0283). */
+  /** It looks at the period compared with and there is none: it is not calculated (ADR 0283). */
   readonly unavailable?: "comparison_required";
 }
 
-/** Si una fórmula mira el período con que se compara. */
+/** Whether a formula looks at the period compared with. */
 export const looksAtComparison = (node: FormulaNode): boolean =>
   node.kind === "call" &&
   (node.fn === "compared" || node.fn === "change" || node.args.some(looksAtComparison));
 
-/** Un resumen que solo sirve para avisar: cuántas filas quedaron a medias, y por qué columna. */
+/**
+ * A summary that only serves to warn: how many rows were left half done, and because of which
+ * column.
+ */
 export interface EmptyCount {
   readonly field: string;
   readonly summary: FormulaCallNode;
-  /** `null`: todas las que quedaron a medias. */
+  /** `null`: all those left half done. */
   readonly column: string | null;
 }
 
 export interface FormulaFields {
   readonly fields: ReadonlyMap<string, FormulaField>;
-  /** Los totales que piden, juntas. Vacío si la forma no agrupa. */
+  /** The totals they ask for, together. Empty if the shape does not group. */
   readonly plan: FormulaPlan;
-  /** Las agrupaciones del plan que no son la de la forma, por su posición. */
+  /** The groupings of the plan that are not that of the shape, by their position. */
   readonly others: readonly number[];
   /**
-   * La posición de la agrupación de la forma, o -1 si ningún resumen la pide. Es del período de la
-   * pregunta: la misma en el que se compara es otra (`compared`).
+   * The position of the shape's grouping, or -1 if no summary asks for it. It is of the question's
+   * period: the same one in the compared one is another (`compared`).
    */
   readonly own: number;
   readonly cuts: readonly FormulaColumnNode[];
@@ -162,7 +171,7 @@ export interface FormulaFields {
   readonly kinds: ReadonlyMap<FormulaNode, FormulaKind>;
   readonly settings: FormulaSettings;
   readonly variable: (name: string) => FormulaValue;
-  /** Las variables que nombran, con su valor. */
+  /** The variables they name, with their value. */
   readonly variables: ReadonlyMap<
     string,
     { readonly type: FormulaType; readonly value: FormulaValue }
@@ -173,16 +182,16 @@ const call = (fn: string, ...args: FormulaNode[]): FormulaCallNode => ({ kind: "
 const field = (name: string): FormulaNode => ({ kind: "measure", name });
 const NOTHING: FormulaPlan = { groupings: [] };
 
-/** Nada elegido: lo mismo que en un filtro. */
+/** Nothing chosen: the same as in a filter. */
 const isEmptyChoice = (value: unknown): boolean =>
   value === null || value === undefined || value === "";
 
 const NUMBERS: ReadonlySet<CommonType> = new Set(["integer", "decimal", "float"]);
 
-/** Una medida conserva la moneda o la unidad de su columna si es un valor de ella; contar no. */
+/** A measure keeps the currency or unit of its column if it is a value of it; counting does not. */
 const KEEPS_MAGNITUDE: ReadonlySet<string> = new Set(["sum", "avg", "min", "max"]);
 
-/** Las fórmulas de una forma, revisadas contra las columnas de verdad. `null` si no tiene ninguna. */
+/** The formulas of a shape, checked against the real columns. `null` if it has none. */
 export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null {
   const formulas = input.calculated.filter((c): c is FormulaSpec => c.op === "formula");
   if (formulas.length === 0) return null;
@@ -214,7 +223,7 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
     return made;
   };
 
-  // ── Lo que existe ──
+  // ── What exists ──
   const measures = new Map(input.measures.map((m) => [m.name, m]));
   const magnitudeOf = (name: string) => {
     if (!Object.hasOwn(context.columns, name)) {
@@ -241,7 +250,8 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
   const fail = (owner: string, problems: readonly FormulaProblem[]): AppError => {
     const [first] = problems;
     const name = String(first?.params.name ?? "");
-    // Una columna que no está o que quien pide no ve responde lo mismo que en el resto de la forma.
+    // A column that is not there or that whoever asks does not see answers the same as in the rest
+    // of the shape.
     if (first?.reason === "unknown_name") return problem(owner, { kind: "unknown_field", name });
     return problem(owner, {
       kind: "formula",
@@ -288,9 +298,11 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
     if (stored !== null) throw problem(name, { kind: "formula", reason: stored, path: "" });
   }
 
-  // ── Fila por fila ──
+  // ── Row by row ──
   if (!aggregated) {
-    /** Cada calculado anterior es una columna más de la fila, con el valor que ya tiene. */
+    /**
+     * Each previous calculated one is one more column of the row, with the value it already has.
+     */
     const before = new Map<
       string,
       FormulaSourceColumn & { readonly magnitude: Magnitude | null; readonly varies?: boolean }
@@ -303,7 +315,7 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
     };
     for (const spec of input.calculated) {
       const { name } = spec;
-      // Un nombre repetido lo dice el motor de forma, con todos los campos a la vista.
+      // A repeated name is said by the shape engine, with all the fields in view.
       if (before.has(name)) continue;
       const declared = (one: string) => {
         if (!before.has(one)) throw problem(name, { kind: "unknown_field", name: one });
@@ -314,12 +326,12 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
         );
         const [first] = from;
         const masked = from.some((one) => one?.masked === true);
-        // Un nombre que no está lo dice el motor de forma, que revisa estas cuentas.
+        // A name that is not there is said by the shape engine, which checks these calculations.
         if (spec.op === "cumulative" && first) before.set(name, { ...first, masked });
         else before.set(name, { type: "float", magnitude: null, masked });
         continue;
       }
-      // Una fórmula anterior se despliega: guardada, un precio por kilo ya no dice que es por kilo.
+      // A previous formula is expanded: stored, a price per kilo no longer says it is per kilo.
       const expanded = expandFormula(asColumns(spec.formula, declared), (node) => {
         const inner = node.kind === "column" ? fields.get(node.name) : undefined;
         return inner ? { key: inner.name, name: inner.name, formula: inner.formula } : null;
@@ -365,10 +377,16 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
     };
   }
 
-  // ── Por grupo ──
-  /** Los calculados ya declarados: en qué queda cada uno y qué dice, escrito como una fórmula. */
+  // ── By group ──
+  /**
+   * The calculated ones already declared: what each one is left in and what it says, written as a
+   * formula.
+   */
   const known = new Map<string, { readonly kind: FormulaKind; readonly formula: FormulaNode }>();
-  /** Una cuenta fija que el lenguaje no admite (acumular un valor fijo): solo estorba si se la nombra. */
+  /**
+   * A fixed calculation the language does not admit (accumulating a fixed value): it only gets in the way
+   * if it is named.
+   */
   const refused = new Map<string, readonly FormulaProblem[]>();
   const kindOf = (name: string): ReturnType<FormulaScope["measure"]> => {
     const measure = measures.get(name);
@@ -397,9 +415,9 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
     }
   }
   /**
-   * El total de un campo que ya mira toda la respuesta, para su participación. `TOTAL` no lo acepta, pero
-   * el motor de forma sí lo define: el de un acumulado es el de lo que acumula, y el de una cuenta, la
-   * misma cuenta entre los totales de sus partes.
+   * The total of a field that already looks at the whole response, for its share. `TOTAL` does not accept
+   * it, but the shape engine does define it: that of a running total is that of what it accumulates, and
+   * that of a calculation, the same calculation between the totals of its parts.
    */
   const wholes = new Map<string, FormulaNode>();
   function wholeOf(name: string): FormulaNode {
@@ -422,10 +440,10 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
 
   for (const spec of input.calculated) {
     const { name } = spec;
-    // Un nombre repetido lo dice el motor de forma, con todos los campos a la vista.
+    // A repeated name is said by the shape engine, with all the fields in view.
     if (measures.has(name) || known.has(name) || refused.has(name)) continue;
     if (spec.op !== "formula") {
-      // Lo mismo que revisa el motor de forma, y con su mismo problema.
+      // The same the shape engine checks, and with its same problem.
       for (const one of calculatedInputs(spec)) {
         const kind = kindOf(one);
         if (kind === null) throw problem(name, { kind: "unknown_field", name: one });
@@ -463,7 +481,8 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
     });
     if (!expanded.ok) throw fail(name, [expanded.problem]);
     const used = expanded.names;
-    // Los tipos de cada pieza, ya desplegada. Lo que se junta ya se revisó, medida por medida.
+    // The types of each piece, already expanded. What is joined was already checked, measure by
+    // measure.
     const scope: FormulaScope = {
       ...scopeOf(name),
       column: (one, table) => {
@@ -480,9 +499,11 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
     const masked =
       used.columns.some((one) => input.column(one.name)?.masked === true) ||
       used.measures.some((one) => input.output(one.name)?.masked === true);
-    // Sin un período con que comparar, lo que lo mira no se calcula: ni sus resúmenes se piden.
+    // Without a period to compare with, what looks at it is not calculated: nor are its summaries
+    // asked for.
     const unavailable = !input.compared && looksAtComparison(expanded.formula);
-    // De un resumen suelto, `emptyOperands` habla de sus filas: eso lo cuentan los avisos de más abajo.
+    // Of a loose summary, `emptyOperands` speaks of its rows: that is counted by the warnings further
+    // down.
     const flag =
       masked || unavailable || isSummary(expanded.formula)
         ? null
@@ -500,7 +521,7 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
   }
 
   const planned = planFormulas(
-    // El aviso entre totales lee los mismos resúmenes que su fórmula.
+    // The warning between totals reads the same summaries as its formula.
     live.map(({ formula }) => formula),
     cuts,
   );
@@ -511,7 +532,10 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
   const { plan } = planned;
   const own = plan.groupings.findIndex((one) => !one.compared && one.cuts.length === cuts.length);
 
-  /** Por cada resumen, en qué filas quedó a medias. El mismo en dos fórmulas avisa en las dos. */
+  /**
+   * For each summary, in which rows it was left half done. The same one in two formulas warns in
+   * both.
+   */
   const counts: EmptyCount[] = [];
   for (const { name, formula } of live) {
     for (const summary of summariesIn(formula)) {
@@ -542,7 +566,10 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
   };
 }
 
-/** Sin agrupar no hay medidas: lo que se nombra así es un calculado anterior, que es otra columna. */
+/**
+ * Without grouping there are no measures: what is named that way is a previous calculated one, which
+ * is another column.
+ */
 function asColumns(node: FormulaNode, check: (name: string) => void): FormulaNode {
   if (node.kind === "measure") {
     check(node.name);
@@ -556,8 +583,8 @@ const isSummary = (node: FormulaNode): boolean =>
   node.kind === "call" && FORMULA_FUNCTIONS.get(node.fn)?.use === "summary";
 
 /**
- * Los resúmenes escritos en una fórmula, cada uno una vez. Los de adentro de `COMPARED` son del otro
- * período: sus filas no son las de la respuesta (el de `CHANGE` es también de este).
+ * The summaries written in a formula, each one once. Those inside `COMPARED` are of the other
+ * period: their rows are not those of the response (that of `CHANGE` is also of this one).
  */
 function summariesIn(formula: FormulaNode): readonly FormulaCallNode[] {
   const found = new Map<string, FormulaCallNode>();
@@ -570,11 +597,11 @@ function summariesIn(formula: FormulaNode): readonly FormulaCallNode[] {
   return [...found.values()];
 }
 
-/** El valor elegido en una variable, o `undefined` si no es del tipo que ella declara. */
+/** The value chosen in a variable, or `undefined` if it is not of the type it declares. */
 function variableValue(type: FormulaType, raw: unknown): FormulaValue | undefined {
   switch (type) {
     case "decimal": {
-      // Lo que llega por la dirección web es texto; lo de la página, un número.
+      // What arrives through the web address is text; what comes from the page, a number.
       if (typeof raw === "number" && Number.isFinite(raw)) return exactOfFloat(raw);
       return typeof raw === "string" ? (exactOf(raw) ?? undefined) : undefined;
     }
@@ -587,9 +614,9 @@ function variableValue(type: FormulaType, raw: unknown): FormulaValue | undefine
   }
 }
 
-// ── Los resúmenes, en el servidor ──────────────────────────────────────────────────────
+// ── The summaries, on the server ──────────────────────────────────────────────────────
 
-/** Un resumen a medio hacer: se le da el valor de cada fila que su condición deja pasar. */
+/** A half-done summary: it is given the value of each row its condition lets through. */
 interface Accumulator {
   add(value: FormulaValue): void;
   total(): FormulaValue;
@@ -597,7 +624,10 @@ interface Accumulator {
 
 const exactCount = (count: number): Exact => ({ n: BigInt(count), d: 1n, scale: 0 });
 
-/** Con qué se sabe si dos valores son el mismo: un aproximado, por sus 15 cifras, como al compararlo. */
+/**
+ * How it is known whether two values are the same: an approximate one, by its 15 digits, as on comparing
+ * it.
+ */
 function sameKey(value: NonNullable<FormulaValue>): string {
   if (typeof value === "string") return value;
   if (typeof value === "boolean") return String(value);
@@ -606,7 +636,10 @@ function sameKey(value: NonNullable<FormulaValue>): string {
   return short === "-0" ? "0" : short;
 }
 
-/** Cuál va antes. Un aproximado se compara entero: el menor de una columna es uno de sus valores. */
+/**
+ * Which goes first. An approximate one is compared whole: the minimum of a column is one of its
+ * values.
+ */
 function order(a: NonNullable<FormulaValue>, b: NonNullable<FormulaValue>): number {
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "object" && typeof b === "object") return compare(a, b);
@@ -673,7 +706,7 @@ function accumulator(fn: string): Accumulator {
   }
 }
 
-/** Un promedio, desde su suma y su cuenta: exacto hasta el final si la columna lo es. */
+/** An average, from its sum and its count: exact to the end if the column is. */
 export function averageOf(sum: FormulaValue, count: number): FormulaValue {
   if (sum === null || count === 0) return null;
   if (typeof sum === "number") return finite(sum / count);
@@ -681,14 +714,14 @@ export function averageOf(sum: FormulaValue, count: number): FormulaValue {
   throw new AppError("internal", "Only numbers have an average");
 }
 
-/** Qué fila mira y cuál no, y qué junta de cada una. */
+/** Which row it looks at and which not, and what it gathers from each. */
 function summaryReader(
   { kinds, settings, variable }: FormulaFields,
   summary: FormulaCallNode,
   read: (name: string) => (row: number) => FormulaValue,
 ): (row: number) => { readonly value: FormulaValue } | null {
   const rules = FORMULA_FUNCTIONS.get(summary.fn)?.args ?? [];
-  // `COUNTROWS` sin tabla: su primer argumento es la condición.
+  // `COUNTROWS` without a table: its first argument is the condition.
   const skip = rules[0] === "table" && summary.args[0]?.kind !== "table" ? 1 : 0;
   const ruleOf = (i: number) => rules[i + skip] ?? "";
   const condition = summary.args.find((_, i) => ruleOf(i) === "boolean");
@@ -699,7 +732,7 @@ function summaryReader(
   return (row) => (passes === null || passes(row) === true ? { value: of(row) } : null);
 }
 
-/** Una fórmula por fila, sobre las columnas que dé `read`. */
+/** A formula per row, over the columns `read` gives. */
 export function rowCalculation(
   { kinds, settings, variable }: Pick<FormulaFields, "kinds" | "settings" | "variable">,
   formula: FormulaNode,
@@ -718,69 +751,75 @@ export function rowCalculation(
   });
 }
 
-/** Un valor del resultado, para calcular con él. Un entero o decimal de más de mil cifras no cabe. */
+/**
+ * A value of the result, to calculate with it. An integer or decimal of more than a thousand digits
+ * does not fit.
+ */
 export const cellReader =
   (type: CommonType, cell: (row: number) => CommonValue) =>
   (row: number): FormulaValue =>
     readValue(cell(row), type);
 
-/** De dónde lee la cuenta final cada total. */
+/** Where the final calculation reads each total from. */
 export interface FormulaTotals {
-  /** Los totales de un grupo de la respuesta. */
+  /** The totals of a group of the response. */
   readonly group: (group: number) => FormulaSummaryReader;
-  /** Los de la fila del resto. */
+  /** Those of the rest row. */
   readonly rest: FormulaSummaryReader;
-  /** Los de todas las filas que pasaron el filtro. */
+  /** Those of all the rows that passed the filter. */
   readonly all: FormulaSummaryReader;
-  /** Cuánto dio cada conteo de `counts` en un grupo, o en el resto. */
+  /** How much each count of `counts` gave in a group, or in the rest. */
   readonly counted: (count: number, group: number | "rest") => number;
 }
 
-/** Qué filas son de cada grupo de una agrupación. */
+/** Which rows belong to each group of a grouping. */
 export interface GroupIndex {
   readonly count: number;
-  /** El grupo de cada fila que pasó el filtro, por su lugar entre ellas. */
+  /** The group of each row that passed the filter, by its place among them. */
   readonly groupOf: ArrayLike<number>;
 }
 
 export interface FormulaTotalsInput {
   readonly prepared: FormulaFields;
-  /** Las filas que pasaron el filtro. */
+  /** The rows that passed the filter. */
   readonly rows: readonly number[];
   readonly own: GroupIndex;
-  /** Las filas agrupadas solo por esas columnas de `groupBy`, por su posición. */
+  /** The rows grouped only by those columns of `groupBy`, by their position. */
   readonly groupBy: (cuts: readonly number[]) => GroupIndex;
   readonly column: (name: string) => (row: number) => FormulaValue;
-  /** Una medida de la forma sobre esas filas. */
+  /** A measure of the shape over those rows. */
   readonly measure: (name: string, rows: readonly number[]) => FormulaValue;
-  /** Una medida de la forma en un grupo de la respuesta, o en el resto. */
+  /** A measure of the shape in a group of the response, or in the rest. */
   readonly ownMeasure: (name: string, group: number | "rest") => FormulaValue;
   /**
-   * Si estas filas son las del período con que se compara (ADR 0283): se cuentan solo las agrupaciones
-   * de `COMPARED` y `CHANGE`, y `own` es la de todos los cortes. Sin él, solo las del período de la
-   * pregunta.
+   * Whether these rows are those of the period compared with (ADR 0283): only the groupings of
+   * `COMPARED` and `CHANGE` are counted, and `own` is that of all the cuts. Without it, only those of
+   * the question's period.
    */
   readonly compared?: boolean | undefined;
 }
 
 /**
- * Los totales de las fórmulas sobre un resultado que cabe entero. Se recorren las filas una vez: cada
- * resumen se calcula una vez por fila y se junta en el grupo que le toca de cada agrupación.
+ * The totals of the formulas over a result that fits whole. The rows are walked once: each summary is
+ * calculated once per row and gathered in the group of each grouping it belongs to.
  */
 export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
-  /** Junta las filas de los grupos que quedaron fuera del límite. */
+  /** Gathers the rows of the groups left outside the limit. */
   readonly addRest: (excluded: readonly number[]) => void;
-  /** Los totales del grupo `group` de la agrupación `grouping` del plan, sin pasar por los de la forma. */
+  /**
+   * The totals of group `group` of grouping `grouping` of the plan, without going through those of the
+   * shape.
+   */
   readonly inGrouping: (grouping: number, group: number) => FormulaSummaryReader;
-  /** Lo que dan sobre ninguna fila: un conteo es cero, una suma va vacía. */
+  /** What they give over no row: a count is zero, a sum goes empty. */
   readonly none: FormulaSummaryReader;
 } {
   const { prepared, rows, own } = input;
   const { plan } = prepared;
   const compared = input.compared === true;
-  // Los avisos hablan de las filas de la respuesta, no de las del otro período.
+  // The warnings speak of the rows of the response, not of those of the other period.
   const counts = compared ? [] : prepared.counts;
-  /** La agrupación de todos los cortes, en este período. */
+  /** The grouping of all the cuts, in this period. */
   const ownAt = compared
     ? plan.groupings.findIndex((one) => one.compared && one.cuts.length === prepared.cuts.length)
     : prepared.own;
@@ -800,7 +839,7 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
   interface Task {
     readonly read: (row: number) => { readonly value: FormulaValue } | null;
     readonly fn: string;
-    /** Por agrupación, un acumulador por grupo. */
+    /** Per grouping, one accumulator per group. */
     readonly targets: { readonly groupOf: ArrayLike<number>; readonly into: Accumulator[] }[];
     readonly whole: Accumulator;
     rest: Accumulator;
@@ -838,7 +877,7 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
     }
   });
 
-  /** El grupo de cada agrupación donde cae un grupo de la respuesta: el de cualquiera de sus filas. */
+  /** The group of each grouping where a group of the response falls: that of any of its rows. */
   const first = new Int32Array(own.count).fill(-1);
   for (let position = rows.length - 1; position >= 0; position -= 1) {
     first[own.groupOf[position] ?? 0] = position;
@@ -848,7 +887,8 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
     return position < 0 ? 0 : (places[at]?.index?.groupOf[position] ?? 0);
   };
 
-  // Las medidas de la forma en las otras agrupaciones: con las filas de cada grupo, y solo si se piden.
+  // The measures of the shape in the other groupings: with the rows of each group, and only if asked
+  // for.
   const members = new Map<number, number[][]>();
   const membersOf = (at: number, group: number): readonly number[] => {
     let lists = members.get(at);
@@ -878,7 +918,7 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
     const measure = grouping?.measures[summary - (grouping?.summaries.length ?? 0)];
     return { node, measure };
   };
-  /** Leer una agrupación que estas filas no cuentan es un error de quien llama, nunca un vacío. */
+  /** Reading a grouping these rows do not count is a mistake of the caller, never an empty. */
   const scoped =
     (read: FormulaSummaryReader): FormulaSummaryReader =>
     (at, summary) => {
@@ -890,7 +930,7 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
     if (node !== undefined) return taskOf(node).whole.total();
     return measure === undefined ? null : measureIn(measure.name, "all", () => rows);
   });
-  /** Un total del grupo `place` de la agrupación `at`. */
+  /** A total of group `place` of grouping `at`. */
   const readIn = (at: number, place: number, summary: number): FormulaValue => {
     if (!inScope(at)) throw new AppError("internal", "These rows do not count that grouping");
     const { node, measure } = partOf(at, summary);
@@ -912,7 +952,8 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
     }),
     group: (group) => (at, summary) =>
       readIn(at, at === ownAt ? group : groupIn(at, group), summary),
-    // Un `TOTAL` no deja fuera lo ya contado: en la fila del resto, sin ningún corte que conservar, es el de todo.
+    // A `TOTAL` does not leave out what was already counted: in the rest row, without any cut to keep, it is
+    // that of everything.
     rest: (at, summary) => {
       if (!inScope(at)) throw new AppError("internal", "These rows do not count that grouping");
       if (at !== ownAt) return all(at, summary);
@@ -939,24 +980,27 @@ export function totalsOf(input: FormulaTotalsInput): FormulaTotals & {
   };
 }
 
-// ── Los resúmenes que ya hizo la fuente ────────────────────────────────────────────────
+// ── The summaries the source already made ────────────────────────────────────────────────
 
-/** Un total que pide el plan: un resumen (también los que solo sirven para avisar) o una medida. */
+/** A total the plan asks for: a summary (also those that only serve to warn) or a measure. */
 export type FormulaLeaf =
   | {
       readonly kind: "summary";
-      /** La agrupación del plan. Los avisos van en la de la forma. */
+      /** The grouping of the plan. The warnings go in that of the shape. */
       readonly grouping: number;
       readonly node: FormulaCallNode;
       readonly type: FormulaType;
     }
   | { readonly kind: "measure"; readonly grouping: number; readonly name: string };
 
-/** Cuántas columnas ocupa: un promedio, su suma y su cuenta. */
+/** How many columns it takes up: an average, its sum and its count. */
 export const leafWidth = (leaf: FormulaLeaf): number =>
   leaf.kind === "summary" && leaf.node.fn === "average" ? 2 : 1;
 
-/** Los totales del plan en un orden fijo: el que comparten quien los pide a la fuente y quien los lee. */
+/**
+ * The totals of the plan in a fixed order: the one shared by whoever asks the source for them and whoever
+ * reads them.
+ */
 export function leavesOf({ plan, counts, own, kinds }: FormulaFields): readonly FormulaLeaf[] {
   const summary = (grouping: number, node: FormulaCallNode): FormulaLeaf => {
     const type = kinds.get(node)?.type;
@@ -972,20 +1016,23 @@ export function leavesOf({ plan, counts, own, kinds }: FormulaFields): readonly 
   ];
 }
 
-/** Lo que calculó la fuente para las fórmulas de un resultado que no cabe. */
+/** What the source calculated for the formulas of a result that does not fit. */
 export interface GivenFormulas {
-  /** Las columnas del dataset, que las filas entregadas ya no traen, y las medidas de la forma pedida. */
+  /**
+   * The dataset columns, which the delivered rows no longer bring, and the measures of the requested
+   * shape.
+   */
   readonly columns: readonly ResultColumn[];
   readonly measures: readonly PageMeasure[];
-  /** Dónde empiezan, en cada fila entregada, sus totales: en el orden de `leavesOf`. */
+  /** Where its totals start, in each delivered row: in the order of `leavesOf`. */
   readonly at: number;
-  /** Los mismos totales, sobre todas las filas que pasaron el filtro. */
+  /** The same totals, over all the rows that passed the filter. */
   readonly all?: readonly CommonValue[] | undefined;
-  /** Y los de la fila del resto. */
+  /** And those of the rest row. */
   readonly rest?: readonly CommonValue[] | undefined;
 }
 
-/** Los totales, de lo que ya calculó la fuente. `cell`: una columna de la fila de un grupo. */
+/** The totals, from what the source already calculated. `cell`: a column of the row of a group. */
 export function givenTotals(
   prepared: FormulaFields,
   given: GivenFormulas,
@@ -1020,7 +1067,7 @@ export function givenTotals(
       return leafWidth(leaf) === 2 ? averageOf(read, Number(value(place.at + 1) ?? 0)) : read;
     };
   const listed = (values: readonly CommonValue[] | undefined) => (index: number) => {
-    // Sin este aviso, un total que nadie pidió se vería como un vacío.
+    // Without this warning, a total nobody asked for would look like an empty.
     if (values === undefined) throw new AppError("internal", "Nobody asked the source this total");
     return values[index] ?? null;
   };
@@ -1036,11 +1083,11 @@ export function givenTotals(
   };
 }
 
-/** Un conteo, como número. */
+/** A count, as a number. */
 export const countOf = (value: FormulaValue): number =>
   value !== null && typeof value === "object" ? Number(value.n / value.d) : 0;
 
-/** Empieza a llenar la columna de una fórmula entre totales. */
+/** Starts filling the column of a formula between totals. */
 export function startField(
   prepared: FormulaFields,
   { formula, flag }: FormulaField,
@@ -1049,22 +1096,27 @@ export function startField(
   return startFormulaCells({ formula, flag, plan, cuts, kinds, settings, variable });
 }
 
-/** Lo calculado, como viaja. Un número que no cabe es un error con su razón, nunca otro número. */
+/**
+ * What was calculated, as it travels. A number that does not fit is an error with its reason, never
+ * another number.
+ */
 export function cellOfFormula(value: FormulaValue, type: FormulaType): CommonValue {
   return writeValue(value, type);
 }
 
-// ── Avisos ─────────────────────────────────────────────────────────────────────────────
+// ── Warnings ─────────────────────────────────────────────────────────────────────────────
 
-/** Lo que la respuesta dice de sus fórmulas (ADR 0228, punto 5). */
+/** What the response says of its formulas (ADR 0228, point 5). */
 export type ShapeNotice =
-  /** A la cuenta le faltaba una parte y otra no: por fila (`rows`) o entre totales (`groups`). */
+  /**
+   * The calculation lacked one part and not another: per row (`rows`) or between totals (`groups`).
+   */
   | {
       readonly code: "empty_operands";
       readonly field: string;
       readonly of: "rows";
       readonly count: number;
-      /** Las columnas que venían vacías. */
+      /** The columns that came empty. */
       readonly columns: readonly string[];
     }
   | {
@@ -1073,7 +1125,10 @@ export type ShapeNotice =
       readonly of: "groups";
       readonly count: number;
     }
-  /** La fórmula usa una variable de la página que no tiene nada elegido. */
+  /** The formula uses a page variable that has nothing chosen. */
   | { readonly code: "empty_variable"; readonly field: string; readonly variable: string }
-  /** Mira el período con que se compara y el widget no se compara con ninguno: llega vacía (ADR 0283). */
+  /**
+   * It looks at the period compared with and the widget is not compared with any: it arrives empty (ADR
+   * 0283).
+   */
   | { readonly code: "comparison_required"; readonly field: string };

@@ -1,216 +1,217 @@
-// Lo mínimo para leer el texto de una prueba sin depender de un analizador del árbol del PR (la
-// compuerta corre desde una copia de main, sin dependencias). K1 del ADR 0139.
+// The minimum needed to read a test's text without depending on a parser from the PR's tree (the
+// gate runs from a copy of main, with no dependencies). K1 of ADR 0139.
 
-/** Después de qué una `/` abre una expresión regular y no es una división. */
-const ANTES_DE_UNA_EXPRESION =
+/** After what a `/` opens a regular expression and is not a division. */
+const BEFORE_AN_EXPRESSION =
   /(^|[(,=:[!&|?{};+\-*%<>~^]|\b(return|typeof|case|in|of|new|delete|void|await|yield|throw))\s*$/;
 
 /**
- * El mismo texto, del mismo largo y con las mismas líneas, con el contenido de las cadenas, las
- * plantillas, las expresiones regulares y los comentarios tapado: así un paréntesis o un `expect(`
- * escrito dentro de una cadena no cuenta. Una comilla o una `/` que no cierra en su línea no abre
- * nada (el apóstrofo de un texto JSX). Un comentario de bloque o una plantilla sin cerrar es un
- * error: ese archivo no se pudo leer.
+ * The same text, with the same length and the same lines, with the content of strings, templates,
+ * regular expressions and comments masked: this way a parenthesis or an `expect(` written inside a
+ * string does not count. A quote or a `/` that does not close on its line opens nothing (the
+ * apostrophe of a JSX text). An unclosed block comment or template is an error: that file could not
+ * be read.
  */
-export function tapar(texto) {
-  const salida = texto.split("");
-  const tapa = (desde, hasta) => {
-    for (let i = desde; i < hasta; i += 1) if (salida[i] !== "\n") salida[i] = "_";
+export function mask(text) {
+  const output = text.split("");
+  const masks = (from, until) => {
+    for (let i = from; i < until; i += 1) if (output[i] !== "\n") output[i] = "_";
   };
 
-  /** El índice de la comilla que cierra en la misma línea, o -1. */
-  const cierreEnLaLinea = (desde, cierre) => {
-    let enClase = false;
-    for (let i = desde; i < texto.length && texto[i] !== "\n"; i += 1) {
-      if (texto[i] === "\\") i += 1;
-      else if (cierre === "/" && texto[i] === "[") enClase = true;
-      else if (cierre === "/" && texto[i] === "]") enClase = false;
-      else if (texto[i] === cierre && !enClase) return i;
+  /** The index of the quote closing on the same line, or -1. */
+  const closingOnTheLine = (from, closing) => {
+    let inClass = false;
+    for (let i = from; i < text.length && text[i] !== "\n"; i += 1) {
+      if (text[i] === "\\") i += 1;
+      else if (closing === "/" && text[i] === "[") inClass = true;
+      else if (closing === "/" && text[i] === "]") inClass = false;
+      else if (text[i] === closing && !inClass) return i;
     }
     return -1;
   };
 
-  /** Recorre código desde `i`; dentro de `${…}` vuelve al llegar a su llave de cierre. */
-  const codigo = (i, enPlantilla) => {
-    let llaves = 0;
-    while (i < texto.length) {
-      const c = texto[i];
-      const par = texto.slice(i, i + 2);
-      if (par === "//") {
-        const fin = texto.indexOf("\n", i);
-        const hasta = fin === -1 ? texto.length : fin;
-        tapa(i, hasta);
-        i = hasta;
-      } else if (par === "/*") {
-        const fin = texto.indexOf("*/", i + 2);
-        if (fin === -1) throw new Error(`un comentario sin cerrar (línea ${lineaDe(texto, i)})`);
-        tapa(i, fin + 2);
-        i = fin + 2;
+  /** Walks code from `i`; inside `${…}` it returns when it reaches its closing brace. */
+  const code = (i, inTemplate) => {
+    let braces = 0;
+    while (i < text.length) {
+      const c = text[i];
+      const pair = text.slice(i, i + 2);
+      if (pair === "//") {
+        const end = text.indexOf("\n", i);
+        const until = end === -1 ? text.length : end;
+        masks(i, until);
+        i = until;
+      } else if (pair === "/*") {
+        const end = text.indexOf("*/", i + 2);
+        if (end === -1) throw new Error(`an unclosed comment (line ${lineOf(text, i)})`);
+        masks(i, end + 2);
+        i = end + 2;
       } else if (c === '"' || c === "'") {
-        const fin = cierreEnLaLinea(i + 1, c);
-        if (fin === -1) i += 1;
+        const end = closingOnTheLine(i + 1, c);
+        if (end === -1) i += 1;
         else {
-          tapa(i + 1, fin);
-          i = fin + 1;
+          masks(i + 1, end);
+          i = end + 1;
         }
-      } else if (c === "/" && ANTES_DE_UNA_EXPRESION.test(texto.slice(Math.max(0, i - 12), i))) {
-        const fin = cierreEnLaLinea(i + 1, "/");
-        if (fin === -1) i += 1;
+      } else if (c === "/" && BEFORE_AN_EXPRESSION.test(text.slice(Math.max(0, i - 12), i))) {
+        const end = closingOnTheLine(i + 1, "/");
+        if (end === -1) i += 1;
         else {
-          tapa(i + 1, fin);
-          i = fin + 1;
+          masks(i + 1, end);
+          i = end + 1;
         }
       } else if (c === "`") {
-        i = plantilla(i);
+        i = template(i);
       } else if (c === "{") {
-        llaves += 1;
+        braces += 1;
         i += 1;
       } else if (c === "}") {
-        if (enPlantilla && llaves === 0) return i;
-        llaves -= 1;
+        if (inTemplate && braces === 0) return i;
+        braces -= 1;
         i += 1;
       } else i += 1;
     }
     return i;
   };
 
-  /** Desde la comilla invertida que abre; devuelve el índice que sigue a la que cierra. */
-  const plantilla = (abre) => {
-    let i = abre + 1;
-    while (i < texto.length) {
-      if (texto[i] === "\\") {
-        tapa(i, Math.min(i + 2, texto.length));
+  /** From the opening backtick; returns the index following the closing one. */
+  const template = (opens) => {
+    let i = opens + 1;
+    while (i < text.length) {
+      if (text[i] === "\\") {
+        masks(i, Math.min(i + 2, text.length));
         i += 2;
-      } else if (texto[i] === "`") return i + 1;
-      else if (texto.startsWith("${", i)) i = codigo(i + 2, true) + 1;
+      } else if (text[i] === "`") return i + 1;
+      else if (text.startsWith("${", i)) i = code(i + 2, true) + 1;
       else {
-        tapa(i, i + 1);
+        masks(i, i + 1);
         i += 1;
       }
     }
-    throw new Error(`una plantilla sin cerrar (línea ${lineaDe(texto, abre)})`);
+    throw new Error(`an unclosed template (line ${lineOf(text, opens)})`);
   };
 
-  codigo(0, false);
-  return salida.join("");
+  code(0, false);
+  return output.join("");
 }
 
-export function lineaDe(texto, indice) {
-  let linea = 1;
-  for (let i = 0; i < indice; i += 1) if (texto[i] === "\n") linea += 1;
-  return linea;
+export function lineOf(text, index) {
+  let line = 1;
+  for (let i = 0; i < index; i += 1) if (text[i] === "\n") line += 1;
+  return line;
 }
 
 /**
- * Los argumentos de la llamada cuyo paréntesis está en `abre`, cortados del texto original y sin
- * espacios, y dónde cierra. `null` si no cierra: no se pudo leer.
+ * The arguments of the call whose parenthesis is at `opens`, cut from the original text and without
+ * spaces, and where it closes. `null` if it does not close: it could not be read.
  */
-function argumentos(texto, tapado, abre) {
-  const lista = [];
-  let hondo = 0;
-  let desde = abre + 1;
-  const sumar = (hasta) => {
-    // Sin espacios solo para comparar: dos cadenas que difieren en un espacio no son iguales, así
-    // que lo tapado (el contenido de las cadenas) se compara tal cual.
-    let junto = "";
-    for (let i = desde; i < hasta; i += 1) {
-      const esEspacio = /\s/.test(texto[i]) && tapado[i] !== "_";
-      const esComentario = tapado[i] === "_" && /^\s*$/.test(texto[i]);
-      if (!esEspacio || esComentario) junto += texto[i];
+function args(text, masked, opens) {
+  const list = [];
+  let depth = 0;
+  let from = opens + 1;
+  const add = (until) => {
+    // Without spaces only to compare: two strings differing in a space are not equal, so the masked
+    // parts (the content of the strings) are compared as they are.
+    let joined = "";
+    for (let i = from; i < until; i += 1) {
+      const isSpace = /\s/.test(text[i]) && masked[i] !== "_";
+      const isComment = masked[i] === "_" && /^\s*$/.test(text[i]);
+      if (!isSpace || isComment) joined += text[i];
     }
-    if (junto !== "") lista.push(junto);
+    if (joined !== "") list.push(joined);
   };
-  for (let i = abre; i < tapado.length; i += 1) {
-    const c = tapado[i];
-    if (c === "(" || c === "[" || c === "{") hondo += 1;
+  for (let i = opens; i < masked.length; i += 1) {
+    const c = masked[i];
+    if (c === "(" || c === "[" || c === "{") depth += 1;
     else if (c === ")" || c === "]" || c === "}") {
-      hondo -= 1;
-      if (hondo === 0) {
-        sumar(i);
-        return { lista, cierra: i };
+      depth -= 1;
+      if (depth === 0) {
+        add(i);
+        return { list, closes: i };
       }
-    } else if (c === "," && hondo === 1) {
-      sumar(i);
-      desde = i + 1;
+    } else if (c === "," && depth === 1) {
+      add(i);
+      from = i + 1;
     }
   }
   return null;
 }
 
 const EXPECT = /(?<![\w$.])expect(?:\.soft)?\s*\(/g;
-const COMPARA = /^\s*\.\s*(toBe|toEqual|toStrictEqual|toMatchObject)\s*\(/;
+const COMPARES = /^\s*\.\s*(toBe|toEqual|toStrictEqual|toMatchObject)\s*\(/;
 const ASSERT =
   /(?<![\w$.])assert(?:\.strict)?\.(equal|strictEqual|deepEqual|deepStrictEqual)\s*\(/g;
 
 /**
- * Las aserciones de un archivo que comparan un valor consigo mismo (`expect(a.b).toBe(a.b)`,
- * `assert.equal(x, x)`): el texto de los dos lados es el mismo. Devuelve cada una con las líneas
- * que ocupa. Una llamada que no cierra es un error: ese archivo no se pudo leer.
+ * The assertions of a file that compare a value with itself (`expect(a.b).toBe(a.b)`,
+ * `assert.equal(x, x)`): the text of both sides is the same. Returns each one with the lines it
+ * takes. A call that does not close is an error: that file could not be read.
  */
-export function comparadasConsigoMismas(texto) {
-  const tapado = tapar(texto);
-  const encontradas = [];
-  const leer = (abre) => {
-    const leidos = argumentos(texto, tapado, abre);
-    if (leidos === null) {
-      throw new Error(`una aserción que no cierra (línea ${lineaDe(texto, abre)})`);
+export function comparedWithItself(text) {
+  const masked = mask(text);
+  const found = [];
+  const read = (opens) => {
+    const readOnes = args(text, masked, opens);
+    if (readOnes === null) {
+      throw new Error(`an assertion that does not close (line ${lineOf(text, opens)})`);
     }
-    return leidos;
+    return readOnes;
   };
-  const anotar = (desde, hasta) =>
-    encontradas.push({
-      desde: lineaDe(texto, desde),
-      hasta: lineaDe(texto, hasta),
-      texto: texto
-        .slice(desde, hasta + 1)
+  const note = (from, until) =>
+    found.push({
+      from: lineOf(text, from),
+      until: lineOf(text, until),
+      text: text
+        .slice(from, until + 1)
         .replace(/\s+/g, " ")
         .slice(0, 200),
     });
-  for (const m of tapado.matchAll(EXPECT)) {
-    const uno = leer(m.index + m[0].length - 1);
-    const sigue = COMPARA.exec(tapado.slice(uno.cierra + 1));
-    if (sigue === null) continue;
-    const otro = leer(uno.cierra + sigue[0].length);
-    const [medido] = uno.lista;
-    const [esperado] = otro.lista;
-    // También una condicional cuya última rama es lo esperado (`c ? x : a.b` contra `a.b`): por
-    // esa rama se compara consigo mismo.
-    const enUnaRama = medido?.includes("?") && medido.endsWith(`:${esperado}`);
-    if (medido !== undefined && (medido === esperado || enUnaRama)) anotar(m.index, otro.cierra);
+  for (const m of masked.matchAll(EXPECT)) {
+    const oneEntry = read(m.index + m[0].length - 1);
+    const continues = COMPARES.exec(masked.slice(oneEntry.closes + 1));
+    if (continues === null) continue;
+    const other = read(oneEntry.closes + continues[0].length);
+    const [measured] = oneEntry.list;
+    const [expected] = other.list;
+    // Also a conditional whose last branch is the expected value (`c ? x : a.b` against `a.b`):
+    // through that branch it is compared with itself.
+    const onOneBranch = measured?.includes("?") && measured.endsWith(`:${expected}`);
+    if (measured !== undefined && (measured === expected || onOneBranch))
+      note(m.index, other.closes);
   }
-  for (const m of tapado.matchAll(ASSERT)) {
-    const { lista, cierra } = leer(m.index + m[0].length - 1);
-    if (lista.length >= 2 && lista[0] === lista[1]) anotar(m.index, cierra);
+  for (const m of masked.matchAll(ASSERT)) {
+    const { list, closes } = read(m.index + m[0].length - 1);
+    if (list.length >= 2 && list[0] === list[1]) note(m.index, closes);
   }
-  return encontradas.sort((a, b) => a.desde - b.desde);
+  return found.sort((a, b) => a.from - b.from);
 }
 
 /**
- * Las líneas que ocupa la prueba que empieza en `linea` (la que dice vitest o node), contando desde
- * 1. Se apoya en la forma que deja el formato del repo: la prueba cierra en una línea con la misma
- * sangría que termina en `;`. En un `it.each`, la línea es la del cierre de la tabla y el tramo
- * sube hasta donde la tabla empieza. Si no se halla el cierre, el tramo llega al final del archivo:
- * ante la duda se marca de más.
+ * The lines taken by the test that starts at `line` (the one vitest or node reports), counting from
+ * 1. It relies on the shape the repo's format leaves: the test closes on a line with the same
+ * indentation that ends in `;`. In an `it.each`, the line is that of the table's closing and the
+ * span goes up to where the table starts. If the closing is not found, the span reaches the end of
+ * the file: when in doubt, more is flagged.
  */
-export function tramoDePrueba(lineas, linea) {
-  const sangriaDe = (texto) => /^[ \t]*/.exec(texto)[0].length;
-  let desde = linea;
-  const primera = lineas[linea - 1] ?? "";
-  const sangria = sangriaDe(primera);
-  if (/^[ \t]*[\])`}]/.test(primera)) {
-    while (desde > 1) {
-      desde -= 1;
-      const texto = lineas[desde - 1];
-      if (sangriaDe(texto) === sangria && /^[ \t]*[\w$]/.test(texto)) break;
+export function testSpan(lines, line) {
+  const indentOf = (text) => /^[ \t]*/.exec(text)[0].length;
+  let from = line;
+  const first = lines[line - 1] ?? "";
+  const indentation = indentOf(first);
+  if (/^[ \t]*[\])`}]/.test(first)) {
+    while (from > 1) {
+      from -= 1;
+      const text = lines[from - 1];
+      if (indentOf(text) === indentation && /^[ \t]*[\w$]/.test(text)) break;
     }
-  } else if (/\)\s*;\s*$/.test(primera)) {
-    return { desde, hasta: linea };
+  } else if (/\)\s*;\s*$/.test(first)) {
+    return { from, until: line };
   }
-  for (let n = linea + 1; n <= lineas.length; n += 1) {
-    const texto = lineas[n - 1];
-    if (sangriaDe(texto) === sangria && /^[ \t]*[\])}].*;\s*$/.test(texto)) {
-      return { desde, hasta: n };
+  for (let n = line + 1; n <= lines.length; n += 1) {
+    const text = lines[n - 1];
+    if (indentOf(text) === indentation && /^[ \t]*[\])}].*;\s*$/.test(text)) {
+      return { from, until: n };
     }
   }
-  return { desde, hasta: lineas.length };
+  return { from, until: lines.length };
 }

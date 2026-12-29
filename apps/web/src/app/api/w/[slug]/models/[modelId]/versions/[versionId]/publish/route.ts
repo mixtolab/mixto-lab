@@ -3,12 +3,12 @@ import { handleApi, respond } from "@/server/api";
 import { dataModelVersionDtoOf, getDataModelDeps } from "@/server/data-model-api";
 import { publishDataModelVersion } from "@/server/data-models";
 
-// Cada petición lee la base y la sesión: nunca se guarda una respuesta.
+// Each request reads the database and the session: a response is never saved.
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; modelId: string; versionId: string }> };
 
-/** Publica la versión; si es anterior a la publicada, se vuelve a ella. */
+/** Publishes the version; if it is earlier than the published one, it goes back to it. */
 export async function POST(request: Request, { params }: Params) {
   const { slug, modelId, versionId } = await params;
   return handleApi(request, slug, async (ctx) => {

@@ -7,9 +7,9 @@ import { SIGN_OUT_FORM_ID } from "./constants";
 import { menuItem } from "./menu-parts";
 
 /**
- * Salir, dentro del menú de la cuenta. Envía el formulario de salir que el armazón deja fuera del
- * menú (`SIGN_OUT_FORM_ID`): es un envío normal, no una acción, porque la respuesta tiene que
- * llevar `Clear-Site-Data` (ADR 0058).
+ * Sign out, inside the account menu. It submits the sign-out form the shell leaves outside the menu
+ * (`SIGN_OUT_FORM_ID`): it is a normal submission, not an action, because the response has to carry
+ * `Clear-Site-Data` (ADR 0058).
  */
 export function SignOutItem() {
   const t = useTranslations("auth");

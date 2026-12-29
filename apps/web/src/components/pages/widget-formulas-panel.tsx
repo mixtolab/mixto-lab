@@ -20,7 +20,7 @@ import {
   withFormula,
 } from "@/lib/page-editor/widget-formulas";
 
-/** Las de comparar valen solo si el widget se compara con otro período (ADR 0283). */
+/** The comparing ones hold only if the widget is compared with another period (ADR 0283). */
 const COMPARING = ["compared", "change"] as const;
 
 type Problems = readonly {
@@ -30,9 +30,9 @@ type Problems = readonly {
 }[];
 
 /**
- * Los campos calculados de cada widget, escritos con el editor de fórmulas (F3 tarea 27). Lo aplicado
- * cambia el documento como si se hubiera escrito en él, y se guarda con el resto. La revisión del servidor
- * dice después qué tiene mal cada fórmula, en su lugar.
+ * The calculated fields of each widget, written with the formula editor (F3 task 27). What is applied
+ * changes the document as if it had been written in it, and is saved with the rest. The server check says
+ * afterwards what is wrong with each formula, in its place.
  */
 export function WidgetFormulasPanel({
   document,
@@ -43,7 +43,9 @@ export function WidgetFormulasPanel({
 }: {
   document: DocumentObject | null;
   datasets: readonly EditorDataset[];
-  /** Los problemas y avisos de la última revisión, o `null` si todavía no llega la de este documento. */
+  /**
+   * The problems and warnings of the last check, or `null` if that of this document has not arrived yet.
+   */
   review: Problems | null;
   disabled: boolean;
   onApply: (next: DocumentObject) => void;
@@ -53,9 +55,9 @@ export function WidgetFormulasPanel({
   const widgets = useMemo(() => formulaWidgets(document), [document]);
   const [chosenId, setChosenId] = useState<string | null>(null);
   /**
-   * Lo que se está escribiendo: en qué widget, y si es un calculado que ya estaba, cuál se abrió (`null`
-   * es uno nuevo, con el nombre de `name`). Se busca de nuevo en cada documento, que puede cambiar en el
-   * código mientras está abierto.
+   * What is being written: in which widget, and if it is a calculated one that was already there, which
+   * one was opened (`null` is a new one, with the name of `name`). It is looked for again in each
+   * document, which may change in the code while it is open.
    */
   const [editing, setEditing] = useState<{
     widget: string;
@@ -66,7 +68,7 @@ export function WidgetFormulasPanel({
 
   const widget = widgets.find((one) => one.id === chosenId) ?? widgets[0];
   const dataset = document && widget ? datasetOfWidget(document, widget, datasets) : undefined;
-  // Dónde está ahora lo abierto; si ya no se encuentra, lo escrito no se aplica a ningún campo.
+  // Where what is open is now; if it is no longer found, what is written is applied to no field.
   const lost =
     editing !== null &&
     (widget?.id !== editing.widget ||
@@ -87,8 +89,8 @@ export function WidgetFormulasPanel({
     editing && widget && at !== null
       ? widget.calculated.find((one) => one.index === at)
       : undefined;
-  // Lo que dijo el servidor vale mientras lo escrito sea lo que está en el documento: la misma
-  // fórmula, aunque se haya escrito con otros espacios.
+  // What the server said holds while what is written is what is in the document: the same formula,
+  // even if written with different spaces.
   const applied =
     stored?.op === "formula" && parsed?.ok === true && stored.text === printFormula(parsed.formula);
   const reviewed = applied && review !== null;
@@ -120,7 +122,7 @@ export function WidgetFormulasPanel({
     const next = withFormula(document, widget, at, editing.name, parsed.formula);
     if (next === null) return;
     onApply(next.document);
-    // Lo nuevo queda abierto en su lugar, para ver lo que diga la revisión.
+    // The new one stays open in its place, to see what the check says.
     if (editing.opened === null)
       setEditing({ ...editing, opened: { index: next.index, name: editing.name } });
   };

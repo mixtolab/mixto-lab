@@ -1,7 +1,7 @@
 /**
- * Lo que usa el editor para hablar con las rutas de datasets desde el navegador. Toda respuesta
- * pasa por el esquema de `dataset-api`, y todo fallo vuelve como un valor (código estable y
- * motivo), nunca como una excepción: la pantalla reacciona al código, no al texto del servidor.
+ * What the editor uses to talk to the dataset routes from the browser. Every response goes through
+ * the `dataset-api` schema, and every failure comes back as a value (stable code and reason), never
+ * as an exception: the screen reacts to the code, not to the server text.
  */
 import type { DatasetDefinition } from "@mixto/core";
 import { z } from "zod";
@@ -58,24 +58,32 @@ export interface ApiFailure {
   status: number;
   code: string;
   reason: string | null;
-  /** Lo que el motor de consultas cuenta de más sobre un rechazo. Solo si contó algo. */
+  /** What the query engine tells extra about a rejection. Only if it told something. */
   run?: RunFailureDetails;
-  /** El motor pide confirmar la lectura antes de ejecutar (`read_confirmation_required`). */
+  /** The engine asks to confirm the read before running (`read_confirmation_required`). */
   confirm?: ReadConfirmationAsk;
-  /** Los detalles del rechazo tal como llegaron. Solo si quien llama los pidió (`details`). */
+  /**
+   * The details of the rejection just as they arrived. Only if the caller asked for them
+   * (`details`).
+   */
   details?: unknown;
 }
 
 /**
- * Lo que dice el motor cuando pide confirmar una lectura (ADR 0090): nada se ejecutó. Quien pide
- * vuelve a llamar con `confirmRead: { bytesRead: estimatedBytesRead }`, lo que aceptó.
+ * What the engine says when it asks to confirm a read (ADR 0090): nothing ran. Whoever asks calls
+ * again with `confirmRead: { bytesRead: estimatedBytesRead }`, what they accepted.
  */
 export interface ReadConfirmationAsk {
-  /** Lo que estimó la fuente. `null`: no informó bytes, o no se entregan (`withheld`). */
+  /**
+   * What the source estimated. `null`: it reported no bytes, or they are not delivered
+   * (`withheld`).
+   */
   estimatedBytesRead: number | null;
-  /** El umbral de la conexión, en bytes. */
+  /** The connection threshold, in bytes. */
   confirmReadBytes: number;
-  /** Quien pide tiene un filtro de filas: la estimación es de antes del filtro y no se le dice. */
+  /**
+   * Whoever asks has a row filter: the estimate is from before the filter and they are not told.
+   */
   withheld: boolean;
 }
 
@@ -86,7 +94,10 @@ const readConfirmationAsk = z.object({
   withheld: z.boolean(),
 });
 
-/** Lo que pide confirmar el motor, leído de los detalles de un rechazo; si no es eso, nada. */
+/**
+ * What the engine asks to confirm, read from the details of a rejection; if it is not that,
+ * nothing.
+ */
 export function readConfirmationAskOf(details: unknown): ReadConfirmationAsk | undefined {
   const parsed = readConfirmationAsk.safeParse(details);
   if (!parsed.success) return undefined;
@@ -95,27 +106,27 @@ export function readConfirmationAskOf(details: unknown): ReadConfirmationAsk | u
 }
 
 /**
- * Lo que el motor de consultas dice de un rechazo, para mostrarlo junto al motivo (ADR 0030 y
- * 0031). Nunca trae valores de parámetros: solo dónde está el problema y cuál es.
+ * What the query engine says about a rejection, to show it next to the reason (ADR 0030 and 0031).
+ * It never brings parameter values: only where the problem is and which it is.
  */
 export interface RunFailureDetails {
-  /** `invalid_template`: cada problema del texto, con su línea y su columna. */
+  /** `invalid_template`: each problem of the text, with its line and column. */
   template: { problem: TemplateProblemKey; line: number; column: number }[];
-  /** `invalid_parameters`: qué parámetro y qué le pasa. */
+  /** `invalid_parameters`: which parameter and what is wrong with it. */
   parameters: { parameter: string; problem: ParameterProblemKey }[];
-  /** `not_read_only`: lo que encontró el filtro de solo lectura. */
+  /** `not_read_only`: what the read-only filter found. */
   readOnly: { problem: ReadOnlyProblemKey; word: string | null }[];
-  /** Un error de la fuente: su clase. */
+  /** A source error: its class. */
   errorClass: string | null;
-  /** Un límite del motor que cortó la ejecución, y cuánto era. */
+  /** An engine limit that cut the run, and how much it was. */
   limit: { kind: "time" | "bytes_read"; max: number } | null;
-  /** El mensaje original de la fuente. Solo llega a quien puede editar la consulta. */
+  /** The original message of the source. It only reaches whoever can edit the query. */
   sourceMessage: string | null;
-  /** Qué hacer ante el error de la fuente. Llega junto con su mensaje. */
+  /** What to do about the source error. It arrives together with its message. */
   help: SourceHelp | null;
   /**
-   * Si la fuente no entendió la consulta: los parámetros que viajaron con el tipo que se declaró,
-   * para decirle a quien la escribe qué declarar. Solo llega a quien puede editarla.
+   * If the source did not understand the query: the parameters that travelled with the type that
+   * was declared, to tell whoever writes it what to declare. It only reaches whoever can edit it.
    */
   typedParameters: { parameter: string; type: TypedParameterKey }[];
 }
@@ -132,8 +143,8 @@ const errorBody = z.object({
 });
 
 /**
- * Los problemas que el motor nombra, cada uno con su texto en `datasets.problems`. Un código que
- * esta interfaz no conoce (un motor más nuevo) se muestra como `unknown`, con su lugar.
+ * The problems the engine names, each with its text in `datasets.problems`. A code this interface
+ * does not know (a newer engine) is shown as `unknown`, with its place.
  */
 export const TEMPLATE_PROBLEMS = [
   "too_long",
@@ -176,7 +187,9 @@ export const PARAMETER_PROBLEMS = [
 ] as const;
 export type ParameterProblemKey = (typeof PARAMETER_PROBLEMS)[number];
 
-/** Con qué tipo viaja un parámetro a la fuente, cada uno con su texto en `datasets.problems.typed`. */
+/**
+ * With which type a parameter travels to the source, each with its text in `datasets.problems.typed`.
+ */
 export const TYPED_PARAMETER_TYPES = [
   "integer",
   "decimal",
@@ -200,7 +213,7 @@ export const READ_ONLY_PROBLEMS = [
 ] as const;
 export type ReadOnlyProblemKey = (typeof READ_ONLY_PROBLEMS)[number];
 
-/** Lo que se lee de un rechazo del motor. Lo que no calza se deja de lado, sin romper. */
+/** What is read from an engine rejection. What does not fit is left aside, without breaking. */
 const list = <S extends z.ZodType>(item: S) =>
   z
     .array(z.unknown())
@@ -244,7 +257,7 @@ const typedParameter = z.object({
   type: z.enum(TYPED_PARAMETER_TYPES).catch("unknown"),
 });
 
-/** Los detalles del motor en un rechazo, o `undefined` si no trae ninguno. */
+/** The engine details in a rejection, or `undefined` if it brings none. */
 export function runFailureDetails(details: unknown): RunFailureDetails | undefined {
   const parsed = runDetails.safeParse(details);
   if (!parsed.success) return undefined;
@@ -294,7 +307,7 @@ export async function callJson<S extends z.ZodType>(
       ...(init.signal ? { signal: init.signal } : {}),
     });
   } catch {
-    // Quien pidió cortó la petición: no es una falla de la red, es lo que pidió.
+    // Whoever asked cut the request: it is not a network failure, it is what they asked.
     if (init.signal?.aborted)
       return { ok: false, status: 0, code: "conflict", reason: "cancelled" };
     return { ok: false, status: 0, code: "network", reason: null };
@@ -303,7 +316,7 @@ export async function callJson<S extends z.ZodType>(
   try {
     payload = await response.json();
   } catch {
-    // Sin cuerpo JSON: el código sale del estado HTTP.
+    // Without a JSON body: the code comes from the HTTP status.
   }
   if (response.ok) {
     if (response.status === 204) return { ok: true, value: schema.parse(undefined) };
@@ -316,7 +329,7 @@ export async function callJson<S extends z.ZodType>(
   return result;
 }
 
-/** El rechazo que trae un cuerpo de error, con lo que el motor haya contado de él. */
+/** The rejection an error body brings, with whatever the engine told about it. */
 function failureOf(status: number, payload: unknown): ApiFailure {
   const failure = errorBody.safeParse(payload);
   const result: ApiFailure = {
@@ -339,7 +352,10 @@ function errorDetails(payload: unknown): unknown {
   return error.details;
 }
 
-/** Las claves de `datasets.errors` que la interfaz sabe decir. Lo demás sale como error inesperado. */
+/**
+ * The keys of `datasets.errors` the interface knows how to say. The rest comes out as an unexpected
+ * error.
+ */
 export const ERROR_KEYS = [
   "network",
   "unauthenticated",
@@ -358,7 +374,7 @@ export const ERROR_KEYS = [
   "invalid_json",
   "stale_not_available",
   "prewarm_needs_values",
-  // Un dataset guardado (ADR 0269): por qué no se puede guardar, refrescar o leer.
+  // A saved dataset (ADR 0269): why it cannot be saved, refreshed or read.
   "saved_not_possible",
   "invalid_saved_limit",
   "not_saved",
@@ -369,7 +385,7 @@ export const ERROR_KEYS = [
   "saved_too_large",
   "saved_space_full",
   "saved_copy_missing",
-  // Los motivos con que el motor de consultas rechaza una ejecución (ADR 0030 y 0031).
+  // The reasons the query engine rejects a run with (ADR 0030 and 0031).
   "invalid_template",
   "invalid_parameters",
   "too_many_values",
@@ -381,16 +397,16 @@ export const ERROR_KEYS = [
   "unknown_connector",
   "invalid_result",
   "cancelled",
-  // La conexión atiende demasiadas consultas, y una consulta larga que se interrumpió.
+  // The connection is serving too many queries, and a long query that was interrupted.
   "rate_limited",
-  // La persona tiene demasiadas consultas corriendo o esperando, o demasiadas consultas largas
-  // pendientes (ADR 0114): el motivo manda sobre el código.
+  // The person has too many queries running or waiting, or too many long queries pending (ADR
+  // 0114): the reason rules over the code.
   "person_busy",
   "person_jobs_limit",
   "abandoned",
-  // El motor pide confirmar una lectura grande antes de ejecutar (ADR 0090).
+  // The engine asks to confirm a large read before running (ADR 0090).
   "read_confirmation_required",
-  // Un error de la fuente, por su clase, y los límites del motor.
+  // A source error, by its class, and the engine limits.
   "source_error",
   "source_configuration",
   "source_authentication",
@@ -399,12 +415,12 @@ export const ERROR_KEYS = [
   "source_limit_exceeded",
   "source_timeout",
   "source_unavailable",
-  // Una consulta sobre el almacén que nombra una tabla que su conexión no tiene (ADR 0064).
+  // A query over the store that names a table its connection does not have (ADR 0064).
   "table_not_in_connection",
   "limit_time",
   "limit_bytes_read",
-  // El acceso a datos por fila y columna (ADR 0032). El último, de una consulta larga cuyo
-  // resultado guardado ya no se entrega porque la regla cambió.
+  // Row and column data access (ADR 0032). The last one, of a long query whose saved result is no
+  // longer delivered because the rule changed.
   "data_access_restricted",
   "access_policy_not_applicable",
   "access_changed",
@@ -417,8 +433,8 @@ const isErrorKey = (key: string): key is ErrorKey =>
   (ERROR_KEYS as readonly string[]).includes(key);
 
 /**
- * La clave del mensaje de un fallo: el motivo si se conoce; en un error de la fuente, el límite
- * del motor o la clase; si no, el código; si no, "unexpected".
+ * The message key of a failure: the reason if known; in a source error, the engine limit or the
+ * class; if not, the code; if not, "unexpected".
  */
 export function errorKey(failure: Pick<ApiFailure, "code" | "reason" | "run">): ErrorKey {
   if (failure.reason && isErrorKey(failure.reason)) return failure.reason;
@@ -432,8 +448,8 @@ export function errorKey(failure: Pick<ApiFailure, "code" | "reason" | "run">): 
 }
 
 /**
- * La clave del mensaje de un error del historial (ADR 0090): el motivo si se conoce; en un error
- * de la fuente, el límite del motor o la clase; si no, el código; si no, "unexpected".
+ * The message key of a history error (ADR 0090): the reason if known; in a source error, the engine
+ * limit or the class; if not, the code; if not, "unexpected".
  */
 export function runErrorKey(
   error: Pick<RunErrorDto, "code" | "reason" | "limit" | "errorClass">,
@@ -476,44 +492,48 @@ export interface DatasetClient {
       connectionId?: string;
     },
   ): Promise<ApiResult<DatasetSummaryDto>>;
-  /** Ejecuta esperando la respuesta. Si `signal` se activa, la consulta se cancela en la fuente. */
+  /** Runs waiting for the answer. If `signal` fires, the query is cancelled in the source. */
   run(request: RunRequest, signal?: AbortSignal): Promise<ApiResult<RunResponseDto>>;
   /**
-   * Ejecuta por la cola, sin límite de la petición: la pide, pregunta cada tanto y devuelve lo
-   * mismo que `run`. `onJob` recibe el número apenas se acepta, para poder cancelarla.
+   * Runs through the queue, without the request limit: it asks for it, asks every so often and
+   * returns the same as `run`. `onJob` receives the number as soon as it is accepted, to be able to
+   * cancel it.
    */
   runInBackground(
     request: RunRequest,
     options?: {
       onJob?: (jobId: string) => void;
       pollMs?: number;
-      /** Deja de preguntar (por ejemplo, al salir del editor). No cancela la consulta. */
+      /** Stop asking (for example, on leaving the editor). It does not cancel the query. */
       signal?: AbortSignal;
     },
   ): Promise<ApiResult<RunResponseDto>>;
   cancelJob(jobId: string): Promise<ApiResult<JobDto>>;
-  /** El historial de ejecuciones, con filtros y por páginas (ADR 0090). */
+  /** The run history, with filters and by pages (ADR 0090). */
   runs(query: RunHistoryQuery): Promise<ApiResult<RunHistoryDto>>;
-  /** Lo que la fuente dice que costaría la consulta, sin ejecutarla (ADR 0090). */
+  /** What the source says the query would cost, without running it (ADR 0090). */
   estimate(
     request: Omit<RunRequest, "confirmRead">,
     signal?: AbortSignal,
   ): Promise<ApiResult<EstimateDto>>;
-  /** La política de caché del dataset y cuál rige hoy (ADR 0041). */
+  /** The dataset cache policy and which one rules today (ADR 0041). */
   cacheSettings(datasetId: string): Promise<ApiResult<CacheSettingsDto>>;
-  /** Elige la política del dataset. `null` la quita y vuelve a heredar. */
+  /** Chooses the dataset policy. `null` removes it and it inherits again. */
   setCachePolicy(
     datasetId: string,
     policy: CachePolicyDto | null,
   ): Promise<ApiResult<CacheSettingsDto>>;
-  /** Enciende ("servir y refrescar", con su tope en segundos) o apaga (`null`) lo vencido (ADR 0111). */
+  /** Turns on ("serve and refresh", with its cap in seconds) or off (`null`) the expired (ADR 0111). */
   setStale(datasetId: string, seconds: number | null): Promise<ApiResult<CacheSettingsDto>>;
-  /** Enciende o apaga el precalentado del dataset (ADR 0043). */
+  /** Turns the dataset prewarming on or off (ADR 0043). */
   setPrewarm(datasetId: string, enabled: boolean): Promise<ApiResult<CacheSettingsDto>>;
-  /** Cómo se guarda el dataset y cómo está su copia (ADR 0269). */
+  /** How the dataset is saved and how its copy is (ADR 0269). */
   saved(datasetId: string): Promise<ApiResult<SavedDatasetDto>>;
   setSaved(datasetId: string, settings: SavedSettingsDto): Promise<ApiResult<SavedDatasetDto>>;
-  /** Refresca la copia a mano. Cortar la señal lo corta en el servidor: sigue la copia anterior. */
+  /**
+   * Refreshes the copy by hand. Cutting the signal cuts it on the server: the previous copy goes
+   * on.
+   */
   refreshSaved(
     datasetId: string,
     input: SavedRefreshInput,
@@ -522,12 +542,15 @@ export interface DatasetClient {
       onProgress?: ((progress: SavedProgressDto) => void) | undefined;
     },
   ): Promise<ApiResult<SavedDatasetDto>>;
-  /** Invalida lo guardado del dataset (ADR 0043). */
+  /** Invalidates what is saved of the dataset (ADR 0043). */
   invalidateCache(datasetId: string): Promise<ApiResult<CacheInvalidationDto>>;
   versions(datasetId: string): Promise<ApiResult<z.output<typeof versionsList>>>;
-  /** Qué usa el dataset (páginas, agente). Sirve para decir qué afecta un cambio de esquema. */
+  /** What uses the dataset (pages, agent). It serves to say what a schema change affects. */
   usages(datasetId: string): Promise<ApiResult<z.output<typeof usagesList>>>;
-  /** De qué datasets puede leer, cuáles resumir y qué se refresca con él (ADR 0275). */
+  /**
+   * Which datasets it can read from, which it can summarize and what is refreshed with it (ADR
+   * 0275).
+   */
   chain(datasetId: string): Promise<ApiResult<z.output<typeof chainDto>>>;
 }
 
@@ -617,7 +640,7 @@ export function createDatasetClient(slug: string, fetchImpl: Fetch = fetch): Dat
       const { jobId } = submitted.value;
       options.onJob?.(jobId);
       const { signal } = options;
-      // Quien pregunta se fue (salió del editor): deja de preguntar. La consulta sigue en la cola.
+      // Whoever asks left (left the editor): stops asking. The query goes on in the queue.
       const stopped = (): ApiFailure => ({
         ok: false,
         status: 0,
@@ -686,12 +709,12 @@ export function createDatasetClient(slug: string, fetchImpl: Fetch = fetch): Dat
   };
 }
 
-/** El avance de un refresco, como lo cuenta el servidor. */
+/** The progress of a refresh, as the server tells it. */
 export type SavedProgressDto = Omit<Extract<SavedEvent, { type: "progress" }>, "type">;
 
 /**
- * Pide un refresco y lee su respuesta línea por línea. Lo que falla antes de empezar llega con su
- * código HTTP; lo que falla después, en la última línea. Quien llama los recibe iguales.
+ * Asks for a refresh and reads its response line by line. What fails before starting arrives with
+ * its HTTP code; what fails after, in the last line. The caller receives them the same.
  */
 async function readRefresh(
   fetchImpl: Fetch,
@@ -738,14 +761,14 @@ async function readRefresh(
   }
   if (last?.type === "done") return { ok: true, value: last.saved };
   if (last?.type === "error") return failureOf(200, { error: last.error });
-  // La respuesta se cortó sin decir cómo terminó.
+  // The response was cut without saying how it ended.
   return lost();
 }
 
-/** Cada cuánto se pregunta por una consulta larga. */
+/** How often a long query is asked about. */
 const JOB_POLL_MS = 1500;
 
-/** Una consulta larga que falló, como si la ruta de ejecutar hubiera respondido con su error. */
+/** A long query that failed, as if the run route had answered with its error. */
 function jobFailure(job: JobDto): ApiFailure {
   const details = job.error?.details;
   const reason = typeof details?.reason === "string" ? details.reason : null;
@@ -762,7 +785,7 @@ function jobFailure(job: JobDto): ApiFailure {
   return failure;
 }
 
-/** La dirección de un dataset en la interfaz. */
+/** The address of a dataset in the interface. */
 export function datasetPageHref(slug: string, datasetId: string): string {
   return workspaceHref(slug, `/datasets/${encodeURIComponent(datasetId)}`);
 }

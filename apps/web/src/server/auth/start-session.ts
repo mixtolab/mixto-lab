@@ -1,14 +1,15 @@
 /**
- * Dos rutas de la librería que solo usa el servidor. No tienen ruta pública: no se pueden llamar
- * desde fuera aunque algún día se publiquen las rutas de la librería.
+ * Two routes of the library that only the server uses. They have no public route: they cannot be
+ * called from outside even if the library routes are published some day.
  *
- * - `startSession` abre la sesión de una persona sin pedirle la contraseña. Lo usa el servidor justo
- *   después de crear la cuenta (al aceptar una invitación o en la puesta en marcha) y a la vuelta
- *   del proveedor de identidad. Nace como cualquier otra (`./session-lifecycle`): pendiente, cierra
- *   la sesión que traía la cookie y queda vigente con el tope de la cuenta cuidado.
- * - `sessionCookie` pone en la respuesta la cookie de una sesión que ya existe, por su token. Lo usa
- *   el cambio de contraseña, que le da a su sesión un token nuevo dentro de su transacción
- *   (ADR 0112): la cookie la sigue firmando la librería.
+ * - `startSession` opens a person's session without asking for their password. The server uses it
+ *   just after creating the account (on accepting an invitation or at first-time setup) and on
+ *   returning from the identity provider. It is born like any other (`./session-lifecycle`):
+ *   pending, it closes the session the cookie brought and becomes current with the account cap
+ *   looked after.
+ * - `sessionCookie` puts in the response the cookie of a session that already exists, by its token.
+ *   The password change uses it, which gives its session a new token inside its transaction (ADR
+ *   0112): the library keeps signing the cookie.
  */
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";

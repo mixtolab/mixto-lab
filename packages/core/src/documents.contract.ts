@@ -1,24 +1,25 @@
 /**
- * Regla automática de versiones de esquema. La usa `documents.contract.test.ts` sobre los
- * documentos registrados, y `documents.contract-rule.test.ts` prueba la regla misma con
- * documentos inventados. No se exporta desde el índice del paquete: lee archivos.
+ * Automatic rule of schema versions. `documents.contract.test.ts` uses it on the registered
+ * documents, and `documents.contract-rule.test.ts` tests the rule itself with made-up documents. It
+ * is not exported from the package index: it reads files.
  *
- * Para cada documento exige:
- * 1. Esquemas llanos: lo que valida el esquema es exactamente lo que dice su copia congelada.
- *    Quedan fuera las validaciones hechas con funciones, las que reescriben el valor, las
- *    expresiones regulares con banderas, los valores por defecto y los objetos que descartan
- *    claves desconocidas. Nada de eso se ve en la copia congelada y podría cambiar sin aviso.
- * 2. El esquema de cada versión coincide con su copia congelada en `schemas/<tipo>.v<N>.json`.
- *    Si alguien cambia una versión publicada, falla: hay que agregar una versión nueva.
- * 3. Toda versión tiene al menos un ejemplo en `fixtures/<tipo>/v<N>-<nombre>.json`.
- * 4. Cada ejemplo de una versión anterior tiene su par en la versión siguiente, con el mismo
- *    nombre, y ese par es exactamente lo que entrega la conversión. Así el resultado de cada
- *    conversión queda escrito y revisado, y no cambia después.
- * 5. Cada ejemplo se abre en la versión actual y, guardado de nuevo, queda igual al ejemplo
- *    de la versión actual.
- * 6. No sobran copias congeladas ni ejemplos de versiones o tipos que no existen.
+ * For each document it requires:
+ * 1. Plain schemas: what the schema validates is exactly what its frozen copy says. Validations
+ *    made with functions, those that rewrite the value, regular expressions with flags, default
+ *    values and objects that discard unknown keys are left out. None of that shows in the frozen
+ *    copy and it could change without notice.
+ * 2. The schema of each version matches its frozen copy in `schemas/<type>.v<N>.json`. If someone
+ *    changes a published version, it fails: a new version has to be added.
+ * 3. Every version has at least one example in `fixtures/<type>/v<N>-<name>.json`.
+ * 4. Each example of an earlier version has its counterpart in the next version, with the same
+ *    name, and that counterpart is exactly what the conversion delivers. So the result of each
+ *    conversion is written down and reviewed, and does not change afterwards.
+ * 5. Each example opens in the current version and, saved again, is equal to the example of the
+ *    current version.
+ * 6. There are no leftover frozen copies or examples of versions or types that do not exist.
  *
- * Con `update` escribe lo que falta (copias congeladas y pares de ejemplos). Nunca sobrescribe.
+ * With `update` it writes what is missing (frozen copies and example counterparts). It never
+ * overwrites.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,11 +28,11 @@ import { z } from "zod";
 import { type DocumentDefinition, SCHEMA_VERSION_KEY } from "./documents";
 
 export interface ContractOptions {
-  /** Carpeta de las copias congeladas: `<tipo>.v<N>.json`. */
+  /** Folder of the frozen copies: `<type>.v<N>.json`. */
   schemasDir: string;
-  /** Carpeta de los ejemplos: `<tipo>/v<N>-<nombre>.json`. */
+  /** Folder of the examples: `<type>/v<N>-<name>.json`. */
   fixturesDir: string;
-  /** Escribe las copias congeladas y los pares de ejemplos que falten. */
+  /** Writes the frozen copies and example counterparts that are missing. */
   update?: boolean;
 }
 
@@ -48,7 +49,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** La definición interna de un nodo de Zod (esquema o validación), si lo es. */
+/** The internal definition of a Zod node (schema or validation), if it is one. */
 function zodDef(node: object): Record<string, unknown> | null {
   if (!("_zod" in node)) return null;
   const internals = node._zod;
@@ -56,10 +57,10 @@ function zodDef(node: object): Record<string, unknown> | null {
   return isRecord(internals.def) ? internals.def : null;
 }
 
-// Tipos de esquema que hacen que leer y guardar no sean lo mismo, o que tapan un valor inválido.
+// Schema types that make reading and saving not the same, or that hide an invalid value.
 const NOT_PLAIN_TYPES = new Set(["transform", "pipe", "catch", "default", "prefault", "custom"]);
 
-/** Problemas que impiden que un esquema quede descrito del todo por su copia congelada. */
+/** Problems that prevent a schema from being fully described by its frozen copy. */
 export function plainSchemaProblems(schema: z.ZodType): string[] {
   const problems = new Set<string>();
   const seen = new Set<object>();
@@ -106,11 +107,11 @@ export function plainSchemaProblems(schema: z.ZodType): string[] {
 }
 
 function frozenSchema(schema: z.ZodType): unknown {
-  // Pasa por texto para quedar igual a lo que se lee del archivo.
+  // Goes through text so that it ends up equal to what is read from the file.
   return JSON.parse(JSON.stringify(z.toJSONSchema(schema, { target: "draft-2020-12" })));
 }
 
-/** Revisa un documento contra sus copias congeladas y ejemplos. Devuelve los problemas. */
+/** Checks a document against its frozen copies and examples. Returns the problems. */
 export function checkDocumentContract(doc: AnyDocument, options: ContractOptions): string[] {
   const problems: string[] = [];
   const { kind, currentVersion } = doc;
@@ -118,7 +119,7 @@ export function checkDocumentContract(doc: AnyDocument, options: ContractOptions
     .map(Number)
     .sort((a, b) => a - b);
 
-  // 1 y 2. Esquemas llanos e iguales a su copia congelada.
+  // 1 and 2. Plain schemas, equal to their frozen copy.
   for (const version of versions) {
     const schema = doc.versions[version];
     if (!schema) continue;
@@ -145,7 +146,7 @@ export function checkDocumentContract(doc: AnyDocument, options: ContractOptions
     }
   }
 
-  // 6. No sobran copias congeladas.
+  // 6. No leftover frozen copies.
   for (const file of list(options.schemasDir)) {
     const match = SCHEMA_FILE.exec(file);
     if (match?.[1] !== kind) continue;
@@ -154,7 +155,7 @@ export function checkDocumentContract(doc: AnyDocument, options: ContractOptions
     }
   }
 
-  // 3 a 6. Ejemplos.
+  // 3 to 6. Examples.
   const dir = join(options.fixturesDir, kind);
   const fixtures = new Map<number, Set<string>>();
   for (const file of list(dir)) {
@@ -195,7 +196,7 @@ export function checkDocumentContract(doc: AnyDocument, options: ContractOptions
       }
 
       if (version === currentVersion) {
-        // 5. Abrir y guardar un documento actual lo deja igual.
+        // 5. Opening and saving a current document leaves it the same.
         try {
           const saved = doc.serialize(doc.parse(raw).value);
           if (!isDeepStrictEqual(saved, raw)) {
@@ -207,7 +208,7 @@ export function checkDocumentContract(doc: AnyDocument, options: ContractOptions
         continue;
       }
 
-      // 4. El par en la versión siguiente es exactamente lo que entrega la conversión.
+      // 4. The counterpart in the next version is exactly what the conversion delivers.
       const next = version + 1;
       const nextFile = `fixtures/${kind}/v${next}-${name}.json`;
       let upgraded: unknown;
@@ -236,7 +237,7 @@ export function checkDocumentContract(doc: AnyDocument, options: ContractOptions
         continue;
       }
 
-      // 5. Por el camino largo llega a lo mismo que su par de la versión actual.
+      // 5. By the long way it arrives at the same as its counterpart of the current version.
       const last = fixturePath(currentVersion, name);
       if (!existsSync(last)) continue;
       try {
@@ -255,7 +256,7 @@ export function checkDocumentContract(doc: AnyDocument, options: ContractOptions
   return problems;
 }
 
-/** Revisa todos los documentos registrados y que no sobre nada en las carpetas. */
+/** Checks all the registered documents and that there is nothing left over in the folders. */
 export function checkRegistryContract(
   docs: readonly AnyDocument[],
   options: ContractOptions,

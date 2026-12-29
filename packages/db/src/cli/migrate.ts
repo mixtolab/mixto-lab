@@ -4,8 +4,8 @@ import { runMigrations } from "../migrate";
 import { readDatabaseCommandConfig } from "../transport";
 
 const log = createLogger();
-// Antes de conectar, las reglas de la app: la clave que migra es la que puede cambiar el
-// esquema.
+// Before connecting, the app's rules: the credential that migrates is the one that can change the
+// schema.
 const config = readDatabaseCommandConfig(process.env);
 if (!config.ok) {
   log.error("db.migrate_failed", { problems: config.problems });

@@ -16,7 +16,7 @@ import {
 import { workspaceHref } from "@/lib/nav";
 import { columnName, datasetOf, Part, type PartProps, titleOf, titlesOf } from "./shared";
 
-/** «Datos»: qué datasets son las tablas del modelo y cómo se lee cada una. */
+/** «Datos»: which datasets are the tables of the model and how each one is read. */
 export function TablesPanel({ slug, model, datasets, onChange }: PartProps & { slug: string }) {
   const t = useTranslations("models.data");
   const [chosen, setChosen] = useState("");
@@ -105,7 +105,7 @@ function TableCard({
 
   const dateFor = (column: DatasetColumn) => ({
     column: column.name,
-    // Lo ya dicho de esa columna vale también aquí.
+    // What was already said of that column holds here too.
     kind: dataModelDateKinds(model)(name, column.name) ?? ("local" as const),
     grain: "day",
   });
@@ -189,7 +189,7 @@ function TableCard({
           <option value="rows">{t("kindRows")}</option>
           <option
             value="snapshot"
-            // Una foto no lleva otras fechas: pasarla a fotos las borraría.
+            // A snapshot carries no other dates: turning it into snapshots would erase them.
             disabled={dates.length === 0 || (table.kind === "rows" && !!table.otherDates)}
           >
             {t("kindSnapshot")}

@@ -1,10 +1,10 @@
 /**
- * La costura entre el conector y tu fuente. TODO lo que sabe de la fuente real (su protocolo, su
- * librería, sus errores) va detrás de estas dos interfaces; el resto del conector (`connector.ts`)
- * solo cumple el contrato y no cambia cuando cambias de fuente.
+ * The seam between the connector and your source. EVERYTHING that knows about the real source (its
+ * protocol, its library, its errors) goes behind these two interfaces; the rest of the connector
+ * (`connector.ts`) only meets the contract and does not change when you change source.
  *
- * Qué haces tú: escribir un `SourceDriver` real en `driver.ts`. Qué hace la suite de conformidad
- * mientras tanto: usar el de mentira de `testing/fake-source.ts`.
+ * What you do: write a real `SourceDriver` in `driver.ts`. What the conformance suite does
+ * meanwhile: use the fake one of `testing/fake-source.ts`.
  */
 import type {
   CallOptions,
@@ -19,51 +19,53 @@ import type {
 import type { PLANTILLA_MANIFEST } from "./manifest";
 
 /**
- * Los datos de conexión, ya validados contra los campos del manifiesto. El tipo sale de los campos:
- * si cambias `config.fields`, el compilador te marca dónde falta seguirlo.
+ * The connection data, already validated against the manifest fields. The type comes from the
+ * fields: if you change `config.fields`, the compiler marks where it is still to be followed.
  */
 export type Connection = ConfigOf<typeof PLANTILLA_MANIFEST>;
 
-/** Las filas de un recurso, ya en la forma única de cada tipo (`createRowEncoder`). */
+/** The rows of a resource, already in the single form of each type (`createRowEncoder`). */
 export interface Scan {
   readonly columns: readonly ColumnInfo[];
   /**
-   * Una fila por vez. Si `call.signal` se activa, deja de entregar y lanza (cualquier error vale);
-   * cuando se deja de leer antes de tiempo, suelta lo que tenía tomado en la fuente (`finally`).
+   * One row at a time. If `call.signal` fires, it stops delivering and throws (any error will do);
+   * when reading stops early, it releases what it had taken at the source (`finally`).
    */
   readonly rows: AsyncIterable<Row>;
 }
 
-/** Una conexión abierta a la fuente. Cada método lanza `SourceError` con la clase que corresponde. */
+/**
+ * An open connection to the source. Each method throws `SourceError` with the corresponding class.
+ */
 export interface SourceLink {
   /**
-   * Presenta la credencial. Una credencial equivocada es un error `authentication`. Falta si la
-   * fuente no tiene credencial: la prueba de conexión no informa ese paso.
+   * Presents the credential. A wrong credential is an `authentication` error. It is missing if the
+   * source has no credential: the connection test does not report that step.
    */
   authenticate?(): Promise<void>;
-  /** Comprueba que la credencial puede leer. Si no, error `permission`. */
+  /** Checks that the credential can read. If not, `permission` error. */
   checkRead(): Promise<void>;
   /**
-   * Averigua si la credencial además puede escribir. `not_detected` es una revisión completa:
-   * dilo solo si miraste todo lo que tu fuente deja mirar. Si miraste una parte (una tabla, las
-   * primeras cien) o no hay forma de saberlo, `unknown`.
+   * Finds out whether the credential can also write. `not_detected` is a complete check: say it
+   * only if you looked at everything your source lets be looked at. If you looked at a part (one
+   * table, the first hundred) or there is no way to know it, `unknown`.
    */
   detectWrite(): Promise<WriteAccess>;
-  /** La versión que informa la fuente, para mostrarla en la prueba de conexión. */
+  /** The version the source reports, to show it in the connection test. */
   version(): string | undefined;
-  /** Los recursos de la fuente, hasta `max`. `truncated` avisa si había más. */
+  /** The source's resources, up to `max`. `truncated` warns if there were more. */
   catalog(max: number): Promise<{ resources: CatalogResource[]; truncated: boolean }>;
-  /** Abre la lectura de un recurso. Un recurso que no existe es un error `configuration`. */
+  /** Opens the read of a resource. A resource that does not exist is a `configuration` error. */
   scan(path: readonly string[], call: CallOptions): Promise<Scan>;
-  /** Cierra la conexión. Llamarlo dos veces no es un error. */
+  /** Closes the connection. Calling it twice is not an error. */
   close(): Promise<void>;
 }
 
-/** Cómo llegar a una fuente por la red. Los dos pasos son los dos primeros de la prueba de conexión. */
+/** How to reach a source over the network. The two steps are the first two of the connection test. */
 export interface NetworkDriver {
-  /** Averigua a dónde conectarse: siempre por `context.network.endpoint`, nunca por tu cuenta. */
+  /** Finds out where to connect: always through `context.network.endpoint`, never on your own. */
   resolve(config: Connection, context: ConnectorContext): Promise<NetworkEndpoint>;
-  /** Abre la conexión, sin presentar la credencial todavía. */
+  /** Opens the connection, without presenting the credential yet. */
   connect(
     endpoint: NetworkEndpoint,
     config: Connection,
@@ -72,19 +74,20 @@ export interface NetworkDriver {
 }
 
 /**
- * Cómo llegar a una fuente local, que no sale a la red: un archivo del servidor, algo embebido.
- * No hay servidor que encontrar, así que la prueba de conexión no informa el paso `resolve`.
- * Un conector así declara `local_files` en sus requisitos, y no `outbound_network`.
+ * How to reach a local source, which does not go out to the network: a file on the server,
+ * something embedded. There is no server to find, so the connection test does not report the
+ * `resolve` step. Such a connector declares `local_files` in its requirements, and not
+ * `outbound_network`.
  */
 export interface LocalDriver {
-  /** Abre la fuente. Lo que no existe o no se puede abrir es un error `configuration`. */
+  /** Opens the source. What does not exist or cannot be opened is a `configuration` error. */
   open(config: Connection, context: ConnectorContext): Promise<SourceLink>;
 }
 
-/** Cómo llegar a la fuente: por la red, o sin ella. */
+/** How to reach the source: over the network, or without it. */
 export type SourceDriver = NetworkDriver | LocalDriver;
 
-/** Dice si el driver es de una fuente local, sin red. */
+/** Says whether the driver is of a local source, without a network. */
 export function isLocalDriver(driver: SourceDriver): driver is LocalDriver {
   return "open" in driver;
 }

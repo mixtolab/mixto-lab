@@ -1,46 +1,46 @@
 /**
- * El filtro de solo lectura: la tercera capa, después de la credencial (la prueba de conexión
- * avisa si puede escribir) y de la sesión (el conector la abre en modo lectura donde la fuente
- * lo permite). Es una red contra errores, no la garantía: una función de la fuente que escribe
- * (`nextval`, una función propia) pasa por aquí sin que el filtro lo sepa.
+ * The read-only filter: the third layer, after the credential (the connection test warns if it can
+ * write) and the session (the connector opens it in read mode where the source allows it). It is a
+ * net against mistakes, not the guarantee: a source function that writes (`nextval`, a function of
+ * its own) goes through here without the filter knowing.
  *
- * Acepta una sola sentencia que empieza con `select`, `with` o `values` (con paréntesis antes,
- * si quiere) y que no trae ninguna de las palabras que hacen escribir a una lectura: un `with`
- * que borra, un `select ... into` que crea una tabla, una cláusula que toma candados de filas
- * (`for update`, `for no key update`, `for share`, `for key share`, con o sin `of`, `nowait` o
- * `skip locked`). Las busca en toda la sentencia, también dentro de una subconsulta o de un
- * `with`, y nunca dentro de un texto, un nombre citado o un comentario.
+ * It accepts a single statement that starts with `select`, `with` or `values` (with parentheses
+ * before, if wished) and that brings none of the words that make a read write: a `with` that
+ * deletes, a `select ... into` that creates a table, a clause that takes row locks (`for update`,
+ * `for no key update`, `for share`, `for key share`, with or without `of`, `nowait` or
+ * `skip locked`). It looks for them in the whole statement, also inside a subquery or a `with`, and
+ * never inside a text, a quoted name or a comment.
  *
- * Mira el esqueleto de la consulta (`PreparedQuery.skeleton`): el texto final sin ningún valor
- * adentro. Lo lee con cada forma de leer comillas y comentarios que el texto activa, igual que
- * el analizador, y rechaza si alguna encuentra un problema: lo que una fuente lee como
- * comentario, otra puede leerlo como consulta (`/*! ... *\/`). El costo de eso es un rechazo de
- * más, que quien escribe arregla: `--delete` sin espacio es un comentario para unas fuentes y
- * no para otras; `-- delete`, para todas.
+ * It looks at the skeleton of the query (`PreparedQuery.skeleton`): the final text without any
+ * value inside. It reads it with each way of reading quotes and comments the text activates, like
+ * the parser, and rejects if any finds a problem: what one source reads as a comment, another may
+ * read as a query (`/*! ... *\/`). The cost of that is an extra rejection, which whoever writes
+ * fixes: `--delete` without a space is a comment for some sources and not for others; `-- delete`,
+ * for all.
  *
- * Además rechaza las funciones con que una lectura llega al servidor: leer o listar archivos,
- * abrir conexiones o correr un texto como consulta (`SERVER_ACCESS_NAMES`, ADR 0234). Estas se
- * buscan en el texto entero, también dentro de un texto, un nombre citado o un comentario. No es
- * la garantía: la da la cuenta, y el conector de Postgres no consulta con una que llegue a los
- * archivos.
+ * It also rejects the functions with which a read reaches the server: reading or listing files,
+ * opening connections or running a text as a query (`SERVER_ACCESS_NAMES`, ADR 0234). These are
+ * searched for in the whole text, also inside a text, a quoted name or a comment. It is not the
+ * guarantee: the account gives it, and the Postgres connector does not query with one that reaches
+ * the files.
  *
- * "Una sola sentencia" depende de la fuente, y el dialecto lo declara (`statementSeparator`). Si
- * hace falta un punto y coma (`semicolon`), basta con no dejar pasar ninguno seguido de algo. Si
- * no hace falta (`optional`), `select 1 drop table t` son dos sentencias: ahí el filtro rechaza
- * además las palabras que abren una sentencia.
+ * "A single statement" depends on the source, and the dialect declares it (`statementSeparator`).
+ * If a semicolon is needed (`semicolon`), it is enough to let none followed by something through.
+ * If it is not needed (`optional`), `select 1 drop table t` are two statements: there the filter
+ * also rejects the words that open a statement.
  */
 import type { SqlDialect } from "@mixto/connectors";
 import { AppError } from "@mixto/core";
 import { dialectProfile, LEX_WORK_LIMIT, lex, profilesFor } from "./template";
 
-/** Con qué puede empezar una lectura. */
+/** What a read may start with. */
 export const READ_START_WORDS = ["select", "with", "values"] as const;
 
 /**
- * Palabras que hacen escribir a una sentencia que empieza como lectura. Lo demás que escribe
- * (`drop`, `create`, `grant`) solo puede venir en otra sentencia, y eso ya se rechaza. `update`
- * cubre también `for update` y `for no key update`, y `lock`, el `lock in share mode` de otras
- * fuentes.
+ * Words that make a statement that starts as a read write. The rest of what writes (`drop`,
+ * `create`, `grant`) can only come in another statement, and that is already rejected. `update`
+ * also covers `for update` and `for no key update`, and `lock`, the `lock in share mode` of other
+ * sources.
  */
 export const WRITE_WORDS = [
   "insert",
@@ -53,15 +53,15 @@ export const WRITE_WORDS = [
 ] as const;
 
 /**
- * Palabras que abren una sentencia que no es una lectura. Solo cuentan en una fuente que separa
- * las sentencias sin punto y coma (`statementSeparator: "optional"`): ahí, una de estas en medio
- * de una lectura empieza otra sentencia. Donde hace falta el punto y coma no se miran, y una
- * columna puede llamarse así.
+ * Words that open a statement that is not a read. They only count in a source that separates
+ * statements without a semicolon (`statementSeparator: "optional"`): there, one of these in the
+ * middle of a read starts another statement. Where the semicolon is needed they are not looked at,
+ * and a column can be called that.
  *
- * Es una red, no la garantía: qué palabras abren una sentencia depende de cada fuente, y un
- * segundo `select` no se puede distinguir de una subconsulta sin leer el SQL entero. El conector
- * de una fuente así suma aquí las suyas, con su prueba. No está `fetch`: en esas fuentes cierra
- * una lectura (`offset ... fetch next ... rows only`).
+ * It is a net, not the guarantee: which words open a statement depends on each source, and a second
+ * `select` cannot be told from a subquery without reading the whole SQL. The connector of such a
+ * source adds its own here, with its test. `fetch` is not there: in those sources it closes a read
+ * (`offset ... fetch next ... rows only`).
  */
 export const STATEMENT_START_WORDS = [
   "alter",
@@ -112,19 +112,19 @@ export const STATEMENT_START_WORDS = [
 ] as const;
 
 /**
- * La palabra que dice que una cláusula toma candados de filas aunque no esté en `WRITE_WORDS`:
- * `share`, en `for share` y `for key share`. Sola no se rechaza, porque es un nombre de columna
- * frecuente ("participación"); se rechaza detrás de `for` o de `for key`, con nada más que
- * espacios o comentarios al medio. Una fuente que guarda los candados de filas en la tabla
- * misma escribe al tomarlos: por eso es, para el filtro, una palabra que escribe.
+ * The word that says a clause takes row locks although it is not in `WRITE_WORDS`: `share`, in
+ * `for share` and `for key share`. Alone it is not rejected, because it is a frequent column name
+ * (a share of a total); it is rejected behind `for` or `for key`, with nothing but spaces or
+ * comments in between. A source that keeps row locks in the table itself writes on taking them:
+ * that is why it is, for the filter, a word that writes.
  */
 export const ROW_LOCK_WORD = "share";
 
 /**
- * Funciones con que una lectura llega al servidor de la fuente (ADR 0234): leen o listan sus
- * archivos, abren conexiones desde él, o corren como consulta un texto que se puede armar
- * mientras corre (y así esconder cualquiera de las anteriores). Una palabra entera, sin importar
- * mayúsculas. Los nombres que terminan en `*` valen por su principio.
+ * Functions with which a read reaches the source server (ADR 0234): they read or list its files,
+ * open connections from it, or run as a query a text that can be built while running (and so hide
+ * any of the previous ones). A whole word, regardless of case. Names ending in `*` hold by their
+ * beginning.
  */
 export const SERVER_ACCESS_NAMES = [
   "pg_read_file",
@@ -149,39 +149,39 @@ export const SERVER_ACCESS_NAMES = [
 ] as const;
 
 export type ReadOnlyProblemCode =
-  /** No empieza con una de las palabras de lectura. */
+  /** It does not start with one of the read words. */
   | "not_a_read"
   /**
-   * Trae más de una sentencia: un punto y coma seguido de algo o, en una fuente que no lo pide,
-   * una palabra que abre otra sentencia (va en `word`).
+   * It brings more than one statement: a semicolon followed by something or, in a source that does
+   * not ask for it, a word that opens another statement (it goes in `word`).
    */
   | "multiple_statements"
-  /** Trae una palabra que escribe, o una cláusula que toma candados de filas. */
+  /** It brings a word that writes, or a clause that takes row locks. */
   | "write_word"
   /**
-   * Nombra una función que llega al servidor (`SERVER_ACCESS_NAMES`), o un nombre escrito con
-   * códigos (`U&"…"`), que la podría esconder.
+   * It names a function that reaches the server (`SERVER_ACCESS_NAMES`), or a name written with
+   * codes (`U&"…"`), which could hide it.
    */
   | "server_access"
-  /** Es demasiado largo para leerlo de todas las formas. */
+  /** It is too long to read it in all the ways. */
   | "too_complex";
 
 export interface ReadOnlyProblem {
   readonly problem: ReadOnlyProblemCode;
-  /** La palabra, tal como la escribió quien escribió la consulta. Nunca es un valor. */
+  /** The word, as whoever wrote the query wrote it. It is never a value. */
   readonly word?: string;
 }
 
-/** Tope del largo de una palabra en un problema. */
+/** Cap of the length of a word in a problem. */
 const WORD_MAX_LENGTH = 64;
 const WORD = /[A-Za-z0-9_$\u0080-￿]+/g;
-/** Pegada a uno de estos, una palabra es parte de un nombre o una variable, no una orden. */
+/** Stuck to one of these, a word is part of a name or a variable, not a command. */
 const NAME_GLUE = new Set([".", "@", ":", "$"]);
 const READ_START = new Set<string>(READ_START_WORDS);
 const WRITE = new Set<string>(WRITE_WORDS);
 const STATEMENT_START = new Set<string>(STATEMENT_START_WORDS);
 
-/** El texto con cada trozo que no es código cambiado por un espacio. */
+/** The text with each piece that is not code changed to a space. */
 function codeView(text: string, hidden: readonly number[]): string {
   let out = "";
   let from = 0;
@@ -196,7 +196,7 @@ function codeView(text: string, hidden: readonly number[]): string {
 
 const shown = (word: string) => word.slice(0, WORD_MAX_LENGTH);
 
-/** Una palabra del código, con dónde está y si es parte de un nombre. */
+/** A word of the code, with where it is and whether it is part of a name. */
 interface CodeWord {
   readonly lower: string;
   readonly start: number;
@@ -205,25 +205,28 @@ interface CodeWord {
 }
 
 /**
- * Lo que puede separar dos palabras de una cláusula: espacios y caracteres de control. Hay fuentes
- * que leen un carácter de control como un espacio; contarlo aquí solo puede rechazar de más.
+ * What can separate two words of a clause: spaces and control characters. There are sources that
+ * read a control character as a space; counting it here can only reject too much.
  */
 const BLANK_ONLY = /^[\s\p{Cc}]+$/u;
 
-/** Las dos palabras van seguidas, con nada más que espacios al medio (un comentario ya lo es). */
+/**
+ * The two words go one after the other, with nothing but spaces in between (a comment already is
+ * one).
+ */
 const adjacent = (code: string, first: CodeWord, second: CodeWord) =>
   BLANK_ONLY.test(code.slice(first.end, second.start));
 
 /**
- * `for` como orden y no como nombre. Pegado a un número cuenta igual (`1for`, `1.for`): hay
- * fuentes que leen el número y después la palabra, como con las palabras que escriben.
+ * `for` as a command and not as a name. Stuck to a number it counts the same (`1for`, `1.for`):
+ * there are sources that read the number and then the word, as with the words that write.
  */
 const isForWord = (word: CodeWord) =>
   word.lower === "for"
     ? !word.namePart
     : !NAME_START.test(word.lower) && word.lower.endsWith("for");
 
-/** `share` cierra una cláusula de candados: va detrás de `for` o de `for key`. */
+/** `share` closes a locking clause: it goes behind `for` or `for key`. */
 function closesRowLock(code: string, share: CodeWord, words: readonly CodeWord[]): boolean {
   if (share.lower !== ROW_LOCK_WORD || share.namePart) return false;
   const previous = words.at(-1);
@@ -265,7 +268,7 @@ function problemsIn(code: string, statementWords: boolean): ReadOnlyProblem[] {
         problems.push({ problem: "write_word", word: shown(match[0]) });
       }
     } else if (!NAME_START.test(word) && WRITE_WORDS.some((write) => word.endsWith(write))) {
-      // `1into`: hay fuentes que leen el número y después la palabra.
+      // `1into`: there are sources that read the number and then the word.
       problems.push({ problem: "write_word", word: shown(match[0]) });
     } else if (closesRowLock(code, current, words)) {
       problems.push({ problem: "write_word", word: shown(match[0]) });
@@ -278,8 +281,8 @@ function problemsIn(code: string, statementWords: boolean): ReadOnlyProblem[] {
 }
 
 /**
- * La palabra abre una sentencia. Pegada a un número cuenta igual (`1drop`, `1.drop`): hay fuentes
- * que leen el número y después la palabra, como con las palabras que escriben.
+ * The word opens a statement. Stuck to a number it counts the same (`1drop`, `1.drop`): there are
+ * sources that read the number and then the word, as with the words that write.
  */
 function opensStatement(word: CodeWord): boolean {
   if (STATEMENT_START.has(word.lower)) return !word.namePart;
@@ -289,14 +292,14 @@ function opensStatement(word: CodeWord): boolean {
   );
 }
 
-/** Con qué empieza un nombre. Lo que empieza con un dígito o con `$` puede ser un número. */
+/** What a name starts with. What starts with a digit or with `$` may be a number. */
 const NAME_START = /^[a-z_\u0080-\uffff]/;
 const WORD_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
 
 /**
- * Dice si la palabra que empieza en `at` va pegada a algo que la hace parte de un nombre. Un
- * punto después de un número no cuenta: en `1.into` hay fuentes que leen el número `1.` y
- * después la palabra.
+ * Says whether the word starting at `at` is stuck to something that makes it part of a name. A dot
+ * after a number does not count: in `1.into` there are sources that read the number `1.` and then
+ * the word.
  */
 function isNamePart(code: string, at: number): boolean {
   const before = code[at - 1] ?? " ";
@@ -312,13 +315,13 @@ const SERVER_WHOLE = new Set<string>(SERVER_ACCESS_NAMES.filter((name) => !name.
 const SERVER_STARTS = SERVER_ACCESS_NAMES.filter((name) => name.endsWith("*")).map((name) =>
   name.slice(0, -1),
 );
-/** `U&"…"`: un nombre citado con códigos, donde `pg\005Fread_file` es `pg_read_file`. */
+/** `U&"…"`: a name quoted with codes, where `pg\005Fread_file` is `pg_read_file`. */
 const CODED_NAME = /(?<![A-Za-z0-9_$\u0080-\uffff])[uU]&"/;
 
 /**
- * Las funciones que llegan al servidor, en el texto entero: un nombre citado las puede nombrar, y
- * dentro de un texto o un comentario no hace falta distinguirlas. Delante de la palabra se quita
- * un número pegado (`1lo_export`), que hay fuentes que leen aparte.
+ * The functions that reach the server, in the whole text: a quoted name can name them, and inside a
+ * text or a comment there is no need to tell them apart. In front of the word a stuck number is
+ * removed (`1lo_export`), since there are sources that read it apart.
  */
 function serverAccessProblems(sql: string): ReadOnlyProblem[] {
   const problems: ReadOnlyProblem[] = [];
@@ -332,7 +335,7 @@ function serverAccessProblems(sql: string): ReadOnlyProblem[] {
   return problems;
 }
 
-/** Los problemas del texto como consulta de solo lectura, sin repetir. Vacío si pasa. */
+/** The problems of the text as a read-only query, without repeating. Empty if it passes. */
 export function readOnlyProblems(sql: string, dialect: SqlDialect): ReadOnlyProblem[] {
   const profiles = profilesFor(sql, dialectProfile(dialect));
   if (profiles.length * Math.max(sql.length, 1) > LEX_WORK_LIMIT) {
@@ -350,12 +353,12 @@ export function readOnlyProblems(sql: string, dialect: SqlDialect): ReadOnlyProb
   return [...found.values()];
 }
 
-/** Tope de problemas en el error. */
+/** Cap of problems in the error. */
 const MAX_PROBLEMS = 20;
 
 /**
- * Corta con `validation_failed` (motivo `not_read_only`) si el texto no es una sola sentencia
- * de lectura. Recibe el esqueleto, nunca el texto con valores.
+ * It cuts with `validation_failed` (reason `not_read_only`) if the text is not a single read
+ * statement. It receives the skeleton, never the text with values.
  */
 export function assertReadOnly(skeleton: string, dialect: SqlDialect): void {
   const problems = readOnlyProblems(skeleton, dialect);

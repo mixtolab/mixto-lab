@@ -6,8 +6,8 @@ import { useTransition } from "react";
 import { filterQuery, type ToolbarSelect } from "@/components/list-toolbar";
 
 /**
- * Los filtros de la actividad: dos botones con menú, como las listas de la app (ADR 0243). Lo elegido
- * va en la dirección, que el servidor lee; al cambiar un filtro la lista parte del principio.
+ * The activity filters: two buttons with a menu, like the app lists (ADR 0243). What is chosen goes
+ * in the address, which the server reads; on changing a filter the list starts from the beginning.
  */
 export function ActivityFilters({ selects }: { selects: readonly ToolbarSelect[] }) {
   const router = useRouter();

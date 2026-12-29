@@ -1,12 +1,13 @@
 "use client";
 
 /**
- * Las variables de la página en la dirección web y lo que hay que decir de ellas (ADR 0178).
+ * The page variables in the web address and what has to be said about them (ADR 0178).
  *
- * Al abrir, la dirección se completa con todas las variables, sin recargar: lo que se copia de la
- * barra del navegador reproduce lo que se ve. Cambiar una variable es navegar a la dirección con el
- * valor nuevo, así el botón de atrás vuelve al anterior. El servidor arma la página de nuevo con lo
- * que dice la dirección. Los controles que eligen un valor son de la tarea 17: usan `change`.
+ * On opening, the address is completed with all the variables, without reloading: what is copied
+ * from the browser bar reproduces what is seen. Changing a variable is navigating to the address
+ * with the new value, so the back button goes back to the previous one. The server builds the page
+ * again with what the address says. The controls that choose a value belong to task 17: they use
+ * `change`.
  */
 import type { PageVariableValue } from "@mixto/core";
 import { usePathname, useRouter } from "next/navigation";
@@ -26,42 +27,48 @@ import {
 } from "@/lib/viewer/variables-url";
 
 export interface VariableUrl {
-  /** Las variables cuyo valor no cabe en la dirección. */
+  /** The variables whose value does not fit in the address. */
   readonly omitted: readonly string[];
-  /** Las que no se pudieron cambiar porque su valor nuevo no cabe. */
+  /** Those that could not be changed because their new value does not fit. */
   readonly blocked: readonly string[];
-  /** Si lo último elegido no se pudo recordar. */
+  /** Whether the last thing chosen could not be remembered. */
   readonly notSaved: boolean;
-  /** Si la última página que se quiso abrir no se abrió: no está, o su dirección no cabe. */
+  /**
+   * Whether the last page one wanted to open did not open: it is not there, or its address does not
+   * fit.
+   */
   readonly notOpened: boolean;
   /**
-   * La persona elige estos valores: navega a la página con ellos y recuerda los de las variables
-   * que se recuerdan. No cambia nada si alguno no cabe en la dirección.
+   * The person chooses these values: it navigates to the page with them and remembers those of the
+   * variables that are remembered. It changes nothing if some does not fit in the address.
    */
   change(changes: ReadonlyMap<string, PageVariableValue>): void;
   /**
-   * Lo que hace un evento de un widget (ADR 0195): elige unos valores y vuelve otras variables al
-   * valor de la página, en una sola navegación. Las que vuelven dejan de recordarse.
+   * What a widget event does (ADR 0195): it chooses some values and returns other variables to the
+   * page value, in a single navigation. Those that return stop being remembered.
    */
   apply(changes: ReadonlyMap<string, PageVariableValue>, back: readonly string[]): void;
-  /** Abre otra página del espacio con estos valores. `slug` es `null` si la página no está. */
+  /**
+   * Opens another page of the workspace with these values. `slug` is `null` if the page is not
+   * there.
+   */
   open(slug: string | null, pass: ReadonlyMap<string, PassValue>): void;
   /**
-   * Las variables con lo último que la persona eligió, aunque el servidor todavía no haya dibujado
-   * la página con eso (`pending-values.ts`). Un evento se resuelve sobre esto, no sobre lo que se ve.
+   * The variables with the last thing the person chose, even if the server has not yet drawn the page
+   * with it (`pending-values.ts`). An event is resolved over this, not over what is seen.
    */
   latest(): readonly ViewVariable[];
-  /** Vuelve todo al valor de la página y deja de recordar lo que la persona eligió. */
+  /** Returns everything to the page value and stops remembering what the person chose. */
   reset(): void;
 }
 
 export function useVariableUrl(
   page: ViewPage,
-  /** Donde se recuerda lo elegido; `null` (la vista previa del editor): no se recuerda. */
+  /** Where what was chosen is remembered; `null` (the editor preview): it is not remembered. */
   stateUrl: string | null,
   /**
-   * La vista previa del editor la da: ahí viven las otras páginas, y se abren en otra pestaña. Sin
-   * ella, al lado de la dirección actual y en esta misma.
+   * The editor preview gives it: the other pages live there, and they open in another tab. Without
+   * it, next to the current address and in this same one.
    */
   pagesPath?: string,
 ): VariableUrl {
@@ -81,14 +88,15 @@ export function useVariableUrl(
     [stateUrl, page.versionId],
   );
 
-  // Cada página nueva del servidor trae su propio `page.variables`: este efecto corre una vez por
-  // página que llega.
+  // Each new page from the server brings its own `page.variables`: this effect runs once per page
+  // that arrives.
   useEffect(() => {
     const current = window.location.search;
-    // Lo pendiente se suelta solo si esta es la página de la última navegación: la de una anterior
-    // que llegue antes no lo pisa. Va antes de tocar la dirección, con la que el servidor dibujó.
+    // What is pending is released only if this is the page of the last navigation: that of an
+    // earlier one arriving before does not overwrite it. It goes before touching the address, with
+    // which the server drew.
     pending.rendered(current);
-    // Sin variables, ni en la página ni en la dirección, la dirección no se toca.
+    // Without variables, neither in the page nor in the address, the address is not touched.
     const named = [...new URLSearchParams(current).keys()].some(isVariableParam);
     if (page.variables.length === 0 && !named) return;
     const canonical = variableSearch(page.variables, current);
@@ -96,11 +104,12 @@ export function useVariableUrl(
     setBlocked([]);
     if (canonical.search === current) return;
     let stale = false;
-    // Next intercepta `history.replaceState` en un efecto del enrutador, que es padre de este. Si
-    // los dos se montan en el mismo pintado, este corre antes: la llamada borraría el estado que
-    // Next guarda en esa entrada, y el botón de atrás no haría nada al volver a ella. Hoy el visor
-    // se hidrata después, por el `Suspense` de `loading.tsx`; la microtarea hace que no dependa de
-    // eso, porque React corre seguidos todos los efectos de un pintado (ADR 0178).
+    // Next intercepts `history.replaceState` in an effect of the router, which is a parent of this
+    // one. If both are mounted in the same paint, this one runs before: the call would erase the
+    // state Next saves in that entry, and the back button would do nothing on returning to it.
+    // Today the viewer hydrates afterwards, because of the `Suspense` of `loading.tsx`; the
+    // microtask makes it not depend on that, because React runs all the effects of a paint in a row
+    // (ADR 0178).
     queueMicrotask(() => {
       if (stale || window.location.search !== current) return;
       window.history.replaceState(
@@ -114,7 +123,7 @@ export function useVariableUrl(
     };
   }, [page.variables, pending]);
 
-  // Atrás y adelante mandan la entrada del historial, no lo pendiente.
+  // Back and forward are ruled by the history entry, not by what is pending.
   useEffect(() => {
     const forget = () => pending.forget();
     window.addEventListener("popstate", forget);
@@ -124,8 +133,9 @@ export function useVariableUrl(
   const latest = useCallback(() => pending.over(page.variables), [page.variables, pending]);
 
   /**
-   * Navega a la página con estos valores; `false` si no caben en la dirección. No deja crecer: un
-   * cambio que sacaría de la dirección a otra variable tampoco se aplica (`changeSearch`).
+   * Navigates to the page with these values; `false` if they do not fit in the address. It does not
+   * let it grow: a change that would take another variable out of the address is not applied either
+   * (`changeSearch`).
    */
   const go = useCallback(
     (changes: ReadonlyMap<string, PageVariableValue>): boolean => {
@@ -175,7 +185,8 @@ export function useVariableUrl(
       const target = slug === null ? null : passSearch(pass);
       setNotOpened(!target?.ok);
       if (slug === null || !target?.ok) return;
-      // Desde la vista previa del editor se abre en otra pestaña: irse de esta perdería lo escrito.
+      // From the editor preview it opens in another tab: leaving this one would lose what was
+      // written.
       if (pagesPath !== undefined) {
         window.open(
           `${pagesPath}${encodeURIComponent(slug)}${target.search}`,
@@ -184,7 +195,7 @@ export function useVariableUrl(
         );
         return;
       }
-      // La otra página vive al lado de esta: mismo espacio, otro nombre al final.
+      // The other page lives next to this one: same workspace, another name at the end.
       const base = pathname.slice(0, pathname.lastIndexOf("/") + 1);
       router.push(`${base}${encodeURIComponent(slug)}${target.search}`);
     },
@@ -192,7 +203,7 @@ export function useVariableUrl(
   );
 
   const reset = useCallback(() => {
-    // Los valores de la página caben siempre: en el peor caso viajan como «el de la página».
+    // The page values always fit: in the worst case they travel as «that of the page».
     if (!go(new Map(page.variables.map((v) => [v.name, v.default])))) return;
     saver.save({
       changes: {},
@@ -203,7 +214,7 @@ export function useVariableUrl(
   return { omitted, blocked, notSaved, notOpened, change, apply, open, reset, latest };
 }
 
-/** Los avisos sobre las variables y la vuelta a los valores de la página. */
+/** The notices about the variables and the return to the page values. */
 export function VariableBar({ page, url }: { page: ViewPage; url: VariableUrl }) {
   const t = useTranslations("viewer.variables");
   const labels = (names: readonly string[]) =>

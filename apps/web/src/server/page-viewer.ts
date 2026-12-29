@@ -1,7 +1,7 @@
 /**
- * El lado del servidor del visor (ADR 0166): qué página publicada se dibuja y qué se le entrega a
- * quien mira. La puerta de los datos (`openPageData`) es por donde la ruta de datos en lote
- * (tarea 8) tiene que pasar: solo entrega la versión publicada, a quien puede ver la página.
+ * The server side of the viewer (ADR 0166): which published page is drawn and what is delivered to
+ * whoever looks. The data door (`openPageData`) is where the batch data route (task 8) has to go
+ * through: it only delivers the published version, to whoever can see the page.
  */
 import {
   type Actor,
@@ -37,32 +37,32 @@ const notFound = () => new AppError("not_found", "Page not found");
 export interface PublishedPage {
   readonly name: string;
   readonly view: ViewPage;
-  /** Los datasets y las variables del documento publicado: de aquí lee la ruta de datos. */
+  /** The datasets and variables of the published document: the data route reads from here. */
   readonly document: Pick<Page, "datasets" | "models" | "variables">;
-  /** Los widgets que quien mira puede ver y que piden datos, ya convertidos. */
+  /** The widgets whoever looks can see and that ask for data, already converted. */
   readonly dataWidgets: readonly PageWidget[];
   /**
-   * Todos los widgets que quien mira puede ver y que se dibujan, con datos o sin ellos. De aquí
-   * lee la ruta de imágenes la dirección que escribió el autor (ADR 0212).
+   * All the widgets whoever looks can see and that are drawn, with data or without it. From here
+   * the image route reads the address the author wrote (ADR 0212).
    */
   readonly shownWidgets: readonly PageWidget[];
-  /** El valor de cada variable de la página con que se dibuja, ya revisado contra su tipo. */
+  /** The value of each page variable it is drawn with, already checked against its type. */
   readonly variables: PageVariableValues;
-  /** Lo que lanzó la revisión de algún widget, para el registro. */
+  /** What the check of some widget threw, for the log. */
   readonly errors: readonly { readonly widget: string; readonly error: unknown }[];
 }
 
 export type ViewerResult =
   | ({ readonly kind: "published" } & PublishedPage)
-  /** Solo la ve quien edita páginas: para los demás, una sin publicar no existe. */
+  /** Only whoever edits pages sees it: for the rest, an unpublished one does not exist. */
   | { readonly kind: "unpublished"; readonly name: string }
-  /** El documento publicado ya no valida: no hay qué dibujar. */
+  /** The published document no longer validates: there is nothing to draw. */
   | { readonly kind: "broken"; readonly name: string };
 
 /**
- * Las interacciones de un widget como las recibe el navegador (ADR 0195). Una navegación lleva el
- * nombre en la dirección de su destino en vez del id: el navegador no puede armar esa dirección
- * solo. Un destino que no está en `slugs` queda en `null`.
+ * The interactions of a widget as the browser receives them (ADR 0195). A navigation carries the
+ * name in the address of its target instead of the id: the browser cannot build that address on its
+ * own. A target not in `slugs` is left `null`.
  */
 function viewInteractions(
   widget: PageWidget,
@@ -90,10 +90,10 @@ function viewInteractions(
 }
 
 /**
- * Los nombres en la dirección de las páginas que estos widgets abren: solo las de este espacio y
- * ya publicadas. Una sola consulta, de a lo más tantas páginas como interacciones tiene la página
- * (200 widgets por su tope de interacciones); la corta el plazo de sentencia de la conexión, como
- * a las demás de este archivo.
+ * The names in the address of the pages these widgets open: only those of this workspace and
+ * already published. A single query, of at most as many pages as interactions the page has (200
+ * widgets times their cap of interactions); the statement deadline of the connection cuts it, like
+ * the others in this file.
  */
 async function targetSlugs(
   db: Database,
@@ -120,7 +120,7 @@ async function targetSlugs(
   return new Map(rows.map((row) => [row.id, row.slug]));
 }
 
-/** Si el widget pide datos: a un dataset o a un modelo. */
+/** Whether the widget asks for data: to a dataset or to a model. */
 const hasData = (widget: PageWidget): boolean =>
   widget.data !== undefined || widget.modelData !== undefined;
 
@@ -174,12 +174,12 @@ async function periodOf(
   });
 }
 
-/** De dónde salen los valores de las variables, según lo que dice la versión publicada. */
+/** Where the values of the variables come from, according to what the published version says. */
 export type VariableResolver = (published: Page) => VariableResolution;
 
 /**
- * Las variables como las recibe el navegador, ordenadas por nombre: el documento se guarda en un
- * `jsonb`, que no conserva el orden de las claves, y la dirección tiene que escribirse siempre igual.
+ * The variables as the browser receives them, sorted by name: the document is saved in a `jsonb`,
+ * which does not keep the order of the keys, and the address has to be written always the same.
  */
 function viewVariables(declared: Page["variables"], values: PageVariableValues): ViewVariable[] {
   const defaults = defaultValues(declared);
@@ -201,10 +201,10 @@ function viewVariables(declared: Page["variables"], values: PageVariableValues):
 }
 
 /**
- * La página `target` para dibujarla, con los valores que `resolve` saca de la dirección web y la
- * preferencia (sin él, los de la página). `getPage` es quien decide si la persona la puede ver: lanza
- * `not_found` para quien no es del espacio, no tiene `page.view` o pregunta por una sin publicar
- * sin poder editarla.
+ * The page `target` to draw it, with the values `resolve` takes from the web address and the
+ * preference (without it, those of the page). `getPage` is what decides whether the person can see
+ * it: it throws `not_found` for whoever is not of the workspace, does not have `page.view` or asks
+ * for an unpublished one without being able to edit it.
  */
 export async function loadViewerPage(
   deps: PageDeps,
@@ -223,9 +223,9 @@ export async function loadViewerPage(
 }
 
 /**
- * Una versión guardada, publicada o no, para la vista previa del editor (tarea 21 de F2, ADR 0236).
- * Pide `page.edit` (`getPageVersion`). Sus datos se piden con el permiso de quien mira: el motor
- * exige `query.edit` sobre cada dataset que la versión publicada de la página no declare.
+ * A saved version, published or not, for the editor preview (F2 task 21, ADR 0236). Asks for
+ * `page.edit` (`getPageVersion`). Its data are asked with the permission of whoever looks: the
+ * engine demands `query.edit` on each dataset the published version of the page does not declare.
  */
 export async function loadDraftPage(
   deps: PageDeps,
@@ -235,7 +235,8 @@ export async function loadDraftPage(
 ): Promise<ViewerResult> {
   const version = await getPageVersion(deps, actor, target);
   return drawn(deps, target, {
-    // Solo para decir qué página no se pudo dibujar. Pedir la ficha exigiría además `page.view`.
+    // Only to say which page could not be drawn. Asking for the sheet would also demand
+    // `page.view`.
     name: typeof version.document.title === "string" ? version.document.title : "",
     versionId: version.id,
     document: version.document,
@@ -243,7 +244,7 @@ export async function loadDraftPage(
   });
 }
 
-/** De un documento ya leído y autorizado, lo que se dibuja. */
+/** From an already read and authorized document, what is drawn. */
 async function drawn(
   deps: PageDeps,
   target: PageTarget,
@@ -296,7 +297,7 @@ async function drawn(
   };
 }
 
-/** La página del espacio con esa dirección corta. No dice si quien pregunta la puede ver. */
+/** The workspace page with that short address. It does not say whether whoever asks can see it. */
 export async function findPageIdBySlug(
   db: Database,
   workspaceId: string,
@@ -312,37 +313,37 @@ export async function findPageIdBySlug(
   return row.id;
 }
 
-// ── La puerta de los datos ─────────────────────────────────────────────────────────────
+// ── The data door ─────────────────────────────────────────────────────────────
 
 export interface DataAsk {
   readonly versionId: string;
   readonly widgets: readonly string[];
-  /** Los valores con que el visor dibuja. Llegan del navegador: no se confía en ellos. */
+  /** The values the viewer draws with. They arrive from the browser: they are not trusted. */
   readonly variables?: Readonly<Record<string, unknown>>;
   /**
-   * Rechazar, en vez de volver al valor por defecto, una variable que la versión publicada no
-   * declara o un valor que no calza con su tipo (ADR 0185). Lo pide la ruta de datos: lo que
-   * manda el visor ya salió revisado de esta misma página, así que uno que no calza es un pedido
-   * armado a mano o de una versión vieja, y entregarle los datos de otra vista sin decirlo
-   * engañaría. Una variable que falta vale su valor por defecto, como siempre.
+   * Reject, instead of going back to the default value, a variable the published version does not
+   * declare or a value that does not fit its type (ADR 0185). The data route asks for it: what the
+   * viewer sends already came out checked from this same page, so one that does not fit is a
+   * request built by hand or from an old version, and giving it the data of another view without
+   * saying so would mislead. A missing variable takes its default value, as always.
    */
   readonly strict?: boolean | undefined;
   /**
-   * Aceptar también un widget que no pide datos. Lo pide la ruta de imágenes: la dirección que
-   * escribió el autor está en las opciones, no en los datos (ADR 0212). La ruta de datos no lo pone.
+   * Also accept a widget that does not ask for data. The image route asks for it: the address the
+   * author wrote is in the options, not in the data (ADR 0212). The data route does not set it.
    */
   readonly withoutData?: boolean | undefined;
 }
 
 /**
- * El `validation_failed` que corresponde si `given` nombra una variable que la página no declara
- * (`unknown_variable`) o le da a una un valor que no calza (`invalid_variable_value`), con el nombre
- * de la primera en orden alfabético; `null` si todo calza. La revisión es la misma que la de
- * `variableValuesFrom` (`parseVariableValue`, con las reglas que la página nombra): no hay una
- * segunda lista de lo que vale. Devuelve el error en vez de lanzarlo para que quien la llama lo
- * lance en su turno: después del `409` de versión (revisión, ADR 0185).
+ * The `validation_failed` that applies if `given` names a variable the page does not declare
+ * (`unknown_variable`) or gives one a value that does not fit (`invalid_variable_value`), with the
+ * name of the first in alphabetical order; `null` if everything fits. The check is the same as that
+ * of `variableValuesFrom` (`parseVariableValue`, with the rules the page names): there is no second
+ * list of what is valid. It returns the error instead of throwing it so that the caller throws it in
+ * its turn: after the version `409` (review, ADR 0185).
  */
-/** Lo más largo que un rechazo repite del nombre de una variable que la página no declara. */
+/** The longest a rejection repeats of the name of a variable the page does not declare. */
 const VARIABLE_NAME_SHOWN = 64;
 
 export function variablesMisfit(
@@ -361,7 +362,7 @@ export function variablesMisfit(
       ? published.variables[name]
       : undefined;
     if (declared === undefined) {
-      // Solo un trozo del nombre: el que no declara la página puede venir de cualquier largo.
+      // Only a piece of the name: the one the page does not declare may come of any length.
       return new AppError("validation_failed", "The page does not declare that variable", {
         details: { reason: "unknown_variable", name: name.slice(0, VARIABLE_NAME_SHOWN) },
       });
@@ -378,22 +379,23 @@ export function variablesMisfit(
 
 export interface OpenPageData {
   readonly page: PublishedPage;
-  /** Los widgets pedidos, con su enlace leído del documento publicado. */
+  /** The widgets asked for, with their link read from the published document. */
   readonly widgets: readonly PageWidget[];
 }
 
 /**
- * Lo que la ruta de datos puede responder a una petición. Antes de leer un dato:
- * - la persona puede ver la página y está publicada, o `not_found` (también quien la edita pide
- *   los datos de la publicada, nunca de un borrador);
- * - `versionId` es la publicada ahora, o `conflict` con `stale_page_version`;
- * - cada widget pedido es de esa versión, lleva datos y la persona lo ve con esos valores, o
- *   `validation_failed` con `unknown_widget` (uno que no existe y uno que no ve no se distinguen).
+ * What the data route can answer to a request. Before reading a piece of data:
+ * - the person can see the page and it is published, or `not_found` (also whoever edits it asks for
+ *   the data of the published one, never of a draft);
+ * - `versionId` is the one published now, or `conflict` with `stale_page_version`;
+ * - each widget asked for is of that version, carries data and the person sees it with those
+ *   values, or `validation_failed` with `unknown_widget` (one that does not exist and one they do
+ *   not see are not told apart).
  *
- * De `ask.variables` solo salen las variables que declara la versión publicada, cada una revisada
- * contra su tipo; la que falta o no calza vale su valor por defecto (ADR 0178). Con `ask.strict`,
- * la que no está declarada o no calza se rechaza (ADR 0185). Quien calcula los datos usa
- * `page.variables`, nunca lo que llegó.
+ * From `ask.variables` only the variables the published version declares come out, each checked
+ * against its type; the one missing or not fitting takes its default value (ADR 0178). With
+ * `ask.strict`, the one not declared or not fitting is rejected (ADR 0185). Whoever calculates the
+ * data uses `page.variables`, never what arrived.
  */
 export function openPageData(
   deps: PageDeps,
@@ -405,9 +407,9 @@ export function openPageData(
 }
 
 /**
- * La puerta de la vista previa (ADR 0236): lo mismo que `openPageData`, sobre la versión guardada
- * `target.versionId` y solo para quien edita páginas. Los enlaces salen de esa versión, nunca de lo
- * que mande el navegador.
+ * The preview door (ADR 0236): the same as `openPageData`, over the saved version
+ * `target.versionId` and only for whoever edits pages. The links come from that version, never from
+ * what the browser sends.
  */
 export function openDraftData(
   deps: PageDeps,
@@ -422,9 +424,10 @@ async function openData(
   load: (resolve: VariableResolver) => Promise<ViewerResult>,
   ask: DataAsk,
 ): Promise<OpenPageData> {
-  // La revisión estricta se hace con la versión que se leyó, pero se lanza después de mirar la
-  // versión: un pedido de una versión vieja trae las variables de esa versión, y lo que le toca es
-  // el `409` (el visor recarga la página), no un rechazo de la variable (revisión, ADR 0185).
+  // The strict check is done with the version that was read, but it is thrown after looking at the
+  // version: a request from an old version brings the variables of that version, and what
+  // corresponds to it is the `409` (the viewer reloads the page), not a rejection of the variable
+  // (review, ADR 0185).
   let misfit: AppError | null = null;
   const loaded = await load((published) => {
     if (ask.strict === true) misfit = variablesMisfit(published, ask.variables);
@@ -452,12 +455,12 @@ async function openData(
   return { page: loaded, widgets: widgets.filter((w): w is PageWidget => w !== undefined) };
 }
 
-/** Quien calcula los datos de los widgets de una página ya abierta (tarea 8). */
+/** Who calculates the data of the widgets of an already opened page (task 8). */
 export type PageDataProvider = (open: OpenPageData) => AsyncIterable<WidgetDataPart>;
 
 /**
- * Las partes de una petición de datos: pasa por la puerta y solo deja salir las de los widgets que
- * se pidieron. La ruta de la tarea 8 las escribe con `encodePart`.
+ * The parts of a data request: it goes through the door and only lets out those of the widgets
+ * asked for. The task 8 route writes them with `encodePart`.
  */
 export async function servePageData(
   deps: PageDeps,
@@ -466,11 +469,11 @@ export async function servePageData(
   ask: DataAsk,
   provide: PageDataProvider,
 ): Promise<AsyncIterable<WidgetDataPart>> {
-  // Fuera del generador: lo que la puerta rechaza se lanza antes de empezar a responder.
+  // Outside the generator: what the door rejects is thrown before starting to respond.
   return partsOf(await openPageData(deps, actor, target, ask), provide);
 }
 
-/** Como `servePageData`, para la vista previa de una versión guardada. */
+/** Like `servePageData`, for the preview of a saved version. */
 export async function serveDraftData(
   deps: PageDeps,
   actor: Actor,
@@ -481,7 +484,7 @@ export async function serveDraftData(
   return partsOf(await openDraftData(deps, actor, target, ask), provide);
 }
 
-/** Solo salen las partes de los widgets pedidos. */
+/** Only the parts of the widgets asked for come out. */
 function partsOf(open: OpenPageData, provide: PageDataProvider): AsyncIterable<WidgetDataPart> {
   const asked = new Set(open.widgets.map((w) => w.id));
   return (async function* () {

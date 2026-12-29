@@ -1,7 +1,7 @@
 /**
- * Lo que muestra la pantalla de agentes (F2b tarea 12, ADR 0281): los ajustes, lo frenado y la
- * actividad de un espacio. El permiso se comprueba aquí, dentro de la función del servidor y con el
- * espacio que se pide, y no en la pantalla: una pantalla nueva que la llame no puede olvidarlo.
+ * What the agents screen shows (F2b task 12, ADR 0281): the settings, what was stopped and the
+ * activity of a workspace. The permission is checked here, inside the server function and with the
+ * workspace asked for, and not on the screen: a new screen that calls it cannot forget it.
  */
 import { type Actor, type AgentSettings, assertCan } from "@mixto/core";
 import {
@@ -23,7 +23,7 @@ export interface AgentActivityView {
   limited: LimitedSummaryRow[];
 }
 
-/** Pide `agent.configure` en el espacio pedido. */
+/** Asks for `agent.configure` in the requested workspace. */
 export async function readAgentActivity(
   db: Database,
   actor: Actor,

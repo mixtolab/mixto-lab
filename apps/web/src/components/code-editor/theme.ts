@@ -1,13 +1,13 @@
 /**
- * El aspecto de los editores de código (la consulta de un dataset, el documento de una página). Los
- * colores salen de las variables del tema guardado (`--mx-*`), igual que el resto de la interfaz:
- * no hay colores escritos aquí.
+ * The look of the code editors (the query of a dataset, the document of a page). The colors come
+ * from the variables of the saved theme (`--mx-*`), the same as the rest of the interface: there
+ * are no colors written here.
  */
 import { HighlightStyle } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
-/** Con `framed` en falso, va al ras: el borde lo pone la tarjeta que lo contiene. */
+/** With `framed` false, it goes flush: the border is set by the card that contains it. */
 export const codeTheme = (minHeight: string, maxHeight: string, framed = true) =>
   EditorView.theme({
     "&": {
@@ -34,7 +34,8 @@ export const codeTheme = (minHeight: string, maxHeight: string, framed = true) =
     },
     ".cm-activeLine": { backgroundColor: "var(--mx-accent)" },
     ".cm-activeLineGutter": { backgroundColor: "var(--mx-accent)" },
-    // La selección no puede ir del mismo color que la línea activa: no se vería lo seleccionado.
+    // The selection cannot be the same color as the active line: what is selected would not be
+    // seen.
     "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
       backgroundColor: "color-mix(in srgb, var(--mx-primary) 30%, transparent)",
     },

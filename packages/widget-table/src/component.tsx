@@ -41,20 +41,20 @@ import {
 } from "./rows";
 import { FilterRow, SelectionBar } from "./toolbar";
 
-/** El alto máximo de la zona que se desplaza, en la unidad de espacio del tema. */
+/** The maximum height of the scrolling area, in the theme's space unit. */
 const HEIGHT: Readonly<Record<Height, string>> = {
   short: "max-h-64",
   medium: "max-h-96",
   tall: "max-h-144",
 };
 
-/** Con qué forma se escriben los conteos (filas, páginas): un entero. */
+/** With which shape counts (rows, pages) are written: an integer. */
 const COUNT: WidgetColumn = { name: "", type: "integer", role: null };
 
 const NO_ROWS: readonly (readonly unknown[])[] = [];
 const NONE: ReadonlySet<number> = new Set();
 
-/** Las columnas de la ranura `columns`, con sus ajustes y lo que se sabe de sus valores. */
+/** The columns of the `columns` slot, with their settings and what is known of their values. */
 function columnsOf(
   data: WidgetData | null,
   chosen: TableOptions,
@@ -62,9 +62,9 @@ function columnsOf(
 ): TableColumn[] {
   if (!data) return [];
   const main = data.main;
-  // Un mismo campo puede estar dos veces en la ranura: cada columna tiene su propia llave.
+  // The same field may be twice in the slot: each column has its own key.
   const seen = new Map<string, number>();
-  // La barra va en una sola columna: la primera medida de la que no se pidió otra forma.
+  // The bar goes in a single column: the first measure that was not asked for another form.
   let barred = false;
   return (main.slots.columns ?? []).flatMap((name, position) => {
     const times = (seen.get(name) ?? 0) + 1;
@@ -109,7 +109,7 @@ function columnsOf(
   });
 }
 
-/** Lo que dice la fila `row` de un total o subtotal del servidor en cada columna que tiene uno. */
+/** What the row `row` of a server total or subtotal says in each column that has one. */
 function serverCells(
   cols: readonly TableColumn[],
   result: WidgetResult,
@@ -125,9 +125,9 @@ function serverCells(
 }
 
 /**
- * El total de unas filas, calculado aquí (ADR 0243), en las columnas que tienen total del servidor.
- * Donde no se puede (un promedio, una columna tapada, algo que no es número) dice `unknown`: no se
- * inventa. `null` si no se puede en ninguna.
+ * The total of some rows, calculated here (ADR 0243), in the columns that have a server total.
+ * Where it cannot be done (an average, a covered column, something that is not a number) it says
+ * `unknown`: nothing is invented. `null` if it cannot be done in any.
  */
 function ownCells(
   cols: readonly TableColumn[],
@@ -150,7 +150,7 @@ function ownCells(
   return some ? cells : null;
 }
 
-/** Los valores del minigráfico de cada fila (forma `trend`), por su llave y en orden de fecha. */
+/** The sparkline values of each row (`trend` shape), by their key and in date order. */
 function trendsOf(data: WidgetData | null): {
   trends: Map<string, number[]> | null;
   keyAt: number;
@@ -177,7 +177,7 @@ function trendsOf(data: WidgetData | null): {
     if (list) list.push(value);
     else trends.set(key, [value]);
   }
-  // Un minigráfico dibuja a lo más los puntos de un año: los más nuevos.
+  // A sparkline draws at most the points of a year: the newest ones.
   for (const [key, list] of trends) {
     if (list.length > MAX_TREND_POINTS) trends.set(key, list.slice(-MAX_TREND_POINTS));
   }
@@ -185,10 +185,10 @@ function trendsOf(data: WidgetData | null): {
 }
 
 /**
- * La tabla (ADR 0191 y 0241). Ordenar, cambiar de página, abrir un grupo, elegir columnas,
- * buscar, filtrar y elegir filas son de quien mira y viven aquí; los datos, sus totales y sus
- * subtotales llegan ya calculados del servidor, y aquí solo se ubican y se escriben con la función
- * de formato. Los estados los dibuja el visor.
+ * The table (ADR 0191 and 0241). Sorting, changing page, opening a group, choosing columns,
+ * searching, filtering and choosing rows belong to whoever looks and live here; the data, its
+ * totals and its subtotals arrive already calculated from the server, and here they are only placed
+ * and written with the format function. States are drawn by the viewer.
  */
 export default function Table({ data, format, options }: WidgetViewProps<ReactNode>) {
   const t = useTranslations("widgets.table");
@@ -201,10 +201,10 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
 
   const [sort, setSort] = useState<Sort | null>(null);
   const [page, setPage] = useState(1);
-  /** Lo que quien mira cambió respecto de lo que trae la página; `null`: nada todavía. */
+  /** What whoever looks changed with respect to what the page brings; `null`: nothing yet. */
   const [hiddenByViewer, setHidden] = useState<ReadonlySet<string> | null>(null);
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
-  /** Los grupos que quien mira cerró mientras busca o filtra: ahí parten todos abiertos. */
+  /** The groups whoever looks closed while searching or filtering: there they all start open. */
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
   const search = useDeferredValue(query);
@@ -212,8 +212,9 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersId = useId();
   /**
-   * Las filas elegidas, y si se ven solo ellas, valen para las filas con que se eligieron: si
-   * llegan otras, se suelta todo junto. Sin ninguna elegida tampoco queda «solo las elegidas».
+   * The chosen rows, and whether only they are seen, hold for the rows they were chosen with: if
+   * others arrive, everything is released together. With none chosen, «only the chosen ones» does
+   * not remain either.
    */
   const [picked, setPicked] = useState<{
     rows: unknown;
@@ -221,9 +222,9 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
     only: boolean;
   }>({ rows: null, set: NONE, only: false });
   const root = useRef<HTMLDivElement | null>(null);
-  /** Cambia con cada búsqueda o filtro: la tabla vuelve arriba. */
+  /** It changes with each search or filter: the table goes back to the top. */
   const [revision, setRevision] = useState(0);
-  /** ¿La pantalla es más ancha que un teléfono? Lo dice el tema, por una clase; aquí se lee. */
+  /** Is the screen wider than a phone? The theme says it, through a class; here it is read. */
   const [wide, setWide] = useState(true);
   const wideProbe = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {
@@ -244,7 +245,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
 
   const selected = chosen.selectable && picked.rows === rows ? picked.set : NONE;
   const only = picked.only && selected.size > 0 ? selected : null;
-  /** Las columnas que se leen como texto: en ellas se busca y se filtra. */
+  /** The columns read as text: searching and filtering are done on them. */
   const readable = useMemo(() => cols.filter((col) => col.own.display !== "trend"), [cols]);
   const filterable = useMemo(
     () => (chosen.columnFilters ? readable.filter((col) => col.own.display !== "change") : []),
@@ -274,12 +275,17 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
     return { summary, keyAt, groups: groupRows(data.main.rows, keyAt, summary, summaryKeyAt) };
   }, [data]);
 
-  /** Donde busca el buscador: lo que se ve, y el nombre de cada grupo aunque su columna no. */
+  /**
+   * Where the search box looks: what is seen, and the name of each group even if its column is not.
+   */
   const searched = useMemo(() => {
     const key = grouping ? all.find((col) => col.at === grouping.keyAt) : undefined;
     return key && !readable.some((col) => col.at === key.at) ? [...readable, key] : readable;
   }, [grouping, all, readable]);
-  /** Lo escrito de cada fila, que el buscador va guardando. Vale para estas filas y columnas. */
+  /**
+   * What is written of each row, which the search box keeps saving. It holds for these rows and
+   * columns.
+   */
   const written = useMemo(
     () => new Array<string | undefined>(searched.length === 0 ? 0 : rows.length),
     [rows, searched],
@@ -292,7 +298,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
         search: terms,
         columns: searched,
         only,
-        // Sin tildes ni mayúsculas según el idioma del espacio, como el orden.
+        // Without accents or case according to the workspace language, like the order.
         locale: sortLocale,
         written,
       }),
@@ -300,13 +306,13 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
   );
   const mask = matched?.mask ?? null;
 
-  /** El orden de todas las filas, o `null` si van como llegaron. */
+  /** The order of all the rows, or `null` if they go as they arrived. */
   const order = useMemo(
     () => (sort && sortColumn ? sortRows(rows, sortColumn.column, sort, sortLocale) : null),
     [rows, sort, sortColumn, sortLocale],
   );
 
-  /** Los grupos con las filas que se ven; el que se queda sin ninguna no se dibuja. */
+  /** The groups with the rows that are seen; the one left with none is not drawn. */
   const groups = useMemo(() => {
     if (!grouping) return [];
     if (!mask) return grouping.groups;
@@ -321,7 +327,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
       new Set(
         groups
           .map((group) => group.key)
-          // Lo que quien mira tocó es lo contrario de como parten los grupos.
+          // What whoever looks touched is the opposite of how the groups start.
           .filter((key) => (mask ? !folded.has(key) : toggled.has(key) !== chosen.expanded)),
       ),
     [groups, mask, folded, toggled, chosen.expanded],
@@ -338,7 +344,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
     let groupOrder = groups.map((_, g) => g);
     let within = (list: Uint32Array) => list;
     if (sort && sortColumn && order) {
-      // Los grupos se ordenan por su subtotal de esa columna, si la forma `groups` lo trae.
+      // Groups are sorted by their subtotal of that column, if the `groups` shape brings it.
       const at = summary.columns.findIndex((column) => column.name === sortColumn.column.name);
       if (at >= 0) {
         const bySummary = sortRows(
@@ -354,7 +360,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
         const of = (g: number) => place.get(groups[g]?.summary ?? -1) ?? Number.MAX_SAFE_INTEGER;
         groupOrder = [...groupOrder].sort((a, b) => of(a) - of(b) || a - b);
       }
-      // Y sus filas, por el lugar que les toca en el orden de toda la tabla.
+      // And their rows, by the place that falls to them in the order of the whole table.
       const rank = new Uint32Array(rows.length);
       order.forEach((row, i) => {
         rank[row] = i;
@@ -364,7 +370,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
     return groupEntries(groups, groupOrder, open, within);
   }, [grouping, groups, order, rows, mask, sort, sortColumn, sortLocale, open]);
 
-  /** Cuántas de las filas que se ven están elegidas: la casilla de «todas». */
+  /** How many of the rows seen are chosen: the «all» checkbox. */
   const selectedAll = useMemo(() => {
     if (selected.size === 0) return "none";
     let shown = 0;
@@ -377,9 +383,9 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
     return on === 0 ? "none" : on === shown ? "all" : "some";
   }, [selected, rows, mask]);
 
-  /** Lo que dice el total cuando no se puede calcular aquí. */
+  /** What the total says when it cannot be calculated here. */
   const unknown = t("noTotal");
-  /** Los subtotales ya escritos de cada grupo: se calculan una vez, no en cada desplazamiento. */
+  /** The already written subtotals of each group: they are calculated once, not on each scroll. */
   const subtotals = useMemo(() => {
     const cache = new Map<string, Totals>();
     return (group: Group): Totals => {
@@ -398,8 +404,8 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
     };
   }, [grouping, cols, mask, rows, data, unknown]);
   const totalsResult = chosen.showTotals ? data?.extra.totals : undefined;
-  // El total del servidor es de todas las filas. Con un filtro va también el de lo filtrado, si las
-  // filas que llegaron son todas y las columnas se pueden juntar (ADR 0243).
+  // The server total is of all the rows. With a filter the one of what is filtered also goes, if
+  // the rows that arrived are all and the columns can be gathered (ADR 0243).
   const filteredCells = useMemo(
     () =>
       totalsResult && mask && !data?.main.truncated
@@ -482,8 +488,9 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
   const pick = (set: ReadonlySet<number>, seeOnly: boolean = only !== null) =>
     setPicked({ rows, set, only: seeOnly && set.size > 0 });
   /**
-   * El botón que quita algo se va con lo que quita: el foco pasa a las herramientas de la tabla,
-   * o a su primera casilla si no hay ninguna, y no se pierde al principio del documento.
+   * The button that removes something goes away with what it removes: focus moves to the table
+   * tools, or to its first checkbox if there are none, and is not lost at the start of the
+   * document.
    */
   const backToTools = () => {
     for (const selector of ['input[type="search"]', "button[aria-expanded]", "input"]) {
@@ -526,7 +533,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
     setSort(column === null ? null : { column, direction });
     setPage(1);
   };
-  /** Un clic en el encabezado: sube, baja y vuelve a como llegó. */
+  /** A click on the header: ascending, descending and back to as it arrived. */
   const cycle = (col: TableColumn) => {
     if (sort?.column !== col.at) sortBy(col.at);
     else if (sort.direction === "ascending") sortBy(col.at, "descending");
@@ -603,7 +610,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
             {chosen.chooseColumns ? (
               <CheckMenu
                 label={t("columns")}
-                // La última columna a la vista no se puede esconder: la tabla no queda vacía.
+                // The last visible column cannot be hidden: the table is not left empty.
                 items={all.map((col) => {
                   const shown = !hidden.has(col.id);
                   return {
@@ -652,7 +659,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
           }}
         />
       ) : null}
-      {/* Siempre en la página: quien no ve oye cuántas filas quedan cada vez que cambia. */}
+      {/* Always on the page: whoever cannot see hears how many rows remain on every change. */}
       <div
         role="status"
         className={
@@ -692,7 +699,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
         />
       ) : (
         <Grid
-          // Otra página, otro orden u otro filtro: la zona parte de arriba.
+          // Another page, another order or another filter: the area starts from the top.
           key={`${slice.page}:${sort?.column ?? ""}:${sort?.direction ?? ""}:${revision}`}
           label={label}
           cols={cols}

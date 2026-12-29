@@ -148,7 +148,7 @@ type CacheDriver = (typeof CACHE_DRIVERS)[number];
 
 /**
  * El adaptador de caché con que corren los recorridos (`FLOWS_CACHE_DRIVER`, ADR 0124 y 0132): el
- * que usa `scripts/recorridos-por-combinacion.mjs` para medir cada combinación de modo y
+ * que usa `scripts/e2e-by-combination.mjs` para medir cada combinación de modo y
  * adaptador. Sin la variable, Postgres, como siempre. Un valor que no es un adaptador se rechaza:
  * caer en Postgres daría un verde que no dice nada de lo pedido.
  */

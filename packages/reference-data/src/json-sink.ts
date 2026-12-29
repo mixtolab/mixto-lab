@@ -1,8 +1,8 @@
 /**
- * Archivos JSON: por tabla, un `.ndjson` (un objeto por línea, que es lo que piden los cargadores
- * masivos de las bodegas y de las bases de documentos) y un `.schema.json` con el nombre, el tipo
- * y si admite nulo cada columna, en la forma que lee `bq load`. Los decimales van como texto, para
- * no pasar por coma flotante.
+ * JSON files: per table, a `.ndjson` (one object per line, which is what the bulk loaders of
+ * warehouses and document databases ask for) and a `.schema.json` with the name, type and
+ * nullability of each column, in the form `bq load` reads. Decimals go as text, so as not to pass
+ * through floating point.
  */
 import { appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

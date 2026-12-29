@@ -1,19 +1,19 @@
 /**
- * El catálogo de una conexión: leerlo de la fuente a través de su conector, guardar su foto y
- * servirla para explorarla y buscar (tarea 7 de F1).
+ * A connection's catalog: reading it from the source through its connector, saving its snapshot and
+ * serving it to explore and search it (F1 task 7).
  *
- * - `refreshCatalog` es lo único que habla con la fuente: abre una sesión con la bóveda (el
- *   conector va envuelto, así que nada de lo que diga lleva un secreto), pide el catálogo con un
- *   tope de recursos y plazo, y reemplaza la foto de la conexión.
- * - `getCatalog` y `getCatalogResource` leen solo la foto. Nunca van a la fuente: explorar no
- *   cuesta una consulta ni depende de que la fuente esté disponible.
+ * - `refreshCatalog` is the only thing that talks to the source: it opens a session with the vault
+ *   (the connector goes wrapped, so nothing it says carries a secret), asks for the catalog with a
+ *   cap of resources and a deadline, and replaces the connection's snapshot.
+ * - `getCatalog` and `getCatalogResource` read only the snapshot. They never go to the source:
+ *   exploring costs no query and does not depend on the source being available.
  *
- * La foto es el documento `catalog-snapshot` (ADR 0005). Para buscar con fluidez, la foto leída
- * se guarda ya armada en memoria del proceso (`CatalogIndex`), una por conexión y por lectura:
- * pedir otra página o buscar de nuevo no vuelve a leer ni a validar el documento.
+ * The snapshot is the `catalog-snapshot` document (ADR 0005). To search fluently, the snapshot read
+ * is kept already built in the process memory (`CatalogIndex`), one per connection and per read:
+ * asking for another page or searching again does not read or validate the document again.
  *
- * Todo pide `connection.manage`, como el resto de las rutas de conexiones, salvo `getCatalogHints`
- * (tarea 31): los nombres que ofrece el editor de datasets, para quien edita consultas.
+ * Everything asks for `connection.manage`, like the rest of the connection routes, except
+ * `getCatalogHints` (task 31): the names the dataset editor offers, for whoever edits queries.
  */
 import {
   type Catalog,
@@ -58,7 +58,7 @@ import { assertManager } from "./connections";
 import { assertFullConnectionAccess } from "./data-access";
 import { violatesConstraint } from "./db-errors";
 
-/** Cuánto puede tardar la lectura del catálogo, abrir la sesión incluido. */
+/** How long reading the catalog may take, opening the session included. */
 export const CATALOG_TIMEOUT_MS = 60_000;
 
 export interface CatalogDeps {
@@ -67,9 +67,9 @@ export interface CatalogDeps {
   registry: ConnectorRegistry;
   network: ConnectorNetwork;
   logger: Logger;
-  /** Plazo de la lectura. Sin él, `CATALOG_TIMEOUT_MS`. */
+  /** Deadline of the read. Without it, `CATALOG_TIMEOUT_MS`. */
   timeoutMs?: number;
-  /** Tope de recursos que se piden a la fuente. Sin él, `CATALOG_MAX_RESOURCES`. */
+  /** Cap of resources asked from the source. Without it, `CATALOG_MAX_RESOURCES`. */
   maxResources?: number;
 }
 
@@ -78,14 +78,14 @@ interface Target {
   connectionId: string;
 }
 
-/** Lo que se sabe de la foto sin abrirla. */
+/** What is known about the snapshot without opening it. */
 export interface CatalogSummary {
   connectionId: string;
   connectorId: string;
-  /** Cuándo se leyó de la fuente. */
+  /** When it was read from the source. */
   readAt: Date;
   resourceCount: number;
-  /** La fuente tiene más recursos que los guardados: lo que quedó fuera no se puede explorar. */
+  /** The source has more resources than those saved: what was left out cannot be explored. */
   truncated: boolean;
 }
 
@@ -93,7 +93,7 @@ export type CatalogPage = CatalogSummary & CatalogSearchResult;
 
 const notFound = () => new AppError("not_found", "Connection not found");
 
-// ── Foto armada en memoria ─────────────────────────────────────────────────────────────
+// ── Snapshot built in memory ─────────────────────────────────────────────────────────────
 
 const INDEX_CACHE_SIZE = 8;
 const holder = globalThis as typeof globalThis & {
@@ -109,7 +109,7 @@ function remember(connectionId: string, version: string, index: CatalogIndex): v
   const cache = indexCache();
   cache.delete(connectionId);
   cache.set(connectionId, { version, index });
-  // Se sale la que hace más tiempo que nadie usa.
+  // The one nobody has used for the longest goes out.
   for (const key of cache.keys()) {
     if (cache.size <= INDEX_CACHE_SIZE) break;
     cache.delete(key);
@@ -117,9 +117,9 @@ function remember(connectionId: string, version: string, index: CatalogIndex): v
 }
 
 /**
- * Las columnas de resumen de la foto, y su "versión": `revision`, un valor al azar que la base le
- * pone a la fila en cada escritura (ADR 0078). No es la hora de lectura ni el número de
- * transacción: los dos pueden repetirse, y con ellos se serviría un índice viejo.
+ * The summary columns of the snapshot, and its "version": `revision`, a random value the database
+ * sets on the row on each write (ADR 0078). It is not the read time or the transaction number: both
+ * can repeat, and with them an old index would be served.
  */
 const SUMMARY = {
   connectorId: catalogSnapshot.connectorId,
@@ -134,8 +134,8 @@ async function loadSummary(
   target: Target,
 ): Promise<(CatalogSummary & { version: string }) | null> {
   if (!isUuid(target.connectionId)) throw notFound();
-  // Primero la conexión, con o sin foto: una que se está quitando (ADR 0056) ya no muestra la
-  // última foto que se le sacó.
+  // First the connection, with or without a snapshot: one being removed (ADR 0056) no longer shows
+  // the last snapshot taken of it.
   const [exists] = await db
     .select({ id: connection.id })
     .from(connection)
@@ -156,12 +156,14 @@ async function loadSummary(
         eq(catalogSnapshot.workspaceId, target.workspaceId),
       ),
     );
-  // Sin foto: todavía no se leyó.
+  // Without a snapshot: it has not been read yet.
   if (!row) return null;
   return { ...row, connectionId: target.connectionId };
 }
 
-/** La foto lista para buscar: de la memoria si es la misma lectura, y si no, de la base. */
+/**
+ * The snapshot ready to search: from memory if it is the same read, and if not, from the database.
+ */
 async function loadIndex(
   db: Database,
   target: Target,
@@ -169,8 +171,8 @@ async function loadIndex(
 ): Promise<{ index: CatalogIndex; summary: CatalogSummary & { version: string } } | null> {
   const cached = indexCache().get(target.connectionId);
   if (cached && cached.version === summary.version) return { index: cached.index, summary };
-  // La lectura del contenido y su versión van juntas: si alguien refrescó entre las dos
-  // consultas, lo que se guarda en memoria es lo que de verdad se leyó.
+  // Reading the content and its version go together: if someone refreshed between the two queries,
+  // what is kept in memory is what was really read.
   const [row] = await db
     .select({ ...SUMMARY, content: catalogSnapshot.content })
     .from(catalogSnapshot)
@@ -181,7 +183,7 @@ async function loadIndex(
       ),
     );
   if (!row) return null;
-  // Un documento de una versión anterior se convierte en memoria (ADR 0005).
+  // A document of an earlier version is converted in memory (ADR 0005).
   const { value } = catalogSnapshotDocument.parse(row.content);
   const index = buildCatalogIndex(value);
   remember(target.connectionId, row.version, index);
@@ -199,11 +201,11 @@ function publicSummary(summary: CatalogSummary): CatalogSummary {
   };
 }
 
-// ── Leer la foto ───────────────────────────────────────────────────────────────────────
+// ── Reading the snapshot ───────────────────────────────────────────────────────────────────────
 
 /**
- * Una página del catálogo guardado, con búsqueda. `null` si todavía no se leyó de la fuente
- * (se lee con `refreshCatalog`): pedir la foto nunca llama a la fuente.
+ * A page of the saved catalog, with search. `null` if it has not yet been read from the source (it
+ * is read with `refreshCatalog`): asking for the snapshot never calls the source.
  */
 export async function getCatalog(
   deps: Pick<CatalogDeps, "db">,
@@ -224,7 +226,7 @@ export async function getCatalog(
   return { ...publicSummary(loaded.summary), ...found };
 }
 
-/** Un recurso con todas sus columnas. Lanza `not_found` si la foto no lo tiene. */
+/** A resource with all its columns. Throws `not_found` if the snapshot does not have it. */
 export async function getCatalogResource(
   deps: Pick<CatalogDeps, "db">,
   actor: Actor,
@@ -242,31 +244,31 @@ export async function getCatalogResource(
   return { summary: publicSummary(loaded.summary), resource };
 }
 
-// ── Los nombres del editor ─────────────────────────────────────────────────────────────
+// ── The editor names ─────────────────────────────────────────────────────────────
 
-/** Cuántas tablas devuelve una búsqueda de nombres para el editor, como máximo. */
+/** How many tables a name search for the editor returns, at most. */
 export const CATALOG_HINT_TABLES_MAX = 40;
-/** Cuántas tablas pide el editor con sus columnas en una sola llamada, como máximo. */
+/** How many tables the editor asks for with their columns in a single call, at most. */
 export const CATALOG_HINT_RESOURCES_MAX = 8;
-/** Cuántas columnas de una tabla se ofrecen, como máximo. */
+/** How many columns of a table are offered, at most. */
 export const CATALOG_HINT_COLUMNS_MAX = 1000;
 
 export interface CatalogHints {
   readAt: Date;
   truncated: boolean;
-  /** Tablas cuyo nombre calza con la búsqueda, por cercanía. */
+  /** Tables whose name matches the search, by closeness. */
   tables: { path: string[]; kind: CatalogResourceEntry["kind"] }[];
-  /** Las columnas de las tablas que se pidieron por su ruta, si la foto las tiene. */
+  /** The columns of the tables asked for by their path, if the snapshot has them. */
   resources: { path: string[]; columns: { name: string; type: CatalogColumn["type"] }[] }[];
 }
 
 /**
- * Los nombres de tablas y columnas que ofrece el editor de datasets (tarea 31). Lee solo la foto
- * guardada, nunca la fuente. Lo que pide es lo que pide escribir una consulta con SQL libre: poder
- * editar consultas **y ver toda la conexión** (`assertFullConnectionAccess`, la misma vara del
- * borrador y de publicar). Una conexión con una regla de fila o una clase de columna protegida no
- * le da nombres de tablas ni de columnas a quien no la ve entera: lo que no puede consultar, no
- * se lo nombra. No hay permiso nuevo. `null` si todavía no se leyó el catálogo.
+ * The table and column names the dataset editor offers (task 31). It reads only the saved snapshot,
+ * never the source. What it asks for is what writing a query with free SQL asks: being able to edit
+ * queries **and seeing the whole connection** (`assertFullConnectionAccess`, the same bar as the
+ * draft and publishing). A connection with a row rule or a protected column class gives no table or
+ * column names to whoever does not see it whole: what they cannot query is not named to them. There
+ * is no new permission. `null` if the catalog has not been read yet.
  */
 export async function getCatalogHints(
   deps: Pick<CatalogDeps, "db">,
@@ -280,7 +282,8 @@ export async function getCatalogHints(
   assertCan(current, "query.edit", { type: "query", workspaceId: target.workspaceId });
   if (current === null) throw new AppError("forbidden", "Not allowed");
   const first = await loadSummary(deps.db, target);
-  // El acceso se mira antes de decir si hay foto: sin él no se responde nada de la conexión.
+  // Access is looked at before saying whether there is a snapshot: without it nothing about the
+  // connection is answered.
   await assertFullConnectionAccess(deps.db, current, target);
   if (!first) return null;
   const loaded = await loadIndex(deps.db, target, first);
@@ -317,20 +320,20 @@ export async function getCatalogHints(
   };
 }
 
-// ── Leer de la fuente ──────────────────────────────────────────────────────────────────
+// ── Reading from the source ──────────────────────────────────────────────────────────────────
 
-/** Una mitad de un carácter que va en dos partes, sin su pareja. */
+/** One half of a character that goes in two parts, without its pair. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /**
- * Un texto de la fuente, listo para guardarse: sin el carácter nulo ni medias parejas, que la
- * base no acepta en un JSON y tumbarían la foto entera, y corto al tope. El corte no parte un
- * carácter que va en dos partes (un emoji, por ejemplo).
+ * A text from the source, ready to be saved: without the null character or half pairs, which the
+ * database does not accept in a JSON and would bring down the whole snapshot, and short to the cap.
+ * The cut does not split a character that goes in two parts (an emoji, for example).
  */
 export function clip(text: string, max: number): string {
   if (text.length <= max) return clean(text);
-  // Se corta primero: limpiar un texto de 50 MB para guardar 200 caracteres sería trabajo tirado.
-  // Si el corte cae entre las dos mitades de una pareja, la mitad que queda se descarta.
+  // It is cut first: cleaning a 50 MB text to save 200 characters would be wasted work. If the cut
+  // falls between the two halves of a pair, the half that is left is discarded.
   const splitsPair =
     max > 0 && isHighSurrogate(text.charCodeAt(max - 1)) && isLowSurrogate(text.charCodeAt(max));
   return clean(text.slice(0, splitsPair ? max - 1 : max));
@@ -346,7 +349,7 @@ const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 function columnOf(column: NonNullable<CatalogResource["columns"]>[number]): CatalogColumn {
   return {
     name: clip(column.name, CATALOG_NAME_MAX_LENGTH),
-    // Un tipo fuera del contrato no debería llegar: el conector no pasaría la suite.
+    // A type outside the contract should not arrive: the connector would not pass the suite.
     type: isCommonType(column.type) ? column.type : "text",
     sourceType:
       column.sourceType === undefined || column.sourceType === ""
@@ -378,7 +381,10 @@ function entryOf(resource: CatalogResource): CatalogResourceEntry | null {
   };
 }
 
-/** Del catálogo que entregó el conector al documento que se guarda. Es pura, y se prueba sola. */
+/**
+ * From the catalog the connector delivered to the document that is saved. It is pure, and tested on
+ * its own.
+ */
 export function snapshotFromCatalog(catalog: Catalog, maxResources: number): CatalogSnapshot {
   const cap = Math.min(maxResources, CATALOG_MAX_RESOURCES);
   const entries: CatalogResourceEntry[] = [];
@@ -388,9 +394,9 @@ export function snapshotFromCatalog(catalog: Catalog, maxResources: number): Cat
     if (entries.length === cap) break;
     const entry = entryOf(resource);
     if (!entry) continue;
-    // Dos recursos con la misma ruta (la fuente la repite, o dos nombres largos quedan iguales
-    // al cortarlos) no se pueden distinguir al abrirlos: se guarda el primero y la foto se marca
-    // como cortada, porque el otro no se puede explorar.
+    // Two resources with the same path (the source repeats it, or two long names end up the same on
+    // cutting them) cannot be told apart on opening them: the first is saved and the snapshot is
+    // marked as cut, because the other cannot be explored.
     const key = JSON.stringify(entry.path);
     if (seen.has(key)) {
       repeated = true;
@@ -401,7 +407,7 @@ export function snapshotFromCatalog(catalog: Catalog, maxResources: number): Cat
   }
   return {
     resources: entries,
-    // Si el conector devolvió más de lo pedido, lo que sobró también cuenta como cortado.
+    // If the connector returned more than asked, what was left over also counts as cut.
     truncated: catalog.truncated || catalog.resources.length > cap || repeated,
   };
 }
@@ -411,7 +417,10 @@ const noCatalog = () =>
     details: { reason: "no_catalog" },
   });
 
-/** Que la conexión exista y que su conector sepa listar sus recursos, sin ir a la fuente. */
+/**
+ * That the connection exists and that its connector knows how to list its resources, without going
+ * to the source.
+ */
 async function assertCanList(deps: Pick<CatalogDeps, "db" | "registry">, target: Target) {
   if (!isUuid(target.connectionId)) throw notFound();
   const [row] = await deps.db
@@ -425,15 +434,15 @@ async function assertCanList(deps: Pick<CatalogDeps, "db" | "registry">, target:
       ),
     );
   if (!row) throw notFound();
-  // Un conector que no está instalado lo rechaza la bóveda, con su motivo.
+  // A connector that is not installed is rejected by the vault, with its reason.
   const installed = deps.registry.get(row.connectorId);
   if (installed && !installed.manifest.capabilities.includes("catalog")) throw noCatalog();
 }
 
 /**
- * El plazo vencido se dice como del catálogo, no como de una consulta. Y si el conector dice qué hacer
- * (una cuenta que no se usa para consultar, por ejemplo), eso va en la respuesta: el catálogo solo lo
- * lee quien administra la conexión (ADR 0285).
+ * The expired deadline is said as the catalog's, not as a query's. And if the connector says what to
+ * do (an account that is not used to query, for example), that goes in the answer: the catalog is read
+ * only by whoever administers the connection (ADR 0285).
  */
 function catalogError(error: unknown): unknown {
   const help = toSourceErrorData(error)?.help;
@@ -456,9 +465,9 @@ function catalogError(error: unknown): unknown {
 }
 
 /**
- * Lee el catálogo de la fuente y reemplaza la foto de la conexión. Es lo único que va a la
- * fuente. Falla con el error de la fuente (clase y mensaje en llano) si ella falla, y con
- * `no_catalog` si el conector no sabe listar sus recursos.
+ * Reads the catalog from the source and replaces the connection's snapshot. It is the only thing
+ * that goes to the source. It fails with the source's error (class and plain message) if it fails,
+ * and with `no_catalog` if the connector does not know how to list its resources.
  */
 export async function refreshCatalog(
   deps: CatalogDeps,
@@ -470,7 +479,8 @@ export async function refreshCatalog(
   const maxResources = Math.min(deps.maxResources ?? CATALOG_MAX_RESOURCES, CATALOG_MAX_RESOURCES);
   const started = performance.now();
   const timeoutMs = deps.timeoutMs ?? CATALOG_TIMEOUT_MS;
-  // Un conector que no sabe listar sus recursos se rechaza sin abrir nada en la fuente.
+  // A connector that does not know how to list its resources is rejected without opening anything
+  // in the source.
   await assertCanList(deps, target);
 
   let read: { connectorId: string; catalog: Catalog };
@@ -483,8 +493,9 @@ export async function refreshCatalog(
           { ...deps, log },
           { workspaceId: target.workspaceId, connectionId: target.connectionId, signal },
         );
-        // La sesión se cierra una vez: al terminar, o apenas vence el plazo o se cancela, aunque
-        // el conector no conteste. Si no, una fuente que no responde deja la sesión abierta.
+        // The session is closed once: on finishing, or as soon as the deadline expires or it is
+        // cancelled, even if the connector does not answer. If not, a source that does not respond
+        // leaves the session open.
         let closing: Promise<void> | undefined;
         const close = () => {
           closing ??= closeWithin(session, CLOSE_GRACE_MS);
@@ -524,9 +535,9 @@ export async function refreshCatalog(
   };
   let saved: { readAt: Date } | undefined;
   try {
-    // La foto y su fila de auditoría van juntas (ADR 0043). La fila dice cuántos recursos y nada
-    // de su contenido: leer el catálogo no es un cambio de configuración, pero sí un acceso a la
-    // fuente que la persona pidió.
+    // The snapshot and its audit row go together (ADR 0043). The row says how many resources and
+    // nothing of their content: reading the catalog is not a configuration change, but it is an
+    // access to the source that the person asked for.
     saved = await deps.db.transaction(async (tx) => {
       const [row] = await tx
         .insert(catalogSnapshot)
@@ -554,7 +565,7 @@ export async function refreshCatalog(
       return row;
     });
   } catch (error) {
-    // Borraron la conexión mientras se leía el catálogo.
+    // The connection was deleted while the catalog was being read.
     if (violatesConstraint(error, "catalog_snapshot_connection_fk")) throw notFound();
     throw error;
   }

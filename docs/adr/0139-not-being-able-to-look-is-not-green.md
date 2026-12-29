@@ -56,7 +56,7 @@ cambia. Es la única llamada a `gh` de la compuerta.
   sirviendo, con el hueco del lanzador.
 - Una lectura nueva de la compuerta no usa `git(..., { tolerar: true })` salvo que la falla sea una
   respuesta (`esAncestro`), y entra con su prueba de entrada ilegible en
-  `scripts/compuerta-lectura.test.mjs`.
+  `scripts/compuerta-read.test.mjs`.
 
 ## Parte 2: K1
 

@@ -22,9 +22,9 @@ const KNOWN_SOURCE = [
 ];
 
 /**
- * Las tablas cargadas desde los recursos de una conexión, con lo que se puede hacer con cada una:
- * refrescarla a mano, cambiar cómo se carga, ver sus columnas y quitarla. No sabe de qué conector
- * son: lo que muestra sale de la cuenta de la tabla.
+ * The tables loaded from the resources of a connection, with what can be done with each one:
+ * refresh it by hand, change how it is loaded, see its columns and remove it. It does not know
+ * which connector they are of: what it shows comes from the table count.
  */
 export function ResourceTables({
   tables,
@@ -37,7 +37,7 @@ export function ResourceTables({
 }: {
   tables: TableView[];
   busy: boolean;
-  /** La tabla que se está refrescando y las filas que lleva leídas. */
+  /** The table being refreshed and the rows it has read so far. */
   refreshing: { id: string; rows: number } | null;
   onRefresh: (table: TableView) => void;
   onCancelRefresh: () => void;

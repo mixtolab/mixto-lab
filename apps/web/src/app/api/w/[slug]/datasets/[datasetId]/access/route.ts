@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
 /**
- * El acceso a los datos de un dataset, para quien lo administra (`data_access.manage`): la clase
- * de cada columna y lo que hace falta saber antes de cambiarla (ADR 0273). No trae ningún valor.
+ * Access to the data of a dataset, for whoever administers it (`data_access.manage`): the class of
+ * each column and what has to be known before changing it (ADR 0273). It brings no value.
  */
 export async function GET(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
@@ -19,9 +19,9 @@ export async function GET(request: Request, { params }: Params) {
 }
 
 /**
- * Cambia la clase de las columnas. El cuerpo trae todas las columnas con clase y la huella de la
- * política que se vio (`expectedRevision`): si otra persona la cambió entre medio, responde 409
- * (motivo `stale_access`) y no guarda nada. Las políticas de fila no se tocan.
+ * Changes the class of the columns. The body brings all columns with a class and the fingerprint of
+ * the policy that was seen (`expectedRevision`): if another person changed it in between, it
+ * answers 409 (reason `stale_access`) and saves nothing. Row policies are not touched.
  */
 export async function PATCH(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;

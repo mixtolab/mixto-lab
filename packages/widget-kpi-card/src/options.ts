@@ -1,6 +1,6 @@
 /**
- * Las opciones de la tarjeta, leídas en el navegador sin Zod. Las listas son las mismas que usa
- * el esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The card options, read in the browser without Zod. The lists are the same ones the schema of
+ * `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import {
   ACCENTS,
@@ -16,18 +16,18 @@ import {
 } from "@mixto/widgets-kit/choices";
 
 export interface CardOptions extends ValueForm {
-  /** Qué dirección de la variación es buena: define su color. */
+  /** Which direction of the change is good: it defines its color. */
   readonly goodWhen: GoodWhen;
-  /** Mostrar la variación, la meta y el minigráfico cuando sus datos están. */
+  /** Show the change, the goal and the sparkline when their data is there. */
   readonly showChange: boolean;
   readonly showGoal: boolean;
   readonly showTrend: boolean;
-  /** Decir con qué fechas se compara, y juzgar el cambio con el período sin terminar. */
+  /** Say which dates it compares with, and judge the change with the unfinished period. */
   readonly showPeriods: boolean;
   readonly judgeOpenPeriod: boolean;
-  /** Escribir al lado del cambio el valor con que se compara. */
+  /** Write next to the change the value it compares with. */
   readonly showComparedValue: boolean;
-  /** El color del punto del minigráfico, de la paleta del tema. */
+  /** The color of the sparkline dot, from the theme palette. */
   readonly accent: Accent;
 }
 
@@ -43,7 +43,10 @@ export const DEFAULT_OPTIONS: CardOptions = {
   accent: "chart1",
 };
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): CardOptions {
   return {
     ...formOf(options),

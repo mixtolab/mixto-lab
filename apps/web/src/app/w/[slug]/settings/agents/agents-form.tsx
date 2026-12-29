@@ -7,7 +7,7 @@ import { Field, FormError, inputClass } from "@/components/forms/field";
 import { buttonPrimary } from "@/components/state-panel";
 import type { FormState } from "../actions";
 
-/** El interruptor general de los agentes y su tope de llamadas por 24 horas. */
+/** The general switch of agents and their cap of calls per 24 hours. */
 export function AgentsForm({
   action,
   initial,

@@ -1,22 +1,24 @@
 /**
- * El almacén de materialización (ADR 0033): donde se copian las filas de las fuentes que no
- * ejecutan consultas (archivos, planillas, APIs) para consultarlas con SQL.
+ * The materialization store (ADR 0033): where the rows of the sources that do not run queries
+ * (files, spreadsheets, APIs) are copied to query them with SQL.
  *
- * Es un adaptador más de la instalación: este es su contrato, `postgres.ts` la implementación
- * de siempre (un esquema por conexión en la misma base) y `describeMaterializationStoreConformance`
- * la suite que toda implementación pasa. Un motor analítico embebido se suma como otra
- * implementación, sin tocar a quien usa el almacén.
+ * It is one more installation adapter: this is its contract, `postgres.ts` the usual implementation
+ * (one schema per connection in the same database) and `describeMaterializationStoreConformance`
+ * the suite every implementation passes. An embedded analytics engine is added as another
+ * implementation, without touching whoever uses the store.
  *
- * Las tablas son de la conexión que las cargó, no del espacio (ADR 0064): cada conexión tiene su
- * lugar, igual que una conexión de SQL tiene su base, y una conexión no ve el lugar de otra. Lo que
- * guarda un dataset (ADR 0269) no es de ninguna: vive en un lugar propio del espacio.
+ * The tables belong to the connection that loaded them, not to the workspace (ADR 0064): each
+ * connection has its own place, just as an SQL connection has its database, and a connection does
+ * not see another's place. What a dataset saves (ADR 0269) belongs to none: it lives in a place of
+ * its own in the workspace.
  *
- * Dos caminos, con credenciales distintas:
- * - Escribir (`replaceTable`, `dropTable`, `dropConnection`) lo hace la app con su propia
- *   credencial, con nombres que ella revisa y valores que viajan aparte del texto.
- * - Leer (`openSession`) lo hace una credencial aislada, una por conexión, que solo puede leer las
- *   tablas de esa conexión. Por ahí corre el SQL que escribe una persona, así que esa credencial
- *   es la garantía: ni con una consulta armada a propósito llega a otra cosa.
+ * Two paths, with different credentials:
+ * - Writing (`replaceTable`, `dropTable`, `dropConnection`) is done by the app with its own
+ *   credential, with names it checks and values that travel apart from the text.
+ * - Reading (`openSession`) is done by an isolated credential, one per connection, that can only
+ *   read the tables of that connection. The SQL a person writes runs through there, so that
+ *   credential is the guarantee: not even with a query built on purpose does it reach anything
+ *   else.
  */
 import type {
   CallOptions,
@@ -31,25 +33,25 @@ import type {
 } from "@mixto/connectors";
 import type { DatabaseExecutor } from "@mixto/db";
 
-/** Una columna de una tabla que se carga: el nombre con que se escribe en la consulta y su tipo. */
+/** A column of a table that is loaded: the name it is written with in the query and its type. */
 export interface StoreColumn {
   readonly name: string;
   readonly type: CommonType;
 }
 
-/** Una columna como quedó en el almacén. */
+/** A column as it was left in the store. */
 export interface StoredColumn extends StoreColumn {
-  /** El tipo que le dio el almacén, solo para mostrar: `bigint`, `timestamp with time zone`. */
+  /** The type the store gave it, only to show: `bigint`, `timestamp with time zone`. */
   readonly sourceType: string;
 }
 
-/** Las filas de una carga, por lotes. Cada fila trae un valor por columna, en su forma común. */
+/** The rows of a load, in batches. Each row brings one value per column, in its common form. */
 export type StoreRows = AsyncIterable<readonly Row[]> | Iterable<readonly Row[]>;
 
 /**
- * De quién es un lugar del almacén: una conexión, y el espacio al que pertenece. El lugar es de
- * la conexión; el espacio va para encontrar lo que quedó del formato anterior, en que las tablas
- * eran del espacio (ADR 0064).
+ * Whose a store place is: a connection, and the workspace it belongs to. The place belongs to the
+ * connection; the workspace goes along to find what was left from the previous format, in which the
+ * tables belonged to the workspace (ADR 0064).
  */
 export interface StoreOwner {
   readonly workspaceId: string;
@@ -57,42 +59,43 @@ export interface StoreOwner {
 }
 
 /**
- * El lugar de los datasets guardados de un espacio (ADR 0269). No es de ninguna conexión: ahí se
- * juntan las copias de todas, para poder cruzarlas, y ninguna sesión de una conexión lo ve.
+ * The place of a workspace's saved datasets (ADR 0269). It belongs to no connection: the copies of
+ * all of them are gathered there, to be able to join them, and no connection session sees it.
  */
 export interface SavedDatasetsOwner {
   readonly workspaceId: string;
   readonly savedDatasets: true;
 }
 
-/** De quién es un lugar del almacén: una conexión, o los datasets guardados de un espacio. */
+/** Whose a store place is: a connection, or the saved datasets of a workspace. */
 export type StorePlaceOwner = StoreOwner | SavedDatasetsOwner;
 
-/** Una copia que lee un dataset encadenado, y las columnas que puede ver de ella. */
+/** A copy that a chained dataset reads, and the columns it can see of it. */
 export interface ReadingSource {
-  /** El dataset de la copia. */
+  /** The dataset of the copy. */
   readonly datasetId: string;
-  /** La tabla de la copia en el lugar de los datasets guardados. */
+  /** The table of the copy in the place of the saved datasets. */
   readonly table: string;
   readonly columns: readonly string[];
 }
 
 /**
- * Lo que lee un dataset que lee de otros (ADR 0275): esas columnas de esas copias, y nada más del
- * lugar de los datasets guardados. No es un lugar propio: es una credencial de lectura más
- * angosta sobre él, una por dataset y por conjunto de columnas. Solo sirve para abrir una sesión.
+ * What a dataset that reads from others reads (ADR 0275): those columns of those copies, and
+ * nothing else of the place of the saved datasets. It is not a place of its own: it is a narrower
+ * read credential over it, one per dataset and per set of columns. It only serves to open a
+ * session.
  */
 export interface SavedReadingOwner {
   readonly workspaceId: string;
-  /** El dataset que lee. */
+  /** The dataset that reads. */
   readonly readingOf: string;
   readonly sources: readonly ReadingSource[];
 }
 
-/** De quién es una sesión de lectura del almacén. */
+/** Whose a read session of the store is. */
 export type SessionOwner = StorePlaceOwner | SavedReadingOwner;
 
-/** Un dataset que tiene credenciales de lectura en el almacén. */
+/** A dataset that has read credentials in the store. */
 export interface ReadingRef {
   readonly workspaceId: string;
   readonly datasetId: string;
@@ -101,73 +104,78 @@ export interface ReadingRef {
 export type ReplaceTableRequest = StorePlaceOwner & TableLoad;
 
 export interface TableLoad {
-  /** El nombre con que se escribe en la consulta. Se crea si no existe y se reemplaza si existe. */
+  /**
+   * The name it is written with in the query. It is created if it does not exist and replaced if it
+   * does.
+   */
   readonly table: string;
   readonly columns: readonly StoreColumn[];
   readonly rows: StoreRows;
-  /** Filas que puede tener, como máximo. Una más hace fallar la carga (`limit_exceeded`). */
+  /** Rows it can have, at most. One more makes the load fail (`limit_exceeded`). */
   readonly maxRows?: number;
   /**
-   * Lo más que puede ocupar en el almacén, en bytes, con sus índices. Se mide mientras se carga y
-   * otra vez al terminar: pasarse hace fallar la carga (`validation_failed`, motivo
-   * `table_too_large`) y la tabla queda como estaba. Con esto, el resultado dice cuánto ocupó.
+   * The most it can take up in the store, in bytes, with its indexes. It is measured while loading
+   * and again on finishing: going over makes the load fail (`validation_failed`, reason
+   * `table_too_large`) and the table is left as it was. With this, the result says how much it took
+   * up.
    */
   readonly maxBytes?: number;
   /**
-   * El nombre de una columna que el almacén agrega con la posición de cada fila, desde 1 y con un
-   * índice, para poder devolverlas en el orden en que llegaron: una tabla no guarda ningún orden.
-   * No puede ser el de otra columna, y no va en las columnas del resultado.
+   * The name of a column that the store adds with the position of each row, from 1 and with an
+   * index, to be able to return them in the order they arrived: a table keeps no order. It cannot
+   * be that of another column, and it does not go in the result columns.
    */
   readonly positionColumn?: string;
   /**
-   * El número de esta carga en la cuenta (`materialization.load_id`), si la carga es de la cuenta.
-   * El almacén lo anota junto a la tabla y solo la pone si la fila todavía nombra esta carga: si
-   * otra tomó el nombre mientras esta corría, falla (`conflict`) y la tabla queda como estaba.
+   * The number of this load in the ledger (`materialization.load_id`), if the load is a ledger one.
+   * The store notes it next to the table and only puts it if the row still names this load: if
+   * another took the name while this one was running, it fails (`conflict`) and the table is left
+   * as it was.
    */
   readonly loadId?: string;
   /**
-   * Lo que la cuenta hace con la carga (ADR 0069, "El paso de la cuenta al cargar"): dejar su fila
-   * `ready` con las columnas, la cuenta de filas, la hora y el origen. El almacén lo corre en la
-   * misma transacción en que cambia la tabla, al final y con el candado de la conexión, y la
-   * transacción se confirma solo si el paso termina. Si falla, la tabla anterior sigue ahí, entera,
-   * y su error sale tal cual. Así la tabla y la fila nunca dicen cosas distintas: o la carga
-   * anterior entera, o la nueva entera.
+   * What the ledger does with the load (ADR 0069, "El paso de la cuenta al cargar"): leaving its
+   * row `ready` with the columns, the row count, the time and the origin. The store runs it in the
+   * same transaction in which it swaps the table, at the end and with the connection lock, and the
+   * transaction is committed only if the step finishes. If it fails, the previous table is still
+   * there, whole, and its error comes out as is. That way the table and the row never say different
+   * things: either the whole previous load, or the whole new one.
    *
-   * Si la carga se cancela, o falla antes de cambiar la tabla, el paso no corre.
+   * If the load is cancelled, or fails before swapping the table, the step does not run.
    *
-   * Una implementación que guarde las tablas fuera de la base de la cuenta no puede usar una
-   * transacción para esto, y tiene que dar lo mismo de otra forma: que ninguna tabla se pueda
-   * consultar sin que su fila diga que es la suya.
+   * An implementation that keeps the tables outside the ledger database cannot use a transaction
+   * for this, and has to give the same in another way: that no table can be queried without its row
+   * saying it is its own.
    */
   readonly account?: LoadAccountStep;
-  /** Cancela la carga. La tabla queda como estaba. */
+  /** Cancels the load. The table is left as it was. */
   readonly signal?: AbortSignal;
 }
 
 /**
- * Lo que la cuenta hace cuando una carga cambia la tabla. Recibe la transacción del cambio y lo
- * que quedó cargado.
+ * What the ledger does when a load swaps the table. It receives the transaction of the swap and
+ * what was left loaded.
  */
 export type LoadAccountStep = (tx: DatabaseExecutor, loaded: ReplaceTableResult) => Promise<void>;
 
 /**
- * Lo que la cuenta (`materialization`) hace con la baja de una tabla: quitar la fila que la
- * describe y anotarlo. Recibe la transacción de la baja.
+ * What the ledger (`materialization`) does with the removal of a table: removing the row that
+ * describes it and noting it. It receives the removal transaction.
  */
 export type AccountStep = (tx: DatabaseExecutor) => Promise<void>;
 
 export interface DropTableOptions {
   /**
-   * Lo que la cuenta hace con la baja (ADR 0069). El almacén lo corre en la misma transacción en
-   * que quita la tabla, después de quitarla y con el mismo candado con que una carga pone la suya
-   * (la que primero mira que la fila todavía la nombre, `ReplaceTableRequest.loadId`). Si falla,
-   * la tabla vuelve, nada cambió y su error sigue tal cual. Así la fila y la tabla se van juntas:
-   * una carga que puso su tabla antes la ve quitada con su fila, y una que llega después ya no
-   * encuentra la fila y no pone nada.
+   * What the ledger does with the removal (ADR 0069). The store runs it in the same transaction in
+   * which it removes the table, after removing it and with the same lock a load puts its own with
+   * (the one that first looks that the row still names it, `ReplaceTableRequest.loadId`). If it
+   * fails, the table comes back, nothing changed and its error goes on as is. That way the row and
+   * the table go together: a load that put its table earlier sees it removed with its row, and one
+   * that arrives later no longer finds the row and puts nothing.
    *
-   * Una implementación que guarde las tablas fuera de la base de la cuenta no puede usar una
-   * transacción para esto, y tiene que dar lo mismo de otra forma: que ninguna carga ponga su
-   * tabla entre la baja y el paso de la cuenta.
+   * An implementation that keeps the tables outside the ledger database cannot use a transaction
+   * for this, and has to give the same in another way: that no load puts its table between the
+   * removal and the ledger step.
    */
   readonly account?: AccountStep;
 }
@@ -175,148 +183,161 @@ export interface DropTableOptions {
 export interface ReplaceTableResult {
   readonly rowCount: number;
   readonly columns: readonly StoredColumn[];
-  /** Lo que ocupa la tabla en el almacén, si la carga puso un tope (`maxBytes`). */
+  /** What the table takes up in the store, if the load set a cap (`maxBytes`). */
   readonly bytes?: number;
 }
 
 /**
- * Una sesión de solo lectura sobre las tablas de una conexión. Tiene la forma de la sesión de un
- * conector de la familia SQL (`@mixto/connectors`), así el motor de consultas la usa igual que
- * cualquier otra. Atiende un llamado a la vez y quien la abre la cierra.
+ * A read-only session over the tables of a connection. It has the shape of the session of a
+ * connector of the SQL family (`@mixto/connectors`), so the query engine uses it like any other. It
+ * serves one call at a time and whoever opens it closes it.
  */
 export interface StoreSession {
-  /** Las tablas de la conexión con sus columnas. El camino de cada una es solo su nombre. */
+  /** The tables of the connection with their columns. The path of each one is just its name. */
   introspect(request: IntrospectRequest, call: CallOptions): Promise<Catalog>;
-  /** Corre una sentencia de lectura sobre las tablas de la conexión y entrega el resultado por lotes. */
+  /** Runs a read statement over the connection's tables and delivers the result in batches. */
   execute(request: ExecuteRequest, call: CallOptions): Promise<ResultCursor>;
-  /** Suelta la conexión. Llamarlo dos veces no es un error. */
+  /** Releases the connection. Calling it twice is not an error. */
   close(): Promise<void>;
 }
 
 export interface OpenSessionOptions {
-  /** Deja de esperar la apertura. */
+  /** Stops waiting for the opening. */
   readonly signal?: AbortSignal;
 }
 
 export interface MaterializationStore {
-  /** Cómo se escriben las consultas sobre el almacén, como lo necesita el motor. */
+  /** How queries over the store are written, as the engine needs it. */
   readonly dialect: SqlDialect;
-  /** Lo que sabe hacer una sesión, como lo declararía el manifiesto de un conector. */
+  /** What a session knows how to do, as a connector's manifest would declare it. */
   readonly capabilities: readonly Capability[];
 
   /**
-   * Carga una tabla entera y la pone en lugar de la anterior de una vez: quien consulta ve la
-   * anterior o la nueva, nunca una a medias. Si la carga falla o se cancela, la anterior queda.
+   * Loads a whole table and puts it in place of the previous one in one go: whoever queries sees
+   * the previous one or the new one, never a half one. If the load fails or is cancelled, the
+   * previous one stays.
    */
   replaceTable(request: ReplaceTableRequest): Promise<ReplaceTableResult>;
   /**
-   * Borra una tabla de la conexión. Borrar una que no existe no es un error. Con `account`, la
-   * cuenta cambia en la misma transacción (ver `DropTableOptions`).
+   * Deletes a table of the connection. Deleting one that does not exist is not an error. With
+   * `account`, the ledger changes in the same transaction (see `DropTableOptions`).
    *
-   * En el lugar de los datasets guardados no espera a quien lee la tabla: quien lee una copia
-   * para armar otra necesita, con la lectura abierta, el mismo candado con que aquí se quita. Si
-   * la están leyendo, falla (`table_busy`), nada cambia y quien llama lo intenta después.
+   * In the place of the saved datasets it does not wait for whoever reads the table: whoever reads
+   * a copy to build another needs, with the read open, the same lock it is removed with here. If it
+   * is being read, it fails (`table_busy`), nothing changes and the caller tries later.
    */
   dropTable(owner: StorePlaceOwner, table: string, options?: DropTableOptions): Promise<void>;
   /**
-   * Abre una sesión que solo lee las tablas de ese lugar. Con un `SavedReadingOwner`, solo las
-   * columnas que nombra; si una de esas copias ya no está, falla (`saved_copy_gone`, con la
-   * tabla en `table`).
+   * Opens a session that only reads the tables of that place. With a `SavedReadingOwner`, only the
+   * columns it names; if one of those copies is no longer there, it fails (`saved_copy_gone`, with
+   * the table in `table`).
    */
   openSession(owner: SessionOwner, options?: OpenSessionOptions): Promise<StoreSession>;
-  /** Borra las credenciales de lectura de un dataset que lee de otros. Se puede repetir. */
+  /** Deletes the read credentials of a dataset that reads from others. It can be repeated. */
   dropReading(reading: ReadingRef): Promise<void>;
-  /** Los datasets que tienen credenciales de lectura, para quitar las de los que ya no están. */
+  /**
+   * The datasets that have read credentials, to remove those of the ones that are no longer there.
+   */
   listReading(): Promise<ReadingRef[]>;
   /**
-   * Quita las credenciales de lectura que ya no leen nada: las de columnas u orígenes que el
-   * dataset dejó de nombrar, cuando se borraron las copias que leían. Devuelve cuántas quitó.
+   * Removes the read credentials that no longer read anything: those of columns or origins that the
+   * dataset stopped naming, when the copies they read were deleted. Returns how many it removed.
    */
   dropIdleReadings(): Promise<number>;
   /**
-   * Borra todo lo de la conexión en el almacén: sus tablas y su credencial de lectura. Desde que
-   * termina, nada vuelve a abrir ni a crear el lugar de esa conexión: una sesión que se pide
-   * después se rechaza (`not_found`), también si se pidió antes y llega tarde. Se puede repetir.
+   * Deletes everything of the connection in the store: its tables and its read credential. From
+   * when it finishes, nothing opens or creates that connection's place again: a session asked for
+   * later is rejected (`not_found`), also if it was asked before and arrives late. It can be
+   * repeated.
    */
   dropConnection(owner: StoreOwner): Promise<void>;
   /**
-   * El formato anterior, si el almacén tuvo uno (ADR 0064): lo tiene el de Postgres, que guardaba
-   * las tablas por espacio. Uno que nació con el formato de hoy no lo tiene.
+   * The previous format, if the store had one (ADR 0064): the Postgres one has it, which kept the
+   * tables per workspace. One born with today's format does not have it.
    */
   readonly legacy?: LegacyStoreFormat;
-  /** Suelta las conexiones que tenga abiertas. */
+  /** Releases the connections it has open. */
   close(): Promise<void>;
 }
 
-/** Lo que hizo la conversión del formato anterior de un espacio (ADR 0064). */
+/** What the conversion of a workspace's previous format did (ADR 0064). */
 export interface LegacyConversion {
-  /** Las tablas que pasaron del lugar del espacio al de la conexión que las cargó. */
+  /**
+   * The tables that moved from the workspace's place to that of the connection that loaded them.
+   */
   readonly moved: number;
   /**
-   * De esas, las que reemplazaron a una que la conexión ya tenía con ese nombre: la del espacio la
-   * dejó después una instancia con el formato anterior, con una carga entera, y es la que vale.
+   * Of those, the ones that replaced one the connection already had with that name: an instance
+   * with the previous format left the workspace one later, with a whole load, and it is the one
+   * that counts.
    */
   readonly replaced: number;
   /**
-   * Las que siguen en el lugar del espacio con otra del mismo nombre en su conexión, sin que se
-   * pueda saber cuál vale. No se tocó ninguna: la conexión lee la suya hasta que esa tabla se
-   * vuelva a cargar o se quite.
+   * Those still in the workspace's place with another of the same name in their connection, without
+   * being able to know which counts. Neither was touched: the connection reads its own until that
+   * table is loaded again or removed.
    */
   readonly unsettled: number;
 }
 
-/** Lo que dejó la retirada del lugar anterior de un espacio. */
+/** What the retirement of a workspace's previous place left. */
 export type LegacyRetirement =
   /**
-   * El lugar anterior ya no tiene nada con dueña: su credencial no existe y, si quedó vacío, su
-   * esquema tampoco. Lo que no tiene dueña (`orphans`) se queda, sin credencial que lo lea, y la
-   * retirada queda anotada con eso. `removed` dice si fue esta llamada la que lo retiró: entre dos
-   * a la vez, solo una.
+   * The previous place no longer has anything with an owner: its credential does not exist and, if
+   * it was left empty, neither does its schema. What has no owner (`orphans`) stays, without a
+   * credential to read it, and the retirement is noted with that. `removed` says whether it was
+   * this call that retired it: of two at once, only one.
    */
   | { readonly retired: true; readonly orphans: number; readonly removed: boolean }
   /**
-   * Todavía queda alguna tabla con dueña en el lugar del espacio, o una de la que no se sabe cuál
-   * de las dos copias vale (`unsettled`): no se tocó nada.
+   * There is still some table with an owner in the workspace's place, or one of which it is not
+   * known which of the two copies counts (`unsettled`): nothing was touched.
    */
   | { readonly retired: false; readonly pending: number };
 
 /**
- * El motivo del error (`conflict`) de `convert` y `retire` cuando el código anterior volvió a
- * aparecer en un espacio ya retirado: su rol existe de nuevo, o hay en su esquema algo que no
- * estaba al retirarlo. Solo lo hace una instancia con el código anterior, que actualizar a esta
- * versión exige detener (ADR 0064). No se toca ninguna copia: lo decide quien opera.
+ * The reason of the error (`conflict`) of `convert` and `retire` when the previous code appeared
+ * again in an already retired workspace: its role exists again, or there is in its schema something
+ * that was not there on retiring it. Only an instance with the previous code does that, which
+ * updating to this version requires stopping (ADR 0064). Neither copy is touched: whoever operates
+ * decides it.
  */
 export const LEGACY_REAPPEARED = "legacy_reappeared";
 
-/** Lo que se vio del código anterior en un espacio ya retirado. Va en `details` del error. */
+/**
+ * What was seen of the previous code in an already retired workspace. It goes in the error's
+ * `details`.
+ */
 export interface LegacyReappearance {
-  /** El rol del espacio existe de nuevo. */
+  /** The workspace role exists again. */
   readonly role: boolean;
-  /** Cuántos objetos hay en el esquema del espacio que no estaban al retirarlo. */
+  /** How many objects there are in the workspace schema that were not there on retiring it. */
   readonly tables: number;
 }
 
 /**
- * Cómo se deja atrás el formato anterior, en el que las tablas eran del espacio (ADR 0064). Cada
- * operación sobre una conexión ya pasa antes sus tablas a su lugar; esto es para la cola, que
- * termina lo que nadie tocó y retira lo que queda del espacio. Todo se puede repetir y cortar.
+ * How the previous format is left behind, in which the tables belonged to the workspace (ADR 0064).
+ * Each operation on a connection already moves its tables to their place first; this is for the
+ * queue, which finishes what no one touched and retires what is left of the workspace. Everything
+ * can be repeated and interrupted.
  */
 export interface LegacyStoreFormat {
   /**
-   * Los espacios cuyo lugar anterior todavía no se retiró, y los ya retirados donde volvió a
-   * aparecer el código anterior.
+   * The workspaces whose previous place has not been retired yet, and the already retired ones
+   * where the previous code appeared again.
    */
   workspaces(): Promise<string[]>;
   /**
-   * Pasa cada tabla del lugar del espacio a la conexión que la cargó, según la cuenta. En un
-   * espacio ya retirado no pasa nada, y si el código anterior volvió a aparecer, falla con
-   * `LEGACY_REAPPEARED` sin tocar nada.
+   * Moves each table of the workspace's place to the connection that loaded it, according to the
+   * ledger. In an already retired workspace nothing moves, and if the previous code appeared again,
+   * it fails with `LEGACY_REAPPEARED` without touching anything.
    */
   convert(workspaceId: string): Promise<LegacyConversion>;
   /**
-   * Si en el lugar del espacio ya no queda ninguna tabla con dueña, quita su credencial y, si
-   * quedó vacío, su esquema, y anota la retirada. Si queda alguna, no toca nada. En un espacio ya
-   * retirado donde volvió a aparecer el código anterior, falla con `LEGACY_REAPPEARED`.
+   * If in the workspace's place no table with an owner is left, removes its credential and, if it
+   * was left empty, its schema, and notes the retirement. If any is left, it touches nothing. In an
+   * already retired workspace where the previous code appeared again, it fails with
+   * `LEGACY_REAPPEARED`.
    */
   retire(workspaceId: string): Promise<LegacyRetirement>;
 }

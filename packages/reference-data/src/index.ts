@@ -1,6 +1,6 @@
 /**
- * Los datos de referencia: una empresa de retail inventada, generada con semilla fija y cargable
- * en las familias de conectores (ADR 0152).
+ * The reference data: a made-up retail company, generated with a fixed seed and loadable into the
+ * connector families (ADR 0152).
  */
 export {
   API_BASE_PATH,

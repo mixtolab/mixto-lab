@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; id: string }> };
 
 /**
- * Un recurso de la foto guardada con todas sus columnas. La ruta del recurso va en `path`, como
- * una lista en JSON: `?path=["ventas","pedidos"]`.
+ * A resource of the saved snapshot with all its columns. The resource path goes in `path`, as a
+ * list in JSON: `?path=["ventas","pedidos"]`.
  */
 export async function GET(request: Request, { params }: Params) {
   const { slug, id } = await params;

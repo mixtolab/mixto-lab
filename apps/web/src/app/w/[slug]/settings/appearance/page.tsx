@@ -14,8 +14,8 @@ import { acceptFactoryThemeAction } from "../actions";
 type Variant = "light" | "dark";
 
 /**
- * Vista del tema del espacio, claro y oscuro. Lo único que se cambia aquí es aceptar un tema de
- * fábrica nuevo; editar llega con el editor de tema (F3).
+ * View of the workspace theme, light and dark. The only thing changed here is accepting a new
+ * factory theme; editing arrives with the theme editor (F3).
  */
 export default async function AppearanceSettings({
   params,

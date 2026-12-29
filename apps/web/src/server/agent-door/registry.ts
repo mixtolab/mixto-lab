@@ -1,16 +1,16 @@
 /**
- * Las herramientas que la app ofrece a un agente de afuera (ADR 0262).
+ * The tools the app offers to an outside agent (ADR 0262).
  *
- * Este archivo no nombra ninguna. Cada herramienta es una carpeta `server/agent-tools/<nombre>/`
- * cuyo `index.ts` exporta `tool`; `agent-tools-generated/server.ts` (que se genera en cada build,
- * prueba y arranque de desarrollo, y no se sube) las importa. Sumar una es crear su carpeta.
+ * This file names none. Each tool is a folder `server/agent-tools/<name>/` whose `index.ts` exports
+ * `tool`; `agent-tools-generated/server.ts` (which is generated on every build, test and
+ * development start, and is not committed) imports them. Adding one is creating its folder.
  */
 import { createToolRegistry, type ToolDefinition, type ToolRegistry } from "@mixto/tools";
 import { INSTALLED_TOOLS } from "../../agent-tools-generated/server";
 import type { AgentToolServices } from "./services";
 
 export interface InstalledTool {
-  /** El nombre de su carpeta, que es el de la herramienta. */
+  /** The name of its folder, which is that of the tool. */
   readonly folder: string;
   readonly definition: ToolDefinition<
     ToolDefinition["input"],
@@ -20,8 +20,8 @@ export interface InstalledTool {
 }
 
 /**
- * Arma el registro con las herramientas instaladas. Una que no cumple el contrato, o que no se
- * llama como su carpeta, es un error que la nombra: nunca se salta en silencio.
+ * Builds the registry with the installed tools. One that does not meet the contract, or that is not
+ * named like its folder, is an error that names it: it is never skipped in silence.
  */
 export function buildToolRegistry(
   installed: readonly InstalledTool[] = INSTALLED_TOOLS,
@@ -43,9 +43,9 @@ const holder = globalThis as typeof globalThis & {
 };
 
 /**
- * El registro de la instalación, uno por proceso. Si ya hay uno en el proceso, se usa ese: los
- * recorridos de punta a punta lo dejan armado con herramientas de mentira antes de que arranque la
- * app (`e2e/herramientas-de-prueba.ts`), sin que la app lleve código de prueba.
+ * The registry of the installation, one per process. If there is already one in the process, that
+ * one is used: the end-to-end walkthroughs leave it built with fake tools before the app starts
+ * (`e2e/herramientas-de-prueba.ts`), without the app carrying test code.
  */
 export function getToolRegistry(): ToolRegistry<AgentToolServices> {
   if (!holder.__mixtoToolRegistry) holder.__mixtoToolRegistry = buildToolRegistry();

@@ -1,9 +1,9 @@
 /**
- * La opción del gráfico de las barras al 100 %, armada con lo que leyó el modelo. Cada serie es un
- * tramo de la misma pila y su dato es su valor: la capa dibuja cada barra hasta el 100 % y la
- * etiqueta dice la parte del tramo en su barra (`shareStack` y `labelShows`, ADR 0204); el aviso
- * dice el valor. Solo dice datos y disposición; los colores, la letra y cómo se escribe cada valor
- * los pone la capa (ADR 0194). Un tramo que dibuja una sola fila la declara (`row`, ADR 0205).
+ * The option of the 100 % bar chart, built with what the model read. Each series is a segment of
+ * the same stack and its data is its value: the layer draws each bar up to 100 % and the label says
+ * the segment's share of its bar (`shareStack` and `labelShows`, ADR 0204); the tooltip says the
+ * value. It only says data and layout; colors, font and how each value is written are set by the
+ * layer (ADR 0194). A segment drawn by a single row declares it (`row`, ADR 0205).
  */
 import type { ChartOption } from "@mixto/charts";
 import type { ValueFormat } from "@mixto/core/format";
@@ -12,7 +12,7 @@ import { DEFAULT_FORM } from "@mixto/widgets-kit/choices";
 import type { PercentBarsModel } from "./model";
 import type { Orientation } from "./options";
 
-/** Las marcas del eje, sin decimales: 0 %, 25 %, ... 100 %. */
+/** The axis marks, without decimals: 0 %, 25 %, ... 100 %. */
 export const AXIS_SHAPE: ValueFormat = {
   kind: "percent",
   decimals: 0,
@@ -33,10 +33,11 @@ export function percentBarsOption(
   return {
     tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
     xAxis: horizontal ? valueAxis : categoryAxis,
-    // De arriba abajo en el orden en que llegan, como se leen.
+    // From top to bottom in the order they arrive, as they are read.
     yAxis: horizontal ? { ...categoryAxis, inverse: true } : valueAxis,
     series: model.series.map((series, index) => {
-      // El valor, en el aviso, con la forma de su columna y abreviado si lo mayor pasa del millón.
+      // The value, in the tooltip, with the shape of its column and abbreviated if the largest goes
+      // past a million.
       const shape = chartShape(series.column, DEFAULT_FORM, largestOf(series.values));
       return {
         type: "bar",

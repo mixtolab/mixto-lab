@@ -7,7 +7,10 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
-/** De qué datasets puede leer este, cuáles resumir y qué se refresca con él (ADR 0275). */
+/**
+ * Which datasets this one can read from, which it can summarize and what is refreshed with it (ADR
+ * 0275).
+ */
 export async function GET(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) =>

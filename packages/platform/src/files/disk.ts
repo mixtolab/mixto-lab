@@ -1,12 +1,12 @@
 /**
- * Archivos en una carpeta del disco. Sirve en modo servidor con disco persistente; la
- * configuración impide usarlo en modo serverless.
+ * Files in a disk folder. It works in server mode with persistent disk; the configuration prevents
+ * using it in serverless mode.
  *
- * Cada escritura va primero a un archivo temporal dentro de la misma carpeta raíz y después
- * se renombra: quien lee ve el archivo anterior o el nuevo, nunca uno a medias. Los temporales
- * viven en `.tmp`, que ninguna clave puede nombrar porque empieza con punto. Si el proceso se
- * cae a mitad de una escritura, su temporal queda ahí hasta que la limpieza lo borra
- * (`prune`); el respaldo no lo copia.
+ * Each write goes first to a temporary file inside the same root folder and is then renamed:
+ * whoever reads sees the previous file or the new one, never a half-written one. The temporaries
+ * live in `.tmp`, which no key can name because it starts with a dot. If the process crashes
+ * halfway through a write, its temporary stays there until cleanup deletes it (`prune`); the backup
+ * does not copy it.
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -26,7 +26,7 @@ export function createDiskFileStore(dir: string): FileStore {
 
   const pathOf = (key: string) => {
     const path = resolve(root, ...key.split("/"));
-    // Las reglas de la clave ya impiden salir de la raíz; esto lo comprueba otra vez.
+    // The key rules already prevent getting out of the root; this checks it again.
     if (!path.startsWith(root + sep)) throw new Error(`File key escapes the store: ${key}`);
     return path;
   };
@@ -43,7 +43,7 @@ export function createDiskFileStore(dir: string): FileStore {
       if (name.startsWith(".")) continue;
       const full = join(folder, name);
       const info = await stat(full).catch((error: unknown) => {
-        // Otro proceso lo borró entre leer la carpeta y mirarlo.
+        // Another process deleted it between reading the folder and looking at it.
         if (errorCode(error) === "ENOENT") return undefined;
         throw error;
       });
@@ -110,11 +110,11 @@ export function createDiskFileStore(dir: string): FileStore {
       for (const name of names) {
         const full = join(tmpDir, name);
         const info = await stat(full).catch((error: unknown) => {
-          // Una escritura que terminó justo ahora ya renombró su temporal.
+          // A write that finished just now already renamed its temporary.
           if (errorCode(error) === "ENOENT") return undefined;
           throw error;
         });
-        // Un temporal reciente puede ser una escritura que sigue en curso: no se toca.
+        // A recent temporary may be a write still in progress: it is not touched.
         if (!info || info.mtime >= before) continue;
         await rm(full, { force: true, recursive: true });
         removed += 1;

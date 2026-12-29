@@ -168,11 +168,11 @@ describe("crear un conector nuevo a partir de la plantilla", () => {
     imageCases = run(copy, "node", [
       "--input-type=module",
       "-e",
-      'import { loadCases } from "./scripts/imagen-casos.mjs"; const casos = await loadCases(process.cwd()); console.log(JSON.stringify(casos.map((c) => c.connectorId)));',
+      'import { loadCases } from "./scripts/image-cases.mjs"; const casos = await loadCases(process.cwd()); console.log(JSON.stringify(casos.map((c) => c.connectorId)));',
     ]);
 
     // 2. La app lo ve, sin otro cambio: se arma su registro, compilan sus tipos y lo lista.
-    generated = run(copy, "node", ["scripts/generar-conectores.mjs", "apps/web"]);
+    generated = run(copy, "node", ["scripts/generate-connectors.mjs", "apps/web"]);
     generatedFile = readFileSync(join(copy, GENERATED_REGISTRY), "utf8");
     // Lo que cambió hasta aquí (sin la prueba de apoyo que se escribe después).
     changed = changes(before, snapshot(copy));
@@ -207,7 +207,7 @@ it("el registro de la app lista el conector nuevo, con su manifiesto", () => {
 
     // 4. Un conector a medias detiene el armado con un error que lo nombra.
     writeFileSync(join(copy, NEW_DIR, "package.json"), "{}\n");
-    halfMade = runFailing(copy, "node", ["scripts/generar-conectores.mjs", "apps/web"]);
+    halfMade = runFailing(copy, "node", ["scripts/generate-connectors.mjs", "apps/web"]);
   }, 400_000);
 
   // Borrar una copia del repo con todo instalado es trabajo que la prueba necesita (ADR 0207): con
@@ -221,7 +221,7 @@ it("el registro de la app lista el conector nuevo, con su manifiesto", () => {
     // Pasar sin que casi nada corra no prueba nada: la plantilla pasa 16 y se le exigen 15.
     const passed = Number(/Passed: (\d+) passed/.exec(conformance)?.[1]);
     expect(passed).toBeGreaterThanOrEqual(15);
-    expect(discovered).toMatch(/1 arneses corridos, 0 con falla/);
+    expect(discovered).toMatch(/Harnesses run: 1, with failures: 0/);
   });
 
   it("sumar un conector no cambia ningún archivo fuera de su carpeta, salvo el lockfile", () => {
@@ -258,7 +258,9 @@ it("el registro de la app lista el conector nuevo, con su manifiesto", () => {
 
   it("el lockfile y el .pnpmfile.cjs están custodiados", () => {
     // Sin instalar, el lockfile no calza con lo que la app lleva.
-    expect(staleLockfile).toContain(`pnpm-lock.yaml no instala para apps/web ${NEW_SPECIFIER}`);
+    expect(staleLockfile).toContain(
+      `pnpm-lock.yaml does not install ${NEW_SPECIFIER} for apps/web`,
+    );
     expect(staleFrozenInstall).toMatch(/frozen|lockfile/i);
     // Cambiar el `.pnpmfile.cjs` sin su huella en el lockfile no se instala congelado.
     expect(pnpmfileEdited).toContain("pnpmfileChecksum");
@@ -266,7 +268,7 @@ it("el registro de la app lista el conector nuevo, con su manifiesto", () => {
 
   it("un conector a medias detiene el armado y dice cuál es", () => {
     expect(halfMade).toContain(`packages/connector-${NEW_ID}/package.json`);
-    expect(halfMade).toContain("Conectores mal armados");
+    expect(halfMade).toContain("Badly built connectors");
   });
 
   it("no hay un lugar que anote los conectores, y la guía nombra el archivo que cambia", () => {

@@ -18,7 +18,7 @@ const panels = createComponentLoader<
 >({ "workspace-menu": async () => (await import("./shell-menus")).WorkspaceMenuPanel });
 const loadPanel = () => panels.load("workspace-menu");
 
-/** Selector de espacio de trabajo. Sin texto muestra solo la inicial (barra plegada). */
+/** Workspace selector. Without text it shows only the initial (collapsed bar). */
 export function WorkspaceSwitcher({
   current,
   workspaces,
@@ -26,7 +26,7 @@ export function WorkspaceSwitcher({
   compact = false,
 }: WorkspaceMenuPanelProps & {
   labels: LabelMode;
-  /** En la barra lateral va en una fila baja, con la inicial chica. */
+  /** In the sidebar it goes in a low row, with the small initial. */
   compact?: boolean;
 }) {
   const t = useTranslations("shell");

@@ -1,6 +1,6 @@
 /**
- * Lo que la entrada con proveedor hace con cookies y direcciones, sin depender del marco web:
- * la ruta de vuelta y las acciones lo usan, y las pruebas lo llaman directo.
+ * What the sign-in with provider does with cookies and addresses, without depending on the web
+ * framework: the return route and the actions use it, and tests call it directly.
  */
 
 import { OIDC_FLOW_TTL_MS, type Oidc, type OidcRejection } from "./oidc";
@@ -8,18 +8,18 @@ import { ACCOUNT_PATH, LOGIN_PATH } from "./paths";
 import { requestInfoFrom } from "./security-log";
 import type { AuthService } from "./service";
 
-/** Pantalla que pide la contraseña para enlazar la cuenta. */
+/** Screen that asks for the password to link the account. */
 export const LINK_PATH = "/login/link";
 
 /**
- * A dónde vuelve quien no pudo volver a identificarse con el proveedor (ADR 0117): a su cuenta,
- * con el aviso. Su sesión queda como estaba.
+ * Where whoever could not identify again with the provider returns to (ADR 0117): to their account,
+ * with the notice. Their session stays as it was.
  */
 export const REAUTH_FAILED_PATH = `${ACCOUNT_PATH}?reauth=failed`;
 
 /**
- * Nombres de las cookies de paso. Por https llevan el prefijo con el que el navegador exige
- * que sean seguras y de este mismo sitio, sin subdominios.
+ * Names of the pass cookies. Over https they carry the prefix with which the browser demands that
+ * they be secure and of this same site, without subdomains.
  */
 export function oidcCookieNames(secure: boolean): { flow: string; link: string } {
   const prefix = secure ? "__Host-" : "";
@@ -32,13 +32,13 @@ export interface CookieAttributes {
   secure: boolean;
   path: "/";
   maxAge: number;
-  /** Solo al borrar: una fecha ya pasada. */
+  /** Only on deleting: a date already past. */
   expires?: Date;
 }
 
 /**
- * Solo para el servidor y de corta vida. `SameSite=Lax` deja que la cookie viaje cuando el
- * proveedor devuelve a la persona con una navegación normal, y no en peticiones de otro sitio.
+ * Only for the server and short-lived. `SameSite=Lax` lets the cookie travel when the provider
+ * returns the person with a normal navigation, and not in requests from another site.
  */
 export function oidcCookieAttributes(secure: boolean, maxAgeSeconds?: number): CookieAttributes {
   return {
@@ -51,14 +51,15 @@ export function oidcCookieAttributes(secure: boolean, maxAgeSeconds?: number): C
 }
 
 /**
- * Atributos para borrar una cookie de paso: vida cero y, además, una fecha ya pasada. El marco
- * web descarta la vida cero cuando junta las cookies de una respuesta; la fecha sí la conserva.
+ * Attributes to delete a pass cookie: zero lifetime and, besides, a date already past. The web
+ * framework discards the zero lifetime when it gathers the cookies of a response; the date it does
+ * keep.
  */
 export function erasedCookieAttributes(secure: boolean): CookieAttributes {
   return { ...oidcCookieAttributes(secure, 0), expires: new Date(0) };
 }
 
-/** Una cookie de paso para dejar en la respuesta. Con valor vacío y fecha pasada, se borra. */
+/** A pass cookie to leave in the response. With an empty value and a past date, it is deleted. */
 export interface PassCookie {
   name: string;
   value: string;
@@ -77,25 +78,31 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char] ?? char);
 }
 
-/** Lo que responde la app para mandar a la persona al proveedor. */
+/** What the app answers to send the person to the provider. */
 export interface ProviderHandoff {
-  /** Valor de la cabecera `Refresh`: el navegador va al proveedor apenas recibe la respuesta. */
+  /**
+   * Value of the `Refresh` header: the browser goes to the provider as soon as it receives the
+   * response.
+   */
   refresh: string;
-  /** La página que acompaña: un enlace al mismo lugar, por si el navegador no sigue la cabecera. */
+  /**
+   * The accompanying page: a link to the same place, in case the browser does not follow the
+   * header.
+   */
   html: string;
 }
 
 /**
- * Arma la respuesta que manda a la persona al proveedor de identidad: una página de la app, con
- * estado 200, y la cabecera `Refresh` (ADR 0058, cambios de la revisión).
+ * Builds the response that sends the person to the identity provider: a page of the app, with
+ * status 200, and the `Refresh` header (ADR 0058, review changes).
  *
- * No es una redirección a propósito. El inicio llega por un formulario, y la política de
- * contenido (`form-action`) rige también las redirecciones que siguen a un envío: el navegador
- * bloquearía cualquier salto a un origen que la política no nombre, y la app no puede saber de
- * antemano por qué orígenes pasa el proveedor antes de mostrar su pantalla. Una página de la app
- * que después navega es una navegación nueva, que `form-action` no mira.
+ * It is deliberately not a redirect. The start arrives through a form, and the content policy
+ * (`form-action`) also rules the redirects that follow a submission: the browser would block any
+ * jump to an origin the policy does not name, and the app cannot know beforehand through which
+ * origins the provider goes before showing its screen. A page of the app that then navigates is a
+ * new navigation, which `form-action` does not look at.
  *
- * Devuelve nulo si la dirección no es http ni https: a esa no se manda a nadie.
+ * Returns null if the address is neither http nor https: nobody is sent to that one.
  */
 export function providerHandoff(
   target: string,
@@ -108,8 +115,8 @@ export function providerHandoff(
     return null;
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-  // `URL` deja la dirección en ASCII, con espacios y saltos de línea ya codificados: cabe en una
-  // cabecera tal cual. Va sin comillas, así que el navegador toma todo lo que sigue a `url=`.
+  // `URL` leaves the address in ASCII, with spaces and line breaks already encoded: it fits in a
+  // header as is. It goes without quotes, so the browser takes everything that follows `url=`.
   const href = url.href;
   const html =
     `<!doctype html><html lang="${escapeHtml(page.locale)}"><head><meta charset="utf-8">` +
@@ -120,7 +127,7 @@ export function providerHandoff(
   return { refresh: `0;url=${href}`, html };
 }
 
-/** Lo que se le dice a la persona cuando no entra. Cada uno tiene su texto en los idiomas. */
+/** What the person is told when they do not get in. Each has its text in the languages. */
 export const LOGIN_ERRORS = [
   "oidc_failed",
   "oidc_email",
@@ -134,7 +141,7 @@ export function isLoginError(value: unknown): value is LoginError {
   return typeof value === "string" && (LOGIN_ERRORS as readonly string[]).includes(value);
 }
 
-/** El motivo exacto queda en el registro; a la persona se le dice lo que puede hacer algo. */
+/** The exact reason stays in the log; the person is told what they can do something about. */
 export function loginErrorFor(reason: OidcRejection): LoginError {
   switch (reason) {
     case "no_email":
@@ -152,7 +159,7 @@ export function loginErrorFor(reason: OidcRejection): LoginError {
   }
 }
 
-/** Dirección de la pantalla de entrada con su aviso, conservando a dónde iba la persona. */
+/** Address of the sign-in screen with its notice, keeping where the person was going. */
 export function loginPathWithError(error: LoginError, next = "/"): string {
   const query = new URLSearchParams({ error });
   if (next !== "/") query.set("next", next);
@@ -160,25 +167,25 @@ export function loginPathWithError(error: LoginError, next = "/"): string {
 }
 
 export interface CallbackResult {
-  /** Ruta de la app a la que va la persona. */
+  /** App route the person goes to. */
   location: string;
-  /** Cookies de paso para la respuesta: la del flujo siempre se borra. */
+  /** Pass cookies for the response: that of the flow is always deleted. */
   cookies: PassCookie[];
   /**
-   * La cookie de sesión, tal como la entrega la librería. En la app la deja la propia librería
-   * en la respuesta; va aquí para quien no corra dentro del marco web, como las pruebas.
+   * The session cookie, as the library delivers it. In the app the library itself leaves it in the
+   * response; it goes here for whoever does not run inside the web framework, like tests.
    */
   sessionCookies: string[];
 }
 
 /**
- * Atiende la vuelta desde el proveedor: termina el flujo, abre la sesión si corresponde y dice
- * a dónde va la persona.
+ * Serves the return from the provider: finishes the flow, opens the session if it applies and says
+ * where the person goes.
  *
- * Si el flujo era para volver a identificarse (ADR 0117), no abre otra sesión: marca la de este
- * navegador, si es la que lo empezó y sigue con el token de su cookie, y le pone la cookie con su
- * token nuevo. Si no se pudo, la
- * persona vuelve a su cuenta con el aviso y su sesión queda como estaba.
+ * If the flow was to identify again (ADR 0117), it does not open another session: it marks that of
+ * this browser, if it is the one that started it and still has the token of its cookie, and sets
+ * the cookie with its new token. If it could not, the person returns to their account with the
+ * notice and their session stays as it was.
  */
 export async function finishOidcCallback(
   deps: {
@@ -190,7 +197,9 @@ export async function finishOidcCallback(
     params: URLSearchParams;
     flowCookie: string | undefined;
     headers: Headers;
-    /** La dirección de quien pide, si la instalación dijo de qué cabecera sale (ADR 0125). */
+    /**
+     * The address of whoever asks, if the installation said from which header it comes (ADR 0125).
+     */
     address: string | null;
   },
 ): Promise<CallbackResult> {
@@ -205,7 +214,7 @@ export async function finishOidcCallback(
     flowCookie: request.flowCookie,
     request: requestInfoFrom(request.headers, () => request.address),
   });
-  // El flujo sirve una vez: su cookie se borra pase lo que pase.
+  // The flow serves once: its cookie is deleted whatever happens.
   if (outcome.kind === "signed_in") {
     const started = await deps.service.startSession(outcome.userId, request.headers);
     return {

@@ -1,38 +1,38 @@
 /**
- * Las opciones de la dispersión, leídas en el navegador sin Zod. Las listas y los límites son los
- * mismos que usa el esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The scatter options, read in the browser without Zod. The lists and limits are the same ones the
+ * schema of `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import { choice, decimalsOf, flag, option } from "@mixto/widgets-kit/choices";
 import { intOf, numberOf, textOf } from "@mixto/widgets-kit/parts";
 
-/** Dónde va la línea que parte un eje en dos: de ahí salen los cuadrantes. */
+/** Where the line that splits an axis in two goes: the quadrants come from there. */
 export const LINES = ["average", "median", "value", "none"] as const;
 export type Line = (typeof LINES)[number];
 
-/** Los cuatro cuadrantes, por su esquina. */
+/** The four quadrants, by their corner. */
 export const QUADRANTS = ["topRight", "topLeft", "bottomLeft", "bottomRight"] as const;
 export type Quadrant = (typeof QUADRANTS)[number];
 
 export const QUADRANT_NAME_MAX = 30;
-/** Cuántos puntos se dibujan a lo más: los que siguen no se dibujan, y se dice. */
+/** How many points are drawn at most: those that follow are not drawn, and it is said. */
 export const MIN_POINTS = 10;
 export const MAX_POINTS = 2000;
-/** Cuántos grupos (colores) se dibujan a lo más; los que pasan se juntan en «Otros». */
+/** How many groups (colors) are drawn at most; those past it are gathered into «Otros». */
 export const MIN_GROUPS = 2;
 export const MAX_GROUPS = 12;
 
 export interface ScatterOptions {
   readonly xLine: Line;
   readonly yLine: Line;
-  /** Dónde va la línea con `value`. Sin número, ese eje no tiene línea. */
+  /** Where the line with `value` goes. Without a number, that axis has no line. */
   readonly xValue: number | null;
   readonly yValue: number | null;
-  /** El nombre de cada cuadrante; `null`: sin nombre. */
+  /** The name of each quadrant; `null`: without name. */
   readonly topRight: string | null;
   readonly topLeft: string | null;
   readonly bottomLeft: string | null;
   readonly bottomRight: string | null;
-  /** Debajo del dibujo, cuántos puntos caen en cada cuadrante. */
+  /** Below the drawing, how many points fall in each quadrant. */
   readonly showCounts: boolean;
   readonly showLegend: boolean;
   readonly xDecimals: number | null;
@@ -55,11 +55,14 @@ export const DEFAULT_OPTIONS: ScatterOptions = {
   xDecimals: null,
   yDecimals: null,
   maxPoints: 500,
-  // La paleta del tema tiene seis colores: con más grupos se repiten.
+  // The theme palette has six colors: with more groups they repeat.
   maxGroups: 6,
 };
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): ScatterOptions {
   const name = (key: Quadrant) => textOf(option(options, key), QUADRANT_NAME_MAX);
   return {

@@ -1,13 +1,12 @@
-// El caso de este conector para la prueba de la imagen del modo servidor
-// (`deploy/server/image-connectors.test.mjs`): prueba una conexión, sube un CSV, lo carga en
-// el almacén y lo consulta, todo dentro de la imagen real. Qué tiene que probar un caso:
-// `docs/connectors/guide.md`, "The image case".
+// This connector's case for the server mode image test (`deploy/server/image-connectors.test.mjs`):
+// tests a connection, uploads a CSV, loads it into the store and queries it, all inside the real
+// image. What a case has to test: `docs/connectors/guide.md`, "The image case".
 import assert from "node:assert/strict";
 
-/** El `id` del manifiesto del conector. */
+/** The `id` of the connector manifest. */
 export const connectorId = "files";
 
-/** `ctx`: ver `packages/connector-postgres/imagen/caso.mjs`. */
+/** `ctx`: see `packages/connector-postgres/imagen/caso.mjs`. */
 export async function run(ctx) {
   const tested = await ctx.api("/connections/test", {
     method: "POST",

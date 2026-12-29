@@ -12,7 +12,7 @@ const statusClass: Record<TableView["status"], string> = {
   failed: "text-danger",
 };
 
-/** Las tablas que quedaron cargadas desde la conexión, con lo que se puede hacer con cada una. */
+/** The tables loaded from the connection, with what can be done with each one. */
 export function LoadedTables({
   tables,
   busy,
@@ -191,7 +191,7 @@ export function LoadedTables({
   );
 }
 
-/** Los archivos subidos que todavía no se cargaron: se continúan o se descartan. */
+/** The uploaded files not yet loaded: they are continued or discarded. */
 export function PendingUploads({
   pending,
   busy,

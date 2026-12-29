@@ -3,12 +3,12 @@ import { handleApi, readBody, requestIdOf, respond } from "@/server/api";
 import { askDataModel } from "@/server/model-query";
 import { getQueryRunDeps } from "@/server/query-run-deps";
 
-// Cada petición lee la base y la sesión: nunca se guarda una respuesta.
+// Each request reads the database and the session: a response is never saved.
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; modelId: string }> };
 
-/** Una pregunta a lo publicado del modelo, con los permisos de quien pregunta. */
+/** A question to what is published of the model, with the permissions of whoever asks. */
 export async function POST(request: Request, { params }: Params) {
   const { slug, modelId } = await params;
   return handleApi(request, slug, async (ctx) => {

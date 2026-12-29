@@ -1,60 +1,61 @@
-// Lo mínimo de git que necesita la compuerta. Todo lee de objetos de git (main y la punta), nunca
-// de lo que haya en el disco del PR: el disco puede traer cualquier cosa.
+// The minimum of git the gate needs. Everything reads from git objects (main and the tip), never
+// from what is on the PR's disk: the disk can hold anything.
 import { execFileSync, spawnSync } from "node:child_process";
 
-export function git(cwd, args, { tolerar = false } = {}) {
+export function git(cwd, args, { tolerate = false } = {}) {
   const r = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
-  if (r.status !== 0 && !tolerar) {
-    // Sin estado, git ni terminó: no se pudo lanzar, o su salida pasó el tope.
-    const motivo = (r.stderr || "").trim() || r.error?.message || `salió con ${r.status}`;
-    throw new Error(`git ${args.join(" ")}: ${motivo}`);
+  if (r.status !== 0 && !tolerate) {
+    // With no status, git did not even finish: it could not be spawned, or its output passed the limit.
+    const reason = (r.stderr || "").trim() || r.error?.message || `exited with ${r.status}`;
+    throw new Error(`git ${args.join(" ")}: ${reason}`);
   }
   return r.status === 0 ? r.stdout : null;
 }
 
-/** Una ruta es una ruta: sin esto, `app/[id]/a.ts` es para git un patrón que calza otros archivos. */
+/** A path is a path: without this, git takes `app/[id]/a.ts` as a pattern matching other files. */
 const LITERAL = "--literal-pathspecs";
 
 /**
- * El contenido de un archivo en una revisión, o null si no existe ahí. «No existe» lo dice el árbol
- * de la revisión; si el árbol o el contenido no se pueden leer, es un error y no un null: una regla
- * que cuenta cero porque no leyó daría verde sin haber mirado (K14).
+ * The content of a file at a revision, or null if it does not exist there. "Does not exist" is what
+ * the revision's tree says; if the tree or the content cannot be read, it is an error and not a
+ * null: a rule that counts zero because it did not read would go green without having looked (K14).
  */
-export function mostrar(cwd, ref, ruta) {
-  if (git(cwd, [LITERAL, "ls-tree", "-z", ref, "--", ruta]) === "") return null;
-  return git(cwd, ["show", `${ref}:${ruta}`]);
+export function show(cwd, ref, filePath) {
+  if (git(cwd, [LITERAL, "ls-tree", "-z", ref, "--", filePath]) === "") return null;
+  return git(cwd, ["show", `${ref}:${filePath}`]);
 }
 
-/** Las rutas de todos los archivos de una revisión. */
-export function archivos(cwd, ref) {
+/** The paths of all the files of a revision. */
+export function files(cwd, ref) {
   return git(cwd, ["ls-tree", "-r", "--name-only", "-z", ref]).split("\0").filter(Boolean);
 }
 
 /**
- * Qué cambió entre main y la punta: `{ estado, ruta, anterior }`. `A` agregado, `M` cambiado, `D`
- * borrado, `R` renombrado o movido (con `anterior`). Los renombrados salen de `git diff -M`.
+ * What changed between main and the tip: `{ status, filePath, previousPath }`. `A` added, `M`
+ * changed, `D` deleted, `R` renamed or moved (with `previousPath`). Renames come from `git diff -M`.
  */
-export function cambios(cwd, main, punta) {
-  const salida = git(cwd, ["diff", "--name-status", "-M", "-z", main, punta]);
-  const partes = salida.split("\0").filter((x) => x !== "");
-  const lista = [];
-  for (let i = 0; i < partes.length; ) {
-    const estado = partes[i++];
-    if (estado.startsWith("R") || estado.startsWith("C")) {
-      lista.push({ estado: "R", anterior: partes[i++], ruta: partes[i++] });
+export function changes(cwd, main, tip) {
+  const output = git(cwd, ["diff", "--name-status", "-M", "-z", main, tip]);
+  const parts = output.split("\0").filter((x) => x !== "");
+  const list = [];
+  for (let i = 0; i < parts.length; ) {
+    const status = parts[i++];
+    if (status.startsWith("R") || status.startsWith("C")) {
+      list.push({ status: "R", previousPath: parts[i++], filePath: parts[i++] });
     } else {
-      lista.push({ estado: estado[0], ruta: partes[i++], anterior: null });
+      list.push({ status: status[0], filePath: parts[i++], previousPath: null });
     }
   }
-  return lista;
+  return list;
 }
 
 /**
- * El diff de un archivo, en sus trozos. Se pide como texto: sin esto, un `.gitattributes` del PR
- * (`*.test.ts -diff`) o un byte nulo lo dejan en «Binary files differ», sin una sola línea que mirar.
+ * The diff of a file, in its hunks. It is requested as text: without this, a `.gitattributes` in the
+ * PR (`*.test.ts -diff`) or a null byte leaves it as "Binary files differ", with no line to look at.
  */
-function diffDe(cwd, main, punta, ruta, anterior) {
-  const rutas = anterior && anterior !== ruta ? [anterior, ruta] : [ruta];
+function diffOf(cwd, main, tip, filePath, previousPath) {
+  const filePaths =
+    previousPath && previousPath !== filePath ? [previousPath, filePath] : [filePath];
   return git(cwd, [
     LITERAL,
     "diff",
@@ -64,68 +65,72 @@ function diffDe(cwd, main, punta, ruta, anterior) {
     "--no-ext-diff",
     "--no-textconv",
     main,
-    punta,
+    tip,
     "--",
-    ...rutas,
+    ...filePaths,
   ]);
 }
 
 /**
- * Las líneas de un diff con su signo y, en las agregadas, su número en la punta. Las cabeceras
- * (`+++`, `---`) van antes del primer trozo: dentro de un trozo, una línea que empiece así es del
- * archivo.
+ * The lines of a diff with their sign and, for added ones, their number at the tip. The headers
+ * (`+++`, `---`) come before the first hunk: inside a hunk, a line that starts like that belongs to
+ * the file.
  */
-function lineasDeDiff(salida) {
-  const lineas = [];
-  let numero = 0;
-  let enTrozo = false;
-  for (const linea of salida.split("\n")) {
-    const trozo = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(linea);
-    if (trozo) {
-      numero = Number(trozo[1]);
-      enTrozo = true;
-    } else if (linea.startsWith("diff --git ")) {
-      enTrozo = false;
-    } else if (enTrozo && linea.startsWith("+")) {
-      lineas.push({ signo: "+", numero, texto: linea.slice(1) });
-      numero += 1;
-    } else if (enTrozo && linea.startsWith("-")) {
-      lineas.push({ signo: "-", texto: linea.slice(1) });
+function diffLines(output) {
+  const lines = [];
+  let number = 0;
+  let inHunk = false;
+  for (const line of output.split("\n")) {
+    const chunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    if (chunk) {
+      number = Number(chunk[1]);
+      inHunk = true;
+    } else if (line.startsWith("diff --git ")) {
+      inHunk = false;
+    } else if (inHunk && line.startsWith("+")) {
+      lines.push({ sign: "+", number, text: line.slice(1) });
+      number += 1;
+    } else if (inHunk && line.startsWith("-")) {
+      lines.push({ sign: "-", text: line.slice(1) });
     }
   }
-  return lineas;
+  return lines;
 }
 
-/** Las líneas agregadas por el PR en un archivo, con su número de línea en la punta. */
-export function lineasAgregadas(cwd, main, punta, ruta, anterior = null) {
-  return lineasDeDiff(diffDe(cwd, main, punta, ruta, anterior))
-    .filter((linea) => linea.signo === "+")
-    .map(({ numero, texto }) => ({ numero, texto }));
+/** The lines the PR added to a file, with their line number at the tip. */
+export function addedLines(cwd, main, tip, filePath, previousPath = null) {
+  return diffLines(diffOf(cwd, main, tip, filePath, previousPath))
+    .filter((line) => line.sign === "+")
+    .map(({ number, text }) => ({ number, text }));
 }
 
-/** Las líneas quitadas por el PR en un archivo. */
-export function lineasQuitadas(cwd, main, punta, ruta, anterior = null) {
-  return lineasDeDiff(diffDe(cwd, main, punta, ruta, anterior))
-    .filter((linea) => linea.signo === "-")
-    .map((linea) => linea.texto);
+/** The lines the PR removed from a file. */
+export function removedLines(cwd, main, tip, filePath, previousPath = null) {
+  return diffLines(diffOf(cwd, main, tip, filePath, previousPath))
+    .filter((line) => line.sign === "-")
+    .map((line) => line.text);
 }
 
-/** Saca los archivos de una revisión a una carpeta, sin la carpeta `.git`. */
-export function extraer(cwd, ref, destino) {
-  execFileSync("sh", ["-c", 'git -C "$1" archive "$2" | tar -x -C "$3"', "sh", cwd, ref, destino], {
-    stdio: ["ignore", "ignore", "pipe"],
-    maxBuffer: 64 * 1024 * 1024,
-  });
+/** Takes a revision's files out into a folder, without the `.git` folder. */
+export function extract(cwd, ref, destination) {
+  execFileSync(
+    "sh",
+    ["-c", 'git -C "$1" archive "$2" | tar -x -C "$3"', "sh", cwd, ref, destination],
+    {
+      stdio: ["ignore", "ignore", "pipe"],
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
 }
 
-export function resolver(cwd, ref) {
+export function resolve(cwd, ref) {
   return git(cwd, ["rev-parse", "--verify", `${ref}^{commit}`]).trim();
 }
 
-export function esAncestro(cwd, ancestro, punta) {
-  return git(cwd, ["merge-base", "--is-ancestor", ancestro, punta], { tolerar: true }) !== null;
+export function isAncestor(cwd, ancestor, tip) {
+  return git(cwd, ["merge-base", "--is-ancestor", ancestor, tip], { tolerate: true }) !== null;
 }
 
-export function sucio(cwd) {
+export function dirty(cwd) {
   return git(cwd, ["status", "--porcelain", "--untracked-files=no"]).trim() !== "";
 }

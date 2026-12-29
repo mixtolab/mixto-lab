@@ -22,7 +22,7 @@ import {
   securityHeaders,
 } from "./server/security-headers";
 
-/** La política sale de la configuración de la instalación: si va por https o no. */
+/** The policy comes from the installation configuration: whether it goes over https or not. */
 function policyOptions(): PolicyOptions {
   return policyOptionsFor(getConfig(), process.env.NODE_ENV);
 }
@@ -48,17 +48,17 @@ function crossSiteLog(logger: ReturnType<typeof createLogger>) {
 }
 
 /**
- * Corre antes de toda respuesta de la app, también la de un archivo estático (ver
- * `server/request-guard` y `server/security-headers`):
- * - pone las cabeceras de seguridad, con un nonce nuevo para la política de contenido;
- * - pone el identificador y la ruta de la petición;
- * - rechaza lo que cambia algo y viene de otro sitio;
- * - al cargar una página, renueva la sesión si toca. Se hace aquí porque es el único lugar
- *   por donde pasa toda carga de página y donde se puede reescribir la cookie.
+ * It runs before every response of the app, also that of a static file (see `server/request-guard`
+ * and `server/security-headers`):
+ * - sets the security headers, with a new nonce for the content policy;
+ * - sets the request identifier and path;
+ * - rejects what changes something and comes from another site;
+ * - on loading a page, renews the session if due. It is done here because it is the only place
+ *   every page load goes through and where the cookie can be rewritten.
  */
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
-  // Un archivo de la construcción no lleva nada en línea ni toca la sesión: solo sus cabeceras.
+  // A build file carries nothing inline and does not touch the session: only its headers.
   if (isStaticAsset(pathname)) {
     return withSecurityHeaders(NextResponse.next(), pathname, null);
   }
@@ -83,9 +83,9 @@ export async function proxy(request: NextRequest) {
     return withSecurityHeaders(rejected, pathname, nonce);
   }
 
-  // Lo que la app lee de la petición lo pone siempre este paso, pisando lo que traiga: nadie de
-  // afuera elige su nonce. El marco saca el nonce de la política que va en la petición y lo
-  // pone en sus propios scripts (ADR 0058).
+  // What the app reads from the request is always set by this step, overriding what it brings:
+  // nobody outside chooses its nonce. The framework takes the nonce from the policy that goes in
+  // the request and puts it on its own scripts (ADR 0058).
   const headers = new Headers(request.headers);
   headers.set(REQUEST_ID_HEADER, requestId);
   headers.set(REQUEST_PATH_HEADER, pathname);
@@ -105,7 +105,7 @@ export async function proxy(request: NextRequest) {
         response.headers.append("set-cookie", cookie);
       }
     } catch (error) {
-      // Si renovar falla, la página igual decide con lo que lea de la base.
+      // If renewing fails, the page still decides with what it reads from the database.
       logger.error("auth.session_renew_failed", { requestId, error });
     }
   }
@@ -113,6 +113,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Toda petición, también los archivos estáticos: todas las respuestas llevan sus cabeceras.
+  // Every request, also static files: all responses carry their headers.
   matcher: "/:path*",
 };

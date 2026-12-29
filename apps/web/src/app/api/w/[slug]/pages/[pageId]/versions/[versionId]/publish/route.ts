@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; pageId: string; versionId: string }> };
 
-/** Publica una versión. Publicar una más vieja que la actual es volver a ella. */
+/** Publishes a version. Publishing one older than the current one is going back to it. */
 export async function POST(request: Request, { params }: Params) {
   const { slug, pageId, versionId } = await params;
   return handleApi(request, slug, async (ctx) => {

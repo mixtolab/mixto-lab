@@ -9,7 +9,7 @@ Turbo guarda el resultado de una tarea y lo repite mientras no cambien sus entra
 prueba puede leer cualquier archivo del repo. Cuando lee uno que no está entre sus entradas, un
 cambio en ese archivo sale verde desde la caché sin que la prueba corra. Pasaba con
 `apps/chart-gallery/src/apart.test.ts` (lee el código de los paquetes) y con
-`apps/web/src/verificar-mixto.test.ts` (lee `.claude/skills/verificar-mixto/`). Otro cambio había
+`apps/web/src/verificar-mixto.test.ts` (lee `.claude/skills/verify-mixto/`). Otro cambio había
 declarado a mano su archivo, y las otras dos siguieron.
 
 ## Decisión
@@ -19,7 +19,7 @@ y `build` (ver «Cambios de la revisión»). Se sacan las dos declaraciones por 
 `packages/core/turbo.json` (la de otro cambio) y `packages/connector-plantilla/turbo.json` (propuesta:
 también apagaba a mano la caché de sus pruebas).
 
-`scripts/turbo-pruebas.test.mjs` (propuesta) lo comprueba con turbo de verdad
+`scripts/turbo-tests.test.mjs` (propuesta) lo comprueba con turbo de verdad
 (`turbo run test --dry=json`): cada paquete con script `test` está en el plan y su tarea resuelve
 `cache: false`. Así da rojo si se quita la línea, si el `turbo.json` de un paquete la vuelve a
 encender o si el de la raíz suma un `paquete#test` sin ella. También exige que `pnpm test` le pida
@@ -71,7 +71,7 @@ Con la caché caliente, también sobre `044fe039`:
 
 - Con el `turbo.json` de main, el comentario `// chart-gallery` en `packages/agent/src/index.ts` deja
   `chart-gallery:test` en `cache hit` y `pnpm turbo run test --continue` termina en 0. Con
-  `.claude/skills/verificar-mixto/SKILL.md` vacío, `web:test` queda en `cache hit` y también termina
+  `.claude/skills/verify-mixto/SKILL.md` vacío, `web:test` queda en `cache hit` y también termina
   en 0.
 - Una tercera prueba de mentira en `packages/reference-data`, que arma en marcha la ruta de un
   archivo de `docs/`: con el `turbo.json` de main, al cambiar el archivo da `cache hit` y verde.
@@ -98,7 +98,7 @@ Con la caché caliente, también sobre `044fe039`:
 - Una prueba nueva puede leer cualquier archivo del repo sin declarar nada. No se agrega
   `"cache": true` a ninguna tarea en ningún `turbo.json`.
 - Las entradas de `apps/web/turbo.json` (ADR 0081) ya no deciden si una tarea corre. Se dejan:
-  `scripts/turbo-conectores.test.mjs` exige que el hash de cada tarea cambie con los conectores.
+  `scripts/turbo-connectors.test.mjs` exige que el hash de cada tarea cambie con los conectores.
 - Si los dos minutos llegan a pesar, lo que corta tiempo sin volver a la clase es filtrar a mano
   mientras se trabaja (`pnpm turbo run test --filter=<paquete>`) y correr todo al final.
 

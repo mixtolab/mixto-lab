@@ -1,7 +1,7 @@
 /**
- * El arco del medidor: una media circunferencia que ocupa toda su caja, de `GAUGE_WIDTH` por
- * `GAUGE_HEIGHT`. La caja no son píxeles: el dibujo crece con su celda y los trazos conservan su
- * grosor (`vector-effect`), así que el arco pasa justo por el borde de la caja.
+ * The gauge arc: a semicircle that takes its whole box, of `GAUGE_WIDTH` by `GAUGE_HEIGHT`. The box
+ * is not pixels: the drawing grows with its cell and the strokes keep their thickness
+ * (`vector-effect`), so the arc passes right along the edge of the box.
  */
 export const GAUGE_WIDTH = 100;
 export const GAUGE_HEIGHT = 50;
@@ -9,13 +9,15 @@ const CENTER_X = 50;
 const CENTER_Y = 50;
 const RADIUS = 50;
 
-/** Una coordenada del dibujo, a dos decimales. No es un número que se muestre: va al trazo. */
+/**
+ * A drawing coordinate, to two decimals. It is not a number that is shown: it goes to the stroke.
+ */
 const at = (n: number) => String(Math.round(n * 100) / 100);
 
 /**
- * El trazo de la media circunferencia llena hasta `fraction` (de 0 a 1; lo que está fuera se
- * recorta). Nunca pasa de media circunferencia, así que el arco nunca es el largo. Con 0 no hay
- * trazo: un arco de largo cero no se dibuja bien.
+ * The stroke of the semicircle filled up to `fraction` (from 0 to 1; what is outside is clipped).
+ * It never goes past a semicircle, so the arc is never the long one. With 0 there is no stroke: a
+ * zero-length arc does not draw well.
  */
 export function arcPath(fraction: number): string {
   const filled = Math.min(Math.max(fraction, 0), 1);
@@ -25,5 +27,5 @@ export function arcPath(fraction: number): string {
   return `M${at(CENTER_X - RADIUS)} ${at(CENTER_Y)} A${RADIUS} ${RADIUS} 0 0 1 ${at(x)} ${at(y)}`;
 }
 
-/** La media circunferencia entera, el fondo sobre el que se llena. */
+/** The whole semicircle, the background it fills over. */
 export const TRACK_PATH = arcPath(1);

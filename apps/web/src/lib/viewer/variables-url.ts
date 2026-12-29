@@ -1,15 +1,15 @@
 /**
- * Cómo viajan las variables de una página en la dirección web (ADR 0178). Esta mitad escribe; la
- * que lee y revisa es `variables-resolve.ts`, en el servidor. La usa el navegador: no importa
- * nada en ejecución.
+ * How a page's variables travel in the web address (ADR 0178). This half writes; the one that reads
+ * and checks is `variables-resolve.ts`, on the server. The browser uses it: it imports nothing at
+ * runtime.
  *
- * - `v.<nombre>=<texto>`: un valor. Una lista repite el parámetro, en su orden.
- * - `vn=<nombre>`: nada elegido (`null`).
- * - `ve=<nombre>`: una lista vacía.
- * - `vd=<nombre>`: el valor por defecto de la página. Solo cuando escribirlo no cabe.
+ * - `v.<name>=<text>`: a value. A list repeats the parameter, in its order.
+ * - `vn=<name>`: nothing chosen (`null`).
+ * - `ve=<name>`: an empty list.
+ * - `vd=<name>`: the page's default value. Only when writing it does not fit.
  *
- * La dirección que escribe el visor nombra **todas** las variables, también las que están en su
- * valor por defecto: así quien la abre ve lo mismo, tenga la preferencia que tenga.
+ * The address the viewer writes names **all** the variables, also those that are at their default
+ * value: that way whoever opens it sees the same, whatever preference they have.
  */
 import type { PageVariableValue } from "@mixto/core";
 
@@ -19,9 +19,9 @@ export const EMPTY_LIST_PARAM = "ve";
 export const DEFAULT_PARAM = "vd";
 
 /**
- * Tope de la parte de las variables en la dirección, en caracteres ya codificados. El servidor
- * recibe la dirección en las cabeceras de la petición, que Node limita a 16 KiB junto con las
- * cookies: con más que esto, un enlace podría no abrir.
+ * Cap of the variables part in the address, in already encoded characters. The server receives the
+ * address in the request headers, which Node limits to 16 KiB together with the cookies: with more
+ * than this, a link might not open.
  */
 export const VARIABLE_QUERY_MAX_CHARS = 6_000;
 
@@ -31,19 +31,19 @@ export interface UrlVariable {
   readonly default: PageVariableValue;
 }
 
-/** Un valor suelto o con partes como un texto. */
+/** A loose value or one with parts as a text. */
 function valueText(value: Exclude<PageVariableValue, null | readonly unknown[]>): string {
   if (typeof value !== "object") return String(value);
-  // Un rango de fechas.
+  // A date range.
   if ("days" in value) {
     const days = value.days === null ? "" : `.${value.days}`;
     return `${value.preset}${days}${value.previous ? ".prev" : ""}`;
   }
   if ("from" in value) return `${value.from}..${value.to}`;
-  // Una fecha.
+  // A date.
   if ("preset" in value) return value.preset;
   if ("value" in value) return value.value;
-  // Una comparación.
+  // A comparison.
   if (value.kind === "shift") return `shift.${value.amount}.${value.unit}`;
   if (value.kind === "rule") return `rule.${value.name}`;
   return value.kind;
@@ -74,16 +74,17 @@ export const isVariableParam = (key: string): boolean =>
   key === DEFAULT_PARAM;
 
 export interface VariableSearch {
-  /** La consulta entera de la dirección, con su `?`, o `""`. */
+  /** The whole query of the address, with its `?`, or `""`. */
   readonly search: string;
-  /** Las variables cuyo valor no cupo: la dirección no las nombra. */
+  /** The variables whose value did not fit: the address does not name them. */
   readonly omitted: readonly string[];
 }
 
 /**
- * La consulta de la dirección para estos valores. Conserva los parámetros de `current` que no son
- * de variables. Si no cabe, primero escribe como `vd` las que están en su valor por defecto y, si
- * aún no cabe, deja fuera las más largas y las devuelve en `omitted`: quien llama lo dice.
+ * The address query for these values. It keeps the parameters of `current` that are not of
+ * variables. If it does not fit, it first writes as `vd` those at their default value and, if it
+ * still does not fit, leaves out the longest ones and returns them in `omitted`: the caller says
+ * it.
  */
 export function variableSearch(
   variables: readonly UrlVariable[],
@@ -116,14 +117,15 @@ export function variableSearch(
 
 export type ChangeSearch =
   | { readonly ok: true; readonly search: string }
-  /** Con estos valores algo dejaría de caber en la dirección: no se navega. */
+  /** With these values something would stop fitting in the address: it does not navigate. */
   | { readonly ok: false };
 
 /**
- * La dirección después de que la persona cambia unas variables (ADR 0195). No deja crecer: si con
- * los valores nuevos no cabe uno de ellos, o deja de caber una variable que hoy sí está en la
- * dirección, el cambio entero no se aplica y quien llama lo dice. Así un control nunca saca de la
- * dirección, sin aviso, el valor de otro. Una variable que ya no cabía antes del cambio no lo frena.
+ * The address after the person changes some variables (ADR 0195). It does not let it grow: if with
+ * the new values one of them does not fit, or a variable that today is in the address stops fitting,
+ * the whole change is not applied and the caller says it. That way a control never takes another's
+ * value out of the address without notice. A variable that already did not fit before the change
+ * does not stop it.
  */
 export function changeSearch(
   variables: readonly UrlVariable[],
@@ -141,14 +143,18 @@ export function changeSearch(
   return lost ? { ok: false } : { ok: true, search: target.search };
 }
 
-/** Un valor que viaja a otra página: el de una variable, uno fijo o una celda del punto elegido. */
+/**
+ * A value that travels to another page: that of a variable, a fixed one or a cell of the chosen
+ * point.
+ */
 export type PassValue = PageVariableValue | readonly (string | number | boolean | null)[];
 
 /**
- * La consulta con que una navegación con contexto abre otra página (ADR 0195), ordenada por nombre.
- * Aquí no se sabe de qué tipo es cada variable del destino: viaja el texto del valor, y el destino
- * lo revisa contra su tipo como a cualquier dirección (ADR 0178). Lo que no se nombra sale allá de
- * la preferencia o del valor de la página. Si no cabe, no hay dirección: no se manda una a medias.
+ * The query with which a navigation with context opens another page (ADR 0195), ordered by name.
+ * Here it is not known what type each destination variable is: the text of the value travels, and
+ * the destination checks it against its type as with any address (ADR 0178). What is not named
+ * comes there from the preference or the page value. If it does not fit, there is no address: a
+ * half one is not sent.
  */
 export function passSearch(
   pass: ReadonlyMap<string, PassValue>,

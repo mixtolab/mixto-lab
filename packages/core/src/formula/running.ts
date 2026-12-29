@@ -1,6 +1,7 @@
 /**
- * La suma corrida de `RUNNING` (ADR 0228, punto 6, con la regla del ADR 0160): un vacío no suma, y antes
- * del primer valor el acumulado es vacío. La lleva quien tiene las filas de la respuesta en orden.
+ * The running sum of `RUNNING` (ADR 0228, point 6, with the rule of ADR 0160): an empty does not add,
+ * and before the first value the running total is empty. Whoever has the rows of the answer in order
+ * keeps it.
  */
 import { AppError } from "../errors";
 import { AVERAGE_EXTRA_DECIMALS } from "../exact";
@@ -8,20 +9,22 @@ import type { FormulaValue } from "./catalog";
 import { add, type Exact, finite, pow10, round, toFloat } from "./numbers";
 
 /**
- * Sumar cocientes con divisores distintos agranda la fracción en cada fila: en mil filas pasaría el tope
- * de cifras. Desde aquí se redondea, con decimales de sobra para que no se note al escribirla.
+ * Adding quotients with different divisors enlarges the fraction on each row: in a thousand rows it
+ * would go over the digit cap. From here on it is rounded, with decimals to spare so that it does not
+ * show when writing it.
  */
 const LARGE_DIVISOR = pow10(200);
 const SPARE_DECIMALS = 40;
 
 function compact(sum: Exact): Exact {
   if (sum.d <= LARGE_DIVISOR) return sum;
-  // Sin una división de por medio sobran decimales para todos los suyos: ese queda exacto.
+  // Without a division in between, there are decimals to spare for all of its own: that one stays
+  // exact.
   const places = sum.scale + AVERAGE_EXTRA_DECIMALS + SPARE_DECIMALS;
   return { ...round(sum, places), scale: sum.scale };
 }
 
-/** Un acumulado nuevo: cada llamada suma el valor de una fila y devuelve lo que va. */
+/** A new running total: each call adds the value of one row and returns what it has so far. */
 export function runningTotal(): (value: FormulaValue) => FormulaValue {
   let exact: Exact | null = null;
   let float: number | null = null;
@@ -31,7 +34,7 @@ export function runningTotal(): (value: FormulaValue) => FormulaValue {
       throw new AppError("internal", "Only numbers can be accumulated");
     }
     if (typeof value === "number") {
-      // Suma compensada (Neumaier), como en el motor de forma.
+      // Compensated sum (Neumaier), as in the shape engine.
       const before: number = float ?? 0;
       const next = before + value;
       lost += Math.abs(before) >= Math.abs(value) ? before - next + value : value - next + before;

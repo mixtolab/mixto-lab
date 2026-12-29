@@ -1,6 +1,6 @@
 /**
- * @mixto/connector-sqlserver: el conector de SQL Server y compatibles (ADR 0253). Corre solo en el
- * servidor.
+ * @mixto/connector-sqlserver: the SQL Server and compatibles connector (ADR 0253). It runs only on
+ *   the server.
  */
 export { createSqlServerConnector } from "./connector";
 export {

@@ -5,9 +5,9 @@ import { ThemeStyle } from "@/components/theme-style";
 import { getDb } from "@/server/db";
 import { installationCompiledThemeOrFactory } from "@/server/theme";
 
-/** Toda ruta que no existe responde 404 con esta pantalla. */
+/** Every route that does not exist answers 404 with this screen. */
 export default async function NotFound() {
-  // Sin base no hay tema guardado; la página de "no encontrado" igual tiene que verse.
+  // Without a database there is no saved theme; the "not found" page has to be seen all the same.
   const [t, theme] = await Promise.all([
     getTranslations("states"),
     installationCompiledThemeOrFactory(getDb),

@@ -20,7 +20,7 @@ type Status = "draft" | "published" | "changes";
 
 const statusOf = (page: PageSummary): Status => {
   if (page.published === null) return "draft";
-  // `latestNumber` solo llega a quien edita: para los demás, una publicada es publicada.
+  // `latestNumber` only reaches whoever edits: for the others, a published one is published.
   return page.latestNumber !== null && page.latestNumber > page.published.number
     ? "changes"
     : "published";
@@ -31,7 +31,7 @@ const TONES = { draft: "neutral", published: "success", changes: "warning" } as 
 const first = (value: string | string[] | undefined) =>
   (Array.isArray(value) ? value[0] : value)?.slice(0, 200) ?? "";
 
-/** Las páginas del espacio, con búsqueda por nombre, carpeta y estado (tarea 21 de F2). */
+/** The pages of the workspace, with search by name, folder and state (F2 task 21). */
 export default async function PagesList({
   params,
   searchParams,

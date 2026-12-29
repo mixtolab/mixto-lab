@@ -8,8 +8,9 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; id: string }> };
 
 /**
- * Lee el catálogo de la fuente por su conector y reemplaza la foto guardada. Es lo único que va
- * a la fuente. Responde lo que se guardó, sin la lista: la lista se pide con `GET catalog`.
+ * Reads the catalog of the source through its connector and replaces the saved snapshot. It is the
+ * only thing that goes to the source. It answers what was saved, without the list: the list is
+ * asked with `GET catalog`.
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug, id } = await params;

@@ -1,31 +1,31 @@
 /**
- * Las opciones del selector, leídas en el navegador sin Zod. Las listas son las mismas que usa el
- * esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The picker options, read in the browser without Zod. The lists are the same ones the schema of
+ * `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import { choice, flag, option } from "@mixto/widgets-kit/choices";
 
-/** Los tipos de variable que escribe: una sola opción, o varias con `list`. */
+/** The variable types it writes: a single option, or several with `list`. */
 export const WRITES = ["choice", "text", "number", "list", "field"] as const;
 
-/** Cuándo se muestra la búsqueda. `auto`: desde `SEARCH_FROM` opciones. */
+/** When the search is shown. `auto`: from `SEARCH_FROM` options. */
 export const SEARCH = ["auto", "always", "never"] as const;
 export type Search = (typeof SEARCH)[number];
 
-/** Desde cuántas opciones aparece la búsqueda con `auto`: con menos, se ven todas de una mirada. */
+/** From how many options the search appears with `auto`: with fewer, all are seen at a glance. */
 export const SEARCH_FROM = 8;
 
-/** Lo más largo que puede ser el texto de «nada elegido». */
+/** The longest the text of «nothing chosen» can be. */
 export const MAX_ALL_LABEL = 60;
 
 export interface SelectOptions {
   readonly search: Search;
-  /** Mostrar la etiqueta de la variable arriba (si no, queda para el lector de pantalla). */
+  /** Show the variable's label above (if not, it is left for the screen reader). */
   readonly showLabel: boolean;
-  /** En un selector simple, ofrecer «Todas» (nada elegido: el filtro no se aplica). */
+  /** In a single picker, offer «Todas» (nothing chosen: the filter is not applied). */
   readonly allowAll: boolean;
   /**
-   * Cómo se dice «nada elegido», con las palabras y el género de lo que filtra («Todos» los
-   * canales). Vacío: el texto de la app.
+   * How «nothing chosen» is said, with the words and gender of what it filters («Todos» the
+   * channels). Empty: the app's text.
    */
   readonly allLabel: string;
 }
@@ -37,7 +37,10 @@ export const DEFAULT_OPTIONS: SelectOptions = {
   allLabel: "",
 };
 
-/** Las opciones que el visor entrega ya validadas, con su valor de fábrica si algo faltara. */
+/**
+ * The options the viewer delivers already validated, with their factory value if something were
+ * missing.
+ */
 export function readOptions(options: unknown): SelectOptions {
   const allLabel = option(options, "allLabel");
   return {

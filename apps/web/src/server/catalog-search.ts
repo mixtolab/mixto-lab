@@ -1,37 +1,37 @@
 /**
- * Buscar y paginar en la foto de un catálogo. Es lógica pura, sin base ni red: la usa el servicio
- * del catálogo (`catalog.ts`) sobre la foto guardada, y por eso la interfaz y el agente reciben
- * lo mismo.
+ * Searching and paginating in a catalog snapshot. It is pure logic, without database or network:
+ * the catalog service (`catalog.ts`) uses it over the saved snapshot, and that is why the interface
+ * and the agent receive the same.
  *
- * Una búsqueda son una o más palabras separadas por espacios; un recurso calza si cada palabra
- * aparece en su nombre, su ruta, el comentario que tiene en la fuente o el nombre de alguna
- * columna. No distingue mayúsculas ni tildes. Los que calzan salen por cercanía: primero el
- * nombre exacto, después el que empieza por la palabra, después el que la contiene, y al final
- * los que calzan por sus columnas o su comentario. Dentro de cada grupo, por ruta.
+ * A search is one or more words separated by spaces; a resource matches if each word appears in its
+ * name, its path, the comment it has in the source or the name of some column. It does not
+ * distinguish capitals or accents. Those that match come out by closeness: first the exact name,
+ * then the one that starts with the word, then the one that contains it, and at the end those that
+ * match through their columns or their comment. Within each group, by path.
  */
 import type { CatalogColumn, CatalogResourceEntry, CatalogSnapshot } from "@mixto/core";
 
-/** Cuántos resultados devuelve una página, si no se pide otra cosa, y lo más que se permite. */
+/** How many results a page returns, if nothing else is asked, and the most allowed. */
 export const CATALOG_PAGE_DEFAULT = 50;
 export const CATALOG_PAGE_MAX = 200;
-/** Cuántos grupos se listan como máximo (un grupo es el primer nivel de la ruta). */
+/** How many groups are listed at most (a group is the first level of the path). */
 export const CATALOG_GROUPS_MAX = 500;
-/** Cuántas columnas que calzaron se nombran por resultado. */
+/** How many matched columns are named per result. */
 const MATCHED_COLUMNS_SHOWN = 3;
 
-/** Texto sin tildes ni mayúsculas, para comparar. */
+/** Text without accents or capitals, to compare. */
 export function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
-/** Un recurso del catálogo sin sus columnas: lo que hace falta para listarlo. */
+/** A catalog resource without its columns: what is needed to list it. */
 export interface CatalogListItem {
   path: string[];
   kind: CatalogResourceEntry["kind"];
   description: string | null;
   rowCount: number | null;
   columnCount: number;
-  /** Nombres de columnas que calzaron con la búsqueda y no son el nombre del recurso. */
+  /** Names of columns that matched the search and are not the resource name. */
   matchedColumns: string[];
 }
 
@@ -42,36 +42,36 @@ export interface CatalogGroup {
 
 export interface CatalogSearch {
   q?: string;
-  /** Solo los recursos cuyo primer nivel de ruta es éste. */
+  /** Only the resources whose first path level is this one. */
   group?: string;
   offset?: number;
   limit?: number;
 }
 
 export interface CatalogSearchResult {
-  /** Cuántos recursos calzan (sin contar el filtro de grupo ni la página). */
+  /** How many resources match (without counting the group filter or the page). */
   matched: number;
-  /** Cuántos calzan con el filtro de grupo: el total que se puede recorrer por páginas. */
+  /** How many match with the group filter: the total that can be walked through by pages. */
   total: number;
   offset: number;
   limit: number;
-  /** Los grupos de lo que calza con la búsqueda, con cuántos tiene cada uno. */
+  /** The groups of what matches the search, with how many each one has. */
   groups: CatalogGroup[];
   resources: CatalogListItem[];
 }
 
 interface Entry {
   resource: CatalogResourceEntry;
-  /** El nombre del recurso: el último nivel de su ruta. */
+  /** The resource name: the last level of its path. */
   name: string;
-  /** La ruta completa, con puntos. */
+  /** The full path, with dots. */
   path: string;
   description: string;
   columns: string[];
   group: string | null;
 }
 
-/** La foto lista para buscar. Se arma una vez por foto. */
+/** The snapshot ready to search. It is built once per snapshot. */
 export interface CatalogIndex {
   entries: readonly Entry[];
 }
@@ -98,7 +98,7 @@ export function buildCatalogIndex(snapshot: CatalogSnapshot): CatalogIndex {
   return { entries };
 }
 
-/** Qué tan cerca calza una palabra con un recurso: menor es mejor, `null` si no calza. */
+/** How closely a word matches a resource: lower is better, `null` if it does not match. */
 function closeness(entry: Entry, term: string): number | null {
   if (entry.name === term) return 0;
   if (entry.name.startsWith(term)) return 1;
@@ -117,7 +117,7 @@ function matchedColumnsOf(entry: Entry, terms: readonly string[]): string[] {
     if (column && terms.some((term) => folded.includes(term))) found.push(column.name);
     if (found.length === MATCHED_COLUMNS_SHOWN) break;
   }
-  // Si ya calzó por el nombre del recurso, nombrar columnas no aporta.
+  // If it already matched by the resource name, naming columns adds nothing.
   return terms.every((term) => entry.path.includes(term)) ? [] : found;
 }
 
@@ -133,7 +133,7 @@ export function searchCatalog(index: CatalogIndex, search: CatalogSearch): Catal
   const offset = clampInt(search.offset, 0, 0, Number.MAX_SAFE_INTEGER);
   const limit = clampInt(search.limit, CATALOG_PAGE_DEFAULT, 1, CATALOG_PAGE_MAX);
 
-  // Los que calzan, con su cercanía. Sin palabras calzan todos, en el orden de la ruta.
+  // Those that match, with their closeness. Without words all match, in path order.
   const found: { entry: Entry; score: number; order: number }[] = [];
   for (const [order, entry] of index.entries.entries()) {
     let score = 0;
@@ -175,7 +175,7 @@ export function searchCatalog(index: CatalogIndex, search: CatalogSearch): Catal
   return { matched: found.length, total: inGroup.length, offset, limit, groups, resources };
 }
 
-/** Un recurso por su ruta exacta, con sus columnas. */
+/** A resource by its exact path, with its columns. */
 export function findResource(
   index: CatalogIndex,
   path: readonly string[],

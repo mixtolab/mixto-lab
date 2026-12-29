@@ -1,44 +1,46 @@
 /**
- * La forma de lo que entra y sale de las dos rutas de la tarea 30: el historial de ejecuciones
- * (`GET queries/runs`) y la estimación (`POST queries/estimate`). Las usan el servidor (para
- * validar la entrada y la salida), el editor y, más adelante, el agente: no importa nada del
- * servidor. Los instantes viajan como texto ISO.
+ * The shape of what goes into and comes out of the two routes of task 30: the run history
+ * (`GET queries/runs`) and the estimate (`POST queries/estimate`). The server (to validate input
+ * and output), the editor and, later, the agent use them: it imports nothing from the server.
+ * Instants travel as ISO text.
  *
- * Lo que sale es una lista cerrada de campos, no lo que haya guardado la base: ninguna fila
- * deja pasar un campo que este esquema no nombre (ADR 0090).
+ * What comes out is a closed list of fields, not whatever the database saved: no row lets through a
+ * field this schema does not name (ADR 0090).
  */
 import { z } from "zod";
 
-/** Cuántas ejecuciones trae una página si no se pide otra cantidad. */
+/** How many runs a page brings if no other amount is asked. */
 export const RUN_HISTORY_DEFAULT_PAGE = 25;
-/** Lo más que trae una página. */
+/** The most a page brings. */
 export const RUN_HISTORY_MAX_PAGE = 100;
 
 export const RUN_HISTORY_ORIGINS = ["editor", "page", "agent", "prewarm", "refresh"] as const;
 export const RUN_HISTORY_STATUSES = ["succeeded", "failed", "cancelled"] as const;
 
 const uuid = z.uuid();
-/** Un instante con su zona (`Z` o un desfase): sin zona no se sabe qué instante es. */
+/**
+ * An instant with its zone (`Z` or an offset): without a zone it is not known which instant it is.
+ */
 const instant = z.iso.datetime({ offset: true });
 
 /**
- * Lo que se puede pedir al historial. Un nombre que no está aquí es un error (`strictObject`):
- * un filtro mal escrito no se ignora en silencio, porque devolvería más de lo que se pidió.
+ * What can be asked of the history. A name that is not here is an error (`strictObject`): a
+ * misspelled filter is not silently ignored, because it would return more than was asked.
  */
 export const runHistoryQuery = z
   .strictObject({
     datasetId: uuid.optional(),
     connectionId: uuid.optional(),
-    /** Quién ejecutó. Quien no ve las de las demás personas solo puede pedir la suya. */
+    /** Who ran it. Whoever does not see other people's can only ask for their own. */
     userId: uuid.optional(),
     status: z.enum(RUN_HISTORY_STATUSES).optional(),
     origin: z.enum(RUN_HISTORY_ORIGINS).optional(),
-    /** Desde este instante, incluido. */
+    /** From this instant, included. */
     from: instant.optional(),
-    /** Hasta este instante, excluido. */
+    /** Up to this instant, excluded. */
     to: instant.optional(),
     limit: z.coerce.number().int().min(1).max(RUN_HISTORY_MAX_PAGE).optional(),
-    /** Dónde sigue la lista: el `next` de la página anterior. */
+    /** Where the list continues: the `next` of the previous page. */
     after: z.string().min(1).max(200).optional(),
   })
   .refine(
@@ -51,10 +53,11 @@ export const runHistoryQuery = z
 export type RunHistoryQuery = z.output<typeof runHistoryQuery>;
 
 /**
- * El error de una ejecución, como lo ve quien lista. Siempre trae el código y, si la fuente lo
- * dijo, su clase y el motivo; el `message` es el mensaje fijo del conector, que no lleva nombres
- * ni valores. El mensaje original de la fuente (`sourceMessage`) llega solo a quien corrió esa
- * ejecución y hoy ve toda su conexión: puede repetir un valor (ADR 0031 y 0090). Va recortado.
+ * The error of a run, as whoever lists sees it. It always brings the code and, if the source said
+ * it, its class and reason; `message` is the connector's fixed message, which carries no names or
+ * values. The original message of the source (`sourceMessage`) only reaches whoever ran that run
+ * and today sees their whole connection: it can repeat a value (ADR 0031 and 0090). It goes
+ * trimmed.
  */
 export const runErrorDto = z.strictObject({
   code: z.string(),
@@ -63,7 +66,7 @@ export const runErrorDto = z.strictObject({
   limit: z.string().nullable(),
   message: z.string().nullable(),
   sourceMessage: z.string().nullable(),
-  /** El mensaje de la fuente era más largo y se recortó. */
+  /** The source message was longer and was trimmed. */
   sourceMessageTruncated: z.boolean(),
 });
 export type RunErrorDto = z.output<typeof runErrorDto>;
@@ -71,15 +74,15 @@ export type RunErrorDto = z.output<typeof runErrorDto>;
 export const runHistoryItemDto = z.strictObject({
   id: z.string(),
   at: z.string(),
-  /** Quién ejecutó. `name` va solo para quien ve las ejecuciones de todas las personas. */
+  /** Who ran it. `name` goes only for whoever sees the runs of all people. */
   user: z.strictObject({ id: z.string(), name: z.string().nullable() }).nullable(),
   origin: z.enum(RUN_HISTORY_ORIGINS),
   status: z.enum(RUN_HISTORY_STATUSES),
   fromCache: z.boolean(),
-  /** Vacíos si la conexión o el dataset se borraron después: la ejecución se conserva. */
+  /** Empty if the connection or the dataset were deleted afterwards: the run is kept. */
   connectionId: z.string().nullable(),
   datasetId: z.string().nullable(),
-  /** La versión que corrió; vacía si corrió un borrador o una consulta suelta. */
+  /** The version that ran; empty if a draft or a loose query ran. */
   datasetVersion: z.number().int().nullable(),
   durationMs: z.number().int(),
   rowCount: z.number().int().nullable(),
@@ -87,14 +90,14 @@ export const runHistoryItemDto = z.strictObject({
   resultBytes: z.number().int().nullable(),
   bytesRead: z.number().nullable(),
   /**
-   * Quien lista no recibe hoy todas las filas del dataset de esta ejecución, así que no se le
-   * entregan las cifras que cuentan lo que no ve: `bytesRead` siempre y, si la ejecución es de
-   * otra persona, también `rowCount`, `resultBytes` y `truncatedBy`. Van vacías: no son un cero.
+   * Whoever lists does not receive today all the rows of this run's dataset, so they are not handed
+   * the figures that count what they do not see: `bytesRead` always and, if the run is another
+   * person's, also `rowCount`, `resultBytes` and `truncatedBy`. They go empty: they are not a zero.
    */
   sizesWithheld: z.boolean(),
   /**
-   * Corrió sobre el umbral de aviso de su conexión sin que nadie la confirmara, porque no había
-   * quién: la pidió el precalentado (ADR 0090).
+   * It ran over its connection's warning threshold without anyone confirming it, because there was
+   * nobody to: prewarming asked for it (ADR 0090).
    */
   readUnconfirmed: z.boolean(),
   error: runErrorDto.nullable(),
@@ -103,21 +106,21 @@ export type RunHistoryItemDto = z.output<typeof runHistoryItemDto>;
 
 export const runHistoryDto = z.strictObject({
   runs: z.array(runHistoryItemDto),
-  /** El `after` de la página siguiente, o nada si no hay más. */
+  /** The `after` of the next page, or nothing if there are no more. */
   next: z.string().nullable(),
-  /** `all`: las de todas las personas del espacio. `own`: solo las de quien pide. */
+  /** `all`: those of all people in the workspace. `own`: only those of whoever asks. */
   scope: z.enum(["all", "own"]),
 });
 export type RunHistoryDto = z.output<typeof runHistoryDto>;
 
 /**
- * Lo que la fuente dice que costaría una consulta, sin ejecutarla. No hay precio ni moneda: la
- * fuente informa bytes y filas, y el producto no sabe cuánto cobra (ADR 0090).
+ * What the source says a query would cost, without running it. There is no price or currency: the
+ * source reports bytes and rows, and the product does not know how much it charges (ADR 0090).
  *
- * - `unsupported`: la fuente no sabe estimar.
- * - `unknown`: sabe, pero esta vez no informó nada.
- * - `estimated`: lo que informó; lo que no informó va vacío. `overLimit` dice que los bytes
- *   pasan el tope de lectura que valdría al ejecutar (y entonces no se ejecutaría).
+ * - `unsupported`: the source cannot estimate.
+ * - `unknown`: it can, but this time it reported nothing.
+ * - `estimated`: what it reported; what it did not report goes empty. `overLimit` says the bytes go
+ *   past the read cap that would apply on running (and then it would not run).
  */
 export const estimateDto = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("unsupported") }),
@@ -132,12 +135,12 @@ export const estimateDto = z.discriminatedUnion("kind", [
     rows: z.number().nullable(),
     maxBytesRead: z.number(),
     overLimit: z.boolean(),
-    /** El umbral de la conexión, en bytes: desde ahí el motor pide confirmar al ejecutar. */
+    /** The connection threshold, in bytes: from there on the engine asks to confirm on running. */
     confirmReadBytes: z.number().nullable(),
     overConfirm: z.boolean(),
     /**
-     * La fuente informó, pero el número no se entrega: quien pide tiene un filtro de filas y la
-     * estimación es de antes de ese filtro. `bytesRead` y `rows` van vacíos.
+     * The source reported, but the number is not delivered: whoever asks has a row filter and the
+     * estimate is from before that filter. `bytesRead` and `rows` go empty.
      */
     withheld: z.boolean(),
   }),

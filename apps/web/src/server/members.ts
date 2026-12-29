@@ -1,11 +1,11 @@
 /**
- * Miembros de un espacio: listar, cambiar el rol, quitar y cerrar sus sesiones. Cada cambio pasa por
- * `decideMemberChange` (tarea 7) dentro de una transacción que bloquea las filas de miembros del
- * espacio, para que dos cambios a la vez no dejen el espacio sin propietario. La base lo vuelve
- * a comprobar (migración 0004). Con el candado puesto se vuelve a leer a quien pide.
+ * Members of a workspace: list, change the role, remove and close their sessions. Each change passes
+ * through `decideMemberChange` (task 7) inside a transaction that locks the workspace member rows,
+ * so that two changes at once do not leave the workspace without an owner. The database checks it
+ * again (migration 0004). With the lock on, whoever asks is read again.
  *
- * Cada cambio deja su fila de auditoría (tarea 10) en la misma transacción, y devuelve cómo estaba
- * y cómo quedó.
+ * Each change leaves its audit row (task 10) in the same transaction, and returns how it was and how
+ * it was left.
  */
 import {
   type Actor,
@@ -59,10 +59,10 @@ export async function listMembers(db: DatabaseExecutor, workspaceId: string): Pr
 }
 
 /**
- * Bloquea los miembros del espacio hasta el fin de la transacción y devuelve el objetivo, cuántos
- * propietarios hay y el actor leído de nuevo con el candado puesto. Se decide con ese actor y no
- * con el que traía la petición: si a quien pide le bajaron el rol o lo quitaron un instante
- * antes, este cambio ya no pasa.
+ * Locks the workspace members until the end of the transaction and returns the target, how many
+ * owners there are and the actor read again with the lock on. It is decided with that actor and not
+ * with the one the request brought: if whoever asks had their role lowered or was removed an
+ * instant before, this change no longer passes.
  */
 async function lockMembers(
   tx: DatabaseExecutor,
@@ -74,9 +74,9 @@ async function lockMembers(
     sql`select 1 from ${member} where ${member.workspaceId} = ${workspaceId} for update`,
   );
   const current = await findActor(tx, { userId: actor.userId, workspaceId: actor.workspaceId });
-  // Primero el permiso: quien no puede administrar miembros no se entera de quién lo es.
+  // First the permission: whoever cannot administer members does not find out who is one.
   assertCan(current, "member.manage", { type: "workspace", workspaceId });
-  // Un identificador mal formado no es de nadie: se responde igual que con uno que no existe.
+  // A badly formed identifier is nobody's: it is answered the same as one that does not exist.
   if (!isUuid(userId)) throw new AppError("not_found", "Member not found");
   const [target] = await tx
     .select({
@@ -128,7 +128,7 @@ export async function setMemberRole(
         action: "member.role_changed",
         entityType: "member",
         entityId: target.userId,
-        // El correo dice a quién se le cambió, sin tener que cruzar el identificador.
+        // The email says who was changed, without having to cross the identifier.
         before: { email: target.email, role: target.role },
         after: { email: target.email, role: input.role },
       });
@@ -141,9 +141,9 @@ export async function setMemberRole(
 }
 
 /**
- * Quita a una persona del espacio. Sus sesiones abiertas se cierran con `revokeSessions`, que
- * corre dentro de la misma transacción: si algo falla, no queda ni quitada ni desconectada a
- * medias.
+ * Removes a person from the workspace. Their open sessions are closed with `revokeSessions`, which
+ * runs inside the same transaction: if something fails, they are left neither removed nor
+ * disconnected halfway.
  */
 export async function removeMember(
   db: Database,
@@ -180,16 +180,17 @@ export async function removeMember(
 }
 
 /**
- * ¿Puede este actor cerrar las sesiones de este miembro sin quitarlo del espacio? Puede quien
- * podría quitarlo (ADR 0060): quitar a alguien ya le cierra todas sus sesiones, así que esto no le
- * da a nadie un poder que no tuviera. Rige la misma regla del contrato de permisos (ADR 0006):
- * hace falta administrar miembros, y nadie actúa sobre quien tiene más permisos que él.
+ * Can this actor close this member's sessions without removing them from the workspace? Whoever
+ * could remove them can (ADR 0060): removing someone already closes all their sessions, so this
+ * gives nobody a power they did not have. The same rule of the permission contract applies (ADR
+ * 0006): administering members is needed, and nobody acts on someone who has more permissions than
+ * them.
  *
- * Sobre sí mismo no: las propias se cierran desde la cuenta, que deja viva la sesión de quien
- * pide. Por eso el caso del último propietario no llega a esta decisión: el único que podría
- * actuar sobre él es él mismo.
+ * Not on oneself: one's own are closed from the account, which leaves alive the session of whoever
+ * asks. That is why the case of the last owner does not reach this decision: the only one who could
+ * act on them is themselves.
  *
- * La pantalla y la acción preguntan aquí, y solo aquí.
+ * The screen and the action ask here, and only here.
  */
 export function decideCloseMemberSessions(
   actor: Actor | null | undefined,
@@ -210,12 +211,12 @@ export interface ClosedMemberSessions {
 }
 
 /**
- * Cierra todas las sesiones de un miembro y lo deja en el espacio. Corre con los miembros del
- * espacio tomados con candado y el actor leído de nuevo, igual que cambiar un rol o quitar. Deja
- * su fila de auditoría en el espacio desde el que se pidió, con quién lo hizo y a quién.
+ * Closes all the sessions of a member and leaves them in the workspace. It runs with the workspace
+ * members locked and the actor read again, the same as changing a role or removing. It leaves its
+ * audit row in the workspace it was asked from, with who did it and to whom.
  *
- * Las sesiones son de la cuenta, no del espacio: la persona queda fuera de todos sus espacios
- * hasta que vuelva a entrar, igual que cuando se la quita de uno.
+ * Sessions belong to the account, not to the workspace: the person is left outside all their
+ * workspaces until they sign in again, the same as when they are removed from one.
  */
 export async function closeMemberSessions(
   db: Database,
@@ -240,7 +241,7 @@ export async function closeMemberSessions(
       action: "member.sessions_closed",
       entityType: "member",
       entityId: target.userId,
-      // Sigue siendo miembro, con el mismo rol: antes y después lo dicen.
+      // Still a member, with the same role: before and after say so.
       before: { email: target.email, role: target.role },
       after: { email: target.email, role: target.role, sessionsClosed: closed },
       ip: input.address ?? null,

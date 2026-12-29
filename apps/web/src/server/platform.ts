@@ -1,7 +1,7 @@
 /**
- * Adaptadores de la instalación (caché, archivos y almacén de materialización), uno por proceso,
- * armados desde la configuración. El resto de la app recibe el contrato y no sabe qué
- * implementación hay detrás.
+ * Installation adapters (cache, files and materialization store), one per process, built from the
+ * configuration. The rest of the app receives the contract and does not know what implementation is
+ * behind.
  */
 import { concurrencyLimitsOf } from "@mixto/core";
 import {
@@ -32,8 +32,8 @@ export function getFileStore(): FileStore {
 }
 
 /**
- * El almacén de materialización (ADR 0033). Armarlo no toca la base: el lugar de cada espacio se
- * prepara la primera vez que se usa.
+ * The materialization store (ADR 0033). Building it does not touch the database: the slot of each
+ * workspace is prepared the first time it is used.
  */
 export function getMaterializationStore(): MaterializationStore {
   const config = getConfig();

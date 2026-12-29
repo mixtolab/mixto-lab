@@ -1,21 +1,21 @@
 /**
- * Los nombres de un eje de categorías (ADR 0241). De fábrica la librería esconde los que no caben y
- * quedan barras sin nombre. Si enteros no se pisan con el de al lado, se escriben todos. Si se
- * pisan y hay sitio, el que es largo se corta con «…» (el aviso al pasar el cursor lo dice entero).
- * Sin sitio decide la librería, y también con fechas: una fecha cortada no dice nada.
+ * The names of a category axis (ADR 0241). By default the library hides those that do not fit and
+ * bars are left without a name. If whole they do not run into the next one, all are written. If
+ * they do and there is room, the long one is cut with "…" (the tooltip on hover says it whole).
+ * Without room the library decides, and also with dates: a cut date says nothing.
  */
-/** Sobre esta cantidad no se intenta: los nombres no se leerían. */
+/** Above this number it is not attempted: the names would not be readable. */
 const MAX_NAMED = 30;
-/** Con menos ancho que este por categoría, un nombre cortado no dice nada. */
+/** With less width than this per category, a cut name says nothing. */
 const MIN_BAND = 44;
 const GAP = 4;
-/** Cómo llega una fecha al eje (ISO 8601). */
+/** How a date arrives at the axis (ISO 8601). */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}/;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-// Un alias y no una interfaz: la librería recibe cualquier objeto con llaves de texto.
+// An alias and not an interface: the library receives any object with text keys.
 export type CategoryLabels = {
   readonly xAxis: {
     readonly axisLabel: {
@@ -27,17 +27,17 @@ export type CategoryLabels = {
 };
 
 export interface LabelMeasures {
-  /** En qué píxel quedó la categoría número `index`. */
+  /** At which pixel category number `index` ended up. */
   readonly positionOf: (index: number) => unknown;
-  /** Cuánto mide un nombre escrito con la letra del eje. */
+  /** How wide a name written with the axis font is. */
   readonly widthOf: (text: string) => number;
 }
 
 /**
- * Lo que se agrega a la opción de un gráfico ya dibujado, o `null` si no tiene un eje de categorías
- * abajo. El tramo de cada nombre se mide en el dibujo, así que ya descuenta lo que ocupan los ejes
- * de los lados, sean cifras o nombres largos (un mapa de calor). Vale en los dos sentidos: al
- * angostarse el lienzo devuelve lo de fábrica.
+ * What is added to the option of an already drawn chart, or `null` if it has no category axis at
+ * the bottom. The stretch of each name is measured on the drawing, so it already discounts what the
+ * side axes take up, whether figures or long names (a heat map). It works both ways: when the
+ * canvas narrows it returns the default.
  */
 export function categoryLabels(
   option: Readonly<Record<string, unknown>>,
@@ -51,7 +51,7 @@ export function categoryLabels(
   const second = positionOf(1);
   if (typeof first !== "number" || typeof second !== "number") return null;
   const band = Math.floor(Math.abs(second - first));
-  // Sin medidas (un lienzo sin ancho) no hay nada que ajustar.
+  // Without measurements (a canvas without width) there is nothing to adjust.
   if (!Number.isFinite(band) || band <= 0) return null;
 
   const values = axis.data.map((item: unknown) => (isRecord(item) ? item.value : item));
@@ -59,7 +59,8 @@ export function categoryLabels(
   const widths = values.map((value, index) =>
     widthOf(String(typeof format === "function" ? format(value, index) : value)),
   );
-  // Los de las puntas, además, no pueden salirse mucho de su tramo: se saldrían del lienzo.
+  // Those at the ends, besides, cannot stick out much from their stretch: they would go off the
+  // canvas.
   const ends = Math.max(widths[0] ?? 0, widths[count - 1] ?? 0);
   const whole =
     ends <= band + 2 * GAP &&

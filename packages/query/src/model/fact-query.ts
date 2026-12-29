@@ -1,7 +1,7 @@
 /**
- * Las sentencias de un grupo de medidas de una tabla de hechos (las que se pueden sumar juntas:
- * mismo tiempo de foto y misma moneda). La fuente filtra y agrupa con `compilePushdown`; aquí solo
- * se arma lo que se le pide y se lee lo que vuelve.
+ * The statements of a group of measures of a fact table (those that can be added together: same
+ * snapshot time and same currency). The source filters and groups with `compilePushdown`; here only
+ * what is asked of it is built and what comes back is read.
  */
 import type { CommonType, CommonValue, Row, SqlDialect } from "@mixto/connectors";
 import { formulaSql, formulaSummarySql } from "@mixto/connectors/formula";
@@ -73,7 +73,7 @@ import {
   tooLongError,
 } from "./time";
 
-/** Cómo se junta una foto en el tiempo. `sum`: se promedia la suma; `dates`: fecha por fecha. */
+/** How a snapshot is joined over time. `sum`: the sum is averaged; `dates`: date by date. */
 export type PhotoMode = "none" | "last" | "first" | "average-sum" | "average-dates";
 
 export function photoMode(plan: MeasurePlan): PhotoMode {
@@ -84,21 +84,21 @@ export function photoMode(plan: MeasurePlan): PhotoMode {
 }
 
 export interface MeasureRow {
-  /** Un valor por cada corte de la pregunta. */
+  /** One value per cut of the question. */
   readonly by: readonly CommonValue[];
-  /** La moneda de la cifra, si la medida sale separada por moneda. */
+  /** The currency of the figure, if the measure comes out separated by currency. */
   readonly currency: string | null;
   readonly value: CommonValue;
-  /** Lo mismo, sin redondear: con esto sigue la cuenta de una fórmula. */
+  /** The same, unrounded: with this the calculation of a formula goes on. */
   readonly total: FormulaValue;
 }
 
 export interface MeasureResult {
   readonly type: CommonType;
-  /** Con qué tipo vuelve cada corte. */
+  /** With which type each cut comes back. */
   readonly cuts: readonly CommonType[];
   readonly rows: readonly MeasureRow[];
-  /** La medida sale separada según la moneda de cada fila. */
+  /** The measure comes out separated by the currency of each row. */
   readonly split: boolean;
   readonly notices: readonly DataModelNotice[];
 }
@@ -107,23 +107,26 @@ export interface GroupRequest {
   readonly fact: FactPlan;
   readonly plans: readonly MeasurePlan[];
   readonly restrictions: Restrictions;
-  /** La fila del resto: sin cortes, dejando fuera los que ya se contaron. */
+  /** The rest row: without cuts, leaving out those already counted. */
   readonly rest?: readonly (readonly CommonValue[])[] | undefined;
 }
 
-// ── Los días que se escriben ─────────────────────────────────────────────────────────────
+// ── The days that are written ─────────────────────────────────────────────────────────────
 
-/** Cuántos tramos se escriben sin mirar antes cuáles tienen filas: los de más cuestan menos que mirar. */
+/**
+ * How many stretches are written without first looking at which have rows: the extra ones cost less than
+ * looking.
+ */
 const UNSEEN_MAX = 400;
 
 /**
- * Más cerca de los bordes del calendario, un período puede empezar o terminar en un día que no se escribe
- * (el año comercial del 1 de enero del año 1), y una tasa se busca días antes. Ahí se mira qué hay.
+ * Closer to the edges of the calendar, a period may start or end on a day that is not written (the fiscal
+ * year of 1 January of year 1), and a rate is looked for days before. There what there is is looked at.
  */
 const UNSEEN_FROM = "0100-01-01";
 const UNSEEN_UNTIL = "9900-01-01";
 
-/** Los días que tiene, a lo menos, cada período. */
+/** The days each period has, at least. */
 const LEVEL_DAYS: Readonly<Record<PeriodLevel, number>> = {
   day: 1,
   week: 7,
@@ -132,7 +135,7 @@ const LEVEL_DAYS: Readonly<Record<PeriodLevel, number>> = {
   year: 365,
 };
 
-/** Los días entre los que la pregunta deja una columna, o `null` si le falta un lado. */
+/** The days between which the question leaves a column, or `null` if it lacks a side. */
 function askedDays(
   { conditions }: FactPlan,
   path: Path,
@@ -169,8 +172,8 @@ function askedDays(
 }
 
 /**
- * Entre qué días hay que escribir los períodos de una fecha. Si la pregunta los dice y son pocos, esos:
- * ninguna fila que cuente cae fuera. Si no, se pregunta a los datos entre qué días están.
+ * Between which days the periods of a date have to be written. If the question says them and they are
+ * few, those: no row that counts falls outside. If not, the data is asked between which days it is.
  */
 async function writtenDays(
   engine: Engine,
@@ -179,7 +182,7 @@ async function writtenDays(
   level: PeriodLevel = "day",
   summary: SummaryPick | null = null,
 ): Promise<readonly [string, string] | null> {
-  // Un momento puede traer zona o no: hay que leer alguno para saber si es lo que el modelo dice.
+  // A moment may bring a zone or not: one has to be read to know whether it is what the model says.
   if (engine.columnType(table, column) === "date") {
     const asked = askedDays(fact, path, column);
     if (asked !== null && asked[0] >= UNSEEN_FROM && asked[1] < UNSEEN_UNTIL) {
@@ -191,10 +194,10 @@ async function writtenDays(
 }
 
 /**
- * El primer y el último día de una fecha de la sentencia. Si la tabla de hechos sale de un resumen, se
- * miran en él: tal cual tiene los mismos valores, y por período, los primeros días de los que tienen
- * filas, que caen en los mismos períodos del modelo. Un momento cortado por período se revisa en el
- * detalle, como si no hubiera resumen: el resumen no dice si traía zona.
+ * The first and last day of a date of the statement. If the fact table comes out of a summary, they
+ * are looked at in it: as is it has the same values, and by period, the first days of those that have
+ * rows, which fall in the same periods of the model. A moment cut by period is checked in the detail,
+ * as if there were no summary: the summary does not say whether it brought a zone.
  */
 function datesIn(
   engine: Engine,
@@ -212,7 +215,7 @@ function datesIn(
   return engine.summaryRange(summary, table, column, own.kind === "same" ? kind : null);
 }
 
-/** Revisa que una fecha traiga zona solo si se declaró `instant`, donde se lee. */
+/** Checks that a date brings a zone only if `instant` was declared, where it is read. */
 async function checkDates(
   engine: Engine,
   builder: SourceBuilder,
@@ -234,10 +237,10 @@ interface DateAt {
   readonly kind: DataModelDateKind;
 }
 
-// ── Celdas ─────────────────────────────────────────────────────────────────────────────
+// ── Cells ─────────────────────────────────────────────────────────────────────────────
 
 interface Span {
-  /** El primer y el último día de las fotos, para los períodos de una foto. */
+  /** The first and last day of the snapshots, for the periods of a snapshot. */
   readonly photos: readonly [string, string] | null;
 }
 
@@ -283,7 +286,7 @@ async function bucket(
   return builder.compute("date", value);
 }
 
-/** La fecha de las filas del otro período. */
+/** The date of the rows of the other period. */
 async function rawDate(
   engine: Engine,
   builder: SourceBuilder,
@@ -297,7 +300,10 @@ async function rawDate(
   return { cell, raw: { type: cell.type, kind: date.kind, within } };
 }
 
-/** Cómo se pasa la fecha de una fila al día, o al período de `level`, de la pregunta con que se compara. */
+/**
+ * How the date of a row is taken to the day, or to the period of `level`, of the question it is compared
+ * with.
+ */
 async function ofComparison(
   engine: Engine,
   builder: SourceBuilder,
@@ -319,7 +325,7 @@ async function ofComparison(
   };
 }
 
-/** Solo las filas de los días que son pareja de alguno, cuando las demás no van en ninguna parte. */
+/** Only the rows of the days that are the pair of some, when the others go nowhere. */
 async function onlyPairs(
   engine: Engine,
   builder: SourceBuilder,
@@ -330,14 +336,14 @@ async function onlyPairs(
   const { cell, raw } = await rawDate(engine, builder, fact);
   const pair = hasPair(engine.dialect, engine.zone, compared, raw)?.(cell.alias);
   if (pair === undefined) return [];
-  // Una fila que quedó fuera se conserva, para que su marca se vea.
+  // A row that was left outside is kept, so that its mark is seen.
   if (pair.outside !== null) builder.flag(fact.table.name, pair.outside, 2);
   if (pair.value === null) return [];
   const column = cellRef(builder.compute("integer", pair.value));
   return [{ kind: "compare", column, op: "=", to: { type: "integer", value: 1 } }];
 }
 
-/** La columna de un corte, ya puesta en la consulta. */
+/** The column of a cut, already placed in the query. */
 async function cutCell(
   engine: Engine,
   builder: SourceBuilder,
@@ -357,7 +363,7 @@ async function cutCell(
   if (target.kind === "calendar") return builder.calendar(target.date).column(target.column);
   const photo = cut.ofTime && builder.root.kind === "snapshot";
   const { summary } = builder;
-  // De un resumen, una fecha cortada por período sirve como corte solo si el período es de los suyos.
+  // From a summary, a date cut by period serves as a cut only if the period is one of its own.
   if (summary !== null && !fitsTarget(engine, summary, fact.table.name, target, null)) {
     throw new SummaryMiss();
   }
@@ -370,7 +376,7 @@ async function cutCell(
   if (photo || builder.root.kind === "days") range = span.photos;
   else if (raw.type === "date" && target.level === "day") {
     range = null;
-    // Lo que el modelo dice de un momento tiene que ser cierto, aunque no haga falta su rango.
+    // What the model says of a moment has to be true, even if its range is not needed.
     if (summary !== null)
       await checkDates(engine, builder, target.path, target.column, target.dateKind);
   } else {
@@ -378,7 +384,7 @@ async function cutCell(
     const at = { path, table, column, kind: dateKind };
     range = await writtenDays(engine, fact, at, target.level, summary);
   }
-  // La foto de un día ya es un día del negocio, venga de donde venga.
+  // The snapshot of a day is already a business day, wherever it comes from.
   const kind = photo && raw.type === "date" ? "local" : target.dateKind;
   return bucket(engine, builder, raw, table, target.column, kind, target.level, range);
 }
@@ -399,7 +405,7 @@ async function addCondition(
   } else {
     const photo = ofTime && builder.root.kind === "snapshot";
     const { summary } = builder;
-    // De un resumen, una fecha cortada por período se filtra solo entre bordes de sus períodos.
+    // From a summary, a date cut by period is filtered only between edges of its periods.
     if (summary !== null && !fitsTarget(engine, summary, fact.table.name, target, filter)) {
       throw new SummaryMiss();
     }
@@ -408,7 +414,7 @@ async function addCondition(
     if (kind !== null && (cell.type === "datetime" || summary !== null)) {
       await checkDates(engine, builder, target.path, target.column, kind);
     }
-    // Un período del resumen es una fecha: se compara con días, sin zona.
+    // A period of the summary is a date: it is compared with days, without a zone.
     if (cell.type !== "datetime") kind = null;
   }
   const value = "value" in filter ? { kind: "literal" as const, value: filter.value } : undefined;
@@ -431,7 +437,7 @@ async function restrict(
 ): Promise<void> {
   if (restrictions.none) builder.restrictAll();
   for (const { path, filters } of restrictions.paths) builder.restrict(path, filters);
-  // Lo que se lee del calendario del día con que se compara una fila también tiene que poder verlo quien pide.
+  // What is read from the calendar of the day a row is compared with also has to be visible to whoever asks.
   const reads = [...fact.cuts, ...fact.conditions].some(
     ({ ofTime, target }) => ofTime && target?.kind === "calendar",
   );
@@ -444,7 +450,7 @@ async function restrict(
   }
 }
 
-// ── Correr ─────────────────────────────────────────────────────────────────────────────
+// ── Running ─────────────────────────────────────────────────────────────────────────────
 
 async function group(
   engine: Engine,
@@ -477,14 +483,14 @@ async function group(
   return rows;
 }
 
-// ── Las fotos ──────────────────────────────────────────────────────────────────────────
+// ── The snapshots ──────────────────────────────────────────────────────────────────────────
 
 interface Photos {
-  /** Por período, las fotos que entran, de la primera a la última. */
+  /** By period, the snapshots that go in, from the first to the last. */
   readonly byPeriod: ReadonlyMap<string, readonly string[]>;
-  /** Todas las que entran. */
+  /** All those that go in. */
   readonly chosen: readonly string[];
-  /** Si entran todas las que hay. */
+  /** Whether all there are go in. */
   readonly all: boolean;
   readonly span: readonly [string, string] | null;
 }
@@ -521,8 +527,9 @@ function snapshotRoot(
 }
 
 /**
- * De qué fotos se calcula cada período (ADR 0225, regla 7). Se elige entre todas las filas, con
- * los filtros de fecha y sin ningún otro ni permiso: la fecha de la foto es la misma para todos.
+ * From which snapshots each period is calculated (ADR 0225, rule 7). It is chosen among all the
+ * rows, with the date filters and without any other or permission: the date of the snapshot is the
+ * same for all.
  */
 async function choosePhotos(engine: Engine, fact: FactPlan, mode: PhotoMode): Promise<Photos> {
   const { definition, name } = fact.table;
@@ -532,7 +539,7 @@ async function choosePhotos(engine: Engine, fact: FactPlan, mode: PhotoMode): Pr
   let builder: SourceBuilder;
   let span: readonly [string, string] | null = null;
   if (carry) {
-    // Con `carry` cada día desde el primer dato hasta el último es una foto.
+    // With `carry` each day from the first piece of data to the last is a snapshot.
     span = await engine.dateRange(name, column, kind);
     const days = span === null ? [] : daysBetween(span[0], span[1]);
     if (days.length === 0) return { byPeriod: new Map(), chosen: [], all: true, span };
@@ -582,7 +589,7 @@ async function choosePhotos(engine: Engine, fact: FactPlan, mode: PhotoMode): Pr
 }
 
 function chosenPhotos(engine: Engine, fact: FactPlan, mode: PhotoMode): Promise<Photos> {
-  // Las elegidas dependen de los cortes de tiempo: la fila del resto de un total no los lleva.
+  // Those chosen depend on the time cuts: the rest row of a total does not carry them.
   const periods = fact.cuts.flatMap((cut) => (cut.ofTime ? [[cut.name, cut.target]] : []));
   const key = JSON.stringify([fact.table.name, mode, periods, fact.compared !== null]);
   return engine.once(key, () => choosePhotos(engine, fact, mode));
@@ -596,7 +603,7 @@ function photoLiterals(engine: Engine, photos: readonly string[]): string {
     .join(", ");
 }
 
-/** Cuántas llaves de cada período están en alguna de sus fotos y no en la elegida. */
+/** How many keys of each period are in some of its snapshots and not in the chosen one. */
 async function missingKeys(
   engine: Engine,
   request: GroupRequest,
@@ -608,7 +615,7 @@ async function missingKeys(
   const builder = new SourceBuilder(engine, snapshotRoot(fact, null, null));
   await restrict(engine, builder, fact, restrictions);
   const photo = builder.photo();
-  // Un corte que quien pide no puede ver llega vacío en todas las filas: no separa ningún período.
+  // A cut that whoever asks cannot see arrives empty in all the rows: it separates no period.
   const cells: (Cell | null)[] = [];
   for (const cut of fact.cuts.filter((one) => one.ofTime)) {
     const seen = cut.target !== null;
@@ -679,10 +686,10 @@ async function missingKeys(
   );
 }
 
-// ── Moneda ─────────────────────────────────────────────────────────────────────────────
+// ── Currency ─────────────────────────────────────────────────────────────────────────────
 
 interface Money {
-  /** La moneda de cada fila. */
+  /** The currency of each row. */
   readonly cell: Cell;
   readonly converter: ReturnType<SourceBuilder["convert"]> | null;
 }
@@ -728,10 +735,10 @@ async function currencyOf(
     : await writtenDays(engine, fact, { path: [], table: name, ...own });
   if (raw.type === "date") {
     day = raw;
-    // Las fotos ya vienen elegidas; una fila nueva de otro día quedaría «sin tasa».
+    // The snapshots already come chosen; a new row of another day would be left "without a rate".
     if (!snapshot) builder.flag(`${name}.${own.column}`, outsideDays(dialect, raw.alias, range), 2);
   } else {
-    // El día de un momento es el de la zona del modelo, no el de la sesión de la fuente.
+    // The day of a moment is that of the model's zone, not of the source session.
     const placed = (await engine.dayOf(name, own.column, own.kind))(raw.alias);
     const outside = placed.outside ?? (snapshot ? null : outsideDays(dialect, placed.value, range));
     if (outside !== null) builder.flag(`${name}.${own.column}`, outside, 2);
@@ -740,7 +747,7 @@ async function currencyOf(
   return { cell, converter: builder.convert({ day, currency: cell, target, range }) };
 }
 
-/** Si el día cae fuera de los que se miraron al empezar. */
+/** Whether the day falls outside those looked at when starting. */
 function outsideDays(
   dialect: SqlDialect,
   day: string,
@@ -750,15 +757,17 @@ function outsideDays(
   return `${day} < ${dateLiteral(dialect, range[0])} OR ${day} > ${dateLiteral(dialect, range[1])}`;
 }
 
-// ── Un grupo de medidas ────────────────────────────────────────────────────────────────
+// ── A group of measures ────────────────────────────────────────────────────────────────
 
 const COUNTS: ReadonlySet<string> = new Set(["count", "count_distinct", "count_rows"]);
 
-/** Con qué tipo sale la cifra, antes de juntar las fechas de una foto si `mode` es `none`. */
+/**
+ * With which type the figure comes out, before joining the dates of a snapshot if `mode` is `none`.
+ */
 export function outputType(plan: MeasurePlan, mode: PhotoMode = photoMode(plan)): CommonType {
   const { agg, value } = plan;
   const input = value?.type ?? "integer";
-  // Dividir por la tasa da un aproximado, como toda división por fila.
+  // Dividing by the rate gives an approximate, like every division per row.
   const inverse = value?.kind === "formula" && value.inverse;
   const whole: CommonType = COUNTS.has(agg)
     ? "integer"
@@ -773,7 +782,7 @@ export function outputType(plan: MeasurePlan, mode: PhotoMode = photoMode(plan))
   return whole === "float" ? "float" : "decimal";
 }
 
-/** La suma de `values` dividida por `count`, exacta si lo son. */
+/** The sum of `values` divided by `count`, exact if they are. */
 function mean(values: readonly FormulaValue[], count: number): FormulaValue {
   if (count === 0) return null;
   const numbers = values.filter((value) => typeof value === "number" || typeof value === "object");
@@ -792,7 +801,7 @@ function mean(values: readonly FormulaValue[], count: number): FormulaValue {
   );
 }
 
-/** Lo que resumió la fuente, sin redondear: un promedio llega como su suma y su cuenta. */
+/** What the source summarized, unrounded: an average arrives as its sum and its count. */
 function totalOf(
   { agg }: SourceMeasure,
   type: CommonType,
@@ -805,14 +814,14 @@ function totalOf(
   return mean([type === "float" ? Number(sum) : exactOf(String(sum))], Number(count));
 }
 
-/** Las columnas de una fórmula por fila, y las marcas de las filas donde le faltaba una parte. */
+/** The columns of a formula per row, and the marks of the rows where it lacked a part. */
 async function formulaCells(
   engine: Engine,
   builder: SourceBuilder,
   input: FormulaInput,
 ): Promise<{ readonly value: Cell; readonly missing: SourceMeasure[] }> {
   for (const { table, column, dateKind } of input.columns) {
-    // Lo que se declaró de una fecha tiene que ser cierto en los datos.
+    // What was declared of a date has to be true in the data.
     if (dateKind !== null) await engine.checkKind(table, column, dateKind);
   }
   const options = formulaOptions(engine, input.columns, (at) => builder.inFormula(builder.at(at)));
@@ -835,7 +844,7 @@ async function formulaCells(
   };
 }
 
-/** Un sí/no como 1 y 0: no toda fuente sabe cuál es el menor de dos. */
+/** A yes/no as 1 and 0: not every source knows which is the smaller of two. */
 function booleanAsNumber(builder: SourceBuilder, cell: Cell): Cell {
   if (cell.type !== "boolean") return cell;
   return builder.compute(
@@ -844,14 +853,14 @@ function booleanAsNumber(builder: SourceBuilder, cell: Cell): Cell {
   );
 }
 
-/** Cuántas filas del detalle hay detrás de cada grupo: la suma de los conteos de filas del resumen. */
+/** How many detail rows are behind each group: the sum of the row counts of the summary. */
 function summaryRows(builder: SourceBuilder, summary: SummaryPick): SourceMeasure {
   const column = rowsColumn(summary);
   if (column === undefined) throw new SummaryMiss();
   return { agg: "sum", column: cellRef(builder.summaryCount(column)) };
 }
 
-/** Los avisos del otro período dicen que son de él. */
+/** The warnings of the other period say they are from it. */
 const ofPeriod = (result: MeasureResult): MeasureResult => ({
   ...result,
   notices: result.notices.map((notice) =>
@@ -869,8 +878,9 @@ export async function runGroup(
 }
 
 /**
- * Con un resumen que la responda, si hay uno (ADR 0286), y si no, con el detalle. Lo que el resumen no
- * trae se nota al armar la sentencia, antes de correrla, y entonces se arma con el detalle.
+ * With a summary that answers it, if there is one (ADR 0286), and if not, with the detail. What the
+ * summary does not bring is noticed on building the statement, before running it, and then it is built
+ * with the detail.
  */
 async function runOwn(
   engine: Engine,
@@ -905,22 +915,22 @@ async function runIn(
         return [plan.name, { type, cuts, rows: [], split, notices: [] }];
       }),
     );
-  // Ningún día tiene con qué compararse.
+  // No day has anything to be compared with.
   if (fact.compared !== null && fact.compared.fetch === null) return nothing();
   const { definition, name } = fact.table;
   const snapshot = definition.kind === "snapshot";
-  // Una elección por pregunta: los grupos y la fila del resto usan las mismas fotos.
+  // One choice per question: the groups and the rest row use the same snapshots.
   const photos = snapshot ? await chosenPhotos(engine, fact, mode) : null;
   const carry = definition.kind === "snapshot" && definition.gaps === "carry";
 
-  // Sin ninguna foto no hay qué sumar.
+  // Without any snapshot there is nothing to add.
   if (photos !== null && photos.chosen.length === 0) return nothing();
 
   const root: Root = !snapshot
     ? { kind: "table", table: name, summary }
     : carry
       ? snapshotRoot(fact, photos?.chosen ?? [], null)
-      : // Siempre escritas, aunque sean todas: una foto que llegue ahora no entra en la suma.
+      : // Always written, even if they are all: a snapshot that arrives now does not go into the sum.
         snapshotRoot(fact, null, photos?.chosen ?? null);
   const builder = new SourceBuilder(engine, root);
   await restrict(engine, builder, fact, restrictions);
@@ -940,9 +950,12 @@ async function runIn(
   const converter = money?.converter ?? null;
 
   const measures: SourceMeasure[] = [];
-  /** Lo que se le pide a la fuente: lo mismo, o las cuentas del resumen de donde sale cada medida. */
+  /**
+   * What is asked of the source: the same, or the counts of the summary from which each measure
+   * comes.
+   */
   const asked: SourceMeasure[] = [];
-  /** De cada fórmula por fila, en cuántas le faltaba una parte y en qué columnas. */
+  /** Of each formula per row, in how many it lacked a part and in which columns. */
   const missing: { plan: MeasurePlan; columns: readonly FormulaColumnAt[] }[] = [];
   const missingMeasures: SourceMeasure[] = [];
   const notes: { plan: MeasurePlan; measures: SourceMeasure[] }[] = [];
@@ -952,7 +965,8 @@ async function runIn(
     const counted = summary === null ? null : summaryMeasure(engine, summary, plan);
     if (summary !== null && counted === null) throw new SummaryMiss();
     if (counted !== null && counted.over.length > 0) {
-      // La cifra sale de las cuentas del resumen: una suma de sumas, de conteos, el menor de los menores.
+      // The figure comes out of the counts of the summary: a sum of sums, of counts, the smallest of the
+      // smallest.
       const cells = counted.over.map(({ agg: own, column }) => ({
         agg: own,
         cell: booleanAsNumber(builder, builder.summaryCount(column)),
@@ -970,7 +984,7 @@ async function runIn(
         missingMeasures.push(...made.missing);
       }
     }
-    // No toda fuente sabe cuál es el menor de dos sí/no.
+    // Not every source knows which is the smaller of two yes/no.
     if (input !== null && (agg === "min" || agg === "max")) input = booleanAsNumber(builder, input);
     if (converter !== null && money !== null && input !== null) {
       const inverse = value?.kind === "formula" && value.inverse;
@@ -1001,7 +1015,7 @@ async function runIn(
         ],
       });
       if (inverse) {
-        // Cuánto vale uno: un valor por unidad de moneda se divide por eso.
+        // What one is worth: a value per unit of currency is divided by that.
         const one = converter.amount({ alias: "1", type: "integer" });
         const float = (sql: string) =>
           `CAST(${sql} AS ${engine.dialect.parameterTypes?.float ?? "double precision"})`;
@@ -1014,14 +1028,15 @@ async function runIn(
     asked.push(measure);
   }
 
-  // Fecha por fecha: cada una vuelve en su fila.
+  // Date by date: each one comes back in its row.
   const dated = mode === "average-dates" ? builder.photo() : null;
   const keys = [
     ...(rest === undefined ? cells : []),
     ...(split && money !== null ? [money.cell] : []),
     ...(dated === null ? [] : [dated]),
   ];
-  // Cuántas filas tiene cada grupo: para decir cuánto quedó «sin dato». De un resumen, sus conteos.
+  // How many rows each group has: to say how much was left "without data". From a summary, its
+  // counts.
   const rowCount = summary === null ? null : summaryRows(builder, summary);
   const counted: SourceMeasure = rowCount ?? { agg: "count_rows", column: null };
   const built = await builder.build(filters);
@@ -1037,9 +1052,9 @@ async function runIn(
   const all = [...asked, counted, ...missingMeasures];
   const rows = await group(engine, built, keys, all, exclude);
 
-  // ── Leer lo que volvió ─────────────────────────────────────────────────────────────
+  // ── Reading what came back ─────────────────────────────────────────────────────────────
   interface Read extends MeasureRow {
-    /** Cuántas filas tiene el grupo. */
+    /** How many rows the group has. */
     readonly rows: number;
   }
   const byCount = rest === undefined ? cells.length : 0;
@@ -1055,7 +1070,7 @@ async function runIn(
       const width = measure.agg === "avg" ? 2 : 1;
       const got = row.slice(at, at + width) as CommonValue[];
       at += width;
-      // Un conteo sin filas es cero, también cuando sale de sumar los conteos de un resumen.
+      // A count without rows is zero, also when it comes from adding the counts of a summary.
       if (summary !== null && measure.agg === "count" && got[0] === null) got[0] = 0;
       const type = outputType(plan, "none");
       let value = sourceMeasureValue(measure, type, got);
@@ -1067,7 +1082,7 @@ async function runIn(
       missingRows[i] = (missingRows[i] ?? 0) + Number(row[at + 1 + i] ?? 0);
     });
     for (const { plan, value, total } of values) {
-      // Las filas sin moneda no se suman, ni entre ellas.
+      // Rows without currency are not added, not even among themselves.
       if (split && currency === null) {
         noCurrency.set(plan.name, (noCurrency.get(plan.name) ?? 0) + count);
       } else read.get(plan.name)?.push({ by, currency, value, total, rows: count });
@@ -1113,7 +1128,7 @@ async function runIn(
         together.set(key, found);
       }
       out = [...together.values()].map(({ by, currency, values }) => {
-        // Un día sin ninguno cuenta cero; un día sin promedio ni mayor no entra.
+        // A day without any counts zero; a day without an average or maximum does not go in.
         const count = COUNTS.has(plan.agg) ? datesOf(by) : values.length;
         return averaged(by, currency, mean(values, count));
       });
@@ -1128,7 +1143,7 @@ async function runIn(
   }
   if (rest !== undefined) return results;
 
-  // ── Avisos ─────────────────────────────────────────────────────────────────────────
+  // ── Warnings ─────────────────────────────────────────────────────────────────────────
   for (const plan of plans) {
     const list = notices.get(plan.name) ?? [];
     const own = read.get(plan.name) ?? [];
@@ -1193,7 +1208,8 @@ async function runIn(
         const fallback = Number(row[at + 1] ?? 0);
         noCurrencyRows += Number(row[at + 2] ?? 0);
         if (missing > 0 && currency !== null) {
-          // En un promedio de fotos, lo que falta sumado entre días no es lo que falta a la cifra.
+          // In an average of snapshots, what is missing added across days is not what the figure is
+          // missing.
           const averaged = mode === "average-sum" || mode === "average-dates";
           const amount =
             own.length > 3 && !averaged ? ((row[at + 3] ?? null) as CommonValue) : null;
@@ -1239,7 +1255,7 @@ async function runIn(
           });
         }
         const keys = missing.get(period) ?? 0;
-        // También dice un día: no sale a quien no ve la fecha.
+        // It also says a day: it does not go out to whoever does not see the date.
         if (visible && keys > 0)
           list.push({ code: "photo_missing", measure: plan.name, date, keys });
       }

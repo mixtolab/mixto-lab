@@ -1,38 +1,39 @@
 /**
- * Los diez tipos comunes. Cada conector traduce los tipos de su fuente a estos diez, y todo lo
- * que viene después (motor, caché, widgets, agente) solo conoce estos.
+ * The ten common types. Each connector translates its source's types to these ten, and everything
+ * that comes after (engine, cache, widgets, agent) only knows these.
  *
- * Cada tipo tiene una sola forma de viajar, que cabe en JSON sin perder nada:
+ * Each type has a single form of travelling, which fits in JSON without losing anything:
  *
- * | Tipo       | Cómo viaja                                                                  |
- * | ---------- | --------------------------------------------------------------------------- |
- * | `text`     | Texto.                                                                      |
- * | `integer`  | Número si cabe exacto (hasta 2^53 - 1); si no, texto con sus dígitos.       |
- * | `decimal`  | Siempre texto, en notación corriente: `-1234.5600`. Conserva sus decimales. |
- * | `float`    | Número.                                                                     |
- * | `boolean`  | `true` o `false`.                                                           |
- * | `date`     | `AAAA-MM-DD`.                                                               |
- * | `datetime` | `AAAA-MM-DDTHH:mm:ss[.fracción]`, con `Z` al final si es un instante.       |
- * | `time`     | `HH:mm:ss[.fracción]`, de `00:00:00` a `24:00:00`, el fin del día.          |
- * | `json`     | Un valor JSON: objeto, lista, texto, número o booleano.                     |
- * | `binary`   | Texto en base64.                                                            |
+ *  Type       | How it travels                                                              |
+ *  ---------- | --------------------------------------------------------------------------- |
+ *  `text`     | Text.                                                                       |
+ *  `integer`  | Number if it fits exactly (up to 2^53 - 1); if not, text with its digits.   |
+ *  `decimal`  | Always text, in ordinary notation: `-1234.5600`. It keeps its decimals.     |
+ *  `float`    | Number.                                                                     |
+ *  `boolean`  | `true` or `false`.                                                          |
+ *  `date`     | `YYYY-MM-DD`.                                                               |
+ *  `datetime` | `YYYY-MM-DDTHH:mm:ss[.fraction]`, with `Z` at the end if it is an instant.  |
+ *  `time`     | `HH:mm:ss[.fraction]`, from `00:00:00` to `24:00:00`, the end of the day.   |
+ *  `json`     | A JSON value: object, list, text, number or boolean.                        |
+ *  `binary`   | Text in base64.                                                             |
  *
- * Reglas que valen para todos:
- * - Cualquier tipo puede traer `null`.
- * - Un `datetime` con `Z` es un instante (la fuente sabe en qué zona ocurrió) y siempre viaja
- *   en UTC. Sin `Z` es una hora de reloj sin zona: se muestra tal cual, sin convertir.
- * - Lo que el tipo no puede representar llega como `null`: NaN, infinitos, fechas fuera de los
- *   años 0001 a 9999, números de más de mil dígitos y un JSON con más de 64 niveles.
- * - Una hora que no existe no es de esos: `25:00:00`, `10:61:00` o lo que pasa de `24:00:00`
- *   (`23:59:60.5`) es un error, como en Postgres, y nunca un nulo (el equipo, 21-nov-2026).
- * - La fracción de segundo no lleva ceros al final, así cada instante se escribe de una sola
- *   forma.
+ * Rules that hold for all:
+ * - Any type can bring `null`.
+ * - A `datetime` with `Z` is an instant (the source knows in which zone it happened) and always
+ *   travels in UTC. Without `Z` it is a clock time without zone: it is shown as is, without
+ *   converting.
+ * - What the type cannot represent arrives as `null`: NaN, infinities, dates outside years 0001 to
+ *   9999, numbers of more than a thousand digits and a JSON with more than 64 levels.
+ * - A time that does not exist is not one of those: `25:00:00`, `10:61:00` or what goes past
+ *   `24:00:00` (`23:59:60.5`) is an error, as in Postgres, and never a null (the team, 21 November
+ *   2026).
+ * - The fraction of a second carries no trailing zeros, so each instant is written in a single way.
  *
- * `toCommonValue` convierte lo que entrega una librería de la fuente a esa forma. Si recibe algo
- * que no corresponde al tipo, lanza un error interno: es una falla del conector, no de los
- * datos. Una hora que no existe lanza el mismo error: el conector que lee de una fuente con horas
- * más anchas que un día (una duración) las declara como texto. El error nunca incluye el valor,
- * porque es dato de la fuente.
+ * `toCommonValue` converts what a source library delivers to that form. If it receives something
+ * that does not correspond to the type, it throws an internal error: it is a failure of the
+ * connector, not of the data. A time that does not exist throws the same error: a connector that
+ * reads from a source with times wider than a day (a duration) declares them as text. The error
+ * never includes the value, because it is source data.
  */
 import { AppError } from "@mixto/core";
 
@@ -63,7 +64,7 @@ export type JsonValue =
   | readonly JsonValue[]
   | { readonly [key: string]: JsonValue };
 
-/** Cómo viaja un valor de cada tipo cuando no es nulo. */
+/** How a value of each type travels when it is not null. */
 export interface CommonValueByType {
   text: string;
   integer: number | string;
@@ -77,37 +78,37 @@ export interface CommonValueByType {
   binary: string;
 }
 
-/** Un valor de un tipo común, o `null`. */
+/** A value of a common type, or `null`. */
 export type CommonValue<T extends CommonType = CommonType> = CommonValueByType[T] | null;
 
-/** Una fila: un valor por columna, en el orden de las columnas. */
+/** A row: one value per column, in the order of the columns. */
 export type Row = readonly CommonValue[];
 
-/** Una columna de un resultado o de un recurso del catálogo. */
+/** A column of a result or of a catalog resource. */
 export interface ColumnInfo {
-  /** Nombre tal como lo da la fuente. Puede repetirse: las filas van por posición. */
+  /** Name as the source gives it. It can repeat: rows go by position. */
   readonly name: string;
   readonly type: CommonType;
-  /** Nombre del tipo en la fuente, solo para mostrar: `numeric(18,4)`. */
+  /** Name of the type in the source, only to show: `numeric(18,4)`. */
   readonly sourceType?: string;
-  /** Si la fuente dice que la columna admite nulos. Sin dato, se supone que sí. */
+  /** Whether the source says the column admits nulls. Without the data, it is assumed it does. */
   readonly nullable?: boolean;
 }
 
-/** Tope de dígitos de un entero o un decimal. Más que eso llega como nulo. */
+/** Cap of digits of an integer or a decimal. More than that arrives as null. */
 export const MAX_NUMBER_DIGITS = 1000;
-/** Tope del exponente al leer notación científica, para no armar textos enormes. */
+/** Cap of the exponent on reading scientific notation, so as not to build enormous texts. */
 const MAX_EXPONENT = 10_000;
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const MIN_SAFE = BigInt(Number.MIN_SAFE_INTEGER);
 
-/** Formas en que las fuentes escriben lo que no es un número o una fecha finita. */
+/** Forms in which sources write what is not a finite number or date. */
 const NON_FINITE = /^[+-]?(?:nan|inf|infinity)$/i;
 const INTEGER_TEXT = /^[+-]?\d+$/;
 const DECIMAL_TEXT = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/;
-// Con el punto y las cifras que lo siguen en un grupo aparte: con `\d+\.?\d*` el motor reparte las
-// cifras de todas las formas posibles antes de decir que no, y un texto largo lo traba (ADR 0231).
+// With the point and the digits that follow it in a group apart: with `\d+\.?\d*` the engine splits
+// the digits in all the possible ways before saying no, and a long text jams it (ADR 0231).
 const FLOAT_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const DATE_TEXT = /^(\d{4,})-(\d{2})-(\d{2})( BC)?$/;
 const ZONE = "(Z|z|UTC|[+-]\\d{2}(?::?\\d{2}(?::?\\d{2})?)?)";
@@ -123,7 +124,7 @@ const CANONICAL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const CANONICAL_DATETIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?Z?$/;
 const CANONICAL_TIME = /^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?$/;
 
-/** Qué llegó, sin decir el valor: el valor es dato de la fuente y no va en un error. */
+/** What arrived, without saying the value: the value is source data and does not go in an error. */
 function describe(raw: unknown): string {
   if (raw === null) return "null";
   if (typeof raw !== "object") return typeof raw;
@@ -139,18 +140,18 @@ function invalid(type: CommonType, raw: unknown): AppError {
   );
 }
 
-// ── Números ────────────────────────────────────────────────────────────────────────────
+// ── Numbers ────────────────────────────────────────────────────────────────────────────
 
 function integerFromBigInt(value: bigint): number | string {
   return value >= MIN_SAFE && value <= MAX_SAFE ? Number(value) : value.toString();
 }
 
-/** El primer entero que ya no cabe en el tope: un 1 seguido de `MAX_NUMBER_DIGITS` ceros. */
+/** The first integer that no longer fits in the cap: a 1 followed by `MAX_NUMBER_DIGITS` zeros. */
 const DIGIT_LIMIT = 10n ** BigInt(MAX_NUMBER_DIGITS);
 
 /**
- * Dice si un entero cabe en el tope de dígitos. Lo compara con la cota en vez de escribirlo para
- * contar: escribir un entero enorme es justo el trabajo que el tope evita.
+ * Says whether an integer fits in the cap of digits. It compares it with the bound instead of
+ * writing it out to count: writing an enormous integer is exactly the work the cap avoids.
  */
 function withinDigitLimit(value: bigint): boolean {
   return value < DIGIT_LIMIT && value > -DIGIT_LIMIT;
@@ -159,8 +160,8 @@ function withinDigitLimit(value: bigint): boolean {
 function toInteger(raw: unknown): number | string | null {
   if (typeof raw === "number") {
     if (!Number.isFinite(raw)) return null;
-    // Un número que ya no cabe exacto perdió dígitos antes de llegar: el conector debe
-    // entregar los enteros grandes como texto o como bigint.
+    // A number that no longer fits exactly lost digits before arriving: the connector must deliver
+    // large integers as text or as bigint.
     if (!Number.isSafeInteger(raw)) throw invalid("integer", raw);
     return raw === 0 ? 0 : raw;
   }
@@ -175,7 +176,7 @@ function toInteger(raw: unknown): number | string | null {
   throw invalid("integer", raw);
 }
 
-/** Pasa un decimal en cualquier notación a la corriente: signo, dígitos y punto. */
+/** Takes a decimal in any notation to the ordinary one: sign, digits and point. */
 function toDecimal(raw: unknown): string | null {
   if (typeof raw === "bigint") return withinDigitLimit(raw) ? raw.toString() : null;
   if (typeof raw === "number") {
@@ -192,7 +193,7 @@ function toDecimal(raw: unknown): string | null {
   const exponent = exponentText === undefined ? 0 : Number(exponentText);
   if (Math.abs(exponent) > MAX_EXPONENT) return null;
 
-  // Dónde queda el punto después de aplicar el exponente.
+  // Where the point ends up after applying the exponent.
   const point = whole.length + exponent;
   let integerPart: string;
   let fractionPart: string;
@@ -209,7 +210,7 @@ function toDecimal(raw: unknown): string | null {
   integerPart = integerPart.replace(/^0+(?=\d)/, "");
   if (integerPart.length + fractionPart.length > MAX_NUMBER_DIGITS) return null;
   const text = fractionPart === "" ? integerPart : `${integerPart}.${fractionPart}`;
-  // No existe el cero negativo.
+  // Negative zero does not exist.
   const negative = sign === "-" && /[1-9]/.test(text);
   return negative ? `-${text}` : text;
 }
@@ -226,7 +227,7 @@ function toFloat(raw: unknown): number | null {
   return raw === 0 ? 0 : raw;
 }
 
-// ── Fechas y horas ─────────────────────────────────────────────────────────────────────
+// ── Dates and times ─────────────────────────────────────────────────────────────────────
 
 const pad = (value: number, length = 2): string => String(value).padStart(length, "0");
 
@@ -235,7 +236,7 @@ function daysInMonth(year: number, month: number): number {
   return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
 }
 
-/** Una fecha que existe en el calendario, entre los años 0001 y 9999. */
+/** A date that exists in the calendar, between years 0001 and 9999. */
 function isCalendarDate(year: number, month: number, day: number): boolean {
   return (
     year >= 1 &&
@@ -247,17 +248,17 @@ function isCalendarDate(year: number, month: number, day: number): boolean {
   );
 }
 
-/** La hora de reloj de todos los días: de 00:00:00 a 23:59:59. */
+/** The everyday clock time: from 00:00:00 to 23:59:59. */
 function isClockTime(hour: number, minute: number, second: number): boolean {
   return hour <= 23 && minute <= 59 && second <= 59;
 }
 
 /**
- * Lo que aceptan las fuentes (Postgres, ISO 8601) además de la hora de reloj: `24:00:00`, el fin
- * del día, y el segundo 60, el intercalar, que pasa al minuto siguiente con su fracción (ADR 0066,
- * 21-nov-2026). Como en Postgres, la hora escrita no pasa de `24:00:00`: `24:00:00.5` y
- * `23:59:60.5` no son valores, y `12:00:60.5` sí (`12:01:00.5`). Lo que no pasa esta prueba
- * (también `25:00:00` o `10:61:00`) es un error, no un nulo.
+ * What sources (Postgres, ISO 8601) accept besides clock time: `24:00:00`, the end of the day, and
+ * second 60, the leap second, which moves to the next minute with its fraction (ADR 0066, 21
+ * November 2026). As in Postgres, the written time does not go past `24:00:00`: `24:00:00.5` and
+ * `23:59:60.5` are not values, and `12:00:60.5` is (`12:01:00.5`). What does not pass this test
+ * (also `25:00:00` or `10:61:00`) is an error, not a null.
  */
 function isWrittenClockTime(
   hour: number,
@@ -268,11 +269,11 @@ function isWrittenClockTime(
   if (isClockTime(hour, minute, second)) return true;
   if (hour === 24) return minute === 0 && second === 0 && fraction === "";
   if (hour > 23 || minute > 59 || second !== 60) return false;
-  // El segundo 60 del último minuto es el fin del día: con fracción quedaría más allá.
+  // Second 60 of the last minute is the end of the day: with a fraction it would be beyond.
   return fraction === "" || hour < 23 || minute < 59;
 }
 
-/** La fracción de segundo sin ceros al final, con su punto, o vacía. */
+/** The fraction of a second without trailing zeros, with its point, or empty. */
 function fractionOf(digits: string | undefined): string {
   const trimmed = (digits ?? "").replace(/0+$/, "");
   return trimmed === "" ? "" : `.${trimmed}`;
@@ -297,7 +298,7 @@ function toDate(raw: unknown): string | null {
   return isCalendarDate(...parts) ? formatDate(...parts) : null;
 }
 
-/** Segundos de diferencia con UTC que dice un texto como `+02`, `-0430` o `Z`. */
+/** Seconds of difference with UTC that a text like `+02`, `-0430` or `Z` says. */
 function offsetSeconds(zone: string): number | null {
   if (zone === "Z" || zone === "z" || zone === "UTC") return 0;
   const digits = zone.slice(1).replace(/:/g, "");
@@ -309,7 +310,7 @@ function offsetSeconds(zone: string): number | null {
   return zone.startsWith("-") ? -total : total;
 }
 
-/** Un instante en UTC, armado desde un `Date` y la fracción que traía el texto. */
+/** An instant in UTC, built from a `Date` and the fraction the text brought. */
 function formatInstant(instant: Date, fraction: string): string | null {
   const year = instant.getUTCFullYear();
   if (Number.isNaN(year) || year < 1 || year > 9999) return null;
@@ -337,29 +338,31 @@ function toDatetime(raw: unknown): string | null {
   const minute = Number(mi);
   const second = Number(s ?? "0");
   const fraction = fractionOf(fractionDigits);
-  // La hora se mira primero, antes que la fecha y que el año: una hora que no existe es un error
-  // aunque lo demás tampoco quepa, como en Postgres.
+  // The time is looked at first, before the date and the year: a time that does not exist is an
+  // error even if the rest does not fit either, as in Postgres.
   if (!isWrittenClockTime(hour, minute, second, fraction)) throw invalid("datetime", raw);
-  // Año astronómico (el 1 a. C. es el año 0): el calendario y la aritmética lo usan tal cual. Hay
-  // dos formas de escribir un año anterior al 0001. Con `BC`, como Postgres, el año escrito empieza
-  // en 1: no existe el año 0 a. C. Sin `BC`, como ISO 8601, el 0000 ya es el año astronómico 0.
+  // Astronomical year (1 BC is year 0): the calendar and arithmetic use it as is. There are two
+  // ways of writing a year before 0001. With `BC`, like Postgres, the written year starts at 1:
+  // there is no year 0 BC. Without `BC`, like ISO 8601, 0000 is already astronomical year 0.
   const writtenYear = Number(y);
   if (beforeCommonEra !== undefined && writtenYear < 1) return null;
   const year = beforeCommonEra !== undefined ? 1 - writtenYear : writtenYear;
   const month = Number(mo);
   const day = Number(d);
   if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return null;
-  // `24:00:00` y el segundo 60 no son una hora de reloj: `Date` los pasa solo al comienzo del día
-  // o del minuto siguiente, que es el mismo instante.
+  // `24:00:00` and second 60 are not a clock time: `Date` moves them on its own to the start of the
+  // next day or minute, which is the same instant.
   const rolls = hour === 24 || second === 60;
   if (zone === undefined) {
     if (!rolls) {
-      // Una hora de reloj sin zona no se mueve: si su año no cabe, no hay a dónde llevarla.
+      // A clock time without zone does not move: if its year does not fit, there is nowhere to take
+      // it.
       if (year < 1 || year > 9999) return null;
       return `${formatDate(year, month, day)}T${formatTime(hour, minute, second, fraction)}`;
     }
-    // El año se mira después de pasar al día o al minuto siguiente: el fin del último día del año
-    // 0 es el comienzo del 0001, y el del 9999 cae en el año 10000, que no cabe y llega nulo.
+    // The year is looked at after moving to the next day or minute: the end of the last day of year
+    // 0 is the start of 0001, and that of 9999 falls in year 10000, which does not fit and arrives
+    // null.
     const local = new Date(0);
     local.setUTCFullYear(year, month - 1, day);
     local.setUTCHours(hour, minute, second, 0);
@@ -367,9 +370,10 @@ function toDatetime(raw: unknown): string | null {
   }
   const offset = offsetSeconds(zone);
   if (offset === null) throw invalid("datetime", raw);
-  // Con zona es un instante: el año escrito puede caer fuera de 0001 a 9999 y el instante, ya en
-  // UTC, dentro (o al revés). `setUTCFullYear` evita que un año menor a 100 se lea como del siglo
-  // veinte; un año que `Date` no representa da una fecha inválida y `formatInstant` la rechaza.
+  // With a zone it is an instant: the written year may fall outside 0001 to 9999 and the instant,
+  // already in UTC, inside (or the reverse). `setUTCFullYear` avoids a year under 100 being read as
+  // of the twentieth century; a year `Date` does not represent gives an invalid date and
+  // `formatInstant` rejects it.
   const instant = new Date(0);
   instant.setUTCFullYear(year, month - 1, day);
   instant.setUTCHours(hour, minute, second, 0);
@@ -386,8 +390,8 @@ function toTime(raw: unknown): string | null {
   let minute = Number(mi);
   let second = Number(s ?? "0");
   if (!isWrittenClockTime(hour, minute, second, fraction)) throw invalid("time", raw);
-  // Como Postgres, el segundo 60 pasa al minuto siguiente, con su fracción: `23:59:60` es el fin
-  // del día.
+  // Like Postgres, second 60 moves to the next minute, with its fraction: `23:59:60` is the end of
+  // the day.
   if (second === 60) {
     second = 0;
     minute += 1;
@@ -399,7 +403,7 @@ function toTime(raw: unknown): string | null {
   return formatTime(hour, minute, second, fraction);
 }
 
-// ── JSON y binario ─────────────────────────────────────────────────────────────────────
+// ── JSON and binary ─────────────────────────────────────────────────────────────────────
 
 const MAX_JSON_DEPTH = 64;
 
@@ -414,22 +418,22 @@ function isJsonValue(value: unknown, depth = 0): value is JsonValue {
 }
 
 /**
- * Deja el valor como lo guardaría JSON: una copia llana, sin nada que JSON no tenga. Un valor
- * anidado más allá del tope es dato de la fuente, no una falla del conector: llega como nulo.
+ * Leaves the value as JSON would store it: a plain copy, without anything JSON does not have. A
+ * value nested beyond the cap is source data, not a connector failure: it arrives as null.
  */
 function toJson(raw: unknown): JsonValue | null {
   let text: string | undefined;
   try {
     text = JSON.stringify(raw);
   } catch (error) {
-    // Tan anidado que ni siquiera se puede recorrer.
+    // So nested it cannot even be walked.
     if (error instanceof RangeError) return null;
     throw invalid("json", raw);
   }
-  // `JSON.stringify` de una función o de `undefined` no lanza: devuelve undefined.
+  // `JSON.stringify` of a function or of `undefined` does not throw: it returns undefined.
   if (text === undefined) throw invalid("json", raw);
   const value: unknown = JSON.parse(text);
-  // Lo que salió de `JSON.parse` solo puede fallar aquí por pasarse del tope de niveles.
+  // What came out of `JSON.parse` can only fail here for passing the cap of levels.
   return isJsonValue(value) ? value : null;
 }
 
@@ -448,28 +452,30 @@ function toBinary(raw: unknown): string {
   throw invalid("binary", raw);
 }
 
-// ── La conversión ──────────────────────────────────────────────────────────────────────
+// ── The conversion ──────────────────────────────────────────────────────────────────────
 
 /**
- * Convierte lo que entrega la librería de una fuente a la forma única de su tipo común.
+ * Converts what a source library delivers to the single form of its common type.
  *
- * Qué acepta cada tipo:
- * - `text`: solo texto. Lo demás lo pasa a texto el conector, que sabe cómo.
- * - `integer`: número entero exacto, `bigint` o texto de dígitos.
- * - `decimal`: texto en notación corriente o científica, `bigint` o número.
- * - `float`: número, `bigint` o texto numérico.
- * - `boolean`: solo `true` o `false`.
- * - `date`: texto `AAAA-MM-DD`. No acepta `Date`: no dice en qué zona cae el día.
- * - `datetime`: texto con fecha y hora, con o sin zona, o un `Date` (que es un instante). Un
- *   `24:00:00` llega como el comienzo del día siguiente y el segundo 60 pasa al minuto siguiente,
- *   con su fracción: es el mismo instante.
- * - `time`: texto `HH:mm[:ss[.fracción]]`. Acepta `24:00:00`, el fin del día, y el segundo 60 pasa
- *   al minuto siguiente con su fracción (`23:59:60` queda `24:00:00` y `12:00:60.5`,
- *   `12:01:00.5`), como Postgres.
- * - En los dos, la hora escrita no pasa de `24:00:00`: `24:00:00.5`, `23:59:60.5`, `25:00:00` o
- *   `10:61:00` lanzan el error interno, como lo que no corresponde al tipo. No llegan nulos.
- * - `json`: cualquier valor que JSON pueda guardar. Un texto es un texto: no se interpreta.
- * - `binary`: bytes (`Uint8Array`) o texto que ya viene en base64.
+ * What each type accepts:
+ * - `text`: only text. The rest is turned into text by the connector, which knows how.
+ * - `integer`: exact integer number, `bigint` or text of digits.
+ * - `decimal`: text in ordinary or scientific notation, `bigint` or number.
+ * - `float`: number, `bigint` or numeric text.
+ * - `boolean`: only `true` or `false`.
+ * - `date`: text `YYYY-MM-DD`. It does not accept `Date`: it does not say in which zone the day
+ *   falls.
+ * - `datetime`: text with date and time, with or without zone, or a `Date` (which is an instant). A
+ *   `24:00:00` arrives as the start of the next day and second 60 moves to the next minute, with
+ *   its fraction: it is the same instant.
+ * - `time`: text `HH:mm[:ss[.fraction]]`. It accepts `24:00:00`, the end of the day, and second 60
+ *   moves to the next minute with its fraction (`23:59:60` ends up `24:00:00` and `12:00:60.5`,
+ *   `12:01:00.5`), like Postgres.
+ * - In both, the written time does not go past `24:00:00`: `24:00:00.5`, `23:59:60.5`, `25:00:00`
+ *   or `10:61:00` throw the internal error, like what does not correspond to the type. They do not
+ *   arrive null.
+ * - `json`: any value JSON can store. A text is a text: it is not interpreted.
+ * - `binary`: bytes (`Uint8Array`) or text that already comes in base64.
  */
 export function toCommonValue<T extends CommonType>(type: T, raw: unknown): CommonValue<T>;
 export function toCommonValue(type: CommonType, raw: unknown): CommonValue {
@@ -505,12 +511,12 @@ function matchesCalendar(match: RegExpExecArray | null): boolean {
   return isCalendarDate(Number(match[1]), Number(match[2]), Number(match[3]));
 }
 
-/** No lleva ceros al final: la fracción se escribe de una sola forma. */
+/** It carries no trailing zeros: the fraction is written in a single way. */
 function isTrimmedFraction(digits: string | undefined): boolean {
   return digits === undefined || !digits.endsWith("0");
 }
 
-/** Dice si un valor ya tiene la forma única de su tipo. No convierte nada. */
+/** Says whether a value already has the single form of its type. It converts nothing. */
 export function isCommonValue<T extends CommonType>(
   type: T,
   value: unknown,
@@ -523,7 +529,7 @@ export function isCommonValue<T extends CommonType>(
       if (typeof value === "number") return Number.isSafeInteger(value) && !Object.is(value, -0);
       if (typeof value !== "string" || !CANONICAL_BIG_INTEGER.test(value)) return false;
       if (value.replace("-", "").length > MAX_NUMBER_DIGITS) return false;
-      // Como texto solo viaja lo que no cabe exacto en un número.
+      // Only what does not fit exactly in a number travels as text.
       return typeof integerFromBigInt(BigInt(value)) === "string";
     case "decimal":
       return (
@@ -567,8 +573,8 @@ export function isCommonValue<T extends CommonType>(
 }
 
 /**
- * Arma la función que convierte una fila cruda de la fuente a una fila de tipos comunes, según
- * las columnas del resultado. Es la forma corta de cumplir el contrato desde un conector.
+ * Builds the function that converts a raw source row to a row of common types, according to the
+ * result columns. It is the short way to meet the contract from a connector.
  */
 export function createRowEncoder(columns: readonly ColumnInfo[]): (raw: readonly unknown[]) => Row {
   const types = columns.map((column) => column.type);
@@ -584,11 +590,12 @@ export function createRowEncoder(columns: readonly ColumnInfo[]): (raw: readonly
   };
 }
 
-// ── Para los conectores ────────────────────────────────────────────────────────────────
+// ── For the connectors ────────────────────────────────────────────────────────────────
 
 /**
- * Un número de 4 bytes (`FLOAT` en MySQL, `real` en SQL Server) llega ensanchado a 8: 1.1 sería
- * 1.100000023841858. Se entrega el número de menos cifras que vuelve a ser el mismo de 4 bytes.
+ * A 4-byte number (`FLOAT` in MySQL, `real` in SQL Server) arrives widened to 8: 1.1 would be
+ * 1.100000023841858. The number with the fewest digits that is again the same 4-byte one is
+ * delivered.
  */
 export function shortestFloat32(value: number): number {
   for (let digits = 1; digits <= 9; digits += 1) {
@@ -598,24 +605,27 @@ export function shortestFloat32(value: number): number {
   return value;
 }
 
-// ── Para quien lee los valores ─────────────────────────────────────────────────────────
+// ── For whoever reads the values ─────────────────────────────────────────────────────────
 
-/** Un `integer` exacto, venga como número o como texto. */
+/** An exact `integer`, whether it comes as a number or as text. */
 export function integerToBigInt(value: number | string): bigint {
   return BigInt(value);
 }
 
-/** Un `integer` como número. Si no cabe exacto, sale el más cercano: sirve para dibujar. */
+/**
+ * An `integer` as a number. If it does not fit exactly, the closest comes out: it serves for
+ * drawing.
+ */
 export function integerToNumber(value: number | string): number {
   return Number(value);
 }
 
-/** Un `decimal` como número. Puede perder dígitos: sirve para dibujar, no para sumar plata. */
+/** A `decimal` as a number. It may lose digits: it serves for drawing, not for adding up money. */
 export function decimalToNumber(value: string): number {
   return Number(value);
 }
 
-/** Dice si un `datetime` es un instante (en UTC) o una hora de reloj sin zona. */
+/** Says whether a `datetime` is an instant (in UTC) or a clock time without zone. */
 export function isInstant(datetime: string): boolean {
   return datetime.endsWith("Z");
 }

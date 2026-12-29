@@ -202,7 +202,7 @@ base y el almacén de verdad (`resource-load-spreadsheet.test.ts`):
   cuerpo, espera ante un 429, clases por estado). Conviene extraerlo a un solo lugar cuando haya un
   tercer conector HTTP, con la revisión que pida tocar `packages/connectors/src/`.
 - **Lo que dos conectores comparten va en `packages/source-kit`**, nunca en un conector: ningún
-  conector depende de otro (lo comprueba `scripts/conectores-independientes.test.mjs`). Hoy tiene
+  conector depende de otro (lo comprueba `scripts/independent-connectors.test.mjs`). Hoy tiene
   la inferencia y la conversión de celdas (`./cells`), los topes de una tabla de texto (`./limits`)
   y la llave de una cuenta de servicio (`./service-account`). La tarea 22 (archivo remoto) va a
   necesitar además el lector de texto separado que hoy vive en `connector-files` (`csv.ts`,
@@ -268,7 +268,7 @@ prueba que falla sin el arreglo. Los menores van a un issue.
    exportar desde donde estaban, así que ninguna de sus pruebas cambió. Los tres conectores
    declaran el paquete, y se quitaron los dos `exports`. `packages/source-kit/src/` entró a las
    rutas sensibles: lo cargan los conectores igual que su `src/`, y lee una llave.
-   _Prueba:_ `scripts/conectores-independientes.test.mjs` (corre en `pnpm test`): ningún conector
+   _Prueba:_ `scripts/independent-connectors.test.mjs` (corre en `pnpm test`): ningún conector
    declara un `@mixto/connector-*`, y en una copia del repo borra la carpeta de cada conector, de
    a uno, y `pnpm install` tiene que pasar con los demás. Sin el arreglo fallan las dos.
 
@@ -283,7 +283,7 @@ prueba que falla sin el arreglo. Los menores van a un issue.
    no todavía para `@mixto/source-kit`; hoy el paquete no abre ninguna conexión. Ese archivo lo
    cambia otro cambio y la regla se suma en su revisión. La guía de conectores
    (`docs/connectors/guide.md`, también de otro cambio) todavía no nombra el paquete compartido.
-   La prueba de la imagen: en la rama de la tarea, `scripts/imagen-afectada.mjs` todavía corre
+   La prueba de la imagen: en la rama de la tarea, `scripts/image-affected.mjs` todavía corre
    solo cuando cambia `packages/connector-*`, y el código movido ya no está ahí. En main la regla
    va al revés desde otro cambio (corre salvo que todo lo que cambió esté exento), y con ella un
    cambio en `packages/source-kit/src/` sí corre la imagen (comprobado con el guion de main). El

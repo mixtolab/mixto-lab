@@ -1,4 +1,4 @@
-/** La galería: los doce gráficos de cada candidata, lado a lado. */
+/** The gallery: the twelve charts of each candidate, side by side. */
 import {
   CHART_IDS,
   type ChartId,
@@ -23,7 +23,7 @@ interface Settings {
   style: "factory" | "library";
   language: Language;
   renderer: Renderer;
-  /** Muestra un solo gráfico de una candidata, para capturarlo o probarlo. */
+  /** Shows a single chart of one candidate, to capture or test it. */
   only: { library: Library; chart: ChartId } | null;
   extras: Extras;
 }
@@ -47,7 +47,7 @@ function readSettings(): Settings {
   };
 }
 
-/** Los colores de la página son variables que salen del mismo tema que los gráficos. */
+/** The page colors are variables that come from the same theme as the charts. */
 function paintPage(tokens: ChartTokens) {
   const root = document.documentElement.style;
   const variables: Record<string, string> = {
@@ -129,7 +129,7 @@ function header(settings: Settings, messages: Messages) {
   return element;
 }
 
-/** El recuadro de un gráfico: nombre de la candidata, exportación y el lugar donde se dibuja. */
+/** The box of a chart: name of the candidate, export and the place where it is drawn. */
 function panel(library: Library, chart: ChartId, settings: Settings, messages: Messages) {
   const theme = galleryTheme();
   const mode = modeFor(chart, settings.mode);
@@ -139,7 +139,7 @@ function panel(library: Library, chart: ChartId, settings: Settings, messages: M
   caption.append(node("strong", "", LIBRARY_NAMES[library]));
   const target = node("div", `target target-${chart}`);
 
-  // El gráfico 12 va con la variante oscura aunque la página esté en claro: su recuadro también.
+  // Chart 12 goes with the dark variant even if the page is in light: its box too.
   if (mode !== settings.mode) {
     const own = chartTokens(theme, mode);
     element.style.setProperty("--g-surface", own.surface);
@@ -250,7 +250,8 @@ function start() {
     }
   }
 
-  // De a uno, dejando pintar entre cada uno: la serie larga no congela la página entera.
+  // One at a time, letting it paint between each one: the long series does not freeze the whole
+  // page.
   const ready = (async () => {
     const failures: string[] = [];
     for (const job of jobs) {

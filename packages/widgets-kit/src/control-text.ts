@@ -1,10 +1,10 @@
 /**
- * Los atajos de un rango de fechas y cómo se lee para una persona el valor de una variable (tarea
- * 17 de F2, ADR 0195). Lo usan el rango de fechas y las etiquetas de filtros activos.
+ * The shortcuts of a date range and how the value of a variable is read for a person (task 17 of
+ * F2, ADR 0195). The date range and the active filter tags use it.
  *
- * Un atajo se escribe como un rango **relativo** (`{ kind: "relative", preset, … }`): no se calcula
- * aquí, sino en el servidor, en la zona horaria del espacio (ADR 0187), igual que el valor por
- * defecto de un parámetro. Así «Este mes» es el mismo para todos, mire desde donde mire.
+ * A shortcut is written as a **relative** range (`{ kind: "relative", preset, … }`): it is not
+ * calculated here but on the server, in the workspace time zone (ADR 0187), just like the default
+ * value of a parameter. That way «Este mes» is the same for everyone, wherever they look from.
  */
 import type { PageVariableValue } from "@mixto/core";
 import { calendarWriter } from "@mixto/core/format";
@@ -12,7 +12,7 @@ import { addDays, addMonths, isDay, monthStart, weekNumber, weekStartOf } from "
 import type { WidgetColumn, WidgetVariable } from "@mixto/widgets";
 import { sameValue } from "./control";
 
-/** Los atajos que ofrece un rango de fechas, en el orden en que se leen. */
+/** The shortcuts a date range offers, in the order they are read. */
 export const RANGE_SHORTCUTS = [
   "today",
   "yesterday",
@@ -38,7 +38,7 @@ type Relative = {
 const relative = (preset: Relative["preset"], previous = false, days: number | null = null) =>
   ({ kind: "relative", preset, days, previous }) as const satisfies Relative;
 
-/** El valor que escribe cada atajo. */
+/** The value each shortcut writes. */
 export const SHORTCUT_VALUE: Readonly<Record<RangeShortcut, Relative>> = {
   today: relative("today"),
   yesterday: relative("yesterday"),
@@ -53,7 +53,7 @@ export const SHORTCUT_VALUE: Readonly<Record<RangeShortcut, Relative>> = {
   lastYear: relative("this_year", true),
 };
 
-/** El atajo que corresponde a un valor, si alguno. */
+/** The shortcut that corresponds to a value, if any. */
 export function shortcutOf(value: PageVariableValue): RangeShortcut | null {
   return RANGE_SHORTCUTS.find((s) => sameValue(SHORTCUT_VALUE[s], value)) ?? null;
 }
@@ -73,9 +73,9 @@ const UNITS = ["day", "week", "month", "year"] as const;
 const GRAIN_WORDS = ["hour", "day", "week", "month", "quarter", "year"] as const;
 
 /**
- * Las claves de `widgets.controls` que leen estas funciones, una por una. Con ellas el traductor
- * de la app, que con sus mensajes tipados solo acepta claves que existen, calza con `ControlWords`;
- * y `control-text.test.ts` comprueba que cada una está en es y en en.
+ * The keys of `widgets.controls` these functions read, one by one. With them the app's translator,
+ * which with its typed messages only accepts keys that exist, matches `ControlWords`; and
+ * `control-text.test.ts` checks that each one is in es and en.
  */
 export const CONTROL_KEYS = [
   "nothing",
@@ -96,7 +96,7 @@ export const CONTROL_KEYS = [
 ] as const;
 export type ControlKey = (typeof CONTROL_KEYS)[number];
 
-/** Un traductor de `next-intl` acotado a `widgets.controls`, con solo las claves de arriba. */
+/** A `next-intl` translator limited to `widgets.controls`, with only the keys above. */
 export type ControlWords = (key: ControlKey, values?: Record<string, string | number>) => string;
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | undefined =>
@@ -127,7 +127,7 @@ const PREVIOUS_WORD: Readonly<Record<string, PresetWord>> = {
   this_year: "lastYear",
 };
 
-/** Cómo se lee un rango: un atajo, otros días relativos, o dos fechas escritas con el formato. */
+/** How a range is read: a shortcut, other relative days, or two dates written with the format. */
 export function rangeText(value: PageVariableValue, t: ControlWords, write: WriteOf): string {
   const range = record(value);
   if (range === null) return t("nothing");
@@ -144,25 +144,25 @@ export function rangeText(value: PageVariableValue, t: ControlWords, write: Writ
   return word ? t(`range.${word}`) : t("nothing");
 }
 
-/** Cómo se lee un período en la ficha de un filtro: su nombre y, si ayuda, sus fechas. */
+/** How a period is read on a filter chip: its name and, if it helps, its dates. */
 export interface PeriodSummary {
   readonly title: string;
   readonly detail: string | null;
 }
 
-/** Lo que hace falta saber para escribir un período de calendario. */
+/** What has to be known to write a calendar period. */
 export interface PeriodCalendar {
   readonly locale: string;
-  /** El día en que empieza la semana, de 1 (lunes) a 7 (domingo). */
+  /** The day the week starts, from 1 (Monday) to 7 (Sunday). */
   readonly weekStart: number;
-  /** Hoy en la zona del espacio, si se sabe: un período de otro año dice su año. */
+  /** Today in the workspace zone, if known: a period of another year says its year. */
   readonly today: string | undefined;
 }
 
 /**
- * El período elegido, como lo dice la ficha (ADR 0292). Un rango fijo que es una semana, un mes o
- * un año enteros se llama por su nombre (la semana, con sus fechas al lado); los demás, por sus
- * fechas cortas. Un atajo relativo ya tiene nombre.
+ * The chosen period, as the chip says it (ADR 0292). A fixed range that is a whole week, month or
+ * year is called by its name (the week, with its dates beside); the others, by their short dates. A
+ * relative shortcut already has a name.
  */
 export function periodSummary(
   value: PageVariableValue,
@@ -196,12 +196,12 @@ export function periodSummary(
   return { title: dates, detail: null };
 }
 
-/** Un día (`AAAA-MM-DD`) escrito con la función de formato, como en un rango fijo. */
+/** A day (`YYYY-MM-DD`) written with the format function, as in a fixed range. */
 export function dayText(day: string, write: WriteOf): string {
   return write(DATE_COLUMN)(day);
 }
 
-/** Cómo se lee una comparación. Sin ella, «Sin comparar». */
+/** How a comparison is read. Without it, «Sin comparar». */
 export function comparisonText(value: PageVariableValue, t: ControlWords): string {
   const comparison = record(value);
   if (comparison === null) return t("comparison.none");
@@ -222,7 +222,7 @@ export function comparisonText(value: PageVariableValue, t: ControlWords): strin
   }
 }
 
-/** Cómo se lee el valor de una variable, de cualquier tipo, para una etiqueta de filtro. */
+/** How the value of a variable is read, of any type, for a filter tag. */
 export function valueText(
   variable: WidgetVariable,
   t: ControlWords,

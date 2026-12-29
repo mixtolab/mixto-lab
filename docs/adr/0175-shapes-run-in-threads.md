@@ -362,7 +362,7 @@ dos hilos, la talla chica pasaba su memoria.
   mitad para la app y la otra mitad para Postgres y el sistema. Postgres no tiene en el repo un tope
   propio que permita afinar esa mitad, y por eso es una propuesta. En la mediana y la grande, la
   instancia de 4 GB con Postgres aparte: 4.096 MiB menos 1.024 para el sistema.
-- _El servidor sin formas_: la app armada (`.claude/skills/verificar-mixto/verificar construir` y
+- _El servidor sin formas_: la app armada (`.claude/skills/verify-mixto/verify construir` y
   `arrancar`, que levanta `.next/standalone` sobre una base vacía) tenía 170 MiB de memoria residente
   recién arrancada y 196 MiB después de servir `/`, `/login` y `/api/health` cinco veces cada una
   (`ps -o rss= -p <pid>`). Redondeado hacia arriba: 256 MiB. Es lo que no mide `shape-measure.ts`,

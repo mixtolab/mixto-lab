@@ -39,8 +39,8 @@ function text(form: FormData, key: string): string {
 }
 
 /**
- * Crea a la persona propietaria y su espacio, la deja dentro y la lleva a su inicio. Con un
- * usuario existente responde 404, igual que la página.
+ * Creates the owner person and their workspace, leaves them signed in and takes them to their home.
+ * With an existing user it answers 404, the same as the page.
  */
 export async function setupAction(_prev: SetupState, form: FormData): Promise<SetupState> {
   const settingsInput = settingsFromForm(form);
@@ -50,7 +50,7 @@ export async function setupAction(_prev: SetupState, form: FormData): Promise<Se
     password: text(form, "password"),
     passwordConfirm: text(form, "passwordConfirm"),
   };
-  // Lo escrito vuelve al formulario si hay errores; las contraseñas no.
+  // What was typed goes back to the form if there are errors; the passwords do not.
   const values = {
     ownerName: ownerInput.ownerName,
     email: ownerInput.email,
@@ -87,11 +87,11 @@ export async function setupAction(_prev: SetupState, form: FormData): Promise<Se
     if (isUniqueViolation(error, "workspace_slug_unique")) {
       return { values, errors: { slug: "slugTaken" } };
     }
-    // La contraseña es de las comunes o se arma con el correo o el nombre: se dice cuál.
+    // The password is one of the common ones or is built with the email or the name: which is said.
     const password = passwordErrorKey(error);
     if (password) return { values, errors: { password } };
-    // Ya hay un usuario: el primer arranque no existe más, tampoco para quien tenía la pantalla
-    // abierta o llegó un instante después que otro.
+    // There is already a user: the first run no longer exists, not even for whoever had the screen
+    // open or arrived an instant after another.
     if (isAppError(error) && error.details.reason === "setupClosed") notFound();
     createLogger().error("setup.failed", { error });
     return { values, errors: { form: "unexpected" } };

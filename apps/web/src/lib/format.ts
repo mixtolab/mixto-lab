@@ -1,7 +1,7 @@
 /**
- * La función de formato de `@mixto/core` (ADR 0164) como la usa la interfaz: devuelve el texto, y
- * lo que no se puede escribir lo dice con las claves `format.reasons`. El idioma es el de la
- * pantalla; la zona horaria, la que se le pase (la del espacio, dentro de uno).
+ * The formatting function of `@mixto/core` (ADR 0164) as the interface uses it: it returns the
+ * text, and what cannot be written it says with the `format.reasons` keys. The language is that of
+ * the screen; the time zone, the one passed to it (that of the workspace, inside one).
  */
 import {
   type DateStyle,
@@ -15,16 +15,16 @@ import {
 } from "@mixto/core/format";
 
 /**
- * Con qué formato regional se escriben los datos de un espacio: el que se eligió en sus ajustes y,
- * si nadie eligió uno, el de su idioma (ADR 0229).
+ * With which regional format the data of a workspace is written: the one chosen in its settings
+ * and, if nobody chose one, that of its language (ADR 0229).
  */
 export function dataLocale(space: { locale: string; formatLocale: string | null }): string {
   return space.formatLocale ?? space.locale;
 }
 
 /**
- * El de las pantallas de la app: el idioma de la pantalla, con la región del espacio cuando es de
- * ese mismo idioma. Así una frase y la fecha que lleva no salen en idiomas distintos.
+ * That of the app screens: the screen language, with the workspace region when it is of that same
+ * language. That way a sentence and the date it carries do not come out in different languages.
  */
 export function screenLocale(uiLocale: string, formatLocale: string | null): string {
   if (formatLocale === null) return uiLocale;
@@ -32,20 +32,20 @@ export function screenLocale(uiLocale: string, formatLocale: string | null): str
 }
 
 export interface AppFormat {
-  /** Una fecha y hora. */
+  /** A date and time. */
   dateTime(value: Date | string, dateStyle: DateStyle, timeStyle: TimeStyle): string;
-  /** Solo la fecha: de un instante, el día en la zona. */
+  /** Only the date: of an instant, the day in the zone. */
   date(value: Date | string, dateStyle: DateStyle): string;
-  /** «hace 3 minutos». */
+  /** "3 minutes ago". */
   relative(value: Date | string, now: Date): string;
-  /** Un número; sin `decimals`, los que traiga. */
+  /** A number; without `decimals`, the ones it brings. */
   number(value: unknown, decimals?: number): string;
-  /** Una fracción como porcentaje. */
+  /** A fraction as a percentage. */
   percent(value: unknown, decimals?: number): string;
-  /** Una variación: una fracción como porcentaje, con «+» cuando sube. */
+  /** A variation: a fraction as a percentage, with "+" when it goes up. */
   change(value: unknown): string;
   bytes(value: unknown): string;
-  /** Un largo de tiempo en milisegundos o en segundos. */
+  /** A length of time in milliseconds or in seconds. */
   duration(value: unknown, unit: "milliseconds" | "seconds"): string;
   list(items: readonly string[]): string;
 }

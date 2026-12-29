@@ -34,7 +34,7 @@ export const tool = defineTool<AgentToolServices>()({
     version: z.strictObject({
       id: z.string(),
       number: z.int(),
-      /** Es la que ven quienes abren la página. */
+      /** It is the one whoever opens the page sees. */
       published: z.boolean(),
     }),
     document: openValue("The page document. See get_page_schema."),
@@ -68,7 +68,8 @@ export const tool = defineTool<AgentToolServices>()({
       const at = { id: published.versionId, number: published.number, published: true };
       return { output: { ...output, version: at, document }, sources };
     }
-    // Las versiones las pide el servicio con `page.edit`: quien solo mira recibe su rechazo.
+    // The service asks for the versions with `page.edit`: whoever only looks receives its
+    // rejection.
     const [last] = await listPageVersions(deps, actor, target);
     if (!last) throw toolError("not_found", missing.message, missing);
     const read = await getPageVersion(deps, actor, { ...target, versionId: last.id });

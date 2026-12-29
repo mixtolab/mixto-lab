@@ -1,11 +1,11 @@
 /**
- * Compilar un tema guardado: combinarlo con su tema de fábrica y armar sus variables CSS, con caché
- * por versión (ADR 0141).
+ * Compile a saved theme: combine it with its factory theme and build its CSS variables, with a
+ * cache per version (ADR 0141).
  *
- * La **versión** de un tema es su contenido: la clave es el resumen SHA-256 de lo guardado. Así
- * publicar un cambio (por la app o directo en la base) da otra clave y no hay nada que invalidar,
- * y una clave nunca puede traer una hoja vieja. La fila se sigue leyendo en cada petición: lo que
- * se ahorra es validar y compilar.
+ * The **version** of a theme is its content: the key is the SHA-256 digest of what is saved. So
+ * publishing a change (through the app or directly in the database) gives another key and there is
+ * nothing to invalidate, and a key can never bring an old sheet. The row is still read on each
+ * request: what is saved is validating and compiling.
  */
 import { createHash } from "node:crypto";
 import { readStoredTheme, resolveStoredTheme, type ThemeTokens } from "@mixto/core";
@@ -14,12 +14,12 @@ import { themeCss } from "./theme-css";
 export interface CompiledTheme {
   tokens: ThemeTokens;
   css: string;
-  /** Los tokens guardados que no se pudieron leer (ver `readStoredTheme`). */
+  /** The saved tokens that could not be read (see `readStoredTheme`). */
   ignored: readonly string[];
 }
 
 export interface Compiler {
-  /** `onUnreadable` se llama una vez por versión que no se leyó entera, al compilarla. */
+  /** `onUnreadable` is called once per version that was not read whole, on compiling it. */
   compile(
     stored: unknown,
     onUnreadable?: (ignored: string[], error: unknown) => void,
@@ -27,7 +27,10 @@ export interface Compiler {
   size(): number;
 }
 
-/** Al llegar al tope sale la versión que lleva más tiempo sin pedirse, y se vuelve a compilar. */
+/**
+ * On reaching the cap the version that has gone longest without being asked for leaves, and is
+ * compiled again.
+ */
 export const THEME_CACHE_LIMIT = 100;
 
 function deepFreeze<T>(value: T): T {
@@ -38,7 +41,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** La versión de un tema guardado: el resumen de su contenido. */
+/** The version of a saved theme: the digest of its content. */
 export function themeVersion(stored: unknown): string {
   return createHash("sha256")
     .update(JSON.stringify(stored) ?? "")
@@ -52,7 +55,7 @@ export function createThemeCompiler(limit = THEME_CACHE_LIMIT): Compiler {
       const key = themeVersion(stored);
       const hit = cache.get(key);
       if (hit) {
-        // Un `Map` recuerda el orden de entrada: volver a ponerla la deja como la más reciente.
+        // A `Map` remembers insertion order: putting it back leaves it as the most recent.
         cache.delete(key);
         cache.set(key, hit);
         return hit;
@@ -60,10 +63,10 @@ export function createThemeCompiler(limit = THEME_CACHE_LIMIT): Compiler {
       const read = readStoredTheme(stored);
       if (read.ignored.length > 0) onUnreadable?.(read.ignored, read.error);
       const tokens = resolveStoredTheme(read.theme);
-      // Todas las peticiones comparten este objeto: nadie lo puede cambiar.
+      // All requests share this object: nobody can change it.
       const compiled = deepFreeze({ tokens, css: themeCss(tokens), ignored: read.ignored });
       cache.set(key, compiled);
-      // La primera clave es la que lleva más tiempo sin pedirse.
+      // The first key is the one that has gone longest without being asked for.
       for (const oldest of cache.keys()) {
         if (cache.size <= limit) break;
         cache.delete(oldest);

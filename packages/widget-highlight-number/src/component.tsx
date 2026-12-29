@@ -5,12 +5,12 @@ import { type ReactNode, useMemo } from "react";
 import { readOptions } from "./options";
 
 /**
- * El número destacado con texto, con la base del ADR 0198: la cifra principal y, debajo, en texto
- * de apoyo, lo que escribió quien arma la página, con sus saltos de renglón (como la venta neta de
- * la página de referencia de la base, con su frase debajo). Pegado arriba, al comienzo o al centro según la opción. El texto es
- * contenido de la página, no del producto: no pasa por las claves de idioma, como el título de la
- * celda. Los estados los dibuja el visor; todo número sale de la función de formato y todo color
- * del tema (ADR 0173 y 0209).
+ * The highlighted number with text, with the base of ADR 0198: the main figure and, below, in supporting
+ * text, what whoever builds the page wrote, with its line breaks (like the net sales of the base's reference
+ * page, with its sentence below). Stuck to the top, at the start or at the center according to the option.
+ * The text is content of the page, not of the product: it does not go through the language keys, like the
+ * cell title. States are drawn by the viewer; every number comes from the format function and every color
+ * from the theme (ADR 0173 and 0209).
  */
 export default function HighlightNumber({ data, format, options }: WidgetViewProps<ReactNode>) {
   const chosen = readOptions(options);

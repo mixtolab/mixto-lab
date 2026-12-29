@@ -20,8 +20,8 @@ import {
 import { type DatasetClient, type ErrorKey, errorKey } from "@/lib/dataset-client";
 
 /**
- * La política de caché del dataset: cuál rige hoy y de dónde sale, y el formulario para elegir
- * la propia. Habla con `/api/w/[slug]/datasets/[id]/cache`, igual que el agente.
+ * The cache policy of the dataset: which one rules today and where it comes from, and the form to
+ * choose its own. It talks to `/api/w/[slug]/datasets/[id]/cache`, the same as the agent.
  */
 export function CachePolicyForm({
   client,
@@ -222,8 +222,8 @@ export function CachePolicyForm({
                 <input
                   type="checkbox"
                   checked={settings.prewarm.enabled}
-                  // Sin valor por defecto no se puede encender (la regla es del servidor, que lo
-                  // rechaza igual); apagarlo siempre se puede.
+                  // Without a default value it cannot be turned on (the rule is the server's, which
+                  // rejects it anyway); turning it off is always possible.
                   disabled={
                     saving || (settings.prewarm.blocked.length > 0 && !settings.prewarm.enabled)
                   }
@@ -278,9 +278,9 @@ export function CachePolicyForm({
 }
 
 /**
- * Lo que la pantalla le avisa a quien enciende "servir y refrescar" (`staleNotices`): si la fuente
- * no lo permite, si con la política de hoy no hace nada, y si la conexión tiene umbral de aviso,
- * que los refrescos corren sin pedir confirmar (ADR 0111).
+ * What the screen warns whoever turns on "serve and refresh" (`staleNotices`): if the source does
+ * not allow it, if with today's policy it does nothing, and if the connection has a warning
+ * threshold, that the refreshes run without asking to confirm (ADR 0111).
  */
 export function StaleWarnings({
   stale,

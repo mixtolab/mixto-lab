@@ -11,7 +11,9 @@ import { editorWidgetTypes } from "../../page-editor";
 
 const text = z.strictObject({ es: z.string(), en: z.string() });
 
-/** Un dataset que no existe, con una columna de cada tipo: su nombre dice que hay que cambiarlo. */
+/**
+ * A dataset that does not exist, with one column of each type: its name says it has to be changed.
+ */
 const PLACEHOLDER: EditorDataset = {
   id: "00000000-0000-0000-0000-000000000000",
   name: "your_dataset",
@@ -24,8 +26,8 @@ const PLACEHOLDER: EditorDataset = {
 };
 
 /**
- * Una página con un widget de este tipo, armada como la arma la galería del editor. Nula si el tipo
- * no se puede llenar solo con lo que declara.
+ * A page with a widget of this type, built as the editor gallery builds it. Null if the type cannot
+ * be filled only with what it declares.
  */
 function example(widgets: WidgetRegistry, name: string) {
   const type: EditorWidgetType | undefined = editorWidgetTypes(widgets).find(

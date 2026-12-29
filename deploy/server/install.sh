@@ -1,25 +1,25 @@
 #!/bin/sh
-# Instala o actualiza Mixto Lab en modo servidor, en una máquina con Docker. Un solo comando:
+# Installs or updates Mixto Lab in server mode, on a machine with Docker. A single command:
 #
-#   ./install.sh bi.ejemplo.test        primera vez: crea .env con secretos nuevos y levanta todo
-#   ./install.sh                        después: actualiza a la versión de esta copia del código
+#   ./install.sh bi.example.test        first time: creates .env with new secrets and brings everything up
+#   ./install.sh                        afterwards: updates to the version of this copy of the code
 #
-# La primera vez, si ya tienes la llave maestra de una instalación anterior (para restaurar un
-# respaldo), pásala así:  MASTER_KEY='k1:...' ./install.sh bi.ejemplo.test
+# The first time, if you already have the master key of an earlier installation (to restore a
+# backup), pass it like this:  MASTER_KEY='k1:...' ./install.sh bi.example.test
 #
-# Variables que se pueden dar la primera vez (después se cambian en .env):
-#   TLS_MODE=internal       certificado de una autoridad propia, para redes internas o pruebas
-#   HTTP_PORT, HTTPS_PORT   puertos de esta máquina (80 y 443 por defecto)
-#   INSTANCE_COUNT          instancias de la app (2 por defecto)
-#   BACKUP_TIME             hora del respaldo diario, HH:MM (03:00 por defecto)
-#   BACKUP_TIMEZONE         zona de esa hora (UTC por defecto)
+# Variables that can be given the first time (afterwards they are changed in .env):
+#   TLS_MODE=internal       certificate from your own authority, for internal networks or tests
+#   HTTP_PORT, HTTPS_PORT   ports of this machine (80 and 443 by default)
+#   INSTANCE_COUNT          app instances (2 by default)
+#   BACKUP_TIME             time of the daily backup, HH:MM (03:00 by default)
+#   BACKUP_TIMEZONE         zone of that time (UTC by default)
 #
-# Al actualizar, primero arma la versión nueva y le pregunta si arrancaría con esta configuración.
-# Recién entonces detiene la app, comprueba que ningún otro contenedor alcance la base y
-# que nada más siga conectado a ella, respalda con la etiqueta "antes-de-actualizar" y recién
-# después cambia la versión. Si la versión nueva falla, docs/deployment/restore.md dice cómo
-# volver a la anterior. Volver es correr esto mismo con el código anterior: la migración se niega
-# sobre la base que dejó la versión nueva, y el guion dice qué respaldo restaurar.
+# When updating, it first builds the new version and asks it whether it would start with this configuration.
+# Only then does it stop the app, check that no other container reaches the database and
+# that nothing else is still connected to it, back up with the label "antes-de-actualizar" and only
+# then change the version. If the new version fails, docs/deployment/restore.md says how to
+# go back to the previous one. Going back is running this same thing with the earlier code: the migration refuses
+# on the database the new version left, and the script says which backup to restore.
 set -eu
 
 cd "$(dirname "$0")"
@@ -33,7 +33,7 @@ die() {
 command -v docker >/dev/null 2>&1 || die "Docker is not installed."
 docker compose version >/dev/null 2>&1 || die "Docker Compose (docker compose) is not available."
 
-# Valores al azar. Solo se usan /dev/urandom y herramientas básicas del sistema.
+# Random values. Only /dev/urandom and the system's basic tools are used.
 random_base64() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
 random_hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
@@ -45,17 +45,17 @@ version() {
   fi
 }
 
-# La fecha de la última migración que trae esta copia del código, leída de su diario. Solo con
-# herramientas básicas: en la máquina no tiene por qué haber node.
+# The date of the last migration this copy of the code carries, read from its journal. Only with
+# basic tools: there is no reason for node to be on the machine.
 code_migration() {
   tr ',{' '\n\n' <../../packages/db/drizzle/meta/_journal.json 2>/dev/null |
     sed -n 's/.*"when"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | sort -n | tail -n 1
 }
 
-# Lo que anota la ficha (manifest.json) de cada respaldo de antes de actualizar, una línea por
-# respaldo: carpeta|versión que lo hizo|última migración. Se lee por el servicio de respaldo, que
-# es quien los escribe: en una máquina Linux esas carpetas son de su usuario y quien corre este
-# guion puede no tener permiso para abrirlas.
+# What the record (manifest.json) of each pre-update backup says, one line per
+# backup: folder|version that made it|last migration. It is read through the backup service, which
+# is the one that writes them: on a Linux machine those folders belong to its user and whoever runs this
+# script may not have permission to open them.
 backup_facts() {
   # shellcheck disable=SC2016
   docker compose run --rm --no-deps -T --entrypoint sh backup -c '
@@ -67,10 +67,10 @@ backup_facts() {
     done' 2>/dev/null || true
 }
 
-# Quién sigue conectado a la base, fuera de esta consulta y de los respaldos (pg_dump y psql):
-# una línea "cuántas|cuáles". Vacía si no se pudo preguntar. Una sesión con una consulta en curso
-# puede ser de una instancia ya detenida: la base no nota que el cliente se fue hasta que la
-# consulta termina.
+# Who is still connected to the database, apart from this query and the backups (pg_dump and psql):
+# one line "how many|which ones". Empty if it could not be asked. A session with a query in progress
+# may belong to an instance already stopped: the database does not notice the client is gone until the
+# query ends.
 open_sessions() {
   docker compose exec -T db psql -v ON_ERROR_STOP=1 -U mixto -d mixto -Atq <<'SQL' 2>/dev/null || true
 select count(*) || '|' || coalesce(string_agg(format('pid %s (user %s, application %s, connected since %s, %s)',
@@ -85,17 +85,17 @@ select count(*) || '|' || coalesce(string_agg(format('pid %s (user %s, applicati
 SQL
 }
 
-# Los contenedores que están en las redes de la base y no son de esta instalación: uno por línea.
-# La base no abre ningún puerto hacia afuera (compose.yaml): le llega quien está en una de sus
-# redes de Docker. Ahí pueden estar la base, el proxy y el respaldo de esta instalación; cualquier
-# otro contenedor andando cuenta: una instancia de la app levantada a mano (`docker compose run`,
-# `docker run --network`), tenga o no una conexión abierta en este momento. No depende del
-# instante en que se mira, que es lo que le falta a open_sessions: una instancia sin tráfico suelta
-# sus conexiones a los diez segundos. Si no se pudo preguntar, contesta "?".
+# The containers that are on the database's networks and do not belong to this installation: one per line.
+# The database opens no port to the outside (compose.yaml): whoever is on one of its Docker
+# networks reaches it. This installation's database, proxy and backup can be there; any
+# other running container counts: an app instance brought up by hand (`docker compose run`,
+# `docker run --network`), whether or not it has an open connection right now. It does not depend on the
+# instant you look, which is what open_sessions lacks: an instance without traffic drops
+# its connections after ten seconds. If it could not be asked, it answers "?".
 #
-# Lo que no lista: lo que corre en la máquina misma fuera de esas redes (un proceso del anfitrión,
-# o un contenedor con `--network host`), que en Linux también llega a la dirección interna de la
-# base. Para eso queda open_sessions, que solo ve a quien tiene una conexión abierta.
+# What it does not list: what runs on the machine itself outside those networks (a process of the host,
+# or a container with `--network host`), which on Linux also reaches the internal address of the
+# database. open_sessions remains for that, which only sees whoever has an open connection.
 other_containers() {
   db_id="$(docker compose ps -q db 2>/dev/null | head -n 1)"
   [ -n "$db_id" ] || {
@@ -141,7 +141,7 @@ EOF_FACTS
   done | sort -u
 }
 
-# De las líneas de backup_facts ($1), la última migración que anota el respaldo $2.
+# From the lines of backup_facts ($1), the last migration that backup $2 records.
 migration_of() {
   printf '%s\n' "$1" | while IFS='|' read -r fact_name _ fact_migration; do
     [ "$fact_name" = "$2" ] || continue
@@ -149,8 +149,8 @@ migration_of() {
   done
 }
 
-# De las líneas de backup_facts ($1), el respaldo más nuevo que hizo la versión $2 y que no trae
-# ninguna migración posterior a $3. Los nombres llevan la fecha, así que van en orden.
+# From the lines of backup_facts ($1), the newest backup made by version $2 that carries no
+# migration later than $3. The names carry the date, so they are in order.
 backup_of_version() {
   printf '%s\n' "$1" | sort | while IFS='|' read -r fact_name fact_version fact_migration; do
     [ "$fact_version" = "$2" ] || continue
@@ -162,7 +162,7 @@ backup_of_version() {
   done | tail -n 1
 }
 
-# Cambia (o agrega) una variable en .env sin tocar las demás.
+# Changes (or adds) a variable in .env without touching the others.
 set_env() {
   if grep -q "^$1=" .env; then
     tmp="$(mktemp)"
@@ -176,7 +176,7 @@ set_env() {
 }
 
 first_install=false
-# El respaldo que toma esta corrida antes de cambiar nada, si toma uno.
+# The backup this run takes before changing anything, if it takes one.
 taken=""
 if [ ! -f .env ]; then
   first_install=true
@@ -186,8 +186,8 @@ if [ ! -f .env ]; then
     *[!A-Za-z0-9.-]*) die "The address may only have letters, digits, dots and hyphens. A port other than 443 goes in HTTPS_PORT." ;;
   esac
 
-  # Lo que se puede dar la primera vez se revisa antes de escribirlo: un valor mal puesto se
-  # dice aquí, con su nombre, y no queda en .env.
+  # What can be given the first time is checked before writing it: a badly set value is
+  # reported here, with its name, and does not stay in .env.
   tls_mode="${TLS_MODE:-auto}"
   http_port="${HTTP_PORT:-80}"
   https_port="${HTTPS_PORT:-443}"
@@ -217,8 +217,8 @@ if [ ! -f .env ]; then
   case "$backup_timezone" in
     '' | *[!A-Za-z0-9_+/-]*) die "BACKUP_TIMEZONE must be a time zone name." ;;
   esac
-  # La llave que se trae de otra instalación: aquí solo se mira que tenga la forma
-  # identificador:llave. Si la llave misma sirve lo dice la app al arrancar, sin mostrarla.
+  # The key brought from another installation: here we only look at whether it has the shape
+  # identifier:key. Whether the key itself works is said by the app on start, without showing it.
   case "${MASTER_KEY:-}" in
     '') ;;
     *[!A-Za-z0-9+/=_:-]* | *:*:* | :* | *:) die "MASTER_KEY must look like <id>:<base64 key>, as it was in the .env of the other installation." ;;
@@ -231,8 +231,8 @@ if [ ! -f .env ]; then
 
   umask 077
   cat >.env <<EOF
-# Configuración de esta instalación de Mixto Lab. La creó install.sh el $(date -u +%Y-%m-%d).
-# Tiene secretos: no la subas a ningún repositorio ni la copies al respaldo de la base.
+# Configuration of this Mixto Lab installation. install.sh created it on $(date -u +%Y-%m-%d).
+# It has secrets: do not upload it to any repository or copy it into the database backup.
 SITE_ADDRESS='$site'
 APP_URL='$app_url'
 TLS_MODE='$tls_mode'
@@ -242,8 +242,8 @@ INSTANCE_COUNT='$instance_count'
 POSTGRES_PASSWORD='$(random_hex 24)'
 AUTH_SECRET='$(random_base64 48)'
 TICK_SECRET='$(random_base64 48)'
-# Llave maestra: cifra los secretos guardados en la base. Guarda una copia FUERA de esta
-# máquina y fuera de los respaldos: sin ella, un respaldo restaurado no abre esos secretos.
+# Master key: encrypts the secrets stored in the database. Keep a copy OUTSIDE this
+# machine and outside the backups: without it, a restored backup does not open those secrets.
 MASTER_KEY='$master_key'
 BACKUP_TIME='$backup_time'
 BACKUP_TIMEZONE='$backup_timezone'
@@ -254,25 +254,25 @@ EOF
   say "Created .env with new secrets."
 else
   [ -z "${1:-}" ] || die ".env already exists: to change the address, edit SITE_ADDRESS and APP_URL in .env."
-  # Antes de detener nada: la versión nueva dice si arrancaría con esta configuración. Se
-  # arma con otra etiqueta, así que la imagen que corre no cambia si algo falla.
+  # Before stopping anything: the new version says whether it would start with this configuration. It
+  # is built with another tag, so the running image does not change if something fails.
   say "Checking the configuration with the new version (this can take a few minutes)..."
   MIXTO_IMAGE=mixto:check docker compose build app ||
     die "The new version could not be built: nothing was changed and the app keeps running."
   MIXTO_IMAGE=mixto:check docker compose run --rm --no-deps -T app node ops/check-config.mjs ||
     die "The new version does not accept this configuration (see above): nothing was changed and the app keeps running."
-  # Actualizar: la app deja de escribir, se respalda la versión que corre y recién se cambia.
-  # Se mira si la base existe, corra o no: una instalación detenida también se respalda.
+  # Updating: the app stops writing, the running version is backed up and only then is it changed.
+  # We check whether the database exists, running or not: a stopped installation is backed up too.
   if [ -n "$(docker compose ps -a -q db 2>/dev/null)" ]; then
     say "Stopping the app and taking a backup before updating..."
     docker compose stop app scheduler
     docker compose up -d --wait db ||
       die "The database did not start, so there is no backup: nothing was changed."
-    # Ninguna instancia de la versión que corría puede seguir viva: la versión nueva da por hecho
-    # que no queda ninguna (docs/deployment/server.md, "Upgrading"; ADR 0064). Las de esta
-    # instalación se acaban de detener. Primero se mira qué otros contenedores alcanzan la base:
-    # una instancia levantada a mano aparece ahí aunque en este momento no tenga ninguna conexión
-    # abierta. No se detiene desde aquí: se dice cuál es y lo decide quien actualiza.
+    # No instance of the version that was running can stay alive: the new version takes it for granted
+    # that none is left (docs/deployment/server.md, "Upgrading"; ADR 0064). This
+    # installation's have just been stopped. First we look at which other containers reach the database:
+    # an instance brought up by hand shows up there even if right now it has no open
+    # connection. It is not stopped from here: it is named and whoever updates decides.
     others="$(other_containers)"
     case "$others" in
       "") ;;
@@ -286,9 +286,9 @@ else
         die "To keep the version that was running instead, start it again with: docker compose up -d"
         ;;
     esac
-    # Después, las sesiones abiertas en la base: lo que no es un contenedor de sus redes (alguien
-    # que entró por otro lado) y la consulta en curso que deja una instancia ya detenida. Si queda
-    # alguna, no se sigue y se dice cuál. No se corta: una instancia viva se volvería a conectar.
+    # Then, the open sessions on the database: what is not a container of its networks (someone
+    # who came in another way) and the query in progress that a stopped instance leaves. If any is
+    # left, it does not go on and says which. It is not cut: a live instance would connect again.
     sessions="$(open_sessions)"
     case "${sessions%%|*}" in
       "" | *[!0-9]*)
@@ -307,7 +307,7 @@ else
     already="$(ls -d backups/mixto-*-antes-de-actualizar 2>/dev/null || true)"
     docker compose run --rm --no-deps backup now antes-de-actualizar ||
       die "The backup before updating failed: nothing was changed. Start the app again with: docker compose up -d"
-    # El que no estaba antes. No se busca por orden: se mira cuál apareció.
+    # The one that was not there before. It is not looked for by order: we look at which one appeared.
     for candidate in backups/mixto-*-antes-de-actualizar; do
       [ -d "$candidate" ] || continue
       case "
@@ -322,18 +322,18 @@ $candidate
   fi
 fi
 
-# La versión que corre queda anotada en .env (y en cada respaldo). Si la nueva no arranca, se
-# deja la anterior: es la que sigue en la base.
+# The running version is noted in .env (and in each backup). If the new one does not start, the
+# previous one is left: it is the one that is still in the database.
 previous_version="$(sed -n "s/^MIXTO_VERSION='\(.*\)'$/\1/p" .env)"
 new_version="$(version)"
 set_env MIXTO_VERSION "$new_version"
-# Los respaldos traen la base entera, sin cifrar: la carpeta es solo para quien administra.
+# Backups carry the whole database, unencrypted: the folder is only for whoever administers.
 mkdir -p backups
 chmod 700 backups
 
 say "Building and starting Mixto Lab (this can take a few minutes)..."
-# Construir y levantar van por separado para saber, si algo falla, si la imagen de esta versión
-# quedó hecha.
+# Building and starting go separately to know, if something fails, whether the image of this version
+# was built.
 built=false
 started=false
 if docker compose build; then
@@ -344,9 +344,9 @@ if [ "$started" = false ]; then
   say "" >&2
   say "Mixto Lab did not start. Look at: docker compose logs" >&2
   if [ "$first_install" = false ]; then
-    # Volver a la versión anterior (docs/deployment/restore.md): la base que se acaba de
-    # respaldar trae una migración posterior a todas las de este código, así que la migración
-    # se niega (ADR 0061). Se mira en los datos, no en lo que diga el registro.
+    # Going back to the previous version (docs/deployment/restore.md): the database that was just
+    # backed up carries a migration later than all of this code's, so the migration
+    # refuses (ADR 0061). We look at the data, not at what the log says.
     going_back=false
     code_last="$(code_migration)"
     facts=""
@@ -361,16 +361,16 @@ if [ "$started" = false ]; then
     esac
 
     if [ -n "$taken" ] && [ -z "$base_last" ]; then
-      # Sin la ficha del respaldo recién tomado no se sabe si esto es una vuelta atrás: no se
-      # nombra ningún respaldo, antes que nombrar uno que puede no ser.
+      # Without the record of the backup just taken there is no knowing whether this is going back: no
+      # backup is named, rather than naming one that may not be it.
       [ -z "$previous_version" ] || set_env MIXTO_VERSION "$previous_version"
       say "The backups in deploy/server/backups could not be read to tell which one to restore." >&2
       say "Look at \"mixtoVersion\" in the manifest.json of each one (docs/deployment/restore.md)." >&2
     elif [ "$going_back" = true ] && [ "$built" = true ]; then
-      # La imagen de esta versión quedó hecha y es la que va a correr al restaurar: su versión
-      # se queda anotada, para que los respaldos de después digan la versión que corre.
+      # The image of this version was built and it is the one that will run on restoring: its version
+      # stays noted, so that later backups say the version that is running.
       newer="a newer version"
-      # Si ya se corrió esto sin restaurar, la versión anotada es esta misma: no se nombra.
+      # If this was already run without restoring, the noted version is this same one: it is not named.
       if [ -n "$previous_version" ] && [ "$previous_version" != "$new_version" ]; then
         newer="a newer version ($previous_version)"
       fi

@@ -1,25 +1,23 @@
 /**
- * Lo que el conector de archivos declara de sí mismo. Del manifiesto salen el formulario, la
- * validación y la pantalla de carga: este conector no trae pantalla propia.
+ * What the files connector declares about itself. From the manifest come the form, the validation and the
+ * upload screen: this connector brings no screen of its own.
  *
- * Una conexión de archivos no tiene datos que guardar: no hay servidor ni credencial. Cada archivo
- * que sube una persona es un recurso, y cómo se lee lo dicen las opciones del recurso: el
- * separador, si la primera fila trae los nombres, la codificación, cómo se escriben los números,
- * en un libro de Excel qué hoja y en un JSON dónde están las filas. No tiene catálogo: las tablas que quedan cargadas las lleva la
- * app, no el conector.
+ * A files connection has no data to store: there is no server or credential. Each file a person uploads is a
+ * resource, and how it is read is said by the resource options: the separator, whether the first row brings
+ * the names, the encoding, how numbers are written, in an Excel workbook which sheet and in a JSON where the
+ * rows are. It has no catalog: the tables that end up loaded are kept by the app, not the connector.
  *
- * Versión 2 de lo guardado (tarea 22 de F1, ADR 0108): las opciones de un recurso suman la hoja
- * (`sheet`), opcional. Lo guardado con la 1 vale tal cual (`upgrades` en `connector.ts`).
+ * Version 2 of what is stored (F1 task 22, ADR 0108): a resource's options add the sheet (`sheet`), optional.
+ * What was stored with 1 holds as is (`upgrades` in `connector.ts`).
  *
- * Versión 3 (F1b tarea 1, ADR 0221): se leen archivos JSON y JSON Lines, y las opciones suman
- * dónde están las filas (`recordsPath`) y los niveles a aplanar (`flattenDepth`). Lo guardado con
- * la 2 vale tal cual.
+ * Version 3 (F1b task 1, ADR 0221): JSON and JSON Lines files are read, and the options add where the rows
+ * are (`recordsPath`) and the levels to flatten (`flattenDepth`). What was stored with 2 holds as is.
  *
- * Versión 4 (ADR 0224): la marca decimal suma `auto` (el valor por defecto), y las opciones suman el
- * orden de las fechas (`dateOrder`).
+ * Version 4 (ADR 0224): the decimal mark adds `auto` (the default value), and the options add the order of
+ * dates (`dateOrder`).
  *
- * Versión 5 (ADR 0238): suman `plain` y `iso`, que leen como se leía antes de la 4. Lo guardado con
- * la 3 o menos pasa a ellos, salvo una coma elegida. Lo de la 4 vale tal cual.
+ * Version 5 (ADR 0238): adds `plain` and `iso`, which read as things were read before 4. What was stored with
+ * 3 or less moves to them, except a chosen comma. What is from 4 holds as is.
  */
 import type { ConnectorManifest } from "@mixto/connectors";
 import {
@@ -33,8 +31,8 @@ import {
 
 export const FILES_CONNECTOR_ID = "files";
 
-// Cómo se lee un archivo (los campos y sus valores) lo comparten los conectores que leen archivos:
-// el mismo archivo, subido o leído de afuera, se lee igual (`@mixto/source-kit/file-options`).
+// How a file is read (the fields and their values) is shared by the connectors that read files: the
+// same file, uploaded or read from outside, is read the same (`@mixto/source-kit/file-options`).
 export {
   DECIMAL_SEPARATORS,
   DELIMITERS,
@@ -44,7 +42,10 @@ export {
   type Encoding,
 } from "@mixto/source-kit/file-options";
 
-/** Extensiones que acepta la carga: las de texto, la de un libro de Excel y las de JSON. Sin punto. */
+/**
+ * Extensions the upload accepts: the text ones, that of an Excel workbook and the JSON ones. Without a
+ * dot.
+ */
 export const FILE_EXTENSIONS = [
   ...TEXT_FILE_EXTENSIONS,
   ...WORKBOOK_FILE_EXTENSIONS,
@@ -53,10 +54,10 @@ export const FILE_EXTENSIONS = [
 ] as const;
 
 /**
- * Las de texto pueden venir en cualquiera de las codificaciones que el lector sabe leer
- * (`ENCODINGS`, las del campo `encoding`). La plataforma revisa con ellas que lo subido sea texto
- * antes de guardarlo (ADR 0079 y 0100). Un libro no es texto (es un zip): lo revisa el lector al
- * leerlo.
+ * The text ones may come in any of the encodings the reader knows how to read (`ENCODINGS`, those
+ * of the `encoding` field). The platform uses them to check that what is uploaded is text before
+ * storing it (ADR 0079 and 0100). A workbook is not text (it is a zip): the reader checks it on
+ * reading it.
  */
 export const FILE_TEXT_UPLOADS = [
   ...TEXT_FILE_EXTENSIONS,
@@ -66,7 +67,7 @@ export const FILE_TEXT_UPLOADS = [
 
 export const FILES_RESOURCE_FIELDS = FILE_READ_FIELDS;
 
-/** El dibujo del conector. La app lo muestra solo como imagen. */
+/** The drawing of the connector. The app shows it only as an image. */
 const ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8 13h8M8 17h8M11 10v10"/></svg>';
 

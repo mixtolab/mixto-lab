@@ -1,18 +1,18 @@
 /**
- * Lo que declara de sí mismo el conector de SQL Server (y los servicios compatibles). Del
- * manifiesto salen el formulario de la conexión, la validación y qué campo se guarda cifrado: no
- * trae pantalla propia.
+ * What the SQL Server connector (and compatible services) declares about itself. From the manifest
+ * come the connection form, the validation and which field is stored encrypted: it brings no screen
+ * of its own.
  *
- * No declara `read_only_session`: la fuente no abre sesiones de solo lectura. Lo que garantiza que
- * no se escribe son los permisos de la cuenta, y el conector no consulta con una que pueda
- * escribir (propuesta, ADR 0253).
+ * It does not declare `read_only_session`: the source does not open read-only sessions. What
+ * guarantees that nothing is written are the account's permissions, and the connector does not
+ * query with one that can write (proposal, ADR 0253).
  */
 import type { ConnectorField, ConnectorManifest } from "@mixto/connectors";
 import { EXACT_COLLATION, EXACT_NUMBERS, SQLSERVER_FORMULAS } from "./formulas";
 
 export const SQLSERVER_CONNECTOR_ID = "sqlserver";
 
-/** Cómo se cifra la conexión. */
+/** How the connection is encrypted. */
 export const SSL_MODES = ["verify-full", "require", "disable"] as const;
 export type SslMode = (typeof SSL_MODES)[number];
 
@@ -107,13 +107,13 @@ export const SQLSERVER_CONNECTION_FIELDS = [
   },
 ] as const satisfies readonly ConnectorField[];
 
-/** Cuántas cifras caben en los tipos con que se marcan los números. */
+/** How many digits fit in the types numbers are marked with. */
 export const MAX_DIGITS = 38;
 export const MAX_FRACTION = 18;
 
 /**
- * El servidor admite 2.100 parámetros por pedido, y el controlador gasta dos: el texto de la consulta y
- * la declaración de los demás.
+ * The server admits 2,100 parameters per request, and the driver spends two: the query text and the
+ * declaration of the others.
  */
 export const MAX_PARAMETERS = 2098;
 
@@ -134,11 +134,11 @@ export const SQLSERVER_MANIFEST = {
     identifierQuote: "bracket",
     identifierEscape: "doubled",
     stringEscape: "doubled",
-    // Dos sentencias no necesitan punto y coma: `select 1 drop table t` son dos.
+    // Two statements do not need a semicolon: `select 1 drop table t` are two.
     statementSeparator: "optional",
     parameters: { style: "named", prefix: "@" },
-    // Los valores viajan como texto y la marca lleva su tipo, para que un decimal no pase por un
-    // número de la máquina ni se redondee. El conector rechaza antes lo que no quepa.
+    // The values travel as text and the placeholder carries its type, so that a decimal does not go
+    // through a machine number or get rounded. The connector rejects beforehand what does not fit.
     parameterTypes: {
       integer: `decimal(${MAX_DIGITS},0)`,
       decimal: `decimal(${MAX_DIGITS},${MAX_FRACTION})`,
@@ -146,42 +146,42 @@ export const SQLSERVER_MANIFEST = {
       boolean: "bit",
       date: "date",
       datetime: "datetime2(7)",
-      // Un instante llega con `Z` y se manda como hora de UTC.
+      // An instant arrives with `Z` and is sent as UTC time.
       instant: "datetime2(7)",
       time: "time(7)",
     },
     rowLimit: "top",
     maxParameters: MAX_PARAMETERS,
     grouping: {
-      // El texto como lo entrega el conector, sin perder letras de otras páginas de códigos, comparado
-      // letra por letra. Con `ISNULL` y no `CAST`, porque así una columna `sql_variant` se rechaza: su
-      // `CAST` a texto juntaría dos horas del mismo minuto.
+      // The text as the connector delivers it, without losing letters of other code pages, compared
+      // letter by letter. With `ISNULL` and not `CAST`, because that way a `sql_variant` column is
+      // rejected: its `CAST` to text would join two times of the same minute.
       exactText: `ISNULL(CAST(NULL AS nvarchar(max)), {x}) COLLATE ${EXACT_COLLATION}`,
-      // Ni así cuentan los espacios del final: con algo detrás ya no son del final.
+      // Not even so do trailing spaces count: with something behind they are no longer at the end.
       distinctText: "({x} + N'.')",
-      // Ni los ceros del final de unos bytes. Escritos como texto cuentan. Con un byte detrás no sirve:
-      // el servidor da por ordenado lo que ya ordenó sin él, y parte los grupos.
+      // Nor the trailing zeros of some bytes. Written as text they count. With a byte behind does not
+      // work: the server takes as ordered what it already ordered without it, and splits the groups.
       distinctBinary: `(CONVERT(varchar(max), {x}, 2) COLLATE ${EXACT_COLLATION})`,
-      // Un `real` escrito como texto no es el número que entrega el conector.
+      // A `real` written as text is not the number the connector delivers.
       textRoundsFloats: true,
       losesQueryOrder: true,
       filteringLosesOrder: true,
       plainSubqueries: true,
       plainValues: true,
-      // Un `datetime` guarda tercios de centésima: entrega `.003` y se compara como `.0033333`.
+      // A `datetime` holds thirds of a hundredth: it delivers `.003` and is compared as `.0033333`.
       roundsClock: true,
       rowNumberOrder: "(SELECT NULL)",
       countFunction: "COUNT_BIG",
       integerTotals: `decimal(${MAX_DIGITS},0)`,
     },
-    // Medido: 100 subconsultas simples una dentro de otra corren y 104 no (error 191). El servidor cuenta también los
-    // paréntesis que van entre ellas, así que se deja holgura.
+    // Measured: 100 simple subqueries one inside another run and 104 do not (error 191). The server also
+    // counts the parentheses between them, so slack is left.
     nestedSelects: 60,
     exactNumbers: EXACT_NUMBERS,
     formulas: SQLSERVER_FORMULAS,
   },
   capabilities: ["catalog", "cancel", "streaming"],
   requirements: ["outbound_network"],
-  // No hay sesión de solo lectura que ofrecer: la garantía es que la cuenta no pueda escribir.
+  // There is no read-only session to offer: the guarantee is that the account cannot write.
   requiresReadOnlyCredential: true,
 } as const satisfies ConnectorManifest;

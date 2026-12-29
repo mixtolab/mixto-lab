@@ -14,9 +14,9 @@ import { ResourceTables } from "./resource-tables";
 type Stage = { kind: "idle" } | { kind: "form"; previous?: PreviousResource };
 
 /**
- * La pantalla de una conexión cuyo conector carga recursos a una tabla (una API, por ejemplo): las
- * tablas que ya quedaron cargadas, con su botón de refrescar a mano, y el formulario para cargar
- * otra. Sale del manifiesto del conector: no sabe qué recursos lee.
+ * The screen of a connection whose connector loads resources into a table (an API, for example):
+ * the tables already loaded, with their button to refresh by hand, and the form to load another. It
+ * comes from the connector manifest: it does not know which resources it reads.
  */
 export function ResourcesPanel({
   slug,
@@ -96,7 +96,8 @@ export function ResourcesPanel({
     } else {
       setProblem(result.problem);
     }
-    // Falle o no, la tabla se vuelve a leer de la cuenta: lo que se ve es lo que hay.
+    // Whether it fails or not, the table is read again from the count: what is seen is what there
+    // is.
     await reload();
   };
 
@@ -123,7 +124,7 @@ export function ResourcesPanel({
 
       {stage.kind === "form" ? (
         <ResourceForm
-          // Otra carga empieza de cero.
+          // Another load starts from zero.
           key={stage.previous?.table ?? "new"}
           base={base}
           fields={fields}

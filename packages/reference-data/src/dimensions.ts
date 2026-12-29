@@ -1,8 +1,7 @@
 /**
- * La empresa inventada, de hogar y ferretería: cadenas, marcas, tiendas, canales, productos y
- * personas. Ningún nombre
- * es de una empresa, una marca, un lugar o una persona que se haya copiado de alguna parte: salen
- * de listas escritas aquí. Los correos usan el dominio reservado `.test`.
+ * The made-up company, of homeware and hardware: chains, brands, stores, channels, products and
+ * people. No name is of a company, a brand, a place or a person copied from anywhere: they come
+ * from lists written here. Emails use the reserved domain `.test`.
  */
 import type { ResolvedConfig } from "./config";
 import { rngFor } from "./rng";
@@ -49,9 +48,9 @@ export interface Channel {
   readonly returns: boolean;
   readonly creditNotes: boolean;
   readonly commissionPerMil: number;
-  /** Horas locales en que vende, con el peso de cada una. */
+  /** Local hours in which it sells, with the weight of each one. */
   readonly hours: readonly number[];
-  /** Boletas de un día normal, por cada mil de las de todas las tiendas juntas. */
+  /** Receipts of a normal day, per thousand of those of all stores together. */
   readonly sharePerMil: number;
 }
 
@@ -72,13 +71,13 @@ const STORE_HOURS = hourWeights({
   20: 8,
   21: 3,
 });
-/** En línea se vende a toda hora, también en la hora que el cambio de hora repite o se salta. */
+/** Online sells at all hours, also in the hour the clock change repeats or skips. */
 const ONLINE_HOURS = Array.from({ length: 24 }, (_, hour) =>
   hour < 7 ? 3 : hour < 12 ? 8 : hour < 19 ? 10 : 14,
 );
 const BUSINESS_HOURS = hourWeights({ 9: 5, 10: 9, 11: 9, 12: 5, 14: 6, 15: 8, 16: 7, 17: 3 });
 
-/** Los canales y las reglas que cada uno hace cumplir. */
+/** The channels and the rules each one enforces. */
 export const CHANNELS: readonly Channel[] = [
   {
     id: 1,
@@ -128,7 +127,7 @@ export const CHANNELS: readonly Channel[] = [
 
 export interface Store {
   readonly id: number;
-  /** El código como texto, con ceros a la izquierda. */
+  /** The code as text, with leading zeros. */
   readonly code: string;
   readonly name: string;
   readonly city: string;
@@ -136,12 +135,12 @@ export interface Store {
   readonly opens: number;
   readonly closes: number | null;
   readonly remodel: { readonly from: number; readonly to: number } | null;
-  /** La cadena desde el comienzo y, si cambió, desde qué día y a cuál. */
+  /** The chain from the start and, if it changed, from which day and to which. */
   readonly chain: number;
   readonly change: { readonly day: number; readonly chain: number } | null;
 }
 
-/** Los días de la historia, desde el primero, en que pasa cada cosa de las tiendas. */
+/** The days of the history, from the first, on which each thing of the stores happens. */
 export const STORE_EVENTS = {
   laterOpening: 420,
   closing: 900,
@@ -184,7 +183,7 @@ export function chainOn(store: Store, day: number): number {
   return store.change !== null && day >= store.change.day ? store.change.chain : store.chain;
 }
 
-/** Si la tienda atiende ese día (los feriados con cierre se miran aparte). */
+/** Whether the store serves that day (holidays with closing are looked at apart). */
 export function isOpen(store: Store, day: number): boolean {
   if (day < store.opens || (store.closes !== null && day > store.closes)) return false;
   return store.remodel === null || day < store.remodel.from || day > store.remodel.to;
@@ -192,7 +191,7 @@ export function isOpen(store: Store, day: number): boolean {
 
 const stripAccents = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "");
 
-/** Cómo escribe el nombre de una tienda el sistema de tráfico: no como la tabla de tiendas. */
+/** How the traffic system writes the name of a store: not like the stores table. */
 export function trafficStoreName(store: Store): string {
   switch (store.id % 5) {
     case 0:
@@ -208,7 +207,7 @@ export function trafficStoreName(store: Store): string {
   }
 }
 
-/** Cómo escribe el nombre de una cadena la planilla de presupuestos. */
+/** How the budget spreadsheet writes the name of a chain. */
 export const BUDGET_CHAIN_NAMES = ["CASA LUMBRA", "quorva ", "Pto. Velario"] as const;
 export const BUDGET_BRAND_NAMES = [
   "ZARVELO",
@@ -253,7 +252,7 @@ export const COLLECTIONS = [
   "Edición faro",
 ] as const;
 
-/** Nombres que rompen una pantalla o una exportación mal hecha. Van en los primeros productos. */
+/** Names that break a badly made screen or export. They go in the first products. */
 export const AWKWARD_NAMES = [
   'Olla "Ñandú" 100% acero',
   "Repisa O'Varela, pintada; medida única",
@@ -282,7 +281,7 @@ const TRAITS = [
 ] as const;
 const COLORS = ["Negro", "Azul niebla", "Verde musgo", "Arena", "rojo", "Gris  perla"] as const;
 const SIZES = ["S", "M", "L", "XL"] as const;
-/** La misma medida escrita de otra forma en parte del catálogo. */
+/** The same size written another way in part of the catalog. */
 const ODD_SIZES = ["s", "M ", "l", "Extra L"] as const;
 const HARDWARE_SIZES = ["6 mm", "8 mm", "10 mm", "12,5 mm"] as const;
 
@@ -292,7 +291,7 @@ export interface Product {
   readonly name: string;
   readonly brand: number;
   readonly subcategory: number | null;
-  /** En unidades mínimas de la moneda. */
+  /** In minimum units of the currency. */
   readonly price: number;
   readonly image: string | null;
   readonly description: string | null;
@@ -316,10 +315,10 @@ export function buildCatalog({ config }: ResolvedConfig): Catalog {
   const variants: Variant[] = [];
   for (let id = 1; id <= config.size.products; id += 1) {
     const rng = rngFor(config.seed, "producto", id);
-    // Uno de cada trece queda sin clasificar.
+    // One in thirteen is left unclassified.
     const subcategory = id % 13 === 5 ? null : rng.pick(SUBCATEGORIES);
     const brand = (id % BRANDS.length) + 1;
-    // El precio se piensa con dos decimales y se ajusta a los de la moneda.
+    // The price is thought with two decimals and adjusted to those of the currency.
     const hundredths = rng.int(8, 250) * 100 - 10;
     const price = Math.trunc((hundredths * 10 ** config.currencyDecimals) / 100);
     products.push({
@@ -367,7 +366,7 @@ export interface CollectionSpan {
   readonly to: number | null;
 }
 
-/** En qué colección estuvo cada producto y desde cuándo. Parte del catálogo cambia. */
+/** In which collection each product was and since when. Part of the catalog changes. */
 export function buildCollectionSpans(resolved: ResolvedConfig): CollectionSpan[] {
   const { config, firstDay, lastDay } = resolved;
   const spans: CollectionSpan[] = [];
@@ -405,7 +404,7 @@ const GIVEN_NAMES = [
   "Fausto",
   "Amaru",
 ] as const;
-/** Apellidos armados para estos datos: no son de nadie que se haya copiado. */
+/** Surnames assembled for this data: they are of nobody that was copied. */
 const FAMILY_NAMES = [
   "Quorvane",
   "Zelmirat",
@@ -429,7 +428,7 @@ export interface Person {
   readonly birth: number;
 }
 
-/** Una persona inventada. El teléfono empieza con 000, que no es un prefijo de ningún país. */
+/** A made-up person. The phone starts with 000, which is not a prefix of any country. */
 export function inventPerson(seed: string, kind: string, id: number, day: number): Person {
   const rng = rngFor(seed, kind, id);
   const given = rng.pick(GIVEN_NAMES);

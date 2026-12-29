@@ -10,9 +10,9 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
 /**
- * Refresca a mano un dataset guardado (ADR 0269): lee entera su versión publicada y cambia la
- * copia de una vez. Si falla, o quien pide corta la petición, la copia anterior sigue sirviendo. La
- * respuesta cuenta el avance, una línea de JSON por vez.
+ * Refreshes a saved dataset by hand (ADR 0269): reads its published version whole and changes the
+ * copy at once. If it fails, or whoever asks cuts the request, the previous copy goes on serving.
+ * The response counts the progress, one line of JSON at a time.
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;

@@ -1,126 +1,126 @@
-// El reportero de la compuerta (ADR 0119). Vitest lo carga por la línea de órdenes, desde la copia
-// de main, junto al de JSON. Mira dos cosas que el informe JSON no trae y que las banderas solas no
-// garantizan:
+// The gate's reporter (ADR 0119). Vitest loads it from the command line, from main's copy, next to
+// the JSON one. It looks at things the JSON report does not carry and that the flags alone do not
+// guarantee:
 //
-// - la configuración ya resuelta de cada proyecto: las banderas de la línea de órdenes no llegan a
-//   los proyectos de `test.projects`, así que una configuración con proyectos dejaba sin efecto
-//   "exigir aserciones" y "sin reintentos" sin que nada lo dijera;
-// - cada prueba que pasó después de un reintento: una prueba puede pedir sus propios reintentos
-//   (`{ retry: 3 }`), y eso gana a la bandera.
+// - each project's already resolved configuration: command-line flags do not reach the projects of
+//   `test.projects`, so a configuration with projects left "require assertions" and "no retries"
+//   without effect without anything saying so;
+// - each test that passed after a retry: a test can ask for its own retries (`{ retry: 3 }`), and
+//   that beats the flag.
 //
-// - qué archivo y qué prueba empezaron y no terminaron, para el rastro de un paquete que se cuelga
-//   (ADR 0129): con el informe JSON, vitest no escribe nada hasta el final, y un paquete colgado no
-//   diría qué prueba tenía en marcha.
+// - which file and which test started and did not finish, for the trace of a package that hangs
+//   (ADR 0129): with the JSON report, vitest writes nothing until the end, and a hung package would
+//   not say which test it had under way.
 //
-// - lo que las pruebas escriben con `console`, que el informe JSON tampoco trae: el aviso que una
-//   prueba deja al caer se perdía justo dentro de la compuerta. Sale por la salida de
-//   vitest, que la compuerta guarda con lo demás del paquete que cae (ADR 0206). Igual los errores
-//   que no son de ninguna prueba (una promesa que nadie atrapó): vitest sale con 1 y nada decía por
-//   qué.
+// - what the tests write with `console`, which the JSON report does not carry either: the warning a
+//   test leaves when it fails was being lost precisely inside the gate. It goes out on vitest's
+//   output, which the gate saves with the rest of the package that fails (ADR 0206). Likewise the
+//   errors that belong to no test (a promise nobody caught): vitest exits with 1 and nothing said
+//   why.
 //
-// Escribe una línea de JSON por dato en el archivo que la compuerta le pasa. Si el archivo no
-// trae la línea de ningún proyecto, la compuerta lo toma como que el reportero no corrió: rojo.
+// It writes one line of JSON per item into the file the gate passes it. If the file does not carry
+// the line of any project, the gate takes it that the reporter did not run: red.
 import { appendFileSync } from "node:fs";
 import { relative } from "node:path";
 import { inspect } from "node:util";
 
-/** La variable por la que la compuerta le dice a este reportero dónde escribir. */
-export const VARIABLE_DEL_REPORTE = "COMPUERTA_REPORTE";
+/** The variable through which the gate tells this reporter where to write. */
+export const REPORT_VARIABLE = "COMPUERTA_REPORTE";
 
-const destino = process.env[VARIABLE_DEL_REPORTE];
+const destination = process.env[REPORT_VARIABLE];
 
-function anotar(dato) {
-  if (destino) appendFileSync(destino, `${JSON.stringify(dato)}\n`);
+function note(datum) {
+  if (destination) appendFileSync(destination, `${JSON.stringify(datum)}\n`);
 }
 
-function reintentosDe(valor) {
-  if (typeof valor === "number") return valor;
-  return typeof valor?.count === "number" ? valor.count : 0;
+function retriesOf(value) {
+  if (typeof value === "number") return value;
+  return typeof value?.count === "number" ? value.count : 0;
 }
 
-/** Lo que vitest le agrega a lo que se lanzó. */
-const DE_VITEST = new Set(["VITEST_TEST_NAME", "VITEST_TEST_PATH", "type"]);
+/** What vitest adds to what was thrown. */
+const OF_VITEST = new Set(["VITEST_TEST_NAME", "VITEST_TEST_PATH", "type"]);
 
 /**
- * Qué se lanzó. Un `Error` llega con su nombre; un texto o un número, solo en `message`; un objeto,
- * con sus campos sueltos.
+ * What was thrown. An `Error` arrives with its name; a text or a number, only in `message`; an
+ * object, with its fields loose.
  */
-function queFue(error) {
+function whatItWas(error) {
   if (typeof error.name === "string") return `${error.name}: ${error.message}`;
-  const campos = Object.fromEntries(Object.entries(error).filter(([c]) => !DE_VITEST.has(c)));
-  const soloTexto = Object.keys(campos).every((c) => c === "message");
-  return `se lanzó ${inspect(soloTexto ? campos.message : campos, { breakLength: Infinity })}`;
+  const fields = Object.fromEntries(Object.entries(error).filter(([c]) => !OF_VITEST.has(c)));
+  const textOnly = Object.keys(fields).every((c) => c === "message");
+  return `what was thrown is ${inspect(textOnly ? fields.message : fields, { breakLength: Infinity })}`;
 }
 
-export default class ReporteroDeLaCompuerta {
+export default class GateReporter {
   onInit(vitest) {
     this.vitest = vitest;
-    for (const proyecto of vitest.projects ?? []) {
-      const config = proyecto.config ?? {};
-      anotar({
-        tipo: "proyecto",
-        nombre: String(proyecto.name ?? ""),
-        exigeAserciones: config.expect?.requireAssertions === true,
-        reintentos: reintentosDe(config.retry),
-        dejaAislar: config.allowOnly !== false,
-        aLaVez: config.sequence?.concurrent === true,
+    for (const project of vitest.projects ?? []) {
+      const config = project.config ?? {};
+      note({
+        kind: "proyecto",
+        name: String(project.name ?? ""),
+        requiresAssertions: config.expect?.requireAssertions === true,
+        retries: retriesOf(config.retry),
+        allowsOnly: config.allowOnly !== false,
+        atOnce: config.sequence?.concurrent === true,
       });
     }
   }
 
-  onUserConsoleLog(escrito) {
-    const de =
-      escrito.taskId === undefined
+  onUserConsoleLog(writtenText) {
+    const ofFile =
+      writtenText.taskId === undefined
         ? undefined
-        : this.vitest?.state.getReportedEntityById(escrito.taskId);
-    const quien = de?.fullName ?? de?.relativeModuleId ?? "fuera de una prueba";
-    const salida = escrito.type === "stderr" ? process.stderr : process.stdout;
-    salida.write(`[${quien}] ${escrito.content.replace(/\n?$/, "\n")}`);
+        : this.vitest?.state.getReportedEntityById(writtenText.taskId);
+    const who = ofFile?.fullName ?? ofFile?.relativeModuleId ?? "outside a test";
+    const output = writtenText.type === "stderr" ? process.stderr : process.stdout;
+    output.write(`[${who}] ${writtenText.content.replace(/\n?$/, "\n")}`);
   }
 
-  onTestRunEnd(_modulos, errores) {
-    for (const error of errores) if (error.stack) process.stderr.write(`${error.stack}\n`);
-    // Lo último, una línea por error: la compuerta muestra solo el final de la salida.
-    for (const error of errores) {
-      const archivo = error.VITEST_TEST_PATH;
-      const donde = archivo ? ` en ${relative(this.vitest.config.root, archivo)}` : "";
-      // Recortada: un mensaje largo dejaría fuera del final el archivo y los demás errores.
-      const que = queFue(error)
+  onTestRunEnd(_modules, errors) {
+    for (const error of errors) if (error.stack) process.stderr.write(`${error.stack}\n`);
+    // The last thing, one line per error: the gate shows only the end of the output.
+    for (const error of errors) {
+      const file = error.VITEST_TEST_PATH;
+      const where = file ? ` in ${relative(this.vitest.config.root, file)}` : "";
+      // Clipped: a long message would leave the file and the other errors out of the end.
+      const what = whatItWas(error)
         .replace(/\s*\n\s*/g, " ")
         .slice(0, 300);
-      process.stderr.write(`Error suelto${donde}: ${que}\n`);
+      process.stderr.write(`Stray error${where}: ${what}\n`);
     }
   }
 
-  onTestModuleStart(modulo) {
-    anotar({ tipo: "archivo-inicio", archivo: String(modulo.moduleId ?? "") });
+  onTestModuleStart(moduleName) {
+    note({ kind: "archivo-inicio", file: String(moduleName.moduleId ?? "") });
   }
 
-  onTestModuleEnd(modulo) {
-    anotar({ tipo: "archivo-fin", archivo: String(modulo.moduleId ?? "") });
+  onTestModuleEnd(moduleName) {
+    note({ kind: "archivo-fin", file: String(moduleName.moduleId ?? "") });
   }
 
-  onTestCaseReady(prueba) {
-    anotar({
-      tipo: "prueba-inicio",
-      archivo: String(prueba.module?.moduleId ?? ""),
-      nombre: String(prueba.fullName ?? prueba.name ?? ""),
+  onTestCaseReady(testCase) {
+    note({
+      kind: "prueba-inicio",
+      file: String(testCase.module?.moduleId ?? ""),
+      name: String(testCase.fullName ?? testCase.name ?? ""),
     });
   }
 
-  onTestCaseResult(prueba) {
-    anotar({
-      tipo: "prueba-fin",
-      archivo: String(prueba.module?.moduleId ?? ""),
-      nombre: String(prueba.fullName ?? prueba.name ?? ""),
+  onTestCaseResult(testCase) {
+    note({
+      kind: "prueba-fin",
+      file: String(testCase.module?.moduleId ?? ""),
+      name: String(testCase.fullName ?? testCase.name ?? ""),
     });
-    const medida = prueba.diagnostic?.();
-    if (medida && medida.retryCount > 0) {
-      anotar({
-        tipo: "reintento",
-        archivo: String(prueba.module?.moduleId ?? ""),
-        nombre: String(prueba.fullName ?? prueba.name ?? ""),
-        veces: medida.retryCount,
+    const metric = testCase.diagnostic?.();
+    if (metric && metric.retryCount > 0) {
+      note({
+        kind: "reintento",
+        file: String(testCase.module?.moduleId ?? ""),
+        name: String(testCase.fullName ?? testCase.name ?? ""),
+        times: metric.retryCount,
       });
     }
   }

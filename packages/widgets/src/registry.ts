@@ -1,13 +1,13 @@
 /**
- * El registro de tipos de widget. La app arma uno al arrancar y anota ahí cada tipo; desde
- * entonces nadie pregunta por un widget en particular: se pide un tipo por su nombre y se lee lo
- * que declara.
+ * The registry of widget types. The app builds one on starting and records each type there; from
+ * then on nobody asks for a widget in particular: a type is asked for by its name and what it
+ * declares is read.
  *
- * Anotar un tipo lo revisa entero (`reviewWidgetDefinition`), sin ejecutar nada de él: ni la carga
- * del componente ni las conversiones. Un tipo con problemas no entra. El registro guarda una copia
- * propia hecha con lo revisado (`copyWidgetDefinition`), y valida las opciones con un esquema armado
- * desde la copia congelada, que es datos: ninguna función del autor llega a lo que valida, y lo que
- * entregan `get` y `require` no lo puede cambiar.
+ * Recording a type checks it whole (`reviewWidgetDefinition`), without running anything of it:
+ * neither the component load nor the conversions. A type with problems does not get in. The registry
+ * keeps a copy of its own made with what was checked (`copyWidgetDefinition`), and validates the
+ * options with a schema built from the frozen copy, which is data: no function of the author reaches
+ * what validates, and what `get` and `require` deliver cannot change it.
  */
 import { AppError } from "@mixto/core";
 import type { z } from "zod";
@@ -24,32 +24,34 @@ import {
 } from "./manifest";
 
 /**
- * Tope de tipos en un registro. El catálogo de F2 tiene 49. Al llegar, `register` lanza
- * `conflict` con `registry_full` y el tipo no entra: no se descarta ninguno anotado antes.
+ * Cap of types in a registry. The F2 catalog has 49. On reaching it, `register` throws `conflict`
+ * with `registry_full` and the type does not get in: none recorded before is discarded.
  */
 export const WIDGET_REGISTRY_MAX = 500;
 
-/** Lo que da validar las opciones de un widget: el resultado de Zod, con las opciones resueltas. */
+/** What validating the options of a widget gives: Zod's result, with the resolved options. */
 export type WidgetOptionsParse = z.ZodSafeParseResult<unknown>;
 
 export interface WidgetRegistry<Component = unknown> {
   /**
-   * Anota un tipo. Lanza si no cumple el contrato, si su nombre no es de su espacio (`origin`: un
-   * tipo de afuera se llama `x-<autor>-<tipo>`), si ya está tomado o si no cabe. Quien arma el
-   * registro sabe de dónde viene cada paquete (tarea 9): lo dice siempre, no hay valor por defecto,
-   * y un espacio que no es de `WIDGET_ORIGINS` lanza `unknown_widget_origin`.
+   * Records a type. Throws if it does not meet the contract, if its name is not of its space
+   * (`origin`: an outside type is called `x-<author>-<type>`), if it is already taken or if it does
+   * not fit. Whoever builds the registry knows where each package comes from (task 9): they always
+   * say it, there is no default value, and a space that is not of `WIDGET_ORIGINS` throws
+   * `unknown_widget_origin`.
    */
   register(definition: WidgetDefinition<Component>, origin: WidgetOrigin): void;
-  /** La copia anotada del tipo con ese nombre, toda congelada, o `undefined`. */
+  /** The recorded copy of the type with that name, all frozen, or `undefined`. */
   get(type: string): WidgetDefinition<Component> | undefined;
-  /** El tipo con ese nombre. Lanza `not_found` si no está anotado. */
+  /** The type with that name. Throws `not_found` if it is not recorded. */
   require(type: string): WidgetDefinition<Component>;
   /**
-   * Valida las opciones de un widget con el esquema de esa versión del tipo, armado desde su copia
-   * congelada. `undefined` si el tipo o la versión no están. Es lo que usa la revisión de la página.
+   * Validates the options of a widget with the schema of that version of the type, built from its
+   * frozen copy. `undefined` if the type or the version are not there. It is what the page check
+   * uses.
    */
   parseOptions(type: string, typeVersion: number, options: unknown): WidgetOptionsParse | undefined;
-  /** Los manifiestos anotados, ordenados por tipo. */
+  /** The recorded manifests, sorted by type. */
   list(): readonly WidgetManifest[];
 }
 
@@ -66,15 +68,16 @@ export function createWidgetRegistry<Component = unknown>(): WidgetRegistry<Comp
   };
   return Object.freeze({
     register(definition: WidgetDefinition<Component>, origin: WidgetOrigin) {
-      // Un valor que llega de un JSON (`"externo"`, `undefined`) no entra como del catálogo.
+      // A value that arrives from a JSON (`"externo"`, `undefined`) does not get in as from the
+      // catalog.
       if (!isWidgetOrigin(origin)) {
         throw new AppError("validation_failed", "The widget origin is not known", {
           details: { reason: "unknown_widget_origin", allowed: [...WIDGET_ORIGINS] },
         });
       }
-      // Se revisa aquí: lo que llega pudo no pasar por la suite.
+      // It is checked here: what arrives may not have gone through the suite.
       const { problems, reviewed } = reviewWidgetDefinition(definition);
-      // El nombre sale de lo revisado, no de leer la definición otra vez.
+      // The name comes from what was checked, not from reading the definition again.
       const all = reviewed
         ? [...problems, ...typeNameProblems(reviewed.manifest.type, origin)]
         : problems;

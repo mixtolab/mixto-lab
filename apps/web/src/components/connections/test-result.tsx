@@ -10,7 +10,7 @@ const statusClass: Record<StepView["status"], string> = {
   skipped: "text-muted-foreground",
 };
 
-/** Una clase de error de la fuente en el idioma de la pantalla; una desconocida, como `unavailable`. */
+/** A source error class in the screen language; an unknown one, like `unavailable`. */
 export function useSourceErrorText() {
   const t = useTranslations("connections.errorClass");
   const known = useMessages().connections.errorClass;
@@ -19,8 +19,8 @@ export function useSourceErrorText() {
 }
 
 /**
- * El diagnóstico de una prueba, paso por paso. El mensaje original de la fuente se muestra a
- * quien administra la conexión: la pantalla solo la ve quien puede hacerlo.
+ * The diagnosis of a test, step by step. The original message of the source is shown to whoever
+ * administers the connection: only whoever can do it sees the screen.
  */
 export function TestResult({ report }: { report: ConnectionTestReport }) {
   const t = useTranslations("connections.test");

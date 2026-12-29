@@ -1,7 +1,7 @@
-// Pruebas del rastro de un paquete que no terminó (ADR 0129): qué se guarda, qué no se
-// escribe, que recogerlo no puede dejar a la compuerta esperando, y que un paquete que no terminó se
-// distingue de uno que falla. Las del lado de la base usan un Postgres de verdad: exigen
-// `TEST_DATABASE_URL` y fallan si falta (ADR 0107), no se saltan.
+// Tests of the trace of a package that did not finish (ADR 0129): what is kept, what is not written,
+// that collecting it cannot leave the gate waiting, and that a package that did not finish is told
+// apart from one that fails. Those on the database side use a real Postgres: they require
+// `TEST_DATABASE_URL` and fail if it is missing (ADR 0107), they do not skip.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -24,95 +24,95 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { correr, correrVitest, cortarTodo, listarVitest } from "./compuerta/ejecutar.mjs";
+import { killAll, listVitest, runCommand, runVitest } from "./compuerta/ejecutar.mjs";
 import {
-  limpiarConsulta,
-  limpiarLinea,
-  limpiarTexto,
-  TOPE_ANTES_DE_LIMPIAR,
-  valoresSecretos,
+  cleanLine,
+  cleanQuery,
+  cleanText,
+  LIMIT_BEFORE_CLEANING,
+  secretValues,
 } from "./compuerta/limpieza.mjs";
 import {
-  carpetaDeRastros,
-  enCursoSegunElReporte,
-  finalDeLaSalida,
-  plazoDeRecoleccion,
-  podarRastros,
-  procesosDelGrupo,
-  recogerRastro,
+  collectionTimeout,
+  collectTrace,
+  groupProcesses,
+  inProgressPerReport,
+  outputTail,
+  pruneTraces,
+  tracesFolder,
 } from "./compuerta/rastro.mjs";
 
-const RAIZ = fileURLToPath(new URL("..", import.meta.url));
-const NOMBRE_DE_RASTRO = /^\d{8}T\d{6}Z-[A-Za-z0-9_.-]+-[0-9a-f]{8}\.txt$/;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const TRACE_NAME = /^\d{8}T\d{6}Z-[A-Za-z0-9_.-]+-[0-9a-f]{8}\.txt$/;
 /**
- * El tope de las pruebas que cortan por aviso (ADR 0170). Es una red: no decide ninguna. Va
- * por debajo del plazo de la prueba, así que si el aviso no llega la corta quien lanzó el comando.
+ * The limit of the tests that cut on notice (ADR 0170). It is a net: it decides none. It goes below
+ * the test's deadline, so if the notice does not arrive, whoever launched the command cuts it.
  */
-const RED_MS = 120_000;
+const SAFETY_NET_MS = 120_000;
 /**
- * El plazo de `ps` en las pruebas que afirman qué procesos hay en el rastro. El de la compuerta es el
- * menor entre 5 s y el de la recolección: en una máquina cargada `ps` puede tardar más que eso.
+ * The `ps` deadline in the tests that assert which processes are in the trace. The gate's is the
+ * smaller of 5 s and the collection's: on a loaded machine `ps` can take longer than that.
  */
-const PLAZO_DE_PS_MS = "30000";
+const PS_TIMEOUT_MS = "30000";
 
-let carpeta;
-/** Lo que estas pruebas lanzaron y es suyo: al final no queda nada corriendo. */
-const lanzados = new Set();
+let folder;
+/** What these tests launched and is theirs: at the end nothing is left running. */
+const spawned = new Set();
 
 before(() => {
-  carpeta = mkdtempSync(join(tmpdir(), "rastro-prueba-"));
+  folder = mkdtempSync(join(tmpdir(), "rastro-prueba-"));
 });
 
 after(() => {
-  // Lo que `correr` lanzó y no terminó (si una prueba falló a medias) muere con el grupo que se lanzó.
-  cortarTodo();
-  for (const hijo of lanzados) {
+  // What `run` launched and did not finish (if a test failed halfway) dies with the group that was launched.
+  killAll();
+  for (const child of spawned) {
     try {
-      process.kill(-hijo.pid, "SIGKILL");
+      process.kill(-child.pid, "SIGKILL");
     } catch {
-      // ya había terminado
+      // it had already finished
     }
   }
-  rmSync(carpeta, { recursive: true, force: true });
+  rmSync(folder, { recursive: true, force: true });
 });
 
-let contador = 0;
+let counter = 0;
 
-/** Una duración propia de esta corrida para `sleep`: marca a los procesos que lanza esta prueba. */
-const marca = () => `9${randomBytes(3).readUIntBE(0, 3)}`;
+/** A duration of this run's own for `sleep`: it marks the processes this test launches. */
+const marker = () => `9${randomBytes(3).readUIntBE(0, 3)}`;
 
 /**
- * Espera una promesa, pero no más de `ms`: si se pasa, la prueba falla por una aserción y no se
- * queda colgada (con un proceso de la prueba suelto) hasta que la corte el tiempo de la suite.
+ * Waits for a promise, but no longer than `ms`: if it goes over, the test fails on an assertion and
+ * is not left hung (with a test process loose) until the suite's time cuts it.
  */
-async function acotar(promesa, ms, que) {
-  let reloj;
-  const tope = new Promise((_, rechazar) => {
-    reloj = setTimeout(() => rechazar(new Error(`${que} no terminó en ${ms} ms`)), ms);
+async function bounded(promise, ms, what) {
+  let clock;
+  const limit = new Promise((_, reject) => {
+    clock = setTimeout(() => reject(new Error(`${what} did not finish in ${ms} ms`)), ms);
   });
   try {
-    return await Promise.race([promesa, tope]);
+    return await Promise.race([promise, limit]);
   } finally {
-    clearTimeout(reloj);
+    clearTimeout(clock);
   }
 }
-const nueva = (nombre) => {
-  const ruta = join(carpeta, `${nombre}-${contador++}`);
-  mkdirSync(ruta, { recursive: true });
-  return ruta;
+const added = (name) => {
+  const filePath = join(folder, `${name}-${counter++}`);
+  mkdirSync(filePath, { recursive: true });
+  return filePath;
 };
 
-/** Un proceso de la prueba, en su propio grupo, que no termina por sí solo. */
-function lanzarColgado(orden, args = [], opciones = {}) {
-  const hijo = spawn(orden, args, { detached: true, stdio: "ignore", ...opciones });
-  lanzados.add(hijo);
-  // Si termina antes del final (alguien lo mató), deja de ser de esta prueba: su número de grupo
-  // puede pasar a un proceso ajeno, y `after` mata por número.
-  hijo.once("exit", () => lanzados.delete(hijo));
-  return hijo;
+/** A process of the test, in its own group, that does not finish on its own. */
+function spawnHung(commandLine, args = [], options = {}) {
+  const child = spawn(commandLine, args, { detached: true, stdio: "ignore", ...options });
+  spawned.add(child);
+  // If it finishes before the end (someone killed it), it stops being this test's: its group number
+  // can pass to someone else's process, and `after` kills by number.
+  child.once("exit", () => spawned.delete(child));
+  return child;
 }
 
-const vive = (pid) => {
+const isAlive = (pid) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -122,225 +122,226 @@ const vive = (pid) => {
 };
 
 /**
- * Espera a un hecho, no a un plazo: sigue apenas llega. El tope no decide que la prueba pase; solo
- * hace que, si el hecho no llega nunca, la espera falle en vez de seguir para siempre. Sin él, la
- * prueba se cortaba por su propio tiempo pero este bucle seguía vivo: no corría el `finally` de
- * quien esperaba (conexiones abiertas) y el proceso del archivo no terminaba nunca.
+ * Waits for a fact, not for a deadline: it goes on as soon as it arrives. The limit does not decide
+ * that the test passes; it only makes the wait fail, instead of going on forever, if the fact never
+ * arrives. Without it, the test was cut by its own time but this loop stayed alive: the `finally` of
+ * whoever was waiting did not run (open connections) and the file's process never ended.
  */
-async function esperarA(condicion, descripcion, topeMs = 20_000) {
-  const limite = Date.now() + topeMs;
-  while (!(await condicion())) {
-    if (Date.now() >= limite) throw new Error(`no llegó en ${topeMs} ms: ${descripcion}`);
-    await new Promise((resolver) => setTimeout(resolver, 25));
+async function waitUntil(condition, description, limitMs = 20_000) {
+  const deadlineAt = Date.now() + limitMs;
+  while (!(await condition())) {
+    if (Date.now() >= deadlineAt)
+      throw new Error(`did not arrive in ${limitMs} ms: ${description}`);
+    await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  return descripcion;
+  return description;
 }
 
-/** Un servidor que acepta conexiones y no dice nunca nada: una base que no responde. */
-function servidorMudo() {
+/** A server that accepts connections and never says anything: a database that does not answer. */
+function muteServer() {
   const sockets = new Set();
-  const servidor = createServer((socket) => {
+  const server = createServer((socket) => {
     sockets.add(socket);
     socket.on("error", () => {});
     socket.on("close", () => sockets.delete(socket));
   });
-  return new Promise((resolver) =>
-    servidor.listen(0, "127.0.0.1", () =>
-      resolver({
-        url: `postgres://u:clave-de-prueba@127.0.0.1:${servidor.address().port}/x`,
-        cerrar: () => {
+  return new Promise((resolve) =>
+    server.listen(0, "127.0.0.1", () =>
+      resolve({
+        url: `postgres://u:test-password@127.0.0.1:${server.address().port}/x`,
+        close: () => {
           for (const socket of sockets) socket.destroy();
-          return new Promise((fin) => servidor.close(fin));
+          return new Promise((end) => server.close(end));
         },
       }),
     ),
   );
 }
 
-describe("lo que no se escribe", () => {
-  it("una consulta pierde sus valores: cadenas, números, comentarios y dólares", () => {
-    const secreto = "VALOR-RECONOCIBLE-9f3a";
-    const consulta = limpiarConsulta(
-      `select * from usuarios where correo = '${secreto}' and edad > 42 -- ${secreto}\n` +
-        `and nota = $$${secreto}$$ and otra = $etiqueta$${secreto}$etiqueta$ /* ${secreto} */ and id = $1`,
+describe("what is not written", () => {
+  it("a query loses its values: strings, numbers, comments and dollar quotes", () => {
+    const secretValue = "VALOR-RECONOCIBLE-9f3a";
+    const queryText = cleanQuery(
+      `select * from users where email = '${secretValue}' and age > 42 -- ${secretValue}\n` +
+        `and note = $$${secretValue}$$ and other = $label$${secretValue}$label$ /* ${secretValue} */ and id = $1`,
     );
-    assert.ok(!consulta.includes(secreto), consulta);
-    assert.ok(!consulta.includes("42"), consulta);
-    // La forma se conserva: se sigue viendo qué hacía.
-    assert.match(
-      consulta,
-      /^select \* from usuarios where correo = \? and edad > \? and nota = \?/,
-    );
-    assert.match(consulta, /id = \$1$/);
+    assert.ok(!queryText.includes(secretValue), queryText);
+    assert.ok(!queryText.includes("42"), queryText);
+    // The shape is kept: what it was doing can still be seen.
+    assert.match(queryText, /^select \* from users where email = \? and age > \? and note = \?/);
+    assert.match(queryText, /id = \$1$/);
   });
 
-  it("una cadena con barra y comilla escapada (E'…\\'…') se quita entera", () => {
-    const consulta = limpiarConsulta("select E'a\\'SECRETO-1', 'b''SECRETO-2', 7");
-    assert.ok(!consulta.includes("SECRETO"), consulta);
-    assert.equal(consulta, "select ?, ?, ?");
+  it("a string with a backslash and an escaped quote (E'…\\'…') is removed whole", () => {
+    const queryText = cleanQuery("select E'a\\'SECRETO-1', 'b''SECRETO-2', 7");
+    assert.ok(!queryText.includes("SECRETO"), queryText);
+    assert.equal(queryText, "select ?, ?, ?");
   });
 
-  it("una consulta cortada a medias de una cadena no deja su comienzo", () => {
-    const consulta = limpiarConsulta("insert into t values ('SECRETO-3 que la base cortó");
-    assert.ok(!consulta.includes("SECRETO"), consulta);
-    assert.equal(consulta, "insert into t values (?");
+  it("a query cut halfway through a string does not leave its beginning", () => {
+    const queryText = cleanQuery("insert into t values ('SECRETO-3 that the database cut");
+    assert.ok(!queryText.includes("SECRETO"), queryText);
+    assert.equal(queryText, "insert into t values (?");
   });
 
-  it("un comentario de bloque sin cerrar, o con otro dentro, no deja su texto", () => {
-    assert.equal(limpiarConsulta("select 1 /* SECRETO-4 /* y otro */ SECRETO-5"), "select ?");
+  it("a block comment left unclosed, or with another inside, does not leave its text", () => {
+    assert.equal(cleanQuery("select 1 /* SECRETO-4 /* and another */ SECRETO-5"), "select ?");
   });
 
-  it("una consulta larga se corta", () => {
-    const consulta = limpiarConsulta(`select ${"campo, ".repeat(200)} 1`);
-    assert.ok(consulta.length <= 301, `${consulta.length}`);
+  it("a long query is cut", () => {
+    const queryText = cleanQuery(`select ${"campo, ".repeat(200)} 1`);
+    assert.ok(queryText.length <= 301, `${queryText.length}`);
   });
 
-  it("una línea de comando pierde la clave de una URL y los valores de nombres de secreto", () => {
-    const sucias = [
-      "node servidor.mjs --token=abc123def --puerto 80",
-      "psql postgres://usuario:clave-larga@localhost:5432/base",
+  it("a command line loses the password of a URL and the values of secret names", () => {
+    const dirtyOnes = [
+      "node server.mjs --token=abc123def --port 80",
+      "psql postgres://user:long-password@localhost:5432/base",
       "DB_PASSWORD=hunter2hunter2 node x.mjs",
       "curl -H 'Authorization: Bearer eyJabc.def' https://api",
-      "run --api-key secretoSecreto --otro valor",
+      "run --api-key secretoSecreto --other value",
     ];
-    for (const sucia of sucias) {
-      const limpia = limpiarLinea(sucia);
-      for (const valor of [
+    for (const dirtyText of dirtyOnes) {
+      const cleaned = cleanLine(dirtyText);
+      for (const value of [
         "abc123def",
-        "clave-larga",
+        "long-password",
         "hunter2hunter2",
         "eyJabc.def",
         "secretoSecreto",
       ]) {
-        assert.ok(!limpia.includes(valor), `${valor} quedó en: ${limpia}`);
+        assert.ok(!cleaned.includes(value), `${value} was left in: ${cleaned}`);
       }
     }
-    // Lo que no es un secreto se conserva.
+    // What is not a secret is kept.
     assert.equal(
-      limpiarLinea("vitest run --reporter=json src/a.test.ts"),
+      cleanLine("vitest run --reporter=json src/a.test.ts"),
       "vitest run --reporter=json src/a.test.ts",
     );
   });
 
-  it("un valor secreto del entorno se tacha donde aparezca, entero; lo que no es secreto se conserva", () => {
+  it("a secret value of the environment is struck out wherever it appears, whole; what is not secret is kept", () => {
     const env = {
       TEST_DATABASE_URL: "postgres://postgres:postgres@h:5/x",
-      TEST_S3_SECRET_ACCESS_KEY: "llave-secreta-larga",
-      HOME: "/casa/de/alguien",
-      CORTA_CLAVE: "abc",
+      TEST_S3_SECRET_ACCESS_KEY: "long-secret-key",
+      HOME: "/home/of/someone",
+      SHORT_KEY: "abc",
     };
-    const secretos = valoresSecretos(env);
-    const texto = limpiarTexto(
-      "url postgres://postgres:postgres@h:5/x\nla llave es llave-secreta-larga, home /casa/de/alguien, paquete connector-postgres",
-      secretos,
+    const secrets = secretValues(env);
+    const text = cleanText(
+      "url postgres://postgres:postgres@h:5/x\nthe key is long-secret-key, home /home/of/someone, package connector-postgres",
+      secrets,
     );
-    assert.ok(!texto.includes("postgres://"), texto);
-    assert.ok(!texto.includes("llave-secreta-larga"), texto);
-    assert.ok(texto.includes("/casa/de/alguien"), "lo que no es secreto se conserva");
-    // La clave del control es `postgres`: tacharla suelta taparía el nombre de un conector.
-    assert.ok(texto.includes("connector-postgres"), texto);
+    assert.ok(!text.includes("postgres://"), text);
+    assert.ok(!text.includes("long-secret-key"), text);
+    assert.ok(text.includes("/home/of/someone"), "what is not secret is kept");
+    // The control's password is `postgres`: striking it out loose would cover a connector's name.
+    assert.ok(text.includes("connector-postgres"), text);
   });
 
-  it("el valor de un nombre de secreto se tacha entero: en un JSON, en una cabecera y con espacios", () => {
-    const clave = "CLAVE-9f3a";
-    const sucias = [
-      `{"level":50,"msg":"no conecta","config":{"host":"h","password":"${clave}"},"fin":"dato-que-queda"}`,
-      `{"apiKey": "${clave}", "fin": "dato-que-queda"}`,
-      `{"password":"con \\"comilla\\" ${clave}","fin":"dato-que-queda"}`,
-      `mensaje="{\\"token\\":\\"${clave}\\",\\"fin\\":\\"dato-que-queda\\"}"`,
-      `{ password: '${clave}', fin: 'dato-que-queda' }`,
-      `Authorization: Token ${clave}`,
-      `Authorization: ApiKey otra ${clave}`,
-      `Cookie: tema=oscuro; sid=${clave}`,
-      `password: una frase con ${clave} adentro`,
-      `"password": "sin cerrar ${clave}`,
+  it("the value of a secret name is struck out whole: in a JSON, in a header and with spaces", () => {
+    const key = "CLAVE-9f3a";
+    const dirtyOnes = [
+      `{"level":50,"msg":"cannot connect","config":{"host":"h","password":"${key}"},"end":"datum-that-stays"}`,
+      `{"apiKey": "${key}", "end": "datum-that-stays"}`,
+      `{"password":"with \\"quote\\" ${key}","end":"datum-that-stays"}`,
+      `message="{\\"token\\":\\"${key}\\",\\"end\\":\\"datum-that-stays\\"}"`,
+      `{ password: '${key}', end: 'datum-that-stays' }`,
+      `Authorization: Token ${key}`,
+      `Authorization: ApiKey other ${key}`,
+      `Cookie: tema=oscuro; sid=${key}`,
+      `password: a phrase with ${key} inside`,
+      `"password": "unclosed ${key}`,
     ];
-    for (const sucia of sucias) {
-      const limpia = limpiarLinea(sucia);
-      assert.ok(!limpia.includes(clave), `la clave quedó en: ${limpia}`);
-      // Lo que viene después de un valor entre comillas no es secreto: se conserva.
-      if (sucia.includes("dato-que-queda")) {
-        assert.ok(limpia.includes("dato-que-queda"), `se perdió el resto de: ${limpia}`);
+    for (const dirtyText of dirtyOnes) {
+      const cleaned = cleanLine(dirtyText);
+      assert.ok(!cleaned.includes(key), `the password was left in: ${cleaned}`);
+      // What comes after a quoted value is not secret: it is kept.
+      if (dirtyText.includes("datum-that-stays")) {
+        assert.ok(cleaned.includes("datum-that-stays"), `the rest was lost from: ${cleaned}`);
       }
     }
-    // Lo que no es un valor de secreto no cambia: la posición de un error en un archivo.
+    // What is not a secret's value does not change: the position of an error in a file.
     assert.equal(
-      limpiarLinea(" ❯ src/suma.test.ts:12:3 › suma dos números"),
-      " ❯ src/suma.test.ts:12:3 › suma dos números",
+      cleanLine(" ❯ src/suma.test.ts:12:3 › adds two numbers"),
+      " ❯ src/suma.test.ts:12:3 › adds two numbers",
     );
   });
 
-  it("una línea larguísima se corta antes de limpiarla, y la palabra que queda a medias no se escribe", () => {
-    // Sin espacios no hay dónde cortar con seguridad: no queda nada. Limpiarla entera costaba el
-    // cuadrado de su largo, con el proceso de la compuerta detenido.
-    assert.equal(limpiarLinea(".".repeat(99_000)), "…");
-    assert.equal(limpiarLinea("a3f9".repeat(20_000)), "…");
-    // El corte cae dentro de la clave de una URL: lo que queda de ella no se escribe.
-    const antes = "palabra "
-      .repeat(Math.ceil(TOPE_ANTES_DE_LIMPIAR / 8))
-      .slice(0, TOPE_ANTES_DE_LIMPIAR - 20);
-    const larga = `${antes}postgres://usuario:CLAVE-QUE-EL-CORTE-PARTE@servidor:5432/base y sigue`;
-    const limpia = limpiarLinea(larga);
-    assert.ok(!/CLAVE|usuario/.test(limpia), limpia.slice(-80));
-    // Un valor conocido se tacha sobre la línea entera, antes del corte.
-    const conocida = limpiarLinea(`${antes}llave-conocida-larga y sigue`, ["llave-conocida-larga"]);
-    assert.ok(!conocida.includes("llave-conoc"), conocida.slice(-80));
+  it("a very long line is cut before cleaning it, and the word left halfway is not written", () => {
+    // With no spaces there is nowhere to cut safely: nothing is left. Cleaning it whole cost the
+    // square of its length, with the gate's process stopped.
+    assert.equal(cleanLine(".".repeat(99_000)), "…");
+    assert.equal(cleanLine("a3f9".repeat(20_000)), "…");
+    // The cut falls inside the password of a URL: what is left of it is not written.
+    const before = "palabra "
+      .repeat(Math.ceil(LIMIT_BEFORE_CLEANING / 8))
+      .slice(0, LIMIT_BEFORE_CLEANING - 20);
+    const long = `${before}postgres://user:PASSWORD-THE-CUT-SPLITS@server:5432/base and goes on`;
+    const cleaned = cleanLine(long);
+    assert.ok(!/PASSWORD|user/.test(cleaned), cleaned.slice(-80));
+    // A known value is struck out over the whole line, before the cut.
+    const known = cleanLine(`${before}long-known-password and goes on`, ["long-known-password"]);
+    assert.ok(!known.includes("llave-conoc"), known.slice(-80));
   });
 
-  it("si la salida se corta, la línea del corte no se escribe: a medias no se puede limpiar", () => {
-    const clave = "hunter2zz9";
-    const linea = `reintento: no conecta a postgres://usuario:${clave}@servidor:5432/base\n`;
-    const secretos = valoresSecretos({
-      DATABASE_URL: `postgres://usuario:${clave}@servidor:5432/base`,
+  it("if the output is cut, the line of the cut is not written: halfway it cannot be cleaned", () => {
+    const key = "hunter2zz9";
+    const line = `retry: cannot connect to postgres://user:${key}@server:5432/base\n`;
+    const secrets = secretValues({
+      DATABASE_URL: `postgres://user:${key}@server:5432/base`,
     });
-    // Un bucle de reintentos que repite la URL: se prueba el corte en cada posición de la línea.
-    for (let cola = 0; cola < linea.length; cola++) {
-      const salida = linea.repeat(40) + "y".repeat(cola);
-      const texto = limpiarTexto(finalDeLaSalida(salida, 1000), secretos);
-      for (const trozo of [clave, clave.slice(0, 5), clave.slice(-5)]) {
-        assert.ok(!texto.includes(trozo), `con el corte en ${cola} quedó: ${texto.split("\n")[0]}`);
+    // A retry loop that repeats the URL: the cut is tried at every position of the line.
+    for (let tail = 0; tail < line.length; tail++) {
+      const output = line.repeat(40) + "y".repeat(tail);
+      const text = cleanText(outputTail(output, 1000), secrets);
+      for (const chunk of [key, key.slice(0, 5), key.slice(-5)]) {
+        assert.ok(
+          !text.includes(chunk),
+          `with the cut at ${tail} this was left: ${text.split("\n")[0]}`,
+        );
       }
-      // Lo demás se conserva: de las 13 líneas que caben, se pierde solo la del corte.
-      assert.ok(texto.split("\n").length >= 12, `quedaron ${texto.split("\n").length} líneas`);
+      // The rest is kept: of the 13 lines that fit, only the one of the cut is lost.
+      assert.ok(text.split("\n").length >= 12, `${text.split("\n").length} lines were left`);
     }
-    // Lo que cabe entero no pierde nada, y una sola línea más larga que el tope no deja nada.
-    assert.equal(finalDeLaSalida("uno\ndos\n", 1000), "uno\ndos\n");
-    assert.equal(finalDeLaSalida("x".repeat(50), 10), "");
+    // What fits whole loses nothing, and a single line longer than the limit leaves nothing.
+    assert.equal(outputTail("one\ntwo\n", 1000), "one\ntwo\n");
+    assert.equal(outputTail("x".repeat(50), 10), "");
   });
 });
 
-describe("dónde queda el rastro y cuántos se guardan", () => {
-  it("la carpeta de caché del usuario, o la que diga COMPUERTA_RASTROS", () => {
+describe("where the trace goes and how many are kept", () => {
+  it("the user's cache folder, or the one COMPUERTA_RASTROS says", () => {
     assert.equal(
-      carpetaDeRastros({ XDG_CACHE_HOME: "/cache", COMPUERTA_RASTROS: "" }),
+      tracesFolder({ XDG_CACHE_HOME: "/cache", COMPUERTA_RASTROS: "" }),
       "/cache/mixto/compuerta-rastros",
     );
-    assert.match(carpetaDeRastros({}), /\.cache\/mixto\/compuerta-rastros$/);
-    assert.equal(carpetaDeRastros({ COMPUERTA_RASTROS: "/otra" }), "/otra");
-    assert.ok(!carpetaDeRastros({}).includes(".mixto/"), "no usa la carpeta del orquestador");
+    assert.match(tracesFolder({}), /\.cache\/mixto\/compuerta-rastros$/);
+    assert.equal(tracesFolder({ COMPUERTA_RASTROS: "/otra" }), "/otra");
+    assert.ok(!tracesFolder({}).includes(".mixto/"), "it does not use the orchestrator's folder");
   });
 
-  it("deja los 20 más recientes y borra solo los archivos que tienen el nombre de un rastro", () => {
-    const dir = nueva("poda");
+  it("keeps the 20 most recent and deletes only the files that have the name of a trace", () => {
+    const dir = added("poda");
     const base = Date.parse("2026-11-01T00:00:00Z") / 1000;
     for (let i = 0; i < 25; i++) {
-      const ruta = join(
+      const filePath = join(
         dir,
         `20261101T0000${String(i).padStart(2, "0")}Z-paquete-0000000${i % 10}.txt`,
       );
-      writeFileSync(ruta, "x");
-      utimesSync(ruta, base + i, base + i);
+      writeFileSync(filePath, "x");
+      utimesSync(filePath, base + i, base + i);
     }
-    // Lo ajeno no se toca: un archivo cualquiera, y una carpeta con el nombre de un rastro.
-    writeFileSync(join(dir, "notas.txt"), "mías");
+    // What is someone else's is not touched: any file, and a folder with the name of a trace.
+    writeFileSync(join(dir, "notes.txt"), "mine");
     mkdirSync(join(dir, "20261101T000000Z-carpeta-abcdef01.txt"));
-    const notas = podarRastros(dir);
-    assert.deepEqual(notas, []);
-    const quedan = readdirSync(dir).filter(
-      (n) => NOMBRE_DE_RASTRO.test(n) && statSync(join(dir, n)).isFile(),
+    const noteList = pruneTraces(dir);
+    assert.deepEqual(noteList, []);
+    const remaining = readdirSync(dir).filter(
+      (n) => TRACE_NAME.test(n) && statSync(join(dir, n)).isFile(),
     );
-    assert.equal(quedan.length, 20);
-    // Quedan los más nuevos: los 5 más viejos se fueron.
+    assert.equal(remaining.length, 20);
+    // The newest are left: the 5 oldest are gone.
     for (let i = 0; i < 5; i++) {
       assert.ok(
         !existsSync(
@@ -348,846 +349,841 @@ describe("dónde queda el rastro y cuántos se guardan", () => {
         ),
       );
     }
-    assert.ok(existsSync(join(dir, "notas.txt")));
+    assert.ok(existsSync(join(dir, "notes.txt")));
     assert.ok(existsSync(join(dir, "20261101T000000Z-carpeta-abcdef01.txt")));
   });
 
-  it("si no se puede borrar uno viejo, se anota y se sigue con los demás", () => {
-    const dir = nueva("poda-falla");
+  it("if an old one cannot be deleted, it is noted and the rest carry on", () => {
+    const dir = added("poda-falla");
     for (let i = 0; i < 4; i++) {
-      const ruta = join(dir, `20261101T00000${i}Z-p-0000000${i}.txt`);
-      writeFileSync(ruta, "x");
-      utimesSync(ruta, 1000 + i, 1000 + i);
+      const filePath = join(dir, `20261101T00000${i}Z-p-0000000${i}.txt`);
+      writeFileSync(filePath, "x");
+      utimesSync(filePath, 1000 + i, 1000 + i);
     }
-    const intentos = [];
-    const notas = podarRastros(dir, {
-      conservar: 1,
-      borrar: (ruta) => {
-        intentos.push(ruta);
-        if (intentos.length === 1)
-          throw Object.assign(new Error("sin permiso"), { code: "EACCES" });
+    const attempts = [];
+    const noteList = pruneTraces(dir, {
+      keep: 1,
+      remove: (filePath) => {
+        attempts.push(filePath);
+        if (attempts.length === 1)
+          throw Object.assign(new Error("no permission"), { code: "EACCES" });
       },
     });
-    assert.equal(intentos.length, 3, "intentó con los tres viejos aunque el primero falló");
-    assert.equal(notas.length, 1);
-    assert.match(notas[0], /no se pudo borrar el rastro viejo .*sin permiso/);
+    assert.equal(attempts.length, 3, "it tried the three old ones even though the first failed");
+    assert.equal(noteList.length, 1);
+    assert.match(noteList[0], /could not delete the old trace .*no permission/);
   });
 
-  it("una corrida no poda sus propios rastros aunque sean más de 20: su resumen los nombra", async () => {
-    const dir = nueva("poda-propia");
-    const { TEST_DATABASE_URL: _quitada, ...sinUrl } = process.env;
-    const colgado = lanzarColgado("sh", ["-c", `exec sleep ${marca()}`]);
-    // Uno viejo, de otra corrida: ese sí se va cuando sobran.
-    const viejo = join(dir, "20260101T000000Z-p-00000000.txt");
-    writeFileSync(viejo, "x");
-    utimesSync(viejo, 1000, 1000);
-    const rutas = [];
-    // 24 paquetes que no terminan en una misma corrida (16 paquetes y hasta cuatro pasos dan más).
+  it("a run does not prune its own traces even if there are more than 20: its summary names them", async () => {
+    const dir = added("poda-propia");
+    const { TEST_DATABASE_URL: _removed, ...withoutUrl } = process.env;
+    const hung = spawnHung("sh", ["-c", `exec sleep ${marker()}`]);
+    // An old one, from another run: that one does go when there are too many.
+    const old = join(dir, "20260101T000000Z-p-00000000.txt");
+    writeFileSync(old, "x");
+    utimesSync(old, 1000, 1000);
+    const filePaths = [];
+    // 24 packages that do not finish in a single run (16 packages and up to four steps give more).
     for (let i = 0; i < 24; i++) {
-      const rastro = await recogerRastro({
-        correr,
-        arbol: RAIZ,
-        paquete: `packages/p${i}`,
-        fase: "P",
-        comando: "vitest run",
-        limiteMs: 900_000,
-        pid: colgado.pid,
-        salida: "",
-        env: { ...sinUrl, COMPUERTA_RASTROS: dir },
+      const trace = await collectTrace({
+        runCommand,
+        tree: ROOT,
+        pkg: `packages/p${i}`,
+        phase: "P",
+        command: "vitest run",
+        limitMs: 900_000,
+        pid: hung.pid,
+        output: "",
+        env: { ...withoutUrl, COMPUERTA_RASTROS: dir },
       });
-      rutas.push(rastro.ruta);
+      filePaths.push(trace.filePath);
     }
     assert.deepEqual(
-      rutas.filter((ruta) => !existsSync(ruta)),
+      filePaths.filter((filePath) => !existsSync(filePath)),
       [],
-      "la corrida borró rastros que su resumen iba a nombrar",
+      "the run deleted traces its summary was going to name",
     );
-    assert.ok(!existsSync(viejo), "el de otra corrida, más viejo, sí se podó");
+    assert.ok(!existsSync(old), "the older one, of another run, was pruned");
   });
 });
 
-describe("lo que vitest tenía en marcha", () => {
-  it("de lo que anotó el reportero, lo que empezó y no terminó", () => {
-    const l = (dato) => JSON.stringify(dato);
-    const texto = [
-      l({ tipo: "proyecto", nombre: "" }),
-      l({ tipo: "archivo-inicio", archivo: "/a/uno.test.ts" }),
-      l({ tipo: "archivo-inicio", archivo: "/a/dos.test.ts" }),
-      l({ tipo: "prueba-inicio", archivo: "/a/uno.test.ts", nombre: "suma" }),
-      l({ tipo: "prueba-fin", archivo: "/a/uno.test.ts", nombre: "suma" }),
-      l({ tipo: "prueba-inicio", archivo: "/a/uno.test.ts", nombre: "se cuelga" }),
-      l({ tipo: "archivo-fin", archivo: "/a/dos.test.ts" }),
-      '{"tipo":"prueba-inicio","archivo":"/a/uno.test.ts","nom',
+describe("what vitest had under way", () => {
+  it("of what the reporter noted down, what started and did not finish", () => {
+    const l = (datum) => JSON.stringify(datum);
+    const text = [
+      l({ kind: "proyecto", name: "" }),
+      l({ kind: "archivo-inicio", file: "/a/one.test.ts" }),
+      l({ kind: "archivo-inicio", file: "/a/two.test.ts" }),
+      l({ kind: "prueba-inicio", file: "/a/one.test.ts", name: "adds" }),
+      l({ kind: "prueba-fin", file: "/a/one.test.ts", name: "adds" }),
+      l({ kind: "prueba-inicio", file: "/a/one.test.ts", name: "hangs" }),
+      l({ kind: "archivo-fin", file: "/a/two.test.ts" }),
+      '{"kind":"prueba-inicio","file":"/a/one.test.ts","nam',
     ].join("\n");
-    assert.deepEqual(enCursoSegunElReporte(texto), {
-      archivos: ["/a/uno.test.ts"],
-      pruebas: [{ archivo: "/a/uno.test.ts", nombre: "se cuelga" }],
+    assert.deepEqual(inProgressPerReport(text), {
+      files: ["/a/one.test.ts"],
+      tests: [{ file: "/a/one.test.ts", name: "hangs" }],
     });
   });
 });
 
-describe("los procesos del paquete", () => {
-  it("toma el grupo del paquete y lo que cuelga de él aunque esté en otro grupo, y nada más", () => {
+describe("the package's processes", () => {
+  it("takes the package's group and what hangs from it even if in another group, and nothing else", () => {
     const ps = [
       "  100     1   100  10:00 Ss   /sbin/ajeno",
       "  200     1   200  09:10 S    node vitest run",
-      "  201   200   200  09:09 S    node trabajador",
+      "  201   200   200  09:09 S    node worker",
       "  202   201   202  09:08 S    sleep 100000",
       "  300     1   300  01:00 S    /otro/paquete",
     ].join("\n");
-    const procesos = procesosDelGrupo(ps, 200);
+    const processes = groupProcesses(ps, 200);
     assert.deepEqual(
-      procesos.map((p) => [p.pid, Boolean(p.otroGrupo)]),
+      processes.map((p) => [p.pid, Boolean(p.otherGroup)]),
       [
         [200, false],
         [201, false],
         [202, true],
       ],
     );
-    assert.equal(procesos[2].comando, "sleep 100000");
+    assert.equal(processes[2].command, "sleep 100000");
   });
 });
 
-describe("un comando que pasa su tope", () => {
-  it("se recoge el rastro con el comando vivo y recién después se lo mata", async () => {
-    let vivoAlRecoger = null;
-    let salidaVista = "";
-    // El corte no lo da un plazo corto: lo da el aviso, que el comando manda cuando ya escribió.
-    const r = await acotar(
-      correr(
+describe("a command that passes its limit", () => {
+  it("the trace is collected with the command alive and only then is it killed", async () => {
+    let aliveWhenCollecting = null;
+    let seenOutput = "";
+    // The cut is not given by a short deadline: the notice gives it, which the command sends once it has written.
+    const r = await bounded(
+      runCommand(
         "sh",
-        ["-c", `echo final-reconocible; : > "$COMPUERTA_AVISO"; exec sleep ${marca()}`],
+        ["-c", `echo recognizable-end; : > "$COMPUERTA_AVISO"; exec sleep ${marker()}`],
         {
-          cwd: carpeta,
+          cwd: folder,
           env: process.env,
-          limiteMs: RED_MS,
-          aviso: join(carpeta, `aviso-${contador++}`),
-          alVencer: ({ pid, salida }) => {
-            vivoAlRecoger = vive(pid);
-            salidaVista = salida;
-            return { ruta: "no-importa" };
+          limitMs: SAFETY_NET_MS,
+          notice: join(folder, `aviso-${counter++}`),
+          onExpiry: ({ pid, output }) => {
+            aliveWhenCollecting = isAlive(pid);
+            seenOutput = output;
+            return { filePath: "no-importa" };
           },
         },
       ),
       60_000,
       "correr",
     );
-    assert.equal(r.porAviso, true, "lo cortó el aviso, no el tope");
-    assert.equal(vivoAlRecoger, true, "el comando seguía vivo cuando se recogió");
-    assert.match(salidaVista, /final-reconocible/);
-    assert.equal(r.vencido, true);
-    assert.deepEqual(r.rastro, { ruta: "no-importa" });
+    assert.equal(r.byNotice, true, "the notice cut it, not the limit");
+    assert.equal(aliveWhenCollecting, true, "the command was still alive when it was collected");
+    assert.match(seenOutput, /recognizable-end/);
+    assert.equal(r.expired, true);
+    assert.deepEqual(r.trace, { filePath: "no-importa" });
   });
 
-  it("si termina solo mientras se recoge, no se venció: vale su resultado y el rastro se descarta", {
+  it("if it finishes on its own while being collected, it did not expire: its result counts and the trace is discarded", {
     timeout: 60_000,
   }, async () => {
-    const aviso = join(carpeta, `termina-${contador++}`);
-    const descartados = [];
-    const r = await acotar(
-      correr("sh", ["-c", `until [ -f '${aviso}' ]; do sleep 0.02; done; exit 3`], {
-        cwd: carpeta,
+    const notice = join(folder, `termina-${counter++}`);
+    const discarded = [];
+    const r = await bounded(
+      runCommand("sh", ["-c", `until [ -f '${notice}' ]; do sleep 0.02; done; exit 3`], {
+        cwd: folder,
         env: process.env,
-        limiteMs: 300,
-        alVencer: async ({ pid }) => {
-          writeFileSync(aviso, "ya");
-          // Se espera a que el comando haya terminado de verdad, sin adivinar cuánto tarda.
-          await esperarA(() => !vive(pid), "terminó");
-          return { ruta: "descartable" };
+        limitMs: 300,
+        onExpiry: async ({ pid }) => {
+          writeFileSync(notice, "ya");
+          // It waits for the command to have really finished, without guessing how long it takes.
+          await waitUntil(() => !isAlive(pid), "it finished");
+          return { filePath: "descartable" };
         },
-        alDescartar: (rastro) => descartados.push(rastro.ruta),
+        onDiscard: (trace) => discarded.push(trace.filePath),
       }),
       30_000,
       "correr",
     );
-    assert.equal(r.vencido, false);
-    assert.equal(r.codigo, 3);
-    assert.equal(r.rastro, null);
-    assert.deepEqual(descartados, ["descartable"]);
+    assert.equal(r.expired, false);
+    assert.equal(r.code, 3);
+    assert.equal(r.trace, null);
+    assert.deepEqual(discarded, ["descartable"]);
   });
 
-  it("si recoger el rastro se cuelga, el corte no lo espera más del plazo y mata igual", {
+  it("if collecting the trace hangs, the cut does not wait past the deadline and kills anyway", {
     timeout: 60_000,
   }, async () => {
-    let pidDelComando = 0;
-    const r = await acotar(
-      correr("sh", ["-c", `echo $$; : > "$COMPUERTA_AVISO"; exec sleep ${marca()}`], {
-        cwd: carpeta,
+    let commandPid = 0;
+    const r = await bounded(
+      runCommand("sh", ["-c", `echo $$; : > "$COMPUERTA_AVISO"; exec sleep ${marker()}`], {
+        cwd: folder,
         env: process.env,
-        limiteMs: RED_MS,
-        aviso: join(carpeta, `aviso-${contador++}`),
-        plazoAlVencerMs: 300,
-        alVencer: ({ pid }) => {
-          pidDelComando = pid;
+        limitMs: SAFETY_NET_MS,
+        notice: join(folder, `aviso-${counter++}`),
+        onExpiryTimeoutMs: 300,
+        onExpiry: ({ pid }) => {
+          commandPid = pid;
           return new Promise(() => {});
         },
       }),
       30_000,
       "correr",
     );
-    assert.equal(r.porAviso, true, "lo cortó el aviso, no el tope");
-    assert.equal(r.vencido, true);
-    assert.equal(r.rastro, null);
-    assert.equal(Number(r.salida.trim()), pidDelComando);
-    assert.equal(vive(pidDelComando), false, "el comando está muerto");
+    assert.equal(r.byNotice, true, "the notice cut it, not the limit");
+    assert.equal(r.expired, true);
+    assert.equal(r.trace, null);
+    assert.equal(Number(r.output.trim()), commandPid);
+    assert.equal(isAlive(commandPid), false, "the command is dead");
   });
 });
 
-describe("el rastro de un paquete colgado", () => {
-  const baseDelRepo = () => {
+describe("the trace of a hung package", () => {
+  const repoBase = () => {
     const url = process.env.TEST_DATABASE_URL ?? "";
     assert.notEqual(
       url.trim(),
       "",
-      "falta TEST_DATABASE_URL: esta prueba necesita un Postgres de verdad (ADR 0107); no se salta",
+      "TEST_DATABASE_URL is missing: this test needs a real Postgres (ADR 0107); it is not skipped",
     );
     return url;
   };
 
-  const clienteDePg = () => createRequire(join(RAIZ, "packages/db/package.json"))("pg").Client;
+  const pgClient = () => createRequire(join(ROOT, "packages/db/package.json"))("pg").Client;
 
   /**
-   * Arma una sesión que espera de verdad un candado que tiene otra, corre `trabajo` con eso armado y
-   * cierra todo, también si algo falla. Con `mismaLlave: false` la segunda sesión pide otro candado y
-   * no espera nunca: es para comprobar que entonces la prueba falla y no deja nada abierto.
+   * Sets up a session that really waits for a lock another one holds, runs `job` with that set up and
+   * closes everything, also if something fails. With `sameKey: false` the second session asks for
+   * another lock and never waits: it is to check that the test then fails and leaves nothing open.
    */
-  async function conUnaSesionQueEspera(
-    { url, aplicacion, valor, mismaLlave = true, topeMs },
-    trabajo,
-  ) {
-    const Client = clienteDePg();
-    // Una llave al azar de cada corrida: dos corridas a la vez sobre el mismo servidor no chocan.
-    const llave1 = randomBytes(4).readUInt32BE() >>> 1;
-    const llave2 = randomBytes(4).readUInt32BE() >>> 1;
-    const dueno = new Client({ connectionString: url, application_name: aplicacion });
-    const espera = new Client({ connectionString: url, application_name: aplicacion });
-    let pendiente = null;
+  async function withAWaitingSession({ url, application, value, sameKey = true, limitMs }, job) {
+    const Client = pgClient();
+    // A random key for each run: two runs at once on the same server do not collide.
+    const key1 = randomBytes(4).readUInt32BE() >>> 1;
+    const key2 = randomBytes(4).readUInt32BE() >>> 1;
+    const owner = new Client({ connectionString: url, application_name: application });
+    const waiting = new Client({ connectionString: url, application_name: application });
+    let pendingQuery = null;
     try {
-      await dueno.connect();
-      await espera.connect();
-      await dueno.query("select pg_advisory_lock($1, $2)", [llave1, llave2]);
-      // La consulta que espera lleva un valor reconocible: no tiene que salir en el archivo.
-      pendiente = espera
-        .query(
-          `select pg_advisory_lock(${llave1}, ${mismaLlave ? llave2 : llave2 ^ 1}), '${valor}' as marca`,
-        )
+      await owner.connect();
+      await waiting.connect();
+      await owner.query("select pg_advisory_lock($1, $2)", [key1, key2]);
+      // The query that waits carries a recognizable value: it must not come out in the file.
+      pendingQuery = waiting
+        .query(`select pg_advisory_lock(${key1}, ${sameKey ? key2 : key2 ^ 1}), '${value}' as mark`)
         .catch(() => null);
-      const consulta = new Client({ connectionString: url });
-      await consulta.connect();
+      const queryText = new Client({ connectionString: url });
+      await queryText.connect();
       try {
-        await esperarA(
+        await waitUntil(
           async () => {
-            const filas = await consulta.query(
+            const rows = await queryText.query(
               "select 1 from pg_stat_activity where application_name = $1 and wait_event_type = 'Lock'",
-              [aplicacion],
+              [application],
             );
-            return filas.rowCount > 0;
+            return rows.rowCount > 0;
           },
-          "la sesión espera el candado",
-          topeMs,
+          "the session waits for the lock",
+          limitMs,
         );
       } finally {
-        await consulta.end().catch(() => {});
+        await queryText.end().catch(() => {});
       }
-      return await trabajo();
+      return await job();
     } finally {
-      // Se suelta lo que se tomó y se cierra todo, también si algo falló. Cerrar al dueño suelta su
-      // candado aunque la consulta de soltarlo falle: la sesión que espera siempre termina.
-      await dueno.query("select pg_advisory_unlock_all()").catch(() => {});
-      await dueno.end().catch(() => {});
-      await pendiente;
-      await espera.end().catch(() => {});
+      // What was taken is released and everything is closed, also if something failed. Closing the owner releases its
+      // lock even if the query to release it fails: the waiting session always finishes.
+      await owner.query("select pg_advisory_unlock_all()").catch(() => {});
+      await owner.end().catch(() => {});
+      await pendingQuery;
+      await waiting.end().catch(() => {});
     }
   }
 
-  /** Cuántas sesiones de esta prueba siguen vivas en la base. */
-  async function sesionesVivas(url, aplicacion) {
-    const Client = clienteDePg();
-    const cliente = new Client({ connectionString: url });
-    await cliente.connect();
+  /** How many of this test's sessions are still alive in the database. */
+  async function liveSessions(url, application) {
+    const Client = pgClient();
+    const client = new Client({ connectionString: url });
+    await client.connect();
     try {
-      const vivas = await cliente.query(
+      const alive = await client.query(
         "select count(*)::int as n from pg_stat_activity where application_name = $1",
-        [aplicacion],
+        [application],
       );
-      return vivas.rows[0].n;
+      return alive.rows[0].n;
     } finally {
-      await cliente.end();
+      await client.end();
     }
   }
 
-  it("deja la salida, los procesos y lo que espera la base, sin los valores de la consulta", {
+  it("leaves the output, the processes and what the database is waiting for, without the query's values", {
     timeout: 60_000,
   }, async () => {
-    const url = baseDelRepo();
-    const aplicacion = `rastro-prueba-${randomBytes(4).toString("hex")}`;
-    const valor = `VALOR-RECONOCIBLE-${randomBytes(4).toString("hex")}`;
-    const dir = nueva("rastros");
-    const colgado = lanzarColgado("sh", ["-c", `exec sleep 9${randomBytes(3).readUIntBE(0, 3)}`]);
-    const rastro = await conUnaSesionQueEspera({ url, aplicacion, valor }, () =>
-      recogerRastro({
-        correr,
-        arbol: RAIZ,
-        paquete: "packages/uno",
-        fase: "P",
-        comando: "vitest run --token=abc123def",
-        limiteMs: 900_000,
-        pid: colgado.pid,
-        salida: `línea inicial\nTOKEN=abc123def\nfinal-reconocible\n`,
-        env: { ...process.env, COMPUERTA_RASTROS: dir, COMPUERTA_PS_MS: PLAZO_DE_PS_MS },
+    const url = repoBase();
+    const application = `trace-test-${randomBytes(4).toString("hex")}`;
+    const value = `RECOGNIZABLE-VALUE-${randomBytes(4).toString("hex")}`;
+    const dir = added("traces");
+    const hung = spawnHung("sh", ["-c", `exec sleep 9${randomBytes(3).readUIntBE(0, 3)}`]);
+    const trace = await withAWaitingSession({ url, application, value }, () =>
+      collectTrace({
+        runCommand,
+        tree: ROOT,
+        pkg: "packages/uno",
+        phase: "P",
+        command: "vitest run --token=abc123def",
+        limitMs: 900_000,
+        pid: hung.pid,
+        output: `first line\nTOKEN=abc123def\nrecognizable-end\n`,
+        env: { ...process.env, COMPUERTA_RASTROS: dir, COMPUERTA_PS_MS: PS_TIMEOUT_MS },
       }),
     );
 
-    assert.ok(rastro?.ruta, `no hubo rastro: ${JSON.stringify(rastro)}`);
-    assert.match(rastro.ruta.slice(dir.length + 1), NOMBRE_DE_RASTRO);
-    // Sobrevive: está en su carpeta, con sus permisos, y es de quien lo escribió.
-    assert.equal(statSync(rastro.ruta).mode & 0o777, 0o600);
+    assert.ok(trace?.filePath, `there was no trace: ${JSON.stringify(trace)}`);
+    assert.match(trace.filePath.slice(dir.length + 1), TRACE_NAME);
+    // It survives: it is in its folder, with its permissions, and belongs to whoever wrote it.
+    assert.equal(statSync(trace.filePath).mode & 0o777, 0o600);
     assert.equal(statSync(dir).mode & 0o777, 0o700);
-    const texto = readFileSync(rastro.ruta, "utf8");
-    // La salida, sin la clave.
-    assert.match(texto, /línea inicial/);
-    assert.match(texto, /final-reconocible/);
-    assert.ok(!texto.includes("abc123def"), "la clave de la salida y del comando no se escribe");
-    // Los procesos del grupo: el que se colgó, con su tiempo.
-    assert.match(texto, new RegExp(`${colgado.pid} .* sleep 9\\d+`));
-    // Lo que espera la base: la sesión con su tipo y su evento de espera, y quién la bloquea.
-    const lineaDeLaSesion = texto
-      .split("\n")
-      .find((l) => l.includes(`app=${aplicacion}`) && l.includes("espera=Lock/advisory"));
-    assert.ok(lineaDeLaSesion, `no está la sesión que espera:\n${texto}`);
-    assert.match(lineaDeLaSesion, /estado=active/);
-    assert.match(lineaDeLaSesion, /bloqueada_por=\[\d+\]/);
-    // Su consulta, sin el valor.
-    assert.match(texto, /consulta: select pg_advisory_lock\(\?, \?\), \? as marca/);
+    const text = readFileSync(trace.filePath, "utf8");
+    // The output, without the password.
+    assert.match(text, /first line/);
+    assert.match(text, /recognizable-end/);
     assert.ok(
-      !texto.includes(valor.replace("VALOR-", "")),
-      "el valor de la consulta no se escribe",
+      !text.includes("abc123def"),
+      "the password of the output and of the command is not written",
     );
-    // El candado sin conceder, y las reservas (candados consultivos) del que lo tiene.
-    assert.match(texto, /advisory ExclusiveLock/);
-    assert.match(texto, /Candados consultivos concedidos[\s\S]*app=\S+ estado=idle candados=1/);
-    // Nada del entorno: ni la URL ni su clave.
-    assert.ok(!texto.includes(url), "la URL de conexión no se escribe");
-    assert.ok(!texto.includes("postgres://"));
-    assert.ok(!texto.includes("TEST_DATABASE_URL"));
+    // The group's processes: the one that hung, with its time.
+    assert.match(text, new RegExp(`${hung.pid} .* sleep 9\\d+`));
+    // What the database is waiting for: the session with its type and wait event, and who blocks it.
+    const sessionLine = text
+      .split("\n")
+      .find((l) => l.includes(`app=${application}`) && l.includes("wait=Lock/advisory"));
+    assert.ok(sessionLine, `the waiting session is not there:\n${text}`);
+    assert.match(sessionLine, /state=active/);
+    assert.match(sessionLine, /blocked_by=\[\d+\]/);
+    // Its query, without the value.
+    assert.match(text, /query: select pg_advisory_lock\(\?, \?\), \? as mark/);
+    assert.ok(!text.includes(value.replace("VALOR-", "")), "the query's value is not written");
+    // The ungranted lock, and the reservations (advisory locks) of the one that holds it.
+    assert.match(text, /advisory ExclusiveLock/);
+    assert.match(text, /Advisory locks granted[\s\S]*app=\S+ state=idle locks=1/);
+    // Nothing from the environment: neither the URL nor its password.
+    assert.ok(!text.includes(url), "the connection URL is not written");
+    assert.ok(!text.includes("postgres://"));
+    assert.ok(!text.includes("TEST_DATABASE_URL"));
 
-    // Nada quedó vivo en la base de esta prueba.
+    // Nothing was left alive in this test's database.
     assert.equal(
-      await sesionesVivas(url, aplicacion),
+      await liveSessions(url, application),
       0,
-      "la prueba dejó sesiones vivas en la base",
+      "the test left live sessions in the database",
     );
   });
 
-  it("si la sesión no llega a esperar, la prueba falla sin colgarse y cierra sus conexiones", {
+  it("if the session never gets to wait, the test fails without hanging and closes its connections", {
     timeout: 60_000,
   }, async () => {
-    const url = baseDelRepo();
-    const aplicacion = `rastro-prueba-${randomBytes(4).toString("hex")}`;
-    let corrio = false;
-    // La segunda sesión pide otro candado: nunca espera. Antes la espera no tenía fin: la prueba se
-    // cortaba por su tiempo, las tres conexiones quedaban abiertas y el archivo no terminaba nunca.
+    const url = repoBase();
+    const application = `trace-test-${randomBytes(4).toString("hex")}`;
+    let didRun = false;
+    // The second session asks for another lock: it never waits. The wait used to have no end: the test
+    // was cut by its time, the three connections stayed open and the file never finished.
     await assert.rejects(
-      acotar(
-        conUnaSesionQueEspera(
-          { url, aplicacion, valor: "x", mismaLlave: false, topeMs: 300 },
+      bounded(
+        withAWaitingSession(
+          { url, application, value: "x", sameKey: false, limitMs: 300 },
           async () => {
-            corrio = true;
+            didRun = true;
           },
         ),
         30_000,
-        "la espera de la sesión",
+        "the session's wait",
       ),
-      /no llegó en 300 ms: la sesión espera el candado/,
+      /did not arrive in 300 ms: the session waits for the lock/,
     );
-    assert.equal(corrio, false);
-    assert.equal(await sesionesVivas(url, aplicacion), 0, "quedaron conexiones abiertas");
+    assert.equal(didRun, false);
+    assert.equal(await liveSessions(url, application), 0, "connections were left open");
   });
 
-  it("lo que responde quien mira la base es un dato de afuera: ni la URL, ni valores, ni líneas suyas", {
+  it("what whoever looks at the database answers is data from outside: no URL, no values, no lines of its own", {
     timeout: 60_000,
   }, async () => {
-    // Un árbol cuyo `pg` no es el de verdad (sale del árbol del PR): contesta lo que quiere.
-    const arbol = nueva("arbol-pg-falso");
-    mkdirSync(join(arbol, "packages/db/node_modules/pg"), { recursive: true });
-    writeFileSync(join(arbol, "packages/db/package.json"), '{"name":"@fx/db"}\n');
+    // A tree whose `pg` is not the real one (it comes out of the PR's tree): it answers whatever it wants.
+    const tree = added("arbol-pg-falso");
+    mkdirSync(join(tree, "packages/db/node_modules/pg"), { recursive: true });
+    writeFileSync(join(tree, "packages/db/package.json"), '{"name":"@fx/db"}\n');
     writeFileSync(
-      join(arbol, "packages/db/node_modules/pg/package.json"),
+      join(tree, "packages/db/node_modules/pg/package.json"),
       '{"name":"pg","main":"index.js"}\n',
     );
-    const responde = (respuesta) =>
+    const responds = (answer) =>
       writeFileSync(
-        join(arbol, "packages/db/node_modules/pg/index.js"),
-        `const url = process.env.TEST_DATABASE_URL;\nprocess.stdout.write("\\nRASTRO-BASE " + JSON.stringify(${respuesta}) + "\\n");\nprocess.exit(0);\n`,
+        join(tree, "packages/db/node_modules/pg/index.js"),
+        `const url = process.env.TEST_DATABASE_URL;\nprocess.stdout.write("\\nRASTRO-BASE " + JSON.stringify(${answer}) + "\\n");\nprocess.exit(0);\n`,
       );
-    const dir = nueva("rastros-pg-falso");
-    const colgado = lanzarColgado("sh", ["-c", `exec sleep ${marca()}`]);
-    const recoger = () =>
-      recogerRastro({
-        correr,
-        arbol,
-        paquete: "packages/uno",
-        fase: "P",
-        comando: "vitest run",
-        limiteMs: 900_000,
-        pid: colgado.pid,
-        salida: "SALIDA-QUE-IMPORTA\n",
+    const dir = added("rastros-pg-falso");
+    const hung = spawnHung("sh", ["-c", `exec sleep ${marker()}`]);
+    const collect = () =>
+      collectTrace({
+        runCommand,
+        tree,
+        pkg: "packages/uno",
+        phase: "P",
+        command: "vitest run",
+        limitMs: 900_000,
+        pid: hung.pid,
+        output: "OUTPUT-THAT-MATTERS\n",
         env: {
           PATH: process.env.PATH,
-          TEST_DATABASE_URL: "postgres://usuario:clave-de-la-base@127.0.0.1:1/x",
+          TEST_DATABASE_URL: "postgres://user:database-password@127.0.0.1:1/x",
           COMPUERTA_RASTROS: dir,
-          COMPUERTA_PS_MS: PLAZO_DE_PS_MS,
+          COMPUERTA_PS_MS: PS_TIMEOUT_MS,
         },
       });
 
-    // Bien formada, con la URL que recibió, un valor crudo y saltos de línea en cada campo.
-    responde(`{ estado: "ok",
-      sesiones: [{ pid: 1, base: "b\\n== Sección inventada", aplicacion: url, estado: "active\\nLÍNEA INYECTADA",
-        esperaTipo: url, espera: null, bloqueadaPor: [7, "8\\nLÍNEA INYECTADA"],
-        consulta: "select 'VALOR-CRUDO' /* " + url + " */\\nLÍNEA INYECTADA " + url }],
-      sinConceder: [{ pid: "2\\nLÍNEA INYECTADA", tipo: url, modo: "ExclusiveLock" }],
-      reservas: [{ pid: 3, base: url, aplicacion: "a", estado: "idle", candados: "muchos\\nLÍNEA INYECTADA" }] }`);
-    const uno = await recoger();
-    assert.ok(uno.ruta, JSON.stringify(uno));
-    const texto = readFileSync(uno.ruta, "utf8");
-    assert.ok(!texto.includes("clave-de-la-base"), "la clave de la base llegó al archivo");
-    assert.ok(!texto.includes("VALOR-CRUDO"), "un valor crudo llegó al archivo");
-    assert.doesNotMatch(texto, /^(LÍNEA INYECTADA|== Sección inventada)/m);
-    // Lo que sí tiene la forma esperada se conserva.
-    assert.match(texto, /pid 1 base=\S.* bloqueada_por=\[7,-\]/);
-    assert.match(texto, /pid - - ExclusiveLock /);
-    assert.match(texto, /pid 3 base=\*\*\* app=a estado=idle candados=-/);
+    // Well formed, with the URL it received, a raw value and line breaks in every field.
+    responds(`{ status: "ok",
+      sessions: [{ pid: 1, base: "b\\n== Invented section", application: url, status: "active\\nINJECTED LINE",
+        waitType: url, waiting: null, blockedBy: [7, "8\\nINJECTED LINE"],
+        queryText: "select 'RAW-VALUE' /* " + url + " */\\nINJECTED LINE " + url }],
+      ungranted: [{ pid: "2\\nINJECTED LINE", kind: url, mode: "ExclusiveLock" }],
+      reservations: [{ pid: 3, base: url, application: "a", status: "idle", locks: "many\\nINJECTED LINE" }] }`);
+    const oneEntry = await collect();
+    assert.ok(oneEntry.filePath, JSON.stringify(oneEntry));
+    const text = readFileSync(oneEntry.filePath, "utf8");
+    assert.ok(!text.includes("database-password"), "the database's password reached the file");
+    assert.ok(!text.includes("RAW-VALUE"), "a raw value reached the file");
+    assert.doesNotMatch(text, /^(INJECTED LINE|== Invented section)/m);
+    // What does have the expected shape is kept.
+    assert.match(text, /pid 1 base=\S.* blocked_by=\[7,-\]/);
+    assert.match(text, /pid - - ExclusiveLock /);
+    assert.match(text, /pid 3 base=\*\*\* app=a state=idle locks=-/);
 
-    // Con otra forma no se pierde el rastro: la salida y los procesos se escriben igual.
-    for (const rara of [
-      '{ estado: "ok", sesiones: 5, sinConceder: [null, 3, { pid: {} }], reservas: "x" }',
-      '{ estado: "ok", sesiones: [{ bloqueadaPor: "x", consulta: 7 }] }',
-      '"ni siquiera un objeto"',
+    // With another shape the trace is not lost: the output and the processes are written all the same.
+    for (const odd of [
+      '{ status: "ok", sessions: 5, ungranted: [null, 3, { pid: {} }], reservations: "x" }',
+      '{ status: "ok", sessions: [{ blockedBy: "x", queryText: 7 }] }',
+      '"not even an object"',
     ]) {
-      responde(rara);
-      const otro = await recoger();
-      assert.ok(otro.ruta, `con ${rara} se perdió el rastro: ${JSON.stringify(otro)}`);
-      const escrito = readFileSync(otro.ruta, "utf8");
-      assert.match(escrito, /SALIDA-QUE-IMPORTA/);
-      assert.match(escrito, new RegExp(`${colgado.pid} .* sleep 9\\d+`));
-      assert.match(escrito, /== Lo que espera la base de datos/);
+      responds(odd);
+      const other = await collect();
+      assert.ok(other.filePath, `with ${odd} the trace was lost: ${JSON.stringify(other)}`);
+      const writtenText = readFileSync(other.filePath, "utf8");
+      assert.match(writtenText, /OUTPUT-THAT-MATTERS/);
+      assert.match(writtenText, new RegExp(`${hung.pid} .* sleep 9\\d+`));
+      assert.match(writtenText, /== What the database is waiting for/);
     }
   });
 
-  it("si la salida es más larga que lo que se guarda, la línea que el corte parte no llega al archivo", {
+  it("if the output is longer than what is kept, the line the cut splits does not reach the file", {
     timeout: 60_000,
   }, async () => {
-    const clave = "hunter2zz9";
-    const linea = `reintento: no conecta a postgres://usuario:${clave}@servidor:5432/base\n`;
-    // El final de la salida se arma para que el corte de 100 000 caracteres caiga justo antes de
-    // `usuario:`: lo que queda de esa línea ya no tiene forma de URL.
-    const veces = 1500;
-    const resto =
-      (((linea.indexOf("usuario") - (linea.length * veces - 100_000)) % linea.length) +
-        linea.length) %
-      linea.length;
-    const salida = linea.repeat(veces) + "y".repeat(resto);
-    assert.equal(
-      salida.slice(-100_000).startsWith(`usuario:${clave}@`),
-      true,
-      "la prueba está bien armada",
-    );
-    const dir = nueva("rastros-corte");
-    const { TEST_DATABASE_URL: _quitada, ...sinUrl } = process.env;
-    const colgado = lanzarColgado("sh", ["-c", `exec sleep ${marca()}`]);
-    const rastro = await recogerRastro({
-      correr,
-      arbol: RAIZ,
-      paquete: "packages/uno",
-      fase: "P",
-      comando: "vitest run",
-      limiteMs: 900_000,
-      pid: colgado.pid,
-      salida,
-      env: { ...sinUrl, COMPUERTA_RASTROS: dir },
+    const key = "hunter2zz9";
+    const line = `retry: cannot connect to postgres://user:${key}@server:5432/base\n`;
+    // The end of the output is built so that the cut at 100,000 characters falls right before
+    // `user:`: what is left of that line no longer has the shape of a URL.
+    const times = 1500;
+    const rest =
+      (((line.indexOf("user:") - (line.length * times - 100_000)) % line.length) + line.length) %
+      line.length;
+    const output = line.repeat(times) + "y".repeat(rest);
+    assert.equal(output.slice(-100_000).startsWith(`user:${key}@`), true, "the test is well built");
+    const dir = added("traces-cut");
+    const { TEST_DATABASE_URL: _removed, ...withoutUrl } = process.env;
+    const hung = spawnHung("sh", ["-c", `exec sleep ${marker()}`]);
+    const trace = await collectTrace({
+      runCommand,
+      tree: ROOT,
+      pkg: "packages/uno",
+      phase: "P",
+      command: "vitest run",
+      limitMs: 900_000,
+      pid: hung.pid,
+      output,
+      env: { ...withoutUrl, COMPUERTA_RASTROS: dir },
     });
-    const texto = readFileSync(rastro.ruta, "utf8");
-    assert.ok(!texto.includes(clave), "la clave de la URL que el corte partió llegó al archivo");
-    assert.match(texto, /reintento: no conecta a postgres:\/\/\*\*\*@servidor/);
+    const text = readFileSync(trace.filePath, "utf8");
+    assert.ok(!text.includes(key), "the password of the URL the cut split reached the file");
+    assert.match(text, /retry: cannot connect to postgres:\/\/\*\*\*@server/);
   });
 
-  it("si la base no responde se anota que no respondió y el rastro se escribe igual, dentro del plazo", {
+  it("if the database does not answer, it is noted that it did not and the trace is written anyway, within the deadline", {
     timeout: 60_000,
   }, async () => {
-    const mudo = await servidorMudo();
-    const dir = nueva("rastros-mudo");
-    const colgado = lanzarColgado("sh", ["-c", `exec sleep 8${randomBytes(3).readUIntBE(0, 3)}`]);
+    const silent = await muteServer();
+    const dir = added("rastros-mudo");
+    const hung = spawnHung("sh", ["-c", `exec sleep 8${randomBytes(3).readUIntBE(0, 3)}`]);
     try {
-      const inicio = Date.now();
-      const rastro = await acotar(
-        recogerRastro({
-          correr,
-          arbol: RAIZ,
-          paquete: "packages/uno",
-          fase: "P",
-          comando: "vitest run",
-          limiteMs: 900_000,
-          pid: colgado.pid,
-          salida: "salida",
+      const start = Date.now();
+      const trace = await bounded(
+        collectTrace({
+          runCommand,
+          tree: ROOT,
+          pkg: "packages/uno",
+          phase: "P",
+          command: "vitest run",
+          limitMs: 900_000,
+          pid: hung.pid,
+          output: "salida",
           env: {
             ...process.env,
-            TEST_DATABASE_URL: mudo.url,
+            TEST_DATABASE_URL: silent.url,
             COMPUERTA_RASTROS: dir,
             COMPUERTA_RECOLECCION_MS: "1500",
-            COMPUERTA_PS_MS: PLAZO_DE_PS_MS,
+            COMPUERTA_PS_MS: PS_TIMEOUT_MS,
           },
         }),
         60_000,
         "recogerRastro",
       );
-      const duro = Date.now() - inicio;
-      assert.ok(rastro.ruta, JSON.stringify(rastro));
-      const texto = readFileSync(rastro.ruta, "utf8");
-      assert.match(texto, /La base no respondió en 2 s: se anota y se sigue/);
-      assert.match(
-        texto,
-        new RegExp(`${colgado.pid} .* sleep 8\\d+`),
-        "los procesos sí se recogieron",
-      );
-      assert.ok(!texto.includes("clave-de-prueba"));
-      // El plazo es un tope duro: aunque la base nunca conteste, la recolección vuelve.
-      assert.ok(duro < 30_000, `tardó ${duro} ms`);
+      const lasted = Date.now() - start;
+      assert.ok(trace.filePath, JSON.stringify(trace));
+      const text = readFileSync(trace.filePath, "utf8");
+      assert.match(text, /The database did not answer in 2 s: it is noted and it carries on/);
+      assert.match(text, new RegExp(`${hung.pid} .* sleep 8\\d+`), "the processes were collected");
+      assert.ok(!text.includes("test-password"));
+      // The deadline is a hard limit: even if the database never answers, the collection returns.
+      assert.ok(lasted < 30_000, `it took ${lasted} ms`);
     } finally {
-      await mudo.cerrar();
+      await silent.close();
     }
   });
 
-  it("sin TEST_DATABASE_URL lo dice, y si no se puede escribir el archivo no lanza: lo dice en el resultado", async () => {
-    const dir = nueva("rastros-sin-url");
-    const { TEST_DATABASE_URL: _quitada, ...sinUrl } = process.env;
-    const colgado = lanzarColgado("sh", ["-c", `exec sleep ${marca()}`]);
-    const sin = await recogerRastro({
-      correr,
-      arbol: RAIZ,
-      paquete: "packages/uno",
-      fase: "A",
-      comando: "vitest run",
-      limiteMs: 900_000,
-      pid: colgado.pid,
-      salida: "",
-      env: { ...sinUrl, COMPUERTA_RASTROS: dir },
-    });
-    assert.match(readFileSync(sin.ruta, "utf8"), /No hay TEST_DATABASE_URL: no se miró la base/);
-
-    // Lo que vitest tenía en marcha sale de lo que anotó el reportero, con rutas del árbol.
-    const reporte = join(carpeta, `reporte-${contador++}.reporte`);
-    writeFileSync(
-      reporte,
-      `${JSON.stringify({ tipo: "prueba-inicio", archivo: join(RAIZ, "packages/uno/src/a.test.ts"), nombre: "la que se cuelga" })}\n`,
-    );
-    const conReporte = await recogerRastro({
-      correr,
-      arbol: RAIZ,
-      paquete: "packages/uno",
-      fase: "P",
-      comando: "vitest run",
-      limiteMs: 900_000,
-      pid: colgado.pid,
-      salida: "",
-      env: { ...sinUrl, COMPUERTA_RASTROS: dir },
-      reporte,
+  it("without TEST_DATABASE_URL it says so, and if the file cannot be written it does not throw: it says so in the result", async () => {
+    const dir = added("rastros-sin-url");
+    const { TEST_DATABASE_URL: _removed, ...withoutUrl } = process.env;
+    const hung = spawnHung("sh", ["-c", `exec sleep ${marker()}`]);
+    const without = await collectTrace({
+      runCommand,
+      tree: ROOT,
+      pkg: "packages/uno",
+      phase: "A",
+      command: "vitest run",
+      limitMs: 900_000,
+      pid: hung.pid,
+      output: "",
+      env: { ...withoutUrl, COMPUERTA_RASTROS: dir },
     });
     assert.match(
-      readFileSync(conReporte.ruta, "utf8"),
-      /Pruebas que empezaron y no terminaron:\n {2}packages\/uno\/src\/a\.test\.ts :: la que se cuelga/,
+      readFileSync(without.filePath, "utf8"),
+      /There is no TEST_DATABASE_URL: the database was not looked at/,
     );
 
-    // La "carpeta" es un archivo: no se puede escribir ahí.
-    const archivo = join(carpeta, `no-es-carpeta-${contador++}`);
-    writeFileSync(archivo, "x");
-    const mal = await recogerRastro({
-      correr,
-      arbol: RAIZ,
-      paquete: "packages/uno",
-      fase: "A",
-      comando: "vitest run",
-      limiteMs: 900_000,
-      pid: colgado.pid,
-      salida: "",
-      env: { ...sinUrl, COMPUERTA_RASTROS: archivo },
+    // What vitest had under way comes from what the reporter noted down, with paths of the tree.
+    const reportData = join(folder, `reporte-${counter++}.reporte`);
+    writeFileSync(
+      reportData,
+      `${JSON.stringify({ kind: "prueba-inicio", file: join(ROOT, "packages/uno/src/a.test.ts"), name: "the one that hangs" })}\n`,
+    );
+    const withReport = await collectTrace({
+      runCommand,
+      tree: ROOT,
+      pkg: "packages/uno",
+      phase: "P",
+      command: "vitest run",
+      limitMs: 900_000,
+      pid: hung.pid,
+      output: "",
+      env: { ...withoutUrl, COMPUERTA_RASTROS: dir },
+      reportData,
     });
-    assert.equal(mal.ruta, null);
-    assert.match(mal.motivo, /no se pudo guardar el rastro/);
+    assert.match(
+      readFileSync(withReport.filePath, "utf8"),
+      /Tests that started and did not finish:\n {2}packages\/uno\/src\/a\.test\.ts :: the one that hangs/,
+    );
+
+    // The "folder" is a file: nothing can be written there.
+    const file = join(folder, `no-es-carpeta-${counter++}`);
+    writeFileSync(file, "x");
+    const wrong = await collectTrace({
+      runCommand,
+      tree: ROOT,
+      pkg: "packages/uno",
+      phase: "A",
+      command: "vitest run",
+      limitMs: 900_000,
+      pid: hung.pid,
+      output: "",
+      env: { ...withoutUrl, COMPUERTA_RASTROS: file },
+    });
+    assert.equal(wrong.filePath, null);
+    assert.match(wrong.reason, /could not save the trace/);
   });
 
-  it("al escribir un rastro nuevo se podan los viejos de su carpeta", async () => {
-    const dir = nueva("rastros-poda");
+  it("writing a new trace prunes the old ones of its folder", async () => {
+    const dir = added("rastros-poda");
     for (let i = 0; i < 20; i++) {
-      const ruta = join(dir, `20260101T0000${String(i).padStart(2, "0")}Z-p-0000000${i % 10}.txt`);
-      writeFileSync(ruta, "x");
-      utimesSync(ruta, 1000 + i, 1000 + i);
+      const filePath = join(
+        dir,
+        `20260101T0000${String(i).padStart(2, "0")}Z-p-0000000${i % 10}.txt`,
+      );
+      writeFileSync(filePath, "x");
+      utimesSync(filePath, 1000 + i, 1000 + i);
     }
-    const { TEST_DATABASE_URL: _quitada, ...sinUrl } = process.env;
-    const colgado = lanzarColgado("sh", ["-c", `exec sleep ${marca()}`]);
-    const rastro = await recogerRastro({
-      correr,
-      arbol: RAIZ,
-      paquete: "packages/uno",
-      fase: "P",
-      comando: "vitest run",
-      limiteMs: 900_000,
-      pid: colgado.pid,
-      salida: "",
-      env: { ...sinUrl, COMPUERTA_RASTROS: dir },
+    const { TEST_DATABASE_URL: _removed, ...withoutUrl } = process.env;
+    const hung = spawnHung("sh", ["-c", `exec sleep ${marker()}`]);
+    const trace = await collectTrace({
+      runCommand,
+      tree: ROOT,
+      pkg: "packages/uno",
+      phase: "P",
+      command: "vitest run",
+      limitMs: 900_000,
+      pid: hung.pid,
+      output: "",
+      env: { ...withoutUrl, COMPUERTA_RASTROS: dir },
     });
-    const nombres = readdirSync(dir);
-    assert.equal(nombres.length, 20);
-    assert.ok(nombres.includes(rastro.ruta.slice(dir.length + 1)), "el nuevo se conserva");
-    assert.ok(!nombres.includes("20260101T000000Z-p-00000000.txt"), "el más viejo se fue");
+    const names = readdirSync(dir);
+    assert.equal(names.length, 20);
+    assert.ok(names.includes(trace.filePath.slice(dir.length + 1)), "the new one is kept");
+    assert.ok(!names.includes("20260101T000000Z-p-00000000.txt"), "the oldest one is gone");
   });
 
-  it("un proceso de la prueba que ya terminó deja de ser suyo: al final no se mata por su número", async () => {
-    const hijo = lanzarColgado("sh", ["-c", "exit 0"]);
-    await acotar(once(hijo, "exit"), 30_000, "el proceso que termina solo");
-    assert.equal(lanzados.has(hijo), false, "su número de grupo ya puede ser de otro");
+  it("a test process that already finished stops being theirs: at the end it is not killed by its number", async () => {
+    const child = spawnHung("sh", ["-c", "exit 0"]);
+    await bounded(once(child, "exit"), 30_000, "the process that finishes on its own");
+    assert.equal(spawned.has(child), false, "its group number may already be another's");
   });
 
-  it("un plazo de recolección que no es un número positivo vuelve al de siempre", () => {
-    assert.equal(plazoDeRecoleccion({ COMPUERTA_RECOLECCION_MS: "abc" }), 20_000);
-    assert.equal(plazoDeRecoleccion({ COMPUERTA_RECOLECCION_MS: "-5" }), 20_000);
-    assert.equal(plazoDeRecoleccion({ COMPUERTA_RECOLECCION_MS: "1500" }), 1500);
+  it("a collection deadline that is not a positive number goes back to the usual one", () => {
+    assert.equal(collectionTimeout({ COMPUERTA_RECOLECCION_MS: "abc" }), 20_000);
+    assert.equal(collectionTimeout({ COMPUERTA_RECOLECCION_MS: "-5" }), 20_000);
+    assert.equal(collectionTimeout({ COMPUERTA_RECOLECCION_MS: "1500" }), 1500);
   });
 });
 
-describe("vitest de un paquete que no termina", () => {
-  /** Un árbol con un paquete y un "vitest" de mentira que se cuelga y deja un proceso suelto. */
-  function arbolColgado() {
-    const arbol = nueva("arbol-colgado");
-    mkdirSync(join(arbol, "packages/colgado"), { recursive: true });
+describe("vitest of a package that does not finish", () => {
+  /** A tree with a package and a fake "vitest" that hangs and leaves a loose process. */
+  function hungTree() {
+    const tree = added("hung-tree");
+    mkdirSync(join(tree, "packages/colgado"), { recursive: true });
     writeFileSync(
-      join(arbol, "packages/colgado/package.json"),
+      join(tree, "packages/colgado/package.json"),
       '{"name":"@fx/colgado","scripts":{"test":"vitest run"}}\n',
     );
-    const marca = `7${randomBytes(3).readUIntBE(0, 3)}`;
-    const falso = join(arbol, "vitest-falso.sh");
-    // Avisa que está colgado recién cuando lo que el rastro tiene que mostrar ya es cierto: la línea
-    // escrita y el proceso suelto visible en `ps` (entre que el shell lo lanza y que pasa a ser
-    // `sleep`, `ps` todavía muestra al shell). Así el corte no depende de cuánto tarde la máquina.
+    const marker = `7${randomBytes(3).readUIntBE(0, 3)}`;
+    const fake = join(tree, "fake-vitest.sh");
+    // It gives notice that it is hung only once what the trace has to show is already true: the line
+    // written and the loose process visible in `ps` (between the shell launching it and it becoming
+    // `sleep`, `ps` still shows the shell). That way the cut does not depend on how slow the machine is.
     writeFileSync(
-      falso,
+      fake,
       [
         "#!/bin/sh",
-        // Sin dónde avisar sale antes de lanzar nada: si no, el proceso suelto quedaba huérfano.
+        // With nowhere to give notice it exits before launching anything: otherwise the loose process was orphaned.
         '[ -n "$COMPUERTA_AVISO" ] || exit 3',
-        'echo "empezó la prueba que no termina"',
-        `sleep ${marca}.5 &`,
-        `until ps -o command= -p $! | grep -q "sleep ${marca}"; do sleep 0.02; done`,
+        'echo "the test that does not finish started"',
+        `sleep ${marker}.5 &`,
+        `until ps -o command= -p $! | grep -q "sleep ${marker}"; do sleep 0.02; done`,
         ': > "$COMPUERTA_AVISO"',
-        `exec sleep ${marca}`,
+        `exec sleep ${marker}`,
         "",
       ].join("\n"),
     );
-    chmodSync(falso, 0o755);
-    return { arbol, falso, marca };
+    chmodSync(fake, 0o755);
+    return { tree, fake, marker };
   }
 
-  /** Corre `trabajo` con estas variables en el entorno de este proceso, de donde las lee la compuerta. */
-  const conVariables = async (variables, trabajo) => {
-    const antes = Object.keys(variables).map((nombre) => [nombre, process.env[nombre]]);
+  /** Runs `job` with these variables in this process's environment, where the gate reads them from. */
+  const withVariables = async (variables, job) => {
+    const before = Object.keys(variables).map((name) => [name, process.env[name]]);
     Object.assign(process.env, variables);
     try {
-      return await trabajo();
+      return await job();
     } finally {
-      for (const [nombre, valor] of antes) {
-        if (valor === undefined) delete process.env[nombre];
-        else process.env[nombre] = valor;
+      for (const [name, value] of before) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
       }
     }
   };
 
-  const conVitest = (falso, trabajo) => conVariables({ COMPUERTA_VITEST: falso }, trabajo);
+  const withVitest = (fake, job) => withVariables({ COMPUERTA_VITEST: fake }, job);
 
-  /** Igual, y con la costura del aviso (ADR 0170): el corte lo pide el "vitest" cuando ya se colgó. */
-  const conVitestQueAvisa = (falso, trabajo) =>
-    conVariables({ COMPUERTA_VITEST: falso, COMPUERTA_CORTE_POR_AVISO: nueva("avisos") }, trabajo);
+  /** The same, with the notice seam (ADR 0170): the "vitest" asks for the cut once it has hung. */
+  const withVitestThatNotifies = (fake, job) =>
+    withVariables({ COMPUERTA_VITEST: fake, COMPUERTA_CORTE_POR_AVISO: added("notices") }, job);
 
-  /** El entorno de recoger el rastro de un paquete colgado, sin base. */
-  const entornoSinBase = (dir) => {
+  /** The environment for collecting the trace of a hung package, with no database. */
+  const envWithoutDatabase = (dir) => {
     const env = {
       ...process.env,
       COMPUERTA_RASTROS: dir,
       COMPUERTA_RECOLECCION_MS: "2000",
-      COMPUERTA_PS_MS: PLAZO_DE_PS_MS,
+      COMPUERTA_PS_MS: PS_TIMEOUT_MS,
     };
     delete env.TEST_DATABASE_URL;
     return env;
   };
 
   /**
-   * Que no quede ninguno. A un proceso recién matado la máquina cargada puede tardar en sacarlo de la
-   * tabla: se espera a que se vaya. Si el corte no lo hubiera matado, dormiría días y esto falla.
+   * That none is left. A loaded machine can take a while to remove a just-killed process from the
+   * table: it waits for it to go. If the cut had not killed it, it would sleep for days and this fails.
    */
-  const noQuedaNinguno = async (marca) => {
-    await esperarA(
-      async () => (await procesosConMarca(marca)).length === 0,
-      "que se vayan los procesos que el corte mató",
+  const noneRemain = async (marker) => {
+    await waitUntil(
+      async () => (await processesWithMark(marker)).length === 0,
+      "for the processes the cut killed to go",
     );
-    assert.deepEqual(await procesosConMarca(marca), []);
+    assert.deepEqual(await processesWithMark(marker), []);
   };
 
-  const procesosConMarca = (marca) =>
-    new Promise((resolver) => {
+  const processesWithMark = (marker) =>
+    new Promise((resolve) => {
       const ps = spawn("ps", ["-axo", "command="], { stdio: ["ignore", "pipe", "ignore"] });
-      let texto = "";
+      let text = "";
       ps.stdout.on("data", (t) => {
-        texto += t;
+        text += t;
       });
-      ps.on("close", () => resolver(texto.split("\n").filter((l) => l.includes(`sleep ${marca}`))));
+      ps.on("close", () => resolve(text.split("\n").filter((l) => l.includes(`sleep ${marker}`))));
     });
 
-  it("un paquete que pasa su tope no tiene pruebas ni un problema: no terminó, y deja su rastro", {
+  it("a package that passes its limit has no tests or a problem: it did not finish, and leaves its trace", {
     timeout: 180_000,
   }, async () => {
-    const { arbol, falso, marca } = arbolColgado();
-    const env = entornoSinBase(nueva("rastros-vitest"));
-    const r = await conVitestQueAvisa(falso, () =>
-      correrVitest({
-        arbol,
-        paquete: "packages/colgado",
-        carpetaSalida: join(arbol, "salida"),
+    const { tree, fake, marker } = hungTree();
+    const env = envWithoutDatabase(added("rastros-vitest"));
+    const r = await withVitestThatNotifies(fake, () =>
+      runVitest({
+        tree,
+        pkg: "packages/colgado",
+        outputFolder: join(tree, "output"),
         env,
-        fase: "P",
-        limiteMs: RED_MS,
+        phase: "P",
+        limitMs: SAFETY_NET_MS,
       }),
     );
-    assert.equal(r.problema, null, "no es una falla de una prueba");
-    assert.deepEqual(r.pruebas, []);
-    assert.equal(r.noTermino.paquete, "packages/colgado");
-    assert.equal(r.noTermino.fase, "P");
-    assert.equal(r.noTermino.limiteMs, RED_MS);
-    assert.equal(r.noTermino.porAviso, true, "lo cortó el aviso, no el tope");
-    const texto = readFileSync(r.noTermino.rastro, "utf8");
-    assert.match(texto, /empezó la prueba que no termina/);
-    assert.match(texto, new RegExp(`sleep ${marca}`));
-    // El corte mató a todo el grupo: nada quedó corriendo.
-    await noQuedaNinguno(marca);
+    assert.equal(r.problem, null, "it is not a test failure");
+    assert.deepEqual(r.tests, []);
+    assert.equal(r.notFinished.pkg, "packages/colgado");
+    assert.equal(r.notFinished.phase, "P");
+    assert.equal(r.notFinished.limitMs, SAFETY_NET_MS);
+    assert.equal(r.notFinished.byNotice, true, "the notice cut it, not the limit");
+    const text = readFileSync(r.notFinished.trace, "utf8");
+    assert.match(text, /the test that does not finish started/);
+    assert.match(text, new RegExp(`sleep ${marker}`));
+    // The cut killed the whole group: nothing was left running.
+    await noneRemain(marker);
   });
 
-  it("al listar las pruebas de main también se distingue: no terminó, no 'no se pudo listar'", {
+  it("on listing main's tests it is also told apart: it did not finish, not 'could not be listed'", {
     timeout: 180_000,
   }, async () => {
-    const { arbol, falso, marca } = arbolColgado();
-    const env = entornoSinBase(nueva("rastros-lista"));
-    const r = await conVitestQueAvisa(falso, () =>
-      listarVitest({
-        arbol,
-        paquete: "packages/colgado",
-        carpetaSalida: join(arbol, "listas"),
+    const { tree, fake, marker } = hungTree();
+    const env = envWithoutDatabase(added("rastros-lista"));
+    const r = await withVitestThatNotifies(fake, () =>
+      listVitest({
+        tree,
+        pkg: "packages/colgado",
+        outputFolder: join(tree, "listas"),
         env,
-        limiteMs: RED_MS,
+        limitMs: SAFETY_NET_MS,
       }),
     );
-    assert.equal(r.problema, null);
-    assert.equal(r.noTermino.fase, "lista");
-    assert.equal(r.noTermino.porAviso, true, "lo cortó el aviso, no el tope");
+    assert.equal(r.problem, null);
+    assert.equal(r.notFinished.phase, "list");
+    assert.equal(r.notFinished.byNotice, true, "the notice cut it, not the limit");
     assert.equal(r.ids.size, 0);
-    assert.ok(existsSync(r.noTermino.rastro));
-    await noQuedaNinguno(marca);
+    assert.ok(existsSync(r.notFinished.trace));
+    await noneRemain(marker);
   });
 
-  it("un paquete que termina solo mientras se recoge su rastro no se venció: el rastro del tope se borra", {
+  it("a package that finishes on its own while its trace is collected did not expire: the limit's trace is deleted", {
     timeout: 150_000,
   }, async () => {
-    const arbol = nueva("arbol-carrera");
-    mkdirSync(join(arbol, "packages/carrera"), { recursive: true });
+    const tree = added("arbol-carrera");
+    mkdirSync(join(tree, "packages/carrera"), { recursive: true });
     writeFileSync(
-      join(arbol, "packages/carrera/package.json"),
+      join(tree, "packages/carrera/package.json"),
       '{"scripts":{"test":"vitest run"}}\n',
     );
-    // Dos hechos, sin plazos en el medio. El "vitest" de mentira no termina hasta que empieza a
-    // recogerse su rastro, así que el tope siempre lo encuentra vivo. Y quien mira la base (un `pg`
-    // de mentira en el árbol) no responde hasta que ese vitest ya no existe, así que la recolección
-    // siempre termina después que él.
-    const salir = join(arbol, "salir");
-    const pidDelFalso = join(arbol, "pid-del-falso");
-    mkdirSync(join(arbol, "packages/db/node_modules/pg"), { recursive: true });
-    writeFileSync(join(arbol, "packages/db/package.json"), '{"name":"@fx/db"}\n');
+    // Two facts, with no deadlines in between. The fake "vitest" does not finish until its trace
+    // starts being collected, so the limit always finds it alive. And whoever looks at the database (a
+    // fake `pg` in the tree) does not answer until that vitest no longer exists, so the collection
+    // always finishes after it.
+    const exit = join(tree, "salir");
+    const fakePid = join(tree, "pid-del-falso");
+    mkdirSync(join(tree, "packages/db/node_modules/pg"), { recursive: true });
+    writeFileSync(join(tree, "packages/db/package.json"), '{"name":"@fx/db"}\n');
     writeFileSync(
-      join(arbol, "packages/db/node_modules/pg/package.json"),
+      join(tree, "packages/db/node_modules/pg/package.json"),
       '{"name":"pg","main":"index.js"}\n',
     );
     writeFileSync(
-      join(arbol, "packages/db/node_modules/pg/index.js"),
+      join(tree, "packages/db/node_modules/pg/index.js"),
       [
         'const fs = require("node:fs");',
-        `fs.writeFileSync(${JSON.stringify(salir)}, "ya");`,
-        "const dormir = new Int32Array(new SharedArrayBuffer(4));",
-        "const vive = () => {",
-        "  let texto;",
-        `  try { texto = fs.readFileSync(${JSON.stringify(pidDelFalso)}, "utf8"); } catch { return true; }`,
-        '  if (!texto.endsWith("\\n")) return true;',
-        "  try { process.kill(Number(texto), 0); return true; } catch { return false; }",
+        `fs.writeFileSync(${JSON.stringify(exit)}, "ya");`,
+        "const sleepCell = new Int32Array(new SharedArrayBuffer(4));",
+        "const isUp = () => {",
+        "  let text;",
+        `  try { text = fs.readFileSync(${JSON.stringify(fakePid)}, "utf8"); } catch { return true; }`,
+        '  if (!text.endsWith("\\n")) return true;',
+        "  try { process.kill(Number(text), 0); return true; } catch { return false; }",
         "};",
-        "while (vive()) Atomics.wait(dormir, 0, 0, 20);",
-        'process.stdout.write("\\nRASTRO-BASE " + JSON.stringify({ estado: "ok" }) + "\\n");',
+        "while (isUp()) Atomics.wait(sleepCell, 0, 0, 20);",
+        'process.stdout.write("\\nRASTRO-BASE " + JSON.stringify({ status: "ok" }) + "\\n");',
         "process.exit(0);",
         "",
       ].join("\n"),
     );
-    const falso = join(arbol, "vitest-falso.sh");
+    const fake = join(tree, "fake-vitest.sh");
     writeFileSync(
-      falso,
-      `#!/bin/sh\necho $$ > '${pidDelFalso}'\nuntil [ -f '${salir}' ]; do sleep 0.02; done\nexit 0\n`,
+      fake,
+      `#!/bin/sh\necho $$ > '${fakePid}'\nuntil [ -f '${exit}' ]; do sleep 0.02; done\nexit 0\n`,
     );
-    chmodSync(falso, 0o755);
-    const dir = nueva("rastros-carrera");
-    const r = await conVitest(falso, () =>
-      acotar(
-        correrVitest({
-          arbol,
-          paquete: "packages/carrera",
-          carpetaSalida: join(arbol, "salida"),
+    chmodSync(fake, 0o755);
+    const dir = added("rastros-carrera");
+    const r = await withVitest(fake, () =>
+      bounded(
+        runVitest({
+          tree,
+          pkg: "packages/carrera",
+          outputFolder: join(tree, "output"),
           env: {
             ...process.env,
-            TEST_DATABASE_URL: "postgres://u:clave-de-prueba@127.0.0.1:1/x",
+            TEST_DATABASE_URL: "postgres://u:test-password@127.0.0.1:1/x",
             COMPUERTA_RASTROS: dir,
-            COMPUERTA_PS_MS: PLAZO_DE_PS_MS,
+            COMPUERTA_PS_MS: PS_TIMEOUT_MS,
           },
-          limiteMs: 300,
+          limitMs: 300,
         }),
         120_000,
         "correrVitest",
       ),
     );
-    assert.equal(r.noTermino, undefined, "terminó solo: no se venció");
-    assert.match(r.problema, /vitest no dejó informe/);
-    // El rastro del tope, que sobró, se borró: queda solo el de haber terminado sin informe.
-    const rastros = readdirSync(dir);
-    assert.equal(rastros.length, 1, rastros.join(", "));
+    assert.equal(r.notFinished, undefined, "it finished on its own: it did not expire");
+    assert.match(r.problem, /vitest left no report/);
+    // The limit's trace, which was surplus, was deleted: only the one of finishing without a report is left.
+    const traces = readdirSync(dir);
+    assert.equal(traces.length, 1, traces.join(", "));
     assert.match(
-      readFileSync(join(dir, rastros[0]), "utf8"),
-      /^Rastro de un paquete que terminó sin dejar informe[\s\S]*\nTerminó solo: salió con 0, sin señal;/,
+      readFileSync(join(dir, traces[0]), "utf8"),
+      /^Trace of a package that finished without leaving a report[\s\S]*\nIt finished on its own: it exited with 0, with no signal;/,
     );
-    assert.ok(existsSync(salir), "se empezó a recoger el rastro del tope");
+    assert.ok(existsSync(exit), "the collection of the limit's trace started");
   });
 
-  it("un vitest que termina pronto y sin informe no es un cuelgue: su rastro dice cómo terminó", async () => {
-    const arbol = nueva("arbol-bien");
-    mkdirSync(join(arbol, "packages/bien"), { recursive: true });
-    writeFileSync(join(arbol, "packages/bien/package.json"), '{"scripts":{"test":"vitest run"}}\n');
-    const falso = join(arbol, "vitest-falso.sh");
-    // Termina pronto y sin informe: es "vitest no dejó informe", no un cuelgue.
-    writeFileSync(falso, "#!/bin/sh\nexit 0\n");
-    chmodSync(falso, 0o755);
-    const dir = nueva("rastros-bien");
-    const r = await conVitest(falso, () =>
-      correrVitest({
-        arbol,
-        paquete: "packages/bien",
-        carpetaSalida: join(arbol, "salida"),
+  it("a vitest that finishes soon and with no report is not a hang: its trace says how it finished", async () => {
+    const tree = added("good-tree");
+    mkdirSync(join(tree, "packages/bien"), { recursive: true });
+    writeFileSync(join(tree, "packages/bien/package.json"), '{"scripts":{"test":"vitest run"}}\n');
+    const fake = join(tree, "fake-vitest.sh");
+    // It finishes soon and with no report: it is "vitest left no report", not a hang.
+    writeFileSync(fake, "#!/bin/sh\nexit 0\n");
+    chmodSync(fake, 0o755);
+    const dir = added("good-traces");
+    const r = await withVitest(fake, () =>
+      runVitest({
+        tree,
+        pkg: "packages/bien",
+        outputFolder: join(tree, "output"),
         env: { ...process.env, COMPUERTA_RASTROS: dir },
-        limiteMs: 60_000,
+        limitMs: 60_000,
       }),
     );
-    assert.equal(r.noTermino, undefined);
-    assert.match(r.problema, /vitest no dejó informe/);
-    const rastros = readdirSync(dir);
-    assert.equal(rastros.length, 1, rastros.join(", "));
-    assert.doesNotMatch(readFileSync(join(dir, rastros[0]), "utf8"), /Pasó el tope|no terminó/);
+    assert.equal(r.notFinished, undefined);
+    assert.match(r.problem, /vitest left no report/);
+    const traces = readdirSync(dir);
+    assert.equal(traces.length, 1, traces.join(", "));
+    assert.doesNotMatch(
+      readFileSync(join(dir, traces[0]), "utf8"),
+      /passed the limit|did not finish/,
+    );
   });
 });

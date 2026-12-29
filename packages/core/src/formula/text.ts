@@ -1,10 +1,11 @@
 /**
- * Leer el texto de una fórmula (ADR 0228, punto 1). `parseFormula` lee lo que escribe una persona y
- * `printFormula` lo vuelve a escribir desde la estructura guardada. Leer lo escrito devuelve
- * siempre la misma estructura.
+ * Reading the text of a formula (ADR 0228, point 1). `parseFormula` reads what a person writes and
+ * `printFormula` writes it again from the stored structure. Reading what was written always returns
+ * the same structure.
  *
- * Se escribe igual en todos los países: punto decimal, coma entre argumentos y nombres de función
- * en inglés. No revisa que lo nombrado exista ni que los tipos calcen: eso es de `check.ts`.
+ * It is written the same in every country: decimal point, comma between arguments and function
+ * names in English. It does not check that what is named exists or that the types fit: that belongs
+ * to `check.ts`.
  */
 import { FORMULA_NAMES, FORMULA_OPERATORS, isCut } from "./catalog";
 import {
@@ -24,17 +25,17 @@ import {
 import { fitsFormulaText, formulaSchema } from "./schema";
 
 /**
- * Cuánto puede anidarse el texto: es lo que hace crecer la pila del que lee. Cada nivel de la
- * estructura se escribe a lo más con un paréntesis propio, así que el doble alcanza para todo lo que
- * escribe `printFormula`. Los niveles se miran después, en la estructura.
+ * How deeply the text can nest: it is what makes the reader's stack grow. Each level of the
+ * structure is written with at most one parenthesis of its own, so double is enough for everything
+ * `printFormula` writes. The levels are checked afterwards, in the structure.
  */
 const MAX_OPEN = 2 * FORMULA_MAX_DEPTH;
 
 /**
- * Qué es un nombre suelto. En un modelo, `[venta]` es una medida, una columna va con su tabla y un
- * corte (`TOTAL([venta], [zona])`) es una dimensión, que se guarda como una columna sin tabla. En
- * un dataset o un widget, dentro de un resumen o en un corte es siempre una columna; fuera, es la
- * medida que se llame así y, si no hay, la columna.
+ * What a bare name is. In a model, `[venta]` is a measure, a column goes with its table and a cut
+ * (`TOTAL([venta], [zona])`) is a dimension, which is stored as a column without a table. In a
+ * dataset or a widget, inside a summary or in a cut it is always a column; outside, it is the
+ * measure with that name and, if there is none, the column.
  */
 export type FormulaNaming =
   | { readonly kind: "model" }
@@ -45,7 +46,7 @@ export type ParsedFormula =
   | {
       readonly ok: true;
       readonly formula: FormulaNode;
-      /** Dónde está cada nodo en el texto, por su ruta: para marcar un problema en su lugar. */
+      /** Where each node is in the text, by its path: to mark a problem in its place. */
       readonly spans: ReadonlyMap<string, FormulaSpan>;
     }
   | { readonly ok: false; readonly problem: FormulaProblem; readonly at: number };
@@ -93,7 +94,7 @@ function tokensOf(text: string): Token[] {
   return tokens;
 }
 
-/** Un nodo con su lugar en el texto, mientras se lee. */
+/** A node with its place in the text, while it is read. */
 interface Placed {
   readonly node: FormulaNode;
   readonly span: FormulaSpan;
@@ -103,7 +104,7 @@ interface Placed {
 class Reader {
   private at = 0;
   private nodes = 0;
-  /** Dentro de un resumen o en un corte de `TOTAL`: ahí un nombre suelto es una columna. */
+  /** Inside a summary or in a `TOTAL` cut: there a bare name is a column. */
   private inColumns = false;
   private inCut = false;
   constructor(
@@ -149,7 +150,7 @@ class Reader {
     return this.placed({ kind: "call", fn, args: args.map((arg) => arg.node) }, span, args);
   }
 
-  /** `depth` cuenta paréntesis, signos y argumentos abiertos. */
+  /** `depth` counts open parentheses, signs and arguments. */
   private expression(power: number, depth: number): Placed {
     let left = this.operand(depth);
     for (;;) {
@@ -159,7 +160,7 @@ class Reader {
       this.take();
       const right = this.expression(operator.power, depth + 1);
       left = this.call(operator.fn, [left, right], [left.span[0], right.span[1]]);
-      // `1 < 2 < 3` no dice lo que parece.
+      // `1 < 2 < 3` does not say what it looks like.
       const next = this.peek();
       if (operator.power === 1 && FORMULA_OPERATORS.get(next.value)?.power === 1) {
         if (next.kind === "sign") throw syntax(next.from, "AND");
@@ -257,7 +258,7 @@ class Reader {
     return this.call(fn.id, args, [token.from, close.to]);
   }
 
-  /** En `COUNTROWS([ventas])`, de un modelo, el nombre es una tabla. */
+  /** In `COUNTROWS([ventas])`, of a model, the name is a table. */
   private asTable(arg: Placed): Placed {
     if (this.naming.kind !== "model" || arg.node.kind !== "measure") return arg;
     return { ...arg, node: { kind: "table", name: arg.node.name } };
@@ -275,16 +276,17 @@ export function parseFormula(text: string, naming: FormulaNaming): ParsedFormula
   if (letterCount(text) > FORMULA_MAX_TEXT) return tooLong(FORMULA_MAX_TEXT);
   try {
     const all = new Reader(tokensOf(text), naming).read();
-    // Una suma larga (`a + b + c …`) también tiene niveles: la mira el mismo tope que lo guardado.
+    // A long sum (`a + b + c …`) also has levels: the same cap as what is stored looks at it.
     if (!fitsFormulaLimits(all.node)) {
       return failed(
         0,
         formulaProblem([], "too_large", { what: "depth", maximum: FORMULA_MAX_DEPTH }),
       );
     }
-    // Sin espacios cabía y con los suyos no: lo que se guarda es lo que se vuelve a escribir.
+    // It fit without spaces and with its own it does not: what is stored is what gets written
+    // again.
     if (!fitsFormulaText(all.node)) return tooLong(0);
-    // Lo que se escribió tiene que poder guardarse: el esquema es uno solo.
+    // What was written has to be storable: there is only one schema.
     if (!formulaSchema.safeParse(all.node).success) {
       return failed(0, formulaProblem([], "syntax", { at: 0, expected: "formula" }));
     }

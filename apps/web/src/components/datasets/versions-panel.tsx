@@ -16,7 +16,7 @@ export interface VersionsPanelProps {
   datasetId: string;
   versions: VersionSummaryDto[];
   publishedId: string | null;
-  /** Antes de comparar con el borrador hay que guardarlo; devuelve `false` si no se pudo. */
+  /** Before comparing with the draft it has to be saved; returns `false` if it could not. */
   saveDraftFirst: () => Promise<boolean>;
   onPublish: (version: VersionSummaryDto) => void;
   onRestore: (version: VersionSummaryDto) => void;

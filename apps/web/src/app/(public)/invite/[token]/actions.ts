@@ -38,8 +38,9 @@ function text(form: FormData, key: string): string {
 }
 
 /**
- * Acepta la invitación y deja a la persona dentro del espacio con su rol. Si no tenía cuenta, la
- * crea con lo que escribió; si ya la tenía, tiene que estar dentro con ella.
+ * Accepts the invitation and leaves the person inside the workspace with their role. If they had no
+ * account, it creates it with what they typed; if they already had it, they have to be signed in
+ * with it.
  */
 export async function acceptInvitationAction(
   token: string,
@@ -72,13 +73,14 @@ export async function acceptInvitationAction(
         : null,
     });
   } catch (error) {
-    // Un 403 aquí es entrar con otra cuenta que la de la invitación: se anota (ADR 0122).
+    // A 403 here is signing in with another account than that of the invitation: it is noted (ADR
+    // 0122).
     await registerActionDenied(error, { userId: current?.user.id ?? null });
     if (isAppError(error) && (error.code === "not_found" || error.code === "forbidden")) {
-      // El enlace ya no sirve o es de otra persona: la página lo explica al recargar.
+      // The link no longer serves or belongs to another person: the page explains it on reloading.
       redirect(`/invite/${encodeURIComponent(token)}`);
     }
-    // La contraseña es de las comunes o se arma con el correo o el nombre: se dice cuál.
+    // The password is one of the common ones or is built with the email or the name: which is said.
     const password = passwordErrorKey(error);
     if (password) return { name, errors: { password } };
     createLogger().error("invitation.accept_failed", { error });

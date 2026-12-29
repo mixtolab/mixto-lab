@@ -1,12 +1,12 @@
 /**
- * La carga de un archivo como una respuesta que va contando cómo avanza (tarea 17 de F1, ADR
- * 0040): una línea de JSON por avance (`application/x-ndjson`), y al final `done` con la tabla o
- * `error`. Así la pantalla muestra el avance real sin guardar nada entre peticiones, y sirve igual
- * con varias instancias o sin servidor propio.
+ * The load of a file as a response that tells how it advances (F1 task 17, ADR 0040): a line of
+ * JSON per step (`application/x-ndjson`), and at the end `done` with the table or `error`. That way
+ * the screen shows the real progress without saving anything between requests, and it serves the
+ * same with several instances or without a server of its own.
  *
- * Lo que falla antes de que la carga empiece (quien pide no puede, el archivo no existe, un
- * nombre no sirve) sale como cualquier otra ruta, con su código HTTP. Lo que falla después sale
- * como la última línea, porque la respuesta ya empezó.
+ * What fails before the load starts (whoever asks cannot, the file does not exist, a name does not
+ * serve) comes out like any other route, with its HTTP code. What fails afterwards comes out as the
+ * last line, because the response already started.
  */
 import { toSourceErrorData } from "@mixto/connectors";
 import { type Actor, toPublicError } from "@mixto/core";
@@ -19,10 +19,10 @@ import {
   loadUpload,
 } from "./files";
 
-/** Cada cuánto, como mínimo, sale una línea de avance. */
+/** How often, at least, a progress line comes out. */
 const PROGRESS_EVERY_MS = 150;
 
-/** La carga de un archivo subido, como respuesta que va contando cómo avanza. */
+/** The load of an uploaded file, as a response that tells how it advances. */
 export async function loadAsStream(
   deps: FileDeps,
   actor: Actor,
@@ -32,8 +32,8 @@ export async function loadAsStream(
 }
 
 /**
- * Lo mismo para cualquier carga que avise de su avance: `start` la lanza y entrega lo que
- * `onProgress` le pide. La usan la carga de un archivo y la de un recurso (ADR 0091).
+ * The same for any load that reports its progress: `start` launches it and delivers what
+ * `onProgress` asks of it. The load of a file and that of a resource use it (ADR 0091).
  */
 export async function streamLoad(
   start: (onProgress: (progress: LoadProgress) => void) => Promise<LoadedTable>,
@@ -42,9 +42,8 @@ export async function streamLoad(
 }
 
 /**
- * El molde de las dos: cualquier trabajo que avise de su avance y termine en algo. Lo que entrega
- * `start` va en la última línea, junto a `done`. Lo usa también el refresco de un dataset guardado
- * (ADR 0269).
+ * The mold of both: any work that reports its progress and ends in something. What `start` delivers
+ * goes in the last line, next to `done`. The refresh of a saved dataset uses it too (ADR 0269).
  */
 export async function streamProgress<P extends object>(
   start: (onProgress: (progress: P) => void) => Promise<Readonly<Record<string, unknown>>>,
@@ -61,7 +60,7 @@ export async function streamProgress<P extends object>(
     try {
       target.enqueue(encoder.encode(line));
     } catch {
-      // Quien pidió se fue: nadie lee ya la respuesta.
+      // Whoever asked left: nobody reads the response anymore.
     }
   };
 
@@ -72,14 +71,14 @@ export async function streamProgress<P extends object>(
   let lastLine = 0;
   const run = start((progress) => {
     const now = Date.now();
-    // El primero y los que cambian de fase salen siempre; los demás, no más seguido que esto.
+    // The first one and those that change phase always come out; the rest, no more often than this.
     if (now - lastLine >= PROGRESS_EVERY_MS || lastLine === 0) {
       lastLine = now;
       write({ type: "progress", ...progress });
     }
     begun();
   });
-  // Si falló antes de empezar, el error sigue su camino hacia la ruta.
+  // If it failed before starting, the error goes on its way to the route.
   await Promise.race([started, run.then(() => undefined)]);
 
   const stream = new ReadableStream<Uint8Array>({
@@ -90,7 +89,7 @@ export async function streamProgress<P extends object>(
         try {
           controller.close();
         } catch {
-          // Ya estaba cerrada.
+          // It was already closed.
         }
       };
       run.then(
@@ -110,7 +109,8 @@ export async function streamProgress<P extends object>(
     headers: {
       ...NO_STORE,
       "content-type": "application/x-ndjson; charset=utf-8",
-      // Que nadie en el camino junte las líneas hasta el final: el avance se vería de golpe.
+      // Let nobody along the way gather the lines until the end: the progress would be seen all at
+      // once.
       "x-accel-buffering": "no",
     },
   });

@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { inputClass } from "@/components/forms/field";
 import type { RunInput, RunInputs } from "@/lib/parameter-form";
 
-/** Los valores con que se corre la consulta: uno por parámetro declarado. Vacío usa el valor por defecto. */
+/** The values the query is run with: one per declared parameter. Empty uses the default value. */
 export function RunParameters({
   parameters,
   inputs,

@@ -1,9 +1,9 @@
 /**
- * Abrir una conexión a Postgres por la puerta a la red del contexto, y cortar lo que corre.
+ * Opening a connection to Postgres through the context's network gateway, and cutting what runs.
  *
- * El conector nunca resuelve nombres ni abre sockets por su cuenta: pide el destino a
- * `context.network.endpoint` y a esa dirección, ya revisada, conecta la librería. El nombre que
- * escribió la persona viaja aparte para comprobar el certificado.
+ * The connector never resolves names or opens sockets on its own: it asks for the destination from
+ * `context.network.endpoint` and the library connects to that address, already checked. The name
+ * the person wrote travels apart to check the certificate.
  */
 import {
   type ConnectorContext,
@@ -15,7 +15,7 @@ import { Client } from "pg";
 import { toSourceError } from "./errors";
 import type { SslMode } from "./manifest";
 
-/** Los datos de la conexión, ya validados contra el manifiesto. */
+/** The connection data, already validated against the manifest. */
 export interface PostgresSettings {
   readonly host: string;
   readonly port: number;
@@ -43,23 +43,23 @@ export function settingsOf(config: FieldValues): PostgresSettings {
 }
 
 /**
- * Con cuántos dígitos de más escribe el servidor un decimal de punto flotante
- * (`extra_float_digits`). Con este valor lo escribe completo: leído de vuelta es el mismo número.
- * De 0 para abajo lo redondea. La sesión lo pide al abrirse y lo vuelve a fijar en cada lote
- * (`session.ts`), porque la consulta lo puede cambiar.
+ * With how many extra digits the server writes a floating point decimal (`extra_float_digits`).
+ * With this value it writes it in full: read back it is the same number. From 0 downwards it rounds
+ * it. The session asks for it on opening and sets it again in each batch (`session.ts`), because
+ * the query can change it.
  */
 export const FLOAT_DIGITS = 3;
 
 /**
- * Lo que se le pide a cada sesión al abrirla. Todo se fija aquí para que el resultado no dependa
- * de cómo esté configurado el servidor ni de la zona horaria de quien conecta:
- * - Los instantes salen en UTC y las fechas en formato ISO.
- * - Los decimales de punto flotante salen completos.
- * - La sesión parte en solo lectura.
- * - En un texto entre comillas simples la barra invertida es un carácter más, como declara el
- *   dialecto (`stringEscape: "doubled"`). Un servidor, una base o una cuenta pueden traerlo al
- *   revés (`standard_conforming_strings = off`): lo que pide la sesión al abrirse pasa por encima
- *   de eso, y así el analizador y el filtro de solo lectura leen los textos igual que el servidor.
+ * What is asked of each session on opening it. Everything is set here so that the result does not
+ * depend on how the server is configured or on the time zone of whoever connects:
+ * - Instants come out in UTC and dates in ISO format.
+ * - Floating point decimals come out in full.
+ * - The session starts read-only.
+ * - In a text between single quotes the backslash is one more character, as the dialect declares
+ *   (`stringEscape: "doubled"`). A server, a database or an account may bring it the other way
+ *   around (`standard_conforming_strings = off`): what the session asks on opening overrides that,
+ *   and so the parser and the read-only filter read texts the same as the server.
  */
 const SESSION_OPTIONS = [
   "-c TimeZone=UTC",
@@ -70,15 +70,15 @@ const SESSION_OPTIONS = [
   "-c standard_conforming_strings=on",
 ].join(" ");
 
-/** ¿Lo escrito es una dirección numérica (IPv4 o IPv6) y no un nombre? */
+/** Is what was written a numeric address (IPv4 or IPv6) and not a name? */
 function isIpLiteral(host: string): boolean {
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
 }
 
-/** Cuánto se espera a que el servidor conteste al conectar. */
+/** How long is waited for the server to answer on connecting. */
 export const CONNECT_TIMEOUT_MS = 15_000;
 
-/** Como `AbortSignal.any`, pero para esperar una promesa: se deja de esperar al cancelar. */
+/** Like `AbortSignal.any`, but to wait for a promise: it stops being awaited on cancelling. */
 export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
   let onAbort = () => {};
@@ -90,17 +90,17 @@ export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Pr
     return await Promise.race([work, aborted]);
   } finally {
     signal.removeEventListener("abort", onAbort);
-    // Si se dejó de esperar, lo que pase después con `work` ya no le importa a nadie.
+    // If it stopped being awaited, what happens later with `work` no longer matters to anyone.
     work.catch(() => {});
   }
 }
 
-/** Cierra sin esperar y sin fallar: para lo que ya no sirve. */
+/** Closes without waiting and without failing: for what is no longer good. */
 export function dispose(client: Client): void {
   client.end().catch(() => {});
 }
 
-/** Conecta con la dirección que la puerta a la red revisó. Cada falla sale como error de la fuente. */
+/** Connects to the address the network gateway checked. Each failure comes out as a source error. */
 export async function connectClient(
   settings: PostgresSettings,
   endpoint: NetworkEndpoint,
@@ -117,9 +117,9 @@ export async function connectClient(
         ? false
         : {
             rejectUnauthorized: settings.sslMode === "verify-full",
-            // El certificado se comprueba contra lo que escribió la persona, nunca contra la
-            // dirección a la que se conecta (que puede ser el extremo local de un transporte).
-            // Un nombre viaja además al servidor; una dirección numérica no se le puede indicar.
+            // The certificate is checked against what the person wrote, never against the address
+            // connected to (which may be the local end of a transport). A name also travels to the
+            // server; a numeric address cannot be given to it.
             ...(isIpLiteral(endpoint.serverName)
               ? { host: endpoint.serverName }
               : { servername: endpoint.serverName }),
@@ -128,7 +128,7 @@ export async function connectClient(
     application_name: "mixto",
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
   });
-  // Una conexión ociosa que el servidor corta no debe tumbar el proceso: se nota al usarla.
+  // An idle connection the server cuts must not bring down the process: it is noticed on using it.
   client.on("error", () => {});
   try {
     await untilAborted(client.connect(), signal);
@@ -140,7 +140,7 @@ export async function connectClient(
   return client;
 }
 
-/** Pide la dirección del servidor a la puerta a la red. */
+/** Asks the network gateway for the server address. */
 export async function resolveEndpoint(
   settings: PostgresSettings,
   context: ConnectorContext,
@@ -149,15 +149,15 @@ export async function resolveEndpoint(
   return context.network.endpoint({ host: settings.host, port: settings.port });
 }
 
-/** Cuánto se espera, en total, a que el servidor reciba el pedido de corte. */
+/** How long is waited, in total, for the server to receive the cut request. */
 export const CANCEL_TIMEOUT_MS = 5000;
 
 /**
- * Le pide al servidor que corte lo que corre una conexión, desde otra conexión. Devuelve si lo
- * logró: si no, quien llama deja la conexión por perdida.
+ * Asks the server to cut what a connection is running, from another connection. Returns whether it
+ * managed it: if not, the caller gives the connection up as lost.
  *
- * Que el servidor conteste no basta: contesta que no cuando ese proceso no existe o no es suyo
- * (por ejemplo, con un intermediario de conexiones entre medio, que entrega otro número).
+ * That the server answers is not enough: it answers no when that process does not exist or is not
+ * its own (for example, with a connection broker in between, which delivers another number).
  */
 export async function cancelBackend(
   settings: PostgresSettings,

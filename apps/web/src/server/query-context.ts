@@ -1,6 +1,6 @@
 /**
- * Lo que el servidor sabe al armar una consulta: quién pide y en qué espacio, y cómo está hoy la
- * conexión que se lee. Lo usan el motor de consultas y las copias guardadas.
+ * What the server knows on building a query: who asks and in which workspace, and how the
+ * connection being read is today. The query engine and the saved copies use it.
  */
 import { type Actor, AppError } from "@mixto/core";
 import { connection, type DatabaseExecutor, group, groupMember, user, workspace } from "@mixto/db";
@@ -9,7 +9,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { sealedSecretsStamp } from "./connection-vault";
 import { connectionStamp } from "./query-cache";
 
-/** Lo que el servidor sabe de quien pide: no lo manda la petición. */
+/** What the server knows of whoever asks: the request does not send it. */
 export async function queryContextOf(
   deps: { db: DatabaseExecutor; now?: () => Date },
   actor: Actor,
@@ -37,7 +37,7 @@ export async function queryContextOf(
   };
 }
 
-/** El estado de hoy de una conexión, para la huella. `null` si ya no está. */
+/** Today's state of a connection, for the fingerprint. `null` if it is no longer there. */
 export async function currentConnectionStamp(
   db: DatabaseExecutor,
   target: { workspaceId: string; connectionId: string },

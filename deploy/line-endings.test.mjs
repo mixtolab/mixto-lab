@@ -1,7 +1,7 @@
-// Los archivos del repositorio salen con fin de línea LF en toda máquina, tenga la conversión que
-// tenga (`core.autocrlf`). Con CRLF, los guiones de `deploy/server` no corren (`#!/bin/sh` con un
-// retorno de carro pegado), ni en la máquina ni dentro de los contenedores, que son Linux, y las
-// migraciones cambian de huella (ADR 0061, "Cambios de la revisión"). Lo fija `.gitattributes`.
+// The repository's files come out with LF line endings on every machine, whatever conversion it
+// has (`core.autocrlf`). With CRLF, the scripts of `deploy/server` do not run (`#!/bin/sh` with a
+// carriage return stuck to it), neither on the machine nor inside the containers, which are Linux, and the
+// migrations change their checksum (ADR 0061, "Cambios de la revisión"). `.gitattributes` pins it.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -12,23 +12,23 @@ const ROOT = join(import.meta.dirname, "..");
 const git = (args, input) =>
   execFileSync("git", args, { cwd: ROOT, encoding: "utf8", input, maxBuffer: 64 * 1024 * 1024 });
 
-/** Los archivos que git lleva, y lo que contesta por cada uno para un atributo. */
+/** The files git tracks, and what it answers for each of them for an attribute. */
 const tracked = git(["ls-files", "-z"]).split("\0").filter(Boolean);
 function attribute(name) {
-  // Con `-z`, cada respuesta son tres campos: archivo, atributo y valor.
+  // With `-z`, each answer is three fields: file, attribute and value.
   const fields = git(["check-attr", "-z", "--stdin", name], tracked.join("\0")).split("\0");
   const values = new Map();
   for (let i = 0; i + 2 < fields.length; i += 3) values.set(fields[i], fields[i + 2]);
   return values;
 }
 
-describe("los fines de línea del repositorio", () => {
+describe("the repository's line endings", () => {
   const eol = attribute("eol");
   const text = attribute("text");
-  /** Lo que tiene que correr en Linux tal cual: los guiones y lo que arma la instalación. */
+  /** What has to run on Linux as is: the scripts and what builds the installation. */
   const scripts = tracked.filter((file) => file.startsWith("deploy/") || file.endsWith(".sh"));
 
-  it("git saca con LF los guiones de deploy/, tenga la máquina la conversión que tenga", () => {
+  it("git checks out the deploy/ scripts with LF, whatever conversion the machine has", () => {
     assert.ok(scripts.includes("deploy/server/install.sh"));
     assert.ok(scripts.includes("deploy/server/backup.sh"));
     assert.ok(scripts.includes("deploy/server/restore.sh"));
@@ -38,13 +38,13 @@ describe("los fines de línea del repositorio", () => {
     );
   });
 
-  it("y todo lo demás: ningún archivo queda a merced de la conversión de la máquina", () => {
-    // Un archivo marcado como binario (`-text`) no se convierte nunca. Cualquier otro lleva LF.
+  it("and everything else: no file is left at the mercy of the machine's conversion", () => {
+    // A file marked as binary (`-text`) is never converted. Any other carries LF.
     const exposed = tracked.filter((file) => text.get(file) !== "unset" && eol.get(file) !== "lf");
     assert.deepEqual(exposed, []);
   });
 
-  it("ningún guion de esta copia trae un retorno de carro", () => {
+  it("no script of this copy carries a carriage return", () => {
     const shell = tracked.filter((file) => file.endsWith(".sh"));
     assert.ok(shell.length >= 3);
     assert.deepEqual(

@@ -1,7 +1,7 @@
-// K1 (ADR 0139): una prueba que sigue verde sin lo que dice probar. Aquí, las piezas:
-// el lector de código, qué prueba es «nueva o cambiada» y la regla de la aserción contra sí misma,
-// cada una con su defecto plantado y con una entrada que no se puede leer. La compuerta entera está
-// en compuerta.test.mjs.
+// K1 (ADR 0139): a test that stays green without what it claims to test. Here, the pieces: the code
+// reader, which test is «new or changed» and the rule of the assertion against itself, each with its
+// defect planted and with an input that cannot be read. The whole gate is in
+// compuerta.test.mjs.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -9,20 +9,20 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { comparadasConsigoMismas, tapar, tramoDePrueba } from "./compuerta/codigo.mjs";
-import { reglasDeTexto } from "./compuerta/estatica.mjs";
-import { cambios as cambiosDe } from "./compuerta/git.mjs";
-import { lineasTocadas, pasanConMain } from "./compuerta/igual-con-main.mjs";
-import { leerLineas, leerTap } from "./compuerta/nodetest.mjs";
+import { comparedWithItself, mask, testSpan } from "./compuerta/codigo.mjs";
+import { textRules } from "./compuerta/estatica.mjs";
+import { changes as changesOf } from "./compuerta/git.mjs";
+import { passWithMain, touchedLines } from "./compuerta/igual-con-main.mjs";
+import { readLineMarks, readTap } from "./compuerta/nodetest.mjs";
 
-const REPORTERO = new URL("./compuerta/reportero-node.mjs", import.meta.url);
+const REPORTER = new URL("./compuerta/reportero-node.mjs", import.meta.url);
 
-let carpeta;
-let contador = 0;
+let folder;
+let counter = 0;
 before(() => {
-  carpeta = mkdtempSync(join(tmpdir(), "compuerta-k1-"));
+  folder = mkdtempSync(join(tmpdir(), "compuerta-k1-"));
 });
-after(() => rmSync(carpeta, { recursive: true, force: true }));
+after(() => rmSync(folder, { recursive: true, force: true }));
 
 const git = (cwd, ...args) =>
   execFileSync("git", ["-c", "user.name=Prueba", "-c", "user.email=p@example.test", ...args], {
@@ -30,28 +30,28 @@ const git = (cwd, ...args) =>
     encoding: "utf8",
   }).trim();
 
-/** Un repo con `ruta` (`a.test.ts`) en main (`antes`) y en la punta (`despues`). */
-function repoCon(antes, despues, ruta = "a.test.ts") {
-  const repo = join(carpeta, `r-${contador++}`);
+/** A repo with `filePath` (`a.test.ts`) on main (`before`) and on the tip (`afterwards`). */
+function repoWith(before, afterwards, filePath = "a.test.ts") {
+  const repo = join(folder, `r-${counter++}`);
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
-  mkdirSync(dirname(join(repo, ruta)), { recursive: true });
-  writeFileSync(join(repo, ruta), antes);
+  mkdirSync(dirname(join(repo, filePath)), { recursive: true });
+  writeFileSync(join(repo, filePath), before);
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "main");
   const main = git(repo, "rev-parse", "HEAD");
-  writeFileSync(join(repo, ruta), despues);
+  writeFileSync(join(repo, filePath), afterwards);
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "--allow-empty", "-m", "pr");
-  return { repo, main, punta: git(repo, "rev-parse", "HEAD") };
+  return { repo, main, tip: git(repo, "rev-parse", "HEAD") };
 }
 
-const reglas = ({ repo, main, punta }) =>
-  reglasDeTexto({ cwd: repo, main, punta, cambios: cambiosDe(repo, main, punta) });
-const deSiMisma = (r) => r.hallazgos.filter((h) => h.tipo === "contra-si-misma");
+const rules = ({ repo, main, tip }) =>
+  textRules({ cwd: repo, main, tip, changes: changesOf(repo, main, tip) });
+const ofItself = (r) => r.findings.filter((h) => h.kind === "contra-si-misma");
 
-describe("una aserción que compara un valor consigo mismo", () => {
-  it("se ve en una línea, partida en varias y con assert", () => {
-    const texto = [
+describe("an assertion that compares a value with itself", () => {
+  it("is seen on one line, split over several and with assert", () => {
+    const text = [
       "expect(ROWS.resource.upload).toBe(ROWS.resource.upload);",
       "expect(clave('a', 1)).toEqual(",
       "  clave('a', 1),",
@@ -59,7 +59,7 @@ describe("una aserción que compara un valor consigo mismo", () => {
       'assert.deepStrictEqual(lista[0], lista[0], "mensaje");',
     ].join("\n");
     assert.deepEqual(
-      comparadasConsigoMismas(texto).map((a) => [a.desde, a.hasta]),
+      comparedWithItself(text).map((a) => [a.from, a.until]),
       [
         [1, 1],
         [2, 4],
@@ -68,16 +68,16 @@ describe("una aserción que compara un valor consigo mismo", () => {
     );
   });
 
-  it("se ve cuando lo esperado es una rama de la condicional medida (la forma de otro cambio)", () => {
-    const texto =
+  it("is seen when what is expected is a branch of the measured conditional (the shape of another change)", () => {
+    const text =
       'expect(leer(R).familia === "sql" ? undefined : R.recurso.subida).toEqual(\n  R.recurso.subida,\n);\n';
-    assert.equal(comparadasConsigoMismas(texto).length, 1);
-    assert.deepEqual(comparadasConsigoMismas("expect(c ? a.b : a.c).toEqual(a.b);\n"), []);
-    assert.deepEqual(comparadasConsigoMismas("expect(x?.y).toEqual(y);\n"), []);
+    assert.equal(comparedWithItself(text).length, 1);
+    assert.deepEqual(comparedWithItself("expect(c ? a.b : a.c).toEqual(a.b);\n"), []);
+    assert.deepEqual(comparedWithItself("expect(x?.y).toEqual(y);\n"), []);
   });
 
-  it("no marca dos valores distintos, una negación ni lo escrito dentro de un texto o un comentario", () => {
-    const texto = [
+  it("does not flag two different values, a negation or what is written inside a text or a comment", () => {
+    const text = [
       'expect("a b").toBe("ab");',
       "expect(a).not.toBe(a);",
       "expect(a.b).toBe(a.c);",
@@ -87,36 +87,36 @@ describe("una aserción que compara un valor consigo mismo", () => {
       "const p = `expect(x).toBe(x)`;",
       "const r = /expect\\(x\\)\\.toBe\\(x\\)/;",
     ].join("\n");
-    assert.deepEqual(comparadasConsigoMismas(texto), []);
+    assert.deepEqual(comparedWithItself(text), []);
   });
 
-  it("la que el PR agrega se marca con su archivo y su línea; la que main ya tenía, no", () => {
-    const vieja = "expect(a).toBe(a);\n";
-    const sinTocar = reglas(repoCon(vieja, `${vieja}expect(b).toBe(2);\n`));
-    assert.deepEqual(deSiMisma(sinTocar), []);
-    const plantada = reglas(repoCon(vieja, `${vieja}expect(b.c).toBe(b.c);\n`));
-    assert.equal(deSiMisma(plantada).length, 1);
-    assert.match(deSiMisma(plantada)[0].mensaje, /a\.test\.ts:2 compara un valor consigo mismo/);
-    assert.doesNotMatch(deSiMisma(plantada)[0].mensaje, /a\.test\.ts:1 /);
+  it("the one the PR adds is flagged with its file and line; the one main already had, not", () => {
+    const oldOne = "expect(a).toBe(a);\n";
+    const untouched = rules(repoWith(oldOne, `${oldOne}expect(b).toBe(2);\n`));
+    assert.deepEqual(ofItself(untouched), []);
+    const planted = rules(repoWith(oldOne, `${oldOne}expect(b.c).toBe(b.c);\n`));
+    assert.equal(ofItself(planted).length, 1);
+    assert.match(ofItself(planted)[0].message, /a\.test\.ts:2 compares a value with itself/);
+    assert.doesNotMatch(ofItself(planted)[0].message, /a\.test\.ts:1 /);
   });
 
-  it("un archivo que no se puede leer es rojo con su nombre, no «sin aserciones así»", () => {
-    for (const roto of ["const t = `sin cerrar;\n", "/* sin cerrar\n", "expect(a\n"]) {
-      const r = reglas(repoCon("\n", roto));
-      assert.equal(r.rojos.length, 1, roto);
-      assert.match(r.rojos[0], /a\.test\.ts: no se pudo leer para mirar sus aserciones: .*línea 1/);
+  it("a file that cannot be read is red with its name, not «no assertions like that»", () => {
+    for (const brokenFile of ["const t = `unclosed;\n", "/* unclosed\n", "expect(a\n"]) {
+      const r = rules(repoWith("\n", brokenFile));
+      assert.equal(r.reds.length, 1, brokenFile);
+      assert.match(r.reds[0], /a\.test\.ts: could not be read to check its assertions: .*line 1/);
     }
   });
 
-  it("tapar conserva el largo y las líneas, y un apóstrofo suelto no se come el resto", () => {
-    const texto = "const a = <p>it's</p>;\nexpect(x).toBe(x);\n";
-    assert.equal(tapar(texto).length, texto.length);
-    assert.equal(comparadasConsigoMismas(texto).length, 1);
+  it("masking keeps the length and the lines, and a loose apostrophe does not eat the rest", () => {
+    const text = "const a = <p>it's</p>;\nexpect(x).toBe(x);\n";
+    assert.equal(mask(text).length, text.length);
+    assert.equal(comparedWithItself(text).length, 1);
   });
 });
 
-describe("qué prueba es nueva o cambiada", () => {
-  const ARCHIVO = [
+describe("which test is new or changed", () => {
+  const TEST_PATH = [
     'describe("g", () => {', // 1
     "  it.each([", // 2
     "    1,", // 3
@@ -129,124 +129,134 @@ describe("qué prueba es nueva o cambiada", () => {
     "    expect(1).toBe(1);", // 10
     "  }, 10_000);", // 11
     "", // 12
-    '  it("corta", () => expect(2).toBe(2));', // 13
+    '  it("short", () => expect(2).toBe(2));', // 13
     "});", // 14
   ];
 
-  it("el tramo de cada forma de escribir una prueba", () => {
-    assert.deepEqual(tramoDePrueba(ARCHIVO, 5), { desde: 2, hasta: 7 });
-    assert.deepEqual(tramoDePrueba(ARCHIVO, 9), { desde: 9, hasta: 11 });
-    assert.deepEqual(tramoDePrueba(ARCHIVO, 13), { desde: 13, hasta: 13 });
-    assert.deepEqual(tramoDePrueba(['it("sin cierre", () => {', "  x();"], 1), {
-      desde: 1,
-      hasta: 2,
+  it("the span of each way of writing a test", () => {
+    assert.deepEqual(testSpan(TEST_PATH, 5), { from: 2, until: 7 });
+    assert.deepEqual(testSpan(TEST_PATH, 9), { from: 9, until: 11 });
+    assert.deepEqual(testSpan(TEST_PATH, 13), { from: 13, until: 13 });
+    assert.deepEqual(testSpan(['it("unclosed", () => {', "  x();"], 1), {
+      from: 1,
+      until: 2,
     });
   });
 
-  it("solo la prueba con una línea agregada en su tramo; un comentario no la cambia", () => {
-    const antes = `${ARCHIVO.join("\n")}\n`;
-    const despues = [...ARCHIVO];
-    despues[2] = "    7,";
-    despues[9] = "    // solo un comentario";
-    const caso = repoCon(antes, `${despues.join("\n")}\n`);
-    const tocada = lineasTocadas({ cwd: caso.repo, ...caso, ruta: "a.test.ts", anterior: null });
-    assert.equal(tocada(5), true);
-    assert.equal(tocada(9), false);
-    assert.equal(tocada(13), false);
+  it("only the test with an added line in its span; a comment does not change it", () => {
+    const before = `${TEST_PATH.join("\n")}\n`;
+    const afterwards = [...TEST_PATH];
+    afterwards[2] = "    7,";
+    afterwards[9] = "    // just a comment";
+    const testCase = repoWith(before, `${afterwards.join("\n")}\n`);
+    const isTouched = touchedLines({
+      cwd: testCase.repo,
+      ...testCase,
+      filePath: "a.test.ts",
+      previousPath: null,
+    });
+    assert.equal(isTouched(5), true);
+    assert.equal(isTouched(9), false);
+    assert.equal(isTouched(13), false);
   });
 
-  it("marca las que pasan y son nuevas o cambiadas; sin línea no se da por no cambiada", () => {
-    const antes = 'it("a", () => {\n  x();\n});\n';
-    const caso = repoCon(antes, antes.replace("x()", "y()"));
-    const tocada = lineasTocadas({ cwd: caso.repo, ...caso, ruta: "a.test.ts", anterior: null });
-    const prueba = (nombre, estado, linea) => ({ nombre, estado, linea });
-    const marcadas = pasanConMain({
-      pruebas: [
-        prueba("nueva", "passed", 1),
-        prueba("nueva que falla", "failed", 2),
-        prueba("de main tocada", "passed", 1),
-        prueba("de main igual", "passed", 9),
-        prueba("de main sin línea", "passed", null),
+  it("flags those that pass and are new or changed; with no line it is not taken as unchanged", () => {
+    const before = 'it("a", () => {\n  x();\n});\n';
+    const testCase = repoWith(before, before.replace("x()", "y()"));
+    const isTouched = touchedLines({
+      cwd: testCase.repo,
+      ...testCase,
+      filePath: "a.test.ts",
+      previousPath: null,
+    });
+    const resultOf = (name, status, line) => ({ name, status, line });
+    const flaggedOnes = passWithMain({
+      tests: [
+        resultOf("new", "passed", 1),
+        resultOf("new that fails", "failed", 2),
+        resultOf("from main touched", "passed", 1),
+        resultOf("from main same", "passed", 9),
+        resultOf("from main without a line", "passed", null),
       ],
-      enMain: (p) => p.nombre.startsWith("de main"),
-      tocada,
+      onMain: (p) => p.name.startsWith("from main"),
+      isTouched,
     });
     assert.deepEqual(
-      marcadas.map((p) => p.nombre),
-      ["nueva", "de main tocada", "de main sin línea"],
+      flaggedOnes.map((p) => p.name),
+      ["new", "from main touched", "from main without a line"],
     );
   });
 
-  it("un nombre con # y \\ es el mismo en el TAP y en el reportero con líneas", () => {
-    const archivo = join(carpeta, "n.test.mjs");
+  it("a name with # and \\ is the same in the TAP and in the reporter with lines", () => {
+    const file = join(folder, "n.test.mjs");
     writeFileSync(
-      archivo,
-      'import { describe, it } from "node:test";\ndescribe("g (#a) \\\\ x", () => {\n  it("el #b", () => {});\n});\n',
+      file,
+      'import { describe, it } from "node:test";\ndescribe("g (#a) \\\\ x", () => {\n  it("the #b", () => {});\n});\n',
     );
-    const { NODE_TEST_CONTEXT: _contexto, ...env } = process.env;
-    const salida = (reportero) =>
-      execFileSync("node", ["--test", `--test-reporter=${reportero}`, archivo], {
+    const { NODE_TEST_CONTEXT: _context, ...env } = process.env;
+    const output = (reporter) =>
+      execFileSync("node", ["--test", `--test-reporter=${reporter}`, file], {
         encoding: "utf8",
         env,
       });
-    const conLineas = leerLineas(salida(fileURLToPath(REPORTERO))).map((p) => p.nombre);
-    assert.deepEqual(conLineas, ["g (#a) \\ x > el #b"]);
-    assert.ok(leerTap(salida("tap")).some((p) => p.nombre === conLineas[0]));
+    const withLines = readLineMarks(output(fileURLToPath(REPORTER))).map((p) => p.name);
+    assert.deepEqual(withLines, ["g (#a) \\ x > the #b"]);
+    assert.ok(readTap(output("tap")).some((p) => p.name === withLines[0]));
   });
 
-  it("una línea cortada del reportero de node:test es un error, no una prueba menos", () => {
-    assert.equal(leerLineas('ruido\n{"nombre":"a","estado":"passed","linea":3}\n').length, 1);
-    assert.throws(() => leerLineas('{"nombre":"a","estado":"pas'));
+  it("a truncated line from the node:test reporter is an error, not one test fewer", () => {
+    assert.equal(readLineMarks('ruido\n{"name":"a","status":"passed","line":3}\n').length, 1);
+    assert.throws(() => readLineMarks('{"name":"a","status":"pas'));
   });
 });
 
-describe("las marcas que la regla no puede dejar de ver", () => {
-  // Armadas por partes: la compuerta lee este archivo como una prueba.
-  const A_LA_VEZ = ["con", "current"].join("");
-  const EN_MARCHA = ["set", "Config"].join("");
-  const PENDIENTE = ["fix", "me"].join("");
-  const juntas = `describe.${A_LA_VEZ}("b", () => {});`;
+describe("the marks the rule cannot stop seeing", () => {
+  // Built from parts: the gate reads this file as a test.
+  const CONCURRENT = ["con", "current"].join("");
+  const RUNNING = ["set", "Config"].join("");
+  const PENDING = ["fix", "me"].join("");
+  const together = `describe.${CONCURRENT}("b", () => {});`;
   const regex = "for (const t of xs) /`/.test(t) && v.push(t);";
-  // Cada caso engaña a quien lee el archivo adivinando dónde empiezan sus textos.
-  const casos = {
-    "una expresión regular tras un paréntesis": ["a.test.ts", [regex, juntas, regex]],
-    "la misma, con la configuración en marcha": [
+  // Each case fools whoever reads the file guessing where its texts start.
+  const cases = {
+    "a regular expression after a parenthesis": ["a.test.ts", [regex, together, regex]],
+    "the same one, with the configuration running": [
       "a.test.ts",
-      [regex, `vi.${EN_MARCHA}({ expect: { requireAssertions: false } });`, regex],
+      [regex, `vi.${RUNNING}({ expect: { requireAssertions: false } });`, regex],
     ],
-    "la misma, en un recorrido": [
+    "the same one, in an end-to-end test": [
       "apps/web/e2e/a.spec.ts",
-      [regex, `test.${PENDIENTE}("b", () => {});`, regex],
+      [regex, `test.${PENDING}("b", () => {});`, regex],
     ],
-    "una comilla invertida suelta en JSX": [
+    "a loose backtick in JSX": [
       "a.test.tsx",
-      ["const p = <p>usa ` aqui</p>;", juntas, "const q = <p>y ` aca</p>;"],
+      ["const p = <p>use ` here</p>;", together, "const q = <p>and ` there</p>;"],
     ],
-    "dos etiquetas en la misma línea": [
+    "two tags on the same line": [
       "a.test.tsx",
-      [`const p = <p>a</p>; describe.${A_LA_VEZ}("b", () => ver(<i>c</i>));`],
+      [`const p = <p>a</p>; describe.${CONCURRENT}("b", () => see(<i>c</i>));`],
     ],
-    "un fin de línea U+2028": ["a.test.ts", [`x(); //\u2028${juntas}`]],
-    "dos apóstrofos en JSX": [
+    "a U+2028 line ending": ["a.test.ts", [`x(); //\u2028${together}`]],
+    "two apostrophes in JSX": [
       "a.test.tsx",
-      [`const p = <p>don't</p>; describe.${A_LA_VEZ}("it's", f);`],
+      [`const p = <p>don't</p>; describe.${CONCURRENT}("it's", f);`],
     ],
   };
-  for (const [nombre, [ruta, lineas]] of Object.entries(casos)) {
-    it(nombre, () => {
-      const antes = 'it("a", () => {});\n';
-      const { rojos } = reglas(repoCon(antes, `${antes}${lineas.join("\n")}\n`, ruta));
-      assert.equal(rojos.length, 1, rojos.join("\n"));
+  for (const [name, [filePath, lines]] of Object.entries(cases)) {
+    it(name, () => {
+      const before = 'it("a", () => {});\n';
+      const { reds } = rules(repoWith(before, `${before}${lines.join("\n")}\n`, filePath));
+      assert.equal(reds.length, 1, reds.join("\n"));
     });
   }
 
-  it("un título que nombra una marca no es rojo", () => {
-    const despues = `it("a", () => {});\nit("tiene de ${["to", "do"].join("")}: aceptados", () => {});\n`;
-    assert.deepEqual(reglas(repoCon('it("a", () => {});\n', despues)).rojos, []);
+  it("a title that names a mark is not red", () => {
+    const afterwards = `it("a", () => {});\nit("has of ${["to", "do"].join("")}: accepted", () => {});\n`;
+    assert.deepEqual(rules(repoWith('it("a", () => {});\n', afterwards)).reds, []);
   });
 
-  it("una línea que continúa una cadena de la anterior se mira entera", () => {
-    const despues = `const s = 'uno \\\n' + it.${PENDIENTE}("a") + '';\n`;
-    assert.equal(reglas(repoCon("const s = '';\n", despues)).rojos.length, 1);
+  it("a line that continues a string from the previous one is looked at whole", () => {
+    const afterwards = `const s = 'uno \\\n' + it.${PENDING}("a") + '';\n`;
+    assert.equal(rules(repoWith("const s = '';\n", afterwards)).reds.length, 1);
   });
 });

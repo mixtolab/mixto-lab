@@ -1,7 +1,7 @@
 /**
- * Las opciones de un recurso en la forma en que las usa el lector. Llegan ya validadas y con sus
- * valores por defecto: lo hace el contrato antes de llamar a `read` (ADR 0066). Aquí se leen de
- * nuevo para tener cada valor con su tipo.
+ * The options of a resource in the form the reader uses them. They arrive already validated and
+ * with their default values: the contract does it before calling `read` (ADR 0066). Here they are
+ * read again to have each value with its type.
  */
 import { type FieldValues, parseFieldValues, SourceError } from "@mixto/connectors";
 import { ONLINE_SPREADSHEET_RESOURCE_FIELDS } from "./manifest";

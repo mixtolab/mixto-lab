@@ -1,11 +1,12 @@
 /**
- * Lo que comparten los controles (tarea 17 de F2, ADR 0195): qué variable muestra un control,
- * cuándo dos valores son el mismo, las opciones que salen de sus datos y el valor que escribe al
- * elegir una. Es solo lógica, sin React: la prueban `control.test.ts` y cada control.
+ * What controls share (task 17 of F2, ADR 0195): which variable a control shows, when two values
+ * are the same, the options that come from its data and the value it writes on choosing one. It is
+ * only logic, without React: `control.test.ts` and each control test it.
  *
- * Un control no recibe la página: lee la variable que nombra la interacción de su evento `change`
- * (`set_variable` sin `from`) y emite ese evento con el valor elegido. Qué variable se escribe, y
- * qué otras se limpian en el mismo clic (la cascada), lo dice el documento (ADR 0195, punto 3).
+ * A control does not receive the page: it reads the variable named by the interaction of its
+ * `change` event (`set_variable` without `from`) and emits that event with the chosen value. Which
+ * variable is written, and which others are cleared on the same click (the cascade), is said by the
+ * document (ADR 0195, point 3).
  */
 import type { ChartPick } from "@mixto/charts";
 import type { PageVariableType, PageVariableValue } from "@mixto/core";
@@ -18,17 +19,17 @@ import type {
 } from "@mixto/widgets";
 import { slotIndex } from "./numbers";
 
-/** El evento que emite todo control al cambiar su valor. */
+/** The event every control emits on changing its value. */
 export const CHANGE_EVENT = "change";
 
 /**
- * Cuántas opciones lee un control de sus datos. Las que pasan de aquí no se ofrecen y el control
- * lo dice (`truncated`): la forma de sus datos ya trae su propio tope de filas, y este es el de lo
- * que una persona puede recorrer en una lista, con búsqueda.
+ * How many options a control reads from its data. Those past this are not offered and the control
+ * says so (`truncated`): the shape of its data already brings its own row cap, and this is that of
+ * what a person can go through in a list, with search.
  */
 export const CONTROL_OPTIONS_MAX = 500;
 
-/** La variable que muestra un control: la primera que escribe su evento y que la página tiene. */
+/** The variable a control shows: the first one its event writes that the page has. */
 export function boundVariable(
   interactions: WidgetInteractions | undefined,
   event: string = CHANGE_EVENT,
@@ -40,7 +41,7 @@ export function boundVariable(
   return null;
 }
 
-/** Si un tipo de variable es uno de los que el control sabe escribir. */
+/** Whether a variable type is one of those the control knows how to write. */
 export const writesType = (variable: WidgetVariable | null, types: readonly PageVariableType[]) =>
   variable !== null && types.includes(variable.type);
 
@@ -48,8 +49,8 @@ const isPlain = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * Si dos valores de variable son el mismo. Compara por contenido y sin mirar el orden de las
- * claves: un valor que llega por la dirección y uno escrito en el documento son objetos distintos.
+ * Whether two variable values are the same. It compares by content and without looking at key
+ * order: a value arriving through the address and one written in the document are distinct objects.
  */
 export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -69,7 +70,7 @@ export function sameValue(a: unknown, b: unknown): boolean {
   );
 }
 
-/** El valor de una opción: lo que se escribe en la variable al elegirla. */
+/** The value of an option: what is written into the variable on choosing it. */
 export type OptionValue = string | number;
 
 export interface ControlOption {
@@ -79,14 +80,14 @@ export interface ControlOption {
 
 const NUMBER_TEXT = /^-?\d+(\.\d+)?$/;
 
-/** Una celda como número: los decimales viajan como texto (ADR 0164). */
+/** A cell as a number: decimals travel as text (ADR 0164). */
 function numberOf(cell: unknown): number | null {
   if (typeof cell === "number") return Number.isFinite(cell) ? cell : null;
   if (typeof cell === "string" && NUMBER_TEXT.test(cell)) return Number(cell);
   return null;
 }
 
-/** Una celda como texto de una opción: el de una variable `choice` mide de 1 a 200. */
+/** A cell as the text of an option: that of a `choice` variable measures from 1 to 200. */
 function textOf(cell: unknown, max: number): string | null {
   const text =
     typeof cell === "string"
@@ -98,8 +99,8 @@ function textOf(cell: unknown, max: number): string | null {
 }
 
 /**
- * El valor que una celda de los datos le da a la variable del control; `null` si no sirve para su
- * tipo (esa fila no se ofrece).
+ * The value a data cell gives the control's variable; `null` if it does not serve for its type
+ * (that row is not offered).
  */
 export function optionValue(variable: WidgetVariable, cell: unknown): OptionValue | null {
   switch (variable.type) {
@@ -118,17 +119,17 @@ export function optionValue(variable: WidgetVariable, cell: unknown): OptionValu
 
 export interface ControlChoices {
   readonly options: readonly ControlOption[];
-  /** Había más opciones que `CONTROL_OPTIONS_MAX`, o los datos venían cortados. */
+  /** There were more options than `CONTROL_OPTIONS_MAX`, or the data came cut. */
   readonly truncated: boolean;
 }
 
 type WriteOf = (column: WidgetColumn | undefined) => (value: unknown) => string;
 
 /**
- * Las opciones de un control. Una variable de campo trae las suyas en el documento; las demás
- * salen de los datos del control: el valor, de la ranura `value`, y lo que se lee, de la ranura
- * `label` si la tiene (si no, el mismo valor escrito con la función de formato). Una opción
- * repetida se ofrece una vez, y la fila del «resto» no se ofrece: no es un valor.
+ * The options of a control. A field variable brings its own in the document; the others come from
+ * the control's data: the value, from the `value` slot, and what is read, from the `label` slot if
+ * it has one (if not, the same value written with the format function). A repeated option is
+ * offered once, and the «rest» row is not offered: it is not a value.
  */
 export function controlChoices(
   variable: WidgetVariable,
@@ -163,7 +164,7 @@ export function controlChoices(
   return { options, truncated };
 }
 
-/** Lo elegido hoy, como lista: los elementos de una lista, o el valor suelto. */
+/** What is chosen today, as a list: the elements of a list, or the loose value. */
 export function chosenValues(variable: WidgetVariable): readonly unknown[] {
   const value = variable.value;
   if (value === null) return [];
@@ -171,9 +172,9 @@ export function chosenValues(variable: WidgetVariable): readonly unknown[] {
 }
 
 /**
- * El valor que queda al elegir una opción. En una lista, elegir lo ya elegido lo quita, y una lista
- * vacía queda sin nada elegido (`null`: el filtro no se aplica). En las demás, la opción elegida;
- * `null` es «todas».
+ * The value left on choosing an option. In a list, choosing what is already chosen removes it, and
+ * an empty list is left with nothing chosen (`null`: the filter is not applied). In the others, the
+ * chosen option; `null` is «all».
  */
 export function pickValue(variable: WidgetVariable, picked: OptionValue | null): PageVariableValue {
   if (variable.type !== "list") return picked;
@@ -187,11 +188,11 @@ export function pickValue(variable: WidgetVariable, picked: OptionValue | null):
   return next.length === 0 ? null : next;
 }
 
-/** Un texto sin mayúsculas ni tildes, para buscar como lo haría una persona. */
+/** A text without case or accents, to search as a person would. */
 const folded = (text: string, locale: string) =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase(locale);
 
-/** Las opciones cuyo texto contiene lo buscado, sin mirar mayúsculas ni tildes. */
+/** The options whose text contains what is searched, without looking at case or accents. */
 export function searchOptions(
   options: readonly ControlOption[],
   query: string,
@@ -202,29 +203,30 @@ export function searchOptions(
   return options.filter((option) => folded(option.label, locale).includes(wanted));
 }
 
-// ── La selección desde un indicador ───────────────────────────────────────────────────
+// ── Selection from an indicator ───────────────────────────────────────────────────
 
-/** El evento de un widget que se elige con un toque: trae el punto y el nombre de lo elegido. */
+/** The event of a widget chosen with a tap: it brings the point and the name of what was chosen. */
 export const SELECT_EVENT = "select";
 
-/** Lo que necesita un widget para que una parte suya se pueda elegir. */
+/** What a widget needs so that a part of it can be chosen. */
 export interface PointSelection {
   /**
-   * Emite el evento con la fila del punto y, como valor, el nombre de lo elegido. Sin `value` va
-   * solo la fila: es lo que emite un gráfico cuando se eligió una categoría entera, sin serie
-   * (ADR 0205).
+   * Emits the event with the point's row and, as value, the name of what was chosen. Without
+   * `value` only the row goes: it is what a chart emits when a whole category was chosen, without
+   * series (ADR 0205).
    */
   readonly pick: (row: number, value?: string) => void;
   /**
-   * Si lo elegido es lo que hoy muestra la página: alguna variable de campo que el evento escribe
-   * vale ese nombre. Así la persona ve cuál de los indicadores está mirando el resto de la página.
+   * Whether what was chosen is what the page shows today: some field variable the event writes is
+   * worth that name. That way the person sees which of the indicators the rest of the page is
+   * looking at.
    */
   readonly isChosen: (value: string) => boolean;
 }
 
 /**
- * Cómo se elige una parte de un widget, o `null` si el documento no le da interacciones a ese
- * evento: entonces no hay nada que tocar y el widget se dibuja como siempre, sin botón.
+ * How a part of a widget is chosen, or `null` if the document gives no interactions to that event:
+ * then there is nothing to tap and the widget is drawn as always, without a button.
  */
 export function pointSelection(
   interactions: WidgetInteractions | undefined,
@@ -242,10 +244,10 @@ export function pointSelection(
 }
 
 /**
- * El clic en un punto de un gráfico, emitido como `select` (ADR 0205): un punto va con su fila y,
- * como valor, el nombre del campo que dibuja su serie (`fieldOf`); una categoría entera
- * (`series: null`) va solo con su fila. Sin selección no hay quien escuche: `undefined`, y el
- * gráfico no escucha clics.
+ * The click on a point of a chart, emitted as `select` (ADR 0205): a point goes with its row and,
+ * as value, the name of the field its series draws (`fieldOf`); a whole category (`series: null`)
+ * goes only with its row. Without selection there is nobody to listen: `undefined`, and the chart
+ * listens to no clicks.
  */
 export function chartPicks(
   selection: PointSelection | null,
@@ -256,18 +258,19 @@ export function chartPicks(
 }
 
 /**
- * El botón de una parte que se elige. Es su nombre, y su área de toque cubre la parte entera (la
- * caja que lo contiene lleva `relative`): así se toca la cifra, pero el lector de pantalla lee un
- * solo botón con el nombre, y `aria-pressed` dice si es la elegida. La elegida se marca con el
- * subrayado del color primario del tema, no solo con el color del texto.
+ * The button of a part that is chosen. It is its name, and its touch area covers the whole part
+ * (the box that contains it carries `relative`): that way the figure is touched, but the screen
+ * reader reads a single button with the name, and `aria-pressed` says whether it is the chosen one.
+ * The chosen one is marked with the underline in the theme's primary color, not only with the text
+ * color.
  */
 export const PICK_TARGET =
   "m-0 cursor-pointer appearance-none border-0 bg-transparent p-0 text-left text-inherit after:absolute after:inset-0 after:content-[''] aria-pressed:text-foreground aria-pressed:underline aria-pressed:decoration-primary aria-pressed:underline-offset-(--spacing)";
 
 /**
- * La declaración del evento `select` en un tipo (`versions[n].events`): trae el punto y, como valor,
- * el nombre de lo elegido, que escribe una variable de campo (el selector de métrica de otro
- * widget). La comparten los indicadores desde su versión 2.
+ * The declaration of the `select` event in a type (`versions[n].events`): it brings the point and,
+ * as value, the name of what was chosen, which a field variable writes (the metric picker of another
+ * widget). The indicators share it since their version 2.
  */
 export const SELECT_EVENT_DECLARATION: EventDeclaration = {
   label: { es: "Al tocar", en: "On tap" },

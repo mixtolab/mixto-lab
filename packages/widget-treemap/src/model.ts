@@ -1,8 +1,8 @@
 /**
- * Lo que el árbol de rectángulos dibuja, leído del resultado. Con un campo en la ranura, cada fila
- * es un rectángulo; con dos, el primero es el grupo y el segundo, la parte dentro de él. Solo
- * tiene área lo mayor que cero: lo demás no se dibuja y se cuenta en `skipped`. Lo que pasa del
- * tope de rectángulos se junta en uno, «Otros», con el «resto» que ya traiga el motor de forma.
+ * What the treemap draws, read from the result. With one field in the slot, each row is a
+ * rectangle; with two, the first is the group and the second, the part inside it. Only what is
+ * greater than zero has area: the rest is not drawn and is counted in `skipped`. What goes past the
+ * cap of rectangles is gathered into one, «Otros», with the «rest» the shape engine already brings.
  */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { capParts, cell, partKey, positive, slotColumn, slotSize } from "@mixto/widgets-kit/parts";
@@ -10,14 +10,16 @@ import { capParts, cell, partKey, positive, slotColumn, slotSize } from "@mixto/
 export interface Leaf {
   readonly name: unknown;
   readonly value: number;
-  /** Es «Otros». */
+  /** It is «Otros». */
   readonly rest: boolean;
-  /** La fila de `main.rows` que dibuja (ADR 0205); «Otros» junta varias y no tiene. */
+  /** The row of `main.rows` it draws (ADR 0205); «Otros» gathers several and has none. */
   readonly row: number | null;
 }
 
 export interface Group {
-  /** El valor de la dimensión del grupo. Con un solo nivel, o en el grupo de «Otros», no se usa. */
+  /**
+   * The value of the group dimension. With a single level, or in the «Otros» group, it is not used.
+   */
   readonly name: unknown;
   readonly value: number;
   readonly rest: boolean;
@@ -26,13 +28,13 @@ export interface Group {
 
 export interface TreemapModel {
   readonly levels: 1 | 2;
-  /** La columna del grupo; solo con dos niveles. */
+  /** The group column; only with two levels. */
   readonly groupColumn: WidgetColumn | undefined;
   readonly itemColumn: WidgetColumn | undefined;
   readonly valueColumn: WidgetColumn | undefined;
-  /** En el orden en que aparece cada grupo. Con un nivel hay un solo grupo, sin nombre. */
+  /** In the order each group appears. With one level there is a single group, without name. */
   readonly groups: readonly Group[];
-  /** Filas que no se dibujan: sin valor, en cero o negativas. */
+  /** Rows that are not drawn: without a value, at zero or negative. */
   readonly skipped: number;
 }
 
@@ -93,7 +95,7 @@ export function readTreemap(main: WidgetResult, maxItems: number): TreemapModel 
       row: null,
     };
     const last = groups[groups.length - 1];
-    // Con un nivel «Otros» es un rectángulo más; con dos, un grupo propio al final.
+    // With one level «Otros» is one more rectangle; with two, a group of its own at the end.
     if (levels === 1 && last) {
       groups[groups.length - 1] = {
         ...last,

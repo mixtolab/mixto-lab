@@ -33,7 +33,7 @@ lockfile la guarda), y la regla se afina en vez de aflojarse.
 2. **`.pnpmfile.cjs`** (`readPackage`, solo para `@mixto/web`): suma cada conector como
    `workspace:*`. `apps/web/package.json` deja de listarlos. El lockfile guarda las dependencias
    reales de `apps/web` y la huella del pnpmfile (`pnpmfileChecksum`).
-3. **El registro de la app se genera**: `scripts/generar-conectores.mjs` escribe
+3. **El registro de la app se genera**: `scripts/generate-connectors.mjs` escribe
    `apps/web/src/server/connectors.generated.ts` (no se sube: `.gitignore`) con un `import * as`
    por conector y su función de creación. Lo corren solos `build`, `dev`, `test` y `typecheck` de
    `apps/web` (`package.json`), y turbo lo vuelve a generar aunque acierte la caché (ver "Cambios
@@ -78,12 +78,12 @@ suya: sin más, cambiar un conector dejaba `build`, prueba y `typecheck` de la a
 caché. Se midió (el hash de `@mixto/web#build` no cambiaba al editar un conector) y se arregló con
 `apps/web/turbo.json`, que nombra como entradas la regla y el código de los paquetes del repo; con
 eso el hash cambia al editar un conector, al sumar uno y al editar un paquete que un conector usa.
-`scripts/turbo-conectores.test.mjs` lo mide con turbo de verdad (ver "Cambios de la revisión").
+`scripts/turbo-connectors.test.mjs` lo mide con turbo de verdad (ver "Cambios de la revisión").
 
 **Nota del 26-nov-2026:** la tarea `test` ya no usa la caché de turbo, en la app ni en ningún
 paquete. Desde la revisión tampoco la usan `build` ni `typecheck`: lo que este ADR dice de
 resultados guardados ya no vale para ninguna tarea. Las entradas siguen porque
-`scripts/turbo-conectores.test.mjs` mide su hash ([ADR 0165](0165-tests-run-without-the-turbo-cache.md)).
+`scripts/turbo-connectors.test.mjs` mide su hash ([ADR 0165](0165-tests-run-without-the-turbo-cache.md)).
 
 ## Qué se supone
 
@@ -159,7 +159,7 @@ quedaron en el informe de la revisión, para un issue.
    archivo aparte de la misma carpeta, con un nombre al azar, y lo cambia de nombre: quien lee ve
    el registro de antes o el nuevo, enteros. Ese archivo aparte está en `.gitignore`.
 
-Las pruebas: `scripts/turbo-conectores.test.mjs` dejó de mirar el texto de `turbo.json` (pasaba con
+Las pruebas: `scripts/turbo-connectors.test.mjs` dejó de mirar el texto de `turbo.json` (pasaba con
 los dos primeros huecos) y ahora corre `turbo --dry=json` sobre una copia de los archivos del repo:
 comprueba que las tres tareas dependen de la tarea sin caché y que conservan lo que pide la raíz,
 y que el hash cambia al editar un conector, la regla, el generador, al sumar un conector y al
@@ -198,7 +198,7 @@ reemplazo de una vez con un segundo nombre para el archivo de antes, que tiene q
   viaje con el conector (su arnés de conformidad ya sabe levantar una fuente de mentira y abrir
   una conexión) y que la prueba de la imagen los descubra como `pnpm conformance:connectors`.
 - **Rutas sensibles.** Ni `.pnpmfile.cjs` ni `scripts/connectors-installed.cjs` caen hoy en
-  `docs/templates/sensitive-routes.txt`, y deberían, junto con `scripts/generar-conectores.mjs`:
+  `docs/templates/sensitive-routes.txt`, y deberían, junto con `scripts/generate-connectors.mjs`:
   los dos primeros corren en la máquina de quien instala y al construir la imagen, y los tres
   deciden qué código entra a la app. La huella del lockfile cubre solo el primero.
 - Después de cambiar de rama, `pnpm lint` puede leer un registro viejo si todavía no corrió
@@ -211,4 +211,4 @@ reemplazo de una vez con un segundo nombre para el archivo de antes, que tiene q
 ## Nota del 2026-11-26 (tarea 9 de F2)
 
 El mismo patrón descubre ahora los widgets (`packages/widget-*`): `.pnpmfile.cjs` se los suma a la
-app y `generar-conectores.mjs` escribe además sus dos registros. Ver el ADR 0166.
+app y `generate-connectors.mjs` escribe además sus dos registros. Ver el ADR 0166.

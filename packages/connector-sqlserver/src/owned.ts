@@ -1,21 +1,24 @@
 /**
- * Lo que puede ser de una cuenta, por la vista del catálogo que anota a su dueña. Quien es dueña
- * puede al menos borrarlo sin que quede ningún permiso anotado, así que no se usa para consultar
- * (ADR 0253). Una prueba compara estas listas con las vistas del servidor.
+ * What can belong to an account, by the catalog view that notes its owner. The owner can at least
+ * delete it without any permission being noted, so it is not used to query (ADR 0253). A test
+ * compares these lists with the server's views.
  */
 export interface OwnedKind {
-  /** Cómo se llama en el aviso. */
+  /** How it is called in the warning. */
   readonly es: string;
   readonly en: string;
-  /** La clase con que se le cambia la dueña. Sin ella, solo se arregla borrándolo y creándolo. */
+  /**
+   * The class with which its owner is changed. Without it, it is only fixed by deleting and
+   * creating it.
+   */
   readonly securable?: string;
-  /** La columna del nombre, si no es `name`. */
+  /** The name column, if it is not `name`. */
   readonly column?: string;
-  /** Vive dentro de un esquema y se nombra con él. */
+  /** It lives inside a schema and is named with it. */
   readonly inSchema?: boolean;
 }
 
-/** Las vistas de una base que anotan, en `principal_id`, un dueño puesto a mano. */
+/** The views of a database that note, in `principal_id`, an owner placed by hand. */
 export const PLACED_BY_HAND = {
   objects: { es: "el objeto", en: "the object", securable: "object", inSchema: true },
   types: { es: "el tipo", en: "the type", securable: "type", inSchema: true },
@@ -71,7 +74,7 @@ export const PLACED_BY_HAND = {
   },
 } satisfies Record<string, OwnedKind>;
 
-/** Las que se preguntan de otra manera: por otra columna, o en el servidor. */
+/** The ones asked about in another way: by another column, or on the server. */
 export const ASKED_APART = {
   schemas: { es: "el esquema", en: "the schema", securable: "schema" },
   database_principals: { es: "el rol", en: "the role", securable: "role" },

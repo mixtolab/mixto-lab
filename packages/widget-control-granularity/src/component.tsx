@@ -6,8 +6,8 @@ import type { ReactNode } from "react";
 import { GRAINS, readOptions, shownGrains } from "./options";
 
 /**
- * El selector de granularidad: una fila de opciones, como los chips de Tinta. Elegir emite
- * `change` con la granularidad; la variable la escribe el visor (ADR 0195).
+ * The granularity picker: a row of options, like Tinta's chips. Choosing emits `change` with the
+ * granularity; the variable is written by the viewer (ADR 0195).
  */
 export default function ControlGranularity({ options, interactions }: WidgetViewProps<ReactNode>) {
   const t = useTranslations("widgets.controls");

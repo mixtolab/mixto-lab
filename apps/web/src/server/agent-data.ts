@@ -1,20 +1,20 @@
 /**
- * Lo que un agente recibe de un dataset publicado (ADR 0271). Las herramientas que leen datos piden
- * aquí y no a `runShapedQuery`, para que ninguna tenga que acordarse de estas reglas:
+ * What an agent receives from a published dataset (ADR 0271). The tools that read data ask here and
+ * not `runShapedQuery`, so that none has to remember these rules:
  *
- * - corre como agente: el motor le entrega vacías las columnas sensibles, y rechaza lo que el nivel
- *   de la conexión no cubre;
- * - con el nivel «solo cifras resumidas», una cifra con menos filas detrás que las que eligió quien
- *   administra la conexión no se entrega (si es solo una cifra del grupo, va en nulo), y se dice
- *   cuántas;
- * - con ese nivel, nada de la misma respuesta permite despejar lo que no se entregó: un calculado
- *   que mezcla grupos se rechaza si falta alguno, y lo que no se entrega se saca antes de ordenar y
- *   de cortar, para que su lugar no diga cuánto vale;
- * - con ese nivel, el menor y el mayor siguen lo que eligió quien administra: son el valor de una
- *   fila, sin resumir.
+ * - it runs as an agent: the engine delivers the sensitive columns empty, and rejects what the
+ *   connection's level does not cover;
+ * - with the level «solo cifras resumidas», a figure with fewer rows behind it than those chosen by
+ *   whoever administers the connection is not delivered (if it is only one figure of the group, it
+ *   goes as null), and it is said how many;
+ * - with that level, nothing in the same answer allows solving for what was not delivered: a
+ *   calculated one that mixes groups is rejected if any is missing, and what is not delivered is
+ *   taken out before sorting and cutting, so that its place does not say how much it is worth;
+ * - with that level, the lowest and the highest follow what the administrator chose: they are the
+ *   value of one row, not summarized.
  *
- * Lo que no evita: deducir una fila restando dos respuestas, o acotando un filtro de a poco. Quien
- * no puede aceptar eso elige el nivel «ningún dato».
+ * What it does not prevent: deducing a row by subtracting two answers, or by narrowing a filter
+ * little by little. Whoever cannot accept that chooses the level «ningún dato».
  */
 import {
   type Actor,
@@ -38,7 +38,7 @@ import {
   type ShapeOutcome,
 } from "./query-shape";
 
-/** Si la forma junta filas. Sin agrupar ni medir, lo que entrega son filas. */
+/** Whether the shape gathers rows. Without grouping or measuring, what it delivers are rows. */
 export const isSummary = ({ shape }: ShapeRequest): boolean =>
   shape?.groupBy !== undefined || shape?.measures !== undefined;
 
@@ -46,29 +46,32 @@ export type AgentShapeOutcome =
   | {
       readonly ok: true;
       readonly result: ShapedResult;
-      /** Cuántos grupos no se entregan porque salen de menos filas que las que pide la conexión. */
+      /**
+       * How many groups are not delivered because they come from fewer rows than the connection
+       * asks for.
+       */
       readonly withheld: number;
-      /** Cuántas cifras van en nulo porque su columna tiene muy pocos valores en el grupo. */
+      /** How many figures go as null because their column has very few values in the group. */
       readonly withheldValues: number;
-      /** La fila del resto no se entrega: juntaría los grupos que faltan. */
+      /** The rest row is not delivered: it would gather the missing groups. */
       readonly restWithheld: boolean;
     }
   | Extract<ShapeOutcome, { ok: false }>;
 
 export interface AgentShapesRequest
   extends Omit<ShapedQueryRequest, "agent" | "limits" | "results"> {
-  /** Qué son las formas pedidas: `aggregates` solo si todas juntan filas (`isSummary`). */
+  /** What the requested shapes are: `aggregates` only if all gather rows (`isSummary`). */
   answer: AgentAnswer["kind"];
   results: ShapedQueryRequest["results"];
 }
 
 export interface AgentShapesResponse extends Omit<ShapedQueryResponse, "results"> {
-  /** Lo elegido en la conexión, con que se armó la respuesta. */
+  /** What was chosen in the connection, with which the answer was built. */
   readonly policy: AgentOutputPolicy;
   readonly results: ReadonlyMap<string, AgentShapeOutcome>;
 }
 
-/** Lo que vale hoy para un dataset: lo que eligió su conexión, o el nivel de la instalación. */
+/** What holds today for a dataset: what its connection chose, or the installation level. */
 export async function agentOutputOf(
   deps: Pick<QueryRunDeps, "db" | "agentOutput">,
   target: { workspaceId: string; datasetId: string },
@@ -106,7 +109,7 @@ export async function agentOutputOf(
   return agentPolicyOf(deps, { agentOutput, agentMinRows, agentExtremes });
 }
 
-/** Pide unas formas de un dataset para entregárselas a un agente. */
+/** Asks for some shapes of a dataset to deliver them to an agent. */
 export async function runAgentShapes(
   deps: QueryRunDeps,
   actor: Actor,
@@ -115,9 +118,9 @@ export async function runAgentShapes(
 ): Promise<AgentShapesResponse> {
   const policy = await agentOutputOf(deps, { workspaceId, datasetId: request.datasetId });
   const { level, minRows, extremes } = policy;
-  // Se protege con todo nivel que no sea «filas», leído aquí. Si lo elegido cambia entre medio, el
-  // motor lo vuelve a mirar contra lo que se le dice que se va a entregar: algo más estricto
-  // rechaza la consulta, y algo más abierto solo entrega de menos.
+  // It is protected with any level other than «filas», read here. If what was chosen changes in
+  // between, the engine looks at it again against what it is told is going to be delivered:
+  // something stricter rejects the query, and something more open only delivers less.
   const guards = new Map<string, Guard>();
   const refusals = new Map<string, AgentShapeOutcome>();
   const guarded = (shapes: ReadonlyMap<string, ShapeRequest>) => {
@@ -125,7 +128,7 @@ export async function runAgentShapes(
     for (const [name, shape] of shapes) {
       if (!isSummary(shape)) throw new AppError("internal", `The shape ${name} delivers rows`);
       if (level === "rows") continue;
-      // No se calcula: hasta que falle o no dice algo de los datos.
+      // It is not calculated: whether it fails or not already says something about the data.
       if (hasFormula(shape)) refusals.set(name, refused("agent_output_formula"));
       else guards.set(name, guardOf(shape, minRows));
     }
@@ -135,7 +138,7 @@ export async function runAgentShapes(
   };
   const response = await runShapedQuery(deps, actor, workspaceId, {
     ...request,
-    // Sin proteger, lo que se entrega cuenta como filas.
+    // Unprotected, what is delivered counts as rows.
     agent: {
       answer:
         level === "rows" || answer === "rows"
@@ -170,33 +173,34 @@ export async function runAgentShapes(
   };
 }
 
-// ── Los grupos de pocas filas ─────────────────────────────────────────────────────────────
+// ── The groups of few rows ─────────────────────────────────────────────────────────────
 
 type Measure = NonNullable<PageShape["measures"]>[number];
 type CalculatedOp = NonNullable<PageShape["calculated"]>[number]["op"];
 
 /**
- * De qué grupos sale el calculado de una fila: solo del suyo, de los que van antes, o de todos. Con
- * algo que no sea el suyo, lo que falta en la respuesta se despeja con una resta. Una operación
- * nueva no compila hasta que alguien diga aquí de qué grupos sale.
+ * From which groups the calculated value of a row comes: only from its own, from those before it,
+ * or from all. With something that is not its own, what is missing from the answer is solved with a
+ * subtraction. A new operation does not compile until someone says here from which groups it comes.
  */
 const COMPUTED_FROM: Readonly<Record<CalculatedOp, "own" | "before" | "all">> = {
   ratio: "own",
   cumulative: "before",
   share: "all",
-  // No llega aquí (`hasFormula`): puede resumir un grupo elegido por una condición, y ningún conteo de
-  // los de abajo dice de cuántas filas sale. Si llegara, cuenta como la que más mezcla.
+  // It does not get here (`hasFormula`): it may summarize a group chosen by a condition, and none of
+  // the counts below says from how many rows it comes. If it got here, it counts as the one that mixes
+  // the most.
   formula: "all",
 };
 
-/** Con solo cifras resumidas, una fórmula se rechaza sin calcularla (ADR 0274). */
+/** With only summarized figures, a formula is rejected without calculating it (ADR 0274). */
 const hasFormula = ({ shape }: ShapeRequest): boolean =>
   (shape?.calculated ?? []).some(({ op }) => op === "formula");
 
-/** Las que entregan un valor de la columna. Un conteo no dice ningún valor. */
+/** Those that deliver a value of the column. A count says no value. */
 const SHOWS_A_VALUE: ReadonlySet<Measure["agg"]> = new Set(["sum", "avg", "min", "max"]);
 const PICKS_A_VALUE: ReadonlySet<Measure["agg"]> = new Set(["min", "max"]);
-/** Los tipos cuyo menor y mayor dicen un rango (`AgentExtremes`, `ranges`). */
+/** The types whose lowest and highest say a range (`AgentExtremes`, `ranges`). */
 export const RANGE_TYPES: ReadonlySet<QueryRunResponse["columns"][number]["type"]> = new Set([
   "integer",
   "decimal",
@@ -207,14 +211,14 @@ export const RANGE_TYPES: ReadonlySet<QueryRunResponse["columns"][number]["type"
 ]);
 
 interface Guard {
-  /** La forma pedida más los conteos que dicen de cuántas filas sale cada cifra. */
+  /** The requested shape plus the counts that say from how many rows each figure comes. */
   readonly request: ShapeRequest;
   readonly original: ShapeRequest;
-  /** Los conteos que se agregaron: no se entregan. */
+  /** The counts that were added: they are not delivered. */
   readonly counts: ReadonlySet<string>;
 }
 
-/** Un nombre que la forma no usa. */
+/** A name the shape does not use. */
 function freeName(taken: Set<string>): string {
   let at = taken.size;
   while (taken.has(`rows_${at}`)) at += 1;
@@ -239,7 +243,7 @@ function guardOf(original: ShapeRequest, minRows: number): Guard {
   const rowCount = freeName(taken);
   const extra: Measure[] = [{ name: rowCount, agg: "count_rows" }];
   const valueRows: [measure: string, count: string][] = [];
-  // Un grupo de muchas filas con un solo valor en la columna entregaría ese valor.
+  // A group of many rows with a single value in the column would deliver that value.
   for (const [field, names] of byField) {
     const name = freeName(taken);
     extra.push({ name, agg: "count", field });
@@ -252,13 +256,14 @@ function guardOf(original: ShapeRequest, minRows: number): Guard {
       ...original,
       shape: { ...shape, measures: [...measures, ...extra] },
       keep: [...(original.keep ?? []), ...extra.map((measure) => measure.name)],
-      // Antes de ordenar y de cortar: el lugar que ocuparía lo que falta también es un dato.
+      // Before sorting and cutting: the place what is missing would take is also a piece of data.
       minimum: {
         rows: minRows,
         groupRows: rowCount,
-        // Con `fromEntries`, un nombre como `__proto__` es una medida más.
+        // With `fromEntries`, a name like `__proto__` is one more measure.
         valueRows: Object.fromEntries(valueRows),
-        // Un calculado mezcla cifras: con una que no se puede dar, tampoco se da el grupo.
+        // A calculated one mixes figures: with one that cannot be given, the group is not given
+        // either.
         whole: (shape.calculated ?? []).length > 0,
       },
     },
@@ -287,9 +292,10 @@ function withoutSmallGroups(
     return refused("agent_output_extremes");
   }
   const { withheld, ...delivered } = result;
-  // Toda forma protegida lleva su mínimo. Sin la cuenta de lo que faltó, no se sabe si es segura.
+  // Every protected shape carries its minimum. Without the count of what was missing, it is not
+  // known whether it is safe.
   if (withheld === undefined) throw new AppError("internal", "The shape came back without minimum");
-  // Con un grupo de menos, un calculado que mezcla grupos deja despejar justo ese.
+  // With one group fewer, a calculated one that mixes groups lets exactly that one be solved.
   if (
     withheld.groups > 0 &&
     (shape.calculated ?? []).some(({ op }) => COMPUTED_FROM[op] !== "own")
@@ -299,7 +305,7 @@ function withoutSmallGroups(
   const shown = result.columns.flatMap(({ name }, position) =>
     guard.counts.has(name) ? [] : [position],
   );
-  // Una forma sin medidas trae la fila del resto solo por el conteo de aquí.
+  // A shape without measures brings the rest row only through the count here.
   const hasRest = shape.measures !== undefined;
   const rows = result.rows.filter((_, index) => hasRest || index !== result.restRow);
   return {

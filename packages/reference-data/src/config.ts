@@ -1,24 +1,26 @@
 /**
- * Lo que define una corrida. Con la misma configuración sale lo mismo, byte a byte. No hay nada
- * que se tome del equipo: ni el reloj, ni la zona horaria, ni la moneda.
+ * What defines a run. With the same configuration the same comes out, byte for byte. There is
+ * nothing taken from the machine: not the clock, the time zone or the currency.
  */
 import { type ClockRule, createClock, parseDate, parseInstant } from "./time";
 
-/** La versión del documento de configuración (la del manifiesto va aparte, en `generate.ts`). */
+/**
+ * The version of the configuration document (that of the manifest goes apart, in `generate.ts`).
+ */
 export const SCHEMA_VERSION = 1;
 
 export interface Size {
   readonly stores: number;
   readonly products: number;
-  /** Boletas de una tienda en un día normal. */
+  /** Receipts of one store on a normal day. */
   readonly ticketsPerStoreDay: number;
-  /** Variantes con foto diaria de inventario en cada tienda. */
+  /** Variants with a daily inventory snapshot in each store. */
   readonly stockedVariants: number;
   readonly customers: number;
 }
 
 export const SIZES = {
-  /** La de las pruebas: del orden de 100 mil líneas de venta en cuatro años. */
+  /** That of the tests: of the order of 100 thousand sales lines in four years. */
   chico: { stores: 10, products: 60, ticketsPerStoreDay: 3, stockedVariants: 3, customers: 300 },
   mediano: {
     stores: 40,
@@ -27,7 +29,7 @@ export const SIZES = {
     stockedVariants: 30,
     customers: 20_000,
   },
-  /** Decenas de millones de líneas. Pide disco y tiempo (docs, ADR 0152). */
+  /** Tens of millions of lines. It asks for disk and time (docs, ADR 0152). */
   completo: {
     stores: 120,
     products: 2000,
@@ -38,8 +40,8 @@ export const SIZES = {
 } as const satisfies Record<string, Size>;
 
 const LIMITS: Record<keyof Size, readonly [number, number]> = {
-  // Con menos de diez no caben a la vez la que abre, la que cierra, la remodelada y las que
-  // cambian de cadena.
+  // With fewer than ten the one that opens, the one that closes, the remodeled one and those that
+  // change chain do not fit at once.
   stores: [10, 2000],
   products: [20, 20_000],
   ticketsPerStoreDay: [1, 2000],
@@ -49,17 +51,18 @@ const LIMITS: Record<keyof Size, readonly [number, number]> = {
 
 export interface Config {
   readonly seed: string;
-  /** Primer día de la historia. */
+  /** First day of the history. */
   readonly from: string;
-  /** El instante en que se miran los datos: solo existe lo cargado hasta entonces. */
+  /** The instant at which the data is looked at: only what was loaded until then exists. */
   readonly cutoff: string;
   readonly clock: ClockRule;
-  /** Decimales de la moneda de la instalación: de 0 a 3. */
+  /** Decimals of the installation's currency: from 0 to 3. */
   readonly currencyDecimals: number;
   readonly size: Size;
   /**
-   * El día cuya venta nunca llegó. Si no se dice, el 1400 de la historia: unos dos meses antes
-   * del final de cuatro años. No depende del corte, para que un corte posterior no cambie nada.
+   * The day whose sales never arrived. If not said, the 1400th of the history: about two months
+   * before the end of four years. It does not depend on the cutoff, so that a later cutoff changes
+   * nothing.
    */
   readonly missingDay?: string;
 }
@@ -72,7 +75,7 @@ export interface ResolvedConfig {
   readonly config: Config;
   readonly firstDay: number;
   readonly cutoff: number;
-  /** La fecha local del corte: el día en curso. */
+  /** The local date of the cutoff: the day in progress. */
   readonly lastDay: number;
   readonly missingDay: number;
 }
@@ -83,7 +86,10 @@ function integerBetween(value: unknown, min: number, max: number, name: string):
   }
 }
 
-/** Revisa una configuración y calcula lo que sale de ella. Lanza con el campo que no sirve. */
+/**
+ * Checks a configuration and calculates what comes out of it. Throws with the field that does not
+ * serve.
+ */
 export function resolveConfig(config: Config): ResolvedConfig {
   if (typeof config.seed !== "string" || config.seed === "") {
     throw new Error("seed: falta la semilla");

@@ -1,40 +1,40 @@
 /**
- * La puerta de acceso a datos del motor (ADR 0032). Aplica a cada fila que entrega la fuente la
- * decisión que `@mixto/core` tomó para quien pide: deja afuera las filas que no le tocan, vacía
- * las columnas sensibles y quita las ocultas.
+ * The engine's data access gate (ADR 0032). It applies to each row the source delivers the decision
+ * `@mixto/core` took for whoever asks: it leaves out the rows that are not theirs, empties the
+ * sensitive columns and removes the hidden ones.
  *
- * Se aplica al leer, dentro de `executeQuery`, antes de contar filas y tamaño: lo que el motor
- * devuelve ya está filtrado. Nada que venga después (la caché, una exportación, el historial)
- * llega a ver una fila o un valor que la persona no recibe, y que un resultado salga cortado no
- * depende de filas que no ve.
+ * It is applied on reading, inside `executeQuery`, before counting rows and size: what the engine
+ * returns is already filtered. Nothing that comes after (the cache, an export, the history) gets to
+ * see a row or a value the person does not receive, and whether a result comes out cut does not
+ * depend on rows they do not see.
  *
- * No toca el texto de la consulta ni depende del dialecto: compara los valores del resultado,
- * ya en su forma común, con las reglas de `@mixto/core`. Por eso vale igual para cualquier
- * fuente.
+ * It does not touch the query text or depend on the dialect: it compares the result values, already
+ * in their common form, with the rules of `@mixto/core`. That is why it holds the same for any
+ * source.
  *
- * Cerrado por defecto: si el resultado no trae una columna que la política nombra, o la trae con
- * un tipo que no se sabe comparar, no se entrega nada, a nadie. Una columna renombrada en una
- * versión nueva no queda sin proteger en silencio.
+ * Closed by default: if the result does not bring a column the policy names, or brings it with a
+ * type that cannot be compared, nothing is delivered, to anyone. A column renamed in a new version
+ * does not stay silently unprotected.
  */
 import type { ColumnInfo, CommonType, Row } from "@mixto/connectors";
 import { type AccessDecision, AppError, rowFilterTest, type UserAttributeType } from "@mixto/core";
 
-/** Una columna del resultado. `masked` va solo en las que llegan vacías por su clase. */
+/** A column of the result. `masked` goes only on those that arrive empty because of their class. */
 export interface ResultColumn extends ColumnInfo {
   readonly masked?: true;
 }
 
-/** Por qué una política no se puede aplicar al resultado. */
+/** Why a policy cannot be applied to the result. */
 export type AccessPolicyProblem =
-  /** El resultado no trae una columna que la política nombra. */
+  /** The result does not bring a column the policy names. */
   | "column_missing"
-  /** La columna de una política de fila tiene un tipo que no se compara con su atributo. */
+  /** The column of a row policy has a type that is not compared with its attribute. */
   | "column_type";
 
 /**
- * La política del dataset no calza con su resultado. No es un error de quien pide: lo arregla
- * quien escribe la consulta o quien administra el acceso. `columns` nombra las columnas del
- * problema; quien responde decide si quien pide puede verlas.
+ * The dataset policy does not match its result. It is not an error of whoever asks: whoever writes
+ * the query or whoever administers access fixes it. `columns` names the columns with the problem;
+ * whoever answers decides whether the one asking can see them.
  */
 export function accessPolicyError(problem: AccessPolicyProblem, columns: readonly string[]) {
   return new AppError(
@@ -46,29 +46,29 @@ export function accessPolicyError(problem: AccessPolicyProblem, columns: readonl
   );
 }
 
-/** Los tipos comunes que se comparan con cada tipo de atributo. Los demás no pasan. */
+/** The common types compared with each attribute type. The others do not pass. */
 export const COMPARABLE: Readonly<Record<UserAttributeType, readonly CommonType[]>> = {
   text: ["text"],
   number: ["integer", "decimal"],
 };
 
 export interface AccessGate {
-  /** Las columnas que salen: sin las ocultas, y con las vacías marcadas. */
+  /** The columns that come out: without the hidden ones, and with the empty ones marked. */
   readonly columns: readonly ResultColumn[];
-  /** Falso si la persona no recibe ninguna fila: no hace falta leer. */
+  /** False if the person receives no row: there is no need to read. */
   readonly readsRows: boolean;
-  /** Cierto si deja filas afuera. Entonces el tope de filas del conector no sirve. */
+  /** True if it leaves rows out. Then the connector's row cap is no use. */
   readonly filtersRows: boolean;
-  /** La fila como la recibe la persona, o `null` si no la recibe. */
+  /** The row as the person receives it, or `null` if they do not receive it. */
   admit(row: Row): Row | null;
 }
 
 /**
- * Arma la puerta para un resultado con estas columnas. Lanza `access_policy_not_applicable` si
- * la política no se puede aplicar entera.
+ * Builds the gate for a result with these columns. Throws `access_policy_not_applicable` if the
+ * policy cannot be applied whole.
  *
- * Una columna se busca por su nombre exacto. Si el resultado trae dos con el mismo nombre, la
- * regla vale para las dos: una fila pasa solo si pasa en ambas, y las dos se vacían o se quitan.
+ * A column is looked up by its exact name. If the result brings two with the same name, the rule
+ * holds for both: a row passes only if it passes in both, and both are emptied or removed.
  */
 export function openAccessGate(
   decision: AccessDecision,
@@ -81,9 +81,10 @@ export function openAccessGate(
     else found.push(index);
   });
 
-  // Lo que la decisión usa tiene que estar, lo declare `required` o no. La decisión sale siempre
-  // de `decideAccess`, que exige cada columna que nombra, pero la puerta no se fía: un filtro,
-  // un vaciado o un ocultado sobre una columna que no está no puede quedar sin aplicar.
+  // What the decision uses has to be there, whether `required` declares it or not. The decision
+  // always comes from `decideAccess`, which demands each column it names, but the gate does not
+  // trust it: a filter, an emptying or a hiding over a column that is not there cannot be left
+  // unapplied.
   const filters = decision.rows.kind === "filtered" ? decision.rows.filters : [];
   const named = new Set([
     ...decision.required,
@@ -94,8 +95,8 @@ export function openAccessGate(
   const missing = [...named].filter((name) => !positions.has(name)).sort();
   if (missing.length > 0) throw accessPolicyError("column_missing", missing);
 
-  // El tipo se revisa con todas las políticas de fila, no solo con las que limitan a esta
-  // persona: una política que no se puede aplicar falla igual para quien tiene el comodín.
+  // The type is checked with all the row policies, not only with those that limit this person: a
+  // policy that cannot be applied fails the same for whoever has the wildcard.
   const mistyped = [...decision.compared, ...filters].filter(({ column, type }) =>
     (positions.get(column) ?? []).some(
       (index) => !COMPARABLE[type].includes(columns[index]?.type ?? "binary"),

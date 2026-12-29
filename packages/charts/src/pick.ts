@@ -1,37 +1,38 @@
 /**
- * El clic en un punto (ADR 0205): lo que necesita la selección cruzada desde un gráfico (ADR 0195,
- * punto 6), dicho en los términos de la opción que armó el widget y no en los de la librería.
+ * The click on a point (ADR 0205): what cross selection from a chart needs (ADR 0195, point 6),
+ * said in the terms of the option the widget built and not in those of the library.
  *
- * - Un punto se puede elegir si la opción le declaró su fila: `row`, en el dato (`{ value, row }`,
- *   también en un nodo o un flujo). Es el índice de una fila de `data.main.rows`, que es lo que el
- *   widget emite como `row` (ADR 0195, punto 1). Un punto sin fila no se elige.
- * - **Un clic sobre un punto** entrega su fila y el lugar de su serie en `option.series`.
- * - **Un clic en un gráfico con aviso por eje** (`tooltip.trigger: "axis"`) que no cae sobre un
- *   punto elige lo que el aviso está mostrando: la categoría bajo el cursor, que la librería ya
- *   ubicó al moverlo (en el teléfono, al tocar). Entrega la fila que comparten los puntos del
- *   aviso que la tienen, y ninguna serie (`series: null`): se eligió la categoría entera. Si esos
- *   puntos traen filas distintas (una fila por categoría y serie), la categoría no es una fila y
- *   no se elige nada.
+ * - A point can be picked if the option declared its row: `row`, on the data item
+ *   (`{ value, row }`, also on a node or a flow). It is the index of a row of `data.main.rows`,
+ *   which is what the widget emits as `row` (ADR 0195, point 1). A point without a row is not
+ *   picked.
+ * - **A click on a point** delivers its row and the place of its series in `option.series`.
+ * - **A click on a chart with an axis tooltip** (`tooltip.trigger: "axis"`) that does not fall on a
+ *   point picks what the tooltip is showing: the category under the cursor, which the library
+ *   already placed on moving it (on the phone, on touching). It delivers the row shared by the
+ *   points of the tooltip that have one, and no series (`series: null`): the whole category was
+ *   picked. If those points bring different rows (one row per category and series), the category is
+ *   not a row and nothing is picked.
  *
- * El widget no ve la librería: recibe un `ChartPick`.
+ * The widget does not see the library: it receives a `ChartPick`.
  */
 import type { init } from "./lib";
 import type { ChartOption } from "./option";
 
-/** Lo que entrega el clic en un punto. */
+/** What the click on a point delivers. */
 export interface ChartPick {
-  /** La fila que la opción declaró en el punto (`row`): un índice de `data.main.rows`. */
+  /** The row the option declared on the point (`row`): an index of `data.main.rows`. */
   readonly row: number;
   /**
-   * El lugar de la serie del punto en `option.series`. `null` cuando se eligió una categoría
-   * entera, en un gráfico con aviso por eje.
+   * The place of the point's series in `option.series`. `null` when a whole category was picked, in
+   * a chart with an axis tooltip.
    */
   readonly series: number | null;
 }
 
 type Chart = ReturnType<typeof init>;
 
-/** Una fila declarada: un entero desde cero. */
+/** A declared row: an integer from zero. */
 export function isRow(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
@@ -48,9 +49,9 @@ interface TipPoint {
 }
 
 /**
- * Los puntos que muestra un aviso por eje. Es la forma con que la librería (echarts 6.1.0) avisa
- * que abrió el aviso de una categoría: `dataByCoordSys[].dataByAxis[].seriesDataIndices[]`. Si una
- * versión nueva la cambia, `pick.test.ts` da rojo («elige la categoría bajo el cursor»).
+ * The points an axis tooltip shows. It is the shape with which the library (echarts 6.1.0) tells
+ * that it opened the tooltip of a category: `dataByCoordSys[].dataByAxis[].seriesDataIndices[]`. If
+ * a new version changes it, `pick.test.ts` goes red («elige la categoría bajo el cursor»).
  */
 function tipPoints(event: unknown): TipPoint[] {
   const systems = (event as { dataByCoordSys?: unknown }).dataByCoordSys;
@@ -64,7 +65,7 @@ function tipPoints(event: unknown): TipPoint[] {
   );
 }
 
-/** Lo que la librería dice de un clic, de su interfaz pública. */
+/** What the library says of a click, from its public interface. */
 export interface ClickParams {
   readonly componentType?: unknown;
   readonly seriesIndex?: unknown;
@@ -72,8 +73,9 @@ export interface ClickParams {
 }
 
 /**
- * El punto de un clic que la librería atendió. `undefined` si no cayó sobre una serie (una marca,
- * un eje, la leyenda); `null` si cayó sobre un punto sin fila, que tampoco elige su categoría.
+ * The point of a click the library handled. `undefined` if it did not fall on a series (a mark, an
+ * axis, the legend); `null` if it fell on a point without a row, which does not pick its category
+ * either.
  */
 export function pointPick(params: ClickParams): ChartPick | null | undefined {
   if (params.componentType !== "series" || typeof params.seriesIndex !== "number") return undefined;
@@ -82,10 +84,10 @@ export function pointPick(params: ClickParams): ChartPick | null | undefined {
 }
 
 /**
- * Escucha los clics de `chart` y entrega cada punto elegido a `onPick`. Se llama una vez, al
- * armar el gráfico: los oyentes siguen valiendo cuando cambian la opción o el tema. `option` es la
- * opción que se está dibujando: un aviso por eje nombra cada punto por su lugar en la serie, y el
- * dato se lee de ahí, tal como lo escribió el widget.
+ * Listens to the clicks of `chart` and delivers each picked point to `onPick`. It is called once,
+ * on building the chart: the listeners still hold when the option or the theme changes. `option` is
+ * the option being drawn: an axis tooltip names each point by its place in the series, and the data
+ * is read from there, as the widget wrote it.
  */
 export function listenPicks(
   chart: Chart,
@@ -97,9 +99,9 @@ export function listenPicks(
     return Array.isArray(data) ? data[index] : undefined;
   };
 
-  /** La categoría que muestra el aviso por eje ahora, o nada si está cerrado o no es por eje. */
+  /** The category the axis tooltip shows now, or nothing if it is closed or not by axis. */
   let shown: TipPoint[] = [];
-  /** La categoría que eligió el último clic, mientras no se sepa si cayó sobre un punto. */
+  /** The category the last click picked, while it is not known whether it fell on a point. */
   let category: number | null = null;
 
   chart.on("showTip", (event: unknown) => {
@@ -109,8 +111,8 @@ export function listenPicks(
     shown = [];
   });
 
-  // La superficie avisa del clic antes que la librería diga si cayó sobre un punto: la categoría
-  // queda en espera hasta que termina el clic, y un punto la reemplaza.
+  // The surface tells of the click before the library says whether it fell on a point: the category
+  // is left waiting until the click ends, and a point replaces it.
   chart.getZr().on("click", () => {
     category = shownRow();
     if (category === null) return;
@@ -128,8 +130,8 @@ export function listenPicks(
   });
 
   /**
-   * La fila de la categoría que muestra el aviso: la que comparten los puntos que la tienen. Con
-   * filas distintas, o sin ninguna, `null`.
+   * The row of the category the tooltip shows: the one shared by the points that have one. With
+   * different rows, or none, `null`.
    */
   function shownRow(): number | null {
     const rows = new Set<number>();

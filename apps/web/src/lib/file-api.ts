@@ -1,13 +1,13 @@
 /**
- * La forma de lo que entra y sale de las rutas de archivos subidos (tarea 17 de F1, ADR 0040). Una
- * ruta nunca devuelve más de lo que dice su esquema de salida. Lo usan el servidor y la pantalla
- * de carga, así que no importa nada del servidor.
+ * The shape of what goes into and comes out of the uploaded file routes (F1 task 17, ADR 0040). A
+ * route never returns more than its output schema says. The server and the load screen use it, so
+ * it imports nothing from the server.
  */
 import { DATASET_COLUMN_TYPES, FILE_UPLOAD_NAME_MAX_LENGTH } from "@mixto/core";
 import { z } from "zod";
 import { fieldValuesSchema } from "./connection-api";
 
-// ── Entrada ────────────────────────────────────────────────────────────────────────────
+// ── Input ────────────────────────────────────────────────────────────────────────────
 
 export const startUploadBody = z.strictObject({
   name: z.string().max(FILE_UPLOAD_NAME_MAX_LENGTH * 2),
@@ -22,25 +22,25 @@ export const loadBody = z.strictObject({
   table: z.string().max(200),
   options: fieldValuesSchema.optional(),
   typeOverrides: z.record(z.string().max(200), z.string().max(40)).optional(),
-  /** El id de la tabla que esta carga reemplaza. Sin él, la carga es de una tabla nueva. */
+  /** The id of the table this load replaces. Without it, the load is of a new table. */
   replaces: z.string().max(100).optional(),
 });
 
-/** Ver cómo se leería un recurso (ADR 0091): solo las opciones del conector. */
+/** See how a resource would be read (ADR 0091): only the connector options. */
 export const resourcePreviewBody = z.strictObject({
   options: fieldValuesSchema.optional(),
 });
 
-/** Cargar un recurso en una tabla: el nombre, las opciones y los tipos confirmados. */
+/** Load a resource into a table: the name, the options and the confirmed types. */
 export const loadResourceBody = z.strictObject({
   table: z.string().max(200),
   options: fieldValuesSchema.optional(),
   typeOverrides: z.record(z.string().max(200), z.string().max(40)).optional(),
-  /** El id de la tabla que esta carga reemplaza. Sin él, la carga es de una tabla nueva. */
+  /** The id of the table this load replaces. Without it, the load is of a new table. */
   replaces: z.string().max(100).optional(),
 });
 
-// ── Salida ─────────────────────────────────────────────────────────────────────────────
+// ── Output ─────────────────────────────────────────────────────────────────────────────
 
 const columnTypeSchema = z.enum(DATASET_COLUMN_TYPES);
 
@@ -84,7 +84,7 @@ export const loadedTableDto = z.object({
   rowCount: z.number().nullable(),
   columns: z.array(z.object({ name: z.string(), type: columnTypeSchema, sourceType: z.string() })),
   refreshedAt: z.date().nullable(),
-  /** Cómo se leyó de su fuente, si la tabla se puede refrescar a mano (ADR 0091). */
+  /** How it was read from its source, if the table can be refreshed by hand (ADR 0091). */
   resource: resourceLoadDto.nullable(),
   upload: z
     .object({
@@ -120,9 +120,9 @@ export const resourcePreviewResponse = z.object({
   options: fieldValuesSchema,
 });
 
-// ── Lo que la pantalla lee de una carga en curso ───────────────────────────────────────
+// ── What the screen reads from a load in progress ───────────────────────────────────────
 
-/** Una línea de la respuesta de una carga: el avance, el final, o el error. */
+/** A line of the response of a load: the progress, the end, or the error. */
 export type LoadEvent =
   | {
       type: "progress";
@@ -142,7 +142,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Una línea del avance de una carga, si tiene la forma que la pantalla espera. */
+/** A progress line of a load, if it has the shape the screen expects. */
 export function parseLoadEvent(line: string): LoadEvent | null {
   let value: unknown;
   try {
@@ -185,9 +185,9 @@ export function parseLoadEvent(line: string): LoadEvent | null {
   return null;
 }
 
-// ── Lo que la pantalla guarda de lo que hay cargado ────────────────────────────────────
+// ── What the screen keeps of what is loaded ────────────────────────────────────
 
-/** Una tabla cargada como la ve la pantalla: las fechas viajan como texto. */
+/** A loaded table as the screen sees it: dates travel as text. */
 export interface TableView {
   id: string;
   table: string;
@@ -195,7 +195,7 @@ export interface TableView {
   rowCount: number | null;
   columns: { name: string; type: string; sourceType: string }[];
   refreshedAt: string | null;
-  /** Cómo se leyó de su fuente, si se puede refrescar a mano (ADR 0091). */
+  /** How it was read from its source, if it can be refreshed by hand (ADR 0091). */
   resource: {
     settingsVersion: number;
     options: Record<string, string | number | boolean>;
@@ -214,7 +214,7 @@ export interface TableView {
   error: { code: string; reason: string | null; errorClass: string | null } | null;
 }
 
-/** Un archivo subido que todavía no se cargó. */
+/** An uploaded file that has not been loaded yet. */
 export interface PendingView {
   id: string;
   fileName: string;
@@ -235,7 +235,7 @@ export interface ResourceOverviewView {
   limits: { maxRows: number; maxBytesRead: number };
 }
 
-/** Lo que devuelve `listResourceTables`, pasado por el esquema de salida y con las fechas como texto. */
+/** What `listResourceTables` returns, passed through the output schema and with dates as text. */
 export function resourceOverviewViewOf(
   overview: z.input<typeof resourcesResponse>,
 ): ResourceOverviewView {
@@ -243,7 +243,7 @@ export function resourceOverviewViewOf(
   return JSON.parse(JSON.stringify(parsed)) as ResourceOverviewView;
 }
 
-/** El cuerpo de `GET .../resources` leído en el navegador, si tiene la forma esperada. */
+/** The body of `GET .../resources` read in the browser, if it has the expected shape. */
 export function parseResourceOverview(body: unknown): ResourceOverviewView | null {
   if (!isRecord(body) || !Array.isArray(body.tables)) return null;
   const limits = body.limits;
@@ -257,13 +257,13 @@ export function parseResourceOverview(body: unknown): ResourceOverviewView | nul
   return body as unknown as ResourceOverviewView;
 }
 
-/** Lo que devuelve `listFiles`, pasado por el esquema de salida y con las fechas como texto. */
+/** What `listFiles` returns, passed through the output schema and with dates as text. */
 export function overviewViewOf(overview: z.input<typeof filesResponse>): OverviewView {
   const parsed = filesResponse.parse(overview);
   return JSON.parse(JSON.stringify(parsed)) as OverviewView;
 }
 
-/** El cuerpo de `GET .../files` leído en el navegador, si tiene la forma esperada. */
+/** The body of `GET .../files` read in the browser, if it has the expected shape. */
 export function parseOverview(body: unknown): OverviewView | null {
   if (!isRecord(body) || !Array.isArray(body.tables) || !Array.isArray(body.pending)) return null;
   const limits = body.limits;

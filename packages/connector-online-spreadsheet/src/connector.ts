@@ -1,18 +1,18 @@
 /**
- * El conector de planilla en línea: una hoja de una planilla, y su rango, como una tabla. Declara
- * su manifiesto, prueba la conexión por pasos y abre sesiones que leen una hoja. Lo propio de cada
- * proveedor está en su adaptador (`providers/`); aquí queda el contrato.
+ * The online spreadsheet connector: a sheet of a spreadsheet, and its range, as a table. It
+ * declares its manifest, tests the connection step by step and opens sessions that read a sheet.
+ * What is particular to each provider is in its adapter (`providers/`); here the contract is left.
  *
- * Es solo lectura: nunca manda una petición que escriba. La carga, la vista previa y el refresco
- * piden al proveedor solo el permiso de lectura de planillas. La prueba de conexión, y solo ella,
- * pide además un segundo permiso, también de solo lectura, para averiguar si la cuenta puede
- * editar alguna planilla (`write_check`, ADR 0095, punto 8): si puede, `detected`; si se vieron
- * todas las que la cuenta ve y ninguna, `not_detected`; si el permiso no se concede, el proveedor
- * no responde o hay más planillas que el tope, `unknown` con su motivo y la conexión sigue
- * sirviendo.
+ * It is read-only: it never sends a request that writes. The load, the preview and the refresh ask
+ * the provider only for the permission to read spreadsheets. The connection test, and only it, also
+ * asks for a second permission, also read-only, to find out whether the account can edit some
+ * spreadsheet (`write_check`, ADR 0095, point 8): if it can, `detected`; if all the ones the
+ * account sees were seen and none, `not_detected`; if the permission is not granted, the provider
+ * does not answer or there are more spreadsheets than the cap, `unknown` with its reason and the
+ * connection is still useful.
  *
- * Abrir una sesión se identifica ante el proveedor, igual que la prueba de conexión: así una
- * credencial mala o un servidor al que no se llega se ven al abrir y no en la primera lectura.
+ * Opening a session identifies itself to the provider, the same as the connection test: that way a
+ * bad credential or a server that cannot be reached show on opening and not on the first read.
  */
 import {
   type ConnectorContext,
@@ -37,12 +37,12 @@ import { providerOf } from "./providers";
 import { readGrid } from "./reader";
 import { resourceSettingsOf } from "./settings";
 
-/** Un entero positivo de la conexión, o el valor por defecto si falta o no sirve. */
+/** A positive integer of the connection, or the default value if it is missing or no good. */
 function limitOf(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : fallback;
 }
 
-/** Las clases de un error que quiere decir "no se llegó": el paso `connect`. */
+/** The classes of an error that means "it was not reached": the `connect` step. */
 const NOT_REACHED: readonly SourceErrorClass[] = ["unavailable", "timeout"];
 
 function sessionOf(
@@ -56,9 +56,9 @@ function sessionOf(
 export function createOnlineSpreadsheetConnector() {
   return defineConnector({
     manifest: ONLINE_SPREADSHEET_MANIFEST,
-    // Versión 2: la conexión suma la dirección de la API de archivos (`driveUrl`), opcional y sin
-    // valor en lo guardado antes, que usa entonces la dirección pública. Los datos de la versión 1
-    // valen tal cual.
+    // Version 2: the connection adds the files API address (`driveUrl`), optional and without a
+    // value in what was stored before, which then uses the public address. The version 1 data holds
+    // as is.
     upgrades: { 1: {} },
 
     async test(config, context): Promise<TestReport> {
@@ -73,7 +73,8 @@ export function createOnlineSpreadsheetConnector() {
         return testReport([failedStep("resolve", error)]);
       }
       const failed = (step: "resolve" | "connect" | "authenticate" | "read", error: unknown) => {
-        // Una prueba cancelada no es un paso que falló: sale con el motivo de quien la canceló.
+        // A cancelled test is not a step that failed: it comes out with the reason of whoever
+        // cancelled it.
         if (signal.aborted) throw error;
         steps.push(failedStep(step, error));
         return testReport(steps);
@@ -91,7 +92,7 @@ export function createOnlineSpreadsheetConnector() {
       try {
         await session.authenticate(signal);
       } catch (error) {
-        // Un servidor que no contesta no es una credencial mala.
+        // A server that does not answer is not a bad credential.
         const unreached = error instanceof SourceError && NOT_REACHED.includes(error.errorClass);
         return failed(unreached ? "connect" : "authenticate", error);
       }
@@ -112,8 +113,9 @@ export function createOnlineSpreadsheetConnector() {
       } else {
         steps.push({ step: "read", status: "skipped" });
       }
-      // Lo que sigue no puede tumbar la prueba: la conexión ya se probó y se puede usar. Si no se
-      // averigua, el paso se salta con su motivo y `writeAccess` queda en `unknown`.
+      // What follows cannot bring down the test: the connection was already tested and can be used.
+      // If it cannot be found out, the step is skipped with its reason and `writeAccess` stays at
+      // `unknown`.
       const maxFiles = limitOf(config.writeCheckMaxFiles, WRITE_CHECK_MAX_FILES);
       const budget = AbortSignal.timeout(
         limitOf(config.writeCheckMaxSeconds, WRITE_CHECK_MAX_SECONDS) * 1000,
@@ -125,17 +127,17 @@ export function createOnlineSpreadsheetConnector() {
           maxFiles,
           signal: within,
         });
-        // Mirar y no tener nada que decir (la cuenta no ve ninguna planilla) no es un fallo: el
-        // paso se salta, sin motivo, y no se dice `not_detected`.
+        // Looking and having nothing to say (the account sees no spreadsheet) is not a failure: the
+        // step is skipped, without a reason, and `not_detected` is not said.
         steps.push({
           step: "write_check",
           status: writeAccess === "unknown" ? "skipped" : "passed",
         });
         return testReport(steps, { writeAccess });
       } catch (error) {
-        // Quien pidió la prueba la cortó: sale con su motivo, no como `unknown`.
+        // Whoever asked for the test cut it: it comes out with their reason, not as `unknown`.
         if (signal.aborted) throw error;
-        // Se acabó el plazo de la revisión, no el de quien pidió la prueba.
+        // The check's deadline ran out, not that of whoever asked for the test.
         const reason = budget.aborted
           ? new SourceError("timeout", "The check of the permissions ran out of time")
           : error;
@@ -154,7 +156,7 @@ export function createOnlineSpreadsheetConnector() {
       await session.authenticate(context.signal);
 
       const cursors = new Set<ResultCursor>();
-      // Cerrar la sesión corta también la lectura que todavía espera al proveedor.
+      // Closing the session also cuts the read still waiting for the provider.
       const closing = new AbortController();
       let open = true;
       return {
@@ -171,7 +173,8 @@ export function createOnlineSpreadsheetConnector() {
             );
           }
           const settings = resourceSettingsOf(request.options);
-          // Se revisa antes de pedir nada: una hoja o un rango mal escritos no llegan al proveedor.
+          // It is checked before asking anything: a badly written sheet or range do not reach the
+          // provider.
           const target = provider.targetOf(settings);
           const signal = AbortSignal.any([call.signal, closing.signal]);
           const grid = await session.readGrid(target, {
@@ -186,7 +189,7 @@ export function createOnlineSpreadsheetConnector() {
             typeOverrides: request.typeOverrides ?? {},
             limits: request.limits,
             signal,
-            // Un resultado cerrado ya no hay que soltarlo al cerrar la sesión.
+            // A closed result no longer has to be released when closing the session.
             onClose: () => {
               if (opened) cursors.delete(opened);
             },
@@ -199,7 +202,7 @@ export function createOnlineSpreadsheetConnector() {
           if (!open) return;
           open = false;
           closing.abort(new AppError("internal", "The session is closed"));
-          // Cerrar la sesión suelta los resultados que hayan quedado abiertos.
+          // Closing the session releases the results that were left open.
           const left = [...cursors];
           cursors.clear();
           await Promise.all(left.map((cursor) => cursor.close().catch(() => undefined)));

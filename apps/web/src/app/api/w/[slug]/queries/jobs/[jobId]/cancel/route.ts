@@ -8,9 +8,9 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ slug: string; jobId: string }> };
 
 /**
- * Pide cancelar una consulta larga. Si no había empezado, queda cancelada al instante; si corre,
- * se corta en la fuente en cuanto quien la corre ve la marca. Cancelar una que ya terminó no hace
- * nada. Responde su estado.
+ * Asks to cancel a long query. If it had not started, it is left cancelled at once; if it is
+ * running, it is cut in the source as soon as whoever runs it sees the mark. Cancelling one that
+ * already finished does nothing. It answers its state.
  */
 export async function POST(request: Request, { params }: Params) {
   const { slug, jobId } = await params;

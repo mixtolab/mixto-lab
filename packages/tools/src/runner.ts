@@ -1,10 +1,9 @@
 /**
- * Por dónde `runTool` llega al `run` de una herramienta anotada. Este archivo no sale del paquete
- * (no está en `index.ts`): lo que el registro entrega hacia afuera no trae `run`, así que quien
- * atiende a un agente no puede ejecutar una herramienta saltándose los permisos, el turno, el
- * registro y los topes (ADR 0262).
+ * How `runTool` reaches the `run` of a recorded tool. This file does not leave the package (it is
+ * not in `index.ts`): what the registry delivers outward does not bring `run`, so whoever serves an
+ * agent cannot run a tool skipping the permissions, the turn, the log and the caps (ADR 0262).
  *
- * La marca vale entre copias del módulo, como la de `AppError`: Next trae más de una, y el registro
- * armado con una tiene que ejecutarse con el `runTool` de otra.
+ * The mark holds across copies of the module, like that of `AppError`: Next brings more than one,
+ * and the registry built with one has to run with the `runTool` of another.
  */
 export const RUNNER: unique symbol = Symbol.for("mixto.tools.runner");

@@ -1,11 +1,12 @@
 /**
- * Qué hace un evento de un widget en la página (ADR 0195). El widget solo emite el nombre del
- * evento y lo que lo acompaña; qué variable se escribe, cuál se limpia y qué página se abre lo dice
- * el documento, y se resuelve aquí. No navega ni guarda: devuelve lo que hay que hacer.
+ * What a widget event does on the page (ADR 0195). The widget only emits the event name and what
+ * accompanies it; which variable is written, which is cleared and which page is opened is said by
+ * the document, and resolved here. It does not navigate or save: it returns what has to be done.
  *
- * Lo usa el navegador: no importa nada en ejecución (el barril de `@mixto/core` trae Zod). La
- * revisión completa de cada valor la hace el servidor al leer la dirección (ADR 0178); aquí solo se
- * descarta lo que a simple vista no es del tipo, para no navegar a una dirección que va a rechazar.
+ * The browser uses it: it imports nothing at runtime (the `@mixto/core` barrel brings Zod). The
+ * complete check of each value is done by the server on reading the address (ADR 0178); here only
+ * what at a glance is not of the type is discarded, so as not to navigate to an address it is going
+ * to reject.
  */
 import type { PageVariableValue } from "@mixto/core";
 import type {
@@ -28,7 +29,7 @@ const isNumber = (value: unknown): value is number =>
 const isKinded = (value: unknown): boolean =>
   typeof value === "object" && value !== null && !Array.isArray(value) && "kind" in value;
 
-/** Si un valor que eligió un control tiene, a simple vista, la forma del tipo de la variable. */
+/** Whether a value a control chose has, at a glance, the shape of the variable's type. */
 export function fitsVariable(variable: ViewVariable, value: PageVariableValue): boolean {
   if (value === null) return variable.type !== "field";
   switch (variable.type) {
@@ -59,10 +60,10 @@ export function fitsVariable(variable: ViewVariable, value: PageVariableValue): 
 type Written = { readonly value: PageVariableValue } | null;
 
 /**
- * El valor que una celda del punto elegido le da a una variable; `null` si esa celda no sirve para
- * su tipo (no se escribe nada). Elegir otra vez lo ya elegido lo quita: en una lista sale ese
- * elemento, y en las demás la variable queda sin nada elegido. Una variable de campo no puede
- * quedar sin valor, así que ahí repetir no cambia nada.
+ * The value a cell of the chosen point gives a variable; `null` if that cell does not serve for its
+ * type (nothing is written). Choosing again what is already chosen removes it: in a list that item
+ * comes out, and in the others the variable is left with nothing chosen. A field variable cannot be
+ * left without a value, so there repeating changes nothing.
  */
 export function valueFromCell(variable: ViewVariable, cell: unknown): Written {
   const current = variable.value;
@@ -95,19 +96,19 @@ export function valueFromCell(variable: ViewVariable, cell: unknown): Written {
       return { value: [...list, cell as string | number] };
     }
     default:
-      // Un rango, una comparación o una granularidad no salen de una celda.
+      // A range, a comparison or a granularity do not come from a cell.
       return null;
   }
 }
 
 export interface EventOutcome {
-  /** Los valores que la persona eligió, por variable. */
+  /** The values the person chose, by variable. */
   readonly changes: ReadonlyMap<string, PageVariableValue>;
-  /** Las variables que vuelven al valor de la página: dejan además de recordarse. */
+  /** The variables that go back to the page's value: they also stop being remembered. */
   readonly reset: readonly string[];
-  /** La página que se abre y con qué; `null` si el evento no navega. */
+  /** The page that is opened and with what; `null` if the event does not navigate. */
   readonly open: { readonly slug: string; readonly pass: ReadonlyMap<string, PassValue> } | null;
-  /** El evento quería abrir una página que no está en el espacio o no está publicada. */
+  /** The event wanted to open a page that is not in the workspace or is not published. */
   readonly missingTarget: boolean;
 }
 
@@ -115,12 +116,12 @@ export interface EventInput {
   readonly interactions: readonly ViewInteraction[];
   readonly event: string;
   readonly detail: WidgetEventDetail;
-  /** La forma principal del widget, para leer el punto elegido. */
+  /** The main shape of the widget, to read the chosen point. */
   readonly result: WidgetResult | null;
   readonly variables: readonly ViewVariable[];
 }
 
-/** La celda de `field` en la fila elegida; `undefined` si no hay fila o no hay tal columna. */
+/** The cell of `field` in the chosen row; `undefined` if there is no row or no such column. */
 function cellOf(result: WidgetResult | null, row: number | undefined, field: string): unknown {
   if (!result || row === undefined) return undefined;
   const column = result.columns.findIndex((c) => c.name === field);
@@ -129,8 +130,8 @@ function cellOf(result: WidgetResult | null, row: number | undefined, field: str
 }
 
 /**
- * Resuelve un evento contra las interacciones del documento, en su orden: la que viene después
- * manda sobre la misma variable. Una navegación pasa los valores como quedan después del evento.
+ * Resolves an event against the document's interactions, in their order: the one that comes after
+ * rules over the same variable. A navigation passes the values as they are after the event.
  */
 export function resolveEvent(input: EventInput): EventOutcome {
   const { detail, result } = input;
@@ -189,7 +190,7 @@ export function resolveEvent(input: EventInput): EventOutcome {
       open = { slug: action.slug, pass };
     }
   }
-  // Lo que queda igual que como estaba no es un cambio: no navega ni se recuerda.
+  // What stays the same as it was is not a change: it does not navigate or get remembered.
   for (const [name, value] of changes) {
     const variable = byName.get(name);
     if (variable && sameValue(variable.value, value)) changes.delete(name);
@@ -197,7 +198,7 @@ export function resolveEvent(input: EventInput): EventOutcome {
   return { changes, reset: [...reset].sort(), open, missingTarget };
 }
 
-/** Lo que un widget ve de sus eventos y de las variables que nombran (`WidgetInteractions`). */
+/** What a widget sees of its events and of the variables they name (`WidgetInteractions`). */
 export function widgetInteractionView(
   interactions: readonly ViewInteraction[],
   variables: readonly ViewVariable[],

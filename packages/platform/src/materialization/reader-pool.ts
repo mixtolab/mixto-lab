@@ -1,41 +1,40 @@
 /**
- * Pool compartido de conexiones de lectura del almacén de materialización (ADR 0045).
+ * Shared pool of read connections of the materialization store (ADR 0045).
  *
- * Cada conexión de archivos entra a Postgres con su propio rol (`mixto_reader_*`, ADR 0064), así
- * que una conexión de la base abierta con un rol nunca se le entrega a otro: solo se reutiliza
- * para el mismo rol. Aun así, el total de
- * conexiones que este proceso tiene abiertas entre todos los roles queda acotado a
- * `maxConnections`:
+ * Each file connection signs in to Postgres with its own role (`mixto_reader_*`, ADR 0064), so a
+ * database connection opened with one role is never handed to another: it is only reused for the
+ * same role. Even so, the total of connections this process has open across all roles stays bounded
+ * to `maxConnections`:
  *
- * - Si el tope está lleno y hay conexiones en reposo, se cierra la que lleva más tiempo sin uso
- *   antes de abrir la nueva. Una conexión en uso nunca se desaloja.
- * - Si todas están en uso, el pedido espera su turno, con plazo y oyendo la cancelación. Al
- *   soltarse una conexión, pasa primero quien espera por el rol que menos conexiones tiene
- *   tomadas (y entre iguales, quien llegó antes): un rol con muchas consultas no deja a los
- *   demás al final de su propia fila.
- * - Cerrar una conexión tiene plazo: si el servidor no contesta, el socket se corta. Ningún
- *   pedido queda esperando un cierre que no llega.
- * - El lugar de una conexión que se cierra (por reposo, porque se cayó, porque su rol se
- *   retiró, porque la desalojaron o porque la soltaron con error) sigue tomado hasta que termina
- *   de cerrar: nadie abre otra en su lugar mientras la vieja todavía existe (lo de una soltada
- *   con una consulta en curso, abajo).
- * - Una conexión soltada con error (una lectura cancelada, una conexión perdida) puede tener algo
- *   corriendo en el servidor, que mientras corre no lee lo que la app le manda, tampoco el aviso
- *   de cierre. Antes de cerrarla, el pool le pide al servidor que lo corte, con el pedido de corte
- *   del protocolo de Postgres (ADR 0069). Ese pedido va solo a una conexión que se descarta:
- *   si llega tarde, no le cae a la consulta de nadie más.
- * - La conexión se cierra recién cuando el pedido de corte quedó entregado (quien lo recibe cierra
- *   ese socket al atenderlo), o cuando vence su plazo. El orden importa: un intermediario de
- *   conexiones reconoce el pedido por la conexión del cliente que lo manda, y si esa conexión ya
- *   se cerró lo tira sin avisar. Mientras tanto la conexión sigue con su lugar tomado y nadie más
- *   la usa.
+ * - If the cap is full and there are idle connections, the one unused for longest is closed before
+ *   opening the new one. A connection in use is never evicted.
+ * - If all are in use, the request waits its turn, with a deadline and listening for cancellation.
+ *   When a connection is released, whoever waits for the role with the fewest connections taken
+ *   goes first (and among equals, whoever arrived first): a role with many queries does not leave
+ *   the others at the end of their own queue.
+ * - Closing a connection has a deadline: if the server does not answer, the socket is cut. No
+ *   request is left waiting for a close that does not arrive.
+ * - The slot of a connection being closed (for being idle, because it dropped, because its role was
+ *   retired, because it was evicted or because it was released with an error) stays taken until it
+ *   finishes closing: no one opens another in its place while the old one still exists (what
+ *   concerns one released with a query in progress, below).
+ * - A connection released with an error (a cancelled read, a lost connection) may have something
+ *   running on the server, which while running does not read what the app sends it, not the close
+ *   notice either. Before closing it, the pool asks the server to cancel it, with the cancel
+ *   request of the Postgres protocol (ADR 0069). That request goes only to a connection that is
+ *   being discarded: if it arrives late, it does not fall on anyone else's query.
+ * - The connection is closed only when the cancel request was delivered (whoever receives it closes
+ *   that socket on handling it), or when its deadline runs out. The order matters: a connection
+ *   broker recognizes the request by the client connection that sends it, and if that connection
+ *   has already closed it throws it away without warning. Meanwhile the connection keeps its slot
+ *   taken and no one else uses it.
  *
- * Con el pedido entregado y una consulta todavía en curso, la librería no manda el aviso de
- * cierre: corta el socket, y el lugar vuelve en seguida. El proceso del servidor se va cuando
- * atiende el corte, en milisegundos; por ese rato el servidor puede tener, por cada conexión que
- * se está cortando, una de lectura más que el tope. Si el pedido no llega, lo que corría termina,
- * a más tardar, con el plazo de la consulta (ADR 0033), y ese rato dura lo mismo: con varios
- * pedidos perdidos seguidos, son otras tantas conexiones de más.
+ * With the request delivered and a query still in progress, the library does not send the close
+ * notice: it cuts the socket, and the slot comes back right away. The server process goes away when
+ * it handles the cancellation, in milliseconds; during that while the server may have, for each
+ * connection being cancelled, one read connection more than the cap. If the request does not
+ * arrive, what was running ends, at the latest, with the query deadline (ADR 0033), and that while
+ * lasts the same: with several lost requests in a row, there are that many extra connections.
  */
 import { Socket } from "node:net";
 import { SourceError } from "@mixto/connectors";
@@ -45,13 +44,13 @@ import { Client, type ClientConfig } from "pg";
 const DEFAULT_IDLE_TIMEOUT_MS = 10_000;
 const DEFAULT_CLOSE_TIMEOUT_MS = 2_000;
 const DEFAULT_CANCEL_TIMEOUT_MS = 5_000;
-/** El código del pedido de corte en el protocolo de Postgres. */
+/** The code of the cancel request in the Postgres protocol. */
 const CANCEL_REQUEST_CODE = 80_877_102;
 
 /**
- * El pedido de corte del protocolo de Postgres: su largo, su código, el proceso del servidor y la
- * clave que el servidor le dio a esa conexión al abrirla. No abre una sesión: no pide clave de
- * rol ni ocupa un lugar del servidor, y el servidor lo atiende aunque esté lleno.
+ * The cancel request of the Postgres protocol: its length, its code, the server process and the key
+ * the server gave that connection when opening it. It does not open a session: it does not ask for
+ * a role password or take a server slot, and the server handles it even when full.
  */
 function cancelRequest(processId: number, secretKey: number): Buffer {
   const packet = Buffer.alloc(16);
@@ -62,7 +61,7 @@ function cancelRequest(processId: number, secretKey: number): Buffer {
   return packet;
 }
 
-/** Un entero de 32 bits con signo, como los que da el servidor al abrir la conexión. */
+/** A signed 32-bit integer, like the ones the server gives when opening the connection. */
 function int32Of(value: unknown): number | undefined {
   return typeof value === "number" && (value | 0) === value ? value : undefined;
 }
@@ -70,24 +69,24 @@ function int32Of(value: unknown): number | undefined {
 export interface ReaderPoolOptions {
   readonly baseConfig: ClientConfig;
   readonly passwordOf: (role: string) => string;
-  /** Conexiones abiertas como máximo entre todos los roles. */
+  /** Open connections at most across all roles. */
   readonly maxConnections: number;
   /**
-   * Conexiones que puede tener tomadas un solo espacio (todos sus roles juntos), como máximo
-   * (tarea 24, ADR 0114). Sin valor, las del tope entero: ningún espacio queda limitado. Un espacio
-   * que llegó a su tope espera aunque haya conexiones libres, y quien sigue en la fila es siempre
-   * de un espacio que no lo alcanzó: ningún espacio ocupa todas las conexiones de lectura.
+   * Connections a single workspace can have taken (all its roles together), at most (task 24, ADR
+   * 0114). Without a value, those of the whole cap: no workspace is limited. A workspace that
+   * reached its cap waits even if there are free connections, and the next in the queue is always
+   * from a workspace that did not reach it: no workspace takes up all the read connections.
    */
   readonly maxPerSpace?: number;
-  /** Cuánto se espera por un lugar, y cuánto por abrir la conexión una vez que lo hay. */
+  /** How long to wait for a slot, and how long to open the connection once there is one. */
   readonly connectTimeoutMs: number;
-  /** Cuánto dura abierta una conexión sin uso. */
+  /** How long an unused connection stays open. */
   readonly idleTimeoutMs?: number;
-  /** Cuánto se espera a que una conexión termine de cerrar antes de cortar su socket. */
+  /** How long to wait for a connection to finish closing before cutting its socket. */
   readonly closeTimeoutMs?: number;
   /**
-   * Cuánto se espera, a lo más, a entregar el pedido de corte de una conexión soltada con error.
-   * Ese rato la conexión sigue abierta y con su lugar tomado.
+   * How long to wait, at most, to deliver the cancel request of a connection released with an
+   * error. During that while the connection stays open and with its slot taken.
    */
   readonly cancelTimeoutMs?: number;
   readonly applicationName: string;
@@ -96,22 +95,22 @@ export interface ReaderPoolOptions {
 
 export interface AcquiredReaderClient {
   readonly client: Client;
-  /** Devuelve la conexión, una sola vez. Con un error, se cierra en vez de guardarse. */
+  /** Returns the connection, only once. With an error, it is closed instead of kept. */
   release(error?: Error): void;
 }
 
 export interface ReaderPool {
   /**
-   * Toma una conexión del rol. `space` es el espacio al que pertenece el rol, para su tope; sin él,
-   * el rol es su propio espacio. Un rol siempre se pide con el mismo espacio.
+   * Takes a connection of the role. `space` is the workspace the role belongs to, for its cap;
+   * without it, the role is its own workspace. A role is always asked for with the same workspace.
    */
   acquire(role: string, signal?: AbortSignal, space?: string): Promise<AcquiredReaderClient>;
   /**
-   * Retira las conexiones de un rol: las que están en reposo se cierran ya, y las que están en
-   * uso se cierran cuando las suelten, en vez de volver al pool.
+   * Retires the connections of a role: the idle ones are closed now, and those in use are closed
+   * when released, instead of going back to the pool.
    */
   evictRole(role: string): Promise<void>;
-  /** Cierra todo. Termina cuando la última conexión en uso se soltó y cerró. */
+  /** Closes everything. It ends when the last connection in use was released and closed. */
   close(): Promise<void>;
 }
 
@@ -119,13 +118,13 @@ type ClientState = "connecting" | "active" | "idle" | "closed";
 
 interface ManagedClient {
   readonly role: string;
-  /** El espacio del rol, para su tope. */
+  /** The workspace of the role, for its cap. */
   readonly space: string;
   readonly client: Client;
-  /** El socket de la conexión, para poder cortarlo si el cierre no termina. */
+  /** The socket of the connection, to be able to cut it if the close does not finish. */
   readonly socket: Socket;
   state: ClientState;
-  /** Su rol se retiró: al soltarla se cierra. */
+  /** Its role was retired: on release it is closed. */
   retired: boolean;
   closing?: Promise<void>;
 }
@@ -153,9 +152,9 @@ function closedError(): AppError {
 }
 
 /**
- * Se llenó el tope y nadie soltó una conexión a tiempo. Sale como `unavailable`, la clase que a
- * la persona le dice "inténtalo más tarde": la consulta no hizo nada mal. El mensaje es propio,
- * para que quien opera lo distinga de una base caída.
+ * The cap filled up and no one released a connection in time. It comes out as `unavailable`, the
+ * class that tells the person "try again later": the query did nothing wrong. The message is its
+ * own, so that whoever operates can tell it apart from a database that is down.
  */
 function noFreeConnection(): SourceError {
   return new SourceError("unavailable", "The store has no free connections", {
@@ -163,7 +162,10 @@ function noFreeConnection(): SourceError {
   });
 }
 
-/** Espera algo sin dejar de oír la cancelación. Lo que llegue después queda para quien llama. */
+/**
+ * Waits for something without ceasing to hear the cancellation. What arrives later is left for the
+ * caller.
+ */
 async function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return work;
   signal.throwIfAborted();
@@ -198,17 +200,17 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
   );
 
   let closed = false;
-  /** Los lugares tomados por quien pide o usa una conexión, por rol. */
+  /** The slots taken by whoever asks for or uses a connection, per role. */
   const held = new Map<string, number>();
-  /** Lo mismo, por espacio. */
+  /** The same, per workspace. */
   const heldBySpace = new Map<string, number>();
   let heldTotal = 0;
-  /** Las conexiones en reposo, de la que lleva más tiempo sin uso a la más reciente. */
+  /** The idle connections, from the one unused for longest to the most recent. */
   const idle: IdleEntry[] = [];
   const waiters: Waiter[] = [];
-  /** Los lugares de las conexiones que están cerrando y todavía no terminan. */
+  /** The slots of the connections that are closing and have not finished yet. */
   let closingSlots = 0;
-  /** Todas las conexiones que no terminaron de cerrar. */
+  /** All the connections that have not finished closing. */
   const clients = new Set<ManagedClient>();
   const whenEmpty: (() => void)[] = [];
 
@@ -228,7 +230,7 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
     else heldBySpace.delete(space);
   };
 
-  /** Si el espacio todavía puede tomar otra conexión. */
+  /** Whether the workspace can still take another connection. */
   const underSpaceCap = (space: string): boolean => (heldBySpace.get(space) ?? 0) < maxPerSpace;
 
   const freeSlots = (): number => maxConnections - heldTotal - idle.length - closingSlots;
@@ -238,7 +240,7 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
     for (const resolve of whenEmpty.splice(0)) resolve();
   };
 
-  /** Cierra una conexión. Siempre termina: pasado el plazo, corta el socket. */
+  /** Closes a connection. It always ends: past the deadline, it cuts the socket. */
   const endClient = (managed: ManagedClient): Promise<void> => {
     if (managed.closing) return managed.closing;
     managed.state = "closed";
@@ -280,9 +282,10 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
   };
 
   /**
-   * Quien sigue: entre los que esperan por un espacio que no llegó a su tope, el del espacio con
-   * menos lugares tomados; a igual, el del rol con menos; a igual, el primero. Un espacio en su
-   * tope no tiene turno, aunque haya lugares libres: así no se queda con todos.
+   * Who is next: among those waiting for a workspace that did not reach its cap, that of the
+   * workspace with the fewest slots taken; if equal, that of the role with fewest; if equal, the
+   * first. A workspace at its cap has no turn, even if there are free slots: that way it does not
+   * keep them all.
    */
   const takeNextWaiter = (): Waiter | undefined => {
     let best = -1;
@@ -306,7 +309,7 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
     return waiter;
   };
 
-  /** Reparte los lugares libres entre quienes esperan. */
+  /** Shares out the free slots among those waiting. */
   const drainWaiters = (): void => {
     while (!closed && waiters.length > 0 && freeSlots() > 0) {
       const waiter = takeNextWaiter();
@@ -317,14 +320,15 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
   };
 
   /**
-   * Le pide al servidor que corte lo que esté corriendo en una conexión que se descarta. Va por
-   * una conexión aparte, con el número de proceso y la clave que el servidor le dio a esa
-   * conexión: es lo que hace un cliente de Postgres al cancelar.
+   * Asks the server to cancel what is running on a connection being discarded. It goes over a
+   * separate connection, with the process number and the key the server gave that connection: it is
+   * what a Postgres client does when cancelling.
    *
-   * Termina cuando el pedido quedó entregado: el servidor no contesta nada, pero cierra ese socket
-   * cuando ya lo atendió, y un intermediario de conexiones, cuando ya lo pasó. Por eso se manda y
-   * se espera ese cierre, sin cerrar antes de este lado. También termina si no se puede entregar o
-   * si vence el plazo: queda en el registro y lo que corría termina con su plazo. Nunca falla.
+   * It ends when the request was delivered: the server answers nothing, but closes that socket once
+   * it has handled it, and a connection broker, once it has passed it on. That is why it is sent
+   * and that close is awaited, without closing this side first. It also ends if it cannot be
+   * delivered or if the deadline runs out: it is left in the log and what was running ends with its
+   * deadline. It never fails.
    */
   const cut = (managed: ManagedClient): Promise<void> =>
     new Promise<void>((resolve) => {
@@ -358,8 +362,8 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
       socket.once("connect", () => socket.write(cancelRequest(processId, secretKey)));
       try {
         const { host, port } = managed.client;
-        // Igual que abre la conexión la librería: una dirección que empieza con `/` es la carpeta
-        // del archivo de conexión local del servidor.
+        // The same way the library opens the connection: an address that starts with `/` is the
+        // folder of the server's local connection file.
         if (host.startsWith("/")) socket.connect(`${host}/.s.PGSQL.${port}`);
         else socket.connect(port, host);
       } catch (error) {
@@ -368,14 +372,14 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
     });
 
   /**
-   * Cierra una conexión que ya no tiene dueño y guarda su lugar hasta que termina de cerrar. Así
-   * ni un pedido nuevo ni uno que espera abre otra mientras esta todavía existe. Como cerrar tiene
-   * plazo, el lugar siempre vuelve.
+   * Closes a connection that no longer has an owner and keeps its slot until it finishes closing.
+   * That way neither a new request nor a waiting one opens another while this one still exists.
+   * Since closing has a deadline, the slot always comes back.
    */
   const closeKeepingSlot = (managed: ManagedClient, before?: Promise<void>): Promise<void> => {
     closingSlots += 1;
-    // `before` es el pedido de corte de una conexión soltada con error: se cierra cuando quedó
-    // entregado. Tiene plazo y nunca falla, así que el cierre siempre llega.
+    // `before` is the cancel request of a connection released with an error: it is closed when it
+    // was delivered. It has a deadline and never fails, so the close always arrives.
     const closing =
       before === undefined ? endClient(managed) : before.then(() => endClient(managed));
     return closing.then(() => {
@@ -405,17 +409,17 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
         giveSlot(managed.role, managed.space);
 
         if (error !== undefined) {
-          // Soltada por error o cancelación, lo que corría puede seguir en el servidor: se le pide
-          // que lo corte y, con el pedido ya entregado, se cierra. El lugar espera a que termine de
-          // cerrar, como cualquier otra. El pedido y el cierre tienen plazo, así que el lugar
-          // siempre vuelve.
+          // Released because of an error or cancellation, what was running may continue on the
+          // server: it is asked to cancel it and, with the request already delivered, it is closed.
+          // The slot waits for it to finish closing, like any other. The request and the close have
+          // a deadline, so the slot always comes back.
           void closeKeepingSlot(managed, cut(managed));
           return;
         }
         const usable = !closed && !managed.retired && managed.state === "active";
         if (!usable) {
-          // Sin error pero sin vuelta al pool (su rol se retiró, o el pool cerró): el lugar
-          // espera a que termine de cerrar.
+          // Without error but not going back to the pool (its role was retired, or the pool
+          // closed): the slot waits for it to finish closing.
           void closeKeepingSlot(managed);
           return;
         }
@@ -430,7 +434,8 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
           waiter.resolve({ kind: "reused", managed });
           return;
         }
-        // Quien sigue es de otro rol: esta conexión no le sirve. Se cierra y abre la suya.
+        // Who is next is of another role: this connection is no good to it. It is closed and it
+        // opens its own.
         waiter.resolve({ kind: "slot", waitForClose: endClient(managed) });
       },
     };
@@ -455,7 +460,8 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
       retired: false,
     };
     clients.add(managed);
-    // Una conexión en reposo que se cae no debe tumbar el proceso: se saca y otra ocupa su lugar.
+    // An idle connection that drops must not bring down the process: it is taken out and another
+    // takes its slot.
     client.on("error", (error: Error) => {
       if (!removeIdle(managed)) return;
       void closeKeepingSlot(managed);
@@ -465,9 +471,9 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
   };
 
   /**
-   * Abre una conexión para quien ya tiene su lugar tomado. Si falla o se cancela, devuelve el
-   * lugar. `before` es el cierre de la conexión que dejó ese lugar: se espera para no pasar del
-   * tope ni un momento, pero con la cancelación a la vista.
+   * Opens a connection for whoever already has their slot taken. If it fails or is cancelled, it
+   * returns the slot. `before` is the close of the connection that left that slot: it is waited for
+   * so as not to go over the cap even for a moment, but with the cancellation in view.
    */
   const openWithSlot = async (
     role: string,
@@ -483,7 +489,7 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
       try {
         await untilAborted(before, signal);
       } catch (error) {
-        // El lugar vuelve cuando la conexión anterior terminó de cerrar, no antes.
+        // The slot comes back when the previous connection finished closing, not before.
         void before.then(returnSlot);
         throw error;
       }
@@ -497,7 +503,7 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
       if (closed) throw closedError();
     } catch (error) {
       if (managed) {
-        // Lo que alcanzó a abrirse se cierra, y el lugar vuelve cuando termina de cerrar.
+        // What got to be opened is closed, and the slot comes back when it finishes closing.
         giveSlot(role, space);
         void closeKeepingSlot(managed);
       } else {
@@ -549,8 +555,8 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
       if (closed) throw closedError();
       signal?.throwIfAborted();
 
-      // Un espacio que ya tiene todas las conexiones que le tocan espera su turno aunque haya
-      // lugares libres o conexiones en reposo: ni reutiliza una ni abre otra.
+      // A workspace that already has all the connections it is due waits its turn even if there are
+      // free slots or idle connections: it neither reuses one nor opens another.
       if (underSpaceCap(space)) {
         const reused = takeIdleForRole(role);
         if (reused) {
@@ -563,7 +569,7 @@ export function createReaderPool(options: ReaderPoolOptions): ReaderPool {
           return openWithSlot(role, space, signal);
         }
 
-        // Tope lleno: sale la conexión en reposo que lleva más tiempo sin uso, de otro rol.
+        // Cap full: the idle connection unused for longest goes out, of another role.
         const evicted = idle.shift();
         if (evicted) {
           clearTimeout(evicted.timer);

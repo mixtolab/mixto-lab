@@ -1,18 +1,18 @@
 /**
- * Secciones de la navegación principal. Es una lista de datos, no pantallas escritas a mano:
- * cada sección dice qué permiso pide, y el armazón muestra solo las que la persona puede usar.
- * Las fases siguientes suman secciones aquí (datos, analista).
+ * Sections of the main navigation. It is a data list, not hand-written screens: each section says
+ * which permission it asks for, and the shell shows only those the person can use. The following
+ * phases add sections here (data, analyst).
  */
 import type { PERMISSIONS, Permission } from "@mixto/core";
 
-/** Permisos que se preguntan sobre el espacio completo: los que pueden abrir una sección. */
+/** Permissions asked about the whole workspace: those that can open a section. */
 export type WorkspacePermission = {
   [P in Permission]: (typeof PERMISSIONS)[P]["on"] extends "workspace" ? P : never;
 }[Permission];
 
 /**
- * Permisos con que se decide si una sección aparece. Los de un objeto (consultas, conexiones)
- * se preguntan por el conjunto: "¿puede crear o listar alguno?".
+ * Permissions that decide whether a section appears. Those of an object (queries, connections) are
+ * asked for the set: "can they create or list any?".
  */
 export type NavPermission = Permission;
 
@@ -20,12 +20,12 @@ export type NavIcon = "home" | "pages" | "connections" | "datasets" | "models" |
 
 export interface NavSection {
   id: "home" | "pages" | "connections" | "datasets" | "models" | "settings";
-  /** Clave del texto dentro de `nav.*` en los mensajes. */
+  /** Key of the text inside `nav.*` in the messages. */
   label: "home" | "pages" | "connections" | "datasets" | "models" | "settings";
   icon: NavIcon;
-  /** Ruta dentro del espacio, sin el prefijo `/w/[slug]`. */
+  /** Path inside the workspace, without the `/w/[slug]` prefix. */
   path: string;
-  /** Basta con uno de estos permisos para ver la sección. Vacío: la ve todo miembro. */
+  /** One of these permissions is enough to see the section. Empty: every member sees it. */
   anyOf: readonly NavPermission[];
 }
 
@@ -34,11 +34,11 @@ export interface NavItem {
   label: NavSection["label"];
   icon: NavIcon;
   href: string;
-  /** Prefijo que marca la sección como activa; el inicio solo calza exacto. */
+  /** Prefix that marks the section as active; home only matches exactly. */
   match: { href: string; exact: boolean };
 }
 
-/** Permisos que abren la sección de ajustes: basta con uno de ellos. */
+/** Permissions that open the settings section: one of them is enough. */
 export const SETTINGS_PERMISSIONS = [
   "workspace.configure",
   "member.manage",
@@ -71,7 +71,7 @@ export function workspaceHref(slug: string, path = ""): string {
   return `/w/${encodeURIComponent(slug)}${path}`;
 }
 
-/** El slug del espacio en una ruta `/w/[slug]/...`, o nada si la ruta no es de un espacio. */
+/** The workspace slug in a `/w/[slug]/...` path, or nothing if the path is not of a workspace. */
 export function workspaceSlugFromPath(pathname: string | null | undefined): string | null {
   const encoded = pathname ? /^\/w\/([^/]+)/.exec(pathname)?.[1] : undefined;
   if (!encoded) return null;
@@ -82,7 +82,7 @@ export function workspaceSlugFromPath(pathname: string | null | undefined): stri
   }
 }
 
-/** Secciones que ve una persona en un espacio, según lo que su rol le permite. */
+/** Sections a person sees in a workspace, according to what their role allows them. */
 export function buildNav(
   slug: string,
   allowed: (permission: NavPermission) => boolean,
@@ -107,7 +107,7 @@ export function isActive(item: NavItem, pathname: string): boolean {
   return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Secciones de ajustes. */
+/** Settings sections. */
 export interface SettingsTab {
   id: "general" | "members" | "appearance" | "agents" | "audit";
   permission: WorkspacePermission;

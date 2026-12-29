@@ -9,7 +9,7 @@ import { discoverHarnesses } from "./conformance-connectors.mjs";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 
-test("el repo: cada conector declara su arnés y se descubre solo", () => {
+test("the repo: each connector declares its harness and is discovered on its own", () => {
   const { found, problems } = discoverHarnesses(REPO);
   assert.deepEqual(problems, []);
   const targets = found.map((h) => h.target);
@@ -22,7 +22,7 @@ test("el repo: cada conector declara su arnés y se descubre solo", () => {
   assert.equal(targets.filter((t) => t.includes("memory-harness.ts#")).length, 3);
 });
 
-test("un conector sin arnés declarado, o con uno que no existe, es un problema", () => {
+test("a connector with no declared harness, or with one that does not exist, is a problem", () => {
   const root = mkdtempSync(join(tmpdir(), "conformidad-"));
   try {
     const make = (name, pkg, files = []) => {
@@ -42,13 +42,13 @@ test("un conector sin arnés declarado, o con uno que no existe, es un problema"
     );
     assert.equal(problems.length, 2);
     assert.match(problems.join("\n"), /connector-b.*mixto\.conformance/);
-    assert.match(problems.join("\n"), /connector-c.*no existe/);
+    assert.match(problems.join("\n"), /connector-c.*does not exist/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("un argumento que no calza con ningún conector hace fallar el comando", () => {
+test("an argument that matches no connector makes the command fail", () => {
   const run = (...args) =>
     spawnSync(
       "node",
@@ -57,7 +57,7 @@ test("un argumento que no calza con ningún conector hace fallar el comando", ()
         encoding: "utf8",
       },
     );
-  const result = run("connector-que-no-existe");
+  const result = run("connector-that-does-not-exist");
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /connector-que-no-existe/);
+  assert.match(result.stderr, /connector-that-does-not-exist/);
 });

@@ -2,7 +2,7 @@ import type { Locale } from "./locales";
 
 export type Messages = typeof import("../../messages/es.json");
 
-/** Textos de la interfaz en un idioma. El español es la referencia de claves. */
+/** Interface texts in a language. Spanish is the reference for keys. */
 export async function loadMessages(locale: Locale): Promise<Messages> {
   switch (locale) {
     case "es":

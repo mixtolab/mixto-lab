@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
-/** Todo lo que necesita el editor: la ficha, el borrador de quien pide, las versiones y las conexiones. */
+/** Everything the editor needs: the sheet, the draft of whoever asks, the versions and the connections. */
 export async function GET(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) =>
@@ -15,7 +15,7 @@ export async function GET(request: Request, { params }: Params) {
   );
 }
 
-/** Cambia nombre, carpeta, descripción o conexión. */
+/** Changes name, folder, description or connection. */
 export async function PATCH(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) => {
@@ -27,7 +27,7 @@ export async function PATCH(request: Request, { params }: Params) {
   });
 }
 
-/** Borra el dataset. Si algo lo usa, hay que confirmar: `{"confirm": true}`. */
+/** Deletes the dataset. If something uses it, it has to be confirmed: `{"confirm": true}`. */
 export async function DELETE(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) => {

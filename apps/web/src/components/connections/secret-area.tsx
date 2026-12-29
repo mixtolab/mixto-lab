@@ -5,23 +5,23 @@ import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { inputClass } from "@/components/forms/field";
 import { buttonSecondary } from "@/components/state-panel";
 
-/** Cuántas líneas tiene un texto, sin contar el salto con que suele terminar un archivo. */
+/** How many lines a text has, without counting the line break a file usually ends with. */
 export function lineCount(text: string): number {
   if (text === "") return 0;
   return text.replace(/(\r\n|\r|\n)$/, "").split(/\r\n|\r|\n/).length;
 }
 
 /**
- * Un secreto de varias líneas, como una llave o el archivo de una cuenta de servicio. Un cuadro
- * de texto no se puede tapar como una contraseña, así que de entrada no hay cuadro: el campo dice
- * si hay algo escrito y cuántas líneas tiene, y el valor vive solo en la memoria del formulario,
- * en ningún control de la página. Se carga desde un archivo sin mostrarse, o se escribe en un
- * cuadro que la persona abre a pedido y vuelve a cerrar. Se cierra solo cuando el campo queda
- * deshabilitado: al probar, al guardar o al pedir quitar lo guardado.
+ * A secret of several lines, such as a key or the file of a service account. A text box cannot be
+ * masked like a password, so at first there is no box: the field says whether there is something
+ * typed and how many lines it has, and the value lives only in the form memory, in no control of
+ * the page. It is loaded from a file without being shown, or typed in a box the person opens on
+ * demand and closes again. It closes on its own when the field is disabled: on testing, on saving
+ * or on asking to remove what is saved.
  *
- * El `id` lo lleva lo que está a la vista (el aviso o el cuadro), para que la etiqueta del campo
- * lo nombre en los dos casos. Cada botón dice además, para un lector de pantalla, de qué campo es:
- * un conector puede pedir más de un secreto así.
+ * The `id` is carried by what is in view (the notice or the box), so that the field label names it
+ * in both cases. Each button also says, for a screen reader, which field it is for: a connector may
+ * ask for more than one secret like this.
  */
 export function SecretArea({
   id,
@@ -34,17 +34,17 @@ export function SecretArea({
   invalid,
 }: {
   id: string;
-  /** La etiqueta del campo, ya en el idioma de la persona. */
+  /** The field label, already in the person's language. */
   label: string;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
   /**
-   * El largo que acepta el servidor. Un archivo más largo no se carga. Lo escrito a mano no se
-   * corta: si pasa el largo, el servidor lo rechaza y el campo lo dice.
+   * The length the server accepts. A longer file is not loaded. What is typed by hand is not cut:
+   * if it goes past the length, the server rejects it and the field says so.
    */
   maxLength: number | undefined;
-  /** Los ids de la ayuda y del error del campo. */
+  /** The ids of the field's help and error. */
   describedBy: string | undefined;
   invalid: boolean;
 }) {
@@ -54,10 +54,10 @@ export function SecretArea({
   const file = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
 
-  // Deshabilitado, se vuelve a ocultar (y sigue oculto cuando se habilita de nuevo).
+  // Disabled, it is hidden again (and stays hidden when enabled again).
   if (disabled && shown) setShown(false);
 
-  // Al abrirlo, se escribe directo.
+  // On opening it, one types straight away.
   useEffect(() => {
     if (shown) area.current?.focus();
   }, [shown]);
@@ -67,8 +67,8 @@ export function SecretArea({
     const chosen = input.files?.[0];
     try {
       if (!chosen) return;
-      // En el archivo, cada unidad de texto ocupa a lo más 3 bytes: uno más pesado que eso es
-      // seguro más largo de lo que se acepta, y no se lee.
+      // In the file, each unit of text takes at most 3 bytes: one heavier than that is surely
+      // longer than what is accepted, and is not read.
       if (maxLength !== undefined && chosen.size > maxLength * 3) {
         setFileProblem("tooLong");
         return;
@@ -79,13 +79,13 @@ export function SecretArea({
         return;
       }
       setFileProblem(null);
-      // Lo cargado desde un archivo no se muestra, aunque el cuadro estuviera abierto: se cierra.
+      // What is loaded from a file is not shown, even if the box was open: it closes.
       setShown(false);
       onChange(text);
     } catch {
       setFileProblem("unreadable");
     } finally {
-      // La página no se queda con el archivo, y el mismo archivo se puede elegir otra vez.
+      // The page does not keep the file, and the same file can be chosen again.
       input.value = "";
     }
   };
@@ -151,7 +151,7 @@ export function SecretArea({
           </button>
         )}
       </div>
-      {/* Sin nombre: si el navegador enviara el formulario por su cuenta, no lo llevaría. */}
+      {/* Without a name: if the browser submitted the form on its own, it would not carry it. */}
       <input ref={file} type="file" hidden onChange={(event) => void load(event)} />
       {fileProblem ? (
         <p role="alert" className="text-caption text-danger">

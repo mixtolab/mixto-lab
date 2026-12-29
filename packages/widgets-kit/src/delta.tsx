@@ -1,13 +1,13 @@
 /**
- * La variación de un indicador como la dibuja Tinta (ADR 0149): una flecha y el porcentaje en el
- * color de su tono, sin caja, y al lado contra qué se compara. Qué es subir o bajar y qué tono le
- * toca lo deciden `deltaDirection` y `deltaTone` del sistema de diseño, los mismos de su insignia.
- * La dirección va también con palabras, para quien no ve la flecha. Whether a change is good or
- * bad is not told by color alone: the word («better», «worse») is always there for a screen reader,
- * and it shows when the arrow by itself would mislead, that is, when going up is bad or going down
- * is good (ADR 0296, which narrows ADR 0184 so the usual case does not repeat it on every figure).
- * Con el período en curso (`pending`) no se juzga: va en gris y sin palabra, porque faltan días
- * (ADR 0264).
+ * The change of an indicator as Tinta draws it (ADR 0149): an arrow and the percentage in the color
+ * of its tone, without a box, and beside it what it is compared against. What is going up or down
+ * and which tone falls to it are decided by `deltaDirection` and `deltaTone` of the design system,
+ * the same as those of its badge. The direction also goes with words, for whoever does not see the
+ * arrow. Whether a change is good or bad is not told by color alone: the word («better», «worse»)
+ * is always there for a screen reader, and it shows when the arrow by itself would mislead, that
+ * is, when going up is bad or going down is good (ADR 0296, which narrows ADR 0184 so the usual
+ * case does not repeat it on every figure). With the period in progress (`pending`) it is not
+ * judged: it goes in gray and without a word, because days are missing (ADR 0264).
  */
 import {
   type BadgeTone,
@@ -22,13 +22,13 @@ import {
 const TONE: Readonly<Record<BadgeTone, string>> = {
   neutral: "text-foreground",
   primary: "text-foreground",
-  // Una variación a favor o en contra no es un estado: lleva sus propios colores (ADR 0213).
+  // A change for or against is not a status: it carries its own colors (ADR 0213).
   success: "text-trend-up",
   warning: "text-warning",
   danger: "text-trend-down",
 };
 
-/** El trazo de la flecha en una caja de 14: sube, baja o no cambia. */
+/** The stroke of the arrow in a 14 box: it goes up, goes down or does not change. */
 const ARROW: Readonly<Record<Exclude<DeltaDirection, "missing">, string>> = {
   up: "M7 12V2M3 6l4-4 4 4",
   down: "M7 2v10M3 8l4 4 4-4",
@@ -44,21 +44,24 @@ export function Delta({
   note,
   pending = false,
 }: {
-  /** La variación como fracción; `null` si no se pudo calcular. Decide la flecha y el color. */
+  /**
+   * The change as a fraction; `null` if it could not be calculated. It decides the arrow and the
+   * color.
+   */
   change: number | null;
-  /** La variación ya escrita por la función de formato. */
+  /** The change already written by the format function. */
   text: string;
   goodWhen: DeltaGoodWhen;
-  /** La dirección con palabras, en el idioma de la pantalla. */
+  /** The direction with words, in the screen language. */
   labels: Readonly<Record<DeltaDirection, string>>;
-  /** El tono con palabras («mejor», «peor»), en el idioma de la pantalla. */
+  /** The tone with words («mejor», «peor»), in the screen language. */
   tones: DeltaToneLabels;
-  /** Contra qué se compara, ya escrito («vs 176.940»), o `null`. */
+  /** What it is compared against, already written («vs 176.940»), or `null`. */
   note: string | null;
-  /** El período actual todavía no termina: la variación no dice si es buena o mala. */
+  /** The current period is not over yet: the change does not say whether it is good or bad. */
   pending?: boolean | undefined;
 }) {
-  // `change` llega ya redondeado como se escribe (`numbers.ts`): aquí no se vuelve a redondear.
+  // `change` arrives already rounded as it is written (`numbers.ts`): it is not rounded again here.
   const direction = deltaDirection(change, null);
   if (direction === "missing") {
     return (
@@ -68,7 +71,7 @@ export function Delta({
     );
   }
   const tone = deltaTone(direction, pending ? "neither" : goodWhen);
-  // Qué palabra le toca a cada tono lo decide el sistema de diseño, como en su insignia.
+  // Which word falls to each tone is decided by the design system, as in its badge.
   const word = deltaToneWord(tone);
   // «Up is good» is how an arrow reads on its own; only when that is false does the word show.
   const misleading = word !== null && (direction === "up") !== (word === "good");

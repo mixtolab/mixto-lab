@@ -8,7 +8,7 @@ import { scaffold, TEMPLATE_DIR } from "./new-connector.mjs";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 
-/** Un repo mínimo con solo la plantilla, para no escribir en el de verdad. */
+/** A minimal repo with only the template, so as not to write in the real one. */
 function fakeRepo() {
   const root = mkdtempSync(join(tmpdir(), "nuevo-conector-"));
   mkdirSync(join(root, "packages"), { recursive: true });
@@ -19,25 +19,25 @@ function fakeRepo() {
   return root;
 }
 
-test("crea la carpeta del conector con sus nombres y sin restos de la plantilla", () => {
+test("creates the connector folder with its names and no leftovers of the template", () => {
   const root = fakeRepo();
   try {
-    const created = scaffold(root, "hojas-de-calculo");
-    assert.ok(created.includes("packages/connector-hojas-de-calculo/package.json"));
-    assert.ok(created.includes("packages/connector-hojas-de-calculo/src/driver.ts"));
-    // La prueba de creación y la caché apagada se quedan en la plantilla.
+    const created = scaffold(root, "cloud-sheets");
+    assert.ok(created.includes("packages/connector-cloud-sheets/package.json"));
+    assert.ok(created.includes("packages/connector-cloud-sheets/src/driver.ts"));
+    // The creation test and the switched-off cache stay in the template.
     assert.ok(created.every((file) => !file.includes("verificacion")));
     assert.ok(created.every((file) => !file.endsWith("turbo.json")));
     const read = (name) =>
-      readFileSync(join(root, "packages/connector-hojas-de-calculo", name), "utf8");
+      readFileSync(join(root, "packages/connector-cloud-sheets", name), "utf8");
     const pkg = JSON.parse(read("package.json"));
-    assert.equal(pkg.name, "@mixto/connector-hojas-de-calculo");
-    assert.equal(pkg.mixto.conformance, "src/testing/harness.ts#hojasDeCalculoHarness");
-    assert.match(read("src/manifest.ts"), /id: "hojas-de-calculo"/);
-    assert.match(read("src/manifest.ts"), /HOJAS_DE_CALCULO_MANIFEST/);
-    assert.match(read("src/connector.ts"), /createHojasDeCalculoConnector/);
+    assert.equal(pkg.name, "@mixto/connector-cloud-sheets");
+    assert.equal(pkg.mixto.conformance, "src/testing/harness.ts#cloudSheetsHarness");
+    assert.match(read("src/manifest.ts"), /id: "cloud-sheets"/);
+    assert.match(read("src/manifest.ts"), /CLOUD_SHEETS_MANIFEST/);
+    assert.match(read("src/connector.ts"), /createCloudSheetsConnector/);
     assert.doesNotMatch(read("vitest.config.ts"), /verificacion/);
-    // Los tipos de la plantilla revisan `verificacion/`; los del conector nuevo, solo `src`.
+    // The template's types check `verificacion/`; the new connector's, only `src`.
     assert.deepEqual(JSON.parse(read("tsconfig.json")).include, ["src"]);
     assert.match(read("vitest.config.ts"), /environment: "node"/);
     for (const file of created) {
@@ -49,15 +49,15 @@ test("crea la carpeta del conector con sus nombres y sin restos de la plantilla"
   }
 });
 
-test("rechaza un id malo, el de la plantilla y una carpeta que ya existe", () => {
+test("rejects a bad id, the template's one and a folder that already exists", () => {
   const root = fakeRepo();
   try {
-    for (const bad of ["", "Mayuscula", "con espacio", "1numero", "guion-", "a--b", "../x"]) {
-      assert.throws(() => scaffold(root, bad), /no sirve como id/, bad);
+    for (const bad of ["", "Uppercase", "with space", "1number", "hyphen-", "a--b", "../x"]) {
+      assert.throws(() => scaffold(root, bad), /does not work as an id/, bad);
     }
-    assert.throws(() => scaffold(root, "plantilla"), /plantilla misma/);
-    scaffold(root, "uno");
-    assert.throws(() => scaffold(root, "uno"), /ya existe/);
+    assert.throws(() => scaffold(root, "plantilla"), /template itself/);
+    scaffold(root, "one");
+    assert.throws(() => scaffold(root, "one"), /already exists/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

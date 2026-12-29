@@ -1,7 +1,7 @@
 /**
- * La forma de lo que entra y devuelve la ruta del acceso a datos de un dataset (ADR 0273): hoy,
- * la clase de cada columna. Lo usan el servidor (para validar entrada y salida) y la pantalla
- * (para saber qué recibe), así que no importa nada del servidor.
+ * The shape of what goes into and comes out of the data access route of a dataset (ADR 0273):
+ * today, the class of each column. The server uses it (to validate input and output) and the screen
+ * (to know what it receives), so it imports nothing from the server.
  */
 import {
   ACCESS_COLUMN_NAME_MAX_LENGTH,
@@ -14,12 +14,13 @@ import { z } from "zod";
 
 const uuid = z.string().min(1).max(64);
 
-/** La huella de la política guardada: quien la cambia dice cuál vio. */
+/** The fingerprint of the saved policy: whoever changes it says which one they saw. */
 const revision = z.string().min(1).max(100);
 
 /**
- * Cambiar las clases de las columnas. `columns` trae todas las que quedan con clase: una columna
- * que no viene, o que viene `normal`, queda sin clase. Las políticas de fila no se tocan.
+ * Change the classes of the columns. `columns` brings all those that are left with a class: a
+ * column that does not come, or comes as `normal`, is left without a class. Row policies are not
+ * touched.
  */
 export const columnClassesInput = z.strictObject({
   expectedRevision: revision,
@@ -34,13 +35,16 @@ export const columnClassesInput = z.strictObject({
 });
 export type ColumnClassesInput = z.output<typeof columnClassesInput>;
 
-/** Desde dónde sigue la lista de datasets sin política: lo que trajo `next` en la página anterior. */
+/**
+ * From where the list of datasets without a policy continues: what the previous page brought in
+ * `next`.
+ */
 export const openDatasetsCursor = z.string().min(1).max(2000);
 
 /**
- * Una página de los demás datasets publicados de la conexión que no tienen ninguna política:
- * entregan todas sus columnas. `total` los cuenta todos; `datasets` trae los de esta página, por
- * nombre; `next` es con qué pedir la que sigue, o `null` si no hay más.
+ * A page of the other published datasets of the connection that have no policy: they deliver all
+ * their columns. `total` counts them all; `datasets` brings those of this page, by name; `next` is
+ * what to ask the following one with, or `null` if there are no more.
  */
 export const openDatasetsDto = z.strictObject({
   total: z.number().int().min(0),
@@ -49,17 +53,17 @@ export const openDatasetsDto = z.strictObject({
 });
 export type OpenDatasetsDto = z.output<typeof openDatasetsDto>;
 
-/** La ficha del acceso de un dataset, como la ve quien lo administra. */
+/** The access sheet of a dataset, as whoever administers it sees it. */
 export const datasetAccessDto = z.strictObject({
   revision,
-  /** Las columnas que hoy tienen clase. Las demás son normales. */
+  /** The columns that today have a class. The others are normal. */
   columns: z.array(z.strictObject({ column: z.string(), class: z.enum(PROTECTED_COLUMN_CLASSES) })),
-  /** Cuántas políticas de fila tiene el dataset. Esta ruta no las cambia. */
+  /** How many row policies the dataset has. This route does not change them. */
   rowPolicies: z.number().int().min(0),
   /**
-   * La versión publicada y las columnas que guardó, que son las que la política nombra. `columns`
-   * va en `null` si no guardó ninguna (se publicó sin medir su resultado) o no se pueden leer.
-   * Todo en `null` si el dataset no tiene versión publicada.
+   * The published version and the columns it saved, which are the ones the policy names. `columns`
+   * is `null` if it saved none (it was published without measuring its result) or they cannot be
+   * read. All `null` if the dataset has no published version.
    */
   published: z
     .strictObject({
@@ -69,25 +73,25 @@ export const datasetAccessDto = z.strictObject({
           z.strictObject({
             name: z.string(),
             type: z.enum(DATASET_COLUMN_TYPES),
-            /** La etiqueta que le puso quien editó el dataset, si le puso una. */
+            /** The label whoever edited the dataset gave it, if they gave one. */
             label: z.string().nullable(),
           }),
         )
         .nullable(),
     })
     .nullable(),
-  /** `null` en un dataset que lee de otros y no de una conexión (ADR 0275). */
+  /** `null` in a dataset that reads from others and not from a connection (ADR 0275). */
   connection: z
     .strictObject({
       id: uuid,
       name: z.string(),
-      /** Algún dataset de la conexión, este incluido, ya tiene una política de fila o una clase. */
+      /** Some dataset of the connection, this one included, already has a row policy or a class. */
       governed: z.boolean(),
-      /** La primera página de los datasets de la conexión que siguen sin política. */
+      /** The first page of the datasets of the connection that are still without a policy. */
       open: openDatasetsDto,
     })
     .nullable(),
-  /** Quien mira: si tiene el permiso de ver datos sensibles. */
+  /** Whoever looks: whether they have the permission to see sensitive data. */
   viewer: z.strictObject({ seesSensitive: z.boolean() }),
 });
 export type DatasetAccessDto = z.output<typeof datasetAccessDto>;

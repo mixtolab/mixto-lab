@@ -85,7 +85,7 @@ Redis](../installation.md#caching-in-redis-optional). Use `rediss://`, which is 
    [`deploy/scheduler.mjs`](../../deploy/scheduler.mjs) running anywhere with Node 24
    (`TICK_URL=… TICK_SECRET=… node deploy/scheduler.mjs`), or any system's cron with
    `node deploy/scheduler.mjs --once`. If you copy it out of the repo, that file and
-   [`llamado-directo.mjs`](../../deploy/llamado-directo.mjs) go together: without the second one it
+   [`direct-call.mjs`](../../deploy/direct-call.mjs) go together: without the second one it
    does not start.
 7. Open `https://bi.example.test/setup` and create the owner.
 

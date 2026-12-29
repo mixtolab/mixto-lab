@@ -1,13 +1,13 @@
 /**
- * Las opciones de las pestañas, leídas en el navegador sin Zod. `options.test.ts` comprueba que
- * dan lo mismo que el esquema de `index.ts`.
+ * The tab options, read in the browser without Zod. `options.test.ts` checks that they give the
+ * same as the schema of `index.ts`.
  */
 import { flag, option } from "@mixto/widgets-kit/choices";
 
-/** Cuántas pestañas y cuántos caracteres en su nombre. */
+/** How many tabs and how many characters in their name. */
 export const TABS_MAX = 20;
 export const TAB_LABEL_MAX = 200;
-/** Los tipos de variable donde puede anotar la pestaña abierta: su `id`, como texto. */
+/** The variable types where it can note the open tab: its `id`, as text. */
 export const WRITES = ["text", "choice"] as const;
 
 export interface TabOption {

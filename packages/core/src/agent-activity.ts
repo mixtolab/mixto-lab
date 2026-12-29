@@ -1,20 +1,20 @@
 /**
- * Interruptor, límites y actividad de los agentes que entran por la puerta (F2b tarea 12,
- * ADR 0281). Las cifras de aquí son el valor de fábrica: cada espacio puede fijar las suyas.
+ * Switch, limits and activity of the agents that come in through the door (F2b task 12, ADR 0281).
+ * The figures here are the factory values: each workspace can set its own.
  */
 
-/** Llamadas que una autorización puede hacer en una ventana de 24 horas. Propuesta, no pedida. */
+/** Calls that one grant can make in a 24-hour window. Proposed, not requested. */
 export const AGENT_CALLS_PER_DAY_DEFAULT = 5000;
-/** El tope que se puede fijar. Sin un máximo, el límite no limitaría nada. */
+/** The highest cap that can be set. Without a maximum, the limit would limit nothing. */
 export const AGENT_CALLS_PER_DAY_MAX = 1_000_000;
-/** Días que se guarda la actividad de las llamadas. Propuesta, no pedida. */
+/** Days that call activity is kept. Proposed, not requested. */
 export const AGENT_CALL_RETENTION_DAYS_DEFAULT = 90;
-/** El plazo más largo que se puede fijar. */
+/** The longest period that can be set. */
 export const AGENT_CALL_RETENTION_DAYS_MAX = 3650;
-/** La ventana del tope diario. */
+/** The window of the daily cap. */
 export const AGENT_CALLS_WINDOW_MS = 24 * 60 * 60_000;
 
-/** Cómo terminó una llamada que quedó anotada. Es la lista de `@mixto/tools`, copiada a mano. */
+/** How a recorded call ended. It is the list of `@mixto/tools`, copied by hand. */
 export const AGENT_CALL_OUTCOMES = [
   "ok",
   "denied",
@@ -26,16 +26,16 @@ export const AGENT_CALL_OUTCOMES = [
 ] as const;
 export type AgentCallOutcome = (typeof AGENT_CALL_OUTCOMES)[number];
 
-/** Por qué una llamada se frenó sin hacerse (`agents_off`: el interruptor del espacio estaba apagado). */
+/** Why a call was stopped without being made (`agents_off`: the workspace switch was off). */
 export const AGENT_LIMIT_REASONS = ["per_minute", "per_day", "agents_off"] as const;
 export type AgentLimitReason = (typeof AGENT_LIMIT_REASONS)[number];
 
-/** Lo que se guarda de un espacio. Sin fila, la puerta está apagada y valen las cifras de fábrica. */
+/** What is kept for a workspace. Without a row, the door is off and the factory figures apply. */
 export interface AgentSettings {
   readonly enabled: boolean;
-  /** Nulo: vale `AGENT_CALLS_PER_DAY_DEFAULT`. */
+  /** Null: `AGENT_CALLS_PER_DAY_DEFAULT` applies. */
   readonly callsPerDay: number | null;
-  /** Días que se guarda la actividad. Nulo: vale `AGENT_CALL_RETENTION_DAYS_DEFAULT`. */
+  /** Days that activity is kept. Null: `AGENT_CALL_RETENTION_DAYS_DEFAULT` applies. */
   readonly retentionDays: number | null;
 }
 

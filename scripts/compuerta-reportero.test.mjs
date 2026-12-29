@@ -1,5 +1,5 @@
-// El reportero de la compuerta (`compuerta/reportero.mjs`): lo que una prueba escribe con `console`
-// tiene que quedar en la salida de vitest, que es lo que la compuerta guarda de un paquete que cae. Con el informe JSON solo, se perdía.
+// The gate's reporter (`compuerta/reportero.mjs`): what a test writes with `console` has to stay in
+// vitest's output, which is what the gate keeps of a package that fails. With the JSON report alone, it was lost.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -9,76 +9,76 @@ import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const VITEST = fileURLToPath(new URL("../node_modules/.bin/vitest", import.meta.url));
-const REPORTERO = fileURLToPath(new URL("./compuerta/reportero.mjs", import.meta.url));
+const REPORTER = fileURLToPath(new URL("./compuerta/reportero.mjs", import.meta.url));
 
-const carpetas = [];
+const folders = [];
 after(() => {
-  for (const carpeta of carpetas) rmSync(carpeta, { recursive: true, force: true });
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 });
 
-/** Corre `prueba` como la compuerta: el informe JSON a un archivo y este reportero. */
-function correr(prueba) {
-  const carpeta = mkdtempSync(join(tmpdir(), "reportero-prueba-"));
-  carpetas.push(carpeta);
-  writeFileSync(join(carpeta, "aviso.test.js"), prueba);
+/** Runs `testSource` as the gate does: the JSON report to a file and this reporter. */
+function runCommand(testSource) {
+  const folder = mkdtempSync(join(tmpdir(), "reporter-test-"));
+  folders.push(folder);
+  writeFileSync(join(folder, "notice.test.js"), testSource);
   return spawnSync(
     VITEST,
     [
       "run",
       "--root",
-      carpeta,
+      folder,
       "--globals",
       "--reporter=json",
-      `--reporter=${REPORTERO}`,
-      `--outputFile=${join(carpeta, "informe.json")}`,
+      `--reporter=${REPORTER}`,
+      `--outputFile=${join(folder, "report.json")}`,
     ],
-    { cwd: carpeta, encoding: "utf8", env: { ...process.env, COMPUERTA_REPORTE: "" } },
+    { cwd: folder, encoding: "utf8", env: { ...process.env, COMPUERTA_REPORTE: "" } },
   );
 }
 
-describe("el reportero de la compuerta", () => {
-  it("lo que una prueba que cae escribe por consola queda en la salida de vitest", () => {
-    const corrida = correr(`describe("un grupo", () => {
-  afterEach(() => console.error("aviso al limpiar"));
-  it("cae", () => {
-    onTestFailed(() => console.error("aviso al caer"));
-    console.log("dato suelto");
+describe("the gate's reporter", () => {
+  it("what a failing test writes to the console stays in vitest's output", () => {
+    const run = runCommand(`describe("a group", () => {
+  afterEach(() => console.error("notice on cleaning up"));
+  it("fails", () => {
+    onTestFailed(() => console.error("notice on failing"));
+    console.log("loose datum");
     expect(1).toBe(2);
   });
 });
 `);
-    assert.equal(corrida.status, 1, corrida.stderr);
-    for (const [salida, texto] of [
-      [corrida.stderr, "aviso al caer"],
-      [corrida.stderr, "aviso al limpiar"],
-      [corrida.stdout, "dato suelto"],
+    assert.equal(run.status, 1, run.stderr);
+    for (const [output, text] of [
+      [run.stderr, "notice on failing"],
+      [run.stderr, "notice on cleaning up"],
+      [run.stdout, "loose datum"],
     ]) {
-      assert.match(salida, new RegExp(`\\[un grupo > cae\\] ${texto}`));
+      assert.match(output, new RegExp(`\\[a group > fails\\] ${text}`));
     }
   });
 
-  it("un error que no es de ninguna prueba queda al final de la salida, con su archivo", () => {
-    // La prueba pasa y vitest sale con 1: sin esto no quedaba dicho por qué en ninguna parte.
-    const corrida = correr(`it("pasa", async () => {
-  void Promise.reject(new Error("una promesa que nadie atrapó"));
-  void Promise.reject(new Error("partido\\n  en dos líneas"));
-  void Promise.reject(new Error("muy largo " + "x".repeat(2000)));
-  void Promise.reject("solo un texto");
-  void Promise.reject({ codigo: 5 });
-  await new Promise((listo) => setTimeout(listo, 50));
+  it("an error that belongs to no test stays at the end of the output, with its file", () => {
+    // The test passes and vitest exits with 1: without this, why was not said anywhere.
+    const run = runCommand(`it("passes", async () => {
+  void Promise.reject(new Error("a promise nobody caught"));
+  void Promise.reject(new Error("broken\\n  into two lines"));
+  void Promise.reject(new Error("very long " + "x".repeat(2000)));
+  void Promise.reject("only a text");
+  void Promise.reject({ code: 5 });
+  await new Promise((ready) => setTimeout(ready, 50));
 });
 `);
-    assert.equal(corrida.status, 1, corrida.stderr);
-    // La compuerta muestra el final de la salida: ahí tienen que estar todos, una línea cada uno.
-    const final = corrida.stderr.slice(-1200);
-    for (const linea of [
-      /^Error suelto en aviso\.test\.js: Error: una promesa que nadie atrapó$/m,
-      /^Error suelto en aviso\.test\.js: Error: partido en dos líneas$/m,
-      /^Error suelto en aviso\.test\.js: Error: muy largo x+$/m,
-      /^Error suelto: se lanzó 'solo un texto'$/m,
-      /^Error suelto en aviso\.test\.js: se lanzó \{ codigo: 5 \}$/m,
+    assert.equal(run.status, 1, run.stderr);
+    // The gate shows the end of the output: all of them have to be there, one line each.
+    const final = run.stderr.slice(-1200);
+    for (const line of [
+      /^Stray error in notice\.test\.js: Error: a promise nobody caught$/m,
+      /^Stray error in notice\.test\.js: Error: broken into two lines$/m,
+      /^Stray error in notice\.test\.js: Error: very long x+$/m,
+      /^Stray error: what was thrown is 'only a text'$/m,
+      /^Stray error in notice\.test\.js: what was thrown is \{ code: 5 \}$/m,
     ]) {
-      assert.match(final, linea);
+      assert.match(final, line);
     }
   });
 });

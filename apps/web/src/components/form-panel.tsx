@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 
 /**
- * La tarjeta de un formulario o de un ajuste: su título, una línea que lo explica y el contenido con
- * su margen. No es una región con nombre, como `Panel`: en una pantalla con varios ajustes serían
- * muchas, y su nombre se confundiría con el de los campos. `titleId` la nombra cuando hace falta.
+ * The card of a form or of a setting: its title, a line that explains it and the content with its
+ * margin. It is not a named region, like `Panel`: on a screen with several settings there would be
+ * many, and their name would be confused with that of the fields. `titleId` names it when needed.
  */
 export function FormPanel({
   title,

@@ -1,7 +1,7 @@
 /**
- * Altas y bajas que la autenticación ofrece al resto de la app. Reciben la base o una
- * transacción abierta, para que crear la cuenta y hacerla miembro de un espacio sea un solo
- * paso que se cumple entero o no se cumple.
+ * Additions and removals authentication offers the rest of the app. They receive the database or an
+ * open transaction, so that creating the account and making it a member of a workspace is a single
+ * step that is done whole or not at all.
  */
 import { AppError, isAppError } from "@mixto/core";
 import { account, type DatabaseExecutor, session, user } from "@mixto/db";
@@ -11,10 +11,10 @@ import { hashPassword } from "./password-hash";
 import { type PasswordContext, passwordProblem } from "./password-rules";
 import { normalizeEmail, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "./policy";
 
-/** Nombre con el que la librería guarda la cuenta de correo y contraseña. */
+/** Name the library saves the email and password account with. */
 export const CREDENTIAL_PROVIDER = "credential";
 
-/** Comienzo del nombre con el que se guarda una identidad de un proveedor de identidad. */
+/** Start of the name an identity of an identity provider is saved with. */
 export const OIDC_PROVIDER_PREFIX = "oidc:";
 
 const EMAIL_MAX_LENGTH = 320;
@@ -25,9 +25,9 @@ export interface NewUserInput {
   email: string;
   name: string;
   password: string;
-  /** Idioma preferido, si la persona ya lo eligió. */
+  /** Preferred language, if the person already chose it. */
   locale?: string;
-  /** Verdadero si el correo ya quedó comprobado, por ejemplo al aceptar una invitación. */
+  /** True if the email is already checked, for example on accepting an invitation. */
   emailVerified?: boolean;
 }
 
@@ -44,9 +44,9 @@ function invalid(field: string, problem: string, extra: Record<string, unknown> 
 }
 
 /**
- * Revisa una contraseña nueva con las reglas de `./password-rules`: el largo, que no sea de las
- * comunes y, con `context`, que no se arme con el correo o el nombre de la persona. Lanza
- * `validation_failed` con el motivo en `details.problem` si no cumple.
+ * Checks a new password with the rules of `./password-rules`: the length, that it is not one of the
+ * common ones and, with `context`, that it is not built from the person's email or name. Throws
+ * `validation_failed` with the reason in `details.problem` if it does not comply.
  */
 export function assertPasswordAllowed(password: string, context: PasswordContext = {}): void {
   const problem = passwordProblem(password, context);
@@ -60,12 +60,12 @@ export function assertPasswordAllowed(password: string, context: PasswordContext
   throw invalid("password", problem, extra);
 }
 
-/** La clave de idioma (`forms.errors`) del error de una contraseña que no cumple. */
+/** The language key (`forms.errors`) of the error of a password that does not comply. */
 export type PasswordErrorKey = "passwordShort" | "tooLong" | "passwordCommon" | "passwordContext";
 
 /**
- * Si el error es el de una contraseña que no cumple (`assertPasswordAllowed`), la clave con que
- * las pantallas lo explican. Nulo para cualquier otro error.
+ * If the error is that of a password that does not comply (`assertPasswordAllowed`), the key the
+ * screens explain it with. Null for any other error.
  */
 export function passwordErrorKey(error: unknown): PasswordErrorKey | null {
   if (!isAppError(error) || error.code !== "validation_failed") return null;
@@ -85,8 +85,9 @@ export function passwordErrorKey(error: unknown): PasswordErrorKey | null {
 }
 
 /**
- * Crea una persona con su contraseña. No abre sesión ni la hace miembro de nada: eso lo hace
- * quien llama, dentro de la misma transacción. Lanza `validation_failed` o `conflict`.
+ * Creates a person with their password. It does not open a session or make them a member of
+ * anything: the caller does that, inside the same transaction. Throws `validation_failed` or
+ * `conflict`.
  */
 export async function createUserWithPassword(
   executor: DatabaseExecutor,
@@ -106,8 +107,8 @@ export async function createUserWithPassword(
   const [existing] = await executor.select({ id: user.id }).from(user).where(eq(user.email, email));
   if (existing) throw taken();
 
-  // Se crea desde la puesta en marcha o una invitación válida: con la fila llena espera su turno
-  // (ADR 0133).
+  // It is created from first-time setup or a valid invitation: with the queue full it waits its
+  // turn (ADR 0133).
   const password = await hashPassword(input.password, { whenFull: "wait" });
   let created: NewUser | undefined;
   try {
@@ -121,7 +122,7 @@ export async function createUserWithPassword(
       })
       .returning({ id: user.id, email: user.email, name: user.name });
   } catch (error) {
-    // Dos altas a la vez con el mismo correo: la base deja pasar una sola.
+    // Two additions at once with the same email: the database lets only one through.
     const cause = (error as { cause?: { constraint?: string } }).cause;
     if (cause?.constraint === "user_email_unique") throw taken();
     throw error;
@@ -137,10 +138,10 @@ export async function createUserWithPassword(
 }
 
 /**
- * Toma con candado las sesiones de una persona, en el orden de su identificador, y devuelve sus
- * identificadores. Todo el que cierra varias sesiones de una persona las toma así, en el mismo
- * orden: dos cierres a la vez van en fila, en vez de trabarse tomándolas en órdenes distintos.
- * Sirve dentro de una transacción; fuera de una, el candado se suelta al terminar.
+ * Locks the sessions of a person, in the order of their identifier, and returns their identifiers.
+ * Everyone who closes several sessions of a person takes them this way, in the same order: two
+ * closings at once go in line, instead of deadlocking by taking them in different orders. It serves
+ * inside a transaction; outside one, the lock is released at the end.
  */
 export async function lockSessionsOf(
   executor: DatabaseExecutor,
@@ -156,8 +157,9 @@ export async function lockSessionsOf(
 }
 
 /**
- * Cierra las sesiones de una persona, salvo la que diga `keep`, y devuelve cuántas cerró. Tiene
- * efecto en la petición siguiente de cada una: la sesión se lee de la base en cada petición.
+ * Closes the sessions of a person, except the one `keep` says, and returns how many it closed. It
+ * takes effect on the next request of each one: the session is read from the database on each
+ * request.
  */
 export async function closeSessions(
   executor: DatabaseExecutor,
@@ -176,7 +178,7 @@ export async function closeSessions(
   return closed.length;
 }
 
-/** Cierra todas las sesiones de una persona y dice cuántas. Tiene efecto en su petición siguiente. */
+/** Closes all the sessions of a person and says how many. It takes effect on their next request. */
 export async function revokeUserSessions(
   executor: DatabaseExecutor,
   userId: string,

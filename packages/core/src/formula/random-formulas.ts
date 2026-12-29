@@ -1,7 +1,7 @@
 /**
- * Fórmulas al azar que pasan la revisión, para las pruebas: ida y vuelta del texto aquí, y después
- * la fuente contra el servidor en la conformidad de cada conector (ADR 0228, punto 9). Con la misma
- * semilla salen siempre las mismas. Los nombres son inventados.
+ * Random formulas that pass the check, for the tests: round trip of the text here, and then the
+ * source against the server in each connector's conformance (ADR 0228, point 9). With the same
+ * seed, the same ones always come out. The names are made up.
  */
 import {
   type ArgumentRule,
@@ -12,7 +12,7 @@ import {
 import { FORMULA_PERIODS } from "./dates";
 import type { FormulaNode } from "./nodes";
 
-/** Un generador con semilla: entrega un número entre 0 y 1. */
+/** A seeded generator: it gives a number between 0 and 1. */
 export function seededRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -28,7 +28,7 @@ export interface RandomFormulaOptions {
   readonly random: () => number;
   readonly columns: readonly { readonly name: string; readonly type: FormulaType }[];
   readonly depth: number;
-  /** Deja fuera las funciones que quien prueba no cubre. */
+  /** Leaves out the functions that whoever tests does not cover. */
   readonly allows?: (fn: FormulaFunction) => boolean;
 }
 
@@ -36,8 +36,8 @@ const NUMBERS: readonly FormulaType[] = ["integer", "decimal", "float"];
 const TEXTS = ["", " ", "a", "A", "ñandú", "Zeta ", 'con "comillas"', "x]y", "😀b"];
 
 /**
- * Una fórmula por fila de uno de esos tipos. Un número puede salir de un tipo más chico que el
- * pedido: un aproximado no se escribe, y en su lugar va un decimal.
+ * A per-row formula of one of those types. A number can come out of a smaller type than the one
+ * asked for: an approximate is not written, and a decimal goes in its place.
  */
 export function randomRowFormula(
   types: readonly FormulaType[],
@@ -90,12 +90,12 @@ export function randomRowFormula(
       : { kind: "column", name: pick(fitting).name };
   };
 
-  // Una hora no se escribe en una fórmula: sin una columna que la traiga, `HOUR` no va.
+  // A time is not written in a formula: without a column that brings it, `HOUR` does not go.
   const hasTime = columns.some((column) => column.type === "datetime");
   const scalars = [...FORMULA_FUNCTIONS.values()].filter(
     (fn) => fn.use === "scalar" && allows(fn) && (hasTime || !fn.args.includes("datetime")),
   );
-  /** Qué tipos puede entregar una función. */
+  /** Which types a function can deliver. */
   const gives = (fn: FormulaFunction): readonly FormulaType[] => {
     if (fn.result === "sum") return NUMBERS;
     if (fn.result === "same" || fn.result === "average") return [];
@@ -109,10 +109,10 @@ export function randomRowFormula(
     );
     if (fitting.length === 0) return leaf(wanted);
     const fn = pick(fitting);
-    // Si entrega lo que recibe, los números piden exactamente lo pedido.
+    // If it delivers what it receives, the numbers ask for exactly what was asked for.
     const operands =
       fn.result === "sum" ? NUMBERS.filter((type) => wanted.includes(type)) : NUMBERS;
-    // Todos los argumentos que van juntos son números, o de un mismo tipo.
+    // All the arguments that go together are numbers, or of one same type.
     const numeric = wanted.every((type) => NUMBERS.includes(type));
     const comparable: readonly (readonly FormulaType[])[] = [
       NUMBERS,

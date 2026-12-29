@@ -1,7 +1,7 @@
 /**
- * Conector de planilla en línea (tarea 23 de F1, ADR 0095): una hoja de una planilla en línea y
- * su rango como tabla. La app lo descubre sola: su `package.json` dice en `mixto.factory` que
- * `createOnlineSpreadsheetConnector()` lo crea (ADR 0081).
+ * Online spreadsheet connector (F1 task 23, ADR 0095): a sheet of an online spreadsheet and its
+ * range as a table. The app discovers it on its own: its `package.json` says in `mixto.factory`
+ * that `createOnlineSpreadsheetConnector()` creates it (ADR 0081).
  */
 export { createOnlineSpreadsheetConnector } from "./connector";
 export {

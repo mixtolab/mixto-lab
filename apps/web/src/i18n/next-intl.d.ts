@@ -1,4 +1,4 @@
-// Tipos de next-intl: las claves de texto se comprueban al compilar contra los mensajes en español.
+// next-intl types: the text keys are checked at compile time against the Spanish messages.
 import type messages from "../../messages/es.json";
 import type { Locale } from "./locales";
 

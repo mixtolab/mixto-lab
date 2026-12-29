@@ -2,8 +2,8 @@ import { tintOf } from "@mixto/widgets-kit/tint";
 import { LayoutDashboard } from "lucide-react";
 
 /**
- * El cuadrito de color con que se reconoce una página en la barra, el buscador y las listas. El
- * color sale de su dirección: la misma página lleva siempre el mismo.
+ * The little colored square by which a page is recognized in the bar, the search box and the lists.
+ * The color comes from its address: the same page always carries the same one.
  */
 export function PageTile({ slug, large = false }: { slug: string; large?: boolean }) {
   return (

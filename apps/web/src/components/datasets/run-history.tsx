@@ -14,7 +14,7 @@ import { useAppFormat } from "@/lib/use-format";
 
 type Status = (typeof RUN_HISTORY_STATUSES)[number];
 
-/** Cuántas ejecuciones trae cada página en la pestaña del editor. */
+/** How many runs each page brings in the editor tab. */
 const PAGE_SIZE = 20;
 
 type Load =
@@ -23,10 +23,10 @@ type Load =
   | { kind: "ready"; runs: RunHistoryItemDto[]; next: string | null };
 
 /**
- * El historial de ejecuciones de este dataset, leído de la ruta `queries/runs` (ADR 0090): la
- * misma que usará el agente, con los permisos de quien mira. Quien ve las de todas las personas
- * puede elegir entre todas y las suyas; las demás personas ven solo las suyas. `refresh` cambia
- * cuando el editor termina una ejecución: la lista se vuelve a pedir desde el principio.
+ * The run history of this dataset, read from the `queries/runs` route (ADR 0090): the same one the
+ * agent will use, with the permissions of whoever looks. Whoever sees those of all people can
+ * choose between all and their own; other people see only their own. `refresh` changes when the
+ * editor finishes a run: the list is requested again from the start.
  */
 export function RunHistory({
   client,
@@ -48,9 +48,12 @@ export function RunHistory({
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [scope, setScope] = useState<"all" | "own" | null>(null);
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
-  /** Cada pedido tiene su número: la respuesta de uno que ya no vale no pisa a la de otro. */
+  /**
+   * Each request has its number: the answer of one that no longer holds does not overwrite that of
+   * another.
+   */
   const ticket = useRef(0);
-  /** Sube con cada "Reintentar": vuelve a pedir la primera página con los mismos filtros. */
+  /** It goes up with each "Retry": asks for the first page again with the same filters. */
   const [attempt, setAttempt] = useState(0);
 
   const query = useCallback(
@@ -64,7 +67,7 @@ export function RunHistory({
     [datasetId, status, who, currentUserId],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `refresh` y `attempt` solo marcan que hay que volver a pedir.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `refresh` and `attempt` only mark that it has to be requested again.
   useEffect(() => {
     const mine = ++ticket.current;
     setLoad({ kind: "loading" });
@@ -90,7 +93,7 @@ export function RunHistory({
     setMore("idle");
     setLoad({
       kind: "ready",
-      // Una ejecución nueva puede haber entrado entre dos páginas: no se repite una que ya está.
+      // A new run may have entered between two pages: one already there is not repeated.
       runs: [
         ...load.runs,
         ...response.value.runs.filter((run) => !load.runs.some((seen) => seen.id === run.id)),
@@ -194,8 +197,8 @@ export function RunHistory({
                     <span className="text-muted-foreground">{t("readUnconfirmed")}</span>
                   ) : null}
                   {run.status === "succeeded" && run.sizesWithheld && run.rowCount === null ? (
-                    // Las filas que recibió otra persona no se le cuentan a quien tiene una
-                    // restricción de filas: se dice, en vez de mostrar un cero.
+                    // The rows another person received are not counted to whoever has a row
+                    // restriction: it is said, instead of showing a zero.
                     <span>
                       {t("okSummaryWithheld", {
                         duration: format.duration(run.durationMs, "milliseconds"),

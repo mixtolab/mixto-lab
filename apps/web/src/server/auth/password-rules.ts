@@ -1,39 +1,42 @@
 /**
- * Qué contraseña nueva se acepta (SA-04, ADR 0096). Rige igual en los cuatro caminos que ponen
- * una: el primer arranque, la invitación, la pantalla de cuenta y el enlace para elegir otra (que
- * también es el del comando de consola).
+ * Which new password is accepted (SA-04, ADR 0096). It rules the same in the four ways that set
+ * one: the first start, the invitation, the account screen and the link to choose another (which is
+ * also that of the console command).
  *
- * 1. Largo de `PASSWORD_MIN_LENGTH` a `PASSWORD_MAX_LENGTH`, sin reglas de composición.
- * 2. **No es de las comunes.** Ni tal cual (`WHOLE`), ni una común de cualquier largo rellenada
- *    con números o símbolos en las puntas (`CORE`): `"Password123456!"` cae por `password`. La
- *    lista viaja con la app (`./common-passwords`); no se le pregunta nada a internet.
- * 3. **No se arma con las palabras del contexto**: el correo de la persona y sus partes, su nombre
- *    y sus partes, y el nombre del producto. Sacando esas palabras, lo que queda tiene que cumplir
- *    el largo y no ser común. `"mixto12345678"` no pasa; una frase larga que además lleva el
- *    nombre, sí. Las palabras de menos de `MIN_CONTEXT_WORD` letras y el final del dominio (`com`,
- *    `org`) no cuentan: aparecen dentro de cualquier frase ("como", "mañana").
+ * 1. Length from `PASSWORD_MIN_LENGTH` to `PASSWORD_MAX_LENGTH`, without composition rules.
+ * 2. **It is not one of the common ones.** Neither as is (`WHOLE`), nor a common one of any length
+ *    padded with numbers or symbols at the ends (`CORE`): `"Password123456!"` falls because of
+ *    `password`. The list travels with the app (`./common-passwords`); nothing is asked of the
+ *    internet.
+ * 3. **It is not built from the context words**: the person's email and its parts, their name and
+ *    its parts, and the product name. Taking those words out, what is left has to meet the length
+ *    and not be common. `"mixto12345678"` does not pass; a long phrase that also carries the name
+ *    does. Words shorter than `MIN_CONTEXT_WORD` letters and the end of the domain (`com`, `org`)
+ *    do not count: they show up inside any phrase ("como", "mañana").
  *
- * Se compara sin tildes ni mayúsculas (`comparisonKey`).
+ * It is compared without accents or capitals (`comparisonKey`).
  */
 import { CORE, WHOLE } from "./common-passwords";
 import { comparisonKey, LIST_HASH_HEX, letterCore, listHash } from "./password-words";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "./policy";
 
-/** Por qué no se acepta una contraseña. Va en `details.problem` del `validation_failed`. */
+/** Why a password is not accepted. It goes in `details.problem` of the `validation_failed`. */
 export type PasswordProblem = "too_short" | "too_long" | "common" | "context";
 
-/** Las palabras de quien elige la contraseña. Faltan si el camino todavía no las conoce. */
+/**
+ * The words of whoever chooses the password. They are missing if the way does not know them yet.
+ */
 export interface PasswordContext {
   email?: string | undefined;
   name?: string | undefined;
 }
 
-/** El nombre del producto: es palabra del contexto en toda instalación. */
+/** The product name: it is a context word in every installation. */
 export const PRODUCT_WORDS: readonly string[] = ["mixto"];
 
 /**
- * Una palabra del contexto más corta que esto no se saca. Con 3, "ana" se sacaba de "mañana" y
- * "com" de "como", y una frase propia como "como comer compota" se rechazaba.
+ * A context word shorter than this is not taken out. With 3, "ana" was taken out of "mañana" and
+ * "com" out of "como", and a phrase of one's own like "como comer compota" was rejected.
  */
 export const MIN_CONTEXT_WORD = 4;
 
@@ -46,13 +49,13 @@ function hashSet(block: string): Set<string> {
 
 let lists: { whole: Set<string>; core: Set<string> } | undefined;
 
-/** Las dos listas, armadas la primera vez que hacen falta. */
+/** The two lists, built the first time they are needed. */
 function commonLists() {
   lists ??= { whole: hashSet(WHOLE), core: hashSet(CORE) };
   return lists;
 }
 
-/** ¿Es común, tal cual o rellenada en las puntas? Recibe la forma de comparar. */
+/** Is it common, as is or padded at the ends? Receives the comparing form. */
 function isCommonKey(key: string): boolean {
   const { whole, core } = commonLists();
   if (whole.has(listHash(key))) return true;
@@ -60,7 +63,7 @@ function isCommonKey(key: string): boolean {
   return center !== "" && core.has(listHash(center));
 }
 
-/** Las palabras del contexto en su forma de comparar, de la más larga a la más corta. */
+/** The context words in their comparing form, from the longest to the shortest. */
 export function contextWords(context: PasswordContext): string[] {
   const words = new Set<string>();
   const add = (text: string | undefined) => {
@@ -76,7 +79,7 @@ export function contextWords(context: PasswordContext): string[] {
   if (context.email !== undefined) {
     const at = context.email.lastIndexOf("@");
     const local = at < 0 ? context.email : context.email.slice(0, at);
-    // El final del dominio (`com`, `cl`, `example`) es de todos, no de la persona.
+    // The end of the domain (`com`, `cl`, `example`) is everyone's, not the person's.
     const domain = at < 0 ? "" : context.email.slice(at + 1).replace(/\.[^.]*$/, "");
     add(context.email);
     addWithParts(local);
@@ -87,7 +90,7 @@ export function contextWords(context: PasswordContext): string[] {
   return [...words].sort((a, b) => b.length - a.length || a.localeCompare(b));
 }
 
-/** Lo que queda de la contraseña al sacar todas las palabras del contexto, todas las veces. */
+/** What is left of the password after taking out all the context words, every time. */
 function withoutContext(key: string, words: readonly string[]): string {
   let rest = key;
   let changed = true;
@@ -103,7 +106,7 @@ function withoutContext(key: string, words: readonly string[]): string {
   return rest;
 }
 
-/** Por qué no se acepta la contraseña, o nulo si se acepta. */
+/** Why the password is not accepted, or null if it is accepted. */
 export function passwordProblem(
   password: string,
   context: PasswordContext = {},

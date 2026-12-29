@@ -1,4 +1,7 @@
 "use client";
 
-/** La carga del componente: lo único de este paquete que llega al navegador antes de usarlo. */
+/**
+ * The loading of the component: the only thing of this package that reaches the browser before it
+ * is used.
+ */
 export const load = () => import("./component").then((module) => module.default);

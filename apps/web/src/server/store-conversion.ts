@@ -1,34 +1,36 @@
 /**
- * El paso del almacén de materialización al formato por conexión (ADR 0064), del lado de la app.
+ * The step of the materialization store to the per-connection format (ADR 0064), on the app side.
  *
- * Antes, las tablas de archivos eran del espacio: un esquema y un rol por espacio, y una consulta
- * por cualquier conexión de archivos veía las tablas de todas. Ahora cada conexión tiene su lugar.
- * El almacén ya pasa las tablas de una conexión antes de cualquier operación sobre ella; esta
- * tarea de la cola, cada hora, hace lo que queda para cada espacio que todavía tiene su lugar
- * anterior:
+ * Before, file tables belonged to the workspace: one schema and one role per workspace, and a query
+ * through any file connection saw the tables of all. Now each connection has its slot. The store
+ * already moves the tables of a connection before any operation on it; this queue task, every hour,
+ * does what is left for each workspace that still has its previous slot:
  *
- * 1. pasa las tablas que ninguna operación tocó (`legacy.convert`);
- * 2. busca los datasets que se quedan sin correr porque nombran tablas de otra conexión;
- * 3. retira el lugar anterior, si ya no queda nada con dueña ni una tabla con dos copias sin
- *    decidir (`legacy.retire`), y entonces avisa de esos datasets en el registro de la
- *    instalación, una sola vez.
+ * 1. moves the tables no operation touched (`legacy.convert`);
+ * 2. looks for the datasets that are left unable to run because they name tables of another
+ *    connection;
+ * 3. retires the previous slot, if there is nothing with an owner left or a table with two copies
+ *    undecided (`legacy.retire`), and then warns of those datasets in the installation log, only
+ *    once.
  *
- * Un dataset que juntaba tablas de dos conexiones deja de correr: la base no deja que una lea las
- * de la otra. No se borra ni se cambia. Lo que explica la falla a quien lo ejecuta es la falla
- * misma (el motivo `table_not_in_connection`, con su texto en la pantalla); este aviso es para
- * quien opera la instalación, y sale de un rastreo del texto de la consulta (`namesTable`): puede
- * contar un dataset que nombra otra cosa con el mismo nombre que una tabla. No va al registro de
- * auditoría: la lista de acciones de F1 está cerrada (ADR 0043). Sale una vez en lo normal; el
- * ADR 0064 dice cuándo no ("Qué supone y qué pasa si falla").
+ * A dataset that joined tables of two connections stops running: the database does not let one read
+ * those of the other. It is not deleted or changed. What explains the failure to whoever runs it is
+ * the failure itself (the reason `table_not_in_connection`, with its text on the screen); this
+ * warning is for whoever operates the installation, and comes from a scan of the query text
+ * (`namesTable`): it may count a dataset that names something else with the same name as a table.
+ * It does not go to the audit log: the F1 list of actions is closed (ADR 0043). It comes out once
+ * in the normal case; ADR 0064 says when not ("Qué supone y qué pasa si falla").
  *
- * Todo se puede repetir y cortar: lo que el almacén ya pasó no se pasa de nuevo, y una vuelta que
- * se corta deja cada tabla en un lugar u otro, entera. Dos instancias a la vez tampoco chocan: el
- * almacén se ordena con sus candados, y el aviso sale con la retirada, que hace una sola.
+ * Everything can be repeated and cut: what the store already moved is not moved again, and a pass
+ * that is cut leaves each table in one place or another, whole. Two instances at once do not
+ * collide either: the store orders itself with its locks, and the warning comes out with the
+ * retirement, which only one does.
  *
- * Actualizar a esta versión exige detener antes toda instancia con el código anterior (ADR 0064).
- * Si una sigue corriendo y vuelve a aparecer en un espacio ya retirado (su rol existe de nuevo, o
- * escribió en el esquema del espacio), el almacén no toca nada y la tarea termina con error, con
- * el espacio en el registro (`materialization.legacy_reappeared`): lo resuelve quien opera.
+ * Updating to this version requires first stopping every instance with the earlier code (ADR 0064).
+ * If one is still running and appears again in an already retired workspace (its role exists again,
+ * or it wrote in the workspace schema), the store touches nothing and the task ends with an error,
+ * with the workspace in the log (`materialization.legacy_reappeared`): whoever operates resolves
+ * it.
  */
 import type { ConnectorRegistry } from "@mixto/connectors";
 import { AppError, isAppError, type Logger } from "@mixto/core";
@@ -53,53 +55,61 @@ export interface StoreConversionDeps {
 }
 
 export interface StoreConversionResult {
-  /** Los espacios con su lugar anterior que se miraron. */
+  /** The workspaces with their previous slot that were looked at. */
   workspaces: number;
-  /** Las tablas que pasaron a su conexión en esta vuelta. */
+  /** The tables that moved to their connection in this pass. */
   moved: number;
-  /** De esas, las que reemplazaron a una que su conexión ya tenía con ese nombre. */
+  /** Of those, the ones that replaced one their connection already had with that name. */
   replaced: number;
-  /** Las que quedaron con dos copias sin poder saber cuál vale: no se tocó ninguna. */
+  /**
+   * Those that were left with two copies without being able to know which holds: neither was
+   * touched.
+   */
   unsettled: number;
-  /** Los espacios cuyo lugar anterior se retiró en esta vuelta. */
+  /** The workspaces whose previous slot was retired in this pass. */
   retired: number;
-  /** Los que todavía tienen en su lugar anterior tablas con dueña, o con dos copias sin decidir. */
+  /**
+   * Those that still have in their previous slot tables with an owner, or with two copies
+   * undecided.
+   */
   pending: number;
   /**
-   * Los ya retirados donde volvió a aparecer el código anterior: no se tocó nada, y la tarea
-   * termina con error (`reappearedFailure`) hasta que quien opera lo resuelva.
+   * The already retired ones where the earlier code appeared again: nothing was touched, and the
+   * task ends with an error (`reappearedFailure`) until whoever operates resolves it.
    */
   reappeared: number;
-  /** Los que fallaron por otra cosa: la vuelta siguiente los intenta de nuevo. */
+  /** Those that failed for something else: the next pass tries them again. */
   failed: number;
-  /** Los datasets de los que se avisó: nombran tablas de otra conexión y ya no corren. */
+  /**
+   * The datasets that were warned about: they name tables of another connection and no longer run.
+   */
   splitDatasets: number;
 }
 
-/** Un dataset que nombra tablas de archivos de otra conexión del espacio. */
+/** A dataset that names file tables of another connection of the workspace. */
 export interface SplitDataset {
   datasetId: string;
   connectionId: string;
-  /** De cuántas conexiones, además de la suya, nombra tablas. */
+  /** Of how many connections, besides its own, it names tables. */
   otherConnections: number;
 }
 
 /**
- * Lo que la base acepta como nombre sin comillas: empieza con una letra ASCII, un guion bajo o
- * cualquier carácter fuera de ASCII, y sigue con esos, dígitos o `$`. Sin comillas, la base pasa a
- * minúsculas solo las letras ASCII: un nombre con una mayúscula ASCII solo se escribe entre
- * comillas.
+ * What the database accepts as a name without quotes: it starts with an ASCII letter, an underscore
+ * or any character outside ASCII, and goes on with those, digits or `$`. Without quotes, the
+ * database lowercases only the ASCII letters: a name with an ASCII uppercase letter is only written
+ * in quotes.
  */
 const UNQUOTED_NAME = /^[a-z_\u{80}-\u{10FFFF}][a-z0-9_$\u{80}-\u{10FFFF}]*$/u;
-/** Lo que sigue siendo parte de un nombre sin comillas (y la comilla, que lo cerraría). */
+/** What is still part of a name without quotes (and the quote, which would close it). */
 const NAME_CHAR = String.raw`[A-Za-z0-9_$"\u{80}-\u{10FFFF}]`;
 
 /**
- * Si el texto de una consulta nombra la tabla: entre comillas, tal cual; sin comillas, si el
- * nombre se puede escribir así, sin distinguir mayúsculas y como palabra entera. Puede decir que
- * sí de más (una columna o un alias con el mismo nombre, o una mayúscula fuera de ASCII, que la
- * base no cambia); no dice que no a un nombre escrito tal cual o sin comillas. Lo que no reconoce
- * es un nombre escrito con escapes (`U&"…"`).
+ * Whether the text of a query names the table: in quotes, as is; without quotes, if the name can be
+ * written that way, ignoring case and as a whole word. It may say yes in excess (a column or an
+ * alias with the same name, or an uppercase letter outside ASCII, which the database does not
+ * change); it does not say no to a name written as is or without quotes. What it does not recognize
+ * is a name written with escapes (`U&"…"`).
  */
 export function namesTable(text: string, table: string): boolean {
   if (text.includes(`"${table.replaceAll('"', '""')}"`)) return true;
@@ -109,9 +119,9 @@ export function namesTable(text: string, table: string): boolean {
 }
 
 /**
- * Los datasets del espacio que corren sobre el almacén y cuya consulta (la versión publicada o
- * algún borrador) nombra una tabla de otra conexión de archivos. Son los que el formato anterior
- * dejaba correr y el de hoy no.
+ * The datasets of the workspace that run over the store and whose query (the published version or
+ * some draft) names a table of another file connection. They are those the earlier format let run
+ * and today's does not.
  */
 export async function splitDatasetsOf(
   deps: Pick<StoreConversionDeps, "db" | "registry">,
@@ -122,10 +132,10 @@ export async function splitDatasetsOf(
     .from(materialization)
     .where(eq(materialization.workspaceId, workspaceId));
   if (tables.length === 0) return [];
-  // Solo los que corrían sobre el almacén en el formato anterior, el de las tablas por espacio
-  // (ADR 0064): los de la familia `tabular`, la única que cargaba entonces. Una conexión de SQL
-  // tiene su base y nunca vio estas tablas, y una de API (ADR 0091) llegó cuando cada conexión ya
-  // tenía las suyas: nunca tuvo tablas en el lugar del espacio. Se sabe por el conector.
+  // Only those that ran over the store in the earlier format, that of per-workspace tables (ADR
+  // 0064): those of the `tabular` family, the only one that loaded then. A SQL connection has its
+  // database and never saw these tables, and an API one (ADR 0091) arrived when each connection
+  // already had its own: it never had tables in the workspace slot. It is known by the connector.
   const onStoreConnectors = new Set(
     deps.registry
       .list()
@@ -139,7 +149,7 @@ export async function splitDatasetsOf(
       publishedVersionId: dataset.publishedVersionId,
     })
     .from(dataset)
-    // Uno que lee de otros no tiene conexión ni tuvo tablas en el lugar del espacio.
+    // One that reads from others has no connection and never had tables in the workspace slot.
     .innerJoin(connection, eq(connection.id, dataset.connectionId))
     .where(eq(dataset.workspaceId, workspaceId));
   const connections = await connectorsOf(deps.db, workspaceId);
@@ -200,7 +210,7 @@ async function connectorsOf(db: Database, workspaceId: string): Promise<Map<stri
   return new Map(rows.map((row) => [row.id, row.connectorId]));
 }
 
-/** Una vuelta de la tarea: cada espacio con su lugar anterior, uno por uno. */
+/** One pass of the task: each workspace with its previous slot, one by one. */
 export async function convertSharedStore(
   deps: StoreConversionDeps,
   options: { signal?: AbortSignal } = {},
@@ -225,8 +235,8 @@ export async function convertSharedStore(
       result.moved += converted.moved;
       result.replaced += converted.replaced;
       result.unsettled += converted.unsettled;
-      // Se busca antes de retirar: si la búsqueda falla, no se retira, y la vuelta siguiente
-      // vuelve a buscar. Retirado el lugar, el espacio ya no se mira de nuevo.
+      // It is looked for before retiring: if the search fails, it is not retired, and the next pass
+      // searches again. Once the slot is retired, the workspace is not looked at again.
       const split = await splitDatasetsOf(deps, workspaceId);
       const retirement = await deps.legacy.retire(workspaceId);
       if (!retirement.retired) {
@@ -234,7 +244,7 @@ export async function convertSharedStore(
         continue;
       }
       result.retired += 1;
-      // Entre dos instancias que retiran a la vez, avisa la que quitó el lugar.
+      // Between two instances retiring at once, the one that removed the slot warns.
       if (!retirement.removed) continue;
       for (const each of split) {
         deps.logger.warn("materialization.dataset_split", { workspaceId, ...each });
@@ -242,7 +252,7 @@ export async function convertSharedStore(
       result.splitDatasets += split.length;
     } catch (error) {
       if (isAppError(error) && error.details.reason === LEGACY_REAPPEARED) {
-        // Una instancia con el código anterior sigue corriendo: las dos copias quedan como están.
+        // An instance with the earlier code is still running: the two copies stay as they are.
         result.reappeared += 1;
         deps.logger.error("materialization.legacy_reappeared", {
           workspaceId,
@@ -259,8 +269,8 @@ export async function convertSharedStore(
 }
 
 /**
- * El error con que termina la tarea si en algún espacio volvió a aparecer el código anterior: así
- * queda fallida en la cola y en el registro (`jobs.run_failed`), cada vez, hasta que se resuelva.
+ * The error the task ends with if in some workspace the earlier code appeared again: that way it is
+ * left failed in the queue and in the log (`jobs.run_failed`), every time, until it is resolved.
  */
 export function reappearedFailure(result: StoreConversionResult): AppError | undefined {
   if (result.reappeared === 0) return undefined;

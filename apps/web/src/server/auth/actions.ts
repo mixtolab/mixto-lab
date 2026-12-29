@@ -1,9 +1,10 @@
 "use server";
 
 /**
- * Acciones de las pantallas de entrada. Dos cosas no están aquí, porque su respuesta lleva
- * cabeceras que una acción no puede poner (ADR 0058): salir, que es la ruta `SIGN_OUT_PATH`
- * (`Clear-Site-Data`), y empezar la entrada con el proveedor, que es `OIDC_START_PATH` (`Refresh`).
+ * Actions of the sign-in screens. Two things are not here, because their response carries headers
+ * an action cannot set (ADR 0058): signing out, which is the route `SIGN_OUT_PATH`
+ * (`Clear-Site-Data`), and starting the sign-in with the provider, which is `OIDC_START_PATH`
+ * (`Refresh`).
  */
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -15,7 +16,7 @@ export type SignInFormState =
   | { status: "idle" }
   | { status: "invalid"; email: string }
   | { status: "blocked"; email: string; minutes: number }
-  /** Muchas entradas a la vez en este momento: se puede volver a intentar enseguida (ADR 0133). */
+  /** Many sign-ins at once at this moment: it can be tried again right away (ADR 0133). */
   | { status: "busy"; email: string };
 
 const text = (value: FormDataEntryValue | null): string => (typeof value === "string" ? value : "");
@@ -45,8 +46,8 @@ export type ConfirmLinkFormState =
   | { status: "busy" };
 
 /**
- * Enlaza la cuenta con la identidad del proveedor que quedó pendiente, si la contraseña es la
- * de la cuenta. Pasa por la misma entrada y el mismo límite de intentos que la contraseña.
+ * Links the account with the provider identity that was left pending, if the password is the
+ * account's. It goes through the same sign-in and the same attempt limit as the password.
  */
 export async function confirmOidcLinkAction(
   _previous: ConfirmLinkFormState,
@@ -78,7 +79,7 @@ export async function confirmOidcLinkAction(
   return { status: "invalid" };
 }
 
-/** Deja de lado el enlace pendiente y vuelve a la pantalla de entrada. */
+/** Sets aside the pending link and returns to the sign-in screen. */
 export async function cancelOidcLinkAction(): Promise<void> {
   const secure = usesSecureCookies();
   const jar = await cookies();

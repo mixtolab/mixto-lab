@@ -1,16 +1,16 @@
 /**
- * Traer una imagen de otro origen por el servidor (ADR 0212). Lo que promete:
+ * Bringing an image from another origin through the server (ADR 0212). What it promises:
  *
- * - Solo `https` al puerto 443, sin usuario ni contraseña, en cada salto (redirecciones incluidas,
- *   a lo más 3).
- * - Sale por una puerta a la red propia (`imageNetworkOptions`), más cerrada que la de los
- *   conectores: las redes privadas y esta máquina no se alcanzan nunca.
- * - La petición no lleva nada de quien mira: solo `accept` y un `user-agent` fijo.
- * - Solo PNG, JPEG, GIF o WebP, reconocidos por sus primeros bytes. SVG no.
- * - Tope de tamaño (se corta al pasar) y de tiempo (para todo, redirecciones incluidas).
- * - Tope de píxeles, leído de la cabecera de la imagen antes de guardarla o servirla.
+ * - Only `https` to port 443, without user or password, on each hop (redirects included, at most
+ *   3).
+ * - It goes out through a network gateway of its own (`imageNetworkOptions`), more closed than that
+ *   of the connectors: private networks and this machine are never reached.
+ * - The request carries nothing of whoever looks: only `accept` and a fixed `user-agent`.
+ * - Only PNG, JPEG, GIF or WebP, recognized by their first bytes. Not SVG.
+ * - Size cap (it is cut on going over) and time cap (for everything, redirects included).
+ * - Pixel cap, read from the image header before saving or serving it.
  *
- * Ningún error lleva la dirección: a lo más el servidor.
+ * No error carries the address: at most the server.
  */
 import type { ConnectorNetwork } from "@mixto/connectors";
 import {
@@ -26,13 +26,13 @@ export const IMAGE_TIMEOUT_MS = 10_000;
 export const IMAGE_MAX_REDIRECTS = 3;
 export const IMAGE_URL_MAX_CHARS = 2048;
 /**
- * Lo más que puede medir una imagen, ancho por alto. Lo que pesa al navegador de quien mira es la
- * imagen abierta (unos 4 bytes por píxel), no el archivo: un PNG de pocos KiB puede abrirse en
- * cientos de MiB. 40 millones es una foto grande de teléfono.
+ * The most an image can measure, width by height. What weighs on the browser of whoever looks is
+ * the opened image (about 4 bytes per pixel), not the file: a PNG of a few KiB can open into
+ * hundreds of MiB. 40 million is a large phone photo.
  */
 export const IMAGE_MAX_PIXELS = 40_000_000;
 
-/** Por qué no se trajo una imagen. Viaja en `details.reason` de un `source_error`. */
+/** Why an image was not fetched. It travels in `details.reason` of a `source_error`. */
 export const IMAGE_FAILURES = [
   "not_https",
   "bad_port",
@@ -49,7 +49,7 @@ export type ImageFailure = (typeof IMAGE_FAILURES)[number];
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
 
-/** Ancho y alto en píxeles, como los dice la cabecera de la imagen. */
+/** Width and height in pixels, as the image header says them. */
 export interface ImageSize {
   readonly width: number;
   readonly height: number;
@@ -73,13 +73,13 @@ export function imageFailure(reason: ImageFailure, host?: string): AppError {
 }
 
 /**
- * La dirección como se va a pedir, o el rechazo. Revisa solo la forma: el destino lo revisa la
- * puerta, después de resolver el nombre.
+ * The address as it is going to be requested, or the rejection. It only checks the shape: the
+ * target is checked by the gateway, after resolving the name.
  *
- * Solo el puerto de `https` (443), sin excepciones: quien escribe la dirección (un autor, o
- * cualquier fila de una fuente) recibe el porqué de un rechazo (`unreachable`, `timeout`,
- * `bad_status`), y con otros puertos podría usar la app para tantear qué servicios tiene abiertos
- * un servidor público, desde la IP de la instalación. Las imágenes públicas se sirven en el 443.
+ * Only the `https` port (443), without exceptions: whoever writes the address (an author, or any
+ * row of a source) receives the reason for a rejection (`unreachable`, `timeout`, `bad_status`),
+ * and with other ports they could use the app to probe which services a public server has open,
+ * from the installation's IP. Public images are served on 443.
  */
 export function imageUrlOf(raw: string): URL {
   if (raw.length > IMAGE_URL_MAX_CHARS) throw imageFailure("not_https");
@@ -87,18 +87,18 @@ export function imageUrlOf(raw: string): URL {
   try {
     url = new URL(raw);
   } catch {
-    // El error de `URL` trae la dirección entera: no se guarda como causa (ADR 0025).
+    // The `URL` error brings the whole address: it is not kept as cause (ADR 0025).
     throw imageFailure("not_https");
   }
   if (url.protocol !== "https:" || url.username !== "" || url.password !== "") {
     throw imageFailure("not_https", url.hostname);
   }
-  // `URL` deja vacío el puerto por defecto: `https://x:443/` llega aquí como `""`.
+  // `URL` leaves the default port empty: `https://x:443/` arrives here as `""`.
   if (url.port !== "") throw imageFailure("bad_port", url.hostname);
   return url;
 }
 
-/** El tipo de una imagen por sus primeros bytes, o `null` si no es de las que se aceptan. */
+/** The type of an image by its first bytes, or `null` if it is not one of those accepted. */
 export function sniffImageType(head: Uint8Array): ImageType | null {
   const starts = (bytes: readonly number[], at = 0) =>
     head.length >= at + bytes.length && bytes.every((b, i) => head[at + i] === b);
@@ -122,7 +122,7 @@ const u32be = (b: Uint8Array, at: number) => u16be(b, at) * 0x10000 + u16be(b, a
 const ascii = (b: Uint8Array, at: number, text: string) =>
   b.length >= at + text.length && [...text].every((c, i) => b[at + i] === c.charCodeAt(0));
 
-/** Los marcadores de JPEG que abren un cuadro (SOF0…SOF15) y traen su ancho y alto. */
+/** The JPEG markers that open a frame (SOF0…SOF15) and bring its width and height. */
 const JPEG_FRAMES = new Set([
   0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,
 ]);
@@ -132,21 +132,21 @@ function jpegSize(b: Uint8Array): ImageSize | null {
   while (at + 4 <= b.length) {
     if (b[at] !== 0xff) return null;
     const marker = b[at + 1] ?? 0;
-    // Bytes de relleno entre marcadores.
+    // Padding bytes between markers.
     if (marker === 0xff) {
       at++;
       continue;
     }
-    // Antes del cuadro no hay otra cosa: `FF 00` es para libjpeg (el que usa el navegador) basura
-    // que salta buscando el `FF` siguiente, y los códigos 02 a BF le son desconocidos. Leerlos como
-    // un trozo con largo dejaba esconder el tamaño de verdad detrás de uno de mentira (revisión).
+    // Before the frame there is nothing else: `FF 00` is for libjpeg (the one the browser uses)
+    // garbage that it skips looking for the next `FF`, and codes 02 to BF are unknown to it.
+    // Reading them as a chunk with length let the real size be hidden behind a fake one (review).
     if (marker < 0xc0 && marker !== 0x01) return null;
-    // Marcadores sin largo.
+    // Markers without length.
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
       at += 2;
       continue;
     }
-    // Empieza la imagen o termina el archivo sin haber dicho su tamaño.
+    // The image starts or the file ends without having said its size.
     if (marker === 0xda || marker === 0xd9) return null;
     const length = u16be(b, at + 2);
     if (length < 2) return null;
@@ -160,19 +160,19 @@ function jpegSize(b: Uint8Array): ImageSize | null {
 }
 
 /**
- * El lienzo de un GIF, contando su primer cuadro: el navegador agranda el lienzo si ese cuadro no
- * cabe, así que un archivo que dice 1×1 puede abrirse de 65535×65535 (revisión). Los cuadros
- * siguientes se recortan al lienzo. Ante cualquier cosa que un decodificador pueda leer de otra
- * forma antes del primer cuadro, `null`.
+ * The canvas of a GIF, counting its first frame: the browser enlarges the canvas if that frame does
+ * not fit, so a file that says 1×1 can open as 65535×65535 (review). The following frames are
+ * clipped to the canvas. At anything a decoder could read differently before the first frame,
+ * `null`.
  */
 function gifSize(b: Uint8Array): ImageSize | null {
   if (b.length < 13) return null;
   const flags = b[10] ?? 0;
-  // La cabecera, y la paleta común si la hay.
+  // The header, and the common palette if there is one.
   let at = 13 + (flags & 0x80 ? 3 * (2 << (flags & 7)) : 0);
-  // Extensiones (21) hasta el descriptor del primer cuadro (2C).
+  // Extensions (21) up to the descriptor of the first frame (2C).
   while (b[at] === 0x21) {
-    // El control gráfico mide 4 y nada más: Firefox lee 4 aunque diga menos.
+    // The graphic control measures 4 and no more: Firefox reads 4 even if it says less.
     if (b[at + 1] === 0xf9 && (b[at + 2] !== 4 || b[at + 7] !== 0)) return null;
     at += 2;
     let length = b[at];
@@ -191,7 +191,7 @@ function gifSize(b: Uint8Array): ImageSize | null {
 }
 
 function webpSize(b: Uint8Array): ImageSize | null {
-  // RIFF <largo> WEBP <trozo de 4 letras> <largo> …
+  // RIFF <length> WEBP <4-letter chunk> <length> …
   if (ascii(b, 12, "VP8X") && b.length >= 30) {
     return { width: u24le(b, 24) + 1, height: u24le(b, 27) + 1 };
   }
@@ -212,14 +212,14 @@ function webpSize(b: Uint8Array): ImageSize | null {
 }
 
 /**
- * El ancho y alto de la imagen según su cabecera, o `null` si la cabecera no se entiende. En un GIF
- * es el lienzo, agrandado por su primer cuadro (`gifSize`); en un PNG o un WebP animado, el lienzo:
- * un cuadro que no cabe hace que el navegador no abra la imagen.
+ * The width and height of the image according to its header, or `null` if the header is not
+ * understood. In a GIF it is the canvas, enlarged by its first frame (`gifSize`); in an animated
+ * PNG or WebP, the canvas: a frame that does not fit makes the browser not open the image.
  */
 export function imageSizeOf(type: ImageType, b: Uint8Array): ImageSize | null {
   switch (type) {
     case "image/png":
-      // La firma, y el primer trozo tiene que ser IHDR: ancho y alto en los bytes 16 a 23.
+      // The signature, and the first chunk has to be IHDR: width and height in bytes 16 to 23.
       return ascii(b, 12, "IHDR") && b.length >= 24
         ? { width: u32be(b, 16), height: u32be(b, 20) }
         : null;
@@ -232,7 +232,7 @@ export function imageSizeOf(type: ImageType, b: Uint8Array): ImageSize | null {
   }
 }
 
-/** Si la cabecera dice imagen y no SVG. Es una segunda barrera: manda el contenido. */
+/** Whether the header says image and not SVG. It is a second barrier: the content rules. */
 function headerSaysImage(value: string | null): boolean {
   if (value === null) return false;
   const type = value.split(";")[0]?.trim().toLowerCase() ?? "";
@@ -251,8 +251,8 @@ async function readCapped(
   }
   const reader = response.body?.getReader();
   if (reader === undefined) throw imageFailure("not_an_image", host);
-  // Cada trozo se copia apenas llega a un solo bloque que crece: guardar los trozos costaba más de
-  // 1 GiB de memoria por imagen cuando el otro servidor la manda de a un byte.
+  // Each chunk is copied as soon as it arrives into a single block that grows: keeping the chunks
+  // cost more than 1 GiB of memory per image when the other server sends it one byte at a time.
   let body = new Uint8Array(64 * 1024);
   let size = 0;
   const stop = () => void reader.cancel().catch(() => {});
@@ -283,11 +283,11 @@ async function readCapped(
   } finally {
     signal.removeEventListener("abort", stop);
   }
-  // Sin el sobrante: la imagen puede quedar en memoria mientras la esperan.
+  // Without the leftover: the image may stay in memory while it is waited for.
   return body.slice(0, size);
 }
 
-/** Cómo sale como `ImageFailure` un error de la puerta (un `SourceError`). */
+/** How an error of the gateway (a `SourceError`) comes out as `ImageFailure`. */
 function failureOfNetwork(error: unknown, host: string, signal: AbortSignal): AppError {
   if (signal.aborted) return imageFailure("timeout", host);
   if (isAppError(error) && error.code === "source_error") {
@@ -299,8 +299,8 @@ function failureOfNetwork(error: unknown, host: string, signal: AbortSignal): Ap
 }
 
 /**
- * Trae la imagen de `raw` por `network`. `signal` es la de quien pide; el tope de tiempo se suma
- * aquí y vale para todo el camino.
+ * Brings the image of `raw` through `network`. `signal` is that of whoever asks; the time cap is
+ * added here and holds for the whole way.
  */
 export async function fetchImage(
   network: ConnectorNetwork,
@@ -347,8 +347,8 @@ export async function fetchImage(
     const body = await readCapped(response, host, signal);
     const type = sniffImageType(body.subarray(0, 16));
     if (type === null) throw imageFailure("not_an_image", host);
-    // Antes de guardarla o servirla: una imagen sin tamaño legible no se sirve, y una que mide de
-    // más colgaría la pestaña de quien mira al abrirla.
+    // Before saving or serving it: an image without a readable size is not served, and one that
+    // measures too much would hang the tab of whoever looks on opening it.
     const size = imageSizeOf(type, body);
     if (size === null || size.width === 0 || size.height === 0) {
       throw imageFailure("not_an_image", host);
@@ -362,9 +362,9 @@ type ImageNetworkSettings = Parameters<typeof connectorNetworkPolicy>[0] &
   Parameters<typeof connectorInstallation>[0];
 
 /**
- * La regla de la puerta de las imágenes: la de los conectores, pero con las redes privadas y esta
- * máquina cerradas siempre, sin mirar `CONNECTOR_PRIVATE_NETWORKS` (ADR 0212). La dirección pública
- * de la propia máquina la cierra `denyThisMachine`, en `imageNetworkOptions`.
+ * The rule of the image gateway: that of the connectors, but with private networks and this machine
+ * always closed, without looking at `CONNECTOR_PRIVATE_NETWORKS` (ADR 0212). The public address of
+ * the machine itself is closed by `denyThisMachine`, in `imageNetworkOptions`.
  */
 export function imageNetworkPolicy(config: ImageNetworkSettings): NetworkPolicy {
   const { blocked } = connectorNetworkPolicy(config);
@@ -389,10 +389,11 @@ export function imageNetworkOptions(
 const holder = globalThis as typeof globalThis & { __mixtoImageNetwork?: ConnectorNetwork };
 
 /**
- * La red de las imágenes, una por proceso. Si ya hay una en el proceso, se usa esa: el recorrido de
- * punta a punta la deja armada antes de que arranque la app (`e2e/origen-de-imagenes.ts`), con un
- * solo origen de prueba, como hace con el registro de conectores. La app no trae otra salida: sin
- * ese arnés, esta es la puerta de producción, cerrada a esta máquina y a la red privada.
+ * The image network, one per process. If there is already one in the process, that one is used: the
+ * end-to-end walkthrough leaves it built before the app starts (`e2e/origen-de-imagenes.ts`), with
+ * a single test origin, as it does with the connector registry. The app brings no other way out:
+ * without that harness, this is the production gateway, closed to this machine and to the private
+ * network.
  */
 export function getImageNetwork(config: AppConfig, logger: Logger): ConnectorNetwork {
   if (holder.__mixtoImageNetwork === undefined) {

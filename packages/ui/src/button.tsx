@@ -8,12 +8,12 @@ import { Spinner } from "./icons";
 
 export type ButtonProps = ComponentProps<"button"> & {
   variant?: ButtonVariant;
-  /** Solo un ícono: pide `aria-label`. */
+  /** Only an icon: it asks for `aria-label`. */
   icon?: boolean;
   /**
-   * Trabajando: no vuelve a actuar y muestra el giro. No usa `disabled` para que el foco no se
-   * pierda mientras tanto; el clic (también el que hacen Enter y Espacio, y el envío de un
-   * formulario con Enter) se anula.
+   * Working: it does not act again and shows the spinner. It does not use `disabled` so that focus
+   * is not lost meanwhile; the click (also the one Enter and Space make, and the submission of a
+   * form with Enter) is cancelled.
    */
   loading?: boolean;
 };

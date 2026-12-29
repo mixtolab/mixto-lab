@@ -1,7 +1,7 @@
 /**
- * Familia de archivos: un CSV por tabla y el manifiesto. Un nulo es un campo vacío y un texto
- * vacío va entre comillas (`""`), como lo distingue el conector de archivos. Cómo se escribe la
- * carpeta, en `folder.ts`.
+ * File family: one CSV per table and the manifest. A null is an empty field and an empty text goes
+ * in quotes (`""`), as the file connector tells them apart. How the folder is written, in
+ * `folder.ts`.
  */
 import { appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

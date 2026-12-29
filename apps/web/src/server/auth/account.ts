@@ -1,34 +1,34 @@
 /**
- * La cuenta de quien tiene sesión (ADR 0060): cambiar su contraseña escribiendo la actual, ver
- * sus sesiones abiertas y cerrar las demás o una sola. Quien llama pasa a la persona y su sesión
- * tal como las leyó de la cookie (`getSession`), nunca lo que diga el formulario.
+ * The account of whoever has a session (ADR 0060): changing their password by typing the current
+ * one, seeing their open sessions and closing the others or a single one. The caller passes the
+ * person and their session as read from the cookie (`getSession`), never what the form says.
  *
- * - Ver y cerrar sesiones pide que la sesión que pide haya vuelto a identificarse hace poco
- *   (SA-15, ADR 0117): escribió su contraseña aquí (`reidentifyWithPassword`) o volvió a
- *   identificarse en el proveedor (`markIdentified`, desde `./oidc`). Entrar no cuenta. Las dos
- *   puntas las mide la base con su hora (`session.identified_at`).
- * - Volver a identificarse le da un token nuevo a la sesión, en la misma instrucción que la marca:
- *   quien hubiera copiado su cookie antes no ve ni cierra nada.
- * - Ver, cerrar y la propia marca comprueban que la sesión siga teniendo el token que trajo la
- *   petición (`SessionRef`), no solo su número: una petición que leyó su sesión con la cookie de
- *   antes y sigue en curso cuando la dueña se identifica no ve, no cierra y no vuelve a estrenar
- *   token. De dos identificaciones a la vez desde la misma cookie, marca una sola.
- * - Comprobar la contraseña actual desde una sesión (para volver a identificarse o para cambiarla)
- *   cuenta en una clave de esa sesión (`sessionProofKey`), no en la del correo ni en la de la
- *   dirección: los fallos que cualquiera provoca en la pantalla de entrada no le cierran esta salida
- *   al dueño. Diez fallos entre las dos cosas las bloquean en esa sesión.
- * - Cambiar la contraseña toma primero el enlace de contraseña pendiente, después la fila de la
- *   cuenta y al final cierra las demás sesiones, en una transacción y en el mismo orden que usar
- *   un enlace (ADR 0020): una entrada con la contraseña de antes que corra a la vez no queda
- *   dentro, y un enlace usado a la vez espera su turno en vez de trabarse con el cambio.
- * - Cambiar la contraseña le da un token nuevo a la sesión que la cambia, en la misma transacción
- *   (ADR 0112, SA-12): quien hubiera copiado esa cookie queda fuera junto con las demás sesiones.
- * - Nada de esto devuelve el token de una sesión ni la contraseña guardada. Cada sesión se nombra
- *   por su identificador, que no sirve para entrar: la cookie lleva el token, firmado, y la sesión
- *   se busca por el token. El token que trajo la petición entra solo para compararlo con el de la
- *   sesión, como valor de una consulta. El token nuevo (del cambio de contraseña o de volver a
- *   identificarse) sale de aquí solo hacia quien pone la cookie (`issueSessionCookie`). Ninguno
- *   va en un resultado ni en el registro.
+ * - Seeing and closing sessions asks that the asking session has identified itself again recently
+ *   (SA-15, ADR 0117): it typed its password here (`reidentifyWithPassword`) or identified itself
+ *   again at the provider (`markIdentified`, from `./oidc`). Signing in does not count. The database
+ *   measures both ends with its own time (`session.identified_at`).
+ * - Identifying again gives the session a new token, in the same statement as the mark: whoever had
+ *   copied its cookie before neither sees nor closes anything.
+ * - Seeing, closing and the mark itself check that the session still has the token the request
+ *   brought (`SessionRef`), not only its number: a request that read its session with the earlier
+ *   cookie and is still running when the owner identifies neither sees, nor closes, nor gets a new
+ *   token again. Of two identifications at once from the same cookie, only one marks.
+ * - Checking the current password from a session (to identify again or to change it) counts in a key
+ *   of that session (`sessionProofKey`), not in that of the email or of the address: the failures
+ *   anyone provokes on the sign-in screen do not close this way out for the owner. Ten failures
+ *   between the two things block them in that session.
+ * - Changing the password takes first the pending password link, then the account row and at the end
+ *   closes the other sessions, in one transaction and in the same order as using a link (ADR 0020):
+ *   a sign-in with the earlier password that runs at the same time is not left inside, and a link
+ *   used at the same time waits its turn instead of deadlocking with the change.
+ * - Changing the password gives a new token to the session that changes it, in the same transaction
+ *   (ADR 0112, SA-12): whoever had copied that cookie is left out along with the other sessions.
+ * - None of this returns the token of a session nor the stored password. Each session is named by
+ *   its identifier, which is no use for signing in: the cookie carries the token, signed, and the
+ *   session is looked up by the token. The token the request brought comes in only to compare it
+ *   with the session's, as a value of a query. The new token (from the password change or from
+ *   identifying again) leaves here only towards whoever sets the cookie (`issueSessionCookie`).
+ *   Neither goes in a result nor in the log.
  */
 import type { Logger } from "@mixto/core";
 import {
@@ -62,56 +62,64 @@ import {
 } from "./users";
 
 /**
- * Todo lo de este archivo lo pide una sesión abierta, que ya probó quién es: con la fila de
- * contraseñas llena espera su turno en vez de rechazarse (ADR 0133). Quien no tiene cuenta no llega.
+ * Everything in this file is asked for by an open session, which already proved who it is: with the
+ * password queue full it waits its turn instead of being rejected (ADR 0133). Whoever has no account
+ * does not get here.
  */
 const WAIT_TURN: TurnOptions = { whenFull: "wait" };
 
-// ── Volver a identificarse ─────────────────────────────────────────────────────────────
+// ── Identifying again ─────────────────────────────────────────────────────────────
 
 export interface AccountDeps {
   db: Database;
   logger: Logger;
-  /** Reloj del límite de intentos. Las pruebas lo fijan. Qué es reciente lo dice la base. */
+  /** Clock of the attempt limit. Tests fix it. What is recent the database says. */
   now?: () => Date;
 }
 
 /**
- * La sesión de quien pide, tal como la trajo la petición: la persona, el número de la sesión y el
- * token de su cookie (`getPresentedSession`). El número dice cuál es; el token, que la petición
- * la leyó con la cookie que la sesión tiene hoy y no con una de antes de estrenar token.
+ * The session of whoever asks, as the request brought it: the person, the session number and the
+ * token of its cookie (`getPresentedSession`). The number says which it is; the token, that the
+ * request read it with the cookie the session has today and not with one from before a new token.
  */
 export interface SessionRef {
   userId: string;
   sessionId: string;
-  /** El token que trajo la cookie de esta petición. Solo se compara; no se anota ni se devuelve. */
+  /**
+   * The token the cookie of this request brought. It is only compared; it is neither noted nor
+   * returned.
+   */
   sessionToken: string;
 }
 
 /**
- * La marca es de hace poco, dicho por la base con su hora (SA-15, ADR 0117). La hora de la marca
- * también la pone la base (`markIdentified`): las dos puntas salen del mismo reloj y el de la app
- * no decide. Una sesión que nunca se identificó (nula) no lo está.
+ * The mark is recent, said by the database with its time (SA-15, ADR 0117). The time of the mark is
+ * also set by the database (`markIdentified`): both ends come from the same clock and the app's
+ * does not decide. A session that never identified itself (null) is not.
  *
- * La hora es la del momento en que la base mira la fila (`clock_timestamp()`), no la del comienzo
- * de la transacción (`now()`): quien cierra espera primero los candados de las sesiones, y con la
- * hora del comienzo esa espera le alargaría el plazo.
+ * The time is that of the moment the database looks at the row (`clock_timestamp()`), not that of
+ * the start of the transaction (`now()`): whoever closes waits first for the locks of the sessions,
+ * and with the start time that wait would lengthen their deadline.
  */
 const markIsRecent = sql<boolean>`coalesce(${session.identifiedAt} >= clock_timestamp() - make_interval(secs => ${REAUTH_WINDOW_MS / 1000}), false)`;
 
-/** Cómo está la sesión que trajo una petición frente a lo que pide haberse identificado. */
+/** How the session a request brought stands against what asks for having identified itself. */
 type Standing =
-  /** Sigue con el token que trajo la petición y volvió a identificarse hace poco. */
+  /** It still has the token the request brought and identified itself again recently. */
   | "identified"
-  /** Sigue con ese token, pero no se identificó o ya pasó el plazo. */
+  /** It still has that token, but did not identify itself or the deadline already passed. */
   | "not_identified"
-  /** Ya no existe, no es de esa persona o ya no tiene ese token: la cookie de la petición no vale. */
+  /**
+   * It no longer exists, is not that person's or no longer has that token: the cookie of the request
+   * does not hold.
+   */
   | "gone";
 
 /**
- * Lee, en una sola instrucción, si la sesión sigue siendo la que trajo la petición y si su marca es
- * de hace poco. Es la única lectura de la marca: nadie la mira por el número de la sesión a secas.
- * Quien además cambia algo la llama dentro de su transacción, con la fila ya tomada con candado.
+ * Reads, in a single statement, whether the session is still the one the request brought and
+ * whether its mark is recent. It is the only read of the mark: nobody looks at it by the session
+ * number alone. Whoever also changes something calls it inside their transaction, with the row
+ * already locked.
  */
 async function standingOf(db: DatabaseExecutor, who: SessionRef): Promise<Standing> {
   const [own] = await db
@@ -126,33 +134,34 @@ async function standingOf(db: DatabaseExecutor, who: SessionRef): Promise<Standi
 }
 
 /**
- * ¿La sesión que trajo esta petición volvió a identificarse hace poco (SA-15, ADR 0117)? Es la
- * compuerta de todo lo delicado de la cuenta. Pide las dos cosas a la vez: que la marca sea de hace
- * poco, con la hora de la base, y que la sesión siga teniendo el token de la cookie de la petición.
- * Sin lo segundo, una petición que leyó su sesión con la cookie de antes pasaría apenas la dueña se
- * identifica, porque la marca y el token nuevo se ponen juntos sobre el mismo número de sesión.
+ * Did the session this request brought identify itself again recently (SA-15, ADR 0117)? It is the
+ * test gate of everything delicate in the account. It asks for both things at once: that the mark
+ * is recent, by the database's time, and that the session still has the token of the request's
+ * cookie. Without the second, a request that read its session with the earlier cookie would pass as
+ * soon as the owner identifies, because the mark and the new token are set together on the same
+ * session number.
  */
 export async function identifiedRecently(db: DatabaseExecutor, who: SessionRef): Promise<boolean> {
   return (await standingOf(db, who)) === "identified";
 }
 
 /**
- * Marca la sesión como identificada ahora y le da un token nuevo, en una sola instrucción. La usan
- * los dos caminos para volver a identificarse: la contraseña (`reidentifyWithPassword`) y el
- * proveedor (`./oidc`). Devuelve el token nuevo, que sale de aquí solo hacia quien pone la cookie,
- * o nulo si la sesión ya no existe, no es de esa persona o ya no tiene el token que trajo la
- * petición.
+ * Marks the session as identified now and gives it a new token, in a single statement. Both ways of
+ * identifying again use it: the password (`reidentifyWithPassword`) and the provider (`./oidc`).
+ * Returns the new token, which leaves here only towards whoever sets the cookie, or null if the
+ * session no longer exists, is not that person's or no longer has the token the request brought.
  *
- * - Marca solo si la sesión sigue con el token de la petición (`sessionToken`), en la misma
- *   instrucción: de dos identificaciones a la vez desde la misma cookie gana una, y la otra no
- *   estrena otro token ni deja a la primera con una cookie que ya no vale. Tampoco marca una
- *   petición que llegó con la cookie de antes de un estreno.
- * - `ageSeconds` es cuánto antes de ahora probó la persona quién es. Con la contraseña es cero. Con
- *   el proveedor es lo que el propio token dice (`iat − auth_time`): una duración medida con el
- *   reloj del proveedor y restada a la hora de la base, sin comparar dos relojes.
- * - La hora de apertura no cambia: la vida máxima sigue contando desde que se entró (ADR 0112).
- * - Toca una sola fila y no espera otra: no se traba con quien toma las sesiones de la persona en
- *   orden (ADR 0060) ni con una activación (ADR 0112).
+ * - It marks only if the session still has the request's token (`sessionToken`), in the same
+ *   statement: of two identifications at once from the same cookie one wins, and the other does not
+ *   get another new token nor leave the first with a cookie that no longer holds. It also does not
+ *   mark a request that arrived with the cookie from before a new token.
+ * - `ageSeconds` is how long before now the person proved who they are. With the password it is
+ *   zero. With the provider it is what the token itself says (`iat − auth_time`): a duration
+ *   measured with the provider's clock and subtracted from the database's time, without comparing
+ *   two clocks.
+ * - The opening time does not change: the maximum lifetime keeps counting from sign-in (ADR 0112).
+ * - It touches a single row and waits for no other: it does not deadlock with whoever takes the
+ *   person's sessions in order (ADR 0060) nor with an activation (ADR 0112).
  */
 export async function markIdentified(
   db: DatabaseExecutor,
@@ -183,28 +192,31 @@ export type ReidentifyResult =
   | { ok: true }
   | { ok: false; reason: "wrong_password" }
   | { ok: false; reason: "too_many_attempts"; retryAfterSeconds: number }
-  /** La cuenta no tiene contraseña aquí: se identifica con el proveedor. */
+  /** The account has no password here: it identifies itself with the provider. */
   | { ok: false; reason: "no_password" }
   | { ok: false; reason: "session_closed" };
 
-/** La sesión que vuelve a identificarse (la que queda marcada y estrena token) y lo que escribió. */
+/**
+ * The session that identifies itself again (the one that gets marked and a new token) and what it
+ * typed.
+ */
 export interface ReidentifyInput extends SessionRef {
   currentPassword: string;
 }
 
 export interface ReidentifyDeps extends AccountDeps {
   /**
-   * Pone en la respuesta la cookie de la sesión con su token nuevo (`issueSessionCookie`). Si
-   * falla, la sesión queda marcada con un token que nadie tiene: quien pidió vuelve a entrar. El
-   * token de antes no vuelve a valer en ningún caso.
+   * Puts in the response the cookie of the session with its new token (`issueSessionCookie`). If it
+   * fails, the session stays marked with a token nobody has: whoever asked signs in again. The
+   * earlier token does not hold again in any case.
    */
   issueSessionCookie: (token: string) => Promise<void>;
 }
 
 /**
- * Vuelve a identificarse con la contraseña desde la cuenta: si la escribe bien, la sesión queda
- * marcada (ver y cerrar sesiones por los próximos minutos) y estrena token (SA-15, ADR 0117). El
- * intento cuenta en la clave de esta sesión, con el mismo límite que el cambio de contraseña.
+ * Identifies again with the password from the account: if typed correctly, the session is marked
+ * (see and close sessions for the next few minutes) and gets a new token (SA-15, ADR 0117). The
+ * attempt counts in the key of this session, with the same limit as the password change.
  */
 export async function reidentifyWithPassword(
   deps: ReidentifyDeps,
@@ -224,25 +236,27 @@ export async function reidentifyWithPassword(
   return { ok: true };
 }
 
-/** Cómo puede volver a identificarse una persona desde la cuenta. */
+/** How a person can identify again from the account. */
 export interface IdentificationOptions {
-  /** Tiene contraseña en la instalación. */
+  /** Has a password in the installation. */
   password: boolean;
   /**
-   * La instalación tiene un proveedor de identidad y la persona tiene enlazada una identidad de
-   * proveedor. Solo decide si se muestra el botón: quién se identifica lo comprueba la vuelta.
+   * The installation has an identity provider and the person has a provider identity linked. It
+   * only decides whether the button is shown: who identifies themselves is checked on the way back.
    */
   provider: boolean;
 }
 
 /**
- * Qué caminos tiene la persona para volver a identificarse: su contraseña, si tiene una aquí, y el
- * proveedor (`providerConfigured`: la instalación tiene uno), si tiene una identidad de proveedor
- * enlazada. Quien tiene contraseña y la olvidó, pero entra con el proveedor, tiene igual el segundo.
+ * Which ways the person has to identify again: their password, if they have one here, and the
+ * provider (`providerConfigured`: the installation has one), if they have a linked provider
+ * identity. Whoever has a password and forgot it, but signs in with the provider, still has the
+ * second.
  *
- * No le pregunta nada al proveedor: la pantalla no espera a nadie de afuera para dibujarse. Por eso
- * no distingue una identidad del proveedor de hoy de una de uno anterior (si la instalación cambió
- * de emisor); a quien solo tiene una de antes, la vuelta le dice que el proveedor no confirmó.
+ * It asks the provider nothing: the screen waits for nobody outside to be drawn. That is why it does
+ * not tell today's provider identity from one of an earlier provider (if the installation changed
+ * issuer); whoever only has an earlier one is told on the way back that the provider did not
+ * confirm.
  */
 export async function identificationOptions(
   db: DatabaseExecutor,
@@ -265,37 +279,37 @@ export async function identificationOptions(
   };
 }
 
-// ── Ver las sesiones ───────────────────────────────────────────────────────────────────
+// ── Seeing the sessions ───────────────────────────────────────────────────────────────────
 
 export interface OwnSession {
-  /** El identificador de la fila. Sirve para cerrarla; para entrar no sirve. */
+  /** The row identifier. It serves to close it; it is no use for signing in. */
   id: string;
   startedAt: Date;
   /**
-   * La última vez que la sesión se renovó. Se renueva al usarla, a lo más una vez al día
-   * (`SESSION_UPDATE_AGE_SECONDS`): el último uso cae entre esta hora y un día después.
+   * The last time the session was renewed. It is renewed on use, at most once a day
+   * (`SESSION_UPDATE_AGE_SECONDS`): the last use falls between this time and a day later.
    */
   renewedAt: Date;
   expiresAt: Date;
-  /** Lo que la sesión guardó al abrirse para reconocerla. Pueden faltar. */
+  /** What the session kept on opening to recognize it. They may be missing. */
   ipAddress: string | null;
   userAgent: string | null;
-  /** Es la sesión de esta misma petición. */
+  /** It is the session of this very request. */
   current: boolean;
 }
 
 export type ListOwnSessionsResult =
   | { ok: true; sessions: OwnSession[] }
-  /** La sesión que pide no volvió a identificarse hace poco: no se muestra nada. */
+  /** The asking session did not identify itself again recently: nothing is shown. */
   | { ok: false; reason: "identify_first" };
 
 /**
- * Las sesiones vigentes de una persona: primero la de esta petición, después de la usada más
- * hace poco a la más antigua. Solo si la sesión que trajo la petición volvió a identificarse hace
- * poco (SA-15, ADR 0117; `identifiedRecently`): la lista dice desde dónde y con qué navegador está
- * abierta la cuenta, y eso no lo ve quien solo tiene una cookie copiada, tampoco con una petición
- * que ya estaba en curso cuando la dueña se identificó. Las vencidas no se muestran: ya no abren nada. Tampoco las
- * que se abrieron hace la vida máxima o más (`limits`, ADR 0112), que lo dice la base con su hora.
+ * The current sessions of a person: first that of this request, then from the most recently used to the
+ * oldest. Only if the session the request brought identified itself again recently (SA-15, ADR 0117;
+ * `identifiedRecently`): the list says from where and with which browser the account is open, and whoever
+ * only has a copied cookie does not see that, not even with a request that was already running when the owner
+ * identified. Expired ones are not shown: they no longer open anything. Nor those opened the maximum lifetime
+ * ago or more (`limits`, ADR 0112), which the database says with its time.
  */
 export async function listOwnSessions(
   db: DatabaseExecutor,
@@ -323,17 +337,17 @@ export async function listOwnSessions(
   };
 }
 
-// ── Probar otra vez quién se es con la contraseña ──────────────────────────────────────
+// ── Proving again who one is with the password ──────────────────────────────────────
 
-/** Para qué se pide la contraseña actual. Va en el nombre de lo que queda en el registro. */
+/** What the current password is asked for. It goes in the name of what stays in the log. */
 type PasswordUse = "password_change" | "reidentify";
 
 type PasswordCheck =
-  /** La escribió bien. `stored` es la guardada con la que se comparó. */
+  /** It was typed correctly. `stored` is the stored one it was compared with. */
   | { ok: true; stored: string }
   | { ok: false; reason: "wrong_password" }
   | { ok: false; reason: "too_many_attempts"; retryAfterSeconds: number }
-  /** La cuenta no tiene contraseña: entra solo con el proveedor de identidad. */
+  /** The account has no password: it only signs in with the identity provider. */
   | { ok: false; reason: "no_password" }
   | { ok: false; reason: "session_closed" };
 
@@ -343,7 +357,9 @@ const IDENTIFY_FIRST = { ok: false, reason: "identify_first" } as const;
 const credentialOf = (userId: string) =>
   and(eq(account.userId, userId), eq(account.providerId, CREDENTIAL_PROVIDER));
 
-/** Dice si la persona tiene contraseña en la instalación, o entra solo con el proveedor. */
+/**
+ * Says whether the person has a password in the installation, or only signs in with the provider.
+ */
 export async function hasLocalPassword(db: DatabaseExecutor, userId: string): Promise<boolean> {
   const [row] = await db
     .select({ password: account.password })
@@ -352,25 +368,26 @@ export async function hasLocalPassword(db: DatabaseExecutor, userId: string): Pr
   return typeof row?.password === "string" && row.password !== "";
 }
 
-/** Una contraseña más larga que el máximo no puede ser la de nadie; igual cuenta como intento. */
+/** A password longer than the maximum cannot be anyone's; it counts as an attempt all the same. */
 const typedPassword = (password: string): string => password.slice(0, PASSWORD_MAX_LENGTH + 1);
 
 const retryAfterSeconds = (until: Date, at: Date): number =>
   Math.max(1, Math.ceil((until.getTime() - at.getTime()) / 1000));
 
 /**
- * Comprueba la contraseña actual de quien pide desde una sesión abierta. Todo lo que la pide
- * (volver a identificarse y cambiarla) pasa por aquí, así sus fallos se suman en un solo contador.
+ * Checks the current password of whoever asks from an open session. Everything that asks for it
+ * (identifying again and changing it) goes through here, so their failures add up in a single
+ * counter.
  *
- * - El intento cuenta en la clave de la sesión (`sessionProofKey`), antes de comprobar: una ráfaga
- *   de intentos a la vez no pasa del máximo. No cuenta en la huella del correo ni en la dirección,
- *   así que los fallos que cualquiera provoca en la pantalla de entrada no bloquean esto, y lo que
- *   se falla aquí no bloquea la entrada. Solo quien tiene esta sesión puede gastar su contador.
- * - Acertar borra el contador de la sesión.
- * - Con la clave en el número de la sesión, estrenar token no lo reinicia.
+ * - The attempt counts in the session key (`sessionProofKey`), before checking: a burst of attempts
+ *   at once does not pass the maximum. It counts neither in the email fingerprint nor in the
+ *   address, so the failures anyone provokes on the sign-in screen do not block this, and what
+ *   fails here does not block sign-in. Only whoever has this session can spend its counter.
+ * - Getting it right clears the session counter.
+ * - With the key on the session number, getting a new token does not reset it.
  *
- * Corre fuera de cualquier transacción: dentro, un fallo que la deshiciera desharía también la
- * cuenta del intento.
+ * It runs outside any transaction: inside, a failure that undid it would also undo the count of the
+ * attempt.
  */
 async function checkCurrentPassword(
   deps: AccountDeps,
@@ -389,7 +406,7 @@ async function checkCurrentPassword(
   if (!found) return SESSION_CLOSED;
   const stored = found.password;
   if (!stored) return { ok: false, reason: "no_password" };
-  // Vacía no puede ser la contraseña de nadie (tiene un largo mínimo): no se gasta un intento.
+  // An empty one cannot be anyone's password (it has a minimum length): no attempt is spent.
   if (input.currentPassword === "") return { ok: false, reason: "wrong_password" };
 
   const at = deps.now?.() ?? new Date();
@@ -411,38 +428,40 @@ async function checkCurrentPassword(
   return { ok: true, stored };
 }
 
-// ── Cerrar las sesiones propias ────────────────────────────────────────────────────────
+// ── Closing one's own sessions ────────────────────────────────────────────────────────
 
 export type CloseOwnSessionsResult =
   | { ok: true; closed: number }
   /**
-   * La sesión que pidió el cierre ya no existe, o ya no tiene el token que trajo la petición: con
-   * esa cookie no queda nada que hacer aquí.
+   * The session that asked for the closing no longer exists, or no longer has the token the request
+   * brought: with that cookie there is nothing left to do here.
    */
   | { ok: false; reason: "session_closed" }
-  /** La sesión que pide no volvió a identificarse hace poco: no se cierra nada. */
+  /** The asking session did not identify itself again recently: nothing is closed. */
   | { ok: false; reason: "identify_first" };
 
-/** La sesión que pide el cierre (nunca se cierra por aquí) y qué cerrar. */
+/** The session that asks for the closing (it is never closed this way) and what to close. */
 export interface CloseOwnSessionsInput extends SessionRef {
-  /** Cierra solo esta. Sin ella, todas las demás. */
+  /** Closes only this one. Without it, all the others. */
   only?: string;
   address: string | null;
 }
 
 /**
- * Cierra las demás sesiones de la persona o, con `only`, una sola. La sesión que pide nunca se
- * cierra por aquí: para eso está salir. Una sesión que no existe o es de otra persona no se
- * cierra y se responde igual que si ya estuviera cerrada, sin decir nada de ella.
+ * Closes the other sessions of the person or, with `only`, a single one. The asking session is
+ * never closed this way: signing out is for that. A session that does not exist or belongs to
+ * another person is not closed and it is answered the same as if it were already closed, without
+ * saying anything about it.
  *
- * Antes la sesión que pide tiene que haber vuelto a identificarse hace poco (SA-15, ADR 0117), con
- * la contraseña o con el proveedor. Tener la sesión no basta: quien la hubiera robado cerraría las
- * de su dueño cada vez que este volviera a entrar. La base lo mira con su hora, dentro de la misma
- * transacción que cierra y con los candados ya tomados: lo que se esperó por ellos cuenta.
+ * First the asking session must have identified itself again recently (SA-15, ADR 0117), with the
+ * password or with the provider. Having the session is not enough: whoever had stolen it would
+ * close its owner's every time the owner signed in again. The database looks at it with its time,
+ * inside the same transaction that closes and with the locks already taken: what was waited for
+ * them counts.
  *
- * Todo pasa con las sesiones de la persona tomadas con candado, y solo si la sesión que pide
- * sigue abierta y con el token que trajo la petición: si otra sesión la cerró un instante antes, o
- * estrenó token mientras esta petición esperaba, ya no cierra nada.
+ * Everything happens with the person's sessions locked, and only if the asking session is still
+ * open and with the token the request brought: if another session closed it an instant before, or
+ * it got a new token while this request waited, it no longer closes anything.
  */
 export async function closeOwnSessions(
   deps: AccountDeps,
@@ -451,7 +470,7 @@ export async function closeOwnSessions(
   return deps.db.transaction(async (tx): Promise<CloseOwnSessionsResult> => {
     const open = await lockSessionsOf(tx, input.userId);
     if (!open.includes(input.sessionId)) return SESSION_CLOSED;
-    // Con la fila tomada, nadie le cambia el token ni la marca hasta que esto termine.
+    // With the row taken, nobody changes its token or mark until this finishes.
     const standing = await standingOf(tx, input);
     if (standing === "gone") return SESSION_CLOSED;
     if (standing !== "identified") {
@@ -480,15 +499,17 @@ export async function closeOwnSessions(
   });
 }
 
-// ── Cambiar la contraseña ──────────────────────────────────────────────────────────────
+// ── Changing the password ──────────────────────────────────────────────────────────────
 
 export interface ChangePasswordInput {
   userId: string;
-  /** La sesión que pide el cambio. Es la única que queda abierta. */
+  /** The session that asks for the change. It is the only one left open. */
   sessionId: string;
   currentPassword: string;
   newPassword: string;
-  /** La dirección de quien pide, si la instalación dice de dónde sale (`clientAddress`). */
+  /**
+   * The address of whoever asks, if the installation says where it comes from (`clientAddress`).
+   */
   address: string | null;
 }
 
@@ -496,54 +517,58 @@ export type ChangePasswordResult =
   | {
       ok: true;
       sessionsClosed: number;
-      /** Para el aviso por correo: a quién, cómo se llama y en qué idioma. */
+      /** For the email notice: to whom, what they are called and in which language. */
       email: string;
       name: string;
       locale: string | null;
     }
   | { ok: false; reason: "wrong_password" }
   | { ok: false; reason: "too_many_attempts"; retryAfterSeconds: number }
-  /** La cuenta no tiene contraseña: entra solo con el proveedor de identidad. */
+  /** The account has no password: it only signs in with the identity provider. */
   | { ok: false; reason: "no_password" }
-  /** La contraseña cambió entre la comprobación y el cambio (otro cambio, o un enlace). */
+  /** The password changed between the check and the change (another change, or a link). */
   | { ok: false; reason: "changed_meanwhile" }
   | { ok: false; reason: "session_closed" };
 
 /**
- * Lo mismo que volver a identificarse: `issueSessionCookie` pone la cookie de la sesión que pidió
- * el cambio, con su token nuevo, una vez confirmado el cambio. Si falla, la sesión queda con su
- * token nuevo y sin cookie que lo lleve: quien cambió la contraseña vuelve a entrar, ya con la
- * nueva. El token de antes no vuelve a valer en ningún caso.
+ * The same as identifying again: `issueSessionCookie` sets the cookie of the session that asked for
+ * the change, with its new token, once the change is confirmed. If it fails, the session stays with
+ * its new token and without a cookie to carry it: whoever changed the password signs in again, now
+ * with the new one. The earlier token does not hold again in any case.
  */
 export type ChangePasswordDeps = ReidentifyDeps;
 
-/** El cambio quedó hecho; `token` es el nuevo de la sesión que lo pidió y no sale de aquí. */
+/**
+ * The change was made; `token` is the new one of the session that asked for it and does not leave
+ * here.
+ */
 type Changed = { changed: Extract<ChangePasswordResult, { ok: true }>; token: string };
 
 /**
- * Cuántas veces el cambio vuelve a empezar porque otra entrada rehízo la contraseña guardada con
- * el costo de hoy (ADR 0096). Eso pasa a lo más una vez por persona y por cambio de costo; el
- * margen es para no depender de eso. Pasado el tope, responde `changed_meanwhile`: no cambia nada.
+ * How many times the change starts over because another sign-in redid the stored password with
+ * today's cost (ADR 0096). That happens at most once per person and per cost change; the margin is
+ * so as not to depend on that. Past the cap, it answers `changed_meanwhile`: it changes nothing.
  */
 const REHASH_RETRIES = 3;
 
-/** Lo guardado ya no es lo que se comprobó: el cambio vuelve a mirar antes de seguir. */
+/** What is stored is no longer what was checked: the change looks again before going on. */
 type Moved = { moved: true; stored: string | null };
 
 /**
- * Cambia la contraseña de quien pide, si escribe bien la actual. Deja abierta la sesión que
- * pidió el cambio, con un token nuevo cuya cookie pone `deps.issueSessionCookie`, y cierra todas
- * las demás. Lanza `validation_failed` si la nueva no cumple (el
- * largo, que no sea común ni se arme con su correo o su nombre); eso no cuenta como intento,
- * porque no se llegó a probar la actual.
+ * Changes the password of whoever asks, if they type the current one correctly. It leaves open the
+ * session that asked for the change, with a new token whose cookie `deps.issueSessionCookie` sets,
+ * and closes all the others. Throws `validation_failed` if the new one does not comply (the length,
+ * that it is not common nor built from their email or name); that does not count as an attempt,
+ * because the current one did not get to be tried.
  *
- * El intento se cuenta y se resuelve fuera de la transacción del cambio (`checkCurrentPassword`):
- * dentro, un fallo que deshiciera la transacción desharía también su propia cuenta. Cuenta en el
- * mismo contador de la sesión que volver a identificarse (ADR 0117).
+ * The attempt is counted and resolved outside the change transaction (`checkCurrentPassword`):
+ * inside, a failure that undid the transaction would also undo its own count. It counts in the same
+ * session counter as identifying again (ADR 0117).
  *
- * Si entre la comprobación y el cambio lo guardado es otro, puede ser que otra entrada solo lo
- * haya rehecho con el costo de hoy: si la actual entra también con lo de ahora, la contraseña no
- * cambió y el cambio sigue. Si no entra, cambió de verdad (`changed_meanwhile`).
+ * If between the check and the change what is stored is different, it may be that another sign-in
+ * only redid it with today's cost: if the current one also gets in with what is there now, the
+ * password did not change and the change goes on. If it does not get in, it really changed
+ * (`changed_meanwhile`).
  */
 export async function changeOwnPassword(
   deps: ChangePasswordDeps,
@@ -560,8 +585,8 @@ export async function changeOwnPassword(
   const check = await checkCurrentPassword(deps, "password_change", input);
   if (!check.ok) return check;
 
-  // Transformar la contraseña cuesta: se hace antes de abrir la transacción, para no tener las
-  // filas tomadas mientras tanto.
+  // Transforming the password costs: it is done before opening the transaction, so as not to keep
+  // the rows taken meanwhile.
   const passwordHash = await hashPassword(input.newPassword, WAIT_TURN);
   let stored = check.stored;
   for (let round = 0; ; round += 1) {
@@ -584,8 +609,8 @@ export async function changeOwnPassword(
 }
 
 /**
- * Pone la cookie del token nuevo, ya hecho el cambio o la marca. Si no se puede, lo hecho igual
- * quedó: se anota (sin el token) y quien lo pidió vuelve a entrar.
+ * Sets the cookie of the new token, the change or the mark already made. If it cannot, what was
+ * done stays all the same: it is noted (without the token) and whoever asked for it signs in again.
  */
 async function issueRotatedCookie(
   deps: Pick<ReidentifyDeps, "issueSessionCookie" | "logger">,
@@ -600,8 +625,8 @@ async function issueRotatedCookie(
 }
 
 /**
- * La transacción del cambio: escribe `passwordHash` solo si lo guardado sigue siendo `stored`.
- * Si es otro, no toca nada y lo devuelve (`Moved`).
+ * The change transaction: it writes `passwordHash` only if what is stored is still `stored`. If it
+ * is another, it touches nothing and returns it (`Moved`).
  */
 async function replacePassword(
   deps: AccountDeps,
@@ -611,10 +636,11 @@ async function replacePassword(
 ): Promise<Changed | ChangePasswordResult | Moved> {
   const { db, logger } = deps;
   return db.transaction(async (tx): Promise<Changed | ChangePasswordResult | Moved> => {
-    // El orden importa, y es el mismo de quien usa un enlace de contraseña (ADR 0020): primero
-    // el enlace pendiente, después la fila de la cuenta y al final las sesiones. Con el enlace
-    // al final, un enlace usado a la vez lo tendría tomado mientras espera la cuenta, este cambio
-    // tendría la cuenta mientras espera el enlace, y la base abortaría a uno de los dos.
+    // The order matters, and it is the same as that of whoever uses a password link (ADR 0020):
+    // first the pending link, then the account row and at the end the sessions. With the link at
+    // the end, a link used at the same time would have it taken while waiting for the account, this
+    // change would have the account while waiting for the link, and the database would abort one of
+    // the two.
     const pending = await tx
       .select({ id: passwordReset.id })
       .from(passwordReset)
@@ -631,15 +657,15 @@ async function replacePassword(
 
     await tx.update(account).set({ password: passwordHash }).where(credentialOf(input.userId));
     const closed = await closeSessions(tx, input.userId, { keep: input.sessionId });
-    // La sesión que pide el cambio sigue, con otro token (SA-12): si alguien tenía copia de su
-    // cookie, queda fuera igual que las demás. Su hora de apertura no cambia, así que la vida
-    // máxima sigue contando desde que se entró (ADR 0112).
+    // The session that asks for the change goes on, with another token (SA-12): if someone had a
+    // copy of its cookie, they are left out like the others. Its opening time does not change, so
+    // the maximum lifetime keeps counting from sign-in (ADR 0112).
     const token = newSessionToken();
     await tx.update(session).set({ token }).where(eq(session.id, input.sessionId));
-    // Un enlace para elegir contraseña que quedara pendiente ya no le hace falta a nadie, y con
-    // él alguien podría cambiarla otra vez después de este cambio. Se borra el que se tomó al
-    // empezar, por su identificador: uno que naciera mientras tanto no está tomado, y borrarlo
-    // aquí sería tocar una fila fuera del orden.
+    // A link to choose a password that was left pending is no longer needed by anyone, and with it
+    // someone could change it again after this change. The one taken at the start is deleted, by
+    // its identifier: one born in the meantime is not taken, and deleting it here would be touching
+    // a row out of order.
     if (pending.length > 0) {
       await tx.delete(passwordReset).where(
         inArray(
@@ -666,12 +692,12 @@ async function replacePassword(
   });
 }
 
-// ── Auditoría ──────────────────────────────────────────────────────────────────────────
+// ── Audit ──────────────────────────────────────────────────────────────────────────
 
 /**
- * Deja la fila de un cambio en la cuenta en cada espacio de la persona: la cuenta es una sola
- * para todos. Quien actúa es la persona misma. En la fila van su correo y cuántas sesiones se
- * cerraron; nunca un token, un identificador de sesión ni una contraseña.
+ * Leaves the row of a change to the account in each workspace of the person: there is a single
+ * account for all. Who acts is the person themselves. The row carries their email and how many
+ * sessions were closed; never a token, a session identifier or a password.
  */
 async function auditOwnAccount(
   tx: DatabaseExecutor,

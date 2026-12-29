@@ -1,13 +1,13 @@
 /**
- * Cuánto agrega la comparación de período a las formas que ya se calculan (ADR 0162, «Costo,
- * medido»). No es una prueba: un tiempo depende de la máquina. Se corre a mano:
+ * How much the period comparison adds to the shapes already calculated (ADR 0162, «Costo, medido»).
+ * It is not a test: a time depends on the machine. It is run by hand:
  *
- *   pnpm exec tsx packages/query/src/measure/compare-measure.ts <zona> [filas]
+ * pnpm exec tsx packages/query/src/measure/compare-measure.ts <zone> [rows]
  *
- * La zona (IANA) es la del espacio de mentira: de ella depende leer un instante. Cada caso
- * compara dos resultados del mismo tamaño. «Dos formas» es lo que cuesta aplicar la forma a cada
- * uno, sin alinear: lo que hay de ahí a «comparar» es lo que agrega esta tarea. Los datos son
- * inventados y salen de una cuenta fija. Por defecto, 100.000 filas, el tope de fábrica.
+ * The zone (IANA) is that of the fake workspace: reading an instant depends on it. Each case
+ * compares two results of the same size. «Dos formas» is what applying the shape to each one costs,
+ * without aligning: what goes from there to «comparar» is what this task adds. The data is invented
+ * and comes from a fixed calculation. By default, 100,000 rows, the factory cap.
  */
 import type { CommonType, Row } from "@mixto/connectors";
 import type { PageShape } from "@mixto/core";
@@ -30,8 +30,8 @@ const dayOf = (epoch: number) => new Date(epoch).toISOString().slice(0, 10);
 const instant = (epoch: number) => new Date(epoch).toISOString().replace(".000", "");
 
 /**
- * Una fila por instante distinto, una por minuto: lo más caro de leer en una zona. Parten un día
- * después del principio: así caen dentro del rango en cualquier zona.
+ * One row per different instant, one per minute: the most expensive to read in a zone. They start a
+ * day after the beginning: that way they fall inside the range in any zone.
  */
 const instants = (start: number) =>
   result(
@@ -44,7 +44,7 @@ const instants = (start: number) =>
       `${i % 100_003}.25`,
     ]),
   );
-/** Un año de días y muchas tiendas. */
+/** A year of days and many shops. */
 const byDay = (start: number) =>
   result(
     [
@@ -101,7 +101,7 @@ for (const [name, build, shape] of CASES) {
     context: { timezone, locale: "es", variables: {} },
     datasetMeasures: new Set(),
     path: "",
-    // El rango de estos datos filtra por la fecha de cada caso (ADR 0176).
+    // The range of this data filters by the date of each case (ADR 0176).
     rangeColumn: shape.groupBy?.find((field) => field === "fecha" || field === "momento") ?? null,
   };
   const plan = planShift({ kind: "shift", amount: 1, unit: "year" }, range);

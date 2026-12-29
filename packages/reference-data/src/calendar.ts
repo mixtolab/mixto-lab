@@ -1,9 +1,8 @@
 /**
- * El calendario comercial de la empresa inventada: semanas de lunes a domingo, trimestres de 4, 5
- * y 4 semanas, y un año que termina el domingo más cercano al fin de un mes. Algunos años tienen
- * 53 semanas, y desde ahí la misma semana comercial del año anterior deja de ser la fecha de 364
- * días antes. También los feriados (fijos y móviles) y los eventos de alta venta, con nombres
- * inventados.
+ * The retail calendar of the made-up company: weeks from Monday to Sunday, quarters of 4, 5 and 4
+ * weeks, and a year that ends on the Sunday closest to the end of a month. Some years have 53
+ * weeks, and from there the same retail week of the previous year stops being the date 364 days
+ * before. Also the holidays (fixed and movable) and the high-sales events, with made-up names.
  */
 import { civilDate, dayNumber, lastDayOfMonth, nthWeekday, weekday } from "./time";
 
@@ -11,7 +10,7 @@ const SUNDAY = 6;
 const FRIDAY = 4;
 const MONDAY = 0;
 
-/** El domingo más cercano al último día del mes `endMonth` del año `year`. */
+/** The Sunday closest to the last day of month `endMonth` of year `year`. */
 function fiscalEnd(year: number, endMonth: number): number {
   const last = lastDayOfMonth(year, endMonth);
   const behind = (weekday(last) - SUNDAY + 7) % 7;
@@ -19,16 +18,16 @@ function fiscalEnd(year: number, endMonth: number): number {
 }
 
 export interface FiscalDay {
-  /** El año comercial lleva el número del año civil en que termina. */
+  /** The fiscal year takes the number of the calendar year in which it ends. */
   readonly year: number;
   readonly period: number;
   readonly week: number;
   readonly weeksInYear: number;
-  /** El mismo día de la misma semana comercial del año anterior; `null` en la semana 53. */
+  /** The same day of the same retail week of the previous year; `null` in week 53. */
   readonly sameWeekLastYear: number | null;
 }
 
-/** Semanas de cada período: trimestres de 4, 5 y 4. */
+/** Weeks of each period: quarters of 4, 5 and 4. */
 const PERIOD_WEEKS = [4, 5, 4, 4, 5, 4, 4, 5, 4, 4, 5, 4] as const;
 
 export function fiscalDay(day: number, endMonth: number): FiscalDay {
@@ -52,9 +51,9 @@ export function fiscalDay(day: number, endMonth: number): FiscalDay {
 }
 
 /**
- * El mes en que termina el año comercial: el primero con un año de 53 semanas entero dentro de la
- * historia. Así la historia siempre trae el caso, parta cuando parta. Entre los doce meses hay uno
- * en cualquier ventana de cuatro años; con una más corta puede no haber, y queda diciembre.
+ * The month in which the fiscal year ends: the first with a whole 53-week year inside the history.
+ * That way the history always brings the case, wherever it starts. Among the twelve months there is
+ * one in any four-year window; with a shorter one there may be none, and December is left.
  */
 export function chooseFiscalEndMonth(from: number, to: number): number {
   const firstYear = civilDate(from).year;
@@ -69,7 +68,7 @@ export function chooseFiscalEndMonth(from: number, to: number): number {
   return 12;
 }
 
-/** El domingo de Pascua (algoritmo gregoriano de Meeus, solo con enteros). */
+/** Easter Sunday (Meeus Gregorian algorithm, with integers only). */
 export function easterSunday(year: number): number {
   const a = year % 19;
   const b = Math.floor(year / 100);
@@ -90,7 +89,7 @@ export function easterSunday(year: number): number {
 
 export interface Holiday {
   readonly name: string;
-  /** Si las tiendas físicas no abren ese día. */
+  /** Whether physical stores do not open that day. */
   readonly storesClosed: boolean;
   readonly day: number;
 }
@@ -110,7 +109,7 @@ export function holidaysOf(year: number): readonly Holiday[] {
 
 export interface SalesEvent {
   readonly name: string;
-  /** Cuánto sube la venta, en por ciento de un día normal. */
+  /** How much sales rise, in percent of a normal day. */
   readonly demandPercent: number;
   readonly onlyOnline: boolean;
   readonly from: number;

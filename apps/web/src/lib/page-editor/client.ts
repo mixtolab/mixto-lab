@@ -1,7 +1,6 @@
 /**
- * Lo que usan las pantallas de páginas para hablar con las rutas (ADR 0159): las mismas que usa
- * cualquier otro cliente. Todo fallo vuelve como un valor con su código y su motivo, nunca como una
- * excepción.
+ * What the page screens use to talk to the routes (ADR 0159): the same any other client uses. Every
+ * failure comes back as a value with its code and reason, never as an exception.
  */
 import { z } from "zod";
 import {
@@ -21,7 +20,7 @@ export interface PageApiFailure {
   readonly aborted: boolean;
   readonly code: string | null;
   readonly reason: string | null;
-  /** Lo que el servidor cuenta de más: problemas, campos, el último número. */
+  /** What the server tells extra: problems, fields, the last number. */
   readonly details: Readonly<Record<string, unknown>>;
 }
 
@@ -55,7 +54,7 @@ async function request<S extends z.ZodType>(
         : { headers: { "content-type": "application/json" }, body: JSON.stringify(init.body) }),
       ...(init.signal ? { signal: init.signal } : {}),
     });
-    // Un 204 no trae cuerpo.
+    // A 204 brings no body.
     body = response.status === 204 ? null : await response.json().catch(() => null);
   } catch (error) {
     return failure({ aborted: error instanceof DOMException && error.name === "AbortError" });
@@ -105,7 +104,7 @@ export function createPageClient(slug: string) {
     remove: (pageId: string) => request(z.null(), `${base}/${pageId}`, { method: "DELETE" }),
     restore: (pageId: string) =>
       request(pageRestoredDto, `${base}/${pageId}/restore`, { method: "POST" }),
-    /** De la más nueva a la más vieja. */
+    /** From newest to oldest. */
     versions: (pageId: string) =>
       request(z.array(pageVersionSummaryDto), `${base}/${pageId}/versions`, { method: "GET" }),
     version: (pageId: string, versionId: string) =>

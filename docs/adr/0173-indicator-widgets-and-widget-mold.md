@@ -234,7 +234,7 @@ compara cada copia con la de la tarjeta.
   teléfono (390 px), en es y en en. Miden además que la celda no queda más alta que su contenido y
   que la cifra del medidor cabe en su arco. Como la ruta de datos (tarea 8) no está, el navegador
   la reemplaza como en `visor.spec.ts`.
-- `scripts/crear-widget.test.mjs` (0166): sumar un widget solo cambia su carpeta y
+- `scripts/create-widget.test.mjs` (0166): sumar un widget solo cambia su carpeta y
   `pnpm-lock.yaml`.
 - Las capturas de los cuatro casos, al lado de la maqueta: `docs/brand/widgets/indicadores/`.
 
@@ -314,7 +314,7 @@ compara cada copia con la de la tarjeta.
    `indicadores.ts` (dataset inventado, página publicada con los tamaños recomendados, otra con los
    estados, fuente de datos de prueba) y `indicadores-comun.ts`. Se corre con
    `~/.mixto/e2e-con-turno.sh <archivo>` sobre un armado hecho con `MIXTO_BUILD_TEST_WIDGETS=1`.
-9. **Úsalo como una persona** con la habilidad `verificar-mixto` y deja la evidencia en el PR.
+9. **Úsalo como una persona** con la habilidad `verify-mixto` y deja la evidencia en el PR.
 
 ### Lo que queda para quien siga (ideas y decisiones abiertas, no defectos)
 

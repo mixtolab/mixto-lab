@@ -1,12 +1,12 @@
-// Antes de correr nada, la compuerta comprueba que cada servicio exigido está en la lista de la
-// corrida y que responde (ADR 0119). Un servicio caído se dice en segundos; sin esto, una suite
-// reintenta su conexión hasta agotar su plazo y la corrida se queda esperando.
+// Before running anything, the gate checks that each required service is in the run's list and that
+// it answers (ADR 0119). A service that is down is reported in seconds; without this, a suite
+// retries its connection until its deadline runs out and the run sits waiting.
 import { connect } from "node:net";
 
 /**
- * Los servicios que toda corrida de la compuerta tiene que exigir, y sus variables. Uno nuevo se suma
- * en el mismo PR a `KNOWN_TEST_SERVICES`, `ci.yml` y `turbo.json`: `servicios-de-prueba.test.mjs`
- * falla si falta en alguno.
+ * The services every run of the gate has to require, and their variables. A new one is added in the
+ * same PR to `KNOWN_TEST_SERVICES`, `ci.yml` and `turbo.json`: `test-services.test.mjs` fails if it
+ * is missing from any of them.
  */
 export const SERVICIOS = {
   postgres: ["TEST_DATABASE_URL"],
@@ -25,8 +25,8 @@ export const SERVICIOS = {
   mongodb: ["TEST_MONGODB_URL"],
 };
 
-/** El puerto de una dirección que no lo dice, según con qué empieza. */
-const PUERTOS = {
+/** The port of an address that does not state it, depending on what it starts with. */
+const DEFAULT_PORTS = {
   "postgres:": 5432,
   "postgresql:": 5432,
   "redis:": 6379,
@@ -36,99 +36,102 @@ const PUERTOS = {
   "mongodb:": 27017,
 };
 
-export const VARIABLE_LISTA = "MIXTO_TEST_REQUIRE_SERVICES";
+export const LIST_VARIABLE = "MIXTO_TEST_REQUIRE_SERVICES";
 
-/** Qué servicios nombra la lista de la corrida. */
-export function listaExigida(env) {
+/** Which services the run's list names. */
+export function requiredList(env) {
   return new Set(
-    (env[VARIABLE_LISTA] ?? "")
+    (env[LIST_VARIABLE] ?? "")
       .split(",")
-      .map((nombre) => nombre.trim().toLowerCase())
-      .filter((nombre) => nombre !== ""),
+      .map((name) => name.trim().toLowerCase())
+      .filter((name) => name !== ""),
   );
 }
 
-function tcp(host, puerto, enviar, plazoMs) {
-  return new Promise((resolver) => {
-    const socket = connect({ host, port: puerto });
-    let datos = "";
-    const terminar = (resultado) => {
+function tcp(host, port, send, timeoutMs) {
+  return new Promise((resolve) => {
+    const socket = connect({ host, port: port });
+    let payload = "";
+    const finish = (result) => {
       socket.destroy();
-      resolver(resultado);
+      resolve(result);
     };
-    socket.setTimeout(plazoMs, () => terminar({ ok: false, motivo: "no contestó a tiempo" }));
-    socket.on("error", (error) => terminar({ ok: false, motivo: error.message }));
+    socket.setTimeout(timeoutMs, () => finish({ ok: false, reason: "did not answer in time" }));
+    socket.on("error", (error) => finish({ ok: false, reason: error.message }));
     socket.on("connect", () => {
-      if (enviar === null) terminar({ ok: true, datos: "" });
-      else socket.write(enviar);
+      if (send === null) finish({ ok: true, payload: "" });
+      else socket.write(send);
     });
-    socket.on("data", (trozo) => {
-      datos += trozo.toString("utf8");
-      terminar({ ok: true, datos });
+    socket.on("data", (chunk) => {
+      payload += chunk.toString("utf8");
+      finish({ ok: true, payload });
     });
   });
 }
 
 /**
- * A dónde hay que llamar para saber si un servicio está. Sin puerto escrito va el de su protocolo; si
- * no se conoce, lanza: probar otro puerto diría que responde un servicio que nadie levantó.
+ * Where to call to know whether a service is there. With no port written, its protocol's one is
+ * used; if it is not known, it throws: trying another port would report that a service nobody
+ * started is answering.
  */
-export function direccion(valor) {
-  const url = new URL(valor);
-  const puerto = url.port === "" ? PUERTOS[url.protocol] : Number(url.port);
-  if (puerto === undefined) {
-    throw new Error(`la dirección no dice el puerto y no se sabe cuál usa ${url.protocol}//`);
+export function address(value) {
+  const url = new URL(value);
+  const port = url.port === "" ? DEFAULT_PORTS[url.protocol] : Number(url.port);
+  if (port === undefined) {
+    throw new Error(
+      `the address does not state the port and there is no knowing which one ${url.protocol}// uses`,
+    );
   }
-  return { host: url.hostname, puerto };
+  return { host: url.hostname, port };
 }
 
-/** Las razones por las que la corrida no puede empezar. Vacío si todo está bien. */
-export async function comprobarServicios(env, { plazoMs = 4000 } = {}) {
-  const errores = [];
-  const exigidos = listaExigida(env);
-  for (const nombre of Object.keys(SERVICIOS)) {
-    if (!exigidos.has(nombre)) {
-      errores.push(
-        `${VARIABLE_LISTA} no exige ${nombre}: la corrida de la compuerta tiene que exigir ` +
+/** The reasons why the run cannot start. Empty if all is well. */
+export async function checkServices(env, { timeoutMs = 4000 } = {}) {
+  const errors = [];
+  const required = requiredList(env);
+  for (const name of Object.keys(SERVICIOS)) {
+    if (!required.has(name)) {
+      errors.push(
+        `${LIST_VARIABLE} does not require ${name}: a run of the gate has to require ` +
           `${Object.keys(SERVICIOS).join(", ")}`,
       );
     }
   }
-  for (const nombre of exigidos) {
-    if (!(nombre in SERVICIOS))
-      errores.push(`${VARIABLE_LISTA} nombra un servicio que no existe: ${nombre}`);
+  for (const name of required) {
+    if (!(name in SERVICIOS))
+      errors.push(`${LIST_VARIABLE} names a service that does not exist: ${name}`);
   }
-  for (const [nombre, variables] of Object.entries(SERVICIOS)) {
-    const faltan = variables.filter((variable) => (env[variable] ?? "").trim() === "");
-    if (faltan.length > 0) {
-      errores.push(`Al servicio ${nombre} le falta ${faltan.join(", ")}`);
+  for (const [name, variables] of Object.entries(SERVICIOS)) {
+    const missingOnes = variables.filter((variable) => (env[variable] ?? "").trim() === "");
+    if (missingOnes.length > 0) {
+      errors.push(`Service ${name} is missing ${missingOnes.join(", ")}`);
       continue;
     }
-    let resultado;
+    let result;
     try {
-      if (nombre === "s3") {
-        const respuesta = await fetch(env.TEST_S3_ENDPOINT, {
-          signal: AbortSignal.timeout(plazoMs),
+      if (name === "s3") {
+        const answer = await fetch(env.TEST_S3_ENDPOINT, {
+          signal: AbortSignal.timeout(timeoutMs),
         });
-        resultado = respuesta.status > 0 ? { ok: true } : { ok: false, motivo: "sin respuesta" };
+        result = answer.status > 0 ? { ok: true } : { ok: false, reason: "no answer" };
       } else {
         const variable = variables[0];
-        const { host, puerto } = direccion(env[variable]);
-        resultado =
-          nombre === "redis"
-            ? await tcp(host, puerto, "PING\r\n", plazoMs)
-            : await tcp(host, puerto, null, plazoMs);
-        if (resultado.ok && nombre === "redis" && !resultado.datos.startsWith("+PONG")) {
-          // Un Redis con clave contesta -NOAUTH: responde, y eso basta para saber que está.
-          resultado = resultado.datos.startsWith("-")
+        const { host, port } = address(env[variable]);
+        result =
+          name === "redis"
+            ? await tcp(host, port, "PING\r\n", timeoutMs)
+            : await tcp(host, port, null, timeoutMs);
+        if (result.ok && name === "redis" && !result.payload.startsWith("+PONG")) {
+          // A Redis with a password answers -NOAUTH: it answers, and that is enough to know it is there.
+          result = result.payload.startsWith("-")
             ? { ok: true }
-            : { ok: false, motivo: "no habla Redis" };
+            : { ok: false, reason: "does not speak Redis" };
         }
       }
     } catch (error) {
-      resultado = { ok: false, motivo: error instanceof Error ? error.message : String(error) };
+      result = { ok: false, reason: error instanceof Error ? error.message : String(error) };
     }
-    if (!resultado.ok) errores.push(`El servicio ${nombre} no responde: ${resultado.motivo}`);
+    if (!result.ok) errors.push(`Service ${name} does not answer: ${result.reason}`);
   }
-  return errores;
+  return errors;
 }

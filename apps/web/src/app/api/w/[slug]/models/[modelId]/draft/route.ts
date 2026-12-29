@@ -7,12 +7,12 @@ import { handleApi, readBody, respond } from "@/server/api";
 import { dataModelDraftDtoOf, getDataModelDeps } from "@/server/data-model-api";
 import { openDataModelDraft, saveDataModelDraft } from "@/server/data-models";
 
-// Cada petición lee la base y la sesión: nunca se guarda una respuesta.
+// Each request reads the database and the session: a response is never saved.
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; modelId: string }> };
 
-/** El borrador de quien pregunta; si no tiene, se arma con lo publicado. */
+/** The draft of whoever asks; if they have none, it is built from what is published. */
 export async function GET(request: Request, { params }: Params) {
   const { slug, modelId } = await params;
   return handleApi(request, slug, async (ctx) => {

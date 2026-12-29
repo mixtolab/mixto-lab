@@ -1,8 +1,8 @@
 /**
- * La página como la recibe el navegador para dibujarla (ADR 0166). La arma el servidor
- * (`server/page-viewer.ts`) desde la versión publicada. No trae ids de datasets, parámetros ni
- * filtros: el navegador pide los datos por el id del widget y el servidor lee su enlace del
- * documento guardado. Tampoco trae lo que la persona no puede ver.
+ * The page as the browser receives it to draw it (ADR 0166). The server builds it
+ * (`server/page-viewer.ts`) from the published version. It brings no dataset ids, parameters or
+ * filters: the browser asks for data by the widget id and the server reads its link from the saved
+ * document. Nor does it bring what the person cannot see.
  */
 import type { PageBreakpoint, PageVariableType } from "@mixto/core";
 import type { UrlVariable } from "./variables-url";
@@ -14,26 +14,26 @@ export interface ViewBox {
   readonly h: number;
 }
 
-/** Un valor suelto del documento o de una celda. */
+/** A loose value of the document or of a cell. */
 export type ViewScalar = string | number | boolean | null;
 
-/** Qué pasa una navegación a la otra página, con la forma del documento. */
+/** What one navigation passes to the other page, with the document's shape. */
 export type ViewPass =
   | { readonly kind: "variable"; readonly name: string }
   | { readonly kind: "value"; readonly value: ViewScalar | readonly ViewScalar[] }
   | { readonly kind: "point"; readonly field: string };
 
 /**
- * Una interacción del documento como la recibe el navegador (ADR 0195). `open_page` trae el nombre
- * en la dirección de la página de destino, no su id: `null` si no existe en el espacio o no está
- * publicada, y entonces el clic no navega.
+ * A document interaction as the browser receives it (ADR 0195). `open_page` brings the name in the
+ * address of the destination page, not its id: `null` if it does not exist in the workspace or is
+ * not published, and then the click does not navigate.
  */
 export type ViewInteraction =
   | {
       readonly on: string;
       readonly action: "set_variable";
       readonly variable: string;
-      /** El campo del punto elegido, o `null` para el valor del control. */
+      /** The field of the chosen point, or `null` for the control's value. */
       readonly from: string | null;
     }
   | {
@@ -55,39 +55,41 @@ export interface ViewWidget {
   readonly type: string;
   readonly title: string | null;
   readonly layout: Readonly<Record<PageBreakpoint, ViewBox>>;
-  /** Dentro de qué contenedor y en cuál de sus áreas va. */
+  /** Inside which container and in which of its areas it goes. */
   readonly parent: { readonly widget: string; readonly area: string } | null;
-  /** Las áreas de un contenedor, o `null` si no lo es. */
+  /** The areas of a container, or `null` if it is not one. */
   readonly areas: readonly string[] | null;
-  /** Si se le piden datos al servidor. */
+  /** Whether data is asked of the server. */
   readonly hasData: boolean;
-  /** `unavailable`: su tipo no está o la revisión no lo deja dibujar. Se muestra solo su error. */
+  /**
+   * `unavailable`: its type is not there or the check does not let it be drawn. Only its error is
+   * shown.
+   */
   readonly status: "ready" | "unavailable";
   /**
-   * El marco de su celda (ADR 0292): `card`, una tarjeta con su título; `bare`, sin tarjeta y del
-   * alto de lo que tiene, para que los filtros de la página vayan en una fila, como en la muestra
-   * aprobada. `plain` (ADR 0296): a container, without a card because what it holds already has its
-   * own.
+   * The frame of its cell (ADR 0292): `card`, a card with its title; `bare`, without a card and as
+   * tall as what it holds, so the page filters go in one row, as in the approved sample. `plain`
+   * (ADR 0296): a container, without a card because what it holds already has its own.
    */
   readonly frame: ViewFrame;
-  /** Las opciones resueltas de un widget listo; `null` si no está disponible. */
+  /** The resolved options of a ready widget; `null` if it is not available. */
   readonly options: unknown;
-  /** Las variables de las que dependen sus datos: solo al cambiar una se vuelven a pedir. */
+  /** The variables its data depend on: only on changing one are they asked again. */
   readonly uses: readonly string[];
-  /** Sus interacciones, en el orden del documento; vacío si no tiene o no está disponible. */
+  /** Its interactions, in document order; empty if it has none or is not available. */
   readonly interactions: readonly ViewInteraction[];
 }
 
-/** Una variable de la página con el valor que se está viendo. */
+/** A page variable with the value being seen. */
 export interface ViewVariable extends UrlVariable {
-  /** Su etiqueta, o su nombre. */
+  /** Its label, or its name. */
   readonly label: string;
-  /** Si su último valor se recuerda por persona. */
+  /** Whether its last value is remembered per person. */
   readonly remember: boolean;
   readonly type: PageVariableType;
-  /** De qué son los elementos de una `list`; `null` en las demás. */
+  /** What the items of a `list` are; `null` in the others. */
   readonly itemType: "text" | "number" | null;
-  /** Los candidatos de una variable `field`, con su etiqueta; vacío en las demás. */
+  /** The candidates of a `field` variable, with their label; empty in the others. */
   readonly choices: readonly { readonly field: string; readonly label: string }[];
 }
 
@@ -99,13 +101,13 @@ export interface ViewPage {
   readonly title: string;
   readonly description: string | null;
   readonly maxWidth: ViewMaxWidth;
-  /** En el orden del documento. */
+  /** In document order. */
   readonly widgets: readonly ViewWidget[];
   readonly variables: readonly ViewVariable[];
   /** The dates the page is showing, for the widgets that name them (ADR 0297). */
   readonly period?: { readonly from: string; readonly to: string } | null;
-  /** Etiquetas de las variables cuyo valor en la dirección no sirvió. */
+  /** Labels of the variables whose value in the address did not serve. */
   readonly rejected: readonly string[];
-  /** La dirección nombraba variables que la página no tiene. */
+  /** The address named variables the page does not have. */
   readonly unknownVariables: boolean;
 }

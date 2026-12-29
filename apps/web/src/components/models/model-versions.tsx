@@ -8,7 +8,7 @@ import type { ModelVersionDto } from "@/lib/model-client";
 import { useAppFormat } from "@/lib/use-format";
 import { Empty, Part } from "./shared";
 
-/** «Versiones»: lo guardado, cuál está en uso y volver a una anterior. */
+/** «Versiones»: what is saved, which one is in use and going back to a previous one. */
 export function ModelVersions({
   versions,
   hasChanges,
@@ -17,7 +17,7 @@ export function ModelVersions({
   onRestore,
 }: {
   versions: readonly ModelVersionDto[];
-  /** El borrador tiene cambios que volver a otra versión borraría. */
+  /** The draft has changes that going back to another version would erase. */
   hasChanges: boolean;
   busy: boolean;
   onPublish: (version: ModelVersionDto) => void;

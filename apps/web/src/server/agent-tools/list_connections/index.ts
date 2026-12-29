@@ -26,9 +26,9 @@ export const tool = defineTool<AgentToolServices>()({
       z.strictObject({
         id: z.string(),
         name: z.string(),
-        /** El id del conector, que dice qué tipo de fuente es. */
+        /** The connector id, which says what kind of source it is. */
         kind: z.string(),
-        /** Falso: su conector no está instalado y sus datasets no se pueden ejecutar. */
+        /** False: its connector is not installed and its datasets cannot be run. */
         available: z.boolean(),
       }),
     ),

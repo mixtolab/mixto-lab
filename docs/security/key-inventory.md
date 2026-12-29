@@ -2,7 +2,7 @@
 
 This document lists every key and every secret that a Mixto Lab installation reads or derives, with
 its algorithm, where it lives and how it is rotated. It answers requirement SC-05 of the [security
-checklist](checklist.md) (in Spanish for now). How it is maintained is decided in [ADR
+checklist](checklist.md). How it is maintained is decided in [ADR
 0113](../adr/0113-rotation-in-the-audit-log-and-key-inventory.md).
 
 **This inventory checks itself.** The test `packages/core/src/config-secrets.test.ts` reads

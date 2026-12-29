@@ -1,6 +1,6 @@
 /**
- * El contrato de widget (ADR 0157): manifiesto y declaración de cada versión de un tipo, el
- * registro, la revisión de un documento de página contra los tipos y la suite de contrato.
+ * The widget contract (ADR 0157): manifest and declaration of each version of a type, the registry,
+ * the check of a page document against the types and the contract suite.
  */
 export * from "./manifest";
 export {
@@ -16,5 +16,5 @@ export * from "./registry";
 export * from "./suite";
 export * from "./view";
 
-/** Nombre del paquete, usado por la prueba de humo. */
+/** Package name, used by the smoke test. */
 export const PACKAGE_NAME = "@mixto/widgets";

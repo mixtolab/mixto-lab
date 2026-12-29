@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { buttonPrimary, StatePanel } from "@/components/state-panel";
 
-/** Error dentro de un espacio: el armazón sigue visible y se puede reintentar. */
+/** Error inside a workspace: the shell stays visible and one can retry. */
 export default function WorkspaceError({ reset }: { error: Error; reset: () => void }) {
   const t = useTranslations("states");
   return (

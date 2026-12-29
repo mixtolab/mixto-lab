@@ -1,14 +1,17 @@
-// La fuente de mentira del caso de la imagen: el intercambio de ficha de acceso y la API REST de
-// la bodega. La prueba la corre en un contenedor de la misma red que la app, bajo `/bigquery/`. No
-// importa nada (se carga como un módulo suelto); la carga también el caso, para leer las constantes.
+// The fake source of the image case: the access token exchange and the warehouse REST API. The test
+// runs it in a container on the same network as the app, under `/bigquery/`. It imports nothing (it
+// is loaded as a standalone module); the case also loads it, to read the constants.
 export const BQ_PROJECT_ID = "proyecto-prueba";
 export const BQ_ACCESS_TOKEN = "ficha-bodega-inventada";
 
-/** `p`: `{ path, method, headers, readJson(req), sendJson(res, status, body) }`. Devuelve si respondió. */
+/**
+ * `p`: `{ path, method, headers, readJson(req), sendJson(res, status, body) }`. Returns whether it
+ * answered.
+ */
 export default async function atender(req, res, p) {
   const { path, method, sendJson } = p;
 
-  // Intercambio de ficha de acceso.
+  // Access token exchange.
   if (path === "/token" && method === "POST") {
     const body = await p.readJson(req);
     const raw = typeof body.raw === "string" ? body.raw : "";
@@ -21,7 +24,7 @@ export default async function atender(req, res, p) {
     return true;
   }
 
-  // API REST de la bodega.
+  // Warehouse REST API.
   if (path.startsWith("/bigquery/v2/projects/")) {
     if ((p.headers.authorization ?? "") !== `Bearer ${BQ_ACCESS_TOKEN}`) {
       sendJson(res, 401, { error: { code: 401, message: "unauthorized" } });

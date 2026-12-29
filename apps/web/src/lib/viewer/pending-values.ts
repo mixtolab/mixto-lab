@@ -1,30 +1,30 @@
 /**
- * Lo que la persona ya eligió y el servidor todavía no dibujó (revisión del ADR 0195). Cada cambio
- * de variable es una navegación: mientras el servidor arma la página, la que se ve sigue con los
- * valores de antes. Un segundo cambio en ese rato (otro control, otro indicador) tiene que armarse
- * sobre el primero; si se armara sobre la página que se ve, la dirección nueva traería el valor
- * viejo de la primera variable y el primer cambio se perdería sin aviso.
+ * What the person already chose and the server has not drawn yet (review of ADR 0195). Each
+ * variable change is a navigation: while the server builds the page, the one in view still has the
+ * previous values. A second change in that time (another control, another indicator) has to be
+ * built on top of the first; if it were built on the page in view, the new address would bring the
+ * old value of the first variable and the first change would be lost without notice.
  *
- * No depende de cuánto tarde el servidor: lo pendiente se suelta cuando llega la página de la
- * última navegación (su dirección es la que se pidió), o cuando la persona va atrás o adelante.
- * Una página de una navegación anterior que llegue antes no lo suelta. Lo usa el navegador: no
- * importa nada en ejecución.
+ * It does not depend on how long the server takes: what is pending is released when the page of the
+ * last navigation arrives (its address is the one that was asked), or when the person goes back or
+ * forward. A page of an earlier navigation that arrives before does not release it. The browser
+ * uses it: it imports nothing at runtime.
  */
 import type { PageVariableValue } from "@mixto/core";
 import type { UrlVariable } from "./variables-url";
 
-/** Dos consultas de la dirección son la misma, con la codificación que sea. */
+/** Two address queries are the same, with whatever encoding. */
 const sameSearch = (a: string, b: string): boolean =>
   new URLSearchParams(a).toString() === new URLSearchParams(b).toString();
 
 export interface PendingValues {
-  /** Las variables con los valores de la última navegación que todavía no llegó. */
+  /** The variables with the values of the last navigation that has not arrived yet. */
   over<V extends UrlVariable>(variables: readonly V[]): readonly V[];
-  /** Se navegó a `search` con estos valores de variable. */
+  /** Navigated to `search` with these variable values. */
   navigated(search: string, values: ReadonlyMap<string, PageVariableValue>): void;
-  /** Llegó una página del servidor; `search` es la consulta de la dirección que se ve. */
+  /** A page from the server arrived; `search` is the query of the address in view. */
   rendered(search: string): void;
-  /** La persona fue atrás o adelante: manda la entrada del historial, no lo pendiente. */
+  /** The person went back or forward: the history entry rules, not what is pending. */
   forget(): void;
 }
 

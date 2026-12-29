@@ -1,26 +1,26 @@
 /**
- * Ejecutar con límites y normalizar: los pasos del motor que hablan con la fuente. Recibe una
- * sesión ya abierta y una consulta ya armada; abrir y cerrar la sesión, autorizar y anotar en
- * el historial es de quien llama (la app).
+ * Running with limits and normalizing: the engine steps that talk to the source. It receives an
+ * already open session and an already built query; opening and closing the session, authorizing and
+ * noting in the history belong to the caller (the app).
  *
- * Los límites los hace cumplir el motor contando, aunque el conector no los respete:
- * - Filas: se piden las del límite y una más. Si llega la de más, el resultado se corta ahí y
- *   queda marcado como truncado.
- * - Tamaño del resultado: se cuenta cada fila como irá en la respuesta. La que no cabe corta el
- *   resultado, que queda truncado. Este límite no viaja al conector.
- * - Bytes leídos: si el conector sabe estimar, se pregunta antes y no se ejecuta lo que se
- *   pasa. Durante la lectura se mira lo que informa la fuente después de cada lote.
- * - Tiempo: uno solo para estimar, ejecutar y leer. Al cumplirse se cancela el llamado y se
- *   deja de esperar al conector, responda o no.
- * Pasarse de bytes o de tiempo es un error de la fuente (`limit_exceeded`, `timeout`) que dice
- * qué límite fue y cuánto era. Truncar no es un error: el resultado lo informa.
+ * The engine enforces the limits by counting, even if the connector does not respect them:
+ * - Rows: those of the limit and one more are requested. If the extra one arrives, the result is
+ *   cut there and marked as truncated.
+ * - Result size: each row is counted as it will go in the response. The one that does not fit cuts
+ *   the result, which is left truncated. This limit does not travel to the connector.
+ * - Bytes read: if the connector knows how to estimate, it is asked before and what goes over is
+ *   not run. During the reading, what the source reports after each batch is looked at.
+ * - Time: a single one to estimate, run and read. When it is up, the call is cancelled and the
+ *   connector stops being awaited, whether it answers or not. Going over bytes or time is a source
+ *   error (`limit_exceeded`, `timeout`) that says which limit it was and how much it was.
+ *   Truncating is not an error: the result reports it.
  *
- * Normalizar: el conector entrega cada valor en la forma única de su tipo común. Aquí se
- * comprueba, fila por fila: un valor que no la tiene es una falla del conector.
+ * Normalizing: the connector delivers each value in the single form of its common type. Here it is
+ * checked, row by row: a value that does not have it is a connector failure.
  *
- * Acceso a datos (ADR 0032): si quien llama entrega la decisión de acceso de quien pide, cada
- * fila pasa por la puerta (`access.ts`) apenas se lee y antes de contarla. Lo que este archivo
- * devuelve ya está filtrado: no existe un resultado intermedio con filas o valores de más.
+ * Data access (ADR 0032): if the caller delivers the access decision of whoever asks, each row goes
+ * through the gate (`access.ts`) as soon as it is read and before counting it. What this file
+ * returns is already filtered: there is no intermediate result with extra rows or values.
  */
 import {
   type Capability,
@@ -43,33 +43,33 @@ import {
   untilAborted,
 } from "./source-reading";
 
-// ── Límites ────────────────────────────────────────────────────────────────────────────
+// ── Limits ────────────────────────────────────────────────────────────────────────────
 
-/** Los cuatro límites de una ejecución. */
+/** The four limits of an execution. */
 export interface QueryLimits {
-  /** Filas que se devuelven, como máximo. */
+  /** Rows returned, at most. */
   readonly maxRows: number;
-  /** Tiempo para estimar, ejecutar y leer, en milisegundos. */
+  /** Time to estimate, run and read, in milliseconds. */
   readonly timeoutMs: number;
-  /** Tamaño del resultado como va en la respuesta, en bytes. */
+  /** Size of the result as it goes in the response, in bytes. */
   readonly maxResultBytes: number;
-  /** Bytes que la fuente puede leer. */
+  /** Bytes the source may read. */
   readonly maxBytesRead: number;
 }
 
 export const LIMIT_KEYS = ["maxRows", "timeoutMs", "maxResultBytes", "maxBytesRead"] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 
-/** Lo que alguien pide bajar de los límites: cualquiera de los cuatro, o ninguno. */
+/** What someone asks to lower of the limits: any of the four, or none. */
 export type LowerLimits = { readonly [K in LimitKey]?: number | undefined };
 
 const isLimit = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 
 /**
- * Los límites de una ejecución: el techo de la instalación, bajado por lo que pidan la conexión,
- * el conjunto de datos o la petición. Lo que pide subir queda en el techo: nunca se sube.
- * Un valor que no es un entero desde 1 se rechaza.
+ * The limits of an execution: the installation's ceiling, lowered by what the connection, the
+ * dataset or the request ask. What asks to go up stays at the ceiling: it is never raised. A value
+ * that is not an integer from 1 is rejected.
  */
 export function narrowLimits(
   ceiling: QueryLimits,
@@ -97,25 +97,27 @@ export function narrowLimits(
   return out;
 }
 
-// ── Lo que devuelve ────────────────────────────────────────────────────────────────────
+// ── What it returns ────────────────────────────────────────────────────────────────────
 
-/** Por qué se cortó un resultado. */
+/** Why a result was cut. */
 export type TruncatedBy = "rows" | "result_size";
 
 export interface QueryStats {
-  /** Filas devueltas. */
+  /** Rows returned. */
   readonly rows: number;
-  /** Tamaño de las columnas y las filas devueltas, como van en la respuesta. */
+  /** Size of the columns and rows returned, as they go in the response. */
   readonly resultBytes: number;
-  /** Lo que la fuente dijo que leyó, si lo dijo. */
+  /** What the source said it read, if it said. */
   readonly bytesRead: number | null;
-  /** Lo que el conector estimó antes de ejecutar, si sabe estimar. */
+  /** What the connector estimated before running, if it knows how to estimate. */
   readonly estimatedBytesRead: number | null;
   readonly durationMs: number;
 }
 
 export interface QueryResult {
-  /** Las columnas que se entregan. Con una política, sin las ocultas y con las vacías marcadas. */
+  /**
+   * The columns delivered. With a policy, without the hidden ones and with the empty ones marked.
+   */
   readonly columns: readonly ResultColumn[];
   readonly rows: readonly Row[];
   readonly truncated: boolean;
@@ -123,14 +125,14 @@ export interface QueryResult {
   readonly stats: QueryStats;
 }
 
-// ── Errores ────────────────────────────────────────────────────────────────────────────
+// ── Errors ────────────────────────────────────────────────────────────────────────────
 
-/** Qué límite cortó una ejecución con error. */
+/** Which limit cut an execution with an error. */
 export type LimitError = "bytes_read" | "time";
 
 /**
- * Un límite del motor que se pasó: un error de la fuente con su clase, más qué límite fue y
- * cuánto era. No trae mensaje de la fuente.
+ * An engine limit that was passed: a source error with its class, plus which limit it was and how
+ * much it was. It brings no source message.
  */
 export function limitError(errorClass: SourceErrorClass, limit: LimitError, max: number): AppError {
   const message =
@@ -140,55 +142,62 @@ export function limitError(errorClass: SourceErrorClass, limit: LimitError, max:
   return new AppError("source_error", message, { details: { errorClass, limit, max } });
 }
 
-/** La ejecución se canceló porque quien la pidió ya no espera. */
+/** The execution was cancelled because whoever asked for it no longer waits. */
 export function cancelledError(): AppError {
   return new AppError("conflict", "The query was cancelled", { details: { reason: "cancelled" } });
 }
 
-// ── Lo que la fuente lee y la persona no recibe ────────────────────────────────────────
+// ── What the source reads and the person does not receive ────────────────────────────────────────
 
 /**
- * ¿Recibe quien pide menos filas de las que lee la fuente? Sí cuando su decisión de acceso le
- * filtra filas (`filtered`) y también cuando no le deja ninguna (`none`): en los dos casos la
- * fuente estima y lee antes de esa decisión. Entonces ningún número que cuente lo que la fuente
- * lee (bytes estimados, bytes leídos) se le entrega, ni se compara con un tope que ella pueda
- * mover: diría cuánto hay de lo que no ve (ADR 0090, revisión).
+ * Does whoever asks receive fewer rows than the source reads? Yes when their access decision
+ * filters rows for them (`filtered`) and also when it leaves them none (`none`): in both cases the
+ * source estimates and reads before that decision. Then no number that counts what the source reads
+ * (estimated bytes, bytes read) is delivered to them, or compared with a cap they can move: it
+ * would say how much there is of what they do not see (ADR 0090, revision).
  */
 export function rowsHeldBack(access: AccessDecision | null): boolean {
   return access !== null && access.rows.kind !== "all";
 }
 
-// ── Confirmar una lectura grande ───────────────────────────────────────────────────────
+// ── Confirming a large read ───────────────────────────────────────────────────────
 
 /**
- * El umbral de aviso de una conexión (ADR 0090): desde cuántos bytes estimados hay que confirmar
- * antes de ejecutar, y lo que quien pide ya aceptó. No es un límite: con la confirmación, la
- * consulta corre. Vale solo en una fuente que estima; una que no sabe estimar ejecuta directo.
+ * The warning threshold of a connection (ADR 0090): from how many estimated bytes one has to
+ * confirm before running, and what whoever asks already accepted. It is not a limit: with the
+ * confirmation, the query runs. It only holds in a source that estimates; one that does not know
+ * how to estimate runs directly.
  */
 export interface ReadConfirmation {
-  /** Desde cuántos bytes leídos estimados se pide confirmar. */
+  /** From how many estimated bytes read confirmation is asked. */
   readonly thresholdBytes: number;
   /**
-   * Lo que aceptó quien pide: los bytes que vio en el rechazo, o `null` si aceptó sin número
-   * (la fuente no los informó, o no se le entregan). Sin esto, no confirmó nada.
+   * What whoever asks accepted: the bytes they saw in the rejection, or `null` if they accepted
+   * without a number (the source did not report them, or they are not delivered to them). Without
+   * this, they confirmed nothing.
    */
   readonly accepted?: { readonly bytesRead: number | null } | undefined;
   /**
-   * No hay nadie que confirme (el precalentado): corre igual, y quien llama lo deja anotado
-   * (`onPassed`).
+   * There is no one to confirm (the prewarming): it runs all the same, and the caller leaves it
+   * noted (`onPassed`).
    */
   readonly unattended?: boolean | undefined;
-  /** Lo estimado llegó al umbral y la consulta sigue: confirmada, o sin nadie que confirme. */
+  /**
+   * The estimate reached the threshold and the query goes on: confirmed, or with no one to confirm.
+   */
   readonly onPassed?: ((passed: ReadConfirmationPassed) => void) | undefined;
 }
 
 export interface ReadConfirmationPassed {
   readonly outcome: "confirmed" | "unattended";
-  /** Lo que estimó la fuente, o `null` si no informó bytes. */
+  /** What the source estimated, or `null` if it did not report bytes. */
   readonly estimatedBytesRead: number | null;
 }
 
-/** Falta confirmar la lectura: nada se ejecutó. Lleva el umbral y, si se entrega, lo estimado. */
+/**
+ * The read has to be confirmed: nothing was run. It carries the threshold and, if delivered, the
+ * estimate.
+ */
 export function readConfirmationError(
   thresholdBytes: number,
   estimatedBytesRead: number | null,
@@ -205,17 +214,18 @@ export function readConfirmationError(
 }
 
 /**
- * Decide, con lo que la fuente acaba de estimar, si la consulta puede seguir. Va justo después de
- * estimar y antes de ejecutar o de lanzar un trabajo, en el único camino que va a la fuente: así
- * no depende de que quien llama haya estimado antes ni de lo que su pantalla sabía.
+ * Decides, with what the source has just estimated, whether the query can go on. It goes right
+ * after estimating and before running or launching a job, on the only path that goes to the source:
+ * that way it does not depend on the caller having estimated before or on what their screen knew.
  *
- * - Bajo el umbral: sigue.
- * - En el umbral o encima, o sin bytes informados (no se puede saber): sigue solo si quien pide
- *   aceptó eso mismo. Aceptar un número cubre hasta ese número: si la estimación creció (otra
- *   versión publicada, otros valores, la fuente cambió), se vuelve a pedir. Aceptar sin número
- *   cubre solo el caso en que no hay número que mostrar.
- * - `withheld`: quien pide no recibe todas las filas (`rowsHeldBack`) y el número no se le
- *   entrega (es de antes de su filtro). Entonces acepta sin número, y eso lo cubre.
+ * - Under the threshold: it goes on.
+ * - At the threshold or above, or without reported bytes (it cannot be known): it goes on only if
+ *   whoever asks accepted that same thing. Accepting a number covers up to that number: if the
+ *   estimate grew (another published version, other values, the source changed), it is asked again.
+ *   Accepting without a number covers only the case where there is no number to show.
+ * - `withheld`: whoever asks does not receive all the rows (`rowsHeldBack`) and the number is not
+ *   delivered to them (it is from before their filter). Then they accept without a number, and that
+ *   covers it.
  */
 export function passReadConfirmation(
   confirmation: ReadConfirmation | undefined,
@@ -238,56 +248,57 @@ export function passReadConfirmation(
   confirmation.onPassed?.({ outcome: "confirmed", estimatedBytesRead });
 }
 
-// ── Ejecutar ───────────────────────────────────────────────────────────────────────────
+// ── Running ───────────────────────────────────────────────────────────────────────────
 
-/** Filas por lote que se le piden al conector. */
+/** Rows per batch asked of the connector. */
 export const BATCH_ROWS = 1000;
 
 export interface ExecuteOptions {
-  /** La sesión abierta. Quien llama la cierra. */
+  /** The open session. The caller closes it. */
   readonly session: ConnectorSession;
-  /** Lo que el manifiesto del conector declara. */
+  /** What the connector manifest declares. */
   readonly capabilities: readonly Capability[];
   readonly query: CompiledQuery;
   readonly limits: QueryLimits;
   /**
-   * La decisión de acceso de quien pide sobre este resultado (`decideAccess` de `@mixto/core`).
-   * Con `null` el resultado sale entero: es una consulta sin política. Quien llama decide
-   * cuándo corresponde; este archivo solo la aplica, y la aplica siempre que venga.
+   * The access decision of whoever asks about this result (`decideAccess` of `@mixto/core`). With
+   * `null` the result comes out whole: it is a query without a policy. The caller decides when it
+   * applies; this file only applies it, and applies it whenever it comes.
    *
-   * Es obligatoria a propósito: quien ejecuta tiene que decir qué decisión aplica, también
-   * cuando es ninguna. Olvidarla no compila.
+   * It is mandatory on purpose: whoever runs has to say which decision applies, also when it is
+   * none. Forgetting it does not compile.
    */
   readonly access: AccessDecision | null;
   /**
-   * La decisión que ya va escrita en el texto de la consulta (`compilePushdown`, ADR 0226): las
-   * filas llegan filtradas y aquí no se vuelve a aplicar. Cuenta igual para lo que se le entrega
-   * de la estimación a quien no ve todas las filas.
+   * The decision already written in the query text (`compilePushdown`, ADR 0226): the rows arrive
+   * filtered and it is not applied again here. It counts the same for what is delivered of the
+   * estimate to whoever does not see all the rows.
    */
   readonly appliedAccess?: AccessDecision | null | undefined;
   /**
-   * Las políticas de fila puestas en la fuente antes de leer (`rowPrefilter`). Solo ahorra filas:
-   * `access` se aplica igual. La estimación y el aviso de lectura grande se hacen sobre `query`,
-   * como sin filtro.
+   * The row policies placed at the source before reading (`rowPrefilter`). It only saves rows:
+   * `access` is applied all the same. The estimate and the large read warning are made over
+   * `query`, as without a filter.
    */
   readonly prefilter?: RowPrefilter | null | undefined;
   /**
-   * El umbral de aviso de la conexión y lo que quien pide aceptó (ADR 0090). Sin esto, la
-   * conexión no pide confirmar. Se mira con la estimación de este mismo llamado, antes de ejecutar.
+   * The warning threshold of the connection and what whoever asks accepted (ADR 0090). Without
+   * this, the connection does not ask to confirm. It is looked at with the estimate of this same
+   * call, before running.
    */
   readonly readConfirmation?: ReadConfirmation | undefined;
-  /** Se activa cuando quien pidió deja de esperar. */
+  /** Fires when whoever asked stops waiting. */
   readonly signal?: AbortSignal | undefined;
   /**
-   * Lo que ya se usó del tiempo antes de llamar, en milisegundos (abrir la sesión, con
-   * `withinTime`). Se descuenta del límite; el error sigue informando el límite entero.
+   * What was already used of the time before calling, in milliseconds (opening the session, with
+   * `withinTime`). It is discounted from the limit; the error still reports the whole limit.
    */
   readonly elapsedMs?: number | undefined;
-  /** El reloj, en milisegundos. Para las pruebas. */
+  /** The clock, in milliseconds. For tests. */
   readonly now?: (() => number) | undefined;
 }
 
-/** Bytes de un texto en UTF-8, sin armar el texto codificado. */
+/** Bytes of a text in UTF-8, without building the encoded text. */
 export function utf8Length(text: string): number {
   let bytes = 0;
   for (let index = 0; index < text.length; index += 1) {
@@ -306,10 +317,10 @@ export function utf8Length(text: string): number {
 }
 
 /**
- * El tope de filas que se le pide a la fuente. Cuenta antes de filtrar: con un filtro de filas
- * cortaría las que la persona sí puede ver, así que ahí no hay tope y el motor deja de leer
- * cuando junta las visibles (ADR 0032). Lo usa también quien lanza un trabajo en la fuente para
- * recogerlo después (tarea 11), que tiene que pedir lo mismo.
+ * The row cap asked of the source. It counts before filtering: with a row filter it would cut those
+ * the person can see, so there there is no cap and the engine stops reading when it gathers the
+ * visible ones (ADR 0032). It is also used by whoever launches a job at the source to collect it
+ * later (task 11), which has to ask the same.
  */
 export function sourceRowLimit(
   limits: Pick<QueryLimits, "maxRows">,
@@ -319,15 +330,15 @@ export function sourceRowLimit(
 }
 
 /**
- * Estima, ejecuta, lee y comprueba. Corta con un error de la fuente si se pasa de bytes o de
- * tiempo, y con `cancelled` si quien pidió dejó de esperar. Siempre cierra el resultado.
+ * Estimates, runs, reads and checks. It cuts with a source error if it goes over bytes or time, and
+ * with `cancelled` if whoever asked stopped waiting. It always closes the result.
  */
 export async function executeQuery(options: ExecuteOptions): Promise<QueryResult> {
   const { session, limits } = options;
   let { query } = options;
   const now = options.now ?? (() => performance.now());
   const started = now();
-  // No decir la decisión no es lo mismo que "sin política": ahí no se ejecuta nada.
+  // Not saying the decision is not the same as "no policy": there nothing is run.
   const access = options.access;
   if (access === undefined) {
     throw new AppError("internal", "The access decision is missing", {
@@ -350,9 +361,9 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
   const signal =
     caller === undefined ? deadline.signal : AbortSignal.any([caller, deadline.signal]);
   const call = { signal };
-  // El tope de filas que recibe el conector cuenta antes de filtrar: con un filtro de filas
-  // cortaría las que la persona sí puede ver. Ahí no se le pone tope, y el motor deja de leer
-  // cuando junta las visibles. Siguen mandando el tiempo y los bytes leídos.
+  // The row cap the connector receives counts before filtering: with a row filter it would cut
+  // those the person can see. There no cap is put on it, and the engine stops reading when it
+  // gathers the visible ones. Time and bytes read still rule.
   const sourceRows = sourceRowLimit(limits, access);
   let cursor: ResultCursor | undefined;
   let opening: Promise<ResultCursor> | undefined;
@@ -369,7 +380,8 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
       if (estimatedBytesRead !== null && estimatedBytesRead > limits.maxBytesRead) {
         throw limitError("limit_exceeded", "bytes_read", limits.maxBytesRead);
       }
-      // El umbral de aviso de la conexión (ADR 0090): con lo recién estimado, antes de ejecutar.
+      // The warning threshold of the connection (ADR 0090): with what was just estimated, before
+      // running.
       passReadConfirmation(
         options.readConfirmation,
         estimatedBytesRead,
@@ -378,13 +390,13 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
     }
 
     const { prefilter } = options;
-    /** La consulta sin filtrar, si lo que se va a pedir es la filtrada. */
+    /** The unfiltered query, if what is going to be asked is the filtered one. */
     let entire: CompiledQuery | undefined;
     if (prefilter) {
-      // Primero las columnas, sin filas: con ellas se sabe si el filtro se puede escribir igual.
-      // La consulta del autor va dentro de otra, y no toda lo admite (un `show`, o dos columnas
-      // con el mismo nombre en algunas fuentes): si la fuente no la entiende así, se lee como
-      // está y la puerta filtra cada fila.
+      // First the columns, without rows: with them it is known whether the filter can be written
+      // the same. The author's query goes inside another, and not every query admits it (a `show`,
+      // or two columns with the same name in some sources): if the source does not understand it
+      // like that, it is read as it is and the gate filters each row.
       try {
         opening = execute.call(
           session,
@@ -436,30 +448,31 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
     try {
       cursor = await open(query);
     } catch (error) {
-      // Una columna de un tipo que la fuente no sabe comparar así: se lee entera y filtra la puerta.
+      // A column of a type the source cannot compare like that: it is read whole and the gate
+      // filters.
       if (entire === undefined || signal.aborted || sourceErrorClass(error) !== "syntax")
         throw error;
       cursor = await open(entire);
     }
 
     const types = checkColumns(cursor.columns);
-    // La puerta se arma con las columnas de la fuente. Si la política no calza con ellas, corta
-    // aquí, antes de leer una sola fila.
+    // The gate is built with the source columns. If the policy does not match them, it cuts here,
+    // before reading a single row.
     const gate: AccessGate | null = access === null ? null : openAccessGate(access, cursor.columns);
     const columns: readonly ResultColumn[] = gate === null ? cursor.columns : gate.columns;
     const rows: Row[] = [];
     let resultBytes = utf8Length(JSON.stringify(columns));
     let truncatedBy: TruncatedBy | null = null;
 
-    // Quien no recibe ninguna fila no lee ninguna: se queda con las columnas.
+    // Whoever receives no row reads none: they are left with the columns.
     reading: while (gate === null || gate.readsRows) {
       const batch: unknown = await untilAborted(cursor.next(), signal);
       if (batch === null) break;
       if (!Array.isArray(batch)) throw invalidResult("batch");
       for (const raw of batch) {
         const checked = checkRow(raw, types);
-        // Primero la puerta: una fila que la persona no recibe no cuenta para ningún límite,
-        // así que un resultado cortado no dice nada de las filas que no ve.
+        // First the gate: a row the person does not receive does not count for any limit, so a cut
+        // result says nothing about the rows they do not see.
         const row = gate === null ? checked : gate.admit(checked);
         if (row === null) continue;
         if (rows.length >= limits.maxRows) {
@@ -500,25 +513,25 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
     throw error;
   } finally {
     clearTimeout(timer);
-    // Un conector que no responde al cerrar no detiene la respuesta: cerrar la sesión, que es
-    // de quien llama, suelta lo que quede.
+    // A connector that does not answer on closing does not stop the response: closing the session,
+    // which is the caller's, releases what is left.
     if (cursor !== undefined) await closeWithin(cursor, CLOSE_GRACE_MS);
-    // Se dejó de esperar antes de que el conector entregara el resultado: si lo entrega
-    // tarde, se cierra sin esperarlo.
+    // It stopped waiting before the connector delivered the result: if it delivers it late, it is
+    // closed without waiting for it.
     else opening?.then((late) => void closeWithin(late, CLOSE_GRACE_MS)).catch(() => {});
   }
 }
 
 /**
- * Corre `work` dentro de `timeoutMs`, con una señal que se activa al cumplirse el tiempo o
- * cuando quien pidió deja de esperar. En ese caso deja de esperar a `work`, responda o no:
- * lanza el error de tiempo (con `max: timeoutMs`) o `cancelled`, y si `work` termina tarde le
- * entrega lo que devolvió a `late`, para cerrarlo. Es para abrir la sesión, que el conector
- * puede no responder nunca.
+ * Runs `work` within `timeoutMs`, with a signal that fires when the time is up or when whoever
+ * asked stops waiting. In that case it stops waiting for `work`, whether it answers or not: it
+ * throws the time error (with `max: timeoutMs`) or `cancelled`, and if `work` finishes late it
+ * delivers what it returned to `late`, to close it. It is for opening the session, which the
+ * connector may never answer.
  *
- * `elapsedMs` es lo que ya se gastó del tiempo antes de llamar (por ejemplo, esperando a otra
- * petición que calculaba lo mismo, ADR 0041): se descuenta, y el error sigue diciendo el límite
- * entero.
+ * `elapsedMs` is what was already spent of the time before calling (for example, waiting for
+ * another request that was computing the same, ADR 0041): it is discounted, and the error still
+ * says the whole limit.
  */
 export async function withinTime<T>(
   timeoutMs: number,
@@ -548,10 +561,13 @@ export async function withinTime<T>(
   }
 }
 
-/** Cuánto se espera a que un conector cierre algo antes de seguir sin él. */
+/** How long is waited for a connector to close something before going on without it. */
 export const CLOSE_GRACE_MS = 2000;
 
-/** Cierra y espera a lo más `ms`. Un error al cerrar no tapa el resultado ni el error de antes. */
+/**
+ * Closes and waits at most `ms`. An error on closing does not cover the result or the earlier
+ * error.
+ */
 export async function closeWithin(target: { close(): Promise<void> }, ms: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const waited = new Promise<void>((resolve) => {
@@ -560,7 +576,7 @@ export async function closeWithin(target: { close(): Promise<void> }, ms: number
   try {
     await Promise.race([Promise.resolve(target.close()).catch(() => {}), waited]);
   } catch {
-    // `close` lanzó antes de devolver una promesa.
+    // `close` threw before returning a promise.
   } finally {
     clearTimeout(timer);
   }

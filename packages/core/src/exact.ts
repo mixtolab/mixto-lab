@@ -1,11 +1,11 @@
 /**
- * La aritmética exacta de `integer` y `decimal` (ADR 0160 y 0228): un entero grande y una escala. Pasar
- * un decimal a número de JavaScript pierde dígitos, y una suma de dinero tiene que dar lo mismo que a
- * mano. La usan el motor de forma y las fórmulas: así un promedio, una división o un número escrito no
- * dependen de cuál de los dos lo hizo.
+ * The exact arithmetic of `integer` and `decimal` (ADR 0160 and 0228): a big integer and a scale.
+ * Turning a decimal into a JavaScript number loses digits, and a sum of money has to give the same as
+ * by hand. The shape engine and the formulas use it: that way an average, a division or a written
+ * number do not depend on which of the two did it.
  */
 
-/** El número `coefficient / 10^scale`. */
+/** The number `coefficient / 10^scale`. */
 export interface Exact {
   readonly coefficient: bigint;
   readonly scale: number;
@@ -38,18 +38,17 @@ export function formatExact({ coefficient, scale }: Exact): string {
   return negative ? `-${text}` : text;
 }
 
-/** Un entero como viaja `integer`: número si cabe exacto; si no, texto. */
+/** An integer the way `integer` travels: a number if it fits exactly; if not, text. */
 export function integerValue(value: bigint): number | string {
   return value >= -MAX_SAFE && value <= MAX_SAFE ? Number(value) : value.toString();
 }
 
-/** Los decimales que un promedio suma a los de su columna antes de redondear. */
+/** The decimals that an average adds to those of its column before rounding. */
 export const AVERAGE_EXTRA_DECIMALS = 12;
 
 /**
- * El promedio exacto: `sum / count`, con los decimales de la columna más
- * `AVERAGE_EXTRA_DECIMALS`, redondeando la mitad lejos del cero (como Postgres), y sin ceros a
- * la derecha más allá de los de la columna.
+ * The exact average: `sum / count`, with the column's decimals plus `AVERAGE_EXTRA_DECIMALS`,
+ * rounding half away from zero (like Postgres), and without trailing zeros beyond the column's.
  */
 export function averageExact(sum: Exact, count: number): Exact {
   const divisor = BigInt(count);
@@ -65,19 +64,19 @@ export function averageExact(sum: Exact, count: number): Exact {
   return { coefficient: negative ? -quotient : quotient, scale };
 }
 
-/** Dígitos de más con que se calcula un cociente antes de pasarlo al número más cercano. */
+/** Extra digits a quotient is computed with before turning it into the closest number. */
 const QUOTIENT_DIGITS = 40;
 
-/** La mayor potencia de diez que un número guarda exacta. */
+/** The highest power of ten that a number stores exactly. */
 const SAFE_POWER = 22;
-/** Escritas como número desde su texto, que se redondea bien: `10 ** n` no lo asegura. */
+/** Written as a number from their text, which rounds correctly: `10 ** n` does not guarantee it. */
 const POWERS_OF_TEN = Array.from({ length: SAFE_POWER + 1 }, (_, n) => Number(`1e${n}`));
 
 const digitsOf = (value: bigint): number => (value < 0n ? -value : value).toString().length;
 
 /**
- * `a / b` como número, calculado sobre los enteros y redondeado una sola vez: `0.3 / 0.1` da 3, no
- * 2,9999999999999996. `null` si `b` es cero o si el cociente no cabe en un número.
+ * `a / b` as a number, computed over the integers and rounded only once: `0.3 / 0.1` gives 3, not
+ * 2.9999999999999996. `null` if `b` is zero or the quotient does not fit in a number.
  */
 export function quotientExact(a: Exact, b: Exact): number | null {
   if (b.coefficient === 0n) return null;
@@ -89,16 +88,17 @@ export function quotientExact(a: Exact, b: Exact): number | null {
 }
 
 /**
- * El mismo cociente sin enteros grandes, cuando no hace falta: si el numerador y el denominador,
- * ya con la misma escala, son enteros que un número guarda exacto, una sola división de números
- * es el cociente redondeado una sola vez, igual que arriba. `undefined` si no es el caso.
+ * The same quotient without big integers, when they are not needed: if the numerator and the
+ * denominator, already on the same scale, are integers that a number stores exactly, a single
+ * division of numbers is the quotient rounded only once, just like above. `undefined` if that is
+ * not the case.
  */
 function quotientOfSafe(a: Exact, b: Exact): number | null | undefined {
   const limit = Number.MAX_SAFE_INTEGER;
   let numerator = Number(a.coefficient);
   let denominator = Number(b.coefficient);
   if (Math.abs(numerator) > limit || Math.abs(denominator) > limit) return undefined;
-  // a / b = (ca / cb) · 10^(sb - sa): la escala se pasa al lado que la necesita.
+  // a / b = (ca / cb) · 10^(sb - sa): the scale moves to the side that needs it.
   const delta = b.scale - a.scale;
   const power = POWERS_OF_TEN[Math.abs(delta)];
   if (power === undefined) return undefined;
@@ -108,9 +108,9 @@ function quotientOfSafe(a: Exact, b: Exact): number | null | undefined {
   return finite(numerator / denominator);
 }
 
-/** Lo que `float` no puede representar llega como nulo, igual que desde una fuente. */
+/** What `float` cannot represent arrives as null, just as from a source. */
 export function finite(value: number): number | null {
   if (!Number.isFinite(value)) return null;
-  // Un cero se escribe de una sola forma: sin signo.
+  // A zero is written in only one way: without a sign.
   return value === 0 ? 0 : value;
 }

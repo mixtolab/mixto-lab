@@ -1,6 +1,6 @@
 /**
- * Las opciones de las barras, leídas en el navegador sin Zod. Las listas son las mismas que usa el
- * esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
+ * The bar options, read in the browser without Zod. The lists are the same ones the schema of
+ * `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import { flag, formOf, option, type ValueForm } from "@mixto/widgets-kit/choices";
 import { MAX_SERIES, type Marks, readMarks, readNames } from "@mixto/widgets-kit/series";
@@ -8,11 +8,11 @@ import { MAX_SERIES, type Marks, readMarks, readNames } from "@mixto/widgets-kit
 export { MAX_SERIES };
 
 export interface BarOptions {
-  /** Las series una encima de otra, en vez de lado a lado. */
+  /** The series one on top of another, instead of side by side. */
   readonly stacked: boolean;
-  /** Las barras de lado: las categorías de arriba abajo (un ranking). */
+  /** The bars sideways: the categories from top to bottom (a ranking). */
   readonly horizontal: boolean;
-  /** El nombre de cada serie, en el orden de `values`. Vacío: el de su columna. */
+  /** The name of each series, in the order of `values`. Empty: that of its column. */
   readonly names: readonly string[];
   readonly showLegend: boolean;
   readonly form: ValueForm;

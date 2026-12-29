@@ -1,33 +1,36 @@
 /**
- * La moneda y la unidad de una fórmula (ADR 0228, punto 7.4; ADR 0223): se siguen como un tipo más.
- * Juntar dólares con pesos, o kilos con cajas, daría un número que no dice nada, y nadie lo notaría.
+ * The currency and unit of a formula (ADR 0228, point 7.4; ADR 0223): they are tracked like one more
+ * type. Joining dollars with pesos, or kilos with boxes, would give a number that says nothing, and
+ * nobody would notice.
  *
- * Lo que no dice en qué está (un número escrito, una variable, una columna sin declarar) no contradice a
- * nadie: el resultado queda en lo que dijo el otro lado.
+ * What does not say what it is in (a written number, a variable, an undeclared column) contradicts
+ * nobody: the result is left in what the other side said.
  *
- * Se siguen los dos lados de una división. Clientes por dólar y clientes por euro no se suman aunque
- * nadie haya dicho en qué están los clientes: olvidar lo de abajo sería juntarlos sin aviso.
+ * Both sides of a division are tracked. Customers per dollar and customers per euro are not added up
+ * even if nobody said what the customers are in: forgetting the bottom would be joining them without
+ * warning.
  */
 import type { Magnitude } from "../format";
 
-/** En qué está una cifra: `of`, arriba de la división; `per`, abajo («dólares por kilo»). */
+/** What a figure is in: `of`, above the division; `per`, below («dollars per kilo»). */
 export interface FormulaMagnitude {
   readonly of: Magnitude | null;
   readonly per: Magnitude | null;
   /**
-   * La moneda cambia de una fila a otra: la dice una columna (ADR 0225, punto 3.9). Entonces un número
-   * escrito no se le puede sumar ni comparar, porque no se sabe en qué moneda está.
+   * The currency changes from one row to another: a column says it (ADR 0225, point 3.9). Then a
+   * written number cannot be added to it or compared with it, because it is not known in which
+   * currency it is.
    */
   readonly varies?: true;
 }
 
-/** La de una cifra simple. `null` es que no dice nada. */
+/** That of a simple figure. `null` means it says nothing. */
 export const simpleMagnitude = (of: Magnitude | null, varies = false): FormulaMagnitude | null =>
   of && (varies ? { of, per: null, varies } : { of, per: null });
 
 /**
- * Con qué se muestra el resultado, o `null`. Un precio (dólares por kilo) se muestra en su moneda. Lo que
- * está abajo nunca se muestra como si fuera la cifra, y kilos por caja no son kilos.
+ * What the result is shown with, or `null`. A price (dollars per kilo) is shown in its currency. What is
+ * below is never shown as if it were the figure, and kilos per box are not kilos.
  */
 export function shownMagnitude(magnitude: FormulaMagnitude | null): Magnitude | null {
   if (!magnitude?.of) return null;
@@ -35,12 +38,12 @@ export function shownMagnitude(magnitude: FormulaMagnitude | null): Magnitude | 
 }
 
 /**
- * Qué hace cada función con la moneda o unidad de lo que recibe:
- * - `join`: tienen que ser la misma, y es la del resultado.
- * - `compare`: tienen que ser la misma, y el resultado no lleva ninguna.
- * - `keep`: la de lo primero que recibe.
- * - `multiply` y `divide`: ver `product`.
- * La que no está no la entrega: cuenta, un texto, una fecha o una variación.
+ * What each function does with the currency or unit of what it receives:
+ * - `join`: they have to be the same, and it is that of the result.
+ * - `compare`: they have to be the same, and the result carries none.
+ * - `keep`: that of the first thing it receives.
+ * - `multiply` and `divide`: see `product`. One that is not there does not deliver it: a count, a
+ *   text, a date or a change.
  */
 const RULES = {
   add: "join",
@@ -73,7 +76,7 @@ const RULES = {
 type Rule = (typeof RULES)[keyof typeof RULES];
 const RULE_OF: ReadonlyMap<string, Rule> = new Map(Object.entries(RULES));
 
-/** Las que piden que lo que reciben esté en lo mismo. */
+/** Those that require what they receive to be in the same. */
 export const joinsMagnitudes = (fn: string): boolean => {
   const rule = RULE_OF.get(fn);
   return rule === "join" || rule === "compare";
@@ -84,7 +87,7 @@ const isMoney = (one: Magnitude | null) => one?.kind === "currency";
 
 export type MagnitudeResult =
   | { readonly ok: true; readonly magnitude: FormulaMagnitude | null }
-  /** `at`: cuál de los que recibe no calza; `with`: con quién. */
+  /** `at`: which of the ones received does not fit; `with`: with which. */
   | {
       readonly ok: false;
       readonly at: number;
@@ -93,9 +96,9 @@ export type MagnitudeResult =
     };
 
 /**
- * Si dos que dicen algo se pueden juntar. Lo que un lado calla no contradice al otro (un precio declarado
- * solo en dólares se compara con dólares por kilo), salvo una moneda abajo: algo por dólar y algo que no
- * lo es nunca son lo mismo.
+ * Whether two that say something can be joined. What one side does not say does not contradict the other
+ * (a price declared only in dollars is compared with dollars per kilo), except a currency below:
+ * something per dollar and something that is not are never the same.
  */
 function agree(a: FormulaMagnitude, b: FormulaMagnitude): boolean {
   if (a.of && b.of && !same(a.of, b.of)) return false;
@@ -103,7 +106,10 @@ function agree(a: FormulaMagnitude, b: FormulaMagnitude): boolean {
   return !isMoney(a.per) && !isMoney(b.per);
 }
 
-/** La mezcla de dos, con su aviso de que cambia por fila si alguna lo traía y queda una moneda. */
+/**
+ * The mix of two, with its notice that it changes per row if either brought it and a currency
+ * remains.
+ */
 function made(
   { of, per }: FormulaMagnitude,
   ...from: readonly FormulaMagnitude[]
@@ -115,12 +121,14 @@ const joined = (a: FormulaMagnitude, b: FormulaMagnitude): FormulaMagnitude =>
   made({ of: a.of ?? b.of, per: a.per ?? b.per }, a, b);
 
 /**
- * Multiplicar; dividir es multiplicar por lo de abajo arriba. Lo que está en los dos lados se va: entre
- * montos de la misma moneda queda un número, y dólares por kilo por kilos son dólares. No puede quedar más
- * de una moneda: un monto por otro no es nada, y dólares por euro es una tasa, que va en el modelo.
+ * Multiplying; dividing is multiplying by the bottom on top. What is on both sides goes: between amounts
+ * of the same currency a number remains, and dollars per kilo times kilos are dollars. No more than one
+ * currency can remain: an amount times another is nothing, and dollars per euro is a rate, which goes in
+ * the model.
  *
- * Precio por cantidad es un monto: la moneda se queda y la unidad se va, porque un precio casi nunca dice
- * por qué unidad es. Entre dos unidades sale otra que nadie nombró, y no se sigue.
+ * Price times quantity is an amount: the currency stays and the unit goes, because a price hardly ever
+ * says per which unit it is. Between two units another one comes out that nobody named, and it is not
+ * tracked.
  */
 function product(a: FormulaMagnitude, b: FormulaMagnitude): FormulaMagnitude | "mixed" | null {
   const above = [a.of, b.of].filter((one) => one !== null);
@@ -138,7 +146,10 @@ function product(a: FormulaMagnitude, b: FormulaMagnitude): FormulaMagnitude | "
   return of || per ? made({ of, per }, a, b) : null;
 }
 
-/** `args`: en qué está cada valor que recibe la función; `null`, no lo dice o no es una cifra. */
+/**
+ * `args`: what each value the function receives is in; `null`, it does not say or it is not a
+ * figure.
+ */
 export function magnitudeOfCall(
   fn: string,
   args: readonly (FormulaMagnitude | null)[],

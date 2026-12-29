@@ -1,6 +1,6 @@
 /**
- * La cuenta final de una fórmula, fila por fila de la respuesta (ADR 0228, punto 3): la usan las medidas de un
- * modelo y los campos de un widget. De dónde sale cada total lo sabe quien llama.
+ * The final calculation of a formula, row by row of the response (ADR 0228, point 3): it is used by the
+ * measures of a model and the fields of a widget. Where each total comes from is known by the caller.
  */
 import { AppError } from "@mixto/core";
 import {
@@ -17,28 +17,28 @@ import {
   runningTotal,
 } from "@mixto/core/formula";
 
-/** Lo que da la fórmula en una fila de la respuesta. */
+/** What the formula gives in a row of the response. */
 export interface FormulaCell {
   readonly value: FormulaValue;
-  /** Si a la cuenta entre totales le faltaba una parte y otra no. */
+  /** Whether the calculation between totals was missing one part and not another. */
   readonly missing: boolean;
 }
 
 export interface FormulaCellsInput {
   readonly formula: FormulaNode;
-  /** Cuándo avisar (`emptyOperands`), o `null` si nunca. */
+  /** When to warn (`emptyOperands`), or `null` if never. */
   readonly flag: FormulaNode | null;
   readonly plan: FormulaPlan;
   readonly cuts: readonly FormulaColumnNode[];
-  /** De la fórmula y del aviso. */
+  /** Of the formula and of the warning. */
   readonly kinds: ReadonlyMap<FormulaNode, FormulaKind>;
   readonly settings: FormulaSettings;
   readonly variable?: ((name: string) => FormulaValue) | undefined;
 }
 
 /**
- * Empieza la cuenta de una columna. Se llama una vez por fila y en el orden de la respuesta: los
- * acumulados parten vacíos y suman lo que se les va dando.
+ * Starts the calculation of a column. It is called once per row and in the order of the response:
+ * the running ones start empty and add what they are given.
  */
 export function startFormulaCells({
   formula,
@@ -49,7 +49,7 @@ export function startFormulaCells({
   settings,
   variable,
 }: FormulaCellsInput): (read: FormulaSummaryReader) => FormulaCell {
-  /** Los acumulados, de adentro hacia afuera: uno puede sumar a otro. */
+  /** The running ones, from the inside out: one can add another. */
   const sums = new Map<string, { step: (read: FormulaSummaryReader) => void; so: FormulaValue }>();
   const compile = (node: FormulaNode) => {
     const running = (at: FormulaCallNode) => {

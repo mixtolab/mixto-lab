@@ -1,24 +1,24 @@
 /**
- * Leer JSON a medida que llega, registro por registro, sin tener el archivo entero en memoria.
- * Sirve para las dos formas en que un archivo trae filas:
+ * Reading JSON as it arrives, record by record, without having the whole file in memory. It serves
+ * the two ways in which a file brings rows:
  *
- * - Un documento JSON: la lista de filas es el documento mismo (`[ {…}, {…} ]`) o está adentro,
- *   en el camino que se diga (`{"datos": {"filas": [ … ]}}` con el camino `datos.filas`).
- * - JSON Lines: un objeto por línea.
+ * - A JSON document: the list of rows is the document itself (`[ {…}, {…} ]`) or is inside, on the
+ *   path said (`{"datos": {"filas": [ … ]}}` with the path `datos.filas`).
+ * - JSON Lines: one object per line.
  *
- * El lector es propio porque tiene que hacer tres cosas que `JSON.parse` no hace: leer de a
- * trozos, decir en qué línea y columna está la falla sin repetir lo que dice el archivo, y entregar
- * cada número con sus cifras tal como venían (`JsonNumber`), sin redondearlo.
+ * The reader is our own because it has to do three things `JSON.parse` does not: read in chunks, say
+ * in which line and column the failure is without repeating what the file says, and deliver each
+ * number with its digits as they came (`JsonNumber`), without rounding it.
  *
- * Todo el documento se revisa, también lo que no son filas: un archivo que no es JSON falla aunque
- * las filas estén bien. Lo único que se guarda es la fila que se está leyendo, y esa fila tiene tope
- * de texto y de valores.
+ * The whole document is checked, also what are not rows: a file that is not JSON fails even if the
+ * rows are fine. The only thing kept is the row being read, and that row has a cap of text and of
+ * values.
  */
 import { SourceError } from "@mixto/connectors";
 import { MAX_CELL_CHARS, MAX_ROW_CHARS } from "./limits";
 import { ownText } from "./own-text";
 
-/** Un número con sus cifras tal como venían. */
+/** A number with its digits as they came. */
 export class JsonNumber {
   constructor(readonly text: string) {}
 }
@@ -28,38 +28,44 @@ export type JsonObject = Map<string, JsonNode>;
 
 export interface JsonRecord {
   readonly values: JsonObject;
-  /** Cuánto texto del archivo ocupa la fila. */
+  /** How much text of the file the row takes up. */
   readonly chars: number;
-  /** Cuántos valores trae, contando los de adentro de sus objetos y listas. */
+  /** How many values it brings, counting those inside its objects and lists. */
   readonly size: number;
 }
 
 export interface JsonParserOptions {
-  /** `true`: un objeto por línea (JSON Lines). */
+  /** `true`: one object per line (JSON Lines). */
   readonly lines: boolean;
-  /** Las claves que llevan a la lista de filas. Vacío: la lista es el documento. No aplica a líneas. */
+  /**
+   * The keys that lead to the list of rows. Empty: the list is the document. It does not apply to
+   * lines.
+   */
   readonly path: readonly string[];
   readonly onRecord: (record: JsonRecord) => void;
 }
 
 export interface JsonParser {
   push(text: string): void;
-  /** No hay más texto. Falla si el documento quedó a medias o no tiene la lista de filas. */
+  /**
+   * There is no more text. It fails if the document was left half done or does not have the list of
+   * rows.
+   */
   end(): void;
 }
 
-/** Lo más hondo que se anidan los objetos y las listas. */
+/** The deepest objects and lists are nested. */
 export const MAX_JSON_DEPTH = 100;
 /**
- * Los valores que puede traer una fila, contando los de adentro de sus objetos y listas. El tope de
- * texto no basta para acotar la memoria: un `{}` son tres caracteres en el archivo y unos 400 bytes
- * leído, así que una fila de 8 MB pasaba de 1 GB. Con este tope queda en menos de 100 MB.
+ * The values a row can bring, counting those inside its objects and lists. The text cap is not
+ * enough to bound memory: a `{}` is three characters in the file and some 400 bytes once read, so
+ * an 8 MB row went past 1 GB. With this cap it stays under 100 MB.
  */
 export const MAX_ROW_VALUES = 200_000;
-/** Cuántos nombres de listas se proponen cuando no se sabe dónde están las filas. */
+/** How many list names are proposed when it is not known where the rows are. */
 const MAX_CANDIDATES = 5;
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: justo los que JSON prohíbe sin escapar
+// biome-ignore lint/suspicious/noControlCharactersInRegex: exactly those JSON forbids unescaped
 const STRING_RUN = /[^"\\\u0000-\u001f]*/y;
 const NUMBER_RUN = /[-+.0-9eE]*/y;
 const WORD_RUN = /[A-Za-z]*/y;
@@ -81,19 +87,19 @@ const Mode = { Between: 0, Text: 1, Number: 2, Word: 3 } as const;
 type Mode = (typeof Mode)[keyof typeof Mode];
 
 /**
- * Qué es un objeto o una lista abierta:
- * - `rows`: la lista de filas. `record`: una fila. `inner`: algo dentro de una fila.
- * - `path`: algo en el camino a la lista de filas. `root`: el documento es un objeto y no se dijo
- *   dónde están las filas. `skip`: lo que no son filas; se revisa y no se guarda.
+ * What an open object or list is:
+ * - `rows`: the list of rows. `record`: a row. `inner`: something inside a row.
+ * - `path`: something on the way to the list of rows. `root`: the document is an object and it was
+ *   not said where the rows are. `skip`: what are not rows; it is checked and not kept.
  */
 type Role = "rows" | "record" | "inner" | "path" | "root" | "skip";
 
 interface Frame {
   readonly list: boolean;
   readonly role: Role;
-  /** En `path`, cuántas claves del camino ya se siguieron. */
+  /** In `path`, how many keys of the path were already followed. */
   readonly level: number;
-  /** Qué puede venir: `first` es justo después de abrir. */
+  /** What may come: `first` is right after opening. */
   expect: "first" | "key" | "item" | "colon" | "value" | "after";
   key: string;
   index: number;
@@ -104,7 +110,7 @@ interface Frame {
 export function createJsonParser(options: JsonParserOptions): JsonParser {
   const { lines, path, onRecord } = options;
 
-  // ── Dónde va la lectura ──────────────────────────────────────────────────────────────
+  // ── Where the reading is ──────────────────────────────────────────────────────────────
   let base = 0;
   let line = 1;
   let lineStart = 0;
@@ -116,7 +122,7 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
   let mode: Mode = Mode.Between;
   let pending = "";
   let keep = true;
-  /** `""`: sin escape; `"\\"`: tras una barra; si no, las cifras de un `\u` leídas hasta ahora. */
+  /** `""`: no escape; `"\\"`: after a backslash; if not, the digits of a `\u` read so far. */
   let escaping: "" | "\\" | "u" = "";
   let hex = "";
   let escapedUnicode = false;
@@ -127,7 +133,7 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
   let recordStart = 0;
   let recordLine = 0;
   let recordSize = 0;
-  /** Cuántas claves del camino se encontraron ya, para ver una repetida. */
+  /** How many keys of the path were already found, to see a repeated one. */
   const matched = new Set<number>();
   let found = false;
   const candidates: string[] = [];
@@ -147,14 +153,14 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
     });
   }
 
-  /** Qué faltaba cuando llega un valor donde no puede ir. */
+  /** What was missing when a value arrives where it cannot go. */
   function missing(expect: Frame["expect"]): string {
     if (expect === "after") return 'expected "," or the end of the object or list';
     if (expect === "colon") return 'expected ":"';
     return "expected a property name in quotes";
   }
 
-  // ── Estructura ───────────────────────────────────────────────────────────────────────
+  // ── Structure ───────────────────────────────────────────────────────────────────────
 
   function push(list: boolean, role: Role, level: number): Frame {
     if (stack.length >= MAX_JSON_DEPTH) unfit(`more than ${MAX_JSON_DEPTH} levels of nesting`);
@@ -180,7 +186,7 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
     push(false, "record", 0);
   }
 
-  /** Un valor que empieza: un texto, un número, una palabra, o un `{` o `[`. */
+  /** A value that starts: a text, a number, a word, or a `{` or `[`. */
   function value(kind: "scalar" | "object" | "list", node: JsonNode): void {
     const parent = stack.at(-1);
     const list = kind === "list";
@@ -240,7 +246,7 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
         matched.add(parent.level);
         const last = parent.level === path.length - 1;
         if (kind === "scalar") {
-          // Un nulo en el camino es una lista sin filas, como en el conector de API.
+          // A null on the way is a list without rows, as in the API connector.
           if (node !== null) unfit(`there is no list at "${path.join(".")}"`);
           found = true;
         } else if (!last) {
@@ -276,7 +282,7 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
     }
   }
 
-  /** Lo que se comprueba antes de cada pieza: la fila no es demasiado larga ni cambia de línea. */
+  /** What is checked before each piece: the row is not too long and does not change line. */
   function inRecord(): void {
     const top = stack.at(-1);
     if (top === undefined || (top.role !== "record" && top.role !== "inner")) return;
@@ -326,7 +332,7 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
     value("scalar", node);
   }
 
-  // ── Piezas ───────────────────────────────────────────────────────────────────────────
+  // ── Pieces ───────────────────────────────────────────────────────────────────────────
 
   function append(piece: string): void {
     if (!keep || piece === "") return;
@@ -350,7 +356,7 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
     else invalid("expected a value: text goes in quotes, and NaN and Infinity are not JSON");
   }
 
-  /** Lee lo que sigue de un texto entre comillas. Devuelve por dónde seguir. */
+  /** Reads what follows of a quoted text. Returns where to go on. */
   function readText(chunk: string, from: number): number {
     let i = from;
     while (i < chunk.length) {
@@ -393,7 +399,7 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
       }
       if (char !== '"') here(i, "a text value has a line break or control character in it");
       mode = Mode.Between;
-      // Solo un `\u` puede dejar media pareja suelta: el archivo se lee como texto válido.
+      // Only a `\u` can leave half a pair loose: the file is read as valid text.
       if (escapedUnicode && LONE_SURROGATE.test(pending)) {
         unfit("a text value has half of a character pair (\\ud800 to \\udfff alone)");
       }
@@ -403,7 +409,7 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
     return i;
   }
 
-  /** Falla en la posición que se está leyendo dentro de un texto, no donde empezó. */
+  /** Fails at the position being read inside a text, not where it started. */
   function here(index: number, why: string): never {
     tokenLine = line;
     tokenColumn = base + index - lineStart;
@@ -441,7 +447,7 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
           continue;
         }
         if (char === "\n" || char === "\r") {
-          // `\r\n` es un solo salto de línea.
+          // `\r\n` is a single line break.
           if (char === "\r" || !afterReturn) line += 1;
           afterReturn = char === "\r";
           i += 1;
@@ -470,7 +476,7 @@ export function createJsonParser(options: JsonParserOptions): JsonParser {
           mode = Mode.Text;
           escaping = "";
           escapedUnicode = false;
-          // Lo que no son filas se revisa sin guardarlo; las claves del camino sí se guardan.
+          // What are not rows is checked without keeping it; the keys of the path are kept.
           const top = stack.at(-1);
           keep =
             top === undefined ||

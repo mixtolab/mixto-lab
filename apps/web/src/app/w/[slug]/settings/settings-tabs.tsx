@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { tabItemClass } from "@/components/tabs";
 
-/** Pestañas de ajustes. En teléfono se deslizan de lado en vez de apilarse. */
+/** Settings tabs. On a phone they slide sideways instead of stacking. */
 export function SettingsTabs({
   tabs,
 }: {

@@ -1,22 +1,22 @@
-// Crea un conector nuevo a partir de la plantilla (`packages/connector-plantilla`).
+// Creates a new connector from the template (`packages/connector-plantilla`).
 //
-//   pnpm connector:new <id>         (id: minúsculas, números y guiones: "hojas-de-calculo")
+//   pnpm connector:new <id>         (id: lowercase letters, numbers and hyphens: "spreadsheets")
 //
-// Copia la plantilla a `packages/connector-<id>` cambiándole los nombres. No toca nada fuera de
-// esa carpeta salvo, al correr `pnpm install`, el lockfile (ADR 0044). No hay que registrarlo en
-// la app: al instalar, `.pnpmfile.cjs` lo suma a la app y su registro se arma solo (ADR 0081).
-// Trae también su caso para la prueba de la imagen (`imagen/caso.mjs`), que se descubre solo.
-// Después hay que instalar y escribir el driver; la guía dice cómo (docs/connectors/guide.md).
+// It copies the template to `packages/connector-<id>` changing the names. It touches nothing outside
+// that folder except, on running `pnpm install`, the lockfile (ADR 0044). There is no need to register it in
+// the app: on installing, `.pnpmfile.cjs` adds it to the app and its registry builds itself (ADR 0081).
+// It also brings its case for the image test (`imagen/caso.mjs`), which is discovered on its own.
+// Afterwards one has to install and write the driver; the guide says how (docs/connectors/guide.md).
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { llamadoDirecto } from "../deploy/llamado-directo.mjs";
+import { calledDirectly } from "../deploy/direct-call.mjs";
 
 export const TEMPLATE_DIR = "packages/connector-plantilla";
-/** Lo de la plantilla que no se copia: su prueba de creación y lo que se genera. */
+/** What of the template is not copied: its creation test and what is generated. */
 const SKIP = new Set(["node_modules", "verificacion", "dist", ".turbo"]);
 const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-/** Lo que queda de la plantilla si algún cambio de nombre se olvidó. */
+/** What is left of the template if some name change was forgotten. */
 const LEFTOVERS =
   /connector-plantilla|createPlantilla|PlantillaOptions|plantillaDriver|plantillaHarness|PLANTILLA_|id: "plantilla"|connectorId = "plantilla"/;
 
@@ -32,15 +32,15 @@ const title = (id) =>
     .join(" ")
     .replace(/^./, (c) => c.toUpperCase());
 
-/** Los cambios de nombre, de lo más largo a lo más corto. */
+/** The name changes, from longest to shortest. */
 export function replacements(id) {
   return [
-    // La plantilla se marca para que la app no la lleve; el conector nuevo sí se lleva (ADR 0081).
+    // The template is marked so the app does not carry it; the new connector is carried (ADR 0081).
     ['    "template": true,\n', ""],
     ["connector-plantilla", `connector-${id}`],
-    // La prueba de creación (`verificacion/`) no se copia: el conector nuevo no la corre.
+    // The creation test (`verificacion/`) is not copied: the new connector does not run it.
     ['\n    include: ["src/**/*.test.ts", "verificacion/**/*.test.ts"],', ""],
-    // Ni los tipos la revisan: la plantilla comprueba `verificacion/` con `pnpm typecheck`.
+    // Nor do the types check it: the template checks `verificacion/` with `pnpm typecheck`.
     ['"include": ["src", "verificacion"]', '"include": ["src"]'],
     ["createPlantillaConnector", `create${pascal(id)}Connector`],
     ["PlantillaOptions", `${pascal(id)}Options`],
@@ -48,7 +48,7 @@ export function replacements(id) {
     ["plantillaHarness", `${camel(id)}Harness`],
     ["PLANTILLA_", `${upper(id)}_`],
     ['id: "plantilla"', `id: "${id}"`],
-    // El caso de la imagen (`imagen/caso.mjs`) declara el id del conector.
+    // The image case (`imagen/caso.mjs`) declares the connector's id.
     ['connectorId = "plantilla"', `connectorId = "${id}"`],
     ['"Template source"', `"${title(id)}"`],
     ['"Fuente de plantilla"', `"${title(id)}"`],
@@ -62,7 +62,7 @@ export function replacements(id) {
     ],
     [
       "Plantilla para escribir un conector nuevo: pasa la suite de conformidad con una fuente de mentira",
-      `TODO: describe el conector de ${title(id)}`,
+      `TODO: describe the ${title(id)} connector`,
     ],
   ];
 }
@@ -77,22 +77,24 @@ function walk(dir, out = []) {
   return out;
 }
 
-/** Crea `packages/connector-<id>` bajo `root` y devuelve las rutas creadas (relativas a `root`). */
+/** Creates `packages/connector-<id>` under `root` and returns the paths created (relative to `root`). */
 export function scaffold(root, id) {
   if (!ID.test(id) || id.length > 40) {
-    throw new Error(`"${id}" no sirve como id: minúsculas, números y guiones, empezando con letra`);
+    throw new Error(
+      `"${id}" does not work as an id: lowercase letters, numbers and hyphens, starting with a letter`,
+    );
   }
-  if (id === "plantilla") throw new Error('"plantilla" es el nombre de la plantilla misma');
+  if (id === "plantilla") throw new Error('"plantilla" is the name of the template itself');
   const from = join(root, TEMPLATE_DIR);
   const to = join(root, "packages", `connector-${id}`);
-  if (!existsSync(from)) throw new Error(`no encuentro la plantilla en ${TEMPLATE_DIR}`);
-  if (existsSync(to)) throw new Error(`ya existe packages/connector-${id}`);
+  if (!existsSync(from)) throw new Error(`I cannot find the template in ${TEMPLATE_DIR}`);
+  if (existsSync(to)) throw new Error(`packages/connector-${id} already exists`);
   const created = [];
   for (const file of walk(from)) {
     let text = readFileSync(file, "utf8");
     for (const [before, after] of replacements(id)) text = text.replaceAll(before, after);
     if (LEFTOVERS.test(text)) {
-      throw new Error(`${relative(root, file)}: quedó un nombre de la plantilla sin cambiar`);
+      throw new Error(`${relative(root, file)}: a template name was left unchanged`);
     }
     const target = join(to, relative(from, file));
     mkdirSync(dirname(target), { recursive: true });
@@ -102,27 +104,31 @@ export function scaffold(root, id) {
   return created;
 }
 
-if (llamadoDirecto(import.meta.url)) {
+if (calledDirectly(import.meta.url)) {
   const root = fileURLToPath(new URL("..", import.meta.url));
   const id = process.argv.slice(2).find((arg) => arg !== "--");
   if (!id) {
-    console.error("uso: pnpm connector:new <id>   (por ejemplo: hojas-de-calculo)");
+    console.error("usage: pnpm connector:new <id>   (for example: spreadsheets)");
     process.exit(2);
   }
   try {
     const created = scaffold(root, id);
-    console.log(`Creado packages/connector-${id} (${created.length} archivos).\n`);
-    console.log("Sigue así (docs/connectors/guide.md):");
-    console.log("  1. pnpm install        (suma el conector a la app y actualiza pnpm-lock.yaml)");
-    console.log(`  2. pnpm --filter @mixto/connector-${id} test      (pasa tal como viene)`);
-    console.log(`  3. escribe packages/connector-${id}/src/driver.ts y cambia manifest.ts`);
+    console.log(`Created packages/connector-${id} (${created.length} files).\n`);
+    console.log("Carry on like this (docs/connectors/guide.md):");
+    console.log(
+      "  1. pnpm install        (adds the connector to the app and updates pnpm-lock.yaml)",
+    );
+    console.log(`  2. pnpm --filter @mixto/connector-${id} test      (passes as it comes)`);
+    console.log(`  3. write packages/connector-${id}/src/driver.ts and change manifest.ts`);
     console.log(
       `  4. pnpm conformance packages/connector-${id}/${"src/testing/harness.ts"}#${camel(id)}Harness`,
     );
     console.log(
-      `  5. completa packages/connector-${id}/imagen/caso.mjs: lo que la imagen del servidor prueba`,
+      `  5. complete packages/connector-${id}/imagen/caso.mjs: what the server image tests`,
     );
-    console.log("  6. sube tu carpeta y pnpm-lock.yaml: la app lo descubre sola, sin registrarlo");
+    console.log(
+      "  6. push your folder and pnpm-lock.yaml: the app discovers it on its own, without registering it",
+    );
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);

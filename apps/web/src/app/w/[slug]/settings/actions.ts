@@ -1,9 +1,9 @@
 "use server";
 
 /**
- * Acciones de ajustes, miembros e invitaciones. Cada una vuelve a leer la sesión y el actor
- * (getWorkspaceContext) y decide con `can` / `decideMemberChange`: lo que muestra la pantalla no
- * es lo que da el permiso.
+ * Actions of settings, members and invitations. Each one reads the session and the actor again
+ * (getWorkspaceContext) and decides with `can` / `decideMemberChange`: what the screen shows is not
+ * what gives permission.
  */
 import { createLogger, isAppError } from "@mixto/core";
 import { revalidatePath } from "next/cache";
@@ -50,7 +50,7 @@ export interface ResetLinkState extends FormState {
 }
 
 export interface CloseSessionsState extends FormState {
-  /** Cuántas sesiones del miembro se cerraron. */
+  /** How many sessions of the member were closed. */
   closed?: number;
 }
 
@@ -67,7 +67,7 @@ const KNOWN_REASONS = new Set([
   "theme_changed",
 ]);
 
-/** Anota un `403` de una acción en el registro de seguridad (ADR 0122). */
+/** Notes a `403` of an action in the security log (ADR 0122). */
 function noteDenied(error: unknown, ctx: WorkspaceContext): Promise<void> {
   return registerActionDenied(error, {
     userId: ctx.viewer.id,
@@ -77,8 +77,8 @@ function noteDenied(error: unknown, ctx: WorkspaceContext): Promise<void> {
 }
 
 /**
- * Lleva un error a una clave de idioma de `forms.errors`. Lo inesperado queda en el registro, y un
- * `403` en el registro de seguridad.
+ * Takes an error to a language key of `forms.errors`. The unexpected stays in the log, and a `403`
+ * in the security log.
  */
 async function errorKey(error: unknown, action: string, ctx: WorkspaceContext): Promise<string> {
   await noteDenied(error, ctx);
@@ -88,7 +88,7 @@ async function errorKey(error: unknown, action: string, ctx: WorkspaceContext): 
     if (error.code === "forbidden") return "forbidden";
     if (error.code === "not_found") return "notFound";
   }
-  // La base rechaza dejar el espacio sin propietario aunque dos cambios lleguen a la vez.
+  // The database rejects leaving the workspace without an owner even if two changes arrive at once.
   if (violatesConstraint(error, "member_keep_one_owner")) return "last_owner";
   createLogger().error(`${action}.failed`, { error });
   return "unexpected";
@@ -126,8 +126,8 @@ export async function updateGeneralAction(
 }
 
 /**
- * Enciende o apaga la puerta de los agentes y fija su tope diario (ADR 0281). Un tope vacío deja
- * el valor de fábrica.
+ * Turns the agents' door on or off and sets its daily cap (ADR 0281). An empty cap leaves the
+ * factory value.
  */
 export async function updateAgentSettingsAction(
   slug: string,
@@ -135,7 +135,7 @@ export async function updateAgentSettingsAction(
   form: FormData,
 ): Promise<FormState> {
   const ctx = await getWorkspaceContext(slug);
-  // Un campo vacío deja el valor de fábrica; lo que no es un entero no se guarda.
+  // An empty field leaves the factory value; what is not an integer is not saved.
   const whole = (key: string): number | null => {
     const raw = text(form, key).trim();
     return raw === "" ? null : /^\d{1,9}$/.test(raw) ? Number(raw) : Number.NaN;
@@ -150,7 +150,7 @@ export async function updateAgentSettingsAction(
     });
   } catch (error) {
     const field = isAppError(error) ? error.details.field : undefined;
-    // Solo un valor que no vale se muestra junto a su campo; lo demás pasa por `errorKey`.
+    // Only a value that is not valid is shown next to its field; the rest goes through `errorKey`.
     if (field !== "retentionDays" && field !== "callsPerDay") {
       return { errors: { form: await errorKey(error, "agent_settings.update", ctx) } };
     }
@@ -166,7 +166,10 @@ export async function updateAgentSettingsAction(
   return { errors: {}, saved: true };
 }
 
-/** Pasa el tema del espacio al de fábrica de hoy, si sigue siendo el que la persona miró (ADR 0276). */
+/**
+ * Moves the workspace theme to today's factory one, if it is still the one the person looked at (ADR
+ * 0276).
+ */
 export async function acceptFactoryThemeAction(
   slug: string,
   _prev: FormState,
@@ -272,8 +275,8 @@ export async function revokeInvitationAction(
 }
 
 /**
- * Genera el enlace para que un miembro elija otra contraseña. Es el camino de una instalación
- * sin correo. El enlace se muestra una sola vez; en la base queda solo su hash.
+ * Generates the link for a member to choose another password. It is the way of an installation
+ * without mail. The link is shown only once; only its hash stays in the database.
  */
 export async function createResetLinkAction(
   slug: string,
@@ -307,8 +310,9 @@ export async function createResetLinkAction(
 }
 
 /**
- * Cierra todas las sesiones de un miembro sin quitarlo del espacio (ADR 0060). La persona
- * vuelve a entrar cuando quiera; si fue un robo, quien tenga su equipo queda fuera.
+ * Closes all the sessions of a member without removing them from the workspace (ADR 0060). The
+ * person signs in again whenever they want; if it was a theft, whoever has their device is left
+ * out.
  */
 export async function closeMemberSessionsAction(
   slug: string,
@@ -325,7 +329,8 @@ export async function closeMemberSessionsAction(
     });
     return { errors: {}, closed: closed.sessionsClosed };
   } catch (error) {
-    // Las propias se cierran desde la cuenta, que deja viva la sesión de quien pide. Es un 403.
+    // One's own are closed from the account, which leaves the session of whoever asks alive. It is
+    // a 403.
     await noteDenied(error, ctx);
     if (isAppError(error) && error.details.reason === "self_target") {
       return { errors: { form: "ownSessions" } };

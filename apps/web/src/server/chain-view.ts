@@ -1,7 +1,7 @@
 /**
- * Lo que la pantalla necesita para elegir de qué datasets leer, declarar un resumen y refrescar
- * una cadena (F4 tarea 4, ADR 0275). De un dataset que quien pide no ve entero solo se entrega su
- * número y qué lee: ni su nombre ni sus columnas.
+ * What the screen needs to choose which datasets to read from, declare a summary and refresh a
+ * chain (F4 task 4, ADR 0275). Of a dataset whoever asks does not see whole, only its number and
+ * what it reads is delivered: neither its name nor its columns.
  */
 import {
   type Actor,
@@ -16,14 +16,14 @@ import { type DatasetDeps, type DatasetTarget, getDataset } from "./datasets";
 
 export interface ChainDataset {
   datasetId: string;
-  /** `null`: quien pide no lo ve entero. */
+  /** `null`: whoever asks does not see it whole. */
   name: string | null;
   published: boolean;
-  /** Está en modo guardado: se puede leer de él y se puede refrescar. */
+  /** It is in saved mode: it can be read from and it can be refreshed. */
   saved: boolean;
-  /** Lo que lee su versión publicada. */
+  /** What its published version reads. */
   reads: string[];
-  /** Las columnas publicadas que otro dataset puede leer. */
+  /** The published columns another dataset can read. */
   columns: { name: string; type: DatasetColumnType }[];
 }
 
@@ -58,7 +58,7 @@ export async function datasetChain(
     ]),
   );
 
-  // Cada dataset se decide una vez, aunque muchos lean de él.
+  // Each dataset is decided once, even if many read from it.
   const own = new Map<string, boolean>();
   const ownWhole = async (datasetId: string): Promise<boolean> => {
     const known = own.get(datasetId);

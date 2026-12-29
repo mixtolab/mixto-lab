@@ -1,160 +1,157 @@
-// Las pruebas de node:test (guiones y despliegue). node no tiene "exigir aserciones", pero sí dice
-// qué prueba se saltó o quedó pendiente, y eso no se permite (ADR 0119).
+// The node:test tests (scripts and deployment). node has no "require assertions", but it does say
+// which test was skipped or left pending, and that is not allowed (ADR 0119).
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ajuste, correr, enParalelo, PARALELO } from "./ejecutar.mjs";
+import { inParallel, PARALLEL, runCommand, setting } from "./ejecutar.mjs";
 
-/** El reportero con líneas: vive junto a este archivo, en la copia de main. */
-const CON_LINEAS = join(dirname(fileURLToPath(import.meta.url)), "reportero-node.mjs");
-/** Dónde lo ve la prueba que corre en un contenedor. */
-const CON_LINEAS_EN_CONTENEDOR = "/compuerta/reportero-node.mjs";
+/** The reporter with line numbers: it lives next to this file, in main's copy. */
+const WITH_LINES = join(dirname(fileURLToPath(import.meta.url)), "reportero-node.mjs");
+/** Where a test running in a container sees it. */
+const WITH_LINES_IN_CONTAINER = "/compuerta/reportero-node.mjs";
 
-/** Lee lo que dejó el reportero con líneas. Lo que no sea una de sus líneas se salta. */
-export function leerLineas(texto) {
-  const pruebas = [];
-  for (const linea of texto.split("\n")) {
-    if (!linea.startsWith('{"nombre":')) continue;
-    // Una línea suya que no se puede leer es una prueba que se perdería: es un error.
-    pruebas.push(JSON.parse(linea));
+/** Reads what the reporter with line numbers left. Whatever is not one of its lines is skipped. */
+export function readLineMarks(text) {
+  const tests = [];
+  for (const line of text.split("\n")) {
+    if (!line.startsWith('{"name":')) continue;
+    // A line of its own that cannot be read is a test that would get lost: it is an error.
+    tests.push(JSON.parse(line));
   }
-  return pruebas;
+  return tests;
 }
 
-/** Pruebas que solo corren en Linux: en otro sistema van en un contenedor Linux. */
-export const SOLO_LINUX = ["deploy/backup.test.mjs"];
+/** Tests that only run on Linux: on another system they go in a Linux container. */
+export const LINUX_ONLY = ["deploy/backup.test.mjs"];
 
-/** El TAP escribe `\#` y `\\` por `#` y `\` en los nombres: sin esto no calzan con los del otro lector. */
-const sinEscapes = (nombre) => nombre.replace(/\\([#\\])/g, "$1");
+/** TAP writes `\#` and `\\` for `#` and `\` in names: without this they do not match the other reader's. */
+const unescaped = (name) => name.replace(/\\([#\\])/g, "$1");
 
-/** Lee la salida TAP de `node --test` y devuelve cada prueba con su estado. */
-export function leerTap(texto) {
-  const pila = [];
-  const pruebas = [];
-  for (const linea of texto.split("\n")) {
-    const sangria = /^( *)/.exec(linea)[1].length;
-    const nivel = Math.floor(sangria / 4);
-    const subprueba = /^ *# Subtest: (.*)$/.exec(linea);
-    if (subprueba) {
-      pila.length = nivel;
-      pila[nivel] = sinEscapes(subprueba[1]);
+/** Reads the TAP output of `node --test` and returns each test with its status. */
+export function readTap(text) {
+  const stack = [];
+  const tests = [];
+  for (const line of text.split("\n")) {
+    const indentation = /^( *)/.exec(line)[1].length;
+    const level = Math.floor(indentation / 4);
+    const subtest = /^ *# Subtest: (.*)$/.exec(line);
+    if (subtest) {
+      stack.length = level;
+      stack[level] = unescaped(subtest[1]);
       continue;
     }
-    const resultado = /^ *(not ok|ok) \d+ - (.*?)(?: # (SKIP|TODO|skip|todo).*)?$/.exec(linea);
-    if (!resultado) continue;
-    const [, veredicto, nombre, directiva] = resultado;
-    const ancestros = pila.slice(0, nivel);
-    const completo = [...ancestros, sinEscapes(nombre)].join(" > ");
-    let estado = veredicto === "ok" ? "passed" : "failed";
-    if (directiva !== undefined) estado = directiva.toLowerCase() === "skip" ? "skipped" : "todo";
-    pruebas.push({ nombre: completo, estado });
+    const result = /^ *(not ok|ok) \d+ - (.*?)(?: # (SKIP|TODO|skip|todo).*)?$/.exec(line);
+    if (!result) continue;
+    const [, verdict, name, directive] = result;
+    const ancestorsList = stack.slice(0, level);
+    const fullName = [...ancestorsList, unescaped(name)].join(" > ");
+    let status = verdict === "ok" ? "passed" : "failed";
+    if (directive !== undefined) status = directive.toLowerCase() === "skip" ? "skipped" : "todo";
+    tests.push({ name: fullName, status });
   }
-  return pruebas;
+  return tests;
 }
 
 /**
- * Corre las pruebas de node:test indicadas en un árbol, un archivo por proceso (así cada prueba
- * sabe de qué archivo es). En un sistema que no es Linux, las que son solo de Linux corren en un
- * contenedor.
+ * Runs the given node:test tests in a tree, one file per process (so each test knows which file it
+ * comes from). On a system that is not Linux, the Linux-only ones run in a container.
  *
- * Con `carpetaSalida`, la salida cruda de cada archivo queda ahí (`<archivo>.salida.txt`, con «/»
- * cambiado por «_»), para que la compuerta la guarde si cae (ADR 0206). Lo de cada archivo va en
- * `archivos`: `{ archivo, salida, problema, pruebas }`, con `salida` en `null` sin carpeta.
+ * With `outputFolder`, each file's raw output is left there (`<file>.salida.txt`, with `/` changed
+ * to `_`), so that the gate can keep it if it fails (ADR 0206). Each file's results go in `files`:
+ * `{ file, output, problem, tests }`, with `output` as `null` when there is no folder.
  */
-export async function correrNode({
-  arbol,
-  archivos,
-  env: entorno,
-  plataforma = process.platform,
-  conLineas = false,
-  carpetaSalida = null,
+export async function runNode({
+  tree,
+  files,
+  env: environment,
+  platformName = process.platform,
+  withLines = false,
+  outputFolder = null,
 }) {
-  if (carpetaSalida !== null) mkdirSync(carpetaSalida, { recursive: true });
-  // Si la compuerta misma corre dentro de `node --test` (sus pruebas), node cree que cada prueba
-  // que lanza es recursiva y no la corre.
-  const { NODE_TEST_CONTEXT: _contexto, ...env } = entorno;
-  const trabajos = archivos.map((archivo) => async () => {
-    const enContenedor = plataforma !== "linux" && SOLO_LINUX.includes(archivo);
-    // El contenedor lleva un nombre propio de esta corrida. Matar al cliente de docker no detiene el
-    // contenedor: si la prueba se cuelga o cortan la compuerta, se borra por su nombre.
-    const contenedor = `compuerta-${randomUUID()}`;
-    const salidaEn =
-      carpetaSalida === null
-        ? null
-        : join(carpetaSalida, `${archivo.replaceAll("/", "_")}.salida.txt`);
-    const r = enContenedor
-      ? await correr(
+  if (outputFolder !== null) mkdirSync(outputFolder, { recursive: true });
+  // If the gate itself runs inside `node --test` (its own tests), node thinks each test it spawns is
+  // recursive and does not run it.
+  const { NODE_TEST_CONTEXT: _context, ...env } = environment;
+  const jobs = files.map((file) => async () => {
+    const inContainer = platformName !== "linux" && LINUX_ONLY.includes(file);
+    // The container gets a name of its own for this run. Killing the docker client does not stop the
+    // container: if the test hangs or the gate is cut, it is removed by its name.
+    const container = `compuerta-${randomUUID()}`;
+    const outputAt =
+      outputFolder === null ? null : join(outputFolder, `${file.replaceAll("/", "_")}.salida.txt`);
+    const r = inContainer
+      ? await runCommand(
           "docker",
           [
             "run",
             "--rm",
             "--name",
-            contenedor,
+            container,
             "-v",
-            `${arbol}:/repo:ro`,
-            ...(conLineas ? ["-v", `${CON_LINEAS}:${CON_LINEAS_EN_CONTENEDOR}:ro`] : []),
+            `${tree}:/repo:ro`,
+            ...(withLines ? ["-v", `${WITH_LINES}:${WITH_LINES_IN_CONTAINER}:ro`] : []),
             "-w",
             "/repo",
-            ajuste("COMPUERTA_IMAGEN_NODE", "node:24-bookworm-slim"),
+            setting("COMPUERTA_IMAGEN_NODE", "node:24-bookworm-slim"),
             "node",
             "--test",
-            `--test-reporter=${conLineas ? CON_LINEAS_EN_CONTENEDOR : "tap"}`,
-            archivo,
+            `--test-reporter=${withLines ? WITH_LINES_IN_CONTAINER : "tap"}`,
+            file,
           ],
           {
-            cwd: arbol,
+            cwd: tree,
             env,
-            alMatar: () => spawnSync("docker", ["rm", "-f", "-v", contenedor], { stdio: "ignore" }),
-            salidaEn,
+            onKill: () => spawnSync("docker", ["rm", "-f", "-v", container], { stdio: "ignore" }),
+            outputAt,
           },
         )
-      : await correr(
+      : await runCommand(
           "node",
-          ["--test", `--test-reporter=${conLineas ? CON_LINEAS : "tap"}`, archivo],
-          { cwd: arbol, env, salidaEn },
+          ["--test", `--test-reporter=${withLines ? WITH_LINES : "tap"}`, file],
+          { cwd: tree, env, outputAt },
         );
-    let crudas = [];
-    let ilegible = null;
+    let rawResults = [];
+    let unreadable = null;
     try {
-      crudas = conLineas ? leerLineas(r.salida) : leerTap(r.salida);
+      rawResults = withLines ? readLineMarks(r.output) : readTap(r.output);
     } catch (error) {
-      ilegible = `${archivo}: no se pudo leer lo que dejó su corrida: ${error.message}`;
+      unreadable = `${file}: could not read what its run left: ${error.message}`;
     }
-    const leidas = crudas.map((p) => ({
+    const readLines = rawResults.map((p) => ({
       ...p,
-      archivo,
-      id: `${archivo} :: ${p.nombre}`,
+      file,
+      id: `${file} :: ${p.name}`,
     }));
-    let problema = null;
-    // Se corrió y se leyó, pero no terminó bien: no es lo mismo que no poder leer nada.
-    let incompleta = false;
-    if (ilegible !== null) problema = ilegible;
-    else if (r.vencido) {
-      problema = `${archivo}: no terminó: posible cuelgue`;
-      incompleta = true;
-    } else if (leidas.length === 0)
-      problema = `${archivo}: no dejó resultados (salió con ${r.codigo}):\n${r.salida.slice(-1200)}`;
-    else if (r.codigo !== 0 && !leidas.some((p) => p.estado === "failed")) {
-      // La salida se guarda solo hasta un tope: la falla pudo quedar fuera de lo que se leyó.
-      problema = `${archivo}: salió con ${r.codigo} sin ninguna prueba fallida en lo que se pudo leer:\n${r.salida.slice(-1200)}`;
-      incompleta = true;
+    let problem = null;
+    // It ran and was read, but did not end well: that is not the same as not being able to read anything.
+    let incompleteResult = false;
+    if (unreadable !== null) problem = unreadable;
+    else if (r.expired) {
+      problem = `${file}: did not finish: possible hang`;
+      incompleteResult = true;
+    } else if (readLines.length === 0)
+      problem = `${file}: left no results (exited with ${r.code}):\n${r.output.slice(-1200)}`;
+    else if (r.code !== 0 && !readLines.some((p) => p.status === "failed")) {
+      // The output is kept only up to a limit: the failure may have been left out of what was read.
+      problem = `${file}: exited with ${r.code} with no failed test in what could be read:\n${r.output.slice(-1200)}`;
+      incompleteResult = true;
     }
     return {
-      leidas,
-      problema,
-      incompleta: incompleta ? archivo : null,
-      archivo: { archivo, salida: salidaEn, problema, pruebas: leidas },
+      readLines,
+      problem,
+      incompleteResult: incompleteResult ? file : null,
+      file: { file, output: outputAt, problem, tests: readLines },
     };
   });
-  const resultados = await enParalelo(trabajos, PARALELO);
+  const results = await inParallel(jobs, PARALLEL);
   return {
-    pruebas: resultados.flatMap((r) => r.leidas),
-    problemas: resultados.map((r) => r.problema).filter((p) => p !== null),
-    incompletas: resultados
-      .filter((r) => r.incompleta !== null)
-      .map((r) => ({ archivo: r.incompleta, problema: r.problema })),
-    archivos: resultados.map((r) => r.archivo),
+    tests: results.flatMap((r) => r.readLines),
+    problems: results.map((r) => r.problem).filter((p) => p !== null),
+    incomplete: results
+      .filter((r) => r.incompleteResult !== null)
+      .map((r) => ({ file: r.incompleteResult, problem: r.problem })),
+    files: results.map((r) => r.file),
   };
 }

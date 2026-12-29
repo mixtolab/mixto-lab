@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * Las piezas que comparten la vista previa de un archivo y la de un recurso (ADR 0091): un campo
- * de las opciones que declara el manifiesto, y las columnas con su tipo y las primeras filas. No
- * saben de qué conector son: todo lo que muestran sale de lo que declara su manifiesto o de lo que
- * leyó el conector.
+ * The pieces shared by the preview of a file and that of a resource (ADR 0091): a field of the
+ * options the manifest declares, and the columns with their type and the first rows. They do not
+ * know which connector they are of: everything they show comes from what its manifest declares or
+ * from what the connector read.
  */
 import { DATASET_COLUMN_TYPES } from "@mixto/core";
 import { useTranslations } from "next-intl";
@@ -15,7 +15,7 @@ import type { FormField } from "@/lib/connector-form";
 
 const TYPE_LIST: readonly string[] = DATASET_COLUMN_TYPES;
 
-/** Un campo de las opciones de lectura, con el control que le toca a su tipo. */
+/** A field of the read options, with the control that corresponds to its type. */
 export function OptionField({
   field,
   value,
@@ -83,7 +83,7 @@ export function OptionField({
   );
 }
 
-/** Un valor de una celda para mostrar: lo vacío se dice aparte, y un documento va como texto. */
+/** The value of a cell to show: the empty is said apart, and a document goes as text. */
 function cellText(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") return value;
@@ -92,13 +92,15 @@ function cellText(value: unknown): string | null {
 }
 
 /**
- * Las columnas con el tipo que se infirió (que la persona puede cambiar) y las primeras filas. Los
- * textos son los de `files.preview`; el de "sin filas" lo pone quien la usa, porque dice de qué.
+ * The columns with the inferred type (which the person can change) and the first rows. The texts
+ * are those of `files.preview`; that of "no rows" is set by whoever uses it, because it says of
+ * what.
  */
 /**
- * Lo que se ofrece cuando el nombre elegido ya es de una tabla cargada de la conexión: la carga
- * no la reemplazó, y la persona decide si la reemplaza o elige otro nombre. Los textos los da
- * cada pantalla. Sin `onReplace` (no se sabe cuál es la tabla) solo queda cambiar el nombre.
+ * What is offered when the chosen name is already of a loaded table of the connection: the load did
+ * not replace it, and the person decides whether to replace it or choose another name. The texts
+ * are given by each screen. Without `onReplace` (it is not known which the table is) only changing
+ * the name is left.
  */
 export function TableClashActions({
   replaceText,
@@ -217,7 +219,7 @@ export function PreviewTables({
               </thead>
               <tbody>
                 {rows.map((row, rowIndex) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: una fila de la vista previa no tiene otra identidad.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a preview row has no other identity.
                   <tr key={rowIndex} className="border-t">
                     {columns.map((column, index) => {
                       const text = cellText(row[index]);

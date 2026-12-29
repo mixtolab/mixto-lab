@@ -1,6 +1,6 @@
 /**
- * Lee los datos de la conexión y las opciones de una colección. Todo lo que escribió una persona se
- * revisa aquí, antes de pedir nada a la red. Los errores nombran el campo, nunca el valor.
+ * Reads the connection data and the options of a collection. Everything a person wrote is checked
+ * here, before asking anything of the network. Errors name the field, never the value.
  */
 import { domainToASCII } from "node:url";
 import {
@@ -24,7 +24,7 @@ import {
 export type MongodbConfig = ConfigOf<typeof MONGODB_MANIFEST>;
 export type MongodbResourceOptions = ResourceOptionsOf<typeof MONGODB_MANIFEST>;
 
-/** Los datos de la conexión, listos para conectar. */
+/** The connection data, ready to connect. */
 export interface MongodbSettings {
   /** The servers typed one by one. Empty when a `mongodb+srv://` address was typed. */
   readonly servers: readonly NetworkTarget[];
@@ -40,7 +40,7 @@ export interface MongodbSettings {
   readonly sslMode: SslMode;
 }
 
-/** Más servidores que los que admite un conjunto de réplicas no es una lista de uno. */
+/** More servers than a replica set admits is not the list of one. */
 export const MAX_SERVERS = 50;
 
 function invalid(message: string): SourceError {
@@ -57,7 +57,7 @@ const ADDRESS_HELP = {
 /** `[::1]:27017`, `10.0.0.5`, `base.ejemplo.test:27018`. */
 const SERVER = /^(?:\[([0-9a-f:.]+)\]|([^\s:[\]/@?#,]+))(?::(\d{1,5}))?$/i;
 
-/** Un servidor con su puerto, o `undefined` si no tiene esa forma. */
+/** A server with its port, or `undefined` if it does not have that shape. */
 export function serverOf(text: string): NetworkTarget | undefined {
   const match = SERVER.exec(text.trim());
   const host = match?.[1] ?? match?.[2];
@@ -97,7 +97,7 @@ export function belongsTo(server: string, clusterName: string): boolean {
 
 function serversOf(text: string): NetworkTarget[] {
   if (text.includes("://") || text.includes("@")) {
-    // Una dirección completa puede traer la contraseña, y este campo no se guarda cifrado.
+    // A full address may bring the password, and this field is not stored encrypted.
     throw invalid("Write only the servers, without mongodb://, a user or a password");
   }
   const parts = text.split(",").filter((part) => part.trim() !== "");
@@ -110,7 +110,7 @@ function serversOf(text: string): NetworkTarget[] {
   });
 }
 
-/** Lo que MongoDB no admite en el nombre de una base. */
+/** What MongoDB does not admit in the name of a database. */
 function databaseOf(text: string): string {
   if (text === "" || /[/\\. "$*<>:|?\0]/.test(text) || Buffer.byteLength(text) > 63) {
     throw invalid("The database name is not valid");
@@ -137,20 +137,23 @@ export function settingsOf(config: MongodbConfig): MongodbSettings {
     : { ...settings, servers: serversOf(config.servers), clusterName: null };
 }
 
-// ── Opciones de una colección ──────────────────────────────────────────────────────────
+// ── Options of a collection ──────────────────────────────────────────────────────────
 
 export interface CollectionSettings {
   readonly collection: string;
   readonly filter: BSON.Document;
   readonly flattenDepth: number;
-  /** Cuántos documentos se miran para elegir las columnas. 0, todos. */
+  /** How many documents are looked at to choose the columns. 0, all. */
   readonly sample: number;
   readonly newFields: NewFields;
 }
 
-/** Operadores que corren código dentro del servidor: una condición no los necesita. */
+/** Operators that run code inside the server: a condition does not need them. */
 const CODE_OPERATORS = new Set(["$where", "$function", "$accumulator", "$code"]);
-/** Los valores que JSON no tiene, como los escribe MongoDB. Lo demás que empieza con `$` es operador. */
+/**
+ * The values JSON does not have, as MongoDB writes them. Anything else that starts with `$` is an
+ * operator.
+ */
 const VALUE_KEYS = new Set([
   "$oid",
   "$date",
@@ -165,18 +168,18 @@ const VALUE_KEYS = new Set([
   "$minKey",
   "$maxKey",
 ]);
-/** Lo que el servidor admite anidado en una condición, y menos de lo que cabe en la pila. */
+/** What the server admits nested in a condition, and less than what fits in the stack. */
 const MAX_FILTER_DEPTH = 100;
 
 function ownValueOf(raw: object): unknown {
   let value: unknown;
   try {
-    // Sin `relaxed`: con él, un entero largo vuelve como número de la máquina y pierde cifras.
+    // Without `relaxed`: with it, a long integer comes back as a machine number and loses digits.
     value = BSON.EJSON.deserialize({ value: raw }, { relaxed: false }).value;
   } catch {
     value = undefined;
   }
-  // Una fecha mal escrita no es un error para la librería: llega como una fecha sin valor.
+  // A badly written date is not an error for the library: it arrives as a date without a value.
   const isValid =
     value instanceof Date ? !Number.isNaN(value.getTime()) : value instanceof BSON.BSONValue;
   if (!isValid) {
@@ -186,9 +189,9 @@ function ownValueOf(raw: object): unknown {
 }
 
 /**
- * Lo escrito, con los valores propios de MongoDB ya convertidos. Los operadores quedan tal cual: el
- * lector de la librería junta un valor con sus vecinos y pierde el resto sin avisar
- * (`{"$regex": "^a", "$ne": "ab"}` queda solo en la primera mitad).
+ * What was written, with MongoDB's own values already converted. Operators stay as they are: the
+ * library's reader joins a value with its neighbors and loses the rest without warning
+ * (`{"$regex": "^a", "$ne": "ab"}` is left with only the first half).
  */
 function filterValueOf(raw: unknown, depth = 0): unknown {
   if (raw === null || typeof raw !== "object") return raw;
@@ -214,8 +217,8 @@ function isObject(value: unknown): value is BSON.Document {
 const INTEGER_SOURCE = /^-?\d+$/;
 
 /**
- * La condición como la recibe el servidor. Un entero que no cabe exacto en un número de la máquina se
- * rechaza: buscaría otro valor sin avisar.
+ * The condition as the server receives it. An integer that does not fit exactly in a machine number
+ * is rejected: it would look for another value without warning.
  */
 export function filterOf(text: string | undefined): BSON.Document {
   if (text === undefined || text.trim() === "") return {};
@@ -239,7 +242,7 @@ export function filterOf(text: string | undefined): BSON.Document {
     throw invalid('A number of the condition is too long: write it as {"$numberLong": "…"}');
   }
   const filter = isObject(parsed) ? filterValueOf(parsed) : undefined;
-  // `{"$oid": "…"}` a secas es un valor, no una condición.
+  // A bare `{"$oid": "…"}` is a value, not a condition.
   if (!isObject(filter) || filter instanceof BSON.BSONValue || filter instanceof Date) {
     throw invalid("The condition must be a JSON object");
   }

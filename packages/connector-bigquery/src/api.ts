@@ -1,12 +1,13 @@
 /**
- * El cliente de la API de la bodega, a mano sobre `context.network.fetch`. No hay librería de
- * la fuente: traería su propia red y se saltaría la puerta que revisa los destinos (ADR 0025).
+ * The client of the warehouse API, by hand on `context.network.fetch`. There is no library from the
+ * source: it would bring its own network and would skip the gateway that checks destinations (ADR
+ * 0025).
  *
- * - La ficha de acceso se pide con la llave de la cuenta, se guarda en la sesión y se renueva
- *   antes de que venza. Nunca sale de este módulo: ni al registro, ni a un error.
- * - Cada pedido lleva su señal y un plazo propio. Las redirecciones no se siguen: la ficha de
- *   acceso viaja en una cabecera y no tiene por qué ir a otro lado.
- * - Lo que la fuente conteste con error se traduce a una clase (`errors.ts`).
+ * - The access token is requested with the account key, kept in the session and renewed before it
+ *   expires. It never leaves this module: not to the log, not to an error.
+ * - Each request carries its signal and a deadline of its own. Redirects are not followed: the
+ *   access token travels in a header and has no reason to go elsewhere.
+ * - What the source answers with an error is translated into a class (`errors.ts`).
  */
 import {
   ByteCollector,
@@ -19,9 +20,9 @@ import { type ServiceAccountKey, signAssertion } from "@mixto/source-kit/service
 import { type RequestKind, sourceErrorOf } from "./errors";
 import { ACCESS_SCOPE, DEFAULT_API_URL, DEFAULT_TOKEN_URL } from "./manifest";
 
-// ── Los datos de la conexión ───────────────────────────────────────────────────────────
+// ── The connection data ────────────────────────────────────────────────────────────────
 
-/** Los datos de la conexión, ya validados contra el manifiesto. */
+/** The connection data, already validated against the manifest. */
 export interface BigQuerySettings {
   readonly credentials: string;
   readonly projectId: string | undefined;
@@ -39,7 +40,7 @@ function textOf(config: FieldValues, key: string): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 }
 
-/** Una dirección escrita por la persona. Solo `http` y `https`, sin usuario ni contraseña. */
+/** An address written by the person. Only `http` and `https`, without user or password. */
 function addressOf(text: string | undefined, fallback: string, what: string): URL {
   let url: URL;
   try {
@@ -63,17 +64,17 @@ export function settingsOf(config: FieldValues): BigQuerySettings {
   };
 }
 
-/** Lo que se pide a la red para resolver un destino: servidor y puerto. */
+/** What is asked of the network to resolve a destination: host and port. */
 export function targetOf(url: URL): { host: string; port: number } {
   const port = url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
   return { host: url.hostname, port };
 }
 
-// ── Enviar ─────────────────────────────────────────────────────────────────────────────
+// ── Send ───────────────────────────────────────────────────────────────────────────────
 
-/** Cuánto se espera, como máximo, a una respuesta que no es una espera larga. */
+/** How long, at most, a response that is not a long wait is waited for. */
 export const REQUEST_TIMEOUT_MS = 30_000;
-/** Lo más que se acepta leer de una respuesta. La fuente no pasa de 10 MB por página. */
+/** The most accepted to read from a response. The source does not go over 10 MB per page. */
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 
 interface Sent {
@@ -101,8 +102,9 @@ async function readBounded(response: Response, signal: AbortSignal): Promise<str
 }
 
 /**
- * Un pedido por la puerta a la red, con la señal de quien llama y un plazo propio. Lo que falla
- * antes de una respuesta sale como error de la fuente: cancelado, el motivo de quien canceló.
+ * A request through the network gateway, with the caller's signal and a deadline of its own. What
+ * fails before a response comes out as a source error: if cancelled, the reason of whoever
+ * cancelled.
  */
 async function send(
   network: ConnectorNetwork,
@@ -121,7 +123,7 @@ async function send(
     if (signal.aborted) throw signal.reason;
     if (limit.aborted) throw new SourceError("timeout", "The source did not answer in time");
     if (isSourceError(error) && error instanceof SourceError) throw error;
-    // No se guarda el error original: puede traer la dirección entera.
+    // The original error is not stored: it may bring the whole address.
     throw new SourceError("unavailable", "The source could not be reached");
   }
 }
@@ -140,7 +142,7 @@ export function asRecord(value: unknown): Readonly<Record<string, unknown>> | un
     : undefined;
 }
 
-/** Lo que la fuente dice de un error: `{ error: { code, message, errors: [{ reason }] } }`. */
+/** What the source says of an error: `{ error: { code, message, errors: [{ reason }] } }`. */
 function failureOf(status: number, body: unknown) {
   const error = asRecord(asRecord(body)?.error);
   const first = asRecord(Array.isArray(error?.errors) ? error.errors[0] : undefined);
@@ -153,19 +155,19 @@ function failureOf(status: number, body: unknown) {
   };
 }
 
-// ── La ficha de acceso ─────────────────────────────────────────────────────────────────
+// ── The access token ───────────────────────────────────────────────────────────────────
 
-/** Se renueva cuando faltan menos de estos segundos para que venza. */
+/** It is renewed when fewer than these seconds are left until it expires. */
 const RENEW_BEFORE_SECONDS = 60;
 
 export interface Tokens {
-  /** La ficha de acceso vigente; la pide si no hay o está por vencer. */
+  /** The current access token; asks for it if there is none or it is about to expire. */
   get(signal: AbortSignal): Promise<string>;
-  /** Descarta la ficha, porque la fuente dijo que ya no vale. */
+  /** Discards the token, because the source said it is no longer good. */
   invalidate(): void;
 }
 
-/** Cada texto que no debe salir a ningún lado: la ficha, el pedido firmado y la llave. */
+/** Each text that must not go out anywhere: the token, the signed request and the key. */
 export interface Scrubber {
   add(secret: string): void;
   clean(text: string): string;
@@ -195,7 +197,7 @@ export function createTokens(options: {
   const { network, key, tokenUrl, scrubber } = options;
   const now = options.now ?? (() => Date.now());
   let current: { token: string; expiresAt: number } | undefined;
-  /** El pedido en curso, con la señal del llamado que lo hizo. */
+  /** The request in progress, with the signal of the call that made it. */
   let pending: { readonly promise: Promise<string>; readonly signal: AbortSignal } | undefined;
 
   async function request(signal: AbortSignal): Promise<string> {
@@ -256,8 +258,8 @@ export function createTokens(options: {
       for (;;) {
         if (current !== undefined && now() < current.expiresAt) return current.token;
         signal.throwIfAborted();
-        // Varios llamados a la vez comparten un solo pedido. Si el que lo hizo se cancela, los
-        // demás lo vuelven a intentar con su propia señal.
+        // Several calls at once share a single request. If the one that made it is cancelled, the
+        // others try again with their own signal.
         if (pending === undefined) {
           const promise = request(signal).finally(() => {
             pending = undefined;
@@ -280,17 +282,17 @@ export function createTokens(options: {
   };
 }
 
-// ── Pedidos a la API ───────────────────────────────────────────────────────────────────
+// ── Requests to the API ────────────────────────────────────────────────────────────────
 
 export interface ApiRequest {
   readonly method: "GET" | "POST";
-  /** La ruta bajo `/bigquery/v2`, sin la barra del comienzo: `projects/p/jobs`. */
+  /** The path under `/bigquery/v2`, without the leading slash: `projects/p/jobs`. */
   readonly path: string;
   readonly query?: Readonly<Record<string, string | undefined>>;
   readonly body?: unknown;
   readonly signal: AbortSignal;
   readonly kind: RequestKind;
-  /** Plazo de este pedido. Las esperas largas lo suben. */
+  /** Deadline of this request. Long waits raise it. */
   readonly timeoutMs?: number;
 }
 
@@ -348,7 +350,8 @@ export function createApi(options: {
     async call(request) {
       let sent = await once(request, await tokens.get(request.signal));
       if (sent.status === 401) {
-        // La ficha pudo vencer o revocarse: se pide otra y se repite el pedido una vez.
+        // The token may have expired or been revoked: another is requested and the request is
+        // repeated once.
         tokens.invalidate();
         sent = await once(request, await tokens.get(request.signal));
       }

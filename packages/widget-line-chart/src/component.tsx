@@ -16,9 +16,9 @@ import { type ReactNode, useMemo } from "react";
 import { comparedName } from "./compared-name";
 import { type LineOptions, readOptions } from "./options";
 
-/** Qué se dibuja: una línea por columna de `values`, con su proyección si la tiene. */
+/** What is drawn: one line per column of `values`, with its projection if it has one. */
 export function linePlan(main: WidgetResult, chosen: LineOptions): SeriesPlan {
-  // Cada proyección continúa el valor que ocupa su mismo lugar; un valor sin pareja va sin ella.
+  // Each projection continues the value in its same place; a value without a pair goes without it.
   const projections = main.slots.projection?.length ?? 0;
   const parts = partsOf(main, "values", chosen.names, {
     type: "line",
@@ -44,9 +44,9 @@ export function linePlan(main: WidgetResult, chosen: LineOptions): SeriesPlan {
 }
 
 /**
- * Línea y área (ADR 0192): el gráfico llena la celda y la leyenda va arriba, con los nombres
- * enteros. Los estados los dibuja el visor; los colores, el punteado de la proyección y el estilo
- * de las marcas, la capa con el tema; los números, la función de formato (ADR 0194).
+ * Line and area (ADR 0192): the chart fills the cell and the legend goes on top, with whole names.
+ * States are drawn by the viewer; colors, the dotting of the projection and mark style, by the
+ * layer with the theme; numbers, by the format function (ADR 0194).
  */
 export default function LineChart({
   data,
@@ -60,14 +60,14 @@ export default function LineChart({
   const chosen = useMemo(() => readOptions(options), [options]);
   const main = data?.main;
   const write = useMemo(() => makeWriters(format), [format]);
-  // Cada serie con su comparación lleva el nombre de contra qué es (ADR 0264).
+  // Each series with its comparison carries the name of what it is against (ADR 0264).
   const plan = useMemo(() => {
     if (!main) return null;
     const drawn = linePlan(main, chosen);
     const { comparison } = main;
     const writeDay = write.of({ name: "from", type: "date", role: null });
     const day = (value: string | undefined) => (value === undefined ? "" : writeDay(value));
-    // Sin `compared`, la línea de la comparación no se dibuja.
+    // Without `compared`, the comparison line is not drawn.
     if (!chosen.showCompared || comparison === undefined || "failed" in comparison) return drawn;
     const { kind, name } = comparedName(comparison, main, chosen.showPeriods);
     const from = day(comparison.periods?.comparison?.from);
@@ -85,10 +85,10 @@ export default function LineChart({
     () => (main && plan ? seriesOption(main, plan, currency) : null),
     [main, plan, currency],
   );
-  // Con interacciones en `select`, un punto o una categoría se elige con un clic (ADR 0205).
+  // With interactions in `select`, a point or a category is chosen with a click (ADR 0205).
   const selection = pointSelection(interactions);
   const onPick = main && plan ? seriesPick(selection, seriesFields(main, plan)) : undefined;
-  // Hasta la tarea 22 el gráfico no se elige con el teclado, y el nombre lo dice.
+  // Until task 22 the chart is not chosen with the keyboard, and the name says so.
   const chartLabel = (chart: string) => (selection ? shared("pickByPointer", { chart }) : chart);
   if (!plan || !option) return null;
   const names = plan.series.map((part) => part.name);
@@ -103,7 +103,7 @@ export default function LineChart({
       {plan.series.some((part) => part.projection !== null) ? (
         <p className="m-0 text-caption text-muted-foreground">{t("projected")}</p>
       ) : null}
-      {/* Sin la línea comparada no hay de qué dar las fechas. */}
+      {/* Without the compared line there is nothing to give the dates of. */}
       {main && chosen.showCompared ? (
         <ComparisonNote result={main} write={write} t={shared} showPeriods={chosen.showPeriods} />
       ) : null}

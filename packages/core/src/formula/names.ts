@@ -1,7 +1,7 @@
 /**
- * Lo que una fórmula nombra. De aquí sale su clase de acceso, que es la más estricta de las
- * columnas que usa, también en sus condiciones (ADR 0228, punto 10): los que hay que mirar son los
- * que entrega `expandFormula`, con las medidas y columnas calculadas de por medio.
+ * What a formula names. Its access class comes from here, which is the strictest of the columns it
+ * uses, also in its conditions (ADR 0228, point 10): the ones to look at are those that
+ * `expandFormula` delivers, with measures and calculated columns in between.
  */
 import type {
   FormulaColumnNode,
@@ -18,7 +18,7 @@ export interface FormulaNames {
   readonly variables: readonly FormulaVariableNode[];
 }
 
-/** Cada nombre una sola vez, en el orden en que aparece. */
+/** Each name only once, in the order it appears. */
 export function namesIn(...formulas: readonly FormulaNode[]): FormulaNames {
   const columns = new Map<string, FormulaColumnNode>();
   const measures = new Map<string, FormulaMeasureNode>();

@@ -1,11 +1,11 @@
-/** Leer un color del tema: hexadecimal u `oklch()`, los dos que admite (`colorSchema`). */
+/** Reading a theme color: hexadecimal or `oklch()`, the two it admits (`colorSchema`). */
 
 const OKLCH = /^oklch\(\s*([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/;
 
 const fraction = (text: string) =>
   text.endsWith("%") ? Number(text.slice(0, -1)) / 100 : Number(text);
 
-/** El croma en porcentaje es sobre 0,4 (CSS Color 4). */
+/** Chroma as a percentage is over 0.4 (CSS Color 4). */
 const chromaOf = (text: string) => (text.endsWith("%") ? fraction(text) * 0.4 : Number(text));
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
@@ -18,8 +18,8 @@ const channel = (linear: number) => {
 const hex2 = (value: number) => value.toString(16).padStart(2, "0");
 
 /**
- * Un color del tema como `#rrggbb` o `#rrggbbaa`, en minúsculas. Un `oklch()` fuera de la gama
- * sRGB se recorta canal por canal.
+ * A theme color as `#rrggbb` or `#rrggbbaa`, in lowercase. An `oklch()` outside the sRGB gamut is
+ * clipped channel by channel.
  */
 export function themeColorToHex(color: string): string {
   const found = OKLCH.exec(color);

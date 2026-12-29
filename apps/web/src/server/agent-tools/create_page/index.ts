@@ -13,7 +13,9 @@ import {
 import type { AgentToolServices } from "../../agent-door/services";
 import { createPage } from "../../pages";
 
-/** Cuántas direcciones se prueban cuando la derivada del nombre ya la usa otra página. */
+/**
+ * How many addresses are tried when the one derived from the name is already used by another page.
+ */
 const SLUG_TRIES = 20;
 
 export const tool = defineTool<AgentToolServices>()({

@@ -1,19 +1,19 @@
 /**
- * Ejecuta las tareas vencidas. Lo llama el punto de entrada `/api/internal/tick` cada vez que
- * el programador de la instalación lo pide; no hay proceso residente.
+ * Runs the due tasks. The `/api/internal/tick` entry point calls it each time the installation's
+ * scheduler asks for it; there is no resident process.
  *
- * Reglas:
- * - Una tarea vencida la toma una sola instancia. Se toma con un bloqueo de fila
- *   (`FOR UPDATE SKIP LOCKED`) y, en la misma transacción, se anota su corrida y se mueve su
- *   próximo turno. Diez instancias que reciben la llamada a la vez dejan una sola corrida.
- * - Una tarea no se pisa consigo misma: mientras tenga una corrida abierta no se vuelve a tomar.
- * - No se pone al día: si nadie llamó durante una hora, la tarea corre una vez y sigue en el
- *   turno siguiente.
- * - Una corrida que falla, que pasa su tiempo máximo o cuyo proceso se cayó queda como
- *   fallida, con el motivo. Nunca como exitosa.
- * - Una instancia solo toma los tipos de tarea que conoce: durante una actualización, una
- *   versión vieja no toma (ni da por fallida) una tarea nueva.
- * - Lo que una corrida le pide a la base lleva el plazo de lo largo (ADR 0088).
+ * Rules:
+ * - A due task is taken by a single instance. It is taken with a row lock
+ *   (`FOR UPDATE SKIP LOCKED`) and, in the same transaction, its run is noted and its next turn is
+ *   moved. Ten instances that receive the call at once leave a single run.
+ * - A task does not step on itself: while it has an open run it is not taken again.
+ * - It does not catch up: if no one called for an hour, the task runs once and carries on at the
+ *   next turn.
+ * - A run that fails, that exceeds its maximum time or whose process crashed is left as failed,
+ *   with the reason. Never as successful.
+ * - An instance only takes the kinds of task it knows: during an update, an old version does not
+ *   take (or give up as failed) a new task.
+ * - What a run asks of the database carries the deadline of the long work (ADR 0088).
  */
 import { createLogger, type Logger, redact, uuidv7 } from "@mixto/core";
 import { type Database, job, jobRun, withQueryDeadline } from "@mixto/db";
@@ -22,9 +22,9 @@ import { nextRunAfter, parseSchedule } from "./schedule";
 
 export interface JobContext {
   db: Database;
-  /** La hora en que se tomó la corrida. */
+  /** The time at which the run was taken. */
   now: Date;
-  /** Se activa cuando la corrida pasa su tiempo máximo. */
+  /** Triggered when the run exceeds its maximum time. */
   signal: AbortSignal;
   logger: Logger;
   job: { id: string; kind: string; workspaceId: string | null; payload: unknown };
@@ -32,30 +32,30 @@ export interface JobContext {
 
 export interface JobDefinition {
   kind: string;
-  /** Tiempo máximo de una corrida. Por defecto, 5 minutos. */
+  /** Maximum time of a run. By default, 5 minutes. */
   maxDurationMs?: number;
   run(context: JobContext): Promise<void>;
 }
 
 export interface RunDueJobsOptions {
-  /** Hora de la llamada. Sin ella se usa la de la base, igual para todas las instancias. */
+  /** Time of the call. Without it that of the database is used, the same for all instances. */
   now?: Date;
-  /** Cuántas tareas toma una llamada como máximo. Por defecto, 20. */
+  /** How many tasks a call takes at most. By default, 20. */
   maxJobs?: number;
   logger?: Logger;
 }
 
 export interface TickResult {
-  /** Corridas tomadas en esta llamada. */
+  /** Runs taken in this call. */
   started: number;
   succeeded: number;
   failed: number;
-  /** Corridas abiertas de procesos que se cayeron, cerradas como fallidas. */
+  /** Open runs of processes that crashed, closed as failed. */
   abandoned: number;
 }
 
 export const DEFAULT_MAX_DURATION_MS = 5 * 60_000;
-/** Margen antes de dar por caída una corrida abierta que pasó su tiempo máximo. */
+/** Margin before giving up for crashed an open run that exceeded its maximum time. */
 export const ABANDON_GRACE_MS = 60_000;
 const MAX_ERROR_LENGTH = 1000;
 
@@ -66,7 +66,7 @@ class JobTimeout extends Error {
   }
 }
 
-/** Motivo de una corrida fallida, sin los valores de una consulta ni secretos en direcciones. */
+/** Reason of a failed run, without the values of a query or secrets in addresses. */
 export function describeFailure(error: unknown): string {
   const clean = redact(error);
   const text =
@@ -76,7 +76,7 @@ export function describeFailure(error: unknown): string {
   return text.length > MAX_ERROR_LENGTH ? `${text.slice(0, MAX_ERROR_LENGTH)}…` : text;
 }
 
-/** La hora de la base: la misma para todas las instancias. */
+/** The database time: the same for all instances. */
 export async function databaseNow(db: Database): Promise<Date> {
   const result = await db.execute<{ now: Date | string }>(sql`select now() as now`);
   const value = result.rows[0]?.now;
@@ -100,7 +100,7 @@ export async function runDueJobs(
   const result: TickResult = { started: 0, succeeded: 0, failed: 0, abandoned: 0 };
   if (byKind.size === 0) return result;
 
-  // 1. Cierra las corridas abiertas de procesos que se cayeron.
+  // 1. Closes the open runs of processes that crashed.
   for (const definition of byKind.values()) {
     const limit = (definition.maxDurationMs ?? DEFAULT_MAX_DURATION_MS) + ABANDON_GRACE_MS;
     const closed = await db
@@ -127,7 +127,7 @@ export async function runDueJobs(
     }
   }
 
-  // 2. Toma las tareas vencidas, anota su corrida y mueve su próximo turno, todo junto.
+  // 2. Takes the due tasks, notes their run and moves their next turn, all together.
   const claimed = await db.transaction(async (tx) => {
     const due = await tx
       .select()
@@ -144,9 +144,9 @@ export async function runDueJobs(
       .limit(options.maxJobs ?? 20)
       .for("update", { of: job, skipLocked: true });
 
-    // El filtro de arriba mira las corridas abiertas tal como estaban al empezar la consulta.
-    // Otra llamada pudo anotar una y soltar la fila justo después; como esta ya tiene la fila
-    // tomada, una segunda mirada ve todo lo confirmado y nadie más puede anotar otra.
+    // The filter above looks at the open runs as they were when the query started. Another call may
+    // have noted one and released the row right after; since this one already has the row taken, a
+    // second look sees everything committed and no one else can note another.
     const open =
       due.length === 0
         ? []
@@ -170,7 +170,8 @@ export async function runDueJobs(
       if (!definition || busy.has(row.id)) continue;
       const schedule = parseSchedule(row.schedule);
       if (!schedule) {
-        // Una programación que no se entiende no se adivina: queda la falla y la tarea se apaga.
+        // A schedule that is not understood is not guessed: the failure is left and the task is
+        // turned off.
         await tx.update(job).set({ enabled: false, updatedAt: at }).where(eq(job.id, row.id));
         await tx.insert(jobRun).values({
           jobId: row.id,
@@ -201,7 +202,7 @@ export async function runDueJobs(
   });
   result.started = claimed.length;
 
-  // 3. Corre lo tomado. Cada corrida cierra la suya, aunque falle o se pase de tiempo.
+  // 3. Runs what was taken. Each run closes its own, even if it fails or runs over time.
   const startedAt = performance.now();
   const finishedAt = () => new Date(at.getTime() + Math.round(performance.now() - startedAt));
   await Promise.all(
@@ -219,8 +220,9 @@ export async function runDueJobs(
       let ok = false;
       try {
         await Promise.race([
-          // Lo que la tarea le pida a la base lleva el plazo de lo largo (ADR 0088): una tarea
-          // borra o carga de a mucho, y no puede caer por el plazo pensado para una petición.
+          // What the task asks of the database carries the deadline of the long work (ADR 0088): a
+          // task deletes or loads a lot at a time, and cannot fall to the deadline meant for a
+          // request.
           withQueryDeadline("long", () =>
             definition.run({ db, now: at, signal: controller.signal, logger, job: claimedJob }),
           ),
@@ -239,7 +241,8 @@ export async function runDueJobs(
             ? { status: "succeeded", finishedAt: finishedAt() }
             : { status: "failed", finishedAt: finishedAt(), error: describeFailure(error) },
         )
-        // Si otra llamada ya la dio por caída, se respeta: no pasa a exitosa.
+        // If another call already gave it up for crashed, that is respected: it does not turn
+        // successful.
         .where(and(eq(jobRun.id, runId), eq(jobRun.status, "running")))
         .returning({ id: jobRun.id });
       if (ok && closed.length > 0) {

@@ -1,4 +1,4 @@
-/** Lo que la app le pasa a `run` de cada herramienta, además de quién llama (`ToolContext`). */
+/** What the app passes to `run` of each tool, besides who calls (`ToolContext`). */
 import type { ConnectorRegistry } from "@mixto/connectors";
 import type { Logger } from "@mixto/core";
 import type { Database } from "@mixto/db";
@@ -9,12 +9,14 @@ import type { ShapeRunner } from "../shape-runner";
 export interface AgentToolServices {
   readonly db: Database;
   readonly logger: Logger;
-  /** Los tipos de widget instalados. Ninguna herramienta nombra uno. */
+  /** The installed widget types. No tool names one. */
   readonly widgets: WidgetRegistry;
-  /** Los conectores instalados. Ninguna herramienta nombra uno. */
+  /** The installed connectors. No tool names one. */
   readonly connectors: ConnectorRegistry;
-  /** El motor de consultas. Una herramienta que lee datos pasa por él, y siempre como agente. */
+  /** The query engine. A tool that reads data goes through it, and always as an agent. */
   readonly query: QueryRunDeps;
-  /** Quien calcula las formas. Sin él, el grupo de hilos del proceso; las pruebas pasan uno propio. */
+  /**
+   * Whoever calculates the shapes. Without it, the process thread group; tests pass one of their own.
+   */
   readonly runner?: ShapeRunner | undefined;
 }

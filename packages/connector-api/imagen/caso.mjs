@@ -1,14 +1,13 @@
-// El caso de este conector para la prueba de la imagen del modo servidor
-// (`deploy/server/image-connectors.test.mjs`): prueba y guarda una conexión contra un
-// servicio HTTP de mentira (`fuente-simulada.mjs`) dentro de la imagen real. Qué tiene que probar
-// un caso: `docs/connectors/guide.md`, "The image case".
+// This connector's case for the server mode image test (`deploy/server/image-connectors.test.mjs`):
+// tests and saves a connection against a fake HTTP service (`fuente-simulada.mjs`) inside the real
+// image. What a case has to test: `docs/connectors/guide.md`, "The image case".
 import assert from "node:assert/strict";
 import { API_BEARER_TOKEN } from "./fuente-simulada.mjs";
 
-/** El `id` del manifiesto del conector. */
+/** The `id` of the connector manifest. */
 export const connectorId = "http-json";
 
-/** `ctx`: ver `packages/connector-postgres/imagen/caso.mjs`. */
+/** `ctx`: see `packages/connector-postgres/imagen/caso.mjs`. */
 export async function run(ctx) {
   const config = {
     baseUrl: `${ctx.fuenteUrl(connectorId)}/api`,

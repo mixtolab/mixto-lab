@@ -1,9 +1,10 @@
 /**
- * Acceso a un espacio de trabajo en cada petición: quién es la persona (sesión), si es miembro
- * del espacio (actor) y qué puede hacer (`can`). Se lee de la base cada vez, así que quitar a un
- * miembro corta su acceso en la petición siguiente.
+ * Access to a workspace on each request: who the person is (session), whether they are a member of
+ * the workspace (actor) and what they can do (`can`). It is read from the database every time, so
+ * removing a member cuts their access on the next request.
  *
- * A quien no es miembro se le responde 404, no 403: así no se confirma que el espacio existe.
+ * Whoever is not a member gets 404, not 403: that way it is not confirmed that the workspace
+ * exists.
  */
 import { type Actor, can, PERMISSIONS, type Permission, type ResourceFor } from "@mixto/core";
 import { findActor } from "@mixto/db";
@@ -26,15 +27,15 @@ export interface WorkspaceContext {
   viewer: Viewer;
   actor: Actor;
   /**
-   * Atajo de `can` para el armazón y las pantallas. Un permiso del espacio se pregunta sobre el
-   * espacio completo; uno de un objeto (consultas, conexiones), sobre el conjunto del espacio.
+   * Shortcut of `can` for the shell and the screens. A workspace permission is asked over the whole
+   * workspace; an object one (queries, connections), over the workspace's set.
    */
   allowed: (permission: Permission) => boolean;
 }
 
 /**
- * El espacio con ese slug y el actor de la persona en él, o nada si el espacio no existe o la
- * persona no es miembro. Dentro de una misma petición la base se consulta una sola vez.
+ * The workspace with that slug and the person's actor in it, or nothing if the workspace does not
+ * exist or the person is not a member. Within one request the database is queried only once.
  */
 export const findMembership = cache(
   async (
@@ -51,7 +52,7 @@ export const findMembership = cache(
 
 export const getWorkspaceContext = cache(async (slug: string): Promise<WorkspaceContext> => {
   const current = await getSession();
-  // Sin sesión, a entrar; al volver, la persona llega aquí de nuevo.
+  // Without a session, to sign in; on returning, the person arrives here again.
   if (!current) redirect(`${LOGIN_PATH}?next=${encodeURIComponent(workspaceHref(slug))}`);
   const viewer: Viewer = {
     id: current.user.id,

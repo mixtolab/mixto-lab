@@ -1,14 +1,14 @@
 /**
- * Los tipos y los valores del almacén en Postgres, en los dos sentidos:
- * - Al cargar, cada tipo común va a un tipo de Postgres, y cada valor viaja como texto dentro de
- *   un arreglo (un parámetro por columna, nunca pegado en la consulta) y se convierte en la base.
- * - Al leer, cada tipo de Postgres que se reconoce vuelve a su tipo común, y lo demás llega como
- *   texto, tal como lo escribe la base.
+ * The types and values of the store in Postgres, in both directions:
+ * - On loading, each common type goes to a Postgres type, and each value travels as text inside an
+ *   array (one parameter per column, never pasted into the query) and is converted in the database.
+ * - On reading, each Postgres type that is recognized goes back to its common type, and the rest
+ *   arrives as text, as the database writes it.
  *
- * La lectura sigue la misma tabla que el conector de Postgres (ADR 0026): los resultados llegan
- * como texto y se convierten aquí, así un entero grande, un decimal o una fecha llegan en la forma
- * única de su tipo. No se comparte el código porque el almacén es parte de la instalación y no
- * depende de un conector.
+ * Reading follows the same table as the Postgres connector (ADR 0026): results arrive as text and
+ * are converted here, so a large integer, a decimal or a date arrive in the single form of their
+ * type. The code is not shared because the store is part of the installation and does not depend on
+ * a connector.
  */
 import {
   type ColumnInfo,
@@ -21,9 +21,9 @@ import {
 } from "@mixto/connectors";
 import { AppError } from "@mixto/core";
 
-// ── Al leer ────────────────────────────────────────────────────────────────────────────
+// ── On reading ────────────────────────────────────────────────────────────────────────────
 
-/** El tipo común de cada tipo de Postgres que se reconoce, por su número (OID). */
+/** The common type of each recognized Postgres type, by its number (OID). */
 const TYPE_BY_OID: ReadonlyMap<number, CommonType> = new Map<number, CommonType>([
   [16, "boolean"], // bool
   [17, "binary"], // bytea
@@ -62,7 +62,7 @@ function convert(type: CommonType, text: string): CommonValue {
     case "boolean":
       return text === "t" || text === "true";
     case "binary":
-      // La sesión pide los binarios en hexadecimal (`\x0102`).
+      // The session asks for binaries in hexadecimal (`\x0102`).
       if (!text.startsWith("\\x")) throw new TypeError("A binary value did not come in hex");
       return toCommonValue("binary", Uint8Array.from(Buffer.from(text.slice(2), "hex")));
     case "json":
@@ -72,7 +72,7 @@ function convert(type: CommonType, text: string): CommonValue {
   }
 }
 
-/** Convierte una fila que llegó como texto, según el tipo de cada columna. */
+/** Converts a row that arrived as text, according to the type of each column. */
 export function createRowConverter(
   columns: readonly ColumnInfo[],
 ): (raw: readonly (string | null)[]) => readonly CommonValue[] {
@@ -83,7 +83,7 @@ export function createRowConverter(
     });
 }
 
-/** El valor de un parámetro como texto: Postgres le da el tipo por el lugar donde aparece. */
+/** The value of a parameter as text: Postgres gives it the type from the place where it appears. */
 export function paramText(param: QueryParam): string | null {
   const { value } = param;
   if (value === null) return null;
@@ -91,17 +91,17 @@ export function paramText(param: QueryParam): string | null {
   return String(value);
 }
 
-/** Un lector de tipos que deja cada valor como texto: la librería no interpreta nada. */
+/** A type reader that leaves each value as text: the library interprets nothing. */
 export const RAW_TEXT_TYPES = {
   getTypeParser: () => (value: string) => value,
 };
 
-// ── Al cargar ──────────────────────────────────────────────────────────────────────────
+// ── On loading ──────────────────────────────────────────────────────────────────────────
 
-/** Cómo guarda el almacén un tipo común: el tipo de la columna y cómo se convierte el texto. */
+/** How the store keeps a common type: the column type and how the text is converted. */
 export interface StorageType {
   readonly sourceType: string;
-  /** La expresión que lleva el texto de la columna `ref` a su tipo. */
+  /** The expression that takes the text of column `ref` to its type. */
   readonly cast: (ref: string) => string;
 }
 
@@ -111,12 +111,12 @@ const plain = (sourceType: string): StorageType => ({
 });
 
 /**
- * Los tipos de Postgres de cada tipo común. Las fechas y horas van aparte: tienen dos formas.
- * Las fechas, horas y fechas con hora guardan hasta el microsegundo; lo más fino se redondea.
+ * The Postgres types of each common type. Dates and times go apart: they have two forms. Dates,
+ * times and dates with time are kept down to the microsecond; anything finer is rounded.
  */
 export const STORAGE: Readonly<Record<Exclude<CommonType, "datetime">, StorageType>> = {
   text: plain("text"),
-  // Un entero que no cabe en 64 bits hace fallar la carga: se declara como decimal.
+  // An integer that does not fit in 64 bits makes the load fail: it is declared as decimal.
   integer: plain("bigint"),
   decimal: plain("numeric"),
   float: plain("double precision"),
@@ -127,20 +127,21 @@ export const STORAGE: Readonly<Record<Exclude<CommonType, "datetime">, StorageTy
   binary: { sourceType: "bytea", cast: (ref) => `decode(${ref}, 'base64')` },
 };
 
-/** Una fecha y hora que es un instante (termina en `Z`, ADR 0022). */
+/** A date and time that is an instant (it ends in `Z`, ADR 0022). */
 export const INSTANT = plain("timestamp with time zone");
-/** Una fecha y hora sin zona: la hora de un lugar que no se dice. */
+/** A date and time without zone: the time of a place that is not said. */
 export const LOCAL_DATETIME = plain("timestamp without time zone");
 
 /**
- * Una columna de fechas y horas guarda una de las dos formas, la de su primer valor, para
- * devolver cada valor igual que llegó.
+ * A column of dates and times keeps one of the two forms, that of its first value, to return each
+ * value the same as it arrived.
  */
 export const isInstant = (value: string): boolean => value.endsWith("Z");
 
 /**
- * Un valor que no cabe en su columna. La clase es de configuración: se arregla eligiendo otro
- * tipo para la columna. Dice la columna por su posición, nunca por su nombre ni su valor.
+ * A value that does not fit in its column. The class is a configuration one: it is fixed by
+ * choosing another type for the column. It names the column by its position, never by its name or
+ * value.
  */
 export function doesNotFit(column: number, why: string): SourceError {
   return new SourceError("configuration", "A value does not fit the type of its column", {
@@ -148,7 +149,7 @@ export function doesNotFit(column: number, why: string): SourceError {
   });
 }
 
-/** Por qué la base no aceptó un valor, por su código (los de la clase 22). */
+/** Why the database did not accept a value, by its code (those of class 22). */
 const REJECTIONS: Readonly<Record<string, string>> = {
   "22003": "a number is out of range",
   "22008": "a date or time is out of range",
@@ -159,9 +160,10 @@ const REJECTIONS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Un valor que la base no aceptó para su tipo (un entero fuera de rango, un año cero). El mensaje
- * de la base repite el valor entre comillas, y este detalle se guarda en la cuenta de la tabla y
- * viaja a quien cargó: por eso lleva la clase de la falla, por su código, y no ese mensaje.
+ * A value that the database did not accept for its type (an integer out of range, a year zero). The
+ * database message repeats the value in quotes, and this detail is kept in the table's ledger and
+ * travels to whoever loaded: that is why it carries the class of the failure, by its code, and not
+ * that message.
  */
 export function rejectedValue(state: string): SourceError {
   const why = REJECTIONS[state] ?? "it does not fit the type of its column";
@@ -171,17 +173,18 @@ export function rejectedValue(state: string): SourceError {
 }
 
 /**
- * Los últimos instantes del año 9999 que el almacén redondea hacia arriba: guarda hasta el
- * microsegundo, y desde `23:59:59.9999995` el redondeo cruza al año 10000. Postgres lo acepta, pero
- * el tipo común no llega ahí y la lectura lo devolvería nulo, sin aviso. Se rechaza al cargar, con
- * error que se ve (ADR 0089).
+ * The last instants of the year 9999 that the store rounds up: it keeps down to the microsecond,
+ * and from `23:59:59.9999995` the rounding crosses into the year 10000. Postgres accepts it, but
+ * the common type does not reach there and the read would return it null, without warning. It is
+ * rejected on loading, with a visible error (ADR 0089).
  */
 const ROUNDS_PAST_LAST_YEAR = /^9999-12-31T23:59:59\.999999[5-9]/;
 
 /**
- * El texto con que viaja un valor, ya comprobado contra su tipo. Lo que no tiene la forma común
- * de su tipo es una falla de quien entrega las filas (un conector), no de los datos: sale como
- * error interno, sin el valor. La forma de las fechas y horas la revisa quien carga.
+ * The text a value travels with, already checked against its type. What does not have the common
+ * form of its type is a failure of whoever delivers the rows (a connector), not of the data: it
+ * comes out as an internal error, without the value. The form of dates and times is checked by
+ * whoever loads.
  */
 export function storageText(
   type: CommonType,
@@ -197,7 +200,7 @@ export function storageText(
   switch (type) {
     case "text": {
       const text = String(value);
-      // Un texto de Postgres no puede llevar el carácter nulo.
+      // A Postgres text cannot carry the null character.
       if (text.includes("\u0000")) throw doesNotFit(column, "text with a NUL character");
       return text;
     }

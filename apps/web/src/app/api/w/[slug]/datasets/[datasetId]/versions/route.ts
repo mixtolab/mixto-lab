@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ slug: string; datasetId: string }> };
 
-/** Las versiones guardadas, de la más nueva a la más vieja. */
+/** The saved versions, from newest to oldest. */
 export async function GET(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) =>
@@ -15,7 +15,7 @@ export async function GET(request: Request, { params }: Params) {
   );
 }
 
-/** Guarda el borrador de quien pide como una versión nueva, y si se pide, la publica. */
+/** Saves the draft of whoever asks as a new version, and if asked, publishes it. */
 export async function POST(request: Request, { params }: Params) {
   const { slug, datasetId } = await params;
   return handleApi(request, slug, async (ctx) => {

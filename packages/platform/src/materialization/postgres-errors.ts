@@ -1,16 +1,16 @@
 /**
- * Lo que falla en el almacén de Postgres, llevado a las siete clases de error de una fuente
- * (`@mixto/connectors`). Para el motor, el almacén es una fuente más: una consulta mal escrita
- * sale como `syntax`, leer lo que no es del espacio como `permission`, y así.
+ * What fails in the Postgres store, taken to the seven error classes of a source
+ * (`@mixto/connectors`). For the engine, the store is one more source: a badly written query comes
+ * out as `syntax`, reading what is not of the workspace as `permission`, and so on.
  *
- * El mensaje fijo es nuestro y no repite nada de lo que se mandó. El original de la base va
- * aparte (`sourceMessage`), y solo lo ve quien puede editar la consulta. La misma tabla de
- * códigos que el conector de Postgres (ADR 0026).
+ * The fixed message is ours and repeats nothing of what was sent. The database's original goes
+ * apart (`sourceMessage`), and only whoever can edit the query sees it. The same code table as the
+ * Postgres connector (ADR 0026).
  */
 import { isSourceError, SourceError, type SourceErrorClass } from "@mixto/connectors";
 import { isAppError } from "@mixto/core";
 
-/** El código de cinco caracteres (SQLSTATE) de un error que contestó el servidor. */
+/** The five-character code (SQLSTATE) of an error the server answered. */
 export function sqlStateOf(error: unknown): string | undefined {
   if (error === null || typeof error !== "object") return undefined;
   const code: unknown = Reflect.get(error, "code");
@@ -32,7 +32,7 @@ function byStateCode(code: string): Classified {
   if (code === "42501") {
     return { errorClass: "permission", message: "The query is not allowed to read that" };
   }
-  // 25006: escribir en una transacción de solo lectura. 25001: cambiarle el modo.
+  // 25006: writing in a read-only transaction. 25001: changing its mode.
   if (code === "25006" || code === "25001") {
     return { errorClass: "permission", message: "The store is read-only for queries" };
   }
@@ -54,23 +54,26 @@ function byStateCode(code: string): Classified {
 }
 
 /**
- * La marca de un error porque la consulta nombra una tabla (42P01) o un esquema (3F000) que la
- * conexión no tiene. Cada conexión de archivos tiene sus propias tablas (ADR 0064): una consulta
- * que nombra la tabla de otra conexión cae aquí, y la pantalla puede decir por qué. La marca va
- * aparte porque el error de la fuente tiene su forma fija (siete clases, sin motivo propio); la
- * misma en cada copia de este módulo, como la de `SourceError`.
+ * The mark of an error because the query names a table (42P01) or a schema (3F000) that the
+ * connection does not have. Each file connection has its own tables (ADR 0064): a query that names
+ * another connection's table falls here, and the screen can say why. The mark goes apart because
+ * the source error has its fixed shape (seven classes, without a reason of its own); the same one
+ * in each copy of this module, like that of `SourceError`.
  */
 const MISSING_TABLE = Symbol.for("mixto.platform.storeMissingTable");
 
-/** Si el error es del almacén porque la consulta nombra una tabla que la conexión no tiene. */
+/**
+ * Whether the error is the store's because the query names a table that the connection does not
+ * have.
+ */
 export function isStoreMissingTable(error: unknown): boolean {
   return error !== null && typeof error === "object" && Reflect.get(error, MISSING_TABLE) === true;
 }
 
 /**
- * Convierte cualquier falla en un error de la fuente. Lo que ya es un error de la app (un nombre
- * que no sirve, una fila sin su forma) pasa tal cual. No se guarda el error del servidor como
- * causa: trae campos con datos (el detalle de una fila) que nadie debe arrastrar por el registro.
+ * Turns any failure into a source error. What is already an app error (a name that is no good, a
+ * row without its shape) passes as is. The server error is not kept as the cause: it brings fields
+ * with data (the detail of a row) that no one should drag through the log.
  */
 export function toStoreError(error: unknown): Error {
   if (isSourceError(error) && error instanceof SourceError) return error;
@@ -88,7 +91,7 @@ export function toStoreError(error: unknown): Error {
   return converted;
 }
 
-/** La conexión con el almacén se perdió. */
+/** The connection to the store was lost. */
 export function lostConnection(): SourceError {
   return new SourceError("unavailable", "The connection to the store was lost");
 }
