@@ -41,6 +41,7 @@ import {
   workspace,
 } from "@mixto/db";
 import { and, asc, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { oneAtATime } from "./one-at-a-time";
 import { hashPassword } from "./password-hash";
 import { RESET_PASSWORD_PATH } from "./paths";
 import {
@@ -681,6 +682,16 @@ export async function completePasswordReset(
   setup: ResetSetup = STRICT_SETUP,
 ): Promise<CompletedReset> {
   assertPasswordAllowed(input.password);
+  // The same link sent many times runs one at a time: those waiting find it used and hash nothing.
+  return oneAtATime(hashToken(input.token), () => applyPasswordReset(db, input, now, setup));
+}
+
+async function applyPasswordReset(
+  db: Database,
+  input: { token: string; password: string; address?: string | null },
+  now: Date,
+  setup: ResetSetup,
+): Promise<CompletedReset> {
   const invalid = () => new AppError("not_found", "Password reset link not valid");
   // Transformar la contraseña cuesta: se hace solo si el enlace existe, y antes de abrir la
   // transacción para no tener la fila tomada mientras tanto.
