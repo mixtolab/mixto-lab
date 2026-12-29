@@ -8,6 +8,9 @@ There are three ways to install Mixto Lab. Choose one:
 | **Serverless mode**                       | A functions platform with no resident process                                                         | [deployment/serverless.md](deployment/serverless.md) |
 | **By hand, from the code**                | Development, or a machine where Docker cannot be used                                                 | This page, from "What you need"                      |
 
+There is also a preview of a desktop app, with everything inside, for Macs with an Apple chip:
+[deployment/desktop.md](deployment/desktop.md).
+
 To restore a backup or go back to the previous version after a failed upgrade:
 [deployment/restore.md](deployment/restore.md).
 

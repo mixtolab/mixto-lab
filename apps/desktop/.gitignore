@@ -1,0 +1,3 @@
+src-tauri/target/
+src-tauri/runtime/
+src-tauri/gen/
