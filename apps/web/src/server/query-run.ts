@@ -192,8 +192,8 @@ export interface QueryRunDeps {
   concurrency: SlotPolicy;
   /**
    * It is called on releasing a query's slot, with its connection. In server mode it wakes the long
-   * query runner: the active one of the signal may be holding that slot (ADR 0118, "Segunda
-   * ronda").
+   * query runner: the active one of the signal may be holding that slot (ADR 0118, "Second
+   * round").
    */
   afterSlotRelease?: ((connectionId: string) => void) | undefined;
   /** The clock. For tests. */

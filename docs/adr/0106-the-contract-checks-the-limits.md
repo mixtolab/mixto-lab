@@ -1,327 +1,327 @@
-# 0106. El contrato revisa los límites antes de llegar al conector
+# 0106. The contract checks the limits before they reach the connector
 
-Fecha: 2026-11-22. Estado: aceptada, revisada. N4, contrato que aprueba el equipo, con la
-decisión del equipo del 22-nov-2026: **el contrato los rechaza** (la salida 1 del issue). Cambia el
-contrato del conector ([ADR 0022](0022-connector-contract.md)) igual que el punto 4 de la segunda
-ronda ([ADR 0066](0066-second-round-of-the-connector-contract.md)) lo hizo con las opciones de
-`read`. Viene de la revisión del [ADR 0072](0072-body-budget-and-503-in-the-api-connector.md).
-Toca rutas sensibles: `packages/connectors/src/` y pruebas en `packages/connector-*/src/`. Lo
-marcado como propuesta no estaba pedido.
+Date: 2026-11-22. Status: accepted, reviewed. N4, contract the team approves, with the
+team's decision of 22-Nov-2026: **the contract rejects them** (way out 1 of the issue). It changes the
+connector contract ([ADR 0022](0022-connector-contract.md)) just as point 4 of the second
+round ([ADR 0066](0066-second-round-of-the-connector-contract.md)) did with the options of
+`read`. It comes from the review of [ADR 0072](0072-body-budget-and-503-in-the-api-connector.md).
+It touches sensitive routes: `packages/connectors/src/` and tests in `packages/connector-*/src/`. What is
+marked as a proposal was not asked for.
 
-## Qué pasaba
+## What was happening
 
-El contrato no revisaba los límites que recibe un conector. Cada conector tenía que defenderse
-solo de un límite que no es un número finito, y uno que no lo hacía perdía su tope sin aviso:
-comparar con `NaN` da siempre falso, así que la pregunta "¿me pasé?" nunca dice que sí.
+The contract did not check the limits a connector receives. Each connector had to defend itself
+alone against a limit that is not a finite number, and one that did not lost its cap without warning:
+comparing with `NaN` always gives false, so the question "did I go over?" never says yes.
 
-- **El conector de API** leyó un cuerpo de 40 MiB con un presupuesto `NaN` (medido en la revisión). La revisión lo cerró de su lado: `readWithinBudget` y `readBody` cierran en vez de
-  abrir.
-- **El catálogo** tenía el mismo hueco por `maxResources`. Leído en el código: con `NaN`, la bodega
-  corta la lista con `slice(0, NaN)` y entrega un catálogo vacío con `truncated` en falso (dice "no
-  hay nada", sin aviso), y Postgres manda `NaN + 1` a su consulta.
+- **The API connector** read a 40 MiB body with a `NaN` budget (measured in the review). The review closed it on its side: `readWithinBudget` and `readBody` close instead of
+  opening.
+- **The catalog** had the same gap through `maxResources`. Read in the code: with `NaN`, the warehouse
+  cuts the list with `slice(0, NaN)` and delivers an empty catalog with `truncated` false (it says "there
+  is nothing", without warning), and Postgres sends `NaN + 1` to its query.
 
-## Decisión
+## Decision
 
-### 1. Qué es un límite
+### 1. What a limit is
 
-Un número finito y mayor que 0: de tipo `number`, que no es `NaN` ni infinito, y que es más que 0
-(el `-0` también queda fuera). Una fracción y un número muy grande pasan: el equipo decidió "finito y
-positivo", no "entero" (ver "Queda abierto").
+A finite number greater than 0: of type `number`, which is not `NaN` or infinite, and which is more than 0
+(`-0` is also left out). A fraction and a very large number pass: the team decided "finite and
+positive", not "integer" (see "What remains open").
 
-### 2. Dónde se revisa
+### 2. Where it is checked
 
-En la sesión que entrega `checkConnector`, que es lo mismo que devuelve `defineConnector` y lo que
-registra la app (`registry.register` vuelve a pasar todo por `checkConnector`). Antes, la sesión de
-un conector `sql` pasaba sin envolver; ahora se envuelve la de toda familia.
+In the session `checkConnector` delivers, which is the same one `defineConnector` returns and what the
+app registers (`registry.register` runs everything through `checkConnector` again). Before, the session of
+a `sql` connector passed without wrapping; now that of every family is wrapped.
 
-| Método       | Qué se revisa                                                         |
-| ------------ | --------------------------------------------------------------------- |
-| `execute`    | `request.limits`                                                      |
-| `read`       | `request.limits`, y las opciones como antes (ADR 0066, punto 4)       |
-| `start`      | `request.limits`                                                      |
-| `collect`    | `request.limits` (el pedido es el segundo argumento)                  |
-| `introspect` | `request.maxResources` (propuesta: lo único que suma a lo del equipo) |
+| Method       | What is checked                                                         |
+| ------------ | ----------------------------------------------------------------------- |
+| `execute`    | `request.limits`                                                        |
+| `read`       | `request.limits`, and the options as before (ADR 0066, point 4)         |
+| `start`      | `request.limits`                                                        |
+| `collect`    | `request.limits` (the request is the second argument)                   |
+| `introspect` | `request.maxResources` (proposal: the only thing it adds to the team's) |
 
-- Vale también para un método que el manifiesto no declara (propuesta). Quien llama pregunta por el método y
-  lo usa (el motor llama a `session.execute` si existe), así que todo método presente se revisa.
-- `estimate`, `check`, `stop` y `close` no reciben límites: pasan tal cual, con su `this`.
-- En `read` se revisan primero los límites y después las opciones (propuesta). Con los dos mal,
-  sale el error de los límites.
+- It also holds for a method the manifest does not declare (proposal). The caller asks for the method and
+  uses it (the engine calls `session.execute` if it exists), so every method present is checked.
+- `estimate`, `check`, `stop` and `close` receive no limits: they pass as they are, with their `this`.
+- In `read` the limits are checked first and then the options (proposal). With both wrong,
+  the limits error comes out.
 
-### 3. Lo que llega al conector (propuesta)
+### 3. What reaches the connector (proposal)
 
-Una copia nueva y congelada, con solo los cuatro límites del contrato (`maxRows`, `maxBatchRows`,
-`timeoutMs` y `maxBytesRead`). `maxBytesRead` puede faltar, y si falta no aparece. Cada valor se lee
-una sola vez: un objeto que lee distinto la segunda vez (un `get` que primero da 10 y después
-`NaN`) no cuela, porque al conector le llega lo que se revisó (hay prueba). Lo demás del pedido
-(`sql`, `params`, `resource`, `upload`, `typeOverrides`) pasa tal cual. Una clave de más dentro de
-`limits` no llega. En `introspect`, el pedido llega con su `maxResources` revisado.
+A new, frozen copy, with only the four limits of the contract (`maxRows`, `maxBatchRows`,
+`timeoutMs` and `maxBytesRead`). `maxBytesRead` may be missing, and if missing it does not appear. Each value is read
+only once: an object that reads differently the second time (a `get` that first gives 10 and then
+`NaN`) does not slip through, because what was checked is what reaches the connector (there is a test). The rest of the request
+(`sql`, `params`, `resource`, `upload`, `typeOverrides`) passes as it is. An extra key inside
+`limits` does not get through. In `introspect`, the request arrives with its `maxResources` checked.
 
-### 4. El error
+### 4. The error
 
-`AppError` de código `internal`, motivo `invalid_limits`:
+`AppError` with code `internal`, reason `invalid_limits`:
 
 ```text
 Invalid limits for "read" of connector "api": maxBytesRead is NaN. Every limit must be a finite number above 0
 ```
 
-- `details`: `connector`, `method` y `problems`, una entrada por límite con su nombre y su problema:
-  `missing`, `not_an_object` (para `limits` entero), `not_a_number`, `nan`, `infinite` o
+- `details`: `connector`, `method` and `problems`, one entry per limit with its name and its problem:
+  `missing`, `not_an_object` (for `limits` as a whole), `not_a_number`, `nan`, `infinite` or
   `not_positive`.
-- El mensaje dice qué es cada valor malo: el número si es un número (`NaN`, `Infinity`, `-5`) y el
-  tipo si no lo es (`is a string, not a number`). Nunca repite un texto.
-- No lleva nada de la conexión: ni sus datos ni sus secretos. Hay prueba, también con el conector
-  envuelto por `guardConnector`, que es como lo llama la app.
-- **Por qué `internal` y no `validation_failed`** (propuesta del constructor, de acuerdo con el
-  coordinador). Las opciones de `read` salen de lo que guardó una persona, y un error ahí lo puede
-  arreglar ella. Los límites los arma siempre la plataforma: el motor, la carga, los trabajos y el
-  catálogo. Lo que pide una persona por la API ya se valida antes, con enteros de 1 o más
-  (`query-api.ts`). Un límite malo es una falla de la plataforma, nunca de quien pidió. En la API
-  sale como `500 Internal error`, sin detalle.
-- **El detalle queda en el registro, y lo escribe el contrato** (propuesta de la revisión). Antes
-  de lanzar el error, la sesión escribe una línea de nivel `error` en el registro del contexto con
-  que se abrió (`context.log`, que en la app es el registro de la instalación, con la redacción de
-  siempre):
+- The message says what each bad value is: the number if it is a number (`NaN`, `Infinity`, `-5`) and the
+  type if it is not (`is a string, not a number`). It never repeats a text.
+- It carries nothing of the connection: neither its data nor its secrets. There is a test, also with the connector
+  wrapped by `guardConnector`, which is how the app calls it.
+- **Why `internal` and not `validation_failed`** (the builder's proposal, agreed with the
+  coordinator). The `read` options come from what a person saved, and an error there can be
+  fixed by them. The limits are always built by the platform: the engine, the load, the jobs and the
+  catalog. What a person asks through the API is already validated earlier, with integers of 1 or more
+  (`query-api.ts`). A bad limit is a failure of the platform, never of the asker. In the API
+  it comes out as `500 Internal error`, without detail.
+- **The detail stays in the log, and the contract writes it** (the review's proposal). Before
+  throwing the error, the session writes a line of level `error` in the log of the context with
+  which it was opened (`context.log`, which in the app is the installation's log, with the usual
+  redaction):
 
   ```text
   connector.invalid_limits  connector, method, problems, detail
   ```
 
-  `problems` es la lista de `details` (límite y problema) y `detail` es el mensaje del error, que
-  no repite ningún texto. Lo anota quien lo detecta porque ningún otro lugar lo hacía: la API
-  responde un `AppError` interno sin escribir nada, el historial de consultas guarda solo el motivo
-  (`invalid_limits`, sin el límite ni el método), y con una política de acceso el error se cambia
-  por "The query failed". Sin esta línea, una falla de la plataforma no dejaba rastro de cuál
-  límite fue ni de dónde salió. Solo se anota el rechazo por límites: unas opciones que no calzan
-  o un error del conector siguen su camino sin ella.
+  `problems` is the list of `details` (limit and problem) and `detail` is the error message, which
+  repeats no text. Whoever detects it notes it because no other place did: the API
+  answers an internal `AppError` without writing anything, the query history keeps only the reason
+  (`invalid_limits`, without the limit or the method), and with an access policy the error is changed
+  to "The query failed". Without this line, a failure of the platform left no trace of which
+  limit it was or where it came from. Only the rejection for limits is noted: options that do not match
+  or a connector error follow their path without it.
 
-- El motor ya usaba el motivo `invalid_limits` para un límite que pide una persona, con
-  `validation_failed` (`narrowLimits`). Es la misma regla vista desde otro lado, y el código dice
-  de quién es la falla. Como un error interno sale sin detalles, la interfaz nunca muestra el
-  texto del motor para este.
+- The engine already used the reason `invalid_limits` for a limit a person asks for, with
+  `validation_failed` (`narrowLimits`). It is the same rule seen from another side, and the code says
+  whose failure it is. Since an internal error comes out without details, the interface never shows the
+  engine's text for this one.
 
-### 5. La versión del contrato no cambia
+### 5. The contract version does not change
 
-Sigue en 3. El número dice qué declara un conector, y el manifiesto no cambia: un conector escrito
-para la 3 sigue valiendo tal cual, y ahora recibe más garantías. Lo mismo pasó con el punto 4 del
-ADR 0066, que no subió la versión por sí solo. Nada guardado depende de esto: ningún archivo de
-`packages/db` ni de `packages/core` nombra la versión (buscado), y los límites no se guardan con
-el conector.
+It stays at 3. The number says what a connector declares, and the manifest does not change: a connector written
+for 3 is still valid as it is, and now receives more guarantees. The same happened with point 4 of
+ADR 0066, which did not raise the version on its own. Nothing saved depends on this: no file of
+`packages/db` or `packages/core` names the version (searched), and limits are not saved with
+the connector.
 
-### 6. La suite de conformidad: `limits`
+### 6. The conformance suite: `limits`
 
-Una comprobación nueva, la 27, entre `row_limit` y `read_options`:
+A new check, the 27th, between `row_limit` and `read_options`:
 
-- Por cada método con límites que la sesión tiene, manda cada límite con cada valor que no lo es
-  (`NaN`, `Infinity`, `-Infinity`, `0`, `-1`, un texto y `null`), cada obligatorio que falta, y un
-  pedido sin límites. Cada uno tiene que fallar como `invalid_limits`. Son 32 pedidos por método.
-- Con `async_jobs`: lanzar, y recoger un trabajo de verdad, ya terminado. Después lo recoge con
-  límites que valen, y tiene que traer sus filas.
-- Con `catalog`: `introspect` con cada `maxResources` que no vale, y sin él.
-- Al final, la misma sesión lee la tabla `types` y tiene que traer sus filas: nada de lo rechazado
-  la dejó ocupada.
+- For each method with limits the session has, it sends each limit with each value that is not one
+  (`NaN`, `Infinity`, `-Infinity`, `0`, `-1`, a text and `null`), each missing mandatory one, and a
+  request without limits. Each has to fail as `invalid_limits`. They are 32 requests per method.
+- With `async_jobs`: launch, and collect a real, already finished job. Then it collects it with
+  limits that are valid, and it has to bring its rows.
+- With `catalog`: `introspect` with each `maxResources` that is not valid, and without it.
+- At the end, the same session reads the table `types` and has to bring its rows: nothing rejected
+  left it busy.
 
-Como `read_options`, ningún conector puede romperla: lo hace cumplir el contrato. Sirve para que un
-cambio al contrato que deje de revisar los límites haga fallar la suite de todo conector. Con el
-`connector.ts` de antes, falla en los seis conectores del repo y en los de mentira. Cómo cambia la
-cuenta:
+Like `read_options`, no connector can break it: the contract enforces it. It serves so that a
+change to the contract that stops checking the limits makes every connector's suite fail. With the
+previous `connector.ts`, it fails in the six connectors of the repo and in the fake ones. How the
+count changes:
 
-| Conector          | Pasan antes | Pasan ahora |
-| ----------------- | ----------- | ----------- |
-| Postgres          | 24          | 25          |
-| Bodega            | 24          | 25          |
-| Archivos          | 12          | 13          |
-| API               | 16          | 17          |
-| Planilla en línea | 16          | 17          |
-| Plantilla         | 17          | 18          |
-| `memory-sql`      | 25          | 26          |
-| `memory-rows`     | 17          | 18          |
-| Plantilla en sql  | 22          | 23          |
-| Una fuente local  | 18          | 19          |
+| Connector          | Passed before | Pass now |
+| ------------------ | ------------- | -------- |
+| Postgres           | 24            | 25       |
+| Warehouse          | 24            | 25       |
+| Files              | 12            | 13       |
+| API                | 16            | 17       |
+| Online spreadsheet | 16            | 17       |
+| Template           | 17            | 18       |
+| `memory-sql`       | 25            | 26       |
+| `memory-rows`      | 17            | 18       |
+| Template in sql    | 22            | 23       |
+| A local source     | 18            | 19       |
 
-La plantilla la suma a su mínimo (`testing/required-checks.ts`). La copia de la planilla en línea
-no se tocó: la comprobación corre igual y pasa.
+The template adds it to its minimum (`testing/required-checks.ts`). The copy of the online spreadsheet
+was not touched: the check runs the same and passes.
 
-### 7. Lo que queda igual en los conectores
+### 7. What stays the same in the connectors
 
-Ningún código de conector cambia.
+No connector code changes.
 
-- **El conector de API** se queda con su arreglo (`readWithinBudget` y `readBody`) como segunda
-  defensa. Sus dos pruebas con un presupuesto `NaN` o infinito ahora prueban dos cosas por
-  separado. Por la sesión, el contrato rechaza el pedido y no se pide nada a la red. Llamando al
-  lector directo (`readResource`), sin el contrato, el tope de 16 MiB sigue en pie. Si se rompe
-  `readWithinBudget` a propósito, con la cuenta de antes de la revisión, la prueba directa
-  da rojo (medido).
-- **Postgres** sigue recortando su plazo (`serverTimeout`), con su prueba. La consulta con un plazo
-  infinito por la sesión ahora espera el rechazo del contrato.
+- **The API connector** keeps its fix (`readWithinBudget` and `readBody`) as a second
+  defense. Its two tests with a `NaN` or infinite budget now test two things
+  separately. Through the session, the contract rejects the request and nothing is asked of the network. Calling the
+  reader directly (`readResource`), without the contract, the 16 MiB cap still stands. If
+  `readWithinBudget` is broken on purpose, with the calculation from before the review, the direct test
+  goes red (measured).
+- **Postgres** still clamps its deadline (`serverTimeout`), with its test. The query with an infinite
+  deadline through the session now expects the contract's rejection.
 
-## Lo que cambia para lo que ya está guardado
+## What changes for what is already saved
 
-Nada. Ningún documento guardado lleva límites del conector ni la versión del contrato, y no hay
-conversión. Lo que cambia es que un pedido con un límite malo falla en vez de correr.
+Nothing. No saved document carries connector limits or the contract version, and there is no
+conversion. What changes is that a request with a bad limit fails instead of running.
 
-## Lo que cuesta
+## What it costs
 
-- **Un llamador con un límite malo falla.** Hoy no hay ninguno en el producto (abajo, "Lo que se
-  supone"). Las pruebas de la app (1423 al juntar main por última vez) pasan sin cambios.
-- **Pruebas que ya existían y cambiaron**:
-  - `connector.test.ts`: la sesión `sql` ya no es el mismo objeto que entregó el conector. La
-    prueba ahora dice que pasa todo con su `this`.
-  - `memory-connectors.test.ts`: `maxRows: 0` daba un resultado vacío y ahora se rechaza.
-  - Las dos de API y la de Postgres, las de la sección 7.
-  - Los conteos fijados de la suite: en `@mixto/connectors` (`conformance.test.ts` y
-    `command.test.ts`), en las pruebas de conformidad de API, bodega, Postgres y archivos, y en
-    `verificacion/` de la plantilla (`minimo-de-comprobaciones` y `conversion-a-sql`).
-- **Cada llamado arma una copia** de los límites y del pedido. Son cuatro números: no se nota.
+- **A caller with a bad limit fails.** Today there is none in the product (below, "What is
+  assumed"). The app's tests (1423 when last merging main) pass without changes.
+- **Tests that already existed and changed**:
+  - `connector.test.ts`: the `sql` session is no longer the same object the connector delivered. The
+    test now says that everything passes with its `this`.
+  - `memory-connectors.test.ts`: `maxRows: 0` gave an empty result and now it is rejected.
+  - The two API ones and the Postgres one, those of section 7.
+  - The fixed counts of the suite: in `@mixto/connectors` (`conformance.test.ts` and
+    `command.test.ts`), in the conformance tests of API, warehouse, Postgres and files, and in
+    `verificacion/` of the template (`minimo-de-comprobaciones` and `conversion-a-sql`).
+- **Each call builds a copy** of the limits and the request. They are four numbers: it is not noticed.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Todo llamador del producto manda límites finitos y mayores que 0.** Comprobado leyendo cada
-  llamado a la sesión:
-  - el motor (`executeQuery`: `Math.max(1, …)` en el plazo, `Number.MAX_SAFE_INTEGER` como tope de
-    filas con un filtro de filas);
-  - los trabajos (`query-jobs.ts`: `Math.max(1, …)`, y lo guardado se valida con enteros de 1 o
-    más);
-  - la carga y la vista previa de recursos y de archivos (`resource-load.ts`, `files.ts`: topes de
-    la configuración, que se valida con enteros de 1 o más);
-  - el catálogo (`catalog.ts`: `Math.min(tope, CATALOG_MAX_RESOURCES)`).
+- **Every caller of the product sends finite limits greater than 0.** Checked by reading each
+  call to the session:
+  - the engine (`executeQuery`: `Math.max(1, …)` in the deadline, `Number.MAX_SAFE_INTEGER` as the cap of
+    rows with a row filter);
+  - the jobs (`query-jobs.ts`: `Math.max(1, …)`, and what is saved is validated with integers of 1 or
+    more);
+  - the load and the preview of resources and files (`resource-load.ts`, `files.ts`: caps from
+    the configuration, which is validated with integers of 1 or more);
+  - the catalog (`catalog.ts`: `Math.min(tope, CATALOG_MAX_RESOURCES)`).
 
-  Medido: las pruebas de la app, del motor y de la plataforma pasan sin cambios. Si un llamador
-  igual manda uno malo, el pedido falla con un error interno que se ve en el registro, sin leer
-  nada de la fuente. No se pierde ni se corrompe ningún dato: es justamente lo que se quiere.
+  Measured: the app's, the engine's and the platform's tests pass without changes. If a caller
+  nonetheless sends a bad one, the request fails with an internal error that is seen in the log, without reading
+  anything from the source. No data is lost or corrupted: that is precisely what is wanted.
 
-## Queda abierto
+## What remains open
 
-- **No se exigen enteros.** El equipo decidió "finito y positivo", y el coordinador estuvo de acuerdo
-  en no sumar "entero" (22-nov-2026). Hoy, con una fracción, un conector puede entregar un lote más
-  grande que `maxBatchRows`: con 1,5, la plantilla junta lotes de 2 filas (corta cuando el lote
-  llega a 1,5 o más). O la fuente puede rechazar el pedido, porque la bodega le pasa el tamaño de
-  página a su API. Ningún llamador manda fracciones. No se pierden datos: es un error que se ve o
-  un lote más grande.
-- **Un límite finito muy grande pasa la regla**, por ejemplo un plazo de más de 24,8 días, el
-  máximo de un temporizador de Node. Qué hace cada conector con él lo dice su propia prueba
-  (Postgres lo recorta). Ningún llamador lo manda.
-- **El almacén de materialización** (`packages/platform/src/materialization/`) entrega una sesión
-  que no pasa por `checkConnector`, así que esta revisión no lo cubre. Sus límites los arma el
-  motor, igual que los de un conector. Puede usar `assertExecutionLimits`, que se exporta. No se
-  tocó, porque es de otro hilo: otro cambio, que entró a main mientras tanto, no cambió esto.
-- **La copia de `required-checks.ts` de la planilla en línea** no exige `limits`. La comprobación
-  corre igual y pasa. Se suma cuando se toque ese conector.
+- **Integers are not required.** The team decided "finite and positive", and the coordinator agreed
+  not to add "integer" (22-Nov-2026). Today, with a fraction, a connector can deliver a batch larger
+  than `maxBatchRows`: with 1.5, the template gathers batches of 2 rows (it cuts when the batch
+  reaches 1.5 or more). Or the source may reject the request, because the warehouse passes the page
+  size to its API. No caller sends fractions. No data is lost: it is an error that is seen or
+  a larger batch.
+- **A very large finite limit passes the rule**, for example a deadline of more than 24.8 days, the
+  maximum of a Node timer. What each connector does with it is said by its own test
+  (Postgres clamps it). No caller sends it.
+- **The materialization store** (`packages/platform/src/materialization/`) delivers a session
+  that does not go through `checkConnector`, so this check does not cover it. Its limits are built by the
+  engine, like a connector's. It can use `assertExecutionLimits`, which is exported. It was not
+  touched, because it belongs to another thread: another change, which went into main meanwhile, did not change this.
+- **The copy of `required-checks.ts` of the online spreadsheet** does not require `limits`. The check
+  runs the same and passes. It is added when that connector is touched.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Quien escriba un conector:** sus límites y su `maxResources` llegan revisados, como las
-  opciones. No hace falta revisarlos. Una defensa propia barata, como la del conector de API, no
-  estorba.
-- **Quien sume un método a la sesión que reciba límites:** lo suma a `LIMITED_REQUEST_AT`
-  (`connector.ts`) y a la comprobación `limits` (`checks.ts`), con su prueba en `connector.test.ts`.
-- **Quien sume un límite a `ExecutionLimits`:** lo suma a `EXECUTION_LIMIT_KEYS` y a
-  `parseExecutionLimits` (`limits.ts`). Si es obligatorio, es un cambio de contrato con su versión.
-- **El almacén de materialización:** ver "Queda abierto".
+- **Whoever writes a connector:** their limits and their `maxResources` arrive checked, like the
+  options. No need to check them. A cheap defense of their own, like the API connector's, does not
+  get in the way.
+- **Whoever adds a method to the session that receives limits:** adds it to `LIMITED_REQUEST_AT`
+  (`connector.ts`) and to the `limits` check (`checks.ts`), with its test in `connector.test.ts`.
+- **Whoever adds a limit to `ExecutionLimits`:** adds it to `EXECUTION_LIMIT_KEYS` and to
+  `parseExecutionLimits` (`limits.ts`). If it is mandatory, it is a contract change with its version.
+- **The materialization store:** see "What remains open".
 
-## Cómo se prueba
+## How it is tested
 
-- **El contrato** (`packages/connectors`):
+- **The contract** (`packages/connectors`):
   - `connector.test.ts`, "los límites de cada llamado":
-    - cada límite con cada valor malo, en `execute`, `start`, `collect` y `read`, no llega al
-      conector;
-    - lo que falta, y un pedido sin límites o que no es un pedido;
-    - el error nombra el límite y por qué, sin repetir un texto;
-    - la copia congelada, sin claves de más;
-    - el `get` que cambia;
-    - un método que el manifiesto no declara;
-    - la sesión sigue sirviendo después de un rechazo;
-    - `read`, con límites y opciones;
-    - `maxResources` de `introspect`;
-    - el error no deja ver la conexión, también con `guardConnector`.
-    - cada rechazo deja su línea en el registro, y solo un rechazo por límites; la línea tampoco
-      deja ver la conexión (las tres, de la revisión).
-  - `limits.test.ts`: la revisión sola.
-- **La suite** (`conformance.test.ts`, "los límites de cada llamado"):
-  - con `memory-sql` y `memory-rows`, la suite manda cada método con límites que no valen, pasa, y
-    al conector solo le llega lo que vale;
-  - corrida sobre una sesión que el contrato no revisó, la comprobación falla con
+    - each limit with each bad value, in `execute`, `start`, `collect` and `read`, does not reach the
+      connector;
+    - what is missing, and a request without limits or that is not a request;
+    - the error names the limit and why, without repeating a text;
+    - the frozen copy, without extra keys;
+    - the `get` that changes;
+    - a method the manifest does not declare;
+    - the session still works after a rejection;
+    - `read`, with limits and options;
+    - `maxResources` of `introspect`;
+    - the error does not show the connection, also with `guardConnector`.
+    - each rejection leaves its line in the log, and only a rejection for limits; the line does not
+      show the connection either (the three, from the review).
+  - `limits.test.ts`: the check alone.
+- **The suite** (`conformance.test.ts`, "los límites de cada llamado"):
+  - with `memory-sql` and `memory-rows`, the suite sends each method with limits that are not valid, passes, and
+    only what is valid reaches the connector;
+  - run on a session the contract did not check, the check fails with
     `a read with maxRows set to NaN was accepted`.
-- **Fallan con el código de antes** (medido, devolviendo solo `connector.ts` al de main):
-  - fallan 59 de las 494 pruebas de `@mixto/connectors`: las 11 de los límites en
-    `connector.test.ts`, la de `maxRows: 0`, las de la suite que corren la comprobación nueva y cada
-    versión rota (que ahora falla también en `limits`);
-  - falla la suite de los seis conectores del repo, también la planilla en línea;
-  - fallan además las dos de API y la de Postgres de la sección 7.
+- **They fail with the previous code** (measured, restoring only `connector.ts` to main's):
+  - 59 of the 494 tests of `@mixto/connectors` fail: the 11 of the limits in
+    `connector.test.ts`, that of `maxRows: 0`, those of the suite that run the new check and each
+    broken version (which now also fails in `limits`);
+  - the suite of the six connectors of the repo fails, also the online spreadsheet;
+  - the two API ones and the Postgres one of section 7 fail too.
 
-## Para el equipo
+## For the team
 
-Lo que cambia, en llano:
+What changes, plainly:
 
-1. **Un límite que no es un número finito y mayor que 0 no llega nunca al conector.** Un `NaN`, un
-   infinito, un cero, un negativo o algo que no es un número se rechaza antes, con un error que dice
-   qué límite y por qué. Vale para todo método que recibe límites, en todos los conectores. Es lo
-   que aprobaste.
-2. **La suite de conformidad lo comprueba para todos los conectores**, con una comprobación nueva
-   (`limits`). Es lo que aprobaste.
-3. **El arreglo del conector de API se queda** como segunda defensa, con su prueba. Es lo que
-   aprobaste.
-4. **Lo único que suma (propuesta): también `maxResources` de `introspect`** (cuántas tablas pedir al listar el
-   catálogo), con la misma regla. Con un `NaN`, la bodega entregaba un catálogo vacío sin avisar.
-5. **El contrato sigue en la versión 3** y no hay nada guardado que convertir.
-6. **Un límite malo es una falla de Mixto Lab, no de quien pide** (propuesta). Los límites los arma siempre la
-   plataforma, así que el error es interno: quien pide ve "Internal error" y el detalle queda en el
-   registro. No se pide que sean enteros: eso queda abierto.
-7. **Cada rechazo deja una línea en el registro** (propuesta de la revisión): qué conector, qué
-   método y qué límite, sin nada de la conexión. Es lo que hace cierto el punto 6: antes de la
-   revisión el detalle no llegaba al registro.
+1. **A limit that is not a finite number greater than 0 never reaches the connector.** A `NaN`, an
+   infinity, a zero, a negative or something that is not a number is rejected earlier, with an error that says
+   which limit and why. It holds for every method that receives limits, in all connectors. It is what
+   you approved.
+2. **The conformance suite checks it for all connectors**, with a new check
+   (`limits`). It is what you approved.
+3. **The API connector's fix stays** as a second defense, with its test. It is what you
+   approved.
+4. **The only thing it adds (proposal): also `maxResources` of `introspect`** (how many tables to ask for when listing the
+   catalog), with the same rule. With a `NaN`, the warehouse delivered an empty catalog without warning.
+5. **The contract stays at version 3** and there is nothing saved to convert.
+6. **A bad limit is a failure of Mixto Lab, not of the asker** (proposal). Limits are always built by the
+   platform, so the error is internal: the asker sees "Internal error" and the detail stays in the
+   log. They are not required to be integers: that remains open.
+7. **Each rejection leaves a line in the log** (the review's proposal): which connector, which
+   method and which limit, with nothing of the connection. It is what makes point 6 true: before the
+   review the detail did not reach the log.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (2026-11-22), en otra sesión y desde cero. Un hallazgo grave, de
-mantenimiento (no pierde datos ni abre un acceso), arreglado con su prueba. Los menores quedaron
-en el informe de la revisión, para un issue.
+A review of its own (2026-11-22), in another session and from scratch. One serious finding, of
+maintenance (it loses no data and opens no access), fixed with its test. The minor ones stayed
+in the review report, for an issue.
 
-**El detalle del rechazo no llegaba al registro (grave: el PR y este ADR afirmaban que sí).** La
-sección 4 y el "Para el equipo" decían que quien pide ve "Internal error" y que el detalle queda en el
-registro, y por eso el error podía ser interno. Medido en la app, con un límite malo puesto a
-propósito:
+**The detail of the rejection did not reach the log (serious: the PR and this ADR claimed it did).**
+Section 4 and "For the team" said that the asker sees "Internal error" and the detail stays in the
+log, and that is why the error could be internal. Measured in the app, with a bad limit set on
+purpose:
 
-- En el catálogo (`maxResources` en `NaN`), la respuesta fue `500 Internal error` y el registro
-  quedó sin ninguna línea. Lo mismo, medido con el contrato de antes del arreglo, en la vista
-  previa, la primera carga y el refresco de un recurso (`maxBytesRead` en `NaN`).
-- Leído en el código, no medido: `errorResponse` (`apps/web/src/server/api.ts`) solo anota los
-  errores que no son un `AppError`; y en una consulta, `query.run.failed` y el historial guardan
-  solo el motivo (`invalid_limits`), sin el límite, el método ni el problema (`storedError`, en
+- In the catalog (`maxResources` as `NaN`), the response was `500 Internal error` and the log
+  was left without a single line. The same, measured with the contract from before the fix, in the
+  preview, the first load and the refresh of a resource (`maxBytesRead` as `NaN`).
+- Read in the code, not measured: `errorResponse` (`apps/web/src/server/api.ts`) only notes
+  errors that are not an `AppError`; and in a query, `query.run.failed` and the history keep
+  only the reason (`invalid_limits`), without the limit, the method or the problem (`storedError`, in
   `query-run.ts`).
 
-Se arregló en el contrato, que es quien detecta la falla y tiene el registro del contexto: la
-sesión escribe `connector.invalid_limits` antes de lanzar (sección 4). Así no depende de que cada
-llamador, de hoy o de después, lleve el error a un lugar que lo anote. Con el arreglo, la misma
-medición deja una línea por rechazo y la respuesta sigue sin detalle. Tres pruebas nuevas en
-`connector.test.ts`; dos fallan sin el arreglo y la tercera cuida que la línea salga solo con un
-rechazo por límites. `@mixto/connectors` queda en 497 pruebas.
+It was fixed in the contract, which is who detects the failure and has the context's log: the
+session writes `connector.invalid_limits` before throwing (section 4). So it does not depend on every
+caller, of today or later, taking the error to a place that notes it. With the fix, the same
+measurement leaves one line per rejection and the response stays without detail. Three new tests in
+`connector.test.ts`; two fail without the fix and the third checks that the line comes out only with a
+rejection for limits. `@mixto/connectors` is left at 497 tests.
 
-**Lo que la revisión comprobó y se sostiene** (medido, salvo donde dice leído):
+**What the review checked and holds** (measured, except where it says read):
 
-- **Ningún camino se escapa** (leído). La app abre sesiones en un solo lugar (`connection-vault.ts`), con
-  el conector del registro (revisado) envuelto en `guardConnector`. Los que arman límites (el
-  motor, los trabajos, la carga, los archivos y el catálogo) salen de la configuración, que pide
-  enteros de 1 o más, de constantes o de `Math.max(1, …)`.
-- **Cada parte de la regla da rojo si se rompe.** Quitando de a uno `introspect`, `execute`,
-  `read`, `start` y `collect` de `LIMITED_REQUEST_AT` fallan de 16 a 47 pruebas, y en todos falla
-  la comprobación `limits` de la suite. Lo mismo dejando pasar un infinito, un 0, un negativo o un
-  `maxBytesRead` sin revisar. Sin la rama de `NaN` o sin la copia congelada fallan las pruebas del
-  contrato.
-- **Lo que afirma el PR se reproduce.** Con el `connector.ts` de main fallan 59 de 494. Con
-  `readWithinBudget` como estaba antes de la revisión falla la prueba directa del lector
-  con `NaN`, y con `readBody` roto fallan sus dos pruebas. En Postgres, sin la rama de `NaN` o sin
-  el recorte de `serverTimeout` falla la prueba del plazo. `pnpm conformance:connectors`: 9
-  arneses, 0 con falla.
-- **La envoltura no cambia nada más.** El error del conector llega tal cual (el mismo objeto,
-  también si lo lanza sin esperar), el resultado es el mismo objeto y los argumentos de más pasan.
-  Leído: ningún conector lee de `limits` algo fuera de los cuatro.
-- **Un límite malo no pierde datos.** Un refresco con `maxBytesRead` en `NaN` deja la tabla
-  anterior entera y lista, y el refresco siguiente funciona. Una primera carga no deja tabla.
-- **El almacén de materialización, medido con cada valor malo** (sigue abierto, menor): con un
-  plazo malo corta con `timeout`; con `maxRows` en `NaN`, infinito o ausente entrega todas las
-  filas (3000 de 3000) y el corte queda solo en el motor; con `maxBatchRows` infinito entrega un
-  solo lote. Ningún llamador manda esos valores, y el motor corta igual por filas, bytes y tiempo.
-- **Un límite finito enorme** (sigue abierto, menor; leído, no medido): Postgres recorta su plazo
-  (eso sí tiene prueba), y la bodega deja de mandar su tope de bytes cobrados sobre 9e15 pero sigue
-  comparando la estimación. La configuración no deja pasar de 1e15 bytes.
+- **No path escapes** (read). The app opens sessions in a single place (`connection-vault.ts`), with
+  the connector of the registry (checked) wrapped in `guardConnector`. Those that build limits (the
+  engine, the jobs, the load, the files and the catalog) come from the configuration, which asks for
+  integers of 1 or more, from constants or from `Math.max(1, …)`.
+- **Each part of the rule goes red if broken.** Removing one at a time `introspect`, `execute`,
+  `read`, `start` and `collect` from `LIMITED_REQUEST_AT`, 16 to 47 tests fail, and in all of them
+  the suite's `limits` check fails. The same letting through an infinity, a 0, a negative or an
+  unchecked `maxBytesRead`. Without the `NaN` branch or without the frozen copy the contract's tests
+  fail.
+- **What the PR claims reproduces.** With main's `connector.ts`, 59 of 494 fail. With
+  `readWithinBudget` as it was before the review the direct reader test with `NaN` fails,
+  and with `readBody` broken its two tests fail. In Postgres, without the `NaN` branch or without
+  the clamp of `serverTimeout` the deadline test fails. `pnpm conformance:connectors`: 9
+  harnesses, 0 failing.
+- **The wrapper changes nothing else.** The connector's error arrives as is (the same object,
+  also if thrown without awaiting), the result is the same object and extra arguments pass.
+  Read: no connector reads from `limits` anything outside the four.
+- **A bad limit loses no data.** A refresh with `maxBytesRead` as `NaN` leaves the previous
+  table whole and ready, and the following refresh works. A first load leaves no table.
+- **The materialization store, measured with each bad value** (still open, minor): with a
+  bad deadline it cuts with `timeout`; with `maxRows` as `NaN`, infinite or absent it delivers all
+  rows (3000 of 3000) and the cut is left only in the engine; with infinite `maxBatchRows` it delivers a
+  single batch. No caller sends those values, and the engine cuts the same by rows, bytes and time.
+- **An enormous finite limit** (still open, minor; read, not measured): Postgres clamps its deadline
+  (that does have a test), and the warehouse stops sending its cap of billed bytes above 9e15 but keeps
+  comparing the estimate. The configuration does not allow more than 1e15 bytes.

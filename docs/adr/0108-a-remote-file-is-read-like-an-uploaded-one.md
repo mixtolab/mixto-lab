@@ -1,156 +1,156 @@
-# 0108. Archivo remoto: un enlace, una carpeta en la nube o un almacén de objetos, leído como un archivo subido
+# 0108. Remote file: a link, a cloud folder or an object store, read like an uploaded file
 
-Fecha: 2026-11-22. Estado: aceptada, revisada. Tarea 22 de F1 (N4). Toca rutas
-sensibles (`packages/connector-*/src/` y `packages/source-kit/src/`: abre conexiones, guarda
-credenciales y firma peticiones) y pasó por su revisión propia: cuatro hallazgos graves, todos
-arreglados, tres de ellos en el lector de libros (ver "Cambios de la revisión"). Lo marcado como
-propuesta no estaba pedido.
+Date: 2026-11-22. Status: accepted, reviewed. Task 22 of F1 (N4). It touches sensitive
+routes (`packages/connector-*/src/` and `packages/source-kit/src/`: it opens connections, stores
+credentials and signs requests) and went through its own review: four serious findings, all
+fixed, three of them in the workbook reader (see "Changes from the review"). What is marked as a
+proposal was not asked for.
 
-Lo pedido: un archivo que vive afuera (en un enlace, en una carpeta en la nube o en un almacén de
-objetos) se consulta con SQL y da la misma tabla que el mismo archivo subido. CSV y Excel pasan por
-la misma lectura que un archivo subido, no por una copia. Solo lectura y solo sobre lo que eligió
-la persona, con el permiso más chico. Un destino interno se rechaza con la validación de la tarea 4,
-también después de una redirección, y las direcciones de metadatos siempre. Las credenciales se
-guardan como secretos (tarea 3) y no salen nunca.
+What was asked: a file that lives outside (at a link, in a cloud folder or in an object
+store) is queried with SQL and gives the same table as the same file uploaded. CSV and Excel go through
+the same reading as an uploaded file, not a copy. Read only and only on what the person
+chose, with the smallest permission. An internal destination is rejected with the validation of task 4,
+also after a redirect, and metadata addresses always. The credentials are
+stored as secrets (task 3) and never come out.
 
-**Nota (24-nov-2026).** "Destino interno" se lee con la regla de la instalación (decisión del equipo
-sobre la revisión de la frontera F1-4, que manda otro cambio). Se rechazan siempre los servicios de la
-propia instalación (ADR 0121) y las direcciones de metadatos. El resto de la red privada sigue a
-`CONNECTOR_PRIVATE_NETWORKS`, que viene abierta de fábrica. Con eso, un enlace o un almacén sin
-credencial lee como tabla lo que sirva un servicio interno sin clave, y quien instala lo cierra con
-`deny` o con una lista de rangos. La prueba con la regla de fábrica y la guía de instalación van en
-otro cambio.
+**Note (24-Nov-2026).** "Internal destination" is read with the installation's rule (team decision
+on the review of boundary F1-4, which another change carries out). The installation's own services (ADR 0121) and metadata addresses are always
+rejected. The rest of the private network follows
+`CONNECTOR_PRIVATE_NETWORKS`, which comes open from the factory. With that, a link or a store without
+a credential reads as a table whatever an internal service without a key serves, and whoever installs closes it with
+`deny` or with a list of ranges. The test with the factory rule and the installation guide go in
+another change.
 
-## Decisión
+## Decision
 
-### 1. Un conector nuevo, no el de archivos
+### 1. A new connector, not the files one
 
-`packages/connector-remote-file` (id `remote-file`, familia `tabular`). El conector de archivos lee
-lo que **sube** una persona (`resource.upload`); este lee lo que **nombran las opciones** de un
-recurso, sin catálogo (`readsByOptions`, ADR 0091). Son dos caminos distintos de la app: juntarlos
-en un conector obligaba a que el de archivos saliera a la red y declarara credenciales que no usa.
-Con dos, la pantalla de recursos, la carga, la consulta y el refresco de la tarea 28 sirven sin
-tocar la app.
+`packages/connector-remote-file` (id `remote-file`, family `tabular`). The files connector reads
+what a person **uploads** (`resource.upload`); this one reads what **the options of a
+resource name**, without a catalog (`readsByOptions`, ADR 0091). They are two different paths of the app: joining them
+into one connector forced the files one to go out to the network and declare credentials it does not use.
+With two, the resources screen, the load, the query and the refresh of task 28 work without
+touching the app.
 
-Una conexión es **un lugar** ante un proveedor: un enlace (a un archivo o a una carpeta), un
-contenedor y una carpeta de un almacén de objetos, o una carpeta en la nube compartida con una
-cuenta de servicio. Lo propio de cada proveedor vive en un adaptador
-(`FileProvider`, `provider.ts`), como en el conector de planilla (ADR 0095): cómo se identifica, a
-qué servidores llama, cómo encuentra el archivo y qué dice cada error. El resto del conector no sabe
-de ningún proveedor. El nombre de cada proveedor solo aparece dentro de la carpeta del conector, que
-declara sus plataformas en `package.json`.
+A connection is **one place** at a provider: a link (to a file or to a folder), a
+bucket and a folder of an object store, or a cloud folder shared with a
+service account. What is each provider's own lives in an adapter
+(`FileProvider`, `provider.ts`), as in the spreadsheet connector (ADR 0095): how it identifies itself, which
+servers it calls, how it finds the file and what each error says. The rest of the connector knows
+of no provider. The name of each provider only appears inside the connector's folder, which
+declares its platforms in `package.json`.
 
-### 2. La misma lectura, no una copia
+### 2. The same reading, not a copy
 
-La lectura de un archivo de texto (`csv.ts`, `reader.ts` y las opciones de lectura) pasó de
-`connector-files` a `@mixto/source-kit` (`csv`, `file-reader`, `file-options`). Los dos conectores
-la llaman igual: el de archivos con lo subido; este, con el archivo remoto visto como el contenido
-de una subida (`UploadedContent`, `content.ts`), que se baja mientras se lee. No hay una copia del
-lector ni del archivo.
+The reading of a text file (`csv.ts`, `reader.ts` and the read options) moved from
+`connector-files` to `@mixto/source-kit` (`csv`, `file-reader`, `file-options`). Both connectors
+call it the same: the files one with what was uploaded; this one, with the remote file seen as the content
+of an upload (`UploadedContent`, `content.ts`), which is downloaded while it is read. There is no copy of the
+reader or of the file.
 
-Un libro de Excel también: `readFile` recibe qué es el archivo (`kind`: texto o libro) y, si es un
-libro, toma sus filas del lector de libros (punto 9) en vez del de CSV. Desde ahí, la inferencia de
-tipos, la conversión de cada valor, los topes y los lotes son los mismos (`readRows`). Qué es lo
-dice la extensión del nombre (`fileKindOf`), o el formato que elige el recurso.
+An Excel workbook too: `readFile` receives what the file is (`kind`: text or workbook) and, if it is a
+workbook, takes its rows from the workbook reader (point 9) instead of the CSV one. From there, type
+inference, the conversion of each value, the caps and the batches are the same (`readRows`). What it is is
+said by the name's extension (`fileKindOf`), or the format the resource chooses.
 
-La revisión de que un archivo sea texto (la de las subidas, ADR 0100: `looksLikeText` sobre los
-primeros 8 KiB, con las codificaciones que declara la lectura) también es la misma: `textChecked`
-(`@mixto/source-kit/file-reader`) la aplica al comienzo del contenido antes de entregar un byte.
-Un libro no pasa por ella (no es texto): lo revisa su lector, que rechaza lo que no es un libro.
+The check that a file is text (that of uploads, ADR 0100: `looksLikeText` over the
+first 8 KiB, with the encodings the reading declares) is also the same: `textChecked`
+(`@mixto/source-kit/file-reader`) applies it to the beginning of the content before delivering a byte.
+A workbook does not go through it (it is not text): its reader checks it, which rejects what is not a workbook.
 
-La prueba de que es la misma lectura está en la app: los mismos bytes, subidos por el conector de
-archivos y leídos por este, dan la misma tabla consultada con SQL, con los mismos tipos de columna;
-para un CSV y para un libro, por enlace, por almacén y por carpeta en la nube. Los mismos bytes que no son texto se rechazan
-por los dos caminos. Un recorrido sube un libro de dos hojas por la pantalla de archivos y carga la
-segunda. El caso de la imagen (propuesta: el plan pedía solo el caso) carga un CSV y un libro con
-las mismas filas dentro de la imagen real, así se ve que las dependencias del lector viajan en ella.
+The proof that it is the same reading is in the app: the same bytes, uploaded by the files
+connector and read by this one, give the same table queried with SQL, with the same column types;
+for a CSV and for a workbook, by link, by store and by cloud folder. The same bytes that are not text are rejected
+by both paths. A walk uploads a two-sheet workbook through the files screen and loads the
+second. The image case (proposal: the plan asked only for the case) loads a CSV and a workbook with
+the same rows inside the real image, so it is seen that the reader's dependencies travel in it.
 
-### 3. Las dos descargas de una lectura tienen que dar lo mismo
+### 3. The two downloads of one read have to give the same
 
-La lectura de texto recorre el archivo dos veces cuando tiene que inferir los tipos: una para
-mirarlos, otra para entregar las filas. Un archivo remoto se baja dos veces, y entre una y otra
-puede cambiar. Si no se mirara, la tabla quedaría con los tipos de una versión y las filas de otra.
+The text reading goes over the file twice when it has to infer types: once to
+look at them, again to deliver the rows. A remote file is downloaded twice, and between one and the other
+it can change. If it were not checked, the table would be left with the types of one version and the rows of another.
 
-`remoteContent` lleva la huella (SHA-256) de cada bloque de 256 KiB. La primera descarga que cierra
-un bloque fija su huella, y dónde termina el archivo si llega al final. Una descarga que pasa por un
-bloque que ya tiene huella lo retiene hasta tenerlo entero, lo compara y solo entonces lo entrega;
-si no coincide, si trae más o termina antes, falla con `unavailable` ("The file changed while it was
-being read") sin entregar ese bloque. Así lo que recibe la lectura es siempre lo de la primera
-descarga, también cuando la segunda se corta antes del final porque ya tiene las filas pedidas.
+`remoteContent` carries the fingerprint (SHA-256) of each 256 KiB block. The first download that closes
+a block sets its fingerprint, and where the file ends if it gets to the end. A download that goes past a
+block that already has a fingerprint holds it until it has it whole, compares it and only then delivers it;
+if it does not match, if it brings more or ends earlier, it fails with `unavailable` ("The file changed while it was
+being read") without delivering that block. So what the reading receives is always that of the first
+download, also when the second is cut before the end because it already has the rows asked for.
 
-Quien carga recibe el error y la tabla anterior queda entera: la carga cambia la tabla solo si
-termina (ADR 0091, ADR 0069). Lo prueba la app con un archivo de varios bloques que cambia en un
-bloque posterior, mirando la tabla con SQL después del fallo.
+Whoever loads receives the error and the previous table stays whole: the load changes the table only if it
+ends (ADR 0091, ADR 0069). The app tests it with a file of several blocks that changes in a
+later block, looking at the table with SQL after the failure.
 
-Lo que se supone: que un archivo que no cambió entrega los mismos bytes en dos descargas. Si un
-servidor entrega bytes distintos para el mismo archivo (por ejemplo, un CSV que se arma en cada
-pedido), la carga falla siempre con ese mensaje; nunca se pierde ni se mezcla nada.
+What is assumed: that a file that did not change delivers the same bytes in two downloads. If a
+server delivers different bytes for the same file (for example, a CSV built on each
+request), the load always fails with that message; nothing is ever lost or mixed.
 
-### 4. El enlace es un secreto, y la carpeta la elige la conexión
+### 4. The link is a secret, and the connection chooses the folder
 
-Un enlace compartido es una credencial: quien lo tiene lee el archivo. Las opciones de un recurso
-se guardan en claro y se muestran (`resource-load`, `listResourceTables`), así que el enlace no
-puede ser una opción: es un campo secreto de la conexión (`link`, cifrado como todo secreto,
-tarea 3). Una conexión por enlace.
+A shared link is a credential: whoever has it reads the file. A resource's options
+are stored in clear and shown (`resource-load`, `listResourceTables`), so the link cannot
+be an option: it is a secret field of the connection (`link`, encrypted like every secret,
+task 3). One connection per link.
 
-- **Enlace a un archivo**: el recurso no nombra ninguno.
-- **Enlace a una carpeta**: un enlace que termina en `/` y no trae parámetros. El recurso nombra el
-  archivo dentro de ella (`ventas.csv`, `2031/ventas.csv`).
+- **Link to a file**: the resource names none.
+- **Link to a folder**: a link that ends in `/` and brings no parameters. The resource names the
+  file inside it (`ventas.csv`, `2031/ventas.csv`).
 
-El nombre que escribe un recurso se revisa sin tocar la red (`paths.ts`): partes separadas por `/`,
-ninguna vacía, ninguna `.` ni `..`, sin `\` ni caracteres de control, sin `/` al comienzo y a lo
-más 1024 bytes. Cada parte se codifica entera (`encodePart`, que también codifica `! ' ( ) *`), y
-la dirección que resulta tiene que quedar dentro de la carpeta del enlace, en el mismo servidor.
+The name a resource writes is checked without touching the network (`paths.ts`): parts separated by `/`,
+none empty, none `.` or `..`, without `\` or control characters, without a leading `/` and at
+most 1024 bytes. Each part is encoded whole (`encodePart`, which also encodes `! ' ( ) *`), and
+the resulting address has to stay inside the link's folder, on the same server.
 
-**Con un enlace a una carpeta, el archivo de prueba es la única señal de que el enlace sirve.** La
-carpeta no se lista (un servidor que comparte por enlace no tiene por qué dejar), así que
-identificarse lee el primer byte del archivo de prueba de la conexión, y eso hace también cada
-lectura al abrir. Si ese archivo ya no está, cada lectura falla como `authentication`, con un
-mensaje que dice que el enlace puede estar mal, vencido o ya no compartido, o que el archivo de
-prueba ya no está en la carpeta. Sin archivo de prueba, identificarse solo mira que el servidor
-responda. Es una decisión que el plan no fijaba; si falla, lo que pasa es que no se lee, nunca que
-se lea otra cosa ni que se pierda una tabla.
+**With a link to a folder, the test file is the only signal that the link works.** The
+folder is not listed (a server that shares by link has no reason to allow it), so
+identifying reads the first byte of the connection's test file, and each
+read does that too on opening. If that file is no longer there, each read fails as `authentication`, with a
+message that says the link may be wrong, expired or no longer shared, or that the test
+file is no longer in the folder. Without a test file, identifying only checks that the server
+responds. It is a decision the plan did not fix; if it fails, what happens is that nothing is read, never that
+something else is read or a table is lost.
 
-Ningún error, registro ni resultado repite la ruta ni los parámetros del enlace, que es donde va lo
-secreto. De él se nombra, a lo más, el nombre del archivo y el servidor: la puerta a la red dice qué
-servidor rechazó cuando no deja llegar a un destino.
+No error, log or result repeats the link's path or parameters, which is where the
+secret goes. Of it, at most, the file name and the server are named: the network gate says which
+server it rejected when it does not let a destination be reached.
 
-### 5. Una redirección se sigue por la puerta, salto por salto
+### 5. A redirect is followed through the gate, hop by hop
 
-La puerta a la red (ADR 0025) sigue redirecciones por su cuenta, revisando cada destino. Este
-conector igual las pide sin seguir (`redirect: "manual"`) y sigue cada salto él mismo, con una
-petición nueva por la puerta, por dos razones: revisar que cada salto use `https` (o `http` solo si
-la conexión lo permite) y no lleve usuario ni contraseña, y contar los saltos (a lo más cinco). Un
-salto a una red interna o a una dirección de metadatos lo rechaza la puerta como el primero:
-`configuration`, "That destination is not allowed". Las direcciones de metadatos y de enlace local
-se rechazan siempre, aunque la instalación permita su red interna.
+The network gate (ADR 0025) follows redirects on its own, checking each destination. This
+connector nonetheless asks for them unfollowed (`redirect: "manual"`) and follows each hop itself, with a
+new request through the gate, for two reasons: to check that each hop uses `https` (or `http` only if
+the connection allows it) and carries no user or password, and to count the hops (at most five). A
+hop to an internal network or to a metadata address is rejected by the gate like the first:
+`configuration`, "That destination is not allowed". Metadata and link-local addresses
+are always rejected, even if the installation allows its internal network.
 
-Una respuesta comprimida (`content-encoding` que no sea `identity`) se rechaza: la puerta no la
-descomprime ni la pide, y leerla sería leer bytes que no son el archivo. Un archivo más grande que
-`maxBytesRead` falla antes de leerlo si lo anuncia, o al pasarse si no; nunca se entrega cortado.
+A compressed response (`content-encoding` other than `identity`) is rejected: the gate does not
+decompress it or ask for it, and reading it would be reading bytes that are not the file. A file larger than
+`maxBytesRead` fails before being read if it announces it, or on exceeding it otherwise; it is never delivered cut.
 
-### 6. El almacén de objetos: firma propia, solo `GET`, contenedor y carpeta fijos
+### 6. The object store: its own signature, only `GET`, fixed bucket and folder
 
-Un almacén de objetos con la interfaz S3 (la de varios almacenes además del que le dio el nombre).
-La conexión guarda la dirección del servicio (sin valor por defecto: la escribe la persona), la
-región, el contenedor, la carpeta y la llave de acceso con su secreto, los dos como secretos.
+An object store with the S3 interface (that of several stores besides the one that gave it the name).
+The connection keeps the service's address (no default value: the person types it), the
+region, the bucket, the folder and the access key with its secret, both as secrets.
 
-- **La firma es código propio** (`sigv4.ts`, versión 4 de la firma, con `node:crypto`), no el SDK
-  del proveedor: el SDK abre sus propias conexiones y se saltaría la puerta a la red. Es código de
-  seguridad, así que `sigv4.test.ts` lo prueba contra **los ejemplos publicados** (los de la
-  documentación del almacén y el juego de pruebas público de la firma), no solo contra la fuente
-  simulada. La fuente simulada, además, revisa la firma con una implementación aparte, armada
-  desde lo que llega por la red: así se ve que lo firmado sea lo que se mandó.
-- **Solo `GET`**, y nunca un listado: identificarse pide el primer byte de un nombre fijo de la
-  carpeta (`.mixto-connection-check`, `Range: bytes=0-0`), y que no exista o no se pueda leer dice
-  igual que la llave sirve. El archivo de prueba de la conexión se lee igual, un byte.
-- **El contenedor y la carpeta los fija la conexión.** El nombre que pide un recurso se revisa
-  (punto 4) y se busca siempre dentro de la carpeta; una carpeta con `..`, partes vacías o
-  caracteres de control no se acepta.
-- **El permiso mínimo es `s3:GetObject` sobre `contenedor/carpeta/*`.** Con él solo, un archivo que
-  no existe responde "acceso denegado" (el almacén no dice si existe a quien no puede listar), y el
-  error lo explica. Con `s3:ListBucket` restringido a esa carpeta, además, un archivo que falta se
-  informa como tal. La política más chica:
+- **The signature is our own code** (`sigv4.ts`, version 4 of the signature, with `node:crypto`), not the
+  provider's SDK: the SDK opens its own connections and would skip the network gate. It is security
+  code, so `sigv4.test.ts` tests it against **the published examples** (those of the
+  store's documentation and the public test set of the signature), not only against the simulated
+  source. The simulated source, besides, checks the signature with a separate implementation, built
+  from what arrives over the network: so it is seen that what was signed is what was sent.
+- **Only `GET`**, and never a listing: identifying asks for the first byte of a fixed name of the
+  folder (`.mixto-connection-check`, `Range: bytes=0-0`), and whether it does not exist or cannot be read it says
+  just the same that the key works. The connection's test file is read the same, one byte.
+- **The connection fixes the bucket and the folder.** The name a resource asks for is checked
+  (point 4) and always searched inside the folder; a folder with `..`, empty parts or
+  control characters is not accepted.
+- **The minimum permission is `s3:GetObject` on `contenedor/carpeta/*`.** With it alone, a file that
+  does not exist responds "access denied" (the store does not say whether it exists to whoever cannot list), and the
+  error explains it. With `s3:ListBucket` restricted to that folder, besides, a missing file is
+  reported as such. The smallest policy:
 
   ```json
   {
@@ -165,254 +165,254 @@ región, el contenedor, la carpeta y la llave de acceso con su secreto, los dos 
   }
   ```
 
-- **Una redirección del almacén no se sigue**: la firma es para un servidor.
-- **De una respuesta de error se mira solo su código** (`<Code>`), contra una lista fija; el resto
-  (el mensaje, la clave pedida) no sale en ningún error.
+- **A redirect from the store is not followed**: the signature is for one server.
+- **Of an error response only its code is looked at** (`<Code>`), against a fixed list; the rest
+  (the message, the requested key) does not appear in any error.
 
-### 7. La advertencia de escritura dice `unknown` con un enlace y con un almacén
+### 7. The write warning says `unknown` with a link and with a store
 
-Ni un enlace ni la interfaz S3 tienen una pregunta de solo lectura para saber si la credencial
-puede escribir: habría que intentarlo. Un enlace puede ser de los que dejan editar en el sitio del
-proveedor, y una llave puede tener más permisos que los que se usan. La prueba de conexión salta
-`write_check` y dice `writeAccess: "unknown"`, y la interfaz advierte como en todo `unknown`. El
-conector, igual, nunca manda una petición que escriba.
+Neither a link nor the S3 interface has a read-only question to know whether the credential
+can write: one would have to try. A link may be one of those that allow editing on the provider's
+site, and a key may have more permissions than are used. The connection test skips
+`write_check` and says `writeAccess: "unknown"`, and the interface warns as with every `unknown`. The
+connector, in any case, never sends a request that writes.
 
-### 8. La carpeta en la nube: `drive.readonly` y sus dos límites
+### 8. The cloud folder: `drive.readonly` and its two limits
 
-Decisión del equipo (22-nov-2026): una carpeta de Google Drive, leída con una cuenta de servicio y el
-permiso `drive.readonly`, con dos límites. El adaptador es `providers/drive.ts`.
+Team decision (22-Nov-2026): a Google Drive folder, read with a service account and the
+permission `drive.readonly`, with two limits. The adapter is `providers/drive.ts`.
 
-- **La cuenta ve solo lo que se le comparte.** Una cuenta de servicio no ve los archivos de nadie:
-  la persona le comparte la carpeta. La ayuda del campo de la llave le dice que comparta solo esa
-  carpeta, como lectora. Una carpeta que no se le compartió responde que no existe, y el error lo
-  dice así: `permission`, "The folder is not shared with the account".
-- **La conexión fija la carpeta y lee solo lo que está directamente en ella.** La conexión guarda
-  el identificador de la carpeta. El nombre que pide un recurso es de una sola parte (sin `/`): no
-  hay subcarpetas. Se busca entre los archivos cuyo padre es esa carpeta (`'carpeta' in parents and
-  name = '…' and trashed = false`), así un archivo con el mismo nombre en otra carpeta que la cuenta
-  también vea no se encuentra. Una subcarpeta, un acceso directo (lleva a cualquier parte) y un
-  documento propio del servicio (no es un archivo que se baje) se rechazan con su mensaje; dos
-  archivos con el mismo nombre en la carpeta, también, en vez de elegir uno.
-- **La búsqueda recorre todas sus páginas.** El proveedor puede entregar páginas cortas o vacías
-  antes del final, así que no basta con la primera: se sigue `nextPageToken` (hasta 50 páginas) y se
-  para al segundo archivo con ese nombre. Solo se confía en una búsqueda que el proveedor da por
-  completa (`incompleteSearch: false`); si no, la lectura falla como `unavailable` en vez de decir
-  que el archivo falta o de tomar uno de dos repetidos.
-- **Cómo se identifica**: la llave de la cuenta firma un pedido (JWT, RS256) que el proveedor cambia
-  por una ficha de acceso de corta vida, con la misma credencial que el conector de planillas y el de
-  la bodega (`@mixto/source-kit/service-account`). Con `drive.readonly` el proveedor rechaza toda
-  escritura aunque la cuenta sea editora.
-- **La advertencia de escritura sí se puede saber aquí**: con la misma ficha de lectura, la prueba de
-  conexión mira si la cuenta puede editar la carpeta y, si no, cada archivo que ve, hasta 1000
-  (`MAX_WRITE_CHECK_FILES`, como el conector de planillas). Si puede editar alguno, `detected`; si
-  el proveedor no dice que la lista está completa, o la cuenta ve más archivos que el tope, el paso
-  falla y la advertencia queda en `unknown`.
-- **Las direcciones de la API y de la ficha** son campos avanzados, con la pública por omisión, como
-  en el conector de planillas y el de la bodega (propuesta: el plan no las pedía; son la vía de la
-  fuente simulada y de un proxy propio). Pasan por la puerta a la red como cualquier otra: una de
-  metadatos se rechaza siempre, y una de la red interna si la instalación no la permite. Ni el
-  cambio de ficha, ni la API, ni la descarga siguen una redirección: el pedido firmado va solo a la
-  dirección de la ficha, y la ficha solo a la de la API. Cambiar una de las dos en una conexión
-  guardada pide escribir de nuevo la llave (la regla de la app para todo dato legible,
-  `mergeConfig` en `apps/web/src/server/connections.ts`): una llave guardada no se usa contra otro
-  destino.
+- **The account sees only what is shared with it.** A service account sees nobody's files:
+  the person shares the folder with it. The help of the key field tells them to share only that
+  folder, as a reader. A folder not shared with it responds that it does not exist, and the error says
+  so: `permission`, "The folder is not shared with the account".
+- **The connection fixes the folder and reads only what is directly in it.** The connection keeps
+  the folder's identifier. The name a resource asks for has a single part (without `/`): there are
+  no subfolders. It is searched among the files whose parent is that folder (`'carpeta' in parents and
+  name = '…' and trashed = false`), so a file with the same name in another folder the account
+  also sees is not found. A subfolder, a shortcut (it leads anywhere) and a
+  document native to the service (it is not a downloadable file) are rejected with their message; two
+  files with the same name in the folder, too, instead of choosing one.
+- **The search goes through all its pages.** The provider can deliver short or empty pages
+  before the end, so the first is not enough: `nextPageToken` is followed (up to 50 pages) and it
+  stops at the second file with that name. Only a search the provider declares
+  complete (`incompleteSearch: false`) is trusted; otherwise, the read fails as `unavailable` instead of saying
+  the file is missing or taking one of two repeated ones.
+- **How it identifies itself**: the account's key signs a request (JWT, RS256) that the provider exchanges
+  for a short-lived access token, with the same credential as the spreadsheet connector and the
+  warehouse one (`@mixto/source-kit/service-account`). With `drive.readonly` the provider rejects every
+  write even if the account is an editor.
+- **The write warning can be known here**: with the same read token, the connection test
+  looks at whether the account can edit the folder and, if not, each file it sees, up to 1000
+  (`MAX_WRITE_CHECK_FILES`, like the spreadsheet connector). If it can edit any, `detected`; if
+  the provider does not say the list is complete, or the account sees more files than the cap, the step
+  fails and the warning stays `unknown`.
+- **The API and token addresses** are advanced fields, with the public one by default, as
+  in the spreadsheet and warehouse connectors (proposal: the plan did not ask for them; they are the way of the
+  simulated source and of one's own proxy). They go through the network gate like any other: a metadata
+  one is always rejected, and one of the internal network if the installation does not allow it. Neither the
+  token exchange, nor the API, nor the download follows a redirect: the signed request goes only to the
+  token address, and the token only to the API's. Changing either of the two in a saved
+  connection asks to type the key again (the app's rule for all readable data,
+  `mergeConfig` in `apps/web/src/server/connections.ts`): a saved key is not used against another
+  destination.
 
-La fuente simulada (`testing/simulated-drive.ts`) revisa la firma de cada pedido, entrega fichas
-con el permiso pedido y responde a cada cuenta solo con lo que se le compartió, con cuentas,
-carpetas y archivos inventados. Las pruebas (`drive.test.ts`) muestran los dos límites contra ella:
-una carpeta no compartida, un archivo de otra carpeta con el mismo nombre, uno de una subcarpeta,
-un acceso directo y un documento propio del servicio no se leen, y ninguno se baja; un nombre con
-carpetas ni llega al proveedor. También que el permiso pedido es siempre `drive.readonly`, que
-nunca sale un método que no sea `GET` (salvo el `POST` del cambio de la ficha), y que ni la llave,
-ni la firma de un pedido, ni una ficha salen en un error, un informe, un resultado o el registro,
-tampoco cuando una ficha vence y se pide otra. Y los destinos: una dirección de metadatos o de la
-red interna no pasa de `resolve`, una redirección del cambio de ficha, de la API o del contenido no
-se sigue (un destino que cuenta lo que le llega no recibe nada), y una lista en páginas cortas o
-vacías, o que el proveedor no da por completa, no hace que un archivo que está parezca que falta.
-La conformidad corre también contra ella.
+The simulated source (`testing/simulated-drive.ts`) checks the signature of each request, delivers tokens
+with the permission asked for and responds to each account only with what was shared with it, with invented accounts,
+folders and files. The tests (`drive.test.ts`) show the two limits against it:
+an unshared folder, a file of another folder with the same name, one of a subfolder,
+a shortcut and a document native to the service are not read, and none is downloaded; a name with
+folders does not even reach the provider. Also that the permission asked for is always `drive.readonly`, that
+no method other than `GET` ever goes out (except the `POST` of the token exchange), and that neither the key,
+nor a request's signature, nor a token appears in an error, a report, a result or the log,
+not even when a token expires and another is asked for. And the destinations: a metadata address or one of the
+internal network does not get past `resolve`, a redirect of the token exchange, of the API or of the content is not
+followed (a destination that counts what reaches it receives nothing), and a list in short or
+empty pages, or one the provider does not declare complete, does not make a file that is there look missing.
+Conformance also runs against it.
 
-### 9. Excel: un lector propio en `source-kit`
+### 9. Excel: our own reader in `source-kit`
 
-Decisión del equipo (22-nov-2026, opción A): el lector de libros (`.xlsx`) es propio, en
-`@mixto/source-kit/workbook`, sobre dos dependencias chicas: `fflate@0.8.3` (descomprimir) y
-`saxes@6.0.0` (leer XML en continuo), con `xmlchars@2.2.0`, que trae `saxes`. **Es un desvío
-aprobado del plan**, que pedía "una librería conocida" para leer Excel. Por qué, de lo que se miró
-el 22-nov-2026:
+Team decision (22-Nov-2026, option A): the workbook reader (`.xlsx`) is our own, in
+`@mixto/source-kit/workbook`, on two small dependencies: `fflate@0.8.3` (decompress) and
+`saxes@6.0.0` (read XML as a stream), with `xmlchars@2.2.0`, which `saxes` brings. **It is an approved
+deviation from the plan**, which asked for "a known library" to read Excel. Why, from what was looked at
+on 22-Nov-2026:
 
-- `read-excel-file@9.3.14`, la única que cumplía el plan y pasaba `pnpm check:supply`, lee el libro
-  entero a memoria sin tope de lo que descomprime: un archivo chico y malicioso se expande a
-  gigabytes, y para evitarlo habría que revisar el zip por fuera antes de pasárselo. Además saca
-  versiones casi a diario.
-- `exceljs@4.4.0` no pasa `pnpm check:supply` (licencias sin declarar en sus dependencias y un aviso
-  de seguridad; son 193 paquetes), y `xlsx@0.18.5` tiene un aviso alto sin arreglo en el registro.
-- Con un lector propio, los topes (de lo descomprimido, de los textos compartidos y de las
-  columnas) quedan en nuestras manos, y son tres paquetes en total, sin archivos temporales.
+- `read-excel-file@9.3.14`, the only one that met the plan and passed `pnpm check:supply`, reads the whole
+  workbook into memory without a cap on what it decompresses: a small malicious file expands to
+  gigabytes, and to avoid it one would have to check the zip from outside before passing it in. Besides, it releases
+  versions almost daily.
+- `exceljs@4.4.0` does not pass `pnpm check:supply` (undeclared licenses in its dependencies and a security
+  advisory; they are 193 packages), and `xlsx@0.18.5` has an unfixed high advisory in the registry.
+- With our own reader, the caps (on what is decompressed, on shared strings and on
+  columns) stay in our hands, and they are three packages in all, without temporary files.
 
-El zip y el XML sí van con librerías conocidas; lo propio es lo que es del formato: qué partes se
-leen y cómo se escribe cada celda. El riesgo es ese código nuestro; para no probarlo solo contra
-libros armados por las pruebas, una de ellas lee un libro hecho con LibreOffice con datos
-inventados (`testing/fixtures/libro-de-ventas.xlsx`, con su fuente `.fods` al lado).
+The zip and the XML do go with known libraries; what is our own is what belongs to the format: which parts are
+read and how each cell is written. The risk is that code of ours; so as not to test it only against
+workbooks built by the tests, one of them reads a workbook made with LibreOffice with invented
+data (`testing/fixtures/libro-de-ventas.xlsx`, with its `.fods` source next to it).
 
-- **El zip** (`zip.ts`) se lee desde su índice, al final del archivo, por eso el libro está entero
-  en memoria, con tope (`MAX_WORKBOOK_BYTES`, 100 MiB). Se rechazan zip64, varios discos, cifrado,
-  métodos que no sean guardar o comprimir, nombres repetidos y partes que se salen del archivo. Lo
-  que se descomprime no se guarda: se descomprime de a 4 KiB de lo comprimido (que dan, a lo
-  más, unos 4 MiB) y se cuenta contra lo que la parte declara y contra su tope; al final se revisa
-  su CRC-32, también el de la hoja, que se recorre hasta el final aunque sus celdas terminen antes
-  (revisión). Un libro que dice pesar poco y descomprime mucho falla al pasarse, nunca después.
-- **El XML** se recorre en continuo, dos veces (inferir y entregar), como un CSV. Se rechaza un
-  `DOCTYPE` (sin entidades, sin expansión). Todo lo que el lector de XML guarda tiene tope
-  (revisión): lo que junta antes de entregarlo, contado desde su última entrega y no por los `<`;
-  cuán hondo se anidan los elementos (100 niveles); y lo que suman los nombres y atributos de los
-  elementos abiertos a la vez.
-- **Los topes**: descomprimido, 1 GiB por hoja, 16 MiB por parte que describe el libro y 256 MiB de
-  textos compartidos; 1.000.000 de textos compartidos y 32 Mi caracteres entre todos; 100.000
-  formatos de celda; y los de cada fila y valor, los mismos que en un CSV (1000 columnas, 1.000.000
-  de caracteres por valor, 8 MiB por fila).
-- **Cada celda** da el texto que daría la hoja guardada como CSV: un texto tal cual, un número con
-  punto (el separador decimal de las opciones no aplica a un libro), `true` o `false`, un error de
-  fórmula como su texto. Una fórmula vale lo que la planilla guardó como resultado: no se calcula
-  nada. Un número con formato de fecha u hora se escribe como fecha, fecha y hora u hora, **sin
-  zona** (la planilla no la guarda), contando desde 1900 o 1904 según el libro, con el 29 de febrero
-  de 1900 que no existió. Una fila sin ningún valor no es una fila, como una línea en blanco.
-- **Cuál hoja**: la que nombra la opción `sheet`, o la primera visible.
-- **Cede el turno** cada 512 KiB de XML: todo es trabajo de memoria, y sin eso una hoja grande no
-  dejaría correr nada más, ni la cancelación.
+- **The zip** (`zip.ts`) is read from its index, at the end of the file, that is why the whole workbook is
+  in memory, with a cap (`MAX_WORKBOOK_BYTES`, 100 MiB). zip64, multiple disks, encryption,
+  methods other than store or deflate, repeated names and parts that go outside the file are rejected. What
+  is decompressed is not kept: it is decompressed 4 KiB of compressed data at a time (which give, at
+  most, about 4 MiB) and counted against what the part declares and against its cap; at the end its
+  CRC-32 is checked, also that of the sheet, which is gone through to the end even if its cells end earlier
+  (review). A workbook that says it weighs little and decompresses a lot fails on exceeding it, never afterwards.
+- **The XML** is gone through as a stream, twice (infer and deliver), like a CSV. A
+  `DOCTYPE` is rejected (no entities, no expansion). Everything the XML reader keeps has a cap
+  (review): what it gathers before delivering it, counted from its last delivery and not by the `<`;
+  how deep the elements nest (100 levels); and what the names and attributes of the
+  elements open at once add up to.
+- **The caps**: decompressed, 1 GiB per sheet, 16 MiB per part that describes the workbook and 256 MiB of
+  shared strings; 1,000,000 shared strings and 32 Mi characters among all; 100,000
+  cell formats; and those of each row and value, the same as in a CSV (1000 columns, 1,000,000
+  characters per value, 8 MiB per row).
+- **Each cell** gives the text the sheet saved as CSV would give: a text as it is, a number with
+  a point (the decimal separator of the options does not apply to a workbook), `true` or `false`, a formula
+  error as its text. A formula is worth what the spreadsheet saved as result: nothing is
+  computed. A number with a date or time format is written as a date, date and time or time, **without a
+  zone** (the spreadsheet does not keep it), counting from 1900 or 1904 depending on the workbook, with the 29 February
+  1900 that did not exist. A row without any value is not a row, like a blank line.
+- **Which sheet**: the one the `sheet` option names, or the first visible one.
+- **It yields the turn** every 512 KiB of XML: it is all memory work, and without that a large sheet would not
+  let anything else run, not even cancellation.
 
-El conector de archivos suma `.xlsx` a lo que acepta y el campo `sheet` a sus opciones: su versión
-de opciones guardadas pasa a 2, con la conversión desde la 1 (suma un campo optativo) y su prueba.
-Lo declara binario (no está entre sus subidas de texto), así la plataforma no lo revisa como texto.
-Se cambió `pnpm-lock.yaml` solo para esas tres dependencias y la entrada del conector nuevo;
-`pnpm check:supply` y `pnpm sbom` pasan.
+The files connector adds `.xlsx` to what it accepts and the `sheet` field to its options: its saved
+options version goes to 2, with the conversion from 1 (it adds an optional field) and its test.
+It declares it binary (it is not among its text uploads), so the platform does not check it as text.
+`pnpm-lock.yaml` was changed only for those three dependencies and the entry of the new connector;
+`pnpm check:supply` and `pnpm sbom` pass.
 
-### 10. Un cliente HTTP común en `source-kit` (propuesta)
+### 10. A common HTTP client in `source-kit` (proposal)
 
-No estaba pedido: el cliente podía vivir dentro del conector. `@mixto/source-kit/http` reúne lo esencial del cliente que ya tenían el conector de API y el de
-planilla en línea (ADR 0095, "Cliente HTTP común"): pedir por `network.fetch` sin seguir
-redirecciones, esperar cuando la fuente lo pide (hasta tres veces, diez segundos cada una), leer el
-cuerpo con tope (entero o por trozos, sin entregar nunca uno cortado), rechazar uno comprimido y
-llevar cada estado a su clase de error. Lo usa este conector; los otros dos siguen con el suyo
-(ver "Para las tareas que siguen").
+It was not asked for: the client could live inside the connector. `@mixto/source-kit/http` gathers the essentials of the client the API connector and the online
+spreadsheet one already had (ADR 0095, "Common HTTP client"): asking through `network.fetch` without following
+redirects, waiting when the source asks (up to three times, ten seconds each), reading the
+body with a cap (whole or in chunks, never delivering a cut one), rejecting a compressed one and
+mapping each status to its error class. This connector uses it; the other two keep theirs
+(see "For the tasks that follow").
 
-### 11. Los datos de las pruebas
+### 11. The test data
 
-Todo dato de prueba es inventado, salvo los ejemplos publicados de la firma (punto 6), que se
-copian como datos citando de dónde salen: sus llaves son las de ejemplo que publican, no sirven
-para nada, y el sentido de la prueba es justamente dar el mismo resultado que ellos. Por eso la
-prueba de la firma nombra al proveedor, y el conector lo declara entre sus plataformas.
+All test data is invented, except the published examples of the signature (point 6), which are
+copied as data citing where they come from: their keys are the example ones they publish, they are good
+for nothing, and the point of the test is precisely to give the same result as them. That is why the
+signature test names the provider, and the connector declares it among its platforms.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (Fable 5.2, esfuerzo alto, 22-nov-2026), en un PR sobre la rama de la tarea. Cuatro
-hallazgos graves, cada uno arreglado con una prueba que falla sin el arreglo. Los destinos, los
-secretos y los límites de cada lugar resistieron las sondas: ninguno abre un acceso (el detalle,
-con la tabla de mutantes, está en el PR de la revisión).
+A review of its own (Fable 5.2, high effort, 22-Nov-2026), in a PR on the task's branch. Four
+serious findings, each fixed with a test that fails without the fix. The destinations, the
+secrets and the limits of each place withstood the probes: none opens an access (the detail,
+with the mutants table, is in the review PR).
 
-Si son de la fase o de mantenimiento ("La salida de una fase", el registro interno): por la lectura
-llana de esa regla los cuatro son de mantenimiento, porque Mixto Lab no pierde ni daña un dato que
-tenía y no se abre un acceso. Dos rozan la fase y lo decide el orquestador: el 1 deja pasar como
-tabla un archivo que ya venía dañado, y el 2 va contra el criterio "Límites" de F1 (un tamaño que
-no corta ni se informa: tumba el proceso).
+Whether they are of the phase or of maintenance ("The exit of a phase", the internal log): by the
+plain reading of that rule all four are of maintenance, because Mixto Lab loses or damages no data it
+had and no access is opened. Two graze the phase and the orchestrator decides: 1 lets through as
+a table a file that already came damaged, and 2 goes against F1's "Limits" criterion (a size that
+neither cuts nor is reported: it brings down the process).
 
-1. **La hoja nunca se revisaba contra su índice.** La lectura cortaba al ver el final de las
-   celdas (`</sheetData>`), y el tamaño y el CRC-32 de una parte solo se miran al terminarla. Toda
-   hoja de una planilla trae algo después de sus celdas, así que la revisión no corría nunca para
-   la hoja, que es la parte que importa: una hoja guardada sin comprimir con un dígito cambiado
-   daba una tabla, con el dígito cambiado. Ahora la parte se recorre hasta el final (lo que sigue
-   a las celdas no se le da al lector de XML) y una hoja dañada falla antes de su último lote.
-   Quien corta la lectura antes (una vista previa de pocas filas) no llega a esa revisión: no se
-   puede saber el CRC-32 de lo que no se leyó.
-2. **Los topes de memoria del lector de libros se podían pasar con un libro de pocos kilobytes.**
-   Tres caminos, los tres cerrados en `xmlReader` y `sheetRows`:
-   - _El tope de un trecho contaba por los `<`._ Dentro de un comentario, de una sección CDATA o
-     de una instrucción un `<` no corta nada, y el lector los junta enteros: uno del doble del tope
-     pasaba sin rechazo, y lo mismo uno más largo. Ahora se cuenta lo escrito desde la última vez que el lector entregó un
-     elemento o un texto, y se mira antes de escribirle cada pedazo de 64 KiB: nunca llega a tener
-     junto más que el tope. Se probó escuchar también el final de comentarios e instrucciones para
-     reiniciar la cuenta: hacía al lector 2,3 veces más lento (862 ms contra 2000 ms por vuelta en
-     una hoja de 200.000 filas) y no hace falta, así que no se escuchan.
-   - _Los elementos abiertos no tenían tope._ El lector guarda cada elemento abierto hasta que se
-     cierra. Una hoja de tres millones de `<a>` sin cerrar, 11 KB comprimida, ocupó 1,1 GB medidos
-     (unos 350 bytes por elemento). A ese paso, y esto es una cuenta y no una corrida, una hoja de
-     100 MiB pediría unos 12 GB: el proceso se queda sin memoria. Ahora hay tope de hondura
-     (`MAX_XML_DEPTH`, 100 niveles; una planilla usa una decena) y de lo que suman los nombres y
-     atributos de los elementos abiertos (el mismo de un trecho).
-   - _Un lote de filas se miraba una vez por empuje del descompresor_, que puede entregar
-     megabytes, y una fila pesaba solo por sus valores. Un libro de 43 KB con filas de un valor en
-     la columna mil juntó 40.000 filas de mil lugares en un lote (1,6 GB medidos). Ahora el XML se
-     le da al lector de a pedazos y entre uno y otro se mira si hay un lote, como hace el lector de
-     CSV, y una fila pesa también por sus lugares vacíos, como la línea de un CSV.
+1. **The sheet was never checked against its index.** The reading cut on seeing the end of the
+   cells (`</sheetData>`), and a part's size and CRC-32 are only looked at on finishing it. Every
+   sheet of a spreadsheet brings something after its cells, so the check never ran for
+   the sheet, which is the part that matters: a sheet stored uncompressed with a changed digit
+   gave a table, with the changed digit. Now the part is gone through to the end (what follows
+   the cells is not given to the XML reader) and a damaged sheet fails before its last batch.
+   Whoever cuts the reading earlier (a preview of a few rows) does not get to that check: one cannot
+   know the CRC-32 of what was not read.
+2. **The workbook reader's memory caps could be exceeded with a workbook of a few kilobytes.**
+   Three ways, all three closed in `xmlReader` and `sheetRows`:
+   - _The cap of a stretch counted by the `<`._ Inside a comment, a CDATA section or
+     an instruction a `<` cuts nothing, and the reader gathers them whole: one twice the cap
+     passed without rejection, and the same a longer one. Now what was written since the last time the reader delivered an
+     element or a text is counted, and it is looked at before writing each 64 KiB piece to it: it never comes to hold
+     more than the cap. Listening also for the end of comments and instructions to
+     restart the count was tried: it made the reader 2.3 times slower (862 ms against 2000 ms per pass over
+     a 200,000-row sheet) and it is not needed, so they are not listened to.
+   - _Open elements had no cap._ The reader keeps each open element until it is
+     closed. A sheet of three million unclosed `<a>`, 11 KB compressed, took up 1.1 GB measured
+     (about 350 bytes per element). At that rate, and this is a calculation and not a run, a sheet of
+     100 MiB would ask for about 12 GB: the process runs out of memory. Now there is a depth cap
+     (`MAX_XML_DEPTH`, 100 levels; a spreadsheet uses about ten) and one on what the names and
+     attributes of the open elements add up to (the same as that of a stretch).
+   - _A batch of rows was looked at once per push of the decompressor_, which can deliver
+     megabytes, and a row weighed only by its values. A 43 KB workbook with rows of one value in
+     column one thousand gathered 40,000 rows of a thousand places in one batch (1.6 GB measured). Now the XML is
+     given to the reader in pieces and between one and the other it is looked at whether there is a batch, as the CSV reader
+     does, and a row also weighs by its empty places, like a CSV line.
 
-   Darle el XML al lector de a pedazos trae un cuidado que antes no hacía falta: el corte cae en
-   cualquier parte, y puede separar las dos mitades de un carácter de fuera del plano básico, o un
-   retorno de carro de su salto de línea. Antes el lector recibía lo que entregaba el
-   decodificador, que no las separa. El lector de XML se guarda la primera mitad para la escritura
-   siguiente, y una prueba lo fija: mira que el corte caiga de verdad entre las dos mitades, y da
-   rojo si el corte pierde un lugar.
-3. **Reglas y topes sin una prueba que los cuidara.** Se rompió a propósito cada regla: 85
-   mutantes en una sola corrida, y cuatro más sobre la lectura del camino remoto, contra la prueba
-   de la app de que los mismos bytes dan la misma tabla. Sobrevivían doce que no eran
-   equivalentes: que la advertencia de escritura quede en `unknown` si el proveedor no da la lista
-   por completa o si la cuenta ve más archivos que el tope (lo afirma el punto 8, y toca el
-   criterio "Solo lectura"); la revisión del identificador de la carpeta y de que sea una carpeta;
-   que de un archivo que creció entre dos descargas no se entregue el bloque nuevo (lo afirma el
-   punto 3); que una dirección no lleve usuario ni contraseña (punto 5); y, en el lector de
-   libros, el tope de una fila, el de lo que suman los textos compartidos, el de formatos de
-   celda, una referencia de celda que no existe y un texto que el libro no tiene. El duodécimo es
-   de la prueba central de la tarea: sus datos eran todos ASCII, donde las dos codificaciones dan
-   lo mismo, así que leer el archivo remoto con otra codificación no la ponía roja. Por la app los
-   dos caminos ya daban la misma tabla y el mismo error con un archivo con tildes; faltaba la
-   prueba. Cada uno tiene ahora la suya, y su mutante da rojo.
+   Giving the XML to the reader in pieces brings a care that was not needed before: the cut falls
+   anywhere, and it can split the two halves of a character outside the basic plane, or a
+   carriage return from its line break. Before, the reader received what the
+   decoder delivered, which does not split them. The XML reader keeps the first half for the next
+   write, and a test fixes it: it checks that the cut really falls between the two halves, and goes
+   red if the cut loses a place.
+3. **Rules and caps without a test looking after them.** Each rule was broken on purpose: 85
+   mutants in a single run, and four more on the reading of the remote path, against the app test
+   that the same bytes give the same table. Twelve survived that were not
+   equivalent: that the write warning stays `unknown` if the provider does not give the list
+   as complete or if the account sees more files than the cap (point 8 asserts it, and it touches the
+   "Read only" criterion); the check of the folder identifier and that it is a folder;
+   that of a file that grew between two downloads the new block is not delivered (point 3
+   asserts it); that an address carries no user or password (point 5); and, in the workbook
+   reader, the cap of a row, that of what the shared strings add up to, that of cell
+   formats, a cell reference that does not exist and a text the workbook does not have. The twelfth is
+   of the task's central test: its data was all ASCII, where the two encodings give
+   the same, so reading the remote file with another encoding did not turn it red. Through the app the
+   two paths already gave the same table and the same error with a file with accents; the
+   test was missing. Each one now has its own, and its mutant goes red.
 
-   El de la dirección con usuario se había dado por equivalente, porque la puerta a la red
-   rechaza igual una dirección así. Corrido con el mutante, eso vale para el enlace y para la API
-   y la ficha de la carpeta en la nube, pero no para el almacén: su adaptador arma la dirección
-   desde el origen, que ya no trae el usuario, así que la puerta no ve nada que rechazar y salía
-   una petición firmada. La clave escrita en la dirección no viajaba. Para ese campo, la revisión
-   del conector es la única que hay.
-4. **Una prueba dependía de cuánto tarda la máquina** (ADR 0042). La de "cede el turno" cancelaba
-   a los 50 ms y pedía que la lectura fallara antes de 2 s. Ahora la cancelación queda para el
-   primer turno que la lectura ceda: si no cediera ninguno, terminaría entera y la prueba
-   fallaría. No mira el reloj.
+   The one of the address with a user had been taken as equivalent, because the network gate
+   rejects such an address anyway. Run with the mutant, that holds for the link and for the API
+   and the token of the cloud folder, but not for the store: its adapter builds the address
+   from the origin, which no longer carries the user, so the gate sees nothing to reject and a
+   signed request went out. The key written in the address did not travel. For that field, the
+   connector's check is the only one there is.
+4. **A test depended on how long the machine takes** (ADR 0042). That of "it yields the turn" canceled
+   at 50 ms and asked the read to fail before 2 s. Now the cancellation is left for the
+   first turn the read yields: if it yielded none, it would finish whole and the test
+   would fail. It does not look at the clock.
 
-Lo que la revisión dio por bueno sin cambiarlo: los mutantes que sobreviven por ser equivalentes,
-cada uno con su razón en la tabla del PR, que dice además si la razón se corrió o solo se leyó en
-el código. Son segundas revisiones que cuidan lo mismo que otra (la dirección dentro de la carpeta
-del enlace, que `nameParts` ya garantiza; resolver los destinos al abrir, que la puerta repite en
-cada petición; el largo de un valor, que se mira al juntarlo y al cerrar la celda: quitadas las
-cuatro revisiones a la vez, dos pruebas dan rojo) o cortes que solo adelantan uno que igual llega
-(el tamaño anunciado sobre el tope, antes de leer). La lista de menores va al issue de
-mantenimiento de esta revisión.
+What the review took as good without changing it: the mutants that survive for being equivalent,
+each with its reason in the PR's table, which also says whether the reason was run or only read in
+the code. They are second checks that look after the same as another (the address inside the link's folder,
+which `nameParts` already guarantees; resolving the destinations on opening, which the gate repeats on
+each request; the length of a value, which is looked at on gathering it and on closing the cell: with the
+four checks removed at once, two tests go red) or cuts that only bring forward one that arrives anyway
+(the announced size over the cap, before reading). The list of minor ones goes to the maintenance
+issue of this review.
 
-## Consecuencias
+## Consequences
 
-- Una conexión de enlace guarda un secreto por enlace. Diez archivos en diez enlaces son diez
-  conexiones; diez archivos en una carpeta compartida son una.
-- Un archivo de texto remoto se baja dos veces por carga cuando hay que inferir algún tipo; con
-  todos los tipos elegidos, una.
-- `connector-files` queda más chico: sus opciones de lectura, su lector y su armador de CSV de
-  prueba viven en `source-kit` (`connector-files/testing` lo vuelve a exportar, con el armador de
-  libros de prueba).
-- Un libro se tiene entero en memoria mientras se lee, hasta 100 MiB comprimido; uno remoto se baja
-  una vez por carga, aunque haya que inferir tipos.
-- Las opciones guardadas del conector de archivos van en la versión 2.
-- Una conexión de carpeta en la nube por carpeta: la cuenta puede ver más, pero la conexión lee
-  solo esa.
+- A link connection keeps one secret per link. Ten files at ten links are ten
+  connections; ten files in a shared folder are one.
+- A remote text file is downloaded twice per load when some type has to be inferred; with
+  all types chosen, once.
+- `connector-files` is left smaller: its read options, its reader and its test CSV builder
+  live in `source-kit` (`connector-files/testing` re-exports it, with the test workbook
+  builder).
+- A workbook is held whole in memory while it is read, up to 100 MiB compressed; a remote one is downloaded
+  once per load, even if types have to be inferred.
+- The files connector's saved options go in version 2.
+- A cloud folder connection per folder: the account can see more, but the connection reads
+  only that one.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Pasar el conector de API y el de planilla a `@mixto/source-kit/http`.** Hoy cada uno tiene su
-  cliente; el común ya está probado aquí. Cambiar uno es quitar su `http.ts` y correr sus pruebas.
-- **Otro proveedor** es un adaptador (`FileProvider`) en `providers/`, anotado en
-  `providers/index.ts`, con su opción en el campo `provider` y sus campos con `visibleWhen`.
-- **Un enlace que no dice el formato** (sin extensión, como `/descargar?id=…`) pide elegirlo en el
-  recurso. Mirar el `content-type` de la respuesta para decidirlo queda por hacer, si alguien lo
-  pide.
-- **Credenciales temporales del almacén** (`x-amz-security-token`): la firma ya las soporta y está
-  probada, pero la conexión no tiene el campo. Se suma cuando alguien lo necesite.
-- **Otros libros**: `.xlsm` es el mismo formato con macros (que no se correrían) y se podría sumar
-  a la lista; `.xls` (el formato viejo, binario) y `.ods` piden otro lector. Tampoco se elige desde
-  qué fila empieza la tabla: hoy la primera fila con valores es el encabezado, si se pide.
-- **Una planilla propia del servicio** (un documento, no un archivo) la lee el conector de
-  planillas en línea, no este. El rechazo pide exportarla como CSV o xlsx a la carpeta; podría
-  nombrar ese otro conector.
+- **Moving the API and spreadsheet connectors to `@mixto/source-kit/http`.** Today each has its
+  client; the common one is already tested here. Changing one is removing its `http.ts` and running its tests.
+- **Another provider** is an adapter (`FileProvider`) in `providers/`, noted in
+  `providers/index.ts`, with its option in the `provider` field and its fields with `visibleWhen`.
+- **A link that does not say the format** (without an extension, like `/descargar?id=…`) asks to choose it in the
+  resource. Looking at the response's `content-type` to decide it remains to be done, if someone
+  asks.
+- **Temporary credentials of the store** (`x-amz-security-token`): the signature already supports them and it is
+  tested, but the connection does not have the field. It is added when someone needs it.
+- **Other workbooks**: `.xlsm` is the same format with macros (which would not run) and could be added
+  to the list; `.xls` (the old, binary format) and `.ods` ask for another reader. Nor is it chosen from
+  which row the table starts: today the first row with values is the header, if asked.
+- **A spreadsheet native to the service** (a document, not a file) is read by the online spreadsheets
+  connector, not this one. The rejection asks to export it as CSV or xlsx to the folder; it could
+  name that other connector.

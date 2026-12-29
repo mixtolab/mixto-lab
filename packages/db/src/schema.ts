@@ -1748,8 +1748,8 @@ export const materialization = pgTable(
      * it, so it can be refreshed the same way by hand; a file table does not (its origin is the
      * upload, `file_upload.load`). It is written along with `columns` when a load finishes well,
      * and a load that fails does not change it: it describes the data being queried, except in the
-     * window between the store changing the table and the row moving to `ready` (ADR 0091, "Lo que
-     * esto supone").
+     * window between the store changing the table and the row moving to `ready` (ADR 0091,
+     * "What this assumes, and what happens if it fails").
      */
     resourceLoad: jsonb("resource_load"),
     createdBy: uuid("created_by").references(() => user.id, { onDelete: "set null" }),

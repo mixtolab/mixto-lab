@@ -65,7 +65,7 @@ const DEFAULT_WAIT_MS = 15 * 60_000;
  * Cuánto puede estar callado quien tiene la admisión antes de que la base se la quite. Un intento
  * sano habla cada pocos milisegundos (el primero de la fila, cada 40 a 100 ms), así que esto solo
  * decide cuánto espera el resto cuando alguien se detuvo; no decide si el resultado es correcto
- * (ver "Lo que pasa si se pasa", ADR 0098). Se cambia con `MIXTO_TEST_GATE_STALL_MS`.
+ * (ver "What it assumes, and what happens if it fails", ADR 0098). Se cambia con `MIXTO_TEST_GATE_STALL_MS`.
  */
 export const DEFAULT_STALL_MS = 30_000;
 

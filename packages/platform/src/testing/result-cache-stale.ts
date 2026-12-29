@@ -10,7 +10,7 @@
  * - lo vigente y lo vencido viven en claves distintas del adaptador: la entrada de siempre, lo
  *   que le queda a su política; la copia para quien pidió lo vencido, `staleMs` más. Los dos
  *   bordes los cuenta el servicio de caché: un proceso con el reloj atrasado no recibe lo vencido
- *   como vigente, ni lo recibe pasado su tope (ADR 0111, "Cambios de la revisión");
+ *   como vigente, ni lo recibe pasado su tope (ADR 0111, "Changes from the review");
  * - lo que nace vencido no se guarda;
  * - `refresh` toma el mismo reclamo con dueño que los lectores: a lo más uno calcula una llave a la
  *   vez, sea un refresco o un lector; no espera a nadie; y no deja nada guardado si falla.

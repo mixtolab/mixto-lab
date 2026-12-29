@@ -123,7 +123,7 @@ const RESERVED = ["time", "level", "msg"] as const;
 
 /**
  * The caps of a line that the app does not build but whoever calls the console does (ADR 0123,
- * «Cambios de la revisión»). The app's log and `redact` do not have them: there whoever writes
+ * «Changes from the review»). The app's log and `redact` do not have them: there whoever writes
  * chooses their fields, and the audit stores whole what it is given.
  *
  * - `items`: how many elements of a collection (array, set, map or object) are written.

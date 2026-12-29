@@ -1,421 +1,421 @@
-# 0114. Prueba de carga, cola y límite por persona
+# 0114. Load test, queue and limit per person
 
-Fecha: 2026-11-22. Estado: aceptada, revisada. Tarea 24 de F1 (N3). Lleva revisión
-propia: toca `apps/web/src/server/query-run.ts` (el motor) y `packages/platform/src/materialization/`
-(el almacén con rol aislado), dos rutas de `docs/templates/sensitive-routes.md`. Lo marcado como
-propuesta no estaba pedido.
+Date: 2026-11-22. Status: accepted, reviewed. Task 24 of F1 (N3). It carries a review
+of its own: it touches `apps/web/src/server/query-run.ts` (the engine) and `packages/platform/src/materialization/`
+(the store with an isolated role), two paths of `docs/templates/sensitive-routes.md`. What is marked as a
+proposal was not asked for.
 
-La tarea pedía: con las personas a la vez de la talla grande (500, `docs/size-targets.md`), las
-consultas entran a una cola con límite por persona y por conexión; una consulta pesada no frena a las
-demás; lo que no cabe espera o se rechaza con un mensaje claro y nunca tumba la app; y la prueba corre
-sola en cada versión. El issue sumaba, de la revisión, un tope de lectura propio para el
-almacén (`MATERIALIZATION_POOL_MAX`) y un máximo por espacio.
+The task asked: with the people at once of the large size (500, `docs/size-targets.md`),
+queries go into a queue with a limit per person and per connection; a heavy query does not slow down the
+others; what does not fit waits or is rejected with a clear message and never brings down the app; and the test runs
+on its own on each version. The issue added, from the review, a read cap of its own for the
+store (`MATERIALIZATION_POOL_MAX`) and a maximum per space.
 
-## Qué se comprobó antes de construir (las tres pistas, corridas)
+## What was checked before building (the three clues, run)
 
-1. **La transacción del reparto no fijaba `read committed`: cierta.** Con la base en `repeatable
-   read` por defecto, 24 pedidos a la vez a una conexión de tope 2 tomaron 5 lugares. El ADR 0034 lo
-   admitía como supuesto. Ahora la transacción lo pide (`SLOT_ISOLATION`), y la prueba pone la base en
-   `repeatable read` y exige exactamente 2.
-2. **Dos instancias con topes distintos aplican topes distintos: cierta.** Con tope 2 y tope 5,
-   quedaron 5 corriendo (gana el más flojo si llega primero). Se arregla en parte (abajo, "Topes
-   distintos entre instancias").
-3. **El lugar vence por reloj aunque el trabajo siga en la fuente: cierta a medias.** Con `holdMs` 100,
-   un segundo pedido toma lugar a los 300 ms. Pero un proceso vivo no llega ahí: el motor corta la
-   consulta en su plazo y suelta el lugar recién después de cerrar la sesión. Lo que sí rompe el tope es
-   un proceso congelado más allá del plazo, o una fuente que ignora cancelar y cerrar. No se "arregla"
-   con un parche: es lo que se supone (abajo, "Qué se supone").
+1. **The share-out transaction did not set `read committed`: true.** With the database in `repeatable
+   read` by default, 24 requests at once to a connection with cap 2 took 5 places. ADR 0034
+   admitted it as an assumption. Now the transaction asks for it (`SLOT_ISOLATION`), and the test puts the database in
+   `repeatable read` and requires exactly 2.
+2. **Two instances with different caps apply different caps: true.** With cap 2 and cap 5,
+   5 were left running (the loosest wins if it arrives first). It is fixed in part (below, "Different caps
+   between instances").
+3. **The place expires by clock even though the job keeps going at the source: half true.** With `holdMs` 100,
+   a second request takes a place at 300 ms. But a live process does not get there: the engine cuts the
+   query at its deadline and releases the place only after closing the session. What does break the cap is
+   a process frozen beyond the deadline, or a source that ignores canceling and closing. It is not "fixed"
+   with a patch: it is what is assumed (below, "What is assumed").
 
-## La promesa
+## The promise
 
-Cada frase tiene una prueba que da rojo si se rompe (abajo, "Cómo se probó").
+Each sentence has a test that goes red if it is broken (below, "How it was tested").
 
-- **P1.** Nunca más de M consultas corriendo de una conexión, sumando todas las instancias.
-- **P2.** Nunca más de N consultas de primer plano corriendo de una persona, sumando todas sus
-  conexiones e instancias.
-- **P3.** Una persona no ocupa más de Q lugares de la cola de una conexión: no la deja sin cola a las
-  demás.
-- **P4.** Una consulta pesada no frena a las demás, también en la misma conexión: (a) en la cola de una
-  conexión, el siguiente que recibe lugar es el que lleva menos lugares de su persona en esa conexión,
-  y si empatan, el que llegó primero; (b) en una conexión de tope 3 o más, una persona ocupa a lo más el
-  tope menos 1: siempre queda un lugar para otra. Otras conexiones nunca se ven afectadas, y la cola de
-  consultas largas se toma por turnos entre personas, no por llegada.
-- **P5.** Lo que no cabe espera hasta su plazo o se rechaza con `rate_limited` y `details.reason`
-  (`connection_busy`, `person_busy`, `person_jobs_limit`) y un mensaje claro (es y en). Un candado de la
-  base que no se soltó a tiempo se reintenta dentro del plazo y nunca le llega a la persona como otro
+- **P1.** Never more than M queries running of a connection, adding all instances.
+- **P2.** Never more than N foreground queries running of a person, adding all their
+  connections and instances.
+- **P3.** A person does not occupy more than Q places of a connection's queue: they do not leave the others
+  without a queue.
+- **P4.** A heavy query does not slow down the others, also in the same connection: (a) in a
+  connection's queue, the next to receive a place is the one who holds fewer places of their person in that connection,
+  and if tied, the one that arrived first; (b) in a connection with cap 3 or more, a person occupies at most the
+  cap minus 1: there is always a place left for another. Other connections are never affected, and the queue of
+  long queries is taken by turns between people, not by arrival.
+- **P5.** What does not fit waits until its deadline or is rejected with `rate_limited` and `details.reason`
+  (`connection_busy`, `person_busy`, `person_jobs_limit`) and a clear message (es and en). A database
+  lock that was not released in time is retried within the deadline and never reaches the person as another
   error.
-- **P6.** La app no se cae: bajo las 500 personas, las conexiones a Postgres de cada instancia no pasan
-  de su pool y ningún proceso muere ni deja una excepción sin atender.
-- **P7.** Un proceso muerto (`kill -9`) no deja lugares para siempre.
-- **P8.** Los trabajos de segundo plano (refrescos de lo vencido y precalentado) nunca ocupan más de la
-  mitad de los lugares de una conexión, redondeada hacia abajo (con tope 1, ver abajo). Ninguno de los
-  dos lados queda sin correr para siempre.
-- **P9.** Almacén: ningún espacio toma más de X de las conexiones de lectura de una instancia; lo que no
-  cabe espera y vence como `unavailable`.
+- **P6.** The app does not go down: under the 500 people, each instance's Postgres connections do not exceed
+  its pool and no process dies or leaves an exception unattended.
+- **P7.** A dead process (`kill -9`) does not leave places forever.
+- **P8.** Background jobs (refreshes of what is expired and prewarming) never occupy more than
+  half the places of a connection, rounded down (with cap 1, see below). Neither of
+  the two sides stays without running forever.
+- **P9.** Store: no space takes more than X of an instance's read connections; what does not
+  fit waits and expires as `unavailable`.
 
-P2 y P3 cuentan solo lo de **primer plano**. Lo de segundo plano queda bajo P8 y bajo el tope de la
-cola de la tarea 31 (`QUERY_QUEUE_MAX` refrescos por conexión): los refrescos y el precalentado no
-cuentan para `QUERY_JOBS_PER_PERSON`, así quien mira muchos datasets vencidos no se queda sin poder
-pedir su propia consulta larga. "Segundo plano" es un solo predicado, `isBackgroundRun`, el mismo que ya
-decidía que una lectura grande corra sin confirmar (`unattended`).
+P2 and P3 count only **foreground** work. Background work falls under P8 and under the cap of the
+queue of task 31 (`QUERY_QUEUE_MAX` refreshes per connection): refreshes and prewarming do not
+count for `QUERY_JOBS_PER_PERSON`, so whoever looks at many expired datasets is not left unable to
+ask for their own long query. "Background" is a single predicate, `isBackgroundRun`, the same one that already
+decided that a large read runs without confirming (`unattended`).
 
-## Decisión
+## Decision
 
-### Dónde se cuenta el límite por persona
+### Where the limit per person is counted
 
-En la base, bajo un candado, nunca con un conteo leído antes de escribir.
+In the database, under a lock, never with a count read before writing.
 
-- `query_slot` gana `user_id` (obligatorio), `background`, y los topes con que se tomó el lugar
-  (`max_concurrent`, `max_per_person`). Nace `query_person_lock`, una fila por persona, con `user_id`
-  como llave y borrado en cascada.
-- **El candado de la persona no es la fila de `user`**: esa la escriben el perfil, la entrada por OIDC
-  y las sesiones, y atar el reparto a esas transacciones es el problema que otro cambio encontró con la
-  fila de la conexión. Es una tabla propia, creada la primera vez que la persona pide un lugar
-  (`insert … on conflict do nothing` y se vuelve a leer: si dos la crean a la vez, el segundo espera la
-  confirmación del primero y no hace nada).
-- Cada paso del reparto es **una transacción en `read committed`**: `lock_timeout` local → `for no key
-  update` de la fila de la persona → `for no key update` de la fila de la conexión → limpia lo vencido
-  de la conexión → cuenta → escribe. **El orden persona → conexión es el mismo en todos los caminos**
-  (el reparto, el tope de consultas largas): es lo que evita el interbloqueo entre dos personas y dos
-  conexiones. Quien cuenta algo de la persona y escribe según lo contado pasa por `inPersonLock`.
-- El conteo de lo que la persona tiene corriendo cruza conexiones y filtra `expires_at >= now()`: un
-  lugar vencido de un proceso que murió en otra conexión no cuenta, aunque el paso solo limpie lo de la
-  suya.
-- Sin candados de asesoría (`pg_advisory_*`): sigue valiendo lo del ADR 0034 y el ADR 0067.
+- `query_slot` gains `user_id` (mandatory), `background`, and the caps with which the place was taken
+  (`max_concurrent`, `max_per_person`). `query_person_lock` is born, one row per person, with `user_id`
+  as key and cascade delete.
+- **The person's lock is not the `user` row**: that one is written by the profile, sign-in via OIDC
+  and sessions, and tying the share-out to those transactions is the problem another change found with the
+  connection row. It is a table of its own, created the first time the person asks for a place
+  (`insert … on conflict do nothing` and it is read again: if two create it at once, the second waits for the
+  first's commit and does nothing).
+- Each step of the share-out is **a transaction in `read committed`**: local `lock_timeout` → `for no key
+  update` of the person's row → `for no key update` of the connection's row → cleans up what has expired
+  of the connection → counts → writes. **The order person → connection is the same on all paths**
+  (the share-out, the cap of long queries): it is what avoids the deadlock between two people and two
+  connections. Whoever counts something of the person and writes according to the count goes through `inPersonLock`.
+- The count of what the person has running crosses connections and filters `expires_at >= now()`: an
+  expired place of a process that died in another connection does not count, even though the step only cleans that
+  of its own.
+- Without advisory locks (`pg_advisory_*`): what ADR 0034 and ADR 0067 say still holds.
 
-### Quién recibe el lugar que se libera
+### Who receives the place that is freed
 
-El paso elige al siguiente con una función de las filas, así todos los pasos eligen al mismo. Entre los
-que **pueden** tomarlo (la conexión tiene lugar; su persona no está en su tope ni ocupa ya el tope menos
-1 de la conexión; si es de segundo plano, la conexión no le dio ya su mitad), el que lleva menos lugares
-de su persona en esta conexión; si empatan, el que llegó primero. Quien no puede tomarlo no frena a los
-que esperan detrás: la entrada rápida de antes ("hay lugar y la cola está vacía") deja de valer, porque
-un turno en espera cuya persona está en su tope frenaría a todos.
+The step chooses the next one with a function of the rows, so all steps choose the same one. Among
+those who **can** take it (the connection has a place; their person is not at their cap nor already occupies the cap minus
+1 of the connection; if it is background, the connection has not already given it its half), the one who holds fewer places
+of their person in this connection; if tied, the one that arrived first. Whoever cannot take it does not slow down
+those waiting behind: the previous fast entry ("there is a place and the queue is empty") stops holding, because
+a waiting turn whose person is at their cap would slow down everyone.
 
-**Lo que cuesta la reserva** (tope 3 o más → una persona ocupa a lo más el tope menos 1): con tope 4,
-quien trabaja solo tiene 3 a la vez y no 4. Con tope 1 o 2 no hay reserva y una persona puede ocupar la
-conexión entera: una conexión que se configura así lo acepta. Quien necesite que una persona use todos
-los lugares sube el tope de la conexión.
+**What the reservation costs** (cap 3 or more → a person occupies at most the cap minus 1): with cap 4,
+whoever works alone has 3 at once and not 4. With cap 1 or 2 there is no reservation and a person can occupy the
+whole connection: a connection configured that way accepts it. Whoever needs a person to use all
+the places raises the connection's cap.
 
-### La cola de consultas largas
+### The long query queue
 
-Las consultas largas piden su lugar sin esperar (`wait: false`) y vuelven a la cola si no hay. Para que
-no queden sin correr para siempre frente a quienes esperan en la cola directa:
+Long queries ask for their place without waiting (`wait: false`) and return to the queue if there is none. So that
+they do not stay without running forever against those waiting in the direct queue:
 
-- **Su turno es el de cuando se pidieron** (`arrivedAt`), no el de cada vez que vuelven a mirar: una
-  consulta larga que lleva más tiempo pidiendo que cualquiera de las que esperan pasa delante de ellas.
-- **El orden en que se toman** (`claim`) es por turnos entre personas: primero el trabajo más viejo de
-  cada persona, después el segundo de cada una; dentro de un turno, primero a quien hace más que no se
-  le toma uno (por su última toma, `claimed_at`: ver "Cambios de la revisión"). El turno se cuenta entre lo que está por tomarse, así que
-  sin lo segundo, un trabajo corto de quien tiene muchos volvería a ser el primero apenas termina. Lo que
-  pidió una persona sigue yendo antes que los refrescos (ADR 0111).
-- **Un tope de consultas largas de primer plano por persona** (`QUERY_JOBS_PER_PERSON`), contado en la
-  misma transacción que el `insert`, bajo el candado de la persona: en el borde no se pasa. Pasado el
-  tope, `person_jobs_limit` al pedirla.
-- **Tomar el lugar y anotarlo en la consulta son una sola transacción** (punto 1): `acquireSlot`
-  recibe `onTaken(tx, slotId)`, que corre dentro de la transacción que toma el lugar. Si el proceso muere
-  entre las dos cosas, no queda un lugar sin dueño.
-- Una consulta cuyo `slot_id` apunta a una fila que ya no existe (por ejemplo, tras la migración) no
-  sigue sin lugar: vuelve a pedir uno y, si no hay, espera.
+- **Their turn is that of when they were asked for** (`arrivedAt`), not that of each time they look again: a
+  long query that has been asking longer than any of those waiting goes ahead of them.
+- **The order in which they are taken** (`claim`) is by turns between people: first the oldest job of
+  each person, then the second of each; within a turn, first whoever has gone longest without
+  one being taken (by their last claim, `claimed_at`: see "Changes from the review"). The turn is counted among what is about to be taken, so
+  without the second, a short job of whoever has many would be first again as soon as it finishes. What a
+  person asked for still goes before refreshes (ADR 0111).
+- **A cap of foreground long queries per person** (`QUERY_JOBS_PER_PERSON`), counted in the
+  same transaction as the `insert`, under the person's lock: at the edge it is not exceeded. Past the
+  cap, `person_jobs_limit` when asking for it.
+- **Taking the place and noting it in the query are a single transaction** (point 1): `acquireSlot`
+  receives `onTaken(tx, slotId)`, which runs inside the transaction that takes the place. If the process dies
+  between the two things, no place is left without an owner.
+- A query whose `slot_id` points to a row that no longer exists (for example, after the migration) does not
+  go on without a place: it asks for one again and, if there is none, waits.
 
-### Segundo plano: la regla y el caso del tope 1
+### Background: the rule and the case of cap 1
 
-El segundo plano ocupa a lo más `max(1, ⌊tope/2⌋)` lugares de la conexión. **Con tope 1 la mitad es cero
-y el segundo plano nunca correría**: se le deja el único lugar, pero detrás de quien llegó antes. Costo:
-quien llega a una conexión de tope 1 mientras un refresco corre espera a que termine (a lo más el plazo
-de ese refresco). Ni el segundo plano ni el primero quedan sin correr para siempre: los dos entran por el
-orden de llegada, y el segundo plano nunca ocupa más de su parte. Que un refresco no lleve a nadie por
-delante lo cuida el reparto de la cola por turnos (arriba).
+Background occupies at most `max(1, ⌊cap/2⌋)` places of the connection. **With cap 1 the half is zero
+and background would never run**: it is left the only place, but behind whoever arrived earlier. Cost:
+whoever arrives at a connection with cap 1 while a refresh is running waits for it to finish (at most the deadline
+of that refresh). Neither background nor foreground stays without running forever: both get in by
+order of arrival, and background never occupies more than its share. That a refresh does not get ahead of
+anyone is looked after by the share-out of the queue by turns (above).
 
-### Topes distintos entre instancias (pista 2)
+### Different caps between instances (clue 2)
 
-Cada fila guarda **el tope propio de la instancia que la tomó, no el que aplicó**. Quien pide un lugar
-aplica el menor entre el suyo y los de las filas vivas de la conexión (y, por persona, de sus filas). Si
-guardara el mínimo ya aplicado, un valor bajo se heredaría mientras hubiera una fila viva y subir la
-configuración no surtiría efecto nunca. La instancia que ve un tope distinto lo anota
-(`query.slots.policy_mismatch`, a lo más una vez por minuto por conexión y proceso).
+Each row keeps **the cap of the instance that took it, not the one it applied**. Whoever asks for a place
+applies the smallest among theirs and those of the live rows of the connection (and, per person, of their rows). If
+it kept the minimum already applied, a low value would be inherited while there was a live row and raising the
+configuration would never take effect. The instance that sees a different cap notes it
+(`query.slots.policy_mismatch`, at most once a minute per connection and process).
 
-**Qué se supone:** todas las instancias tienen la misma configuración de concurrencia. **Qué pasa si no:**
-vale el tope más estricto de los lugares en uso; pero si la instancia más estricta no tiene ningún lugar
-tomado en ese momento, la más floja no se entera de que existe, y la fuente puede ver hasta el tope más
-flojo. No se pierde ni se corrompe nada; deja de valer "nunca más de N". La guía de instalación lo dice.
+**What is assumed:** all instances have the same concurrency configuration. **What happens if not:**
+the strictest cap of the places in use rules; but if the strictest instance has no place
+taken at that moment, the loosest does not learn that it exists, and the source can see up to the loosest
+cap. Nothing is lost or corrupted; "never more than N" stops holding. The installation guide says it.
 
-### Qué se supone con los lugares (pista 3)
+### What is assumed about places (clue 3)
 
-El lugar vence solo (`expires_at`) para que un proceso muerto no lo deje tomado para siempre. Se supone
-que el proceso que lo tiene o lo suelta o muere (en cuyo caso su conexión a la fuente también), y que la
-fuente obedece a cancelar y a cerrar la sesión. **Si no pasa** (un proceso congelado más allá del plazo
-de la consulta; una fuente que ignora cancelar y cerrar), la fuente puede ver más lecturas que el tope
-mientras dura. No se pierde ni se corrompe nada en la app. Lo que se prueba: el motor corta la consulta
-en su plazo, y un `kill -9` deja los lugares hasta que vencen, momento en que otro entra.
+The place expires on its own (`expires_at`) so that a dead process does not leave it taken forever. It is assumed
+that the process that holds it either releases it or dies (in which case its connection to the source too), and that the
+source obeys canceling and closing the session. **If it does not happen** (a process frozen beyond the deadline
+of the query; a source that ignores canceling and closing), the source can see more reads than the cap
+while it lasts. Nothing is lost or corrupted in the app. What is tested: the engine cuts the query
+at its deadline, and a `kill -9` leaves the places until they expire, at which point another gets in.
 
-### El almacén: tope propio y tope por espacio
+### The store: its own cap and cap per space
 
-`MATERIALIZATION_POOL_MAX` (si falta, `DATABASE_POOL_MAX`: nada cambia) y
-`MATERIALIZATION_POOL_MAX_PER_SPACE` (si falta, la mitad hacia arriba, mínimo 1; mayor que el total no es
-un error, manda el total). En `reader-pool.ts`, un espacio que llegó a su tope **espera aunque haya lugares
-libres**, y el tope vale en los cuatro caminos: reutilizar una conexión en reposo, abrir una nueva,
-desalojar la de otro espacio y el relevo al soltarse una (`takeNextWaiter` salta a quien está en su tope;
-sin nadie elegible la conexión queda en reposo). Entre los elegibles, primero el del espacio con menos
-conexiones tomadas, después el del rol con menos. Cada rol se pide siempre con el mismo espacio; sin
-espacio, el rol es su propio espacio. Sin tope por espacio (el almacén armado sin la opción) nada
-cambia: quien arma el almacén de la app le pone el de la configuración.
+`MATERIALIZATION_POOL_MAX` (if missing, `DATABASE_POOL_MAX`: nothing changes) and
+`MATERIALIZATION_POOL_MAX_PER_SPACE` (if missing, half rounded up, minimum 1; greater than the total is not
+an error, the total rules). In `reader-pool.ts`, a space that has reached its cap **waits even if there are free
+places**, and the cap holds on all four paths: reusing an idle connection, opening a new one,
+evicting that of another space and the handover when one is released (`takeNextWaiter` skips whoever is at their cap;
+with nobody eligible the connection stays idle). Among the eligible, first that of the space with fewer
+connections taken, then that of the role with fewer. Each role is always asked for with the same space; without a
+space, the role is its own space. Without a cap per space (the store built without the option) nothing
+changes: whoever builds the app's store sets the configuration's.
 
-### Configuración
+### Configuration
 
 `QUERY_MAX_PER_PERSON` (6), `QUERY_QUEUE_PER_PERSON` (8), `QUERY_JOBS_PER_PERSON` (20),
-`MATERIALIZATION_POOL_MAX`, `MATERIALIZATION_POOL_MAX_PER_SPACE`. Se leen y se validan en un solo lugar
-(`packages/core/src/concurrency-limits.ts`); un valor raro (0, negativo, no número) detiene el arranque
-con la variable a la vista. Un tope por persona mayor que el total no es un error: manda el menor.
-Se declaran en `packages/core/src/config.ts`, con las demás, y `concurrencyLimitsOf` (en
-`concurrency-limits.ts`) deriva los dos valores que dependen de otra variable: el tope del almacén,
-sin valor, es `DATABASE_POOL_MAX`, y el de un espacio, la mitad hacia arriba. No son secretas, y el
-inventario de llaves las nombra con las demás (`docs/security/key-inventory.md`).
+`MATERIALIZATION_POOL_MAX`, `MATERIALIZATION_POOL_MAX_PER_SPACE`. They are read and validated in a single place
+(`packages/core/src/concurrency-limits.ts`); a strange value (0, negative, not a number) stops startup
+with the variable in view. A per-person cap greater than the total is not an error: the smaller rules.
+They are declared in `packages/core/src/config.ts`, with the others, and `concurrencyLimitsOf` (in
+`concurrency-limits.ts`) derives the two values that depend on another variable: the store's cap,
+without a value, is `DATABASE_POOL_MAX`, and that of a space, half rounded up. They are not secret, and the
+key inventory names them with the others (`docs/security/key-inventory.md`).
 
-### La migración 0034
+### Migration 0034
 
-Vacía `query_slot` (son préstamos con vencimiento), deja en nulo el `slot_id` de las consultas largas
-abiertas, agrega las columnas y la tabla (también `query_job.claimed_at`, de la revisión), y los
-índices nuevos. **Actualizar exige detener antes
-todas las instancias viejas**, como en otro cambio; no hay convivencia. La migración toma `query_slot`
-entera al empezar (`lock table … access exclusive`) y la suelta al confirmar: una instancia vieja que
-insertara un lugar entre vaciarla y agregarle la columna obligatoria haría fallar la migración entera;
-ahora esa inserción espera, y al confirmarse falla por la columna nueva. **Qué pasa con una instancia
-vieja que siga viva después de actualizar:** su código no se puede cambiar desde aquí, y no sabe de la
-persona, así que no puede tomar lugares: una consulta directa suya sale como `internal` (500), no como
-un error claro, y una consulta larga que tome queda interrumpida. No se pierde ni se corrompe nada; lo
-que evita el problema es detenerlas todas antes, como dice la guía, y la guía trae cómo comprobar que
-no queda ninguna. Las consultas largas abiertas se recuperan después por el reclamo (ADR 0075). La prueba parte de una base escrita como
-la escribe main, con lugares vigentes y consultas que los apuntan, y la aplica dos veces.
+It empties `query_slot` (they are loans with expiry), sets to null the `slot_id` of the open long
+queries, adds the columns and the table (also `query_job.claimed_at`, from the review), and the
+new indexes. **Upgrading requires first stopping
+all the old instances**, as in another change; there is no coexistence. The migration takes `query_slot`
+entirely on starting (`lock table … access exclusive`) and releases it on committing: an old instance that
+inserted a place between emptying it and adding the mandatory column would make the whole migration fail;
+now that insert waits, and once committed fails because of the new column. **What happens with an old
+instance still alive after upgrading:** its code cannot be changed from here, and it knows nothing about the
+person, so it cannot take places: a direct query of its comes out as `internal` (500), not as
+a clear error, and a long query it takes is left interrupted. Nothing is lost or corrupted; what
+avoids the problem is stopping them all first, as the guide says, and the guide brings how to check that
+none remains. The open long queries are recovered afterwards by the claim (ADR 0075). The test starts from a database written as
+main writes it, with current places and queries pointing to them, and applies it twice.
 
-## La prueba de carga
+## The load test
 
-- **Cuántas personas:** `SIZE_TARGETS.large.concurrentUsers` (500), leído de `size-targets.ts` (una
-  prueba de guarda falla si el archivo lo escribe a mano).
-- **Con qué:** tres procesos de Node de verdad (instancias, `e2e/carga/instance.ts`, con `tsx` que ya
-  está en la raíz), cada uno con su pool de 6 conexiones, el motor real (`runQuery`, `submitQueryJob`,
-  `runQueryJobs`) y la base de verdad. Una fuente de mentira retiene en una compuerta las consultas cuyo
-  texto termina en `limit 7`, `8` o `9` hasta que la prueba la abre, **después de ver el hecho que
-  espera**. Los vigilantes son disparadores sobre `query_slot` que anotan el pico por conexión, por
-  persona y por persona en cada conexión, contando solo lugares vigentes.
-- **La forma:** 500 personas, 40 sobre una conexión pesada (4 corren, 16 esperan, 20 se rechazan), 438
-  repartidas en 24 conexiones comunes, una persona con 12 consultas pesadas en 4 conexiones (su tope:
-  6 a la vez) y otra que pide en una de ellas, y 20 personas con consultas largas (una pide 100, las otras
-  19 una cada una, después). Aparte: 500 personas sobre una sola conexión, y un `kill -9` a una instancia
-  con sus lugares tomados.
-- **Qué se afirma, sin comparar tiempos:** picos ≤ M por conexión, ≤ N por persona y ≤ M−1 de una persona
-  en una conexión, y que cada tope se alcanzó (el vigilante no estaba ciego); todo pedido terminó bien o
-  con `rate_limited` y su razón, y nada más; las 438 personas de las conexiones comunes terminaron con
-  la pesada retenida; las 19 consultas largas entraron entre las primeras 20 tomas aunque pidieron
-  detrás de las 20 de la persona con 100; las conexiones a la base no pasaron de los pools; ninguna
-  instancia tuvo una excepción sin atender y todas salieron con código 0; tras el `kill -9`, los lugares
-  siguen hasta que vencen y entonces otra instancia entra.
-- **Cuánto tarda:** unos 4 s la primera, 3 s la de una sola conexión y 1 s la del `kill -9`, en un Mac
-  de 12 núcleos con la máquina sin otra carga. Los plazos de la prueba son guardas contra un cuelgue
-  (5 minutos), no medidas.
-- **Los candados esperados de más (punto 2):** con 500 personas sobre una sola conexión, el reparto
-  esperó un candado más que su tramo de 250 ms **0 veces** en las corridas hechas: cada paso mantiene el
-  candado milisegundos. La cuenta (`slotCounters.contended`) queda en la prueba y en su salida.
-- **Corre sola en cada versión:** es un archivo de `pnpm test` en `apps/web`: lo corre el trabajo `test`
-  de `ci.yml` y el control local sin sumar pasos, y sin depender de cuánto tarda la máquina. Una prueba
-  del repo (`query-load.guard.test.ts`) falla si el archivo falta, se salta o se aísla, si no cuenta con
-  la talla grande de `size-targets.ts`, si sus instancias dejan de ser procesos o si `ci.yml` deja de
-  correr todas las pruebas. Si falta Postgres, la prueba falla.
-- Las instancias salen solas si la prueba muere (el canal de entrada se cierra) y la prueba las mata por
-  grupo de procesos en `afterAll`, también cuando falla.
+- **How many people:** `SIZE_TARGETS.large.concurrentUsers` (500), read from `size-targets.ts` (a
+  guard test fails if the file writes it by hand).
+- **With what:** three real Node processes (instances, `e2e/carga/instance.ts`, with `tsx` which is already
+  at the root), each with its pool of 6 connections, the real engine (`runQuery`, `submitQueryJob`,
+  `runQueryJobs`) and the real database. A fake source holds at a gate the queries whose
+  text ends in `limit 7`, `8` or `9` until the test opens it, **after seeing the fact it
+  waits for**. The watchers are triggers on `query_slot` that note the peak per connection, per
+  person and per person in each connection, counting only current places.
+- **The shape:** 500 people, 40 on a heavy connection (4 run, 16 wait, 20 are rejected), 438
+  spread over 24 common connections, one person with 12 heavy queries on 4 connections (their cap:
+  6 at once) and another who asks in one of them, and 20 people with long queries (one asks for 100, the other
+  19 one each, afterwards). Apart: 500 people on a single connection, and a `kill -9` to an instance
+  with its places taken.
+- **What is asserted, without comparing times:** peaks ≤ M per connection, ≤ N per person and ≤ M−1 of a person
+  in a connection, and that each cap was reached (the watcher was not blind); every request ended well or
+  with `rate_limited` and its reason, and nothing else; the 438 people of the common connections finished with
+  the heavy one held; the 19 long queries got in among the first 20 claims even though they asked
+  behind the 20 of the person with 100; the database connections did not exceed the pools; no
+  instance had an unattended exception and all exited with code 0; after the `kill -9`, the places
+  remain until they expire and then another instance gets in.
+- **How long it takes:** about 4 s the first, 3 s the single-connection one and 1 s the `kill -9` one, on a Mac
+  with 12 cores with the machine without other load. The test's deadlines are guards against a hang
+  (5 minutes), not measurements.
+- **The locks waited too long (point 2):** with 500 people on a single connection, the share-out
+  waited for a lock longer than its 250 ms stretch **0 times** in the runs made: each step holds the
+  lock for milliseconds. The count (`slotCounters.contended`) stays in the test and in its output.
+- **It runs on its own on each version:** it is a `pnpm test` file in `apps/web`: the `test` job
+  of `ci.yml` and the local control run it without adding steps, and without depending on how long the machine takes. A repo
+  test (`query-load.guard.test.ts`) fails if the file is missing, skipped or isolated, if it does not count with
+  the large size of `size-targets.ts`, if its instances stop being processes or if `ci.yml` stops
+  running all the tests. If Postgres is missing, the test fails.
+- The instances exit on their own if the test dies (the input channel closes) and the test kills them by
+  process group in `afterAll`, also when it fails.
 
-## Otro cambio: revisión de las transacciones sobre la fila de la conexión (punto 3)
+## Another change: review of the transactions on the connection row (point 3)
 
-Las que la cambian o la toman en `apps/web` son cortas: `connections.ts` (editar la conexión y sus
-secretos, marcarla en borrado, y el borrado final con `for update`, que antes quita lo del almacén _fuera_
-de la transacción) y `cache-settings.ts` (cambiar su política de caché). En `packages/platform` ninguna
-toca la fila de la conexión: el almacén toma su propia tabla de candados (`locks`, ADR 0069). No se
-encontró ninguna transacción larga. Una edición lenta sigue frenando un tramo al reparto (250 ms) y este
-reintenta: no es un error.
+Those that change it or take it in `apps/web` are short: `connections.ts` (editing the connection and its
+secrets, marking it for deletion, and the final delete with `for update`, which first removes what is in the store _outside_
+the transaction) and `cache-settings.ts` (changing its cache policy). In `packages/platform` none
+touches the connection row: the store takes its own table of locks (`locks`, ADR 0069). No
+long transaction was found. A slow edit still holds back the share-out for a stretch (250 ms) and the latter
+retries: it is not an error.
 
-## Qué cambia en los tests de main
+## What changes in main's tests
 
-Las pruebas de main que llaman a `acquireSlot` ahora pasan la persona (`userId`, obligatoria): ver el PR
-por archivo y razón. Ninguna se aflojó.
+Main's tests that call `acquireSlot` now pass the person (`userId`, mandatory): see the PR
+by file and reason. None was loosened.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **El plazo de la consulta y el tope de la fuente** siguen siendo lo que se supone arriba. Una fuente
-  que ignore cancelar y cerrar necesita su propia salvaguarda en el conector (tarea 21 mide con la vara).
-- **Tope por espacio de las consultas largas** (el ADR 0034 decía "por persona y por espacio"): no se
-  hizo. El tope por persona y por conexión ya acota lo que un espacio puede pedir; un tope por espacio es
-  un issue aparte si se necesita.
-- **`.env.example`** necesita las cinco variables nuevas (el orquestador lo pone: las sesiones no pueden
-  escribir ese archivo).
+- **The query's deadline and the source's cap** are still what is assumed above. A source
+  that ignores canceling and closing needs its own safeguard in the connector (task 21 measures against the yardstick).
+- **Cap per space of long queries** (ADR 0034 said "per person and per space"): it was not
+  done. The cap per person and per connection already bounds what a space can ask for; a cap per space is
+  a separate issue if needed.
+- **`.env.example`** needs the five new variables (the orchestrator puts them in: sessions cannot
+  write that file).
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó Fable 5.2, esfuerzo alto, sobre la punta `d87fc70` de otro cambio. Dos graves arreglados, cada uno
-con una prueba que falla sin su arreglo, y uno de diseño que no se arregló y vuelve al orquestador.
+Reviewed by Fable 5.2, high effort, on the tip `d87fc70` of another change. Two serious ones fixed, each
+with a test that fails without its fix, and one of design that was not fixed and goes back to the orchestrator.
 
-### Grave, de la fase: una consulta larga sin lugar frenaba a las de las demás conexiones
+### Serious, of the phase: a long query without a place slowed down those of the other connections
 
-`claim` ordenaba cada turno por "a quién hace más que no se le toma una", medido con `started_at`. Esa
-hora se fija en la primera toma y no cambia. Una consulta que se tomaba, no encontraba lugar en su
-conexión y volvía a la cola conservaba para siempre el primer puesto de su turno. Cada llamada de
-tareas toma una sola consulta entera (`WHOLE_RUNS_PER_TICK`), y entre una llamada y la siguiente pasa
-más que la espera de la que no encontró lugar (3 s contra un minuto): cada llamada tomaba la misma, y
-las consultas largas de las demás personas, en conexiones libres, no se tomaban hasta que esa
-consulta consiguiera lugar o venciera (`QUERY_JOB_TIMEOUT_SECONDS` desde que se pidió, 900 s de
-fábrica), y sin fin si seguían llegando otras a la conexión llena. Rompía la promesa 4 ("las otras conexiones siguen corriendo"). En main no pasaba:
-ordenaba por `run_after`, y la que volvía a la cola se iba atrás.
+`claim` ordered each turn by "who has gone longest without one being taken", measured with `started_at`. That
+time is set on the first claim and does not change. A query that was taken, found no place in its
+connection and returned to the queue kept the first position of its turn forever. Each task
+call takes a single whole query (`WHOLE_RUNS_PER_TICK`), and between one call and the next more
+time passes than the wait of the one that found no place (3 s against a minute): each call took the same one, and
+the long queries of the other people, in free connections, were not taken until that
+query got a place or expired (`QUERY_JOB_TIMEOUT_SECONDS` since it was asked for, 900 s from the
+factory), and endlessly if others kept arriving at the full connection. It broke promise 4 ("the other connections keep running"). In main it did not happen:
+it ordered by `run_after`, and the one that returned to the queue went to the back.
 
-Arreglo: `query_job.claimed_at`, la última vez que una llamada tomó la consulta, haya encontrado lugar
-o no. El turno se ordena por la última toma de la persona: quien tuvo su intento pasa al final. Se mira
-solo lo de la misma familia (consultas enteras, o fuentes que lanzan trabajos): un trabajo lanzado en
-la fuente se toma en cada llamada mientras corre, y eso no le quita el turno a las consultas enteras de
-su persona. La columna y su índice (`query_job_user_claimed_idx`, en lugar de
-`query_job_user_started_idx`) van en la migración 0034, corregida en su lugar porque no estaba en main.
+Fix: `query_job.claimed_at`, the last time a call took the query, whether it found a place
+or not. The turn is ordered by the person's last claim: whoever had their attempt goes to the end. Only
+those of the same family are looked at (whole queries, or sources that launch jobs): a job launched at
+the source is taken on each call while it runs, and that does not take away the turn of their
+person's whole queries. The column and its index (`query_job_user_claimed_idx`, instead of
+`query_job_user_started_idx`) go in migration 0034, corrected in place because it was not in main.
 
-### Grave, de mantenimiento: una toma dejaba sin trabajo a la que corría a la vez
+### Serious, of maintenance: one claim left the one running at the same time without work
 
-Para elegir por turnos, `claim` leía hasta `max(4·límite, límite+20)` candidatos, les ponía candado a
-todos y se quedaba con `límite`. Otra llamada a la vez (otra instancia, o la que parte al pedirse una
-consulta en modo servidor) los saltaba todos y no tomaba nada, aunque hubiera trabajo: esa consulta
-esperaba a la llamada siguiente. En main el candado iba solo sobre lo que se tomaba. Arreglo: el
-candado se pone de a tandas, en el orden de los turnos, de tantas filas como falten.
+To choose by turns, `claim` read up to `max(4·limit, limit+20)` candidates, locked them
+all and kept `limit`. Another call at the same time (another instance, or the one that starts when a
+query is asked for in server mode) skipped them all and took nothing, even though there was work: that query
+waited for the following call. In main the lock went only on what was taken. Fix: the
+lock is put in batches, in turn order, of as many rows as are missing.
 
-### Grave, de la fase, sin arreglar: la cola de consultas largas con una conexión llena (es de diseño)
+### Serious, of the phase, not fixed: the long query queue with a full connection (it is of design)
 
-**Nota del 27-dic-2026:** ya está arreglado, en el
-[ADR 0118](0118-a-long-query-takes-its-turn-in-its-connection-queue.md). Lo que sigue describe cómo
-era entonces.
+**Note of 27-Dec-2026:** it is now fixed, in
+[ADR 0118](0118-a-long-query-takes-its-turn-in-its-connection-queue.md). What follows describes how it
+was then.
 
-Dos frases de la promesa no se sostienen en la cola de consultas largas cuando una conexión está llena:
-"una consulta pesada no frena a las demás" (promesa 4) y "nunca se queda sin correr para siempre"
-(promesa 8). Las tres caras vienen de main (ADR 0034 y ADR 0111); este PR las redujo, no las cerró.
-No pierden datos ni abren un acceso. No se parcharon: arreglarlas cambia decisiones anteriores.
+Two sentences of the promise do not hold in the long query queue when a connection is full:
+"a heavy query does not slow down the others" (promise 4) and "it never stays without running forever"
+(promise 8). The three faces come from main (ADR 0034 and ADR 0111); this PR reduced them, it did not close them.
+They do not lose data or open an access. They were not patched: fixing them changes earlier decisions.
 
-1. **Quien espera en la cola directa no ve a la consulta larga** (`query-slots.ts:443` y `:498`). La
-   consulta larga pide su lugar sin esperar y no deja nada escrito en la cola de la conexión. Su hora
-   de llegada (`arrivedAt`) solo vale en el instante en que mira. Quien espera en la cola directa mira
-   cada 25 a 250 ms; la consulta larga, cada 3 s como mínimo y en la práctica en cada llamada de
-   tareas. Cuando se suelta un lugar, lo toma quien espera, aunque la consulta larga haya llegado
-   antes: solo entra si mira justo en ese hueco. Los refrescos y el precalentado de la cola van por el
-   mismo camino. La prueba que lo cuidaba (`query-slots-person.test.ts:470`) pasa porque deja dormido
-   a mano a quien espera. Reproducción, corrida: seis personas que llegan después entran una tras otra,
-   y la consulta larga, diez minutos más vieja, mira doce veces (siempre con el lugar ya tomado) y no
-   entra. Lo que prueba es que el orden depende de quién mira primero, no que nunca entre: si la cola
-   directa se vacía cuando mira, entra.
-2. **Un refresco no se toma mientras haya una consulta larga sin lugar** (`query-jobs.ts:1063`). Las
-   consultas que pidió una persona van siempre antes que los refrescos (ADR 0111), y cada llamada toma
-   una sola consulta entera. Con una consulta larga de primer plano sin lugar, que se puede tomar en
-   cada llamada, los refrescos de todas las conexiones esperan hasta que esa consulta consiga lugar o
-   venza (`QUERY_JOB_TIMEOUT_SECONDS` desde que se pidió, 900 s de fábrica, `query-jobs.ts:1348`); sin
-   fin solo si siguen llegando otras. Reproducción, corrida: en ocho llamadas seguidas el refresco de
-   otra conexión, libre, no se tomó ninguna vez (la reproducción adelanta la espera de la cola, no el
-   plazo de la consulta, así que no llega a ese vencimiento).
-3. **Un intento sin lugar gasta la llamada.** Con K consultas largas sin lugar, la de otra conexión
-   espera hasta K llamadas (una por minuto). Con el arreglo de arriba ya no es para siempre: quien tuvo
-   su intento pasa al final. Sale de leer el código; la prueba del primer grave lo muestra con K = 1.
+1. **Whoever waits in the direct queue does not see the long query** (`query-slots.ts:443` and `:498`). The
+   long query asks for its place without waiting and leaves nothing written in the connection's queue. Its arrival
+   time (`arrivedAt`) only holds at the instant it looks. Whoever waits in the direct queue looks
+   every 25 to 250 ms; the long query, every 3 s at least and in practice on each task
+   call. When a place is released, whoever is waiting takes it, even if the long query arrived
+   earlier: it only gets in if it looks right in that gap. Refreshes and prewarming of the queue go by the
+   same path. The test that looked after it (`query-slots-person.test.ts:470`) passes because it puts whoever
+   waits to sleep by hand. Reproduction, run: six people who arrive later get in one after another,
+   and the long query, ten minutes older, looks twelve times (always with the place already taken) and does not
+   get in. What it proves is that the order depends on who looks first, not that it never gets in: if the direct
+   queue is empty when it looks, it gets in.
+2. **A refresh is not taken while there is a long query without a place** (`query-jobs.ts:1063`). The
+   queries a person asked for always go before refreshes (ADR 0111), and each call takes
+   a single whole query. With a foreground long query without a place, which can be taken on
+   each call, the refreshes of all connections wait until that query gets a place or
+   expires (`QUERY_JOB_TIMEOUT_SECONDS` since it was asked for, 900 s from the factory, `query-jobs.ts:1348`); endlessly
+   only if others keep arriving. Reproduction, run: in eight calls in a row the refresh of
+   another, free, connection was not taken a single time (the reproduction brings forward the queue wait, not the
+   query's deadline, so it does not get to that expiry).
+3. **An attempt without a place spends the call.** With K long queries without a place, that of another connection
+   waits up to K calls (one per minute). With the fix above it is no longer forever: whoever had
+   their attempt goes to the end. It comes from reading the code; the test of the first serious one shows it with K = 1.
 
-Las dos reproducciones afirman lo que hoy pasa (por eso pasan) y no se fusionan; van enteras en el PR
-de la revisión.
+The two reproductions assert what happens today (that is why they pass) and are not merged; they go in full in the review
+PR.
 
-Propuesta, para que decida el orquestador:
+Proposal, for the orchestrator to decide:
 
-- **Para 2 y 3:** que un intento sin lugar no cuente como la consulta entera de la llamada. La llamada
-  sigue con el candidato siguiente, en el orden de los turnos, hasta que una corra o se acabe su tope
-  de trabajos (`JOBS_PER_TICK`), y los refrescos tienen su propio intento cuando ninguna de primer
-  plano pudo correr. Cambia "una consulta entera por llamada" del ADR 0034.
-- **Para 1**, una de dos:
-  - que el turno de la consulta larga quede escrito en la cola (una fila con su hora de llegada, que
-    renueva mientras siga pendiente): los que esperan la ven y le ceden el lugar. Costo: el lugar queda
-    vacío hasta que la consulta larga vuelve a mirar, hasta un minuto si solo la despierta la llamada
-    de tareas;
-  - o que la consulta larga espere su lugar dentro de la llamada que la tomó, como una más de la cola
-    directa y con su hora de llegada. Costo: esa llamada queda ocupada mientras espera, y contradice
-    "no se espera dentro de la llamada" del ADR 0034.
+- **For 2 and 3:** that an attempt without a place does not count as the call's whole query. The call
+  goes on with the next candidate, in the order of the turns, until one runs or its cap of jobs
+  runs out (`JOBS_PER_TICK`), and refreshes have their own attempt when no foreground one
+  could run. It changes "one whole query per call" of ADR 0034.
+- **For 1**, one of two:
+  - that the long query's turn be written in the queue (a row with its arrival time, which it
+    renews while still pending): those waiting see it and yield the place. Cost: the place stays
+    empty until the long query looks again, up to a minute if only the task call wakes
+    it;
+  - or that the long query wait for its place inside the call that took it, as one more of the direct
+    queue and with its arrival time. Cost: that call is busy while it waits, and it contradicts
+    "there is no waiting inside the call" of ADR 0034.
 
-### Cambia una prueba que ya estaba en main
+### Changes a test that was already in main
 
-`packages/db/src/migration-0033.test.ts` compara la fila entera de `query_job` después de aplicar todas
-las migraciones. La 0034 le suma `claimed_at`: la columna se saca de esa comparación y se comprueba
-aparte que queda vacía en una fila que ya estaba. No se aflojó nada más.
+`packages/db/src/migration-0033.test.ts` compares the whole row of `query_job` after applying all
+the migrations. 0034 adds `claimed_at` to it: the column is taken out of that comparison and it is checked
+separately that it stays empty in a row that was already there. Nothing else was loosened.
 
-### La migración 0034 cambió en su lugar
+### Migration 0034 changed in place
 
-No estaba en main. Una base que ya aplicó la versión anterior de la 0034 (la de una copia de trabajo o
-la de los recorridos) hay que crearla de nuevo: la huella no coincide.
+It was not in main. A database that already applied the previous version of 0034 (that of a working copy or
+that of the walks) has to be created again: the hash does not match.
 
-### Lo que se comprobó
+### What was checked
 
-- Las pruebas de main sobre el código del PR: fallan 32, las que el PR declara (20 de
-  `query-slots.test.ts`, 8 de `query-jobs.test.ts`, 2 de `query-cache.test.ts`, 2 de `schema.test.ts`),
-  y a cada una solo le falta la persona o el número de migraciones. Ningún plazo ni comprobación cambió.
-  La lista entera está en el PR de la revisión.
-- La prueba de carga, 20 veces seguidas con la máquina cargada (carga del sistema de 22 a 32 en 12
-  núcleos, más 8 procesos de carga propios), sobre la punta del PR: 20 de 20. Y otra vez sobre los
-  arreglos (carga de 2 a 51 al empezar cada corrida, casi todas entre 13 y 25, más los mismos 8
-  procesos): 20 de 20, entre 13 y 21 s cada una.
-- Las 500 personas están a la vez: 591 pedidos en curso a la vez de 481 personas en la primera prueba
-  (las 19 de consultas largas piden después, a propósito) y 500 de 500 en la segunda. La prueba lo
-  anota pero no lo afirma (menor 3).
-- El reloj: todo vencimiento se escribe y se compara con `now()` de la base.
-- Una instancia vieja contra la base migrada: el reparto de main falla con la restricción de
-  `query_slot.user_id`. No es un error de la app, así que sale como `internal` (500). Nada queda
-  corrupto (menor 1).
-- Defensas rotas a propósito contra las pruebas de cada pieza: 29 del PR, 28 con rojo; sobrevivió una
-  (menor 5). Y las 3 de los arreglos, todas con rojo.
-- Defensas rotas a propósito contra la prueba de carga, ya con los arreglos: seis, las seis con rojo
-  (la fila de la persona sin candado, sin tope por persona, la cola larga sin turnos, la conexión que
-  deja pasar uno más, sin tope de consultas largas por persona, y un lugar que no vence).
-- Las suites de los paquetes tocados, con los arreglos: `@mixto/web`, 111 archivos y 1.684 pruebas en
-  verde, 1 saltada (no es de esta tarea), dentro del turno; `@mixto/db`, 229 de 229 con la máquina
-  sin carga (con carga falló `test-gate.test.ts`, menor 13); `@mixto/core`, 642 de 642; y las dos del pool del almacén, 26 de 26.
-  `pnpm lint`, `typecheck` de `db` y `web`, `check:agnostic` y la deriva de migraciones, en verde.
-- Valores raros en los cinco topes: 0, negativos, letras, decimales, `Infinity` y lo que pasa del
-  máximo se rechazan. `1e2` y `0x10` entran como 100 y 16, igual que en las demás variables.
+- Main's tests on the PR's code: 32 fail, those the PR declares (20 of
+  `query-slots.test.ts`, 8 of `query-jobs.test.ts`, 2 of `query-cache.test.ts`, 2 of `schema.test.ts`),
+  and each one is only missing the person or the number of migrations. No deadline or check changed.
+  The whole list is in the review PR.
+- The load test, 20 times in a row with the machine loaded (system load from 22 to 32 on 12
+  cores, plus 8 load processes of my own), on the tip of the PR: 20 of 20. And again on the
+  fixes (load from 2 to 51 at the start of each run, almost all between 13 and 25, plus the same 8
+  processes): 20 of 20, between 13 and 21 s each.
+- The 500 people are there at once: 591 requests in progress at once from 481 people in the first test
+  (the 19 of long queries ask afterwards, on purpose) and 500 of 500 in the second. The test
+  notes it but does not assert it (minor 3).
+- The clock: every expiry is written and compared with the database's `now()`.
+- An old instance against the migrated database: main's share-out fails with the constraint of
+  `query_slot.user_id`. It is not an app error, so it comes out as `internal` (500). Nothing is left
+  corrupted (minor 1).
+- Defenses broken on purpose against the tests of each piece: 29 of the PR, 28 with red; one survived
+  (minor 5). And the 3 of the fixes, all with red.
+- Defenses broken on purpose against the load test, already with the fixes: six, all six with red
+  (the person's row without a lock, without a per-person cap, the long queue without turns, the connection that
+  lets one more through, without a cap of long queries per person, and a place that does not expire).
+- The suites of the touched packages, with the fixes: `@mixto/web`, 111 files and 1,684 tests
+  green, 1 skipped (it is not of this task), inside the turn; `@mixto/db`, 229 of 229 with the machine
+  without load (with load `test-gate.test.ts` failed, minor 13); `@mixto/core`, 642 of 642; and the two of the store's pool, 26 of 26.
+  `pnpm lint`, `typecheck` of `db` and `web`, `check:agnostic` and the migration drift, green.
+- Strange values in the five caps: 0, negatives, letters, decimals, `Infinity` and what exceeds the
+  maximum are rejected. `1e2` and `0x10` get in as 100 and 16, same as in the other variables.
 
-### Menores, para un issue de mantenimiento
+### Minor ones, for a maintenance issue
 
-Dice de cada uno si se corrió o si sale de leer el código.
+It says of each whether it was run or comes from reading the code.
 
-1. **Arreglado (antes de entrar a main).** `docs/installation.md` y "La migración 0034" de este ADR
-   decían que una instancia vieja "fallaría con un error claro". Sale un `internal` (500) en las
-   consultas directas (corrido) y las largas que tome quedarían interrumpidas (de lectura). Es el
-   código viejo y no se puede cambiar: los dos textos dicen ahora lo que pasa de verdad y que lo que
-   lo evita es detenerlas todas antes.
-2. **Arreglado (antes de entrar a main).** `0034_query_person_limits.sql` vaciaba `query_slot` y
-   después agregaba una columna obligatoria: una instancia vieja que insertara entre las dos
-   sentencias hacía fallar la migración entera. Ahora la migración toma la tabla al empezar
-   (`lock table … access exclusive`), y una prueba provoca la inserción en medio (rojo sin el candado).
-3. `e2e/carga/instance.ts:96` anota `inFlightPeak` y `query-load.test.ts` no lo afirma; su título dice
-   500 a la vez cuando son 481 y 19. Corrido.
-4. La prueba de carga no tiene segundo plano (promesa 8) ni lecturas del almacén (promesa 9). De
-   lectura.
-5. `reader-pool.ts:186`: dejar que el tope por espacio sea 0 no da rojo. Lo cubren `postgres.ts` y
-   `concurrency-limits.ts`. Corrido.
-6. `query-slots.ts:461`: el reparto ordena también el segundo plano por los lugares de primer plano de
-   su persona. Un refresco de quien tiene una consulta corriendo en la conexión va detrás de quien
-   espera sin ninguna, aunque haya llegado antes. Corrido.
-7. `query-slots.ts:406`: con topes por persona distintos entre instancias, un turno en espera puede
-   verse libre desde una y bloqueado desde la otra, y la cola de esa conexión se detiene hasta que ese
-   turno vence. De lectura.
-8. `query-slots.ts:410`: la reserva del tope menos 1 no cuenta el segundo plano de la misma persona.
-   Con tope 3, dos consultas suyas y un refresco suyo ocupan la conexión entera. Corrido.
-9. `query-slots.ts:138`: `slotExists` no mira si el lugar ya venció. Corrido.
-10. `query-jobs.ts:1348`: una consulta larga sin lugar se da por vencida comparando el reloj de la app
-    con una hora de la base. Viene de main. De lectura.
-11. El costo del orden por turnos sigue sin medirse, y ahora la subconsulta junta la conexión
+1. **Fixed (before going into main).** `docs/installation.md` and "Migration 0034" of this ADR
+   said that an old instance "would fail with a clear error". An `internal` (500) comes out in
+   direct queries (run) and the long ones it takes would be left interrupted (by reading). It is the
+   old code and cannot be changed: both texts now say what really happens and that what
+   avoids it is stopping them all first.
+2. **Fixed (before going into main).** `0034_query_person_limits.sql` emptied `query_slot` and
+   then added a mandatory column: an old instance that inserted between the two
+   statements made the whole migration fail. Now the migration takes the table on starting
+   (`lock table … access exclusive`), and a test provokes the insert in between (red without the lock).
+3. `e2e/carga/instance.ts:96` notes `inFlightPeak` and `query-load.test.ts` does not assert it; its title says
+   500 at once when they are 481 and 19. Run.
+4. The load test has no background (promise 8) or store reads (promise 9). By
+   reading.
+5. `reader-pool.ts:186`: letting the cap per space be 0 does not give red. `postgres.ts` and
+   `concurrency-limits.ts` cover it. Run.
+6. `query-slots.ts:461`: the share-out also orders background by the foreground places of
+   its person. A refresh of whoever has a query running in the connection goes behind whoever
+   waits without any, even if it arrived earlier. Run.
+7. `query-slots.ts:406`: with per-person caps differing between instances, a waiting turn can
+   look free from one and blocked from the other, and that connection's queue stops until that
+   turn expires. By reading.
+8. `query-slots.ts:410`: the reservation of the cap minus 1 does not count the same person's background.
+   With cap 3, two queries of theirs and a refresh of theirs occupy the whole connection. Run.
+9. `query-slots.ts:138`: `slotExists` does not look at whether the place already expired. Run.
+10. `query-jobs.ts:1348`: a long query without a place is given up as expired by comparing the app's clock
+    with a database time. It comes from main. By reading.
+11. The cost of ordering by turns is still not measured, and now the subquery joins the connection
     (`query-jobs.ts:1034`).
-12. Los cinco puntos de "Queda abierto" del PR son menores: el tope de consultas largas por espacio
-    que pedía el ADR 0034 (la promesa aprobada no lo incluye; hoy lo acotan el tope por persona y el de
-    la conexión); las dos mediciones del ADR 0034; el costo del orden por turnos (el 11); pasar las
-    cinco variables a `config.ts` con sus líneas de `.env.example` cuando entre otro cambio; y la fuente
-    que ignora cancelar y cerrar, que es lo que el ADR supone y dice, y va con la tarea 21.
-13. `packages/db/src/test-gate.test.ts` falló dos veces de seis con la máquina cargada, en dos
-    pruebas distintas, y pasó con la máquina sin carga. No es de esta tarea: es lo de otros cambios.
-14. `e2e/carga/world.ts`: los vigilantes (`zz_peak_*`) no se limpian entre una prueba y la siguiente.
-    Cuando la primera prueba de carga falla por un tope, las otras dos fallan a los pocos milisegundos
-    con el mismo mensaje, aunque no hayan hecho nada. Corrido.
-15. Roturas que dan rojo recién al vencer el plazo de la prueba, y no por una afirmación:
-    `query-load.test.ts`, si un lugar no venciera nunca (5 minutos); en `query-slots-person.test.ts` y
-    `query-jobs.test.ts`, el siguiente por llegada, sin tope de cola por persona y el segundo plano de
-    la cola como primer plano (5 s); y en `reader-pool-space.test.ts`, las dos del tope por espacio
-    (30 a 35 s). Corrido.
+12. The five points of "What remains open" of the PR are minor: the cap of long queries per space
+    that ADR 0034 asked for (the approved promise does not include it; today the per-person cap and the
+    connection's bound it); the two measurements of ADR 0034; the cost of ordering by turns (11); moving the
+    five variables to `config.ts` with their lines of `.env.example` when another change goes in; and the source
+    that ignores canceling and closing, which is what the ADR assumes and says, and goes with task 21.
+13. `packages/db/src/test-gate.test.ts` failed twice out of six with the machine loaded, in two
+    different tests, and passed with the machine without load. It is not of this task: it belongs to other changes.
+14. `e2e/carga/world.ts`: the watchers (`zz_peak_*`) are not cleaned between one test and the next.
+    When the first load test fails on a cap, the other two fail after a few milliseconds
+    with the same message, even though they have done nothing. Run.
+15. Breakages that go red only when the test's deadline expires, and not by an assertion:
+    `query-load.test.ts`, if a place never expired (5 minutes); in `query-slots-person.test.ts` and
+    `query-jobs.test.ts`, the next by arrival, without a queue cap per person and the background of
+    the queue as foreground (5 s); and in `reader-pool-space.test.ts`, the two of the cap per space
+    (30 to 35 s). Run.
