@@ -23,8 +23,8 @@ before.
 
 <p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/filters-dark.gif">
-  <img src="docs/images/filters-light.gif" alt="Filtering a sales page by store and then by channel, turning the comparison with the year before off and on, and going back to the start">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/filters-dark.webp">
+  <img src="docs/images/filters-light.webp" alt="Filtering a sales page by store and then by channel, turning the comparison with the year before off and on, and going back to the start">
 </picture>
 </p>
 
@@ -39,7 +39,7 @@ CSV, Excel or JSON files, uploaded or read from a link.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/connect-dark.webp">
-  <img src="docs/images/connect-light.webp" alt="Choosing what to connect to: databases, a cloud warehouse, files, spreadsheets and web services">
+  <img src="docs/images/connect-light.webp" alt="The list of sources you can connect and, in front of it, a query on a connected database with its rows">
 </picture>
 </p>
 
@@ -53,8 +53,8 @@ not enough, write a formula: the editor suggests your metrics as you type and po
 
 <p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/formula-dark.gif">
-  <img src="docs/images/formula-light.gif" alt="Adding a metric called Margin rate: writing the formula margin divided by sales with suggestions, showing it as a percentage and saving it to the list">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/formula-dark.webp">
+  <img src="docs/images/formula-light.webp" alt="Adding a metric called Margin rate: writing the formula margin divided by sales with suggestions, showing it as a percentage and saving it to the list">
 </picture>
 </p>
 
@@ -67,7 +67,7 @@ document, so you can also edit it as code.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/publish-dark.webp">
-  <img src="docs/images/publish-light.webp" alt="The page editor, with the widget gallery next to the page preview, and the published page on two phones">
+  <img src="docs/images/publish-light.webp" alt="The page editor, with the widget gallery next to the page preview, and the published page on a phone">
 </picture>
 </p>
 
