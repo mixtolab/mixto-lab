@@ -630,7 +630,7 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
 
   /**
    * Whether the computation of `owner` has already published its delivery, looking only at its
-   * entry. It is the first look of whoever arrives (ADR 0130, "Cambios de la revisión"), and it has
+   * entry. It is the first look of whoever arrives (ADR 0130, "Changes from the review"), and it has
    * three answers because on it depends that a new request does not receive a computation that
    * ended before it arrived:
    * - `yes`: the entry is there, whether it can be opened or not (a file that is missing or does

@@ -1,393 +1,388 @@
-# 0134. El corte por plazo llega al servidor
+# 0134. The deadline cut reaches the server
 
-Fecha: 2026-11-24. Estado: aceptada, revisada (ver "Cambios de la revisión"). Arreglo
-(N4, con revisión propia), que salió de la revisión del
-[ADR 0088](0088-the-database-pool-cuts-what-does-not-answer.md)
-("Cambios de la revisión", grave 2). Toca el pool que usa toda la app (`packages/db/src/pool.ts` y
-`client.ts`). Ninguno de los dos está en `docs/templates/sensitive-routes.md`. Cambia lo que el ADR
-0088 decía que pasa al vencer un plazo; allí queda una nota que remite aquí. Lo marcado como
-propuesta no estaba pedido.
+Date: 2026-11-24. Status: accepted, reviewed (see "Changes from the review"). Fix (N4, with a review of its
+own), which came out of the review of [ADR 0088](0088-the-database-pool-cuts-what-does-not-answer.md) ("Changes
+from the review", serious one 2). It touches the pool the whole app uses (`packages/db/src/pool.ts` and
+`client.ts`). Neither is in `docs/templates/sensitive-routes.md`. It changes what ADR 0088 said happens when a
+deadline expires; a note there points here. What is marked as a proposal was not asked for.
 
-## Qué pasaba
+## What was happening
 
-Al vencer el plazo de una sentencia, el pool cerraba la conexión de su lado y soltaba su lugar al
-instante. El servidor no se enteraba mientras la sentencia corría o esperaba un candado. La revisión
-del ADR 0088 lo midió con un pool de 2, un plazo de 300 ms y una tabla tomada por otra sesión. Doce
-`insert` sueltos fallaron con el error del plazo y dejaron 12 procesos en el servidor. Al soltar la
-tabla, las 12 filas quedaron escritas. Con la red muerta, la sesión cortada quedaba quieta en su
-transacción, con sus candados, hasta que el servidor la daba por muerta.
+When the deadline of a statement expired, the pool closed the connection on its side and released its place
+instantly. The server did not find out while the statement was running or waiting for a lock. The review of ADR
+0088 measured it with a pool of 2, a deadline of 300 ms and a table taken by another session. Twelve loose
+`insert` failed with the deadline error and left 12 processes on the server. On releasing the table, the 12 rows
+were written. With a dead network, the cut session stayed idle in its transaction, with its locks, until the
+server took it for dead.
 
-## Decisión
+## Decision
 
-### 1. Al vencer, la conexión se retira, y el corte se entrega antes de cerrarla
+### 1. On expiring, the connection is retired, and the cut is delivered before closing it
 
-Quien pidió la sentencia recibe su error al vencer el plazo, como antes, sin esperar nada más. Lo
-que se pida después por esa conexión falla con el mismo error, sin llegar a la base, también como
-antes. Lo nuevo es el **retiro** de la conexión, que corre aparte y nunca falla hacia quien llamó:
+Whoever asked for the statement receives their error when the deadline expires, as before, without waiting for
+anything else. What is asked afterwards through that connection fails with the same error, without reaching the
+database, also as before. What is new is the **retirement** of the connection, which runs apart and never fails
+towards whoever called:
 
-1. **El pedido de corte**, el del protocolo de Postgres, por un socket aparte. Es un paquete de 16
-   bytes con el número de proceso y la clave que el servidor le dio a esa conexión al abrirla, como
-   en el pool de lectura del almacén ([ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md),
-   punto 4). Queda **entregado** cuando el otro lado cierra ese socket: Postgres lo cierra cuando ya
-   lo atendió, y un intermediario de conexiones, cuando ya lo pasó. Tiene su plazo
-   (`cancelTimeoutMs`, 5 s por omisión). Si no se entrega (el socket falla o vence el plazo), queda el
-   aviso `db.cancel_failed` en el registro y el retiro sigue.
-2. **El cierre, recién con el pedido entregado** (o a su plazo). Primero espera a que la base conteste
-   la sentencia en curso: con el error del corte, o con su resultado si alcanzó a terminar. Después se
-   despide con `end` de `pg`: sin sentencia en curso, `end` manda el aviso de cierre y espera a que el
-   servidor cierre su lado. Todo este paso tiene su plazo (`closeTimeoutMs`, 2 s por omisión). Al
-   vencer, se corta el socket y queda el aviso `db.cancel_failed` (de la revisión): el servidor no
-   soltó la conexión, y lo que corría puede seguir ahí.
+1. **The cancel request**, that of the Postgres protocol, through a separate socket. It is a 16-byte packet with
+   the process number and the key the server gave that connection on opening it, as in the store's read pool
+   ([ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md), point 4). It is **delivered** when the other
+   side closes that socket: Postgres closes it when it has already attended it, and a connection intermediary,
+   when it has already passed it on. It has its deadline (`cancelTimeoutMs`, 5 s by default). If it is not
+   delivered (the socket fails or the deadline expires), the `db.cancel_failed` warning stays in the log and the
+   retirement goes on.
+2. **The close, only once the request is delivered** (or at its deadline). First it waits for the database to
+   answer the statement under way: with the error of the cut, or with its result if it managed to finish. Then it
+   says goodbye with `pg`'s `end`: with no statement under way, `end` sends the close notice and waits for the
+   server to close its side. This whole step has its deadline (`closeTimeoutMs`, 2 s by default). When it
+   expires, the socket is cut and the `db.cancel_failed` warning stays (from the review): the server did not
+   release the connection, and what was running may still be there.
 
-**Por qué en ese orden.** Pedir el corte a la par del cierre ya se probó en este repo, y la revisión
-del ADR 0069 lo marcó grave. Detrás de un intermediario de conexiones, el pedido se pierde siempre:
-el intermediario lo reconoce por la conexión del cliente, y esa conexión ya se cerró. Contra Postgres
-directo no se nota, porque Postgres no mira esa conexión para atender el corte.
+**Why in that order.** Asking for the cut at the same time as the close was already tried in this repo, and the
+review of ADR 0069 marked it serious. Behind a connection intermediary, the request is always lost: the
+intermediary recognizes it by the client's connection, and that connection has already been closed. Against
+Postgres directly it is not noticed, because Postgres does not look at that connection to attend the cut.
 
-### 2. El lugar vuelve cuando el servidor soltó la conexión
+### 2. The place comes back when the server released the connection
 
-**De las dos opciones del issue, la primera, y un paso más.** El lugar de la conexión en el pool sigue
-tomado hasta que termina el retiro. Con el pedido entregado, eso es cuando el servidor cerró su lado
-después del aviso de cierre. El servidor cierra ese socket recién cuando su proceso ya se fue, así
-que **el servidor nunca tiene más conexiones de este pool que el tope** (`DATABASE_POOL_MAX`), como
-antes del ADR 0088. Es lo medido: las pruebas cuentan los procesos del servidor en el instante en que
-el pool suelta el lugar, sin esperar, y no queda ninguno (ver "Pruebas").
+**Of the two options of the issue, the first, and one step more.** The place of the connection in the pool stays
+taken until the retirement ends. With the request delivered, that is when the server closed its side after the
+close notice. The server closes that socket only when its process is already gone, so **the server never has
+more connections of this pool than the cap** (`DATABASE_POOL_MAX`), as before ADR 0088. It is what was
+measured: the tests count the server's processes at the instant the pool releases the place, without waiting,
+and none is left (see "Tests").
 
-El pool de lectura del almacén devuelve el lugar al entregar el pedido, y por unos milisegundos puede
-tener una conexión de más por cada una que se está cortando (ADR 0069, "Queda abierto"). Aquí se
-espera también la respuesta de la base y el cierre, que es lo que aquel ADR dejó como el arreglo de
-fondo. Cuesta milisegundos más por cada sentencia cortada con la red sana.
+The store's read pool returns the place on delivering the request, and for a few milliseconds it may have one
+connection too many for each one being cut (ADR 0069, "Left open"). Here the database's answer and the close are
+also waited for, which is what that ADR left as the root fix. It costs some more milliseconds for each statement
+cut with a healthy network.
 
-**Cómo.** `pg-pool` saca la conexión de su cuenta al soltarla, antes de cerrarla: soltarla al
-instante dejaría abrir otra en su lugar. El pool le da a cada conexión prestada un `release` que,
-si la conexión venció, la entrega a `pg-pool` recién al terminar el retiro, y con el error del plazo:
-drizzle la suelta sin error, y así `pg-pool` la descarta. Hasta entonces `pg-pool` la cuenta entre
-las suyas. Quien pide una conexión mientras tanto espera, con el plazo de pedir conexión. `pool.end()`
-espera los retiros.
+**How.** `pg-pool` takes the connection out of its count on releasing it, before closing it: releasing it
+instantly would let another one be opened in its place. The pool gives each lent connection a `release` that, if
+the connection expired, hands it to `pg-pool` only when the retirement ends, and with the deadline error:
+drizzle releases it without error, and that way `pg-pool` discards it. Until then `pg-pool` counts it among its
+own. Whoever asks for a connection meanwhile waits, with the deadline for asking for a connection. `pool.end()`
+waits for the retirements.
 
-**Si vence un plazo del retiro** (el pedido no llegó, o el servidor no cerró a tiempo), el socket se
-corta y el lugar vuelve. El proceso del servidor puede seguir hasta que su sentencia termine o hasta
-que note que el cliente se fue (punto 4). Por ese rato, **el servidor tiene una conexión de este pool
-más que el tope por cada retiro que terminó así**, como pasaba antes de este arreglo con todas. Pasa
-cuando:
+**If a retirement deadline expires** (the request did not arrive, or the server did not close in time), the
+socket is cut and the place comes back. The server process may go on until its statement finishes or until it
+notices the client left (point 4). For that while, **the server has one connection of this pool more than the
+cap for each retirement that ended that way**, as happened with all of them before this fix. It happens when:
 
-- la red murió. Entonces la instancia tampoco puede abrir conexiones nuevas por esa red, así que no se
-  le juntan conexiones al servidor: queda la que ya estaba;
-- el pedido no llega aunque la red esté sana (un cortafuegos que no deja pasar una segunda conexión,
-  o un intermediario que tira el pedido). Cada sentencia cortada deja su proceso hasta que termina. Un
-  intermediario de conexiones pone además su propio tope hacia el servidor.
+- the network died. Then the instance cannot open new connections over that network either, so connections do
+  not pile up on the server: the one that was already there stays;
+- the request does not arrive although the network is healthy (a firewall that does not let a second connection
+  through, or an intermediary that drops the request). Each cut statement leaves its process until it finishes.
+  A connection intermediary also puts its own cap towards the server.
 
-En los dos casos queda el aviso `db.cancel_failed` en el registro: al vencer el plazo de entregar el
-pedido, y otra vez al vencer el del cierre. El protocolo no confirma la entrega, así que un
-intermediario que cierra el socket del pedido sin pasarlo se ve igual que uno que lo pasó: ahí el
-aviso que queda es el del cierre (de la revisión; antes no quedaba ninguno). Pasado el plazo del
-retiro, la conexión cuenta para el `max_connections` del servidor y no para el tope del pool.
+In both cases the `db.cancel_failed` warning stays in the log: when the deadline for delivering the request
+expires, and again when that of the close expires. The protocol does not confirm delivery, so an intermediary
+that closes the request's socket without passing it on looks the same as one that passed it on: there the
+warning that stays is that of the close (from the review; before, none stayed). Past the retirement deadline, the
+connection counts towards the server's `max_connections` and not towards the pool's cap.
 
-**Los plazos del retiro y el de pedir conexión.** Con la red muerta, un lugar tarda en volver a lo más
-5 s + 2 s = 7 s. Es menos que el plazo de pedir conexión por omisión (10 s): quien espera ese lugar lo
-recibe dentro de su plazo. Si una instalación baja `DATABASE_CONNECT_TIMEOUT_SECONDS` de 7, quien
-espera falla con el error de siempre (`timeout exceeded when trying to connect`). Es un error a la
-vista; no se pierde nada.
+**The retirement deadlines and that of asking for a connection.** With a dead network, a place takes at most
+5 s + 2 s = 7 s to come back. It is less than the default deadline for asking for a connection (10 s): whoever
+waits for that place receives it within their deadline. If an installation lowers
+`DATABASE_CONNECT_TIMEOUT_SECONDS` below 7, whoever waits fails with the usual error
+(`timeout exceeded when trying to connect`). It is an error in plain sight; nothing is lost.
 
-### 3. Una sentencia a la vez por una conexión con plazo
+### 3. One statement at a time through a connection with a deadline
 
-`pg` encola las sentencias que se le piden a una conexión mientras otra está en curso, y manda la
-siguiente cuando la base contesta la anterior. Con la conexión abierta hasta entregar el pedido de
-corte, la siguiente saldría **después** del corte: una sentencia que ya respondió con error llegaría
-a la base y, suelta, quedaría escrita. Antes no pasaba porque el cierre cortaba el socket al instante.
+`pg` queues the statements asked of a connection while another one is under way, and sends the next one when the
+database answers the previous one. With the connection open until the cancel request is delivered, the next one
+would go out **after** the cut: a statement that had already answered with an error would reach the database
+and, loose, would be written. It did not happen before because the close cut the socket instantly.
 
-Ahora el pool le pasa a `pg` una sentencia a la vez por cada conexión con plazo, y las demás esperan
-en una fila propia. Al vencer la conexión, las de la fila fallan con el mismo error sin llegar a la
-base. El plazo de cada una sigue contando desde que se pide, como antes (ADR 0088, menor 4). Las
-conexiones sin plazo (las migraciones) siguen con la fila de `pg`: ninguna vence.
+Now the pool passes `pg` one statement at a time for each connection with a deadline, and the others wait in a
+queue of its own. When the connection expires, those in the queue fail with the same error without reaching the
+database. Each one's deadline keeps counting from when it is asked for, as before (ADR 0088, minor one 4).
+Connections without a deadline (the migrations) keep `pg`'s queue: none expires.
 
-**La que sigue sale recién cuando `pg` puede mandarla** (de la revisión). `pg` contesta el error de
-la base apenas llega, antes del aviso de que la base está lista para otra sentencia, y lo que se le
-pida en ese rato lo guarda en su fila hasta que llega el aviso. Después de una sentencia que la base
-contestó con un error, la siguiente espera en la fila del pool hasta que `pg` avisa que quedó libre
-(`drain`) o que la conexión terminó (`end`). Así `pg` nunca tiene una sentencia guardada sin mandar,
-y vencer la conexión alcanza siempre a todo lo que no salió.
+**The next one goes out only when `pg` can send it** (from the review). `pg` answers the database's error as soon
+as it arrives, before the notice that the database is ready for another statement, and what is asked of it in
+that while it keeps in its queue until the notice arrives. After a statement the database answered with an
+error, the next one waits in the pool's queue until `pg` notifies that it became free (`drain`) or that the
+connection ended (`end`). That way `pg` never has a statement saved and unsent, and expiring the connection
+always reaches everything that did not go out.
 
-### 4. La sesión le dice al servidor que suelte a un cliente que se fue
+### 4. The session tells the server to let go of a client that left
 
-Para cuando el pedido de corte no llega. Cada conexión del pool pone en su sesión, al abrirse:
+For when the cancel request does not arrive. Each connection of the pool puts in its session, on opening:
 
-| Ajuste                                | Por omisión | Por qué ese valor                                                                                                                                                                                                                                                                                                                                             |
-| ------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `idle_in_transaction_session_timeout` | 60 s        | Las transacciones de la app solo hablan con la base (lo revisó el ADR 0088 en las que toman filas; este arreglo miró por encima las demás): entre dos sentencias pasan milisegundos. Un minuto deja un margen de mil veces, y suelta en un minuto los candados de un cliente muerto. Mientras, lo que los espera falla a su plazo (30 s lo corto), a la vista |
-| `tcp_keepalives_idle`                 | 30 s        | Los mismos que pone la transacción de migrar (ADR 0054). El servidor nota un cliente que desapareció sin cerrar a los 30 s sin tráfico más tres avisos cada 10 s: un minuto, en vez de las dos horas del sistema. Además de los candados, una conexión quieta de una instancia muerta ocupa un lugar del `max_connections`                                    |
-| `tcp_keepalives_interval`             | 10 s        |                                                                                                                                                                                                                                                                                                                                                               |
-| `tcp_keepalives_count`                | 3           |                                                                                                                                                                                                                                                                                                                                                               |
+| Setting                               | Default | Why that value                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `idle_in_transaction_session_timeout` | 60 s    | The app's transactions only talk to the database (ADR 0088 checked it in those that take rows; this fix glanced over the others): between two statements milliseconds pass. A minute leaves a margin of a thousand times, and releases in a minute the locks of a dead client. Meanwhile, what waits for them fails at its deadline (30 s the short one), in plain sight |
+| `tcp_keepalives_idle`                 | 30 s    | The same the migration transaction puts (ADR 0054). The server notices a client that disappeared without closing after 30 s without traffic plus three notices every 10 s: a minute, instead of the system's two hours. Besides the locks, an idle connection of a dead instance takes a place of `max_connections`                                                      |
+| `tcp_keepalives_interval`             | 10 s    |                                                                                                                                                                                                                                                                                                                                                                          |
+| `tcp_keepalives_count`                | 3       |                                                                                                                                                                                                                                                                                                                                                                          |
 
-El plazo ocioso se puede cambiar al abrir la base (`idleInTransactionTimeoutMs`, como los del retiro):
-lo usan las pruebas. No hay variable de configuración nueva. Una transacción que deba quedar quieta
-más de un minuto pone el suyo con `set local`, como ya hace `reseal.ts`.
+The idle deadline can be changed on opening the database (`idleInTransactionTimeoutMs`, like those of the
+retirement): the tests use it. There is no new configuration variable. A transaction that must stay idle for
+more than a minute puts its own with `set local`, as `reseal.ts` already does.
 
-**Qué cubren y qué no.** Los dos sirven para una sesión **quieta**, en una transacción o fuera de ella:
-la base está esperando leer del cliente, y nota que se fue. Una sesión que corre una sentencia, o que
-espera un candado, no lee su socket: nota que el cliente se fue recién cuando la sentencia termina.
-Ese caso lo cubre el pedido de corte, y si el pedido no llega (red muerta), la sentencia sigue hasta
-terminar. Si es una escritura suelta, queda escrita aunque quien la pidió recibió error ("Queda
-abierto" del PR). `client_connection_check_interval` cubriría ese caso en los sistemas que lo
-admiten: es propuesta (abajo).
+**What they cover and what not.** Both serve an **idle** session, inside or outside a transaction: the database
+is waiting to read from the client, and notices it left. A session that runs a statement, or that waits for a
+lock, does not read its socket: it notices the client left only when the statement finishes. That case is covered
+by the cancel request, and if the request does not arrive (dead network), the statement goes on until it
+finishes. If it is a loose write, it stays written although whoever asked for it received an error ("Left open"
+of the PR). `client_connection_check_interval` would cover that case on systems that admit it: it is a proposal
+(below).
 
-**Van con una sentencia al abrir, no como parámetros del arranque.** Un intermediario de conexiones
-rechaza los parámetros de arranque que no conoce, y la app puede entrar por uno
-(`docs/installation.md`, el modo serverless). Van dentro del `connect` de la conexión, antes de
-entregarla a `pg-pool`: así los cubre el plazo de pedir conexión. Si la base no admite alguno, se
-pone uno por uno y se sigue sin ese. Si falla por otra causa, la conexión se cierra y pedirla falla
-con ese error.
+**They go with a statement on opening, not as startup parameters.** A connection intermediary rejects startup
+parameters it does not know, and the app can come in through one (`docs/installation.md`, serverless mode).
+They go inside the connection's `connect`, before handing it to `pg-pool`: that way the deadline for asking for
+a connection covers them. If the database does not admit one of them, they are put one by one and it goes on
+without that one. If it fails for another cause, the connection is closed and asking for it fails with that
+error.
 
-**Detrás de un intermediario de conexiones en modo transacción, estos ajustes no alcanzan** (de la
-revisión, medido con PgBouncer 1.26.1). La sentencia de abrir los deja en la conexión del
-intermediario a la base que la atendió. Una que el intermediario abre después no los tiene: en la
-medición tenía el plazo ocioso en `0`, y una transacción quieta 4 s con plazo de 1,5 s no se cortó.
-Ahí el plazo va en el intermediario (su propio plazo para una transacción quieta) o en el rol de la
-base (`alter role … set idle_in_transaction_session_timeout`), que vale para toda conexión que el
-intermediario abra con ese rol. Lo dice `docs/installation.md`. Con conexión directa, o con un
-intermediario en modo sesión, cada conexión del pool es una sesión de la base y los lleva.
+**Behind a connection intermediary in transaction mode, these settings do not reach** (from the review, measured
+with PgBouncer 1.26.1). The opening statement leaves them in the intermediary's connection to the database that
+attended it. One the intermediary opens afterwards does not have them: in the measurement it had the idle
+deadline at `0`, and a transaction idle for 4 s with a deadline of 1.5 s was not cut. There the deadline goes in
+the intermediary (its own deadline for an idle transaction) or in the database role
+(`alter role … set idle_in_transaction_session_timeout`), which holds for every connection the intermediary
+opens with that role. `docs/installation.md` says it. With a direct connection, or with an intermediary in
+session mode, each connection of the pool is a database session and carries them.
 
-### Lo que no cambia
+### What does not change
 
-- Quien llama recibe el error del plazo al vencer, con el mismo motivo y el mismo plazo.
-- Una transacción cortada no se confirma nunca.
-- Las migraciones siguen sin plazo de sentencia (ADR 0054), y su turno es una espera de candado:
-  activa, no quieta, así que el plazo ocioso no la alcanza.
-- Sin plazos (los comandos de consola, las pruebas), el pool es el de antes, con sus señales de vida.
-  Su sesión lleva igual los ajustes del punto 4.
+- Whoever calls receives the deadline error when it expires, with the same reason and the same deadline.
+- A cut transaction is never committed.
+- Migrations still have no statement deadline (ADR 0054), and their turn is a lock wait: active, not idle, so
+  the idle deadline does not reach it.
+- Without deadlines (the console commands, the tests), the pool is the previous one, with its signs of life. Its
+  session carries the settings of point 4 all the same.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que el servidor, o el intermediario, acepta una segunda conexión para el pedido de corte.** El
-  pedido no abre sesión, no pide clave ni ocupa un lugar, y Postgres lo atiende aunque esté lleno. Si
-  no se puede entregar, vale lo del punto 2: aviso, el lugar vuelve a los plazos del retiro, y lo que
-  corría sigue en el servidor hasta que termina, como antes de este arreglo. Una sentencia suelta que
-  seguía puede quedar escrita: es una escritura entera que la app pidió. No se pierde ni se corrompe
-  nada.
-- **Que quien recibe el pedido cierra ese socket recién cuando ya lo atendió.** Así lo hace Postgres
-  16, y así lo hace PgBouncer 1.26.1, medido en la revisión del ADR 0069. Si un intermediario lo
-  cerrara antes de pasarlo, o lo cerrara sin pasarlo, la conexión podría cerrarse antes de que el
-  pedido llegue: vale lo del punto anterior, con el aviso del cierre en vez del de la entrega.
-- **Que el servidor cierra la conexión recién cuando su proceso se fue.** Lo miden las pruebas (en
-  el instante en que el pool suelta el lugar, el servidor ya no tiene el proceso). Si una versión
-  cerrara antes, el tope valdría al rato, por milisegundos, como en el pool de lectura.
-- **Que `pg` guarda el número de proceso y la clave en `processID` y `secretKey`.** `@types/pg` no
-  los declara: se leen con `Reflect.get` y se revisan. Si una versión los cambia, no se manda ningún
-  pedido, queda el aviso `db.cancel_failed` en cada corte, y vale lo de no entregado. La medición de
-  los doce `insert` lo nota.
-- **Que el pedido de corte va sin cifrar**, como el del pool de lectura (ADR 0069): lleva el número de
-  proceso y la clave de una conexión que se descarta, nada de la sentencia ni de la clave del rol.
-- **Que el pedido no corta la sentencia de otro.** Va solo a una conexión que se descarta, y después
-  del vencimiento esa conexión no manda nada más (punto 3). Si la sentencia ya había terminado, la
-  base ignora el pedido.
-- **Que ninguna transacción de la app queda quieta más de un minuto.** Si una lo hiciera, la base la
-  corta: esa operación falla con un error a la vista y se deshace entera. No se pierde ni se corrompe
-  nada; el arreglo es un `set local` en esa transacción.
-- **Que la app entra directo a la base, o por un intermediario en modo sesión, o que quien instala
-  detrás de uno en modo transacción puso el plazo ocioso en el intermediario o en el rol** (de la
-  revisión). En modo transacción, los ajustes de la sesión quedan en la conexión del intermediario a
-  la base que los recibió, que puede atender después a otro cliente del mismo usuario y base (solo
-  esta app, con los mismos valores), y las demás conexiones del intermediario no los tienen. Ahí las
-  señales de vida del servidor miran al intermediario, no a la instancia. Si falla (modo transacción
-  y nadie puso el plazo): una transacción cuya instancia murió sin cerrar queda quieta con sus
-  candados hasta que el intermediario note que su cliente se fue, como antes de este arreglo. Lo que
-  espere esos candados falla a su plazo, a la vista. No se pierde ni se corrompe nada.
-- **Que una conexión que falló sin plazo no vuelve al pool** (de la revisión). La fila del punto 3
-  cuida las sentencias con plazo. Una sin plazo (`"none"`, solo migrar) que la base contesta con un
-  error deja a `pg` esperando el aviso de lista; si esa conexión volviera al pool y se prestara con
-  plazo antes del aviso, valdría la ventana del grave 1 de la revisión. Hoy no pasa: migrar suelta
-  con error la conexión que falló (`client.release(failed)`), y `pool.query` suelta con el error.
-- **El costo.** Una ida a la base más al abrir cada conexión (los ajustes). Con la red sana, cada
-  sentencia cortada guarda su lugar unos milisegundos más.
+- **That the server, or the intermediary, accepts a second connection for the cancel request.** The request does
+  not open a session, does not ask for a password or take a place, and Postgres attends it even when full. If it
+  cannot be delivered, what point 2 says holds: a warning, the place comes back at the retirement deadlines, and
+  what was running goes on in the server until it finishes, as before this fix. A loose statement that went on
+  may be written: it is a whole write the app asked for. Nothing is lost or corrupted.
+- **That whoever receives the request closes that socket only when it has already attended it.** That is how
+  Postgres 16 does it, and how PgBouncer 1.26.1 does it, measured in the review of ADR 0069. If an intermediary
+  closed it before passing it on, or closed it without passing it on, the connection could close before the
+  request arrives: what the previous point says holds, with the close warning instead of the delivery one.
+- **That the server closes the connection only when its process is gone.** The tests measure it (at the instant
+  the pool releases the place, the server no longer has the process). If a version closed earlier, the cap would
+  hold shortly after, by milliseconds, as in the read pool.
+- **That `pg` saves the process number and the key in `processID` and `secretKey`.** `@types/pg` does not declare
+  them: they are read with `Reflect.get` and checked. If a version changes them, no request is sent, the
+  `db.cancel_failed` warning stays at each cut, and what holds for not delivered holds. The measurement of the
+  twelve `insert` notices it.
+- **That the cancel request goes unencrypted**, like that of the read pool (ADR 0069): it carries the process
+  number and the key of a connection that is discarded, nothing of the statement or of the role's password.
+- **That the request does not cut another's statement.** It goes only to a connection that is discarded, and
+  after the expiry that connection sends nothing more (point 3). If the statement had already finished, the
+  database ignores the request.
+- **That no transaction of the app stays idle for more than a minute.** If one did, the database cuts it: that
+  operation fails with an error in plain sight and is undone whole. Nothing is lost or corrupted; the fix is a
+  `set local` in that transaction.
+- **That the app comes into the database directly, or through an intermediary in session mode, or that whoever
+  installs behind one in transaction mode put the idle deadline in the intermediary or in the role** (from the
+  review). In transaction mode, the session settings stay in the intermediary's connection to the database that
+  received them, which may afterwards attend another client of the same user and database (only this app, with
+  the same values), and the intermediary's other connections do not have them. There the server's signs of life
+  look at the intermediary, not at the instance. If it fails (transaction mode and nobody set the deadline): a
+  transaction whose instance died without closing stays idle with its locks until the intermediary notices its
+  client left, as before this fix. What waits for those locks fails at its deadline, in plain sight. Nothing is
+  lost or corrupted.
+- **That a connection that failed without a deadline does not go back to the pool** (from the review). The queue
+  of point 3 looks after statements with a deadline. One without a deadline (`"none"`, only migrating) that the
+  database answers with an error leaves `pg` waiting for the ready notice; if that connection went back to the
+  pool and were lent with a deadline before the notice, the window of serious one 1 of the review would hold.
+  Today it does not happen: migrating releases with an error the connection that failed
+  (`client.release(failed)`), and `pool.query` releases with the error.
+- **The cost.** One more trip to the database on opening each connection (the settings). With a healthy network,
+  each cut statement keeps its place some more milliseconds.
 
-## Pruebas
+## Tests
 
-`packages/db/src/pool-cancel.test.ts`, contra Postgres. Los plazos del retiro son de horas y los
-suelta la prueba (`controlDeadlines`, ADR 0115): lo sano nunca corre contra ellos.
+`packages/db/src/pool-cancel.test.ts`, against Postgres. The retirement deadlines are of hours and the test
+releases them (`controlDeadlines`, ADR 0115): what is healthy never runs against them.
 
-- **La medición del issue:** pool de 2, plazo de 300 ms, una tabla tomada por otra sesión y doce
-  `insert` sueltos. Después de cada corte el servidor tiene a lo más 2 procesos del pool. Al cerrar el
-  pool no queda ninguno, contado en ese instante. Al soltar la tabla no queda ninguna fila. El plazo
-  de 300 ms es de verdad: en ese pool lo único que se pide es lo que espera la tabla.
-- **Detrás de un intermediario de conexiones** (uno de prueba que solo pasa el pedido de un cliente
-  que sigue conectado, como PgBouncer): el pedido pasa, ninguno se tira, el servidor suelta la
-  conexión sin que venza ningún plazo del retiro, y no queda la fila.
-- **El lugar:** con dos pedidos de corte retenidos en el intermediario, quien pide una tercera
-  conexión espera (`waitingCount` 1) y el servidor tiene 2 procesos. Al soltarlos, la tercera entra.
-- **Dos sentencias sueltas a la vez por una conexión prestada:** las dos fallan con el mismo error y
-  ninguna queda escrita.
-- **El pedido que no se puede entregar** (el intermediario lo recibe y no contesta nunca): quien llamó
-  recibe al vencer el error de siempre, el lugar sigue tomado hasta los plazos del retiro, queda el
-  aviso, el pool vuelve a atender, y no hay excepciones sin atrapar.
-- **La red muerta**, con `startStallingProxy(url, { keepServerOpen: true })`, el modo nuevo del
-  intermediario de las pruebas, que no le pasa a la base el cierre del pool. Una transacción escribe
-  una llave y espera una tabla tomada, todo en una sola ida a la base, así que ninguna parte sana queda
-  quieta. Otra escritura suelta de la misma llave se corta a su plazo y no queda. La red de la primera
-  se traba y su plazo vence. El pedido de corte entra por una conexión nueva, que la traba no alcanza:
-  modela una red que murió para esa conexión y no para todas. La sentencia se corta y la sesión queda
-  quieta en su transacción, con la llave tomada. El cierre del pool no llega a la base. La base corta
-  la sesión sola, por su plazo ocioso (1 s en la prueba), y no queda nada escrito. Otra prueba fija
-  que el modo nuevo no le pasa el cierre a la base.
-- **La sesión:** cada conexión lleva los cuatro ajustes, con los valores por omisión o con otro plazo
-  ocioso.
+- **The measurement of the issue:** pool of 2, deadline of 300 ms, a table taken by another session and twelve
+  loose `insert`. After each cut the server has at most 2 processes of the pool. On closing the pool none is
+  left, counted at that instant. On releasing the table no row is left. The 300 ms deadline is a real one: in
+  that pool the only thing asked for is what waits for the table.
+- **Behind a connection intermediary** (a test one that only passes on the request of a client that is still
+  connected, like PgBouncer): the request passes, none is dropped, the server releases the connection without any
+  retirement deadline expiring, and the row is not left.
+- **The place:** with two cancel requests held back in the intermediary, whoever asks for a third connection
+  waits (`waitingCount` 1) and the server has 2 processes. On releasing them, the third comes in.
+- **Two loose statements at once through a lent connection:** both fail with the same error and neither is
+  written.
+- **The request that cannot be delivered** (the intermediary receives it and never answers): whoever called
+  receives the usual error at expiry, the place stays taken until the retirement deadlines, the warning stays,
+  the pool attends again, and there are no uncaught exceptions.
+- **The dead network**, with `startStallingProxy(url, { keepServerOpen: true })`, the new mode of the tests'
+  intermediary, which does not pass the pool's close on to the database. A transaction writes a key and waits for
+  a taken table, all in a single trip to the database, so that no healthy part stays idle. Another loose write of
+  the same key is cut at its deadline and does not stay. The network of the first one is jammed and its deadline
+  expires. The cancel request comes in through a new connection, which the jam does not reach: it models a
+  network that died for that connection and not for all of them. The statement is cut and the session stays idle
+  in its transaction, with the key taken. The pool's close does not reach the database. The database cuts the
+  session by itself, by its idle deadline (1 s in the test), and nothing is left written. Another test pins down
+  that the new mode does not pass the close on to the database.
+- **The session:** each connection carries the four settings, with the default values or with another idle
+  deadline.
 
-`pool.test.ts`: "lo que se pide después por esa conexión…" afirmaba que el lugar volvía al instante
-de soltarla. Ahora afirma que sigue tomado mientras se retira, que quien pide espera, y que el lugar
-vuelve al plazo del cierre, porque la red trabada no deja que la base la suelte.
+`pool.test.ts`: "lo que se pide después por esa conexión…" stated that the place came back the instant it was
+released. Now it states that it stays taken while it is retired, that whoever asks waits, and that the place
+comes back at the close deadline, because the jammed network does not let the database release it.
 
-Con el `pool.ts` y el `client.ts` de main dan rojo siete de las ocho pruebas nuevas y la cambiada
-(corregido en la revisión: decía "las ocho"). La octava, "el intermediario de la red muerta no le
-pasa el cierre a la base", no usa el pool: fija el modo nuevo de `test-proxy.ts` y pasa con cualquier
-`pool.ts`. En la medición, el servidor tiene 3 procesos al tercer corte, con tope 2.
+With main's `pool.ts` and `client.ts` seven of the eight new tests and the changed one go red (corrected in the
+review: it said "las ocho"). The eighth, "el intermediario de la red muerta no le pasa el cierre a la base",
+does not use the pool: it pins down the new mode of `test-proxy.ts` and passes with any `pool.ts`. In the
+measurement, the server has 3 processes at the third cut, with a cap of 2.
 
-Cada regla rota a propósito, de a una, sin dejarlo en el repo:
+Each rule broken on purpose, one at a time, without leaving it in the repo:
 
-| Regla rota                                                                     | Pruebas que dan rojo                                                                                                                                                        |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| El cierre a la par del pedido de corte (`stream.end()` sin esperar la entrega) | 6 de 25: "detrás de un intermediario…" (el intermediario tira el pedido), "el lugar…", "dos sentencias…", "el pedido que no…", "la red muerta…" y "lo que se pide después…" |
-| El lugar vuelve al soltar la conexión, sin esperar el retiro                   | 6 de 25: "el lugar…" (el pool abre una tercera), "detrás de un intermediario…", "dos sentencias…", "el pedido que no…", "la red muerta…" y "lo que se pide después…"        |
-| Sin los ajustes de la sesión                                                   | 2 de 25: "la red muerta…" (la sesión queda con la llave tomada) y "la sesión…"                                                                                              |
-| Sin la fila propia: cada sentencia va directo a `pg`                           | 1 de 25: "dos sentencias…"                                                                                                                                                  |
+| Broken rule                                                                                    | Tests that go red                                                                                                                                                                |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The close at the same time as the cancel request (`stream.end()` without waiting for delivery) | 6 of 25: "detrás de un intermediario…" (the intermediary drops the request), "el lugar…", "dos sentencias…", "el pedido que no…", "la red muerta…" and "lo que se pide después…" |
+| The place comes back on releasing the connection, without waiting for the retirement           | 6 of 25: "el lugar…" (the pool opens a third one), "detrás de un intermediario…", "dos sentencias…", "el pedido que no…", "la red muerta…" and "lo que se pide después…"         |
+| Without the session settings                                                                   | 2 of 25: "la red muerta…" (the session stays with the key taken) and "la sesión…"                                                                                                |
+| Without the queue of its own: each statement goes straight to `pg`                             | 1 of 25: "dos sentencias…"                                                                                                                                                       |
 
-La medición de los doce `insert` no cae con ninguna de las cuatro: contra Postgres directo, el pedido
-llega aunque la conexión se cierre antes, y con la red sana el proceso se va en milisegundos. Cae con
-el código de main, que no manda el pedido.
+The measurement of the twelve `insert` does not fall with any of the four: against Postgres directly, the request
+arrives although the connection is closed earlier, and with a healthy network the process leaves in
+milliseconds. It falls with main's code, which does not send the request.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Propuesta:** `client_connection_check_interval` en la sesión de la app, para que el servidor
-  corte una sentencia en curso cuyo cliente se fue (el caso que queda abierto del punto 4). La migración
-  ya lo pone en su transacción (ADR 0054) y sigue sin él donde el sistema no lo admite. Hace falta
-  una prueba en un sistema que lo admita.
-- **Propuesta:** un solo código para el pedido de corte. Hoy está en `reader-pool.ts` (almacén, ruta
-  sensible) y en `pool.ts`, igual. Podría vivir en `@mixto/db` y usarlo el almacén.
-- Si una instalación necesita otros plazos de retiro o de sesión, van como variables `DATABASE_*`, con
-  el compose del modo servidor (ADR 0088, "Cambios de la revisión", 1).
-- Una transacción de la app que tenga que quedar quieta más de un minuto (esperando algo que no es la
-  base) pone su `idle_in_transaction_session_timeout` con `set local`, y su porqué en su ADR.
-- Las pruebas que necesiten una base que no se entera de que el cliente se fue usan
-  `startStallingProxy(url, { keepServerOpen: true })`; `close()` corta también esas conexiones.
+- **Proposal:** `client_connection_check_interval` in the app's session, so that the server cuts a statement
+  under way whose client left (the case that is left open in point 4). The migration already puts it in its
+  transaction (ADR 0054) and goes on without it where the system does not admit it. A test on a system that
+  admits it is needed.
+- **Proposal:** a single code for the cancel request. Today it is in `reader-pool.ts` (store, sensitive path) and
+  in `pool.ts`, the same. It could live in `@mixto/db` and the store use it.
+- If an installation needs other retirement or session deadlines, they go as `DATABASE_*` variables, with the
+  compose of server mode (ADR 0088, "Changes from the review", 1).
+- A transaction of the app that has to stay idle for more than a minute (waiting for something that is not the
+  database) puts its `idle_in_transaction_session_timeout` with `set local`, and its why in its ADR.
+- Tests that need a database that does not find out the client left use
+  `startStallingProxy(url, { keepServerOpen: true })`; `close()` also cuts those connections.
 
-## Cambios de la revisión (2026-11-24)
+## Changes from the review (2026-11-24)
 
-Revisión propia, antes de entrar a main (Fable 5.2, esfuerzo alto), contra el Postgres 16 del hilo y
-contra un intermediario de conexiones de verdad (PgBouncer 1.26.1 en modo transacción, en un
-contenedor aparte). Cuatro graves, todos de mantenimiento, arreglados en la rama de la tarea: uno de
-fondo, uno por la regla de las corridas y dos por la regla de lo que se supone (el PR dice qué pasa
-si falla, y tiene que ser lo que pasa).
+A review of its own, before entering main (Fable 5.2, high effort), against the thread's Postgres 16 and against
+a real connection intermediary (PgBouncer 1.26.1 in transaction mode, in a separate container). Four serious
+ones, all of maintenance, fixed on the task's branch: one of substance, one by the rule of the runs and two by
+the rule of what is assumed (the PR says what happens if it fails, and it has to be what happens).
 
-**Lo que se repitió y coincide.**
+**What was repeated and matches.**
 
-- La medición del issue: con el código de main, 12 procesos en el servidor y las 12 filas escritas al
-  soltar la tabla. Con este, 1 proceso a lo más después de cada corte y ninguna fila.
-- La misma medición a través de PgBouncer en modo transacción: los doce cortes, doce pedidos que el
-  intermediario anota como `successfully sent cancel request`, ninguna fila y ningún aviso.
-- **Un pedido de corte no corta la sentencia de otro cliente** en ese PgBouncer. Dos instancias
-  compartían la única conexión del intermediario a la base. Una cortó 389 sentencias que duraban casi
-  lo mismo que su plazo (unas terminaban justo antes y otras justo después), mientras la otra corría
-  1627 sentencias cortas: ninguna de estas se cortó. El intermediario tiró los pedidos que llegaron
-  tarde (`cancel request for idle client`). Con un PgBouncer anterior al 1.18 no se midió.
-- La compuerta, sobre main 0e7992a y la punta f09a364: verde, con las mismas cifras del PR y las dos
-  declaraciones.
-- Las cuatro reglas rotas de a una dan rojo con las cifras de la tabla (6, 6, 2 y 1 de las 25 pruebas
-  de entonces; con las de la revisión son 29).
+- The measurement of the issue: with main's code, 12 processes on the server and the 12 rows written on
+  releasing the table. With this one, 1 process at most after each cut and no row.
+- The same measurement through PgBouncer in transaction mode: the twelve cuts, twelve requests the
+  intermediary notes down as `successfully sent cancel request`, no row and no warning.
+- **A cancel request does not cut another client's statement** in that PgBouncer. Two instances shared the
+  intermediary's only connection to the database. One cut 389 statements that lasted almost the same as their
+  deadline (some finished just before and others just after), while the other ran 1627 short statements: none of
+  these was cut. The intermediary dropped the requests that arrived late (`cancel request for idle client`).
+  With a PgBouncer before 1.18 it was not measured.
+- The gate, on main 0e7992a and the tip f09a364: green, with the same figures of the PR and the two
+  declarations.
+- The four rules broken one at a time go red with the figures of the table (6, 6, 2 and 1 of the 25 tests of
+  then; with those of the review there are 29).
 
-### 1. Grave, arreglado: una sentencia que ya respondió con error salía detrás del corte
+### 1. Serious, fixed: a statement that had already answered with an error went out behind the cut
 
-El punto 3 dice que después del corte no sale nada más por la conexión. Había una ventana donde sí.
-`pg` contesta el error de la base apenas llega, antes del aviso de que la base está lista para otra
-(`ReadyForQuery`); la base manda los dos por separado. El pool le pasaba a `pg` la siguiente de su
-fila en ese momento, y `pg` la guardaba en la suya hasta el aviso. Si la conexión vencía en ese rato,
-el pool ya no tenía esa sentencia en su fila: respondía con el error del plazo, pedía el corte (que
-no encontraba nada que cortar) y esperaba la respuesta. Al llegar el aviso, `pg` mandaba la
-sentencia, y suelta quedaba escrita.
+Point 3 says that after the cut nothing more goes out through the connection. There was a window where it did.
+`pg` answers the database's error as soon as it arrives, before the notice that the database is ready for
+another one (`ReadyForQuery`); the database sends the two separately. The pool passed `pg` the next one of its
+queue at that moment, and `pg` kept it in its own until the notice. If the connection expired in that while, the
+pool no longer had that statement in its queue: it answered with the deadline error, asked for the cut (which
+found nothing to cut) and waited for the answer. When the notice arrived, `pg` sent the statement, and loose it
+was written.
 
-- **Reproducido** con un intermediario que retiene el aviso que sigue a un error: `select 1/0` y un
-  `insert` suelto pedidos a la vez por una conexión prestada. Vence el plazo del `insert`, que
-  responde con el error del plazo, y al soltar el aviso la fila queda escrita.
-- Es angosta: hace falta que un plazo venza entre los dos mensajes, con otra sentencia esperando
-  detrás de una que falló. Nada de la app pide hoy dos sentencias sueltas a la vez por una conexión
-  prestada. Pero depende de que dos cosas no pasen a la vez, y es justo lo que la fila propia existe
-  para impedir. Es de mantenimiento: la escritura que queda es entera y la app la pidió.
-- **El arreglo** (`pool.ts`, `leaveWhenReady`): después de una sentencia que la base contestó con un
-  error, la siguiente sale cuando `pg` avisa que quedó libre (`drain`) o que la conexión terminó
-  (`end`). Hasta entonces sigue en la fila del pool, donde vencer la conexión la hace fallar sin
-  llegar a la base. Con una respuesta sin error `pg` ya puede mandar otra, y con un error que no es
-  de la base (la conexión se cayó) ya no sale nada: en los dos casos sigue como antes.
-- **Se supone** que `pg` entrega el error de la base como `DatabaseError`. Si una versión lo
-  cambiara, la ventana vuelve y la primera prueba de abajo da rojo. Y que una conexión que falló sin
-  plazo no vuelve al pool ("Qué se supone").
-- **Pruebas** (`pool-cancel.test.ts`, "la fila de una conexión con plazo, cuando la base contesta
-  con un error"):
-  - "la que espera detrás de una que falló no sale detrás del corte…": sin el arreglo da rojo, con
-    la fila escrita;
-  - "si la conexión se cae antes del aviso de lista, la que espera falla al tiro…": cuida el camino
-    de `end`;
-  - "varias a la vez dentro de una transacción, y una falla con un error de la base…": un
-    `Promise.all` dentro de `db.transaction` no se cuelga ni espera su plazo, y nada queda escrito.
+- **Reproduced** with an intermediary that holds back the notice that follows an error: `select 1/0` and a loose
+  `insert` asked at once through a lent connection. The deadline of the `insert` expires, it answers with the
+  deadline error, and on releasing the notice the row is written.
+- It is narrow: a deadline has to expire between the two messages, with another statement waiting behind one
+  that failed. Nothing in the app today asks for two loose statements at once through a lent connection. But it
+  depends on two things not happening at once, and it is exactly what the queue of its own exists to prevent. It
+  is of maintenance: the write that stays is whole and the app asked for it.
+- **The fix** (`pool.ts`, `leaveWhenReady`): after a statement the database answered with an error, the next one
+  goes out when `pg` notifies that it became free (`drain`) or that the connection ended (`end`). Until then it
+  stays in the pool's queue, where expiring the connection makes it fail without reaching the database. With an
+  answer without error `pg` can already send another, and with an error that is not from the database (the
+  connection dropped) nothing goes out any more: in both cases it goes on as before.
+- **It is assumed** that `pg` delivers the database's error as `DatabaseError`. If a version changed it, the
+  window comes back and the first test below goes red. And that a connection that failed without a deadline does
+  not go back to the pool ("What is assumed").
+- **Tests** (`pool-cancel.test.ts`, "la fila de una conexión con plazo, cuando la base contesta con un error"):
+  - "la que espera detrás de una que falló no sale detrás del corte…": without the fix it goes red, with the row
+    written;
+  - "si la conexión se cae antes del aviso de lista, la que espera falla al tiro…": it looks after the `end`
+    path;
+  - "varias a la vez dentro de una transacción, y una falla con un error de la base…": a `Promise.all` inside
+    `db.transaction` does not hang or wait for its deadline, and nothing is left written.
 
-### 2. Grave, por la regla de las corridas: "las ocho pruebas nuevas dan rojo con main" no se reproduce
+### 2. Serious, by the rule of the runs: "the eight new tests go red with main" does not reproduce
 
-Este ADR y la bitácora decían que con el `pool.ts` y el `client.ts` de main daban rojo las ocho
-pruebas nuevas y la cambiada. Dan rojo siete y la cambiada: 8 de 25. "El intermediario de la red
-muerta no le pasa el cierre a la base" pasa igual, porque no usa el pool. La prueba está bien; lo
-que estaba mal era la frase. Coincide con la cifra de la compuerta (9 con la de `reseal.test.ts`).
-Corregido en "Pruebas" y en la bitácora.
+This ADR and the logbook said that with main's `pool.ts` and `client.ts` the eight new tests and the changed one
+went red. Seven and the changed one go red: 8 of 25. "El intermediario de la red muerta no le pasa el cierre a
+la base" passes all the same, because it does not use the pool. The test is fine; what was wrong was the
+sentence. It matches the gate's figure (9 with that of `reseal.test.ts`). Corrected in "Tests" and in the
+logbook.
 
-### 3. Grave, arreglado: un pedido de corte perdido en silencio no dejaba aviso
+### 3. Serious, fixed: a cancel request lost in silence left no warning
 
-Por la regla de lo que se supone. El PR y este ADR decían que, si el pedido de corte no se entrega,
-queda el aviso `db.cancel_failed`, también con "un intermediario que tira el pedido". El pool da el
-pedido por entregado cuando el otro lado cierra el socket, y eso es todo lo que el protocolo deja
-saber. Un intermediario que lo cierra sin pasarlo se ve igual.
+By the rule of what is assumed. The PR and this ADR said that, if the cancel request is not delivered, the
+`db.cancel_failed` warning stays, also with "an intermediary that drops the request". The pool takes the request
+as delivered when the other side closes the socket, and that is all the protocol lets one know. An intermediary
+that closes it without passing it on looks the same.
 
-- **Reproducido** con un intermediario que cierra el socket del pedido sin pasarlo: el retiro
-  esperaba el plazo del cierre y cortaba el socket, sin ningún aviso. La sentencia seguía en el
-  servidor (un proceso de más que el pool no cuenta) y, suelta, quedaba escrita al soltar la tabla.
-  Tampoco quedaba aviso cuando el pedido llegaba y el servidor no soltaba a tiempo.
-- **El arreglo** (`pool.ts`, `closeAfterCancel`): el aviso queda también cuando vence el plazo del
-  cierre (`the server did not release the connection in time`). Ese hecho sí se sabe: el servidor no
-  soltó la conexión. Con el pedido que no se entrega a su plazo quedan los dos avisos.
-- **Prueba:** "si el intermediario cierra el socket del pedido sin pasarlo, el retiro termina a su
-  plazo y queda el aviso". Sin el arreglo da rojo, y también "si el pedido de corte no se puede
-  entregar…", que ahora exige los dos avisos.
-- Los ayudantes de `pool.test.ts` y `pool-cancel.test.ts` abren el pool sin mandar este aviso a la
-  salida de las pruebas, como ya hacían con el del pool.
+- **Reproduced** with an intermediary that closes the request's socket without passing it on: the retirement
+  waited for the close deadline and cut the socket, without any warning. The statement went on in the server (one
+  process too many that the pool does not count) and, loose, was written on releasing the table. No warning
+  stayed either when the request arrived and the server did not release in time.
+- **The fix** (`pool.ts`, `closeAfterCancel`): the warning also stays when the close deadline expires
+  (`the server did not release the connection in time`). That fact is known: the server did not release the
+  connection. With a request that is not delivered at its deadline both warnings stay.
+- **Test:** "si el intermediario cierra el socket del pedido sin pasarlo, el retiro termina a su plazo y queda el
+  aviso". Without the fix it goes red, and also "si el pedido de corte no se puede entregar…", which now demands
+  both warnings.
+- The helpers of `pool.test.ts` and `pool-cancel.test.ts` open the pool without sending this warning to the
+  tests' output, as they already did with the pool's one.
 
-### 4. Grave, arreglado en los documentos: los ajustes de la sesión en modo transacción
+### 4. Serious, fixed in the documents: the session settings in transaction mode
 
-Por la regla de lo que se supone. Detrás de un intermediario de conexiones en modo transacción, los
-ajustes no llegan a cada conexión del servidor. El punto 4 decía que cada conexión del pool los pone
-en su sesión, y `docs/installation.md`, que la base cierra sola en un minuto una sesión quieta cuya
-instancia desapareció. "Qué se supone" nombraba el modo transacción sin decir qué pasa ahí.
+By the rule of what is assumed. Behind a connection intermediary in transaction mode, the settings do not reach
+each connection of the server. Point 4 said that each connection of the pool puts them in its session, and
+`docs/installation.md`, that the database closes by itself in a minute an idle session whose instance
+disappeared. "What is assumed" named transaction mode without saying what happens there.
 
-- **Medido** con PgBouncer en modo transacción y dos instancias de un lugar cada una, con plazo
-  ocioso de 1,5 s. Las dos sentencias de abrir cayeron en la misma conexión del intermediario a la
-  base. Con esa ocupada, lo que pidió la otra instancia fue por una conexión nueva del intermediario:
-  tenía el plazo en `0`, y una transacción quieta 4 s ahí se confirmó.
-- No hay un arreglo en el pool que no dependa del modo del intermediario: un ajuste de sesión es de
-  la conexión del servidor, y en modo transacción esa conexión no es de nadie. Lo que sí vale para
-  toda conexión es un ajuste del rol o el plazo del propio intermediario, y eso lo pone quien instala.
-- **El arreglo**, en los documentos: el punto 4 y "Qué se supone" dicen lo que pasa y qué pasa si
-  falla, y `docs/installation.md` dice qué poner detrás de un intermediario en modo transacción.
-  **Propuesta:** que el arranque en modo serverless compruebe el plazo ocioso que ve una conexión
-  nueva y avise si es `0`.
+- **Measured** with PgBouncer in transaction mode and two instances of one place each, with an idle deadline of
+  1.5 s. The two opening statements fell on the same connection of the intermediary to the database. With that
+  one busy, what the other instance asked for went through a new connection of the intermediary: it had the
+  deadline at `0`, and a transaction idle for 4 s there was committed.
+- There is no fix in the pool that does not depend on the intermediary's mode: a session setting belongs to the
+  server's connection, and in transaction mode that connection belongs to nobody. What does hold for every
+  connection is a role setting or the intermediary's own deadline, and whoever installs puts that.
+- **The fix**, in the documents: point 4 and "What is assumed" say what happens and what happens if it fails, and
+  `docs/installation.md` says what to put behind an intermediary in transaction mode. **Proposal:** that startup
+  in serverless mode check the idle deadline a new connection sees and warn if it is `0`.
 
-### Lo que se miró y no cambió
+### What was looked at and did not change
 
-- Las transacciones de la app y el plazo ocioso de un minuto: se revisaron todas las de
-  `db.transaction` y las que toman una conexión a mano (el almacén, migrar, el recifrado). Ninguna
-  espera algo de afuera entre dos sentencias. La carga del almacén lee la fuente lenta entre
-  sentencias sueltas, fuera de la transacción del cambio de tabla.
-- El aviso `db.cancel_failed` lleva el mensaje del sistema, que trae la dirección y el puerto de la
-  base cuando el socket del pedido no conecta (`connect ECONNREFUSED …`), como ya los lleva
-  `db.pool_error`. No lleva usuario ni clave.
-- `processID` y `secretKey` se leen con `Reflect.get` y se revisan: sin `any` ni `!`.
-- Una ráfaga de plazos vencidos con el pedido sin entregar deja cada lugar tomado 7 s más (5 + 2).
-  Quien espera un lugar lo recibe dentro de su plazo de 10 s; no hay un camino donde el lugar no
-  vuelva: los dos pasos del retiro terminan por su plazo.
+- The app's transactions and the one-minute idle deadline: all those of `db.transaction` and those that take a
+  connection by hand (the store, migrating, re-encryption) were checked. None waits for something from outside
+  between two statements. The store load reads the slow source between loose statements, outside the table swap
+  transaction.
+- The `db.cancel_failed` warning carries the system's message, which brings the database's address and port when
+  the request's socket does not connect (`connect ECONNREFUSED …`), as `db.pool_error` already does. It carries
+  no user or password.
+- `processID` and `secretKey` are read with `Reflect.get` and checked: without `any` or `!`.
+- A burst of expired deadlines with the request undelivered leaves each place taken 7 s more (5 + 2). Whoever
+  waits for a place receives it within their deadline of 10 s; there is no path where the place does not come
+  back: both steps of the retirement end by their deadline.
 
-## Cambios en otros ADR
+## Changes in other ADRs
 
-- [0088](0088-the-database-pool-cuts-what-does-not-answer.md): nota con fecha al principio, y la
-  tabla, "Un plazo propio, que cierra la conexión" y "Qué supone" dicen lo que pasa ahora.
+- [0088](0088-the-database-pool-cuts-what-does-not-answer.md): a dated note at the start, and the table, "A
+  deadline of its own, which closes the connection" and "What it assumes" say what happens now.

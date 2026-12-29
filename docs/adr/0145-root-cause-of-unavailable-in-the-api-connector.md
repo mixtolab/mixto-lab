@@ -1,63 +1,63 @@
-# ADR 0145: el conector de API anota la falla de fondo de un `unavailable`
+# ADR 0145: the API connector logs the root failure of an `unavailable`
 
-- Estado: aceptada, revisada
-- Fecha: 2026-11-25
-- Issue: otro cambio (**sigue abierto**: la causa no está demostrada)
+- Status: accepted, reviewed
+- Date: 2026-11-25
+- Issue: another change (**still open**: the cause is not proven)
 
-## Contexto
+## Context
 
-El control local de otro cambio dio rojo en la prueba del tope sin anunciar: `/sin-anunciar` dio
-`unavailable` y no `limit_exceeded`. Su registro (`~/.mixto/encargos/ci-555-rojo-connector-api.log`)
-solo trae la clase. `readBody` convertía cualquier falla de lectura en "The service cut the answer
-short" sin guardar ni la causa ni su código.
+The local check of another change went red on the unannounced-cap test: `/sin-anunciar` gave `unavailable` and
+not `limit_exceeded`. Its log (`~/.mixto/encargos/ci-555-rojo-connector-api.log`) only brings the class.
+`readBody` turned any read failure into "The service cut the answer short" without saving either the cause or
+its code.
 
-No se reprodujo (lo probado está en la bitácora de F2). Esto no arregla otro cambio: hace que el
-próximo rojo, o la próxima falla en una instalación, diga qué pasó.
+It was not reproduced (what was tried is in the F2 logbook). This does not fix another change: it makes the next
+red, or the next failure in an installation, say what happened.
 
-## Decisión
+## Decision
 
-1. Cada `unavailable` al pedir o al leer deja una línea `warn` en el registro del contexto,
-   "The service was unavailable", con la etapa (`request`, `redirect`, `status`, `body`) y
-   **solo** el código de fondo o el estado HTTP.
-2. El código sale de `underlyingCode`: el de la causa más honda (hasta cinco), y solo si tiene
-   forma de código (`^[A-Z][A-Z0-9_]{1,63}$`). El error entero no se guarda ni como causa: el del
-   lector HTTP trae pegados los bytes del servidor.
-3. En el cuerpo cortado y en las redirecciones, el código o el estado van además en
-   `sourceMessage`. En la falla al pedir, el error de la puerta pasa sin cambios.
-4. Cuando la puerta no guarda la causa (`HPE_*`) o no hay una (un estado imposible), el código o el
-   número se toman del comienzo de su `sourceMessage` (`CÓDIGO servidor`, `status N from ...`). Es
-   un formato que vive en `packages/connectors`; dos pruebas con la puerta de verdad lo comparan.
-   Si cambia, la línea sale sin código: no se pierde ni se corrompe ningún dato.
+1. Each `unavailable` on requesting or on reading leaves a `warn` line in the context's log,
+   "The service was unavailable", with the stage (`request`, `redirect`, `status`, `body`) and **only** the root
+   code or the HTTP status.
+2. The code comes from `underlyingCode`: that of the deepest cause (up to five), and only if it is shaped like a
+   code (`^[A-Z][A-Z0-9_]{1,63}$`). The whole error is not saved even as a cause: that of the HTTP reader brings
+   the server's bytes stuck to it.
+3. In the cut body and in redirects, the code or the status also go in `sourceMessage`. In the failure on
+   requesting, the error of the gateway passes without changes.
+4. When the gateway does not save the cause (`HPE_*`) or there is none (an impossible status), the code or the
+   number are taken from the start of its `sourceMessage` (`CÓDIGO servidor`, `status N from ...`). It is a
+   format that lives in `packages/connectors`; two tests with the real gateway compare it. If it changes, the
+   line comes out without a code: no data is lost or corrupted.
 
-`Service` suma `log` (el del contexto). La clase y el mensaje fijo de cada error no cambian.
+`Service` adds `log` (that of the context). The class and the fixed message of each error do not change.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un trozo mal formado **a mitad** del cuerpo se anota como `ECONNRESET`: la puerta a la red no le
-  entrega al cuerpo el error del lector HTTP (la prueba "un trozo mal formado a mitad del cuerpo
-  se ve como un corte" lo fija). Un `ECONNRESET` en la etapa `body` no distingue ese caso de un
-  corte. Distinguirlos pide cambiar la puerta (`packages/connectors/src/network/`).
-- `packages/source-kit/src/http.ts` y `packages/connector-online-spreadsheet/src/http.ts` tienen
-  lecturas con el mismo mensaje; aquí no se tocaron.
-- Para seguir otro cambio: en una traza de `open`, `/anuncia` y `/sin-anunciar`, `/anuncia` salió por
-  una conexión nueva que su descarte destruyó, y `/sin-anunciar` reusó la de la prueba de `open`,
-  devuelta al pool, y terminó bien. No se sabe si ese reuso tiene que ver con la falla.
+- A malformed chunk **in the middle** of the body is logged as `ECONNRESET`: the gateway to the network does not
+  deliver to the body the error of the HTTP reader (the test "un trozo mal formado a mitad del cuerpo se ve
+  como un corte" pins it down). An `ECONNRESET` in the `body` stage does not tell that case apart from a cut.
+  Telling them apart asks to change the gateway (`packages/connectors/src/network/`).
+- `packages/source-kit/src/http.ts` and `packages/connector-online-spreadsheet/src/http.ts` have reads with the
+  same message; they were not touched here.
+- To follow up another change: in a trace of `open`, `/anuncia` and `/sin-anunciar`, `/anuncia` went out on a
+  new connection that its discard destroyed, and `/sin-anunciar` reused that of the `open` test, returned to the
+  pool, and ended well. It is not known whether that reuse has to do with the failure.
 
-## Cambios de la revisión
+## Changes from the review
 
-La revisión (25-nov-2026) no encontró graves y no cambió código. Lo que comprobó, con pruebas
-temporales que no quedaron en el repo:
+The review (25-Nov-2026) found no serious ones and changed no code. What it checked, with temporary tests that
+did not stay in the repo:
 
-- Ningún camino `unavailable` (pedido, redirección, estado, cuerpo) deja bytes del servidor, una
-  cabecera, una dirección ni el error entero en el registro o en `sourceMessage`. El código que se
-  toma del comienzo de `sourceMessage` lo escribe la puerta a la red, no el servidor.
-- Un error crudo de la puerta (sin `SourceError`) no es `unavailable` para nadie: la sesión no le
-  da clase, así que no le falta línea.
-- **Un plazo vencido a mitad del cuerpo también se ve como un corte.** Con un servidor que manda
-  un trozo y se calla, el plazo de la conexión (`timeoutMs` de la puerta; 5 s en el banco de
-  pruebas) corta la lectura y la línea dice `body` con `ECONNRESET`, igual que un corte del
-  servidor o un trozo mal formado. La línea no guarda los bytes leídos ni el tiempo desde el
-  último trozo, que separarían esos casos. Queda como menor de la revisión.
-- Un proceso sin CPU más que el plazo, con datos ya llegados, **no** vence el plazo: con 64 MB y
-  una espera activa de 600 ms sobre un plazo de 300 ms la lectura terminó entera. No reproduce otro
-  cambio.
+- No `unavailable` path (request, redirect, status, body) leaves server bytes, a header, an address or the whole
+  error in the log or in `sourceMessage`. The code that is taken from the start of `sourceMessage` is written by
+  the gateway to the network, not by the server.
+- A raw error of the gateway (without `SourceError`) is not `unavailable` for anyone: the session gives it no
+  class, so it is not missing a line.
+- **A deadline that expires in the middle of the body also looks like a cut.** With a server that sends a chunk
+  and goes silent, the connection's deadline (`timeoutMs` of the gateway; 5 s in the test bench) cuts the read
+  and the line says `body` with `ECONNRESET`, the same as a cut by the server or a malformed chunk. The line
+  does not save the bytes read or the time since the last chunk, which would separate those cases. It stays as a
+  minor one of the review.
+- A process without CPU for longer than the deadline, with data already arrived, does **not** expire the
+  deadline: with 64 MB and a busy wait of 600 ms over a deadline of 300 ms the read ended whole. It does not
+  reproduce another change.

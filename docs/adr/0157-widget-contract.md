@@ -1,174 +1,167 @@
-# 0157. El contrato de widget, su registro y su suite
+# 0157. The widget contract, its registry and its suite
 
-Fecha: 2026-11-25. Estado: aceptada, revisada (frontera F2-1). Tarea 4 de F2, contrato de una sola
-vez. La primera revisión propia aprobó el resumen con cambios (el equipo, 25-nov-2026); la segunda lo
-aprobó con cambios otra vez y pidió cerrar dos graves antes de entrar a main, que se cerraron el
-2026-11-26 (ver «Segunda revisión»); la tercera lo aprobó con cambios, hechos en su ronda (ver
-«Tercera revisión»). El resumen que vale es el del cuerpo, y «Resumen aprobado» dice lo
-mismo. Lo marcado como propuesta no lo pedía el plan.
+Date: 2026-11-25. Status: accepted, reviewed (boundary F2-1). F2 task 4, a one-time contract. The first
+review of its own approved the summary with changes (the team, 25-Nov-2026); the second approved it with
+changes again and asked to close two serious items before entering main, which were closed on 2026-11-26
+(see "Second review"); the third approved it with changes, made in its round (see "Third review"). The
+summary that holds is the one in the body, and "Approved summary" says the same. What is marked as a
+proposal was not asked for by the plan.
 
-## Contexto
+## Context
 
-El porqué de F2 («La definición de widget») pide que un tipo de widget se declare como un
-conector de F1: con un manifiesto, y sin que el visor ni el constructor conozcan un widget por su
-nombre. El documento de página v1 (ADR 0151) deja a esta tarea lo que depende del tipo:
+The rationale of F2 ("The widget definition") asks that a widget type be declared like an F1 connector: with
+a manifest, and without the viewer or the builder knowing a widget by its name. Page document v1 (ADR 0151)
+leaves to this task what depends on the type:
 
-- el esquema de `options` de cada tipo, y que el tipo y su versión existan;
-- las ranuras, con su cantidad mínima y máxima;
-- qué formas adicionales (`data.extra`) acepta, con qué nombre y con qué ranuras;
-- qué eventos emite, cuáles traen un punto elegido, y qué áreas tiene un contenedor;
-- la conversión de opciones entre versiones del tipo.
+- the schema of each type's `options`, and that the type and its version exist;
+- the slots, with their minimum and maximum count;
+- which additional shapes (`data.extra`) it accepts, under which name and with which slots;
+- which events it emits, which bring a chosen point, and which areas a container has;
+- the conversion of options between versions of the type.
 
-## Qué se decidió
+## What was decided
 
-El código vive en `packages/widgets/src/`: `manifest.ts` (lo que se declara y su revisión),
-`registry.ts`, `page.ts` (la página contra los tipos) y `suite.ts` (la suite de contrato). Los
-tipos de mentira y sus copias congeladas están en `src/testing/`.
+The code lives in `packages/widgets/src/`: `manifest.ts` (what is declared and its check), `registry.ts`,
+`page.ts` (the page against the types) and `suite.ts` (the contract suite). The pretend types and their
+frozen copies are in `src/testing/`.
 
-**1. Una definición tiene cuatro partes.**
+**1. A definition has four parts.**
 
-| Parte      | Qué es                                                                                                                                                      |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `manifest` | Datos llanos: `contract` (hoy 1), `type`, `version` (la actual), `name` y `description` en es y en, `icon`, `category` y `exports` (`csv`, `xlsx`, `image`) |
-| `versions` | Una declaración por cada versión del tipo, de 1 a N sin huecos                                                                                              |
-| `upgrades` | La conversión de N a N+1, una por cada N menor que la actual                                                                                                |
-| `load`     | Carga el componente. Solo la llama quien dibuja: ni registrar ni validar                                                                                    |
+| Part       | What it is                                                                                                                                                              |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifest` | Plain data: `contract` (today 1), `type`, `version` (the current one), `name` and `description` in es and en, `icon`, `category` and `exports` (`csv`, `xlsx`, `image`) |
+| `versions` | One declaration for each version of the type, from 1 to N without gaps                                                                                                  |
+| `upgrades` | The conversion from N to N+1, one for each N below the current one                                                                                                      |
+| `load`     | Loads the component. Only whoever draws calls it: neither registering nor validating                                                                                    |
 
-**2. Lo que declara cada versión.**
+**2. What each version declares.**
 
-- `size`: mínimo y recomendado `{ w, h }` en la grilla, por punto de quiebre. Lo usan el editor y
-  el agente; la validación no rechaza una caja más chica (propuesta: ver «Para las tareas que
-  siguen»).
-- `data`: `null` si el tipo no lleva datos. Si lleva, `required`, `compare` (si admite
-  comparación), `slots` y `extra`.
-  - Una ranura dice su etiqueta, `min` (0 = puede faltar) y `max` (hasta 50), los papeles que
-    acepta (`dimension`, `measure`) y los tipos de columna (`DATASET_COLUMN_TYPES` de core).
-  - Una forma adicional dice su etiqueta, si es obligatoria, si admite `compare` y sus ranuras.
-  - Los topes son los del documento: 20 ranuras, 10 formas adicionales (`PAGE_MAX_SLOTS`,
-    `PAGE_MAX_EXTRA_RESULTS`, exportados de `page-document.ts`, sin copiarlos).
-- `events`: nombre → `{ label, point, value }`. `point` dice si trae el punto elegido. `value` es
-  la lista de tipos de variable que el evento puede escribir con su propio valor (el de un
-  control); vacía, el evento no trae valor.
-- `areas`: `null`, o fijas (`{ kind: "fixed", names }`, con etiqueta), o sacadas de una opción
-  (`{ kind: "option", option: "tabs", key: "id" }`: una lista de objetos con ese texto
-  obligatorio).
-- `options`: un objeto estricto de Zod. Cada opción de primer nivel es obligatoria o tiene valor
-  por defecto (`.default()`), y el valor por defecto pasa su propio esquema.
-- `optionLabels`: la etiqueta es y en de cada opción, por su camino (`tabs`, `tabs.*.label`), una
-  por cada una y ninguna de más.
-- `valueLabels`: la etiqueta es y en de cada valor de una lista cerrada, por camino y valor, una por
-  cada uno y ninguna de más (sumado después de la revisión).
+- `size`: minimum and recommended `{ w, h }` in the grid, per breakpoint. The editor and the agent use it;
+  validation does not reject a smaller box (proposal: see "For the tasks that follow").
+- `data`: `null` if the type carries no data. If it does, `required`, `compare` (whether it admits
+  comparison), `slots` and `extra`.
+  - A slot says its label, `min` (0 = may be missing) and `max` (up to 50), the roles it accepts
+    (`dimension`, `measure`) and the column types (`DATASET_COLUMN_TYPES` of core).
+  - An additional shape says its label, whether it is mandatory, whether it admits `compare` and its slots.
+  - The caps are those of the document: 20 slots, 10 additional shapes (`PAGE_MAX_SLOTS`,
+    `PAGE_MAX_EXTRA_RESULTS`, exported from `page-document.ts`, without copying them).
+- `events`: name → `{ label, point, value }`. `point` says whether it brings the chosen point. `value` is
+  the list of variable types the event can write with its own value (that of a control); empty, the event
+  brings no value.
+- `areas`: `null`, or fixed (`{ kind: "fixed", names }`, with a label), or taken from an option
+  (`{ kind: "option", option: "tabs", key: "id" }`: a list of objects with that mandatory text).
+- `options`, a strict Zod object. Each first-level option is mandatory or has a default value
+  (`.default()`), and the default value passes its own schema.
+- `optionLabels`: the es and en label of each option, by its path (`tabs`, `tabs.*.label`), one for each and
+  none extra.
+- `valueLabels`: the es and en label of each value of a closed list, by path and value, one for each and
+  none extra (added after the review).
 
-**3. Lo que un tipo no puede declarar.**
+**3. What a type cannot declare.**
 
-- Opciones que su copia congelada no describe: transformaciones, `refine`, valores reescritos o
-  convertidos, recursión, objetos que dejan pasar claves desconocidas, o valores que no son JSON.
-  Tampoco un patrón o un formato de texto fuera de la lista aprobada (después de la revisión). Da
-  `options_not_plain` con `params.detail`, en el camino de la opción. Desde la segunda revisión se
-  decide con una lista de lo permitido, no de lo prohibido: cada tipo de nodo, cada campo de su
-  definición y lo que puede valer (`WIDGET_OPTION_NODES`). Lo que no está, no pasa.
-- Más ranuras, formas adicionales o campos por ranura de los que el documento admite.
-- Una opción que nombra un campo o una variable con un texto suelto. Para eso están
-  `optionFieldRef()` (`{ kind: "field", field }`) y `optionVariableRef()` (`{ kind: "variable",
-  name }`), con la forma de las referencias del documento (propuesta). La página reconoce una
-  referencia por la forma del valor, no por la marca del esquema: todo objeto de `options` que es
-  exactamente `{ kind: "field", field }` o `{ kind: "variable", name }` se revisa, lo declare así el
-  tipo o no. Un tipo no puede usar esas dos formas para otra cosa: lo comprueba `reserved_shape`
-  (después de la revisión).
-- Código, expresiones o fórmulas en las opciones. **Esto no lo comprueba nada solo:** una
-  heurística no puede decidir qué es código (la revisión del 0151 ya lo rechazó). Lo cuida la
-  revisión de cada widget, y `scanForCode` sigue avisando sobre los textos del documento.
+- Options its frozen copy does not describe: transforms, `refine`, rewritten or converted values,
+  recursion, objects that let unknown keys through, or values that are not JSON. Nor a text pattern or
+  format outside the approved list (after the review). It gives `options_not_plain` with `params.detail`, on
+  the path of the option. Since the second review it is decided with a list of what is allowed, not of what
+  is forbidden: each node type, each field of its definition and what it may be worth
+  (`WIDGET_OPTION_NODES`). What is not there does not pass.
+- More slots, additional shapes or fields per slot than the document admits.
+- An option that names a field or a variable with a loose text. For that there are `optionFieldRef()`
+  (`{ kind: "field", field }`) and `optionVariableRef()` (`{ kind: "variable", name }`), with the shape of
+  the document's references (proposal). The page recognizes a reference by the shape of the value, not by
+  the mark of the schema: every object of `options` that is exactly `{ kind: "field", field }` or
+  `{ kind: "variable", name }` is checked, whether the type declares it so or not. A type cannot use those
+  two shapes for anything else: `reserved_shape` checks it (after the review).
+- Code, expressions or formulas in the options. **Nothing checks this by itself:** a heuristic cannot decide
+  what is code (the review of 0151 already rejected it). The review of each widget takes care of it, and
+  `scanForCode` keeps warning about the texts of the document.
 
-**4. Nombres y versiones.** El tipo es `^[a-z][a-z0-9-]{0,39}$` (`WIDGET_TYPE_PATTERN`, el del
-documento) y su versión un entero de 1 a 1000, el `typeVersion` del documento. Un documento que
-nombra un tipo que no está en el registro da `unknown_widget_type` en `/widgets/i/type`; uno que
-pide una versión más nueva que la del tipo da `newer_type_version` en `/widgets/i/typeVersion`,
-con `typeVersion` y `currentVersion`. Nunca se acepta en silencio ni se recorta. Lo que no empieza
-con `x-` es del catálogo; un tipo de afuera se llama `x-<autor>-<tipo>` (después de la revisión).
+**4. Names and versions.** The type is `^[a-z][a-z0-9-]{0,39}$` (`WIDGET_TYPE_PATTERN`, the document's) and
+its version an integer from 1 to 1000, the document's `typeVersion`. A document that names a type that is
+not in the registry gives `unknown_widget_type` on `/widgets/i/type`; one that asks for a version newer than
+the type's gives `newer_type_version` on `/widgets/i/typeVersion`, with `typeVersion` and `currentVersion`.
+It is never accepted in silence or trimmed. What does not start with `x-` belongs to the catalog; a type
+from outside is called `x-<autor>-<tipo>` (after the review).
 
-**5. La página contra los tipos: `validatePageWidgets(raw, registry)`.** Corre `validatePage` y,
-solo si la página pasó entera, revisa cada widget contra la declaración **de su propia versión**,
-con las rutas del documento como llegó. Mismo formato: `{ path, reason, params }`, tope de 100.
+**5. The page against the types: `validatePageWidgets(raw, registry)`.** It runs `validatePage` and, only if
+the page passed whole, checks each widget against the declaration **of its own version**, with the paths of
+the document as it arrived. Same format: `{ path, reason, params }`, cap of 100.
 
-| Qué                       | Problema                                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `options`                 | Las razones de estructura de Zod, en `/widgets/i/options/…` (`not_allowed`, `unknown_key`, `required`…)            |
-| Referencias en `options`  | `unknown_field` (el campo no sale de la forma principal) o `unknown_variable`                                      |
-| `data` sin tipo con datos | `data_not_allowed`; un tipo que pide datos y no los tiene, `required`                                              |
-| Ranuras                   | `unknown_slot` (con `allowed`), `required`, `too_few`, `too_many`, `wrong_role`                                    |
-| `extra`                   | `unknown_extra`, `required` si es obligatoria; sus ranuras, como las principales                                   |
-| `compare`                 | `compare_not_allowed`, en la principal o en una adicional                                                          |
-| Eventos                   | `unknown_event`; `event_without_point` (punto en `from` o en `pass`); `event_without_value`; `wrong_variable_type` |
-| Contenedores              | `not_a_container`, `unknown_area` (con `allowed`), `duplicate_name` si repite un área                              |
+| What                       | Problem                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `options`                  | Zod's structure reasons, on `/widgets/i/options/…` (`not_allowed`, `unknown_key`, `required`…)                      |
+| References in `options`    | `unknown_field` (the field does not come from the main shape) or `unknown_variable`                                 |
+| `data` without a data type | `data_not_allowed`; a type that asks for data and has none, `required`                                              |
+| Slots                      | `unknown_slot` (with `allowed`), `required`, `too_few`, `too_many`, `wrong_role`                                    |
+| `extra`                    | `unknown_extra`, `required` if it is mandatory; its slots, like the main ones                                       |
+| `compare`                  | `compare_not_allowed`, on the main one or an additional one                                                         |
+| Events                     | `unknown_event`; `event_without_point` (point in `from` or in `pass`); `event_without_value`; `wrong_variable_type` |
+| Containers                 | `not_a_container`, `unknown_area` (with `allowed`), `duplicate_name` if an area repeats                             |
 
-- El papel de un campo sale de la forma: `groupBy` es dimensión; medidas y calculados, medida
-  (`shapeFieldRoles`, exportado de core: una sola cuenta para el documento y el contrato). Una
-  variable de campo se revisa por cada candidato. Sin `groupBy` ni `measures`, el documento no
-  conoce los campos y no se revisa nada: va al guardado, como en el 0151.
-- Los tipos de columna de una ranura no se revisan aquí: el documento no los conoce. Los revisa el
-  guardado (tarea 5), con el registro.
+- The role of a field comes from the shape: `groupBy` is a dimension; measures and calculated fields, a
+  measure (`shapeFieldRoles`, exported from core: a single calculation for the document and the contract). A
+  field variable is checked for each candidate. Without `groupBy` or `measures`, the document does not know
+  the fields and nothing is checked: it goes to saving, as in 0151.
+- The column types of a slot are not checked here: the document does not know them. Saving checks them (task
+  5), with the registry.
 
-**6. Versión del tipo y su conversión.** Toda versión publicada tiene una copia congelada
-(`freezeVersion`): lo que el documento puede nombrar en ella. Son el esquema de opciones (su JSON
-Schema de entrada, con los valores por defecto, y sus reglas enteras en `optionRules`: ver «Cambios
-de la revisión»), las ranuras (`min`, `max`, papeles y tipos), las formas adicionales, los eventos
-(`point`, `value`) y las áreas. Quedan fuera las etiquetas y el
-tamaño, que se corrigen sin versión nueva. Así cambiar en el lugar un valor por defecto, el máximo
-de una ranura o un evento, que cambia cómo se leen las páginas guardadas, falla en la suite
-(`frozen_mismatch`).
+**6. Type version and its conversion.** Every published version has a frozen copy (`freezeVersion`): what
+the document can name in it. They are the options schema (its input JSON Schema, with the default values,
+and its whole rules in `optionRules`: see "Changes from the review"), the slots (`min`, `max`, roles and
+types), the additional shapes, the events (`point`, `value`) and the areas. Labels and size are left out, as
+they are corrected without a new version. So changing in place a default value, the maximum of a slot or an
+event, which changes how saved pages are read, fails in the suite (`frozen_mismatch`).
 
-- Para cambiar algo de una versión se suma la N+1, con su declaración, su copia congelada y la
-  conversión de N a N+1.
-- La conversión recibe y devuelve las partes que el tipo controla (`WidgetParts`: `options`,
-  `data` e `interactions`). No toca identidad, disposición, título ni visibilidad. Es propuesta: el
-  plan decía «de opciones», pero con solo opciones una ranura o un evento no se podrían renombrar
-  nunca.
-- Al validar, un widget de una versión anterior se valida en la suya, se convierte, y la página
-  convertida se valida entera otra vez. Si la conversión lanza o deja la página inválida, da
-  `type_upgrade_failed` en `/widgets/i/typeVersion`: es un error del tipo, y la página guardada no
-  cambia. La respuesta dice qué widgets subieron (`upgradedWidgets`).
-- Las áreas de un contenedor no se pierden al convertir: sus hijos quedarían sin lugar. La suite lo
-  comprueba con los ejemplos.
+- To change something of a version the N+1 is added, with its declaration, its frozen copy and the
+  conversion from N to N+1.
+- The conversion receives and returns the parts the type controls (`WidgetParts`: `options`, `data` and
+  `interactions`). It does not touch identity, layout, title or visibility. It is a proposal: the plan said
+  "of options", but with options alone a slot or an event could never be renamed.
+- On validating, a widget of an earlier version is validated in its own, converted, and the converted page
+  is validated whole again. If the conversion throws or leaves the page invalid, it gives
+  `type_upgrade_failed` on `/widgets/i/typeVersion`: it is an error of the type, and the saved page does not
+  change. The answer says which widgets were raised (`upgradedWidgets`).
+- The areas of a container are not lost in converting: its children would be left without a place. The suite
+  checks it with the examples.
 
-**7. El registro.** `createWidgetRegistry()`: `register`, `get`, `require`, `parseOptions`, `list`.
-Registrar revisa la definición entera (`reviewWidgetDefinition`) sin ejecutar la carga ni las
-conversiones. Después de la revisión, `register` pide de dónde viene el tipo (`origin`) y guarda una
-copia propia de la definición. Desde la segunda revisión, esa copia sale de lo revisado, no de leer
-la definición otra vez, y las opciones se validan con un esquema armado desde la copia congelada
-(`parseOptions`): ninguna función del autor llega a lo que valida. Un tipo inválido lanza
-`validation_failed` con sus problemas; uno repetido, `conflict` con `duplicate_widget_type`. El tope
-es de 500 tipos (el catálogo tiene 49): el que pasa lanza `conflict` con `registry_full` y no entra,
-sin tocar los anotados. `describeWidget` da lo que declara un tipo en datos llanos, con el esquema
-de opciones en JSON Schema, para la API, el panel de F3 y el agente de F5.
+**7. The registry.** `createWidgetRegistry()`: `register`, `get`, `require`, `parseOptions`, `list`.
+Registering checks the whole definition (`reviewWidgetDefinition`) without running the load or the
+conversions. After the review, `register` asks where the type comes from (`origin`) and keeps its own copy of
+the definition. Since the second review, that copy comes from what was checked, not from reading the
+definition again, and the options are validated with a schema built from the frozen copy (`parseOptions`):
+no function of the author reaches what validates. An invalid type throws `validation_failed` with its
+problems; a repeated one, `conflict` with `duplicate_widget_type`. The cap is 500 types (the catalog has
+49): the one that goes over throws `conflict` with `registry_full` and does not get in, without touching
+those recorded. `describeWidget` gives what a type declares in plain data, with the options schema in JSON
+Schema, for the API, the F3 panel and the F5 agent.
 
-**8. La suite: `checkWidgetContract(definition, harness)`.** El arnés trae las copias congeladas y
-ejemplos por versión (`{ parts, variables? }`). Mira, en orden: la definición; que cada copia
-congelada sea igual a su versión; que cada versión tenga un ejemplo y que valide dentro de una página
-de un widget, en su versión y sin convertir (después de la revisión); que la conversión de cada
-ejemplo dé exactamente su par de la versión siguiente y no quite áreas; y que el componente cargue
-en su plazo (5 s por defecto, lo corta la suite). Los problemas tienen ruta dentro de la definición o del arnés (`/versions/1/options`,
-`/examples/2/basic/parts`); los de un ejemplo llevan la razón de la página. Un tipo real la corre
-en su prueba con sus `schemas/<tipo>.v<N>.json`.
+**8. The suite: `checkWidgetContract(definition, harness)`.** The harness brings the frozen copies and
+examples per version (`{ parts, variables? }`). It looks, in order, at: the definition; that each frozen copy
+equals its version; that each version has an example and that it validates inside a page of one widget, in
+its version and without converting (after the review); that the conversion of each example gives exactly its
+pair of the next version and removes no areas; and that the component loads within its deadline (5 s by
+default, cut by the suite). The problems have a path inside the definition or the harness
+(`/versions/1/options`, `/examples/2/basic/parts`); those of an example carry the reason of the page. A real
+type runs it in its test with its `schemas/<tipo>.v<N>.json`.
 
-**9. El costo, para todo tipo.** El esquema de opciones lo escribe el autor del tipo, y puede no
-tener topes. El contrato no confía en él (el tiempo de una expresión regular se cerró después de la
-revisión, con la lista de patrones aprobados):
+**9. The cost, for every type.** The options schema is written by the author of the type, and may have no
+caps. The contract does not trust it (the time of a regular expression was closed after the review, with the
+list of approved patterns):
 
-- el documento ya acota `options` (1 MiB, 16 niveles, listas de 500);
-- `safeParse` del esquema del tipo va en un `try`: si Zod no puede juntar los problemas
-  (`RangeError`, ADR 0151 «Segunda revisión»), el widget da `too_many_problems` en
-  `/widgets/i/options` y la validación no cae;
-- de los problemas de Zod de un widget se traducen a lo más 101; si había más, se dice con
+- the document already bounds `options` (1 MiB, 16 levels, lists of 500);
+- `safeParse` of the type's schema goes in a `try`: if Zod cannot join the problems (`RangeError`, ADR 0151
+  "Second review"), the widget gives `too_many_problems` on `/widgets/i/options` and validation does not
+  fall;
+- of the Zod problems of a widget at most 101 are translated; if there were more, it is said with
   `too_many_problems`.
 
-La prueba «un esquema de opciones sin topes no hace caer la validación» arma 500 × 500 números
-bajo un solo elemento de una lista, y bajo un solo valor de un mapa, en una opción sin tope: 250.000
-problemas que Zod junta con `push(...lista)`. Sin el `try`, las dos caen con `RangeError`; con él,
-dan `too_many_problems` en `/widgets/0/options`. Con 500 × 500 bajo una clave de objeto, Zod no cae
-(los junta por su camino compilado), y esa forma no sirve para la prueba.
+The test «un esquema de opciones sin topes no hace caer la validación» builds 500 × 500 numbers under a
+single element of a list, and under a single value of a map, in an option without a cap: 250,000 problems
+that Zod joins with `push(...lista)`. Without the `try`, both fall with `RangeError`; with it, they give
+`too_many_problems` on `/widgets/0/options`. With 500 × 500 under an object key, Zod does not fall (it joins
+them through its compiled path), and that shape is no use for the test.
 
-Costo del caso de la lista (504 KB), cinco corridas dentro del turno: 147 a 172 ms. Se repite desde
-la raíz con:
+Cost of the list case (504 KB), five runs within the turn: 147 to 172 ms. It is repeated from the root with:
 
 ```sh
 pnpm --filter @mixto/widgets exec tsx -e '
@@ -182,401 +175,392 @@ Promise.all([import("./src/index.ts"), import("./src/testing/index.ts"), import(
 });'
 ```
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que la conversión de un tipo es correcta.** La suite la prueba con sus ejemplos. Si falla con
-  una página real, esa página da `type_upgrade_failed`: no se abre convertida y no se guarda encima.
-  Nada se pierde: la guardada sigue en su versión.
-- **Que un esquema llano solo lanza `RangeError`.** Al validar una página no corre código del autor
-  del tipo, salvo sus conversiones, que corren con un widget en versión vieja. Lo asegura cómo se
-  arma lo que valida, no una lista de lo prohibido: el registro valida con un esquema armado desde
-  las reglas congeladas, que son datos, con los constructores de Zod de la lista cerrada; ninguna
-  función del autor se copia (segunda revisión). Lo que sí corre del autor, y solo al revisar y
-  registrar la definición: un valor por defecto escrito como función (`.default(() => …)`) y una
-  opción escrita como getter, que se leen una vez. Si lanzan ahí, la definición no pasa
-  (`cannot_freeze`). Lo que corre al validar es Zod; si lanza algo que no es `RangeError`, se lanza:
-  es un error de la app o de la librería.
-- **Que el visor y el agente leen las opciones resueltas** (`resolveWidgetOptions`), con los valores
-  por defecto del tipo, y no el `options` guardado.
+- **That the conversion of a type is correct.** The suite tests it with its examples. If it fails with a real
+  page, that page gives `type_upgrade_failed`: it is not opened converted and it is not saved over. Nothing
+  is lost: the saved one stays in its version.
+- **That a plain schema only throws `RangeError`.** On validating a page no code of the type's author runs,
+  except its conversions, which run with a widget in an old version. What ensures it is how what validates
+  is built, not a list of what is forbidden: the registry validates with a schema built from the frozen
+  rules, which are data, with the Zod constructors of the closed list; no function of the author is copied
+  (second review). What does run from the author, and only on checking and registering the definition: a
+  default value written as a function (`.default(() => …)`) and an option written as a getter, which are read
+  once. If they throw there, the definition does not pass (`cannot_freeze`). What runs on validating is Zod;
+  if it throws something that is not `RangeError`, it is thrown: it is an error of the app or the library.
+- **That the viewer and the agent read the resolved options** (`resolveWidgetOptions`), with the type's
+  default values, and not the saved `options`.
 
-## Propuestas: lo que el plan no pedía
+## Proposals: what the plan did not ask for
 
-- La conversión sobre `options`, `data` e `interactions`, no solo opciones.
-- `optionFieldRef` y `optionVariableRef`, y que la página revise esas referencias.
-- Los papeles de una ranura (`roles`).
-- `value` en los eventos (qué tipos de variable escribe un control) y `event_without_value`.
-- Las áreas sacadas de una opción.
-- `optionLabels` por camino, fuera de la copia congelada: corregir una etiqueta no pide versión.
-- Congelar toda la declaración de una versión, no solo sus opciones.
-- El tope del registro.
+- The conversion over `options`, `data` and `interactions`, not only options.
+- `optionFieldRef` and `optionVariableRef`, and that the page check those references.
+- The roles of a slot (`roles`).
+- `value` in events (which variable types a control writes) and `event_without_value`.
+- Areas taken from an option.
+- `optionLabels` by path, outside the frozen copy: correcting a label does not ask for a version.
+- Freezing the whole declaration of a version, not only its options.
+- The cap of the registry.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **No es de esta tarea:** los widgets reales del catálogo (tareas 12 a 18), el visor (9) y el
-  constructor (F3). Cada widget real es un paquete que declara su definición, sus copias congeladas y
-  sus ejemplos, y corre `checkWidgetContract` en su prueba. Cada uno suma `zod` a su
-  `package.json`, y eso cambia `pnpm-lock.yaml`: no pueden entrar dos a la vez.
-- **Tarea 5 (guardar).** Corre `validatePageWidgets`, no solo `validatePage`. Revisa además los tipos
-  de columna de cada ranura (`slot.types`) contra las columnas del dataset. Decide si un tipo no
-  instalado deja guardar como borrador; nunca se descarta el widget. Decide también si guarda la
-  página convertida o la deja en su versión hasta el próximo guardado.
-- **Tarea 9 (visor).** Arma el registro al cargar sin nombrar tipos: la lista de paquetes de widget
-  sale de la instalación, como los conectores (ADR 0081). Registra cada uno con su `origin`: los
-  paquetes del catálogo como `"catalog"` y los demás como `"external"`; es lo único que impide que un
-  tercero use un nombre del catálogo. Pide el componente con `load` solo para
-  los tipos de la página, y le pasa `resolveWidgetOptions`. Un `load` que falla aísla ese widget.
-- **Tarea 17.** Un control lee el valor que muestra de la variable de su `set_variable` en `change`.
-- **Tarea 22 y F3.** Traducen las razones de `WIDGET_DEFINITION_REASONS`, `WIDGET_SUITE_REASONS` y
-  `WIDGET_PAGE_PROBLEM_REASONS` con claves es y en; una prueba debe compararlas.
-- **Lo que el catálogo puede necesitar y este contrato no deja declarar sin versión 2.** Se suma
-  como declaración opcional en una versión 2 del contrato (`contract: 2`), sin invalidar páginas:
-  - una referencia en `options` a un campo de una forma adicional (hoy solo la principal);
-  - profundizar (tercera tanda): un evento o capacidad de nivel, con el documento v2;
-  - que el tamaño mínimo rechace una caja más chica: hoy no, porque obligaría a que el mínimo no
-    suba entre versiones (una conversión no toca la disposición);
-  - capacidades que hoy no se ven: descripción accesible (tarea 22), pantalla completa (34).
-- **Mejora posible.** Revisar los widgets también cuando la página trae problemas en otras partes,
-  para dar todo en una vuelta (la misma mejora que el 0151 deja para sus reglas cruzadas).
-- **Lo que sigue sin comprobarse solo:** que una opción no sea código ni fórmula, y que los colores
-  de las opciones salgan del tema (una opción de color tiene que ser un nombre del tema, no un valor).
-  Son de la revisión de cada widget.
-- **Observaciones de la revisión que quedan para después** (no cambian el formato de la copia
-  congelada ni lo que declara un tipo):
-  - **Las conversiones no se congelan.** Cambiar una conversión publicada junto con sus ejemplos
-    pasa la suite. Una conversión es código; congelarla pediría congelar ejemplos de páginas reales
-    por versión. Lo cuida la revisión de cada widget.
-  - **`resolveWidgetOptions` se traga cualquier error** y devuelve `null`; `optionProblems` solo se
-    traga `RangeError`. El registro valida con un esquema armado desde la copia congelada, que no
-    tiene ninguna función del autor, así que otro error es de la app o de Zod. La tarea 9 decide si el visor lo muestra como error o lo aísla.
-  - **El plazo de carga de la suite (5 s)** puede dar rojo falso con un componente pesado y la
-    máquina cargada. Se sube con `loadTimeoutMs`; la tarea 9 dice cuánto pesa un componente real.
-  - **Las formas adicionales tienen nombre fijo:** un gráfico con una forma por capa las declara una
-    por una, hasta diez. Si el catálogo pide más, va como declaración optativa en `contract: 2`.
-  - **Qué recibe el componente** lo fija la tarea 9; `WidgetDefinition<Component>` lo deja sumar.
-- **Una dirección no tiene forma aprobada** (ver «Cambios después de la revisión», grave 2). El
-  catálogo la pide para la imagen, el botón o enlace y la galería de fichas. La tarea de la imagen,
-  que es la primera que la usa, suma a la lista una dirección web que no reescriba el valor, con su
-  caso, su medida con textos de 20.000 caracteres y su razón en este ADR. Sumarla no rompe ninguna
-  copia congelada.
+- **Not this task's:** the real widgets of the catalog (tasks 12 to 18), the viewer (9) and the builder
+  (F3). Each real widget is a package that declares its definition, its frozen copies and its examples, and
+  runs `checkWidgetContract` in its test. Each one adds `zod` to its `package.json`, and that changes
+  `pnpm-lock.yaml`: two cannot enter at once.
+- **Task 5 (saving).** It runs `validatePageWidgets`, not only `validatePage`. It also checks the column
+  types of each slot (`slot.types`) against the dataset's columns. It decides whether a type that is not
+  installed lets it be saved as a draft; the widget is never discarded. It also decides whether it saves the
+  converted page or leaves it in its version until the next save.
+- **Task 9 (viewer).** It builds the registry on loading without naming types: the list of widget packages
+  comes from the installation, like the connectors (ADR 0081). It registers each with its `origin`: the
+  catalog packages as `"catalog"` and the rest as `"external"`; it is the only thing that stops a third party
+  from using a catalog name. It asks for the component with `load` only for the types of the page, and passes
+  it `resolveWidgetOptions`. A `load` that fails isolates that widget.
+- **Task 17.** A control reads the value it shows from the variable of its `set_variable` on `change`.
+- **Task 22 and F3.** They translate the reasons of `WIDGET_DEFINITION_REASONS`, `WIDGET_SUITE_REASONS` and
+  `WIDGET_PAGE_PROBLEM_REASONS` with es and en keys; a test must compare them.
+- **What the catalog may need and this contract does not let be declared without version 2.** It is added as
+  an optional declaration in a version 2 of the contract (`contract: 2`), without invalidating pages:
+  - a reference in `options` to a field of an additional shape (today only the main one);
+  - drilling down (third batch): a level event or capability, with document v2;
+  - that the minimum size reject a smaller box: not today, because it would force the minimum not to grow
+    between versions (a conversion does not touch the layout);
+  - capabilities that are not seen today: accessible description (task 22), full screen (34).
+- **Possible improvement.** Check the widgets also when the page brings problems in other parts, to give
+  everything in one pass (the same improvement 0151 leaves for its cross rules).
+- **What is still not checked by itself:** that an option is not code or a formula, and that the colors of
+  the options come from the theme (a color option has to be a theme name, not a value). They belong to the
+  review of each widget.
+- **Observations of the review left for later** (they do not change the format of the frozen copy or what a
+  type declares):
+  - **Conversions are not frozen.** Changing a published conversion together with its examples passes the
+    suite. A conversion is code; freezing it would ask to freeze examples of real pages per version. The
+    review of each widget takes care of it.
+  - **`resolveWidgetOptions` swallows any error** and returns `null`; `optionProblems` only swallows
+    `RangeError`. The registry validates with a schema built from the frozen copy, which has no function of
+    the author, so another error belongs to the app or to Zod. Task 9 decides whether the viewer shows it as
+    an error or isolates it.
+  - **The load deadline of the suite (5 s)** may give a false red with a heavy component and the machine
+    loaded. It is raised with `loadTimeoutMs`; task 9 says how much a real component weighs.
+  - **Additional shapes have a fixed name:** a chart with one shape per layer declares them one by one, up to
+    ten. If the catalog asks for more, it goes as an optional declaration in `contract: 2`.
+  - **What the component receives** is set by task 9; `WidgetDefinition<Component>` lets it be added.
+- **An address has no approved form** (see "Changes after the review", serious 2). The catalog asks for it
+  for the image, the button or link and the card gallery. The image task, which is the first to use it, adds
+  to the list a web address that does not rewrite the value, with its case, its measure with texts of 20,000
+  characters and its reason in this ADR. Adding it breaks no frozen copy.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó Fable 5.2 con esfuerzo alto, el 2026-11-25. Dos graves, los dos de mantenimiento: uno
-arreglado en la ronda y uno abierto, que pide otra ronda. Ninguno de la fase.
+Reviewed by Fable 5.2 with high effort, on 2026-11-25. Two serious ones, both of maintenance: one fixed in
+the round and one open, which asks for another round. None of the phase.
 
-### Grave arreglado: la copia congelada no decía todo lo que Zod valida
+### Serious, fixed: the frozen copy did not say everything Zod validates
 
-Era solo el JSON Schema del esquema de opciones, y lo que no se podía congelar se buscaba con una
-lista de lo prohibido. Tres clases de cambio a una versión publicada pasaban la suite en verde:
+It was only the JSON Schema of the options schema, and what could not be frozen was looked for with a list of
+what is forbidden. Three kinds of change to a published version passed the suite green:
 
-- lo que el JSON Schema no dice: el protocolo y el dominio de `z.url()`, el algoritmo de `z.jwt()`,
-  las banderas del patrón de un formato (`z.email({ pattern: /…/i })`);
-- lo que `.meta()` pisa: `z.string().max(5).meta({ maxLength: 100 })` congelaba 100, y bajar el
-  máximo real a 3 no cambiaba la copia. Ese mismo JSON Schema es el que leen la API, el panel y el
-  agente;
-- un formato propio (`z.stringFormat("x", fn)`), que valida con una función del autor y pasaba por
-  llano.
+- what the JSON Schema does not say: the protocol and domain of `z.url()`, the algorithm of `z.jwt()`, the
+  flags of the pattern of a format (`z.email({ pattern: /…/i })`);
+- what `.meta()` overrides: `z.string().max(5).meta({ maxLength: 100 })` froze 100, and lowering the real
+  maximum to 3 did not change the copy. That same JSON Schema is what the API, the panel and the agent read;
+- a format of one's own (`z.stringFormat("x", fn)`), which validates with a function of the author and
+  passed as plain.
 
-El arreglo no suma casos a la lista de lo prohibido: congela las reglas enteras.
+The fix does not add cases to the list of what is forbidden: it freezes the whole rules.
 
-- `freezeVersion` suma `optionRules`: la definición de Zod de cada nodo del esquema, en datos llanos
-  (`freezeOptionRules`). Es lo que Zod lee al validar, así que nada de lo que se valida queda fuera.
-  Un patrón se guarda con sus banderas. El texto de un error (`error`) no entra: no cambia qué se
-  acepta.
-- Lo que no es un dato no se puede congelar, y la definición no pasa: una función o recursión dan
-  `options_not_plain` con `detail: "cannot_freeze"`.
-- Zod pone dos funciones propias en definiciones llanas, y esas se dejan: el `when` de sus
-  revisiones de largo, y el `fn` de un formato que es solo un patrón (`z.hex()`, `z.hash()`,
-  `z.stringFormat("x", /…/)`), cuyo patrón queda congelado en `pattern`. Las dos se comparan con las
-  de la librería que está corriendo, no con una copia. Una función del autor no es ninguna de esas.
-- `.meta()` solo puede llevar `title`, `description` y `widgetReference`. Otra clave da
-  `options_not_plain` con `detail: "meta"`.
-- Las diez copias de los tipos de mentira se escribieron de nuevo (no estaban en main). Pesan 38,7 KB
-  entre todas.
+- `freezeVersion` adds `optionRules`: the Zod definition of each node of the schema, in plain data
+  (`freezeOptionRules`). It is what Zod reads on validating, so nothing that is validated is left outside. A
+  pattern is saved with its flags. The text of an error (`error`) does not go in: it does not change what is
+  accepted.
+- What is not data cannot be frozen, and the definition does not pass: a function or recursion give
+  `options_not_plain` with `detail: "cannot_freeze"`.
+- Zod puts two functions of its own in plain definitions, and those are left: the `when` of its length
+  checks, and the `fn` of a format that is only a pattern (`z.hex()`, `z.hash()`,
+  `z.stringFormat("x", /…/)`), whose pattern stays frozen in `pattern`. Both are compared with those of the
+  library that is running, not with a copy. A function of the author is none of those.
+- `.meta()` can only carry `title`, `description` and `widgetReference`. Another key gives
+  `options_not_plain` with `detail: "meta"`.
+- The ten copies of the pretend types were written again (they were not in main). They weigh 38.7 KB
+  altogether.
 
-**Lo que se supone.**
+**What is assumed.**
 
-- Que la forma interna de la definición de Zod no cambia sin que cambie la versión de `zod`, que
-  está fija (4.6.7). Si al subirla cambia, las copias dan `frozen_mismatch` o un esquema llano da
-  `cannot_freeze`: falla en rojo, nunca en silencio, y nada se pierde. Subir `zod` pasa a ser una
-  tarea que vuelve a escribir las copias, con revisión. La prueba «un esquema llano con todo lo que
-  Zod ofrece para JSON se puede congelar» avisa primero.
-- Que el autor no engaña a propósito: quien escribe una función con el mismo texto que la de Zod y
-  le suma un `pattern` pasa. El contrato cuida de errores, no de un paquete instalado con mala fe,
-  que igual corre su código en `load` y en las conversiones.
+- That the internal shape of the Zod definition does not change without the version of `zod` changing, which
+  is fixed (4.6.7). If on raising it it changes, the copies give `frozen_mismatch` or a plain schema gives
+  `cannot_freeze`: it fails red, never in silence, and nothing is lost. Raising `zod` becomes a task that
+  writes the copies again, with review. The test «un esquema llano con todo lo que Zod ofrece para JSON se
+  puede congelar» warns first.
+- That the author does not cheat on purpose: whoever writes a function with the same text as Zod's and adds a
+  `pattern` to it gets through. The contract takes care of mistakes, not of a package installed in bad faith,
+  which anyway runs its code in `load` and in the conversions.
 
-**Rojo sin el arreglo.** Con `manifest.ts` como estaba (`c19d575`), fallan seis casos de
-`suite.test.ts`: los cuatro `frozen_mismatch` (protocolo, dominio, algoritmo y banderas) y los dos
-`options_not_plain` (`meta` y el formato propio).
+**Red without the fix.** With `manifest.ts` as it was (`c19d575`), six cases of `suite.test.ts` fail: the
+four `frozen_mismatch` (protocol, domain, algorithm and flags) and the two `options_not_plain` (`meta` and
+the format of one's own).
 
-### Grave que quedó abierto: una expresión regular del autor podía colgar la validación
+### Serious that stayed open: a regular expression of the author could hang validation
 
-**Nota del 27-dic-2026:** ya está cerrado. Ver «Grave 2, cerrado: solo patrones y formatos aprobados»,
-más abajo. Lo que sigue describe cómo era entonces.
+**Note of 27-Dec-2026:** it is closed now. See "Serious 2, closed: only approved patterns and formats",
+further down. What follows describes how it was then.
 
-El punto 9 decía que el tope de costo vale para todo tipo. Vale para la caída (`RangeError`) y para
-la cantidad de problemas. No vale para el tiempo: con `t: z.string().regex(/^(a+)+$/)` en un tipo y
-un texto de 28 caracteres en la página, `validatePageWidgets` tarda 2,1 s, y se dobla con cada
-carácter más (24: 82 ms; 26: 399 ms). Con 40 son horas, y el documento admite textos de 20.000.
-Quien pueda guardar una página deja muerto el proceso si un solo tipo registrado tiene un patrón así.
+Point 9 said that the cost cap holds for every type. It holds for the crash (`RangeError`) and for the number
+of problems. It does not hold for time: with `t: z.string().regex(/^(a+)+$/)` in a type and a text of 28
+characters in the page, `validatePageWidgets` takes 2.1 s, and it doubles with each extra character (24:
+82 ms; 26: 399 ms). With 40 it is hours, and the document admits texts of 20,000. Whoever can save a page
+leaves the process dead if a single registered type has a pattern like that.
 
-No se arregló en esta ronda porque pide una decisión que toca al catálogo:
+It was not fixed in this round because it asks for a decision that touches the catalog:
 
-- **El camino fácil** es buscar patrones peligrosos con una heurística. No basta: no hay heurística
-  que los encuentre todos, y este ADR ya rechazó una para el código.
-- **El camino correcto** es que un esquema de opciones solo use patrones aprobados: los que exporta
-  `core` (`PAGE_NAME_PATTERN`, `WIDGET_TYPE_PATTERN`) y los formatos de Zod. Un `regex` con otro
-  patrón da `options_not_plain`. Va en `plainOptionProblems`, con su caso en `suite.test.ts`. Es
-  más largo: hay que ver qué patrones pide el catálogo de F2 antes de cerrar la lista, y decidir si
-  `templateLiteral` entra.
-- Las conversiones (`upgrades`) son código del autor y pueden tardar lo que quieran: eso no lo
-  cierra ningún esquema, y sigue siendo de la revisión de cada widget.
+- **The easy way** is to look for dangerous patterns with a heuristic. It is not enough: there is no heuristic
+  that finds them all, and this ADR already rejected one for code.
+- **The correct way** is that an options schema only use approved patterns: those `core` exports
+  (`PAGE_NAME_PATTERN`, `WIDGET_TYPE_PATTERN`) and Zod's formats. A `regex` with another pattern gives
+  `options_not_plain`. It goes in `plainOptionProblems`, with its case in `suite.test.ts`. It is longer: one
+  has to see which patterns the F2 catalog asks for before closing the list, and decide whether
+  `templateLiteral` goes in.
+- Conversions (`upgrades`) are code of the author and can take as long as they like: no schema closes that,
+  and it is still for the review of each widget.
 
-### Lo medido
+### What was measured
 
-Fuera del turno (lo tenía otro hilo), con el arreglo, tres corridas: 500 tipos se registran en 27 a
-49 ms; una página de 200 widgets de 55 tipos distintos, con 50 columnas cada uno y errores en las
-opciones (715 KB), se revisa en 57 a 78 ms.
+Outside the turn (another thread had it), with the fix, three runs: 500 types register in 27 to 49 ms; a page
+of 200 widgets of 55 different types, with 50 columns each and errors in the options (715 KB), is checked in
+57 to 78 ms.
 
-Diez reglas se pueden quitar sin que una prueba dé rojo: el `too_few` de una ranura, la forma
-adicional obligatoria, las ranuras de una forma adicional, la referencia a un campo en un widget sin
-datos, cuatro detalles de `options_not_plain` (`coerce`, `rewrite`, `regex_flags`, `recursive`), el
-tope de eventos, una conversión que no es función y la versión sobre el tope. Hoy funcionan: quedan
-como observación.
+Ten rules can be removed without a test going red: the `too_few` of a slot, the mandatory additional shape,
+the slots of an additional shape, the reference to a field in a widget without data, four details of
+`options_not_plain` (`coerce`, `rewrite`, `regex_flags`, `recursive`), the cap of events, a conversion that
+is not a function and the version over the cap. Today they work: they remain as an observation.
 
-### Menores, sin arreglar
+### Minor ones, not fixed
 
-Van al informe de la revisión, cada uno con su falla.
+They go to the review report, each with its failure.
 
-1. `option_without_default` se salta con `.optional().nullable()`, con una unión que tiene una rama
-   optativa y con `.optional().readonly()`.
-2. `bad_default` solo mira el primer nivel: un valor por defecto anidado que no pasa su esquema
-   llega al componente.
-3. Con dos widgets en versión vieja y una sola conversión rota, `type_upgrade_failed` culpa a los
-   dos tipos.
-4. La suite da dos problemas por una conversión rota, y uno con la ruta
-   `/examples/N/nombre/typeVersion`, que no existe en el arnés.
-5. Nada impide que un tipo use `{ kind, field }` o `{ kind, name }` para otra cosa: la página le da
-   `unknown_field` a una opción válida.
-6. Las áreas sacadas de una opción no exigen el patrón de nombres: una pestaña con un `id` con
-   espacios pasa la definición y nunca puede tener hijos.
-7. `testing/index.ts` dice que las copias se escriben con `UPDATE_SCHEMAS=1`, y nada lee esa
-   variable.
-8. Un valor por defecto escrito como función (`.default(() => …)`) pasa por llano: corre cuatro
-   veces al revisar la definición y en cada validación; si lanza, `validatePageWidgets` lanza ese
-   error. La copia congela el valor que dio, no la función.
+1. `option_without_default` is skipped with `.optional().nullable()`, with a union that has an optional
+   branch and with `.optional().readonly()`.
+2. `bad_default` only looks at the first level: a nested default value that does not pass its schema reaches
+   the component.
+3. With two widgets in an old version and a single broken conversion, `type_upgrade_failed` blames both
+   types.
+4. The suite gives two problems for one broken conversion, and one with the path
+   `/examples/N/nombre/typeVersion`, which does not exist in the harness.
+5. Nothing stops a type from using `{ kind, field }` or `{ kind, name }` for something else: the page gives
+   `unknown_field` to a valid option.
+6. Areas taken from an option do not require the name pattern: a tab with an `id` with spaces passes the
+   definition and can never have children.
+7. `testing/index.ts` says the copies are written with `UPDATE_SCHEMAS=1`, and nothing reads that variable.
+8. A default value written as a function (`.default(() => …)`) passes as plain: it runs four times on
+   checking the definition and on each validation; if it throws, `validatePageWidgets` throws that error. The
+   copy freezes the value it gave, not the function.
 
-## Resumen aprobado
+## Approved summary
 
-Aprobado **con cambios** por la revisión propia (Fable 5.2 con esfuerzo alto, 2026-11-25; decisión
-del equipo del 25-nov-2026). Los cambios son las frases en negrita. La segunda revisión (2026-11-26)
-encontró que este texto contradecía el código en varios puntos (su menor 6): se corrigió el
-2026-11-26 para que diga lo que el código hace hoy, y lo corregido va en cursiva. El texto aprobado
-tal como estaba sigue en el historial (`8e43bde`). Este resumen y el del cuerpo dicen lo
-mismo; si alguna vez difieren, vale el de otro cambio.
+Approved **with changes** by the review of its own (Fable 5.2 with high effort, 2026-11-25; the team's
+decision of 25-Nov-2026). The changes are the sentences in bold. The second review (2026-11-26) found that
+this text contradicted the code in several points (its minor item 6): it was corrected on 2026-11-26 so that
+it says what the code does today, and what was corrected is in italics. The approved text as it was is still
+in the history (`8e43bde`). This summary and the one in the body say the same; if they ever differ, the one in
+another change holds.
 
-**Qué declara un tipo.**
+**What a type declares.**
 
-- `manifest`, en datos llanos: `contract: 1`, `type`, `version` (la actual), nombre y descripción en
-  es y en, icono, categoría y qué exporta.
-- `versions`, de 1 a N sin huecos. Cada versión declara:
-  - `size`: mínimo y recomendado por punto de quiebre. No rechaza;
-  - `data` (`null` si no lleva): ranuras con `min`, `max`, papeles (dimensión o medida) y tipos de
-    columna; formas adicionales (`extra`) por nombre, con sus ranuras y si admiten `compare`;
-  - `events`: si traen el punto elegido (`point`) y qué tipos de variable escriben con su valor
-    (`value`);
-  - `areas` de un contenedor, fijas o sacadas de una opción (`tabs[].id`);
-  - `options`, un objeto estricto de Zod con valores por defecto, `optionLabels` (es y en) por
-    camino _y `valueLabels` (es y en) por cada valor de una lista cerrada, también por cada clave de
-    un mapa de lista cerrada._
-- `upgrades` de N a N+1, y `load`, la carga diferida del componente.
+- `manifest`, in plain data: `contract: 1`, `type`, `version` (the current one), name and description in es
+  and en, icon, category and what it exports.
+- `versions`, from 1 to N without gaps. Each version declares:
+  - `size`: minimum and recommended per breakpoint. It does not reject;
+  - `data` (`null` if it carries none): slots with `min`, `max`, roles (dimension or measure) and column
+    types; additional shapes (`extra`) by name, with their slots and whether they admit `compare`;
+  - `events`: whether they bring the chosen point (`point`) and which variable types they write with their
+    value (`value`);
+  - `areas` of a container, fixed or taken from an option (`tabs[].id`);
+  - `options`, a strict Zod object with default values, `optionLabels` (es and en) by path _and
+    `valueLabels` (es and en) for each value of a closed list, also for each key of a closed-list map._
+- `upgrades` from N to N+1, and `load`, the deferred loading of the component.
 
-**Lo que no puede declarar.**
+**What it cannot declare.**
 
-- **Un esquema de opciones que no sea solo datos:** transformaciones, `refine`, reescrituras,
-  recursión, objetos no estrictos, valores que no son JSON, **una función propia (un formato hecho
-  con una función) o un `.meta()` con claves que describen el valor.** _Se decide con una lista de
-  lo permitido: cada tipo de nodo, cada campo de su definición y lo que puede valer
-  (`WIDGET_OPTION_NODES`). Lo que no está da `options_not_plain` con su camino. Un patrón o un
-  formato de texto fuera de la lista aprobada, tampoco. El valor por defecto escrito como función se
-  lee una vez al registrar y queda como dato._
-- Opciones de primer nivel optativas sin valor por defecto _(cualquier forma que deje faltar la
-  clave)._
-- Más ranuras, formas adicionales o campos de los que el documento admite.
-- **Las formas `{ kind: "field", field }` y `{ kind: "variable", name }` para otra cosa que una
-  referencia** _(lo comprueba `reserved_shape`)._
+- **An options schema that is not data only:** transforms, `refine`, rewrites, recursion, non-strict
+  objects, values that are not JSON, **a function of one's own (a format made with a function) or a `.meta()`
+  with keys that describe the value.** _It is decided with a list of what is allowed: each node type, each
+  field of its definition and what it may be worth (`WIDGET_OPTION_NODES`). What is not there gives
+  `options_not_plain` with its path. Nor a text pattern or format outside the approved list. The default
+  value written as a function is read once on registering and stays as data._
+- Optional first-level options without a default value _(any form that lets the key be missing)._
+- More slots, additional shapes or fields than the document admits.
+- **The shapes `{ kind: "field", field }` and `{ kind: "variable", name }` for anything other than a
+  reference** _(`reserved_shape` checks it)._
 
-**Lo que el contrato no comprueba solo, y cuida la revisión de cada widget.** Son cuatro cosas:
+**What the contract does not check by itself, and the review of each widget takes care of.** They are four
+things:
 
-- que una opción no sea código ni fórmula;
-- **que un campo o una variable no vayan como texto suelto en vez de una referencia** (el tipo de
-  mentira `chart-spec` lo hace, y pasa);
-- **que un color salga del tema;**
-- **que una conversión no tarde de más** _(el tiempo de una expresión regular lo cierra la lista de
-  patrones aprobados)._
+- that an option is not code or a formula;
+- **that a field or a variable do not go as loose text instead of a reference** (the pretend type
+  `chart-spec` does it, and it passes);
+- **that a color comes from the theme;**
+- **that a conversion does not take too long** _(the list of approved patterns closes the time of a regular
+  expression)._
 
-**Nombre y versión.** El tipo usa el patrón del documento y su versión es el `typeVersion`. Un tipo
-que no está da `unknown_widget_type` en `/widgets/i/type`. Una versión más nueva que la registrada
-da `newer_type_version` en `/widgets/i/typeVersion`. Nunca se acepta en silencio ni se recorta.
+**Name and version.** The type uses the document's pattern and its version is the `typeVersion`. A type that
+is not there gives `unknown_widget_type` on `/widgets/i/type`. A version newer than the registered one gives
+`newer_type_version` on `/widgets/i/typeVersion`. It is never accepted in silence or trimmed.
 
-**La página contra los manifiestos: `validatePageWidgets(raw, registry)`.** Corre `validatePage`, y
-solo si pasó entera revisa cada widget contra la declaración de su propia versión, con las rutas del
-documento como llegó y el mismo formato `{ path, reason, params }`:
+**The page against the manifests: `validatePageWidgets(raw, registry)`.** It runs `validatePage`, and only
+if it passed whole checks each widget against the declaration of its own version, with the paths of the
+document as it arrived and the same format `{ path, reason, params }`:
 
-- `options`, con el esquema del tipo;
-- ranuras (`unknown_slot`, `required`, `too_few`, `too_many`, `wrong_role`) y `extra`
-  (`unknown_extra`, más sus ranuras);
+- `options`, with the type's schema;
+- slots (`unknown_slot`, `required`, `too_few`, `too_many`, `wrong_role`) and `extra` (`unknown_extra`, plus
+  their slots);
 - `compare_not_allowed`;
-- eventos: `unknown_event`, `event_without_point`, `event_without_value` y `wrong_variable_type`;
-- áreas: `not_a_container`, `unknown_area` y `duplicate_name`;
-- referencias dentro de `options` (`unknown_field`, `unknown_variable`).
+- events: `unknown_event`, `event_without_point`, `event_without_value` and `wrong_variable_type`;
+- areas: `not_a_container`, `unknown_area` and `duplicate_name`;
+- references inside `options` (`unknown_field`, `unknown_variable`).
 
-**El tope de costo cubre la caída y la cantidad de problemas, para todo tipo:** si el esquema del
-tipo no puede juntar sus problemas (`RangeError`), el widget da `too_many_problems` y la validación
-no cae; de Zod se traducen a lo más 101 problemas por widget. **No cubre el tiempo de lo que escribe
-el autor.** _Al validar, lo único del autor que corre son sus conversiones: el registro valida con
-un esquema armado desde la copia congelada, sin ninguna función del autor, y los patrones son los
-aprobados._
+**The cost cap covers the crash and the number of problems, for every type:** if the type's schema cannot
+join its problems (`RangeError`), the widget gives `too_many_problems` and validation does not fall; at most
+101 problems per widget are translated from Zod. **It does not cover the time of what the author writes.**
+_On validating, the only thing of the author that runs are their conversions: the registry validates with a
+schema built from the frozen copy, without any function of the author, and the patterns are the approved
+ones._
 
-**Cómo sube la versión de un tipo.** Cada versión tiene una copia congelada (`freezeVersion`), que la
-suite compara. **Lleva el JSON Schema de las opciones y sus reglas enteras (`optionRules`),** más
-ranuras, formas adicionales, eventos y áreas; deja fuera etiquetas y tamaño. Cambiar una versión
-publicada falla (`frozen_mismatch`): se suma la N+1 con su conversión. _El registro valida con el
-esquema armado desde esas reglas._
+**How the version of a type goes up.** Each version has a frozen copy (`freezeVersion`), which the suite
+compares. **It carries the JSON Schema of the options and their whole rules (`optionRules`),** plus slots,
+additional shapes, events and areas; it leaves out labels and size. Changing a published version fails
+(`frozen_mismatch`): the N+1 is added with its conversion. _The registry validates with the schema built from
+those rules._
 
-La conversión va sobre `options`, `data` e `interactions`. Cada ejemplo de la N convertido tiene que
-dar exactamente su par de la N+1 y no quitarle áreas a un contenedor. Al validar, un widget viejo se
-valida en su versión, se convierte, y la página convertida se valida otra vez. Si falla, da
-`type_upgrade_failed` y la página guardada no cambia. **Las conversiones no se congelan.**
+The conversion goes over `options`, `data` and `interactions`. Each example of N converted has to give
+exactly its pair of N+1 and not remove areas from a container. On validating, an old widget is validated in
+its version, converted, and the converted page is validated again. If it fails, it gives
+`type_upgrade_failed` and the saved page does not change. **Conversions are not frozen.**
 
-**Por qué se aprueba.** Lo que pide el catálogo de F2 se puede declarar sin `contract: 2`:
+**Why it is approved.** What the F2 catalog asks for can be declared without `contract: 2`:
 
-| Caso                                     | Cómo se declara                                                       |
-| ---------------------------------------- | --------------------------------------------------------------------- |
-| Tabla con columnas que define la persona | Ranuras, y una lista de opciones con `optionFieldRef()` por columna   |
-| Gráfico con capas                        | Una lista de capas en `options`, con referencias a la forma principal |
-| Contenedor con pestañas                  | `areas` sacadas de `options.tabs[].id`                                |
-| Filtro que fija una variable             | Un evento con `value` y `set_variable` sin `from`                     |
-| Texto sin datos                          | `data: null`, o `data.required: false`                                |
-| Widget de un tercero                     | _La misma definición y suite; se llama `x-<autor>-<tipo>`_            |
+| Case                                  | How it is declared                                               |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| Table with columns the person defines | Slots, and a list of options with `optionFieldRef()` per column  |
+| Chart with layers                     | A list of layers in `options`, with references to the main shape |
+| Container with tabs                   | `areas` taken from `options.tabs[].id`                           |
+| Filter that sets a variable           | An event with `value` and `set_variable` without `from`          |
+| Text without data                     | `data: null`, or `data.required: false`                          |
+| Third-party widget                    | _The same definition and suite; it is called `x-<autor>-<tipo>`_ |
 
-_Las etiquetas de los valores de una lista cerrada y el espacio de nombres de los tipos, que este
-resumen dejaba abiertos, se decidieron después de la revisión: `valueLabels`, obligatorias desde ya,
-y `x-<autor>-<tipo>` para un tipo de afuera, que `register(definition, origin)` comprueba._
+_The labels of the values of a closed list and the namespace of the types, which this summary left open,
+were decided after the review: `valueLabels`, mandatory from now, and `x-<autor>-<tipo>` for a type from
+outside, which `register(definition, origin)` checks._
 
-**Abierto, y por qué no frena.** Todo esto se suma después como declaración optativa, sin tocar los
-tipos ya escritos ni invalidar páginas:
+**Open, and why it does not stop it.** All of this is added later as an optional declaration, without touching
+the types already written or invalidating pages:
 
-- una referencia a un campo de una forma adicional. Hoy una capa que dibuja desde `extra` no puede
-  nombrar sus campos. Se suma como una forma nueva de tres claves, que el contrato 1 no reconoce;
-- las formas adicionales tienen nombre fijo: un gráfico con una forma por capa las declara una por
-  una, hasta diez;
-- qué recibe el componente. `WidgetDefinition<Component>` es genérico: lo fija la tarea 9;
-- la tercera tanda (profundizar) pide `contract: 2`, como ya dice «Para las tareas que siguen»;
-- el guardado (tarea 5): los tipos de columna de cada ranura, y qué hacer con un tipo no instalado.
+- a reference to a field of an additional shape. Today a layer that draws from `extra` cannot name its
+  fields. It is added as a new shape of three keys, which contract 1 does not recognize;
+- additional shapes have a fixed name: a chart with one shape per layer declares them one by one, up to ten;
+- what the component receives. `WidgetDefinition<Component>` is generic: task 9 sets it;
+- the third batch (drilling down) asks for `contract: 2`, as "For the tasks that follow" already says;
+- saving (task 5): the column types of each slot, and what to do with a type that is not installed.
 
-**Rutas sensibles.** De acuerdo con sumar `^packages/widgets/src/` sin `testing/`: es un contrato de
-una sola vez, y `validatePageWidgets` va a decidir qué página se guarda. Las copias congeladas de
-cada widget real (`schemas/`) deberían entrar también, como `^packages/core/schemas/`: una copia que
-se edita junto con su versión deja pasar el cambio.
+**Sensitive paths.** Agreed to add `^packages/widgets/src/` without `testing/`: it is a one-time contract,
+and `validatePageWidgets` is going to decide which page gets saved. The frozen copies of each real widget
+(`schemas/`) should go in too, like `^packages/core/schemas/`: a copy that is edited together with its
+version lets the change through.
 
-## Cambios después de la revisión
+## Changes after the review
 
-Segunda ronda, el 2026-11-25 (Opus 5.5 con esfuerzo alto), por decisión del orquestador: todo lo
-que dejó la revisión se cierra antes de entrar a main, porque el contrato todavía no tiene ningún
-widget real encima y cambiarlo hoy no cuesta una versión de cada tipo. «Resumen aprobado» queda
-como estaba; esto es lo que cambió desde entonces, punto por punto.
+Second round, on 2026-11-25 (Opus 5.5 with high effort), by the orchestrator's decision: everything the
+review left is closed before entering main, because the contract does not yet have any real widget on top
+and changing it today does not cost a version of each type. "Approved summary" stays as it was; this is what
+changed since then, point by point.
 
-### Grave 2, cerrado: solo patrones y formatos aprobados
+### Serious 2, closed: only approved patterns and formats
 
-Una expresión regular del autor podía colgar la validación (`/^(a+)+$/`: 2,1 s con 29 caracteres,
-el doble con cada uno más). El camino fácil era buscar patrones peligrosos; no basta, porque
-ninguna heurística los encuentra todos. Se hizo el correcto: **lista cerrada**.
+A regular expression of the author could hang validation (`/^(a+)+$/`: 2.1 s with 29 characters, double with
+each one more). The easy way was to look for dangerous patterns; it is not enough, because no heuristic finds
+them all. The correct one was done: **a closed list**.
 
-- Un esquema de opciones solo puede usar los patrones de `WIDGET_OPTION_PATTERNS`, que exporta
-  `core` (`packages/core/src/widget-option-patterns.ts`), y los formatos de Zod de
-  `WIDGET_OPTION_FORMATS`. Cualquier otro `regex`, un `templateLiteral` o un formato de texto que no
-  está en la lista da `options_not_plain` **con el camino de la opción** (`/versions/1/options/t`,
-  `/versions/1/options/spec/layers/*/id`), con `detail: "pattern"` o `"format"`.
-- Se compara lo que la expresión hace (su texto y sus banderas), no de dónde viene. Los patrones de
-  los formatos de Zod se sacan de la librería que corre, como el `when` de la ronda anterior: un
-  `z.iso.date({ pattern })` con otro patrón, o un `datetime` con otra precisión, no pasa.
-- Toda expresión regular que aparezca en cualquier parte de una definición, aunque no esté en un
-  formato, tiene que estar en la lista. Hoy Zod 4.6.7 no pone ninguna fuera de un formato; si una
-  versión nueva lo hace, la regla la atrapa (caso «una expresión regular fuera de un formato»).
-- Ahora todos los `options_not_plain` dicen el camino de su opción, no solo los de patrones. Los
-  que no se pueden ubicar (`cannot_freeze`, `cannot_copy`) van en `/versions/N/options`.
-- `regex_flags` ya no es un detalle aparte: un patrón aprobado con banderas no es el patrón
-  aprobado, y da `pattern`. La rama se borró.
+- An options schema can only use the patterns of `WIDGET_OPTION_PATTERNS`, which `core` exports
+  (`packages/core/src/widget-option-patterns.ts`), and the Zod formats of `WIDGET_OPTION_FORMATS`. Any other
+  `regex`, a `templateLiteral` or a text format that is not in the list gives `options_not_plain` **with the
+  path of the option** (`/versions/1/options/t`, `/versions/1/options/spec/layers/*/id`), with
+  `detail: "pattern"` or `"format"`.
+- What the expression does is compared (its text and its flags), not where it comes from. The patterns of
+  Zod's formats are taken from the running library, like the `when` of the previous round: a
+  `z.iso.date({ pattern })` with another pattern, or a `datetime` with another precision, does not pass.
+- Every regular expression that appears anywhere in a definition, even if it is not in a format, has to be in
+  the list. Today Zod 4.6.7 puts none outside a format; if a new version does, the rule catches it (case
+  «una expresión regular fuera de un formato»).
+- Now all the `options_not_plain` say the path of their option, not only those of patterns. Those that cannot
+  be located (`cannot_freeze`, `cannot_copy`) go on `/versions/N/options`.
+- `regex_flags` is no longer a separate detail: an approved pattern with flags is not the approved pattern,
+  and gives `pattern`. The branch was deleted.
 
-**La lista sale del catálogo de F2.** Se recorrió «Catálogo de widgets de F2» tipo por tipo:
+**The list comes from the F2 catalog.** "F2 widget catalog" was walked type by type:
 
-| Lo que pide el catálogo                                                    | Cómo se declara                                       | Patrón                    |
-| -------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------- |
-| Identificador (pestañas, sección, panel lateral, contenedor que se pliega) | `z.string().regex(PAGE_NAME_PATTERN)`                 | `name` de core            |
-| Color (formato condicional, bandas, cuadrantes, líneas de referencia)      | `z.enum(THEME_COLOR_TOKENS)` o una paleta y un índice | ninguno: lista del tema   |
-| Formato de número (tarjeta, tabla, ejes, viñeta, medidor)                  | `z.enum(DATASET_COLUMN_FORMATS)` y decimales enteros  | ninguno                   |
-| Fecha fija (anotaciones, líneas y bandas de referencia, proyección)        | `z.iso.date()` o `z.iso.datetime()`                   | `date`, `datetime` de Zod |
-| Dirección (imagen, botón o enlace, galería de fichas)                      | La decide su tarea: ver abajo                         | ninguno por ahora         |
-| Campo o variable (columnas de tabla, capas, selector de métrica)           | `optionFieldRef()`, `optionVariableRef()`             | el de la referencia       |
-| Granularidad, atajos de fecha, forma de la marca, orden                    | `z.enum(...)`                                         | ninguno                   |
-| Umbrales, metas, rangos, cuadrantes                                        | `z.number()` con sus topes                            | ninguno                   |
-| Texto con formato y valores dinámicos, rótulos, notas                      | `z.string().max(…)`                                   | ninguno                   |
+| What the catalog asks for                                       | How it is declared                                  | Pattern                  |
+| --------------------------------------------------------------- | --------------------------------------------------- | ------------------------ |
+| Identifier (tabs, section, side panel, collapsible container)   | `z.string().regex(PAGE_NAME_PATTERN)`               | `name` of core           |
+| Color (conditional format, bands, quadrants, reference lines)   | `z.enum(THEME_COLOR_TOKENS)` or a palette and index | none: theme list         |
+| Number format (card, table, axes, bullet, gauge)                | `z.enum(DATASET_COLUMN_FORMATS)` and whole decimals | none                     |
+| Fixed date (annotations, reference lines and bands, projection) | `z.iso.date()` or `z.iso.datetime()`                | Zod's `date`, `datetime` |
+| Address (image, button or link, card gallery)                   | Its task decides it: see below                      | none for now             |
+| Field or variable (table columns, layers, metric selector)      | `optionFieldRef()`, `optionVariableRef()`           | that of the reference    |
+| Granularity, date shortcuts, shape of the mark, sort            | `z.enum(...)`                                       | none                     |
+| Thresholds, targets, ranges, quadrants                          | `z.number()` with its caps                          | none                     |
+| Text with format and dynamic values, labels, notes              | `z.string().max(…)`                                 | none                     |
 
-Lo que no cabe en una lista cerrada, y por qué no hace falta:
+What does not fit in a closed list, and why it is not needed:
 
-- **Un formato escrito como plantilla** (`#,##0.00`, `dd/MM/yyyy`): es un lenguaje propio, y
-  validarlo con un patrón es justo lo que no se puede acotar. El formato va estructurado (estilo,
-  decimales, compacto), y la moneda, el idioma y la zona horaria salen de la configuración del
-  espacio, como ya pide «Formato y tema».
-- **Un color escrito como valor** (`#ff0000`, `oklch(…)`): el catálogo no lo puede pedir, porque
-  los colores salen del tema. `colorSchema` de core es del editor de temas, no de un widget.
-- **Los valores dinámicos de un texto** (`{venta}`): los lee el componente al dibujar; el esquema
-  solo acota el largo.
-- **Múltiplos pequeños** repite un gráfico: si nombrara el tipo en `options`, sus opciones no se
-  podrían validar. Va como contenedor con un área fija, con el gráfico como hijo, y no pide
+- **A format written as a template** (`#,##0.00`, `dd/MM/yyyy`): it is a language of its own, and validating
+  it with a pattern is just what cannot be bounded. The format goes structured (style, decimals, compact),
+  and the currency, language and time zone come from the workspace's configuration, as "Format and theme"
+  already asks.
+- **A color written as a value** (`#ff0000`, `oklch(…)`): the catalog cannot ask for it, because colors come
+  from the theme. core's `colorSchema` is for the theme editor, not for a widget.
+- **The dynamic values of a text** (`{venta}`): the component reads them on drawing; the schema only bounds
+  the length.
+- **Small multiples** repeats a chart: if it named the type in `options`, its options could not be
+  validated. It goes as a container with a fixed area, with the chart as a child, and does not ask for
   `WIDGET_TYPE_PATTERN`.
-- **Una dirección** no está aprobada todavía, aunque el catálogo la pide. El formato `url` de Zod
-  reescribe el valor: recorta los espacios y quita tabulaciones y saltos de línea, así que el
-  componente no recibiría lo que guarda el documento. Es lo mismo que el contrato prohíbe con
-  `rewrite`, y aprobarlo sería una excepción sin decirlo. `z.url()` además acepta cualquier
-  protocolo, también `javascript:`. La decide la tarea de imagen y enlace (una dirección web que no
-  reescriba nada, con su caso y su medida); sumarla entonces no rompe ninguna copia. Caso: «una
-  dirección web, que recorta el valor» da `format`. Medido con Zod 4.6.7, desde `packages/widgets`:
+- **An address** is not approved yet, although the catalog asks for it. Zod's `url` format rewrites the
+  value: it trims spaces and removes tabs and line breaks, so the component would not receive what the
+  document saves. It is the same thing the contract forbids with `rewrite`, and approving it would be an
+  exception without saying so. `z.url()` also accepts any protocol, `javascript:` too. The image and link
+  task decides it (a web address that rewrites nothing, with its case and its measure); adding it then breaks
+  no copy. Case: «una dirección web, que recorta el valor» gives `format`. Measured with Zod 4.6.7, from
+  `packages/widgets`:
 
   ```sh
   node -e 'const { z } = require("zod"); for (const [n, s] of [["httpUrl", z.httpUrl()], ["url", z.url()]]) { const v = "  https://ejemplo.test/a\tb\n "; console.log(n, JSON.stringify(v), "->", JSON.stringify(s.parse(v))); }'
   # httpUrl "  https://ejemplo.test/a\tb\n " -> "https://ejemplo.test/ab"
   # url "  https://ejemplo.test/a\tb\n " -> "https://ejemplo.test/ab"
   ```
-- El correo, los identificadores de Zod (`uuid`, `nanoid`…), la hora sola y las revisiones de texto
-  (`startsWith`, `lowercase`) no los pide ningún tipo: quedan fuera. `z.email()` además tiene un
-  patrón ambiguo (`(?:X+\.)*X*X@`).
+- Email, Zod's identifiers (`uuid`, `nanoid`…), the time alone and text checks (`startsWith`, `lowercase`)
+  are not asked for by any type: they stay out. `z.email()` also has an ambiguous pattern (`(?:X+\.)*X*X@`).
 
-Empezar estricto es lo correcto: sumar un patrón aprobado después no invalida ninguna copia
-guardada. Quitarlo sí, así que cada uno que se sume trae su caso, su medida y su razón aquí.
+Starting strict is the correct thing: adding an approved pattern later invalidates no saved copy. Removing it
+does, so each one that is added brings its case, its measure and its reason here.
 
-**Lo medido.** Dentro del turno, cinco corridas por fila. Cada patrón aprobado con 50 textos de
-20.000 caracteres hechos para recorrer el patrón entero antes de fallar (la página queda justo
-bajo 1 MiB), y una página de 200 widgets con todos los patrones a la vez:
+**What was measured.** Within the turn, five runs per row. Each approved pattern with 50 texts of 20,000
+characters made to go through the whole pattern before failing (the page is just under 1 MiB), and a page of
+200 widgets with all the patterns at once:
 
-| Qué se valida                     | Tamaño    | Tiempo     | Problemas |
-| --------------------------------- | --------- | ---------- | --------- |
-| name                              | 1002896 B | 7 a 15 ms  | 50        |
-| date                              | 1002896 B | 5 a 6 ms   | 50        |
-| datetime offset=false local=false | 1002896 B | 6 a 7 ms   | 50        |
-| datetime offset=false local=true  | 1002896 B | 7 a 8 ms   | 50        |
-| datetime offset=true local=false  | 1002896 B | 6 a 7 ms   | 50        |
-| datetime offset=true local=true   | 1002896 B | 7 a 7 ms   | 50        |
-| 200 widgets, 6 patrones cada uno  | 992572 B  | 13 a 15 ms | 101       |
+| What is validated                 | Size      | Time        | Problems |
+| --------------------------------- | --------- | ----------- | -------- |
+| name                              | 1002896 B | 7 to 15 ms  | 50       |
+| date                              | 1002896 B | 5 to 6 ms   | 50       |
+| datetime offset=false local=false | 1002896 B | 6 to 7 ms   | 50       |
+| datetime offset=false local=true  | 1002896 B | 7 to 8 ms   | 50       |
+| datetime offset=true local=false  | 1002896 B | 6 to 7 ms   | 50       |
+| datetime offset=true local=true   | 1002896 B | 7 to 7 ms   | 50       |
+| 200 widgets, 6 patterns each      | 992572 B  | 13 to 15 ms | 101      |
 
-Todas las páginas fallan en las opciones de sus widgets (`bad_format` en `/widgets/0/options/v/0` y
-siguientes), así que la revisión llega a cada texto; ninguna se corta antes en el documento. La de
-200 widgets corta en el tope de 100 problemas. Para comparar, el patrón del grave, que ya no pasa
-la definición, corrido a mano con Zod: `886 ms` con 26 caracteres. La dirección ya no se mide:
-no está aprobada.
+All the pages fail in the options of their widgets (`bad_format` on `/widgets/0/options/v/0` and following),
+so the check reaches each text; none is cut earlier in the document. The one of 200 widgets cuts at the cap
+of 100 problems. To compare, the pattern of the serious item, which no longer passes the definition, run by
+hand with Zod: `886 ms` with 26 characters. The address is no longer measured: it is not approved.
 
-Se repite desde la raíz con el comando de abajo.
+It is repeated from the root with the command below.
 
 ```sh
 pnpm --filter @mixto/widgets exec tsx -e '
@@ -623,549 +607,534 @@ Promise.all([import("./src/index.ts"), import("./src/testing/index.ts"), import(
 });'
 ```
 
-**Rojo sin el arreglo.** Con `formatProblem` sin efecto, fallan doce casos de `suite.test.ts`, entre
-ellos `/^(a+)+$/`; sin la regla de toda expresión, el caso que la simula; sin la entrada de
-`template_literal`, su caso.
+**Red without the fix.** With `formatProblem` without effect, twelve cases of `suite.test.ts` fail, among
+them `/^(a+)+$/`; without the every-expression rule, the case that simulates it; without the
+`template_literal` entry, its case.
 
-### Los ocho menores
+### The eight minor ones
 
-| #   | Cómo quedó                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Caso que da rojo sin el arreglo                                                                                                                                     |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `option_without_default` pregunta si la clave puede faltar en lo que recibe el componente (`_zod.optout`), no qué nodo va afuera                                                                                                                                                                                                                                                                                                                                                                                                                               | Tres en `suite.test.ts`: `.optional().nullable()`, una unión con rama optativa y `.optional().readonly()`                                                           |
-| 2   | `bad_default` revisa cada valor por defecto, en cualquier nivel, con el camino de su opción (`/versions/1/options/cols/*/w`)                                                                                                                                                                                                                                                                                                                                                                                                                                   | «un valor por defecto anidado que no pasa su esquema»                                                                                                               |
-| 3   | `type_upgrade_failed` culpa a la conversión que rompió. Un problema dentro de un widget convertido es de su conversión; un hijo que pierde su área (`layout.parent`) es de la conversión de su padre; lo que no tiene dueño claro (un tope del documento entero) va a todos los convertidos. No se valida la página una vez por widget: con 200 serían 200 validaciones                                                                                                                                                                                        | Dos en `page.test.ts`: dos tipos que suben con una conversión rota, y un contenedor que deja a un hijo sin su área junto a otro widget que sube bien                |
-| 4   | El paso 3 de la suite valida cada ejemplo en su versión, sin convertir (`validatePageWidgetsInVersion`, fuera del índice del paquete); la conversión es del paso 4. Un problema fuera de las partes y las variables va al ejemplo entero, sin una ruta que el arnés no tiene. Cada caso de `suite.test.ts` tiene un solo problema, y la prueba lo comprueba                                                                                                                                                                                                    | «upgrade_failed: la conversión lanza», que ahora da un solo problema                                                                                                |
-| 5   | `reserved_shape`: un nodo que no es `optionFieldRef()` ni `optionVariableRef()` no puede aceptar `{ kind: "field", field }` ni `{ kind: "variable", name }`, y un nodo marcado como referencia tiene que ser el de la función, sin cambios. Exacto en `kind` y en las claves de un mapa (se prueban los textos); conservador en el otro texto de un objeto (cualquier nodo que pueda aceptar un texto). Un mapa de textos libres queda fuera: acepta `{ kind: "field", field: "field" }`. Una opción `z.unknown()` o `z.any()` también: acepta cualquier valor | Cinco en `suite.test.ts`, entre ellos el `sort` de la revisión, un mapa de textos y `z.unknown()`; y uno que pasa: con otra clave obligatoria no es forma reservada |
-| 6   | Las áreas de una opción exigen que la clave tenga el patrón de los nombres                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | «áreas de una opción cuya clave no tiene el patrón de los nombres»                                                                                                  |
-| 7   | `mockHarness` lee `UPDATE_SCHEMAS=1` y escribe las copias que faltan (`writeMissingFrozen`), sin pisar ninguna; recibe el ambiente y la carpeta, y la prueba escribe en una carpeta temporal que borra                                                                                                                                                                                                                                                                                                                                                         | «con UPDATE_SCHEMAS=1 el arnés escribe las copias que faltan, y nunca pisa una»                                                                                     |
-| 8   | El valor por defecto queda como dato. Ver abajo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | «un valor por defecto escrito como función corre al registrar, nunca al validar»                                                                                    |
+| #   | How it was left                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Case that goes red without the fix                                                                                                                                         |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `option_without_default` asks whether the key can be missing in what the component receives (`_zod.optout`), not which node is on the outside                                                                                                                                                                                                                                                                                                                                                                                        | Three in `suite.test.ts`: `.optional().nullable()`, a union with an optional branch and `.optional().readonly()`                                                           |
+| 2   | `bad_default` checks each default value, at any level, with the path of its option (`/versions/1/options/cols/*/w`)                                                                                                                                                                                                                                                                                                                                                                                                                  | «un valor por defecto anidado que no pasa su esquema»                                                                                                                      |
+| 3   | `type_upgrade_failed` blames the conversion that broke. A problem inside a converted widget belongs to its conversion; a child that loses its area (`layout.parent`) belongs to its parent's conversion; what has no clear owner (a cap of the whole document) goes to all the converted ones. The page is not validated once per widget: with 200 it would be 200 validations                                                                                                                                                       | Two in `page.test.ts`: two types that go up with one broken conversion, and a container that leaves a child without its area next to another widget that goes up fine      |
+| 4   | Step 3 of the suite validates each example in its version, without converting (`validatePageWidgetsInVersion`, outside the package index); the conversion belongs to step 4. A problem outside the parts and the variables goes to the whole example, without a path the harness does not have. Each case of `suite.test.ts` has a single problem, and the test checks it                                                                                                                                                            | «upgrade_failed: la conversión lanza», which now gives a single problem                                                                                                    |
+| 5   | `reserved_shape`: a node that is not `optionFieldRef()` or `optionVariableRef()` cannot accept `{ kind: "field", field }` or `{ kind: "variable", name }`, and a node marked as a reference has to be that of the function, unchanged. Exact on `kind` and on the keys of a map (the texts are tried); conservative on the other text of an object (any node that can accept a text). A map of free texts is left out: it accepts `{ kind: "field", field: "field" }`. A `z.unknown()` or `z.any()` option too: it accepts any value | Five in `suite.test.ts`, among them the `sort` of the review, a map of texts and `z.unknown()`; and one that passes: with another mandatory key it is not a reserved shape |
+| 6   | The areas of an option require the key to have the name pattern                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | «áreas de una opción cuya clave no tiene el patrón de los nombres»                                                                                                         |
+| 7   | `mockHarness` reads `UPDATE_SCHEMAS=1` and writes the missing copies (`writeMissingFrozen`), without overwriting any; it receives the environment and the folder, and the test writes into a temporary folder it deletes                                                                                                                                                                                                                                                                                                             | «con UPDATE_SCHEMAS=1 el arnés escribe las copias que faltan, y nunca pisa una»                                                                                            |
+| 8   | The default value stays as data. See below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | «un valor por defecto escrito como función corre al registrar, nunca al validar»                                                                                           |
 
-**El menor 8, sin adornos.** Desde afuera no se puede saber si `.default()` recibió un valor o una
-función: Zod la guarda en un cierre, y `.default(1)` y `.default(() => 1)` dejan la misma
-definición. Cualquier detección sería una heurística. Lo que se hizo:
+**Minor item 8, without ornament.** From outside it cannot be known whether `.default()` received a value or a
+function: Zod keeps it in a closure, and `.default(1)` and `.default(() => 1)` leave the same definition. Any
+detection would be a heuristic. What was done:
 
-- El registro guarda su propia copia del esquema (`copyOptionSchema`), nodo por nodo, armada con el
-  mismo constructor de cada nodo de Zod. El valor por defecto se lee **una vez**, al registrar, se
-  copia como JSON y queda como dato: cada uso recibe su propia copia.
-- La función del autor **no se rechaza**: corre unas pocas veces al revisar y registrar la
-  definición, y nunca más. Si lanza ahí, la definición no pasa (`cannot_freeze`, caso «un valor por
-  defecto que lanza al revisarlo»). Si lanzaría
-  después, ya no importa: la prueba la rompe a propósito después de registrar, y la validación da
-  lo mismo y no lanza.
-- `checkWidgetDefinition` comprueba que la copia se congele igual que el original (el JSON Schema y
-  las reglas). Si no, `options_not_plain` con `detail: "cannot_copy"`: si una versión de Zod arma un
-  nodo distinto desde su definición, el tipo no entra, en vez de validar otra cosa en silencio. El
-  caso real que existe hoy es `z.base64()`, cuyo JSON Schema no sale de su definición; no está
-  aprobado, así que no llega. La prueba de «todo lo que Zod ofrece» copia el resto y compara.
+- The registry keeps its own copy of the schema (`copyOptionSchema`), node by node, built with the same
+  constructor of each Zod node. The default value is read **once**, on registering, is copied as JSON and
+  stays as data: each use receives its own copy.
+- The author's function **is not rejected**: it runs a few times on checking and registering the definition,
+  and never again. If it throws there, the definition does not pass (`cannot_freeze`, case «un valor por
+  defecto que lanza al revisarlo»). If it would throw later, it no longer matters: the test breaks it on
+  purpose after registering, and validation gives the same and does not throw.
+- `checkWidgetDefinition` checks that the copy freezes the same as the original (the JSON Schema and the
+  rules). If not, `options_not_plain` with `detail: "cannot_copy"`: if a version of Zod builds a different
+  node from its definition, the type does not get in, instead of validating something else in silence. The
+  real case that exists today is `z.base64()`, whose JSON Schema does not come from its definition; it is not
+  approved, so it does not arrive. The test of "everything Zod offers" copies the rest and compares.
 
-### Las diez reglas sin caso (once)
+### The ten rules without a case (eleven)
 
-La revisión contó diez; son once. Cada una tiene ahora su caso, y la mutación que la quita da rojo
-(tabla completa, abajo):
+The review counted ten; there are eleven. Each one now has its case, and the mutation that removes it goes red
+(full table, below):
 
-- el `too_few` de una ranura, la forma adicional obligatoria y las ranuras de una forma adicional
+- the `too_few` of a slot, the mandatory additional shape and the slots of an additional shape
   (`page.test.ts`);
-- la referencia a un campo en un widget sin datos (`page.test.ts`);
-- los detalles `coerce`, `rewrite` y `recursive` de `options_not_plain`, y el que era
-  `regex_flags`, que ahora es «un patrón aprobado con banderas» (`suite.test.ts`);
-- el tope de eventos, una conversión que no es función y la versión sobre el tope
-  (`suite.test.ts`).
-
-Y otras que la revisión no contó y tampoco tenían caso: los detalles `catch`, `prefault` y
-`not_json` (una fecha y un mapa de JavaScript), `cannot_freeze`, y los dos topes de `valueLabels`
-(cuántas listas y cuántos valores por lista).
-
-### Tres observaciones que eran del contrato
-
-**El registro guardaba la definición por referencia.** Decidido: copia propia. Cambiarlo después
-habría cambiado qué valida cada página guardada. `register` guarda `copyWidgetDefinition`: los
-datos copiados y congelados, y el esquema de cada versión copiado nodo por nodo. La carga y las
-conversiones son código y se guardan las mismas funciones, en una lista que no cambia. Es el mismo
-mecanismo del menor 8. Caso: «cambiar la definición después de registrarla no cambia lo que se
-valida» (cambia una ranura, la lista de un `enum` y la versión entera).
-
-**Un nombre de tipo no llevaba prefijo de autor.** Decidido: el espacio se reserva dentro del
-patrón del documento, que no se toca (está en main), y se decide por el nombre solo:
-
-- lo que no empieza con `x-` es del catálogo, también lo que el catálogo sume más adelante;
-- un tipo de afuera se llama `x-<autor>-<tipo>` (`WIDGET_EXTERNAL_TYPE_PATTERN`: autor de 1 a 16
-  letras y números, empezando con letra).
-
-Así un tipo de afuera nunca choca con uno futuro del catálogo, y una página guardada con uno nunca
-se lee con el otro, que era lo grave: sin espacio, desinstalar el de afuera y sumar uno del
-catálogo con el mismo nombre leía las páginas con otro esquema. Lo comprueban dos lugares:
-
-- `register(definition, origin)`: quien arma el registro dice de dónde viene cada paquete
-  (`"catalog"` o `"external"`), sin valor por defecto. Un nombre que no es de su espacio da
-  `validation_failed` con `reserved_type_name` en `/manifest/type`.
-- la suite saca el espacio del nombre: un `x-medidor` sin autor no la pasa.
-
-Lo que no se comprueba solo: que un tercero que llame a su tipo `medidor` lo registre como de
-afuera. Eso lo sabe la instalación (tarea 9), no el contrato. Casos: tres en `registry.test.ts`
-para los que no entran, dos para los que sí, y uno en `suite.test.ts`.
-
-**Las etiquetas de los valores de una lista cerrada no tenían dónde declararse.** Decidido:
-`valueLabels`, en el mismo lugar y con la misma forma que `optionLabels`, fuera de la copia
-congelada (corregir una etiqueta no pide versión). Por camino de la opción y valor, cada una en es
-y en, nunca como texto suelto: `{ format: { currency: { es: "Moneda", en: "Currency" } } }`. Es
-**obligatoria desde ya**, una por cada valor de cada `z.enum` y `z.literal`, ninguna de más
-(`missing_label`, `unknown_label` en `/versions/N/valueLabels/<camino>/<valor>`), porque exigirla
-después sí rompería todos los tipos escritos. Los valores de una referencia no llevan: la
-referencia es una sola opción. `describeWidget` la entrega al panel de F3 y al agente.
-
-### Lo que no se tocó
-
-- Las copias congeladas de los nueve tipos de mentira no cambiaron: ninguno usaba un patrón fuera
-  de la lista, y `valueLabels` no va en la copia.
-- `pnpm-lock.yaml`: sin cambios en esta ronda. `core` suma un archivo y una línea de su índice.
-
-### Las mutaciones
-
-Cada fila quita un arreglo o una regla, corre las pruebas de `@mixto/widgets` y vuelve el archivo
-a la punta con `git checkout` (al final, `git status` limpio). Es la tabla de esa ronda; la de hoy
-está en «Segunda revisión»:
-
-| Qué se quita                                          | Pruebas que fallan |
-| ----------------------------------------------------- | ------------------ |
-| menor 1: la clave puede faltar                        | 3 de 166           |
-| menor 2: valor por defecto anidado                    | 1 de 166           |
-| menor 3: culpar a la conversión que rompe             | 2 de 166           |
-| menor 4: el paso 3 no convierte                       | 1 de 166           |
-| menor 5: formas reservadas                            | 6 de 166           |
-| menor 6: la clave de un área con el patrón            | 1 de 166           |
-| menor 7: UPDATE_SCHEMAS                               | 1 de 166           |
-| menor 8: el valor por defecto queda como dato         | 1 de 166           |
-| observación: el registro guarda una copia             | 3 de 166           |
-| grave 2: patrones aprobados                           | 1 de 166           |
-| grave 2: formatos aprobados                           | 12 de 166          |
-| grave 2: templateLiteral                              | 1 de 166           |
-| regla: too_few de una ranura                          | 1 de 166           |
-| regla: forma adicional obligatoria                    | 1 de 166           |
-| regla: ranuras de una forma adicional                 | 1 de 166           |
-| regla: campo en un widget sin datos                   | 1 de 166           |
-| regla: detalle coerce                                 | 1 de 166           |
-| regla: detalle rewrite                                | 1 de 166           |
-| regla: banderas (antes regex_flags)                   | 1 de 166           |
-| regla: detalle recursive                              | 1 de 166           |
-| regla: tope de eventos                                | 1 de 166           |
-| regla: conversión que no es función                   | 1 de 166           |
-| regla: versión sobre el tope                          | 1 de 166           |
-| regla: espacio de nombres                             | 4 de 166           |
-| regla: etiquetas de valores                           | 1 de 166           |
-| regla: copia que no sale igual                        | 1 de 166           |
-| regla: detalle catch                                  | 1 de 166           |
-| regla: detalle prefault                               | 1 de 166           |
-| regla: detalle not_json (fecha)                       | 1 de 166           |
-| regla: detalle not_json (mapa)                        | 1 de 166           |
-| regla: cannot_freeze                                  | 1 de 166           |
-| grave 2: ninguna dirección aprobada                   | 2 de 166           |
-| menor 5: una opción unknown acepta cualquier valor    | 1 de 166           |
-| menor 5: una opción any acepta cualquier valor        | 1 de 166           |
-| menor 5: otra clave obligatoria no es forma reservada | 2 de 166           |
-| regla: tope de listas con etiquetas de valores        | 1 de 166           |
-| regla: tope de valores con etiqueta                   | 1 de 166           |
-
-Son 37 filas, y las 37 dan rojo. En una primera corrida, con 156 pruebas, la fila de toda
-expresión regular no daba rojo: hoy Zod no pone ninguna fuera de un formato, y ningún caso llegaba
-ahí. Se sumó el caso que la simula («una expresión regular fuera de un formato tampoco pasa») y se
-corrió todo otra vez. Las once últimas filas son de una tercera tanda, después de la revisión
-del asesor: la dirección, `z.unknown()` y `z.any()`, el lado negativo de la forma reservada, y los detalles y
-topes que no tenían caso. El guion de las mutaciones va en el cuerpo.
-
-### Observaciones que quedan para después
-
-Van en «Para las tareas que siguen»: las conversiones no se congelan; `resolveWidgetOptions` se
-traga cualquier error y `optionProblems` solo `RangeError`; el plazo de carga de la suite; las
-formas adicionales con nombre fijo; y qué recibe el componente.
-
-## Segunda revisión
-
-Revisó Fable 5.2 con esfuerzo alto, el 2026-11-26, sobre `8e43bde`. Hizo la revisión entera y llegó
-a su tope antes de los arreglos; los hizo una tercera ronda el mismo día (Opus 5.5 con esfuerzo
-alto). Lo de las secciones anteriores sigue valiendo, salvo lo que esta corrige.
-
-**El veredicto, tal como está en su informe:** «Aprobado con cambios, y todavía no entra a main: las
-tres decisiones del contrato y la lista cerrada de patrones se sostienen, pero dos frases del
-resumen no son ciertas hasta cerrar los dos graves.» Los cambios que pidió, como reglas concretas:
-
-1. La copia que valida no lleva ninguna función del autor (grave 1).
-2. Los tipos de nodo de un esquema de opciones son una lista cerrada (grave 2), como ya lo son los
-   patrones.
-3. `register` rechaza un `origin` que no es de la lista (menor 3).
-4. Las claves de un mapa de lista cerrada llevan etiqueta en `valueLabels` (menor 4), antes del
-   primer widget real.
-5. El ADR dice qué texto rige (menor 6).
-
-Las cinco se cumplen. El resumen que vale es el del cuerpo, y «Resumen aprobado» se
-corrigió para decir lo mismo.
-
-### El patrón que se repetía, y la causa
-
-Tres veces seguidas una revisión encontró algo que se colaba porque el contrato decidía con una
-lista de lo prohibido: la copia congelada (todo lo que la lista no nombraba pasaba), los patrones de
-texto, y ahora los tipos de nodo (`NOT_PLAIN`: `z.success()` pasaba) y las funciones del autor que
-sobrevivían en la copia del registro (un `error` escrito como función, o un `when` o un `fn` con el
-mismo texto que los de Zod, porque `isZodOwn` comparaba textos). Arreglar esos dos casos y esperar
-el cuarto habría sido un parche. Se cambió la causa, con dos reglas.
-
-### Regla 1: todo con lista de lo permitido
-
-`OPTION_NODES`, en `manifest.ts`, es la lista cerrada de los nodos que un esquema de opciones puede
-tener, y `WIDGET_OPTION_NODES` la exporta en datos (tipo de nodo → campos). Es lo que produce un
-esquema llano con lo aprobado en Zod 4.6.7, y nada más:
-
-- **Nodos:** `string`, `string/date`, `string/datetime`, `number`, `number/safeint`, `boolean`,
-  `null`, `never`, `enum`, `literal`, `array`, `tuple`, `record`, `object`, `union`,
-  `union/discriminated`, `default`, `optional`, `nullable`, `readonly` y `nonoptional`. **Revisiones:**
-  `min_length`, `max_length`, `length_equals`, `greater_than`, `less_than`, `multiple_of` y `regex`.
-  El tipo de nodo es el `type` de Zod, con el formato si lo tiene; una revisión solo vale en la lista
-  de su nodo (las de texto en un texto, las de número en un número, las de largo en una lista).
-- **Campos:** cada nodo dice cada campo que su definición puede tener y lo que puede valer: uno de
-  unos valores (`type`, `check`, `format`, `precision: null`, `inclusive: false` de una unión
-  discriminada), un número finito, un sí o no, un texto, las entradas de un `enum`, los valores de un
-  `literal`, un patrón de la lista de ese lugar, un nodo hijo, una lista de nodos, las opciones de
-  un objeto, el `never` de un objeto estricto, o el valor por defecto como JSON.
-- **Lo que no está da `options_not_plain` con su camino**: un nodo, con `detail: "node"` y
-  `params.node` (`success`, `intersection`, `union/exclusive`, `unknown`…); un campo, con
-  `detail: "field"` y `params.field`; un valor, con `detail: "value"` y `params.field`. Lo ya
-  conocido conserva su nombre (`transform`, `refine`, `rewrite`, `coerce`, `catch`, `prefault`,
-  `recursive`, `not_json`, `not_strict`, `pattern`, `format`): esos nombres solo nombran, no
-  deciden. Un problema por nodo, el primero, con los campos en orden alfabético.
-- **El constructor también es de la lista.** La misma definición con otro constructor valida otra
-  cosa, y ni las reglas ni el JSON Schema lo dicen: `z.stringFormat("date", patrón)` se llama `date`
-  y lleva el patrón aprobado, pero es otro constructor y valida con una función. Da `format`; un
-  nodo aprobado con otro constructor, `cannot_copy` en su camino.
-- **`when`, por identidad.** En Zod 4.6.7, el `when` de las revisiones de largo es una sola función
-  de la librería (`_whenHasLength`), la misma en todas. Se compara la función misma, no su texto: un
-  `when` del autor con el mismo texto da `value`. El texto de un error (`error`, que Zod siempre
-  guarda como función, también para un mensaje escrito como texto) se admite y no se copia:
-  `problemsFromZod` no usa el mensaje de Zod (`packages/core/src/documents-problems.ts` no lo lee).
-- **Recursión sin `lazy`.** Un objeto que se nombra a sí mismo con un getter, la forma de Zod 4 de
-  la recursión, da `recursive` en el camino donde se repite; antes desbordaba o pasaba.
-
-Decidido, fuera de la lista:
-
-- **`intersection`.** La página la leía mal (menor 1) y el catálogo no la pide. Sacarla cierra el
-  menor 1.
-- **`z.xor()`** (una unión que exige una sola rama) y los mapas parciales o que dejan pasar claves
-  (`z.partialRecord`, `z.looseRecord`): no los pide ningún tipo.
-- **`z.any()` y `z.unknown()`.** Aceptan cualquier valor, también una referencia. Antes daban
-  `reserved_shape`; ahora no están en la lista y dan `options_not_plain` con `node`. Dejar en la
-  lista algo que siempre se rechaza no tenía sentido.
-
-**La prueba que cuida la lista no la enumera a mano.** «El esquema con todo lo aprobado pasa, y usa
-cada nodo y cada campo de la lista cerrada» arma un esquema con cada nodo y cada campo aprobados,
-comprueba que pasa la definición y compara los campos que de verdad trae cada definición con
-`WIDGET_OPTION_NODES`. Si una versión de Zod suma un campo a uno de esos nodos, el esquema deja de
-pasar (campo desconocido); si cambia un nombre o deja de ponerlo, la comparación falla. Un nodo que
-Zod sume no lo usa nadie todavía y no pasa: está fuera de la lista sin que nadie lo nombre.
-
-### Regla 2: ningún código del autor alcanzable desde lo que valida
-
-Se hizo lo robusto: **el registro arma su validador desde la copia congelada**, que es datos.
-
-- `readOptionRules` lee el esquema del autor una vez contra la lista, y saca sus reglas (las de
-  `optionRules` en la copia congelada, ahora con el `.meta()` aprobado). Ninguna función pasa a las
-  reglas.
-- `optionSchemaFromRules` arma el esquema desde las reglas, nodo por nodo, con el constructor de la
-  lista y la definición copiada de los datos. Las únicas funciones que quedan son las que la
-  librería pone al armar cada nodo. El valor por defecto queda como dato, y cada uso recibe su copia.
-- `reviewWidgetDefinition` revisa la definición y devuelve lo revisado: el manifiesto y cada versión
-  como salieron de sus esquemas, y las reglas de cada esquema de opciones. Todo lo demás de la
-  revisión (formas reservadas, valores por defecto, la clave que puede faltar, etiquetas, áreas) se
-  mira sobre el esquema armado. El registro guarda eso (`copyWidgetDefinition`) y no lee la
-  definición otra vez: lo que se revisó es lo que valida. Antes revisaba el original y guardaba otra
-  copia, hecha después (una observación de la revisión).
-- El registro valida con un esquema armado una vez por versión, que no sale de él
-  (`parseOptions`). `validatePageWidgets`, `resolveWidgetOptions` y la suite validan por ahí.
-- Lo que el armado da, leído otra vez, tiene que dar las mismas reglas; si no, `cannot_copy`. Con Zod
-  4.6.7 siempre da las mismas: el caso lo simula con un constructor que cambia un máximo al armar.
-
-Lo que esto asegura, ni más ni menos: **al validar una página no corre código del autor, salvo sus
-conversiones, con un widget en versión vieja.** Al revisar y registrar sí corre: un valor por
-defecto escrito como función y una opción escrita como getter se leen una vez por revisión. La suite
-lee otra vez al congelar cada versión.
-
-Las pruebas, en `registry.test.ts`:
-
-- «ninguna función del esquema del autor se alcanza desde lo que valida el registro»: recorre todo
-  lo alcanzable por propiedades (valores y getters) desde el esquema del autor y desde el que entrega
-  el registro, y ninguna función del autor está en los dos. Las de la librería (lo que exporta Zod, y
-  su `when`) se excluyen por identidad, no por nombre.
-- «la función de error del autor no se llama al validar» y «una función del autor que lanza no hace
-  lanzar a la revisión de la página»: van por `validatePageWidgets`, porque un cierre no se ve
-  recorriendo propiedades.
-
-### Cómo quedó cada grave
-
-| Grave                                          | Cómo quedó                                                                                                                                               |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Código del autor corre al validar           | Cerrado en la causa: el validador sale de las reglas congeladas (regla 2). `isZodOwn`, `RULES_IGNORED` y la copia nodo por nodo del original se borraron |
-| 2. `z.success()` pasa, y es una transformación | Cerrado en la causa: lista de lo permitido por tipo de nodo, campo y valor (regla 1). `NOT_PLAIN` se borró; queda solo como nombres de los detalles      |
-
-### Los seis menores
-
-| #   | Cómo quedó                                                                                                                                                                                          | Caso que da rojo sin el arreglo                                                                                                                             |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `intersection` fuera de la lista: da `options_not_plain` con `node`                                                                                                                                 | «una intersección» (`suite.test.ts`)                                                                                                                        |
-| 2   | Un objeto estricto sin la otra clave no acepta la referencia: no es forma reservada                                                                                                                 | «un objeto estricto con kind y sin la otra clave no es una forma reservada»                                                                                 |
-| 3   | `register` rechaza un espacio que no es de `WIDGET_ORIGINS` (`validation_failed`, `unknown_widget_origin`), y `typeNameProblems` no da nada por catálogo por descarte                               | «un espacio que no es de la lista no entra», con `undefined`, `"externo"` y `"External"`                                                                    |
-| 4   | Las claves de un mapa de lista cerrada llevan etiqueta en `valueLabels`, en el camino del mapa                                                                                                      | «missing_label: una clave de un mapa de lista cerrada sin etiqueta»                                                                                         |
-| 5   | El comentario de `widget-option-patterns.ts` ya no nombra formatos: apunta a `WIDGET_OPTION_FORMATS`                                                                                                | «el comentario de los patrones de core no nombra formatos: apunta a la lista». Es una prueba de texto: ninguna comprobación mira los comentarios del código |
-| 6   | «Resumen aprobado» corregido donde contradecía el código (el tercero, el prefijo de autor, `valueLabels`, y los paréntesis «todavía», «falta cerrar» y «grave abierto»); lo corregido va en cursiva | No tiene prueba: es texto. Lo comprobé leyéndolo contra el código                                                                                           |
-
-### La copia propia: las tres observaciones y `get`
-
-| Observación                               | Cómo quedó                                                                                                                                                                                                                                          | Caso que da rojo sin el arreglo                                                |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| La copia sin congelar los datos           | Manifiesto, declaraciones, versiones y conversiones congelados                                                                                                                                                                                      | «lo que entrega get no deja cambiar lo que se valida»                          |
-| Las conversiones guardadas por referencia | Se guarda una lista propia y congelada de las mismas funciones                                                                                                                                                                                      | «cambiar las conversiones después de registrar no cambia cómo sube una página» |
-| El valor por defecto sin copiar           | Cada uso recibe su propia copia del dato                                                                                                                                                                                                            | «cada uso del valor por defecto recibe su propia copia»                        |
-| `get()` deja cambiar lo que se valida     | Lo que se valida no sale del registro. `get` y `require` dan la definición congelada, y cada lectura de `options` arma un esquema nuevo: cambiar uno (una entrada, o `safeParse` reemplazado) no cambia lo que se valida ni lo que lee el siguiente | «lo que entrega get no deja cambiar lo que se valida»                          |
-
-Congelar el esquema de Zod no servía: Zod 4.6.7 arma sus métodos al primer uso, y un esquema
-congelado ya no se puede usar (medido: `safeParse` lanza `TypeError`). Por eso lo que valida queda
-dentro del registro, y lo que sale es una copia.
-
-Las demás observaciones de la revisión: nada ata a un autor a su prefijo (lo cuida la instalación,
-tarea 9); una página con un tipo de afuera no instalado (tarea 5); `z.literal(1)` y `z.literal("1")`
-en el mismo camino comparten una etiqueta (queda así: la etiqueta es por texto).
-
-### Pruebas que cambiaron a propósito
-
-- «todo lo que Zod ofrece para JSON se puede congelar y copiar igual» se reemplazó por «el esquema
-  con todo lo aprobado pasa, y usa cada nodo y cada campo de la lista cerrada» y «el esquema armado
-  desde las reglas dice y valida lo mismo que el original» (las mismas reglas, el mismo JSON Schema y
-  las mismas respuestas con 16 valores). Lo que no está aprobado ya no se copia.
-- «de todo eso, lo que no es un patrón ni un formato aprobado pasa la definición» se borró: exigía
-  que `intersection` y `z.xor()` pasaran, y ahora no pasan (dos casos nuevos).
-- «una expresión regular fuera de un formato tampoco pasa» es ahora «un campo planta en un nodo
-  aprobado, aunque sea una expresión, no pasa»: da `field` con `pattern`, no `pattern`. Una
-  expresión solo puede ir en un campo `pattern` de la lista.
-- «una copia que no sale igual que el original no pasa la definición (cannot_copy)» es «un nodo
-  aprobado con otro constructor no pasa la definición»: el problema va en `/versions/1/options/flag`,
-  no en `/versions/1/options`. La parte de `z.base64()` se borró: no se copia lo que no se aprueba.
-- «la copia congelada cambia con lo que el JSON Schema no dice» probaba el protocolo y el dominio de
-  una URL, el algoritmo de un JWT y las banderas de un correo: ninguno se puede congelar ya. Queda la
-  propiedad con algo aprobado: si una revisión corta las demás (`abort`).
-- «un formato de solo patrón congela su patrón, con banderas» se borró: `z.stringFormat` ya no pasa
-  (dos casos nuevos).
-- «un valor por defecto que lanza al revisarlo»: el problema va en `/versions/1/options/goal`.
-- Los dos `reserved_shape` de `z.unknown()` y `z.any()` son `options_not_plain` con `node`.
-- El caso `frozen_mismatch` que cambiaba una dirección web por una fecha cambia una fecha y hora por
-  una fecha: la dirección ya no se congela.
-- La copia de `table` (`table.v1.json`) se escribió otra vez: sus reglas llevan el `.meta()` de la
-  referencia. Las otras siete no cambiaron (la suite las compara sin mirar el orden de las claves).
-
-### Las mutaciones
-
-Cada fila quita un arreglo o una regla, corre las pruebas de `@mixto/widgets` y vuelve el archivo a
-la punta con `git checkout` (al final, `git status` limpio). Reemplaza la tabla de «Cambios después
-de la revisión»: varias de sus filas mutaban código que ya no existe. El guion va en el cuerpo.
-
-| Qué se quita                                                    | Pruebas que fallan |
-| --------------------------------------------------------------- | ------------------ |
-| regla 1: un tipo de nodo fuera de la lista                      | 21 de 186          |
-| regla 1: un campo fuera de la lista                             | 4 de 186           |
-| regla 1: un valor fuera de la lista                             | 9 de 186           |
-| regla 1: el constructor de la lista                             | 2 de 186           |
-| regla 1: el when de Zod, por identidad                          | 1 de 186           |
-| regla 1: intersection entra (menor 1)                           | 2 de 186           |
-| regla 1: recursión con un getter                                | 1 de 186           |
-| regla 2: el validador sale del esquema del autor                | 3 de 186           |
-| regla 2: get entrega el esquema del autor                       | 3 de 186           |
-| menor 2: objeto estricto sin la otra clave                      | 1 de 186           |
-| menor 3: register acepta un espacio desconocido                 | 3 de 186           |
-| menor 3: typeNameProblems da catálogo por descarte              | 3 de 186           |
-| menor 4: claves de un mapa sin etiqueta                         | 1 de 186           |
-| menor 5: el comentario de core nombra la dirección              | 1 de 186           |
-| observación: la copia sin congelar los datos                    | 1 de 186           |
-| observación: las conversiones por referencia                    | 10 de 186          |
-| observación: el valor por defecto sin copiar                    | 1 de 186           |
-| observación: get da el mismo esquema cada vez                   | 1 de 186           |
-| observación: el registro guarda una copia                       | 8 de 186           |
-| menor 1 (primera): la clave puede faltar                        | 3 de 186           |
-| menor 2 (primera): valor por defecto anidado                    | 1 de 186           |
-| menor 3 (primera): culpar a la conversión que rompe             | 2 de 186           |
-| menor 4 (primera): el paso 3 no convierte                       | 1 de 186           |
-| menor 5 (primera): formas reservadas                            | 4 de 186           |
-| menor 5 (primera): otra clave obligatoria no es forma reservada | 1 de 186           |
-| menor 6 (primera): la clave de un área con el patrón            | 1 de 186           |
-| menor 7 (primera): UPDATE_SCHEMAS                               | 1 de 186           |
-| grave 2 (primera): patrones aprobados                           | 7 de 186           |
-| grave 2 (primera): banderas del patrón                          | 1 de 186           |
-| detalle: templateLiteral                                        | 1 de 186           |
-| detalle: coerce                                                 | 1 de 186           |
-| detalle: rewrite                                                | 1 de 186           |
-| detalle: refine                                                 | 1 de 186           |
-| detalle: recursive (lazy)                                       | 1 de 186           |
-| detalle: catch                                                  | 1 de 186           |
-| detalle: prefault                                               | 1 de 186           |
-| detalle: not_json (fecha)                                       | 1 de 186           |
-| detalle: not_json (mapa)                                        | 1 de 186           |
-| detalle: not_strict (mapa que deja pasar)                       | 1 de 186           |
-| detalle: cannot_freeze                                          | 1 de 186           |
-| regla: too_few de una ranura                                    | 1 de 186           |
-| regla: forma adicional obligatoria                              | 1 de 186           |
-| regla: ranuras de una forma adicional                           | 1 de 186           |
-| regla: campo en un widget sin datos                             | 1 de 186           |
-| regla: tope de eventos                                          | 1 de 186           |
-| regla: conversión que no es función                             | 1 de 186           |
-| regla: versión sobre el tope                                    | 1 de 186           |
-| regla: espacio de nombres                                       | 7 de 186           |
-| regla: etiquetas de valores                                     | 2 de 186           |
-| regla: tope de listas con etiquetas de valores                  | 1 de 186           |
-| regla: tope de valores con etiqueta                             | 1 de 186           |
-| red: la copia leída otra vez da las mismas reglas               | 1 de 186           |
-
-Son 52 filas, y las 52 dan rojo con 186 pruebas. La última fila no tenía caso en la primera corrida: con Zod 4.6.7 no hay forma de llegar ahí. Se sumó el caso que simula una versión de Zod que arma distinto, y se corrió todo otra vez.
-
-### Lo medido
-
-Dentro del turno, cinco corridas por fila, registrando 500 tipos con el mismo esquema de opciones
-(el guion va en el cuerpo):
-
-| Qué se registra                                       | Antes (`8e43bde`) | Ahora        |
-| ----------------------------------------------------- | ----------------- | ------------ |
-| 500 tipos con las opciones de `kpi-card`              | 48 a 66 ms        | 49 a 67 ms   |
-| 500 tipos con las opciones de `chart-spec` (la mayor) | 207 a 232 ms      | 253 a 278 ms |
-
-El costo nuevo es armar el esquema desde las reglas y leerlo otra vez para compararlo. Pasa una vez
-por tipo, al arrancar la app: no pesa. Validar una página no cambia de orden: el esquema que valida
-es el mismo tipo de objeto de Zod que antes, armado una vez por versión.
-
-Validar páginas, con los dos comandos de este ADR (con el módulo de Zod importado), cinco corridas:
-
-| Qué se valida                                           | Antes        | Ahora        |
-| ------------------------------------------------------- | ------------ | ------------ |
-| Cada patrón aprobado, 50 textos de 20.000 (1.002.896 B) | 5 a 15 ms    | 6 a 14 ms    |
-| 200 widgets con los seis patrones a la vez (992.572 B)  | 13 a 15 ms   | 13 a 15 ms   |
-| La lista de 500 × 500 números (503.748 B)               | 147 a 172 ms | 159 a 179 ms |
-
-Las mismas cifras, dentro del ruido de la máquina.
-
-### Lo que se supone
-
-- **Que Zod sigue en 4.6.7** (fija en el `package.json`). Una versión nueva que sume un campo o un
-  nodo a lo aprobado hace que ningún tipo que lo use pase la definición: rojo, nunca silencio. Si
-  deja de usar una sola función para `when`, ninguna revisión de largo pasa: rojo.
-- **Que armar un nodo desde su definición la deja igual.** Si una versión de Zod la cambia, el tipo
-  da `cannot_copy`.
-- **Que cada widget usa la misma copia de Zod que `@mixto/widgets`.** Los constructores de la lista
-  son los de esa copia. Un esquema armado con otra (la de CommonJS, con `require("zod")`, o una
-  versión distinta) da `cannot_copy`: rojo, nunca silencio. Medido: con `require("zod")` desde
-  `tsx`, `z.ZodString` no es el mismo, y el tipo no entra. Los comandos de este ADR que antes usaban
-  `require("zod")` ahora importan el módulo.
-
-## Tercera revisión
-
-Revisó Fable 5.2 con esfuerzo alto, el 2026-11-26, sobre `97466b8`. Miró solo lo que cambió desde
-`8e43bde`. Lo de las secciones anteriores sigue valiendo, salvo lo que esta corrige.
-
-**Veredicto del resumen: aprobado con cambios, hechos en esta ronda.** Las dos reglas de la segunda
-revisión se sostienen: no queda ninguna lista de lo prohibido, y el validador armado desde las reglas
-valida lo mismo que el esquema del autor. Dos cosas no eran ciertas como estaban escritas, las dos
-de mantenimiento, ninguna de la fase:
-
-1. «Hay una prueba por identidad» no probaba nada dentro de las opciones.
-2. «Lo que no está da `options_not_plain` con su camino» no valía para lo que la lectura no veía
-   ni para lo que lanzaba al leerlo.
-
-### Cambios de la revisión
-
-**Grave 1: la prueba por identidad no entraba en las opciones.** Zod 4.6.7 deja `def.shape` como
-getter hasta su primer uso. El recorrido de la prueba anotaba el getter y no leía lo que entrega; el
-esquema que da `get` es nuevo en cada lectura, así que solo veía el nodo de arriba. Con la función
-`error` del autor copiada al validador (una mutación), la prueba seguía en verde; solo fallaban las
-dos de conducta. Ahora el recorrido lee lo que entrega cada getter y comprueba que llegó hasta la
-revisión de largo de una opción. Con la misma mutación da rojo.
-
-**Grave 2: leer el esquema del autor podía lanzar, y lo que la lista no veía pasaba.** La misma
-causa: la lectura confiaba en la forma de los objetos del autor.
-
-- Hacían lanzar a `checkWidgetDefinition` y a `register`: un Proxy con una trampa que lanza (en la
-  raíz, una opción, `_zod`, la definición o el `.meta()`), `def.type` como getter que lanza y 20.000
-  `.optional()` anidados (`RangeError`). Solo se atrapaba al leer un campo o una opción.
-- Pasaban, y el registro validaba otra cosa que el esquema del autor: `coerce` sin enumerar o
-  heredado del prototipo de la definición (el autor aceptaba `"si"` y el registro no), revisiones
-  heredadas (un `refine` que el registro no corría) y una opción llamada `__proto__`, que
-  desaparecía de las reglas.
-
-Cómo quedó, en `readOptionRules`:
-
-- **Leer un nodo es una frontera.** Todo lo que lanza al leerlo, en cualquier lugar, da
-  `options_not_plain` con `cannot_freeze` en el camino del nodo; la raíz, igual. No es un `try` por
-  caso: es uno por nodo, alrededor de toda su lectura.
-- **La profundidad no quedó cerrada, y esto hay que decirlo como es.** La frontera atrapa la pila
-  que se acaba al leer (20.000 niveles dan `cannot_freeze`), pero no es un tope. Medido con
-  `register`, de 1.500 a 3.000 niveles de a 100: unos entran y otros dan `cannot_freeze`, sin orden
-  (depende de la pila), y con 2.400 `register` lanzó `RangeError` en un paso posterior a la lectura.
-  Lo robusto es un tope de profundidad declarado, con su caso. Es una regla del contrato: la decide
-  el equipo, y va antes del primer widget real.
-- **La definición de cada nodo se lee entera.** Con otro prototipo que el de un objeto llano da
-  `cannot_copy`. Una clave `Symbol`, o una que no se enumera, da `field` con su nombre (o el nombre
-  ya conocido, como `coerce`). No hay detalles nuevos.
-- **Una opción llamada `__proto__` queda en las reglas** como clave propia, y pide su etiqueta como
-  cualquier otra.
-
-Los casos, en `suite.test.ts`: cada trampa de Proxy (cinco) en cada lugar del esquema (siete), con la
-tabla de lo que da cada una y ninguna caída; un getter que lanza; el esquema de 20.000 niveles; lo
-que la lista no puede ver; y `__proto__`. Los cinco fallan sin el arreglo (5 de 191).
-
-### Lo que se juzgó y se sostiene
-
-- **Ninguna lista de lo prohibido.** `REJECTED_DETAILS` y `REJECTED_FIELDS` solo nombran.
-  `acceptsText` y `acceptsReference` responden `false` a lo que no nombran, pero recorren el esquema
-  ya armado, que solo tiene nodos de la lista: no deciden qué entra.
-- **El validador armado valida lo mismo.** Un esquema con cada nodo aprobado y 40.000 valores al
-  azar (semilla 607), por el esquema del autor y por `parseOptions`: 0 diferencias en el resultado,
-  los datos y los problemas.
-- **Al validar no corre código del autor, salvo sus conversiones.** Una conversión que lanza, que es
-  `async`, que devuelve un getter o un Proxy que lanzan, o que cambia su entrada, da
-  `type_upgrade_failed` y la página que llegó no cambia.
-- **Una conversión que cuelga no se puede acotar aquí**, y no hace falta un tope ahora. Es código
-  síncrono: dentro del proceso nada lo corta, y un plazo sería un parche. Lo acota quien corre la
-  conversión con una página de afuera, aislándola (tarea 5), y quien instala el tipo (tarea 9).
-  El contrato ya lo permite sin `contract: 2`: una conversión recibe y devuelve datos, y una
-  promesa no pasa.
-- **El costo sigue acotado.** Cinco corridas, en el turno: 500 tipos con las opciones de `kpi-card`,
-  47 a 66 ms; 500 tipos con una lista de columnas de siete opciones, 144 a 167 ms; una página de
-  200 widgets de 55 tipos con 25 columnas cada uno (1.029.932 B), 43 a 66 ms sin errores y 56 a
-  61 ms con errores.
-- **Ninguna prueba aflojada.** Las cinco pruebas borradas son las de «Pruebas que cambiaron a
-  propósito».
-
-Las cifras «186 pruebas» y la tabla de 52 mutaciones de «Segunda revisión» son de antes de esta
-ronda: ahora son 191 pruebas, y las mutaciones no se corrieron otra vez.
-
-### Queda abierto (menores)
-
-- Una lista cerrada o un objeto dentro de los elementos fijos de una tupla no piden etiqueta:
-  `optionTree` no mira `prefixItems`. Conviene cerrarlo antes del primer widget real, como el menor
-  4 de la segunda revisión.
-- Una opción de primer nivel llamada `a.b` y la opción `b` dentro de `a` comparten el camino de su
-  etiqueta.
-- Sin tope de profundidad: entre unos 1.500 y 3.000 niveles un esquema entra, da `cannot_freeze` o
-  hace lanzar `RangeError` a `register` (con 2.400), según la pila. Arriba está el detalle.
-- Una opción llamada `__proto__`, con su etiqueta escrita como clave propia, pasa la definición, y
-  Zod pierde su valor al validar. Con la de `a.b`, pide una lista de lo permitido para los nombres
-  de opción.
-- Un getter que lanza fuera del esquema de opciones (`versions`, `manifest`, `optionLabels`)
-  todavía hace lanzar a `checkWidgetDefinition` (medido). Es la misma clase que el grave 2, un nivel
-  más arriba. No se arregló aquí porque pide una razón nueva en `WIDGET_DEFINITION_REASONS` («no se
-  puede leer la definición»), que es parte del contrato.
-
-Los tres primeros y el tope de profundidad aprietan el contrato: apretarlos después rompería tipos
-ya escritos, así que van antes del primer widget real.
-
-## Nota del 2026-11-26: lo que la tarea 5 decidió
-
-Un tipo no instalado deja guardar y no deja publicar, sin tocar el widget; la página se guarda como
-llegó y se convierte al leerla. Los tipos de columna de cada ranura se revisan contra la versión
-publicada del dataset (ADR 0159).
-
-## Nota del 2026-11-26 (tarea 9)
-
-Lo que recibe el componente y la revisión de la página widget por widget (`view.ts`) quedaron en el
-ADR 0166. El registro de la app sale de la instalación, y un error de la revisión de un widget se
-aísla en el visor.
+- the reference to a field in a widget without data (`page.test.ts`);
+- the details `coerce`, `rewrite` and `recursive` of `options_not_plain`, and the one that was `regex_flags`,
+  which is now "an approved pattern with flags" (`suite.test.ts`);
+- the cap of events, a conversion that is not a function and the version over the cap (`suite.test.ts`).
+
+And others that the review did not count and had no case either: the details `catch`, `prefault` and
+`not_json` (a date and a JavaScript map), `cannot_freeze`, and the two caps of `valueLabels` (how many lists
+and how many values per list).
+
+### Three observations that belonged to the contract
+
+**The registry kept the definition by reference.** Decided: its own copy. Changing it later would have changed
+what validates each saved page. `register` keeps `copyWidgetDefinition`: the data copied and frozen, and the
+schema of each version copied node by node. The load and the conversions are code and the same functions are
+kept, in a list that does not change. It is the same mechanism as minor item 8. Case: «cambiar la definición
+después de registrarla no cambia lo que se valida» (it changes a slot, the list of an `enum` and the whole
+version).
+
+**A type name carried no author prefix.** Decided: the space is reserved inside the document's pattern, which
+is not touched (it is in main), and it is decided by the name alone:
+
+- what does not start with `x-` belongs to the catalog, also what the catalog adds later;
+- a type from outside is called `x-<autor>-<tipo>` (`WIDGET_EXTERNAL_TYPE_PATTERN`: author of 1 to 16
+  letters and numbers, starting with a letter).
+
+So a type from outside never clashes with a future one of the catalog, and a page saved with one is never read
+with the other, which was the serious part: without a space, uninstalling the outside one and adding a catalog
+one with the same name read the pages with another schema. Two places check it:
+
+- `register(definition, origin)`: whoever builds the registry says where each package comes from (`"catalog"`
+  or `"external"`), without a default value. A name that is not of its space gives `validation_failed` with
+  `reserved_type_name` on `/manifest/type`.
+- the suite takes the space from the name: an `x-medidor` without an author does not pass it.
+
+What is not checked by itself: that a third party who calls their type `medidor` registers it as from outside.
+The installation knows that (task 9), not the contract. Cases: three in `registry.test.ts` for those that do
+not get in, two for those that do, and one in `suite.test.ts`.
+
+**The labels of the values of a closed list had nowhere to be declared.** Decided: `valueLabels`, in the same
+place and with the same form as `optionLabels`, outside the frozen copy (correcting a label does not ask for a
+version). By path of the option and value, each in es and en, never as loose text:
+`{ format: { currency: { es: "Moneda", en: "Currency" } } }`. It is **mandatory from now**, one for each value
+of each `z.enum` and `z.literal`, none extra (`missing_label`, `unknown_label` on
+`/versions/N/valueLabels/<camino>/<valor>`), because requiring it later would indeed break all the written
+types. The values of a reference carry none: the reference is a single option. `describeWidget` delivers it to
+the F3 panel and the agent.
+
+### What was not touched
+
+- The frozen copies of the nine pretend types did not change: none used a pattern outside the list, and
+  `valueLabels` does not go in the copy.
+- `pnpm-lock.yaml`: no changes in this round. `core` adds a file and a line of its index.
+
+### The mutations
+
+Each row removes a fix or a rule, runs the tests of `@mixto/widgets` and returns the file to the tip with
+`git checkout` (at the end, `git status` clean). It is the table of that round; today's is in "Second review":
+
+| What is removed                                        | Failing tests |
+| ------------------------------------------------------ | ------------- |
+| minor 1: the key may be missing                        | 3 of 166      |
+| minor 2: nested default value                          | 1 of 166      |
+| minor 3: blame the conversion that breaks              | 2 of 166      |
+| minor 4: step 3 does not convert                       | 1 of 166      |
+| minor 5: reserved shapes                               | 6 of 166      |
+| minor 6: the key of an area with the pattern           | 1 of 166      |
+| minor 7: UPDATE_SCHEMAS                                | 1 of 166      |
+| minor 8: the default value stays as data               | 1 of 166      |
+| observation: the registry keeps a copy                 | 3 of 166      |
+| serious 2: approved patterns                           | 1 of 166      |
+| serious 2: approved formats                            | 12 of 166     |
+| serious 2: templateLiteral                             | 1 of 166      |
+| rule: too_few of a slot                                | 1 of 166      |
+| rule: mandatory additional shape                       | 1 of 166      |
+| rule: slots of an additional shape                     | 1 of 166      |
+| rule: field in a widget without data                   | 1 of 166      |
+| rule: coerce detail                                    | 1 of 166      |
+| rule: rewrite detail                                   | 1 of 166      |
+| rule: flags (formerly regex_flags)                     | 1 of 166      |
+| rule: recursive detail                                 | 1 of 166      |
+| rule: cap of events                                    | 1 of 166      |
+| rule: conversion that is not a function                | 1 of 166      |
+| rule: version over the cap                             | 1 of 166      |
+| rule: namespace                                        | 4 of 166      |
+| rule: value labels                                     | 1 of 166      |
+| rule: copy that does not come out equal                | 1 of 166      |
+| rule: catch detail                                     | 1 of 166      |
+| rule: prefault detail                                  | 1 of 166      |
+| rule: not_json detail (date)                           | 1 of 166      |
+| rule: not_json detail (map)                            | 1 of 166      |
+| rule: cannot_freeze                                    | 1 of 166      |
+| serious 2: no address approved                         | 2 of 166      |
+| minor 5: an unknown option accepts any value           | 1 of 166      |
+| minor 5: an any option accepts any value               | 1 of 166      |
+| minor 5: another mandatory key is not a reserved shape | 2 of 166      |
+| rule: cap of lists with value labels                   | 1 of 166      |
+| rule: cap of values with a label                       | 1 of 166      |
+
+They are 37 rows, and all 37 go red. In a first run, with 156 tests, the every-regular-expression row did not
+go red: today Zod puts none outside a format, and no case got there. The case that simulates it was added («una
+expresión regular fuera de un formato tampoco pasa») and everything was run again. The last eleven rows are
+from a third batch, after the advisor's review: the address, `z.unknown()` and `z.any()`, the negative side of
+the reserved shape, and the details and caps that had no case. The mutation script goes in the body.
+
+### Observations left for later
+
+They go in "For the tasks that follow": conversions are not frozen; `resolveWidgetOptions` swallows any error
+and `optionProblems` only `RangeError`; the load deadline of the suite; additional shapes with a fixed name;
+and what the component receives.
+
+## Second review
+
+Reviewed by Fable 5.2 with high effort, on 2026-11-26, on `8e43bde`. It did the whole review and reached its
+cap before the fixes; a third round did them the same day (Opus 5.5 with high effort). What the previous
+sections say still holds, except what this one corrects.
+
+**The verdict, as it is in its report:** «Aprobado con cambios, y todavía no entra a main: las tres decisiones
+del contrato y la lista cerrada de patrones se sostienen, pero dos frases del resumen no son ciertas hasta
+cerrar los dos graves.» The changes it asked for, as concrete rules:
+
+1. The copy that validates carries no function of the author (serious 1).
+2. The node types of an options schema are a closed list (serious 2), as the patterns already are.
+3. `register` rejects an `origin` that is not in the list (minor 3).
+4. The keys of a closed-list map carry a label in `valueLabels` (minor 4), before the first real widget.
+5. The ADR says which text rules (minor 6).
+
+All five are met. The summary that holds is the one in the body, and "Approved summary" was corrected to say
+the same.
+
+### The pattern that repeated, and the cause
+
+Three times in a row a review found something that slipped through because the contract decided with a list of
+what is forbidden: the frozen copy (everything the list did not name passed), the text patterns, and now the
+node types (`NOT_PLAIN`: `z.success()` passed) and the author's functions that survived in the registry's copy
+(an `error` written as a function, or a `when` or an `fn` with the same text as Zod's, because `isZodOwn`
+compared texts). Fixing those two cases and waiting for the fourth would have been a patch. The cause was
+changed, with two rules.
+
+### Rule 1: everything with a list of what is allowed
+
+`OPTION_NODES`, in `manifest.ts`, is the closed list of the nodes an options schema can have, and
+`WIDGET_OPTION_NODES` exports it as data (node type → fields). It is what a plain schema produces with what is
+approved in Zod 4.6.7, and nothing else:
+
+- **Nodes:** `string`, `string/date`, `string/datetime`, `number`, `number/safeint`, `boolean`, `null`,
+  `never`, `enum`, `literal`, `array`, `tuple`, `record`, `object`, `union`, `union/discriminated`,
+  `default`, `optional`, `nullable`, `readonly` and `nonoptional`. **Checks:** `min_length`, `max_length`,
+  `length_equals`, `greater_than`, `less_than`, `multiple_of` and `regex`. The node type is Zod's `type`,
+  with the format if it has one; a check only counts in the list of its node (text ones on a text, number
+  ones on a number, length ones on a list).
+- **Fields:** each node says each field its definition can have and what it may be worth: one of some values
+  (`type`, `check`, `format`, `precision: null`, `inclusive: false` of a discriminated union), a finite
+  number, a yes or no, a text, the entries of an `enum`, the values of a `literal`, a pattern of the list of
+  that place, a child node, a list of nodes, the options of an object, the `never` of a strict object, or the
+  default value as JSON.
+- **What is not there gives `options_not_plain` with its path**: a node, with `detail: "node"` and
+  `params.node` (`success`, `intersection`, `union/exclusive`, `unknown`…); a field, with `detail: "field"`
+  and `params.field`; a value, with `detail: "value"` and `params.field`. What was already known keeps its name
+  (`transform`, `refine`, `rewrite`, `coerce`, `catch`, `prefault`, `recursive`, `not_json`, `not_strict`,
+  `pattern`, `format`): those names only name, they do not decide. One problem per node, the first, with the
+  fields in alphabetical order.
+- **The constructor is also in the list.** The same definition with another constructor validates something
+  else, and neither the rules nor the JSON Schema say it: `z.stringFormat("date", patrón)` is called `date`
+  and carries the approved pattern, but it is another constructor and validates with a function. It gives
+  `format`; an approved node with another constructor, `cannot_copy` on its path.
+- **`when`, by identity.** In Zod 4.6.7, the `when` of the length checks is a single function of the library
+  (`_whenHasLength`), the same in all. The function itself is compared, not its text: a `when` of the author
+  with the same text gives `value`. The text of an error (`error`, which Zod always keeps as a function, also
+  for a message written as text) is admitted and not copied: `problemsFromZod` does not use Zod's message
+  (`packages/core/src/documents-problems.ts` does not read it).
+- **Recursion without `lazy`.** An object that names itself with a getter, Zod 4's way of recursion, gives
+  `recursive` on the path where it repeats; before it overflowed or passed.
+
+Decided, outside the list:
+
+- **`intersection`.** The page read it wrong (minor 1) and the catalog does not ask for it. Removing it closes
+  minor 1.
+- **`z.xor()`** (a union that requires a single branch) and partial maps or maps that let keys through
+  (`z.partialRecord`, `z.looseRecord`): no type asks for them.
+- **`z.any()` and `z.unknown()`.** They accept any value, also a reference. Before they gave `reserved_shape`;
+  now they are not in the list and give `options_not_plain` with `node`. Leaving in the list something that is
+  always rejected made no sense.
+
+**The test that looks after the list does not enumerate it by hand.** «El esquema con todo lo aprobado pasa, y
+usa cada nodo y cada campo de la lista cerrada» builds a schema with each approved node and field, checks that
+it passes the definition and compares the fields each definition really brings with `WIDGET_OPTION_NODES`. If
+a version of Zod adds a field to one of those nodes, the schema stops passing (unknown field); if it changes a
+name or stops putting it, the comparison fails. A node Zod adds is not used by anyone yet and does not pass: it
+is outside the list without anyone naming it.
+
+### Rule 2: no code of the author reachable from what validates
+
+The robust thing was done: **the registry builds its validator from the frozen copy**, which is data.
+
+- `readOptionRules` reads the author's schema once against the list, and takes its rules (those of
+  `optionRules` in the frozen copy, now with the approved `.meta()`). No function passes into the rules.
+- `optionSchemaFromRules` builds the schema from the rules, node by node, with the constructor of the list and
+  the definition copied from the data. The only functions that remain are those the library puts when building
+  each node. The default value stays as data, and each use receives its copy.
+- `reviewWidgetDefinition` checks the definition and returns what was checked: the manifest and each version as
+  they came out of their schemas, and the rules of each options schema. Everything else of the check (reserved
+  shapes, default values, the key that may be missing, labels, areas) is looked at on the built schema. The
+  registry keeps that (`copyWidgetDefinition`) and does not read the definition again: what was checked is what
+  validates. Before, it checked the original and kept another copy, made afterwards (an observation of the
+  review).
+- The registry validates with a schema built once per version, which does not leave it (`parseOptions`).
+  `validatePageWidgets`, `resolveWidgetOptions` and the suite validate through there.
+- What the build gives, read again, has to give the same rules; if not, `cannot_copy`. With Zod 4.6.7 it
+  always gives the same: the case simulates it with a constructor that changes a maximum on building.
+
+What this ensures, no more and no less: **on validating a page no code of the author runs, except their
+conversions, with a widget in an old version.** On checking and registering it does run: a default value
+written as a function and an option written as a getter are read once per check. The suite reads again on
+freezing each version.
+
+The tests, in `registry.test.ts`:
+
+- «ninguna función del esquema del autor se alcanza desde lo que valida el registro»: it walks everything
+  reachable by properties (values and getters) from the author's schema and from the one the registry
+  delivers, and no function of the author is in both. Those of the library (what Zod exports, and its `when`)
+  are excluded by identity, not by name.
+- «la función de error del autor no se llama al validar» and «una función del autor que lanza no hace lanzar a
+  la revisión de la página»: they go through `validatePageWidgets`, because a closure is not seen by walking
+  properties.
+
+### How each serious one was left
+
+| Serious                                        | How it was left                                                                                                                                             |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Author code runs on validating              | Closed at the cause: the validator comes from the frozen rules (rule 2). `isZodOwn`, `RULES_IGNORED` and the node-by-node copy of the original were deleted |
+| 2. `z.success()` passes, and it is a transform | Closed at the cause: list of what is allowed per node type, field and value (rule 1). `NOT_PLAIN` was deleted; it remains only as names of the details      |
+
+### The six minor ones
+
+| #   | How it was left                                                                                                                                                                                                  | Case that goes red without the fix                                                                                                |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `intersection` outside the list: it gives `options_not_plain` with `node`                                                                                                                                        | «una intersección» (`suite.test.ts`)                                                                                              |
+| 2   | A strict object without the other key does not accept the reference: it is not a reserved shape                                                                                                                  | «un objeto estricto con kind y sin la otra clave no es una forma reservada»                                                       |
+| 3   | `register` rejects a space that is not of `WIDGET_ORIGINS` (`validation_failed`, `unknown_widget_origin`), and `typeNameProblems` does not take anything as catalog by default                                   | «un espacio que no es de la lista no entra», with `undefined`, `"externo"` and `"External"`                                       |
+| 4   | The keys of a closed-list map carry a label in `valueLabels`, on the path of the map                                                                                                                             | «missing_label: una clave de un mapa de lista cerrada sin etiqueta»                                                               |
+| 5   | The comment of `widget-option-patterns.ts` no longer names formats: it points to `WIDGET_OPTION_FORMATS`                                                                                                         | «el comentario de los patrones de core no nombra formatos: apunta a la lista». It is a text test: no check looks at code comments |
+| 6   | "Approved summary" corrected where it contradicted the code (the third one, the author prefix, `valueLabels`, and the parentheses "still", "to be closed" and "serious, open"); what was corrected is in italics | It has no test: it is text. I checked it by reading it against the code                                                           |
+
+### The own copy: the three observations and `get`
+
+| Observation                               | How it was left                                                                                                                                                                                                                                           | Case that goes red without the fix                                             |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| The copy without freezing the data        | Manifest, declarations, versions and conversions frozen                                                                                                                                                                                                   | «lo que entrega get no deja cambiar lo que se valida»                          |
+| Conversions kept by reference             | A frozen list of its own of the same functions is kept                                                                                                                                                                                                    | «cambiar las conversiones después de registrar no cambia cómo sube una página» |
+| The default value not copied              | Each use receives its own copy of the data                                                                                                                                                                                                                | «cada uso del valor por defecto recibe su propia copia»                        |
+| `get()` lets what is validated be changed | What validates does not leave the registry. `get` and `require` give the frozen definition, and each read of `options` builds a new schema: changing one (an entry, or `safeParse` replaced) does not change what is validated or what the next one reads | «lo que entrega get no deja cambiar lo que se valida»                          |
+
+Freezing the Zod schema did not work: Zod 4.6.7 builds its methods on first use, and a frozen schema can no
+longer be used (measured: `safeParse` throws `TypeError`). That is why what validates stays inside the
+registry, and what goes out is a copy.
+
+The other observations of the review: nothing ties an author to their prefix (the installation takes care of it,
+task 9); a page with a type from outside that is not installed (task 5); `z.literal(1)` and `z.literal("1")` on
+the same path share a label (it stays so: the label is by text).
+
+### Tests that changed on purpose
+
+- «todo lo que Zod ofrece para JSON se puede congelar y copiar igual» was replaced by «el esquema con todo lo
+  aprobado pasa, y usa cada nodo y cada campo de la lista cerrada» and «el esquema armado desde las reglas dice
+  y valida lo mismo que el original» (the same rules, the same JSON Schema and the same answers with 16
+  values). What is not approved is no longer copied.
+- «de todo eso, lo que no es un patrón ni un formato aprobado pasa la definición» was deleted: it required that
+  `intersection` and `z.xor()` pass, and now they do not (two new cases).
+- «una expresión regular fuera de un formato tampoco pasa» is now «un campo planta en un nodo aprobado, aunque
+  sea una expresión, no pasa»: it gives `field` with `pattern`, not `pattern`. An expression can only go in a
+  `pattern` field of the list.
+- «una copia que no sale igual que el original no pasa la definición (cannot_copy)» is «un nodo aprobado con
+  otro constructor no pasa la definición»: the problem goes on `/versions/1/options/flag`, not on
+  `/versions/1/options`. The `z.base64()` part was deleted: what is not approved is not copied.
+- «la copia congelada cambia con lo que el JSON Schema no dice» tried the protocol and domain of a URL, the
+  algorithm of a JWT and the flags of an email: none can be frozen any more. The property remains with
+  something approved: whether a check cuts off the rest (`abort`).
+- «un formato de solo patrón congela su patrón, con banderas» was deleted: `z.stringFormat` no longer passes
+  (two new cases).
+- «un valor por defecto que lanza al revisarlo»: the problem goes on `/versions/1/options/goal`.
+- The two `reserved_shape` of `z.unknown()` and `z.any()` are `options_not_plain` with `node`.
+- The `frozen_mismatch` case that changed a web address for a date changes a date and time for a date: the
+  address can no longer be frozen.
+- The copy of `table` (`table.v1.json`) was written again: its rules carry the `.meta()` of the reference. The
+  other seven did not change (the suite compares them without looking at key order).
+
+### The mutations
+
+Each row removes a fix or a rule, runs the tests of `@mixto/widgets` and returns the file to the tip with
+`git checkout` (at the end, `git status` clean). It replaces the table of "Changes after the review": several of
+its rows mutated code that no longer exists. The script goes in the body.
+
+| What is removed                                                | Failing tests |
+| -------------------------------------------------------------- | ------------- |
+| rule 1: a node type outside the list                           | 21 of 186     |
+| rule 1: a field outside the list                               | 4 of 186      |
+| rule 1: a value outside the list                               | 9 of 186      |
+| rule 1: the constructor of the list                            | 2 of 186      |
+| rule 1: Zod's when, by identity                                | 1 of 186      |
+| rule 1: intersection gets in (minor 1)                         | 2 of 186      |
+| rule 1: recursion with a getter                                | 1 of 186      |
+| rule 2: the validator comes from the author's schema           | 3 of 186      |
+| rule 2: get delivers the author's schema                       | 3 of 186      |
+| minor 2: strict object without the other key                   | 1 of 186      |
+| minor 3: register accepts an unknown space                     | 3 of 186      |
+| minor 3: typeNameProblems takes catalog by default             | 3 of 186      |
+| minor 4: keys of a map without a label                         | 1 of 186      |
+| minor 5: core's comment names the address                      | 1 of 186      |
+| observation: the copy without freezing the data                | 1 of 186      |
+| observation: conversions by reference                          | 10 of 186     |
+| observation: the default value not copied                      | 1 of 186      |
+| observation: get gives the same schema each time               | 1 of 186      |
+| observation: the registry keeps a copy                         | 8 of 186      |
+| minor 1 (first): the key may be missing                        | 3 of 186      |
+| minor 2 (first): nested default value                          | 1 of 186      |
+| minor 3 (first): blame the conversion that breaks              | 2 of 186      |
+| minor 4 (first): step 3 does not convert                       | 1 of 186      |
+| minor 5 (first): reserved shapes                               | 4 of 186      |
+| minor 5 (first): another mandatory key is not a reserved shape | 1 of 186      |
+| minor 6 (first): the key of an area with the pattern           | 1 of 186      |
+| minor 7 (first): UPDATE_SCHEMAS                                | 1 of 186      |
+| serious 2 (first): approved patterns                           | 7 of 186      |
+| serious 2 (first): pattern flags                               | 1 of 186      |
+| detail: templateLiteral                                        | 1 of 186      |
+| detail: coerce                                                 | 1 of 186      |
+| detail: rewrite                                                | 1 of 186      |
+| detail: refine                                                 | 1 of 186      |
+| detail: recursive (lazy)                                       | 1 of 186      |
+| detail: catch                                                  | 1 of 186      |
+| detail: prefault                                               | 1 of 186      |
+| detail: not_json (date)                                        | 1 of 186      |
+| detail: not_json (map)                                         | 1 of 186      |
+| detail: not_strict (map that lets through)                     | 1 of 186      |
+| detail: cannot_freeze                                          | 1 of 186      |
+| rule: too_few of a slot                                        | 1 of 186      |
+| rule: mandatory additional shape                               | 1 of 186      |
+| rule: slots of an additional shape                             | 1 of 186      |
+| rule: field in a widget without data                           | 1 of 186      |
+| rule: cap of events                                            | 1 of 186      |
+| rule: conversion that is not a function                        | 1 of 186      |
+| rule: version over the cap                                     | 1 of 186      |
+| rule: namespace                                                | 7 of 186      |
+| rule: value labels                                             | 2 of 186      |
+| rule: cap of lists with value labels                           | 1 of 186      |
+| rule: cap of values with a label                               | 1 of 186      |
+| net: the copy read again gives the same rules                  | 1 of 186      |
+
+They are 52 rows, and all 52 go red with 186 tests. The last row had no case in the first run: with Zod 4.6.7
+there is no way to get there. The case that simulates a version of Zod that builds differently was added, and
+everything was run again.
+
+### What was measured
+
+Within the turn, five runs per row, registering 500 types with the same options schema (the script goes in the
+body):
+
+| What is registered                                   | Before (`8e43bde`) | Now           |
+| ---------------------------------------------------- | ------------------ | ------------- |
+| 500 types with the options of `kpi-card`             | 48 to 66 ms        | 49 to 67 ms   |
+| 500 types with the options of `chart-spec` (largest) | 207 to 232 ms      | 253 to 278 ms |
+
+The new cost is building the schema from the rules and reading it again to compare it. It happens once per
+type, on starting the app: it does not weigh. Validating a page does not change order: the schema that
+validates is the same kind of Zod object as before, built once per version.
+
+Validating pages, with the two commands of this ADR (with the Zod module imported), five runs:
+
+| What is validated                                       | Before        | Now           |
+| ------------------------------------------------------- | ------------- | ------------- |
+| Each approved pattern, 50 texts of 20,000 (1,002,896 B) | 5 to 15 ms    | 6 to 14 ms    |
+| 200 widgets with the six patterns at once (992,572 B)   | 13 to 15 ms   | 13 to 15 ms   |
+| The list of 500 × 500 numbers (503,748 B)               | 147 to 172 ms | 159 to 179 ms |
+
+The same figures, within the noise of the machine.
+
+### What is assumed
+
+- **That Zod stays at 4.6.7** (fixed in the `package.json`). A new version that adds a field or a node to what
+  is approved makes no type that uses it pass the definition: red, never silence. If it stops using a single
+  function for `when`, no length check passes: red.
+- **That building a node from its definition leaves it the same.** If a version of Zod changes it, the type
+  gives `cannot_copy`.
+- **That each widget uses the same copy of Zod as `@mixto/widgets`.** The constructors of the list are those of
+  that copy. A schema built with another (the CommonJS one, with `require("zod")`, or a different version)
+  gives `cannot_copy`: red, never silence. Measured: with `require("zod")` from `tsx`, `z.ZodString` is not the
+  same, and the type does not get in. The commands of this ADR that used `require("zod")` before now import
+  the module.
+
+## Third review
+
+Reviewed by Fable 5.2 with high effort, on 2026-11-26, on `97466b8`. It looked only at what changed since
+`8e43bde`. What the previous sections say still holds, except what this one corrects.
+
+**Verdict of the summary: approved with changes, made in this round.** The two rules of the second review hold:
+no list of what is forbidden remains, and the validator built from the rules validates the same as the author's
+schema. Two things were not true as they were written, both of maintenance, none of the phase:
+
+1. "There is a test by identity" tested nothing inside the options.
+2. "What is not there gives `options_not_plain` with its path" did not hold for what the reading did not see or
+   for what threw when read.
+
+### Changes from the review
+
+**Serious 1: the identity test did not go into the options.** Zod 4.6.7 leaves `def.shape` as a getter until
+first use. The walk of the test recorded the getter and did not read what it delivers; the schema `get` gives
+is new on each read, so it only saw the top node. With the author's `error` function copied into the validator
+(a mutation), the test stayed green; only the two behavior ones failed. Now the walk reads what each getter
+delivers and checks that it got to the length check of an option. With the same mutation it goes red.
+
+**Serious 2: reading the author's schema could throw, and what the list did not see passed.** The same cause:
+the reading trusted the form of the author's objects.
+
+- These made `checkWidgetDefinition` and `register` throw: a Proxy with a trap that throws (at the root, an
+  option, `_zod`, the definition or the `.meta()`), `def.type` as a getter that throws and 20,000 nested
+  `.optional()` (`RangeError`). It was only caught when reading a field or an option.
+- These passed, and the registry validated something other than the author's schema: `coerce` not enumerated or
+  inherited from the prototype of the definition (the author accepted `"si"` and the registry did not),
+  inherited checks (a `refine` the registry did not run) and an option called `__proto__`, which disappeared
+  from the rules.
+
+How it was left, in `readOptionRules`:
+
+- **Reading a node is a boundary.** Everything that throws when reading it, anywhere, gives
+  `options_not_plain` with `cannot_freeze` on the path of the node; the root, the same. It is not one `try` per
+  case: it is one per node, around its whole reading.
+- **Depth was not closed, and this has to be said as it is.** The boundary catches the stack that runs out on
+  reading (20,000 levels give `cannot_freeze`), but it is not a cap. Measured with `register`, from 1,500 to
+  3,000 levels by 100: some get in and others give `cannot_freeze`, without order (it depends on the stack), and
+  with 2,400 `register` threw `RangeError` in a step after reading. The robust thing is a declared depth cap,
+  with its case. It is a contract rule: the team decides it, and it goes before the first real widget.
+- **The definition of each node is read whole.** With a prototype other than that of a plain object it gives
+  `cannot_copy`. A `Symbol` key, or one that is not enumerated, gives `field` with its name (or the name already
+  known, such as `coerce`). There are no new details.
+- **An option called `__proto__` stays in the rules** as a key of its own, and asks for its label like any
+  other.
+
+The cases, in `suite.test.ts`: each Proxy trap (five) in each place of the schema (seven), with the table of
+what each gives and no crash; a getter that throws; the schema of 20,000 levels; what the list cannot see; and
+`__proto__`. The five fail without the fix (5 of 191).
+
+### What was judged and holds
+
+- **No list of what is forbidden.** `REJECTED_DETAILS` and `REJECTED_FIELDS` only name. `acceptsText` and
+  `acceptsReference` answer `false` to what they do not name, but they walk the already built schema, which
+  only has nodes of the list: they do not decide what gets in.
+- **The built validator validates the same.** A schema with each approved node and 40,000 random values (seed
+  607), through the author's schema and through `parseOptions`: 0 differences in the result, the data and the
+  problems.
+- **On validating no code of the author runs, except their conversions.** A conversion that throws, that is
+  `async`, that returns a getter or a Proxy that throw, or that changes its input, gives `type_upgrade_failed`
+  and the page that arrived does not change.
+- **A conversion that hangs cannot be bounded here**, and a cap is not needed now. It is synchronous code:
+  inside the process nothing cuts it, and a deadline would be a patch. Whoever runs the conversion with a page
+  from outside bounds it, by isolating it (task 5), and whoever installs the type (task 9). The contract already
+  allows it without `contract: 2`: a conversion receives and returns data, and a promise does not pass.
+- **The cost is still bounded.** Five runs, within the turn: 500 types with the options of `kpi-card`, 47 to
+  66 ms; 500 types with a column list of seven options, 144 to 167 ms; a page of 200 widgets of 55 types with
+  25 columns each (1,029,932 B), 43 to 66 ms without errors and 56 to 61 ms with errors.
+- **No test loosened.** The five deleted tests are those of "Tests that changed on purpose".
+
+The figures "186 tests" and the table of 52 mutations of "Second review" are from before this round: now they
+are 191 tests, and the mutations were not run again.
+
+### Left open (minor ones)
+
+- A closed list or an object inside the fixed elements of a tuple do not ask for a label: `optionTree` does not
+  look at `prefixItems`. It is best closed before the first real widget, like minor 4 of the second review.
+- A first-level option called `a.b` and the option `b` inside `a` share the path of their label.
+- Without a depth cap: between some 1,500 and 3,000 levels a schema gets in, gives `cannot_freeze` or makes
+  `register` throw `RangeError` (with 2,400), depending on the stack. The detail is above.
+- An option called `__proto__`, with its label written as a key of its own, passes the definition, and Zod loses
+  its value on validating. With that of `a.b`, it asks for a list of what is allowed for option names.
+- A getter that throws outside the options schema (`versions`, `manifest`, `optionLabels`) still makes
+  `checkWidgetDefinition` throw (measured). It is the same class as serious 2, one level higher up. It was not
+  fixed here because it asks for a new reason in `WIDGET_DEFINITION_REASONS` ("the definition cannot be read"),
+  which is part of the contract.
+
+The first three and the depth cap tighten the contract: tightening them later would break types already
+written, so they go before the first real widget.
+
+## Note of 2026-11-26: what task 5 decided
+
+A type that is not installed lets saving and does not let publishing, without touching the widget; the page is
+saved as it arrived and converted on reading. The column types of each slot are checked against the published
+version of the dataset (ADR 0159).
+
+## Note of 2026-11-26 (task 9)
+
+What the component receives and the check of the page widget by widget (`view.ts`) stayed in ADR 0166. The
+app's registry comes from the installation, and an error in the check of a widget is isolated in the viewer.

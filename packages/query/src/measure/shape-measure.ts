@@ -1,5 +1,5 @@
 /**
- * How long the shape engine takes with a large result (ADR 0160, «Costo, medido»). It is not a test: a time
+ * How long the shape engine takes with a large result (ADR 0160, «Cost, measured»). It is not a test: a time
  * depends on the machine. It is run by hand:
  *
  * pnpm exec tsx packages/query/src/measure/shape-measure.ts <zone> [rows]

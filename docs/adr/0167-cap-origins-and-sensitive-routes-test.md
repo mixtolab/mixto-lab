@@ -1,112 +1,113 @@
-# 0167. Los orígenes de un tope son una tabla cerrada, y la lista de rutas sensibles tiene prueba
+# 0167. The origins of a cap are a closed table, and the list of sensitive paths has a test
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Arreglo: los menores M1 y M2 de la
-revisión de la frontera F2-1. M3 ya estaba resuelto por el ADR 0081. Lo marcado como propuesta no
-lo pedía el issue.
+Date: 2026-11-26. Status: accepted, reviewed. Fix: minor items M1 and M2 of the review of boundary F2-1.
+M3 was already solved by ADR 0081. What is marked as a proposal was not asked for by the issue.
 
-## Contexto
+## Context
 
-**M1.** `problemsFromZod` (ADR 0151) preguntaba si el origen de un tope era `string`, `number` o
-`bigint`, y todo lo demás caía en «lista». Zod 4.6.7 dice `int` cuando un entero pasa el rango
-seguro, así que salía `too_many`. Si el campo tenía además su propio tope, salían dos problemas en la
-misma ruta.
+**M1.** `problemsFromZod` (ADR 0151) asked whether the origin of a cap was `string`, `number` or
+`bigint`, and everything else fell into "list". Zod 4.6.7 says `int` when an integer goes past the safe
+range, so `too_many` came out. If the field also had its own cap, two problems came out on the same
+path.
 
-**M2.** `sensitive-routes.txt` se cambiaba a mano y nada la comprobaba.
+**M2.** `sensitive-routes.txt` was changed by hand and nothing checked it.
 
-## Qué se decidió
+## What was decided
 
-**Una tabla cerrada por origen (`SIZE_ORIGINS`).** `string` es texto; `number`, `int` y `bigint` son
-número; `array`, `set` y `map` son lista. `date` y `file` están en la tabla sin razón: la lista de
-razones no tiene una para una fecha o un archivo, y un documento guardado, que es JSON, no los trae.
-Esos dos, un origen que no está en la tabla y un aviso sin origen salen `invalid`, con el código de
-Zod en `params.detail`. Antes lo desconocido se decía como lista; ahora no se adivina.
+**A closed table by origin (`SIZE_ORIGINS`).** `string` is text; `number`, `int` and `bigint` are number;
+`array`, `set` and `map` are list. `date` and `file` are in the table without a reason: the list of
+reasons has none for a date or a file, and a saved document, which is JSON, does not bring them. Those
+two, an origin that is not in the table and a notice without an origin come out as `invalid`, with Zod's
+code in `params.detail`. Before, the unknown was reported as a list; now there is no guessing.
 
-La tabla se tipa contra el tipo de Zod (`$ZodIssueTooBig["origin"]`, sin el `string & {}` con que lo
-deja abierto). Si una versión nueva suma un origen a ese tipo, `pnpm typecheck` da rojo. `map` se
-suma a mano: Zod lo dice y no lo declara.
+The table is typed against Zod's type (`$ZodIssueTooBig["origin"]`, without the `string & {}` with which
+it leaves it open). If a new version adds an origin to that type, `pnpm typecheck` goes red. `map` is
+added by hand: Zod says it and does not declare it.
 
-**Un campo, un problema por razón de tope.** `z.int().min(1).max(100)` con un entero fuera del rango
-seguro da dos avisos de Zod. Sale uno, con el límite que más aprieta: el máximo menor, el mínimo
-mayor y, a igual número, el exclusivo. Decir el del rango seguro mandaría a probar un número que el
-campo tampoco acepta. La fusión está en `problemsFromZod` y no en `finishProblems`, porque la revisión
-de la definición de un tipo de widget (`packages/widgets/src/manifest.ts`) usa lo primero sin pasar
-por lo segundo. No cambian la forma del problema ni la lista de razones.
+**One field, one problem per cap reason.** `z.int().min(1).max(100)` with an integer outside the safe
+range gives two Zod notices. One comes out, with the tightest limit: the lower maximum, the higher
+minimum and, at an equal number, the exclusive one. Saying that of the safe range would send one to try a
+number the field does not accept either. The merge is in `problemsFromZod` and not in `finishProblems`,
+because the check of the definition of a widget type (`packages/widgets/src/manifest.ts`) uses the first
+without going through the second. Neither the shape of the problem nor the list of reasons changes.
 
-**La prueba de la lista corre el comando del documento** (`scripts/sensitive-routes.test.mjs`). Saca
-el filtro del bloque de «Cómo se mira» y lo ejecuta con `sh`, para no escribir la regla dos veces.
-Comprueba que cada fila de la tabla tiene muestras, que cada muestra existe en el repo y queda
-marcada, que lo que queda fuera no se marca, y que una prueba agregada no cuenta.
+**The test of the list runs the document's command** (`scripts/sensitive-routes.test.mjs`). It takes the
+filter from the block in "How to look" and runs it with `sh`, so as not to write the rule twice. It
+checks that each row of the table has samples, that each sample exists in the repo and is flagged, that
+what is left outside is not flagged, and that an added test does not count.
 
-**Cada línea de la lista es necesaria** (propuesta). La prueba quita las líneas de a una y exige que
-alguna muestra deje de marcarse. Así «quitar una fila da rojo» vale para todas. (Que «una ruta nueva sin
-muestra también da rojo» no se cumplía: ver «Cambios de la revisión».) Con esa regla sobraban dos expresiones, que no cambiaban el resultado:
-`^scripts/compuerta\.test\.mjs$` y `^packages/connectors/src/testing/services`. Se quitaron. Con y
-sin ellas, `git ls-files | grep -E -f docs/templates/sensitive-routes.txt` marcó, sobre `bd597ccd`, los mismos 485
-archivos (se agrega `| wc -l` para contarlos).
+**Each line of the list is necessary** (proposal). The test removes the lines one at a time and requires
+some sample to stop being flagged. That way "removing a row gives red" holds for all of them. (That "a new
+path without a sample also gives red" did not hold: see "Changes from the review".) With that rule two
+expressions were redundant, as they did not change the result: `^scripts/compuerta\.test\.mjs$` and
+`^packages/connectors/src/testing/services`. They were removed. With and without them,
+`git ls-files | grep -E -f docs/templates/sensitive-routes.txt` flagged, on `bd597ccd`, the same 485 files
+(`| wc -l` is added to count them).
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Zod 4.6.7 es la versión que se probó.** Cada origen de la prueba sale de un esquema real, y la
-  prueba comprueba el origen que la librería pone. Si una versión nueva lo cambia, da rojo. Si dice
-  uno nuevo sin declararlo en su tipo, sale `invalid`: se pierde precisión, no se dice algo falso. El
-  documento se rechaza igual en todos los casos.
-- **La prueba de la lista corre con `sh` y `grep -E` del sistema.** Si faltan o el comando falla, la
-  prueba da rojo.
+- **Zod 4.6.7 is the version that was tested.** Each origin in the test comes out of a real schema, and
+  the test checks the origin the library sets. If a new version changes it, it goes red. If it says a new
+  one without declaring it in its type, `invalid` comes out: precision is lost, nothing false is said.
+  The document is rejected all the same in all cases.
+- **The test of the list runs with the system's `sh` and `grep -E`.** If they are missing or the command
+  fails, the test goes red.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Quien agregue una ruta sensible suma su muestra (`sensitive-routes.md`, «Cuándo se cambia»). Una
-  expresión que otra ya cubre no entra: su ruta va solo como muestra.
-- Si se mueve o se borra un archivo de muestra, la prueba da rojo y se cambia la muestra.
-- La prueba corre el filtro, no el `git diff` que lo alimenta. Hoy ese `git diff` deja pasar un
-  archivo movido hacia una ruta sensible: git lo dice en una sola línea (`R100`, ruta vieja, ruta
-  nueva), y cada expresión parte con `^`, así que solo mira la vieja. No lo cambió este arreglo
-  porque cambia cómo el orquestador mira cada PR.
-- La prueba lee las rutas escritas entre comillas en cada celda de la tabla: cada una tiene su
-  muestra en la fila, y todo archivo que nombra queda marcado (cambio de la revisión, abajo). Una ruta
-  escrita sin comillas no la ve.
-- `scripts/sensitive-routes.test.mjs` y `sensitive-routes.txt` no están en la lista. Sumarlos haría que
-  un cambio a la lista lleve revisión propia: es una decisión sobre qué se revisa, y no se tomó aquí.
-- `too_many_problems` por el tope de opciones de un widget (`packages/widgets/src/page.ts`) corta los
-  avisos de Zod antes de traducirlos. Si el corte cae entre los dos de un mismo campo, sale el del
-  rango seguro, que es cierto, junto con el aviso de que hay más.
+- Whoever adds a sensitive path adds its sample (`sensitive-routes.md`, "When it changes"). An
+  expression that another already covers does not go in: its path goes only as a sample.
+- If a sample file is moved or deleted, the test goes red and the sample is changed.
+- The test runs the filter, not the `git diff` that feeds it. Today that `git diff` lets through a file
+  moved into a sensitive path: git says it in a single line (`R100`, old path, new path), and each
+  expression starts with `^`, so it only looks at the old one. This fix did not change it because it
+  changes how the orchestrator looks at each PR.
+- The test reads the paths written in code quotes in each cell of the table: each one has its sample in
+  the row, and every file it names is flagged (change from the review, below). A path written without
+  those quotes is not seen.
+- `scripts/sensitive-routes.test.mjs` and `sensitive-routes.txt` are not in the list. Adding them would
+  make a change to the list carry its own review: it is a decision about what gets reviewed, and it was
+  not taken here.
+- `too_many_problems` for the cap of options of a widget (`packages/widgets/src/page.ts`) cuts Zod's
+  notices before translating them. If the cut falls between the two of the same field, the one of the
+  safe range comes out, which is true, together with the notice that there are more.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión (Opus 5.5, 26-nov-2026).
+Review (Opus 5.5, 26-Nov-2026).
 
-- **Todo lo que nombra la tabla queda marcado, y cada ruta tiene su muestra.** La prueba ataba las
-  filas de la tabla y las líneas de la lista, pero no las rutas de cada celda. Se sumó
-  `packages/core/src/roles*` a la fila de permisos, sin expresión ni muestra, y las 22 pruebas dieron
-  verde. Es la misma falla del M2: la tabla dice que algo es sensible y el comando no lo marca.
-  Tampoco era cierto que «una ruta nueva sin muestra también da rojo»: si la ruta entra como otra
-  alternativa de una expresión que ya existe (`(permissions|data-access|roles)`), la línea sigue
-  siendo necesaria y nada da rojo. Ahora la prueba saca cada ruta entre comillas de la columna
-  «Rutas». Exige que alguna muestra de su fila calce con ella y que todo archivo de `git ls-files` que
-  nombra quede marcado por el comando. Lo segundo ataja una ruta más ancha que su expresión: con
-  `packages/core/src/data*` la muestra de `data-access.ts` calza, pero `datasets.ts` no se marca. Lo
-  que una fila nombra para dejarlo fuera (`*/*/vitest.config.ts`) va en `NAMED_OUTSIDE`: la fila
-  tiene que seguir nombrándolo, y ningún archivo suyo puede quedar marcado. Hay casos fijos que dan
-  rojo con cada uno de estos cambios:
-  - una ruta nueva en una fila, con y sin su alternativa en la lista;
-  - una fila nueva, y una fila sin rutas;
-  - una ruta más ancha que su expresión;
-  - un nombre suelto que solo calza en otra carpeta;
-  - lo nombrado fuera, si deja la tabla o si pasa a marcarse.
-- **La tabla pone entre comillas solo rutas, completas desde la raíz.** Los nombres sueltos
-  (`members.ts`, `secrets.ts`, `cache-*.ts` y otros) se escriben con su carpeta. Dos menciones de
-  `src/` en el texto quedaron sin comillas. `playwright.config` y `vitest.config.ts` pasaron a
-  `*/*/playwright.config.*` y `*/*/vitest.config.ts`. Biome volvió a alinear la tabla.
-- **Lo que no ve:** una ruta escrita en la tabla sin comillas.
-- **Se midió y quedó en pie:** las dos expresiones quitadas no tenían efecto. Cada una calza solo con
-  rutas que ya marcaba otra, que es un prefijo suyo. Sobre todos los archivos de la rama y de main
-  (485 marcados), la lista de main y la de la rama dan la misma salida (`cmp`). En M1 se probaron
-  contra Zod 4.6.7 `superRefine` con un origen propio y con `number`, `custom`, unión discriminada,
-  unión llana, `pipe`, intersección, `int32`, `uint32`, `int64`, `z.coerce.date()`, un `lte` sobre un
-  objeto y un tope de tamaño sobre algo sin `Set` ni `Map`. Cada uno dio la razón de su origen o
-  `invalid`, y los topes del mismo lado dieron un solo problema con el que más aprieta. Sin la fila
-  `file`, `pnpm --filter @mixto/core typecheck` no compila (TS2741).
-- **Sigue en pie el corte de `packages/widgets/src/page.ts`** que el ADR nombra arriba. Se provocó con
-  51 campos `z.int().max(100)` a 2^53 en las opciones de un widget. Los 50 primeros dicen
-  `maximum: 100`, el 51 dice `maximum: 9007199254740991`, y al final va `too_many_problems`. Queda
-  como menor de la revisión.
+- **Everything the table names is flagged, and each path has its sample.** The test tied together the
+  rows of the table and the lines of the list, but not the paths of each cell.
+  `packages/core/src/roles*` was added to the permissions row, without an expression or a sample, and the
+  22 tests gave green. It is the same failure as M2: the table says something is sensitive and the
+  command does not flag it. It was not true either that "a new path without a sample also gives red": if
+  the path goes in as another alternative of an existing expression (`(permissions|data-access|roles)`),
+  the line is still necessary and nothing goes red. Now the test takes each path in code quotes from the
+  "Rutas" column. It requires that some sample of its row match it, and that every file of
+  `git ls-files` it names be flagged by the command. The second catches a path that is wider than its
+  expression: with `packages/core/src/data*` the sample of `data-access.ts` matches, but `datasets.ts` is
+  not flagged. What a row names in order to leave it out (`*/*/vitest.config.ts`) goes in
+  `NAMED_OUTSIDE`: the row has to keep naming it, and no file of it may be flagged. There are fixed cases
+  that go red with each of these changes:
+  - a new path in a row, with and without its alternative in the list;
+  - a new row, and a row without paths;
+  - a path wider than its expression;
+  - a bare name that only matches in another folder;
+  - what is named as outside, if it leaves the table or if it becomes flagged.
+- **The table puts in code quotes only paths, complete from the root.** Bare names (`members.ts`,
+  `secrets.ts`, `cache-*.ts` and others) are written with their folder. Two mentions of `src/` in the
+  text were left without quotes. `playwright.config` and `vitest.config.ts` became
+  `*/*/playwright.config.*` and `*/*/vitest.config.ts`. Biome aligned the table again.
+- **What it does not see:** a path written in the table without code quotes.
+- **It was measured and stood:** the two removed expressions had no effect. Each one matches only paths
+  that another already flagged, which is a prefix of it. On all the files of the branch and of main (485
+  flagged), main's list and the branch's give the same output (`cmp`). For M1 the following were tested
+  against Zod 4.6.7: `superRefine` with its own origin and with `number`, `custom`, discriminated union,
+  plain union, `pipe`, intersection, `int32`, `uint32`, `int64`, `z.coerce.date()`, an `lte` on an object
+  and a size cap on something without `Set` or `Map`. Each one gave the reason of its origin or
+  `invalid`, and the caps on the same side gave a single problem with the tightest one. Without the
+  `file` row, `pnpm --filter @mixto/core typecheck` does not compile (TS2741).
+- **The cut in `packages/widgets/src/page.ts` that the ADR names above still stands.** It was provoked
+  with 51 fields `z.int().max(100)` at 2^53 in the options of a widget. The first 50 say `maximum: 100`,
+  the 51st says `maximum: 9007199254740991`, and `too_many_problems` goes at the end. It is left as a
+  minor item of the review.

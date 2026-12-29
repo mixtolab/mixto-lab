@@ -1,89 +1,87 @@
-# 0140. Comprobaciones de los documentos y los recorridos
+# 0140. Checks of the documents and the walks
 
-Fecha: 2026-11-24. Estado: en main, sin revisar. Otro pendiente, carril (b) de la pasada de
-mantenimiento entre F1 y F2. Lo pide el issue; lo marcado como propuesta no estaba pedido.
+Date: 2026-11-24. Status: in main, not reviewed. Another pending item, track (b) of the maintenance pass between
+F1 and F2. The issue asks for it; what is marked as a proposal was not asked for.
 
-## Qué se decidió
+## What was decided
 
-Cada clase de menores que se puede mirar con un guion tiene el suyo en `scripts/`, con su prueba
-`node:test` que lo corre sobre el repo de verdad. Entran al control por el paso "Guiones"
-(`node --test scripts/*.test.mjs deploy/*.test.mjs`), sin tocar `ci.yml` ni `package.json`. Cada
-una da rojo, nombrando archivo y línea, y también da rojo cuando no puede mirar.
+Each class of minor ones that can be looked at with a script has its own in `scripts/`, with its `node:test`
+test that runs it over the real repo. They enter the check through the "Guiones" step
+(`node --test scripts/*.test.mjs deploy/*.test.mjs`), without touching `ci.yml` or `package.json`. Each one goes
+red, naming file and line, and also goes red when it cannot look.
 
-### K6c: el índice de ADR (`scripts/check-adr-index.mjs`)
+### K6c: the ADR index (`scripts/check-adr-index.mjs`)
 
-- Cada `docs/adr/NNNN-tema.md` tiene una fila en `docs/adr/README.md`, y cada fila un archivo. Las
-  filas no llevan enlaces: se comparan por el número, y un número repetido en dos archivos o en dos
-  filas da rojo.
-- No puede mirar, y da rojo: la carpeta o el índice no se leen; no hay tabla, cabecera o filas;
-  una fila no se entiende, queda fuera de la tabla o perdió la barra del comienzo; en la carpeta
-  hay algo que no es `README.md` ni `NNNN-tema.md`; no hay ningún ADR.
-- Propuesta: la etiqueta de la tercera columna para lo que sale de una pasada es `Pasada, #<issue>`.
+- Each `docs/adr/NNNN-tema.md` has a row in `docs/adr/README.md`, and each row a file. The rows carry no links:
+  they are compared by number, and a number repeated in two files or in two rows goes red.
+- It cannot look, and goes red: the folder or the index cannot be read; there is no table, header or rows; a
+  row is not understood, is left outside the table or lost the bar at the start; in the folder there is
+  something that is not `README.md` or `NNNN-tema.md`; there is no ADR.
+- A proposal: the label of the third column for what comes out of a pass is `Pasada, #<issue>`.
 
-### K6b: lo que nombran las guías vivas (`scripts/check-guides.mjs`)
+### K6b: what the living guides name (`scripts/check-guides.mjs`)
 
-- Guías vivas: `docs/installation.md`, `docs/deployment/` y `docs/connectors/` (las del issue), más
-  dos (propuesta): `README.md`, que es lo primero que lee quien llega y dice cómo instalar y
-  probar, y `docs/security/key-inventory.md`, que quien instala usa para saber qué llaves
-  hay. Quedan fuera los ADR y la bitácora (cuentan lo que pasó), el registro interno y `docs/templates/` (nombran lo que todavía no existe) y el resto de
-  `docs/security/`, las mediciones y las metas (registros de una revisión o de una medida).
-- Mira nombres, solo escritos como código, y los enlaces relativos (no sus anclas). Una ruta es lo
-  que empieza con `apps/`, `packages/`, `deploy/`, `scripts/`, `docs/` o `.github/`; los nombres
-  sueltos o relativos a la carpeta de un conector (`manifest.ts`, `testing/harness.ts`) no se
-  miran, porque no dicen de qué carpeta son. Un comando es un `pnpm <guion>`; lo que va tras
-  `exec` y las órdenes propias de pnpm no se miran, y las banderas se saltan (de las que llevan
-  valor solo se conoce `--filter`; otra daría un aviso de más, no uno de menos). Una variable es
-  un nombre en mayúsculas con guion bajo, y existe si aparece en `apps/`, `packages/`, `deploy/`,
-  `scripts/` o `.github/`, sin contar los comentarios de JavaScript y TypeScript, las pruebas, los
-  `.md`, los `.env.example` (son documentación: una variable que solo queda ahí ya no se lee) ni
-  el propio guion. Tampoco abre los `.env` ni mira lo que dejan los recorridos y una instalación:
-  tienen secretos o solo están en algunas copias.
-- Las rutas que una instalación o un build crean van en `GENERADOS` y no se buscan en disco: así
-  el resultado no cambia según si la copia ya se construyó. Una prueba compara esa lista con
+- Living guides: `docs/installation.md`, `docs/deployment/` and `docs/connectors/` (those of the issue), plus
+  two (a proposal): `README.md`, which is the first thing whoever arrives reads and says how to install and
+  test, and `docs/security/key-inventory.md`, which whoever installs uses to know which keys there are. Left out
+  are the ADRs and the logbook (they tell what happened), the internal log and `docs/templates/` (they name what
+  does not exist yet) and the rest of `docs/security/`, the measurements and the goals (records of a review or of
+  a measure).
+- It looks at names, only those written as code, and at relative links (not their anchors). A path is what
+  starts with `apps/`, `packages/`, `deploy/`, `scripts/`, `docs/` or `.github/`; names that are loose or
+  relative to a connector's folder (`manifest.ts`, `testing/harness.ts`) are not looked at, because they do not
+  say which folder they are from. A command is a `pnpm <guion>`; what goes after `exec` and pnpm's own orders
+  are not looked at, and flags are skipped (of those that take a value only `--filter` is known; another one
+  would give one warning too many, not one too few). A variable is a name in capitals with an underscore, and it
+  exists if it shows up in `apps/`, `packages/`, `deploy/`, `scripts/` or `.github/`, without counting the
+  comments of JavaScript and TypeScript, the tests, the `.md`, the `.env.example` (they are documentation: a
+  variable that is only left there is no longer read) or the script itself. It does not open the `.env` either,
+  or look at what the walks and an installation leave: they have secrets or are only in some copies.
+- The paths that an installation or a build create go in `GENERADOS` and are not looked for on disk: that way the
+  result does not change according to whether the copy was already built. A test compares that list with
   `.gitignore`.
-- `EXCEPCIONES` va por guía, con razón; una que ya ninguna guía usa da rojo.
-- No puede mirar, y da rojo: una guía, un archivo de código o un `package.json` que no se lee; una
-  carpeta de guías vacía; un bloque o una comilla de código sin cerrar; ningún nombre de alguna de
-  las clases.
+- `EXCEPCIONES` goes per guide, with a reason; one that no guide uses any more goes red.
+- It cannot look, and goes red: a guide, a code file or a `package.json` that cannot be read; an empty guides
+  folder; a code block or quote left unclosed; no name of one of the classes.
 
-### K4: cada pantalla con su recorrido (`scripts/check-page-walks.mjs`)
+### K4: each screen with its walk (`scripts/check-page-walks.mjs`)
 
-- Una pantalla es un `page.tsx` de `apps/web/src/app`. Un recorrido la abre si navega a su
-  dirección o la comprueba (`goto`, `waitForURL`, `toHaveURL`), en el `.spec.ts` o en una función
-  de apoyo que llama. Un comentario, un texto suelto o un `.not.toHaveURL` no cuentan.
-- La dirección se lee del texto, la plantilla, la expresión regular o la constante. Lo que se arma
-  en marcha vale como un segmento cualquiera, y un camino es solo de la pantalla más precisa, como
-  en Next. Una expresión regular tiene que llegar al final de la dirección: `/\/login/` no abre
-  `/login/link`. Una variable que llega en marcha (un enlace de invitación) y un clic sin
-  comprobar la dirección no se ven: van a las excepciones. Es a propósito: la duda da rojo.
-- **Teléfono** (propuesta: 480 px de ancho o menos): cuenta la visita que pasa donde un
-  `test.use({ viewport })` o un `setViewportSize` de ese ancho está en efecto; en una función de
-  apoyo, el ancho de donde se llama. Cada pantalla con recorrido necesita además uno en teléfono.
-  La comprobación mira que se abra, no que se vea bien: eso lo afirma cada recorrido.
-- Supuesto: el ancho es el del alcance escrito de `test.use` o `setViewportSize`. Una página de un
-  contexto armado a mano (`browser.newContext()`) dentro de ese alcance puede tener otro ancho y
-  contar igual como teléfono. Si pasa, el error es un verde de más; no toca datos.
-- Una pantalla en `sinRecorrido` no se mira tampoco en teléfono, aunque un recorrido la abra sin
-  que se pueda leer.
-- Las excepciones están en `apps/web/e2e/sin-recorrido.json`, en dos listas (`sinRecorrido` y
-  `sinTelefono`), con su razón. Una de una pantalla que no existe o que ya tiene recorrido da
-  rojo. Estar en `sinTelefono` no excusa de tener un recorrido.
-- No puede mirar, y da rojo: no hay pantallas o recorridos; un archivo no se lee; sus llaves o
-  paréntesis no calzan; el ancho no es un número escrito, o el `test.use` usa un aparato
-  (`devices`) que no se puede leer; la lista falta o no tiene su forma.
-- Al entrar marcó nueve pantallas: cuatro quedan en `sinRecorrido` (tres se abren sin que se pueda
-  leer y `/w/[slug]/settings` solo redirige y ningún recorrido la abre) y cinco en `sinTelefono`.
-  No se escribió un recorrido nuevo.
+- A screen is a `page.tsx` of `apps/web/src/app`. A walk opens it if it navigates to its address or checks it
+  (`goto`, `waitForURL`, `toHaveURL`), in the `.spec.ts` or in a support function it calls. A comment, a loose
+  text or a `.not.toHaveURL` do not count.
+- The address is read from the text, the template, the regular expression or the constant. What is built at run
+  time holds as any segment, and a path belongs only to the most precise screen, as in Next. A regular
+  expression has to reach the end of the address: `/\/login/` does not open `/login/link`. A variable that
+  arrives at run time (an invitation link) and a click without checking the address are not seen: they go to the
+  exceptions. It is on purpose: doubt goes red.
+- **Phone** (a proposal: 480 px wide or less): the visit that happens where a `test.use({ viewport })` or a
+  `setViewportSize` of that width is in effect counts; in a support function, the width of where it is called
+  from. Each screen with a walk also needs one on phone. The check looks that it opens, not that it looks good:
+  each walk states that.
+- Assumption: the width is that of the written scope of `test.use` or `setViewportSize`. A page of a
+  hand-built context (`browser.newContext()`) inside that scope can have another width and count as phone all
+  the same. If it happens, the error is one green too many; it touches no data.
+- A screen in `sinRecorrido` is not looked at on phone either, even if a walk opens it without that being
+  readable.
+- The exceptions are in `apps/web/e2e/sin-recorrido.json`, in two lists (`sinRecorrido` and `sinTelefono`), with
+  their reason. One for a screen that does not exist or that already has a walk goes red. Being in `sinTelefono`
+  does not excuse from having a walk.
+- It cannot look, and goes red: there are no screens or walks; a file cannot be read; its braces or parentheses
+  do not match; the width is not a written number, or the `test.use` uses a device (`devices`) that cannot be
+  read; the list is missing or does not have its shape.
+- On coming in it marked nine screens: four stay in `sinRecorrido` (three are opened without that being readable
+  and `/w/[slug]/settings` only redirects and no walk opens it) and five in `sinTelefono`. No new walk was
+  written.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Una pantalla nueva entra con su recorrido, también en teléfono, o con su razón en la lista.
-- K4 mira que la pantalla se abra. Que un flujo se recorra entero (paginar, un aviso, el teclado)
-  sigue siendo cosa de la revisión.
+- A new screen comes in with its walk, also on phone, or with its reason in the list.
+- K4 looks that the screen opens. That a flow is walked whole (paging, a notice, the keyboard) is still the
+  review's business.
 
-- K6b no lee frases: un documento que describe mal un nombre que sí existe sigue siendo cosa de la
-  revisión. Una variable que solo queda en un comentario de un `.yml`, de un `Dockerfile` o de un
-  guion de consola cuenta como existente.
-- Desde que esto está en main, una rama que trae un ADR sin su fila da rojo en el paso "Guiones".
-- El orden de las filas no se comprueba: hoy el 0118 va antes del 0115, y las ramas que corren a
-  la vez agregan filas al final.
+- K6b does not read sentences: a document that describes badly a name that does exist is still the review's
+  business. A variable that is only left in a comment of a `.yml`, of a `Dockerfile` or of a console script
+  counts as existing.
+- Since this is in main, a branch that brings an ADR without its row goes red in the "Guiones" step.
+- The order of the rows is not checked: today 0118 goes before 0115, and the branches that run at once add rows
+  at the end.

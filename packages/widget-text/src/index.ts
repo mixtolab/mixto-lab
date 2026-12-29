@@ -2,7 +2,7 @@
  * The text (task 18 of F2, ADR 0208): paragraphs, titles and lists, with bold, italic and values
  * from the data. It is stored as blocks, never as HTML or as Markdown: there is nothing to
  * interpret, so there is nothing that can run. A value is a reference to a field
- * (`optionFieldRef`), not a template (ADR 0151, «Para las tareas que siguen»).
+ * (`optionFieldRef`), not a template (ADR 0151, «For the tasks that follow»).
  */
 
 import { DATASET_COLUMN_TYPES } from "@mixto/core";

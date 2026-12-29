@@ -1,111 +1,106 @@
-# 0161. Los componentes base viven en `@mixto/ui`, con un catálogo vivo y capturas de referencia
+# 0161. Base components live in `@mixto/ui`, with a live catalog and reference screenshots
 
-Fecha: 2026-11-26. Estado: en main, sin revisar. Tarea 25 de F2 (N3). No toca rutas sensibles (el comando de
-`docs/templates/sensitive-routes.md` no imprime nada).
+Date: 2026-11-26. Status: in main, not reviewed. F2 task 25 (N3). It does not touch sensitive paths (the
+command of `docs/templates/sensitive-routes.md` prints nothing).
 
-## Decisión
+## Decision
 
-1. **Paquete propio, `packages/ui`** (`@mixto/ui`), como dice el plan: los widgets no pueden
-   importar la app. No conoce Next, next-intl ni la base. Ninguna pieza escribe un texto (llegan
-   traducidos) ni un color (salen de las clases del tema, ADR 0141). Tailwind las lee con
-   `@source` en `globals.css`, y las reglas de la app contra tamaños, pesos y capas escritos a
-   mano valen también para el paquete (`theme-tailwind.test.ts`). `sources.test.ts` rechaza un
-   color escrito.
-2. **Una sola lista** (`catalog.ts`, `UI_CATALOG`): cada componente con lo que exporta, sus
-   variantes y sus estados. El catálogo de la app se arma de ella y las pruebas comparan: lo que
-   exporta el paquete con la lista, y lo dibujado con cada variante y estado, en es y en. El tipo
-   de las muestras exige una por entrada.
-3. **Dependencias** (aprobadas por el orquestador, 26-nov-2026): `@radix-ui/react-dialog` 1.3.1 y
-   `@radix-ui/react-tooltip` 1.4.1, de la misma tanda que `react-dropdown-menu` 2.2.1. Radix ya
-   es parte del plan (F0, ADR 0008). Se descartó el `<dialog>` del navegador porque, por cómo
-   funciona un modal nativo, lo montado en `body` (los menús y ayudas de Radix) quedaría inerte y
-   debajo (no se probó); y una ayuda emergente accesible hecha a mano es frágil. La etiqueta `<style>` con la que el diálogo traba el desplazamiento lleva el nonce
-   (ADR 0058): lo comprueba un recorrido, con el vigilante de la política en verde.
-4. **Pestañas propias.** `@radix-ui/react-tabs` 1.2.1 y su `react-roving-focus` ponen `style` en
-   lo que se pinta en el servidor (`outline: none` en la barra y `animation-duration` en el
-   panel elegido, en su `dist/index.mjs`), y la política de contenido lo bloquea. Una prueba
-   comprueba que el catálogo no escribe ningún atributo `style` al pintarse en el servidor.
-5. **Casilla, interruptor y selector son los del navegador.** La casilla y el interruptor se
-   dibujan con `appearance-none` para no pintar colores del sistema. La lista que despliega un
-   `<select>` la dibuja el sistema operativo y no sale del tema.
-6. **Esperas sin perder el foco.** Un botón o un interruptor cargando no usa `disabled`: lleva
-   `aria-disabled` y anula el clic (el que hacen Enter, Espacio y el envío de un formulario). La
-   paginación hace lo mismo en los extremos. El selector cargando sí queda deshabilitado.
-7. **Catálogo de estados (D5):** `DataState`, con seis estados: cargando, sin datos, error,
-   truncado, sin permiso y dato atrasado (la unión del encargo y del plan). Truncado y atrasado
-   acompañan al dato; los demás ocupan su lugar. Los textos comunes están en `dataStates` (es y
-   en), y `AppDataState` los pone. `StatePanel` sigue siendo el estado de una pantalla entera.
-8. **El catálogo se dibuja en el modo de la persona,** en
-   `/w/[slug]/settings/appearance/components`, con el permiso `appearance.edit`. No muestra los
-   dos modos a la vez, como sí hace el de valores: un diálogo, un menú o una ayuda se montan en
-   `body`, fuera de un panel con `data-mx-scope`, y saldrían con el modo de la página. Cambiar el
-   modo desde el menú de la cuenta cambia el catálogo entero sin recargar.
-9. **Sin duplicados:** las clases de botones, campos, pestañas y menús de la app salen ahora del
-   paquete (`forms/classes.ts`, `tabs.ts`, `menu-parts.tsx` solo las nombran). Con eso, los menús
-   de la app ganan la sombra flotante, y los campos deshabilitados, fondo atenuado. Las demás
-   pantallas no se pasan a los componentes en esta tarea.
-10. **Prueba visual: capturas de referencia** (`toHaveScreenshot`, sin dependencia nueva), de
-    cada componente y de cada capa abierta, en claro y oscuro, en escritorio y teléfono, en
-    `apps/web/e2e/componentes.spec.ts-snapshots/` y `componentes-telefono.spec.ts-snapshots/`
-    (`ls apps/web/e2e/componentes*-snapshots/*.png | wc -l` da 96). Sin umbral de diferencia
-    propio. Antes de mirar se espera la letra del tema y se vuelve a cargar, porque con
-    `font-display: optional` (ADR 0144) el primer documento puede quedar con la de respaldo. Las
-    secciones se capturan con una ventana de 2600 px de alto y la sección al centro: con la
-    ventana de teléfono, la barra inferior fija salía en medio de las secciones altas y tapaba lo
-    que había detrás.
-11. **La ayuda emergente abre en el cuadro de animación siguiente.** La librería la cierra con
-    cualquier desplazamiento. Al llegar con el Tab a un botón fuera de la vista, el navegador
-    desplaza la página y el evento llega con la ayuda ya abierta: quien usa teclado no la veía.
-    El navegador despacha los eventos de desplazamiento antes de los cuadros de animación (HTML,
-    «update the rendering»; aquí solo lo comprueba el recorrido, en el Chromium de Playwright), así
-    que no es una espera por tiempo. Como la librería no avisa un
-    cierre mientras no abrió, el componente anula la apertura pendiente si el foco se va o se
-    aprieta Escape. El recorrido «también si el Tab tiene que desplazar» da rojo sin esto, en
-    escritorio y en teléfono. Se supone que la página no usa desplazamiento suave
-    (`scroll-behavior: smooth`): con él llegarían eventos en cuadros siguientes y la ayuda se
-    cerraría, sin perder ningún dato.
+1. **A package of its own, `packages/ui`** (`@mixto/ui`), as the plan says: widgets cannot import the app.
+   It does not know Next, next-intl or the database. No piece writes a text (they arrive translated) or a
+   color (they come from the theme classes, ADR 0141). Tailwind reads them with `@source` in
+   `globals.css`, and the app's rules against sizes, weights and layers written by hand also hold for the
+   package (`theme-tailwind.test.ts`). `sources.test.ts` rejects a written color.
+2. **A single list** (`catalog.ts`, `UI_CATALOG`): each component with what it exports, its variants and its
+   states. The app's catalog is built from it and the tests compare: what the package exports with the
+   list, and what is drawn with each variant and state, in es and en. The type of the samples requires one
+   per entry.
+3. **Dependencies** (approved by the orchestrator, 26-Nov-2026): `@radix-ui/react-dialog` 1.3.1 and
+   `@radix-ui/react-tooltip` 1.4.1, from the same batch as `react-dropdown-menu` 2.2.1. Radix is already
+   part of the plan (F0, ADR 0008). The browser's `<dialog>` was ruled out because, from how a native modal
+   works, what is mounted in `body` (Radix menus and tooltips) would be left inert and underneath (not
+   tested); and an accessible tooltip made by hand is fragile. The `<style>` tag with which the dialog
+   locks scrolling carries the nonce (ADR 0058): a walk checks it, with the policy watcher green.
+4. **Its own tabs.** `@radix-ui/react-tabs` 1.2.1 and its `react-roving-focus` put `style` on what is
+   painted on the server (`outline: none` on the bar and `animation-duration` on the chosen panel, in its
+   `dist/index.mjs`), and the content policy blocks it. A test checks that the catalog writes no `style`
+   attribute when painted on the server.
+5. **Checkbox, switch and selector are the browser's.** The checkbox and the switch are drawn with
+   `appearance-none` so as not to paint system colors. The list that a `<select>` unfolds is drawn by the
+   operating system and does not come from the theme.
+6. **Waits without losing focus.** A loading button or switch does not use `disabled`: it carries
+   `aria-disabled` and voids the click (the one made by Enter, Space and submitting a form). Pagination does
+   the same at the ends. The loading selector is disabled.
+7. **State catalog (D5):** `DataState`, with six states: loading, no data, error, truncated, no permission
+   and stale data (the union of the assignment and the plan). Truncated and stale go with the data; the
+   others take its place. The common texts are in `dataStates` (es and en), and `AppDataState` puts them.
+   `StatePanel` is still the state of a whole screen.
+8. **The catalog is drawn in the person's mode,** at `/w/[slug]/settings/appearance/components`, with the
+   `appearance.edit` permission. It does not show the two modes at once, as that of values does: a dialog,
+   a menu or a tooltip are mounted in `body`, outside a panel with `data-mx-scope`, and would come out with
+   the mode of the page. Changing the mode from the account menu changes the whole catalog without
+   reloading.
+9. **No duplicates:** the app's classes for buttons, fields, tabs and menus now come from the package
+   (`forms/classes.ts`, `tabs.ts`, `menu-parts.tsx` only name them). With that, the app's menus gain the
+   floating shadow, and disabled fields, a dimmed background. The other screens are not moved to the
+   components in this task.
+10. **Visual test: reference screenshots** (`toHaveScreenshot`, without a new dependency), of each component
+    and each open layer, in light and dark, on desktop and phone, in
+    `apps/web/e2e/componentes.spec.ts-snapshots/` and `componentes-telefono.spec.ts-snapshots/`
+    (`ls apps/web/e2e/componentes*-snapshots/*.png | wc -l` gives 96). Without a difference threshold of its
+    own. Before looking, the theme's typeface is awaited and the page is loaded again, because with
+    `font-display: optional` (ADR 0144) the first document may keep the fallback one. The sections are
+    captured with a window 2600 px high and the section in the center: with the phone window, the fixed
+    bottom bar came out in the middle of tall sections and covered what was behind.
+11. **The tooltip opens on the next animation frame.** The library closes it with any scroll. On reaching
+    with Tab a button out of view, the browser scrolls the page and the event arrives with the tooltip
+    already open: whoever uses a keyboard did not see it. The browser dispatches scroll events before
+    animation frames (HTML, "update the rendering"; here only the walk checks it, in Playwright's
+    Chromium), so it is not a time-based wait. Since the library does not announce a close while it has not
+    opened, the component cancels the pending opening if focus leaves or Escape is pressed. The walk «también
+    si el Tab tiene que desplazar» goes red without this, on desktop and on phone. It assumes the page does
+    not use smooth scrolling (`scroll-behavior: smooth`): with it, events would arrive in later frames and
+    the tooltip would close, without losing any data.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que las capturas se comparan en macOS con el Chromium de Playwright,** donde corre el control
-  local. Las referencias son solo de macOS (decisión del orquestador, 26-nov-2026). En Linux el
-  recorrido da rojo porque faltan: no se salta. Cuando vuelva GitHub Actions hay que generarlas
-  (issue del orquestador). Otra versión de macOS o del navegador puede mover píxeles: da rojo, y
-  las referencias se regeneran con `--update-snapshots` mirando cada diferencia.
-- **Que un cambio intencional de aspecto regenera sus capturas** y se miran en el PR.
-- Nada de esto guarda ni toca datos.
+- **That the screenshots are compared on macOS with Playwright's Chromium,** where the local control runs.
+  The references are only for macOS (the orchestrator's decision, 26-Nov-2026). On Linux the walk goes red
+  because they are missing: it is not skipped. When GitHub Actions is back they have to be generated (the
+  orchestrator's issue). Another version of macOS or of the browser may move pixels: it goes red, and the
+  references are regenerated with `--update-snapshots` looking at each difference.
+- **That an intentional change of looks regenerates its screenshots** and they are looked at in the PR.
+- None of this saves or touches data.
 
-## Propuestas: lo que el plan no pedía
+## Proposals: what the plan did not ask for
 
-El botón de borde invisible (`ghost`) y el de solo ícono; la hoja desde abajo (la pide D6 para los
-filtros en teléfono); la insignia de variación con «qué es bueno» por cifra; el índice del
-catálogo.
+The button with an invisible border (`ghost`) and the icon-only one; the sheet from the bottom (D6 asks for
+it for filters on phones); the variation badge with "what is good" per figure; the index of the catalog.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 9 (visor):** usar `AppDataState` para los estados de un widget; la clase de error de F1
-  entra por `body` y la acción sugerida por `action`. La silueta de carga con el tamaño final del
-  widget no está: `DataState` dibuja una silueta común.
-- **Widgets (12 a 18):** solo importan `@mixto/ui`; reciben los textos. Un componente nuevo se
-  suma a `UI_CATALOG`, a las muestras y a las capturas.
-- **Tarea 13:** las primitivas de tabla no traen primera columna fija ni tarjetas (D4).
-- **Tarea 22:** revisar con una herramienta automática de accesibilidad; aquí hay teclado, nombres
-  y roles, no esa revisión.
-- Pasar las pantallas de la app a los componentes (hoy usan sus clases).
-- `h-tab` (ADR 0141) sigue sin uso: las pestañas miden `h-control`, que hoy vale lo mismo.
-- El catálogo no muestra gráficos: siguen en su pantalla (ADR 0142).
+- **Task 9 (viewer):** use `AppDataState` for the states of a widget; the F1 error class goes in through
+  `body` and the suggested action through `action`. The loading silhouette with the final size of the widget
+  is not there: `DataState` draws a common silhouette.
+- **Widgets (12 to 18):** they only import `@mixto/ui`; they receive the texts. A new component is added to
+  `UI_CATALOG`, to the samples and to the screenshots.
+- **Task 13:** the table primitives bring no fixed first column or cards (D4).
+- **Task 22:** check with an automatic accessibility tool; here there is keyboard, names and roles, not that
+  check.
+- Move the app's screens to the components (today they use their classes).
+- `h-tab` (ADR 0141) is still unused: tabs measure `h-control`, which today is worth the same.
+- The catalog does not show charts: they stay on their own screen (ADR 0142).
 
-> **Nota (2026-11-26, ADR 0166):** `AppDataState` acepta además un `title` ya traducido. Lo usa el
-> visor cuando lo que falla es el widget y no sus datos.
+> **Note (2026-11-26, ADR 0166):** `AppDataState` also accepts an already translated `title`. The viewer
+> uses it when what fails is the widget and not its data.
 
-> **Nota (2026-11-27, ADR 0182):** `DataState` acepta `fill`: el panel ocupa el espacio que le da
-> quien lo contiene en vez de pedir el suyo. El visor lo usa en la celda de cada widget, así la
-> silueta de carga y los demás paneles miden lo que la grilla le da al widget.
+> **Note (2026-11-27, ADR 0182):** `DataState` accepts `fill`: the panel takes the space that whoever
+> contains it gives instead of asking for its own. The viewer uses it in the cell of each widget, so the
+> loading silhouette and the other panels measure what the grid gives the widget.
 
-> **Nota (2026-11-27, ADR 0184):** `DeltaBadge` pide `tones` y escribe a la vista «mejor» o «peor»
-> cuando la variación es buena o mala: el color solo no lo decía (WCAG 1.4.1). La palabra que le
-> toca a cada tono la da `deltaToneWord`, que usa también la variación de los widgets.
+> **Note (2026-11-27, ADR 0184):** `DeltaBadge` asks for `tones` and writes on screen «mejor» or «peor» when
+> the variation is good or bad: color alone did not say it (WCAG 1.4.1). The word each tone gets is given
+> by `deltaToneWord`, which the variation of the widgets also uses.
 
-> Nota (27-nov-2026): `@mixto/ui` declara ahora `@mixto/core`, solo para `roundAsWritten` de
-> `@mixto/core/format`, y así la insignia de variación decide con el número como se escribe
-> (ADR 0184, «Cambios de la revisión», 3).
+> Note (27-Nov-2026): `@mixto/ui` now declares `@mixto/core`, only for `roundAsWritten` of
+> `@mixto/core/format`, and so the variation badge decides with the number as it is written (ADR 0184,
+> "Changes from the review", 3).

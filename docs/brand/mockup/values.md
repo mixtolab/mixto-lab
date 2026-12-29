@@ -15,7 +15,7 @@ Common to both (already decided in another change, not a value of a direction): 
 
 **Chosen: Tinta** (review, decision of the team of 25-Nov-2026 in another change). Its
 list, complete, is the one in its section: theme v2 tokens, text steps and code scales.
-The reasons are in ADR 0146, “Dirección elegida”.
+The reasons are in ADR 0146, “Chosen direction”.
 
 ## Tinta (chosen)
 

@@ -1,5 +1,5 @@
 /**
- * The figure of an indicator (ADR 0149, «Pasos de texto nuevos»): large and in a thin weight, with
+ * The figure of an indicator (ADR 0149, «Text steps»): large and in a thin weight, with
  * its unit (`M`, `%`, the currency that goes behind) smaller beside it. The text arrives already
  * written by the format function (ADR 0164); here only what goes after the last digit is separated
  * to give it another size. What is read and what a screen reader hears is the same text, whole.

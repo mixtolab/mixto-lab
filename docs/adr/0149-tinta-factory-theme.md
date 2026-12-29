@@ -1,117 +1,111 @@
-# 0149. El tema de fábrica toma los valores de Tinta
+# 0149. The factory theme takes the values of Tinta
 
-Fecha: 2026-11-25. Estado: aceptada, revisada (frontera F2-1). Arreglo (nivel N3). La dirección la eligió
-la revisión de la maqueta por decisión del equipo (ADR 0146, «Dirección elegida»). No toca rutas
-sensibles: el esquema del tema no cambia.
+Date: 2026-11-25. Status: accepted, reviewed (boundary F2-1). Fix (level N3). The direction was chosen by the
+review of the mockup by the team's decision (ADR 0146, "Chosen direction"). It does not touch sensitive paths:
+the theme schema does not change.
 
-## Qué se decidió
+## What was decided
 
-1. **El tema de fábrica es Tinta**, en claro y en oscuro: los colores, `radius` 2, `spacingUnit` 5,
-   densidad cómoda y `chartFontSize` 12. La lista es la sección «Tinta (elegida)» de
-   [`values.md`](../brand/mockup/values.md). `packages/core/src/theme-tinta.test.ts` la lee y la
-   compara token por token con `factoryTheme`: los 39 colores en cada modo, los 4 ajustes, los
-   pasos de texto nuevos, el peso 300, el radio 16 y la fila de tabla. El lector es estricto: una
-   fila que no entiende da rojo. No hay tokens nuevos ni versión nueva del esquema, y la foto de la
-   versión 1 no cambia.
-2. **La escala cruda de colores es la de Tinta.** Los azules, grises y demás de antes se quitan:
-   ya nada los usaba y el catálogo de tokens los habría seguido mostrando. Ahora son `ink` (grises
-   cálidos) y una familia por tono.
-3. **La grilla sigue al atenuado.** Tinta pide `chartGrid` igual a `muted` (`#e9e6de` y
-   `#282622`), más suave que el borde. Antes seguía a `border`. Se cambia a qué sigue
-   (`COLOR_FOLLOWS`) en vez de volverla un color suelto: así la grilla y el resto siguen cambiando
-   juntos (ADR 0141). Efecto en un tema guardado que no escribió `chartGrid`: cambiar `border` ya
-   no mueve la grilla y cambiar `muted` sí.
-4. **El peso 300 se llama `figure`.** La maqueta lo nombra `light`, pero la clase sería
-   `font-light`, un nombre de Tailwind que la regla de `theme-tailwind.test.ts` prohíbe escribir en
-   un componente. Los otros tres pesos ya se nombran por su papel. El primitivo es 300.
-5. **El radio de los paneles es fijo:** `RADIUS_PANEL` 16, variable `--mx-radius-panel`, clase
-   `rounded-panel`. No sigue al radio base, como `RADIUS_PILL`.
-6. **Pasos de texto `display` (40/44) y `displaySmall` (32/36).** `display` lleva además el
-   espaciado de −0,01 em que dice la lista (`--mx-text-display-tracking`). La lista no se lo pone a
-   `displaySmall`, así que no lo lleva.
-7. **La fila de tabla mide 44 cómoda y 40 compacta.** La lista la dice como `tableRowHeight` + 12;
-   se guarda en el token, para que ningún componente sume 12 por su cuenta.
+1. **The factory theme is Tinta**, in light and in dark: the colors, `radius` 2, `spacingUnit` 5, comfortable
+   density and `chartFontSize` 12. The list is the «Tinta (chosen)» section of
+   [`values.md`](../brand/mockup/values.md). `packages/core/src/theme-tinta.test.ts` reads it and compares it
+   token by token with `factoryTheme`: the 39 colors in each mode, the 4 settings, the new text steps, weight
+   300, radius 16 and the table row. The reader is strict: a row it does not understand goes red. There are no
+   new tokens or new schema version, and the snapshot of version 1 does not change.
+2. **The raw color scale is that of Tinta.** The blues, grays and others from before are removed: nothing used
+   them any more and the token catalog would have kept showing them. Now they are `ink` (warm grays) and one
+   family per hue.
+3. **The grid follows the muted one.** Tinta asks for `chartGrid` equal to `muted` (`#e9e6de` and `#282622`),
+   softer than the border. Before it followed `border`. What it follows (`COLOR_FOLLOWS`) is changed instead of
+   turning it into a loose color: that way the grid and the rest keep changing together (ADR 0141). Effect on a
+   saved theme that did not write `chartGrid`: changing `border` no longer moves the grid and changing `muted`
+   does.
+4. **Weight 300 is called `figure`.** The mockup names it `light`, but the class would be `font-light`, a
+   Tailwind name that the rule of `theme-tailwind.test.ts` forbids writing in a component. The other three
+   weights are already named by their role. The primitive is 300.
+5. **The radius of panels is fixed:** `RADIUS_PANEL` 16, variable `--mx-radius-panel`, class `rounded-panel`.
+   It does not follow the base radius, like `RADIUS_PILL`.
+6. **Text steps `display` (40/44) and `displaySmall` (32/36).** `display` also carries the −0.01 em tracking the
+   list says (`--mx-text-display-tracking`). The list does not put it on `displaySmall`, so it does not have it.
+7. **The table row measures 44 comfortable and 40 compact.** The list says it as `tableRowHeight` + 12; it is
+   saved in the token, so that no component adds 12 on its own.
 
-Quedan fuera, como dice otro cambio: el trato de los gráficos, del bloque y de la chispa, el armazón en
-teléfono, y las sugerencias y filtros. Tampoco se cambia el encabezado de tabla: sigue sobre
-`muted`; es parte del trato de la tabla, junto con su raya de 2 px. Ninguna pantalla usa todavía
-los pasos nuevos, el peso `figure` ni `rounded-panel`.
+Left out, as another change says: the treatment of charts, of the block and of the sparkline, the shell on
+phone, and suggestions and filters. The table header is not changed either: it stays over `muted`; it is part
+of the treatment of the table, together with its 2 px rule. No screen uses yet the new steps, the `figure`
+weight or `rounded-panel`.
 
-## Qué ve un espacio con un tema guardado
+## What a workspace with a saved theme sees
 
-Lo guardado son diferencias sobre el de fábrica (ADR 0141), y no se reescribe.
+What is saved are differences over the factory one (ADR 0141), and it is not rewritten.
 
-- **Sin cambios:** ve Tinta entero.
-- **Con algunos cambios:** conserva los suyos y ve Tinta en todo lo demás. Lo que sigue a un color
-  suyo lo sigue (con `border` propio, los ejes y el borde del aviso). El anillo de foco no sigue al
-  primario: quien cambió solo `primary` ve el anillo en la tinta de Tinta.
-- **Versión 1:** lo que era igual a la foto de la versión 1 pasa a Tinta; lo distinto se conserva.
+- **Without changes:** it sees all of Tinta.
+- **With some changes:** it keeps its own and sees Tinta in everything else. What follows a color of its own
+  follows it (with its own `border`, the axes and the border of the notice). The focus ring does not follow the
+  primary: whoever changed only `primary` sees the ring in the Tinta ink.
+- **Version 1:** what was equal to the snapshot of version 1 moves to Tinta; what is different is kept.
 
-Lo prueba `packages/core/src/theme.test.ts` («un espacio que cambió algunos colores…», «la grilla
-sigue al atenuado» y «se lee y se ve igual»).
+This is tested by `packages/core/src/theme.test.ts` («un espacio que cambió algunos colores…», «la grilla
+sigue al atenuado» and «se lee y se ve igual»).
 
-**Un tema parcial puede quedar ilegible.** Un color propio se combina con un fondo o un texto que
-cambió debajo. Medido con la regla de 4,5 sobre los 24 pares de la app:
+**A partial theme can end up unreadable.** An own color is combined with a background or a text that changed
+underneath. Measured with the 4.5 rule over the 24 pairs of the app:
 
-- `packages/core/fixtures/theme/v2-default.json` (el tema sembrado antes, convertido):
-  14 pares bajo 4,5; el peor, `primaryForeground` sobre `primary` en oscuro, 1,23;
-- un tema que solo escribe `light.primaryForeground: "#000000"`: 1,22.
+- `packages/core/fixtures/theme/v2-default.json` (the theme seeded before, converted): 14 pairs under 4.5; the
+  worst, `primaryForeground` over `primary` in dark, 1.23;
+- a theme that only writes `light.primaryForeground: "#000000"`: 1.22.
 
-Se reproduce poniendo ese tema en lugar de `factoryTheme` en la prueba «todos los pares de texto
-sobre fondo…» de `theme.test.ts`, con `resolveTheme(readStoredTheme(tema).overrides)`; el PR trae el
-comando. Es el costo de guardar diferencias, que no cambia aquí: no se
-pierde ni se corrompe nada guardado. Hoy un tema solo se cambia en la base (no hay editor), y otro
-cambio dice que no hay instalaciones fuera de las pruebas. Otro cambio pide resolver el caso del tema
-sembrado entero **antes del próximo cambio del de fábrica**, y este es ese cambio.
+It is reproduced by putting that theme in place of `factoryTheme` in the test «todos los pares de texto sobre
+fondo…» of `theme.test.ts`, with `resolveTheme(readStoredTheme(tema).overrides)`; the PR brings the command. It
+is the cost of saving differences, which does not change here: nothing saved is lost or corrupted. Today a theme
+is only changed in the database (there is no editor), and another change says there are no installations outside
+tests. Another change asks to solve the case of the whole seeded theme **before the next change of the factory
+one**, and this is that change.
 
-## La maqueta queda congelada
+## The mockup stays frozen
 
-`comprobar.ts` usaba el código vivo como columna «Hoy» y también como base de cada dirección. Con
-Tinta en el código, la maqueta quedaba montada sobre sí misma. Medido al regenerarla así: 80 líneas
-de la sección «Tinta (elegida)» pasaban a decir `igual` (los valores de sus tokens no cambiaban, y
-`theme-tinta.test.ts` seguía en verde: no lo notaba), la fila de tabla de `temas.js` pasaba de 32 a
-44 en Tinta, que su HTML suma otra vez con 12, y de 28 a 40 en Señal, que suma 8; Señal cambiaba su
-grilla y la portada tomaba Tinta.
+`comprobar.ts` used the live code as the «Today» column and also as the base of each direction. With Tinta in the
+code, the mockup ended up mounted on itself. Measured on regenerating it that way: 80 lines of the «Tinta
+(chosen)» section came to say `same` (the values of their tokens did not change, and `theme-tinta.test.ts`
+stayed green: it did not notice), the table row of `temas.js` went from 32 to 44 in Tinta, which its HTML adds
+again with 12, and from 28 to 40 in Señal, which adds 8; Señal changed its grid and the cover took Tinta.
 
-Ahora se monta sobre `antes-de-tinta.json`: el tema, lo que cada color y letra sigue, las escalas
-y los pares de contraste del commit `acdd361`. La genera `foto.mts` extrayendo ese commit, y
-`foto.mts --comprobar` dice si el archivo es lo que sale de él. `base.ts` resuelve cada dirección
-como lo hacía `resolveTheme` entonces. El esquema del tema v2 sigue siendo el de la app. Un par de
-contraste que la app sume después no entra en la maqueta: lo mide la prueba de la app sobre el tema
-de fábrica.
+Now it is mounted on `antes-de-tinta.json`: the theme, what each color and typeface follows, the scales and the
+contrast pairs of commit `acdd361`. `foto.mts` generates it by extracting that commit, and
+`foto.mts --comprobar` says whether the file is what comes out of it. `base.ts` resolves each direction as
+`resolveTheme` did then. The theme v2 schema is still that of the app. A contrast pair the app adds later does
+not enter the mockup: the app's test over the factory theme measures it.
 
-**Supuesto:** `foto.mts` necesita ese commit en la historia y el `zod` instalado. Sin ellos falla;
-la maqueta se sigue generando con la foto guardada. La nota en el ADR 0146, que dice que
-`--comprobar` pide volver a generar, y su supuesto de que el «hoy» es el de main quedan
-reemplazados por esta sección.
+**Assumption:** `foto.mts` needs that commit in the history and `zod` installed. Without them it fails; the
+mockup is still generated with the saved snapshot. The note in ADR 0146, which says that `--comprobar` asks to
+generate again, and its assumption that the "today" is that of main are replaced by this section.
 
-Ni el control local ni la compuerta corren `comprobar.ts --comprobar` ni `foto.mts --comprobar`
-(`grep -n "comprobar.ts\|foto.mts" ~/.mixto/ci-local.sh ~/.mixto/compuerta.sh`): si lo generado se
-queda viejo, solo se ve al correrlos a mano.
+Neither the local check nor the gate runs `comprobar.ts --comprobar` or `foto.mts --comprobar`
+(`grep -n "comprobar.ts\|foto.mts" ~/.mixto/ci-local.sh ~/.mixto/compuerta.sh`): if what is generated gets old,
+it is only seen on running them by hand.
 
-Como la prueba lee un archivo de fuera de su paquete, `packages/core/turbo.json` lo declara como
-entrada de `test`. Sin eso, un cambio solo en el documento podía salir verde desde la caché de turbo
-(`pnpm turbo run test --filter=@mixto/core --dry=json` lista las entradas).
+Since the test reads a file from outside its package, `packages/core/turbo.json` declares it as an input of
+`test`. Without that, a change only in the document could come out green from the turbo cache
+(`pnpm turbo run test --filter=@mixto/core --dry=json` lists the inputs).
 
-**Nota del 26-nov-2026:** esa declaración ya no existe. La tarea `test` va sin caché de turbo
-para todos los paquetes y `packages/core/turbo.json` se borró ([ADR 0165](0165-tests-run-without-the-turbo-cache.md)).
+**Note of 26-Nov-2026:** that declaration no longer exists. The `test` task goes without turbo cache for all
+packages and `packages/core/turbo.json` was deleted
+([ADR 0165](0165-tests-run-without-the-turbo-cache.md)).
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que la sección conserva sus títulos y las formas de la columna «Propuesta»** (negrita, `igual`,
-  «sigue a otro») y las frases de las escalas. Si `comprobar.ts` cambia de formato, la prueba da
-  rojo y dice qué no entendió; no se salta filas.
-- **Que las pantallas de hoy caben con la unidad de espacio 5.** Se comprobó con los recorridos del
-  PR; una pantalla sin recorrido podría verse apretada, sin perder ningún dato.
+- **That the section keeps its titles and the forms of the «Proposal» column** (bold, `same`, «follows another»)
+  and the phrases of the scales. If `comprobar.ts` changes format, the test goes red and says what it did not
+  understand; it does not skip rows.
+- **That today's screens fit with spacing unit 5.** It was checked with the walks of the PR; a screen without a
+  walk could look tight, without losing any data.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Los títulos de página y la cifra de un indicador usan `text-display` (en teléfono,
-  `text-display-small`); la cifra, además, `font-figure`. El panel del analista y las hojas usan
-  `rounded-panel`.
-- La maqueta dibuja el título de teléfono (`displaySmall`) también con −0,01 em, que su lista no
-  dice. Las pantallas deciden si lo suman al paso.
-- La tarea de las tablas decide el encabezado sin fondo (`componentColors.tableHeader`).
-- La capa de gráficos necesita la serie de comparación en `chartAxisLabel` (ADR 0146).
-- El editor de tema (F3) debería avisar si un par queda bajo 4,5 después de combinarlo con el de
-  fábrica.
+- Page titles and the figure of an indicator use `text-display` (on phone, `text-display-small`); the figure,
+  also `font-figure`. The analyst panel and the sheets use `rounded-panel`.
+- The mockup draws the phone title (`displaySmall`) also with −0.01 em, which its list does not say. The
+  screens decide whether they add it to the step.
+- The tables task decides the header without a background (`componentColors.tableHeader`).
+- The chart layer needs the comparison series in `chartAxisLabel` (ADR 0146).
+- The theme editor (F3) should warn if a pair stays under 4.5 after combining it with the factory one.

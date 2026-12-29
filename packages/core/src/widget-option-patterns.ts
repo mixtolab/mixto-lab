@@ -1,6 +1,6 @@
 /**
- * The patterns that the options schema of a widget type can use (ADR 0157, «Cambios después de la
- * revisión»). It is a closed list: a `regex` with another pattern does not pass the contract
+ * The patterns that the options schema of a widget type can use (ADR 0157, «Changes after
+ * the review»). It is a closed list: a `regex` with another pattern does not pass the contract
  * (`options_not_plain`, `detail: "pattern"`), because an author's regular expression can take hours
  * with a 30-character text, and there is no way to know which without trying it.
  *
