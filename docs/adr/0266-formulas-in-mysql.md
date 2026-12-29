@@ -1,97 +1,97 @@
-# 0266. Las fórmulas se calculan en MySQL, y una cuenta que no cabe falla
+# 0266. Formulas are computed in MySQL, and a count that does not fit fails
 
-Fecha: 2026-12-27. Estado: el contrato lo aprobó el equipo el 27-dic-2026. Tarea 23 de F3. Sigue al
-[ADR 0228](0228-formula-language-contract.md) (el lenguaje de fórmulas) y al
-[ADR 0233](0233-mysql-and-compatible-databases.md) (el conector de MySQL).
+Date: 2026-12-27. Status: the contract was approved by the team on 27-Dec-2026. Task 23 of F3. Follows
+[ADR 0228](0228-formula-language-contract.md) (the formula language) and
+[ADR 0233](0233-mysql-and-compatible-databases.md) (the MySQL connector).
 
-## Contexto
+## Context
 
-Una fórmula tiene que dar la misma cifra en la fuente y en el servidor. El contrato suponía que la fuente guarda las
-cifras que haga falta. Postgres lo cumple y MySQL no: un número exacto tiene ahí a lo más 65 cifras, 30 de ellas
-decimales. Probado contra MySQL 8.4, lo que no cabe no siempre da error:
+A formula has to give the same figure in the source and on the server. The contract assumed that the source keeps the
+digits that are needed. Postgres meets it and MySQL does not: an exact number has there at most 65 digits, 30 of them
+decimals. Tested against MySQL 8.4, what does not fit does not always give an error:
 
-1. **Un producto pierde decimales sin avisar.** Cuatro números de nueve decimales multiplicados dan cero.
-2. **También los pierde uno que sí cabría.** MySQL multiplica en nueve grupos de nueve cifras. Si los dos números ocupan
-   más, le saca decimales a cada uno antes de multiplicar.
-3. **Un número de más de 35 cifras enteras se cambia por el más grande que cabe** al pasar por una tabla de paso, y
-   una consulta con subconsultas las usa donde quiere.
+1. **A product loses decimals without warning.** Four numbers of nine decimals multiplied give zero.
+2. **One that would fit loses them too.** MySQL multiplies in nine groups of nine digits. If the two numbers take up
+   more, it removes decimals from each one before multiplying.
+3. **A number of more than 35 integer digits is changed for the largest that fits** on passing through a derived table, and
+   a query with subqueries uses them wherever it likes.
 
-Y una cuarta cosa, que sí da error: MySQL admite 63 `SELECT` uno dentro de otro. Cada cuidado de los de abajo escribe uno o
-dos, y una fórmula larga se los puede gastar.
+And a fourth thing, which does give an error: MySQL admits 63 `SELECT`s one inside another. Each of the precautions below writes one or
+two, and a long formula can use them up.
 
-## Decisión
+## Decision
 
-1. **Una cuenta que no cabe hace fallar la consulta. Nunca da otra cifra.** Redondear o recortar sería mostrar un número
-   equivocado con cara de bueno.
-2. **El dialecto dice hasta dónde es exacto** (`exactNumbers`: cuántas cifras enteras y cuántos decimales). Es opcional: sin
-   él, la fuente guarda lo que haga falta, como Postgres, y nada cambia. MySQL declara 35 y 30.
-3. **Quien declara ese límite escribe tres operaciones más**: `fits` (el número si cabe, o falla), `multiply` (el producto, o
-   falla) y `short_float` (un aproximado, al que se escribe con sus 15 cifras). El manifiesto se rechaza si falta alguna.
-4. **`condition` es otra operación opcional**: una columna lógica escrita igual que una comparación. En MySQL una es un
-   conjunto de bits y la otra un número, y mezcladas dan un error o un texto raro.
-5. **Una plantilla puede medir 2000 caracteres**, no 1200. La de las 15 cifras en MySQL mide 1300.
+1. **A count that does not fit makes the query fail. It never gives another figure.** Rounding or trimming would be showing a wrong
+   number that looks like a good one.
+2. **The dialect says how far it is exact** (`exactNumbers`: how many integer digits and how many decimals). It is optional: without
+   it, the source keeps what is needed, like Postgres, and nothing changes. MySQL declares 35 and 30.
+3. **Whoever declares that limit writes three more operations**: `fits` (the number if it fits, or it fails), `multiply` (the product, or
+   it fails) and `short_float` (an approximate number, which is written with its 15 digits). The manifest is rejected if one is missing.
+4. **`condition` is another optional operation**: a boolean column written the same as a comparison. In MySQL one is a
+   set of bits and the other a number, and mixed they give an error or an odd text.
+5. **A template can measure 2000 characters**, not 1200. That of the 15 digits in MySQL measures 1300.
 
-6. **El dialecto dice cuántos `SELECT` admite uno dentro de otro** (`nestedSelects`, opcional). La fórmula que pide más no se
-   manda: responde `formula_not_in_source`, por tamaño. Lo que va alrededor de la fórmula se cuenta con la
-   consulta terminada ([ADR 0267](0267-mariadb-summarizes-at-the-source.md), que reemplaza los 13 fijos que se apartaban aquí).
+6. **The dialect says how many `SELECT`s it admits one inside another** (`nestedSelects`, optional). A formula that asks for more is not
+   sent: it answers `formula_not_in_source`, because of size. What goes around the formula is counted with the
+   finished query ([ADR 0267](0267-mariadb-summarizes-at-the-source.md), which replaces the fixed 13 that were set aside here).
 
-Los puntos 2 a 6 cambian el contrato del conector ([ADR 0228](0228-formula-language-contract.md)). Todo lo que se
-agrega es opcional: ningún conector que ya exista tiene que cambiar.
+Points 2 to 6 change the connector contract ([ADR 0228](0228-formula-language-contract.md)). Everything that
+is added is optional: no existing connector has to change.
 
-## Cómo quedó en MySQL
+## How it ended up in MySQL
 
-- **Un producto corto se multiplica directo**: con hasta 15 decimales en cada número, lo que MySQL saca son ceros. Uno más
-  largo se hace por partes, enteras y decimales, y si entre los dos pasan de 30 decimales, falla.
-- **Una suma se mira una vez, al final**, tenga dos partes o cientos: cada parte cabe, así que lo que se pasa a la mitad es
-  poco y MySQL todavía lo guarda. Una suma de 240 columnas funciona. Lo que sí se gasta son productos dentro de
-  productos: `((x + a) * b - c)` se puede repetir 8 veces.
-- **Un aproximado se compara primero por sus 15 cifras escritas como aproximado**, y solo si empatan, por el exacto. El
-  exacto de uno muy chico no cabe en 30 decimales, y dos distintos se verían iguales.
-- **Las 15 cifras se sacan con enteros exactos**. Ni `POW` ni `LOG10` son exactos ahí.
-- Un aproximado mayor que 0 y menor que 1e-29, o de 1e35 para arriba, falla al volverlo exacto.
-- **No declara tres operaciones.** `upper` y `lower`: MySQL deja igual algunas letras (la «ß»). `instant_clock`:
-  la función que cambia de zona devuelve la hora sin cambiar, callada, si la fecha está fuera de su rango o si el
-  servidor no tiene cargadas las zonas. Una fórmula que las pide responde `formula_not_in_source`, como cualquier operación
-  que una fuente no declara.
+- **A short product is multiplied directly**: with up to 15 decimals in each number, what MySQL removes are zeros. A
+  longer one is done by parts, integer and decimal, and if between the two they pass 30 decimals, it fails.
+- **A sum is looked at once, at the end**, whether it has two parts or hundreds: each part fits, so what it goes over halfway is
+  little and MySQL still stores it. A sum of 240 columns works. What does get used up are products inside
+  products: `((x + a) * b - c)` can be repeated 8 times.
+- **An approximate number is compared first by its 15 digits written as approximate**, and only if they tie, by the exact one. The
+  exact of a very small one does not fit in 30 decimals, and two different ones would look equal.
+- **The 15 digits are taken with exact integers**. Neither `POW` nor `LOG10` are exact there.
+- An approximate number greater than 0 and smaller than 1e-29, or of 1e35 upward, fails on being made exact.
+- **It does not declare three operations.** `upper` and `lower`: MySQL leaves some letters the same (the "ß"). `instant_clock`:
+  the function that changes zone returns the time unchanged, silently, if the date is outside its range or if the
+  server does not have the zones loaded. A formula that asks for them answers `formula_not_in_source`, like any operation
+  that a source does not declare.
 
-## Lo que ve la persona
+## What the person sees
 
-Si una cuenta no cabe, el error general de la fuente. No dice que es por el largo del número, porque la única forma de
-hacer fallar una fila en MySQL dentro de un `SELECT` es provocar un error de rango, y ese mensaje es el mismo para todo.
+If a count does not fit, the general error of the source. It does not say that it is because of the length of the number, because the only way of
+making a row fail in MySQL inside a `SELECT` is to provoke a range error, and that message is the same for everything.
 
 ## MariaDB
 
-Las calcula desde el [ADR 0270](0270-formulas-in-mariadb.md), con sus propias plantillas donde hace falta.
+It computes them since [ADR 0270](0270-formulas-in-mariadb.md), with its own templates where needed.
 
-## Cuánto tarda
+## How long it takes
 
-En MySQL 8.4, sobre medio millón de filas, sumando la fórmula:
+In MySQL 8.4, over half a million rows, adding up the formula:
 
-| Fórmula                   | Tiempo |
-| ------------------------- | ------ |
-| La columna sola           | 0,2 s  |
-| Dividir dos columnas      | 0,3 s  |
-| Multiplicar dos columnas  | 1,5 s  |
-| Dos productos y una resta | 2,4 s  |
-| Dividir y redondear       | 2,9 s  |
+| Formula                        | Time  |
+| ------------------------------ | ----- |
+| The column alone               | 0.2 s |
+| Dividing two columns           | 0.3 s |
+| Multiplying two columns        | 1.5 s |
+| Two products and a subtraction | 2.4 s |
+| Dividing and rounding          | 2.9 s |
 
-Cada producto cuesta unos 2,5 segundos por millón de filas; sin los cuidados, la suma tarda 0,2 s. Es el precio de que la
-cifra sea la misma. Queda propuesto que el conector diga el largo de cada columna: con dos columnas que caben de sobra,
-el producto se escribiría directo.
+Each product costs about 2.5 seconds per million rows; without the precautions, the sum takes 0.2 s. It is the price of the
+figure being the same. It is left as a proposal that the connector say the length of each column: with two columns that fit with room to spare,
+the product would be written directly.
 
-## Cómo se comprobó
+## How it was checked
 
-- La conformidad (`formulas`) corre contra el servidor de verdad, y ahora prueba también lo que no cabe: tiene que fallar.
-- Unas 100.000 fórmulas al azar dan lo mismo en MySQL y en el servidor.
-- Aparte, productos, sumas, redondeos y comparaciones en el borde de lo que cabe: cada fila da la cifra exacta o falla.
-  Esa prueba encontró el punto 2 del contexto, que las fórmulas al azar no habían visto.
-- Rotas a propósito, las plantillas y las protecciones hacen fallar alguna prueba.
-- **No se probaron Aurora ni Cloud SQL con MySQL.**
+- The conformance suite (`formulas`) runs against the real server, and now also tests what does not fit: it has to fail.
+- Some 100,000 random formulas give the same in MySQL and on the server.
+- Apart, products, sums, roundings and comparisons at the edge of what fits: each row gives the exact figure or fails.
+  That test found point 2 of the context, which the random formulas had not seen.
+- Broken on purpose, the templates and the protections make some test fail.
+- **Aurora and Cloud SQL with MySQL were not tested.**
 
-## Lo que hereda quien siga
+## What whoever follows inherits
 
-- Hoy **nadie llama a estas fórmulas en MySQL**: el motor del modelo no acepta una fuente cuyo texto redondea los
-  aproximados (`textRoundsFloats`), y los widgets sin modelo todavía no tienen fórmulas.
-- **Al conectarlas hay que cuidar la suma.** Estas protecciones miran cada fila. Una suma de más de 35 cifras enteras que
-  pasa por una tabla de paso también se recorta callada: el total tiene que pasar por `fits` antes de salir del
-  resumen.
+- Today **nobody calls these formulas in MySQL**: the model engine does not accept a source whose text rounds
+  approximate numbers (`textRoundsFloats`), and the widgets without a model do not have formulas yet.
+- **On connecting them one has to take care of the sum.** These protections look at each row. A sum of more than 35 integer digits that
+  passes through a derived table is also trimmed silently: the total has to go through `fits` before leaving the
+  aggregation.

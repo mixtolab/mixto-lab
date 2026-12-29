@@ -1,113 +1,113 @@
-# 0292. Los controles y los filtros de la página, como la muestra
+# 0292. The page controls and filters follow the sample
 
-Fecha: 28-dic-2026. Estado: aceptada. Cambia las alturas de control del
-[ADR 0214](0214-the-scales-of-the-new-base.md) y la forma de los controles de página del
-[ADR 0195](0195-controls-events-and-navigation-with-context.md). Sigue a los ADR 0222, 0240, 0241 y 0243.
+Date: 28-Dec-2026. Status: accepted. Changes the control heights of
+[ADR 0214](0214-the-scales-of-the-new-base.md) and the shape of the page controls of
+[ADR 0195](0195-controls-events-and-navigation-with-context.md). Follows ADR 0222, 0240, 0241 and 0243.
 
-## Qué pasaba
+## What was happening
 
-El equipo pidió, más de una vez, que lo visual de Mixto Lab siga la muestra aprobada. La app se apartaba en
-tres cosas que se ven en cada pantalla (la lista entera, con capturas, va en otro cambio):
+The team asked, more than once, for the look of Mixto Lab to follow the approved sample. The app departed from it in
+three things that show on every screen (the whole list, with captures, goes in another change):
 
-- **Los filtros de una página publicada** eran tarjetas con título: el de fechas mostraba seis atajos,
-  dos campos y un botón, y el de tiendas, la lista entera. Entre los tres ocupaban unos 330 px antes de
-  la primera cifra. En la muestra aprobada el 26-dic son una fila de controles bajo el título.
-- **Todo era más grande.** Un control medía 36 de alto con letra de 14; en la muestra, 32, y 28 el de
-  una barra.
-- **El selector y la fecha eran los del navegador**, con su flecha y su calendario, distintos en cada
-  sistema. En la muestra son propios.
+- **The filters of a published page** were cards with a title: the date one showed six shortcuts,
+  two fields and a button, and the stores one, the whole list. The three together took about 330 px before
+  the first figure. In the sample approved on 26-Dec they are one row of controls under the title.
+- **Everything was bigger.** A control was 36 high with 14 type; in the sample, 32, and 28 for that of
+  a bar.
+- **The selector and the date were the browser's own**, with its arrow and its calendar, different on each
+  system. In the sample they are our own.
 
-## Decisión
+## Decision
 
-### 1. Dos alturas de control, las de la muestra
+### 1. Two control heights, those of the sample
 
-Son las de la muestra aprobada el 26-dic: 32 y 28.
+They are those of the sample approved on 26-Dec: 32 and 28.
 
-- `controlHeight` pasa de 36 a **32** (compacta: de 32 a 28). Es el de un formulario, una acción o
-  una ficha de filtro.
-- `controlSmallHeight`, nuevo: **28** (compacta: 24). Es el de una barra: botones chicos
+- `controlHeight` goes from 36 to **32** (compact: from 32 to 28). It is that of a form, an action or
+  a filter chip.
+- `controlSmallHeight`, new: **28** (compact: 24). It is that of a bar: small buttons
   (`h-control-small`, `buttonClass(variant, "small")`).
-- La letra de un botón pasa a `support` (13) y la del chico a `caption` (12). El texto de un campo
-  sigue en `body` (14).
-- La pestaña usa su propia altura, `tabHeight`, que pasa de 40 a **36**, la de la muestra.
-- En teléfono los dos controles y la pestaña miden lo que se toca con el dedo (44), como antes.
+- The type of a button becomes `support` (13) and that of the small one `caption` (12). The text of a field
+  stays in `body` (14).
+- The tab uses its own height, `tabHeight`, which goes from 40 to **36**, that of the sample.
+- On a phone both controls and the tab measure what a finger touches (44), as before.
 
-Las medidas de componente no son parte del tema guardado (ADR 0214 y 0276): cambian para todos los
-espacios, también para los que tienen su tema. Los colores de cada tema no cambian.
+Component measures are not part of the saved theme (ADR 0214 and 0276): they change for every
+workspace, also for those that have their own theme. The colors of each theme do not change.
 
-### 2. Selector y fecha propios, con el control del navegador debajo
+### 2. Our own selector and date, with the browser's control underneath
 
-`SelectInput` y `DateInput`, en `@mixto/ui`, se usan como un `<select>` y un
-`<input type="date">`: con `<option>`, `value` o `defaultValue`, `name`, `required`, `min`, `max` y
-`onChange`. El control del navegador sigue en la página, escondido y sin ocupar lugar, y es el que
-guarda el valor: el formulario lo envía con su nombre, el navegador revisa `required`, `min` y `max`,
-y `onChange` llega igual. Lo que se ve es un botón que abre una lista o la hoja del mes (`Calendar`).
+`SelectInput` and `DateInput`, in `@mixto/ui`, are used like a `<select>` and an
+`<input type="date">`: with `<option>`, `value` or `defaultValue`, `name`, `required`, `min`, `max` and
+`onChange`. The browser's control stays on the page, hidden and taking no room, and it is the one that
+holds the value: the form sends it with its name, the browser checks `required`, `min` and `max`,
+and `onChange` arrives the same. What is seen is a button that opens a list or the month sheet (`Calendar`).
 
-- Al elegir, el valor se escribe en el control escondido con el escritor del prototipo y se avisa
-  con `input` y `change`, como lo haría la persona: así React lo ve.
-- El selector es un cuadro combinado de solo selección: se recorre con flechas, Inicio, Fin y la
-  primera letra; Enter o Espacio eligen; Escape cierra y devuelve el foco.
-- La hoja del mes se recorre por días, semanas (flechas), meses (Re Pág y Av Pág) y años (con
-  Mayúsculas). Cada día es un botón con la fecha entera. La semana empieza el día que dice el
-  espacio, el mes y los días se escriben con su formato, y «hoy» es el de su zona (ADR 0187 y 0229).
-  Lo escribe `calendarWriter`, en la función única de formato de `@mixto/core`, y «hoy» lo lee el
-  lector de zonas (`zoneClock`): ninguna pieza de la interfaz arma su propio `Intl`.
-- `Select`, el campo con etiqueta, ya usa `SelectInput`. Las demás pantallas que escriben un
-  `<select>` o una fecha del navegador pasan a estas piezas en otro pendiente. Las partes 2 y 3
-  (cifras, gráfico y tabla de la página; inicio, ajustes, galería, dataset y modelo) quedan en otros
-  pendientes.
+- On choosing, the value is written into the hidden control with the prototype's setter and announced
+  with `input` and `change`, as the person would do it: that way React sees it.
+- The selector is a select-only combobox: it is walked with arrows, Home, End and the
+  first letter; Enter or Space choose; Escape closes and gives the focus back.
+- The month sheet is walked by days, weeks (arrows), months (Page Up and Page Down) and years (with
+  Shift). Each day is a button with the whole date. The week starts on the day the
+  workspace says, the month and the days are written with its format, and "today" is that of its zone (ADR 0187 and 0229).
+  `calendarWriter` writes it, in the single format function of `@mixto/core`, and "today" is read by the
+  zone reader (`zoneClock`): no piece of the interface builds its own `Intl`.
+- `Select`, the field with a label, already uses `SelectInput`. The other screens that write a
+  `<select>` or a browser date move to these pieces in another pending item. Parts 2 and 3
+  (figures, chart and table of the page; home, settings, gallery, dataset and model) are left for other
+  pending items.
 
-### 3. Los controles de una página van sin tarjeta y en fila
+### 3. The controls of a page go without a card and in a row
 
-- Un widget de la categoría `controls` se dibuja **sin tarjeta**: sin borde ni relleno, sobre la
-  hoja y del alto de lo que tiene. Su celda no toma el alto mínimo de su fila (100 px con la unidad
-  de fábrica), así que una fila de filtros mide lo que un campo. Su título sigue nombrando la región
-  para el lector de pantalla; a la vista lo dice la ficha. Mientras carga ocupa el alto de su ficha, para
-  que la página no salte al llegar los datos (ADR 0182). Si no se puede dibujar (sin datos, sin
-  permiso, con error de datos o del widget), el estado pide su propio alto y va en tarjeta con el
-  nombre del control a la vista, para que se lea de qué filtro es y su botón se pueda tocar: sin alto
-  mínimo, un estado que llena la celda quedaba cortado. Sale de la categoría del
-  tipo, no de su nombre.
-- Los cuadros que abre una ficha (`Popover`) miden a lo más el alto que queda en la pantalla y se
-  desplazan por dentro: en un teléfono, «Aplicar» siempre se alcanza.
-- En la lista de una sola opción, cada opción es un botón: las flechas recorren sin elegir, y Enter,
-  Espacio o un clic eligen y cierran. Con botones de opción del navegador, cada flecha elegía, cerraba
-  el cuadro y pedía datos.
-- **El selector y el rango de fechas son una ficha** que dice qué filtra y lo elegido
-  («Tienda Todas», «Período Este mes») y abre un cuadro: la lista, con búsqueda si son muchas, o los
-  atajos y la hoja del mes. En el rango, el primer día elegido es el inicio y el segundo el término
-  (si va antes, se dan vuelta), y «Aplicar» los usa.
-- **Segmentado, granularidad y comparación** son un selector de vista de una sola pieza: un carril
-  apagado con la elegida en blanco, y el nombre del grupo a la izquierda, en la misma línea.
+- A widget of the `controls` category is drawn **without a card**: with no border or padding, on the
+  sheet and as high as what it has. Its cell does not take the minimum height of its row (100 px with the factory
+  unit), so a row of filters measures what a field does. Its title still names the region
+  for the screen reader; on sight the chip says it. While loading it takes the height of its chip, so
+  that the page does not jump when the data arrives (ADR 0182). If it cannot be drawn (no data, no
+  permission, with a data or widget error), the state asks for its own height and goes in a card with the
+  name of the control in view, so that one can read which filter it is and its button can be touched: without a
+  minimum height, a state that fills the cell ended up cut off. It comes from the category of the
+  type, not from its name.
+- The boxes a chip opens (`Popover`) measure at most the height left on the screen and
+  scroll inside: on a phone, "Aplicar" can always be reached.
+- In the single-choice list, each option is a button: the arrows walk without choosing, and Enter,
+  Space or a click choose and close. With the browser's radio buttons, each arrow chose, closed
+  the box and asked for data.
+- **The selector and the date range are a chip** that says what it filters and what is chosen
+  ("Tienda Todas", "Período Este mes") and opens a box: the list, with search if they are many, or the
+  shortcuts and the month sheet. In the range, the first day chosen is the start and the second the end
+  (if it comes before, they are swapped), and "Aplicar" uses them.
+- **Segmented, granularity and comparison** are a one-piece view selector: a muted
+  track with the chosen one in white, and the name of the group on the left, on the same line.
 
-No cambia el documento de la página ni el de ningún widget: cambia cómo se dibuja lo que ya dicen.
+It does not change the document of the page or that of any widget: it changes how what they already say is drawn.
 
-### 3b. Como se ve cada pieza, según la muestra
+### 3b. How each piece looks, according to the sample
 
-- **Borde de un botón secundario y de una ficha**: `--mx-border-strong`, el filo del tema corrido un
-  8 % hacia la tinta (`mixedColors` en `theme-scales.ts`). Con el tema de fábrica da el de la
-  muestra, y el de un tema propio sale de sus colores: ningún tema guardado cambia.
-- **Selector de vista**: el carril va con el velo de lo agrupado (`accent`) y la opción elegida del
-  color de una tarjeta, con filo y sombra; en claro es más clara que el carril y en oscuro, más honda.
-- **La ficha del período** nombra lo que es una semana, un mes o un año enteros («Semana 51» con sus
-  fechas en gris, «diciembre de 2026», «2026»). La semana es del año en que caen la mayoría de sus
-  días, con la semana que empieza el día que dice el espacio; con el lunes es la de ISO 8601.
-- **La lista de una sola opción** es un menú de filas, sin círculos: la elegida en gris y con su
-  visto bueno.
-- **«Nada elegido» se puede escribir**: el selector (versión 2 de su widget) suma la opción
-  `allLabel`, porque «Todas» no concuerda con cualquier lista. Vacía, usa el texto de la app. La
-  conversión de la versión 1 deja el widget como estaba.
+- **Border of a secondary button and of a chip**: `--mx-border-strong`, the theme's edge moved
+  8% toward the ink (`mixedColors` in `theme-scales.ts`). With the factory theme it gives that of the
+  sample, and that of an own theme comes from its colors: no saved theme changes.
+- **View selector**: the track carries the veil of what is grouped (`accent`) and the chosen option the
+  color of a card, with an edge and a shadow; in light it is lighter than the track and in dark, deeper.
+- **The period chip** names what is a whole week, month or year ("Semana 51" with its
+  dates in grey, "diciembre de 2026", "2026"). The week belongs to the year in which most of its
+  days fall, with the week that starts on the day the workspace says; with Monday it is that of ISO 8601.
+- **The single-choice list** is a menu of rows, with no circles: the chosen one in grey and with its
+  check mark.
+- **"Nothing chosen" can be written**: the selector (version 2 of its widget) adds the option
+  `allLabel`, because "Todas" does not agree with just any list. Empty, it uses the app's text. The
+  conversion from version 1 leaves the widget as it was.
 
-### 4. El contraste del borde de un campo no baja
+### 4. The contrast of a field's border does not go down
 
-El borde de un campo sigue en 3 a 1 contra el fondo (ADR 0222). La muestra lo lleva más suave. Queda como
-**propuesta** para el equipo: la ficha de un filtro y el botón de un selector se reconocen por su texto y su
-flecha, que es lo que pide la regla de contraste de los controles, así que podrían llevar el borde
-suave de una tarjeta; los campos donde se escribe, no.
+The border of a field stays at 3 to 1 against the background (ADR 0222). The sample has it softer. It is left as a
+**proposal** for the team: a filter's chip and a selector's button are recognized by their text and their
+arrow, which is what the contrast rule for controls asks, so they could carry the soft border
+of a card; the fields where one types, could not.
 
-## Consecuencias
+## Consequences
 
-- Las capturas de referencia de los recorridos cambian y hay que volver a tomarlas.
-- Quien arma una página con los controles repartidos en columnas anchas los ve separados: la ficha
-  va al principio de su celda. Juntarlos más es poner celdas más angostas.
-- Un recorrido que elegía con `selectOption` sobre un `Select` ahora abre el botón y elige la opción.
+- The reference captures of the walks change and have to be taken again.
+- Whoever builds a page with the controls spread over wide columns sees them far apart: the chip
+  goes at the start of its cell. Bringing them closer is setting narrower cells.
+- A walk that chose with `selectOption` on a `Select` now opens the button and chooses the option.

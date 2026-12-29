@@ -1,122 +1,122 @@
-# 0274. Una fórmula escrita en un widget
+# 0274. A formula written in a widget
 
-Fecha: 2026-12-27. Estado: aprobada (el equipo, 27-dic-2026 22:58 UTC). Tarea 23 de F3. Conecta el lenguaje de fórmulas ([ADR 0228](0228-formula-language-contract.md))
-con los widgets que leen un dataset sin modelo de datos ([ADR 0151](0151-page-document-v1.md),
+Date: 2026-12-27. Status: approved (the team, 27-Dec-2026 22:58 UTC). Task 23 of F3. It connects the formula language ([ADR 0228](0228-formula-language-contract.md))
+with the widgets that read a dataset without a data model ([ADR 0151](0151-page-document-v1.md),
 [ADR 0160](0160-shape-engine.md)).
 
-## Contexto
+## Context
 
-Un widget sin modelo solo tiene tres cuentas fijas: razón, participación y acumulado. Un margen
-(`(SUM([venta]) - SUM([costo])) / SUM([venta])`) no se puede escribir. El lenguaje ya existe y se calcula igual en el
-servidor y en la fuente, pero ningún widget lo llama.
+A widget without a model only has three fixed counts: ratio, share and running total. A margin
+(`(SUM([venta]) - SUM([costo])) / SUM([venta])`) cannot be written. The language already exists and is computed the same on the
+server and in the source, but no widget calls it.
 
-## Decisión
+## Decision
 
-### 1. Lo que se guarda (contrato)
+### 1. What is saved (contract)
 
-1. **Una cuarta clase de campo calculado**, al lado de las tres que hay:
+1. **A fourth kind of calculated field**, alongside the three there are:
 
    ```json
    { "name": "margen", "op": "formula", "formula": { "kind": "call", "fn": "divide", "args": ["…"] } }
    ```
 
-   Se guarda la estructura del ADR 0228, no el texto. El campo se usa en las ranuras, el orden y las opciones como cualquier
-   otro.
-2. **`showFormula`, opcional**: si quien mira el widget puede ver la fórmula. Sin él, se ve. Lo decide quien arma la
-   página, fórmula por fórmula. No es un permiso: solo dice qué se dibuja.
-3. **La página pasa a la versión 3.** Solo se agrega algo opcional: ninguna página guardada cambia ni se ve distinta, y la
-   conversión no toca nada. La versión sube porque lo pide el ADR 0151.
+   The structure of ADR 0228 is saved, not the text. The field is used in the slots, the order and the options like any
+   other.
+2. **`showFormula`, optional**: whether whoever looks at the widget can see the formula. Without it, it is seen. Whoever builds the
+   page decides it, formula by formula. It is not a permission: it only says what is drawn.
+3. **The page moves to version 3.** Only something optional is added: no saved page changes or looks different, and the
+   conversion touches nothing. The version goes up because ADR 0151 asks for it.
 
-### 2. Qué puede nombrar
+### 2. What it can name
 
-- **Una columna del dataset**, dentro de un resumen o en un corte de `TOTAL`. Si el widget no agrupa ni resume, la fórmula
-  va fila por fila (`[precio] * [cantidad]`) y las columnas se nombran sueltas.
-- **Una medida u otro calculado del mismo widget**, declarado antes. Vale lo mismo que vale en su columna.
-- **Una variable de la página de un solo valor** (`@meta`). Sin nada elegido es un vacío, y la respuesta lo avisa
-  con `empty_variable` y su nombre.
-- **`TOTAL`** respeta los filtros del widget y los permisos. **`RUNNING`** sigue el orden final de las filas, y no se puede
-  ordenar por él.
-- **`COMPARED` y `CHANGE`** usan el período con que el widget ya se compara (`compare`). Van en la tercera parte. Hasta
-  entonces la página no se deja guardar y dice por qué. Agregarlas después no cambia el contrato.
+- **A column of the dataset**, inside an aggregation or in a breakdown of `TOTAL`. If the widget does not group or aggregate, the formula
+  goes row by row (`[precio] * [cantidad]`) and the columns are named loose.
+- **A measure or another calculated field of the same widget**, declared before. It is worth the same as it is worth in its column.
+- **A page variable of a single value** (`@meta`). With nothing chosen it is an empty value, and the answer warns it
+  with `empty_variable` and its name.
+- **`TOTAL`** respects the filters of the widget and the permissions. **`RUNNING`** follows the final order of the rows, and one cannot
+  order by it.
+- **`COMPARED` and `CHANGE`** use the period the widget already compares with (`compare`). They go in the third part. Until
+  then the page does not let itself be saved and says why. Adding them later does not change the contract.
 
-### 3. Permisos
+### 3. Permissions
 
-Los del ADR 0228, punto 10, sin excepción:
+Those of ADR 0228, point 10, without exception:
 
-- Con una columna **sensible** sin permiso en cualquier parte de la fórmula, también en una condición o a través
-  de otra medida, el campo llega vacío y marcado, **sin calcularse**. No se puede ordenar por él para adivinarla.
-- Con una columna **oculta**, la fórmula responde como si la columna no existiera, y su texto no viaja: nombraría la columna.
-- La política de fila va primero, en los dos caminos.
+- With a **sensitive** column without permission anywhere in the formula, also in a condition or through
+  another measure, the field arrives empty and marked, **without being computed**. One cannot order by it to guess it.
+- With a **hidden** column, the formula answers as if the column did not exist, and its text does not travel: it would name the column.
+- The row policy goes first, on both paths.
 
-### 4. Los dos caminos dan la misma cifra
+### 4. The two paths give the same figure
 
-- **El resultado cabe en la caché**: el motor de forma calcula los resúmenes sobre las filas que ya recibió.
-- **No cabe**: los resúmenes los hace la fuente y la cuenta final, el servidor (ADR 0226). Si la fuente no sabe calcular
-  algo, el widget dice por qué. Nunca muestra una cifra hecha con una parte de las filas.
-- La fila del resto y los totales se calculan desde sus filas, no sumando lo que se ve.
+- **The result fits in the cache**: the shape engine computes the aggregations over the rows it already received.
+- **It does not fit**: the source does the aggregations and the server the final count (ADR 0226). If the source does not know how to compute
+  something, the widget says why. It never shows a figure made with a part of the rows.
+- The rest row and the totals are computed from their rows, not by adding up what is seen.
 
-### 5. Lo que ve quien mira
+### 5. What whoever looks sees
 
-El widget dice qué fórmula usa cada campo, escrita como en el editor, salvo que quien armó la página la
-apague. También dice si algo quedó vacío por faltarle una parte (`empty_operands`).
+The widget says which formula each field uses, written as in the editor, unless whoever built the page
+turns it off. It also says whether something stayed empty for lack of a part (`empty_operands`).
 
-## Cómo se calcula, en detalle
+## How it is computed, in detail
 
-- **La fila del resto** existe también si el widget solo tiene fórmulas. Se calcula desde todas las filas que quedaron
-  fuera del tope.
-- **Participación de una fórmula**: divide por lo que vale la fórmula sobre todas las filas, no por la suma de lo que se ve.
-  Sin agrupar, por la suma de sus filas.
-- **Ordenar en la fuente** por una fórmula solo se puede si la fórmula es un resumen suelto o una medida con otro nombre.
-  Por una cuenta entre totales, la fuente entrega todos los grupos y el servidor ordena; si no caben, el widget lo dice.
-- **Los datos cambian entre una consulta y la siguiente**: si un grupo aparece en una y no en la otra, falla con
-  `source_changed` y se puede reintentar. No se mezclan dos momentos.
-- **Los ceros que agrega la base.** MySQL y MariaDB entregan un exacto relleno con ceros, al menos hasta los decimales que
-  promete el conector (`exactNumbers.decimals`): 30 en MySQL, y en MariaDB 30 o los 38 que guarda, según la cuenta. Se quitan
-  solo si llegan a esa cantidad o la pasan: con menos, son los decimales de la columna. Quitar ceros del final nunca cambia la cifra.
-- **Publicar revisa la fórmula contra las columnas de verdad.** Cada problema dice en qué fórmula está y qué tiene
-  (`formula_<razón>`), con su texto en es y en.
-- **Lo que viaja a la pantalla** es el texto de la fórmula, no su estructura. Se arma después de calcular, así que si una
-  fórmula nombra una columna oculta para quien mira, el widget falla antes y el texto no sale. Llega cerrado bajo
-  «Cómo se calcula».
-- **Una variable sin elegir** se dice por su etiqueta: «Falta elegir: Meta del mes».
-- **La moneda y la unidad** de la cifra salen de las columnas que usa la fórmula. `SUM([monto]) * 2` es dinero;
-  `[venta] / TOTAL([venta])` no. El rótulo y los decimales los elige quien arma el widget: ninguna columna los presta. Si la
-  fórmula divide y nadie los eligió, se escriben como los de un promedio (ADR 0261).
-- **Comparar un widget** que usa una fórmula la calcula en los dos períodos, cada uno con sus filas, y compara las dos cifras.
-- **La copia que guarda la caché** de una fórmula calculada en la fuente depende también del tipo de cada columna: si una
-  cambia de tipo, no sirve la copia de antes.
-- **Un agente con «solo cifras resumidas» no recibe fórmulas.** Ese nivel entrega una cifra solo si detrás hay un mínimo de
-  filas (ADR 0271), y se sabe contando las del grupo. Una fórmula rompe esa cuenta: `SUM(IF([parcela] = "X", [kilos], 0))` sale de
-  un grupo de mil filas y dice el valor de una sola, y `TOTAL` lo repite en todos los grupos. También la delata que la cuenta
-  falle o no. Por eso se rechaza antes de calcularla (`agent_output_formula`) y se le dice qué pedir en su lugar: las sumas,
-  los promedios y los conteos, con los que hace la cuenta. El motor tampoco acepta una fórmula junto con un mínimo de filas,
-  venga de donde venga. Un agente que recibe filas sí las usa, con los permisos de quien pregunta.
-  **Propuesta para después**: abrir las que solo combinan resúmenes sin condición de su propio grupo
-  (`(SUM([venta]) - SUM([costo])) / SUM([venta])`), con cada resumen contado contra el mínimo antes de calcular. No dicen más que
-  esas mismas cifras sueltas, que el agente ya recibe. Lo que lleva una condición dentro del resumen, `TOTAL` o `RUNNING` seguiría
-  cerrado.
+- **The rest row** exists also if the widget only has formulas. It is computed from all the rows that were left
+  outside the cap.
+- **Share of a formula**: it divides by what the formula is worth over all the rows, not by the sum of what is seen.
+  Without grouping, by the sum of its rows.
+- **Ordering in the source** by a formula is only possible if the formula is a loose aggregation or a measure under another name.
+  By a count between totals, the source delivers all the groups and the server orders; if they do not fit, the widget says so.
+- **The data changes between one query and the next**: if a group appears in one and not in the other, it fails with
+  `source_changed` and can be retried. Two moments are not mixed.
+- **The zeros the database adds.** MySQL and MariaDB deliver an exact number padded with zeros, at least up to the decimals that
+  the connector promises (`exactNumbers.decimals`): 30 in MySQL, and in MariaDB 30 or the 38 it keeps, depending on the count. They are removed
+  only if they reach that amount or exceed it: with fewer, they are the decimals of the column. Removing trailing zeros never changes the figure.
+- **Publishing checks the formula against the real columns.** Each problem says which formula it is in and what it has
+  (`formula_<reason>`), with its text in es and en.
+- **What travels to the screen** is the text of the formula, not its structure. It is built after computing, so if a
+  formula names a column hidden from whoever looks, the widget fails before and the text does not come out. It arrives closed under
+  "Cómo se calcula".
+- **A variable not chosen** is said by its label: "Falta elegir: Meta del mes".
+- **The currency and the unit** of the figure come from the columns the formula uses. `SUM([monto]) * 2` is money;
+  `[venta] / TOTAL([venta])` is not. The label and the decimals are chosen by whoever builds the widget: no column lends them. If the
+  formula divides and nobody chose them, they are written like those of an average (ADR 0261).
+- **Comparing a widget** that uses a formula computes it in both periods, each with its rows, and compares the two figures.
+- **The copy the cache keeps** of a formula computed in the source also depends on the type of each column: if one
+  changes type, the previous copy is of no use.
+- **An agent with "solo cifras resumidas" receives no formulas.** That level delivers a figure only if behind it there is a minimum of
+  rows (ADR 0271), and that is known by counting those of the group. A formula breaks that count: `SUM(IF([parcela] = "X", [kilos], 0))` comes out of
+  a group of a thousand rows and says the value of a single one, and `TOTAL` repeats it in all the groups. It is also given away by whether the count
+  fails or not. That is why it is rejected before computing it (`agent_output_formula`) and it is told what to ask for instead: the sums,
+  the averages and the counts, with which it does the count. Nor does the engine accept a formula together with a minimum of rows,
+  wherever it comes from. An agent that receives rows does use them, with the permissions of whoever asks.
+  **Proposal for later**: opening those that only combine aggregations without a condition of their own group
+  (`(SUM([venta]) - SUM([costo])) / SUM([venta])`), with each aggregation counted against the minimum before computing. They say no more than
+  those same loose figures, which the agent already receives. What carries a condition inside the aggregation, `TOTAL` or `RUNNING` would stay
+  closed.
 
-## Lo que queda conocido
+## What remains known
 
-- **Un dataset con política de fila sobre una columna oculta, publicado sin sus columnas guardadas**: en una tabla que no cabe,
-  la fórmula falla con `access_policy_not_applicable`, porque no se sabe el tipo de la columna. Falla cerrado. Se arregla
-  publicándolo con sus columnas.
-- **Una columna `FLOAT` de MySQL o MariaDB** guarda 1,1 como 1,10000002384. Resumida en la fuente se suma lo guardado, y
-  en el servidor lo que muestra la base al leerla. Pasa igual con las sumas de siempre (ADR 0226), sin fórmulas.
-- **Con cuántos decimales se escribe una cuenta exacta de MySQL o MariaDB, si nadie los eligió.** La cifra es la misma, pero
-  resumida en la base puede salir `57468` y en el servidor `57468.0000`: al quitar el relleno no se sabe cuántos ceros eran de la
-  columna. Se fija eligiendo los decimales del campo.
+- **A dataset with a row policy on a hidden column, published without its saved columns**: on a table that does not fit,
+  the formula fails with `access_policy_not_applicable`, because the type of the column is not known. It fails closed. It is fixed
+  by publishing it with its columns.
+- **A `FLOAT` column of MySQL or MariaDB** stores 1.1 as 1.10000002384. Summarized in the source, what is stored is added up, and
+  on the server what the database shows on reading it. The same happens with the usual sums (ADR 0226), without formulas.
+- **With how many decimals an exact count of MySQL or MariaDB is written, if nobody chose them.** The figure is the same, but
+  summarized in the database it may come out `57468` and on the server `57468.0000`: on removing the padding it is not known how many zeros were the
+  column's. It is set by choosing the decimals of the field.
 
-## Partes
+## Parts
 
-1. El documento, la revisión y el motor (`core` y `query`).
-2. Las rutas de la app y el texto de la fórmula en el widget.
-3. `COMPARED` y `CHANGE`, en el PR que sigue ([ADR 0283](0283-comparing-periods-inside-a-formula.md)).
-4. El editor con ayuda es la tarea 27.
+1. The document, the check and the engine (`core` and `query`).
+2. The app routes and the formula text in the widget.
+3. `COMPARED` and `CHANGE`, in the PR that follows ([ADR 0283](0283-comparing-periods-inside-a-formula.md)).
+4. The editor with help is task 27.
 
-## Alternativas descartadas
+## Alternatives ruled out
 
-- **Una lista aparte de fórmulas** en la forma. Obligaría a repetir las reglas de nombres, de orden y de
-  ranuras que los calculados ya tienen, y a decidir quién va primero.
-- **Guardar el texto.** El ADR 0228 ya lo descartó: habría que leerlo cada vez y un cambio en la escritura rompería páginas.
-- **Quitar razón, participación y acumulado.** Siguen valiendo: cambiarlas tocaría páginas guardadas que nadie pidió cambiar.
+- **A separate list of formulas** in the shape. It would force repeating the rules of names, of order and of
+  slots that the calculated fields already have, and deciding which goes first.
+- **Saving the text.** ADR 0228 already ruled it out: it would have to be read each time and a change in the writing would break pages.
+- **Removing ratio, share and running total.** They remain valid: changing them would touch saved pages that nobody asked to change.

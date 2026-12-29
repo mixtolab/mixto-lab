@@ -1,79 +1,79 @@
-# 0264. Una cifra dice cuánto cambió, contra qué y cómo viene
+# 0264. A figure says how much it changed, against what and how it is coming
 
-Fecha: 2026-12-27. Estado: propuesta. Cierra lo que el ADR 0183 dejó abierto para los widgets de una
-página.
+Date: 2026-12-27. Status: proposed. It closes what ADR 0183 left open for the widgets of a
+page.
 
-## Contexto
+## Context
 
-Los indicadores, el gráfico de líneas y la tabla mostraban la cifra sola. La página ya podía
-declarar `data.compare`, pero el resultado de esa comparación no llegaba a ningún widget ni se
-podía elegir al agregarlo.
+The indicators, the line chart and the table showed the figure alone. The page could already
+declare `data.compare`, but the result of that comparison did not reach any widget and it could not be
+chosen on adding it.
 
-## Decisión
+## Decision
 
-- **Quién la calcula**: el servidor, con la misma consulta comparada de la API (ADR 0162). Cada
-  widget recibe su comparación en `WidgetResult.comparison`: por cada fila suya, el valor con que se
-  compara cada campo, o que falló. Un fallo se escribe en el widget; nunca se muestra un 100 % ni
-  una cifra inventada.
-- **Solo ese valor viaja**: la variación de cada celda y los puntos que solo están en el otro período
-  no se entregan, porque nadie los muestra. Con ellos, 95.000 filas y 27 medidas eran 270 MB para el
-  navegador; sin ellos, unos 47 MB (sin comparar, 24 MB).
-- **Dónde se calcula**: en el hilo de formas (ADR 0175), no en el hilo del proceso. La entrada de la
-  comparación solo pide las filas y planea; el hilo da forma y alinea. Medido con 95.000 filas por
-  período y 27 medidas, el proceso queda sin atender 0,02 s, igual que sin comparar.
-- **Comparar nunca quita una cifra**: las filas del período actual pesan en el tope de la talla como
-  siempre. Las del otro período van de sobra (`WorkerPool.spare`): entran solo si caben, no cuentan
-  para rechazar a nadie, ni a su dueño, y son lo primero que se suelta cuando otro pedido necesita el
-  lugar. Si la comparación mata al hilo, la forma se vuelve a pedir sin comparar. En todos los casos
-  la cifra llega y el widget dice que no se pudo comparar.
-- **Contra qué**: el widget dice las fechas del otro período y, si el actual todavía no termina, que
-  va en curso. No se recorta el otro período (ADR 0162), así que sin decirlo una parte se leería como
-  una caída. El rótulo de la línea comparada dice contra qué es de verdad (período anterior, año
-  anterior, otra medida). Un tramo suelto o un calendario propio se dicen por sus fechas, y con las
-  fechas apagadas dice «(comparación)». En líneas, sin la línea comparada no hay aviso de fechas:
-  no habría nada comparado a la vista.
-- **Nada queda obligado**: cada decisión de presentación de la comparación es una opción del widget,
-  con un valor inicial. Regla del equipo (27-dic): lo decide quien arma la página.
-  - `judgeOpenPeriod` (inicial: no): marcar «mejor» o «peor» aunque el período no haya cerrado.
-    Apagado, la variación va en gris, porque faltan días y una venta pareja se vería como mala.
-  - `showComparedValue` (inicial: sí): decir el valor con que se compara.
-  - `showPeriods` (inicial: sí): decir las fechas y si el período va en curso.
-  - `showCompared` (líneas, inicial: sí): dibujar la línea de la comparación.
-  - `goodWhen` por indicador o columna y `accent` por minitendencia.
-- **Cómo se elige**: al agregar un widget que compara, la galería ofrece el período anterior (valor
-  inicial), el año anterior o nada, y debajo las opciones que el tipo pide preguntar (`askOnAdd` en
-  su contrato: `compare` y `trend`, con el camino de cada opción). La galería no nombra ninguna:
-  saca cada control del esquema (sí o no, o lista cerrada) y sus nombres de `optionLabels` y
-  `valueLabels`. Las de una lista (`lista.*.clave`) se preguntan una vez por cada medida elegida.
-  El documento solo escribe lo que se cambió. El registro rechaza un tipo que pida preguntar algo que
-  no se puede (`unaskable_option`).
-  - Supuesto: los elementos de esa lista van en el orden de los campos de la primera ranura del tipo,
-    como en los indicadores y la tabla. Un tipo que no lo cumpla vería el ajuste en otro elemento; no
-    se pierde ningún dato.
-  - Cambiar un widget ya puesto se hace hoy en el código de la página. El panel es la tarea 5 de F3.
-- **Indicadores** (versión 3): la variación contra el otro período y la minitendencia de cada uno.
-- **Líneas** (versión 2): área suave por defecto y la línea del período anterior, apagada y sin
-  puntos, con el color de su serie.
-- **Tabla** (versión 4): barra en la primera medida sin forma pedida, la variación al lado de cada
-  cifra comparada y el total cuando hay grupos.
-- **Las páginas guardadas no cambian de aspecto**: la conversión deja la barra y el área apagadas en
-  lo que ya existía. Lo nuevo parte encendido solo en lo que se agrega. La excepción es la línea de la
-  minitendencia, que pasa del gris al color del acento.
+- **Who computes it**: the server, with the same compared query of the API (ADR 0162). Each
+  widget receives its comparison in `WidgetResult.comparison`: for each row of its own, the value with which each
+  field is compared, or that it failed. A failure is written on the widget; a 100% or a made-up
+  figure is never shown.
+- **Only that value travels**: the change of each cell and the points that are only in the other period
+  are not delivered, because nobody shows them. With them, 95,000 rows and 27 measures were 270 MB for the
+  browser; without them, about 47 MB (without comparing, 24 MB).
+- **Where it is computed**: in the shape thread (ADR 0175), not in the process thread. The entry of the
+  comparison only asks for the rows and plans; the thread shapes and aligns. Measured with 95,000 rows per
+  period and 27 measures, the process is left unattended 0.02 s, the same as without comparing.
+- **Comparing never takes away a figure**: the rows of the current period weigh on the size cap as
+  always. Those of the other period go as surplus (`WorkerPool.spare`): they get in only if they fit, they do not count
+  to reject anyone, not even their owner, and they are the first to be dropped when another request needs the
+  place. If the comparison kills the thread, the shape is requested again without comparing. In all cases
+  the figure arrives and the widget says it could not be compared.
+- **Against what**: the widget says the dates of the other period and, if the current one has not ended yet, that
+  it is still running. The other period is not trimmed (ADR 0162), so without saying it a part would read as
+  a fall. The label of the compared line says what it is really against (previous period, previous
+  year, another measure). A loose stretch or an own calendar are said by their dates, and with the
+  dates off it says "(comparación)". In lines, without the compared line there is no notice of dates:
+  there would be nothing compared in view.
+- **Nothing is forced**: each presentation decision of the comparison is an option of the widget,
+  with an initial value. Rule of the team (27-Dec): whoever builds the page decides it.
+  - `judgeOpenPeriod` (initial: no): marking "better" or "worse" even if the period has not closed.
+    Off, the change goes in grey, because days are missing and an even sale would look bad.
+  - `showComparedValue` (initial: yes): saying the value it is compared with.
+  - `showPeriods` (initial: yes): saying the dates and whether the period is running.
+  - `showCompared` (lines, initial: yes): drawing the line of the comparison.
+  - `goodWhen` per indicator or column and `accent` per sparkline.
+- **How it is chosen**: on adding a widget that compares, the gallery offers the previous period (initial
+  value), the previous year or nothing, and below the options that the type asks to ask for (`askOnAdd` in
+  its contract: `compare` and `trend`, with the path of each option). The gallery names none:
+  it takes each control from the schema (yes or no, or a closed list) and their names from `optionLabels` and
+  `valueLabels`. Those of a list (`lista.*.clave`) are asked once for each chosen measure.
+  The document only writes what was changed. The registry rejects a type that asks to ask for something that
+  cannot be (`unaskable_option`).
+  - Assumption: the elements of that list go in the order of the fields of the first slot of the type,
+    as in the indicators and the table. A type that does not meet it would see the setting on another element; no
+    data is lost.
+  - Changing an already placed widget is done today in the page's code. The panel is task 5 of F3.
+- **Indicators** (version 3): the change against the other period and the sparkline of each one.
+- **Lines** (version 2): soft area by default and the line of the previous period, muted and without
+  points, with the color of its series.
+- **Table** (version 4): a bar on the first measure without a requested shape, the change next to each
+  compared figure and the total when there are groups.
+- **Saved pages do not change in looks**: the conversion leaves the bar and the area off in
+  what already existed. The new things start on only in what is added. The exception is the line of the
+  sparkline, which goes from grey to the accent color.
 
-## Límites
+## Limits
 
-- Con el período en curso se compara contra el otro período completo. Cortarlo «al mismo día», como
-  opción de quien arma la página, es otro pendiente.
-- Comparar necesita que las filas del período quepan en el tope de la instalación
-  (`QUERY_MAX_ROWS`). Si no caben, la cifra se calcula en la fuente como siempre y el widget dice
-  que no se pudo comparar.
-- Con las métricas de un modelo (ADR 0246) todavía no se compara.
-- Con una regla de calendario propio, quien solo ve la página no recibe la comparación: el dataset del
-  calendario no está entre los que la versión publicada declara. La cifra llega igual.
-- La línea del período anterior solo tiene puntos donde hay un valor actual, y la tabla no lista lo
-  que solo existió antes: el motor lo calcula (`comparisonOnly`) y a la página no llega.
-- Con muchas filas o muchos pedidos a la vez, una comparación puede quedar sin lugar aunque su cifra
-  salga. Cuál se queda sin ella depende del orden de llegada.
-- El total no dice su variación: se compara fila por fila.
-- El total aparece solo con grupos. Sin ellos no hay cómo saber qué columnas se pueden sumar.
-- La barra va en una sola columna. Las demás se eligen en los ajustes de cada columna.
+- With the period running it is compared against the other whole period. Cutting it "to the same day", as
+  an option of whoever builds the page, is another pending item.
+- Comparing needs the rows of the period to fit under the installation's cap
+  (`QUERY_MAX_ROWS`). If they do not fit, the figure is computed in the source as always and the widget says
+  it could not be compared.
+- With the metrics of a model (ADR 0246) it is not compared yet.
+- With an own calendar rule, whoever only views the page does not receive the comparison: the calendar
+  dataset is not among those the published version declares. The figure arrives all the same.
+- The line of the previous period only has points where there is a current value, and the table does not list what
+  only existed before: the engine computes it (`comparisonOnly`) and it does not reach the page.
+- With many rows or many requests at once, a comparison may be left without room even if its figure
+  comes out. Which one is left without it depends on the order of arrival.
+- The total does not say its change: the comparison is row by row.
+- The total appears only with groups. Without them there is no way of knowing which columns can be added up.
+- The bar goes on a single column. The others are chosen in each column's settings.
