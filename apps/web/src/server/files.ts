@@ -100,6 +100,7 @@ import {
 import { openConnectionSession } from "./connection-vault";
 import { assertFullConnectionAccess } from "./data-access";
 import { isConnectionDeleting } from "./db-errors";
+import { deadlineOf, RESOURCE_PREVIEW_TIMEOUT_MS, untilCut } from "./read-deadline";
 
 /** El tamaño de cada trozo con que se sube un archivo. */
 export const UPLOAD_PART_BYTES = 4 * 1024 * 1024;
@@ -137,6 +138,8 @@ export interface FileDeps {
     maxRows: number;
   };
   now?: () => Date;
+  /** Tests only: the preview deadline and the clock that measures it. */
+  timeouts?: { previewMs?: number; after?: (ms: number, fire: () => void) => () => void };
 }
 
 export type UploadRow = typeof fileUpload.$inferSelect;
@@ -1485,25 +1488,44 @@ export async function previewUpload(
   const holdState = { until };
   let session: ConnectorSession | undefined;
   let cursor: ResultCursor | undefined;
+  // Someone is waiting on screen: a file that never finishes reading must not keep the request open.
+  // Same deadline as the preview of a source.
+  const { signal, stop } = deadlineOf(
+    input.signal,
+    deps.timeouts?.previewMs ?? RESOURCE_PREVIEW_TIMEOUT_MS,
+    deps.timeouts?.after,
+  );
   try {
     const options = assertFieldValues(source.fields, input.options ?? {});
-    const signal = input.signal ?? new AbortController().signal;
-    ({ session } = await openSource(deps, input, signal));
-    cursor = await readUpload(session, {
-      upload: contentOf(deps, row, parts, undefined, () =>
-        renewUploadHold(deps, row.id, holdState),
-      ),
-      options,
-      typeOverrides: {},
-      maxRows: PREVIEW_ROWS,
-      maxBatchRows: PREVIEW_ROWS,
+    const opened = (await openSource(deps, input, signal)).session;
+    session = opened;
+    cursor = await untilCut(
       signal,
-    });
+      () =>
+        readUpload(opened, {
+          upload: contentOf(deps, row, parts, undefined, () =>
+            renewUploadHold(deps, row.id, holdState),
+          ),
+          options,
+          typeOverrides: {},
+          maxRows: PREVIEW_ROWS,
+          maxBatchRows: PREVIEW_ROWS,
+          signal,
+        }),
+      (late) => void closeWithin(late, CLOSE_GRACE_MS),
+    );
+    const reading = cursor;
+    const nextBatch = () =>
+      untilCut(
+        signal,
+        () => reading.next(),
+        () => {},
+      );
     const rows: Row[] = [];
     for (
-      let batch = await cursor.next();
+      let batch = await nextBatch();
       batch !== null && rows.length < PREVIEW_ROWS;
-      batch = await cursor.next()
+      batch = await nextBatch()
     ) {
       // Es una muestra: un valor de un mega se recorta, no viaja entero al navegador.
       for (const values of batch) rows.push(values.map(clipForPreview));
@@ -1516,6 +1538,7 @@ export async function previewUpload(
       options,
     };
   } finally {
+    stop();
     if (cursor) await closeWithin(cursor, CLOSE_GRACE_MS);
     if (session) await closeWithin(session, CLOSE_GRACE_MS);
     await releaseUploadHold(deps, row.id, holdState.until);

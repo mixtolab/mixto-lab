@@ -64,6 +64,7 @@ import {
 } from "./files";
 import { fingerprintKey, type QueryRunDeps, type QueryRunRequest, runQuery } from "./query-run";
 import { runShapedQuery } from "./query-shape";
+import { RESOURCE_PREVIEW_TIMEOUT_MS } from "./read-deadline";
 import { STORED_SECRETS_PURPOSE } from "./secrets";
 import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
@@ -703,6 +704,27 @@ describe("subir, cargar y consultar", () => {
 });
 
 // ── Subir ──────────────────────────────────────────────────────────────────────────────
+
+describe("the preview has a deadline", () => {
+  it("past the deadline it fails like a slow source, returning no rows", async () => {
+    const stored = await upload(salesCsv(3));
+    const asked: number[] = [];
+    const after = (ms: number, fire: () => void) => {
+      asked.push(ms);
+      fire();
+      return () => {};
+    };
+    await expect(
+      previewUpload({ ...deps, timeouts: { after } }, owner, {
+        workspaceId,
+        connectionId: first,
+        uploadId: stored.id,
+        options: {},
+      }),
+    ).rejects.toMatchObject({ errorClass: "timeout" });
+    expect(asked).toEqual([RESOURCE_PREVIEW_TIMEOUT_MS]);
+  });
+});
 
 describe("lo que se rechaza al subir", () => {
   const start = (size: unknown, fileName: unknown = "a.csv") =>
