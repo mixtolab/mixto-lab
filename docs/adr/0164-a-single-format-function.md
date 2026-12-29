@@ -178,7 +178,7 @@ dates, failing on any figure the formatter did not write, drawn or in the summar
 `exact-values.test.ts` compares handwritten texts against the real function. The `graficos` and
 `graficos-telefono` walkthroughs record canvas text (`fillText`) with workspace `es` and screen `en`.
 
-## Not yet through the function, and why
+## What does not go through the function yet, and why
 
 - **The ICU marks of the messages** (`{count, plural, one {# fila} other {# filas}}` and
   `{minutes, plural, …}`). The number is part of the sentence's grammar: next-intl picks the plural and

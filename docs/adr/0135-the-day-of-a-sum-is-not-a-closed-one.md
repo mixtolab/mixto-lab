@@ -1,4 +1,4 @@
-# 0135. A cleanup sum never lands on an already-closed day
+# 0135. The day of a cleanup sum cannot be one already closed
 
 Date: 2026-11-24. Status: in main, not reviewed. Fix (N3), serious finding 2 of boundary F1-3. It
 follows [ADR 0116](0116-one-row-per-day-and-no-prewarming-without-a-value.md). It does not touch
@@ -47,7 +47,7 @@ only closes days before its `now`.
 - **Stopping after a batch**: the one in progress finishes (deletion and sum are one transaction); the
   next hour takes the rest.
 
-## Proposals (not requested)
+## Proposals (they were not asked for)
 
 - The `clock` parameter of `pruneQueryRuns`, only so tests can move database time.
 

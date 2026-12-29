@@ -1,4 +1,4 @@
-# 0133. Someone without an account cannot block either sign-in
+# 0133. Someone without an account does not block the two sign-ins
 
 Date: 2026-11-24. Status: accepted, reviewed. Fix (serious finding 2 of boundary F1-5, N4), also closing
 another change. It touches sensitive paths: `apps/web/src/server/auth/` (`oidc.ts`, `rate-limit.ts`,
@@ -34,7 +34,7 @@ another change. It touches sensitive paths: `apps/web/src/server/auth/` (`oidc.t
 
 ## What was decided
 
-### 1. The shared key counts only what reaches the provider
+### 1. Everyone's key counts only what reaches the provider
 
 openid-client allows a custom `fetch` (`config[client.customFetch]`), used by the code exchange, the
 provider's keys and the person's data. The app supplies `gatedFetch`, which asks permission from the
@@ -54,7 +54,7 @@ at most 20 failed callbacks (`o:a`) and 30 starts per fifteen minutes, so exhaus
 at least 10 addresses. Hence point 4 makes the header mandatory in serverless. In server mode without
 `CLIENT_IP_HEADER` it stays open (see "What it does not cover").
 
-### 2. Start has a per-address cap, and discovery failures are cached
+### 2. The start has a cap per address, and the discovery failure is kept
 
 - **Key `os:a:{dirección}`**, 15-minute window, cap `OIDC_START_MAX_PER_ADDRESS`. Only with
   `CLIENT_IP_HEADER`, like `o:a`. Counted before sealing the flow cookie. Past the cap, the person
@@ -140,7 +140,7 @@ installation without it still starts (documented in `docs/installation.md`, "Rat
   successful sign-in is discounted from their email and address. At least 2 addresses (30 each) and 4
   accounts (10 per email) are needed for 34 concurrent comparisons in one process.
 
-## Main tests changed by design
+## Tests of main that change by design
 
 - `packages/core/src/config.test.ts`, `config-redis-plaintext.test.ts`,
   `packages/platform/src/cache/redis.test.ts`, `apps/web/src/instrumentation-node.test.ts`,

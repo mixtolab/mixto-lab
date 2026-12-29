@@ -132,33 +132,33 @@ closed afterwards: the code rules.
 | 0127 | The space home page, by permission and progress                 | F1                    |
 | 0128 | Spreadsheet dates, by cell format                               | F1                    |
 | 0129 | The trace of a package that did not finish                      | F1                    |
-| 0130 | Those waiting receive the result they waited for                | F1                    |
+| 0130 | Those who wait receive the calculation they waited for          | F1                    |
 | 0131 | Unencrypted Redis only where declared                           | F1                    |
 | 0132 | Portability is measured by combination                          | F1                    |
-| 0133 | Someone without an account cannot block either sign-in          | F1                    |
-| 0134 | Deadline cancellation reaches the server                        | F1                    |
-| 0135 | A cleanup sum never lands on a closed day                       | F1                    |
-| 0136 | Every API route asks for its permission                         | Pass                  |
+| 0133 | Someone without an account does not block the two sign-ins      | F1                    |
+| 0134 | The cut by deadline reaches the server                          | F1                    |
+| 0135 | The day of a cleanup sum is not one already closed              | F1                    |
+| 0136 | Each API route asks for its permission                          | Pass                  |
 | 0137 | Visual test of chart libraries                                  | F2 · 1                |
-| 0139 | Pass checks: being unable to look is not green                  | Pass                  |
-| 0140 | Checks for documents and walkthroughs                           | Pass                  |
+| 0139 | Checks of the pass: not looking is not green                    | Pass                  |
+| 0140 | Checks of the documents and the walks                           | Pass                  |
 | 0141 | Design system, theme as differences and its loading             | F2 · 24               |
-| 0142 | The chart layer, the single entry point to ECharts              | F2 · 2                |
-| 0143 | A black or white logo, with no brand color                      | Fix                   |
+| 0142 | The chart layer, the only door to ECharts                       | F2 · 2                |
+| 0143 | The logo in black or white, without brand color                 | Fix                   |
 | 0144 | The factory font is Outfit, served from the app                 | -                     |
-| 0145 | The root cause of an unavailable in the API connector           | Fix                   |
-| 0146 | Visual mockup: two directions and their contrast                | D2                    |
-| 0147 | SVG drawings are rendered by a client component                 | F2                    |
-| 0148 | Verify by using the app, with a feature map                     | Pass                  |
+| 0145 | The root failure of an unavailable in the API connector         | Fix                   |
+| 0146 | Mockup of the look: two directions and their contrast           | D2                    |
+| 0147 | SVG drawings, in client components                              | F2                    |
+| 0148 | Verifying by using the app and a feature map                    | Pass                  |
 | 0149 | The factory theme takes the values of Tinta                     | Fix                   |
 | 0150 | Evidence of use in the PR and one rule per finding              | Verification          |
 | 0151 | The page document, version 1                                    | F2 task 3             |
 | 0152 | The reference data generator                                    | F2 · 27               |
-| 0153 | A deadline is checked against the clock that counts it          | Fix                   |
-| 0155 | A single slash between service address and path                 | Fix                   |
+| 0153 | The deadline is checked with the clock that counts it           | Fix                   |
+| 0155 | A single slash between the address and the service path         | Fix                   |
 | 0156 | A path does not go up a folder, not even encoded                | Fix                   |
 | 0157 | The widget contract, its registry and its suite                 | F2 · 4                |
-| 0158 | In a full queue, the deadline only catches hangs                | Fix                   |
+| 0158 | In a full queue, the deadline only catches a hang               | Fix                   |
 | 0159 | Saved pages: versions, publishing and references                | F2 · 5                |
 | 0160 | The shape engine over cached results                            | F2 · 6                |
 | 0161 | Base components in `@mixto/ui` and their live catalog           | F2 · 25               |

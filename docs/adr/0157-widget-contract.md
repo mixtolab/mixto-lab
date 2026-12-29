@@ -183,7 +183,7 @@ Promise.all([import("./src/index.ts"), import("./src/testing/index.ts"), import(
 - **That viewer and agent read resolved options** (`resolveWidgetOptions`), with type defaults, not
   saved `options`.
 
-## Proposals: not requested by the plan
+## Proposals: what the plan did not ask for
 
 - Conversion over `options`, `data` and `interactions`, not just options.
 - `optionFieldRef` and `optionVariableRef`, checked by the page.
@@ -286,7 +286,7 @@ The fix adds no denylist cases: it freezes the full rules.
 four `frozen_mismatch` (protocol, domain, algorithm and flags) and the two `options_not_plain` (`meta`
 and the format of one's own).
 
-### Serious, left open: an author's regex could hang validation
+### Serious that stayed open: a regular expression of the author could hang validation
 
 **Note of 27-Dec-2026:** now closed. See "Serious 2, closed: only approved patterns and formats", below.
 What follows describes the state then.
@@ -319,7 +319,7 @@ slots, field reference in a data-less widget, four `options_not_plain` details (
 `regex_flags`, `recursive`), the events cap, a non-function conversion and the version over cap. They
 work today: left as an observation.
 
-### Minor findings, not fixed
+### Minor ones, not fixed
 
 They go to the review report, each with its failure.
 
@@ -586,7 +586,7 @@ Promise.all([import("./src/index.ts"), import("./src/testing/index.ts"), import(
 `/^(a+)+$/` among them; without the every-expression rule, the case simulating it; without the
 `template_literal` entry, its case.
 
-### The eight minor findings
+### The eight minor ones
 
 | #   | How it was left                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Case that goes red without the fix                                                                                                                                         |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -630,7 +630,7 @@ The review counted ten; there are eleven. Each now has a case, and the mutation 
 Others the review missed also lacked cases: details `catch`, `prefault` and `not_json` (a date and a
 JavaScript Map), `cannot_freeze`, and `valueLabels`' two caps (lists, and values per list).
 
-### Three observations belonging to the contract
+### Three observations that belonged to the contract
 
 **The registry kept definitions by reference.** Decision: its own copy. Later changes would have altered
 what validates saved pages. `register` keeps `copyWidgetDefinition`: data copied and frozen, each
@@ -723,7 +723,7 @@ formato tampoco pasa») and everything rerun. The last eleven rows come from a t
 advisor's review: the address, `z.unknown()` and `z.any()`, the reserved shape's negative side, and
 details and caps lacking cases. The mutation script is in the body.
 
-### Deferred observations
+### Observations left for later
 
 In "For the tasks that follow": conversions are not frozen; `resolveWidgetOptions` swallows any error
 and `optionProblems` only `RangeError`; the suite's load deadline; fixed-name extra shapes; and what the
@@ -747,7 +747,7 @@ ciertas hasta cerrar los dos graves.» The required changes, as concrete rules:
 
 All five are met. The body's summary holds, and "Approved summary" was corrected to match.
 
-### The recurring pattern and its cause
+### The pattern that repeated, and the cause
 
 Three reviews in a row found something slipping through because the contract used a denylist: the frozen
 copy (anything unnamed passed), text patterns, and now node types (`NOT_PLAIN`: `z.success()` passed)
@@ -755,7 +755,7 @@ and author functions surviving in the registry's copy (an `error` as a function,
 with Zod's exact source, since `isZodOwn` compared text). Fixing those two and awaiting a fourth would
 have been a patch. The cause was changed, with two rules.
 
-### Rule 1: allowlists for everything
+### Rule 1: everything with a list of what is allowed
 
 `OPTION_NODES`, in `manifest.ts`, is the closed list of nodes an options schema may have, exported as
 data by `WIDGET_OPTION_NODES` (node type → fields). It is what plain schemas produce with approved Zod
@@ -806,7 +806,7 @@ Zod version adds a field to one of those nodes, the schema fails (unknown field)
 one, the comparison fails. A node Zod adds is used by no one yet and fails: it is off-list without
 anyone naming it.
 
-### Rule 2: no author code reachable from the validator
+### Rule 2: no code of the author reachable from what validates
 
 The robust approach: **the registry builds its validator from the frozen copy**, which is data.
 
@@ -839,14 +839,14 @@ The tests, in `registry.test.ts`:
   lanzar a la revisión de la página»: they go through `validatePageWidgets`, since property walking does
   not see closures.
 
-### How each serious finding was resolved
+### How each serious one was left
 
 | Serious                                        | How it was left                                                                                                                                             |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. Author code runs during validation          | Closed at the cause: the validator comes from the frozen rules (rule 2). `isZodOwn`, `RULES_IGNORED` and the node-by-node copy of the original were deleted |
 | 2. `z.success()` passes, and it is a transform | Closed at the cause: list of what is allowed per node type, field and value (rule 1). `NOT_PLAIN` was deleted; it remains only as names of the details      |
 
-### The six minor findings
+### The six minor ones
 
 | #   | How it was left                                                                                                                                                                                                  | Case that goes red without the fix                                                                                                |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -874,7 +874,7 @@ Other review observations: nothing ties an author to a prefix (the installation'
 with uninstalled external types (task 5); `z.literal(1)` and `z.literal("1")` on one path share a label
 (stays: labels are keyed by text).
 
-### Deliberately changed tests
+### Tests that changed on purpose
 
 - «todo lo que Zod ofrece para JSON se puede congelar y copiar igual» was replaced by «el esquema con
   todo lo aprobado pasa, y usa cada nodo y cada campo de la lista cerrada» and «el esquema armado desde
@@ -1072,7 +1072,7 @@ All five fail without the fix (5 of 191).
 "186 tests" and the 52-mutation table in "Second review" predate this round: now 191 tests, mutations
 not rerun.
 
-### Left open (minor findings)
+### Left open (minor ones)
 
 - A closed list or object in a tuple's fixed elements asks for no label: `optionTree` ignores
   `prefixItems`. Best closed before the first real widget, like the second review's minor 4.

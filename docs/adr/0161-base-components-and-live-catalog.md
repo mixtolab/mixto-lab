@@ -67,7 +67,7 @@ Date: 2026-11-26. Status: in main, not reviewed. F2 task 25 (N3). No sensitive p
 - **That intentional visual changes regenerate their screenshots**, reviewed in the PR.
 - None of this saves or touches data.
 
-## Proposals: not requested by the plan
+## Proposals: what the plan did not ask for
 
 The borderless button (`ghost`) and icon-only button; the bottom sheet (D6 requires it for phone
 filters); the delta badge with per-figure "what is good"; the catalog index.

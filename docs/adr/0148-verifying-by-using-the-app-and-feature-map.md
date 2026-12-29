@@ -1,4 +1,4 @@
-# 0148. Verify by using the app: own instance, role-based steps and a feature map
+# 0148. Verifying by using the app: own instance, steps by role and a feature map
 
 Date: 2026-11-25. Status: in main, not reviewed. It does not touch sensitive paths or product code.
 

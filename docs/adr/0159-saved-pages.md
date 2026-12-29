@@ -88,7 +88,7 @@ changes references on conversion, so that second pass has no test of its own.
 Document-carrying route bodies admit `PAGE_MAX_BYTES` plus 16 KiB (the common cap, 1,000,000 bytes, is
 below a valid page).
 
-## Proposals: not requested by the plan
+## Proposals: what the plan did not ask for
 
 The draft as latest version, `baseNumber`, the slug requested at creation and the reasons
 `dataset_not_measured`, `ambiguous_column`, `missing_parameter` and `unknown_target_variable`.

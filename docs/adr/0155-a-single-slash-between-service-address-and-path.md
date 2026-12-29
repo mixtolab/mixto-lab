@@ -1,4 +1,4 @@
-# 0155. A single slash between service address and path
+# 0155. A single slash between the service address and the path
 
 Date: 2026-11-25. Status: accepted, reviewed. Fix (N3). Touches a sensitive path:
 `packages/connector-api/src/`.

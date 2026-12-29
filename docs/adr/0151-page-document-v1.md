@@ -202,7 +202,7 @@ eight-level options, and cross-selection and navigation with the chosen point.
 - **That 1 MiB and 200 widgets are enough for a page.** The reference page has 27 types. If not enough,
   raise the cap in a new version.
 
-## Proposals: not requested by the plan
+## Proposals: what the plan did not ask for
 
 - The `datasets` list with local alias.
 - `kind` values instead of `"$variable"`.
@@ -398,7 +398,7 @@ Each has a valid document using it and invalid ones with exact path and reason, 
 `page-document.test.ts` («la reserva: lo que la v1 deja nombrar» and `CASES`). The five-widget example
 is unchanged and still validates; `v1-all-parts` uses all six.
 
-### The six, and how they ended up
+### The six, and how they were left
 
 **1. Another shape of the same dataset: `data.extra`.** Name → `{ shape, slots, compare? }`, up to 10.
 Same dataset and parameters, computed over the same cached result. The shape is complete and inherits
@@ -529,7 +529,7 @@ per variable and each pair decided once, so 200 widgets in one box cost under 0.
 - `optionProblems`, like `checkPage`, reads documents with v1 paths. Version 2's author must give it
   each version's paths, or run it on its own shape.
 
-### The report's minor findings
+### The minor ones of the report
 
 - **K10, year under 100.** `0099-01-01` gave `invalid_date`, because `Date.UTC` reads those years as
   19xx. Dates are now checked without `Date`, years 1 to 9999. Year 0 does not exist in Postgres, where
@@ -546,7 +546,7 @@ per variable and each pair decided once, so 200 widgets in one box cost under 0.
   tests still go red only via the runner's timeout: a regression test, with no other way to observe it
   without timing.
 
-### "Approved summary" sentences no longer true
+### Sentences of the "Approved summary" that no longer hold
 
 - «in nine types»: there are ten, with `field`.
 - «`data`: `dataset`, `params`, `shape`, `slots` and `compare`»: plus `extra`.
@@ -730,7 +730,7 @@ were rerun and match: K10, 1; K9, 2; K6b, 1.
 - **The frozen copy** matches the code (contract test passes), and each minor finding of the first
   review goes red without its fix.
 
-### Minor findings, not fixed (they go to the review report)
+### Minor ones, not fixed (they go to the review report)
 
 Classes follow the internal log's table.
 

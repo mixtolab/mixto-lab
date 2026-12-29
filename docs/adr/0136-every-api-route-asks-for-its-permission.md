@@ -1,4 +1,4 @@
-# 0136. Every API route asks for its permission: one declaration and a test calling the route
+# 0136. Each API route asks for its permission: one declaration and a test that calls the route
 
 Date: 2026-11-24. Status: accepted, reviewed. N4, permissions, maintenance pass before F2. It touches no
 sensitive paths: these are new files in `apps/web/src/app/api/`, deliberately excluded by

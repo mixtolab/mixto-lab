@@ -152,7 +152,7 @@ running it, it omitted the two waits the suite already had. That series surfaced
 exited 143 (SIGTERM) with an empty log, noted in another change, not counted. The table's series is 10
 new runs.
 
-## Each goes red if what it guards breaks
+## Each one goes red if what it guards is broken
 
 Each mutation applied alone, uncommitted.
 
@@ -324,7 +324,7 @@ expecting order must set times itself.
   ms (`acquireSlot`), in batches of three. In "before" it measured 1266 to 3939 ms, no failures.
   `runQuery` does not allow injecting that wait. Where its time goes was not measured.
 
-### Measured at handover
+### What was measured in the handover
 
 With `~/.mixto/relevos/642/tren.sh <etiqueta> 1 10 [copia]`: the PR's five changed test files, whole,
 one vitest per package with packages in parallel, as K2 runs them; gate load (`arrancarCarga`), one
@@ -358,7 +358,7 @@ change on 26-Nov, and those runs exited `ECONNREFUSED` running nothing. Their lo
 plazo en escribirse y llega después se borra al llegar», in Postgres. It did not fail in "before". Fixed
 in round 3 (below).
 
-### The third: the delivery exceeding its deadline (round 3)
+### The third: the delivery that takes longer than its deadline (round 3)
 
 Date: 2026-11-27. The test builds an instance with `operationMs: 50` and holds the delivery write until
 after `serve`: that write always exceeds the deadline, on purpose. But the deadline applies to **all**

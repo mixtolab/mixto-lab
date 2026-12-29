@@ -1,4 +1,4 @@
-# 0153. A long query's deadline is checked against the clock that counts it
+# 0153. The deadline of a long query is checked with the clock that counts it
 
 Date: 2026-11-25. Status: accepted, reviewed. Fix (N3). Touches a sensitive path: it changes
 `query-jobs.test.ts`, covered by the "The engine, the cache and the queue" row of `sensitive-routes.md`,

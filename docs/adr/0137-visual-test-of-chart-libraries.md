@@ -65,7 +65,7 @@ Run: the externally injected absurd theme and the unit test changing `chart1`. S
 `defaultThemeTokensV1`, a change in `packages/core/src/theme.ts` reaches the gallery on rebuild; that
 follows from the code and was not tried by editing that file.
 
-## Measurements
+## The measures
 
 Measurement machine: Apple M4 Pro, 12 cores, 24 GB, macOS (darwin 25.5.0 arm64), headless Chromium
 153.0.8010.12, Node 24.22.3.
@@ -73,7 +73,7 @@ Measurement machine: Apple M4 Pro, 12 cores, 24 GB, macOS (darwin 25.5.0 arm64),
 Each table comes out of `pnpm --filter @mixto/chart-gallery measure <nombre>`; without a name, all are
 produced.
 
-### Browser weight added (`measure weight`)
+### Weight it adds to the browser (`measure weight`)
 
 Bundled with the same esbuild 0.25.12, minified; thousands of bytes. Excludes each chart's options and
 the page.
@@ -182,7 +182,7 @@ A color in `oklch()`, mixed between red and blue:
 | Without converting                    | fails with `TypeError` | returns `oklch(0.54 0.285 146.6)`, a green |
 | Converted to hexadecimal by the layer | purple, correct        | purple, correct                            |
 
-### App content policy (`measure csp`)
+### The app's content policy (`measure csp`)
 
 | Variant                                                | Drawn | With notice | Violations                                                       |
 | ------------------------------------------------------ | ----- | ----------- | ---------------------------------------------------------------- |
@@ -215,7 +215,7 @@ commits, excluding bots.
 None is archived. `pnpm check:supply` stays green with all five: no high or critical advisories, no
 licenses outside the list.
 
-### Cost of building the twelve in each
+### What it cost to make the twelve in each one
 
 See `src/echarts/options.ts` and `src/vega/specs.ts`.
 

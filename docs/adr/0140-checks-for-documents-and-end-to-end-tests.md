@@ -1,4 +1,4 @@
-# 0140. Checks for documents and walkthroughs
+# 0140. Checks of the documents and the walks
 
 Date: 2026-11-24. Status: in main, not reviewed. Another pending item, track (b) of the F1–F2
 maintenance pass. The issue asks for it; anything marked as a proposal was not requested.
@@ -43,7 +43,7 @@ goes red naming file and line, and also when it cannot look.
 - Cannot look, goes red: an unreadable guide, code file or `package.json`; an empty guides folder; an
   unclosed code block or quote; no name of one of the classes.
 
-### K4: every screen with its walkthrough (`scripts/check-page-walks.mjs`)
+### K4: each screen with its walk (`scripts/check-page-walks.mjs`)
 
 - A screen is a `page.tsx` in `apps/web/src/app`. A walkthrough opens it if it navigates to or checks
   its address (`goto`, `waitForURL`, `toHaveURL`), in the `.spec.ts` or a support function it calls.

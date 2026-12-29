@@ -77,7 +77,7 @@ same shape filters (fourth shape).
 Within scope, the test covers shape, slots and `compare`'s measure, not the engine's `keep` fields
 (chosen point and widget options), built by the caller, not the shape.
 
-### The test tying document to engine
+### The test that ties the document to the engine
 
 `packages/query/src/shape-page.test.ts`. `core` imports nothing, so the test lives where both are
 visible.
@@ -125,7 +125,7 @@ visible.
 - **That the test dataset suits every corpus use.** If a new type rule breaks it, the test goes red with
   an "outside" problem, and the corpus is adjusted.
 
-## Proposals: not requested by the issue
+## Proposals: what the issue did not ask for
 
 - **The test asserts both directions**, not only the requested one. So the document cannot reject an
   engine-applicable shape without someone deciding it.
@@ -152,7 +152,7 @@ visible.
 Reviewed by Fable 5.2 with high effort, 2026-11-26, at `42286c5`. Two serious findings, both phase-level
 and fixed in the review PR; a third phase-level one stays open, as it is outside these files.
 
-### Serious, fixed (phase-level): a fourth shape validated yet the engine applies it with no dataset
+### Serious, fixed (of the phase): a fourth shape validated and the engine does not apply it with any dataset
 
 Without `groupBy` or `measures`, a calculated field named like a filter's field in the same shape:
 
@@ -176,7 +176,7 @@ red with 33 generated shapes. The automated guard from now on is `shape-page.tes
 Why the tying test missed it: its corpus chose calculated-field names that were not columns ("None is a
 column of the dataset") and deferred every name collision to another change.
 
-### Serious, fixed (phase-level): the tying test did not tie rules absent from its corpus
+### Serious, fixed (of the phase): the tying test did not tie the rules that were not in its corpus
 
 The issue requires a test by which "a new engine rule cannot open the gap again". With the PR's corpus,
 these mutations stayed green. Run on copies of engine, document and test, all using existing engine
@@ -207,7 +207,7 @@ Also, `engineProblems` considered a shape applicable if every choice had some wo
 reverse is right: one dataset must work with every choice, since a page is viewed over one dataset. Both
 corpora give the same result; the correct form was kept.
 
-### Serious, left open: nobody checked column types, and no other change named it
+### Serious, left open: nobody checked the type of a column, and no other change named it
 
 **Note of 27-Dec-2026:** now closed: publish checks real columns. See the final note. What follows
 describes how it was then.
@@ -243,7 +243,7 @@ with zero rows) covers the whole class.
 - **K6b. The PR body asserts without caveat that new engine rules go red.** The ADR carried the caveat
   ("What is assumed"); the PR did not. With the PR's corpus five new rules stayed green (table above).
 
-### Checked and fine
+### What was checked and is fine
 
 - **The PR's figures.** Removing one guard at a time, 2, 5 and 4 cases fail in `page-document.test.ts`,
   and `shape-page.test.ts` goes red each time. The 12 new cases are 12.

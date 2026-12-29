@@ -80,7 +80,7 @@ not one, but one per waiting request.
    is that of a cache answer (`from_cache`, no bytes read from the source). A test through the engine
    pins it down.
 
-## Cleaning up deliveries
+## What cleans what is delivered, and when
 
 - **The entry** lives `deliveryMs` (30 s by default), timed by the adapter: Redis expires it itself;
   Postgres ignores it on read and the hourly task's `prune()` deletes it; memory uses its clock. The
@@ -106,7 +106,7 @@ not one, but one per waiting request.
   an expired one for a new request. A mismatched file (different size or sha256) counts as lost: it is
   never delivered.
 
-## `deliveryMs` versus the wait
+## `deliveryMs` against the wait
 
 It works only if the waiter looks within that deadline. One wait round is: a claim attempt, reading the
 owner, reading the delivery, one sleep of at most `pollMs.max` (250 ms by default) and checking the
@@ -205,7 +205,7 @@ through the engine, 3 queries, 2 fulfilled and 3 rejected. PR: one query and no 
 tried to make someone receive data not theirs or the cache serve something expired. It found two serious
 findings, both fixed.
 
-### 1. A failed first check counted as "it was not there" (serious, phase-level)
+### 1. A first look that fails counted as "it was not there" (serious, of the phase)
 
 Decision 3's rule ("only a delivery that was not there on the first look is accepted") is all that
 separates a waiter from a later arrival seeing a finished calculation's claim still held. More than one
@@ -231,7 +231,7 @@ published when it finally does, and calculates: one query too many.
 claim expiry and calculates, no error); with a large result, the file fails or has not yet appeared.
 Without the fix 12 of 104 fail.
 
-### 2. The suite passed only if the machine kept up (serious, maintenance-level)
+### 2. The suite passed only if the machine made it (serious, of maintenance)
 
 The issue asks for tests "without services or luck", and the suite claimed only one real-time measure.
 Not so. In twelve tests the calculation slept 20 to 100 ms, and the test passed only if every other
@@ -273,7 +273,7 @@ queries. Of the 104 tests, 92 fail with main's `result-cache.ts`.
 The suite grew from 63 to 104 tests. With three adapters it takes about 4 s (before, about 6); the slow
 instance adds about 13 s.
 
-### Checked without failures
+### What was checked and did not fail
 
 - **The delivery's owner.** A waiter on the second of two consecutive calculations does not read the
   first's delivery: it only knows the owner it saw in the claim. If the first publishes late, only those
@@ -307,7 +307,7 @@ owner's delivery (no test caught it before the review; a new one does now); "cou
 as "it was not there", and taken as "it was there". Plus three of the PR's whose test was rewritten:
 delivering only if unsaved, only if `keep` allowed saving, and not delivering born-expired results.
 
-### Minor findings (not fixed here)
+### Minor ones (not fixed here)
 
 1. No test fails if a waiter stops checking the delivery on waking (`serve`, after the sleep). Without
    that check, with an unreleased claim, waiters would get it only when the claim expired.

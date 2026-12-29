@@ -159,7 +159,7 @@ another change closes, in the same rule, and it falsified "looking only at the e
   same declaration: green. The two touched files' figures rise: 161 tests, 23 fail on `main` and 22 pass
   there too (21 legitimate paths and the guard), all declared.
 
-## Note of 27-Dec-2026: remote file names too
+## Note of 27-Dec-2026: also the names of the remote file
 
 The [remote file connector](0108-a-remote-file-is-read-like-an-uploaded-one.md) checked names as
 written: `..%2Fsecreto.csv` was requested as `..%252Fsecreto.csv`, and a server decoding twice could

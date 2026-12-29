@@ -248,7 +248,7 @@ the shape engine. Not measured above 100,000 rows.
 
 Reviewed by: Opus 5.5, high (2026-11-26).
 
-### A range not reaching the source gave a false 0 % (serious, phase-level)
+### A range that does not reach the source gave a false 0 % (serious, of the phase)
 
 The comparison requested the other period by changing the range parameter, but nothing proved the value
 reached the query. If not, both queries are identical and variation is `0`, `status: "ok"`: a silent
@@ -276,7 +276,7 @@ comparisons. The task drawing them translates them (9, 12 to 15 and 21).
 Assumption: a range value entering the text filters. A query naming it without filtering on it
 (`select {{periodo.from}} as desde, ...`) passes the guard; text reading cannot tell.
 
-### First open item: another date fitting in the range
+### The first open one: another date that fits in the range
 
 **(a) The v1 document cannot refuse it.** Refusing "when it cannot be proved to be the range's date"
 needs something naming that date, and nothing does: the dataset's `date_range` parameter declares name,
@@ -298,7 +298,7 @@ result column carries the range date:
   that column. Publishing a version checks the column exists and is `date` or `datetime`.
 - The alternative, `compare.dateField` in page document v2, leaves it to each page, repeated per page.
 
-### Second open item: a source cutting days in another zone
+### The second open one: a source that cuts the days in another zone
 
 A source defect, not the comparison's: the query filters by UTC day (the connector session is UTC) while
 the series is read in the workspace zone. When the source brings adjacent-day hours, the comparison says
@@ -320,7 +320,7 @@ deadlines (up to 2,201 times the connection deadline) and the caller's signal. I
 nothing in the comparison protects the source. Left as a minor finding: a per-request cap on distinct
 ranges, with its reason on each shape over it.
 
-## Merging task 11 (format function, ADR 0164)
+## On merging task 11 (format function, ADR 0164)
 
 The single-format rule (`scripts/check-format.mjs`) merged after this task and went red on
 `compare-times.ts`, which uses `Intl.DateTimeFormat` to read a zone offset, not write text. ADR 0164

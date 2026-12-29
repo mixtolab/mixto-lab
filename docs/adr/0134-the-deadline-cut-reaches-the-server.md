@@ -1,4 +1,4 @@
-# 0134. Deadline cancellation reaches the server
+# 0134. The deadline cut reaches the server
 
 Date: 2026-11-24. Status: accepted, reviewed (see "Changes from the review"). Fix (N4, separately
 reviewed), arising from the review of [ADR 0088](0088-the-database-pool-cuts-what-does-not-answer.md)
@@ -18,7 +18,7 @@ transaction, holding locks, until the server declared it dead.
 
 ## Decision
 
-### 1. On expiry, the connection is retired, and the cancel is delivered before closing it
+### 1. On expiring, the connection is retired, and the cut is delivered before closing it
 
 The caller gets the error when the deadline expires, as before, without waiting for anything else. Later
 requests on that connection fail with the same error without reaching the database, also as before. New
@@ -43,7 +43,7 @@ is the connection's **retirement**, which runs separately and never fails the ca
 intermediary recognizes it by the client's connection, already closed. Directly against Postgres it goes
 unnoticed, since Postgres does not check that connection to handle a cancel.
 
-### 2. The slot returns when the server releases the connection
+### 2. The place comes back when the server released the connection
 
 **Of the issue's two options, the first, plus one step.** The connection's pool slot stays taken until
 retirement ends. With the request delivered, that is when the server closed its side after the close
@@ -88,7 +88,7 @@ that slot gets it in time. If an installation lowers `DATABASE_CONNECT_TIMEOUT_S
 fail with the usual error (`timeout exceeded when trying to connect`). It is a visible error; nothing is
 lost.
 
-### 3. One statement at a time on a connection with a deadline
+### 3. One statement at a time through a connection with a deadline
 
 `pg` queues statements issued while one is running on a connection, and sends the next when the database
 answers the previous. With the connection open until the cancel is delivered, the next would go out
@@ -106,7 +106,7 @@ notice. After a statement answered with an error, the next waits in the pool's q
 it is free (`drain`) or the connection ended (`end`). So `pg` never holds an unsent statement, and
 expiring the connection always reaches everything unsent.
 
-### 4. The session tells the server to drop departed clients
+### 4. The session tells the server to let go of a client that left
 
 For when the cancel request does not arrive. Each pool connection sets in its session on open:
 
@@ -285,7 +285,7 @@ two under the assumptions rule (the PR states what happens if one fails, and tha
 - The four rules broken one at a time go red with the table's figures (6, 6, 2 and 1 of the then 25
   tests; 29 with the review's).
 
-### 1. Serious, fixed: a statement already answered with an error went out after the cancel
+### 1. Serious, fixed: a statement that had already answered with an error went out behind the cut
 
 Point 3 says nothing goes out on the connection after expiry. There was a window where it did. `pg`
 answers the database error as soon as it arrives, before `ReadyForQuery`; the database sends the two
@@ -318,7 +318,7 @@ notice arrived, `pg` sent the statement, and standalone it was written.
   - "varias a la vez dentro de una transacción, y una falla con un error de la base…": a `Promise.all`
     inside `db.transaction` neither hangs nor waits for its deadline, and nothing is written.
 
-### 2. Serious, runs rule: "the eight new tests go red with main" does not reproduce
+### 2. Serious, by the rule of the runs: "the eight new tests go red with main" does not reproduce
 
 This ADR and the logbook said that with main's `pool.ts` and `client.ts` the eight new tests and the
 changed one went red. Seven and the changed one do: 8 of 25. "El intermediario de la red muerta no le
@@ -362,7 +362,7 @@ vanished. "What is assumed" mentioned transaction mode without saying what happe
   and `docs/installation.md` says what to set behind a transaction-mode intermediary. **Proposal:**
   serverless startup checks the idle deadline a new connection sees and warns if `0`.
 
-### Checked, unchanged
+### What was looked at and did not change
 
 - App transactions against the one-minute idle deadline: all `db.transaction` ones and manual connection
   takers (store, migrations, re-encryption) were checked. None waits on anything external between

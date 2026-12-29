@@ -176,7 +176,7 @@ fit in a number, average, distinct count, minimum and maximum, share of an avera
 to 1, rest row, nulls at the end, ties, `ne` and `not_in` with nulls, edges of `between`, and an
 instant's day in `America/Santiago` at both 2026 clock changes).
 
-### Serious, fixed (maintenance-level): the entry point let a surface through untested
+### Serious, fixed (of maintenance): the entry point let a surface through without its test
 
 `connection-boundary.test.ts` requires each data-reading surface to call `runQuery`, be in
 `ENGINE_CALLERS` and bring a row-and-column test. `runShapedQuery` calls `runQuery` internally: task 8's
@@ -184,7 +184,7 @@ route, calling it, would appear in no list. Now there is a `SHAPED_CALLERS` list
 `shapeResult` is called only from `server/query-shape.ts`. With a test file calling `runShapedQuery` the
 new test goes red; without it, green.
 
-### Serious, open (maintenance-level): a document-accepted shape leaves the process unresponsive
+### Serious, open (of maintenance): a shape the document accepts leaves the process unable to answer
 
 **Note of 27-Dec-2026:** now fixed: shapes run in separate threads ([ADR
 0175](0175-shapes-run-in-threads.md)). What follows describes how it was then.
@@ -220,7 +220,7 @@ waited, over 100,000 rows of six texts (13.5 MiB) and a similar shape, sorting b
 - **Output memory is uncapped too** (minor, open): ten `limit`-less table shapes over 100,000 rows (6.8
   MiB JSON) total 84 MiB; a request admits 2,200 shapes.
 
-### Serious, open (phase-level): the document accepts shapes the engine cannot apply
+### Serious, open (of the phase): the document accepts shapes the engine cannot apply
 
 **Note of 27-Dec-2026:** now closed: publish checks the real columns ([ADR
 0177](0177-publishing-runs-the-shape-engine-over-the-columns.md)).
@@ -239,7 +239,7 @@ It is task 3's approved contract (ADR 0151): the team decides. Page tables merge
 day: if saved pages already use any of the three shapes when v1 is adjusted, it needs a tested
 conversion; otherwise not.
 
-### Tests added by the review (passing)
+### Tests the review adds (they pass)
 
 - `query-shape.test.ts`: a truncated cached result still has no total; two simultaneous requests on one
   dataset hit the source once; two users with different policies, simultaneously on an empty cache, each

@@ -1,4 +1,4 @@
-# 0139. Pass checks: being unable to look is not green
+# 0139. The checks of the pass: not being able to look is not green
 
 Date: 2026-11-24. Status: accepted, reviewed. Another pending item (track (a) of the F1–F2 pass), with
 another change. It follows [ADR 0119](0119-the-test-gate-from-main.md). It touches the sensitive path
@@ -215,7 +215,7 @@ a process does name its command).
   were, one spurious red; nothing is killed.
 - That 10 s suffice for closing things to close. Otherwise one spurious red, which can be declared.
 
-### What it does not check
+### What it does not look at
 
 - A process detaching into its own group (`detached`). On macOS `ps -E` does not show system programs'
   environment (`sleep`, `sh`), so an environment marker cannot find it.

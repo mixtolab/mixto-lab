@@ -1,4 +1,4 @@
-# 0143. The logo is black or white by background, with no brand color
+# 0143. The logo goes in black or white according to the background, without a brand color
 
 Date: 2026-11-25. Status: in main, not reviewed. Fix, N2. It does not touch sensitive paths. It changes
 two points of [ADR 0126](0126-the-app-logo.md): the color of the logo and where the icons come from.

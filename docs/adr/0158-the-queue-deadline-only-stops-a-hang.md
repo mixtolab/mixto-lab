@@ -1,4 +1,4 @@
-# 0158. In a full-connection queue, the deadline only catches hangs
+# 0158. In the queue with a full connection, the deadline only catches a hang
 
 Date: 2026-11-26. Status: accepted, reviewed. Fix (N3). Touches a sensitive path: changes tests of
 `apps/web/src/server/query-jobs.test.ts`. The product is unchanged.
@@ -9,7 +9,7 @@ Under load, tests in the «la cola con una conexión llena» group exceeded Vite
 «una consulta larga más vieja entra antes…» and «lo de primer plano se honra…». Another change declared
 them `falla-con-carga`.
 
-## First: accumulation between tests
+## First: what accumulates between tests
 
 Suspicion: `beforeEach` leaves state (people, connections, rows) slowing each later test: E3 took 1.4 s
 alone and 1.9 to 4.5 s in the file. Measured before touching any deadline. **Not the cause.**
@@ -56,7 +56,7 @@ these tests chain:
 
 The review report's "some 60 queries" were round trips seen from the test, not statements.
 
-## Second: the underlying clocks
+## Second: the clocks underneath
 
 No test in the issue **measures** time: they count task calls and wait for events, so none needs its own
 clock. But besides Vitest's deadline, two others expired depending on machine speed:

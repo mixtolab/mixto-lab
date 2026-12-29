@@ -1,4 +1,4 @@
-# ADR 0145: the API connector logs the root cause of an `unavailable`
+# ADR 0145: the API connector logs the root failure of an `unavailable`
 
 - Status: accepted, reviewed
 - Date: 2026-11-25

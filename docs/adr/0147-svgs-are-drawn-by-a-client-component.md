@@ -1,4 +1,4 @@
-# 0147. SVG drawings are rendered by a client component
+# 0147. SVG drawings are made by a client component
 
 Date: 2026-11-25. Status: in main, not reviewed. Fix.
 

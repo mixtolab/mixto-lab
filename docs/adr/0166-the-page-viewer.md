@@ -34,7 +34,7 @@ an empty registry, so no page with widgets could publish.
   and after, and requires only `pnpm-lock.yaml` changing outside its folder, the app compiling and its
   registry listing it.
 
-### 2. Test widgets enter only test builds, and exist only with `ENABLE_TEST_WIDGETS=1`
+### 2. Test widgets only get into a test build, and only exist with `ENABLE_TEST_WIDGETS=1`
 
 Walkthroughs and `verify-mixto` need, in the built app, a widget failing on draw and another drawing
 rows. `packages/widget-x-mixto-prueba-rota` and `-valor` carry `mixto.testOnly: true` (only in
@@ -135,7 +135,7 @@ Widget-own failures (draw crash, missing type, code not arriving) use the catalo
 own title, «No se pudo mostrar este widget»: the common title speaks of data failing to load, which did
 not happen (seen while using the app).
 
-### 6. Requesting and receiving data (what task 8 fulfills)
+### 6. How it asks for and receives the data (what task 8 fulfills)
 
 Types and parsing in `lib/viewer/protocol.ts`.
 
@@ -228,7 +228,7 @@ kB for the 11 the HTML requests). Removed from the shell to meet budget:
   the walkthroughs' watcher would see it. No data touched.
 - **That `IntersectionObserver` exists**; without it, everything draws at once.
 
-## Proposals: not requested by the plan
+## Proposals: what the plan did not ask for
 
 `ENABLE_TEST_WIDGETS`; the `openPageData`/`servePageData` entry point; broken containers' children
 staying visible; the 20, 120 and 600 s deadlines. Also the widget error's own title: `AppDataState`
@@ -295,7 +295,7 @@ fix.
 > cell grew to it. Since ADR 0182 the panel fills the cell, which measures the same loading, empty,
 > errored and with data.
 
-## Note of 2026-11-26: task 10's changes (ADR 0178)
+## Note of 2026-11-26: what task 10 changed (ADR 0178)
 
 - The viewer no longer sends `variables: {}`: it sends each variable's value, rechecked by
   `openPageData` against the published version.
