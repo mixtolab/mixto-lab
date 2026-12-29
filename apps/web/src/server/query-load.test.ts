@@ -1,16 +1,17 @@
 /**
- * La prueba de carga de la cola y de los topes (tarea 24 de F1, ADR 0114), con procesos de verdad y
- * la base de verdad. Corre sola con `pnpm test`, en cada versión, y no mide tiempo: afirma sobre lo
- * que pasó (picos de lugares tomados, quién terminó, con qué error), no sobre cuánto tardó.
+ * The load test of the queue and the caps (task 24 of F1, ADR 0114), with real processes and the
+ * real database. It runs by itself with `pnpm test`, in each version, and does not measure time: it
+ * asserts on what happened (peaks of slots taken, who finished, with what error), not on how long it
+ * took.
  *
- * Tres procesos de Node (instancias, `e2e/carga/instance.ts`) con su propio pool y el motor real
- * atienden a las personas de la talla grande (`SIZE_TARGETS.large.concurrentUsers`, leído de
- * `size-targets.ts`) a la vez. Una consulta "pesada" queda retenida en la fuente hasta que la prueba
- * abre su compuerta, después de ver el hecho que espera (por ejemplo, la conexión pesada con sus
- * cuatro lugares tomados). Los plazos de la prueba son guardas contra un cuelgue, no medidas.
+ * Three Node processes (instances, `e2e/carga/instance.ts`) with their own pool and the real engine
+ * serve the people of the large size (`SIZE_TARGETS.large.concurrentUsers`, read from
+ * `size-targets.ts`) at once. A "heavy" query is held in the source until the test opens its gate,
+ * after seeing the fact it waits for (for example, the heavy connection with its four slots taken).
+ * The test deadlines are guards against a hang, not measures.
  *
- * Si falta Postgres, la prueba falla: no se salta callada. Las personas, las fuentes y los valores
- * son inventados.
+ * If Postgres is missing, the test fails: it is not skipped silently. The people, sources and values
+ * are made up.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -37,31 +38,31 @@ import { createConnection } from "./connections";
 import type { SlotPolicy } from "./query-slots";
 import { insertWorkspace, roomy } from "./test-helpers";
 
-// ── Lo que se promete, con los números del producto ────────────────────────────────────
+// ── What is promised, with the product numbers ─────────────────────────────────────────
 
-/** Las personas a la vez de la talla grande: de `size-targets.ts`, nunca escritas aquí. */
+/** The concurrent people of the large size: from `size-targets.ts`, never written here. */
 const PEOPLE = SIZE_TARGETS.large.concurrentUsers;
 const INSTANCES = 3;
 const POOL_MAX = 6;
 
-/** La política de fábrica de la instalación (`QUERY_MAX_CONCURRENT` y las demás), en milisegundos. */
+/** The installation's factory policy (`QUERY_MAX_CONCURRENT` and the others), in milliseconds. */
 const POLICY: SlotPolicy = {
   maxConcurrent: 4,
   maxWaiting: 16,
-  // Más que cualquier espera de la prueba: lo que no cabe se rechaza por la cola llena, no por el
-  // reloj.
+  // More than any wait of the test: what does not fit is rejected for the full queue, not for the
+  // clock.
   maxWaitMs: 15 * 60_000,
   maxPerPerson: 6,
   maxWaitingPerPerson: 8,
 };
 const JOBS_PER_PERSON = 20;
 
-// La forma de la carga. Cada grupo tiene un propósito:
-const HEAVY_CONNECTION_PEOPLE = 40; // llenan la conexión pesada: 4 corren, 16 esperan, el resto se rechaza
+// The shape of the load. Each group has a purpose:
+const HEAVY_CONNECTION_PEOPLE = 40; // they fill the heavy connection: 4 run, 16 wait, the rest is rejected
 const ORDINARY_CONNECTIONS = 24;
-const JOB_PEOPLE = 20; // una pide 100 consultas largas, las otras 19 una
+const JOB_PEOPLE = 20; // one asks for 100 long queries, the other 19 one
 const HEAVY_JOB_REQUESTS = 100;
-const PERSON_CONNECTIONS = 4; // una persona con 12 consultas pesadas en 4 conexiones
+const PERSON_CONNECTIONS = 4; // one person with 12 heavy queries on 4 connections
 const PERSON_REQUESTS_PER_CONNECTION = 3;
 const ORDINARY_PEOPLE = PEOPLE - HEAVY_CONNECTION_PEOPLE - JOB_PEOPLE - 1 /* Z */ - 1 /* W */;
 
@@ -78,7 +79,7 @@ interface Instance {
   id: string;
   child: ChildProcess;
   pid: number;
-  /** Termina cuando el proceso sale; nunca falla. */
+  /** Ends when the process exits; never fails. */
   exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
   stderr: () => string;
 }
@@ -94,12 +95,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  // Por grupo de procesos, y siempre: si la prueba falló, las instancias no se quedan sueltas.
+  // By process group, and always: if the test failed, the instances are not left loose.
   for (const each of children) {
     try {
       process.kill(-each.pid, "SIGKILL");
     } catch {
-      // Ya salió.
+      // It already exited.
     }
   }
   await Promise.all(children.map((each) => each.exited));
@@ -107,7 +108,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-// ── Armar el mundo ─────────────────────────────────────────────────────────────────────
+// ── Building the world ─────────────────────────────────────────────────────────────────
 
 const boxKey = newBoxKey();
 
@@ -119,7 +120,7 @@ interface World {
 }
 
 async function world(): Promise<World> {
-  // Cada prueba parte con todas las compuertas cerradas, y el vigilante juzga solo lo suyo.
+  // Each test starts with all gates closed, and the watcher judges only its own.
   await db.execute(sql`update zz_load_gate set open = false`);
   await resetWatch(db);
   const workspaceId = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
@@ -167,10 +168,10 @@ async function world(): Promise<World> {
 }
 
 /**
- * P4 según el vigilante (`e2e/carga/vigilante.ts`): cero saltos, y el vigilante no estaba ciego (juzgó
- * tomas y entregas con alguien esperando). Donde la prueba arma un camino, pide además que se haya
- * recorrido: `active`, una toma de la activa de la señal delante de alguien; `byFewer`, un lugar
- * entregado por menos lugares de la persona y no por llegada.
+ * P4 according to the watcher (`e2e/carga/vigilante.ts`): zero skips, and the watcher was not blind
+ * (it judged takes and deliveries with someone waiting). Where the test builds a path, it also asks
+ * that it was walked: `active`, a take of the signal's active one ahead of someone; `byFewer`, a slot
+ * delivered by fewer slots of the person and not by arrival.
  */
 function expectP4(
   history: Awaited<ReturnType<typeof readWatch>>,
@@ -186,13 +187,14 @@ function expectP4(
       `por menos lugares ${seats.byFewer}, sin foto ${seats.unjudged}, ` +
       `sin versión de la señal ${seats.unversioned}`,
   );
-  // Primero el reloj: si retrocedió, ni un verde ni un salto valen (G se elige por el reloj).
+  // First the clock: if it went back, neither a green nor a skip counts (G is chosen by the clock).
   expect(
     [...turns.clockBack, ...seats.clockBack],
     `el reloj del servidor retrocedió durante la corrida (${label})`,
   ).toEqual([]);
   expect(seats.unversioned, `lugares entregados sin leer la señal (${label})`).toBe(0);
-  // Con un salto, el mensaje lleva lo que vio el vigilante: un rojo que no se repite trae su historial.
+  // With a skip, the message carries what the watcher saw: a red that does not repeat brings its
+  // history.
   expect(
     turns.skips,
     [
@@ -218,11 +220,11 @@ interface PlanEntry {
   connectionId: string;
   gate?: GateName;
   repeat?: number;
-  /** Desde la 2: pide cuando la prueba escribe `go<n>`, después de las de las fases anteriores. */
+  /** From the 2nd: asks when the test writes `go<n>`, after those of the previous phases. */
   phase?: number;
 }
 
-/** Reparte las entradas entre las instancias, de a una, y las deja en el plan. */
+/** Spreads the entries between the instances, one at a time, and leaves them in the plan. */
 async function plan(workspaceId: string, entries: readonly PlanEntry[], instances: string[]) {
   const rows = entries.map((entry, index) => ({
     instance: instances[index % instances.length] as string,
@@ -245,12 +247,12 @@ async function plan(workspaceId: string, entries: readonly PlanEntry[], instance
   }
 }
 
-// ── Las instancias ─────────────────────────────────────────────────────────────────────
+// ── The instances ──────────────────────────────────────────────────────────────────────
 
 function launch(id: string): Instance {
   const child = spawn(process.execPath, ["--import", "tsx", INSTANCE_FILE], {
     cwd: APP_DIR,
-    // Su propio grupo de procesos: se mata entero, también si la prueba falla.
+    // Its own process group: it is killed whole, also if the test fails.
     detached: true,
     stdio: ["pipe", "ignore", "pipe"],
     env: {
@@ -292,8 +294,9 @@ const control = (key: string, value = "1") =>
                  on conflict (key) do update set value = excluded.value`);
 
 /**
- * Mientras se espera un hecho, los topes se vigilan: si un pico pasa de lo prometido, la prueba falla
- * en seguida con eso a la vista, y no espera hasta su plazo a un hecho que ya no va a llegar.
+ * While a fact is waited for, the caps are watched: if a peak passes what is promised, the test fails
+ * at once with that in view, and does not wait until its deadline for a fact that is not going to
+ * arrive.
  */
 async function assertWithinLimits() {
   const over = await db.execute<{ what: string; peak: number }>(sql`
@@ -325,11 +328,11 @@ async function until(
 }
 
 /**
- * Adelanta el próximo intento de las consultas que volvieron a la cola sin lugar, para no esperarlo:
- * de a una, cada una en su propia sentencia. Así la transacción que escribe la consulta de una persona
- * recibe su número al tomar el candado de esa fila, y el vigilante la ordena bien contra cada toma
- * (`concurrent` en `vigilante.ts`). Con una sola sentencia para todas, su número salía de la primera
- * fila, y el vigilante no juzgaba a quienes tenían una fila más adelante.
+ * Moves forward the next attempt of the queries that came back to the queue without a slot, so as not
+ * to wait for it: one at a time, each in its own statement. That way the transaction that writes a
+ * person's query receives its number on taking the lock of that row, and the watcher orders it well
+ * against each take (`concurrent` in `vigilante.ts`). With a single statement for all, its number came
+ * from the first row, and the watcher did not judge those who had a row further on.
  */
 async function advanceRetries(): Promise<void> {
   const waiting = await db.execute<{ id: string }>(
@@ -344,9 +347,9 @@ async function advanceRetries(): Promise<void> {
 }
 
 /**
- * Ningún error que no sea un rechazo con su razón (`rate_limited`). Va antes de contar los rechazos:
- * si sale otro, el mensaje lleva lo que anotó la instancia (la cadena del error, con sus códigos y su
- * pila), y un rojo que no se repite trae su historial.
+ * No error that is not a rejection with its reason (`rate_limited`). It goes before counting the
+ * rejections: if another comes out, the message carries what the instance noted (the error chain,
+ * with its codes and its stack), and a red that does not repeat brings its history.
  */
 async function expectOnlyRejections(tags: string): Promise<void> {
   const errors = await db.execute<{
@@ -379,12 +382,12 @@ async function ready(started: readonly Instance[], signal: AbortSignal) {
   }
 }
 
-/** Las conexiones de las instancias a la base, vistas desde el servidor. */
+/** The instances' connections to the database, seen from the server. */
 const poolConnections = () =>
   count(sql`select count(*)::int as n from pg_stat_activity
             where datname = current_database() and application_name like 'mixto-load-%'`);
 
-// ── La prueba ──────────────────────────────────────────────────────────────────────────
+// ── The test ───────────────────────────────────────────────────────────────────────────
 
 describe("la carga de la talla grande", { timeout: 300_000 }, () => {
   it(`${PEOPLE} personas a la vez: cola con límite por persona y por conexión, la pesada no frena a las demás, nada tumba la app`, async ({
@@ -418,11 +421,11 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     const [heavyJobber, ...lightJobbers] = jobPeople;
 
     const entries: PlanEntry[] = [];
-    // Una consulta pesada: 40 personas en una conexión que retiene a las que entran.
+    // A heavy query: 40 people on a connection that holds those that get in.
     for (const userId of heavyPeople) {
       entries.push({ kind: "run", tag: "heavy", userId, connectionId: heavy, gate: "heavy" });
     }
-    // Las demás, repartidas en 24 conexiones comunes: no se retienen.
+    // The others, spread over 24 common connections: they are not held.
     ordinaryPeople.forEach((userId, i) => {
       entries.push({
         kind: "run",
@@ -431,7 +434,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
         connectionId: ordinary[i % ORDINARY_CONNECTIONS] as string,
       });
     });
-    // Una persona con 12 consultas pesadas, 3 en cada una de 4 conexiones.
+    // One person with 12 heavy queries, 3 on each of 4 connections.
     for (const connectionId of personConnections) {
       entries.push({
         kind: "run",
@@ -442,14 +445,15 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
         repeat: PERSON_REQUESTS_PER_CONNECTION,
       });
     }
-    // Y otra persona que pide en una de esas conexiones: tiene que entrar aunque la de arriba la use.
+    // And another person who asks on one of those connections: they have to get in although the one
+    // above uses it.
     entries.push({
       kind: "run",
       tag: "bystander",
       userId: bystander,
       connectionId: personConnections[0] as string,
     });
-    // Consultas largas: una persona con 100, otras 19 con una.
+    // Long queries: one person with 100, another 19 with one.
     entries.push({
       kind: "job",
       tag: "heavy-job",
@@ -458,7 +462,8 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       repeat: HEAVY_JOB_REQUESTS,
     });
     for (const userId of lightJobbers) {
-      // Piden después de la persona con 100: llegaron detrás, y la cola las tiene que tomar igual.
+      // They ask after the person with 100: they arrived behind, and the queue has to take them all
+      // the same.
       entries.push({
         kind: "job",
         tag: "light-job",
@@ -473,7 +478,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     const started = ids.map(launch);
     await ready(started, signal);
 
-    // Todas a la vez.
+    // All at once.
     for (const each of ids) await control(`go:${each}`);
 
     const events = (tag: string, outcome?: string) =>
@@ -486,15 +491,16 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       count(sql`select count(*)::int as n from query_slot
                 where connection_id = ${connectionId} and state = ${state} and expires_at > now()`);
 
-    // Los hechos que se esperan, con la consulta pesada todavía retenida:
-    // 1. Las personas de las conexiones comunes terminan todas: la pesada no las frena.
+    // The facts waited for, with the heavy query still held:
+    // 1. The people of the common connections all finish: the heavy one does not stop them.
     await until(
       async () => (await events("ordinary", "ok")) === ORDINARY_PEOPLE,
       signal,
       "the ordinary people to finish",
       started,
     );
-    // 2. La conexión pesada llega a su tope: 4 corriendo, 16 en la cola, y el resto se rechazó.
+    // 2. The heavy connection reaches its cap: 4 running, 16 in the queue, and the rest was
+    //    rejected.
     await until(
       async () =>
         (await slotsOf(heavy, "running")) === POLICY.maxConcurrent &&
@@ -506,8 +512,9 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       started,
     );
     const connectionsWhenFull = await poolConnections();
-    // 3. La persona de las 12 consultas tiene su tope corriendo y el resto en cola; y la otra
-    //    persona, en una de sus conexiones, terminó.
+    // 3. The person with the 12 queries has their cap running and the rest in the queue; and the
+    //    other
+    //    person, on one of their connections, finished.
     await until(
       async () =>
         (await count(sql`select count(*)::int as n from query_slot
@@ -517,8 +524,8 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       "the heavy person to reach her limit and the bystander to finish",
       started,
     );
-    // 4. La persona con 100 consultas largas ya pidió todas (acepta 20); recién entonces piden las
-    //    otras 19, una cada una: llegan detrás de las 20.
+    // 4. The person with 100 long queries already asked for all (accepts 20); only then do the
+    //    other 19 ask, one each: they arrive behind the 20.
     await until(
       async () => (await events("heavy-job")) === HEAVY_JOB_REQUESTS,
       signal,
@@ -533,12 +540,13 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       started,
     );
 
-    // Se abren las compuertas, y recién entonces trabaja la cola de consultas largas.
+    // The gates are opened, and only then does the long query queue work.
     await db.execute(sql`update zz_load_gate set open = true where name in ('heavy', 'person')`);
     for (const each of ids) await control(`work:${each}`);
 
-    // Una consulta larga sin lugar vuelve a la cola y espera su próximo intento: se adelanta ese
-    // reloj con SQL (como en `query-jobs.test.ts`), sin esperarlo (`advanceRetries`).
+    // A long query without a slot goes back to the queue and waits for its next attempt: that clock
+    // is moved forward with SQL (as in `query-jobs.test.ts`), without waiting for it
+    // (`advanceRetries`).
     const jobsOpen = () =>
       count(sql`select count(*)::int as n from query_job where status in ('queued', 'running')`);
     await until(
@@ -555,7 +563,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       started,
     );
 
-    // Se despide a las instancias, y se espera su salida: ninguna se cayó antes.
+    // The instances are dismissed, and their exit is waited for: none fell earlier.
     for (const each of ids) await control(`stop:${each}`);
     const exits = await Promise.all(started.map((each) => each.exited));
     for (const [i, exit] of exits.entries()) {
@@ -563,7 +571,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     }
     expect(started.some((each) => isAlive(each.pid))).toBe(false);
 
-    // ── P1: nunca más de M de una conexión a la vez, en todas las instancias ──
+    // ── P1: never more than M of a connection at once, across all instances ──
     const peaks = await db.execute<{ connection_id: string; peak: number }>(
       sql`select connection_id, peak from zz_peak_connection`,
     );
@@ -571,10 +579,10 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     for (const [id, peak] of byConnection) {
       expect(peak, `la conexión ${id}`).toBeLessThanOrEqual(POLICY.maxConcurrent);
     }
-    // Y la conexión pesada sí llegó a su tope: el vigilante no estaba ciego.
+    // And the heavy connection did reach its cap: the watcher was not blind.
     expect(byConnection.get(heavy)).toBe(POLICY.maxConcurrent);
 
-    // ── P2: nunca más de N de una persona, en todas sus conexiones ──
+    // ── P2: never more than N of a person, across all their connections ──
     const people = await db.execute<{ user_id: string; peak: number }>(
       sql`select user_id, peak from zz_peak_person`,
     );
@@ -583,7 +591,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     }
     expect(people.rows.find((row) => row.user_id === z)?.peak).toBe(POLICY.maxPerPerson);
 
-    // ── P4: una persona no ocupa la conexión entera (tope 4: a lo más 3 de una persona) ──
+    // ── P4: a person does not occupy the whole connection (cap 4: at most 3 of a person) ──
     const pairs = await db.execute<{ connection_id: string; user_id: string; peak: number }>(
       sql`select connection_id, user_id, peak from zz_peak_pair`,
     );
@@ -593,7 +601,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       );
     }
 
-    // ── P5: lo que no cupo se rechazó con su razón; nada salió con otro error ──
+    // ── P5: what did not fit was rejected with its reason; nothing came out with another error ──
     await expectOnlyRejections("%");
     const rejected = await db.execute<{ tag: string; code: string; reason: string; n: number }>(
       sql`select tag, code, reason, count(*)::int as n from zz_load_event
@@ -617,13 +625,13 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     expect(await events("heavy-job", "accepted")).toBe(JOBS_PER_PERSON);
     expect(await events("light-job", "accepted")).toBe(lightJobbers.length);
 
-    // ── P4: la cola de consultas largas se toma por turnos entre personas, y la cola de cada
-    //    conexión por menos lugares de la persona y llegada ──
-    // La persona con 100 pidió primero (20 aceptadas) y las otras 19 después. El vigilante juzga cada
-    // toma y cada lugar entregado contra el texto de P4 con el cambio del ADR 0118 (la activa de la
-    // señal va primero), sin margen de puestos: ninguna toma pasó delante de una persona que esperaba
-    // y llevaba más sin que se le tomara una, y ningún lugar pasó delante de quien iba antes en la
-    // cola de su conexión.
+    // ── P4: the long query queue is taken by turns between people, and each
+    //    connection's queue by fewest slots of the person and arrival ──
+    // The person with 100 asked first (20 accepted) and the other 19 afterwards. The watcher judges
+    // each take and each delivered slot against the text of P4 with the change of ADR 0118 (the
+    // signal's active one goes first), without a margin of places: no take passed ahead of a person
+    // who was waiting and had gone longer without one taken, and no slot passed ahead of whoever went
+    // earlier in their connection's queue.
     expectP4(await readWatch(db), "la carga grande");
     const jobsDone = await db.execute<{ status: string; n: number }>(
       sql`select status, count(*)::int as n from query_job group by status order by status`,
@@ -632,7 +640,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       { status: "succeeded", n: JOBS_PER_PERSON + lightJobbers.length },
     ]);
 
-    // ── P6: la app no se cae ──
+    // ── P6: the app does not fall ──
     const stats = await db.execute<{ instance: string; stats: Record<string, number> }>(
       sql`select instance, stats from zz_load_stat order by instance`,
     );
@@ -642,13 +650,14 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       expect(row.stats.unhandled, `la instancia ${row.instance}`).toBe(0);
       contended += Number(row.stats.contended ?? 0);
     }
-    // Cuántas veces el reparto esperó un candado más que su tramo: no es un error, se mide.
+    // How many times the distribution waited for a lock longer than its stretch: it is not an
+    // error, it is measured.
     console.info(`carga: ${PEOPLE} personas, candados esperados de más: ${contended}`);
-    // Con las personas esperando, las conexiones a la base no pasaron de los pools de las instancias.
+    // With the people waiting, the connections to the database did not pass the instances' pools.
     expect(connectionsWhenFull).toBeLessThanOrEqual(INSTANCES * POOL_MAX);
     expect(connectionsWhenFull).toBeGreaterThan(0);
 
-    // Al final no queda un lugar ni un turno vigente: todo se soltó.
+    // In the end not a current slot or turn is left: everything was released.
     expect(
       await count(sql`select count(*)::int as n from query_slot where expires_at > now()`),
     ).toBe(0);
@@ -706,7 +715,8 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       sql`select code, reason, count(*)::int as n from zz_load_event
           where tag = 'hot' and outcome = 'error' group by code, reason`,
     );
-    // Todos los que no cupieron: un solo error, con su razón. Ninguno `internal` ni `unavailable`.
+    // All those that did not fit: a single error, with its reason. None `internal` or
+    // `unavailable`.
     expect(errors.rows).toEqual([
       { code: "rate_limited", reason: "connection_busy", n: rejectedWhenFull },
     ]);
@@ -740,9 +750,9 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     const entries: PlanEntry[] = [];
     people.forEach((userId, i) => {
       const at = (offset: number) => connections[(i + offset) % MIX_CONNECTIONS] as string;
-      // Cada persona hace las tres cosas, y en conexiones que comparten con las demás: una consulta
-      // que espera su lugar (retenida en la fuente, para que haya cola), una consulta larga y el
-      // refresco de lo vencido de otra conexión.
+      // Each person does the three things, and on connections they share with the others: a query
+      // that waits for its slot (held in the source, so there is a queue), a long query and the
+      // refresh of the expired of another connection.
       entries.push({ kind: "run", tag: "mix-run", userId, connectionId: at(0), gate: "heavy" });
       entries.push({ kind: "job", tag: "mix-job", userId, connectionId: at(1) });
       entries.push({ kind: "refresh", tag: "mix-refresh", userId, connectionId: at(2) });
@@ -752,21 +762,21 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     const started = ids.map(launch);
     await ready(started, signal);
     for (const each of ids) await control(`go:${each}`);
-    // Las que se piden terminan de pedirse con la conexión cargada.
+    // Those asked finish being asked with the connection loaded.
     const asked = (tag: string) =>
       count(sql`select count(*)::int as n from zz_load_event where tag = ${tag}`);
     await until(
       async () =>
         (await asked("mix-job")) === MIX_PEOPLE &&
         (await asked("mix-refresh")) === MIX_PEOPLE &&
-        // Las consultas retenidas: las que caben corren o esperan, el resto se rechazó.
+        // The held queries: those that fit run or wait, the rest was rejected.
         (await asked("mix-run")) >= MIX_PEOPLE - MIX_CONNECTIONS * (POLICY.maxWaiting ?? 0),
       signal,
       "everything to be requested",
       started,
     );
-    // Se suelta la fuente y trabaja la cola: cada llamada de tareas renueva los turnos de todas las
-    // pendientes, a la vez que lo demás sigue pidiendo y soltando lugares.
+    // The source is released and the queue works: each task call renews the turns of all the
+    // pending ones, while the rest keeps asking and releasing slots.
     await db.execute(sql`update zz_load_gate set open = true where name = 'heavy'`);
     for (const each of ids) await control(`work:${each}`);
     const jobsOpen = () =>
@@ -785,8 +795,8 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     for (const [i, exit] of exits.entries()) {
       expect(exit, started[i]?.stderr()).toEqual({ code: 0, signal: null });
     }
-    // Ningún error que no sea de los de la promesa: ni 40P01, ni un candado esperado de más, ni un
-    // `internal`. Lo que no cupo (la cola llena, el tope de la persona) se rechazó con su razón.
+    // No error that is not among those of the promise: no 40P01, no lock waited too long, no
+    // `internal`. What did not fit (the full queue, the person's cap) was rejected with its reason.
     const errors = await db.execute<{
       tag: string;
       code: string;
@@ -794,7 +804,8 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       message: string | null;
       n: number;
     }>(
-      // El mensaje va en la cuenta: si sale algo que no es `rate_limited`, se ve qué fue.
+      // The message goes in the count: if something that is not `rate_limited` comes out, what it
+      // was is seen.
       sql`select tag, code, reason, min(message) as message, count(*)::int as n from zz_load_event
           where tag like 'mix-%' and outcome = 'error' group by tag, code, reason`,
     );
@@ -802,8 +813,8 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       expect(row.code, JSON.stringify(row)).toBe("rate_limited");
       expect(["connection_busy", "person_busy", "person_jobs_limit"]).toContain(row.reason);
     }
-    // Todas las consultas largas y todos los refrescos que se aceptaron terminaron: ninguna quedó
-    // sin correr para siempre, y no quedó ningún lugar retenido de nadie.
+    // All the long queries and all the refreshes that were accepted finished: none was left without
+    // running forever, and no held slot of anyone was left.
     const jobs = await db.execute<{ status: string; n: number }>(
       sql`select status, count(*)::int as n from query_job
           where workspace_id = ${w.workspaceId} group by status`,
@@ -823,16 +834,16 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     console.info(
       `carga: ${MIX_PEOPLE} personas con cola directa, consultas largas y refrescos, candados esperados de más: ${contended}`,
     );
-    // P4 también aquí, con la señal escrita a la vez por quien corre y por quien pide.
+    // P4 also here, with the signal written at once by whoever runs and by whoever asks.
     expectP4(await readWatch(db), "la mezcla");
   });
 
   it("una conexión llena de consultas largas y una persona con varios lugares en una conexión llena: la activa va primero, el lugar va a quien tiene menos, y P4 se cumple", async ({
     signal,
   }) => {
-    // Los dos caminos que la carga de arriba no recorre (ADR 0118, segunda ronda): una toma de la
-    // activa de la señal delante de quien va antes por turnos, y un lugar de la cola directa para quien
-    // tiene menos lugares ahí aunque llegó después. Cada uno se arma con las compuertas, en fases.
+    // The two paths the load above does not walk (ADR 0118, second round): a take of the signal's
+    // active one ahead of whoever goes earlier by turns, and a slot of the direct queue for whoever has
+    // fewer slots there although they arrived later. Each is built with the gates, in phases.
     const WORKERS = INSTANCES * WORKERS_PER_INSTANCE;
     const X_CAP = 2;
     const w = await world();
@@ -847,7 +858,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     if (l === undefined || x === undefined || y === undefined || held === undefined) {
       throw new Error("faltan conexiones");
     }
-    // X se llena con dos; en la de las retenidas caben justo las demás corredoras.
+    // X fills with two; the one of the held ones fits exactly the other runners.
     await db.update(connection).set({ queryMaxConcurrent: X_CAP }).where(eq(connection.id, x));
     await db
       .update(connection)
@@ -866,14 +877,14 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       throw new Error("faltan personas");
     }
     const entries: PlanEntry[] = [
-      // Fase 1. Q tiene una toma: desde ahí, P (que no tuvo ninguna) va antes que Q por turnos. L se
-      // llena: A con dos, B con una que se suelta primero y D con una.
+      // Phase 1. Q has a take: from there on, P (who had none) goes before Q by turns. L fills: A
+      // with two, B with one that is released first and D with one.
       { kind: "job", tag: "full-q1", userId: q, connectionId: y },
       { kind: "run", tag: "full-a", userId: a, connectionId: l, gate: "hold", repeat: 2 },
       { kind: "run", tag: "full-b", userId: b, connectionId: l, gate: "free" },
       { kind: "run", tag: "full-d", userId: d, connectionId: l, gate: "hold" },
-      // Fase 2. Una retenida por corredora: dos llenan X y las demás, la de las retenidas (una se
-      // suelta sola, para dejar libre una sola llamada). A pide una tercera en L y espera.
+      // Phase 2. One held one per runner: two fill X and the others, that of the held ones (one is
+      // released alone, to leave a single call free). A asks for a third one in L and waits.
       ...holders.map(
         (userId, i): PlanEntry => ({
           kind: "job",
@@ -885,8 +896,8 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
         }),
       ),
       { kind: "run", tag: "full-a3", userId: a, connectionId: l, gate: "hold", phase: 2 },
-      // Fase 3. P pide en X (llena) y Q en Y (con lugar): la activa es la de Q. C, sin ningún lugar en
-      // L, llega a su cola después de la tercera de A.
+      // Phase 3. P asks in X (full) and Q in Y (with room): the active one is Q's. C, without any slot
+      // in L, arrives at its queue after A's third.
       { kind: "job", tag: "full-p1", userId: p, connectionId: x, phase: 3 },
       { kind: "job", tag: "full-q2", userId: q, connectionId: y, phase: 3 },
       { kind: "run", tag: "full-c", userId: c, connectionId: l, gate: "hold", phase: 3 },
@@ -909,7 +920,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     const gate = (name: string) =>
       db.execute(sql`update zz_load_gate set open = true where name = ${name}`);
 
-    // Fase 1: L llena y Q con su toma.
+    // Phase 1: L full and Q with its take.
     for (const each of ids) await control(`go:${each}`);
     await until(
       async () =>
@@ -922,7 +933,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     for (const each of ids) await control(`work:${each}`);
     await until(async () => (await jobsOf(q, "succeeded")) === 1, signal, "Q1 to finish", started);
 
-    // Fase 2: todas las corredoras ocupadas, cada una con su lugar, y A esperando en L.
+    // Phase 2: all runners occupied, each with its slot, and A waiting in L.
     for (const each of ids) await control(`go2:${each}`);
     await until(
       async () =>
@@ -936,7 +947,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       started,
     );
 
-    // Fase 3: P1 y Q2 aceptadas, y C esperando en L detrás de A.
+    // Phase 3: P1 and Q2 accepted, and C waiting in L behind A.
     for (const each of ids) await control(`go3:${each}`);
     await until(
       async () =>
@@ -948,8 +959,8 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       started,
     );
 
-    // Se suelta la de B: el lugar de L va a quien tiene menos lugares ahí (C), no a la que llegó antes
-    // (la tercera de A). Con lo uno o lo otro, L vuelve a quedar llena con una esperando.
+    // B's is released: L's slot goes to whoever has fewer slots there (C), not to the one that arrived
+    // earlier (A's third). Either way, L is left full again with one waiting.
     await gate("free");
     await until(
       async () =>
@@ -961,12 +972,12 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       started,
     );
 
-    // Se suelta una retenida: la única llamada libre toma a la activa (Q2) delante de P1, que va antes
-    // por turnos pero no tiene lugar en X.
+    // A held one is released: the only free call takes the active one (Q2) ahead of P1, who goes first
+    // by turns but has no room in X.
     await gate("one");
     await until(async () => (await jobsOf(q, "succeeded")) === 2, signal, "Q2 to finish", started);
 
-    // Y se suelta todo.
+    // And everything is released.
     await gate("hold");
     const jobsOpen = () =>
       count(sql`select count(*)::int as n from query_job
@@ -992,7 +1003,8 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     for (const [i, exit] of exits.entries()) {
       expect(exit, started[i]?.stderr()).toEqual({ code: 0, signal: null });
     }
-    // Aquí todo cabe: ni un rechazo, y todas las consultas largas terminaron sin dejar lugares.
+    // Here everything fits: not one rejection, and all the long queries finished without leaving
+    // slots.
     const errors = await db.execute<{ tag: string; code: string | null; message: string | null }>(
       sql`select tag, code, message from zz_load_event where tag like 'full-%' and outcome = 'error'`,
     );
@@ -1043,17 +1055,18 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
       [doomed],
     );
 
-    // Muere de golpe, con sus lugares tomados y sin soltar nada.
+    // Dies suddenly, with its slots taken and without releasing anything.
     process.kill(-doomed.pid, "SIGKILL");
     expect(await doomed.exited).toEqual({ code: null, signal: "SIGKILL" });
     expect(isAlive(doomed.pid)).toBe(false);
-    // Sus lugares siguen ahí: nadie los soltó. Vencen solos (se adelanta el reloj con SQL).
+    // Its slots are still there: nobody released them. They expire by themselves (the clock is
+    // moved forward with SQL).
     expect(await rowsOf("running")).toBe(POLICY.maxConcurrent);
     await db.execute(
       sql`update query_slot set expires_at = now() - interval '1 second' where connection_id = ${k}`,
     );
 
-    // Otra instancia pide en esa conexión y entra: los lugares del muerto no la ocupan.
+    // Another instance asks on that connection and gets in: the dead one's slots do not occupy it.
     await plan(
       w.workspaceId,
       [{ kind: "run", tag: "after", userId: other as string, connectionId: k }],
@@ -1073,7 +1086,7 @@ describe("la carga de la talla grande", { timeout: 300_000 }, () => {
     );
     await control("stop:d1");
     expect(await next.exited).toEqual({ code: 0, signal: null });
-    // El vigilante no vio nunca más de 4 vigentes a la vez, y al final no queda nada vigente.
+    // The watcher never saw more than 4 current at once, and in the end nothing current is left.
     const peak = await count(
       sql`select peak::int as n from zz_peak_connection where connection_id = ${k}`,
     );

@@ -1,15 +1,15 @@
 /**
- * El motor de forma con el motor de consultas y su caché de verdad (tarea 6 de F2, ADR 0160). Lo
- * que se prueba:
+ * The shape engine with the query engine and its real cache (task 6 of F2, ADR 0160). What is
+ * tested:
  *
- * - varias formas de un dataset salen de un solo resultado, y la fuente corre una vez;
- * - ninguna forma ve datos de otro espacio ni de otra conexión, aunque las dos tengan la misma
- *   consulta, los mismos nombres y los mismos parámetros, y sus resultados ya estén en la caché;
- * - ni de otra persona: la política de filas y de columnas vale en cada pedido, también sobre lo
- *   que otro dejó en la caché;
- * - la zona y el idioma salen del espacio.
+ * - several shapes of a dataset come from a single result, and the source runs once;
+ * - no shape sees data of another workspace or another connection, even if both have the same
+ *   query, the same names and the same parameters, and their results are already in the cache;
+ * - nor of another person: the row and column policy counts on each request, also over what
+ *   another left in the cache;
+ * - the zone and language come from the workspace.
  *
- * Las personas, las tiendas y las ventas son inventadas. Las sumas van calculadas a mano.
+ * The people, stores and sales are made up. The sums are calculated by hand.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -59,7 +59,7 @@ import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const box = createSecretBox({
@@ -86,9 +86,9 @@ const table = (rows: (string | number)[][]) => ({
   rows,
 });
 
-/** Tres fuentes con la misma tabla y datos distintos. Los puertos son inventados. */
+/** Three sources with the same table and different data. The ports are made up. */
 const SOURCES = {
-  // norte: 120.00 + 45.00 + 15.00 = 180.00; sur: 80.50; todo: 260.50.
+  // north: 120.00 + 45.00 + 15.00 = 180.00; south: 80.50; all: 260.50.
   main: {
     port: SAMPLE_PORT,
     rows: [
@@ -98,9 +98,9 @@ const SOURCES = {
       ["norte", "15.00", "10.00", "2026-02-03T12:00:00Z"],
     ],
   },
-  // Otra conexión del mismo espacio: todo suma 7.00.
+  // Another connection of the same workspace: everything adds up to 7.00.
   second: { port: SAMPLE_PORT + 1, rows: [["norte", "7.00", "1.00", "2026-02-01T12:00:00Z"]] },
-  // Otro espacio: todo suma 9999.00.
+  // Another workspace: everything adds up to 9999.00.
   foreign: { port: SAMPLE_PORT + 2, rows: [["norte", "9999.00", "1.00", "2026-02-01T12:00:00Z"]] },
 };
 type SourceName = keyof typeof SOURCES;
@@ -110,7 +110,7 @@ let db: Database;
 let dir: string;
 let files: FileStore;
 let sources: Record<SourceName, MemorySource>;
-/** El reloj de la caché de resultados: no avanza solo. */
+/** The result cache clock: it does not advance by itself. */
 let clock: ManualClock;
 let workspaceId: string;
 let otherWorkspaceId: string;
@@ -251,7 +251,7 @@ const request = (
   ...extra,
 });
 
-/** Las filas de cada forma, o el problema de la que no se pudo. */
+/** The rows of each shape, or the problem of the one that could not be done. */
 async function shaped(
   actor: Actor,
   space: string,
@@ -371,10 +371,10 @@ describe("formas sobre un resultado de la caché", () => {
       },
       slots: { value: ["venta"] },
     };
-    // El espacio está en UTC: ninguna venta es del 31 de enero.
+    // The workspace is in UTC: no sale is from 31 January.
     expect((await shaped(ana, workspaceId, "main", { day })).rows).toEqual({ day: [[null]] });
     await db.update(workspace).set({ timezone: "Etc/GMT+3" }).where(eq(workspace.id, workspaceId));
-    // Tres horas detrás, la de las 02:00Z del 1 de febrero es del 31.
+    // Three hours behind, that of 02:00Z on 1 February is from the 31st.
     expect((await shaped(ana, workspaceId, "main", { day })).rows).toEqual({
       day: [["120.00"]],
     });
@@ -390,7 +390,7 @@ describe("formas sobre un resultado de la caché", () => {
       workspaceId,
       request("main", many, {
         signal: controller.signal,
-        // Se corta al copiar la segunda forma al hilo, con el pedido ya en camino.
+        // It is cut on copying the second shape to the thread, with the request already on its way.
         results: new Map(
           Object.entries(many).map(([name, shape], i) => [
             name,
@@ -408,9 +408,9 @@ describe("formas sobre un resultado de la caché", () => {
       }),
     );
     await expect(pending).rejects.toMatchObject({ details: { reason: "cancelled" } });
-    // El hilo no se queda calculando para nadie: sale del grupo cuando termina de verdad. Lo que se
-    // prueba es que sale, no cuánto tarda el sistema en cerrarlo: con la máquina cargada, un hilo
-    // que todavía está cargando su archivo tarda más de un segundo en salir.
+    // The thread does not stay calculating for nobody: it leaves the group when it really finishes.
+    // What is tested is that it leaves, not how long the system takes to close it: with the machine
+    // loaded, a thread that is still loading its file takes more than a second to exit.
     await vi.waitFor(() => expect(runner.stats().live).toBe(0), { timeout: 15_000 });
   }, 20_000);
 
@@ -446,9 +446,9 @@ describe("ninguna forma lee datos de otro espacio ni de otra conexión", () => {
 
   it("un dataset de otro espacio no existe, aunque su resultado esté en la caché", async () => {
     expect(await venta(carla, otherWorkspaceId, "foreign")).toEqual([["9999.00", 1]]);
-    // Ana pide el dataset ajeno dentro de su espacio.
+    // Ana asks for another's dataset within their workspace.
     expect(await codeOf(venta(ana, workspaceId, "foreign"))).toBe("not_found");
-    // Y en el espacio ajeno, del que no es parte: con quien es ella, y haciéndose pasar.
+    // And in the other workspace, which they are not part of: with who they are, and impersonating.
     expect(await codeOf(venta(ana, otherWorkspaceId, "foreign"))).toBe("forbidden");
     expect(await codeOf(venta(carla, workspaceId, "main"))).toBe("forbidden");
     expect(queries()).toEqual([0, 0, 1]);
@@ -537,7 +537,7 @@ describe("la política de acceso vale para cada forma", () => {
       shape: { measures: [{ name: "c", agg: "sum", field: "costo" }] },
       slots: { value: ["c"] },
     };
-    // Una dueña tampoco la recibe: oculta es oculta (ADR 0032).
+    // An owner does not receive it either: hidden is hidden (ADR 0032).
     expect((await shaped(beto, workspaceId, "main", { costo, total })).rows).toEqual({
       costo: "unknown_field",
       total: [["180.00", 3]],

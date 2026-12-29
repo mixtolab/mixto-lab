@@ -1,4 +1,4 @@
-/** Qué fórmulas se le muestran a quien mira un widget (ADR 0274, punto 5). */
+/** Which formulas are shown to whoever looks at a widget (ADR 0274, point 5). */
 import { type FormulaNode, parseFormula } from "@mixto/core/formula";
 import { describe, expect, it } from "vitest";
 import { widgetFormulas } from "./widget-formulas";

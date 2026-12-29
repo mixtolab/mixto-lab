@@ -55,11 +55,11 @@ describe("arranque en modo serverless: compara la base con las migraciones (ADR 
     S3_BUCKET: "inventado",
     S3_ACCESS_KEY_ID: "llave-inventada",
     S3_SECRET_ACCESS_KEY: "clave-s3-inventada-7731",
-    // Sin la cabecera de la dirección, serverless no arranca (ADR 0133). Un nombre inventado.
+    // Without the address header, serverless does not start (ADR 0133). A made-up name.
     CLIENT_IP_HEADER: "x-direccion-inventada",
   };
 
-  /** La comprobación se reemplaza por lo que se quiere que haga: aquí se prueba qué hace el arranque. */
+  /** The check is replaced by whatever one wants it to do: here what the start does is tested. */
   async function bootWith(env: Record<string, string>, check: () => Promise<void>) {
     vi.doMock("./server/startup-migrations", () => ({ checkStartupMigrations: check }));
     try {
@@ -122,11 +122,11 @@ describe("arranque en modo serverless: compara la base con las migraciones (ADR 
   });
 
   it("ni la clase ni el código salen si traen otra cosa que un nombre corto", async () => {
-    // Un error armado para filtrar: su nombre, su código y hasta el nombre de su clase llevan la
-    // dirección de la base o una clave.
+    // An error built to leak: its name, its code and even the name of its class carry the database
+    // address or a password.
     const hostile = { [`clave ${valid.DATABASE_URL}`]: class extends Error {} };
     const Hostile = Object.values(hostile)[0] as new (message: string) => Error;
-    // La clase lleva de verdad ese nombre: si no, su caso pasaría sin probar nada.
+    // The class really carries that name: if not, its case would pass without testing anything.
     expect(Hostile.name).toContain(valid.DATABASE_URL);
     const cases: unknown[] = [
       Object.assign(new Error("nada"), {
@@ -187,7 +187,7 @@ describe("arranque con la caché en Redis (tarea 29, ADR 0097)", () => {
     S3_BUCKET: "inventado",
     S3_ACCESS_KEY_ID: "llave-inventada",
     S3_SECRET_ACCESS_KEY: "clave-s3-inventada-7731",
-    // Sin la cabecera de la dirección, serverless no arranca (ADR 0133). Un nombre inventado.
+    // Without the address header, serverless does not start (ADR 0133). A made-up name.
     CLIENT_IP_HEADER: "x-direccion-inventada",
   };
 
@@ -214,7 +214,7 @@ describe("arranque con la caché en Redis (tarea 29, ADR 0097)", () => {
   });
 
   it("no abre ninguna conexión al arrancar: un Redis que no está no impide arrancar", async () => {
-    // El servidor de `REDIS_URL` no existe; arrancar no lo mira.
+    // The server of `REDIS_URL` does not exist; starting does not look at it.
     const { exit } = await boot(redis);
     expect(exit).not.toHaveBeenCalled();
   });
@@ -258,13 +258,15 @@ describe("arranque en modo serverless: la conexión a la base y al almacén va c
     S3_BUCKET: "inventado",
     S3_ACCESS_KEY_ID: "llave-inventada",
     S3_SECRET_ACCESS_KEY: "clave-s3-inventada-7731",
-    // Sin la cabecera de la dirección, serverless no arranca (ADR 0133). Un nombre inventado.
+    // Without the address header, serverless does not start (ADR 0133). A made-up name.
     CLIENT_IP_HEADER: "x-direccion-inventada",
   };
   const remote = (query = "") =>
     `postgres://app:clave-db-inventada-5521@db.example.test:5432/app${query}`;
 
-  /** Arranca con la comparación de migraciones reemplazada: aquí solo se prueba qué exige antes. */
+  /**
+   * It starts with the migration comparison replaced: here only what it demands before is tested.
+   */
   async function bootChecked(env: Record<string, string>) {
     const check = vi.fn(async () => {});
     vi.doMock("./server/startup-migrations", () => ({ checkStartupMigrations: check }));
@@ -288,7 +290,7 @@ describe("arranque en modo serverless: la conexión a la base y al almacén va c
       expect(stderr).toContain("PLAINTEXT_NETWORKS");
       expect(stdout + stderr).not.toContain("clave-db-inventada-5521");
       expect(stdout + stderr).not.toContain("postgres://");
-      // Ni siquiera llega a abrir una conexión para comparar las migraciones.
+      // It does not even get to open a connection to compare the migrations.
       expect(check).not.toHaveBeenCalled();
     },
   );

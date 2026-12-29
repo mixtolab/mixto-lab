@@ -1,13 +1,14 @@
 /**
- * Una lista va sin tipo en la marca (decisión del equipo del 20-nov-2026, ADR 0066). Aquí se
- * comprueba de punta a punta, con el motor de verdad y un Postgres de verdad: la consulta la arma
- * `prepareQuery` con el dialecto del conector de Postgres, y la base dice qué hace con ella.
+ * A list goes without a type on the placeholder (team decision of 20-Nov-2026, ADR 0066). Here it
+ * is checked end to end, with the real engine and a real Postgres: the query is built by
+ * `prepareQuery` with the dialect of the Postgres connector, and the database says what it does
+ * with it.
  *
- * Las dos cosas que tienen que seguir como estaban:
- * - `id in ({{ids}})` sobre una columna entera usa su índice;
- * - `codigo in ({{ids}})` sobre una columna de texto funciona.
+ * The two things that have to stay as they were:
+ * - `id in ({{ids}})` over an integer column uses its index;
+ * - `codigo in ({{ids}})` over a text column works.
  *
- * Los valores viajan como texto, igual que los manda el conector. Los datos son inventados.
+ * The values travel as text, the same as the connector sends them. The data is made up.
  */
 
 import { POSTGRES_MANIFEST } from "@mixto/connector-postgres";
@@ -49,12 +50,12 @@ const TABLE = `${SCHEMA}.pedidos`;
 
 let t: TestDatabase;
 
-/** Arma la consulta como la arma el motor para una conexión de Postgres. */
+/** Builds the query as the engine builds it for a Postgres connection. */
 function prepare(text: string, declarations: DatasetParameter[], input: unknown): PreparedQuery {
   return prepareQuery({ text, declarations, input, context: CONTEXT, dialect });
 }
 
-/** Los valores como texto, que es como el conector se los manda a la base. */
+/** The values as text, which is how the connector sends them to the database. */
 const textsOf = (params: readonly QueryParam[]) =>
   params.map(({ value }) => (value === null ? null : String(value)));
 
@@ -63,7 +64,7 @@ async function rowsOf(sql: string, params: readonly QueryParam[]): Promise<unkno
   return result.rows as unknown[][];
 }
 
-/** El plan de la base para la consulta, con sus valores. */
+/** The database plan for the query, with its values. */
 async function planOf(sql: string, params: readonly QueryParam[]): Promise<string> {
   return (await rowsOf(`explain ${sql}`, params)).map((row) => String(row[0])).join("\n");
 }
@@ -116,7 +117,7 @@ describe("una lista de números junto a una columna, en Postgres", () => {
       { ids: [7, 8, 9] },
     );
     expect(await rowsOf(`${query.sql} order by id`, query.params)).toEqual([[7], [8], [9]]);
-    // Y por el índice de esa columna.
+    // And through the index of that column.
     const plan = await planOf(query.sql, query.params);
     expect(plan).not.toContain("Seq Scan");
   });
@@ -132,8 +133,8 @@ describe("una lista de números junto a una columna, en Postgres", () => {
   });
 
   it("con el tipo en la marca habría sido al revés: por eso la lista no lo lleva", async () => {
-    // Lo que el motor escribiría si tratara una lista como a un número suelto. La declaración
-    // de una lista no tiene "entero": viajaría siempre como decimal.
+    // What the engine would write if it treated a list like a single number. A list's declaration
+    // has no "integer": it would always travel as decimal.
     const params: QueryParam[] = [7, 8, 9].map((n, index) => ({
       name: `p${index + 1}`,
       type: "decimal",
@@ -141,10 +142,10 @@ describe("una lista de números junto a una columna, en Postgres", () => {
     }));
     const typed = params.map((param, index) => placeholder(dialect, index + 1, param)).join(", ");
     expect(typed).toBe("CAST($1 AS numeric), CAST($2 AS numeric), CAST($3 AS numeric)");
-    // Contra la columna entera, la base convierte la columna y no usa su índice.
+    // Against the integer column, the database converts the column and does not use its index.
     const plan = await planOf(`select id from ${TABLE} where id in (${typed})`, params);
     expect(plan).toContain("Seq Scan");
-    // Contra la de texto, falla.
+    // Against the text one, it fails.
     await expect(
       rowsOf(`select id from ${TABLE} where codigo in (${typed})`, params),
     ).rejects.toThrow(/operator does not exist: text = numeric/);

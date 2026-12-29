@@ -1,4 +1,4 @@
-/** Todo problema que el modelo puede dar tiene su texto en los dos idiomas. */
+/** Every problem the model can give has its text in both languages. */
 import { STRUCTURE_PROBLEM_REASONS } from "@mixto/core";
 import { DATA_MODEL_PROBLEM_REASONS } from "@mixto/core/data-model";
 import { FORMULA_PROBLEM_REASONS } from "@mixto/core/formula";

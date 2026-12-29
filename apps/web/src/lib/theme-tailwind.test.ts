@@ -1,6 +1,6 @@
 /**
- * `app/globals.css` es la segunda lista de tokens: la que dice qué clases existen. Aquí se
- * compila de verdad con Tailwind y se compara con las variables que escribe el servidor.
+ * `app/globals.css` is the second list of tokens: the one that says which classes exist. Here it is
+ * really compiled with Tailwind and compared with the variables the server writes.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -19,10 +19,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { kebab, rem, themeCss } from "./theme-css";
 
 const SRC = fileURLToPath(new URL("..", import.meta.url));
-/** Las piezas base: las reglas de la app valen igual para ellas (ADR 0161). */
+/** The base pieces: the app rules apply the same to them (ADR 0161). */
 const UI = fileURLToPath(new URL("../../../../packages/ui/src", import.meta.url));
 const everything = () => [...sources(SRC), ...sources(UI)];
-/** Los widgets y lo que comparten: nombran variables del tema en sus clases (ADR 0186). */
+/** The widgets and what they share: they name theme variables in their classes (ADR 0186). */
 const PACKAGES = fileURLToPath(new URL("../../../../packages", import.meta.url));
 const widgetSources = () =>
   readdirSync(PACKAGES)
@@ -43,7 +43,7 @@ function sources(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Un compilador de Tailwind con `globals.css`. Acumula las clases que se le piden. */
+/** A Tailwind compiler with `globals.css`. It accumulates the classes asked of it. */
 async function newCompiler() {
   const require = createRequire(import.meta.url);
   return compile(globals, {
@@ -61,10 +61,10 @@ beforeAll(async () => {
   build = (candidates) => compiler.build(candidates);
 });
 
-/** Un texto entre comillas, del tipo que sea. */
+/** A text between quotes, of whatever type. */
 const QUOTED = /(["'`])(?:(?!\1)[^\\]|\\.)*\1/g;
 
-/** Si la clase produce una regla propia. */
+/** Whether the class produces a rule of its own. */
 const exists = (css: string, name: string) =>
   css.includes(`.${name.replace(/[:/]/g, (c) => `\\${c}`)} {`) ||
   css.includes(`.${name.replace(/[:/]/g, (c) => `\\${c}`)}{`);
@@ -90,7 +90,7 @@ describe("clases de Tailwind y variables del tema", () => {
         join("widget-kpi-card", "src", "component.tsx"),
       ]),
     );
-    // En una clase la variable va sin `var(`: `stroke-(length:--mx-stroke-spark)`.
+    // In a class the variable goes without `var(`: `stroke-(length:--mx-stroke-spark)`.
     const used = files.flatMap((path) =>
       [...readFileSync(path, "utf8").matchAll(/(--mx-[a-z0-9-]*[a-z0-9])/g)].map((m) => m[1] ?? ""),
     );
@@ -193,7 +193,7 @@ describe("clases de Tailwind y variables del tema", () => {
 });
 
 describe("los componentes leen solo semánticos y de componente", () => {
-  // Lo que Tailwind genera sin pasar por el tema, y por eso no se puede borrar desde él.
+  // What Tailwind generates without going through the theme, and so cannot be erased from it.
   const BY_HAND =
     /(?<![\w-])(text-(xs|sm|base|lg|xl|[2-9]xl)|font-(thin|light|normal|medium|semibold|bold|black)|rounded(-(xs|sm|md|lg|xl|2xl|3xl|full))?(?![\w-])|shadow-(2xs|xs|sm|md|lg|xl|2xl)|z-\d+|z-\[|duration-\d+|delay-\d+|leading-[\w[]+|tracking-[\w[]+|tabular-nums|border(-[trblxy])?-[248])(?![\w-])|(?<![\w-])(text|rounded|shadow|font|duration|ease|z)-\[/;
 
@@ -234,21 +234,21 @@ describe("los componentes leen solo semánticos y de componente", () => {
 });
 
 /**
- * Ningún widget escribe una medida (ADR 0186). No se mira una lista de nombres de clase: se compilan
- * con Tailwind todas las clases que escriben los widgets y la pieza común, y se mira el CSS que sale.
- * Una medida que no viene del tema se ve ahí sea cual sea la clase que la trajo: un largo escrito,
- * una variable que no es del tema (los anchos de contenedor de Tailwind), un grosor de trazo que no
- * es una variable, o una consulta de contenedor o de ventana con un ancho que no está en la escala.
+ * No widget writes a size (ADR 0186). A list of class names is not looked at: all the classes the
+ * widgets and the common piece write are compiled with Tailwind, and the CSS that comes out is looked
+ * at. A size that does not come from the theme is seen there whatever class brought it: a written
+ * length, a variable that is not of the theme (Tailwind's container widths), a stroke width that is
+ * not a variable, or a container or viewport query with a width that is not on the scale.
  */
 describe("los widgets no escriben medidas: se mira el CSS que compilan sus clases (ADR 0186)", () => {
-  /** Un largo con cualquier unidad de largo de CSS, también las de contenedor y de ventana. */
+  /** A length with any CSS length unit, also the container and viewport ones. */
   const LENGTH =
     /(?<![\w.])-?(?:\d+\.?\d*|\.\d+)(?:px|cm|mm|q|in|pt|pc|r?em|r?ex|r?cap|r?ch|r?ic|r?lh|[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max))(?![\w-])/gi;
-  /** Las variables que una clase de widget puede leer: las del tema, la unidad y las de Tailwind. */
+  /** The variables a widget class can read: the theme ones, the unit and Tailwind's. */
   const THEME_VARIABLE = /^--(mx|tw)-|^--spacing$/;
   /**
-   * La única clase cuyos píxeles se aceptan: `sr-only` esconde a la vista y deja el texto al lector
-   * de pantalla con un cuadro de 1 px. No es una medida de la página.
+   * The only class whose pixels are accepted: `sr-only` hides from view and leaves the text to the
+   * screen reader with a 1 px box. It is not a page size.
    */
   const EXEMPT = new Set([".sr-only"]);
   const cellWidths = new Set(Object.values(cellBreakpointScale).map(rem));
@@ -258,14 +258,17 @@ describe("los widgets no escriben medidas: se mira el CSS que compilan sus clase
   const withoutComments = (text: string) =>
     text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 
-  /** Las clases que puede haber en un archivo: cada palabra de cada texto entre comillas. */
+  /** The classes there can be in a file: each word of each text between quotes. */
   const candidatesIn = (text: string) =>
     (withoutComments(text).match(QUOTED) ?? [])
       .flatMap((literal) => literal.slice(1, -1).split(/\s+|\$\{|\}/))
       .map((word) => word.replace(/^["'`]+|["'`]+$/g, ""))
       .filter((word) => word.length > 0);
 
-  /** Lo de dentro de `@layer utilities { … }`: solo las clases pedidas, sin la base ni el tema. */
+  /**
+   * What is inside `@layer utilities { … }`: only the requested classes, without the base or the
+   * theme.
+   */
   function utilities(css: string): string {
     const start = css.indexOf("@layer utilities {");
     if (start < 0) return "";
@@ -277,11 +280,11 @@ describe("los widgets no escriben medidas: se mira el CSS que compilan sus clase
     throw new Error("unclosed utilities layer");
   }
 
-  /** Cada medida escrita a mano en estas clases, dicha por dónde se vio. */
+  /** Each hand-written size in these classes, said by where it was seen. */
   async function measureOffenders(candidates: readonly string[]): Promise<string[]> {
     const found: string[] = [];
-    // Un punto de quiebre de contenedor (`@sm:`, `@max-3xs:`, `@min-[10rem]:`, `@cell-xl:`) tiene
-    // que ser uno de la celda; uno que no está en la escala no genera nada y no se vería en el CSS.
+    // A container breakpoint (`@sm:`, `@max-3xs:`, `@min-[10rem]:`, `@cell-xl:`) has to be one of
+    // the cell's; one that is not on the scale generates nothing and would not be seen in the CSS.
     for (const candidate of candidates) {
       for (const [, name = ""] of candidate.matchAll(
         /(?:^|:)@(?:min-|max-)?([^:/]+)(?:\/[^:]*)?:/g,
@@ -302,7 +305,7 @@ describe("los widgets no escriben medidas: se mira el CSS que compilan sus clase
       if (selector.startsWith("@") || EXEMPT.has(selector)) continue;
       for (const declaration of body.split(";").map((d) => d.trim())) {
         if (declaration === "") continue;
-        // Un largo de cero (`m-0`, `inset-0`) no es una medida.
+        // A zero length (`m-0`, `inset-0`) is not a size.
         const lengths = [...declaration.matchAll(LENGTH)].map(([length]) => length);
         if (lengths.some((length) => Number.parseFloat(length) !== 0)) {
           found.push(`${selector} { ${declaration} }`);
@@ -323,10 +326,10 @@ describe("los widgets no escriben medidas: se mira el CSS que compilan sus clase
     const candidates = [
       ...new Set(files.flatMap((path) => candidatesIn(readFileSync(path, "utf8")))),
     ];
-    // Que de verdad ve las clases de los widgets: algunas que están desde la tarea 12.
+    // That it really sees the widget classes: some that have been there since task 12.
     expect(candidates).toEqual(expect.arrayContaining(["@container", "font-figure", "fill-none"]));
     expect(await measureOffenders(candidates)).toEqual([]);
-    // Y las que leen las escalas nuevas salen con su variable o su ancho de celda.
+    // And those that read the new scales come out with their variable or their cell width.
     const css = utilities((await newCompiler()).build(candidates));
     expect(css).toContain("stroke-width: var(--mx-stroke-spark)");
     expect(css).toContain(`@container (width >= ${rem(cellBreakpointScale.md)})`);
@@ -334,7 +337,7 @@ describe("los widgets no escriben medidas: se mira el CSS que compilan sus clase
   });
 
   it.each([
-    // Las de antes.
+    // The previous ones.
     "grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]",
     "w-px",
     "before:w-px",
@@ -356,7 +359,7 @@ describe("los widgets no escriben medidas: se mira el CSS que compilan sus clase
     "@sm:block",
     "@min-[10rem]:block",
     "@max-[20rem]:hidden",
-    // Las que la revisión vio pasar por la regla de nombres.
+    // Those the review saw pass through the name rule.
     "@max-3xs:block",
     "@max-sm:block",
     "@min-xs:block",
@@ -370,7 +373,7 @@ describe("los widgets no escriben medidas: se mira el CSS que compilan sus clase
     "h-[10dvh]",
     "mt-[2lh]",
     "w-[5mm]",
-    // Un punto de quiebre de celda que no está en la escala: no genera nada.
+    // A cell breakpoint that is not on the scale: it generates nothing.
     "@cell-xl:block",
     "@max-cell-xl:hidden",
   ])("da rojo con %s", async (candidate) => {

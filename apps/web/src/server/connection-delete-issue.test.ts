@@ -1,10 +1,10 @@
 /**
- * La prueba del ADR 0056, con la base y el almacén de verdad. Usa solo lo que ya
- * existía en main antes del arreglo: sobre main FALLA (el dataset entra a mitad del borrado y las
- * tablas ya no están), y con el arreglo pasa. Las cifras y los nombres son inventados.
+ * The test of ADR 0056, with the real database and store. It uses only what already existed in main
+ * before the fix: on main it FAILS (the dataset comes in halfway through the deletion and the
+ * tables are gone), and with the fix it passes. The figures and names are made up.
  *
- * Lo que se promete: nunca queda una conexión o un dataset sin sus tablas ni sus trozos. O el
- * borrado se rechaza y todo sigue intacto, o la conexión se borra entera.
+ * What is promised: a connection or a dataset is never left without its tables or its chunks.
+ * Either the deletion is rejected and everything stays intact, or the connection is deleted whole.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -111,14 +111,14 @@ beforeEach(async () => {
     config: {},
   });
   target = { workspaceId, connectionId: created.id };
-  // El rol de lectura de cada conexión es del servidor entero: se borra al final.
+  // The read role of each connection belongs to the whole server: it is dropped at the end.
   for (const id of [target.connectionId])
     roles.add((await store.placeOf({ workspaceId, connectionId: id })).role);
 });
 
-// ── Ayudas ─────────────────────────────────────────────────────────────────────────────
+// ── Helpers ────────────────────────────────────────────────────────────────────────────
 
-/** Sube un archivo entero (cabe en un trozo). */
+/** Uploads a whole file (it fits in one chunk). */
 async function upload(text: string, connectionId = target.connectionId) {
   const bytes = new TextEncoder().encode(text);
   const where = { workspaceId, connectionId };
@@ -138,7 +138,7 @@ async function upload(text: string, connectionId = target.connectionId) {
   return (await completeUpload(deps, owner, { ...where, uploadId: announced.id })).upload;
 }
 
-/** Una conexión con dos tablas cargadas y una subida sin cargar. */
+/** A connection with two loaded tables and one unloaded upload. */
 async function populate(prefix = "") {
   for (const name of [`${prefix}cifras_a`, `${prefix}cifras_b`]) {
     const stored = await upload("n\n1\n2\n");
@@ -179,7 +179,7 @@ const uploadRows = () =>
   db.select().from(fileUpload).where(eq(fileUpload.connectionId, target.connectionId));
 const objectKeys = async () => (await files.list(`uploads/${workspaceId}/`)).map((f) => f.key);
 
-/** Las tablas que de verdad existen en el almacén, en el lugar de la conexión. */
+/** The tables that really exist in the store, in the connection's place. */
 async function storeTables(): Promise<string[]> {
   const place = await store.placeOf(target);
   const result = await db.execute(
@@ -188,7 +188,7 @@ async function storeTables(): Promise<string[]> {
   return (result.rows as { table_name: string }[]).map((r) => r.table_name);
 }
 
-/** Un almacén cuyo `dropTable` corre primero un gancho (una sola vez). */
+/** A store whose `dropTable` first runs a hook (only once). */
 function withHook(hook: () => Promise<void>): MaterializationStore {
   let spent = false;
   return {
@@ -213,7 +213,7 @@ function newDataset() {
   });
 }
 
-// ── La carrera del issue ───────────────────────────────────────────────────────────────
+// ── The issue's race ───────────────────────────────────────────────────────────────────
 
 describe("quitar una conexión mientras alguien le crea un dataset", () => {
   it("nunca deja una conexión o un dataset sin sus tablas ni sus trozos", async () => {
@@ -222,8 +222,8 @@ describe("quitar una conexión mientras alguien le crea un dataset", () => {
     const keysBefore = await objectKeys();
     expect(keysBefore.length).toBe(3);
 
-    // El gancho crea un dataset sobre la conexión justo cuando el borrado va a quitar la
-    // primera tabla: después de la primera revisión y antes del borrado de la conexión.
+    // The hook creates a dataset on the connection just as the deletion is about to remove the
+    // first table: after the first check and before deleting the connection.
     let created: unknown;
     const hooked = withHook(async () => {
       created = await failure(newDataset());
@@ -233,14 +233,14 @@ describe("quitar una conexión mientras alguien le crea un dataset", () => {
     const datasets = await datasetRows();
     const alive = (await connectionRows()).length > 0;
     if (datasets.length > 0) {
-      // El dataset entró: el borrado se rechaza y todo sigue intacto.
+      // The dataset came in: the deletion is rejected and everything stays intact.
       expect(outcome).toBeDefined();
       expect(alive).toBe(true);
       expect(await tableRows()).toHaveLength(2);
       expect(await storeTables()).toEqual(["cifras_a", "cifras_b"]);
       expect(await objectKeys()).toEqual(keysBefore);
     } else {
-      // El dataset se rechazó: la conexión se borra entera.
+      // The dataset was rejected: the connection is deleted whole.
       expect(created).toBeDefined();
       expect(outcome).toBeUndefined();
       expect(alive).toBe(false);

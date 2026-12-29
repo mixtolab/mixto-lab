@@ -15,7 +15,7 @@ const document = (title: unknown) => ({
 const harness = discoveryHarness(() => ({
   good: {
     plain: { input: { name: "Cosechas del huerto", document: document("Cosechas") } },
-    // Misma dirección que la anterior: la herramienta busca otra.
+    // Same address as the previous one: the tool looks for another.
     again: { input: { name: "Cosechas del huerto", document: document("Cosechas") } },
     withFolder: {
       input: {

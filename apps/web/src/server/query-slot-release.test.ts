@@ -1,8 +1,8 @@
 /**
- * Cuando el lugar de una consulta no se puede soltar (la base falla justo ahí): quien pregunta
- * recibe lo mismo de siempre y el registro del servidor dice qué lugar quedó tomado hasta vencer.
- * La falla la pone la base de verdad, con un disparador que rechaza borrar un lugar en uso. Las
- * personas, fuentes y valores son inventados.
+ * When the slot of a query cannot be released (the database fails right there): whoever asks
+ * receives the same as always and the server log says which slot was left taken until it expires.
+ * The failure is put by the real database, with a trigger that rejects deleting a slot in use. The
+ * people, sources and values are made up.
  */
 import { randomBytes } from "node:crypto";
 import { createConnectorRegistry } from "@mixto/connectors";
@@ -98,7 +98,7 @@ const request = () => ({
   params: {},
 });
 
-/** El lugar que quedó tomado y la única línea del registro que lo dice. */
+/** The slot that was left taken and the only log line that says so. */
 async function stuckSlot() {
   const slots = await t.db.select().from(querySlot).where(eq(querySlot.connectionId, connectionId));
   expect(slots).toHaveLength(1);
@@ -111,7 +111,7 @@ async function stuckSlot() {
     workspaceId,
     connectionId,
     slotId: slots[0]?.id,
-    // La causa va, sin el mensaje del RAISE: puede repetir lo que recibió.
+    // The cause goes, without the RAISE message: it may repeat what it received.
     error: { cause: { code: "P0001" } },
   });
   expect(JSON.stringify(told[0])).not.toContain("tienda");

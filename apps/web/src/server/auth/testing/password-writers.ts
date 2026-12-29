@@ -1,26 +1,27 @@
 /**
- * Los lugares de la app que transforman o escriben una contraseña, leídos del código (ADR 0207). Solo lo usan las pruebas.
+ * The places of the app that transform or write a password, read from the code (ADR 0207). Only the tests use
+ * it.
  *
- * El punto común es `hashPassword` de `password-hash.ts`: es lo único que arma el hash que se
- * guarda (`password-writes.guard.test.ts` cuida que no haya otro). Se buscan dos cosas, sin
- * depender del nombre de ninguna función de la app:
+ * The common point is `hashPassword` of `password-hash.ts`: it is the only thing that builds the hash that is
+ * saved (`password-writes.guard.test.ts` takes care there is no other). Two things are looked for, without
+ * depending on the name of any app function:
  *
- * - quién llama a `hashPassword`;
- * - cada escritura de la columna `password` de `account` (`update(account).set({ password })` o
- *   `insert(account).values({ password })`). Una misma transformación puede terminar en más de una
- *   escritura (cambiar la contraseña o crearla, al restablecer), y cada rama es un lugar.
+ * - who calls `hashPassword`;
+ * - each write of the `password` column of `account` (`update(account).set({ password })` or
+ *   `insert(account).values({ password })`). A single transformation may end in more than one
+ *   write (changing the password or creating it, on resetting), and each branch is a place.
  *
- * `password-storage.test.ts` observa, mientras corre con el costo de la app, desde qué línea se
- * llamó a cada una, y exige haber pasado por todas las que encuentra esto.
+ * `password-storage.test.ts` observes, while running with the app's cost, from which line each was called,
+ * and demands having gone through all those this finds.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** `apps/web/src`, con la barra del sistema al final. */
+/** `apps/web/src`, with the system separator at the end. */
 export const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..") + sep;
 
-/** Un lugar del código: el archivo, relativo a `src`, y su línea. */
+/** A place in the code: the file, relative to `src`, and its line. */
 export type Site = `${string}:${number}`;
 
 export interface SourceFile {
@@ -39,7 +40,7 @@ function walk(dir: string): string[] {
   });
 }
 
-/** Los archivos de la app: todo `src` menos las pruebas y las carpetas `testing/`. */
+/** The app files: all of `src` except the tests and the `testing/` folders. */
 export function appSources(): SourceFile[] {
   return walk(SRC).map((path) => ({
     name: relative(SRC, path).split(sep).join("/"),
@@ -48,8 +49,8 @@ export function appSources(): SourceFile[] {
 }
 
 /**
- * Cambia cada comentario por espacios, sin mover las líneas: un `hashPassword(` dentro de un
- * comentario no es una llamada. Respeta las cadenas, para no tomar `//` de una dirección.
+ * Replaces each comment with spaces, without moving the lines: a `hashPassword(` inside a comment
+ * is not a call. It respects strings, so as not to take the `//` of an address.
  */
 export function blankComments(text: string): string {
   let out = "";
@@ -82,7 +83,7 @@ export function blankComments(text: string): string {
 
 const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
 
-/** El argumento de la llamada que abre en `open` (el índice del paréntesis), o nulo. */
+/** The argument of the call that opens at `open` (the parenthesis index), or null. */
 function argumentAt(text: string, open: number): string | null {
   let depth = 0;
   for (let i = open; i < text.length; i += 1) {
@@ -95,7 +96,7 @@ function argumentAt(text: string, open: number): string | null {
   return null;
 }
 
-/** Cada llamada a `hashPassword` fuera de `password-hash.ts`, que la define. */
+/** Each call to `hashPassword` outside `password-hash.ts`, which defines it. */
 export function hashCallSites(files: SourceFile[] = appSources()): Site[] {
   return files
     .filter((file) => file.name !== "server/auth/password-hash.ts")
@@ -107,8 +108,8 @@ export function hashCallSites(files: SourceFile[] = appSources()): Site[] {
 }
 
 /**
- * Cada escritura de la columna `password` de `account`. La línea es la de `update` o `insert`,
- * que es la que se ve desde dónde se llamó.
+ * Each write of the `password` column of `account`. The line is that of `update` or `insert`, which
+ * is the one that shows where it was called from.
  */
 export function passwordWriteSites(files: SourceFile[] = appSources()): Site[] {
   return files.flatMap((file) =>
@@ -125,8 +126,8 @@ export function passwordWriteSites(files: SourceFile[] = appSources()): Site[] {
 }
 
 /**
- * El primer lugar de la app en una pila de llamadas: el que no es una prueba, ni `testing/`, ni
- * de fuera de `src` (vitest, drizzle). Nulo si no hay ninguno.
+ * The first place of the app in a call stack: the one that is not a test, nor `testing/`, nor
+ * outside `src` (vitest, drizzle). Null if there is none.
  */
 export function appCallerIn(stack: string): Site | null {
   for (const match of stack.matchAll(/\(?((?:file:\/\/)?\/[^\s()]+?):(\d+):\d+\)?$/gm)) {
@@ -139,22 +140,22 @@ export function appCallerIn(stack: string): Site | null {
   return null;
 }
 
-/** Una forma que `passwordWriteSites` no sabe leer, y por eso se prohíbe (ADR 0207). */
+/** A form `passwordWriteSites` cannot read, and so is forbidden (ADR 0207). */
 export interface ForbiddenForm {
   site: Site;
   form: string;
 }
 
 /**
- * Lo que la app puede llamar del `internalAdapter` de better-auth, por archivo. Ninguno escribe
- * contraseñas; el resto del adaptador (`updatePassword`, `linkAccount`, `createAccount`…) sí
- * podría, sin pasar por las escrituras que lee `passwordWriteSites`.
+ * What the app may call of better-auth's `internalAdapter`, by file. None writes passwords; the
+ * rest of the adapter (`updatePassword`, `linkAccount`, `createAccount`…) could, without going
+ * through the writes `passwordWriteSites` reads.
  */
 export const INTERNAL_ADAPTER_USES: Record<string, readonly string[]> = {
   "server/auth/start-session.ts": ["createSession", "findSession", "findUserById"],
 };
 
-/** Las llamadas encadenadas que siguen a la que cierra en `close` (el índice del paréntesis). */
+/** The chained calls that follow the one closing at `close` (the parenthesis index). */
 function chainAfter(text: string, close: number): { name: string; argument: string }[] {
   const links: { name: string; argument: string }[] = [];
   const link = /^\s*\??\.\s*([\w$]+)\s*\(/;
@@ -166,12 +167,15 @@ function chainAfter(text: string, close: number): { name: string; argument: stri
     const argument = argumentAt(text, open);
     if (argument === null) return links;
     links.push({ name: match[1] ?? "", argument });
-    // Lo que sigue al paréntesis que cierra esta llamada.
+    // What follows the parenthesis that closes this call.
     at = open + argument.length + 2;
   }
 }
 
-/** Cada cadena o plantilla del texto, con dónde empieza y si es una plantilla con `sql`. */
+/**
+ * Each string or template of the text, with where it starts and whether it is a template with
+ * `sql`.
+ */
 function literalsIn(text: string): { index: number; body: string; sqlTag: boolean }[] {
   const found: { index: number; body: string; sqlTag: boolean }[] = [];
   let i = 0;
@@ -191,7 +195,7 @@ function literalsIn(text: string): { index: number; body: string; sqlTag: boolea
   return found;
 }
 
-/** Un `.set(` o `.values(` sobre `account` que sí se lee: un objeto con claves escritas. */
+/** A `.set(` or `.values(` over `account` that is read: an object with written keys. */
 function unreadableObject(argument: string): string | null {
   const trimmed = argument.trim();
   if (!trimmed.startsWith("{")) return "el objeto de .set/.values no está a la vista";
@@ -203,17 +207,18 @@ function unreadableObject(argument: string): string | null {
 }
 
 /**
- * Las formas de escribir la contraseña de `account` que `passwordWriteSites` no ve. No se intenta
- * leerlas: se prohíben, y cada prohibición tiene su ejemplo en `password-writes.guard.test.ts`.
+ * The forms of writing the `account` password that `passwordWriteSites` does not see. No attempt is
+ * made to read them: they are forbidden, and each prohibition has its example in
+ * `password-writes.guard.test.ts`.
  *
- * - `update(account)`/`insert(account)` que no sigue con `.set(`/`.values(` en la misma cadena
- *   (`const q = tx.update(account); q.set(…)`), o cuyo objeto no está a la vista: sin `{`, con
- *   `...`, o con una clave entre comillas o calculada.
- * - `onConflictDoUpdate` sobre `account`: su `set` escribe sin `.set(`.
- * - SQL escrito a mano sobre `account`: una plantilla `sql` que nombra `account` y `password`, o
- *   cualquier cadena que diga `update … account`, `insert into … account` o `set … password =`.
- * - El `internalAdapter` de better-auth fuera de `INTERNAL_ADAPTER_USES`, y la función
- *   `password.hash` de la librería (`ctx.context.password`, `auth.$context`).
+ * - `update(account)`/`insert(account)` not followed by `.set(`/`.values(` in the same chain
+ *   (`const q = tx.update(account); q.set(…)`), or whose object is not in view: without `{`, with
+ *   `...`, or with a quoted or computed key.
+ * - `onConflictDoUpdate` over `account`: its `set` writes without `.set(`.
+ * - Hand-written SQL over `account`: an `sql` template naming `account` and `password`, or
+ *   any string saying `update … account`, `insert into … account` or `set … password =`.
+ * - better-auth's `internalAdapter` outside `INTERNAL_ADAPTER_USES`, and the library's
+ *   `password.hash` function (`ctx.context.password`, `auth.$context`).
  */
 export function forbiddenPasswordForms(files: SourceFile[] = appSources()): ForbiddenForm[] {
   const out: ForbiddenForm[] = [];

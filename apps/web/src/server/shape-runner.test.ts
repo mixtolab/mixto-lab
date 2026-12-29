@@ -1,16 +1,15 @@
 /**
- * Las formas fuera del hilo del proceso (ADR 0175), con el hilo de verdad: el mismo
- * archivo que la app lleva (`shape-worker.ts`), compilado aquí porque no
- * pasa por Next. Lo que se prueba:
+ * Shapes outside the process thread (ADR 0175), with the real thread: the same file the app carries
+ * (`shape-worker.ts`), compiled here because it does not go through Next. What is tested:
  *
- * - lo que sale del hilo es lo que sale de `shapeResult` en el hilo del proceso, también los
- *   errores de una forma que no se puede aplicar;
- * - mientras una forma pesada corre, el proceso sigue atendiendo sus temporizadores;
- * - una forma que pasa el tope de memoria de su hilo es un error con su texto propio, las demás
- *   formas del pedido salen bien y el proceso sigue;
- * - quien deja de esperar termina el hilo.
+ * - what comes out of the thread is what comes out of `shapeResult` in the process thread, also the
+ *   errors of a shape that cannot be applied;
+ * - while a heavy shape runs, the process keeps serving its timers;
+ * - a shape that passes its thread's memory cap is an error with its own text, the other
+ *   shapes of the request come out fine and the process goes on;
+ * - whoever stops waiting ends the thread.
  *
- * Los datos son inventados.
+ * The data is made up.
  */
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
@@ -23,8 +22,8 @@ import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
 const LOADER = { workerOptions: await compiledWorker(SHAPE_WORKER) };
 /**
- * Un grupo de prueba: dos hilos de 1 GiB y 1 GiB para las filas en curso, salvo lo que cada prueba
- * cambie.
+ * A test group: two 1 GiB threads and 1 GiB for the rows in progress, except what each test
+ * changes.
  */
 const FAST = { ...LOADER, size: 2, memoryMb: 1024, rowsMb: 1024 };
 
@@ -52,7 +51,7 @@ const rowsOf = (count: number) =>
     `${i % 1000}.${String(i % 100).padStart(2, "0")}`,
     i % 211,
   ]);
-/** Quien pide, inventado. */
+/** Who asks, made up. */
 const OWNER = "persona-a";
 const context: ShapeContext = { timezone: "Etc/GMT+3", locale: "es", variables: {} };
 const jobOf = (count: number, shapes: [string, ShapeRequest][]): ShapeJob => ({
@@ -82,7 +81,7 @@ const unknownField: ShapeRequest = {
   slots: { campos: ["x"] },
 };
 
-/** Lo más pesado que el esquema deja nombrar: un grupo por fila, 50 distintos y 50 participaciones. */
+/** The heaviest the schema lets one name: one group per row, 50 distinct and 50 shares. */
 const HEAVY: PageShape = {
   groupBy: ["momento", "tienda"],
   measures: Array.from({ length: 50 }, (_, i) => ({
@@ -141,8 +140,8 @@ describe("las formas salen del hilo con lo mismo que en el hilo del proceso", ()
 describe("mientras una forma pesada corre, el proceso sigue atendiendo", () => {
   it("un temporizador de 1 ms sigue disparando durante la forma", async () => {
     const runner = runnerOf();
-    // Con el hilo ya arrancado: lo que se cuenta son los disparos durante la forma, no los de
-    // mientras el hilo parte.
+    // With the thread already started: what is counted are the firings during the shape, not those
+    // while the thread starts.
     await runner.run(jobOf(1, [["tiendas", byStore]]), OWNER);
     const job = jobOf(5000, [["pesada", heavy]]);
     let ticks = 0;
@@ -155,14 +154,15 @@ describe("mientras una forma pesada corre, el proceso sigue atendiendo", () => {
     } finally {
       clearInterval(timer);
     }
-    // Hecha en el hilo del proceso, la forma sería un solo bloque: ningún disparo entre medio.
+    // Done in the process thread, the shape would be a single block: no firing in between.
     expect(ticks).toBeGreaterThan(10);
   });
 });
 
 /**
- * Filas con las que la forma pesada no cabe en un hilo de 128 MiB. Con 60.000 ya no alcanza: desde
- * que el motor trabaja por columnas (ADR 0189) la forma pesada cabe en 128 MiB con esas filas.
+ * Rows with which the heavy shape does not fit in a 128 MiB thread. With 60,000 it is no longer
+ * enough: since the engine works by columns (ADR 0189) the heavy shape fits in 128 MiB with those
+ * rows.
  */
 const TOO_BIG_ROWS = 300_000;
 
@@ -187,7 +187,7 @@ describe("una forma que no cabe en su hilo", () => {
       message: "The shape needs more memory than a worker has",
       details: { reason: "shape_too_heavy", limit: "memory", max: 128 },
     });
-    // La que venía después corrió en un hilo nuevo.
+    // The one that came after ran in a new thread.
     expect(outcomes.get("despues")).toEqual({
       ok: true,
       result: shapeResult(job.input, untilMarch, context),
@@ -260,7 +260,7 @@ describe("un error del motor que es del pedido entero", () => {
     );
     expect(isAppError(error)).toBe(true);
     expect(error).toMatchObject({ code: "internal", details: { reason: "invalid_timezone" } });
-    // El hilo no cayó: sigue sirviendo al siguiente pedido.
+    // The thread did not fall: it keeps serving the next request.
     const outcomes = await runner.run(jobOf(100, [["marzo", untilMarch]]), OWNER);
     expect(outcomes.get("marzo")?.ok).toBe(true);
     expect(runner.stats().live).toBe(1);
@@ -282,8 +282,8 @@ describe("un error del motor que es del pedido entero", () => {
 
 describe("el plazo total del pedido", () => {
   it("pasado, las formas que faltan salen con `skipped` y las que ya salieron se quedan", async () => {
-    // Un pedido de 40 formas pesadas (cada una tarda cientos de ms) con un plazo total corto: el
-    // plazo lo corta en alguna forma. No importa en cuál; importa lo que devuelve.
+    // A request of 40 heavy shapes (each takes hundreds of ms) with a short total deadline: the
+    // deadline cuts it at some shape. It does not matter at which; what it returns matters.
     const runner = runnerOf({ size: 1, deadlineMs: 1_500 });
     const job = jobOf(60_000, [
       ["primera", untilMarch],
@@ -291,8 +291,8 @@ describe("el plazo total del pedido", () => {
     ]);
     const outcomes = await runner.run(job, OWNER);
     expect([...outcomes.keys()]).toEqual(job.shapes.map(([name]) => name));
-    // Cada forma tiene su resultado entero o su error: ninguna queda a medias. Las que salieron
-    // son las de `shapeResult`, y desde la primera que el plazo dejó sin correr, todas son así.
+    // Each shape has its whole result or its error: none is left halfway. Those that came out are
+    // those of `shapeResult`, and from the first the deadline left unrun on, all are like that.
     let skipping = false;
     for (const [name, request] of job.shapes) {
       const outcome = outcomes.get(name);
@@ -339,7 +339,7 @@ describe("cuántos hilos y cuánta memoria", () => {
   });
 
   it("la configuración los lee, y sin decir nada la talla es la chica", () => {
-    // Una configuración mínima, inventada (la misma forma que en `connector-network.test.ts`).
+    // A minimal configuration, made up (the same shape as in `connector-network.test.ts`).
     const base = {
       DATABASE_URL: "postgres://app:app@localhost:5432/app",
       APP_URL: "https://localhost:8443",
@@ -369,13 +369,14 @@ describe("cuántos hilos y cuánta memoria", () => {
       read({ INSTALLATION_SIZE: "medium", SHAPE_WORKERS: "", SHAPE_WORKER_MEMORY_MB: "" }),
     ).toEqual(shapePoolOf({ INSTALLATION_SIZE: "medium" }));
     expect(read({ INSTALLATION_SIZE: "enorme" })).toMatchObject({ code: "config_invalid" });
-    // Con un tope chico, V8 aborta el proceso entero en vez de terminar el hilo: no se deja.
+    // With a small cap, V8 aborts the whole process instead of ending the thread: it is not
+    // allowed.
     expect(read({ SHAPE_WORKER_MEMORY_MB: "96" })).toMatchObject({ code: "config_invalid" });
   });
 });
 
 describe("una persona no deja sin formas a las demás", () => {
-  // Una vez por cada máquina distinta de las tallas (1 hilo en la chica, 2 en las otras).
+  // Once for each distinct machine of the sizes (1 thread in the small one, 2 in the others).
   const sizes = SIZE_NAMES.filter(
     (size, at) =>
       SIZE_NAMES.findIndex(
@@ -384,9 +385,9 @@ describe("una persona no deja sin formas a las demás", () => {
   );
   for (const size of sizes) {
     it(`con los valores de fábrica de la talla ${size}, la forma chica de otra persona sale mientras corren dos pedidos pesados`, async () => {
-      // La reproducción de la revisión: dos pedidos de la persona A, con 12 formas pesadas
-      // cada uno sobre 100.000 filas, ocupan los hilos. Antes, la forma de 2 filas de B esperaba
-      // hasta que A terminaba y fallaba a los 15 s con `rate_limited`.
+      // The reproduction of the review: two requests of person A, with 12 heavy shapes each over
+      // 100,000 rows, occupy the threads. Before, B's 2-row shape waited until A finished and
+      // failed at 15 s with `rate_limited`.
       const pool = shapePoolOf({ INSTALLATION_SIZE: size });
       const runner = runnerOf({ ...LOADER, ...pool });
       const heavyJob = jobOf(
@@ -413,7 +414,7 @@ describe("una persona no deja sin formas a las demás", () => {
       );
       finished.push("b");
       expect(small.get("cuenta")).toMatchObject({ ok: true });
-      // B salió antes de que terminara cualquiera de los pedidos de A.
+      // B came out before any of A's requests finished.
       expect(finished).toEqual(["b"]);
       for (const stop of stops) stop.abort();
       await Promise.all(heavyRuns);
@@ -426,7 +427,7 @@ describe("las filas de los pedidos en curso tienen tope", () => {
     shape: { measures: [{ name: "n", agg: "count_rows" }] },
     slots: { campos: ["n"] },
   };
-  /** Un pedido de 2.500 filas: pesa entre medio MiB y uno, así caben uno solo en 1 MiB. */
+  /** A request of 2,500 rows: it weighs between half a MiB and one, so only one fits in 1 MiB. */
   const mediumJob = () => jobOf(2_500, [["pesada", heavy]]);
 
   it("el pedido que no cabe falla en el acto con `rate_limited` y su razón, y el proceso sigue", async () => {
@@ -434,8 +435,9 @@ describe("las filas de los pedidos en curso tienen tope", () => {
     expect(weight).toBeGreaterThan(0.5 * 1024 * 1024);
     expect(weight).toBeLessThan(1024 * 1024);
     const runner = runnerOf({ size: 1, rowsMb: 1 });
-    // El primero pesa desde que llega hasta que termina, corra o espere: su peso se toma antes de
-    // que el segundo llegue, sin depender de cuánto tarde. Al final lo corta su señal, si no terminó.
+    // The first weighs from the time it arrives until it finishes, whether running or waiting: its
+    // weight is taken before the second arrives, without depending on how long it takes. In the end
+    // its signal cuts it, if it did not finish.
     const stop = new AbortController();
     const first = runner
       .run(
@@ -459,14 +461,14 @@ describe("las filas de los pedidos en curso tienen tope", () => {
       code: "rate_limited",
       details: { reason: "shape_rows_full", max: 1 },
     });
-    // Lo rechazado no quedó pesando, y una cuenta chica de otra persona sí entra.
+    // What was rejected was not left weighing, and a small count of another person does get in.
     expect(runner.reservedBytes()).toBe(weight);
     const small = await runner.run(jobOf(2, [["cuenta", count]]), "persona-b");
     expect(small.get("cuenta")).toMatchObject({ ok: true });
     stop.abort();
     expect(["terminó", "cortado"]).toContain(await first);
     expect(runner.reservedBytes()).toBe(0);
-    // El grupo sigue sirviendo con todo el lugar libre.
+    // The group keeps serving with all the space free.
     const again = await runner.run(mediumJob(), "persona-b");
     expect(again.get("pesada")).toMatchObject({ ok: true });
     expect(runner.reservedBytes()).toBe(0);
@@ -490,15 +492,15 @@ describe("las filas de los pedidos en curso tienen tope", () => {
         },
       });
     }
-    // Ningún hilo arrancó, y nada quedó pesando.
+    // No thread started, and nothing was left weighing.
     expect(runner.stats().live).toBe(0);
     expect(runner.reservedBytes()).toBe(0);
   });
 
   it("un pedido cuya tabla pesa más que sus filas crece a lo que pesa: si no cabría ni solo, cada forma lo dice", async () => {
     const runner = runnerOf({ size: 1, rowsMb: 1 });
-    // 300 columnas y filas de una celda: las filas caben en 1 MiB, la tabla (una marca por fila en
-    // cada columna) no.
+    // 300 columns and one-cell rows: the rows fit in 1 MiB, the table (one mark per row in each
+    // column) does not.
     const wide = Array.from({ length: 300 }, (_, i) => ({ name: `c${i}`, type: "float" as const }));
     const job: ShapeJob = {
       input: { columns: wide, rows: Array.from({ length: 4000 }, (_, i) => [i]), truncated: false },
@@ -507,7 +509,7 @@ describe("las filas de los pedidos en curso tienen tope", () => {
     };
     expect(resultMemoryBytes(job.input)).toBeLessThan(1024 * 1024);
     const pending = runner.run(job, OWNER);
-    // Se abre con el peso de sus filas, en el acto.
+    // It opens with the weight of its rows, right away.
     expect(runner.reservedBytes()).toBe(resultMemoryBytes(job.input));
     const outcomes = await pending;
     expect(outcomes.get("cuenta")).toMatchObject({
@@ -534,7 +536,7 @@ describe("las filas de los pedidos en curso tienen tope", () => {
 });
 
 describe("las filas de un pedido (ADR 0189)", () => {
-  /** El recolector de basura, para ver qué queda vivo. */
+  /** The garbage collector, to see what stays alive. */
   function collector(): () => void {
     setFlagsFromString("--expose-gc");
     const gc: unknown = runInNewContext("gc");
@@ -546,12 +548,12 @@ describe("las filas de un pedido (ADR 0189)", () => {
 
   it("no quedan guardadas mientras el pedido espera su hilo: solo su tabla", async () => {
     const gc = collector();
-    // El pedido espera hasta que se corta al final: su primer turno no vence en la prueba.
+    // The request waits until it is cut at the end: its first turn does not expire in the test.
     const runner = runnerOf({ size: 1, waitMs: 120_000 });
     const stops = [new AbortController(), new AbortController()];
-    // Un pedido de la misma persona ocupa el único hilo con seis formas pesadas: entre pedidos de
-    // una misma persona no hay turnos, así que el de la prueba espera a que se corte este. Cada
-    // forma tarda alrededor de un segundo; armar la tabla de 60.000 filas, milisegundos.
+    // A request of the same person occupies the only thread with six heavy shapes: between requests
+    // of one person there are no turns, so the test one waits for this one to be cut. Each shape
+    // takes about a second; building the 60,000-row table, milliseconds.
     const busy = runner.run(
       jobOf(
         60_000,
@@ -561,7 +563,7 @@ describe("las filas de un pedido (ADR 0189)", () => {
       stops[0]?.signal,
     );
     await vi.waitFor(() => expect(runner.stats().busy).toBe(1));
-    // Las filas del pedido solo las conoce el pedido: aquí queda nada más que una referencia débil.
+    // The request rows are known only to the request: here only a weak reference is left.
     const start = (): { readonly rows: WeakRef<object>; readonly pending: Promise<unknown> } => {
       const job = jobOf(60_000, [["pesada", heavy]]);
       return {
@@ -579,8 +581,8 @@ describe("las filas de un pedido (ADR 0189)", () => {
         settled = true;
       },
     );
-    // Devuelve si siguen vivas, no las filas: `expect.poll` guarda lo último que devolvió mientras
-    // espera la vuelta siguiente, y eso las retendría.
+    // Returns whether they are still alive, not the rows: `expect.poll` keeps the last thing it
+    // returned while waiting for the next turn, and that would retain them.
     await expect
       .poll(
         () => {
@@ -590,9 +592,9 @@ describe("las filas de un pedido (ADR 0189)", () => {
         { timeout: 10_000 },
       )
       .toBe(false);
-    // Las filas se soltaron con el pedido todavía en curso: sigue en la cola, con su peso reservado.
-    // Mientras corre en su hilo tampoco las tiene: ya no las guardaba al esperar, y nada las vuelve
-    // a tomar (una referencia débil vacía no revive).
+    // The rows were released with the request still in progress: it is still in the queue, with its
+    // weight reserved. While it runs in its thread it does not have them either: it no longer kept
+    // them while waiting, and nothing takes them again (an empty weak reference does not revive).
     expect(settled).toBe(false);
     expect(runner.stats().queued).toBe(1);
     expect(runner.reservedBytes()).toBeGreaterThan(0);

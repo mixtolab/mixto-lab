@@ -1,7 +1,7 @@
 /**
- * El registro de widgets de la instalación y la puerta de los datos del visor (tarea 9 de F2, ADR
- * 0166), contra una base de verdad: lo que la ruta de datos no puede entregar aunque se le pida
- * directo, y que sin `ENABLE_TEST_WIDGETS` los tipos de prueba no existen.
+ * The installation's widget registry and the viewer's data door (task 9 of F2, ADR 0166), against a
+ * real database: what the data route cannot deliver even if asked directly, and that without
+ * `ENABLE_TEST_WIDGETS` the test types do not exist.
  */
 import { createMemorySqlConnector, createSampleSource } from "@mixto/connectors/testing";
 import { type Actor, OWNER_ROLE, plainColumn, uuidv7 } from "@mixto/core";
@@ -31,15 +31,16 @@ import { addMember, insertUser, insertWorkspace } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 import { buildWidgetRegistry } from "./widgets";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const VALUE = "x-mixto-prueba-valor";
 const BROKEN = "x-mixto-prueba-rota";
 
 /**
- * Los widgets de prueba como los anota el generador con `MIXTO_BUILD_TEST_WIDGETS=1`. Salen de sus
- * paquetes y no del registro generado: así esta prueba no depende de cómo se armó (ADR 0166).
+ * The test widgets as the generator notes them with `MIXTO_BUILD_TEST_WIDGETS=1`. They come from
+ * their packages and not from the generated registry: that way this test does not depend on how it
+ * was built (ADR 0166).
  */
 const TEST_WIDGETS: readonly InstalledWidget[] = [
   {
@@ -56,7 +57,7 @@ const TEST_WIDGETS: readonly InstalledWidget[] = [
   },
 ].map((w) => ({ ...w, origin: "external", testOnly: true }));
 
-/** Lo instalado, con los de prueba tal como entrarían en un armado de los recorridos. */
+/** What is installed, with the test ones as they would enter a walkthrough build. */
 const installed = [...INSTALLED_WIDGETS.filter((w) => !w.testOnly), ...TEST_WIDGETS];
 const withTestWidgets = () => buildWidgetRegistry(installed, { testWidgets: true });
 const factoryRegistry = () => buildWidgetRegistry(installed, { testWidgets: false });
@@ -114,7 +115,7 @@ let outsider: Actor;
 let dataset = "";
 const groupId = uuidv7();
 
-/** El grupo de hilos de verdad, ya compilado: aquí no pasa por Next. */
+/** The real thread group, already compiled: here it does not go through Next. */
 const reviewer = new ShapeRunner({
   size: 1,
   memoryMb: 512,
@@ -235,7 +236,7 @@ async function newPage(publish: boolean) {
 
 const ask = (versionId: string, widgets = ["uno", "dos"]) => ({ versionId, widgets });
 
-/** Una implementación de prueba de quien calcula los datos: anota si la llamaron. */
+/** A test implementation of whoever calculates the data: notes whether it was called. */
 function testProvider() {
   const calls: string[][] = [];
   const provide: PageDataProvider = async function* (open) {
@@ -346,7 +347,8 @@ describe("lo que recibe el navegador", () => {
   it("cada página que abre un widget llega con su dirección, solo si es de este espacio y está publicada", async () => {
     const published = await newPage(true);
     const unpublished = await newPage(false);
-    // Una página publicada del otro espacio, con el mismo nombre en la dirección que no debe salir.
+    // A published page of the other workspace, with the same name at the address that must not come
+    // out.
     const foreign = await createPage(pages, outsider, {
       workspaceId: otherWorkspaceId,
       name: "ajena",
@@ -360,7 +362,7 @@ describe("lo que recibe el navegador", () => {
     });
     const opens = (ids: readonly string[]) =>
       ids.map((id) => ({ on: "select", action: "open_page", page: id, pass: {} }));
-    // Una tarjeta de indicador (versión 2) que abre cada destino al tocarla.
+    // An indicator card (version 2) that opens each destination on touching it.
     const opener = (ids: readonly string[]) => ({
       id: "abre",
       type: "kpi-card",
@@ -389,8 +391,8 @@ describe("lo que recibe el navegador", () => {
     expect(made.check.problems).toEqual([]);
     const target = { workspaceId, pageId: made.page.id };
     await publishPageVersion(pages, editor, { ...target, versionId: made.version.id });
-    // Publicar no deja nombrar una página de otro espacio; el visor no se fía de eso: aquí una
-    // versión que la nombra, escrita a mano en la base, queda como la publicada.
+    // Publishing does not let one name a page of another workspace; the viewer does not trust that:
+    // here a version that names it, written by hand in the database, is left as the published one.
     const [forged] = await db
       .insert(pageVersion)
       .values({
@@ -413,7 +415,7 @@ describe("lo que recibe el navegador", () => {
       null,
       null,
     ]);
-    // El id del destino no viaja: el navegador solo recibe la dirección.
+    // The destination id does not travel: the browser only receives the address.
     const sent = JSON.stringify(loaded.view);
     expect(sent).not.toContain(published.target.pageId);
     expect(sent).not.toContain(unpublished.target.pageId);
@@ -462,7 +464,7 @@ describe("lo que recibe el navegador", () => {
         versionId: made.version.id,
       }),
     ).rejects.toMatchObject({ code: "validation_failed" });
-    // Una publicada cuando estaban activados: sin ellos, ninguno se dibuja ni pide datos.
+    // One published when they were enabled: without them, none is drawn or asks for data.
     const published = await newPage(true);
     const loaded = await loadViewerPage(factory, viewer, published.target);
     expect(loaded.kind === "published" && loaded.view.widgets.map((w) => w.status)).toEqual([

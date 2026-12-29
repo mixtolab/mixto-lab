@@ -27,7 +27,7 @@ function render(locale: "es" | "en", messages: typeof es): string {
   return html;
 }
 
-/** El trozo del catálogo de un componente. */
+/** The piece of the catalog for a component. */
 function sectionOf(html: string, id: string): string {
   const parts = html.split(/(?=<section id="ui-)/);
   const found = parts.find((part) => part.startsWith(`<section id="ui-${id}"`));

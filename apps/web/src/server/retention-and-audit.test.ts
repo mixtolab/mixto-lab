@@ -1,8 +1,8 @@
 /**
- * Retención del historial, limpieza de subidas por la cola y la lista de acciones de auditoría de
- * F1 (tarea 19 de F1, ADR 0043). Todo con la base de verdad y por el punto de entrada de las
- * tareas (`handleTick`), que es por donde corre en producción: la condición de la tarea es que
- * cada acción aparezca en la auditoría y que la limpieza corra por la cola.
+ * History retention, upload cleanup through the queue and the list of audit actions of F1 (task 19
+ * of F1, ADR 0043). All with the real database and through the entry point of the tasks
+ * (`handleTick`), which is where it runs in production: the task's condition is that each action
+ * appears in the audit and that the cleanup runs through the queue.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -89,7 +89,7 @@ const connectionDeps = () => ({
 });
 
 beforeEach(async () => {
-  // Cada prueba parte con las tareas sin correr: la primera llamada las toma todas.
+  // Each test starts with the tasks not run: the first call takes them all.
   await db.execute(sql`truncate job_run, job cascade`);
   dir = await mkdtemp(join(tmpdir(), "mixto-retention-"));
   files = createDiskFileStore(dir);
@@ -113,7 +113,7 @@ beforeEach(async () => {
   };
 });
 
-/** Lo que necesita la cola de la app; solo la base, el almacén y el registro importan aquí. */
+/** What the app queue needs; only the database, the store and the log matter here. */
 function queryJobs(): QueryJobDeps {
   return {
     ...connectionDeps(),
@@ -144,9 +144,9 @@ const tick = (extra: { queryRunRetentionDays?: number } = {}) =>
   });
 
 /**
- * La limpieza deja su fila de auditoría cuando el día termina (ADR 0116). Para ver la fila, la
- * prueba corre el día un paso atrás, como si hubiera pasado la medianoche del espacio, y pide otra
- * llamada del programador: sigue siendo la cola la que cierra el día.
+ * The cleanup leaves its audit row when the day ends (ADR 0116). To see the row, the test runs the
+ * day one step back, as if the workspace's midnight had passed, and asks for another scheduler
+ * call: it is still the queue that closes the day.
  */
 async function nextDay(extra: { queryRunRetentionDays?: number } = {}) {
   await db.execute(sql`update query_run_prune_day set day = day - 1`);
@@ -165,7 +165,7 @@ const runsOf = async (kind: string) =>
     .innerJoin(job, eq(job.id, jobRun.jobId))
     .where(eq(job.kind, kind));
 
-/** Una ejecución del historial con la edad que se pida. */
+/** A history run with whatever age is asked. */
 async function insertRun(ageMs: number, onWorkspace = workspaceId, count = 1) {
   await db.execute(sql`
     insert into query_run (id, workspace_id, origin, status, duration_ms, created_at)
@@ -192,14 +192,14 @@ describe("la retención del historial de ejecuciones", () => {
     const [left] = await db.select().from(queryRun).where(eq(queryRun.workspaceId, workspaceId));
     expect(Date.now() - (left?.createdAt.getTime() ?? 0)).toBeLessThan(90 * DAY);
 
-    // Corrió como una tarea de la cola: tiene su corrida en `job_run`.
+    // It ran as a queue task: it has its run in `job_run`.
     expect(await runsOf("housekeeping")).toEqual([{ status: "succeeded" }]);
-    // El precalentado y la limpieza de subidas son tareas de la misma cola.
+    // Prewarming and upload cleanup are tasks of the same queue.
     expect(await runsOf("query.prewarm")).toEqual([{ status: "succeeded" }]);
-    // El día sigue abierto: la suma queda guardada y la auditoría todavía no tiene fila.
+    // The day is still open: the sum is saved and the audit does not have a row yet.
     expect(await pendingDays()).toMatchObject([{ runs: 1, retentionDays: 90 }]);
     expect(await audit("query_run.pruned")).toHaveLength(0);
-    // Al terminar el día, una fila sin autor con el total.
+    // When the day ends, a row without an author with the total.
     await nextDay({ queryRunRetentionDays: 90 });
     expect(await pendingDays()).toHaveLength(0);
     expect(await audit("query_run.pruned")).toMatchObject([
@@ -236,7 +236,7 @@ describe("la retención del historial de ejecuciones", () => {
     expect(await countRuns()).toBe(0);
     expect(await countRuns(other)).toBe(2);
     await nextDay({ queryRunRetentionDays: 90 });
-    // Una sola fila por espacio con el total, aunque se borró en más de un lote.
+    // A single row per workspace with the total, even though it was deleted in more than one batch.
     expect(await audit("query_run.pruned")).toMatchObject([{ after: { runs: 5200 } }]);
     const theirs = (await listAudit(db, { workspaceId: other, action: "query_run.pruned" })).rows;
     expect(theirs).toMatchObject([{ after: { runs: 3 } }]);
@@ -295,9 +295,9 @@ describe("la limpieza de subidas vencidas por la cola", () => {
     expect(await runsOf("file_upload.sweep")).toEqual([{ status: "succeeded" }]);
   });
 
-  // Revisión de la tarea 19 (propuesta): la limpieza no quita los trozos de una subida mientras
-  // se está cargando. La subida que se carga no lleva `table_name` hasta el final, y desde fuera
-  // no se distingue de una abandonada.
+  // Review of task 19 (proposal): the cleanup does not remove the chunks of an upload while it is
+  // loading. The upload that loads carries no `table_name` until the end, and from outside it
+  // cannot be told apart from an abandoned one.
   describe("con una carga en curso", () => {
     const quiet = createLogger({ level: "error", sink: () => {} });
     const sweep = () => sweepStaleUploads({ db, files, logger: quiet });
@@ -350,7 +350,7 @@ describe("la limpieza de subidas vencidas por la cola", () => {
     await tick();
     const stale = await insertUpload(25 * 3600_000);
     await tick();
-    // Todavía no toca de nuevo: la subida vencida sigue, hasta el turno siguiente.
+    // Its turn has not come again yet: the expired upload stays, until the next turn.
     const [row] = await db.select().from(fileUpload).where(eq(fileUpload.id, stale.id));
     expect(row).toBeDefined();
     expect(await runsOf("file_upload.sweep")).toHaveLength(1);
@@ -374,7 +374,7 @@ describe("la lista de acciones de auditoría de F1", () => {
     const [refreshed] = await audit("connection.catalog_refreshed");
     expect(refreshed).toMatchObject({ actorId: owner.userId, entityId: connectionId });
     expect(Object.keys(refreshed?.after as object).sort()).toEqual(["resources", "truncated"]);
-    // Ni la contraseña ni la dirección de la fuente salen en la auditoría.
+    // Neither the password nor the source address come out in the audit.
     const everything = JSON.stringify((await listAudit(db, { workspaceId }, { limit: 200 })).rows);
     expect(everything).not.toContain(SAMPLE_PASSWORD);
   });

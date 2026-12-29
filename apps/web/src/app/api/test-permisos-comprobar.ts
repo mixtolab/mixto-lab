@@ -1,6 +1,6 @@
 /**
- * Lo que comprueba la prueba de permisos por ruta (ADR 0136), aparte de la prueba para poder
- * probarlo también con rutas inventadas que rompen cada regla (`permisos.test.ts`).
+ * What the per-route permission test checks (ADR 0136), apart from the test so it can also be
+ * tested with made-up routes that break each rule (`permisos.test.ts`).
  */
 import { PERMISSION_KEYS, type Permission } from "@mixto/core";
 import type { Database } from "@mixto/db";
@@ -34,14 +34,14 @@ export interface Declarations {
   readonly gaps: Table<KnownGap>;
 }
 
-/** Lo mínimo que tiene que decir una razón para que cuente como razón. */
+/** The minimum a reason has to say to count as a reason. */
 const MIN_REASON = 20;
 
 /**
- * Lo que le falta a una receta para saber si su respuesta trae lo de su espacio. Una lectura
- * (`GET`) y toda receta que no nombra ningún id dicen `shows` o, si no muestran nada propio del
- * espacio, por qué (`showsNothing`). Sin eso, una lista que no filtra pasaría en verde con solo
- * que el mundo de la prueba no arme lo que lista: nadie lo habría mirado.
+ * What a recipe lacks to know whether its response brings something of its workspace. A read
+ * (`GET`) and every recipe that names no id say `shows` or, if they show nothing of the workspace's
+ * own, why (`showsNothing`). Without that, a list that does not filter would pass green just
+ * because the test world does not build what it lists: nobody would have looked.
  */
 function showsProblem(method: string, recipe: Recipe): string | null {
   const why = recipe.showsNothing;
@@ -59,9 +59,9 @@ function showsProblem(method: string, recipe: Recipe): string | null {
 }
 
 /**
- * Lo que falta o sobra en la declaración: cada ruta y método del disco declarado una vez (del
- * espacio o pública), cada pública con su razón, cada ruta del espacio con su permiso y su receta,
- * y nada declarado que ya no exista.
+ * What is missing or extra in the declaration: each route and method on disk declared once
+ * (workspace or public), each public one with its reason, each workspace route with its permission
+ * and recipe, and nothing declared that no longer exists.
  */
 export function declarationProblems(routes: readonly FoundRoute[], d: Declarations): string[] {
   const problems: string[] = [];
@@ -138,7 +138,7 @@ export function declarationProblems(routes: readonly FoundRoute[], d: Declaratio
   return problems;
 }
 
-/** Los permisos que hay que quitar para cerrar todos los caminos: uno de cada camino, en toda combinación. */
+/** The permissions that have to be removed to close all paths: one of each path, in every combination. */
 export function closingSets(need: RouteNeed): Permission[][] {
   let sets: Permission[][] = [[]];
   for (const path of need.anyOf) {
@@ -153,9 +153,10 @@ const allBut = (removed: readonly Permission[]): Permission[] =>
 const is2xx = (status: number) => status >= 200 && status < 300;
 
 /**
- * Cada combinación de ids que se cruza con los del otro espacio: de a uno (el padre propio no tapa
- * al hijo ajeno), de a varios (dos hijos ajenos que calzan entre sí no pasan por tener el padre
- * propio) y todos juntos (un hijo propio que no calza con el padre ajeno no tapa al padre).
+ * Each combination of ids crossed with those of the other workspace: one at a time (the own parent
+ * does not cover the foreign child), several (two foreign children that match each other do not
+ * pass for having the own parent) and all together (an own child that does not match the foreign
+ * parent does not cover the parent).
  */
 export function crossingsOf(keys: readonly IdKey[]): { keys: IdKey[]; name: string }[] {
   const sets: IdKey[][] = [];
@@ -170,7 +171,10 @@ export function crossingsOf(keys: readonly IdKey[]): { keys: IdKey[]; name: stri
     }));
 }
 
-/** Lo que de una respuesta no puede salir: las marcas del otro espacio y sus ids que no se mandaron. */
+/**
+ * What cannot come out of a response: the placeholders of the other workspace and its ids that were not
+ * sent.
+ */
 function leaks(answer: Answer, from: Workspace, sent: Ids | null): string[] {
   const idsOf = (ids: Ids) =>
     Object.entries(ids).flatMap(([key, id]) => (VALUE_KEYS.some((v) => v === key) ? [] : [id]));
@@ -190,9 +194,9 @@ export interface CheckTarget {
 }
 
 /**
- * Llama de verdad a una ruta en cada caso y devuelve lo que no cumple, en palabras: qué ruta, qué
- * caso y qué respondió. Arma su propio mundo (dos espacios con lo que nombra la receta y las
- * personas de cada caso): no depende de otra prueba ni del orden.
+ * Really calls a route in each case and returns what does not comply, in words: which route, which
+ * case and what it answered. It builds its own world (two workspaces with what the recipe names and
+ * the people of each case): it does not depend on another test or on order.
  */
 export async function checkRoute(
   db: Database,
@@ -241,7 +245,7 @@ export async function checkRoute(
     }
   };
 
-  // Lo que siga en el proceso (las consultas largas) termina antes de mirar lo guardado.
+  // What keeps running in the process (long queries) finishes before looking at what is saved.
   await localRunsIdle();
   const before = await snapshot(db, home.workspaceId);
 
@@ -261,7 +265,7 @@ export async function checkRoute(
     problems.push(`${label}: una persona de otro espacio ve "${leak}"`);
   }
 
-  // Los ids se cruzan en toda combinación: de a uno, de a varios y todos juntos.
+  // The ids are crossed in every combination: one at a time, several and all together.
   const crossable = used.filter((k) => !VALUE_KEYS.includes(k));
   for (const { keys, name } of crossingsOf(crossable)) {
     const crossed: Ids = { ...other.ids, ...Object.fromEntries(keys.map((k) => [k, home.ids[k]])) };
@@ -296,16 +300,16 @@ export async function checkRoute(
     problems.push(`${label}: un pedido rechazado cambió lo guardado (${changed.join(", ")})`);
   }
 
-  // En su espacio, la persona del otro recibe lo que dice la receta (así el rechazo con el id
-  // cruzado vino del cruce) y nada de este.
+  // In their workspace, the person of the other one receives what the recipe says (so the rejection
+  // with the crossed id came from the cross) and nothing from this one.
   const own = await as(other.owner.userId, other.slug, other.ids);
   expectOk("la dueña en su propio espacio", own, other, true);
   for (const leak of leaks(own, home, null)) {
     problems.push(`${label}: en otro espacio deja ver "${leak}"`);
   }
-  // Y no toca nada de este: una escritura que no filtra por el espacio puede no nombrar ningún id,
-  // así que no pasa por el cruce. Aquí no se salva ni la auditoría ni el historial: lo que se hace
-  // en un espacio no anota nada en otro.
+  // And it touches nothing of this one: a write that does not filter by the workspace may name no
+  // id, so it does not go through the cross. Here neither the audit nor the history is spared: what
+  // is done in one workspace notes nothing in another.
   await localRunsIdle();
   const touched = changedTables(afterRejected, await snapshot(db, home.workspaceId));
   if (touched.length > 0) {

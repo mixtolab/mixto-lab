@@ -1,6 +1,6 @@
 /**
- * La política de caché de la conexión vista desde el navegador (tarea 31 de F1): qué dirección
- * llama, qué manda y cómo vuelve un fallo. El `fetch` es de mentira.
+ * The connection cache policy seen from the browser (task 31 of F1): which address it calls, what
+ * it sends and how a failure comes back. The `fetch` is fake.
  */
 import { describe, expect, it } from "vitest";
 import { createConnectionCacheClient } from "./connection-cache-client";

@@ -1,13 +1,13 @@
 /**
- * `register()` cambia la consola del proceso antes de cargar el arranque (ADR 0123): lo que
- * Next imprima después, un error sin atrapar incluido, sale tapado por el registro. El arranque se
- * reemplaza por uno que mira, al cargarse, si la consola ya estaba cambiada.
+ * `register()` changes the process console before loading the start (ADR 0123): what Next prints
+ * afterwards, an uncaught error included, comes out masked by the log. The start is replaced by one
+ * that looks, on loading, whether the console was already changed.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const CONSOLE_KEY = Symbol.for("mixto.log.console");
 
-/** Deshace el cambio de la consola si una prueba lo hizo. */
+/** Undoes the console change if a test made it. */
 function restoreConsole(): void {
   const restore: unknown = Reflect.get(console, CONSOLE_KEY);
   if (typeof restore === "function") Reflect.apply(restore, undefined, []);
@@ -35,7 +35,8 @@ async function registerWith(runtime: string): Promise<{ changedBeforeStart: bool
 
 describe("register", () => {
   it("en Node cambia la consola antes de arrancar la app", async () => {
-    // El `log` que había antes (aquí, uno que mira; en la app, el de Next) recibe la línea tapada.
+    // The `log` there was before (here, one that looks; in the app, Next's) receives the masked
+    // line.
     const previous = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       const { changedBeforeStart } = await registerWith("nodejs");

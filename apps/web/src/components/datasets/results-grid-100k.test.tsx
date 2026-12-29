@@ -1,12 +1,11 @@
 /**
- * "La grilla muestra 100.000 filas sin trabarse" (criterio de velocidad de F1, tarea 21, ADR 0124),
- * en la parte que no depende del reloj: con 100.000 filas cargadas, la grilla tiene como mucho
- * `MAX_ROWS_IN_TREE` filas en el árbol de la página, estén donde estén y sea cual sea el alto de la
- * ventana. Lo que sí depende del tiempo (cuadros al desplazarse, tareas largas al llegar las
- * filas) se mide en `e2e/medir-vara-f1.ts`, no aquí: ninguna prueba de la suite espera ni mide un
- * plazo.
+ * "The grid shows 100,000 rows without jamming" (speed criterion of F1, task 21, ADR 0124), in the
+ * part that does not depend on the clock: with 100,000 rows loaded, the grid has at most
+ * `MAX_ROWS_IN_TREE` rows in the page tree, wherever they are and whatever the window height. What
+ * does depend on time (frames while scrolling, long tasks when the rows arrive) is measured in
+ * `e2e/medir-vara-f1.ts`, not here: no test of the suite waits or measures a deadline.
  *
- * Los datos son inventados.
+ * The data is made up.
  */
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -15,10 +14,10 @@ import { rowWindow } from "@/lib/virtual-rows";
 import es from "../../../messages/es.json";
 import { ResultsGrid } from "./results-grid";
 
-/** El tope que promete el criterio: filas en el árbol con 100.000 cargadas. */
+/** The cap the criterion promises: rows in the tree with 100,000 loaded. */
 const MAX_ROWS_IN_TREE = 200;
 const TOTAL = 100_000;
-/** El alto de fila de fábrica, el que usa la grilla sin proveedor (`table-row-height.tsx`). */
+/** The factory row height, the one the grid uses without a provider (`table-row-height.tsx`). */
 const ROW_HEIGHT = 32;
 
 const columns = [
@@ -42,7 +41,7 @@ const rows = Array.from({ length: TOTAL }, (_, i) => [
   "2026-01-01T00:00:00Z",
 ]);
 
-/** Cuántas filas de datos hay en un HTML de la grilla: cada una lleva su `aria-rowindex`. */
+/** How many data rows there are in a grid HTML: each carries its `aria-rowindex`. */
 function dataRowsIn(html: string): number {
   return html.split(' aria-rowindex="').length - 1;
 }
@@ -68,7 +67,7 @@ describe("la grilla con 100.000 filas", () => {
 
   it("en cualquier posición del desplazamiento y con ventanas muy altas, el árbol no pasa del tope", () => {
     const alto = TOTAL * ROW_HEIGHT;
-    // Una pantalla de teléfono, un monitor 4K y una ventana de 4.000 px.
+    // A phone screen, a 4K monitor and a 4,000 px window.
     for (const viewportHeight of [600, 2160, 4000]) {
       const posiciones = [0, 1, 31, 32, 33, alto / 2, alto - viewportHeight, alto - 1, alto * 2];
       for (let paso = 0; paso <= 500; paso += 1) posiciones.push((alto / 500) * paso);
@@ -100,8 +99,8 @@ describe("la grilla con 100.000 filas", () => {
   });
 
   it("el contador de la prueba distingue una grilla que pinta todo de una que no (control)", () => {
-    // Si `dataRowsIn` contara mal, la primera prueba pasaría con cualquier grilla. Aquí se comprueba
-    // con una tabla ingenua que sí pinta cada fila: tiene que dar el total, y pasarse del tope.
+    // If `dataRowsIn` counted wrong, the first test would pass with any grid. Here it is checked
+    // with a naive table that does paint each row: it has to give the total, and exceed the cap.
     const ingenua = `<table><thead><tr><th>x</th></tr></thead><tbody>${rows
       .slice(0, MAX_ROWS_IN_TREE + 50)
       .map((_, i) => `<tr aria-rowindex="${i}"><td>x</td></tr>`)

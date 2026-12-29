@@ -1,7 +1,7 @@
 /**
- * Los topes de las descargas de imágenes (ADR 0212), con descargas de mentira que quedan abiertas
- * hasta que la prueba las suelta: cuántas corren por persona y en total, la fila, la junta de
- * pedidos iguales y el corte cuando ya nadie espera.
+ * The caps of image downloads (ADR 0212), with fake downloads that stay open until the test
+ * releases them: how many run per person and in total, the queue, the joining of equal requests and
+ * the cut when nobody waits any more.
  */
 import { isAppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -25,7 +25,7 @@ interface Open {
   readonly finish: () => void;
 }
 
-/** Descargas de mentira: cada una queda abierta hasta `finish`, o hasta que la cortan. */
+/** Fake downloads: each stays open until `finish`, or until it is cut. */
 function downloads() {
   const open = new Map<string, Open>();
   const started: string[] = [];
@@ -62,10 +62,10 @@ function downloads() {
 }
 
 /**
- * Deja correr lo que quedó pendiente: los lugares que se liberan y las descargas que arrancan. Todo
- * eso son promesas, sin reloj ni red, así que basta con vaciar la cola de promesas unas cuantas
- * vueltas (más de las que encadena `ImageFetches`). Si alguna vez no alcanzara, la prueba fallaría
- * siempre igual, no a veces.
+ * Lets what was pending run: the slots being freed and the downloads that start. All that is
+ * promises, without clock or network, so it is enough to drain the promise queue a few turns (more
+ * than `ImageFetches` chains). If it were ever not enough, the test would always fail the same, not
+ * sometimes.
  */
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 50; turn++) await Promise.resolve();
@@ -93,7 +93,7 @@ describe("una sola descarga por imagen", () => {
     expect(await first).toBe(IMAGE);
     expect(await second).toBe(IMAGE);
     expect(fetches.state).toEqual({ running: 0, queued: 0, shared: 0 });
-    // Terminada, la llave queda libre: un pedido nuevo sale otra vez.
+    // Finished, the key is free: a new request goes out again.
     const third = fetches.run("foto", "ana", undefined, d.task("foto", "ana"));
     await settle();
     expect(d.started).toEqual(["foto", "foto"]);
@@ -123,11 +123,12 @@ describe("topes por persona y por proceso", () => {
       fetches.run("c1", "carla", undefined, d.task("c1", "carla")),
     ];
     await settle();
-    // Ana llena sus dos; Beto entra aunque Ana tenga dos en la fila delante; Carla espera el total.
+    // Ana fills her two; Beto gets in although Ana has two in the queue ahead; Carla waits for the
+    // total.
     expect(d.started).toEqual(["a1", "a2", "b1"]);
     expect(fetches.state).toMatchObject({ running: 3, queued: 3 });
     await d.finish("b1");
-    // El lugar de Beto: Ana sigue en su tope, así que va a Carla.
+    // Beto's slot: Ana is still at her cap, so it goes to Carla.
     expect(d.started).toEqual(["a1", "a2", "b1", "c1"]);
     await d.finish("a1");
     expect(d.started.at(-1)).toBe("a3");
@@ -148,7 +149,7 @@ describe("topes por persona y por proceso", () => {
     expect(await codeOf(fetches.run("a3", "ana", undefined, d.task("a3", "ana")))).toBe(
       "rate_limited",
     );
-    // Otra persona sí entra.
+    // Another person does get in.
     const other = fetches.run("b1", "beto", undefined, d.task("b1", "beto"));
     await settle();
     expect(d.started).toEqual(["a1", "b1"]);

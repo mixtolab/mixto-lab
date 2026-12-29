@@ -1,11 +1,11 @@
 /**
- * Los archivos de prueba que transforman con el costo de la app, qué cuenta como costo de la app y
- * el contador del vigía (ADR 0207). Lo lee `real-cost-watch.ts`, que falla cualquier otro
- * archivo que lo haga. No tiene efectos al cargarse: lo puede importar una prueba.
+ * The test files that transform with the app's cost, what counts as the app's cost and the watcher
+ * counter (ADR 0207). It is read by `real-cost-watch.ts`, which fails any other file that does it.
+ * It has no effects on loading: a test can import it.
  */
 import { SCRYPT_COST, scryptWork } from "../password-cost";
 
-/** Los archivos que transforman con el costo de la app, y por qué. Fuera de aquí, costo chico. */
+/** The files that transform with the app's cost, and why. Outside here, small cost. */
 export const REAL_COST: Record<string, string> = {
   "server/auth/password-hash.test.ts": "prueba el costo, el formato y el rehash de lo guardado",
   "server/auth/password-storage.test.ts":
@@ -15,30 +15,29 @@ export const REAL_COST: Record<string, string> = {
 };
 
 /**
- * Si una llamada a scrypt hace trabajo del costo de la app: al menos la mitad del de
- * `SCRYPT_COST`. Se mide contra el costo de la app y no contra el chico, para que subir el chico
- * no apague al vigía.
+ * Whether a call to scrypt does work of the app's cost: at least half that of `SCRYPT_COST`. It is
+ * measured against the app's cost and not against the small one, so raising the small one does not
+ * switch off the watcher.
  *
- * Por qué la mitad: toda operación con el costo de la app tiene al menos una llamada así.
- * Transformar es una llamada con todo el trabajo. Comparar hace el trabajo de una de hoy en una o
- * dos llamadas (lo guardado y el relleno de `fill`, que suman al menos ese trabajo), y de dos
- * sumandos que llegan a un total, uno es por lo menos la mitad. Con el formato viejo, por
- * ejemplo, son 1/4 y 3/4.
+ * Why half: every operation with the app's cost has at least one such call. Transforming is one
+ * call with all the work. Comparing does the work of one of today's in one or two calls (what is
+ * saved and the padding of `fill`, which add at least that work), and of two addends that reach a
+ * total, one is at least half. With the old format, for example, they are 1/4 and 3/4.
  */
 export const isRealCostWork = (work: number): boolean => 2 * work >= scryptWork(SCRYPT_COST);
 
-/** El contador del vigía: uno por proceso, en `globalThis`, aunque el arranque corra en cada archivo. */
+/** The watcher counter: one per process, in `globalThis`, even if the setup runs in each file. */
 export interface RealCostWatch {
-  /** Las llamadas a scrypt con trabajo del costo de la app desde que empezó el archivo de prueba. */
+  /** The calls to scrypt with work of the app's cost since the test file started. */
   expensive: number;
 }
 
 const holder = globalThis as typeof globalThis & { __mixtoRealCostWatch?: RealCostWatch };
 
-/** El contador que puso `real-cost-watch.ts`, o nulo si no corrió. */
+/** The counter `real-cost-watch.ts` set, or null if it did not run. */
 export const realCostWatch = (): RealCostWatch | null => holder.__mixtoRealCostWatch ?? null;
 
-/** Lo usa solo `real-cost-watch.ts`, una vez por proceso. */
+/** Only `real-cost-watch.ts` uses it, once per process. */
 export function keepRealCostWatch(watch: RealCostWatch): void {
   holder.__mixtoRealCostWatch = watch;
 }

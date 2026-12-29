@@ -118,7 +118,7 @@ describe("del manifiesto al formulario", () => {
     });
     const fields = toFormDefinition(withKey, "es").fields;
     expect(fields.find((f) => f.key === "pem")?.maxLength).toBe(DEFAULT_SECRET_MAX_LENGTH);
-    // Uno de una línea queda como estaba: sin tope en la pantalla, lo revisa el servidor.
+    // A one-line one stays as it was: without a cap on the screen, the server checks it.
     expect(fields.find((f) => f.key === "token")?.maxLength).toBeUndefined();
   });
 
@@ -129,9 +129,9 @@ describe("del manifiesto al formulario", () => {
 });
 
 describe("la pantalla decide igual que el servidor", () => {
-  // Un conector inventado con condiciones en cadena, valores por defecto y todas las clases de
-  // campo. Si la pantalla y el servidor decidieran distinto qué campos aplican, la pantalla
-  // pediría un campo que el servidor descarta, o escondería uno que el servidor exige.
+  // A made-up connector with chained conditions, default values and all kinds of field. If the
+  // screen and the server decided differently which fields apply, the screen would ask for a field
+  // the server discards, or would hide one the server demands.
   const text = (en: string) => ({ en, es: en });
   const manifest: ConnectorManifest = parseManifest({
     contract: 3,
@@ -224,15 +224,15 @@ describe("la pantalla decide igual que el servidor", () => {
       const shown = visibleFields(def.fields, values);
       const complete = shown.every((f) => !f.required || values[f.key] !== "");
       const parsed = parseFieldValues(manifest.config.fields, toConfig(def.fields, values));
-      // Con lo obligatorio que la pantalla muestra ya escrito, el servidor no pide nada más.
+      // With the mandatory the screen shows already written, the server asks for nothing more.
       expect(parsed.ok, JSON.stringify(values)).toBe(complete);
       if (!parsed.ok) {
-        // Y lo que el servidor echa de menos es justo lo que la pantalla muestra vacío.
+        // And what the server misses is exactly what the screen shows empty.
         const missing = shown.filter((f) => f.required && values[f.key] === "").map((f) => f.key);
         expect(parsed.problems.map((p) => p.field).sort()).toEqual(missing.sort());
         continue;
       }
-      // Lo que el servidor guardaría legible es lo que la pantalla compara para saber si cambió.
+      // What the server would save readable is what the screen compares to know whether it changed.
       const { plain } = splitSecrets(manifest, parsed.values);
       expect(legibleConfig(def.fields, values), JSON.stringify(values)).toEqual(plain);
     }
@@ -244,10 +244,10 @@ describe("los conectores instalados en la app", () => {
     for (const installed of getConnectorRegistry().list()) {
       for (const locale of ["es", "en"]) {
         const def = toFormDefinition(installed, locale);
-        // Hay conectores sin datos de conexión (los de archivos): no tienen nada que pedir.
+        // There are connectors without connection data (the file ones): they have nothing to ask.
         expect(def.fields.length).toBe(installed.config.fields.length);
         for (const f of def.fields) expect(f.label.length).toBeGreaterThan(0);
-        // Uno que lee archivos que se suben arma, del mismo modo, su pantalla de carga.
+        // One that reads uploaded files builds, in the same way, its load screen.
         const upload = toUploadForm(installed, locale);
         expect(upload === null).toBe(installed.family === "sql" || !installed.resource.upload);
         for (const f of upload?.fields ?? []) expect(f.label.length).toBeGreaterThan(0);
@@ -279,19 +279,20 @@ describe("los conectores instalados en la app", () => {
   it("la pantalla de recursos sale del manifiesto: la tiene el conector que carga recursos por sus opciones, y nadie más", () => {
     for (const installed of getConnectorRegistry().list()) {
       const resources = toResourceForm(installed, "es");
-      // Ni el de SQL (consulta en su fuente) ni el de archivos (su recurso es lo que se sube).
+      // Neither the SQL one (queries at its source) nor the file one (its resource is what is
+      // uploaded).
       const loadsResources =
         installed.family !== "sql" &&
         !installed.resource.upload &&
         !installed.capabilities.includes("catalog");
       expect(resources !== null, installed.id).toBe(loadsResources);
-      // Y nunca las dos pantallas a la vez.
+      // And never both screens at once.
       expect(resources !== null && toUploadForm(installed, "es") !== null, installed.id).toBe(
         false,
       );
     }
-    // Uno que pide elegir un recurso de su catálogo no define sus recursos con opciones: su
-    // pantalla es de otra tarea, y esta no se ofrece a medias.
+    // One that asks to choose a resource from its catalog does not define its resources with
+    // options: its screen belongs to another task, and this one is not offered halfway.
     const withCatalog = {
       ...(getConnectorRegistry().get("http-json")?.manifest as ConnectorManifest),
       capabilities: ["catalog", "cancel"],

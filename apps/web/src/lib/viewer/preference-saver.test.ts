@@ -1,8 +1,8 @@
-/** El guardado de la preferencia desde el navegador (ADR 0178): de a una petición y sin perder lo último. */
+/** Saving the preference from the browser (ADR 0178): one request at a time and without losing the last. */
 import { describe, expect, it } from "vitest";
 import { createPreferenceSaver, type PreferenceEdit } from "./preference-saver";
 
-/** Un servidor que responde cuando se le dice. */
+/** A server that responds when told. */
 function manual() {
   const sent: PreferenceEdit[] = [];
   const replies: ((ok: boolean | Error) => void)[] = [];
@@ -16,7 +16,7 @@ function manual() {
     },
     (ok) => results.push(ok),
   );
-  /** Responde la petición abierta y deja que siga lo que esperaba. */
+  /** Answers the open request and lets what was waiting continue. */
   const reply = async (ok: boolean | Error) => {
     replies.shift()?.(ok);
     await new Promise<void>((resolve) => queueMicrotask(resolve));

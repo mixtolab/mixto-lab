@@ -1,7 +1,7 @@
 /**
- * Pruebas de las reglas de la contraseña nueva (SA-04, ADR 0096): el largo, la lista de las
- * comunes que viaja con la app y las palabras del contexto. Las personas y las contraseñas son
- * inventadas; las comunes son de la lista.
+ * Tests of the rules of the new password (SA-04, ADR 0096): the length, the list of common ones
+ * that travels with the app and the context words. The people and passwords are made up; the common
+ * ones are from the list.
  */
 import { AppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -32,7 +32,7 @@ describe("las comunes", () => {
   });
 
   it("se rechazan rellenadas con números o símbolos en las puntas", () => {
-    // Los ejemplos del recorrido de seguridad (SA-04) y otros con el mismo molde.
+    // The examples of the security walkthrough (SA-04) and others with the same mold.
     for (const padded of [
       "password123456",
       "Password123456!",
@@ -75,7 +75,8 @@ describe("las palabras del contexto", () => {
   });
 
   it("lo que queda sin esas palabras tampoco puede ser común", () => {
-    // Sin "lucia" queda "-qwerty123456", que es común aunque tenga el largo.
+    // Without "lucia" what remains is "-qwerty123456", which is common even though it has the
+    // length.
     expect(passwordProblem("lucia-qwerty123456", PERSON)).toBe("context");
     expect(passwordProblem("ferradapassword1234", PERSON)).toBe("context");
   });
@@ -101,14 +102,15 @@ describe("las palabras del contexto", () => {
         "mixto",
       ]),
     );
-    // Ni las palabras cortas ni el final del dominio, que es de todos.
+    // Neither the short words nor the end of the domain, which belongs to everyone.
     expect(words).not.toContain("al");
     expect(words).not.toContain("test");
     expect(words.every((word) => word.length >= MIN_CONTEXT_WORD)).toBe(true);
   });
 
   it("una frase propia no se rechaza por llevar dentro un nombre corto o el final del dominio", () => {
-    // Con palabras de 3 letras, "ana" salía de "mañana" y "com" de "como", y estas se rechazaban.
+    // With 3-letter words, "ana" came out of "mañana" and "com" out of "como", and these were
+    // rejected.
     const ana = { email: "ana@empresa.com", name: "Ana Pérez" };
     for (const fine of [
       "como comer compota",
@@ -118,7 +120,7 @@ describe("las palabras del contexto", () => {
     ]) {
       expect(passwordProblem(fine, ana)).toBe(null);
     }
-    // Lo largo del correo y del nombre sigue contando.
+    // The long parts of the email and the name still count.
     expect(passwordProblem("empresa2026!!", ana)).toBe("context");
     expect(passwordProblem("perez-perez-2026", ana)).toBe("context");
   });
@@ -134,11 +136,11 @@ describe("la lista que viaja con la app", () => {
 
   it("el generador elige en el orden de la fuente y normaliza igual que la app", () => {
     const source = [
-      "123456", // corta: solo va al centro si empieza y termina en letra (no)
-      "Dragon", // al centro
-      "Ｑｗｅｒｔｙ１２３４５６", // entera, ya normalizada
-      "dragon", // repetida: no suma
-      "abcdefghijklm", // entera y de centro
+      "123456", // short: it only goes to the middle if it starts and ends in a letter (no)
+      "Dragon", // to the middle
+      "Ｑｗｅｒｔｙ１２３４５６", // whole, already normalized
+      "dragon", // repeated: does not add
+      "abcdefghijklm", // whole and of the middle
       "",
     ].join("\r\n");
     const lists = selectLists(source);

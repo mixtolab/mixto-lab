@@ -194,7 +194,7 @@ describe("el resultado que recibe un widget", () => {
       rowsBeforeLimit: 1,
       truncated: false,
     };
-    // Si el motor cambia su forma, esta asignación deja de compilar (`pnpm typecheck`).
+    // If the engine changes its shape, this assignment stops compiling (`pnpm typecheck`).
     const received: WidgetResult = shaped;
     expect(Object.keys(received).sort()).toEqual(
       ["columns", "restRow", "rows", "rowsBeforeLimit", "slots", "truncated"].sort(),

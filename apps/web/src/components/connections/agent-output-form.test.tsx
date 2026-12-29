@@ -1,6 +1,6 @@
 /**
- * El selector de lo que reciben los agentes (ADR 0271), visto como HTML del servidor. Lo que pasa al
- * guardar lo cubren el recorrido y la prueba del servicio.
+ * The selector of what agents receive (ADR 0271), seen as server HTML. What happens on saving is
+ * covered by the walkthrough and the service test.
  */
 import type { AgentOutputLevel } from "@mixto/core";
 import { NextIntlClientProvider } from "next-intl";

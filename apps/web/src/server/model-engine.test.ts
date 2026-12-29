@@ -1,8 +1,7 @@
 /**
- * El motor de un modelo de datos (F5a tarea 2, ADR 0237) contra un Postgres de verdad, con los
- * datos de referencia (inventados). Cada cifra del motor se compara con la misma cuenta hecha
- * aquí, a mano, sobre las filas en memoria: este archivo no usa nada del compilador para saber
- * qué tiene que dar.
+ * The engine of a data model (F5a task 2, ADR 0237) against a real Postgres, with the reference
+ * data (made up). Each figure of the engine is compared with the same count done here, by hand,
+ * over the rows in memory: this file uses nothing of the compiler to know what it has to give.
  */
 import { createPostgresConnector, POSTGRES_MANIFEST } from "@mixto/connector-postgres";
 import { createReaderAccount, type ReaderAccount } from "@mixto/connector-postgres/testing";
@@ -39,10 +38,13 @@ const LOCALE = "es";
 
 let t: TestDatabase;
 let session: ConnectorSession;
-/** La cuenta con que consulta el conector: la que administra el servidor no sirve (ADR 0234). */
+/**
+ * The account the connector queries with: the one that administers the server does not serve (ADR
+ * 0234).
+ */
 let reader: ReaderAccount;
 let data: Run;
-/** Las sentencias que corrió la última pregunta. */
+/** The statements the last question ran. */
 let statements: ModelStatement[] = [];
 
 beforeAll(async () => {
@@ -73,21 +75,23 @@ afterAll(async () => {
   await reader?.drop();
 });
 
-// ── Los datasets ───────────────────────────────────────────────────────────────────────
+// ── The datasets ───────────────────────────────────────────────────────────────────────
 
 const NO_POLICY: DataAccessPolicy = { rows: [], columns: [] };
 
 interface Setup {
   policies?: Partial<Record<Source, DataAccessPolicy>>;
-  /** El texto de la consulta de un dataset, si no es «todas las filas». */
+  /** The text of a dataset's query, if it is not «all the rows». */
   queries?: Partial<Record<Source, string>>;
-  /** Columnas que la consulta suma a las de la tabla. */
+  /** Columns the query adds to the table's. */
   extra?: Partial<Record<Source, DatasetColumn[]>>;
-  /** Lo que el dataset dice de sus columnas (moneda, unidad). */
+  /** What the dataset says of its columns (currency, unit). */
   said?: Partial<Record<Source, Record<string, Partial<DatasetColumn>>>>;
-  /** El dialecto de la fuente, si no es el de la app: una que no sabe todo lo que sabe Postgres. */
+  /** The source dialect, if it is not the app's: one that does not know all Postgres knows. */
   dialect?: SqlDialect;
-  /** En qué lugares se puede leer cada dataset, primero el que se prefiere. Sin decirlo, en uno. */
+  /**
+   * In which places each dataset can be read, first the preferred one. Without saying so, in one.
+   */
   places?: Partial<Record<Source, readonly string[]>>;
 }
 
@@ -147,7 +151,7 @@ function datasets(setup: Setup = {}): Map<string, ModelDataset> {
   );
 }
 
-// ── El modelo ──────────────────────────────────────────────────────────────────────────
+// ── The model ──────────────────────────────────────────────────────────────────────────
 
 const A: Config = {
   zone: "Europe/Madrid",
@@ -160,7 +164,7 @@ const B: Config = { zone: "Asia/Kolkata", weekStart: 7, yearStartMonth: 1, curre
 const model = (config: Config = A, change?: (model: DataModel) => void) =>
   buildModel(config, change);
 
-// ── Preguntar ──────────────────────────────────────────────────────────────────────────
+// ── Asking ─────────────────────────────────────────────────────────────────────────────
 
 const EVERYTHING: AccessSubject = { grants: new Map(), seesSensitive: true };
 
@@ -169,10 +173,10 @@ interface Ask {
   setup?: Setup;
   subject?: AccessSubject;
   currency?: string | null;
-  /** Corre antes de cada sentencia: así cambian los datos a mitad de una pregunta. */
+  /** Runs before each statement: that way the data changes halfway through a question. */
   before?: (statement: ModelStatement) => Promise<void>;
   now?: string;
-  /** Las reglas de comparación guardadas en el espacio. */
+  /** The comparison rules saved in the workspace. */
   rule?: ModelEngineInput["comparisonRule"];
 }
 
@@ -221,7 +225,7 @@ const reasonOf = async (promise: Promise<unknown>) => {
   return "no falló";
 };
 
-// ── La cuenta a mano ───────────────────────────────────────────────────────────────────
+// ── The count by hand ──────────────────────────────────────────────────────────────────
 
 type Value = string | number | null;
 
@@ -318,7 +322,7 @@ const MEASURES: Record<string, (rows: readonly Line[]) => number | null> = {
   mayor: (rows) => Math.max(...rows.map((row) => row.cents)),
 };
 
-/** La cifra del motor en la misma unidad que la de `MEASURES`. */
+/** The engine's figure in the same unit as that of `MEASURES`. */
 function figure(measure: string, value: unknown): number | null {
   if (value === null) return null;
   if (measure === "venta" || measure === "mayor") return cents(value);
@@ -427,7 +431,7 @@ function expectSame(
 
 const regions = () => [...new Set(data.records("tiendas").map((row) => row.region as string))];
 
-// ── Las pruebas ────────────────────────────────────────────────────────────────────────
+// ── The tests ──────────────────────────────────────────────────────────────────────────
 
 describe("cortes y filtros al azar", () => {
   const cases = async (config: Config, seed: number, subject?: AccessSubject, only?: string) => {
@@ -463,7 +467,7 @@ describe("cortes y filtros al azar", () => {
         filters,
         relations: byMoment ? ["momento"] : [],
       };
-      // `momento` es la otra fecha de las ventas, no de las líneas: las líneas siguen en la suya.
+      // `momento` is the other date of the sales, not of the lines: the lines stay on theirs.
       const answer = await ask(question, {
         model: the,
         ...(subject === undefined ? {} : { subject }),
@@ -472,7 +476,7 @@ describe("cortes y filtros al azar", () => {
       compared += wanted.size;
       expectSame(got(answer, by.length), wanted, `caso ${i} ${JSON.stringify(question)}`);
     }
-    // Que las preguntas al azar comparen de verdad, y no respuestas vacías.
+    // That the random questions really compare, and not empty answers.
     expect(compared).toBeGreaterThan(500);
   };
 
@@ -485,7 +489,7 @@ describe("cortes y filtros al azar", () => {
   });
 });
 
-// ── Relaciones y datos rotos ───────────────────────────────────────────────────────────
+// ── Relationships and broken data ──────────────────────────────────────────────────────
 
 describe("relaciones", () => {
   it("un camino ambiguo se rechaza nombrándolo, y el que se pide vale", async () => {
@@ -581,7 +585,7 @@ describe("una fuente que redondea los números aproximados", () => {
 });
 
 describe("en qué lugar se responde", () => {
-  /** Todos los datasets en unos lugares, salvo los que se digan. */
+  /** All datasets in some places, except those said. */
   const at = (all: readonly string[], other: Setup["places"] = {}): Setup => ({
     places: { ...Object.fromEntries(SOURCES.map((source) => [source, all])), ...other },
   });
@@ -603,7 +607,7 @@ describe("en qué lugar se responde", () => {
       expect(statements.length).toBeGreaterThan(0);
       expect(locations()).toEqual(["conexion"]);
     }
-    // Una que no entra en la pregunta no cambia nada.
+    // One that does not get into the question changes nothing.
     await ask(byRegion, { setup: at(["copias", "conexion"], { marcas: ["conexion"] }) });
     expect(locations()).toEqual(["copias"]);
   });
@@ -633,7 +637,7 @@ describe("en qué lugar se responde", () => {
     const apart = at(["copias", "una"], { tiendas: ["copias", "otra"] });
     await ask(byRegion, { setup: apart });
     expect(locations()).toEqual(["copias"]);
-    // Y si no hay dónde, nombra una que no tiene copia, sea cual sea la primera que se mira.
+    // And if there is nowhere, it names one without a copy, whichever is looked at first.
     for (const [setup, table] of [
       [at(["una"], { tiendas: ["otra"] }), "lineas"],
       [at(["copias", "una"], { tiendas: ["otra"] }), "tiendas"],
@@ -649,7 +653,7 @@ describe("en qué lugar se responde", () => {
   });
 
   it("la política de una tabla que la pregunta no nombra también cuenta", async () => {
-    // El permiso va por tiendas: la sentencia la lee, aunque nadie corte por ella.
+    // The permission goes by stores: the statement reads it, even though nobody cuts by it.
     const setup = at(["copias", "una"], { tiendas: ["una"] });
     const subject = holding([must(regions()[0])]);
     await ask({ measures: ["venta"] }, { setup: { ...setup, ...BY_REGION }, subject });
@@ -772,7 +776,7 @@ describe("los primeros y el resto", () => {
   });
 });
 
-// ── Fotos ──────────────────────────────────────────────────────────────────────────────
+// ── Snapshots ──────────────────────────────────────────────────────────────────────────
 
 interface Stock {
   day: string;
@@ -782,7 +786,7 @@ interface Stock {
   units: number;
 }
 
-/** Lo que la prueba da por hecho que existe: si falta, falla con un mensaje claro. */
+/** What the test takes for granted exists: if it is missing, it fails with a clear message. */
 function stock(): Stock[] {
   const stores = new Map(data.records("tiendas").map((row) => [row.tienda_id, row]));
   return data.records("inventario").map((row) => ({
@@ -794,7 +798,7 @@ function stock(): Stock[] {
   }));
 }
 
-/** Lo que dan las tres medidas de existencias por mes y región, a mano. */
+/** What the three stock measures by month and region give, by hand. */
 function stockByMonth(rows: readonly Stock[], dates: readonly string[], allowed?: string) {
   const months = new Map<string, string[]>();
   for (const day of [...new Set(dates)].sort()) {
@@ -912,7 +916,7 @@ describe("fotos", () => {
       model: the,
       setup: { queries: { inventario: changes } },
     });
-    // A mano: cada día, desde el primer cambio hasta el último, lo último de cada llave.
+    // By hand: each day, from the first change to the last, the latest of each key.
     const rows = stock().sort((a, b) => a.day.localeCompare(b.day));
     const previous = new Map<string, number>();
     const changed = rows.filter((row) => {
@@ -943,7 +947,7 @@ describe("fotos", () => {
   });
 });
 
-// ── Monedas ────────────────────────────────────────────────────────────────────────────
+// ── Currencies ─────────────────────────────────────────────────────────────────────────
 
 interface Order {
   day: string;
@@ -963,7 +967,10 @@ function orders(): Order[] {
   }));
 }
 
-/** La conversión hecha a mano: por moneda, cuánto queda convertido y cuántas filas sin tasa. */
+/**
+ * The conversion done by hand: by currency, how much is left converted and how many rows without a
+ * rate.
+ */
 function converted(
   target: string,
   gone: (currency: string, day: string) => boolean = () => false,
@@ -1061,7 +1068,7 @@ describe("monedas", () => {
   });
 
   describe("con qué fecha se toma la tasa al cortar por otra", () => {
-    // Cada pedido con una segunda fecha, la de entrega, doce días después de la venta.
+    // Each order with a second date, that of delivery, twelve days after the sale.
     const delivered: Setup = {
       queries: {
         pedidos_exterior: `select pedido_id, sucursal_codigo, vendido_en, fecha_local, hora_local,
@@ -1137,7 +1144,7 @@ describe("monedas", () => {
   });
 });
 
-// ── Permisos ───────────────────────────────────────────────────────────────────────────
+// ── Permissions ────────────────────────────────────────────────────────────────────────
 
 const rule = (column: string, attribute: string) => ({
   column,
@@ -1210,7 +1217,7 @@ describe("lo que dicen las columnas de su moneda y su unidad", () => {
       "importe",
     ],
   ])("si %s, no se entrega la cifra", async (_, measure, setup: Setup, column) => {
-    // Al lado de una que sí se puede dar: la otra sale vacía y dice por qué.
+    // Next to one that can be given: the other comes out empty and says why.
     const answer = await ask({ measures: [measure, "lineas"] }, { setup });
     expect(answer.notices).toContainEqual({
       code: "measure_not_available",
@@ -1454,7 +1461,7 @@ describe("permisos", () => {
   });
 
   it("elegir otra relación nunca muestra más: se exigen las dos", async () => {
-    // Las líneas dicen una tienda y su venta otra: solo pasa lo que las dos dejan ver.
+    // The lines say one store and their sale another: only what both let be seen passes.
     const moved = `select venta_id, linea, tipo, canal_id,
         case when linea = 2 then 1 + (tienda_id % 9) else tienda_id end as tienda_id,
         fecha_negocio, variante_id, producto_id, marca_id, unidades, precio_unitario,
@@ -1541,7 +1548,7 @@ describe("permisos", () => {
     await expect(
       ask({ measures: ["venta"], by }, { model: the, setup: closed("hidden"), subject }),
     ).rejects.toMatchObject({ details: { reason: "unknown_name" } });
-    // Y al revés: la fecha se ve, pero no ese dato del calendario.
+    // And the other way around: the date is seen, but not that datum of the calendar.
     const level = await ask(
       { measures: ["venta"], by: [{ dimension: "fecha", level: "periodo_comercial" }] },
       {
@@ -1559,7 +1566,7 @@ describe("permisos", () => {
     );
     expect(level.columns[0]?.masked).toBe(true);
     expect(level.rows).toEqual([[null, expect.anything()]]);
-    // Con permiso, el corte sigue.
+    // With permission, the cut goes on.
     const open = await ask({ measures: ["venta"], by }, { model: the, setup });
     expect(open.rows.length).toBeGreaterThan(1);
   });
@@ -1623,10 +1630,10 @@ it("una consulta con sus propios parámetros convive con las marcas del motor", 
   );
 });
 
-/** Corre en la base de la prueba, por fuera del motor. */
+/** Runs on the test database, outside the engine. */
 const write = async (text: string) => (await t.db.$client.query(text)).rows;
 
-/** Corre `text` una sola vez, justo antes de la sentencia número `nth` que tiene `mark`. */
+/** Runs `text` only once, just before statement number `nth` that has `mark`. */
 function beforeSum(text: string, nth = 1, mark = "SUM(") {
   let seen = 0;
   return async (statement: ModelStatement) => {
@@ -1636,7 +1643,7 @@ function beforeSum(text: string, nth = 1, mark = "SUM(") {
   };
 }
 
-/** Una tabla propia de la prueba, con las filas de `ref.<from>` que cumplen `where`. */
+/** A table of the test's own, with the rows of `ref.<from>` that meet `where`. */
 async function copyOf(from: TableName, name: string, where: string) {
   await write(`drop table if exists ref.${name}`);
   await write(`create table ref.${name} as select * from ref.${from} where ${where}`);
@@ -1644,7 +1651,7 @@ async function copyOf(from: TableName, name: string, where: string) {
 }
 
 describe("datos que llegan mientras se calcula", () => {
-  /** Un día más de inventario, igual al último. */
+  /** One more day of inventory, equal to the last. */
   const nextPhoto = `insert into ref.inv_nuevo
     select (select max(fecha) from ref.inv_nuevo) + 1, tienda_id, variante_id, existencias, cargado_en
     from ref.inv_nuevo where fecha = (select max(fecha) from ref.inv_nuevo)`;
@@ -1755,7 +1762,7 @@ describe("datos que llegan mientras se calcula", () => {
   });
 
   it("una vigencia recorrida al revés da lo mismo, también con filas nuevas", async () => {
-    // Una venta por tienda, y la asignación que valía ese momento la encuentra.
+    // One sale per store, and the assignment valid at that moment finds it.
     const copy = await copyOf(
       "ventas",
       "ven_una",
@@ -1773,7 +1780,7 @@ describe("datos que llegan mientras se calcula", () => {
           at: { column: "vendido_en", kind: "instant" },
         },
       };
-      // Con la vuelta, a la venta se llega también por la asignación: manda la directa.
+      // With the way round, the sale is also reached through the assignment: the direct one rules.
       must(m.relations.linea_venta).default = true;
       m.dimensions.venta_de_tienda = { table: "ventas", column: "venta_id" };
       m.measures.asignadas = {
@@ -1807,7 +1814,7 @@ describe("datos que llegan mientras se calcula", () => {
         select 'otra', 2, (select max(vendido_en) + interval '40 days' from ref.ven_una),
           (select max(fecha_negocio) + 40 from ref.ven_una), 1 from ref.ven_una limit 1`,
         1,
-        // Esta medida cuenta filas: la sentencia que las une es la que hay que alcanzar.
+        // This measure counts rows: the statement that joins them is the one to reach.
         "LEFT JOIN",
       ),
     });
@@ -1819,7 +1826,7 @@ describe("datos que llegan mientras se calcula", () => {
 
 describe("bordes", () => {
   it("la foto por hora se convierte con la tasa del día en la zona del modelo", async () => {
-    // Las 20:00 UTC del 1 son las 01:30 del 2 en esa zona.
+    // 20:00 UTC of the 1st is 01:30 of the 2nd in that zone.
     const setup: Setup = {
       queries: {
         pedidos_exterior: `select 'p' as pedido_id, 'x' as sucursal_codigo,
@@ -1956,7 +1963,7 @@ describe("bordes", () => {
         expect(answer.rows, `${measure} ${level}`).toEqual([[null, whole.rows[0]?.[0]]]);
         expect(answer.notices, `${measure} ${level}`).toEqual([]);
       }
-      // Con otro corte que sí ve, cada línea es la de siempre.
+      // With another cut it does see, each line is the usual one.
       const by = [{ dimension: "tienda" }];
       const stores = await ask({ measures: [measure], by }, { setup, subject });
       const both = await ask(
@@ -1968,7 +1975,7 @@ describe("bordes", () => {
   });
 });
 
-// ── Medidas por fórmula (ADR 0251) ─────────────────────────────────────────────────────
+// ── Measures by formula (ADR 0251) ─────────────────────────────────────────────────────
 
 type FormulaMeasure = Extract<DataModel["measures"][string], { value: { kind: "formula" } }>;
 
@@ -1985,7 +1992,7 @@ function formulaMeasure(
   return { ...rest, value: currency === undefined ? value : { ...value, currency } };
 }
 
-/** El modelo de siempre con estas medidas de más. */
+/** The usual model with these extra measures. */
 const withFormulas = (
   measures: Record<string, string | FormulaMeasure>,
   config: Config = A,
@@ -1998,7 +2005,7 @@ const withFormulas = (
     change(m);
   });
 
-/** Una línea con lo que las fórmulas leen de más. */
+/** A line with the extra things formulas read. */
 interface Detail extends Line {
   price: number;
   discount: number;
@@ -2020,7 +2027,7 @@ const total = <T>(rows: readonly T[], of: (row: T) => number) =>
 const ratio = (a: number, b: number) => (b === 0 ? null : a / b);
 
 describe("medidas por fórmula", () => {
-  /** Los presupuestos escriben la marca a su manera: aquí, con el nombre que tiene en `marcas`. */
+  /** Budgets write the brand their own way: here, with the name it has in `marcas`. */
   const brandOf = () => {
     const names = data.records("marcas").map((row) => row.nombre as string);
     const letters = (text: string) =>
@@ -2062,7 +2069,7 @@ describe("medidas por fórmula", () => {
   });
   type Reference = (
     rows: readonly Detail[],
-    /** Las filas de la pregunta, sin el corte: todas, o las que comparten la región. */
+    /** The rows of the question, without the cut: all, or those sharing the region. */
     all: readonly Detail[],
     region: readonly Detail[],
   ) => number | null;
@@ -2093,7 +2100,7 @@ describe("medidas por fórmula", () => {
     },
   };
 
-  /** Lo mismo que `expected`, con fórmulas. */
+  /** The same as `expected`, with formulas. */
   function wantedOf(
     rows: readonly Detail[],
     measures: readonly string[],
@@ -2273,7 +2280,7 @@ describe("medidas por fórmula", () => {
     const the = () => withFormulas(texts);
     const names = ["venta", "boletas", ...Object.keys(texts)];
 
-    /** Cada acumulado, contra sus sumandos en la misma respuesta. */
+    /** Each running total, against its addends in the same response. */
     const check = (answer: DataModelAnswer, whole: number): void => {
       const at = (name: string) => answer.columns.findIndex((one) => one.name === name);
       const sums = { venta: 0, boletas: 0, razon: 0, va: 0 };
@@ -2318,11 +2325,11 @@ describe("medidas por fórmula", () => {
       for (const question of questions) {
         const answer = await ask({ measures: names, ...question }, { model: the() });
         expect(answer.rows.length).toBeGreaterThan(0);
-        // Solo las ventas de una tienda que no está en su tabla.
+        // Only the sales of a store that is not in its table.
         expect(answer.notices.filter((one) => one.code !== "unmatched_rows")).toEqual([]);
         check(answer, whole);
         const last = answer.rows.at(-1);
-        // Con todas las filas, o con la del resto, la curva termina justo en uno.
+        // With all the rows, or with that of the rest, the curve ends exactly at one.
         if (question.limit?.rest !== false) {
           for (const name of ["curva", "partes"]) {
             const column = answer.columns.findIndex((one) => one.name === name);
@@ -2505,7 +2512,7 @@ describe("medidas por fórmula", () => {
       const carried = await ask({ measures: ["entre_semana"] }, { model: quiet("carry") });
       expect(Number(carried.rows[0]?.[0])).toBeGreaterThanOrEqual(expected);
 
-      // Una fecha de otra tabla que se llama igual que la de la foto no es la de la foto.
+      // A date of another table with the same name as the snapshot one is not the snapshot one.
       const opened = withFormulas(
         {
           abiertas: formulaMeasure("COUNTROWS([inventario], YEAR([tiendas].[fecha]) = 2020)", {
@@ -2558,7 +2565,7 @@ describe("medidas por fórmula", () => {
 
     it.each([
       ["calendario", "dia_semana"],
-      // Lo que el calendario dice de un día dice algo de la fecha.
+      // What the calendar says of a day says something of the date.
       ["venta_lineas", "fecha_negocio"],
     ] as const)("quien no ve %s.%s no recibe la medida", async (source, column) => {
       const the = withFormulas({ en_finde: text("lineas") });
@@ -2629,7 +2636,7 @@ describe("medidas por fórmula", () => {
         byMonth.set(month as string, (byMonth.get(month as string) ?? 0) + Number(share));
       }
       for (const sum of byMonth.values()) expect(sum).toBeCloseTo(1, 9);
-      // Sin cortar por tiempo es la participación en la última foto.
+      // Without cutting by time it is the share in the last snapshot.
       const now = await ask(
         { measures: ["parte"], by: [{ dimension: "region" }] },
         { model: the() },
@@ -2838,7 +2845,7 @@ describe("medidas por fórmula", () => {
         { model: the(), setup: money },
       );
       const codes = [...new Set(orders().flatMap((one) => one.currency ?? []))].sort();
-      // La participación no es plata: dice de qué moneda son sus filas, no que ella lo sea.
+      // A share is not money: it says which currency its rows are in, not that it is in it.
       expect(
         answer.columns.slice(1).map((one) => [one.name, one.currency, one.splitCurrency]),
       ).toEqual(
@@ -2903,7 +2910,7 @@ describe("medidas por fórmula", () => {
                 amount,
               ),
               here.length === 0 ? null : amount / all.length,
-              // Conserva todos los cortes: es la cuenta de la misma fila, también en la del resto.
+              // It keeps all the cuts: it is the count of the same row, also in that of the rest.
               ratio(amount, here.length),
             ];
             wanted.forEach((value, n) => {
@@ -2918,7 +2925,8 @@ describe("medidas por fórmula", () => {
       };
       const whole = await ask({ measures: names }, { model: the });
       check(whole, 0, () => false);
-      // Ni una fila sin moneda, y que falten no es que a la cuenta le falte una parte.
+      // Not one row without currency, and that some are missing does not mean the count lacks a
+      // part.
       const without = rows.filter((one) => one.currency === null).length;
       expect(without).toBeGreaterThan(0);
       expect(whole.notices).toEqual(
@@ -2937,7 +2945,7 @@ describe("medidas por fórmula", () => {
       expect(rest.restRow).toBe(1);
       check(rest, 1, (month) => month !== first);
 
-      // La misma cuenta, sola, sigue siendo la de todas las filas.
+      // The same count, alone, is still that of all the rows.
       const beside = await ask({ measures: ["cuantos", "por_pedido"] }, { model: the });
       expect(beside.rows[0]?.[0]).toBe(rows.length);
       check(
@@ -2978,7 +2986,7 @@ describe("medidas por fórmula", () => {
       }
       expect(answer.columns.length).toBeGreaterThan(1);
 
-      // Una línea de venta no dice en qué moneda va: no hay por qué dividir.
+      // A sale line does not say which currency it is in: there is no reason to divide.
       const measures = ["por_linea", "venta"];
       const lost = await ask({ measures }, { model: the, setup: money });
       expect(lost.rows[0]?.[0]).toBeNull();
@@ -3029,7 +3037,7 @@ describe("medidas por fórmula", () => {
     it("ni se dividen si salen de partes distintas: no hay columna donde poner el resultado", async () => {
       const crossed = withFormulas({
         cruzada: "[pedidos] / [venta]",
-        // La venta sigue en su moneda, y lo que decide si sale va en otras.
+        // The sale stays in its currency, and what decides whether it comes out is in others.
         elegida: "IF([pedidos] > 0, [venta], 0)",
         propia: "[pedidos] / COUNTROWS([pedidos])",
       });
@@ -3195,7 +3203,7 @@ describe("medidas por fórmula", () => {
       expect(cents(alone.rows[0]?.[0])).toBe(allowed);
     });
 
-    // Una fila que hace fallar la cuenta: multiplicada por diez no cabe en un aproximado.
+    // A row that makes the count fail: multiplied by ten it does not fit in an approximate number.
     const explosive = (where: string): Setup => ({
       queries: {
         venta_lineas: `select l.*, case when ${where} then 1e308 else 1 end::float8 as peso
@@ -3275,7 +3283,7 @@ describe("medidas por fórmula", () => {
           count: empty.length,
           columns: [{ table: "lineas", column: "descuento_linea" }],
         },
-        // Una venta sin tienda no tiene región: si es o no de esa no se sabe.
+        // A sale without a store has no region: whether it belongs to that one or not is not known.
         {
           code: "empty_operands",
           measure: "falta",
@@ -3361,7 +3369,7 @@ describe("medidas por fórmula", () => {
       { model: withFormulas(texts()), setup: { dialect } },
     );
     expect(Number(answer.rows[0]?.[0])).toBeCloseTo(net(details()), 6);
-    // La cuenta entre totales la hace el servidor: esa no le pide nada a la fuente.
+    // The count between totals is done by the server: that one asks nothing of the source.
     expect(answer.rows[0]?.[1]).not.toBeNull();
     expect(answer.rows[0]?.[2]).toBeNull();
     expect(answer.notices).toContainEqual({
@@ -3463,7 +3471,7 @@ describe("medidas por fórmula", () => {
   });
 });
 
-// ── Comparar con otro período (ADR 0162 y 0255) ────────────────────────────────────────
+// ── Comparing with another period (ADR 0162 and 0255) ──────────────────────────────────
 
 describe("comparar con otro período", () => {
   type Rule =
@@ -3478,7 +3486,7 @@ describe("comparar con otro período", () => {
   const oneMonth: Rule = { kind: "shift", amount: 1, unit: "month" };
   const sevenDays: Rule = { kind: "shift", amount: 7, unit: "day" };
 
-  /** La fecha con que se compara un día, contada aparte. `null`: ese mes no tiene ese día. */
+  /** The date a day is compared with, counted apart. `null`: that month does not have that day. */
   function pairOf(day: string, rule: Exclude<Rule, { kind: "previous_period" }>): string | null {
     if (rule.unit === "day" || rule.unit === "week") {
       return plus(day, -rule.amount * (rule.unit === "week" ? 7 : 1));
@@ -3494,7 +3502,7 @@ describe("comparar con otro período", () => {
     return plus(iso(date), -1);
   };
 
-  /** Qué días del otro período se piden, y con qué día actual se junta cada uno. */
+  /** Which days of the other period are asked for, and with which current day each is joined. */
   function other(from: string, to: string, rule: Rule) {
     const days: string[] = [];
     for (let day = from; day <= to; day = plus(day, 1)) days.push(day);
@@ -3523,7 +3531,7 @@ describe("comparar con otro período", () => {
   }
 
   type Kind = "exact" | "month";
-  /** El día actual que le toca a un día del otro período en ese corte. */
+  /** The current day that corresponds to a day of the other period in that cut. */
   const placeOf = (day: string, exact: ReadonlyMap<string, string>, kind: Kind) => {
     const pair = exact.get(day);
     if (pair !== undefined || kind === "exact") return pair ?? null;
@@ -3534,7 +3542,7 @@ describe("comparar con otro período", () => {
     return null;
   };
 
-  /** Quien pide solo ve algunos días de la semana del calendario. */
+  /** Whoever asks only sees some weekdays of the calendar. */
   const byWeekday: DataAccessPolicy = {
     rows: [{ column: "dia_semana", attribute: "dias", attributeType: "number", operator: "in" }],
     columns: [],
@@ -3685,7 +3693,8 @@ describe("comparar con otro período", () => {
         });
       });
     }
-    // Que haya de las tres: filas con las dos cifras, solo con la de antes y solo con la de ahora.
+    // That there are all three: rows with both figures, only with the previous one and only with
+    // the current one.
     expect(seen.both).toBeGreaterThan(200);
     expect(seen.before).toBeGreaterThan(20);
     expect(seen.after).toBeGreaterThan(10);
@@ -3718,7 +3727,7 @@ describe("comparar con otro período", () => {
     ]);
     const days = await ask(by("day"));
     expect(total(days.rows, (row) => Number(row[2]))).toBe(count("2026-08-01", "2026-08-30"));
-    // Septiembre todavía no termina el día 15.
+    // September has not yet ended on day 15.
     const early = await ask(question, { now: "2026-09-15T00:00:00Z" });
     expect(early.comparison?.inProgress).toBe(true);
   });
@@ -3736,7 +3745,7 @@ describe("comparar con otro período", () => {
       const none = day === "2026-08-31" ? null : 0;
       expect([before, again], String(day)).toEqual([none, none]);
     }
-    // Y si ninguno la tiene, no se pregunta nada por el otro período.
+    // And if none has it, nothing is asked about the other period.
     const alone = { by, compare, filters: [between("2026-08-31", "2026-08-31")] };
     const nothing = await ask({ measures: ["lineas"], ...alone });
     expect(nothing.comparison?.compared).toBeNull();
@@ -3744,7 +3753,7 @@ describe("comparar con otro período", () => {
     expect(statements).toHaveLength(1);
   });
 
-  /** Las medidas de todas las clases, y lo que se pregunta de cada período por separado. */
+  /** The measures of all classes, and what is asked of each period separately. */
   const everything = [
     "venta",
     "promedio",
@@ -3769,7 +3778,7 @@ describe("comparar con otro período", () => {
       (m) => {
         const stock = must(m.tables.inventario);
         if (stock.kind === "snapshot") stock.gaps = gaps;
-        // Una foto por hora, con su momento.
+        // One snapshot per hour, with its moment.
         m.tables.cortes = {
           kind: "snapshot",
           datasetId: idOf("pedidos_exterior"),
@@ -3835,11 +3844,11 @@ describe("comparar con otro período", () => {
           };
           const zero = (list: unknown[][]) => list.filter(([, , value]) => value !== 0);
           const wanted = zero(read(alone, undefined, 0));
-          // Los pedidos no llegan a las tiendas: con su política no se entregan.
+          // Orders do not reach the stores: with their policy they are not delivered.
           const denied = title === "con política" && alone.notices[0]?.code === "restricted";
           if (!denied) expect(wanted.length, note).toBeGreaterThan(0);
           expect(zero(read(answer, "comparison", -7)), note).toEqual(wanted);
-          // Los avisos del otro período dicen que son de él, y son los suyos.
+          // The warnings of the other period say they are of it, and they are its own.
           const theirs = answer.notices.flatMap((one) =>
             "compared" in one && one.compared === true ? [one] : [],
           );
@@ -3903,7 +3912,7 @@ describe("comparar con otro período", () => {
           row.day <= to &&
           days.includes(Number(calendarDay().get(row.day)?.dia_semana)),
       ).length;
-    // El martes y el sábado se comparan con el lunes y el viernes, que no se ven.
+    // Tuesday and Saturday are compared with Monday and Friday, which are not seen.
     expect(answer.rows.map((row) => row.slice(0, 3))).toEqual([
       [2, count("2026-09-14", "2026-09-27", 2), 0],
       [3, count("2026-09-14", "2026-09-27", 3), count("2026-09-13", "2026-09-26", 2)],
@@ -3938,8 +3947,8 @@ describe("comparar con otro período", () => {
   });
 
   it("comparar no escribe una condición por cada día del rango", { timeout: 300_000 }, async () => {
-    // Una expresión con miles de ramas se copia en cada lugar que la usa, y la fuente tarda más en
-    // prepararla que en sumar: con un año por día, medio minuto.
+    // An expression with thousands of branches is copied in each place that uses it, and the source
+    // takes longer to prepare it than to add: with a year by day, half a minute.
     const branches = async (question: Record<string, unknown>) => {
       await ask(question, { model: withDays(A) });
       return total(statements, ({ query }) => query.sql.split("CASE WHEN").length - 1);
@@ -3962,13 +3971,14 @@ describe("comparar con otro período", () => {
       for (const by of cuts) {
         const question = { measures, relations, by: [by] };
         const short = await added(question, [between("2026-09-10", "2026-09-10")]);
-        // El día de un momento lo dicen sus bordes, igual que sin comparar: una rama por día, y dentro
-        // la guarda del dato. Con fechas, o por semana o mes, basta una por cada tramo.
+        // The day of a moment is said by its edges, just as without comparing: one branch per day, and
+        // inside it the guard of the datum. With dates, or by week or month, one per stretch is
+        // enough.
         const byInstant = relations.length > 0 && by.level !== "week" && by.level !== "month";
         const most = byInstant ? 2 * days : 40;
         const more = (await added(question, [long])) - short;
         expect(more, JSON.stringify(question)).toBeLessThan(most);
-        // Los días que se piden y no tienen filas no se escriben.
+        // The days asked for that have no rows are not written.
         const wide = (await added(question, [decades])) - short;
         expect(wide, JSON.stringify(question)).toBeLessThan(5 * most);
       }
@@ -4009,7 +4019,7 @@ describe("comparar con otro período", () => {
       expect(during.rows, level).toEqual((await ask(question, options)).rows);
       expect(during.rows, level).not.toEqual(before.rows);
     }
-    // Una regla que salta días: el que llega no es pareja de ninguno, y no se suma al total.
+    // A rule that skips days: the one that arrives is nobody's pair, and is not added to the total.
     const rule = async () => ({
       kind: "calendar" as const,
       alignment: {
@@ -4033,7 +4043,7 @@ describe("comparar con otro período", () => {
       };
       const options = { setup: { queries }, rule };
       const before = await ask(only, options);
-      // Después de la primera cuenta, cuando ya se sabe qué días hay.
+      // After the first count, when it is already known which days there are.
       const late = beforeSum(arrives, 2, "COUNT(");
       expect((await ask(only, { ...options, before: late })).rows, `${days}`).toEqual(before.rows);
     }
@@ -4070,7 +4080,8 @@ describe("comparar con otro período", () => {
   });
 
   it("una tabla por mes no se compara con dos meses que caen repartidos, y contar ahí no da cero", async () => {
-    // Agosto y septiembre son 61 días, como junio y julio: calzan los bordes, pero no cada mes con uno.
+    // August and September are 61 days, like June and July: the edges match, but not each month with
+    // one.
     const counted = model(A, (m) => {
       m.measures.metas = { table: "presupuestos", value: { kind: "aggregate", agg: "count_rows" } };
     });
@@ -4154,7 +4165,7 @@ describe("comparar con otro período", () => {
       },
       { model: withDays(A) },
     );
-    // El 31 de agosto no se compara con ninguno: no es que su día de la semana esté vacío.
+    // 31 August is compared with none: it is not that its weekday is empty.
     expect(without.rows[0]?.slice(0, 2)).toEqual([0, 0]);
     const answer = await ask(
       {
@@ -4260,7 +4271,7 @@ describe("comparar con otro período", () => {
           expect(Number(row[5 + i]), `${row[0]} ${names[i]}`).toBeCloseTo(value, 6);
         });
         expect(row[4]).toBeCloseTo(Number(row[6]), 9);
-        // Una participación se compara con la de antes, sobre el total de antes.
+        // A share is compared with the previous one, over the previous total.
         const parts = [x / net(now), y / net(august)] as const;
         const share = [...parts, parts[0] - parts[1], (parts[0] - parts[1]) / parts[1]];
         share.forEach((value, i) => {
@@ -4271,7 +4282,7 @@ describe("comparar con otro período", () => {
     });
 
     it("sola, trae también las filas que solo tienen cifra ahora", async () => {
-      // Septiembre 10 no tiene ventas: el 17 no tiene antes, y el 10 sí.
+      // September 10 has no sales: the 17th has no before, and the 10th does.
       const answer = await ask(
         {
           measures: ["antes"],
@@ -4370,7 +4381,8 @@ describe("comparar con otro período", () => {
       };
       const options = { setup, model: withFormulas(formulas) };
       if (name === "cambio") {
-        // Lo de antes está dentro de la fórmula, y en la moneda que ya no hay sale vacía.
+        // The before is inside the formula, and in the currency that is no longer there it comes
+        // out empty.
         const answer = await ask({ ...question, compare: oneMonth }, options);
         const { rows } = await ask(
           { ...question, sort: [], limit: undefined, compare: oneMonth },
@@ -4391,7 +4403,7 @@ describe("comparar con otro período", () => {
       );
       expect(answer.rows.map((row) => [row[0], row[mine]])).toEqual(alone.rows);
       expect(answer.columns.some((one) => one.currency === codes[1])).toBe(true);
-      // Con dos monedas en el período de la pregunta sigue sin haber un orden.
+      // With two currencies in the question's period there is still no order.
       expect(
         await reasonOf(ask({ ...question, compare: oneMonth }, { model: options.model })),
       ).toBe("mixed_units");
@@ -4447,7 +4459,8 @@ describe("comparar con otro período", () => {
       expect(days.rows.map((row) => row.slice(0, 3))).toEqual(
         [...pairs].map(([day, pair]) => [day, count(day), count(pair)]),
       );
-      // La última foto es la del último día que es pareja, no la del último del rango.
+      // The last snapshot is that of the last day that has a pair, not that of the last of the
+      // range.
       const stock = await ask({ ...question, measures: ["existencias"] }, { rule });
       const alone = await ask({
         measures: ["existencias"],
@@ -4475,7 +4488,7 @@ describe("comparar con otro período", () => {
       from: "2026-09-09",
       to: "2026-09-09",
     });
-    // Un rango al revés no tiene días: no compara nada, y no falla.
+    // A reversed range has no days: it compares nothing, and does not fail.
     expect(await rangeOf(date("gte", "2026-09-09"), date("lte", "2026-09-02"))).toEqual({
       from: "2026-09-09",
       to: "2026-09-02",
@@ -4520,7 +4533,7 @@ describe("comparar con otro período", () => {
         count(plus(day, -7)),
       ]),
     );
-    // El otro lado: las filas de antes son anteriores al día que se pide, y cuentan igual.
+    // The other side: the previous rows are earlier than the day asked for, and count the same.
     const late = await ask(
       {
         measures: ["lineas"],
@@ -4533,7 +4546,7 @@ describe("comparar con otro período", () => {
     expect(late.rows.slice(0, 2).map((row) => row.slice(0, 3))).toEqual(
       ["2026-09-20", "2026-09-21"].map((day) => [day, count(day), count(plus(day, -7))]),
     );
-    // Un momento suelto no tiene con cuál compararse.
+    // A loose moment has nothing to compare with.
     const moment = await ask(
       {
         measures: ["cuantas"],
@@ -4578,14 +4591,14 @@ describe("tablas grandes", () => {
   });
   const week = range("2026-09-07", "2026-09-13");
 
-  /** Una sentencia con sus valores escritos. De la última marca a la primera: `$1` también empieza `$10`. */
+  /** A statement with its values written. From the last placeholder to the first: `$1` also starts `$10`. */
   const withValues = ({ query }: ModelStatement): string =>
     query.params.reduceRight(
       (sql, { value }, i) => sql.replaceAll(`$${i + 1}`, `'${String(value)}'`),
       query.sql,
     );
 
-  /** El plan de una sentencia, con la lectura de la tabla entera como último recurso. */
+  /** The plan of a statement, with reading the whole table as a last resort. */
   async function planOf(statement: ModelStatement): Promise<string> {
     const client = await t.db.$client.connect();
     try {
@@ -4598,7 +4611,10 @@ describe("tablas grandes", () => {
     }
   }
 
-  /** Si la fuente encuentra las filas por el índice de esa columna, sin leer el resto de la tabla. */
+  /**
+   * Whether the source finds the rows through the index of that column, without reading the rest of
+   * the table.
+   */
   const searches = (plan: string, column: string) =>
     plan.split("\n").some((line) => line.includes("Index Cond") && line.includes(column));
 
@@ -4632,7 +4648,7 @@ describe("tablas grandes", () => {
         asks.push({ question: { measures: [measure], by, filters: [week] }, options: {} });
       }
     }
-    // Con un permiso por fila, con el rango en dos filtros, y pidiendo otra moneda.
+    // With a row permission, with the range in two filters, and asking for another currency.
     const by = [{ dimension: "marca" }];
     const sides = [
       { field: "fecha", op: "gt", value: "2026-09-06" },
@@ -4655,7 +4671,7 @@ describe("tablas grandes", () => {
       for (const one of read) {
         expect(one.query.sql, what).not.toContain("MIN(");
         expect(searches(await planOf(one), "fecha_negocio"), one.query.sql).toBe(true);
-        // Los dos días van una vez cada uno: repetidos, la fuente espera menos filas de las que hay.
+        // The two days go once each: repeated, the source expects fewer rows than there are.
         const days = one.query.params.filter(({ value }) => String(value).startsWith("2026-09"));
         expect(days, what).toHaveLength(2);
       }
@@ -4694,7 +4710,7 @@ describe("tablas grandes", () => {
       }
       expect(answer).toEqual(await ask(question));
     }
-    // Sin días en la pregunta, las que se eligen igual se buscan una por una.
+    // Without days in the question, those chosen are looked for one by one all the same.
     const last = { measures: ["existencias"], by: [{ dimension: "tienda" }] };
     const latest = await ask(last, { setup });
     const summed = must(statements.find(({ query }) => query.sql.includes("SUM(")));
@@ -4722,7 +4738,7 @@ describe("tablas grandes", () => {
   });
 
   it("el día de una foto tomada en un momento es el de la zona del modelo", async () => {
-    // Las 20:00 UTC del 1 son la madrugada del 2 en esa zona.
+    // 20:00 UTC of the 1st is the early hours of the 2nd in that zone.
     const moments: Setup = {
       queries: {
         pedidos_exterior: `select 'p' as pedido_id, 'x' as sucursal_codigo, m as vendido_en,
@@ -4780,7 +4796,7 @@ describe("tablas grandes", () => {
     const the = model(A, (m) => {
       m.dimensions.dia_boleta = { table: "ventas", column: "fecha_negocio", date: "local" };
     });
-    // La boleta, cuarenta días después que sus líneas.
+    // The receipt, forty days after its lines.
     const columns = Object.keys(must(data.records("ventas")[0]))
       .map((name) => (name === "fecha_negocio" ? `${name} + 40 as ${name}` : name))
       .join(", ");
@@ -4803,7 +4819,7 @@ describe("tablas grandes", () => {
     expect(statements).toHaveLength(2);
     expect(await planOf(must(statements[0]))).toMatch(/Limit[\s\S]*Index[\s\S]*Limit[\s\S]*Index/);
     expect(answer.rows).toEqual((await ask(question)).rows);
-    // De un momento hay que leer uno para saber si trae zona: también por el índice.
+    // Of a moment one has to be read to know whether it brings a zone: also through the index.
     const moment = {
       measures: ["boletas_total"],
       relations: ["momento"],
@@ -4817,7 +4833,7 @@ describe("tablas grandes", () => {
     expect(instants.rows).toEqual((await ask(moment)).rows);
   });
 
-  // Un rango por prueba: cada uno son treinta preguntas a la base.
+  // One range per test: each is thirty questions to the database.
   it.each([
     ["9999-12-01", "9999-12-31"],
     ["9998-01-01", "9998-01-31"],
@@ -4841,7 +4857,7 @@ describe("tablas grandes", () => {
             expect(answer.rows, JSON.stringify(question)).toEqual([]);
           }
         }
-        // Una tasa se busca hasta varios días antes del que se pide.
+        // A rate is looked for up to several days before the one asked for.
         const converted = { measures: ["venta"], currency: "XQB", filters: [range(from, to)] };
         expect((await ask(converted, { model: model(config) })).rows).toEqual([[null]]);
       }
@@ -4857,8 +4873,8 @@ describe("tablas grandes", () => {
   });
 
   it("cada fórmula por fila se calcula una vez, la usen cuántos la usen", async () => {
-    // Una división que cuenta cuántas veces se hizo. Dice que siempre da lo mismo, para que la fuente
-    // la trate como cualquier cuenta y la copie donde le convenga.
+    // A division that counts how many times it was done. It says it always gives the same, so the
+    // source treats it like any calculation and copies it wherever suits it.
     await write("create sequence ref.cuentas");
     await write(`create function ref.contada(a float8, b float8) returns float8 immutable language plpgsql
       as $$ begin perform nextval('ref.cuentas'); return a / nullif(b, 0); end $$`);
@@ -4883,7 +4899,7 @@ describe("tablas grandes", () => {
     expect(n).toBeGreaterThan(20);
     for (const measure of ["neta", "mayor_neta"]) {
       const question = { measures: [measure], by: [{ dimension: "marca" }], filters: [week] };
-      // La cuenta del conector no puede escribir en la secuencia: la sentencia se corre aparte.
+      // The connector account cannot write to the sequence: the statement runs apart.
       await ask(question, { model: the, setup: { ...setup, dialect: counting } }).catch(() => null);
       await write("alter sequence ref.cuentas restart");
       await write(withValues(must(statements[0])));
@@ -4922,7 +4938,7 @@ describe("tablas grandes", () => {
       const empty = { field: "fecha", op: "is_null" };
       const without = await ask({ measures: ["lineas"], by, filters: [empty] }, { setup: odd });
       expect(without.rows).toEqual([level === null ? [5] : [null, 5]]);
-      // Sin filtro van al grupo sin fecha, las cinco.
+      // Without a filter the five go to the group without date.
       const count = (rows: DataModelAnswer["rows"]) => total(rows, (row) => Number(row.at(-1)));
       const whole = await ask({ measures: ["lineas"], by }, { setup: odd });
       const usual = await ask({ measures: ["lineas"], by });

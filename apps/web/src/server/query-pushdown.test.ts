@@ -1,13 +1,13 @@
 /**
- * Una forma sobre un resultado que no cabe en el tope (ADR 0226), contra un Postgres de verdad.
+ * A shape over a result that does not fit in the cap (ADR 0226), against a real Postgres.
  *
- * Cada forma se calcula dos veces sobre el mismo dataset: con un tope que lo corta, y entonces la
- * fuente filtra, agrupa, ordena y corta; y con un tope que lo deja entero, y entonces todo lo hace
- * el motor de forma. Las dos tienen que dar lo mismo. Algunas cifras, además, se comparan con SQL
- * escrito aquí contra la tabla.
+ * Each shape is calculated twice over the same dataset: with a cap that cuts it, and then the
+ * source filters, groups, orders and cuts; and with a cap that leaves it whole, and then the shape
+ * engine does everything. Both have to give the same. Some figures, moreover, are compared with SQL
+ * written here against the table.
  *
- * Los datos son inventados: nulos, `NaN`, infinitos, decimales, mayúsculas y tildes, instantes
- * cerca de la medianoche y nombres de columna con comillas.
+ * The data is made up: nulls, `NaN`, infinities, decimals, upper and lower case and accents,
+ * instants near midnight and column names with quotes.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -45,7 +45,7 @@ import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const box = createSecretBox({
@@ -54,7 +54,7 @@ const box = createSecretBox({
 });
 
 const ROWS = 6000;
-/** El tope que corta: ni las filas ni los grupos por `sku` caben. */
+/** The cap that cuts: neither the rows nor the groups by `sku` fit. */
 const SMALL = 400;
 const CEILING = {
   maxRows: ROWS * 2,
@@ -63,7 +63,7 @@ const CEILING = {
   maxBytesRead: 10 ** 10,
 };
 const ZONE = "America/Santiago";
-/** Un nombre de columna que rompería cualquier consulta que no lo cite. */
+/** A column name that would break any query that does not quote it. */
 const ODD = 'raro "x"; --';
 const ODD_SQL = '"raro ""x""; --"';
 
@@ -82,8 +82,8 @@ const runner = new ShapeRunner({
 });
 
 /**
- * Cuántas filas le entregó la fuente a la app en una lectura. Cada lectura que se cuenta lleva el suyo:
- * una prueba cortada por su plazo sigue leyendo, y con uno para todas ensuciaría el de la siguiente.
+ * How many rows the source delivered to the app in a read. Each read that is counted carries its own: a
+ * test cut by its deadline keeps reading, and with one for all it would dirty the next one's.
  */
 type Tally = { rows: number };
 
@@ -143,7 +143,7 @@ function makeDeps(tally: Tally = { rows: 0 }): QueryRunDeps {
   };
 }
 
-/** La cuenta con que consulta el conector. */
+/** The account the connector queries with. */
 let reader: ReaderAccount;
 
 beforeAll(async () => {
@@ -151,7 +151,7 @@ beforeAll(async () => {
   db = t.db;
   reader = await createReaderAccount(t.url);
   dir = await mkdtemp(join(tmpdir(), "mixto-fuente-"));
-  // Los `momento` caen cerca de la medianoche de la zona: ahí el día depende de la zona.
+  // The `momento` values fall near the zone's midnight: there the day depends on the zone.
   await db.$client.query(
     `create schema fuente;
      create table fuente.ventas (
@@ -221,14 +221,15 @@ beforeAll(async () => {
     workspaceId,
     connectionId: connection.id,
     name: "Ventas",
-    // Con orden propio y un comentario al final, como la escribe una persona.
+    // With its own order and a comment at the end, as a person writes it.
     query: "select * from fuente.ventas order by id desc -- las últimas primero",
     definition: { parameters: [], columns: [], references: [], summaryOf: null },
   });
   await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
   datasetId = created.id;
   connectionId = connection.id;
-  // La primera forma abre la conexión y arranca el hilo: va fuera del plazo de una prueba.
+  // The first shape opens the connection and starts the thread: it goes outside the deadline of a
+  // test.
   await both(ana, grouped({ measures: [{ name: "n", agg: "count_rows" }] }));
 }, 60_000);
 
@@ -255,11 +256,11 @@ async function run(actor: Actor, shape: ShapeRequest, extra: Extra = {}) {
   return { outcome, run: response.run };
 }
 
-/** La forma calculada en la fuente y calculada por el motor sobre todas las filas. */
+/** The shape calculated at the source and calculated by the engine over all the rows. */
 async function both(actor: Actor, shape: ShapeRequest, extra: Extra = {}) {
   const source = await run(actor, shape, { ...extra, limits: { maxRows: SMALL } });
   const engine = await run(actor, shape, extra);
-  // Si no se cortara, la prueba no probaría nada.
+  // If it were not cut, the test would prove nothing.
   expect(source.run.truncated).toBe(true);
   expect(engine.run.truncated).toBe(false);
   if (!engine.outcome.ok) throw engine.outcome.error;
@@ -331,7 +332,7 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
     const { source, engine } = await both(ana, grouped({ groupBy: [], measures: sum }));
     const [got, wanted] = [source, engine].map((one) => Number(one.rows[0]?.[0]));
     expect(wanted).toBeGreaterThan(1000);
-    // La fuente suma en otro orden: se aparta en el último dígito, no en el séptimo.
+    // The source adds in another order: it deviates in the last digit, not in the seventh.
     expect(Math.abs((got ?? 0) - (wanted ?? 0))).toBeLessThan(1e-8);
   });
 
@@ -342,7 +343,7 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
     );
   });
 
-  // Cada comparación son dos consultas enteras: va una por prueba, cada una con su plazo.
+  // Each comparison is two whole queries: one per test, each with its deadline.
   it.each(["dia", "hora", "momento"])("agrupado por %s", async (field) => {
     await same(
       ana,
@@ -384,7 +385,7 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
   });
 
   it("el resto con dos claves y todas las formas de venir vacías", async () => {
-    // Nueve grupos: quedan fuera ocho, con ninguna, una o las dos claves vacías.
+    // Nine groups: eight are left out, with none, one or both keys empty.
     await same(
       ana,
       grouped({
@@ -515,7 +516,7 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
     [{ field: "monto", op: "between", value: value([100, 500.5]) }],
     [{ field: "unidades", op: "gt", value: value(10) }],
     [{ field: "tasa", op: "lt", value: value(20.25) }],
-    // `-0` es `0`, escrito como texto o como número.
+    // `-0` is `0`, written as text or as number.
     [{ field: "tasa", op: "gte", value: value("-0") }],
     [{ field: "tasa", op: "gt", value: value(-0) }],
     [{ field: "monto", op: "gte", value: value("-0") }],
@@ -528,7 +529,8 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
     [{ field: "momento", op: "gt", value: value("2026-03-31") }],
     [{ field: "momento", op: "lte", value: value("2026-04-05") }],
     [{ field: "hora", op: "gte", value: value("2026-03-10T05:00:00") }],
-    // Con un solo lado, una fecha sin fin o de antes de los años que se escriben tampoco entra.
+    // With a single side, a date without end or from before the years that are written does not get
+    // in either.
     [{ field: "dia", op: "gt", value: value("2026-04-01") }],
     [{ field: "dia", op: "lte", value: value("2026-01-20") }],
     [{ field: "dia", op: "ne", value: value("2026-01-05") }],
@@ -638,7 +640,7 @@ describe("contra SQL escrito aparte", () => {
        where (momento at time zone 'UTC')::date = date '2026-03-03'`,
     );
     expect(source.rows).toEqual([inZone]);
-    // Los datos distinguen una zona de la otra.
+    // The data tells one zone from the other.
     expect(inZone).not.toEqual(inUtc);
   });
 });
@@ -807,7 +809,7 @@ describe("las fórmulas de un widget (ADR 0274)", () => {
       );
       const shown = result.rows.reduce((all, row) => all + Number(row[1]), 0);
       expect(shown).toBeCloseTo(Number(rows[0].v), 6);
-      // Quien ve todo no recibe lo que quedó guardado para quien no.
+      // Whoever sees everything does not receive what was saved for whoever does not.
       const all = await same(ana, shape, { datasetId: own });
       expect(all.columns[at]).not.toHaveProperty("masked");
       expect(all.rows.some((row) => row[at] !== null)).toBe(true);
@@ -879,7 +881,7 @@ describe("los permisos van antes de agrupar", () => {
     expect(result.rows.every((row) => row[3] === null)).toBe(true);
   });
 
-  /** La primera lectura de `actor`: la que hace la página antes de cualquier forma. */
+  /** The first read of `actor`: the one the page does before any shape. */
   const firstRead = async (actor: Actor) => {
     const tally = { rows: 0 };
     const result = await runQuery(makeDeps(tally), actor, workspaceId, {
@@ -957,7 +959,8 @@ describe("los permisos van antes de agrupar", () => {
   });
 
   it("ordenar solo por una columna sensible deja el orden a las claves", async () => {
-    // Con una clave de texto, ese desempate es del motor: la fuente no sabe cuáles son los primeros.
+    // With a text key, that tiebreak belongs to the engine: the source does not know which are the
+    // first.
     expect(
       await causeOf(
         beto,
@@ -1006,7 +1009,7 @@ describe("los permisos van antes de agrupar", () => {
       .update(connection)
       .set({ agentOutput: "aggregates" })
       .where(eq(connection.id, connectionId));
-    // Los primeros clientes compraron una vez: ordenados por cuántas, van antes que los demás.
+    // The first customers bought once: ordered by how many times, they go before the others.
     const ask = async (maxRows: number, calculated?: PageShape["calculated"]) => {
       const deps = { ...makeDeps(), limits: { ...CEILING, maxRows } };
       const { results, run } = await runAgentShapes(deps, ana, workspaceId, {
@@ -1043,10 +1046,11 @@ describe("los permisos van antes de agrupar", () => {
       "select cliente from fuente.ventas group by cliente having count(*) = 1",
     );
     expect(withheld).toBe(alone.rows.length);
-    // Lo que no sale no ocupa lugar: siguen siendo los cien primeros de los que sí.
+    // What does not come out takes no place: they are still the first hundred of those that do.
     expect(result.rows).toHaveLength(100);
     expect(result.rows.every(([, n, , c]) => Number(n) >= 2 && c === null)).toBe(true);
-    // La parte del total deja despejar a quien falta: no sale, se calcule donde se calcule.
+    // The share of the total lets one solve for whoever is missing: it does not come out, wherever
+    // it is calculated.
     for (const maxRows of [SMALL, CEILING.maxRows]) {
       const { outcome } = await ask(maxRows, [{ name: "p", op: "share", field: "v" }]);
       expect(outcome?.ok === false && outcome.error.details.reason).toBe(
@@ -1056,8 +1060,8 @@ describe("los permisos van antes de agrupar", () => {
   });
 
   describe("con un mínimo, ni el orden ni el límite ni el resto dicen nada de lo que falta", () => {
-    // Grupos iguales salvo por dos valores que no se entregan: el del grupo de una fila («solo») y el
-    // único de un grupo de tres («a»). Ordenados por el valor también en la consulta del dataset.
+    // Groups equal except for two values that are not delivered: that of the one-row group («solo»)
+    // and the only one of a three-row group («a»). Ordered by the value also in the dataset query.
     const twin = async (hidden: number) => {
       const created = await createDataset({ db }, ana, {
         workspaceId,
@@ -1104,7 +1108,8 @@ describe("los permisos van antes de agrupar", () => {
       ["los dos primeros y el resto", { count: 2, rest: true }],
       ["los cuatro primeros y el resto", { count: 4, rest: true }],
     ];
-    // Sin el grupo de una fila hay resto, y la cifra que falta en «a» es lo único que esconder.
+    // Without the one-row group there is a rest, and the figure missing in «a» is the only thing to
+    // hide.
     const all: PageShape["filters"][] = [
       undefined,
       [{ field: "grupo", op: "ne", value: value("solo") }],
@@ -1137,7 +1142,7 @@ describe("los permisos van antes de agrupar", () => {
         ]),
       );
     };
-    // Todo en el motor; las filas no caben y los grupos sí; tampoco caben los grupos.
+    // All in the engine; the rows do not fit and the groups do; the groups do not fit either.
     const CAPS = [CEILING.maxRows, 8, 4];
     it.each(CAPS.flatMap((maxRows) => LIMITS.map((limit) => [maxRows, ...limit] as const)))(
       "con un tope de %i filas, %s",
@@ -1149,7 +1154,7 @@ describe("los permisos van antes de agrupar", () => {
         expect(first.size).toBe(all.length * (sorts.length + calculated.length));
         expect(others).toHaveLength(2);
         for (const other of others) expect(other).toEqual(first);
-        // Y da lo mismo dónde se calcule, salvo lo que la fuente dice que no puede.
+        // And it gives the same wherever it is calculated, except what the source says it cannot.
         const inEngine = await answers(twins[0] ?? "", CEILING.maxRows, limit);
         for (const [name, answer] of first) {
           if (typeof answer === "string" && answer !== "agent_output_small_groups") {
@@ -1246,7 +1251,8 @@ describe("los permisos van antes de agrupar", () => {
         const inEngine = await answers(twins[0] ?? "", CEILING.maxRows, more.limit);
         return inEngine.get(JSON.stringify({ sort: byTotal, ...more }));
       };
-      // Los primeros de los que sí salen, y la cifra que falta al final aunque sea la mayor.
+      // The first of those that do come out, and the missing figure at the end even if it is the
+      // largest.
       expect(await top({ limit: { count: 2, rest: true } })).toMatchObject({
         withheld: 1,
         restWithheld: true,
@@ -1331,7 +1337,8 @@ describe("los permisos van antes de agrupar", () => {
         const shown = rows.reduce((all, row) => all + Number(row[1]), 0);
         expect(shown).toBeCloseTo(Number(total), 6);
         expect(rows.reduce((all, row) => all + Number(row[2]), 0)).toBeCloseTo(1, 9);
-        // Cuántos grupos había antes de cortar: tampoco cuenta los que no ve.
+        // How many groups there were before cutting: it does not count those they do not see
+        // either.
         expect(outcome.result.rowsBeforeLimit).toBe(clients);
       },
     );
@@ -1416,7 +1423,7 @@ describe("los permisos van antes de agrupar", () => {
         });
         expect(first.rows.map((row) => row[0])).toEqual(expected);
         expect(tally.rows).toBe(expected.length);
-        // Y agrupada en la fuente, con el mismo permiso escrito de la misma manera.
+        // And grouped at the source, with the same permission written the same way.
         const shaped = await same(beto, grouped({ measures: [{ name: "n", agg: "count_rows" }] }), {
           datasetId: odd.id,
         });
@@ -1465,7 +1472,8 @@ describe("los permisos van antes de agrupar", () => {
         const deps = makeDeps();
         const { queryCache } = deps;
         if (queryCache === undefined) throw new Error("Sin caché");
-        // Cada caso parte sin nada guardado: lo que otro dejó no decide de dónde sale su lectura.
+        // Each case starts with nothing saved: what another left does not decide where its read
+        // comes from.
         await db.$client.query("truncate cache_entry");
         kept = {
           ...deps,
@@ -1498,7 +1506,7 @@ describe("los permisos van antes de agrupar", () => {
 
       it("si es de otra persona", async () => {
         const mine = await allowedIds(VISIBLE);
-        // Primero quien ve todo: su resultado queda guardado.
+        // First whoever sees everything: their result is saved.
         expect((await read(ana)).ids).toHaveLength(ROWS);
         expect((await read(ana)).origin).toBe("cache");
         expect((await grouping(ana)).length).toBeGreaterThan(2);
@@ -1537,7 +1545,7 @@ describe("lo que la fuente no puede hacer igual se dice", () => {
   });
 
   it("más empates que el tope", async () => {
-    // Casi todos los `sku` tienen las mismas filas, y el texto lo desempata solo el motor.
+    // Almost all the `sku` have the same rows, and the text is broken as a tie only by the engine.
     expect(
       await causeOf(
         ana,

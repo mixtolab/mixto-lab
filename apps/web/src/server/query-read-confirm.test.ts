@@ -1,10 +1,10 @@
 /**
- * El umbral de aviso de la conexión lo hace cumplir el motor (revisión de la tarea 30, ADR 0090),
- * con la base de verdad y una fuente en memoria que informa lo que leería. Lo que importa: una
- * consulta cuya estimación llega al umbral no se ejecuta sin que quien pide la acepte, llame
- * quien llame (la pantalla, el agente u otra llamada a la ruta); el rechazo no ejecuta nada ni
- * deja fila en el historial; lo aceptado cubre hasta ese número y no más; y el precalentado, que
- * no tiene quién confirme, corre y queda anotado.
+ * The connection's warning threshold is enforced by the engine (review of task 30, ADR 0090), with
+ * the real database and an in-memory source that reports what it would read. What matters: a query
+ * whose estimate reaches the threshold is not executed without whoever asks accepting it, whoever
+ * calls (the screen, the agent or another call to the route); the rejection executes nothing and
+ * leaves no row in the history; what was accepted covers up to that number and no more; and
+ * prewarming, which has nobody to confirm, runs and is noted.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -88,13 +88,13 @@ let sample: MemorySource;
 let workspaceId: string;
 let owner: Actor;
 let editor: Actor;
-/** Una conexión cuya fuente estima lo que diga `estimateOf`, con umbral de 100 MB. */
+/** A connection whose source estimates what `estimateOf` says, with a threshold of 100 MB. */
 let warned: string;
-/** La misma fuente, sin umbral. */
+/** The same source, without a threshold. */
 let plain: string;
-/** Una fuente que no sabe estimar, con umbral. */
+/** A source that does not know how to estimate, with a threshold. */
 let blind: string;
-/** Lo que la fuente estima de cada consulta: se fija en cada prueba. */
+/** What the source estimates of each query: it is set in each test. */
 let estimateOf: (sql: string) => Estimate;
 
 beforeAll(async () => {
@@ -108,7 +108,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-/** El conector en memoria, con otro nombre y estimando lo que la prueba diga. */
+/** The in-memory connector, with another name and estimating what the test says. */
 function sizedConnector(base: ReturnType<typeof createMemorySqlConnector>): AnyConnector {
   return defineConnector({
     upgrades: base.upgrades,
@@ -193,7 +193,7 @@ async function failure(run: Promise<unknown>) {
 
 const history = () => db.select().from(queryRun).where(eq(queryRun.workspaceId, workspaceId));
 
-/** Las mismas dependencias, con la caché de resultados. */
+/** The same dependencies, with the result cache. */
 function withCache(installation: QueryCacheDeps["installation"]): QueryRunDeps {
   const cache = createPostgresCache(db);
   return {
@@ -227,12 +227,12 @@ describe("una llamada directa sobre el umbral", () => {
         withheld: false,
       },
     });
-    // No es una ejecución: no hay número de ejecución, ni fila, ni consulta en la fuente.
+    // It is not a run: there is no run number, no row, no query in the source.
     expect(error.details).not.toHaveProperty("runId");
     expect(sample.activity.queries).toBe(0);
     expect(await history()).toHaveLength(0);
     expect(await db.select().from(querySlot)).toHaveLength(0);
-    // Queda una línea en el registro, sin texto ni valores.
+    // One line is left in the log, without text or values.
     const logged = lines.find((line) => line.includes("query.run.confirmation_required")) ?? "";
     expect(logged).toContain(warned);
     expect(logged).not.toContain("clientes");
@@ -273,14 +273,15 @@ describe("una llamada directa sobre el umbral", () => {
   });
 
   it("el umbral que vale es el de ahora: ponerlo después de abrir el editor también rechaza", async () => {
-    // El editor se abrió cuando la conexión no pedía confirmar: ejecuta sin estimar antes.
+    // The editor was opened when the connection did not ask for confirmation: it runs without
+    // estimating first.
     await runQuery(deps, editor, workspaceId, adHoc(plain));
     await updateConnection(roomy(deps), owner, {
       workspaceId,
       connectionId: plain,
       queryLimits: { confirmReadMb: 100 },
     });
-    // La misma petición, sin recargar nada: ahora la detiene el motor.
+    // The same request, without reloading anything: now the engine stops it.
     const error = await failure(runQuery(deps, editor, workspaceId, adHoc(plain)));
     expect(error.details).toMatchObject({
       reason: "read_confirmation_required",
@@ -301,7 +302,7 @@ describe("lo aceptado cubre hasta ese número, y no más", () => {
       estimatedBytesRead: 900 * MB,
     });
     expect(sample.activity.queries).toBe(0);
-    // Si bajó, lo aceptado alcanza.
+    // If it went down, what was accepted is enough.
     estimateOf = () => ({ bytesRead: 200 * MB });
     await runQuery(
       deps,
@@ -313,7 +314,8 @@ describe("lo aceptado cubre hasta ese número, y no más", () => {
   });
 
   it("una versión publicada entre el aviso y la confirmación vuelve a pedir confirmación", async () => {
-    // La versión 1 lee poco más que el umbral; la 2, que publica otra persona, mucho más.
+    // Version 1 reads a little more than the threshold; 2, which another person publishes, much
+    // more.
     estimateOf = (sql) => ({ bytesRead: sql.includes("pedidos") ? 900 * MB : 300 * MB });
     const created = await createDataset({ db }, owner, {
       workspaceId,
@@ -332,7 +334,7 @@ describe("lo aceptado cubre hasta ese número, y no más", () => {
     });
     const first = await failure(runQuery(deps, editor, workspaceId, published()));
     expect(first.details).toMatchObject({ estimatedBytesRead: 300 * MB });
-    // Mientras Beto mira el aviso, Ana publica la versión 2.
+    // While Beto looks at the warning, Ana publishes version 2.
     const draft = await openDraft({ db }, owner, dataset);
     await saveDraft({ db }, owner, {
       ...dataset,
@@ -341,7 +343,7 @@ describe("lo aceptado cubre hasta ese número, y no más", () => {
       expectedRevision: draft.revision,
     });
     await saveVersion({ db }, owner, { ...dataset, publish: true });
-    // Beto confirma lo que vio: no alcanza para lo que ahora se ejecutaría.
+    // Beto confirms what they saw: it is not enough for what would now be executed.
     const second = await failure(
       runQuery(deps, editor, workspaceId, published({ bytesRead: 300 * MB })),
     );
@@ -351,7 +353,7 @@ describe("lo aceptado cubre hasta ese número, y no más", () => {
     });
     expect(sample.activity.queries).toBe(0);
     expect(await history()).toHaveLength(0);
-    // Acepta el número nuevo, y ahí sí corre la versión 2.
+    // Accepts the new number, and then version 2 does run.
     await runQuery(deps, editor, workspaceId, published({ bytesRead: 900 * MB }));
     expect(await history()).toMatchObject([{ status: "succeeded", datasetVersion: 2 }]);
   });
@@ -364,7 +366,7 @@ describe("lo aceptado cubre hasta ese número, y no más", () => {
       estimatedBytesRead: null,
       withheld: false,
     });
-    // Un número aceptado antes no cubre lo que ahora no se sabe.
+    // A number accepted earlier does not cover what is now unknown.
     const still = await failure(
       runQuery(deps, editor, workspaceId, adHoc(warned, { confirmRead: { bytesRead: 300 * MB } })),
     );
@@ -372,7 +374,7 @@ describe("lo aceptado cubre hasta ese número, y no más", () => {
     expect(sample.activity.queries).toBe(0);
     await runQuery(deps, editor, workspaceId, adHoc(warned, { confirmRead: { bytesRead: null } }));
     expect(sample.activity.queries).toBe(1);
-    // Y aceptar sin número no cubre un número que sí se informó.
+    // And accepting without a number does not cover a number that was reported.
     estimateOf = () => ({ bytesRead: 300 * MB });
     const numbered = await failure(
       runQuery(deps, editor, workspaceId, adHoc(warned, { confirmRead: { bytesRead: null } })),
@@ -419,13 +421,13 @@ describe("con un filtro de filas de por medio", () => {
       withheld: true,
       confirmReadBytes: 100 * MB,
     });
-    // Con el número aceptado se podría preguntar "¿pasa de tanto?": ningún número cubre.
+    // With the accepted number one could ask "does it pass so much?": no number covers.
     for (const bytesRead of [1, 300 * MB, 10 ** 11]) {
       const probe = await failure(runQuery(deps, editor, workspaceId, published({ bytesRead })));
       expect(probe.details).toMatchObject({ estimatedBytesRead: null, withheld: true });
     }
-    // Tampoco bajando el tope de lectura en la petición: con un filtro de filas ese tope no se
-    // mueve, así que la respuesta es siempre la misma y nada queda en el historial.
+    // Nor by lowering the read cap in the request: with a row filter that cap does not move, so the
+    // answer is always the same and nothing is left in the history.
     for (const maxBytesRead of [1, 200 * MB, 400 * MB]) {
       const probe = await failure(
         runQuery(deps, editor, workspaceId, { ...published(), limits: { maxBytesRead } }),
@@ -437,11 +439,11 @@ describe("con un filtro de filas de por medio", () => {
     }
     expect(sample.activity.queries).toBe(0);
     expect(await history()).toHaveLength(0);
-    // Acepta sin número, y recibe solo sus filas.
+    // Accepts without a number, and receives only their rows.
     const ran = await runQuery(deps, editor, workspaceId, published({ bytesRead: null }));
     expect(ran.rows.length).toBeGreaterThan(0);
     expect(sample.activity.queries).toBe(1);
-    // A quien no le llega ninguna fila (no tiene valor en el atributo) tampoco se le dice.
+    // Whoever receives no row (has no value on the attribute) is not told either.
     const nobody = await addMember(
       db,
       workspaceId,
@@ -503,7 +505,7 @@ describe("el precalentado, que no tiene quién confirme", () => {
         },
       },
     ]);
-    // Quien lista el historial lo ve marcado.
+    // Whoever lists the history sees it marked.
     const listed = await listQueryRuns({ db }, owner, workspaceId, {});
     expect(listed.runs).toMatchObject([{ id: ran.runId, readUnconfirmed: true }]);
   });
@@ -522,7 +524,7 @@ describe("el precalentado, que no tiene quién confirme", () => {
     const settings = { db, installation: { kind: "none" } as const };
     await setDatasetCachePolicy(settings, owner, target, { kind: "duration", seconds: 300 });
     await setDatasetPrewarm(settings, owner, target, true);
-    // La tarea corre sola, sin nadie delante: no se detiene por el umbral.
+    // The task runs by itself, with nobody in front: it does not stop for the threshold.
     expect(await runPrewarm(cached, { now: new Date() })).toMatchObject({
       checked: 1,
       warmed: 1,
@@ -545,7 +547,8 @@ describe("el precalentado, que no tiene quién confirme", () => {
     ).toMatchObject([
       { actorId: owner.userId, entityId: created.id, after: { origin: "prewarm" } },
     ]);
-    // Quien lee después lo recibe de la caché: la fuente no lee más, y no hay nada que confirmar.
+    // Whoever reads afterwards receives it from the cache: the source reads no more, and there is
+    // nothing to confirm.
     const read = await runQuery(cached, editor, workspaceId, {
       target: { kind: "dataset", datasetId: created.id, source: "published" },
       params: {},
@@ -597,13 +600,14 @@ describe("lo que sale de la caché no lee de la fuente", () => {
       origin: "editor",
       ...(confirmRead ? { confirmRead } : {}),
     });
-    // Sin nada guardado hay que ir a la fuente: pide confirmar.
+    // With nothing saved one has to go to the source: it asks for confirmation.
     const error = await failure(runQuery(cached, editor, workspaceId, published()));
     expect(error.details.reason).toBe("read_confirmation_required");
-    // Ana la confirma y el resultado queda guardado.
+    // Ana confirms it and the result is saved.
     const first = await runQuery(cached, owner, workspaceId, published({ bytesRead: 300 * MB }));
     expect(first.origin).toBe("source");
-    // A Beto le llega de la caché: la fuente no lee nada más, y no hay nada que confirmar.
+    // It reaches Beto from the cache: the source reads nothing more, and there is nothing to
+    // confirm.
     const second = await runQuery(cached, editor, workspaceId, published());
     expect(second.origin).toBe("cache");
     expect(sample.activity.queries).toBe(1);

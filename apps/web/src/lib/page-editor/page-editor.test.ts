@@ -23,7 +23,7 @@ import {
 import { cursorContext, rangeOfPointer, readJson, valueOfNode } from "./json-tree";
 import type { EditorWidgetType } from "./model";
 
-/** El texto con `|` donde está el cursor. */
+/** The text with `|` where the cursor is. */
 function at(marked: string) {
   const position = marked.indexOf("|");
   return { text: marked.slice(0, position) + marked.slice(position + 1), position };
@@ -266,7 +266,7 @@ describe("un parámetro obligatorio sin valor", () => {
 
 describe("las piezas nuevas no dejan huecos", () => {
   const box = (w: number, h: number) => ({ w, h });
-  /** Agrega piezas una tras otra, como la galería. */
+  /** Adds pieces one after another, like the gallery. */
   const add = (sizes: { size: { w: number; h: number }; min: { w: number; h: number } }[]) => {
     const taken: { x: number; y: number; w: number; h: number }[] = [];
     for (const { size, min } of sizes) taken.push(placeBox(taken, size, min));
@@ -432,7 +432,7 @@ describe("la comparación y la minitendencia que se eligen al agregar", () => {
     expect(found.variables).toMatchObject({
       periodo: { type: "date_range", default: { preset: "last_days", days: 30 } },
     });
-    // Sin comparar, un parámetro opcional no se toca.
+    // Without comparing, an optional parameter is not touched.
     expect(added(false, dataset(optional), "periodo").data?.params).toEqual({});
   });
 
@@ -473,7 +473,7 @@ describe("la comparación y la minitendencia que se eligen al agregar", () => {
       accent: "dos",
       items: [{ goodWhen: "down" }],
     });
-    // Sin comparar o sin minitendencia, lo de cada una no se escribe.
+    // Without comparing or without a sparkline, what belongs to each is not written.
     expect(options(false, undefined, { showPeriods: false, accent: "dos" }, "down")).toEqual({});
     expect(options(false, "dia", { showPeriods: false, accent: "dos" }, "down")).toEqual({
       accent: "dos",

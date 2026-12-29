@@ -1,11 +1,11 @@
 /**
- * La contraseña no se frena detrás de entradas inventadas (ADR 0133). La fila de turnos de
- * cada proceso tiene un largo máximo: lo que llega con la fila llena se rechaza en el acto, sin
- * transformar nada, y no cuenta como intento fallido.
+ * The password is not slowed down behind made-up sign-ins (ADR 0133). The turn queue of each
+ * process has a maximum length: what arrives with the queue full is rejected at once, without
+ * transforming anything, and does not count as a failed attempt.
  *
- * Nada de esto mide tiempo: cada transformación queda detenida hasta que la prueba la suelta, y se
- * cuenta cuántas terminaron antes de que una entrada tuviera su respuesta. Con 2 turnos, una
- * entrada que espera detrás de N terminadas tarda N/2 rondas de unos 270 ms con el costo real.
+ * None of this measures time: each transformation stays stopped until the test releases it, and how
+ * many finished before a sign-in had its response is counted. With 2 turns, a sign-in waiting
+ * behind N finished ones takes N/2 rounds of some 270 ms with the real cost.
  */
 import { createLogger } from "@mixto/core";
 import { authThrottle, type Database } from "@mixto/db";
@@ -27,8 +27,8 @@ import { emailKey } from "./throttle";
 import { createUserWithPassword } from "./users";
 
 /**
- * Lo que la prueba ve de la fila del proceso: cuántas llegaron a pedir turno, qué contraseñas se
- * transformaron y cuántas terminaron. Mientras `paused`, ninguna transformación termina.
+ * What the test sees of the process queue: how many got to ask for a turn, which passwords were
+ * transformed and how many finished. While `paused`, no transformation finishes.
  */
 const queue = vi.hoisted(() => {
   const state = {
@@ -57,8 +57,8 @@ const queue = vi.hoisted(() => {
   return state;
 });
 
-// El mismo código de la app, con el costo chico y una fila propia armada con los valores de la
-// app (`PASSWORD_TURNS`, `PASSWORD_QUEUE_MAX`), para poder contarla.
+// The same app code, with the small cost and an own queue built with the app's values
+// (`PASSWORD_TURNS`, `PASSWORD_QUEUE_MAX`), to be able to count it.
 vi.mock("./password-hash", async (importOriginal) => {
   const real = await importOriginal<typeof import("./password-hash")>();
   const { CHEAP_COST } = await import("./testing/cheap-password-hash");
@@ -94,7 +94,7 @@ const BASE_CONFIG: AuthConfig = {
 };
 const PASSWORD = "una clave bien larga 1";
 const INVENTED = "una clave que no es de nadie";
-/** Lo más que puede tener delante una entrada que la fila admite: las que corren y las que esperan. */
+/** The most a sign-in the queue admits can have in front: those running and those waiting. */
 const MOST_AHEAD = PASSWORD_TURNS + PASSWORD_QUEUE_MAX;
 
 let t: TestDatabase;
@@ -132,7 +132,7 @@ async function newPerson() {
   });
 }
 
-/** Una entrada en curso, y cuántas transformaciones habían terminado cuando tuvo su respuesta. */
+/** A sign-in in progress, and how many transformations had finished when it had its response. */
 function track(attempt: Promise<{ result: SignInResult }>) {
   const seen = { finishedBefore: -1, result: null as SignInResult | null };
   const done = attempt.then(({ result }) => {
@@ -147,7 +147,7 @@ const reasonOf = (result: SignInResult | null) =>
 
 describe("la fila de contraseñas tiene un largo máximo", { timeout: 60_000 }, () => {
   it("el largo deja pasar lo que una dirección lanza a la vez antes de que la frene su límite", () => {
-    // Si no cupiera, una sola dirección llenaría la fila y dejaría afuera a las demás.
+    // If it did not fit, a single address would fill the queue and leave the others out.
     expect(PASSWORD_TURNS).toBe(2);
     expect(PASSWORD_QUEUE_MAX).toBe(32);
     expect(PASSWORD_TURNS + PASSWORD_QUEUE_MAX).toBeGreaterThan(ADDRESS_THROTTLE.maxFailures);
@@ -166,7 +166,7 @@ describe("la fila de contraseñas tiene un largo máximo", { timeout: 60_000 }, 
         await blocked;
       }),
     );
-    // Esperar el turno igual, con la fila llena, es solo para quien lo pide.
+    // Waiting for the turn anyway, with the queue full, is only for whoever asks for it.
     const waiting = turns(async () => "esperó", { whenFull: "wait" });
     release();
     const settled = await Promise.allSettled(attempts);
@@ -192,12 +192,14 @@ describe("la fila de contraseñas tiene un largo máximo", { timeout: 60_000 }, 
     await vi.waitFor(() => expect(queue.arrivals).toBe(120), { timeout: 30_000 });
     const good = track(service.signIn({ email: person.email, password: PASSWORD }, new Headers()));
     await vi.waitFor(() => expect(good.seen.result).not.toBeNull(), { timeout: 30_000 });
-    // La buena tuvo su respuesta sin que terminara ninguna de las inventadas: no esperó en la fila.
+    // The good one had its response without any of the made-up ones finishing: it did not wait in
+    // the queue.
     expect(good.seen.finishedBefore).toBeLessThanOrEqual(MOST_AHEAD);
     expect(good.seen.finishedBefore).toBe(0);
     expect(good.seen.result).toEqual({ ok: false, reason: "rate_limited" });
 
-    // Con la fila llena, el correo que existe y el que no reciben lo mismo, sin transformar nada.
+    // With the queue full, the email that exists and the one that does not receive the same,
+    // without transforming anything.
     const wrong = await service.signIn({ email: person.email, password: INVENTED }, new Headers());
     const nobody = await service.signIn(
       { email: "nadie-fila@example.test", password: INVENTED },
@@ -215,9 +217,9 @@ describe("la fila de contraseñas tiene un largo máximo", { timeout: 60_000 }, 
     const reasons = invented.map((attempt) => reasonOf(attempt.seen.result));
     expect(reasons.filter((r) => r === "invalid_credentials")).toHaveLength(MOST_AHEAD);
     expect(reasons.filter((r) => r === "rate_limited")).toHaveLength(120 - MOST_AHEAD);
-    // Solo se transformaron las que la fila admitió.
+    // Only those the queue admitted were transformed.
     expect(queue.derived).toHaveLength(MOST_AHEAD);
-    // Las rechazadas por la fila no cuentan como intento fallido de su correo.
+    // Those rejected by the queue do not count as a failed attempt of their email.
     const counted = await db.select().from(authThrottle);
     expect(counted.filter((row) => row.failures > 0)).toHaveLength(MOST_AHEAD);
     const [wrongRow] = await db
@@ -231,7 +233,7 @@ describe("la fila de contraseñas tiene un largo máximo", { timeout: 60_000 }, 
       ),
     ).not.toHaveLength(0);
 
-    // Con la fila vacía, la misma persona entra.
+    // With the queue empty, the same person signs in.
     const again = await service.signIn({ email: person.email, password: PASSWORD }, new Headers());
     expect(again.result.ok).toBe(true);
   });
@@ -250,7 +252,7 @@ describe("la fila de contraseñas tiene un largo máximo", { timeout: 60_000 }, 
         ),
       ),
     );
-    // Llegan a la fila solo las que el límite de la dirección dejó pasar; las demás ya respondieron.
+    // Only those the address limit let through reach the queue; the others already answered.
     await vi.waitFor(
       () => {
         expect(queue.arrivals).toBe(ADDRESS_THROTTLE.maxFailures);
@@ -267,7 +269,7 @@ describe("la fila de contraseñas tiene un largo máximo", { timeout: 60_000 }, 
     await good.done;
     await Promise.all(invented.map((attempt) => attempt.done));
     expect(good.seen.result).toEqual({ ok: true, userId: person.id });
-    // Tuvo delante solo las que cabían en el límite de la otra dirección: a lo más 16 rondas.
+    // It only had in front those that fit in the other address's limit: at most 16 rounds.
     expect(good.seen.finishedBefore).toBeLessThanOrEqual(MOST_AHEAD);
     expect(good.seen.finishedBefore).toBe(ADDRESS_THROTTLE.maxFailures + 1);
     const reasons = invented.map((attempt) => reasonOf(attempt.seen.result));

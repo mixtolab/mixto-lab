@@ -1,6 +1,6 @@
 /**
- * Las piezas del editor de datasets, vistas como HTML del servidor en los dos idiomas. Lo que se
- * hace con ellas (escribir, guardar, publicar) lo cubre el recorrido de e2e.
+ * The pieces of the dataset editor, seen as server HTML in both languages. What is done with them
+ * (write, save, publish) is covered by the e2e walkthrough.
  */
 import { type DatasetParameter, plainColumn } from "@mixto/core";
 import { NextIntlClientProvider } from "next-intl";
@@ -53,7 +53,7 @@ describe("tabla de resultados", () => {
     expect(html).toContain("T0");
     expect(html).not.toContain("T4999");
     expect(html).toContain("5000 filas");
-    // El alto total se conserva con una fila de relleno debajo.
+    // The total height is kept with a filler row below.
     expect(html).toMatch(/<tr aria-hidden="true" style="height:\d+px"/);
   });
 
@@ -93,7 +93,7 @@ describe("tabla de resultados", () => {
   });
 
   it("una columna protegida no se muestra como un dato nulo (ADR 0032)", () => {
-    // La columna sensible llega vacía y marcada a quien no tiene permiso de verla.
+    // The sensitive column arrives empty and marked to whoever has no permission to see it.
     const withMasked = [
       { name: "tienda", type: "text" as const },
       { name: "documento", type: "text" as const, masked: true as const },
@@ -103,9 +103,9 @@ describe("tabla de resultados", () => {
       [null, null],
     ];
     const html = render(<ResultsGrid columns={withMasked} rows={rows} />);
-    // El encabezado lo dice, y cada celda también: ninguna pasa por "nulo".
+    // The header says it, and each cell too: none passes for "nulo".
     expect(count(html, "protegido")).toBe(3);
-    // El nulo de verdad, el de la tienda de la segunda fila, sigue siendo un nulo.
+    // The real null, that of the store of the second row, is still a null.
     expect(count(html, ">nulo<")).toBe(1);
     const english = render(<ResultsGrid columns={withMasked} rows={rows} />, "en");
     expect(count(english, "protected")).toBe(3);
@@ -170,7 +170,7 @@ describe("panel de parámetros", () => {
     expect(html).toContain('<option value="fecha_compra" selected="">fecha_compra</option>');
     expect(html).toContain('<option value="momento">momento</option>');
     expect(html).not.toContain('<option value="venta"');
-    // La que ya no está en el resultado sigue en la lista, y su problema sale en el parámetro.
+    // The one no longer in the result stays in the list, and its problem appears on the parameter.
     expect(rangeColumnChoices(columns, "fecha_alta")).toEqual([
       "fecha_compra",
       "momento",
@@ -242,7 +242,7 @@ describe("panel de parámetros", () => {
         problems={problems}
       />,
     );
-    // El problema del parámetro 10 no aparece también en el 1.
+    // The problem of parameter 10 does not also appear on 1.
     expect(count(html, "está repetido")).toBe(1);
     expect(count(html, "En p1, falta un valor o hay uno que no sirve.")).toBe(1);
     expect(html).toContain("empieza con una letra minúscula");
@@ -308,7 +308,7 @@ describe("comparar versiones", () => {
     expect(html).toContain("Se agregó hasta");
     expect(html).toContain("Se quitó viejo");
     expect(html).toContain("cambiaron de orden");
-    // Lo que cambió se dice en el idioma de la pantalla, no con la clave guardada.
+    // What changed is said in the screen language, not with the saved key.
     expect(html).toContain("En desde cambió el valor por defecto, los límites y otros datos");
     expect(html).toContain("total pasó de entero a decimal");
     expect(html).toContain("En total cambió la etiqueta y si es dimensión o medida");
@@ -375,7 +375,7 @@ describe("versiones", () => {
     expect(html).toContain("Cambia el total");
     expect(html).toContain("Ana Prueba");
     expect(count(html, ">Publicada<")).toBe(1);
-    // Publicar la 3 (más nueva) y volver a la 1 (más vieja); la publicada no ofrece nada.
+    // Publishing 3 (newer) and going back to 1 (older); the published one offers nothing.
     expect(count(html, ">Publicar<")).toBe(1);
     expect(count(html, ">Volver a esta versión<")).toBe(1);
     expect(count(html, ">Llevar al borrador<")).toBe(3);
@@ -445,14 +445,14 @@ describe("caché", () => {
     expect(html).toContain("30 s<");
     expect(html).toContain("8 ms");
     expect(html).toContain("cortadas en el tope");
-    // Sin vencimiento por tiempo (política manual) y con vencimiento.
+    // Without time expiry (manual policy) and with expiry.
     expect(html).toContain("No vence por tiempo");
     const expiring = render(
       <CacheInfo last={{ ...last, expiresAt: "2026-11-18T12:30:00.000Z" }} />,
     );
     expect(expiring).toContain("Vence");
     expect(expiring).not.toContain("No vence por tiempo");
-    // De la fuente en vivo no hay vencimiento que mostrar.
+    // From the live source there is no expiry to show.
     expect(
       render(<CacheInfo last={{ ...last, origin: "source", ageSeconds: null }} />),
     ).not.toContain("Vence");
@@ -575,7 +575,7 @@ describe("lo que el motor cuenta de un rechazo", () => {
     const english = render(<RunFailureList run={run} />, "en");
     expect(english).toContain("codigo as number with decimals; dias as whole number");
     expect(english).toContain("is declared as text");
-    // Sin parámetros con tipo no hay aviso.
+    // Without typed parameters there is no notice.
     expect(render(<RunFailureList run={{ ...none, sourceMessage: "x" }} />)).not.toContain(
       "con el tipo que se declaró",
     );
@@ -797,7 +797,7 @@ describe("la estimación antes de ejecutar", () => {
     });
     expect(over).toContain("Pasa el tope de lectura");
     expect(over).toContain('role="alert"');
-    // Lo que la fuente no informó no se muestra.
+    // What the source did not report is not shown.
     expect(over).not.toContain("Filas que calcula");
   });
 
@@ -947,7 +947,7 @@ describe("el historial de ejecuciones", () => {
     expect(html).toContain("Cargando el historial");
     expect(html).toContain("Filtros del historial");
     expect(html).toContain("Estado");
-    // Hasta que el servidor no dice que ve las de todas, no se ofrece elegir persona.
+    // Until the server says it sees everyone's, choosing a person is not offered.
     expect(html).not.toContain("Solo las mías");
     expect(
       render(<RunHistory client={client} datasetId="d1" currentUserId="u1" refresh={0} />, "en"),

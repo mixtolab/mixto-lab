@@ -1,26 +1,26 @@
 /**
- * Ningún archivo de pruebas de la app arranca un hilo compilando TypeScript (ADR 0263): esa
- * compilación caía dentro del plazo de la primera prueba que usaba el hilo, y de la que seguía a
- * cada hilo terminado. Con la carga de la compuerta pasaba los 5 s y la prueba se cortaba.
+ * No app test file starts a thread compiling TypeScript (ADR 0263): that compilation fell inside
+ * the deadline of the first test that used the thread, and of the one that followed each ended
+ * thread. With the test gate load it passed 5 s and the test was cut.
  *
- * La guarda mira el texto: un archivo que arranca hilos no puede nombrar el cargador de `tsx` entre
- * comillas. Los procesos hijos que sí lo usan están en archivos sin hilos.
+ * The guard looks at the text: a file that starts threads cannot name the `tsx` loader between
+ * quotes. The child processes that do use it are in files without threads.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const SOURCES = fileURLToPath(new URL("../../", import.meta.url));
-/** Las pruebas y lo que vive junto a ellas. */
+/** The tests and what lives next to them. */
 const TEST_CODE = /\.test\.tsx?$|(^|\/)testing\/.*\.tsx?$/;
 const STARTS_THREADS =
   /\bworkerOptions\b|\bexecArgv\b|\bnew Worker\(|\bShapeRunner\b|\bWorkerPool\b/;
-/** El cargador entre comillas, solo o con una subruta. */
+/** The loader between quotes, alone or with a subpath. */
 const NAMES_LOADER = /["']tsx(\/[\w-]+)*["']/;
 
 const compilesInThread = (text: string) => STARTS_THREADS.test(text) && NAMES_LOADER.test(text);
 
-/** El nombre del cargador, armado aquí para que este archivo no se delate solo. */
+/** The name of the loader, assembled here so that this file does not give itself away. */
 const TSX = ["t", "s", "x"].join("");
 
 describe("los hilos de las pruebas", () => {

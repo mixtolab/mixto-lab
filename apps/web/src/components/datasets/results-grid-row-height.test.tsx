@@ -1,6 +1,7 @@
 /**
- * El alto de fila es un token de componente que depende de la densidad del tema (ADR 0141): la
- * grilla lo recibe como número y con él dibuja las filas y reserva el alto de las que no dibuja.
+ * The row height is a component token that depends on the theme density (ADR 0141): the grid
+ * receives it as a number and with it draws the rows and reserves the height of those it does not
+ * draw.
  */
 import { componentSizes } from "@mixto/core";
 import { NextIntlClientProvider } from "next-intl";
@@ -13,7 +14,7 @@ import { TableRowHeightProvider } from "./table-row-height";
 const rows = Array.from({ length: 1000 }, (_, i) => [i + 1]);
 const grid = <ResultsGrid columns={[{ name: "id", type: "integer" }]} rows={rows} />;
 
-/** Los altos fijos de la tabla: las filas dibujadas y, al final, el hueco de las demás. */
+/** The fixed heights of the table: the drawn rows and, at the end, the gap of the rest. */
 function heights(content: React.ReactNode): number[] {
   const html = renderToStaticMarkup(
     <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
@@ -30,7 +31,7 @@ describe("alto de fila de la grilla", () => {
     const gap = found.pop() ?? 0;
     expect(found.length).toBeGreaterThan(5);
     expect(new Set(found)).toEqual(new Set([height]));
-    // Filas dibujadas más hueco: el alto de las mil.
+    // Drawn rows plus gap: the height of the thousand.
     expect(gap + found.length * height).toBe(rows.length * height);
   });
 

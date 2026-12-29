@@ -1,7 +1,7 @@
 /**
- * Las clases de un widget llegan al CSS de la app sin tocar nada fuera de su carpeta (ADR 0166). Se
- * compila con Tailwind de verdad la línea `@source` de `globals.css` sobre un árbol inventado con
- * la misma forma del repo: un patrón que termina en la carpeta (`widget-*\/src`) no recoge nada.
+ * A widget's classes reach the app CSS without touching anything outside its folder (ADR 0166). The
+ * `@source` line of `globals.css` is compiled with real Tailwind over a made-up tree with the same
+ * shape as the repo: a pattern that ends in the folder (`widget-*\/src`) collects nothing.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -24,7 +24,7 @@ async function compile(css: string, from: string): Promise<string> {
   return (await postcss([plugin()]).process(css, { from })).css;
 }
 
-// Dentro de `node_modules` de la app: ahí se resuelve `tailwindcss` y git no lo mira.
+// Inside the app's `node_modules`: `tailwindcss` resolves there and git does not look at it.
 const cache = join(APP, "node_modules/.cache");
 mkdirSync(cache, { recursive: true });
 const root = mkdtempSync(join(cache, "mx-estilos-"));
@@ -54,8 +54,8 @@ describe("los estilos de los widgets", () => {
   });
 
   it("globals.css recoge las clases de las piezas que comparten los widgets", async () => {
-    // La cifra, la variación y el nombre de una parte viven en `@mixto/widgets-kit`, que no calza
-    // con el patrón de los widgets: sin su línea, sus clases no llegarían al CSS (ADR 0184).
+    // The figure, the variation and the name of a part live in `@mixto/widgets-kit`, which does not
+    // match the widgets pattern: without its line, its classes would not reach the CSS (ADR 0184).
     const globals = readFileSync(join(APP, "src/app/globals.css"), "utf8");
     const lines = globals.split("\n").filter((l) => l.startsWith("@source"));
     write("packages/widgets-kit/src/pieza.tsx", 'export const clases = "decoration-double";\n');

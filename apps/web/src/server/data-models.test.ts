@@ -1,9 +1,9 @@
 /**
- * Los modelos de datos guardados (tarea 3 de F5a, ADR 0239): borrador, versiones que no cambian,
- * publicar y volver atrás, marcas de verificada que caen solas, y quién puede qué.
+ * Saved data models (task 3 of F5a, ADR 0239): draft, versions that do not change, publishing and
+ * going back, verified marks that fall by themselves, and who can do what.
  *
- * Se llama a las rutas de verdad, con una base de prueba. Se sustituyen la sesión, la
- * configuración, la base y los conectores. Los datos son de una ferretería inventada.
+ * The real routes are called, with a test database. The session, the configuration, the database
+ * and the connectors are replaced. The data is from a made-up hardware store.
  */
 
 import { randomBytes } from "node:crypto";
@@ -272,7 +272,7 @@ const formula = (text: string, description?: string) => {
     value: { kind: "formula", formula: parsed.formula },
   };
 };
-/** El modelo de siempre en la versión 2, con más medidas. */
+/** The usual model in version 2, with more measures. */
 const withFormulas = (more: Record<string, unknown>) => ({
   ...model({ measures: { venta: amount("venta", "Lo vendido"), ...more } }),
   schemaVersion: 2,
@@ -284,7 +284,7 @@ async function newModel(actor: Actor = editor, name = "Comercial"): Promise<stri
   return created.json.id;
 }
 
-/** Guarda el documento en el borrador de la persona y devuelve su respuesta. */
+/** Saves the document to the person's draft and returns its response. */
 async function writeDraft(actor: Actor, modelId: string, document: unknown) {
   const open = await call(actor, draftRoute.GET, "GET", { modelId });
   expect(open.status).toBe(200);
@@ -300,7 +300,7 @@ async function writeDraft(actor: Actor, modelId: string, document: unknown) {
   );
 }
 
-/** Guarda el documento y lo publica. Devuelve el id de la versión. */
+/** Saves the document and publishes it. Returns the version id. */
 async function publish(actor: Actor, modelId: string, document: unknown): Promise<string> {
   const saved = await writeDraft(actor, modelId, document);
   expect(saved.json).not.toHaveProperty("error");
@@ -324,7 +324,7 @@ const measures = async (modelId: string) =>
 const statusOf = async (modelId: string, name: string) =>
   (await measures(modelId)).measures.find((one) => one.name === name)?.verification?.status ?? null;
 
-/** Lo que la pantalla mostraba de la medida: las versiones de sus datasets y los ajustes. */
+/** What the screen showed of the measure: the versions of its datasets and the settings. */
 const seenOf = async (modelId: string, measure: string) => {
   const found = (await measures(modelId)).measures.find((one) => one.name === measure);
   return {
@@ -338,7 +338,7 @@ const verify = async (actor: Actor, modelId: string, measure: string, versionId:
   return call(actor, verificationRoute.PUT, "PUT", { modelId, measure }, { versionId, ...seen });
 };
 
-/** Cambia algo de los ajustes del espacio. */
+/** Changes something in the workspace settings. */
 async function configure(changes: Partial<typeof workspace.$inferInsert>): Promise<void> {
   await db.update(workspace).set(changes).where(eq(workspace.id, workspaceId));
 }
@@ -589,7 +589,7 @@ describe("volver a una versión anterior", () => {
 });
 
 describe("un modelo guardado en la versión 1 del documento", () => {
-  /** Las filas tal como las dejó la app de antes: el documento, un borrador y una marca. */
+  /** The rows as the previous app left them: the document, a draft and a mark. */
   async function storedInVersion1() {
     const document = model();
     const [row] = await db
@@ -644,7 +644,7 @@ describe("un modelo guardado en la versión 1 del documento", () => {
   it("se abre igual, sin cambios pendientes, y su marca de verificada sigue", async () => {
     const { modelId, versionId, content } = await storedInVersion1();
     for (const actor of [editor, owner]) {
-      // El editor tenía un borrador de antes; a la propietaria se le arma uno.
+      // The editor had a draft from before; for the owner one is built.
       const draft = await call(actor, draftRoute.GET, "GET", { modelId });
       expect(draft.json).toMatchObject({ dirty: false, problems: [], baseVersionId: versionId });
       expect(draft.json.document).toEqual(content);
@@ -652,7 +652,8 @@ describe("un modelo guardado en la versión 1 del documento", () => {
     const version = await call(editor, versionRoute.GET, "GET", { modelId, versionId });
     expect(version.json.document).toEqual(content);
     expect(await statusOf(modelId, "venta")).toBe("verified");
-    // Guardar sin tocar nada no crea una versión solo porque cambió la forma del documento.
+    // Saving without touching anything does not create a version just because the document shape
+    // changed.
     const again = await call(editor, versionsRoute.POST, "POST", { modelId }, { publish: true });
     expect(again.json).toMatchObject({ created: false, version: { id: versionId } });
   });
@@ -662,7 +663,7 @@ describe("un modelo guardado en la versión 1 del documento", () => {
     const changed = model({
       measures: { venta: amount("venta", "Lo vendido"), piezas: amount("unidades") },
     });
-    // Una pantalla abierta desde antes manda todavía el documento de la versión 1.
+    // A screen opened earlier still sends the version 1 document.
     const second = await publish(editor, modelId, changed);
     const [before, after] = await storedVersions(modelId);
     expect(before).toMatchObject({ id: versionId, schemaVersion: 1, document });
@@ -749,7 +750,7 @@ describe("medidas verificadas", () => {
     expect((await verify(owner, modelId, "venta", first)).status).toBe(204);
     expect(await statusOf(modelId, "venta")).toBe("verified");
 
-    // Otra medida no la toca.
+    // Another measure does not touch it.
     await publish(
       editor,
       modelId,
@@ -862,7 +863,7 @@ describe("medidas verificadas", () => {
     const modelId = await newModel();
     const first = await publish(editor, modelId, model());
     await verify(owner, modelId, "venta", first);
-    // Así quedan las marcas puestas antes de la migración 0044.
+    // This is how the marks set before migration 0044 are left.
     await db
       .update(dataModelVerification)
       .set({ workspaceSettings: null })
@@ -931,7 +932,7 @@ describe("medidas verificadas", () => {
 });
 
 describe("quién puede", () => {
-  /** La venta queda con una política por zona, y el editor ve solo una. */
+  /** The sales are left with a policy by zone, and the editor sees only one. */
   async function restrict(): Promise<string> {
     const attribute = await createUserAttribute({ db }, owner, {
       workspaceId,
@@ -979,7 +980,7 @@ describe("quién puede", () => {
     expect(refused.json.error.details.reason).toBe("data_access_restricted");
     expect((await call(editor, modelRoute.DELETE, "DELETE", { modelId })).status).toBe(403);
     expect((await verify(owner, modelId, "venta", first)).status).toBe(204);
-    // Guardar la versión sí puede: lo que no puede es dejarla respondiendo.
+    // Saving the version can indeed: what it cannot is leave it responding.
     expect((await call(editor, versionsRoute.POST, "POST", { modelId }, {})).status).toBe(201);
   });
 
@@ -993,7 +994,7 @@ describe("quién puede", () => {
     });
     const modelId = await newModel();
     await publish(owner, modelId, model({ openTables: [{ table: "ventas", attribute: "zona" }] }));
-    // La misma venta otra vez, sin la relación que la limita por zona.
+    // The same sales again, without the relationship that limits it by zone.
     const base = model({ openTables: [{ table: "sueltas", attribute: "zona" }] });
     const tables = base.tables as Record<string, unknown>;
     await writeDraft(editor, modelId, { ...base, tables: { ...tables, sueltas: tables.ventas } });
@@ -1014,7 +1015,7 @@ describe("quién puede", () => {
     await writeDraft(editor, modelId, opened);
     const refused = await call(editor, versionsRoute.POST, "POST", { modelId }, { publish: true });
     expect(refused.status).toBe(403);
-    // La transacción entera se deshizo: ni versión ni publicación.
+    // The whole transaction was undone: neither version nor publication.
     expect((await call(editor, versionsRoute.GET, "GET", { modelId })).json).toEqual([]);
 
     await publish(owner, modelId, opened);
@@ -1022,7 +1023,7 @@ describe("quién puede", () => {
       "data_model.open_tables_changed",
     );
 
-    // Apuntar el mismo nombre a otro dataset abre otra cosa: también pide permiso.
+    // Pointing the same name to another dataset opens something else: it also asks permission.
     salesId = await publishedDataset(salesColumns());
     await writeDraft(
       editor,

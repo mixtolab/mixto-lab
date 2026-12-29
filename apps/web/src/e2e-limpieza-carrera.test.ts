@@ -1,13 +1,13 @@
 /**
- * Varias limpiezas de los recorridos a la vez (ADR 0115), con una base de prueba y el
- * almacén de verdad. Postgres no serializa dos cambios de la misma fila de un catálogo: dos
- * limpiezas que quitan permisos sobre la misma base fallaban con "tuple concurrently updated"
- * (XX000), o con "role does not exist" si una borraba el rol que la otra acababa de leer.
+ * Several cleanups of the walkthroughs at once (ADR 0115), with a test database and the real store.
+ * Postgres does not serialize two changes of the same row of a catalog: two cleanups that remove
+ * permissions on the same database failed with "tuple concurrently updated" (XX000), or with "role
+ * does not exist" if one dropped the role the other had just read.
  *
- * La carrera no se deja a la suerte del reloj: la prueba tiene tomada la tabla `connection`, que
- * toda limpieza lee primero, lanza las limpiezas, espera el hecho de que ninguna pasó de ahí y la
- * suelta. Todas arrancan juntas desde el mismo punto, sin dormir ni medir tiempo. Sin el candado de
- * las limpiezas, cada ronda falla (medido, ver el ADR). Los datos son inventados.
+ * The race is not left to the luck of the clock: the test holds the `connection` table, which every
+ * cleanup reads first, launches the cleanups, waits for the fact that none got past there and
+ * releases it. All start together from the same point, without sleeping or measuring time. Without
+ * the cleanup lock, each round fails (measured, see the ADR). The data is made up.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { closeDatabase, connection, createDatabase, type Database } from "@mixto/db";
@@ -29,12 +29,12 @@ let a: TestDatabase;
 let b: TestDatabase;
 const created = new Set<string>();
 
-/** Cuántas limpiezas salen juntas sobre una base. */
+/** How many cleanups go out together on a database. */
 const TOGETHER = 3;
-/** Cuántas rondas: cada una arma sus roles y los borra. */
+/** How many rounds: each builds its roles and drops them. */
 const ROUNDS = 5;
 
-/** Una conexión con una tabla cargada: deja su esquema y su rol. Devuelve el rol. */
+/** A connection with a loaded table: it leaves its schema and its role. Returns the role. */
 async function loaded(t: TestDatabase, withRow: boolean): Promise<string> {
   const workspaceId = await insertWorkspace(t.db, `ws-${randomUUID().slice(-8)}`, "LIM");
   const id = randomUUID();
@@ -70,7 +70,7 @@ async function loaded(t: TestDatabase, withRow: boolean): Promise<string> {
   }
 }
 
-/** Roles que lo que quedó de una ronda: unos con su fila y otros sin ella (los dos caminos). */
+/** Roles that what was left of a round: some with their row and others without it (both paths). */
 async function arm(t: TestDatabase): Promise<string[]> {
   const roles: string[] = [];
   for (const withRow of [false, false, false, true]) roles.push(await loaded(t, withRow));
@@ -89,7 +89,7 @@ async function rolesPresent(names: string[]): Promise<string[]> {
   }
 }
 
-/** Cuántas sesiones esperan un candado: el de una tabla de la base, o el de las limpiezas. */
+/** How many sessions wait for a lock: that of a table of the database, or that of the cleanups. */
 async function waiting(t: TestDatabase, other: TestDatabase[] = []): Promise<number> {
   const names = [t, ...other].map((one) => new URL(one.url).pathname.slice(1));
   const result = await t.db.execute<{ n: number }>(sql`
@@ -100,12 +100,15 @@ async function waiting(t: TestDatabase, other: TestDatabase[] = []): Promise<num
   return result.rows[0]?.n ?? 0;
 }
 
-/** Espera un hecho (no un tiempo): vuelve a mirar hasta que se cumple. El límite es el de la prueba. */
+/** Waits for a fact (not a time): it looks again until it holds. The limit is that of the test. */
 async function until(fact: () => Promise<boolean>): Promise<void> {
   while (!(await fact())) await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
-/** Toma la tabla `connection` de la base: ninguna limpieza pasa de leerla hasta que se suelte. */
+/**
+ * Takes the `connection` table of the database: no cleanup gets past reading it until it is
+ * released.
+ */
 async function holdConnectionTable(t: TestDatabase) {
   const client = await t.db.$client.connect();
   await client.query("begin");
@@ -145,8 +148,9 @@ function failuresOf(results: PromiseSettledResult<void>[]): string[] {
 }
 
 describe("varias limpiezas a la vez", () => {
-  // Cada ronda arma sus roles y lanza las limpiezas juntas: con dos conexiones por limpieza y los
-  // roles que se arman, es trabajo de varios segundos con la máquina cargada (ADR 0042, punto 2).
+  // Each round builds its roles and launches the cleanups together: with two connections per
+  // cleanup and the roles that are built, it is work of several seconds with the machine loaded
+  // (ADR 0042, point 2).
   it("salen juntas sobre la misma base y ninguna falla, ronda tras ronda", async () => {
     for (let round = 0; round < ROUNDS; round++) {
       const roles = await arm(a);
@@ -154,7 +158,7 @@ describe("varias limpiezas a la vez", () => {
       let results: PromiseSettledResult<void>[];
       try {
         const cleaning = Array.from({ length: TOGETHER }, () => dropReaderStoresIn(a.url, secret));
-        // El hecho: todas ya están esperando algo (la tabla o el candado de las limpiezas).
+        // The fact: all are already waiting for something (the table or the cleanup lock).
         await until(async () => (await waiting(a)) >= TOGETHER);
         const settled = Promise.allSettled(cleaning);
         await hold.release();
@@ -197,7 +201,8 @@ describe("varias limpiezas a la vez", () => {
       cleaning = dropReaderStoresIn(a.url, secret).then(() => {
         finished = true;
       });
-      // El hecho: la limpieza llegó al candado y espera. Si no tuviera que esperarlo, terminaría.
+      // The fact: the cleanup reached the lock and waits. If it did not have to wait for it, it
+      // would finish.
       await until(async () => {
         if (finished) return true;
         const result = await a.db.execute<{ n: number }>(sql`
@@ -209,7 +214,7 @@ describe("varias limpiezas a la vez", () => {
       expect(finished, "la limpieza terminó sin esperar el candado").toBe(false);
       during = await rolesPresent(roles);
     });
-    // Al soltarse el candado, la limpieza sigue y termina.
+    // On releasing the lock, the cleanup goes on and finishes.
     await cleaning;
     expect(during).toEqual([...roles].sort());
     expect(await rolesPresent(roles)).toEqual([]);

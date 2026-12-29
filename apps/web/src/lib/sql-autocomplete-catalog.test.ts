@@ -1,6 +1,6 @@
 /**
- * El autocompletado con el catálogo de la conexión (tarea 31 de F1): qué nombres hacen falta en
- * el cursor y cómo se vuelven opciones. Todo puro, sin navegador ni red. Las tablas son inventadas.
+ * Autocomplete with the connection catalog (task 31 of F1): which names are needed at the cursor
+ * and how they become options. All pure, without browser or network. The tables are made up.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -38,7 +38,7 @@ const COLUMNS: CatalogColumnsHint[] = [
   },
 ];
 
-/** Una fuente de catálogo que cuenta cuántas preguntas recibe. */
+/** A catalog source that counts how many questions it receives. */
 function lookup(): CatalogLookup & { asked: string[] } {
   const asked: string[] = [];
   return {
@@ -54,7 +54,7 @@ function lookup(): CatalogLookup & { asked: string[] } {
   };
 }
 
-/** El texto con el cursor donde está `|`. */
+/** The text with the cursor where `|` is. */
 const at = (marked: string) => ({ text: marked.replace("|", ""), cursor: marked.indexOf("|") });
 
 describe("las tablas que nombra la consulta", () => {
@@ -90,7 +90,7 @@ describe("las tablas que nombra la consulta", () => {
     const refs = tableRefsIn("select 1 from tienda.pedidos P join tienda.clientes");
     expect(refsFor(refs, "p").map((r) => r.path.join("."))).toEqual(["tienda.pedidos"]);
     expect(refsFor(refs, "CLIENTES").map((r) => r.path.join("."))).toEqual(["tienda.clientes"]);
-    // Una tabla con alias solo se llama por su alias.
+    // A table with an alias is only called by its alias.
     expect(refsFor(refs, "pedidos")).toEqual([]);
     expect(refsFor(refs, "nada")).toEqual([]);
     expect(refsFor(refs, null)).toHaveLength(2);
@@ -226,7 +226,7 @@ describe("las opciones del catálogo", () => {
     expect(mergeCompletions(own, catalog)?.options.map((o) => o.label)).toEqual(["monto", "MAX"]);
     expect(mergeCompletions(own, null)).toBe(own);
     expect(mergeCompletions(null, catalog)).toBe(catalog);
-    // Si empiezan en otro lugar mandan las del catálogo.
+    // If they start in another place, those of the catalog rule.
     expect(mergeCompletions({ ...own, from: 1 }, catalog)).toBe(catalog);
   });
 

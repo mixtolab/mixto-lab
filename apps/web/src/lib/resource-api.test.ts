@@ -1,7 +1,7 @@
 /**
- * Lo que la pantalla de recursos (ADR 0091) dice de cada cosa que sale mal: cada problema que las
- * rutas pueden responder se traduce a una clave de `resources.errors`, y esa clave existe en los
- * dos idiomas. Los motivos son los que devuelve `server/resource-load.ts`.
+ * What the resources screen (ADR 0091) says of each thing that goes wrong: each problem the routes
+ * can answer is translated to a key of `resources.errors`, and that key exists in both languages.
+ * The reasons are those `server/resource-load.ts` returns.
  */
 import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
@@ -15,7 +15,7 @@ const failure = (code: string, details: Record<string, unknown> = {}) => ({
 
 type Tree = { [key: string]: string | Tree };
 
-/** Lo que dice un idioma en `resources.errors`, por su clave de punto (`source.unavailable`). */
+/** What a language says in `resources.errors`, by its dotted key (`source.unavailable`). */
 function errorKeys(tree: Tree): string[] {
   const section = (tree.resources as Tree).errors as Tree;
   const out: string[] = [];
@@ -38,11 +38,12 @@ describe("los problemas de la pantalla de recursos", () => {
         failure("validation_failed", { reason: "unreadable_resource_load" }),
         "unreadable_resource_load",
       ],
-      // Lo anotado con una versión del conector que ya no se entiende.
+      // What was noted with a version of the connector that is no longer understood.
       [failure("validation_failed", { reason: "newer_version" }), "unreadable_resource_load"],
-      // La conversión del conector que falla sale como `internal` (`readStored`), con su motivo.
+      // The connector conversion that fails comes out as `internal` (`readStored`), with its
+      // reason.
       [failure("internal", { reason: "upgrade_failed" }), "unreadable_resource_load"],
-      // Opciones que no calzan con los campos del conector.
+      // Options that do not match the connector fields.
       [
         failure("validation_failed", {
           reason: "invalid_fields",
@@ -50,7 +51,7 @@ describe("los problemas de la pantalla de recursos", () => {
         }),
         "invalid_options",
       ],
-      // El nombre de la tabla es otra cosa.
+      // The table name is another thing.
       [
         failure("validation_failed", {
           reason: "invalid_fields",
@@ -114,8 +115,8 @@ describe("los problemas de la pantalla de recursos", () => {
         source: null,
       }).key,
     ).toBe("loading");
-    // El choque de nombre que se descubre al tomar el nombre llega por la última línea, con la
-    // tabla que ya está: la pantalla ofrece reemplazarla igual que si llegara antes de empezar.
+    // The name clash discovered on taking the name arrives by the last line, with the table already
+    // there: the screen offers to replace it just as if it arrived before starting.
     expect(
       resourceLoadProblemOf({
         type: "error",

@@ -1,6 +1,6 @@
 /**
- * La respuesta que manda a la persona al proveedor de identidad (ADR 0058, cambios de la
- * revisión): una página de la app con la cabecera `Refresh`, no una redirección.
+ * The response that sends the person to the identity provider (ADR 0058, review changes): a page of
+ * the app with the `Refresh` header, not a redirect.
  */
 import { describe, expect, it } from "vitest";
 import { providerHandoff } from "./oidc-http";
@@ -18,7 +18,7 @@ describe("mandar a la persona al proveedor", () => {
     );
     expect(handoff?.html).toContain('<html lang="es">');
     expect(handoff?.html).toContain("<title>Entrando</title>");
-    // La página no trae nada que la política de contenido tenga que dejar pasar.
+    // The page brings nothing the content policy has to let through.
     expect(handoff?.html).not.toMatch(/<script|<style|\sstyle=|\son[a-z]+=/i);
   });
 
@@ -28,7 +28,7 @@ describe("mandar a la persona al proveedor", () => {
       { locale: 'es"><p>', title: "</title><script>1</script>", link: '<b>"ir"</b>' },
     );
     expect(handoff).not.toBeNull();
-    // Una cabecera no puede llevar saltos de línea ni espacios sueltos en la dirección.
+    // A header cannot carry line breaks or loose spaces in the address.
     expect(handoff?.refresh).toMatch(/^0;url=https:\/\/entrada\.ejemplo\.test\/a%20b\?[!-~]*$/);
     expect(handoff?.html).not.toContain("<script>");
     expect(handoff?.html).not.toContain('"><p>');

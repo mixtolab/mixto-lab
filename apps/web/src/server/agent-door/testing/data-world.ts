@@ -1,7 +1,8 @@
 /**
- * Un espacio de prueba con datos de verdad detrás: una conexión a una fuente en memoria, un dataset
- * publicado con una columna sensible y otra oculta, y otro espacio con el suyo (ADR 0271). Todo
- * inventado. Lo usan la suite de contrato de las herramientas que leen datos y las pruebas de fuga.
+ * A test workspace with real data behind it: a connection to an in-memory source, a published
+ * dataset with a sensitive column and another hidden one, and another workspace with its own (ADR
+ * 0271). All made up. It is used by the contract suite of the tools that read data and the leak
+ * tests.
  */
 import { createConnectorRegistry } from "@mixto/connectors";
 import {
@@ -30,8 +31,8 @@ import { agentServices, type Examples, snapshot } from "./world";
 const FAR_PORT = SAMPLE_PORT + 1;
 
 /**
- * La cosecha: loma tiene tres filas (30.75 kilos, y una sin pesar), vega dos (16.00) y cerro una
- * sola (99.00). En total, seis filas y 145.75 kilos.
+ * The harvest: loma has three rows (30.75 kilos, and one unweighed), vega two (16.00) and cerro
+ * just one (99.00). In total, six rows and 145.75 kilos.
  */
 const LONE_KILOS = "99.00";
 const HARVEST = {
@@ -64,7 +65,7 @@ export const DATA_MARKS: ToolMarks = {
   elsewhere: FAR_ROWS.flat().filter((text) => text.includes("remot")),
 };
 
-/** Lo que una lectura sí escribe: el historial de lo consultado, los turnos y la caché. */
+/** What a read does write: the history of what was queried, the turns and the cache. */
 const WRITTEN_BY_READING = new Set(["query_run", "query_slot", "query_person_lock", "cache_entry"]);
 
 const table = (rows: (string | null)[][], batchDelayMs?: number) => ({
@@ -78,12 +79,12 @@ const table = (rows: (string | null)[][], batchDelayMs?: number) => ({
 export interface DataSpace {
   readonly workspaceId: string;
   readonly connectionId: string;
-  /** Todas las filas, sin parámetros. */
+  /** All the rows, without parameters. */
   readonly datasetId: string;
-  /** Las de una parcela: `{ parcela }`, obligatorio. */
+  /** Those of one plot: `{ parcela }`, mandatory. */
   readonly filteredId: string;
   readonly unpublishedId: string;
-  /** Ve los datos sensibles en la app. */
+  /** Sees the sensitive data in the app. */
   readonly owner: Actor;
   person(role: string): Promise<Actor>;
 }
@@ -94,11 +95,11 @@ export interface DataWorld {
   readonly source: MemorySource;
   readonly own: DataSpace;
   readonly far: DataSpace;
-  /** Los mismos servicios con la fuente retenida hasta que la cortan. */
+  /** The same services with the source held until cut. */
   held(): { services: AgentToolServices; started: Promise<void>; running(): Promise<number> };
 }
 
-/** Los servicios de una herramienta sobre estas fuentes, con la caché que se le pase. */
+/** The services of a tool over these sources, with whatever cache is passed. */
 export function servicesOver(
   db: Database,
   sources: readonly MemorySource[],
@@ -178,7 +179,7 @@ async function seed(
   };
 }
 
-/** `loneKilos` cambia lo que pesa la única fila de `LONE`, y nada más. */
+/** `loneKilos` changes what the only row of `LONE` weighs, and nothing else. */
 export async function seedData(
   db: Database,
   runner: ShapeRunner,
@@ -209,7 +210,7 @@ export async function seedData(
     own,
     far,
     held() {
-      // Más que cualquier prueba: solo termina si la cortan.
+      // More than any test: it only ends if it is cut.
       const slow = createSampleSource({
         port: SAMPLE_PORT,
         tables: [table(rows, 3_600_000)],
@@ -232,7 +233,7 @@ export async function seedData(
 
 const BOX = { x: 0, y: 0, w: 12, h: 4 };
 
-/** Una página con un solo widget sobre un dataset, para probar sus datos. */
+/** A page with a single widget over a dataset, to test its data. */
 export function pageWith(
   datasetId: string,
   widget: {
@@ -268,7 +269,7 @@ export function pageWith(
   };
 }
 
-/** Lo que un agente de esa conexión recibe. */
+/** What an agent of that connection receives. */
 export async function setLevel(
   db: Database,
   { connectionId }: DataSpace,
@@ -277,7 +278,7 @@ export async function setLevel(
   await db.update(connection).set({ agentOutput: level }).where(eq(connection.id, connectionId));
 }
 
-/** Qué cuenta como cifra resumida en esa conexión. */
+/** What counts as a summarized figure on that connection. */
 export async function setSummary(
   db: Database,
   { connectionId }: DataSpace,
@@ -289,15 +290,15 @@ export async function setSummary(
     .where(eq(connection.id, connectionId));
 }
 
-/** Un grupo de hilos para las formas, ya compilado. Se llama al cargar el archivo de pruebas. */
+/** A group of threads for the shapes, already compiled. It is called on loading the test file. */
 export async function testShapeRunner(): Promise<ShapeRunner> {
   const workerOptions = await compiledWorker(SHAPE_WORKER);
   return new ShapeRunner({ ...shapePoolOf({ INSTALLATION_SIZE: "small" }), workerOptions });
 }
 
 /**
- * El arnés de la suite de contrato para una herramienta que lee datos. La persona es la dueña: ve
- * los datos sensibles en la app, y su agente no.
+ * The contract suite harness for a tool that reads data. The person is the owner: they see the
+ * sensitive data in the app, and their agent does not.
  */
 export function dataHarness(
   runner: ShapeRunner,

@@ -1,10 +1,10 @@
 /**
- * Un dataset guardado responde lo mismo que en vivo (F4 tarea 3, ADR 0269), contra un Postgres de
- * verdad: las filas, su orden y sus tipos, y las cuentas que resume el almacén en vez de la fuente.
+ * A saved dataset responds the same as live (F4 task 3, ADR 0269), against a real Postgres: the
+ * rows, their order and their types, and the counts the store summarizes instead of the source.
  *
- * Los datos son inventados y buscan lo que se pierde al copiar: nulos, `NaN`, infinitos, decimales
- * largos, enteros que no caben en un número de máquina, fechas fuera de los años que se escriben,
- * instantes con zona, JSON con nulos propios, binarios y nombres de columna raros.
+ * The data is made up and looks for what gets lost on copying: nulls, `NaN`, infinities, long
+ * decimals, integers that do not fit in a machine number, dates outside the years that are written,
+ * instants with zone, JSON with its own nulls, binaries and odd column names.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -58,7 +58,7 @@ import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 const runner = new ShapeRunner({
   ...shapePoolOf({ INSTALLATION_SIZE: "small" }),
@@ -71,7 +71,10 @@ const box = createSecretBox({
 });
 const MB = 1024 * 1024;
 const ROWS = 4000;
-/** El tope que corta: con él, agrupar lo hace quien guarda los datos y no el motor de forma. */
+/**
+ * The cap that cuts: with it, grouping is done by whoever stores the data and not by the shape
+ * engine.
+ */
 const SMALL = 300;
 const COPIED = 'Nombre "raro" de columna';
 
@@ -84,7 +87,7 @@ let deps: SavedDatasetDeps;
 let workspaceId: string;
 let ana: Actor;
 let beto: Actor;
-/** El mismo texto dos veces: uno se consulta en vivo y el otro guardado. */
+/** The same text twice: one is queried live and the other saved. */
 let live: string;
 let saved: string;
 let role: string;
@@ -208,7 +211,7 @@ beforeAll(async () => {
       connectionId: connection.id,
       name,
       query: "select * from fuente.ventas order by sku desc, id -- con orden propio",
-      // Una página solo se publica sobre columnas que la versión ya conoce.
+      // A page is only published over columns the version already knows.
       definition: {
         parameters: [],
         columns: [plainColumn("unidades", "integer")],
@@ -229,7 +232,7 @@ beforeAll(async () => {
   );
   await refreshSavedDataset(deps, ana, { workspaceId, datasetId: saved });
 
-  // La misma política en los dos: beto ve dos zonas y no ve los montos.
+  // The same policy on both: beto sees two zones and does not see the amounts.
   const region = await createUserAttribute({ db }, ana, { workspaceId, key: "zona", type: "text" });
   const grant = (userId: string, value: { all: true } | { all: false; values: string[] }) =>
     setAttributeGrant({ db }, ana, {
@@ -343,7 +346,8 @@ describe("la copia responde lo mismo que la fuente", () => {
     for (const actor of [ana, beto]) {
       const whole = await shaped(actor, live, shape);
       const pushed = await shaped(actor, saved, shape, SMALL);
-      // Sin el corte, la cuenta la habría hecho el motor de forma y esto no probaría nada.
+      // Without the cut, the count would have been done by the shape engine and this would prove
+      // nothing.
       expect([whole.truncated, pushed.truncated]).toEqual([false, true]);
       expect(pushed.result).toEqual(whole.result);
     }
@@ -352,7 +356,9 @@ describe("la copia responde lo mismo que la fuente", () => {
 
 describe("en una página", () => {
   const box3 = { x: 0, y: 0, w: 4, h: 2 };
-  /** Lo que recibe un widget que suma los montos del dataset guardado, con el reloj donde se diga. */
+  /**
+   * What a widget that adds up the amounts of the saved dataset receives, with the clock where told.
+   */
   async function part(now?: Date, extra: object = {}): Promise<WidgetDataPart | undefined> {
     const pages = { db, widgets: mockRegistry(), reviewer: runner };
     const made = await createPage(pages, ana, {
@@ -401,7 +407,7 @@ describe("en una página", () => {
   it("una copia al día va sin marca, y una atrasada se entrega marcada", async () => {
     const target = { workspaceId, datasetId: saved };
     const settings = { ...DEFAULT_SAVED, enabled: true, fallback: "unavailable" as const };
-    // Sin frescura declarada no se marca nunca, por vieja que sea.
+    // Without declared freshness it is never marked, however old it is.
     const { copy } = await getSavedDataset(deps, ana, target);
     if (copy === null) throw new Error("no copy");
     const after = (minutes: number) => new Date(copy.readAt.getTime() + minutes * 60_000);

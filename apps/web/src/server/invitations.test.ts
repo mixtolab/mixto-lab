@@ -1,7 +1,7 @@
 /**
- * Condición de la tarea 9, primera mitad: un invitado acepta y entra con su rol. El enlace sirve
- * una sola vez, vence y se puede anular; solo quien tiene permiso invita, y nadie da más de lo
- * que tiene.
+ * Condition of task 9, first half: a guest accepts and gets in with their role. The link serves
+ * only once, expires and can be voided; only whoever has permission invites, and nobody gives more
+ * than they have.
  */
 import { type Actor, isAppError, OWNER_ROLE } from "@mixto/core";
 import { findActor, invitation, member } from "@mixto/db";
@@ -232,13 +232,13 @@ describe("aceptar invitaciones", () => {
       email: "beto@ejemplo.test",
       role: "viewer",
     });
-    // Con el identificador de una invitación ajena, en el espacio propio no se encuentra.
+    // With the identifier of another's invitation, in one's own workspace it is not found.
     const inOwn = revokeInvitation(t.db, owner, {
       workspaceId,
       invitationId: created.invitation.id,
     });
     await expect(inOwn).rejects.toSatisfy(failsWith("not_found"));
-    // Y nombrando el otro espacio, no hay permiso.
+    // And naming the other workspace, there is no permission.
     const inOther = revokeInvitation(t.db, owner, {
       workspaceId: otherId,
       invitationId: created.invitation.id,
@@ -305,7 +305,7 @@ describe("la invitación vale mientras quien invitó pueda invitar", () => {
 
   it("si quien invitó sigue pudiendo invitar con ese rol, la invitación sirve", async () => {
     const { admin, token } = await adminWithInvitation("editor");
-    // Sube a propietario: sigue pudiendo invitar editores.
+    // Rises to owner: can keep inviting editors.
     await setMemberRole(t.db, owner, { workspaceId, userId: admin.userId, role: OWNER_ROLE });
 
     expect(await listPendingInvitations(t.db, workspaceId)).toHaveLength(1);

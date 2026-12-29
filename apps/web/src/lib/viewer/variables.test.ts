@@ -1,6 +1,6 @@
 /**
- * Las variables en la dirección web (ADR 0178): lo que se escribe se lee igual, lo que no calza
- * vuelve al valor por defecto y la precedencia es dirección, preferencia, valor por defecto.
+ * The variables in the web address (ADR 0178): what is written is read the same, what does not fit
+ * goes back to the default value and the precedence is address, preference, default value.
  */
 import {
   DATE_PRESETS,
@@ -32,7 +32,7 @@ const DECLARED: Page["variables"] = {
   },
 };
 
-/** La página de prueba: sus variables y un widget que compara con una regla con nombre. */
+/** The test page: its variables and a widget that compares with a named rule. */
 const PAGE = {
   variables: DECLARED,
   widgets: [
@@ -42,7 +42,7 @@ const PAGE = {
 
 const defaults = resolveVariables(PAGE).values;
 
-/** La dirección que escribe el visor para estos valores. */
+/** The address the viewer writes for these values. */
 function addressOf(values: Readonly<Record<string, PageVariableValue>>): URLSearchParams {
   const { search, omitted } = variableSearch(
     Object.keys(DECLARED).map((name) => ({
@@ -164,7 +164,7 @@ const INVALID: readonly [string, string][] = [
   ["comparar", "v.comparar=shift.04.week"],
   ["comparar", "v.comparar=previous_year.2"],
   ["comparar", "v.comparar=rule.Mala%20Regla"],
-  // Bien escrita, pero la página no la nombra: la dirección no suma reglas.
+  // Well written, but the page does not name it: the address adds no rules.
   ["comparar", "v.comparar=rule.otra_regla"],
   ["grano", "v.grano=decade"],
   ["metrica", "v.metrica=costo"],
@@ -176,7 +176,7 @@ describe("una variable que llega por la dirección es una entrada de afuera", ()
   it.each(INVALID)("%s: «%s» vuelve al valor por defecto y se anota", (name, search) => {
     const read = resolveVariables(PAGE, {
       query: new URLSearchParams(search),
-      // También con una preferencia: un enlace malo muestra los valores de la página.
+      // Also with a preference: a bad link shows the page values.
       preference: { region: "Oeste" },
     });
     expect(read.rejected).toEqual([name]);
@@ -211,7 +211,7 @@ describe("la precedencia: dirección, preferencia, valor por defecto", () => {
   it("sin la dirección vale la preferencia, solo en las variables que se recuerdan", () => {
     const { values } = resolveVariables(PAGE, { preference });
     expect(values.region).toBe("Sur");
-    // `texto` no tiene `remember`: lo guardado no vale.
+    // `texto` has no `remember`: what is saved is not valid.
     expect(values.texto).toBe("inicial");
   });
 

@@ -1,14 +1,15 @@
 /**
- * Los nombres que ofrece el editor de datasets (tarea 31 de F1, ADR 0111): tablas y columnas de
- * la foto guardada del catálogo, solo para quien puede editar consultas **y** ver toda la
- * conexión. Con la base de verdad. Las tablas, las personas y las regiones son inventadas.
+ * The names the dataset editor offers (task 31 of F1, ADR 0111): tables and columns from the saved
+ * catalog snapshot, only for whoever can edit queries **and** see the whole connection. With the
+ * real database. The tables, people and regions are made up.
  *
- * Lo que se comprueba, cada cosa por separado:
- * - quien puede, recibe tablas (por cercanía) y las columnas de las tablas que pide;
- * - sin foto leída no hay nada, y pedir nombres nunca va a la fuente (la función ni la recibe);
- * - quien no puede editar consultas, o es de otro espacio, no recibe ningún nombre;
- * - una conexión con una regla de fila o una clase de columna protegida no da ningún nombre a
- *   quien no la ve entera, ni en la respuesta ni en el error que se le devuelve.
+ * What is checked, each thing apart:
+ * - whoever can, receives tables (by proximity) and the columns of the tables asked for;
+ * - without a read snapshot there is nothing, and asking for names never goes to the source (the
+ *   function does not even receive it);
+ * - whoever cannot edit queries, or is from another workspace, receives no name;
+ * - a connection with a row rule or a protected column class gives no name to
+ *   whoever does not see it whole, neither in the response nor in the error returned to them.
  */
 import { randomBytes } from "node:crypto";
 import { createConnectorRegistry } from "@mixto/connectors";
@@ -64,7 +65,7 @@ const table = (path: string[], columns: string[]) => ({
   rows: [],
 });
 
-/** Lo que nadie sin permiso debe llegar a leer: nombres de tablas y columnas de la conexión. */
+/** What nobody without permission must get to read: table and column names of the connection. */
 const SECRET_NAMES = /pedidos|clientes|costo_real|documento/;
 
 let t: TestDatabase;
@@ -138,7 +139,7 @@ beforeEach(async () => {
     await refreshCatalog(deps, ana, { workspaceId, connectionId });
   }
 
-  // Una conexión con una regla de fila: Beto solo ve su región.
+  // A connection with a row rule: Beto only sees their region.
   const created = await createDataset({ db }, ana, {
     workspaceId,
     connectionId: protegida,
@@ -301,11 +302,11 @@ describe("quien no puede, no recibe ningún nombre", () => {
       rows: [],
       columns: [{ column: "documento", class: "hidden" }],
     });
-    // Antes de la regla Beto veía los nombres de la conexión; con la columna oculta ya no.
+    // Before the rule Beto saw the connection names; with the hidden column no longer.
     const error = await failure(hints(beto, abierta, { tables: [["tienda", "clientes"]] }));
     expect(error.details.reason).toBe("data_access_restricted");
     expect(JSON.stringify(toPublicError(error))).not.toMatch(SECRET_NAMES);
-    // Quien lo ve todo sigue recibiéndolos.
+    // Whoever sees everything keeps receiving them.
     expect(
       (await hints(ana, abierta, { tables: [["tienda", "clientes"]] }))?.resources.length,
     ).toBe(1);

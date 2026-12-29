@@ -1,7 +1,7 @@
 /**
- * Las variables en el lado del servidor del visor (ADR 0178), contra una base de verdad: con qué
- * valores se dibuja la página, qué widgets viajan con ellos y que la puerta de datos no confía en
- * lo que manda el navegador. Los datos son inventados.
+ * The variables on the server side of the viewer (ADR 0178), against a real database: with which
+ * values the page is drawn, which widgets travel with them and that the data door does not trust
+ * what the browser sends. The data is made up.
  */
 import { createMemorySqlConnector, createSampleSource } from "@mixto/connectors/testing";
 import { type Actor, OWNER_ROLE, plainColumn } from "@mixto/core";
@@ -21,7 +21,7 @@ import { addMember, insertUser, insertWorkspace } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 import { buildWidgetRegistry } from "./widgets";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const VALUE = "x-mixto-prueba-valor";
@@ -131,7 +131,7 @@ beforeAll(async () => {
   await publishPageVersion(pages, owner, { ...target, versionId });
 });
 
-/** El grupo de hilos de verdad (ADR 0177), ya compilado: aquí no pasa por Next. */
+/** The real thread group (ADR 0177), already compiled: here it does not go through Next. */
 const reviewer = new ShapeRunner({
   size: 1,
   memoryMb: 512,
@@ -177,7 +177,7 @@ describe("la página se dibuja con los valores de la dirección", () => {
   it("cada widget dice de qué variables dependen sus datos, y el navegador no recibe más", async () => {
     const { view: shown } = await view("v.modo=detalle&v.region=Sur");
     expect(shown.widgets.map((w) => w.uses)).toEqual([["region"], []]);
-    // Por nombre, no en el orden en que la base devuelve el documento.
+    // By name, not in the order the database returns the document.
     expect(shown.variables).toEqual([
       {
         name: "modo",
@@ -339,7 +339,7 @@ describe("la preferencia de cada persona", () => {
 
   it("dos guardados a la vez de la misma persona no se pierden entre sí", async () => {
     await remember(viewer, {});
-    // La barrera: otra sesión tiene la fila bloqueada hasta que las dos escrituras esperan.
+    // The barrier: another session has the row locked until the two writes wait.
     const holder = await t.db.$client.connect();
     try {
       await holder.query("begin");
@@ -350,7 +350,7 @@ describe("la preferencia de cada persona", () => {
       ]);
       await vi.waitFor(
         async () => {
-          // Dentro de una transacción, `pg_stat_activity` es una foto: hay que pedirla de nuevo.
+          // Inside a transaction, `pg_stat_activity` is a snapshot: it has to be asked again.
           await holder.query("select pg_stat_clear_snapshot()");
           const waiting = await holder.query<{ n: number }>(
             "select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",

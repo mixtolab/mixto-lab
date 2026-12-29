@@ -1,8 +1,8 @@
 /**
- * Datasets y sus versiones (tarea 12 de F1). Los nombres, consultas y personas son inventados.
+ * Datasets and their versions (task 12 of F1). The names, queries and people are made up.
  *
- * La condición de la tarea es la prueba "publicar una versión cambia lo que ve un lector y deja
- * intacto el borrador de otro editor" (a mitad del archivo).
+ * The task's condition is the test "publishing a version changes what a viewer sees and leaves
+ * another editor's draft intact" (halfway down the file).
  */
 import { COMMON_TYPES, type ConnectorRegistry, createConnectorRegistry } from "@mixto/connectors";
 import { createMemorySqlConnector, createSampleSource } from "@mixto/connectors/testing";
@@ -130,7 +130,7 @@ const withParameters = (...names: string[]): DatasetDefinition => ({
   parameters: names.map(textParameter),
 });
 
-/** Escribe el borrador de alguien con otro texto y devuelve su revisión nueva. */
+/** Writes someone's draft with another text and returns its new revision. */
 async function edit(actor: Actor, datasetId: string, query: string, def?: DatasetDefinition) {
   const draft = await openDraft(deps, actor, { workspaceId, datasetId });
   return saveDraft(deps, actor, {
@@ -199,7 +199,7 @@ describe("crear y mirar datasets", () => {
     await expect(
       saveVersion(deps, ana, { workspaceId, datasetId: d.id, note: notText }),
     ).rejects.toSatisfy(failsWith("validation_failed"));
-    // Un tope que no es un número toma el de siempre.
+    // A cap that is not a number takes the usual one.
     expect(await listDatasets(deps, ana, workspaceId, { limit: Number.NaN })).toHaveLength(1);
     expect(await listDatasets(deps, ana, workspaceId, { limit: 0 })).toHaveLength(1);
   });
@@ -259,15 +259,15 @@ describe("crear y mirar datasets", () => {
       failsWith("forbidden"),
     );
     await expect(make(lector)).rejects.toSatisfy(failsWith("forbidden"));
-    // Alguien de otro espacio no puede ni preguntar por este.
+    // Someone from another workspace cannot even ask about this one.
     const otherId = await insertWorkspace(db, `ot-${uuidv7().slice(-8)}`, "XTS");
     const stranger = await insertUser(db, `x-${uuidv7()}@ejemplo.test`, "Ximena");
     const outsider = await addMember(db, otherId, stranger.id, OWNER_ROLE);
     await expect(getDataset(deps, outsider, target)).rejects.toSatisfy(failsWith("forbidden"));
-    // Un actor que se armó cuando era editor y ya no lo es: se vuelve a leer su rol.
+    // An actor built when they were an editor and no longer are: their role is read again.
     await db.update(member).set({ role: "viewer" }).where(eq(member.userId, beto.userId));
     await expect(getDataset(deps, beto, target)).rejects.toSatisfy(failsWith("forbidden"));
-    // Un dataset de otro espacio con ese id no existe para quien pregunta por su espacio.
+    // A dataset of another workspace with that id does not exist for whoever asks about their own.
     await expect(
       getDataset(deps, ana, { workspaceId: otherId, datasetId: d.id }),
     ).rejects.toSatisfy(failsWith("forbidden"));
@@ -305,10 +305,10 @@ describe("crear y mirar datasets", () => {
     const [entry] = await auditOf("dataset.updated");
     expect(entry?.before).toMatchObject({ name: "Ventas", folder: null });
     expect(entry?.after).toMatchObject({ name: "Ventas netas", folder: "Finanzas" });
-    // Sin cambios de verdad no se anota nada.
+    // Without real changes nothing is noted.
     await updateDataset(deps, beto, { workspaceId, datasetId: d.id, name: "Ventas netas" });
     expect(await auditOf("dataset.updated")).toHaveLength(1);
-    // Vaciar la carpeta y la descripción.
+    // Emptying the folder and the description.
     const cleared = await updateDataset(deps, beto, {
       workspaceId,
       datasetId: d.id,
@@ -316,7 +316,7 @@ describe("crear y mirar datasets", () => {
       description: null,
     });
     expect(cleared).toMatchObject({ folder: null, description: null });
-    // Chocar con otro nombre.
+    // Clashing with another name.
     await make(ana, { name: "Otro" });
     await expect(
       updateDataset(deps, beto, { workspaceId, datasetId: d.id, name: "OTRO" }),
@@ -328,11 +328,11 @@ describe("el borrador es de cada persona", () => {
   it("cada editor parte del último punto publicado y nadie ve el borrador de otro", async () => {
     const d = await make(ana, { query: "select 'ana'" });
     const target = { workspaceId, datasetId: d.id };
-    // Beto no tenía borrador: parte de vacío porque no hay versiones.
+    // Beto had no draft: starts from empty because there are no versions.
     const empty = await openDraft(deps, beto, target);
     expect(empty).toMatchObject({ query: "", baseVersion: null, dirty: false });
     await saveVersion(deps, ana, { ...target, note: "primera", publish: true });
-    // Un editor nuevo parte de lo publicado.
+    // A new editor starts from what is published.
     const caro = await insertUser(db, `caro-${uuidv7()}@ejemplo.test`, "Caro");
     const carolina = await addMember(db, workspaceId, caro.id, "editor");
     const fromPublished = await openDraft(deps, carolina, target);
@@ -341,7 +341,7 @@ describe("el borrador es de cada persona", () => {
       baseVersion: { number: 1 },
       dirty: false,
     });
-    // Cada uno ve el suyo.
+    // Each sees their own.
     await edit(beto, d.id, "select 'beto'");
     expect((await openDraft(deps, ana, target)).query).toBe("select 'ana'");
     expect((await openDraft(deps, beto, target)).query).toBe("select 'beto'");
@@ -414,7 +414,7 @@ describe("versiones", () => {
     expect(v1.version.author?.id).toBe(ana.userId);
     expect(v1.version.connectorId).toBe("memory-sql");
     expect(v1.version.connectorVersion).toMatch(/^\d/);
-    // Sin cambios en el borrador no se repite la versión.
+    // Without changes in the draft the version is not repeated.
     const again = await saveVersion(deps, ana, target);
     expect(again).toMatchObject({ created: false, version: { id: v1.version.id, number: 1 } });
     await edit(ana, d.id, "select 2");
@@ -438,7 +438,7 @@ describe("versiones", () => {
     await saveVersion(deps, ana, target);
     const reordered = await edit(ana, d.id, "select 1", columns("b", "a"));
     expect(reordered.dirty).toBe(true);
-    // Con cambios sin guardar, restaurar una versión no los pisa sin avisar.
+    // With unsaved changes, restoring a version does not overwrite them without warning.
     const [v1] = await listVersions(deps, ana, target);
     await expect(
       restoreVersionToDraft(deps, ana, { ...target, versionId: v1?.id ?? "" }),
@@ -507,7 +507,7 @@ describe("versiones", () => {
       versionId: v.version.id,
     });
     expect(detail.definition).toEqual(emptyDatasetDefinition());
-    // Una versión escrita por una app más nueva avisa y no se adivina.
+    // A version written by a newer app warns and is not guessed.
     const [row] = await db
       .insert(datasetVersion)
       .values({
@@ -528,7 +528,7 @@ describe("publicar", () => {
   it("publicar una versión cambia lo que ve un lector y deja intacto el borrador de otro editor", async () => {
     const d = await make(ana, { query: "select 'v1'" });
     const target = { workspaceId, datasetId: d.id };
-    // Nadie ve nada publicado todavía.
+    // Nobody sees anything published yet.
     await expect(
       resolveDataset(deps, lector, { ...target, source: "published" }),
     ).rejects.toSatisfy(failsWith("not_found", "not_published"));
@@ -541,7 +541,7 @@ describe("publicar", () => {
       connectionId,
     });
 
-    // Beto parte de v1 y trabaja su propio borrador, sin guardarlo como versión.
+    // Beto starts from v1 and works on their own draft, without saving it as a version.
     await edit(beto, d.id, "select 'beto en proceso'", withParameters("region"));
     const betoBefore = await openDraft(deps, beto, target);
     expect(betoBefore).toMatchObject({
@@ -550,12 +550,12 @@ describe("publicar", () => {
       baseVersion: { number: 1 },
     });
 
-    // Ana publica una v2.
+    // Ana publishes a v2.
     await edit(ana, d.id, "select 'v2'");
     const v2 = await saveVersion(deps, ana, { ...target, publish: true, note: "ajuste" });
     expect(v2.published).toBe(true);
 
-    // El lector ve v2, y la versión anterior ya no es la publicada.
+    // The viewer sees v2, and the previous version is no longer the published one.
     expect(await resolveDataset(deps, lector, { ...target, source: "published" })).toMatchObject({
       query: "select 'v2'",
       number: 2,
@@ -565,8 +565,8 @@ describe("publicar", () => {
       [1, false],
     ]);
 
-    // El borrador de Beto quedó exactamente como estaba: mismo texto, mismos parámetros, misma
-    // revisión. Solo cambia que lo publicado ya no es lo que él tenía de base.
+    // Beto's draft was left exactly as it was: same text, same parameters, same revision. The only
+    // change is that what is published is no longer what they had as base.
     const betoAfter = await openDraft(deps, beto, target);
     expect(betoAfter).toMatchObject({
       query: "select 'beto en proceso'",
@@ -577,7 +577,7 @@ describe("publicar", () => {
     });
     expect(betoAfter.definition).toEqual(betoBefore.definition);
     expect(betoAfter.updatedAt).toEqual(betoBefore.updatedAt);
-    // Y su borrador sigue siendo el que se ejecuta cuando él lo pide; el lector no puede pedirlo.
+    // And their draft is still the one that runs when they ask; the viewer cannot ask for it.
     expect(await resolveDataset(deps, beto, { ...target, source: "draft" })).toMatchObject({
       query: "select 'beto en proceso'",
       versionId: null,
@@ -603,12 +603,12 @@ describe("publicar", () => {
       await expect(resolveDataset(deps, outsider, { ...target, source })).rejects.toSatisfy(
         failsWith("forbidden"),
       );
-      // Tampoco sirve para saber si un id existe en otro espacio.
+      // Nor does it serve to know whether an id exists in another workspace.
       await expect(
         resolveDataset(deps, outsider, { workspaceId, datasetId: uuidv7(), source }),
       ).rejects.toSatisfy(failsWith("forbidden"));
     }
-    // Quien dejó de ser miembro tampoco, aunque su actor se haya armado antes.
+    // Whoever stopped being a member neither, even if their actor was built before.
     await db.delete(member).where(eq(member.userId, lector.userId));
     await expect(
       resolveDataset(deps, lector, { ...target, source: "published" }),
@@ -629,7 +629,7 @@ describe("publicar", () => {
     });
     const published = await auditOf("dataset.published");
     expect(published.at(-1)?.after).toMatchObject({ number: 1, rollback: true });
-    // Publicar la que ya está publicada no hace nada.
+    // Publishing the one already published does nothing.
     await publishVersion(deps, beto, { ...target, versionId: v1.version.id });
     expect(await auditOf("dataset.published")).toHaveLength(3);
   });
@@ -673,10 +673,10 @@ describe("publicar", () => {
     expect(await resolveDataset(deps, lector, { ...target, source: "published" })).toMatchObject({
       number: 2,
     });
-    // Con el borrador limpio se restaura sin pedir nada.
+    // With a clean draft it is restored without asking anything.
     const clean = await restoreVersionToDraft(deps, ana, { ...target, versionId: v1.version.id });
     expect(clean.dirty).toBe(false);
-    // Quien nunca tuvo borrador lo recibe.
+    // Whoever never had a draft receives it.
     expect(
       await restoreVersionToDraft(deps, beto, { ...target, versionId: v1.version.id }),
     ).toMatchObject({ query: "select 1", revision: 1 });
@@ -716,8 +716,8 @@ describe("restaurar sin pisar", () => {
         }),
         restoreVersionToDraft(deps, ana, { ...target, versionId: v1.version.id }),
       ]);
-      // O ganó el guardado y la restauración avisa que hay cambios, o ganó la restauración y el
-      // guardado avisa que su revisión es vieja. Nunca pasan los dos en silencio.
+      // Either the save won and the restore warns there are changes, or the restore won and the
+      // save warns its revision is old. Never do both pass in silence.
       const failed = results.filter((r) => r.status === "rejected");
       expect(failed).toHaveLength(1);
       expect(failed[0]?.reason).toSatisfy(
@@ -787,7 +787,7 @@ describe("comparar", () => {
       to: { kind: "draft" },
     });
     expect(his.query.lines).toContainEqual({ kind: "added", text: "select 'beto'" });
-    // Quien no tiene borrador no puede compararlo.
+    // Whoever has no draft cannot compare it.
     await expect(
       compareVersions(deps, owner, {
         ...target,
@@ -820,16 +820,16 @@ describe("buscar, carpetas y dónde se usa", () => {
     expect(await names(beto, {})).toEqual(["Stock", "Clientes", "Ventas por día"]);
     expect(await names(beto, { search: "ventas" })).toEqual(["Ventas por día"]);
     expect(await names(beto, { search: "total_dia" })).toEqual(["Ventas por día"]);
-    // Sin publicada, cuenta el texto de la última versión.
+    // Without a published one, the text of the last version counts.
     expect(await names(beto, { search: "nombre from" })).toEqual(["Clientes"]);
-    // Un comodín no es un comodín.
+    // A wildcard is not a wildcard.
     expect(await names(beto, { search: "%" })).toEqual([]);
     expect(await names(beto, { search: "t_tal" })).toEqual([]);
-    // El borrador sin guardar solo lo encuentra su dueña.
+    // Only its owner finds the unsaved draft.
     await edit(ana, a.id, "select secreto_en_borrador");
     expect(await names(ana, { search: "secreto_en_borrador" })).toEqual(["Ventas por día"]);
     expect(await names(beto, { search: "secreto_en_borrador" })).toEqual([]);
-    // Carpetas: una carpeta incluye lo que está dentro.
+    // Folders: a folder includes what is inside.
     expect(await names(beto, { folder: "finanzas" })).toEqual(["Clientes", "Ventas por día"]);
     expect(await names(beto, { folder: "Finanzas/Mensual" })).toEqual(["Ventas por día"]);
     expect(await listDatasetFolders(deps, beto, workspaceId)).toEqual([
@@ -890,7 +890,7 @@ describe("buscar, carpetas y dónde se usa", () => {
     const d = await make(ana);
     await make(ana);
     await expect(db.delete(connection).where(eq(connection.id, connectionId))).rejects.toThrow();
-    // Por el servicio de conexiones, el error dice qué pasa y cuántos datasets la usan.
+    // Through the connections service, the error says what happens and how many datasets use it.
     const target = { workspaceId, connectionId };
     await expect(deleteConnection({ db, registry }, owner, target)).rejects.toSatisfy(
       (e) => failsWith("conflict", "in_use")(e) && isAppError(e) && e.details.datasets === 2,

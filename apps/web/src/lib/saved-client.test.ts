@@ -1,4 +1,4 @@
-/** El refresco de un dataset guardado leído por la pantalla, línea por línea (ADR 0269). */
+/** The refresh of a saved dataset read by the screen, line by line (ADR 0269). */
 import { describe, expect, it } from "vitest";
 import { createDatasetClient, errorKey, type SavedProgressDto } from "./dataset-client";
 import type { SavedDatasetDto } from "./saved-api";
@@ -21,7 +21,7 @@ const SAVED: SavedDatasetDto = {
   failure: null,
 };
 
-/** Una respuesta que llega en los trozos que se digan, y si se pide se corta al final. */
+/** A response that arrives in whatever chunks are said, and if asked is cut at the end. */
 function streamed(chunks: readonly string[], cut = false): typeof fetch {
   return async () => {
     const encoder = new TextEncoder();

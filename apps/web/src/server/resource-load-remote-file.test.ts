@@ -1,19 +1,19 @@
 /**
- * Un archivo remoto (tarea 22 de F1, ADR 0108) cargado por el camino de la tarea 28 (ADR 0091) y
- * comparado con el mismo archivo subido (tarea 17, ADR 0040), con la base y el almacén de verdad y
- * las fuentes simuladas del conector. Las ventas, las regiones y las personas son inventadas.
+ * A remote file (task 22 of F1, ADR 0108) loaded through the path of task 28 (ADR 0091) and
+ * compared with the same file uploaded (task 17, ADR 0040), with the real database and store and
+ * the connector's simulated sources. The sales, regions and people are made up.
  *
- * Lo que se prueba:
- * - Los mismos bytes, subidos o leídos desde un enlace, un almacén de objetos o una carpeta en la
- *   nube, dan la misma tabla: mismas columnas con el mismo tipo y mismas filas, consultadas con
- *   SQL. Con un CSV y con un libro de Excel.
- * - Los mismos bytes que no son texto se rechazan por los dos caminos.
- * - Si el archivo cambia entre las dos descargas de una carga, la carga falla y la tabla anterior
- *   queda entera, también cuando la segunda descarga ya había entregado filas.
- * - Ni el enlace, ni las llaves, ni la ficha de la carpeta en la nube llegan a lo que devuelve la
- *   app, al registro ni a la auditoría.
+ * What is tested:
+ * - The same bytes, uploaded or read from a link, an object store or a cloud
+ *   folder, give the same table: same columns with the same type and same rows, queried with
+ *   SQL. With a CSV and with an Excel workbook.
+ * - The same bytes that are not text are rejected through both paths.
+ * - If the file changes between the two downloads of a load, the load fails and the previous table
+ *   stays whole, also when the second download had already delivered rows.
+ * - Neither the link, nor the keys, nor the token of the cloud folder reach what the app
+ *   returns, the log or the audit.
  *
- * La app no nombra ningún proveedor: las conexiones las arman las ayudas de prueba del conector.
+ * The app names no provider: the connections are built by the connector's test helpers.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -96,11 +96,11 @@ const CEILING = {
   maxBytesRead: 10 ** 9,
 };
 
-// ── Datos inventados ───────────────────────────────────────────────────────────────────
+// ── Made-up data ───────────────────────────────────────────────────────────────────────
 
 const REGIONS = ["norte", "sur", "centro", "oeste"];
 
-/** Ventas inventadas, con números, decimales, fechas, textos con comas y comillas, y vacíos. */
+/** Made-up sales, with numbers, decimals, dates, texts with commas and quotes, and empty values. */
 function salesCsv(rows: number, change: (index: number) => string = () => ""): string {
   const body: (string | number | null)[][] = [];
   for (let i = 1; i <= rows; i += 1) {
@@ -121,7 +121,7 @@ function salesCsv(rows: number, change: (index: number) => string = () => ""): s
   );
 }
 
-/** Las mismas ventas en un libro de Excel, con las fechas como fechas de la planilla. */
+/** The same sales in an Excel workbook, with the dates as spreadsheet dates. */
 function salesWorkbook(rows: number): Uint8Array {
   const serialOf = (year: number, month: number, day: number) =>
     (Date.UTC(year, month - 1, day) - Date.UTC(1899, 11, 30)) / 86_400_000;
@@ -146,12 +146,12 @@ function salesWorkbook(rows: number): Uint8Array {
   ]);
 }
 
-/** El comienzo de un libro comprimido: no es texto aunque se llame `.csv`. */
+/** The beginning of a compressed workbook: it is not text even though it is called `.csv`. */
 const NOT_TEXT = new Uint8Array([
   0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00, 0x21, 0x00, 0xff, 0x00,
 ]);
 
-// ── La instalación de la prueba ────────────────────────────────────────────────────────
+// ── The test installation ──────────────────────────────────────────────────────────────
 
 let t: TestDatabase;
 let db: Database;
@@ -263,15 +263,15 @@ async function connect(name: string, connectorId: string, config: Record<string,
 }
 
 /**
- * Una conexión a la carpeta del enlace. Prueba con un archivo propio: cada sesión lo pide, y así sus
- * descargas no se cuentan con las del archivo que se lee.
+ * A connection to the link folder. It tests with a file of its own: each session asks for it, and so
+ * its downloads are not counted with those of the file that is read.
  */
 function linkConnection(name = "Carpeta compartida") {
   links.put("muestra.csv", "id\n1\n");
   return connect(name, REMOTE_FILE_MANIFEST.id, { ...linkConfig(links), testFile: "muestra.csv" });
 }
 
-/** Una conexión a la carpeta en la nube, compartida con una cuenta lectora. */
+/** A connection to the cloud folder, shared with a viewer account. */
 function cloudConnection(name = "Carpeta en la nube") {
   cloud.addFile(cloudFolder.id, "muestra.csv", "id\n1\n");
   return connect(name, REMOTE_FILE_MANIFEST.id, {
@@ -296,7 +296,7 @@ async function storeConnection(name = "Almacén de ventas") {
   };
 }
 
-/** Sube un archivo entero por el conector de archivos y lo carga con los tipos inferidos. */
+/** Uploads a whole file through the files connector and loads it with the inferred types. */
 async function uploadAndLoad(
   bytes: Uint8Array,
   table: string,
@@ -353,7 +353,7 @@ async function appFailure(run: Promise<unknown>) {
   return error;
 }
 
-/** Los tipos de las columnas guardadas de una tabla (el documento `materialization-columns`). */
+/** The types of the saved columns of a table (the `materialization-columns` document). */
 function typesIn(stored: unknown): unknown[] {
   if (typeof stored !== "object" || stored === null || !("columns" in stored)) return [];
   const { columns } = stored;
@@ -369,7 +369,7 @@ const columnsOf = async (id: string) => {
   return row.columns;
 };
 
-// ── El camino de la tarea 28 ───────────────────────────────────────────────────────────
+// ── The path of task 28 ────────────────────────────────────────────────────────────────
 
 describe("el archivo remoto entra por el camino de la tarea 28", () => {
   it("define lo que lee con opciones y no declara catálogo", () => {
@@ -377,7 +377,7 @@ describe("el archivo remoto entra por el camino de la tarea 28", () => {
   });
 });
 
-// ── La misma tabla ─────────────────────────────────────────────────────────────────────
+// ── The same table ─────────────────────────────────────────────────────────────────────
 
 describe("los mismos bytes dan la misma tabla, subidos o remotos", () => {
   it.each(["enlace", "almacén", "carpeta en la nube"] as const)(
@@ -385,7 +385,7 @@ describe("los mismos bytes dan la misma tabla, subidos o remotos", () => {
     async (way) => {
       const text = salesCsv(3000);
       const bytes = new TextEncoder().encode(text);
-      // El nombre de una tabla es único en el espacio: cada camino deja la suya.
+      // A table name is unique in the workspace: each path leaves its own.
       const uploaded = await uploadAndLoad(bytes, "ventas_subidas");
 
       let remote: string;
@@ -418,7 +418,7 @@ describe("los mismos bytes dan la misma tabla, subidos o remotos", () => {
   it.each(["enlace", "almacén", "carpeta en la nube"] as const)(
     "un libro de Excel por %s: mismas columnas, mismos tipos y mismas filas con SQL",
     async (way) => {
-      // Mil filas pasan por todos los valores: el ciclo más largo es de 97.
+      // A thousand rows go through all the values: the longest cycle is 97.
       const rows = 1000;
       const bytes = salesWorkbook(rows);
       const uploaded = await uploadAndLoad(bytes, "libro_subido", "ventas.xlsx");
@@ -457,8 +457,8 @@ describe("los mismos bytes dan la misma tabla, subidos o remotos", () => {
     },
   );
 
-  // Revisión de la tarea 22. Los datos de las pruebas de arriba son todos ASCII, donde las dos
-  // codificaciones dan lo mismo: leer el archivo remoto con otra codificación no las ponía rojas.
+  // Review of task 22. The data of the tests above is all ASCII, where the two encodings give the
+  // same: reading the remote file with another encoding did not turn them red.
   it("un archivo con tildes da la misma tabla, o el mismo error, en UTF-8 y en windows-1252", async () => {
     const text =
       "id,cliente,ciudad,nota\n1,Peña,Ñuñoa,café con leche\n2,Muñoz,Concepción,región sur\n3,Núñez,Viña,\n";
@@ -468,7 +468,7 @@ describe("los mismos bytes dan la misma tabla, subidos o remotos", () => {
       [3, "Núñez", "Viña", null],
     ];
     const utf8 = new TextEncoder().encode(text);
-    // Las mismas letras, un byte cada una: en windows-1252 y en latin1 estas se escriben igual.
+    // The same letters, one byte each: in windows-1252 and in latin1 these are written the same.
     const western = new Uint8Array(Buffer.from(text, "latin1"));
     expect(western.byteLength).toBeLessThan(utf8.byteLength);
     const remote = await linkConnection();
@@ -490,7 +490,7 @@ describe("los mismos bytes dan la misma tabla, subidos o remotos", () => {
       ).toEqual(fromUpload);
     }
 
-    // Los mismos bytes leídos con la codificación que no es: el mismo error por los dos caminos.
+    // The same bytes read with the wrong encoding: the same error through both paths.
     const file = "tildes-mal-leido.csv";
     links.put(file, { bytes: western });
     const fromUpload = await appFailure(uploadAndLoad(western, "tildes_mal_subidas", file));
@@ -531,11 +531,11 @@ describe("los mismos bytes dan la misma tabla, subidos o remotos", () => {
   });
 });
 
-// ── El archivo cambia a mitad de la carga ──────────────────────────────────────────────
+// ── The file changes halfway through the load ──────────────────────────────────────────
 
 describe("si el archivo cambia entre las dos descargas", () => {
   it("la carga falla y la tabla anterior queda entera, aunque ya se hubieran entregado filas", async () => {
-    // La tabla anterior es chica y distinta: lo que se mira de ella es que quede igual.
+    // The previous table is small and distinct: what is looked at of it is that it stays the same.
     links.put("ventas.csv", salesCsv(20));
     const remote = await linkConnection();
     const first = await loadRemote(remote, "ventas", { file: "ventas.csv" });
@@ -544,13 +544,13 @@ describe("si el archivo cambia entre las dos descargas", () => {
     const previous = await select(remote, all);
     expect(previous).toHaveLength(20);
 
-    // El que cambia sí es grande: varios bloques de la huella, y el cambio en el último. Los que no
-    // cambian llenan de sobra un lote de la carga (se comprueba abajo, en `delivered`).
+    // The one that changes is indeed big: several fingerprint blocks, and the change in the last.
+    // Those that do not change more than fill a load batch (checked below, in `delivered`).
     const rows = 2 * LOAD_BATCH_ROWS + 1000;
     const before = salesCsv(rows);
     const after = salesCsv(rows, (index) => (index === rows ? " cambiado" : ""));
     links.put("ventas.csv", before);
-    // La próxima carga baja el archivo dos veces: entre una y otra, cambia la última fila.
+    // The next load downloads the file twice: between one and another, the last row changes.
     const seen = links.stats.downloads.get("ventas.csv") ?? 0;
     links.onDownload = (name, delivered) => {
       if (name === "ventas.csv" && delivered === seen + 1) links.put("ventas.csv", after);
@@ -571,14 +571,14 @@ describe("si el archivo cambia entre las dos descargas", () => {
       details: { errorClass: "unavailable" },
     });
     expect(links.stats.downloads.get("ventas.csv")).toBe(seen + 2);
-    // Ya había filas camino a la tabla cuando se notó el cambio.
+    // There were already rows on their way to the table when the change was noticed.
     expect(delivered).toBeGreaterThan(0);
     expect(delivered).toBeLessThan(rows);
 
-    // La tabla sigue con lo de la primera carga.
+    // The table still has what the first load gave.
     expect(await select(remote, all)).toEqual(previous);
 
-    // Con el archivo quieto, refrescar lo trae entero, con el cambio.
+    // With the file still, refreshing brings it whole, with the change.
     links.onDownload = null;
     await refreshResource(deps, owner, {
       workspaceId,
@@ -592,7 +592,7 @@ describe("si el archivo cambia entre las dos descargas", () => {
   });
 });
 
-// ── Los secretos ───────────────────────────────────────────────────────────────────────
+// ── The secrets ────────────────────────────────────────────────────────────────────────
 
 describe("el enlace y las llaves no salen", () => {
   it("ni en lo que devuelve la app, ni en el registro, ni en la auditoría", async () => {
@@ -630,7 +630,7 @@ describe("el enlace y las llaves no salen", () => {
         }),
       );
     }
-    // Un borrador con un archivo de prueba que no está: el error tampoco repite el enlace.
+    // A draft with a test file that is not there: the error does not repeat the link either.
     outputs.push(
       await testConnectionDraft({ ...fileDeps, testGuard: roomyTestGuard(db) }, owner, {
         workspaceId,

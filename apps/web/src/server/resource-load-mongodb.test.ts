@@ -1,13 +1,13 @@
 /**
- * Cargar una colección de MongoDB al almacén, consultarla con SQL desde un dataset y refrescarla a
- * mano (tarea 5 de F1b, ADR 0278), por el mismo camino que un recurso de una API (ADR 0091) y sin nada
- * propio de MongoDB en la app. Contra un MongoDB, la base y el almacén de verdad. Los pedidos, las
- * regiones y las personas son inventados.
+ * Loading a MongoDB collection to the store, querying it with SQL from a dataset and refreshing it by
+ * hand (task 5 of F1b, ADR 0278), through the same path as an API resource (ADR 0091) and without
+ * anything specific to MongoDB in the app. Against a real MongoDB, database and store. The orders,
+ * regions and people are made up.
  *
- * Lo que se prueba, y sobre todo lo que el refresco supone que no pasa: que aparezca un campo que no
- * estaba, que un valor cambie de tipo, que la colección desaparezca, que la fuente deje de reconocer
- * la credencial. En cada caso la carga anterior queda entera. Y que la contraseña no llegue a ningún
- * lado.
+ * What is tested, and above all what the refresh assumes does not happen: that a field that was not
+ * there appears, that a value changes type, that the collection disappears, that the source stops
+ * recognizing the credential. In each case the previous load stays whole. And that the password does
+ * not get anywhere.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -77,9 +77,9 @@ const CEILING = {
 };
 const HOUR = 3600;
 
-// ── Los pedidos ────────────────────────────────────────────────────────────────────────
+// ── The orders ─────────────────────────────────────────────────────────────────────────
 
-/** Un pedido como lo guarda una aplicación: con su cliente y sus líneas adentro. */
+/** An order as an application saves it: with its customer and its lines inside. */
 const order = (id: number, region: string, total: number, client: string, commune?: string) => ({
   _id: id,
   region,
@@ -117,7 +117,7 @@ serviceSuite("mongodb", ["TEST_MONGODB_URL"], "una colección de MongoDB en la a
 
   const orders = () =>
     source.admin.collection<{ _id: number; [field: string]: unknown }>("pedidos");
-  /** Cambia lo que guarda la colección, como lo haría la aplicación dueña de los datos. */
+  /** Changes what the collection keeps, as the application that owns the data would. */
   async function setOrders(documents: readonly { _id: number }[]): Promise<void> {
     await orders().deleteMany({});
     await orders().insertMany([...documents]);
@@ -202,7 +202,7 @@ serviceSuite("mongodb", ["TEST_MONGODB_URL"], "una colección de MongoDB en la a
     connectionId = await connect("Base de pedidos");
   });
 
-  /** Una conexión al servidor de la prueba. El rol de lectura del almacén se borra al final. */
+  /** A connection to the test server. The store read role is dropped at the end. */
   async function connect(name: string, config: Record<string, unknown> = { ...source.reader }) {
     const created = await createConnection(roomy(deps), ana, {
       workspaceId,
@@ -217,7 +217,7 @@ serviceSuite("mongodb", ["TEST_MONGODB_URL"], "una colección de MongoDB en la a
   const target = () => ({ workspaceId, connectionId });
   const OPTIONS = { collection: "pedidos" };
 
-  /** Carga como la pantalla: mira antes y fija el tipo de todas las columnas que se vieron. */
+  /** Loads as the screen does: looks first and fixes the type of all the columns that were seen. */
   async function load(
     options: Record<string, unknown> = {},
     corrected: Record<string, string> = {},
@@ -280,7 +280,7 @@ serviceSuite("mongodb", ["TEST_MONGODB_URL"], "una colección de MongoDB en la a
   const ids = (result: { rows: readonly (readonly unknown[])[] }) =>
     result.rows.map((row) => row[0]);
 
-  // ── Cargar y consultar ─────────────────────────────────────────────────────────────────
+  // ── Load and query ─────────────────────────────────────────────────────────────────────
 
   it("la pantalla de recursos sale del manifiesto", () => {
     expect(readsByOptions(MONGODB_MANIFEST)).toBe(true);
@@ -344,7 +344,7 @@ serviceSuite("mongodb", ["TEST_MONGODB_URL"], "una colección de MongoDB en la a
     expect((await appFailure(loading)).code).toBe("forbidden");
   });
 
-  // ── Refrescar ──────────────────────────────────────────────────────────────────────────
+  // ── Refresh ────────────────────────────────────────────────────────────────────────────
 
   it("refrescar trae lo nuevo a la misma tabla, y la caché del dataset no entrega lo viejo", async () => {
     const loaded = await load();
@@ -380,7 +380,7 @@ serviceSuite("mongodb", ["TEST_MONGODB_URL"], "una colección de MongoDB en la a
     ]);
   });
 
-  // ── Una falla ──────────────────────────────────────────────────────────────────────────
+  // ── A failure ──────────────────────────────────────────────────────────────────────────
 
   describe("un refresco que falla deja la carga anterior entera", () => {
     async function failsLike(
@@ -399,7 +399,7 @@ serviceSuite("mongodb", ["TEST_MONGODB_URL"], "una colección de MongoDB en la a
         rowCount: 5,
       });
 
-      // Cuando la fuente se arregla, el refresco siguiente funciona y limpia el error.
+      // When the source is fixed, the next refresh works and clears the error.
       await setOrders(ORDERS);
       expect(await refresh(loaded.id)).toMatchObject({ status: "ready", rowCount: 5, error: null });
     }
@@ -420,7 +420,7 @@ serviceSuite("mongodb", ["TEST_MONGODB_URL"], "una colección de MongoDB en la a
     });
 
     it("un campo que no estaba en los documentos que se miran", async () => {
-      // Se miran el primero y el último: el que cambia está al medio.
+      // The first and the last are looked at: the one that changes is in the middle.
       await failsLike(
         () => orders().updateOne({ _id: 3 }, { $set: { nuevo: true } }),
         "configuration",
@@ -452,7 +452,7 @@ serviceSuite("mongodb", ["TEST_MONGODB_URL"], "una colección de MongoDB en la a
     });
   });
 
-  // ── La credencial ──────────────────────────────────────────────────────────────────────
+  // ── The credential ─────────────────────────────────────────────────────────────────────
 
   it("la prueba de conexión advierte cuando la cuenta puede escribir", async () => {
     const testOf = (id: string) =>

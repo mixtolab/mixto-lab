@@ -1,11 +1,10 @@
 /**
- * Datasets guardados (F4 tarea 3, ADR 0269) de punta a punta: la base de verdad, el almacén de
- * verdad y una fuente de mentira que cuenta cuántas consultas recibe y a la que se le puede cortar
- * la entrega a la mitad.
+ * Saved datasets (F4 task 3, ADR 0269) end to end: the real database, the real store and a fake
+ * source that counts how many queries it receives and whose delivery can be cut halfway.
  *
- * Primero la condición de la tarea: un refresco que falla a la mitad deja sirviendo la versión
- * anterior. Después lo que la hace cierta: el cambio de una vez, quién gana entre dos refrescos, los
- * límites, la frescura, el acceso por persona y la limpieza. Personas y ventas son inventadas.
+ * First the task's condition: a refresh that fails halfway leaves the previous version serving. Then
+ * what makes it true: the change in one go, who wins between two refreshes, the limits, freshness,
+ * per-person access and cleanup. People and sales are made up.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -97,7 +96,7 @@ import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const runner = new ShapeRunner({
   ...shapePoolOf({ INSTALLATION_SIZE: "small" }),
   workerOptions: await compiledWorker(SHAPE_WORKER),
@@ -136,14 +135,14 @@ let folder: string;
 let files: FileStore;
 let clock: ManualClock;
 let source: MemorySource;
-/** Lo que hay hoy en la fuente. */
+/** What is in the source today. */
 let rows: readonly (readonly unknown[])[];
-/** Lo que hace la fuente después de cada lote. Sin nada, entrega y ya. */
+/** What the source does after each batch. With nothing, it delivers and that is it. */
 let afterBatch: ((batch: number) => Promise<void>) | undefined;
 let deps: SavedDatasetDeps;
 let workspaceId: string;
 let ana: Actor;
-/** Edita datasets, pero solo ve el norte. */
+/** Edits datasets, but only sees the north. */
 let beto: Actor;
 let connectionId: string;
 let datasetId: string;
@@ -173,7 +172,7 @@ afterAll(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-/** El conector de mentira, entregando de a una fila y con `afterBatch` después de cada una. */
+/** The fake connector, delivering one row at a time and with `afterBatch` after each. */
 function watchedConnector() {
   const connector = createMemorySqlConnector([source]);
   return {
@@ -284,7 +283,7 @@ async function newDataset(name: string, query = SALES_SQL): Promise<string> {
   return created.id;
 }
 
-/** Publica una versión con otro texto, como quien edita y guarda. */
+/** Publishes a version with another text, like someone who edits and saves. */
 async function publishOther(query = NORTH_SQL): Promise<void> {
   const draft = await openDraft({ db }, ana, target());
   await saveDraft({ db }, ana, {
@@ -315,7 +314,7 @@ const ask = (
   });
 const ids = (result: { rows: readonly (readonly unknown[])[] }) => result.rows.map((row) => row[0]);
 const copies = () => db.select().from(datasetCopy).where(eq(datasetCopy.workspaceId, workspaceId));
-/** Las tablas que hay de verdad en el lugar de los datasets de este espacio. */
+/** The tables that really exist in the place of this workspace's datasets. */
 async function tables(): Promise<string[]> {
   const { schema } = await store.placeOf(savedPlaceOf(workspaceId));
   const found = await db.execute<{ name: string }>(
@@ -334,7 +333,7 @@ async function failure(promise: Promise<unknown>) {
   throw new Error("expected an error");
 }
 
-/** Una puerta: quien espera pasa cuando la prueba la abre. */
+/** A gate: whoever waits passes when the test opens it. */
 function gate() {
   let open: () => void = () => {};
   const opened = new Promise<void>((resolve) => {
@@ -358,7 +357,7 @@ describe("la condición de la tarea: un refresco que falla a la mitad deja sirvi
       if (batch === 2) throw new Error("la fuente se cayó");
     };
     await expect(refresh()).rejects.toThrow();
-    // Falló de verdad a la mitad: ya habían llegado dos lotes de los cuatro.
+    // It really failed halfway: two batches of the four had already arrived.
     expect(delivered).toBe(2);
 
     afterBatch = undefined;
@@ -366,12 +365,12 @@ describe("la condición de la tarea: un refresco que falla a la mitad deja sirvi
     const after = await ask();
     expect(after.rows).toEqual(before.rows);
     expect(after.saved?.readAt).toEqual(before.saved?.readAt);
-    // Y no porque se haya ido a la fuente: sale de la misma copia.
+    // And not because it went to the source: it comes from the same copy.
     expect(source.activity.queries).toBe(asked);
     expect(await copies()).toEqual([kept]);
     expect(await tables()).toEqual([copyTableOf(kept?.id ?? "")]);
 
-    // El dataset dice que falló, y se puede volver a intentar.
+    // The dataset says it failed, and it can be tried again.
     const state = await view();
     expect(state.refreshing).toBeNull();
     expect(state.failure?.failedAt).toBeInstanceOf(Date);
@@ -427,7 +426,7 @@ describe("la condición de la tarea: un refresco que falla a la mitad deja sirvi
     go.open();
     await running;
     expect(ids(await ask())).toEqual([9, 8, 7, 6]);
-    // La anterior ya no ocupa lugar.
+    // The previous one no longer takes space.
     expect(await copies()).toHaveLength(1);
     expect(await tables()).toHaveLength(1);
   });
@@ -435,7 +434,7 @@ describe("la condición de la tarea: un refresco que falla a la mitad deja sirvi
   it("si el proceso se cae a la mitad, la anterior sigue y el turno vence solo", async () => {
     await save();
     await refresh();
-    // Lo que deja un proceso que se cayó: el turno tomado y nadie que lo suelte.
+    // What a process that fell leaves: the turn taken and nobody to release it.
     await db
       .update(datasetSaved)
       .set({
@@ -457,7 +456,7 @@ describe("la condición de la tarea: un refresco que falla a la mitad deja sirvi
   });
 });
 
-/** Beto pasa a ver solo el norte, y Ana todo. */
+/** Beto now sees only the north, and Ana everything. */
 async function limitBeto(): Promise<void> {
   const attribute = await createUserAttribute({ db }, ana, {
     workspaceId,
@@ -498,7 +497,8 @@ describe("quien no recibe todas las filas", () => {
     const whole = await view();
     expect(whole.copy).toMatchObject({ rowCount: 3, sizesWithheld: false });
     expect(whole.workspaceBytesUsed).toBeGreaterThan(0);
-    // Tampoco queda en la auditoría, que lee quien administra aunque no vea los datos.
+    // Nor is it left in the audit, which whoever administers reads even if they do not see the
+    // data.
     const entries = await db
       .select({ after: auditLog.after })
       .from(auditLog)
@@ -527,7 +527,7 @@ describe("quien no recibe todas las filas", () => {
 });
 
 describe("lo que cambia mientras se copia", () => {
-  /** Un refresco detenido después del primer lote; al soltarlo, dice cómo falló. */
+  /** A refresh stopped after the first batch; on releasing it, it says how it failed. */
   async function halfway() {
     const entered = gate();
     const go = gate();
@@ -601,7 +601,7 @@ describe("leer la copia", () => {
     const live = await ask();
     expect(live.saved).toBeNull();
     await save();
-    // Encendido pero sin copia: se consulta en vivo, que es lo elegido de partida.
+    // On but without a copy: it is queried live, which is what was chosen from the start.
     expect((await ask()).saved).toBeNull();
     await refresh();
     const asked = source.activity.queries;
@@ -628,7 +628,7 @@ describe("leer la copia", () => {
     expect(ids(await ask(ana))).toEqual([3, 1, 2]);
     expect(ids(await ask(beto))).toEqual([1, 2]);
     expect(source.activity.queries).toBe(asked);
-    // Y copiar pide ver toda la conexión: quien solo ve el norte no puede refrescar.
+    // And copying asks to see the whole connection: whoever only sees the north cannot refresh.
     expect((await failure(refreshSavedDataset(deps, beto, target()))).code).toBe("forbidden");
   });
 
@@ -685,7 +685,7 @@ describe("cuándo una copia deja de valer", () => {
     await save();
     await refresh();
     await db.update(workspace).set({ timezone: "Asia/Tokyo" }).where(eq(workspace.id, workspaceId));
-    // La consulta no usa la zona horaria: la copia sigue valiendo.
+    // The query does not use the time zone: the copy stays valid.
     expect((await ask()).saved).not.toBeNull();
     await updateConnection(roomy(deps), ana, {
       workspaceId,
@@ -729,7 +729,7 @@ describe("límites", () => {
     deps = { ...deps, ceilings: { ...deps.ceilings, workspaceBytes: used + 1024 } };
     await save({}, second);
     expect((await failure(refresh(second))).reason).toBe("saved_space_full");
-    // La copia que se reemplaza no cuenta dos veces: el primero se sigue pudiendo refrescar.
+    // The copy being replaced does not count twice: the first can still be refreshed.
     await refresh();
     expect((await view()).workspaceBytesUsed).toBe(used);
   });
@@ -742,7 +742,7 @@ describe("límites", () => {
     const third = await newDataset("Tercero");
     await save({}, second);
     await save({}, third);
-    // Cabe uno más, no dos.
+    // One more fits, not two.
     deps = { ...deps, ceilings: { ...deps.ceilings, workspaceBytes: used * 2 + 1024 } };
     const both = gate();
     let waiting = 0;
@@ -974,9 +974,9 @@ describe("rastro y limpieza", () => {
   });
 });
 
-// ── Datasets que leen de otros (F4 tarea 4, ADR 0275) ──────────────────────────────────
+// ── Datasets that read from others (F4 task 4, ADR 0275) ───────────────────────────────
 
-/** Crea y publica un dataset que lee de otros, con su consulta sobre las copias. */
+/** Creates and publishes a dataset that reads from others, with its query over the copies. */
 async function derived(
   name: string,
   sources: Record<string, string>,
@@ -1000,13 +1000,13 @@ async function derived(
   return created.id;
 }
 
-/** El dataset base de ventas con su copia hecha. */
+/** The base sales dataset with its copy made. */
 async function savedSales(id = datasetId): Promise<void> {
   await save({}, id);
   await refresh(id);
 }
 
-/** Cambia lo que lee la versión publicada de un dataset que lee de otros. */
+/** Changes what the published version of a dataset that reads from others reads. */
 async function republish(id: string, sources: Record<string, string>, query: string) {
   const draft = await openDraft({ db }, ana, target(id));
   await saveDraft({ db }, ana, {
@@ -1110,7 +1110,7 @@ describe("quien no ve entero un origen no ve el encadenado", () => {
     const second = await derived("Segundo", { primero: first }, 'select * from "primero"');
     await savedSales(second);
     expect(ids(await ask(beto, {}, second))).toHaveLength(3);
-    // La regla llega después: las copias ya están hechas.
+    // The rule arrives afterwards: the copies are already made.
     await limitBeto();
     for (const id of [first, second]) {
       expect(await failure(ask(beto, {}, id))).toEqual(restrictedSource);
@@ -1118,7 +1118,7 @@ describe("quien no ve entero un origen no ve el encadenado", () => {
       expect((await getSavedDataset(deps, beto, target(id))).mayChange).toBe(false);
     }
     await expect(ask(beto, {}, second)).rejects.not.toThrow(/Ventas|Primero/);
-    // Tampoco puede publicar otro sobre ellos.
+    // Nor can they publish another over them.
     const draft = await createDataset({ db }, beto, {
       workspaceId,
       connectionId: null,
@@ -1164,7 +1164,7 @@ describe("quien no ve entero un origen no ve el encadenado", () => {
     expect(ids(await ask(beto, {}, chained))).toEqual([3]);
     expect(ids(await ask(ana, {}, chained))).toEqual([1, 2, 3]);
 
-    // Ve entero el origen, pero no este: no cambia cómo se guarda ni lo refresca.
+    // Sees the origin whole, but not this one: does not change how it is saved or refresh it.
     const restricted = { code: "forbidden", reason: "data_access_restricted" };
     expect((await getSavedDataset(deps, beto, target(chained))).mayChange).toBe(false);
     expect(await failure(refreshSavedDataset(deps, beto, target(chained)))).toEqual(restricted);
@@ -1232,7 +1232,7 @@ describe("la cadena", () => {
     await savedSales(chained);
     expect((await view(chained)).copy).toMatchObject({ late: false, behindSources: false });
     clock.advance(7200_000);
-    // La fuente está atrasada: lo que salió de ella también.
+    // The source is behind: what came out of it too.
     expect((await view(chained)).copy?.late).toBe(true);
     expect((await ask(ana, {}, chained)).saved?.late).toBe(true);
     await refresh();
@@ -1246,8 +1246,8 @@ describe("la cadena", () => {
     const chained = await derived("Encadenado", { ventas: datasetId }, ALL_SALES);
     await savedSales(chained);
     const first = (await copies()).find((copy) => copy.datasetId === datasetId)?.id;
-    // El encadenado se detiene con la lectura de la copia de su origen abierta, justo antes de
-    // pedir el candado del lugar para poner la suya.
+    // The chained one stops with the read of its origin's copy open, just before asking for the
+    // slot lock to put its own.
     const reading = gate();
     const go = gate();
     const real = deps.store;
@@ -1274,15 +1274,16 @@ describe("la cadena", () => {
     await reading.opened;
 
     rows = NEXT_ROWS;
-    // El origen pone su copia y no espera a quien lee la anterior: la deja para después.
+    // The origin puts its copy and does not wait for whoever reads the previous one: it leaves it
+    // for later.
     await refresh();
     expect((await copies()).find((copy) => copy.id === first)?.retiredAt).not.toBeNull();
     go.open();
     await second;
 
-    // El encadenado salió de la copia anterior, y lo dice.
+    // The chained one came from the previous copy, and says so.
     expect((await view(chained)).copy).toMatchObject({ behindSources: true });
-    // Sin lectores, la limpieza quita la anterior.
+    // Without readers, the cleanup removes the previous one.
     expect(await sweepSavedCopies(deps)).toMatchObject({ failed: 0 });
     expect((await copies()).map((copy) => copy.id)).not.toContain(first);
   });
@@ -1347,7 +1348,7 @@ describe("la cadena", () => {
   });
 });
 
-/** Corre algo con una base que avisa antes de cada consulta suelta y de cada transacción. */
+/** Runs something with a database that notifies before each loose query and each transaction. */
 async function watchingDb<T>(before: () => Promise<void>, run: () => Promise<T>): Promise<T> {
   const real = deps.db;
   const watched = createDatabase(t.url, { poolMax: 2 });
@@ -1359,7 +1360,7 @@ async function watchingDb<T>(before: () => Promise<void>, run: () => Promise<T>)
       return Reflect.apply(query, pool, args);
     },
     connect: (...args: unknown[]) => {
-      // Con argumentos la pide la misma `query` de arriba, que ya avisó.
+      // With arguments it is asked by the same `query` above, which already notified.
       if (args.length > 0) return Reflect.apply(connect, pool, args);
       return before().then(() => Reflect.apply(connect, pool, args));
     },
@@ -1374,9 +1375,9 @@ async function watchingDb<T>(before: () => Promise<void>, run: () => Promise<T>)
 }
 
 /**
- * Refresca un dataset muchas veces, y en cada una mete el cambio en el punto siguiente: antes de su
- * primera consulta, de la segunda, y así hasta que el refresco termina sin alcanzarlo. Devuelve por
- * qué fallaron los refrescos que el cambio dejó sin valer.
+ * Refreshes a dataset many times, and in each one puts the change at the next point: before its
+ * first query, the second, and so on until the refresh finishes without reaching it. Returns why
+ * the refreshes the change invalidated failed.
  */
 async function changeAtEveryPoint(
   id: string,
@@ -1429,7 +1430,7 @@ describe("un origen que cambia mientras se refresca el que lee de él", () => {
       },
     });
     expect(points).toBeGreaterThan(10);
-    // Alguno cayó después de elegir qué se leía: esa copia no se puso.
+    // One fell after choosing what was read: that copy was not put.
     expect(reasons).toContain("refresh_outdated");
   }, 120_000);
 
@@ -1446,7 +1447,7 @@ describe("un origen que cambia mientras se refresca el que lee de él", () => {
       },
       change: () => publishOther(NORTH_SQL),
       check: async () => {
-        // El origen todavía no se refresca con lo nuevo: nada de lo que hay salió de ahí.
+        // The origin does not yet refresh with the new: nothing there is came from there.
         expect((await view(chained)).copy?.outdated).toBe("source");
       },
     });
@@ -1512,20 +1513,21 @@ it("cada capa de una cadena suma lo mismo, aunque muchos caminos lleguen al mism
     layer = [left, right];
   }
   for (const [what, found] of Object.entries(counts)) {
-    // Desde la segunda capa: la primera lee de datasets de una conexión, que preguntan otra cosa.
+    // From the second layer on: the first reads from datasets of one connection, which ask
+    // something else.
     const [, ...rest] = found;
     const steps = rest.slice(1).map((value, index) => value - (rest[index] ?? 0));
-    // Dos datasets más por capa: siempre las mismas consultas de más, no el doble cada vez.
+    // Two more datasets per layer: always the same extra queries, not double each time.
     expect({ what, steps }).toEqual({ what, steps: steps.map(() => steps[0]) });
     expect(steps[0]).toBeGreaterThan(0);
   }
 }, 120_000);
 
-/** Lo que un agente recibe de un dataset, fila por fila. */
+/** What an agent receives from a dataset, row by row. */
 const asAgent = (id: string, actor: Actor = ana) =>
   ask(actor, { origin: "agent", agentAnswer: { kind: "rows" } }, id);
 
-/** Y resumido: cuántas filas hay. */
+/** And summarized: how many rows there are. */
 const agentSummary = (id: string) =>
   runAgentShapes(deps, ana, workspaceId, {
     datasetId: id,
@@ -1550,7 +1552,7 @@ const agentLevel = (
 
 const policyOf = (id: string) => agentOutputOf(deps, { workspaceId, datasetId: id });
 
-/** La cifra que un agente recibe al contar las filas; `null` si no hay filas bastantes. */
+/** The figure an agent receives on counting rows; `null` if there are not enough rows. */
 const agentCount = async (id: string) => {
   const outcome = (await agentSummary(id)).results.get("total");
   if (!outcome?.ok) throw new Error("expected a figure");
@@ -1565,7 +1567,7 @@ describe("lo que un agente recibe de un dataset que lee de otros", () => {
     let second: string;
     let third: string;
     let chain: string[];
-    // Las copias ya están hechas: lo que vale es lo que las conexiones digan al preguntar.
+    // The copies are already made: what counts is what the connections say on asking.
     beforeEach(async () => {
       await savedSales();
       const first = await derived("Primero", { ventas: datasetId }, ALL_SALES);
@@ -1590,7 +1592,7 @@ describe("lo que un agente recibe de un dataset que lee de otros", () => {
       });
       await saveVersion({ db }, ana, { workspaceId, datasetId: north.id, publish: true });
       await savedSales(north.id);
-      // La tercera de la cadena: lee de la segunda y de otra conexión. Tiene dos filas.
+      // The third of the chain: reads from the second and from another connection. It has two rows.
       third = await derived(
         "Tercero",
         { segundo: second, norte: north.id },
@@ -1599,7 +1601,8 @@ describe("lo que un agente recibe de un dataset que lee de otros", () => {
       chain = [first, second, third];
       await agentLevel("rows");
       await agentLevel("rows", other);
-      // Ya se entregó todo una vez: lo que se cierre después vale desde la pregunta siguiente.
+      // Everything was already delivered once: what closes afterwards counts from the next
+      // question.
       for (const id of chain) {
         expect((await asAgent(id)).rows.length).toBeGreaterThan(0);
         expect(await agentCount(id)).toBeGreaterThan(0);
@@ -1625,7 +1628,7 @@ describe("lo que un agente recibe de un dataset que lee de otros", () => {
       await agentLevel("aggregates", connectionId, { minRows: 3, extremes: "none" });
       expect(await policyOf(third)).toEqual({ level: "aggregates", minRows: 3, extremes: "none" });
       expect(await agentCount(second)).toBe(3);
-      // Dos filas no llegan al mínimo de tres: no hay cifra.
+      // Two rows do not reach the minimum of three: there is no figure.
       expect(await agentCount(third)).toBeNull();
       await agentLevel("aggregates", other, { minRows: 4, extremes: "all" });
       expect(await policyOf(third)).toEqual({ level: "aggregates", minRows: 4, extremes: "none" });
@@ -1639,7 +1642,7 @@ describe("lo que un agente recibe de un dataset que lee de otros", () => {
         expect(await failure(asAgent(id))).toEqual(restrictedAgent);
         expect(await failure(agentSummary(id))).toEqual(restrictedAgent);
       }
-      // La persona no cambia.
+      // The person does not change.
       expect(ids(await ask(ana, {}, third))).toHaveLength(2);
     });
 

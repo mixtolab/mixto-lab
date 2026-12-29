@@ -1,7 +1,7 @@
 /**
- * El vaciado de los recorridos con la app en marcha (revisión, ADR 0071). Cada recorrido
- * vacía la base antes de empezar, y la app sigue corriendo: puede tener a medias una transacción
- * del recorrido anterior. El vaciado tiene que esperarla, no cortarla.
+ * The emptying of the walkthroughs with the app running (review, ADR 0071). Each walkthrough
+ * empties the database before starting, and the app keeps running: it may have a transaction of the
+ * previous walkthrough halfway. The emptying has to wait for it, not cut it.
  */
 import { closeDatabase, createDatabase, type Database, workspace } from "@mixto/db";
 import { createTestDatabase, type TestDatabase, testDatabaseAdminUrl } from "@mixto/db/testing";
@@ -11,7 +11,7 @@ import type { FlowsInstance } from "../e2e/env";
 import { insertWorkspace } from "./server/test-helpers";
 
 let t: TestDatabase;
-/** La app: una conexión aparte, con su transacción a medias. */
+/** The app: a separate connection, with its transaction halfway. */
 let app: Database;
 let which: FlowsInstance;
 let resetInstallation: (which: FlowsInstance) => Promise<void>;
@@ -19,7 +19,7 @@ let resetInstallation: (which: FlowsInstance) => Promise<void>;
 beforeEach(async () => {
   t = await createTestDatabase();
   app = createDatabase(t.url, { poolMax: 1 });
-  // `e2e/env.ts` lee la dirección al cargarse: se carga con la del Postgres de pruebas.
+  // `e2e/env.ts` reads the address when loaded: it is loaded with that of the test Postgres.
   vi.stubEnv("FLOWS_ADMIN_DATABASE_URL", testDatabaseAdminUrl());
   vi.resetModules();
   const { FLOWS } = await import("../e2e/env");
@@ -34,8 +34,8 @@ afterEach(async () => {
 });
 
 /**
- * Cuántos esperan un candado sobre esa tabla, en esta base. Se mira la tabla y la base, no
- * cualquier espera del servidor: otras pruebas corren a la vez contra el mismo Postgres.
+ * How many wait for a lock on that table, in this database. The table and the database are looked
+ * at, not any server wait: other tests run at once against the same Postgres.
  */
 async function esperandoPor(table: string): Promise<number> {
   const result = await t.db.execute<{ n: number }>(sql`
@@ -60,13 +60,14 @@ describe("el vaciado de los recorridos con la app en marcha", () => {
     let vaciado: Promise<unknown> = Promise.resolve("no corrió");
     const corte = await app
       .transaction(async (tx) => {
-        // Como el primer arranque: mira si ya hay algo y después escribe en la misma tabla.
+        // Like the first start: it looks whether there is already something and then writes to the
+        // same table.
         await tx.select({ n: count() }).from(workspace);
         vaciado = resetInstallation(which).then(
           () => "vaciado",
           (error: unknown) => error,
         );
-        // El vaciado ya llegó a la tabla y espera a esta transacción.
+        // The emptying already reached the table and waits for this transaction.
         await hasta(async () => (await esperandoPor("workspace")) > 0);
         await insertWorkspace(tx, "huerto", "XTS");
       })
@@ -75,10 +76,10 @@ describe("el vaciado de los recorridos con la app en marcha", () => {
         (error: unknown) => error,
       );
 
-    // Sin el candado pedido de entrada, aquí la app recibía `deadlock detected`.
+    // Without the lock requested at the start, here the app received `deadlock detected`.
     expect(corte).toBeNull();
     expect(await vaciado).toBe("vaciado");
-    // El vaciado corrió después: se llevó también la fila de esa transacción.
+    // The emptying ran afterwards: it also took that transaction's row.
     expect(await t.db.select({ n: count() }).from(workspace)).toEqual([{ n: 0 }]);
     const apagados = await t.db.execute(
       sql`select tgname from pg_trigger where not tgisinternal and tgenabled <> 'O'`,

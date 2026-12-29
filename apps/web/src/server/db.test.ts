@@ -1,16 +1,16 @@
 /**
- * La app abre su pool con los plazos de su configuración (ADR 0088): lo que dicen las variables de
- * entorno es lo que corta el pool. Sin esto, la app podría volver a un pool sin plazos con todas
- * las pruebas del pool en verde, porque esas abren el suyo a mano.
+ * The app opens its pool with the deadlines of its configuration (ADR 0088): what the environment
+ * variables say is what cuts the pool. Without this, the app could go back to a pool without
+ * deadlines with all the pool tests green, because those open theirs by hand.
  *
- * La configuración sale de `loadConfig` con variables de texto, como al arrancar. La base pasa por
- * el intermediario que deja de responder (`startStallingProxy`).
+ * The configuration comes from `loadConfig` with text variables, as on starting. The database goes
+ * through the intermediary that stops responding (`startStallingProxy`).
  *
- * Ninguna operación sana corre contra un plazo que un reloj pueda alcanzar (punto 3,
- * ADR 0115): los plazos de la configuración son los más largos que admite (de minutos y horas), y
- * los relojes que el pool arma con ellos no corren (`controlDeadlines`). Lo sano (abrir la
- * conexión, `select 1`) nunca se corta, por ocupada que esté la máquina. Lo que el intermediario
- * trabó solo lo termina su plazo: la prueba lo ve armado, y dice con qué variable se armó.
+ * No healthy operation runs against a deadline a clock can reach (point 3, ADR 0115): the
+ * configuration deadlines are the longest it admits (minutes and hours), and the clocks the pool
+ * builds with them do not run (`controlDeadlines`). The healthy (opening the connection,
+ * `select 1`) is never cut, however busy the machine. What the intermediary jammed is only ended by
+ * its deadline: the test sees it set, and says with which variable it was set.
  */
 import { type AppConfig, loadConfig } from "@mixto/core";
 import {
@@ -38,7 +38,7 @@ vi.mock("./config", () => ({
   },
 }));
 
-/** Lo más que admite cada variable (`config.ts`): en segundos, y su equivalente en milisegundos. */
+/** The most each variable admits (`config.ts`): in seconds, and its equivalent in milliseconds. */
 const CONNECT_SECONDS = 599;
 const QUERY_SECONDS = 3599;
 const LONG_SECONDS = 86_399;
@@ -59,7 +59,7 @@ beforeAll(async () => {
     APP_URL: "https://bi.example.test",
     AUTH_SECRET: "a".repeat(32),
     TICK_SECRET: "b".repeat(32),
-    // Llave inventada para las pruebas: los bytes 0 a 31.
+    // Key made up for the tests: bytes 0 to 31.
     MASTER_KEY: "k1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
     FILES_DIR: "/var/lib/app/files",
     DATABASE_POOL_MAX: "1",
@@ -80,9 +80,10 @@ afterAll(async () => {
 });
 
 /**
- * Lo que no responde, cortado por su plazo: espera a que el pool arme el de la sentencia, comprueba
- * que es el que la regla manda (`wanted`), lo suelta y devuelve cómo terminó. Pedir una conexión
- * arma su propio reloj y lo cancela al obtenerla: ese no cuenta como el de la sentencia.
+ * What does not respond, cut by its deadline: waits for the pool to set the statement one, checks
+ * it is the one the rule commands (`wanted`), releases it and returns how it ended. Asking for a
+ * connection sets its own clock and cancels it on getting it: that one does not count as the
+ * statement's.
  */
 async function cut(wanted: number, work: Promise<unknown>): Promise<unknown> {
   const outcome = failure(work);

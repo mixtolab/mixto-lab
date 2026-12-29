@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { colorDeclarations, MODES, themeCss } from "./theme-css";
 
 /**
- * El modo que la hoja pinta en la raíz, leído de sus propios selectores: oscuro si alguna regla
- * que calza con `<html data-mode=…>` pone los colores oscuros.
+ * The mode the stylesheet paints on the root, read from its own selectors: dark if some rule that
+ * matches `<html data-mode=…>` sets the dark colors.
  */
 function sheetMode(dataMode: string, systemDark: boolean): ThemeMode {
   const css = themeCss(factoryTheme);

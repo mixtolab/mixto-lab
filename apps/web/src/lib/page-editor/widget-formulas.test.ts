@@ -155,7 +155,7 @@ describe("los campos calculados de un widget", () => {
     });
     const raw = (changed.widgets as { data?: { shape: { calculated: unknown[] } } }[])[1];
     expect(raw?.data?.shape.calculated[1]).toMatchObject({ showFormula: false });
-    // El resto del widget y de la página queda igual.
+    // The rest of the widget and of the page stays the same.
     expect(again?.calculated.map((one) => one.name)).toEqual(
       widget.calculated.map((one) => one.name),
     );
@@ -197,12 +197,14 @@ describe("los campos calculados de un widget", () => {
       { path: "/args/0/args/0", reason: "formula_unknown_name", params: { name: "[precio]" } },
       { path: "/args/1", reason: "formula_unknown_name", params: { name: "@zona" } },
     ]);
-    // Sin el dataset a mano, las columnas no se juzgan.
+    // Without the dataset at hand, the columns are not judged.
     expect(namesCheck([], undefined)(formula("SUM([precio])"))).toEqual([]);
   });
 });
 
-/** Un widget con los calculados que se le den, para ver qué pasa con los que la pestaña no sabe leer. */
+/**
+ * A widget with the calculated fields given to it, to see what happens with those the tab cannot read.
+ */
 const documentWith = (calculated: unknown[], id = "tabla"): DocumentObject => ({
   title: "Ventas",
   datasets: { ventas: { id: "0b0e7a52-9d61-4c1e-a7a4-1d3d0f6a2b10" } },
@@ -239,7 +241,7 @@ const TRIPLE = {
   formula: formula("[venta] * 3"),
   showFormula: true,
 };
-/** Lo que la pestaña no sabe leer y que igual está en el documento, escrito en el código. */
+/** What the tab cannot read and is still in the document, written in the code. */
 const UNREADABLE = [
   ["una razón sin denominador", { name: "por_dia", op: "ratio", numerator: "venta" }],
   ["una fórmula a medio escribir", { name: "margen", op: "formula", formula: { kind: "call" } }],
@@ -269,7 +271,7 @@ describe("cada campo, en su lugar del documento", () => {
         bad,
         { ...TRIPLE, formula: formula("[venta] * 30") },
       ]);
-      // Uno nuevo va al final, después de todo lo que había.
+      // A new one goes at the end, after everything there was.
       const added = withFormula(document, widget, null, "cuarta", formula("[venta] * 4"));
       expect(added?.index).toBe(3);
       expect(calculatedOf(added?.document).slice(0, 3)).toEqual([DOBLE, bad, TRIPLE]);
@@ -285,7 +287,7 @@ describe("cada campo, en su lugar del documento", () => {
     expect(withFormula(document, widget, 5, "triple", next)).toBeNull();
     const share = documentWith([DOBLE, { name: "triple", op: "share", field: "venta" }]);
     expect(withFormula(share, widget, 1, "triple", next)).toBeNull();
-    // Otro widget en el mismo lugar tampoco es este.
+    // Another widget in the same place is not this one either.
     expect(
       withFormula(documentWith([DOBLE, TRIPLE], "otro"), widget, 1, "triple", next),
     ).toBeNull();
@@ -299,17 +301,18 @@ describe("cada campo, en su lugar del documento", () => {
       return placeOf(widget, opened);
     };
     expect(at([DOBLE, TRIPLE])).toBe(1);
-    // Se agregó uno antes en el código: «triple» se corrió.
+    // One was added before in the code: «triple» shifted.
     expect(at([{ ...DOBLE, name: "cero" }, DOBLE, TRIPLE])).toBe(2);
-    // Se borraron los anteriores.
+    // The earlier ones were deleted.
     expect(at([TRIPLE])).toBe(0);
-    // Ya no está, hay dos con su nombre, o dejó de ser una fórmula que se sepa leer.
+    // It is no longer there, there are two with its name, or it stopped being a formula that can be
+    // read.
     expect(at([])).toBeNull();
     expect(at([DOBLE])).toBeNull();
     expect(at([TRIPLE, DOBLE, TRIPLE])).toBe(null);
     expect(at([DOBLE, { name: "triple", op: "share", field: "venta" }])).toBeNull();
     expect(at([DOBLE, { name: "triple", op: "formula", formula: { kind: "call" } }])).toBeNull();
-    // Con dos del mismo nombre, el que sigue en su lugar es el abierto.
+    // With two of the same name, the one still in its place is the open one.
     expect(at([DOBLE, TRIPLE, TRIPLE])).toBe(1);
   });
 

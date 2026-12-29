@@ -1,15 +1,14 @@
 /**
- * La comparación de período dentro del hilo de formas (ADR 0264), con el hilo de verdad. Lo que se
- * prueba:
+ * The period comparison inside the shapes thread (ADR 0264), with the real thread. What is tested:
  *
- * - lo que sale del hilo es lo que da el motor (`comparePeriod`) sobre las mismas filas;
- * - una comparación que no se puede hacer, que no cabe o que mata al hilo deja la forma con sus
- *   datos actuales y solo la comparación con su razón;
- * - comparar no le quita la cifra a otro pedido: lo que pesan los otros períodos se suelta cuando
- *   otro necesita el lugar;
- * - nada queda pesando.
+ * - what comes out of the thread is what the engine (`comparePeriod`) gives over the same rows;
+ * - a comparison that cannot be done, that does not fit or that kills the thread leaves the shape
+ *   with its current data and only the comparison with its reason;
+ * - comparing does not take the figure from another request: what the other periods weigh is
+ *   released when another needs the space;
+ * - nothing is left weighing.
  *
- * Los datos son inventados.
+ * The data is made up.
  */
 import {
   comparePeriod,
@@ -44,7 +43,7 @@ const columns = [
   { name: "tienda", type: "text" as const },
   { name: "monto", type: "decimal" as const },
 ];
-/** `count` filas repartidas en los primeros 20 días desde `from`. */
+/** `count` rows spread over the first 20 days from `from`. */
 const rowsFrom = (from: string, count: number) =>
   Array.from({ length: count }, (_, i) => [
     new Date(Date.parse(from) + (i % 20) * DAY_MS).toISOString().slice(0, 10),
@@ -67,7 +66,9 @@ const byDay: ShapeRequest = {
   },
   slots: { x: ["dia"], y: ["total"] },
 };
-/** Un grupo por fila y 50 medidas con su participación: con muchas filas no cabe en 128 MiB. */
+/**
+ * One group per row and 50 measures with their share: with many rows it does not fit in 128 MiB.
+ */
 const heavy: ShapeRequest = {
   shape: {
     groupBy: ["dia", "tienda"],
@@ -110,7 +111,7 @@ const jobOf = (
   },
 });
 
-/** Lo que el motor da sobre las mismas filas, separado como lo entrega el hilo. */
+/** What the engine gives over the same rows, separated as the thread delivers it. */
 function expected(job: ShapeJob, shape: ShapeRequest) {
   const other = job.compare?.others[0] ?? null;
   const { current, measures, rows } = comparePeriod(
@@ -212,7 +213,7 @@ describe("comparar en el hilo de formas", () => {
     });
   }, 60_000);
 
-  /** Lo que pesa un período de `ROWS` filas, y un tope que admite `times` de esos, en MiB. */
+  /** What a period of `ROWS` rows weighs, and a cap that admits `times` of those, in MiB. */
   const ROWS = 5_000;
   const roomFor = (times: number): number => {
     const { input } = jobOf([["total", total, task]], { current: ROWS });
@@ -224,7 +225,7 @@ describe("comparar en el hilo de formas", () => {
     ["otra persona", "persona-b"],
   ] as const) {
     it(`dos pedidos comparados a la vez, de ${quien}: cada uno recibe su cifra`, async () => {
-      // Caben los dos sin comparar (2 períodos) y no con las dos comparaciones (4).
+      // The two fit without comparing (2 periods) and not with the two comparisons (4).
       const runner = runnerOf({ rowsMb: roomFor(2.5) });
       const job = () => jobOf([["total", total, task]], { current: ROWS, before: ROWS });
       const outcomes = await Promise.all([runner.run(job(), OWNER), runner.run(job(), other)]);

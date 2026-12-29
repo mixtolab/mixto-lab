@@ -1,8 +1,7 @@
 /**
- * Las herramientas de descubrir por la puerta (F2b tarea 5, ADR 0268): qué se le ofrece a cada rol,
- * qué recibe cada uno al llamarlas, que respondan lo mismo que la app y que los ejemplos que
- * entregan sean páginas válidas. Con la base de verdad, las llaves de verdad y los widgets
- * instalados.
+ * The discovery tools through the door (F2b task 5, ADR 0268): what is offered to each role, what
+ * each receives on calling them, that they respond the same as the app and that the examples they
+ * deliver are valid pages. With the real database, real keys and the installed widgets.
  */
 
 import { createLogger, validatePage } from "@mixto/core";
@@ -22,7 +21,7 @@ import { buildToolRegistry } from "./registry";
 import { connectAgent, ORIGIN } from "./testing/client";
 import { agentServices, FAR_NAMES, MARKS, OWN_NAMES, type Space, seedSpace } from "./testing/world";
 
-/** Lo que las pruebas leen de una respuesta; cada herramienta trae su parte. */
+/** What the tests read of a response; each tool brings its part. */
 type ReplyData = {
   datasets: { id: string }[];
   pages: { id: string }[];
@@ -37,7 +36,7 @@ type ReplyData = {
 
 const ROLES = ["owner", "admin", "editor", "viewer"] as const;
 
-/** Lo que puede cada quien. Quien solo mira no edita consultas ni páginas. */
+/** What each one can do. Whoever only looks does not edit queries or pages. */
 const EVERYONE = ["describe_workspace", "get_page", "get_theme", "list_pages"];
 const EDITORS = [
   "validate_page",
@@ -49,9 +48,9 @@ const EDITORS = [
   "list_widget_types",
 ];
 const ALL = [...EVERYONE, ...EDITORS].sort();
-/** Las que leen datos: con el ámbito de aquí no se ofrecen. Las prueba `leaks.test.ts`. */
+/** Those that read data: with the scope here they are not offered. `leaks.test.ts` tests them. */
 const READERS = ["preview_widget_data", "profile_dataset", "query_dataset"];
-/** Las que escriben borradores: con el ámbito de aquí tampoco. Las prueba `draft-pages.test.ts`. */
+/** Those that write drafts: with the scope here neither. `draft-pages.test.ts` tests them. */
 const WRITERS = ["change_page", "create_page"];
 
 let t: TestDatabase;
@@ -89,11 +88,11 @@ afterAll(async () => {
 });
 
 async function agentOf(space: Space, role: string) {
-  // El ámbito más chico: descubrir no lee datos ni escribe.
+  // The smallest scope: discovering does not read data or write.
   return connectAgent<ReplyData>(deps, db, await space.person(role), "structure");
 }
 
-/** Una entrada buena de cada herramienta sobre lo del espacio propio. */
+/** A good input of each tool over what belongs to the own workspace. */
 const inputs = (space: Space): Record<string, object> => ({
   describe_workspace: {},
   get_theme: {},
@@ -143,7 +142,8 @@ describe("la matriz de permisos", () => {
             reason: "missing_permission",
           });
         }
-        // Lo de la conexión, los valores de la consulta, el borrador ajeno y el otro espacio.
+        // What belongs to the connection, the query values, the foreign draft and the other
+        // workspace.
         for (const mark of [MARKS.host, MARKS.value, MARKS.otherDraft, MARKS.far]) {
           expect(reply.text, `${role} ${name}`).not.toContain(mark);
         }
@@ -156,7 +156,8 @@ describe("la matriz de permisos", () => {
     const outsider = await agentOf(far, "owner");
     for (const [name, args] of Object.entries(inputs(own))) {
       const reply = await outsider.call(name, args);
-      // Llega a cada herramienta: lo ajeno no está, y lo demás le responde con lo de su espacio.
+      // It reaches each tool: the foreign is not there, and the rest answers with what belongs to
+      // its workspace.
       if (name === "get_page" || name === "get_dataset") {
         expect(reply.error?.code, name).toBe("not_found");
       } else {
@@ -183,7 +184,7 @@ describe("lo mismo que en la app", () => {
       versionId: summary.published?.id ?? "",
     });
     const read = await agent.call("get_dataset", { dataset: scope.datasetId });
-    // La publicada, aunque haya una versión posterior.
+    // The published one, even if there is a later version.
     expect(read.data.columns).toEqual(version.definition.columns);
     expect(read.data.parameters).toEqual([
       {
@@ -210,7 +211,7 @@ describe("lo mismo que en la app", () => {
 
   it("la búsqueda no mira la consulta, aunque la de la app sí", async () => {
     const agent = await agentOf(own, "editor");
-    // Palabras que están en el texto de la consulta y en ningún nombre.
+    // Words that are in the query text and in no name.
     for (const search of ["parcela", MARKS.value]) {
       const inApp = await listDatasets({ db }, agent.actor, own.ids.workspaceId, { search });
       expect(inApp, search).not.toHaveLength(0);
@@ -292,7 +293,7 @@ describe("listas más largas que las de la app", () => {
     const { workspaceId, connectionId } = big.ids;
     const agent = await agentOf(big, "editor");
     const by = { workspaceId, createdBy: agent.actor.userId };
-    // Más que lo que entrega la lista de la app, y «Zeta» con el número más alto queda al final.
+    // More than what the app list delivers, and «Zeta» with the highest number is left at the end.
     const pages = PAGE_LIST_LIMIT + 20;
     const datasets = MAX_LIST_LIMIT + 5;
     const zeta = (n: number) => `Zeta ${String(n).padStart(4, "0")}`;

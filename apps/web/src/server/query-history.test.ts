@@ -1,7 +1,7 @@
 /**
- * El historial de ejecuciones (tarea 30 de F1, ADR 0090), con la base de verdad: filtros, páginas
- * sin perder ni repetir filas, quién ve qué, y el campo `error`. Las personas, fuentes y valores
- * son inventados.
+ * The run history (task 30 of F1, ADR 0090), with the real database: filters, pages without losing
+ * or repeating rows, who sees what, and the `error` field. The people, sources and values are made
+ * up.
  */
 import { randomBytes } from "node:crypto";
 import { createConnectorRegistry } from "@mixto/connectors";
@@ -64,17 +64,17 @@ let db: Database;
 let deps: QueryRunDeps;
 let workspaceId: string;
 let otherWorkspaceId: string;
-/** Propietaria: ve la auditoría y todo el historial. */
+/** Owner: sees the audit and the whole history. */
 let ana: Actor;
 /** Editor. */
 let beto: Actor;
-/** Editora. */
+/** Editor. */
 let caro: Actor;
-/** Solo lectora: ni edita consultas ni ve la auditoría. */
+/** Viewer only: neither edits queries nor sees the audit. */
 let dani: Actor;
-/** Administradora. */
+/** Administrator. */
 let eva: Actor;
-/** Una editora de otro espacio. */
+/** An editor of another workspace. */
 let otra: Actor;
 let plain: string;
 let protectedConnection: string;
@@ -133,7 +133,7 @@ beforeEach(async () => {
 
 type NewRun = Partial<typeof queryRun.$inferInsert>;
 
-/** Una fila del historial puesta a mano, para controlar la hora y el error. */
+/** A history row set by hand, to control the time and the error. */
 async function insertRun(extra: NewRun = {}): Promise<string> {
   const id = extra.id ?? uuidv7();
   const failed = extra.status === "failed";
@@ -187,7 +187,7 @@ describe("quién ve qué", () => {
     await insertRun({ userId: caro.userId });
     const error = await failure(list(beto, { userId: caro.userId }));
     expect(error).toMatchObject({ code: "forbidden", details: { reason: "history_other_people" } });
-    // Pedir la suya es lo mismo que no filtrar.
+    // Asking for their own is the same as not filtering.
     expect(ids(await list(beto, { userId: beto.userId }))).toEqual([]);
     const own = await insertRun({ userId: beto.userId });
     expect(ids(await list(beto, { userId: beto.userId }))).toEqual([own]);
@@ -214,7 +214,7 @@ describe("quién ve qué", () => {
     expect(ids(await list(ana))).not.toContain(foreign);
     expect(ids(await list(ana, { connectionId: otherConnection }))).toEqual([]);
     expect(ids(await list(ana, { userId: otra.userId }))).toEqual([]);
-    // Una persona de un espacio no pide el historial de otro.
+    // A person of one workspace does not ask for the history of another.
     expect(await failure(list(ana, {}, otherWorkspaceId))).toMatchObject({ code: "forbidden" });
     expect(ids(await list(otra, {}, otherWorkspaceId))).toEqual([foreign]);
   });
@@ -257,7 +257,7 @@ describe("filtros", () => {
     expect(ids(await list(ana, { origin: "agent" }))).toEqual([b]);
     expect(ids(await list(ana, { origin: "page", status: "cancelled" }))).toEqual([c]);
     expect(ids(await list(ana, { origin: "page", status: "failed" }))).toEqual([]);
-    // Desde incluye el instante; hasta lo excluye.
+    // From includes the instant; until excludes it.
     expect(ids(await list(ana, { from: day(11) }))).toEqual([c, b]);
     expect(ids(await list(ana, { to: day(11) }))).toEqual([a]);
     expect(ids(await list(ana, { from: day(10), to: day(12) }))).toEqual([b, a]);
@@ -278,7 +278,7 @@ describe("filtros", () => {
     expect(bad({ datasetId: "no-es-uuid" })).toBe(false);
     expect(bad({ status: "roto" })).toBe(false);
     expect(bad({ origin: "otro" })).toBe(false);
-    // Sin zona no se sabe qué instante es.
+    // Without a zone it is not known which instant it is.
     expect(bad({ from: "2026-11-10T00:00:00" })).toBe(false);
     expect(bad({ from: "ayer" })).toBe(false);
     expect(bad({ from: "2026-11-12T00:00:00Z", to: "2026-11-11T00:00:00Z" })).toBe(false);
@@ -290,14 +290,14 @@ describe("filtros", () => {
 });
 
 describe("páginas", () => {
-  /** Hace que una fila tenga la hora exacta, con microsegundos que un `Date` no guarda. */
+  /** Makes a row have the exact time, with microseconds a `Date` does not keep. */
   const at = (id: string, instant: string) =>
     db.execute(
       sql`update query_run set created_at = ${instant}::timestamptz where id = ${id}::uuid`,
     );
 
   it("recorre todo sin perder ni repetir, también con filas de la misma hora y microsegundos", async () => {
-    // Tres con la misma hora, dos a microsegundos de distancia y tres más separadas.
+    // Three with the same time, two microseconds apart and three more separated.
     const instants = [
       "2026-11-10T10:00:00.000000Z",
       "2026-11-10T10:00:00.000000Z",
@@ -323,7 +323,7 @@ describe("páginas", () => {
       )
     ).rows.map((row) => row.id);
     expect(expected).toHaveLength(8);
-    // Una fila en .123400 no queda fuera después de una en .123456.
+    // A row at .123400 is not left out after one at .123456.
     expect(expected.indexOf(e)).toBeLessThan(expected.indexOf(d));
 
     for (const size of [1, 2, 3, 5, 8, 20]) {
@@ -348,7 +348,7 @@ describe("páginas", () => {
     const last = await list(ana, { limit: 2 });
     expect(last.next).toBeNull();
     expect(runHistoryDto.parse(last)).toEqual(last);
-    // Sin tope pedido, la página es la de siempre.
+    // Without a requested cap, the page is the usual one.
     expect((await list(ana)).runs).toHaveLength(2);
   });
 
@@ -400,7 +400,7 @@ describe("el campo error", () => {
       sourceMessage: "relation tienda.no_existe does not exist",
       sourceMessageTruncated: false,
     });
-    // Quien ve la auditoría ve el código, la clase y el mensaje fijo, pero no el original.
+    // Whoever sees the audit sees the code, the class and the fixed message, but not the original.
     const audited = (await list(ana)).runs[0];
     expect(audited?.error).toMatchObject({ code: "source_error", errorClass: "syntax" });
     expect(audited?.error?.sourceMessage).toBeNull();
@@ -420,9 +420,9 @@ describe("el campo error", () => {
     });
     const seenByOwner = await list(ana);
     expect(JSON.stringify(seenByOwner)).not.toContain("norte-secreto");
-    // Tampoco a otra persona que edita: solo ve las suyas.
+    // Nor another person who edits: they only see their own.
     expect(ids(await list(beto))).not.toContain(hers);
-    // Quien la corrió sí lo ve: se lo mostró la respuesta de la ejecución.
+    // Whoever ran it does see it: the run response showed it to them.
     expect((await list(caro)).runs[0]?.error?.sourceMessage).toContain("norte-secreto");
   });
 
@@ -549,8 +549,8 @@ describe("el campo error", () => {
     it("una conexión que se está quitando no abre el mensaje a quien no la veía entera", async () => {
       await withSource(beto.userId, protectedConnection);
       await withSource(ana.userId, protectedConnection);
-      // Quitar una conexión la marca primero y la borra después (ADR 0056): mientras tanto la
-      // ejecución sigue apuntando a ella.
+      // Removing a connection marks it first and deletes it afterwards (ADR 0056): meanwhile the
+      // run still points to it.
       await db
         .update(connection)
         .set({ deletingAt: new Date() })
@@ -558,7 +558,7 @@ describe("el campo error", () => {
       const mine = (await list(beto)).runs[0];
       expect(mine?.connectionId).toBe(protectedConnection);
       expect(mine?.error?.sourceMessage).toBeNull();
-      // Para quien la veía entera nada cambia: sigue leyendo el de las suyas.
+      // For whoever saw it whole nothing changes: they keep reading that of their own.
       expect((await list(ana, { userId: ana.userId })).runs[0]?.error?.sourceMessage).toBe(
         "no es un número: 42",
       );
@@ -633,7 +633,7 @@ describe("ningún secreto sale por el historial", () => {
     const pages = [await list(ana), await list(beto), await list(caro), await list(eva)];
     expect(pages.every((page) => page.runs.length > 0)).toBe(true);
     expect(leaksIn(pages, [PASSWORD, API_KEY])).toEqual([]);
-    // Y la fila guardada tampoco lleva el valor del campo de la huella ni el texto de la consulta.
+    // And the saved row does not carry the value of the fingerprint field or the query text either.
     const stored = await db.select().from(queryRun).where(eq(queryRun.workspaceId, workspaceId));
     expect(stored.length).toBeGreaterThan(0);
     for (const page of pages) {
@@ -666,7 +666,7 @@ describe("las cifras de lo que leyó la fuente, con una restricción de filas (r
     return created.id;
   };
 
-  /** Una ejecución que leyó mucho de la fuente y entregó lo que se diga. */
+  /** A run that read a lot from the source and delivered whatever is said. */
   const ran = (userId: string, extra: NewRun = {}) =>
     insertRun({
       userId,
@@ -698,8 +698,8 @@ describe("las cifras de lo que leyó la fuente, con una restricción de filas (r
         subject: { userId: actor.userId },
         grant: values === "all" ? { all: true } : { all: false, values },
       });
-    // Ana ve todas las filas; Beto, las del norte; Eva, que ve la auditoría, las del sur; a Caro
-    // no se le dio ningún valor: no recibe ninguna fila.
+    // Ana sees all rows; Beto, those of the north; Eva, who sees the audit, those of the south;
+    // Caro was given no value: receives no row.
     await grant(ana, "all");
     await grant(beto, ["norte"]);
     await grant(eva, ["sur"]);
@@ -713,21 +713,21 @@ describe("las cifras de lo que leyó la fuente, con una restricción de filas (r
 
   it("quien no recibe todas las filas no lee cuánto leyó la fuente, ni en su propia ejecución", async () => {
     const mine = await ran(beto.userId);
-    // Lo que él mismo recibió sí lo ve: son sus filas.
+    // What he himself received he does see: they are his rows.
     expect(await rowOf(beto, mine)).toMatchObject({
       rowCount: 2,
       resultBytes: 100,
       bytesRead: null,
       sizesWithheld: true,
     });
-    // A quien no recibe ninguna fila tampoco se le dice.
+    // Whoever receives no row is not told either.
     const none = await ran(caro.userId, { rowCount: 0, resultBytes: 20 });
     expect(await rowOf(caro, none)).toMatchObject({
       rowCount: 0,
       bytesRead: null,
       sizesWithheld: true,
     });
-    // Quien ve todas las filas lee las cifras de las dos.
+    // Whoever sees all rows reads the figures of both.
     expect(await rowOf(ana, mine)).toMatchObject(all);
     expect(await rowOf(ana, none)).toMatchObject({ bytesRead: 486_000, sizesWithheld: false });
   });
@@ -738,7 +738,7 @@ describe("las cifras de lo que leyó la fuente, con una restricción de filas (r
       resultBytes: 90_000,
       truncatedBy: "rows",
     });
-    // Eva ve las ejecuciones de todas las personas, pero solo las filas del sur.
+    // Eva sees everyone's runs, but only the rows of the south.
     expect((await list(eva)).scope).toBe("all");
     const seen = await rowOf(eva, hers);
     expect(seen).toMatchObject({
@@ -748,7 +748,7 @@ describe("las cifras de lo que leyó la fuente, con una restricción de filas (r
       bytesRead: null,
       sizesWithheld: true,
     });
-    // Lo demás de la fila sigue ahí: quién, cuándo, qué dataset y cómo terminó.
+    // The rest of the row is still there: who, when, which dataset and how it ended.
     expect(seen).toMatchObject({
       status: "succeeded",
       datasetId: governed,
@@ -757,7 +757,7 @@ describe("las cifras de lo que leyó la fuente, con una restricción de filas (r
     });
     expect(JSON.stringify(seen)).not.toContain("486000");
     expect(JSON.stringify(seen)).not.toContain("90000");
-    // Y Ana, de las suyas, lo lee todo.
+    // And Ana, of her own, reads everything.
     expect(await rowOf(ana, hers)).toMatchObject({ rowCount: 1000, bytesRead: 486_000 });
   });
 
@@ -767,18 +767,19 @@ describe("las cifras de lo que leyó la fuente, con una restricción de filas (r
   });
 
   it("sin dataset decide la conexión, y sin conexión no se puede saber", async () => {
-    // Una consulta suelta sobre la conexión con políticas: Beto no la ve entera.
+    // A loose query on the connection with policies: Beto does not see it whole.
     const loose = await ran(beto.userId, { datasetId: null, datasetVersion: null });
     expect(await rowOf(beto, loose)).toMatchObject({ bytesRead: null, sizesWithheld: true });
     expect(await rowOf(ana, loose)).toMatchObject(all);
-    // Sobre una conexión sin políticas no hay nada que ocultar.
+    // On a connection without policies there is nothing to hide.
     const free = await ran(beto.userId, {
       datasetId: null,
       datasetVersion: null,
       connectionId: plain,
     });
     expect(await rowOf(beto, free)).toMatchObject(all);
-    // Sin dataset ni conexión (se borraron) no se sabe qué protegían: no se entrega.
+    // Without dataset or connection (they were deleted) it is not known what they protected: it is
+    // not delivered.
     const orphan = await ran(beto.userId, {
       datasetId: null,
       datasetVersion: null,
@@ -821,7 +822,7 @@ describe("las cifras de lo que leyó la fuente, con una restricción de filas (r
       origin: "editor",
     });
     const [stored] = await db.select().from(queryRun).where(eq(queryRun.id, ranNow.runId));
-    // La fuente informó lo que leyó, y es de antes del filtro: quedó guardado.
+    // The source reported what it read, and it is from before the filter: it was saved.
     expect(stored?.bytesRead).toBeGreaterThan(0);
     expect(await rowOf(beto, ranNow.runId)).toMatchObject({
       rowCount: ranNow.rows.length,

@@ -1,15 +1,16 @@
 /**
- * La fila de contraseñas llena, entre dos copias del módulo (revisión, ADR 0133).
+ * The full password queue, between two copies of the module (review, ADR 0133).
  *
- * La app carga `password-hash` más de una vez en el mismo proceso: el paso previo (`proxy.ts`), las
- * pantallas y las rutas de la API traen cada una su copia (ver `AppError` en `@mixto/core`). La fila
- * es una sola, de la primera copia que se cargó, que es la del paso previo. La entrada, en cambio,
- * la arma la copia que primero la pide: la de las pantallas, cuando la primera visita del proceso
- * llega sin sesión.
+ * The app loads `password-hash` more than once in the same process: the pre-step (`proxy.ts`), the
+ * screens and the API routes each bring their copy (see `AppError` in `@mixto/core`). The queue is a
+ * single one, from the first copy loaded, which is that of the pre-step. The sign-in, on the other
+ * hand, is built by the copy that first asks for it: that of the screens, when the process's first
+ * visit arrives without a session.
  *
- * Así, el rechazo por fila llena lo lanza una copia y lo recibe otra. Si esa otra no lo reconoce, la
- * entrada no responde "hay muchas entradas a la vez": sale un error sin atrapar, y el intento queda
- * contado contra el correo y la dirección aunque no se comparó nada.
+ * So, the full-queue rejection is thrown by one copy and received by another. If that other does not
+ * recognize it, the sign-in does not answer "there are many sign-ins at once": an uncaught error
+ * comes out, and the attempt stays counted against the email and the address even though nothing was
+ * compared.
  */
 import { createLogger } from "@mixto/core";
 import { authThrottle, type Database } from "@mixto/db";
@@ -34,14 +35,14 @@ const ADDRESS = "203.0.113.90";
 let t: TestDatabase;
 let db: Database;
 let previous: PasswordHash.Turns | undefined;
-/** La copia que se cargó primero: la fila del proceso es la suya. */
+/** The copy loaded first: the process queue is its own. */
 let first: typeof PasswordHash;
-/** La copia que arma la entrada. */
+/** The copy that builds the sign-in. */
 let second: typeof PasswordHash;
 let service: AuthService;
 let person: { id: string; email: string };
 
-/** Ocupa los turnos y la fila entera con trabajo que no termina hasta que se lo suelta. */
+/** Takes up the turns and the whole queue with work that does not finish until released. */
 function fillQueue(): { release: () => void; done: Promise<unknown> } {
   const turns = holder.__mixtoPasswordTurns;
   if (!turns) throw new Error("la fila del proceso no existe");
@@ -60,10 +61,10 @@ beforeAll(async () => {
   db = t.db;
   previous = holder.__mixtoPasswordTurns;
   delete holder.__mixtoPasswordTurns;
-  // Como al arrancar: una copia se carga primero y deja la fila del proceso...
+  // As on starting: one copy loads first and leaves the process queue...
   vi.resetModules();
   first = await import("./password-hash");
-  // ...y otra copia, cargada después, arma la entrada.
+  // ...and another copy, loaded later, builds the sign-in.
   vi.resetModules();
   second = await import("./password-hash");
   const { createAuth } = await import("./auth");
@@ -93,7 +94,7 @@ describe("la fila llena, entre dos copias del módulo", { timeout: 60_000 }, () 
     const full = fillQueue();
     try {
       const refused: unknown = await second.hashPassword(PASSWORD).catch((e: unknown) => e);
-      // Lo lanzó la fila de la primera copia; lo pregunta la segunda.
+      // The first copy's queue threw it; the second asks about it.
       expect(refused).toBeInstanceOf(first.PasswordQueueFull);
       expect(refused instanceof second.PasswordQueueFull).toBe(true);
       expect(new second.PasswordQueueFull() instanceof first.PasswordQueueFull).toBe(true);
@@ -132,10 +133,10 @@ describe("la fila llena, entre dos copias del módulo", { timeout: 60_000 }, () 
       { ok: false, reason: "rate_limited" },
       { ok: false, reason: "rate_limited" },
     ]);
-    // No se comparó nada: ni el correo ni la dirección cargan con un intento fallido.
+    // Nothing was compared: neither the email nor the address are charged with a failed attempt.
     const counted = await db.select().from(authThrottle);
     expect(counted.filter((row) => row.failures > 0).map((row) => row.key)).toEqual([]);
-    // Con la fila vacía, la misma persona entra.
+    // With the queue empty, the same person signs in.
     const again = await service.signIn({ email: person.email, password: PASSWORD }, from());
     expect(again.result).toEqual({ ok: true, userId: person.id });
   });

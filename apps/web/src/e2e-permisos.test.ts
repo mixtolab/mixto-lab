@@ -1,11 +1,12 @@
 /**
- * Los permisos del usuario de los recorridos, con roles de verdad y sin superusuario (ADR 0071). La guía decía que alcanzaba con crear bases y roles; con solo eso, 22 de los 70
- * recorridos no pasan. Aquí se crea un rol con las órdenes de `docs/installation.md` y se comprueba
- * que le alcanza para lo que hacen los recorridos: crear una fuente, ver sus consultas y vaciar
- * una instalación sin dejar disparadores apagados, tampoco cuando el vaciado falla a la mitad. Y
- * que al rol que solo crea bases y roles la comprobación previa le dice lo que le falta.
+ * The permissions of the walkthroughs user, with real roles and without superuser (ADR 0071). The guide said
+ * it was enough to create databases and roles; with only that, 22 of the 70 walkthroughs do not pass. Here a
+ * role is created with the commands of `docs/installation.md` and it is checked that it suffices for what the
+ * walkthroughs do: create a source, see its queries and empty an installation without leaving triggers off,
+ * not even when the emptying fails halfway. And that the pre-check tells the role that only creates databases
+ * and roles what it lacks.
  *
- * `TEST_DATABASE_URL` tiene que ser de un superusuario: es quien crea estos roles.
+ * `TEST_DATABASE_URL` has to be a superuser's: it is the one that creates these roles.
  */
 import { randomBytes } from "node:crypto";
 import {
@@ -23,21 +24,21 @@ import { mensajeDePermisos, permisosQueFaltan } from "../e2e/permisos";
 import { insertWorkspace } from "./server/test-helpers";
 
 const SUFIJO = randomBytes(6).toString("hex");
-/** Solo lo que pedía la guía antes de la revisión: crear bases y crear roles. */
+/** Only what the guide asked before the review: create databases and create roles. */
 const SOLO_CREAR = `mixto_recorridos_${SUFIJO}_solo`;
-/** El rol de la guía, con su base. */
+/** The guide's role, with its database. */
 const DE_LA_GUIA = `mixto_recorridos_${SUFIJO}_guia`;
 const BASE = `mixto_recorridos_${SUFIJO}`;
-/** La cuenta de solo lectura de una fuente, como las de `e2e/fuente.ts`. */
+/** The read-only account of a source, like those of `e2e/fuente.ts`. */
 const FUENTE = `mixto_recorridos_${SUFIJO}_fuente`;
-/** La base de una instalación, como las que crea `e2e/serve.ts`. */
+/** The database of an installation, like those `e2e/serve.ts` creates. */
 const INSTALACION = `mixto_recorridos_${SUFIJO}_flows`;
 const CLAVE = "clave-inventada-de-prueba";
 const MARCA = `marca_permisos_${SUFIJO}`;
 
 const q = (name: string): string => `"${name}"`;
 
-/** Las órdenes de `docs/installation.md` para el usuario de los recorridos, con estos nombres. */
+/** The commands of `docs/installation.md` for the walkthroughs user, with these names. */
 const ORDENES_DE_LA_GUIA = [
   `create role ${q(DE_LA_GUIA)} login createdb createrole password '${CLAVE}'`,
   `grant pg_read_all_stats to ${q(DE_LA_GUIA)}`,
@@ -56,7 +57,7 @@ function urlDe(role: string, database?: string): string {
 let admin: Database;
 const abiertas: Database[] = [];
 
-/** Una conexión que se cierra sola al terminar la prueba. */
+/** A connection that closes itself when the test ends. */
 function abrir(url: string): Database {
   const db = createDatabase(url, { poolMax: 1 });
   abiertas.push(db);
@@ -67,7 +68,10 @@ async function run(db: Database, order: string): Promise<void> {
   await db.execute(sql.raw(order));
 }
 
-/** Cuántas consultas con la marca ve esta conexión en las demás, como `activas` en los recorridos. */
+/**
+ * How many queries with the placeholder this connection sees in the others, like `activas` in the
+ * walkthroughs.
+ */
 async function consultasVistas(db: Database): Promise<number> {
   const result = await db.execute<{ n: number }>(
     sql`select count(*)::int as n from pg_stat_activity
@@ -76,9 +80,9 @@ async function consultasVistas(db: Database): Promise<number> {
   return result.rows[0]?.n ?? 0;
 }
 
-/** El vaciado de los recorridos, cargado con la dirección del rol de la guía. */
+/** The emptying of the walkthroughs, loaded with the address of the guide's role. */
 async function vaciarComoLaGuia(): Promise<void> {
-  // `e2e/env.ts` lee la dirección al cargarse.
+  // `e2e/env.ts` reads the address when loaded.
   vi.stubEnv("FLOWS_ADMIN_DATABASE_URL", urlDe(DE_LA_GUIA, BASE));
   vi.resetModules();
   const { FLOWS } = await import("../e2e/env");
@@ -86,7 +90,7 @@ async function vaciarComoLaGuia(): Promise<void> {
   await resetInstallation({ ...FLOWS, databaseName: INSTALACION });
 }
 
-/** Un espacio y una fila de auditoría, que es la tabla que no se deja vaciar. */
+/** A workspace and an audit row, which is the table that does not let itself be emptied. */
 async function sembrar(instalacion: Database): Promise<void> {
   const workspaceId = await insertWorkspace(instalacion, "huerto", "XTS");
   await instalacion
@@ -111,8 +115,8 @@ beforeAll(async () => {
   admin = createDatabase(testDatabaseAdminUrl(), { poolMax: 1 });
   await run(admin, `create role ${q(SOLO_CREAR)} login createdb createrole password '${CLAVE}'`);
   for (const orden of ORDENES_DE_LA_GUIA) await run(admin, orden);
-  // La instalación la crea y la migra el rol de la guía, como hace `e2e/serve.ts`: las tablas
-  // son suyas.
+  // The installation is created and migrated by the guide's role, as `e2e/serve.ts` does: the
+  // tables are its own.
   const guia = createDatabase(urlDe(DE_LA_GUIA, BASE), { poolMax: 1 });
   try {
     await run(guia, `create database ${q(INSTALACION)}`);
@@ -133,8 +137,8 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  // Primero las bases, que son del rol de la guía; después los roles, la fuente antes que quien
-  // la creó.
+  // First the databases, which belong to the guide's role; then the roles, the source before
+  // whoever created it.
   for (const database of [INSTALACION, BASE]) {
     await run(admin, `drop database if exists ${q(database)} with (force)`);
   }
@@ -146,7 +150,8 @@ afterAll(async () => {
 
 describe("los permisos del usuario de los recorridos", () => {
   it("con solo crear bases y roles, la comprobación dice lo que falta", async () => {
-    // En la base de administración, que no es suya: lo que hace quien sigue la guía de antes.
+    // In the administration database, which is not its own: what whoever follows the old guide
+    // does.
     const faltan = await permisosQueFaltan(abrir(urlDe(SOLO_CREAR)));
     expect(faltan).toEqual(["basePropia", "verActividad", "repartirArchivos"]);
     const mensaje = mensajeDePermisos(faltan);
@@ -170,20 +175,20 @@ describe("los permisos del usuario de los recorridos", () => {
 
   it("el rol de la guía crea una fuente y ve sus consultas; sin ese permiso se ve cero", async () => {
     const guia = abrir(urlDe(DE_LA_GUIA, BASE));
-    // Lo que hace `crearFuente`: la cuenta, su esquema y una tabla que solo puede leer.
+    // What `crearFuente` does: the account, its schema and a table it can only read.
     await run(guia, `create role ${q(FUENTE)} login password '${CLAVE}'`);
     await run(guia, `create schema ${q(FUENTE)}`);
     await run(guia, `grant usage on schema ${q(FUENTE)} to ${q(FUENTE)}`);
     await run(guia, `create table ${q(FUENTE)}.frutas as select 1 as id`);
     await run(guia, `grant select on ${q(FUENTE)}.frutas to ${q(FUENTE)}`);
 
-    // La fuente corre una consulta con la marca y se queda conectada.
+    // The source runs a query with the placeholder and stays connected.
     const fuente = abrir(urlDe(FUENTE, BASE));
     await fuente.execute(sql.raw(`select id, '${MARCA}' as marca from ${q(FUENTE)}.frutas`));
 
     expect(await consultasVistas(guia)).toBe(1);
-    // Con solo crear bases y roles, el texto de la consulta de otra cuenta llega tapado: un
-    // recorrido que espera "ya no corre" pasaría sin haber mirado.
+    // With only creating databases and roles, the query text of another account arrives hidden: a
+    // walkthrough that waits for "it no longer runs" would pass without having looked.
     expect(await consultasVistas(abrir(urlDe(SOLO_CREAR)))).toBe(0);
   });
 
@@ -195,16 +200,16 @@ describe("los permisos del usuario de los recorridos", () => {
 
     expect(await filas(instalacion)).toEqual({ espacios: 0, auditoria: 0 });
     expect(await disparadoresApagados(instalacion)).toEqual([]);
-    // Y siguen cuidando lo suyo: el registro de auditoría no se deja vaciar.
+    // And they still take care of their own: the audit log does not let itself be emptied.
     await expect(instalacion.execute(sql`truncate table audit_log cascade`)).rejects.toThrow();
   });
 
   it("si el vaciado falla a la mitad, no se pierde nada y los disparadores quedan encendidos", async () => {
     const instalacion = abrir(urlDe(DE_LA_GUIA, INSTALACION));
     await sembrar(instalacion);
-    // Una tabla de otro dueño, en otro esquema, que apunta a una de la app: `truncate … cascade`
-    // llega hasta ella y el rol de la guía no puede vaciarla. El vaciado falla ahí, con los
-    // disparadores de todas las tablas ya apagados.
+    // A table of another owner, in another schema, pointing to one of the app: `truncate … cascade`
+    // reaches it and the guide's role cannot empty it. The emptying fails there, with the triggers
+    // of all tables already off.
     const superusuario = abrir(
       (() => {
         const url = new URL(testDatabaseAdminUrl());
@@ -222,7 +227,7 @@ describe("los permisos del usuario de los recorridos", () => {
         () => null,
         (error: unknown) => error,
       );
-      // Falló en el `truncate`, no antes: por la tabla ajena.
+      // It failed at the `truncate`, not before: because of the foreign table.
       expect(String(falla)).toContain("truncate table");
       expect(String((falla as { cause?: unknown } | null)?.cause)).toContain(
         "permission denied for table nota",
@@ -233,7 +238,7 @@ describe("los permisos del usuario de los recorridos", () => {
     } finally {
       await run(superusuario, "drop schema ajeno cascade");
     }
-    // Sin la tabla ajena vuelve a vaciar.
+    // Without the foreign table it empties again.
     await vaciarComoLaGuia();
     expect(await filas(instalacion)).toEqual({ espacios: 0, auditoria: 0 });
   });

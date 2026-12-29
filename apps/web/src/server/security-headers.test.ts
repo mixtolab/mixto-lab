@@ -45,7 +45,7 @@ describe("política de contenido", () => {
     expect(d.has("upgrade-insecure-requests")).toBe(false);
     for (const [name, values] of d) {
       for (const value of values) expect(value, name).not.toMatch(/unsafe|^\*$|^https?:$/);
-      // `data:` solo para imágenes (los dibujos de los conectores).
+      // `data:` only for images (the connectors' drawings).
       if (name !== "img-src") expect(values, name).not.toContain("data:");
     }
   });
@@ -64,8 +64,8 @@ describe("política de contenido", () => {
   });
 
   it("los formularios solo van a la app, también con un proveedor de identidad configurado", () => {
-    // Entrar con el proveedor empieza en una ruta de la app que responde una página, no una
-    // redirección: la política no tiene que nombrar ningún origen de afuera (revisión).
+    // Signing in with the provider starts on an app route that responds a page, not a redirect: the
+    // policy does not have to name any outside origin (review).
     const installation = {
       APP_URL: "https://bi.ejemplo.test",
       OIDC_ISSUER: "https://id.ejemplo.test/realms/uno",

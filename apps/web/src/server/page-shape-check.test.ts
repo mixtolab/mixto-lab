@@ -1,14 +1,15 @@
 /**
- * Ata la revisión al publicar con el motor de forma (ADR 0177).
+ * Ties the check on publishing to the shape engine (ADR 0177).
  *
- * Lo que afirma: sobre las columnas de un dataset, publicar marca una forma si y solo si el motor
- * la rechaza **con filas**. El motor se corre aquí aparte, con filas de cada tipo y con valores
- * propios para las variables; la revisión lo corre sin filas. Una regla del motor que solo se vea
- * con filas, una que la revisión no sepa ubicar o un problema nuevo (que no compila) dan rojo. Una
- * regla nueva que se vea sin filas la hereda la revisión sola: no hay nada que copiar.
+ * What it asserts: over the columns of a dataset, publishing marks a shape if and only if the
+ * engine rejects it **with rows**. The engine runs here apart, with rows of each type and with
+ * values of its own for the variables; the check runs it without rows. A rule of the engine that is
+ * only seen with rows, one the check does not know how to place or a new problem (that does not
+ * compile) give red. A new rule that is seen without rows the check inherits by itself: there is
+ * nothing to copy.
  *
- * Las formas salen de las listas cerradas de `core`: cada tipo de columna, cada agregación, cada
- * operación de calculado y de filtro, y cada tipo de variable que un filtro admite.
+ * The shapes come from the closed lists of `core`: each column type, each aggregation, each
+ * calculated and filter operation, and each variable type a filter admits.
  */
 import type { CommonValue, Row } from "@mixto/connectors";
 import {
@@ -68,7 +69,7 @@ interface Case {
   readonly variables?: Readonly<Record<string, unknown>>;
 }
 
-/** La página del caso, o `null` si el documento ya la rechaza. */
+/** The page of the case, or `null` if the document already rejects it. */
 function pageOf(one: Case, type: string): Page | null {
   const { shape, slots = {}, variables = {}, compare, interactions } = one;
   const result = validatePage({
@@ -98,7 +99,7 @@ function pageOf(one: Case, type: string): Page | null {
   return result.ok ? result.page : null;
 }
 
-// ── Los cuatro casos, cada uno con su ruta y su razón ─────────────────────────
+// ── The four cases, each with its path and reason ──────────────────────────
 
 describe("al publicar se revisa la forma contra las columnas reales", () => {
   const definition: DatasetDefinition = {
@@ -114,7 +115,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
     references: [],
     summaryOf: null,
   };
-  /** Con un tipo de widget que no está instalado: aquí solo se miran las formas. */
+  /** With a widget type that is not installed: here only the shapes are looked at. */
   const found = (one: Case, type = "x-prueba-forma") => {
     const page = pageOf(one, type);
     if (page === null) throw new Error("the document rejects the case");
@@ -166,7 +167,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
         params: { name: "momento", actual: "datetime" },
       },
     ]);
-    // Una fecha sola vale para las dos formas, y `between` mira sus dos extremos.
+    // A single date is valid for both shapes, and `between` looks at its two ends.
     expect(found(where(from, { ...to, value: fixed("2026-02-01") }))).toEqual([]);
     const between = {
       field: "momento",
@@ -243,7 +244,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
         params: { name: "datos", variable: "metrica" },
       },
     ]);
-    // La ranura de la tarjeta pide un número: el segundo candidato no lo es.
+    // The card slot asks for a number: the second candidate is not one.
     const slot = found({ variables, slots: { value: [chosen("metrica")] } }, "kpi-card");
     expect(slot.filter((p) => p.reason === "wrong_column_type")).toMatchObject([
       { path: "/widgets/0/data/slots/value/0", params: { name: "datos", actual: "json" } },
@@ -269,7 +270,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
       return checkPageReferences(page, factsOf(definition), registry);
     };
     const path = "/widgets/0/data/compare";
-    /** Dos medidas del dataset: así queda una contra la que comparar la otra. */
+    /** Two measures of the dataset: that way there is one to compare the other against. */
     const measures = {
       shape: {
         measures: [
@@ -299,7 +300,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
     });
 
     it("lo que viaja por una interacción también se compara, como al mirar", () => {
-      // `total` no está en ninguna ranura: viaja porque es el punto que pasa la interacción.
+      // `total` is in no slot: it travels because it is the point the interaction passes.
       const one = {
         shape: measures.shape,
         slots: { value: ["filas"] },
@@ -338,7 +339,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
 
   describe("una misma variable en varios filtros", () => {
     const filterBy = (field: string, op = "eq") => ({ field, op, value: chosen("v") });
-    /** Un widget por columna, todos filtrando con la variable `v`. */
+    /** One widget per column, all filtering with the variable `v`. */
     const across = (variable: Record<string, unknown>, ...fields: string[]) => {
       const result = validatePage({
         schemaVersion: 1,
@@ -419,7 +420,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
       expect(filtering("venta", { type: "boolean", default: null })).toEqual(
         refused("invalid_value"),
       );
-      // Sobre `json` el motor no compara: ningún valor sirve.
+      // Over `json` the engine does not compare: no value serves.
       expect(filtering("datos", { type: "text", default: null })).toEqual(refused("wrong_type"));
       expect(filtering("abierta", { type: "text", default: null })).toEqual(
         refused("invalid_value"),
@@ -464,7 +465,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
     const previous = { against: { kind: "previous_period" } };
     const total = { name: "total", agg: "sum", field: "venta" };
     const reviewing = (one: Case, over: DatasetDefinition = byDay) => {
-      // La ranura lleva la medida: lo que se compara es lo que el widget dibuja.
+      // The slot carries the measure: what is compared is what the widget draws.
       const page = pageOf({ compare: previous, slots: { s: ["total"] }, ...one }, "x-prueba-forma");
       if (page === null) throw new Error("the document rejects the case");
       return checkPageReferences(page, factsOf(over), registry);
@@ -522,7 +523,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
       expect(filtered(chosen("desde"), { desde: { type: "date", default: null } })).toEqual(
         refused,
       );
-      // Sobre otra columna, el filtro no toca el período.
+      // Over another column, the filter does not touch the period.
       expect(
         reviewing({
           shape: { ...daily.shape, filters: [{ field: "tienda", op: "eq", value: fixed("a") }] },
@@ -560,8 +561,8 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
   it("un rechazo del motor que no se puede ubicar sale igual, sobre la forma", () => {
     const page = pageOf({}, "x-prueba-forma");
     if (page === null) throw new Error("invalid page");
-    // Una ranura que nombra un campo que no está: al publicar lo ataja antes la revisión de
-    // columnas. Aquí sirve de rechazo que ninguna parte de la forma explica.
+    // A slot that names a field that is not there: on publishing the column check catches it first.
+    // Here it serves as a rejection no part of the shape explains.
     const checked = checkShape(
       page,
       { shape: {}, slots: { value: ["nada"] } },
@@ -585,8 +586,8 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
   it("un orden no carga con una falla que está antes, en la agrupación", () => {
     const page = pageOf({}, "x-prueba-forma");
     if (page === null) throw new Error("invalid page");
-    // Agrupar por un nombre repetido: al publicar lo ataja la revisión de columnas. Aquí sirve de
-    // rechazo de la agrupación, que con el orden puesto fallaría igual.
+    // Grouping by a repeated name: on publishing the column check catches it. Here it serves as a
+    // rejection of the grouping, which with the order set would fail the same.
     const checked = checkShape(
       page,
       { shape: { groupBy: ["venta"], sort: [{ field: "venta", direction: "asc" }] }, slots: {} },
@@ -608,7 +609,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
   });
 });
 
-// ── La prueba que ata la revisión con el motor ─────────────────────────────────────────
+// ── The test that ties the check to the engine ─────────────────────────────────────────
 
 const columnOf = (type: DatasetColumnType) => `c_${type}`;
 const COLUMNS = DATASET_COLUMN_TYPES.map((type) => ({ name: columnOf(type), type }));
@@ -619,7 +620,7 @@ const DEFINITION: DatasetDefinition = {
   summaryOf: null,
 };
 
-/** Dos o tres valores de cada tipo, entre ellos los que el corpus filtra por igualdad. */
+/** Two or three values of each type, among them those the corpus filters by equality. */
 const cells = (instant: boolean): Record<DatasetColumnType, readonly CommonValue[]> => {
   const z = instant ? "Z" : "";
   return {
@@ -643,7 +644,7 @@ function rowsOf(instant: boolean): Row[] {
   );
   return [...filled, COLUMNS.map(() => null)];
 }
-/** Una fuente entrega instantes o horas de reloj, no las dos: son dos datasets posibles. */
+/** A source delivers instants or clock hours, not both: they are two possible datasets. */
 const WORLDS: readonly (readonly Row[])[] = [rowsOf(true), rowsOf(false)];
 
 const LITERALS = [
@@ -660,7 +661,7 @@ const LITERALS = [
   "2026-01-02T10:00:00",
 ] as const;
 
-/** Lo que una persona podría elegir. No es la lista de la revisión: tiene la suya. */
+/** What a person could choose. It is not the check's list: it has its own. */
 const TYPED_TEXTS = [
   "x",
   "7",
@@ -696,13 +697,15 @@ const scalarOps: readonly string[] = FILTER_SCALAR_OPS;
 const listOps: readonly string[] = FILTER_LIST_OPS;
 const ALL_OPS: readonly string[] = FILTER_OPS;
 
-/** Los primeros N, con y sin la fila del resto (`rest` sin medidas lo rechaza el documento). */
+/**
+ * The first N, with and without the rest row (`rest` without measures is rejected by the document).
+ */
 const LIMITS = [
   { count: 1, rest: false },
   { count: 1, rest: true },
 ] as const;
 
-/** Una fórmula nombra distinto una columna del dataset y un campo de la forma. */
+/** A formula names a column of the dataset and a field of the shape differently. */
 const twice = (field: string) => ({
   kind: "call",
   fn: "add",
@@ -726,11 +729,12 @@ function* corpus(): Generator<Case> {
   const fixed = (value: unknown) => ({ kind: "value", value });
   for (const column of COLUMNS) {
     const field = column.name;
-    // Medidas, solas y bajo cada calculado y cada orden.
+    // Measures, alone and under each calculated and each order.
     for (const agg of AGGREGATIONS) {
       const m = agg === "count_rows" ? { name: "m", agg } : { name: "m", agg, field };
       yield { shape: { measures: [m] } };
-      // Los primeros N, con y sin la fila del resto, agrupando por la columna y bajo cada calculado.
+      // The first N, with and without the rest row, grouping by the column and under each
+      // calculated.
       for (const limit of LIMITS) {
         yield { shape: { groupBy: [columnOf("text")], measures: [m], limit } };
         yield {
@@ -757,13 +761,13 @@ function* corpus(): Generator<Case> {
         yield { shape: { measures: [m], calculated: [calculatedOn("c", op, "m")] } };
       }
     }
-    // Agrupar por cada tipo, solo, ordenando por la agrupación y cortando.
+    // Grouping by each type, alone, ordering by the grouping and cutting.
     for (const limit of LIMITS) yield { shape: { groupBy: [field], limit } };
-    // Sin agrupar: cortar las filas ordenadas por la columna.
+    // Without grouping: cutting the rows ordered by the column.
     yield { shape: { sort: [{ field, direction: "asc" }], limit: { count: 1, rest: false } } };
     yield { shape: { groupBy: [field] } };
     yield { shape: { groupBy: [field], sort: [{ field, direction: "desc" }] } };
-    // Sin agrupar: cada calculado sobre la columna, solo y encadenado, y su orden.
+    // Without grouping: each calculated over the column, alone and chained, and its order.
     yield { shape: { sort: [{ field, direction: "asc" }] } };
     for (const op of CALCULATED_OPS) {
       yield { shape: { calculated: [calculatedOn("c", op, field)] } };
@@ -775,18 +779,19 @@ function* corpus(): Generator<Case> {
           ],
         },
       };
-      // Un calculado con el nombre de una columna.
+      // A calculated one with the name of a column.
       if (field !== columnOf("integer")) {
         yield { shape: { calculated: [calculatedOn(field, op, columnOf("integer"))] } };
       }
     }
-    // Contra otra medida: cada columna contra cada otra, sin agrupar y agrupando.
+    // Against another measure: each column against each other, without grouping and grouping.
     for (const other of COLUMNS) {
       const compare = { against: { kind: "measure", field: other.name } };
       yield { slots: { s: [field] }, compare };
       yield { shape: { groupBy: [other.name] }, slots: { s: [field] }, compare };
     }
-    // Y sobre cada agregación: contra sí misma, contra otra medida y sin nada más que comparar.
+    // And over each aggregation: against itself, against another measure and with nothing else to
+    // compare.
     for (const agg of AGGREGATIONS) {
       const m = agg === "count_rows" ? { name: "m", agg } : { name: "m", agg, field };
       for (const against of ["m", "filas"]) {
@@ -802,7 +807,7 @@ function* corpus(): Generator<Case> {
         compare: { against: { kind: "measure", field: "m" } },
       };
     }
-    // Una misma variable sobre dos columnas.
+    // A same variable over two columns.
     for (const other of COLUMNS.filter((c) => c.name !== field)) {
       for (const itemType of ["", "text", "number"]) {
         const op = itemType === "" ? "eq" : "in";
@@ -823,7 +828,7 @@ function* corpus(): Generator<Case> {
         };
       }
     }
-    // Una variable de campo con candidatos de dos tipos.
+    // A field variable with candidates of two types.
     for (const other of COLUMNS.filter((c) => c.name !== field)) {
       yield {
         variables: {
@@ -832,7 +837,7 @@ function* corpus(): Generator<Case> {
         shape: { sort: [{ field: { kind: "variable", name: "v" }, direction: "asc" }] },
       };
     }
-    // Cada operación de filtro con cada literal, y las listas que los mezclan de a dos.
+    // Each filter operation with each literal, and the lists that mix them two at a time.
     for (const op of FILTER_NULL_OPS) yield { shape: { filters: [{ field, op }] } };
     for (const value of LITERALS) {
       for (const op of scalarOps)
@@ -841,7 +846,7 @@ function* corpus(): Generator<Case> {
         for (const op of [...listOps, ...FILTER_RANGE_OPS]) {
           yield { shape: { filters: [{ field, op, value: fixed([value, second]) }] } };
         }
-        // El mismo campo pedido dos veces.
+        // The same field asked twice.
         yield {
           shape: {
             filters: [
@@ -852,7 +857,7 @@ function* corpus(): Generator<Case> {
         };
       }
     }
-    // Un filtro por cada tipo de variable que su operación admite.
+    // One filter per variable type its operation admits.
     for (const [kind, types] of Object.entries(FILTER_VARIABLE_TYPES)) {
       const op = kind === "scalar" ? "eq" : kind === "list" ? "in" : "between";
       for (const type of types) {
@@ -885,8 +890,8 @@ const DATASET_MEASURES = new Set(
 );
 
 /**
- * Si el motor aplica la forma sobre esas filas, con esos valores elegidos; y, si compara contra
- * otra medida, si el motor de comparación también.
+ * Whether the engine applies the shape over those rows, with those chosen values; and, if it
+ * compares against another measure, whether the comparison engine does too.
  */
 function applies(
   request: ShapeRequest,
@@ -920,8 +925,8 @@ function applies(
 }
 
 /**
- * El motor aplica la forma si hay un dataset (`WORLDS`) en que lo hace con cada candidato de las
- * variables de campo y con algún valor de las variables de filtro.
+ * The engine applies the shape if there is a dataset (`WORLDS`) in which it does so with each
+ * candidate of the field variables and with some value of the filter variables.
  */
 function engineAccepts(page: Page, one: Case): boolean {
   const data = page.widgets[0]?.data;
@@ -994,7 +999,7 @@ describe("la revisión al publicar y el motor de forma dicen lo mismo", () => {
 
   it("el corpus tiene lo que dice: los dos lados, cada razón y cada lista cerrada", () => {
     const accepted = verdicts.filter((v) => v.engine).length;
-    // Cruzando tipos, la mayoría de las formas no sirve.
+    // Crossing types, most shapes do not serve.
     expect(accepted).toBeGreaterThan(verdicts.length / 10);
     expect(verdicts.length - accepted).toBeGreaterThan(verdicts.length / 5);
     expect([...new Set(verdicts.flatMap((v) => v.problems.map((p) => p.reason)))].sort()).toEqual([
@@ -1016,7 +1021,7 @@ describe("la revisión al publicar y el motor de forma dicen lo mismo", () => {
     expect(new Set(shapes.flatMap((s) => s.calculated?.map((c) => c.op) ?? []))).toEqual(
       new Set(CALCULATED_OPS),
     );
-    // `limit`, con y sin la fila del resto, agrupando y sin agrupar, y bajo cada calculado.
+    // `limit`, with and without the rest row, grouping and not grouping, and under each calculated.
     const limited = shapes.filter((s) => s.limit !== undefined);
     expect({
       rest: new Set(limited.map((s) => s.limit?.rest)),
@@ -1036,13 +1041,13 @@ describe("la revisión al publicar y el motor de forma dicen lo mismo", () => {
   });
 });
 
-// ── En toda la página: una columna `datetime` entrega una sola forma de fila ───────────
+// ── In the whole page: a `datetime` column delivers a single row shape ──────────────────
 
 /**
- * Dos lectores de la misma columna `datetime`, cada uno con un filtro: en dos widgets, en dos alias
- * del mismo dataset, en el resultado principal y uno extra de un widget, o con una variable de texto
- * de valor escrito en el segundo. La fuente entrega instantes o horas de reloj, no las dos: lo que
- * cada lector admite solo no alcanza.
+ * Two readers of the same `datetime` column, each with a filter: in two widgets, in two aliases of
+ * the same dataset, in the main result and an extra one of a widget, or with a text variable of
+ * written value in the second. The source delivers instants or clock hours, not both: what each
+ * reader admits alone is not enough.
  */
 const PLACEMENTS = ["widgets", "aliases", "extra", "variable"] as const;
 const ROW_FORM_VALUES: readonly string[] = LITERALS.flatMap((value) =>
@@ -1092,7 +1097,7 @@ function twoReaders(
   return result.ok ? result.page : null;
 }
 
-/** El motor aplica cada resultado de la página sobre las filas de un mismo dataset (`WORLDS`). */
+/** The engine applies each result of the page over the rows of a same dataset (`WORLDS`). */
 function pageEngineAccepts(page: Page): boolean {
   const variables = Object.fromEntries(
     Object.entries(page.variables).flatMap(([name, v]) =>
@@ -1176,12 +1181,12 @@ describe("en toda la página, una columna `datetime` entrega una sola forma de f
   });
 });
 
-// ── Contra otro período: la misma prueba, con los parámetros de rango del dataset ──────
+// ── Against another period: the same test, with the dataset's range parameters ─────────
 
-/** El rango actual de la prueba y, por `previous_period`, el que se compara: diciembre. */
+/** The current range of the test and, by `previous_period`, the one compared: December. */
 const JANUARY = { from: "2026-01-01", to: "2026-01-31" };
 
-/** Dos filas de cada lado, con las fechas dentro de su período: aquí no se prueban filas sueltas. */
+/** Two rows on each side, with the dates inside their period: loose rows are not tested here. */
 function periodRows(instant: boolean, month: string): Row[] {
   const z = instant ? "Z" : "";
   const byType = (day: string, i: number): Record<DatasetColumnType, CommonValue> => ({
@@ -1217,7 +1222,7 @@ const rangeOf = (name: string, column: string | null) => ({
   validation: { maxDays: null },
   column,
 });
-/** Sin rango, con su columna de fecha, de instante o sin decir, y con dos rangos. */
+/** Without a range, with its date column, instant or unstated, and with two ranges. */
 const RANGES: readonly DatasetDefinition["parameters"][] = [
   [],
   [rangeOf("periodo", columnOf("date"))],
@@ -1226,7 +1231,7 @@ const RANGES: readonly DatasetDefinition["parameters"][] = [
   [rangeOf("periodo", columnOf("date")), rangeOf("alta", columnOf("date"))],
 ];
 
-/** Un valor que cada tipo de columna admite en un filtro. */
+/** A value each column type admits in a filter. */
 const TYPED: Partial<Record<DatasetColumnType, unknown>> = {
   text: "a",
   integer: 1,
@@ -1262,7 +1267,7 @@ function* periodCorpus(): Generator<Case> {
       const slots = { s: measured ? ["m"] : (shape.groupBy as string[]) };
       yield { shape, slots, compare: { against }, variables: contra };
     }
-    // Un filtro por una variable sobre cada columna.
+    // A filter by a variable over each column.
     for (const { name: field } of COLUMNS) {
       for (const type of ["text", "date"]) {
         yield {
@@ -1280,8 +1285,9 @@ function* periodCorpus(): Generator<Case> {
 }
 
 /**
- * El motor, con filas de los dos períodos: elige el rango, aplica la forma y alinea. Acepta si hay
- * un dataset (`PERIOD_WORLDS`) en que lo hace con algún valor de la variable que filtra.
+ * The engine, with rows of both periods: chooses the range, applies the shape and aligns. It
+ * accepts if there is a dataset (`PERIOD_WORLDS`) in which it does so with some value of the
+ * filtering variable.
  */
 function periodEngineAccepts(page: Page, parameters: DatasetDefinition["parameters"]): boolean {
   const data = page.widgets[0]?.data;
@@ -1381,14 +1387,14 @@ describe("contra otro período, la revisión y el motor de comparación dicen lo
   });
 });
 
-// ── La pareja (valor, forma de fila) de una variable, en dos datasets ─────────────────
+// ── The pair (value, row shape) of a variable, in two datasets ────────────────────────
 
 /**
- * Una variable de texto filtra la columna `datetime` de dos datasets, y cada uno puede tener
- * además un filtro escrito que le fija la forma de fila. La revisión guarda por su lado los valores
- * que sirven y las formas que sirven; el motor necesita **un** valor que sirva con la forma de cada
- * dataset. Si un valor escrito y su forma de fila se separaran, publicar dejaría pasar una página
- * que el motor rechaza (observación de la revisión).
+ * A text variable filters the `datetime` column of two datasets, and each can also have a written
+ * filter that fixes its row shape. The check keeps on one side the values that serve and the shapes
+ * that serve; the engine needs **one** value that serves with the shape of each dataset. If a
+ * written value and its row shape got separated, publishing would let through a page the engine
+ * rejects (review observation).
  */
 const OTHER_DATASET = uuidv7();
 const FIXED_FORMS = [null, "2026-01-02T10:00:00Z", "2026-01-02T10:00:00"] as const;
@@ -1420,7 +1426,7 @@ function pairedPage(written: string | null, first: string | null, second: string
   return result.page;
 }
 
-/** Un mismo valor de `v` y, para cada dataset, una forma de fila con la que aplica su resultado. */
+/** A same value of `v` and, for each dataset, a row shape with which it applies its result. */
 function pairedEngineAccepts(page: Page): boolean {
   const variable = page.variables.v;
   const written = variable?.type === "text" ? variable.default : null;

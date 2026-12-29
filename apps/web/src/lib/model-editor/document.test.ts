@@ -222,7 +222,8 @@ describe("cómo se juntan las fotos en una fórmula", () => {
   const withSnapshot = (): DataModel => ({
     ...model(),
     tables: {
-      // Se llama como la columna `monto` de la otra: el texto de la fórmula no basta para saberlo.
+      // It is named like the `monto` column of the other: the formula text is not enough to know
+      // it.
       monto: {
         datasetId: DATASET,
         kind: "snapshot",

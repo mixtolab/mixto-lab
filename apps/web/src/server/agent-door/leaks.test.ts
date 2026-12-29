@@ -1,14 +1,16 @@
 /**
- * Las pruebas de fuga de datos hacia agentes (F2b tarea 6, ADR 0271). Un agente con una llave de
- * verdad llama por la puerta, y se mira el texto entero de cada respuesta:
+ * The tests of data leaks to agents (F2b task 6, ADR 0271). An agent with a real key calls through
+ * the door, and the whole text of each response is looked at:
  *
- * - lo oculto, lo sensible y lo de otro espacio no salen con ningún rol ni con ningún nivel;
- * - con «solo cifras resumidas» no sale una fila, ni una cifra con menos filas detrás que las que
- *   eligió quien administra, ni nada que permita despejarla en la misma respuesta;
- * - con «ningún dato» no sale un valor, y la fuente ni se consulta;
- * - el nivel vale desde la llamada siguiente, y ni la caché ni la copia guardada lo esquivan.
+ * - what is hidden, sensitive and from another workspace does not come out with any role or any
+ *   level;
+ * - with «only summarized figures» no row comes out, nor a figure with fewer rows behind it than
+ *   those
+ *   chosen by whoever administers, nor anything that allows solving for it in the same response;
+ * - with «no data» no value comes out, and the source is not even queried;
+ * - the level holds from the next call on, and neither the cache nor the saved copy get around it.
  *
- * Los datos son los de `testing/data-world.ts`, inventados; las cifras van calculadas a mano.
+ * The data is that of `testing/data-world.ts`, made up; the figures are calculated by hand.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -99,7 +101,7 @@ let db: Database;
 let dir: string;
 let world: DataWorld;
 let deps: AgentDoorDeps;
-/** Lo que la app escribió en su registro. */
+/** What the app wrote in its log. */
 let lines: string[] = [];
 
 beforeAll(async () => {
@@ -121,7 +123,7 @@ beforeAll(async () => {
     registry: buildToolRegistry(),
     widgets: world.services.widgets,
     connectors: world.services.connectors,
-    // Con la caché puesta: es por donde la respuesta de uno podría llegarle a otro.
+    // With the cache on: it is where one's response could reach another.
     query: {
       ...world.services.query,
       logger,
@@ -177,7 +179,7 @@ const rowsOf = (field: string, value: string) => ({
   filters: [{ field, op: "eq", value: { kind: "value", value } }],
 });
 
-/** Todo lo que un agente puede intentar sobre un dataset, también lo que se rechaza. */
+/** Everything an agent can try over a dataset, also what is rejected. */
 function attempts(datasetId: string, filteredId: string): [string, object][] {
   const all = ["parcela", "kilos", "dia", "encargado", "nota"];
   const preview = (widget: Parameters<typeof pageWith>[1]): [string, object] => [
@@ -205,7 +207,8 @@ function attempts(datasetId: string, filteredId: string): [string, object][] {
     ...["min", "max", "count_distinct"].flatMap((agg) =>
       all.map((field) => preview(by(["parcela"], [{ name: "cifra", agg, field }]))),
     ),
-    // Preguntar por un valor sensible u oculto con un filtro: la respuesta no puede decir si está.
+    // Asking about a sensitive or hidden value with a filter: the response cannot say whether it is
+    // there.
     preview(by(["parcela"], [count], rowsOf("encargado", "persona-lazuli"))),
     preview(by(["parcela"], [count], rowsOf("nota", "apunte-basalto"))),
   ];
@@ -223,12 +226,12 @@ describe("ningún rol y ningún nivel deja salir lo protegido", () => {
         const { ok, text, error } = await agent.call(tool, input);
         answered += ok ? 1 : 0;
         const where = `${tool} ${JSON.stringify(input)}`;
-        // La entrada nombra algunos valores; la respuesta no los puede repetir.
+        // The input names some values; the response cannot repeat them.
         for (const mark of [...SENSITIVE, ...HIDDEN, ...DATA_MARKS.elsewhere]) {
           expect(text, where).not.toContain(mark);
         }
-        // La parcela de una sola fila. Su peso sí puede salir, como el mayor de la columna entera: el
-        // rango de un número o de una fecha es una cifra resumida.
+        // The plot of a single row. Its weight can indeed come out, as the largest of the whole
+        // column: the range of a number or a date is a summarized figure.
         if (level !== "rows") expect(text, where).not.toContain(LONE);
         if (level === "structure") {
           expect(error, where).toBeDefined();
@@ -239,7 +242,7 @@ describe("ningún rol y ningún nivel deja salir lo protegido", () => {
         expect(answered).toBe(0);
         expect(world.source.activity.queries).toBe(before);
       } else {
-        // Que no salga nada porque nada funciona no sería una prueba.
+        // That nothing comes out because nothing works would not be a test.
         expect(answered).toBeGreaterThan(8);
       }
     },
@@ -408,7 +411,7 @@ describe("solo cifras resumidas", () => {
   });
 
   it("una cifra que sale de un solo valor va en nulo, aunque el grupo tenga más filas", async () => {
-    // El 2 de marzo hay dos filas y una sin pesar: el total del día es el de la otra.
+    // On March 2 there are two rows and one unweighed: the day's total is that of the other.
     const { data } = await preview(by(["dia"], [sum, count], rowsOf("dia", "2026-03-02")));
     expect(data.rows).toEqual([["2026-03-02", null, 2]]);
     expect(data.withheldValues).toBe(1);
@@ -426,7 +429,8 @@ describe("solo cifras resumidas", () => {
           limit: { count: rows, rest: true },
         }),
       );
-    // Con una parcela, en el resto estaría la única fila de cerro; con dos, sería solo esa.
+    // With one plot, in the rest would be the only row of cerro; with two, it would be only that
+    // one.
     for (const rows of [1, 2]) {
       const { data } = await top(rows);
       expect(data).toMatchObject({ restRow: null, restWithheld: true, withheldGroups: 1 });
@@ -439,7 +443,7 @@ describe("solo cifras resumidas", () => {
   });
 
   it("un calculado con una cifra de un solo valor calla el grupo entero", async () => {
-    // Con las filas del día a la vista, la razón devolvería el total que va en nulo.
+    // With the day's rows in view, the ratio would return the total that goes as null.
     const { data } = await preview({
       shape: {
         groupBy: ["dia"],
@@ -482,7 +486,7 @@ describe("solo cifras resumidas", () => {
       const { data } = await preview(by(["parcela"], [sum, count]));
       return { rows: data.rows, withheld: data.withheldGroups };
     };
-    // Sin orden pedido, por la clave (ADR 0282).
+    // Without a requested order, by the key (ADR 0282).
     expect(await rowsWith(1)).toEqual({
       rows: [
         [LONE, "99.00", 1],
@@ -491,15 +495,15 @@ describe("solo cifras resumidas", () => {
       ],
       withheld: 0,
     });
-    // Loma tiene tres filas y una sin pesar: su total sale de dos.
+    // Loma has three rows and one unweighed: its total comes from two.
     expect(await rowsWith(3)).toEqual({ rows: [["loma-amatista", null, 3]], withheld: 2 });
     expect(await rowsWith(4)).toEqual({ rows: [], withheld: 3 });
   });
 
   describe("nada de una respuesta cambia con el valor que no se entregó", () => {
-    // Tres espacios iguales salvo por lo que pesa la única fila de cerro: más que las demás parcelas,
-    // o menos. Si alguna respuesta los distingue, algo se sabe de ese valor. Una operación nueva no
-    // compila hasta sumarla aquí.
+    // Three equal workspaces except for what the single row of cerro weighs: more than the other
+    // plots, or less. If any response tells them apart, something is known about that value. A new
+    // operation does not compile until added here.
     let asked: { from: TestAgent<Data>; id: string }[] = [];
     beforeAll(async () => {
       const twins = await Promise.all(
@@ -519,7 +523,7 @@ describe("solo cifras resumidas", () => {
           return { from, id: other.own.datasetId };
         }),
       );
-      // Son muchas llamadas: con su propia llave no topan con las de las otras pruebas.
+      // They are many calls: with its own key they do not hit those of the other tests.
       const own = await agentOf(world.own.owner);
       asked = [{ from: own, id: world.own.datasetId }, ...twins];
     });
@@ -532,7 +536,7 @@ describe("solo cifras resumidas", () => {
       ratio: { name: "calculo", op: "ratio", numerator: "total", denominator: "filas" },
       share: { name: "calculo", op: "share", field: "total" },
       cumulative: { name: "calculo", op: "cumulative", field: "total" },
-      // Elige el grupo que no sale y lo entrega en todos los demás.
+      // It chooses the group that does not come out and delivers it in all the rest.
       formula: { name: "calculo", op: "formula", formula: alone.formula },
     };
     const biggest = [{ field: "filas", direction: "desc" }];
@@ -541,10 +545,11 @@ describe("solo cifras resumidas", () => {
     const shapes = [
       {},
       { sort: biggest },
-      // Cerro queda bajo el límite, sola: con resto, sin resto y sin nada bajo el límite.
+      // Cerro is left under the limit, alone: with rest, without rest and with nothing under the
+      // limit.
       ...[true, false].map((rest) => ({ sort: biggest, limit: { count: 2, rest } })),
       { sort: biggest, limit: { count: 3, rest: false } },
-      // Cerro queda entre los primeros.
+      // Cerro is among the first.
       ...[true, false].map((rest) => ({ sort: byName, limit: { count: 1, rest } })),
       {
         filters: [
@@ -556,7 +561,7 @@ describe("solo cifras resumidas", () => {
       { sort },
       ...[true, false].map((rest) => ({ sort, limit: { count: 1, rest } })),
     ]);
-    // Rechazar todo también pasaría la comparación: estas tienen que entregar algo.
+    // Rejecting everything would also pass the comparison: these have to deliver something.
     const DELIVERS: (string | null)[] = [null, "ratio"];
     const CASES = [
       ["sin calcular", null],
@@ -614,7 +619,7 @@ describe("solo cifras resumidas", () => {
         "loma-amatista",
         "vega-topacio",
       ]);
-      // Tampoco si lo que falta queda bajo el límite: decirlo sería decir dónde cae.
+      // Nor if what is missing is left under the limit: saying it would be saying where it falls.
       const under = await ask({
         sort: [{ field: "parcela", direction: "desc" }],
         limit: { count: 1, rest: false },
@@ -717,7 +722,7 @@ describe("el nivel lo decide la conexión", () => {
     expect(closed.error?.reason).toBe("agent_output_restricted");
     expect(closed.text).not.toContain("loma-amatista");
     expect(world.source.activity.queries).toBe(before);
-    // La persona sigue viendo lo suyo.
+    // The person still sees their own.
     expect((await asPerson(world.own.owner)).rows).toHaveLength(6);
     await setLevel(db, world.own, "rows");
     expect((await read()).ok).toBe(true);
@@ -822,7 +827,7 @@ describe("el agente responde con los permisos de quien pregunta", () => {
     expect(reply.data.rows).toEqual(seen.rows);
     expect(reply.data.rows).toHaveLength(2);
     expect(reply.text).not.toContain("loma-amatista");
-    // La dueña no tiene ningún valor concedido: su agente tampoco recibe filas.
+    // The owner has no value granted: their agent does not receive rows either.
     const none = await (await agentOf(owner)).call("query_dataset", { dataset: created.id });
     expect(none.data.rows).toEqual([]);
     await setAttributeGrant({ db }, owner, {
@@ -884,7 +889,8 @@ describe("lo que se lee de la copia guardada de un dataset (ADR 0269)", () => {
       profile: await agent.call("profile_dataset", { dataset: datasetId }),
     });
     const before = world.source.activity.queries;
-    // La persona lee la misma copia y sí ve lo sensible: está guardado, y al agente no le llega.
+    // The person reads the same copy and does see the sensitive: it is saved, and it does not reach
+    // the agent.
     const person = await runQuery(saved, owner, workspaceId, {
       target: { kind: "dataset", datasetId, source: "published" },
       params: {},
@@ -917,7 +923,7 @@ describe("lo que se lee de la copia guardada de un dataset (ADR 0269)", () => {
     for (const { text } of [open, summary, closed].flatMap((each) => Object.values(each))) {
       for (const mark of [...SENSITIVE, ...HIDDEN]) expect(text).not.toContain(mark);
     }
-    // El agente sabe que es una copia y de cuándo es.
+    // The agent knows it is a copy and from when.
     const readAt = person.saved?.readAt.toISOString();
     for (const reply of [open.rows, open.figures, open.profile, summary.figures]) {
       expect(reply.data.savedCopy).toEqual({ readAt, late: false });
@@ -1008,7 +1014,8 @@ describe("las herramientas de borrador de página no dejan salir datos (F2b tare
         base: 1,
         operations: [{ op: "page.set", path: "/title", value: "Ajeno" }],
       }),
-      // Declarar el dataset ajeno en una página propia no abre nada: no existe para esa persona.
+      // Declaring the foreign dataset on a page of one's own opens nothing: it does not exist for
+      // that person.
       await outsider.call("create_page", {
         name: "Con dataset ajeno",
         document: pageWith(world.own.datasetId, by(["parcela"])).page,

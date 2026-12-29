@@ -36,7 +36,7 @@ describe("la barra de una lista", () => {
     expect(html).toMatch(/<form[^>]*method="get"/);
     expect(html).toMatch(/<input[^>]*type="search"[^>]*aria-label="Buscar"/);
     expect(html).toContain('value="sartén"');
-    // Un botón que dice lo elegido, sin el selector del navegador, y el valor para enviar.
+    // A button that says what is chosen, without the browser selector, and the value to submit.
     expect(html).toMatch(/<button[^>]*aria-label="Carpeta: Bodega"/);
     expect(html).toMatch(/<input type="hidden" name="folder" value="b"/);
     expect(html).not.toContain("<select");

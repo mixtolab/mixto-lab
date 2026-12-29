@@ -1,7 +1,7 @@
 /**
- * La pantalla de las clases de columna, vista como HTML del servidor en los dos idiomas. Lo que
- * se hace con ella (marcar, confirmar, guardar, desmarcar) lo cubre el recorrido de e2e
- * (`columnas-sensibles.spec.ts`), y sus cuentas, `data-access-form.test.ts`.
+ * The screen of column classes, seen as server HTML in both languages. What is done with it (mark,
+ * confirm, save, unmark) is covered by the e2e walkthrough (`columnas-sensibles.spec.ts`), and its
+ * counts, `data-access-form.test.ts`.
  */
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
@@ -24,7 +24,7 @@ function render(node: ReactNode, locale: "es" | "en" = "es") {
 
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
-/** Nunca se llama: el HTML del servidor no corre efectos ni clics. */
+/** It is never called: server HTML runs no effects or clicks. */
 const client = createDataAccessClient("huerto", (() => {
   throw new Error("no se esperaba una petición");
 }) as typeof fetch);
@@ -62,7 +62,7 @@ function sheetOf(
   };
 }
 
-/** La ficha ya leída, con lo que quien muestra el panel tenga elegido sin guardar. */
+/** The record already read, with whatever whoever shows the panel has chosen without saving. */
 const form = (
   sheet: DatasetAccessDto,
   draftColumns: readonly KnownColumn[] = [],
@@ -170,7 +170,7 @@ describe("pantalla de las clases de columna", () => {
     expect(html).toMatch(/<button type="submit" disabled=""[^>]*>Guardando…/);
     expect(html).toMatch(/<button type="button" disabled=""[^>]*>Agregar</);
     expect(html).toMatch(/<button type="button" disabled=""[^>]*>Descartar cambios/);
-    // Lo elegido sigue a la vista mientras tanto.
+    // What was chosen stays in view meanwhile.
     expect(html).toContain("Un cambio sin guardar");
   });
 
@@ -183,18 +183,18 @@ describe("pantalla de las clases de columna", () => {
     expect(html).toContain('aria-label="Clase de documento"');
     expect(html).toContain("Monto vendido");
     expect(html).toContain(">decimal<");
-    // La guardada sale elegida en su selector.
+    // The saved one comes out chosen in its selector.
     expect(html).toMatch(
       /aria-label="Clase de documento"[^>]*>.*?<option value="sensitive" selected="">Sensible/s,
     );
     expect(html).toMatch(
       /aria-label="Clase de monto"[^>]*>.*?<option value="normal" selected="">Normal/s,
     );
-    // Explica las tres clases.
+    // It explains the three classes.
     expect(html).toContain("La recibe todo el que puede leer el dataset.");
     expect(html).toContain("Llega vacía y marcada como protegida");
     expect(html).toContain("No le llega a nadie que lea el dataset");
-    // Sin cambios no hay nada que guardar.
+    // Without changes there is nothing to save.
     expect(html).toMatch(/<button type="submit" disabled=""[^>]*>Guardar clases/);
     expect(html).not.toContain("alertdialog");
   });
@@ -220,7 +220,7 @@ describe("pantalla de las clases de columna", () => {
     );
     expect(html).toContain("solo en tu borrador");
     expect(html).toContain("no está en la versión publicada");
-    // Y avisa lo que eso causa hoy.
+    // And it warns what that causes today.
     expect(html).toContain(
       "La versión publicada no trae la columna sueldo, que está marcada. Mientras siga marcada, esa versión no le entrega datos a nadie.",
     );

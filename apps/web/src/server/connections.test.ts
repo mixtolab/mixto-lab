@@ -1,9 +1,9 @@
 /**
- * Conexiones y sus secretos (tarea 3 de F1). Las claves, llaves y fuentes son inventadas.
+ * Connections and their secrets (task 3 of F1). The keys and sources are made up.
  *
- * La condición de la tarea es la prueba del secreto filtrado (al final): un conector que repite
- * sus secretos en todas partes pasa por cada función del servicio, y el secreto no aparece en
- * nada de lo que sale, ni en el registro, ni en la base.
+ * The task's condition is the leaked secret test (at the end): a connector that repeats its secrets
+ * everywhere goes through each function of the service, and the secret appears in nothing that
+ * comes out, nor in the log, nor in the database.
  */
 import { randomBytes } from "node:crypto";
 import {
@@ -113,8 +113,8 @@ const memoryConfig = (change: Record<string, unknown> = {}) => ({
 });
 
 /**
- * Un conector de mentira más, para lo que los otros no hacen: con los campos del que filtra y
- * una nota legible, la prueba que se le pase y, si se pide, otra versión de lo guardado.
+ * One more fake connector, for what the others do not do: with the fields of the leaking one and a
+ * readable note, whatever test is passed to it and, if asked, another version of what is saved.
  */
 function oddConnector(
   id: string,
@@ -366,7 +366,7 @@ describe("ver, cambiar y borrar", () => {
     const sealedBefore = (await secretRows(created.id))[0]?.value;
     const renamed = await updateConnection(deps, owner, { ...target, name: "Otra bodega" });
     expect(renamed.name).toBe("Otra bodega");
-    // Solo el nombre: el secreto ni se toca.
+    // Only the name: the secret is not even touched.
     expect((await secretRows(created.id))[0]?.value).toBe(sealedBefore);
 
     const same = await updateConnection(deps, owner, { ...target, config: created.config });
@@ -398,7 +398,7 @@ describe("ver, cambiar y borrar", () => {
       maxConcurrent: 2,
       timeoutSeconds: null,
     });
-    // Lo que no se nombra no cambia; `null` lo quita.
+    // What is not named does not change; `null` removes it.
     const partial = await updateConnection(deps, owner, {
       ...target,
       queryLimits: { timeoutSeconds: 20, maxRows: null },
@@ -415,7 +415,7 @@ describe("ver, cambiar y borrar", () => {
     const [audit] = (await auditOf("connection.updated")).slice(-1);
     expect(audit?.before).toMatchObject({ queryLimits: { maxRows: 500, timeoutSeconds: null } });
     expect(audit?.after).toMatchObject({ queryLimits: { maxRows: null, timeoutSeconds: 20 } });
-    // El umbral de aviso de lectura se fija con la conexión, y queda en la auditoría.
+    // The read warning threshold is set with the connection, and stays in the audit.
     const warned = await updateConnection(deps, owner, {
       ...target,
       queryLimits: { confirmReadMb: 500 },
@@ -434,11 +434,11 @@ describe("ver, cambiar y borrar", () => {
       (await updateConnection(deps, owner, { ...target, queryLimits: { confirmReadMb: null } }))
         .queryLimits.confirmReadMb,
     ).toBeNull();
-    // Cero o negativo no vale: lo rechaza la base.
+    // Zero or negative is not valid: the database rejects it.
     await expect(
       updateConnection(deps, owner, { ...target, queryLimits: { maxConcurrent: 0 } }),
     ).rejects.toThrow();
-    // Solo quien administra conexiones.
+    // Only whoever administers connections.
     await expect(
       updateConnection(deps, editor, { ...target, queryLimits: { maxRows: 1 } }),
     ).rejects.toSatisfy(failsWith("forbidden"));
@@ -451,7 +451,7 @@ describe("ver, cambiar y borrar", () => {
     const sealedBefore = (await secretRows(created.id))[0]?.value;
     const closed = await updateConnection(deps, owner, { ...target, agentOutput: "structure" });
     expect(closed.agentOutput).toBe("structure");
-    // Un cambio que no lo nombra no lo toca, y elegir lo mismo no anota nada.
+    // A change that does not name it does not touch it, and choosing the same notes nothing.
     const renamed = await updateConnection(deps, owner, { ...target, name: "Con otro nombre" });
     expect(renamed.agentOutput).toBe("structure");
     const written = (await auditOf("connection.updated")).length;
@@ -465,11 +465,12 @@ describe("ver, cambiar y borrar", () => {
     expect(audit?.before).toMatchObject({ agentOutput: "structure" });
     expect(audit?.after).toMatchObject({ agentOutput: null });
     expect((await secretRows(created.id))[0]?.value).toBe(sealedBefore);
-    // Solo quien administra conexiones.
+    // Only whoever administers connections.
     await expect(
       updateConnection(deps, editor, { ...target, agentOutput: "rows" }),
     ).rejects.toSatisfy(failsWith("forbidden"));
-    // Qué cuenta como resumido: parte con el valor inicial, se cambia junto y también se anota.
+    // What counts as summarized: it starts with the initial value, is changed together and is also
+    // noted.
     expect(inherited.agentSummary).toEqual({ minRows: 2, extremes: "ranges" });
     const agentSummary = { minRows: 10, extremes: "none" } as const;
     const strict = await updateConnection(deps, owner, { ...target, agentSummary });
@@ -483,15 +484,15 @@ describe("ver, cambiar y borrar", () => {
         db.execute(sql.raw(`update connection set ${wrong} where id = '${created.id}'`)),
       ).rejects.toThrow();
     }
-    // Un nivel que no existe lo rechaza también la base.
+    // A level that does not exist is also rejected by the database.
     await expect(
       db.execute(sql`update connection set agent_output = 'todo' where id = ${created.id}`),
     ).rejects.toThrow();
   });
 
   it("cambiar un dato legible pide escribir de nuevo la contraseña guardada", async () => {
-    // Si no, quien administra conexiones apuntaría una conexión ajena a un servidor suyo y
-    // recibiría ahí la contraseña, que la app nunca le muestra.
+    // If not, whoever administers connections would point a foreign connection to a server of their
+    // own and receive there the password, which the app never shows them.
     const created = await newMemoryConnection();
     const target = { workspaceId, connectionId: created.id };
     const needsSecrets = (e: unknown) =>
@@ -503,7 +504,7 @@ describe("ver, cambiar y borrar", () => {
       await expect(updateConnection(deps, owner, { ...target, config })).rejects.toSatisfy(
         needsSecrets,
       );
-      // Probar sin guardar tampoco manda la contraseña guardada a otro lado.
+      // Testing without saving does not send the saved password elsewhere either.
       await expect(
         testConnectionDraft(deps, owner, {
           workspaceId,
@@ -557,7 +558,7 @@ describe("ver, cambiar y borrar", () => {
     const [audit] = (await auditOf("connection.updated")).slice(-1);
     expect(audit?.after).toMatchObject({ encryptedChanged: ["apiKey"] });
 
-    // Con otro servidor, cada secreto guardado se escribe de nuevo o se pide borrarlo.
+    // With another server, each saved secret is written again or asked to be cleared.
     const moved = { ...config, host: "otra.ejemplo.test", password: "clave-de-mentira-dos" };
     await expect(updateConnection(deps, owner, { ...target, config: moved })).rejects.toSatisfy(
       (e: unknown) =>
@@ -579,7 +580,7 @@ describe("ver, cambiar y borrar", () => {
     });
     expect(created.config).toEqual(config);
     const target = { workspaceId, connectionId: created.id };
-    // Borrar un secreto no escribe los datos que se muestran: deja los guardados.
+    // Clearing a secret does not write the data shown: it leaves the saved ones.
     const cleared = await updateConnection(deps, owner, { ...target, clearSecrets: ["apiKey"] });
     expect(cleared).toMatchObject({ config, storedSecrets: ["password"] });
     const [row] = await db.select().from(connection).where(eq(connection.id, created.id));
@@ -662,16 +663,16 @@ describe("ver, cambiar y borrar", () => {
       connectionId: created.id,
       config: { ...config, host: "otra.ejemplo.test", password: "clave-de-mentira-uno" },
     };
-    // Con otro servidor, el secreto optativo guardado se escribe de nuevo o se quita.
+    // With another server, the saved optional secret is written again or removed.
     await expect(testConnectionDraft(deps, owner, draft)).rejects.toSatisfy(
       failsWith("validation_failed", "secrets_required"),
     );
     const report = await testConnectionDraft(deps, owner, { ...draft, clearSecrets: ["apiKey"] });
     expect(report.steps.length).toBeGreaterThan(0);
-    // Probar no borra: los dos secretos siguen guardados.
+    // Testing does not clear: the two secrets stay saved.
     expect(await secretRows(created.id)).toHaveLength(2);
-    // Lo mismo que al guardar: solo se quita un secreto optativo. Uno obligatorio que se quita
-    // sin escribir otro falta, y un campo legible no se quita.
+    // The same as on saving: only an optional secret is removed. A mandatory one removed without
+    // writing another is missing, and a readable field is not removed.
     const unwritten = { ...draft, config: { ...config, host: "otra.ejemplo.test" } };
     await expect(
       testConnectionDraft(deps, owner, { ...unwritten, clearSecrets: ["password", "apiKey"] }),
@@ -794,7 +795,7 @@ describe("el plazo de la prueba", () => {
 });
 
 describe("lo guardado con otra versión, otra llave u otro conector", () => {
-  /** Guarda una conexión a mano, como la habría dejado una versión anterior. */
+  /** Saves a connection by hand, as an earlier version would have left it. */
   async function storeRaw(options: {
     connectorId: string;
     settingsVersion: number;
@@ -894,7 +895,7 @@ describe("lo guardado con otra versión, otra llave u otro conector", () => {
       problem: "unreadable_secrets",
       storedSecrets: ["apiKey", "password"],
     });
-    // Ni siquiera la contraseña, que sí abre, se vuelve a usar: lo guardado no se leyó entero.
+    // Not even the password, which does open, is used again: what was saved was not read whole.
     await expect(
       updateConnection(deps, owner, { ...target, config: detail.config }),
     ).rejects.toSatisfy(
@@ -933,7 +934,7 @@ describe("lo guardado con otra versión, otra llave u otro conector", () => {
     await expect(
       updateConnection(deps, owner, { ...target, clearSecrets: ["password"] }),
     ).rejects.toSatisfy(failsWith("validation_failed", "newer_version"));
-    // El nombre no es parte de lo guardado del conector: se puede cambiar.
+    // The name is not part of the connector's saved data: it can be changed.
     await updateConnection(deps, owner, { ...target, name: "Con otro nombre" });
     const [row] = await db.select().from(connection).where(eq(connection.id, target.connectionId));
     expect(row).toMatchObject({ name: "Con otro nombre", settingsVersion: 3, config: stored });
@@ -955,7 +956,7 @@ describe("lo guardado con otra versión, otra llave u otro conector", () => {
     });
     const detail = await getConnection(deps, owner, target);
     expect(detail.problem).toBeNull();
-    // El usuario ya estaba guardado legible: se muestra aunque sea igual a la contraseña.
+    // The user was already saved readable: it is shown even if it is equal to the password.
     expect(detail.config).toEqual({
       host: "fuente.ejemplo.test",
       user: "clave-de-mentira-uno",
@@ -964,8 +965,8 @@ describe("lo guardado con otra versión, otra llave u otro conector", () => {
   });
 
   it("un secreto guardado que una conversión pasó a un campo legible sigue sin salir", async () => {
-    // El campo `token` se guardó cifrado. La versión de hoy lo lleva en `note`, que es legible:
-    // el manifiesto ya no lo marca como secreto, pero su valor sigue siendo el secreto guardado.
+    // The `token` field was saved encrypted. Today's version carries it in `note`, which is
+    // readable: the manifest no longer marks it as secret, but its value is still the saved secret.
     const TOKEN = "ficha-vieja-de-mentira-7788";
     deps.registry.register(
       oddConnector(
@@ -1029,7 +1030,7 @@ describe("lo guardado con otra versión, otra llave u otro conector", () => {
 });
 
 describe("prueba del secreto filtrado", () => {
-  /** Secretos con todo lo que cambia al escribirlos en otro lado. */
+  /** Secrets with everything that changes on writing them elsewhere. */
   const PASSWORD = `Cl@ve "rara" 'con' /barras\\ y +más&=?#`;
   const NEW_PASSWORD = "otra-clave-filtrable-%41-9z";
   const API_KEY = "llave-api-inventada-0a1b2c3d";
@@ -1065,7 +1066,7 @@ describe("prueba del secreto filtrado", () => {
       throw new Error("expected this call to fail");
     };
 
-    // Crear, ver y listar.
+    // Create, view and list.
     const created = await keep(() =>
       createConnection(deps, owner, {
         workspaceId,
@@ -1078,9 +1079,10 @@ describe("prueba del secreto filtrado", () => {
     await keep(() => getConnection(deps, owner, target));
     await keep(() => listConnections(deps, owner, workspaceId));
 
-    // Probar: bien, con la credencial rechazada y con el conector roto.
+    // Test: fine, with the credential rejected and with the connector broken.
     await keep(() => testConnection(deps, owner, target));
-    // Cambiar un dato legible sin escribir los secretos no pasa, y el error no los trae.
+    // Changing a readable value without writing the secrets does not pass, and the error does not
+    // bring them.
     await fail(() =>
       updateConnection(deps, owner, { ...target, config: leakyConfig(LEAKY_REJECTED_USER, false) }),
     );
@@ -1099,7 +1101,7 @@ describe("prueba del secreto filtrado", () => {
     await keep(() =>
       updateConnection(deps, owner, { ...target, config: leakyConfig(LEAKY_BROKEN_USER) }),
     );
-    // Sin guardar, con los secretos guardados.
+    // Without saving, with the saved secrets.
     await fail(() =>
       testConnectionDraft(deps, owner, {
         workspaceId,
@@ -1110,7 +1112,7 @@ describe("prueba del secreto filtrado", () => {
     );
     await fail(() => testConnection(deps, owner, target));
 
-    // Datos mal escritos: el error nombra el campo, nunca lo escrito.
+    // Badly written data: the error names the field, never what was written.
     await fail(() =>
       createConnection(deps, owner, {
         workspaceId,
@@ -1120,7 +1122,7 @@ describe("prueba del secreto filtrado", () => {
       }),
     );
 
-    // Abrir una sesión como lo hará el motor, y usarla.
+    // Open a session as the engine will, and use it.
     const vault = { db, box, registry: deps.registry, network: deps.network, log: logger };
     const signal = new AbortController().signal;
     await keep(() =>
@@ -1140,7 +1142,7 @@ describe("prueba del secreto filtrado", () => {
     await fail(() => stop({ job: "uno" }, { signal }));
     await fail(() => session.close());
 
-    // Cambiar la contraseña y borrar.
+    // Change the password and delete.
     await keep(() =>
       updateConnection(deps, owner, {
         ...target,
@@ -1150,7 +1152,7 @@ describe("prueba del secreto filtrado", () => {
     await keep(() => getConnection(deps, owner, target));
     const sealed = await secretRows(created.id);
 
-    // Como respondería y anotaría una ruta cada falla.
+    // How a route would respond and note each failure.
     for (const error of errors) {
       outputs.push(toPublicError(error));
       logger.error("connection.failed", { error });
@@ -1162,7 +1164,7 @@ describe("prueba del secreto filtrado", () => {
     expect(lines.length).toBeGreaterThan(10);
     expect(leaksIn(lines, SECRETS)).toEqual([]);
 
-    // En la base: ni en la conexión, ni en la auditoría; los secretos, solo sellados.
+    // In the database: neither in the connection, nor in the audit; the secrets, only sealed.
     const stored = [
       await db.select().from(connection),
       await db.select().from(connectionSecret),

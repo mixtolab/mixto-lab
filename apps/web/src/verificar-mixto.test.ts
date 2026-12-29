@@ -1,7 +1,7 @@
 /**
- * El ayudante de la habilidad `verify-mixto` (ADR 0148): lo que decide qué se hace, sin
- * navegador. Aquí se comprueba también que cada receta del mapa se pueda leer y que la tabla de
- * pasos de la habilidad sea la del ayudante.
+ * The helper of the `verify-mixto` skill (ADR 0148): what decides what is done, without a browser.
+ * Here it is also checked that each recipe of the map can be read and that the step table of the
+ * skill is that of the helper.
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -120,7 +120,7 @@ describe("la instancia", () => {
     const afuera = mkdtempSync(join(tmpdir(), "mixto-afuera-"));
     const app = join(copia, "apps/web");
     mkdirSync(app, { recursive: true });
-    // Escucha en un puerto que da el sistema, lo dice y sigue hasta que se le cierra la entrada.
+    // Listens on a port the system gives, says so and goes on until its input is closed.
     const programa =
       "const s=require('net').createServer().listen(0,'localhost',()=>console.log(s.address().port));process.stdin.on('end',()=>process.exit(0)).resume()";
     const escuchar = async (cwd: string) => {
@@ -147,12 +147,12 @@ describe("la instancia", () => {
   it("`arrancar` muerto entre lanzar y anotar: `limpiar` detiene ese servidor y ningún otro", async () => {
     const temporal = mkdtempSync(join(tmpdir(), "mixto-carrera-"));
     const web = join(RAIZ, "apps/web");
-    // Como la app: se cambia el título, no escucha todavía y sigue viva.
+    // Like the app: changes its title, does not listen yet and stays alive.
     const servidor =
       "process.title='next-server '+'x'.repeat(200);require('fs').watch(process.execPath)";
     const modulo = new URL("../e2e/verificar/instancia.ts", import.meta.url).href;
-    // El `arrancar`: lanza como el de verdad, dice el número solo para que la prueba lo mire y
-    // muere de golpe antes de anotar nada.
+    // The `arrancar`: launches like the real one, says the number only so the test looks at it and
+    // dies suddenly before noting anything.
     const arrancar = `
       import { writeSync } from "node:fs";
       import { lanzarServidor } from ${JSON.stringify(modulo)};
@@ -175,7 +175,8 @@ describe("la instancia", () => {
     try {
       expect(senal).toBe("SIGKILL");
       expect(inicioDe(huerfano)).not.toBeNull();
-      // Dos que no son de la instancia: el mismo programa sin la marca, y alguien que la lee.
+      // Two that are not of the instance: the same program without the mark, and someone who reads
+      // it.
       const lector = `require('fs').openSync(${JSON.stringify(join(temporal, MARCA))},'r');`;
       for (const antes of ["", lector]) {
         const ajeno = spawn(
@@ -193,7 +194,7 @@ describe("la instancia", () => {
       expect(dichos).toEqual([`servidor detenido (pid ${huerfano}, SIGTERM)`]);
       for (const ajeno of ajenos) expect(inicioDe(ajeno.pid ?? 0)).not.toBeNull();
     } finally {
-      // Solo lo que arrancó esta prueba.
+      // Only what this test started.
       for (const ajeno of ajenos) ajeno.kill("SIGKILL");
       if (inicioDe(huerfano) !== null) process.kill(huerfano, "SIGKILL");
       rmSync(temporal, { recursive: true, force: true });
@@ -204,7 +205,7 @@ describe("la instancia", () => {
     const una = nombreDeBase("/uno/copia");
     expect(una).not.toBe(nombreDeBase("/dos/copia"));
     expect(una).toMatch(/^mixto_verificar_copia_[0-9a-f]{8}$/);
-    // Postgres corta los nombres a 63 letras: dos cortados podrían quedar iguales.
+    // Postgres cuts names at 63 characters: two cut ones could end up equal.
     expect(nombreDeBase(`/x/${"muy-largo-".repeat(20)}`).length).toBeLessThanOrEqual(63);
   });
 
@@ -231,8 +232,8 @@ describe("la instancia", () => {
   });
 
   it("la huella cambia con cualquier fuente, aunque no esté en un commit, y no con las pruebas", () => {
-    // Se crea y se borra dentro de la prueba: creada al leer el archivo, una corrida que no
-    // llega a esta prueba la dejaba.
+    // It is created and deleted inside the test: created on reading the file, a run that does not
+    // reach this test left it behind.
     const carpeta = mkdtempSync(join(tmpdir(), "mixto-huella-"));
     try {
       execFileSync("git", ["init", "-q", carpeta]);
@@ -287,14 +288,14 @@ serviceSuite("postgres", ["TEST_DATABASE_URL"], "el turno de las órdenes", () =
     await expect(segunda).rejects.toThrow("sigue corriendo");
     soltar();
     await expect(primera).resolves.toBe("primera");
-    // Un tercero que entra al candado prueba que la segunda ya pasó por él sin trabajar.
+    // A third that enters the lock proves that the second already went through it without working.
     await withServerLock(url, nombre, async () => {});
     expect(corridas).toBe(0);
     await expect(conTurno(url, nombre, async () => "libre")).resolves.toBe("libre");
   });
 });
 
-/** Parte una línea de terminal en sus argumentos: espacios y comillas dobles, nada más. */
+/** Splits a terminal line into its arguments: spaces and double quotes, nothing more. */
 function argumentos(linea: string): string[] {
   return [...linea.matchAll(/(?:"(?:\\.|[^"\\])*"|[^\s"])+/g)].map(([trozo]) =>
     trozo.replace(/"((?:\\.|[^"\\])*)"/g, (_, dentro: string) => dentro.replace(/\\(.)/g, "$1")),

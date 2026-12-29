@@ -1,15 +1,15 @@
 /**
- * El filtro de solo lectura comparado con un Postgres de verdad (revisión de la tarea 26 de F1,
- * ADR 0066): lo que la base lee como una segunda sentencia, o como un `select ... into`, el
- * filtro no lo puede leer como parte de un texto.
+ * The read-only filter compared with a real Postgres (review of task 26 of F1, ADR 0066): what the
+ * database reads as a second statement, or as a `select ... into`, the filter cannot read as part
+ * of a text.
  *
- * El caso es el texto con escapes que sigue en la línea siguiente. Detrás de `E'x'`, Postgres lee
- * el trozo entre comillas de la línea siguiente con los mismos escapes: en `'\''` la barra escapa
- * la comilla, aunque en un texto suelto sea un carácter más. Cada caso se corre primero en la
- * base, con una cuenta que escribe y fuera de una transacción de solo lectura, para comprobar que
- * de verdad escribe: así la prueba no depende de lo que alguien crea que lee Postgres. El filtro
- * es una red (la garantía es la credencial y la sesión de solo lectura), pero una red con ese
- * hoyo no es la que promete. Los datos son inventados.
+ * The case is the text with escapes that goes on in the next line. After `E'x'`, Postgres reads the
+ * quoted chunk of the next line with the same escapes: in `'\''` the backslash escapes the quote,
+ * even though in a loose text it is just another character. Each case is run first in the database,
+ * with an account that writes and outside a read-only transaction, to check that it really writes:
+ * that way the test does not depend on what someone believes Postgres reads. The filter is a net
+ * (the guarantee is the credential and the read-only session), but a net with that hole is not the
+ * one it promises. The data is made up.
  */
 import { POSTGRES_MANIFEST } from "@mixto/connector-postgres";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
@@ -21,7 +21,7 @@ const SCHEMA = "filtro_de_prueba";
 const TABLE = `${SCHEMA}.pedidos`;
 const COPY = `${SCHEMA}.copia`;
 
-/** Un texto con escapes que sigue en la línea siguiente, y otro que termina en barra invertida. */
+/** A text with escapes that goes on in the next line, and another that ends in a backslash. */
 const HEAD = "select E'x'\n'\\'' as a, 'a\\' as b";
 
 const CASES: readonly (readonly [what: string, sql: string])[] = [
@@ -54,11 +54,14 @@ afterAll(async () => {
   await t?.drop();
 });
 
-/** Corre la consulta como la leería la base sin ninguna barrera, y dice si escribió. No deja nada. */
+/**
+ * Runs the query as the database would read it without any barrier, and says whether it wrote. It
+ * leaves nothing.
+ */
 async function writesInPostgres(sql: string): Promise<boolean> {
   const client = await t.db.$client.connect();
   try {
-    // Como la sesión del conector y la del almacén: la barra invertida es un carácter más.
+    // Like the connector session and the store's: the backslash is just another character.
     await client.query("begin; set local standard_conforming_strings = on");
     await client.query(sql);
     const { rows } = await client.query<{ left: string; copy: string | null }>(

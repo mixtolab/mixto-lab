@@ -1,18 +1,17 @@
 /**
- * "Servir y refrescar" (tarea 31 de F1, ADR 0111), con la base de verdad, la caché de Postgres con
- * el reloj de la prueba, la cola de consultas largas y una fuente de mentira que cuenta cuántas
- * consultas recibe. Las personas, las ventas y las regiones son inventadas.
+ * "Serve and refresh" (task 31 of F1, ADR 0111), with the real database, the Postgres cache with
+ * the test clock, the long query queue and a fake source that counts how many queries it receives.
+ * The people, sales and regions are made up.
  *
- * Cada prueba es una frase de la promesa que aprobó el equipo el 22-nov-2026:
- * - lo vencido se entrega solo a un dataset que encendió la opción, marcado, dentro de su tope;
- * - con la misma llave de siempre: nunca algo ajeno;
- * - se recalcula en segundo plano, de a uno por llave, por la cola;
- * - si el refresco falla, tarda o muere, no se pierde ni se daña nada;
- * - una invalidación, una versión nueva o un cambio de permiso cortan lo vencido.
+ * Each test is a sentence of the promise the team approved on 22-Nov-2026:
+ * - the expired is delivered only to a dataset that turned on the option, marked, within its cap;
+ * - with the usual key: never something foreign;
+ * - it is recalculated in the background, one per key, through the queue;
+ * - if the refresh fails, takes long or dies, nothing is lost or damaged;
+ * - an invalidation, a new version or a permission change cut the expired.
  *
- * El tiempo de la caché lo mueve la prueba (`createManualClock`, ADR 0042). Lo que usa la hora de
- * la base (el enfriamiento del refresco, los turnos de la cola) se mueve escribiendo en sus filas,
- * no esperando.
+ * The cache time is moved by the test (`createManualClock`, ADR 0042). What uses the database time
+ * (the refresh cooldown, the queue turns) is moved by writing in its rows, not by waiting.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -86,7 +85,7 @@ import { ShapeRunner } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const box = createSecretBox({
@@ -117,8 +116,8 @@ const LIMITS = {
 };
 
 /**
- * Quien revisa las páginas al guardar y publicar (ADR 0159, nota): el grupo de hilos de
- * verdad, ya compilados.
+ * Whoever checks the pages on saving and publishing (ADR 0159, note): the real thread group,
+ * already compiled.
  */
 const reviewer = new ShapeRunner({
   size: 1,
@@ -135,7 +134,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
   let files: FileStore;
   let clock: ManualClock;
   let source: MemorySource;
-  /** Las tablas y las filas de la fuente de esta prueba: se pueden cambiar entre una lectura y otra. */
+  /** The tables and rows of this test's source: they can be changed between one read and another. */
   let tables: MemoryTable[];
   let salesRows: unknown[][];
   let jobDeps: QueryJobDeps;
@@ -146,13 +145,13 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
   let connectionId: string;
   let asyncConnectionId: string;
   let sales: string;
-  /** Los otros "procesos" que se abrieron en la prueba: su base se cierra al terminar. */
+  /** The other "processes" opened in the test: their database is closed at the end. */
   const extra: Database[] = [];
-  /** La caché compartida por todas las "instancias" de la prueba, si el adaptador no es Postgres. */
+  /** The cache shared by all the test "instances", if the adapter is not Postgres. */
   let shared: Cache | null = null;
-  /** Lo que hay que cerrar y borrar al terminar la prueba (Redis). */
+  /** What has to be closed and deleted at the end of the test (Redis). */
   const cleanups: (() => Promise<void>)[] = [];
-  /** Retiene en la fuente las consultas que llegan mientras está cerrada (ver `withGate`). */
+  /** Holds in the source the queries that arrive while it is closed (see `withGate`). */
   const gate: { closed: Promise<void> | null; held: number } = { closed: null, held: 0 };
   function closeGate(): () => void {
     let open: () => void = () => {};
@@ -164,9 +163,9 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       open();
     };
   }
-  /** Lo que la fuente dice que leería una consulta; `null`: lo que estime ella (nada que avisar). */
+  /** What the source says a query would read; `null`: whatever it estimates (nothing to warn). */
   let estimatedBytes: number | null = null;
-  /** El mismo conector, con `execute` detrás de la compuerta: una consulta retenida sigue "en vuelo". */
+  /** The same connector, with `execute` behind the gate: a held query stays "in flight". */
   function withGate(inner: AnyConnector): AnyConnector {
     return {
       ...inner,
@@ -220,7 +219,9 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     await rm(dir, { recursive: true, force: true });
   });
 
-  /** Las dependencias de una instancia: su propia base, pero la caché y la fuente son las mismas. */
+  /**
+   * The dependencies of an instance: its own database, but the cache and the source are the same.
+   */
   function makeDeps(
     database: Database,
     options: {
@@ -228,16 +229,16 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       asyncSourcesStore?: boolean;
       resident?: boolean;
       limits?: QueryJobDeps["limits"];
-      /** Cuánto atrasa el reloj de esta instancia respecto del servicio de caché. */
+      /** How much this instance's clock lags behind the cache service. */
       lagMs?: number;
-      /** `QUERY_QUEUE_MAX`: cuántas esperan en la cola corta, y el tope de refrescos pendientes. */
+      /** `QUERY_QUEUE_MAX`: how many wait in the short queue, and the cap of pending refreshes. */
       maxWaiting?: number;
     } = {},
   ): QueryJobDeps {
     const registry = createConnectorRegistry();
     const memory = createMemorySqlConnector([source]);
     registry.register(withGate(memory));
-    // La misma fuente sin trabajos: la consulta corre entera dentro de la llamada.
+    // The same source without jobs: the query runs whole inside the call.
     registry.register(
       withGate({
         ...memory,
@@ -248,14 +249,14 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         },
       } as unknown as AnyConnector),
     );
-    // Postgres: cada instancia con su propia base. Memoria y Redis: una sola caché para todas (la
-    // memoria es de un proceso; con Redis, lo que se comparte es el servicio).
+    // Postgres: each instance with its own database. Memory and Redis: a single cache for all
+    // (memory belongs to one process; with Redis, what is shared is the service).
     const cache =
       adapter === "postgres" || shared === null
         ? createPostgresCache(database, { now: clock.now })
         : shared;
     const maxAgeMs = options.maxAgeMs ?? MAX_AGE_MS;
-    // El reloj del proceso. El del servicio de caché (el adaptador) es siempre `clock`.
+    // The process clock. That of the cache service (the adapter) is always `clock`.
     const lagMs = options.lagMs ?? 0;
     const now = lagMs === 0 ? clock.now : () => new Date(clock.now().getTime() - lagMs);
     const queryCache: QueryCacheDeps = {
@@ -355,11 +356,11 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
           config: { host: SAMPLE_HOST, port: 7000, user: "lectora", password: SAMPLE_PASSWORD },
         })
       ).id;
-    // Una fuente que no lanza trabajos, y otra que sí (`async_jobs`).
+    // A source that does not launch jobs, and another that does (`async_jobs`).
     connectionId = await connect("memory-sql-whole", "Tienda");
     asyncConnectionId = await connect("memory-sql", "Tienda con trabajos");
     sales = await newDataset("Ventas", connectionId);
-    // Un minuto de vigencia y diez de tolerancia: lo que usan casi todas las pruebas.
+    // One minute of life and ten of tolerance: what almost all tests use.
     await policy(sales, 60);
     await stale(sales, 10 * 60);
   });
@@ -400,7 +401,9 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     runQuery(deps, actor, workspaceId, published(datasetId));
   const regions = (rows: readonly (readonly unknown[])[]) => rows.map((row) => row[1]);
 
-  /** Una página publicada que declara esos datasets, sin widgets: lo que abre es su declaración. */
+  /**
+   * A published page that declares those datasets, without widgets: what opens is its declaration.
+   */
   async function publishedPage(datasets: Record<string, string>): Promise<string> {
     const pages = { db, widgets: mockRegistry(), reviewer };
     const made = await createPage(pages, ana, {
@@ -423,7 +426,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     return made.page.id;
   }
 
-  /** Publica una versión nueva de la página que ya no declara ningún dataset. */
+  /** Publishes a new version of the page that no longer declares any dataset. */
   async function republishWithout(pageId: string): Promise<void> {
     const pages = { db, widgets: mockRegistry(), reviewer };
     const saved = await savePageVersion(pages, ana, {
@@ -435,7 +438,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     await publishPageVersion(pages, ana, { workspaceId, pageId, versionId: saved.version.id });
   }
 
-  /** Lo que cambia la fuente: ahora las ventas son otras. */
+  /** What changes the source: now the sales are others. */
   function changeSource(...next: string[]) {
     salesRows.splice(0, salesRows.length, ...next.map((region, i) => [i + 1, region]));
   }
@@ -445,7 +448,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     db.select().from(queryRun).where(eq(queryRun.workspaceId, workspaceId)).orderBy(queryRun.id);
   const age = (ms: number) => clock.advance(ms);
 
-  /** Corre la cola hasta que no quede nada por hacer, como lo harían las llamadas de tareas. */
+  /** Runs the queue until nothing is left to do, as the task calls would. */
   async function drain(deps: QueryJobDeps = jobDeps) {
     for (let call = 0; call < 10; call += 1) {
       await db.execute(sql`update query_job set run_after = now() - interval '1 second'`);
@@ -456,7 +459,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     throw new Error("the queue did not drain");
   }
 
-  /** Deja pasar el enfriamiento del refresco, que lo mide la base. */
+  /** Lets the refresh cooldown pass, which the database measures. */
   const coolDown = () =>
     db.execute(
       sql`update query_job set finished_at = finished_at - ${`${REFRESH_COOLDOWN_MS * 2} milliseconds`}::interval where finished_at is not null`,
@@ -472,7 +475,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     throw new Error("expected an error");
   }
 
-  /** Lee una vez, deja pasar la política y la deja vencida pero dentro del tope. */
+  /** Reads once, lets the policy pass and leaves it expired but within the cap. */
   async function expired() {
     expect((await read(beto)).origin).toBe("source");
     age(90_000);
@@ -499,14 +502,14 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         ageSeconds: 90,
       });
       expect(served.expiresAt?.toISOString()).toBe("2031-06-10T12:01:00.000Z");
-      // La ruta responde con este esquema, que es estricto: los dos campos tienen que estar en él.
+      // The route responds with this schema, which is strict: both fields have to be in it.
       expect(runResultSchema.parse(served)).toMatchObject({
         stale: true,
         refresh: "started",
         expiresAt: "2031-06-10T12:01:00.000Z",
       });
       expect(regions(served.rows)).toEqual(["norte", "sur"]);
-      // La ejecución queda en el historial como una de la caché.
+      // The run stays in the history as one from the cache.
       expect((await history()).at(-1)).toMatchObject({ fromCache: true, status: "succeeded" });
     });
 
@@ -519,7 +522,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
 
     it("pasado vence + tope, vuelve a esperar a la fuente, ni un instante antes ni después", async () => {
       await read(beto);
-      // Vence a los 60 s y se tolera 600 s más: hasta el segundo 660.
+      // It expires at 60 s and is tolerated 600 s more: until second 660.
       age(660_000 - 1);
       expect((await read(beto)).stale).toBe(true);
       age(1);
@@ -549,9 +552,9 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       );
       await read(beto);
       age(30 * 24 * HOUR - 1);
-      // Vigente hasta el tope de vida: no es "vencido".
+      // Current up to the life cap: it is not "expired".
       expect(await read(beto)).toMatchObject({ origin: "cache", stale: false, refresh: null });
-      // Con "sin caché" no se guarda nada: tampoco hay qué entregar vencido.
+      // With "without cache" nothing is saved: nor is there anything expired to deliver.
       await setDatasetCachePolicy(
         settingsDeps(),
         ana,
@@ -568,10 +571,11 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       await stale(sales, null);
       await read(beto);
       age(90_000);
-      // La entrada se guardó sin tolerancia: ya no existe. Encender la opción ahora no la trae.
+      // The entry was saved without tolerance: it no longer exists. Turning the option on now does
+      // not bring it.
       await stale(sales, 600);
       expect(await read(beto)).toMatchObject({ origin: "source", stale: false });
-      // Guardada con la opción encendida, sí se entrega; apagarla la deja de entregar.
+      // Saved with the option on, it is indeed delivered; turning it off stops delivering it.
       age(90_000);
       expect((await read(beto)).stale).toBe(true);
       await stale(sales, null);
@@ -580,14 +584,14 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
 
     it("el precalentado y la cola de consultas largas nunca reciben lo vencido", async () => {
       await expired();
-      // El precalentado calcula lo vencido: no lo toma por vigente ni por entregable.
+      // Prewarming calculates the expired: it does not take it as current or deliverable.
       await db.update(dataset).set({ prewarmUserId: beto.userId }).where(eq(dataset.id, sales));
       const warmed = await runPrewarm(jobDeps, { now: new Date(), batch: 10 });
       expect(warmed).toMatchObject({ warmed: 1, fresh: 0 });
       await db.update(dataset).set({ prewarmUserId: null }).where(eq(dataset.id, sales));
       expect(await jobs()).toHaveLength(0);
 
-      // Una consulta larga corre contra la fuente cuando lo guardado venció.
+      // A long query runs against the source when what was saved expired.
       age(90_000);
       const before = source.activity.queries;
       const view = await submitQueryJob(jobDeps, beto, workspaceId, {
@@ -600,12 +604,12 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     });
 
     it("lo que guarda la cola de consultas largas también se puede entregar vencido: vive más", async () => {
-      // Nada guardado antes: lo único que hay es lo que dejó la consulta larga.
+      // Nothing saved before: the only thing there is is what the long query left.
       await submitQueryJob(jobDeps, beto, workspaceId, {
         target: { kind: "dataset", datasetId: sales, source: "published" },
         params: {},
         origin: "page",
-        // Con el mismo tiempo que los lectores, la cola y el camino directo comparten llave (ADR 0041).
+        // With the same time as the readers, the queue and the direct path share a key (ADR 0041).
         limits: LIMITS,
       });
       await drain();
@@ -614,20 +618,23 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     });
 
     it("una instancia con el reloj atrasado no entrega lo vencido sin marca: ni con la opción, ni tras apagarla, ni por la cola, ni al precalentado", async () => {
-      // El vencimiento lo cuenta el servicio de caché, no el reloj de cada proceso (ADR 0111,
-      // "Cambios de la revisión"). Esta instancia cree que faltan dos minutos para lo que ya venció.
+      // The expiry is counted by the cache service, not by each process's clock (ADR 0111, «Cambios
+      // de la revisión»). This instance believes there are two minutes left for what already
+      // expired.
       const late = makeDeps(db, { lagMs: 2 * MINUTE });
       await expired();
       const before = source.activity.queries;
-      // Con la opción: para su reloj no venció, y lo vigente ya no está. Calcula; no lo da por vigente.
+      // With the option: for its clock it did not expire, and the current is no longer there. It
+      // calculates; it does not take it as current.
       expect(await read(caro, sales, late)).toMatchObject({ origin: "source", stale: false });
       expect(source.activity.queries).toBe(before + 1);
-      // Lo que recién guardó vence a su vez, y se apaga la opción: tampoco lo recibe como vigente.
+      // What it just saved expires in turn, and the option is turned off: it does not receive it as
+      // current either.
       age(90_000);
       await stale(sales, null);
       expect(await read(caro, sales, late)).toMatchObject({ origin: "source", stale: false });
       expect(source.activity.queries).toBe(before + 2);
-      // Con la opción de nuevo encendida: ni la cola ni el precalentado lo toman por vigente.
+      // With the option on again: neither the queue nor prewarming take it as current.
       await stale(sales, 600);
       expect((await read(caro, sales, late)).origin).toBe("cache");
       age(90_000);
@@ -693,11 +700,11 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       const mine = await read(beto);
       expect(mine).toMatchObject({ stale: true });
       expect(regions(mine.rows)).toEqual(["norte"]);
-      // Caro tiene otro alcance: va a la fuente y recibe lo suyo, no lo vencido de Beto.
+      // Caro has another scope: goes to the source and receives their own, not Beto's expired.
       const hers = await read(caro);
       expect(hers).toMatchObject({ origin: "source", stale: false, refresh: null });
       expect(regions(hers.rows)).toEqual(["sur"]);
-      // Y después, lo vencido de ella es de ella.
+      // And afterwards, their expired is theirs.
       age(90_000);
       const later = await read(caro);
       expect(later.stale).toBe(true);
@@ -718,7 +725,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       const region = await scoped();
       await read(beto);
       age(90_000);
-      // Ahora Beto ve las dos regiones: su alcance cambió, su llave también.
+      // Now Beto sees both regions: their scope changed, their key too.
       await setAttributeGrant({ db }, ana, {
         workspaceId,
         attributeId: region,
@@ -754,10 +761,10 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       const next = await read(caro);
       expect(next).toMatchObject({ origin: "cache", stale: false, refresh: null, ageSeconds: 0 });
       expect(regions(next.rows)).toEqual(["oeste", "este", "centro"]);
-      // Lo que guardó el refresco también se puede entregar vencido cuando le toque: vive más.
+      // What the refresh saved can also be delivered expired when its turn comes: it lives longer.
       age(90_000);
       expect(await read(caro)).toMatchObject({ origin: "cache", stale: true });
-      // El trabajo es de quien recibió lo vencido, deja su historial y ningún resultado largo.
+      // The job belongs to whoever received the expired, leaves their history and no long result.
       const [job] = await jobs();
       expect(job).toMatchObject({
         userId: beto.userId,
@@ -770,7 +777,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       expect(job?.refreshKey).toMatch(/^[0-9a-f]{64}$/);
       expect(await files.list(`query-jobs/${workspaceId}/`)).toHaveLength(0);
       const runs = await history();
-      expect(runs.filter((r) => !r.fromCache)).toHaveLength(2); // la primera y el refresco
+      expect(runs.filter((r) => !r.fromCache)).toHaveLength(2); // the first and the refresh
     });
 
     it("quien solo ve una página recibe lo vencido por ella y su refresco se encola por ella, a su nombre (ADR 0183)", async () => {
@@ -785,7 +792,8 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         runQuery(jobDeps, actor, workspaceId, { ...published(sales), page: { pageId } });
       await expired();
       changeSource("oeste", "este", "centro");
-      // Lo vencido sale ya, y el refresco queda en la cola: antes salía `unavailable` y nada.
+      // The expired comes out now, and the refresh stays in the queue: before, `unavailable` came
+      // out and nothing.
       const answer = await byPage(dani);
       expect(answer).toMatchObject({ stale: true, refresh: "started" });
       expect(regions(answer.rows)).toEqual(["norte", "sur"]);
@@ -793,7 +801,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       expect(queued).toMatchObject({ userId: dani.userId, status: "queued", requestVersion: 5 });
       await drain();
       expect((await jobs())[0]).toMatchObject({ status: "succeeded", error: null });
-      // El siguiente lector, por la página, lo recibe vigente.
+      // The next reader, through the page, receives it current.
       const next = await byPage(dani);
       expect(next).toMatchObject({ origin: "cache", stale: false, refresh: null });
       expect(regions(next.rows)).toEqual(["oeste", "este", "centro"]);
@@ -812,7 +820,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       expect(
         await runQuery(jobDeps, dani, workspaceId, { ...published(sales), page: { pageId } }),
       ).toMatchObject({ stale: true, refresh: "started" });
-      // Antes de que corra, la página se publica sin el dataset.
+      // Before it runs, the page is published without the dataset.
       await republishWithout(pageId);
       const before = source.activity.queries;
       await drain();
@@ -821,14 +829,14 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         status: "failed",
         error: expect.objectContaining({ code: "forbidden" }),
       });
-      // Nada nuevo en la caché: quien edita sigue recibiendo lo vencido de antes.
+      // Nothing new in the cache: whoever edits keeps receiving the expired from before.
       expect(regions((await read(beto)).rows)).toEqual(["norte", "sur"]);
     });
 
     it("aunque al trabajo le quede otro plazo, guarda bajo la llave de quien recibió lo vencido", async () => {
       await expired();
       await read(beto);
-      // El plazo que le queda a un trabajo que ya tenía su corte fijado no es el del lector.
+      // The time left to a job that already had its cut set is not the reader's.
       await db.execute(sql`update query_job set deadline_at = now() + interval '30 seconds'`);
       await drain();
       expect(await read(caro)).toMatchObject({ origin: "cache", stale: false, refresh: null });
@@ -856,7 +864,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       await expired();
       expect((await read(beto)).refresh).toBe("started");
       expect((await read(caro)).refresh).toBe("pending");
-      // Corriendo (tomado por la cola) tampoco se encola otro.
+      // Running (taken by the queue) another is not enqueued either.
       await db
         .update(queryJob)
         .set({ status: "running", leaseUntil: sql`now() + interval '1 minute'` });
@@ -865,7 +873,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     });
 
     it("los refrescos no se ponen delante de una consulta larga: por más que haya en la fila, la de una persona se toma primero", async () => {
-      // Seis llaves vencidas del mismo dataset (seis topes de filas), y Beto las lee todas.
+      // Six expired keys of the same dataset (six row caps), and Beto reads them all.
       const withRows = (maxRows: number): QueryRunRequest => ({
         ...published(sales),
         limits: { maxRows },
@@ -881,7 +889,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         });
       }
       expect(await jobs()).toHaveLength(6);
-      // Después, Caro pide una consulta larga en otra conexión.
+      // Afterwards, Caro asks for a long query on another connection.
       const elsewhere = (
         await createConnection(roomy(jobDeps), ana, {
           workspaceId,
@@ -899,7 +907,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         params: {},
         origin: "editor",
       });
-      // La primera llamada de tareas toma la de Caro, aunque los seis refrescos llegaron antes.
+      // The first task call takes Caro's, even though the six refreshes arrived earlier.
       await db.execute(sql`update query_job set run_after = now() - interval '1 second'`);
       expect(await runQueryJobs(jobDeps)).toMatchObject({ claimed: 1, succeeded: 1 });
       const after = await jobs();
@@ -907,20 +915,20 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       expect(
         after.filter((job) => job.refreshKey !== null && job.status === "queued"),
       ).toHaveLength(6);
-      // Y los refrescos corren después, por orden de llegada.
+      // And the refreshes run afterwards, in order of arrival.
       await drain();
       expect((await jobs()).every((job) => job.status === "succeeded")).toBe(true);
     });
 
     describe("el tope de refrescos pendientes de una conexión", () => {
-      // El tope es `QUERY_QUEUE_MAX`: aquí, tres.
+      // The cap is `QUERY_QUEUE_MAX`: here, three.
       const withRows = (maxRows: number): QueryRunRequest => ({
         ...published(sales),
         limits: { maxRows },
       });
       const pending = async () =>
         (await jobs()).filter((job) => job.status === "queued" || job.status === "running");
-      /** Una llave vencida del mismo dataset por cada tope de filas. */
+      /** One expired key of the same dataset for each row cap. */
       const expireKeys = async (one: ReturnType<typeof makeDeps>, keys: readonly number[]) => {
         for (const n of keys) {
           expect((await runQuery(one, beto, workspaceId, withRows(n))).origin).toBe("source");
@@ -935,16 +943,16 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         const two = makeDeps(otherDb, { maxWaiting: 3 });
         const keys = [1, 2, 3, 4, 5, 6, 7, 8];
         await expireKeys(one, keys);
-        // Las ocho a la vez, repartidas entre los dos procesos.
+        // The eight at once, spread between the two processes.
         const burst = await Promise.all(
           keys.map((n) => runQuery(n % 2 === 0 ? one : two, beto, workspaceId, withRows(n))),
         );
-        // Todas reciben lo vencido, marcado; ninguna espera a la fuente.
+        // All receive the expired, marked; none waits for the source.
         for (const answer of burst) expect(answer.stale).toBe(true);
-        // Nunca más de tres en la fila, y cada "started" dejó su trabajo.
+        // Never more than three in the queue, and each "started" left its job.
         expect((await pending()).length).toBeLessThanOrEqual(3);
         expect(burst.filter((a) => a.refresh === "started")).toHaveLength((await pending()).length);
-        // De a una (sin nadie más en el candado) la fila se llena hasta el tope justo, y ni una más.
+        // One by one (nobody else on the lock) the queue fills to exactly the cap, and not one more.
         for (const n of keys) await runQuery(one, beto, workspaceId, withRows(n));
         expect(await pending()).toHaveLength(3);
         const full = await runQuery(two, caro, workspaceId, withRows(8));
@@ -975,7 +983,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
 
       it("cuando la cola corre los que tenía, hay lugar otra vez para las llaves que quedaron fuera", async () => {
         const one = makeDeps(db, { maxWaiting: 3 });
-        // Siete: tres corren, tres entran después y una vuelve a quedar fuera.
+        // Seven: three run, three get in afterwards and one is left out again.
         const keys = [1, 2, 3, 4, 5, 6, 7];
         await expireKeys(one, keys);
         for (const n of keys) await runQuery(one, beto, workspaceId, withRows(n));
@@ -992,7 +1000,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       await expired();
       const otherDb = createDatabase(t.url, { poolMax: 2 });
       extra.push(otherDb);
-      // Otra transacción reparte en la conexión: tiene tomada su fila.
+      // Another transaction distributes on the connection: it has its row taken.
       let release: () => void = () => {};
       const held = new Promise<void>((resolve) => {
         release = resolve;
@@ -1017,7 +1025,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         release();
         await holder;
       }
-      // Suelto el candado, el siguiente lector lo encola.
+      // Once the lock is released, the next reader enqueues it.
       expect((await read(beto)).refresh).toBe("started");
       expect(await jobs()).toHaveLength(1);
       await closeDatabase(otherDb);
@@ -1029,7 +1037,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       await read(beto);
       const [job] = await jobs();
       const key = job?.refreshKey ?? "";
-      // Otra instancia calcula esta llave: tiene su reclamo.
+      // Another instance calculates this key: it has its claim.
       const flight = resultNames({ workspaceId, digest: key }).flight;
       expect(
         await jobDeps.queryCache?.cache.setIfAbsent(flight, "otra-instancia", { ttlMs: MINUTE }),
@@ -1038,16 +1046,16 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       await drain();
       expect(source.activity.queries).toBe(before);
       expect((await jobs())[0]).toMatchObject({ status: "succeeded", error: null });
-      // No dejó una ejecución fallida ni una exitosa: no era necesario.
+      // It left neither a failed run nor a successful one: it was not necessary.
       expect((await history()).filter((r) => r.status === "failed")).toHaveLength(0);
-      // Lo vencido sigue entregándose.
+      // The expired keeps being delivered.
       expect((await read(beto)).stale).toBe(true);
     });
 
     it("si ya hay algo vigente cuando le toca al trabajo, no calcula", async () => {
       await expired();
       expect((await read(beto)).refresh).toBe("started");
-      // Antes de que corra el trabajo, el precalentado recalcula y deja lo nuevo vigente.
+      // Before the job runs, prewarming recalculates and leaves the new current.
       changeSource("norte", "sur", "este");
       await db.update(dataset).set({ prewarmUserId: beto.userId }).where(eq(dataset.id, sales));
       expect(await runPrewarm(jobDeps, { now: new Date(), batch: 10 })).toMatchObject({
@@ -1056,7 +1064,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       await db.update(dataset).set({ prewarmUserId: null }).where(eq(dataset.id, sales));
       const before = source.activity.queries;
       await drain();
-      // El trabajo vio algo vigente y no volvió a la fuente.
+      // The job saw something current and did not go back to the source.
       expect(source.activity.queries).toBe(before);
       expect((await jobs())[0]).toMatchObject({ status: "succeeded" });
       expect(regions((await read(caro)).rows)).toEqual(["norte", "sur", "este"]);
@@ -1064,7 +1072,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
   });
 
   describe("si el refresco falla, tarda o muere, no se pierde ni se daña nada", () => {
-    /** Hace fallar a la fuente: la tabla ya no existe. */
+    /** Makes the source fail: the table no longer exists. */
     function breakSource() {
       const [table] = tables.splice(0, tables.length);
       return () => {
@@ -1081,7 +1089,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       expect(job).toMatchObject({ status: "failed" });
       expect((await history()).some((r) => r.status === "failed")).toBe(true);
       restore();
-      // Lo vencido sigue siendo lo de antes.
+      // The expired is still the previous one.
       const again = await read(caro);
       expect(again.stale).toBe(true);
       expect(regions(again.rows)).toEqual(["norte", "sur"]);
@@ -1092,11 +1100,12 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       breakSource();
       expect((await read(beto)).refresh).toBe("started");
       await drain();
-      // Recién falló: otro lector no lanza otro intento, y lo vencido se entrega igual.
+      // It just failed: another reader does not launch another attempt, and the expired is
+      // delivered all the same.
       const soon = await read(caro);
       expect(soon).toMatchObject({ stale: true, refresh: "unavailable" });
       expect(await jobs()).toHaveLength(1);
-      // Pasado el enfriamiento, el siguiente lector vuelve a intentarlo.
+      // Once the cooldown passes, the next reader tries again.
       await coolDown();
       expect((await read(caro)).refresh).toBe("started");
       expect(await jobs()).toHaveLength(2);
@@ -1105,13 +1114,13 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     it("si el proceso muere a la mitad, la cola cierra el trabajo y se vuelve a pedir", async () => {
       await expired();
       await read(beto);
-      // El proceso que lo corría murió: quedó "corriendo" sin quien renueve su toma.
+      // The process running it died: it was left "running" with nobody to renew its take.
       await db
         .update(queryJob)
         .set({ status: "running", leaseUntil: sql`now() - interval '1 minute'` });
       await runQueryJobs(jobDeps);
       expect((await jobs())[0]).toMatchObject({ status: "failed" });
-      // La entrada vieja sigue como estaba y, pasado el enfriamiento, se vuelve a pedir.
+      // The old entry stays as it was and, once the cooldown passes, it is asked for again.
       await coolDown();
       const again = await read(caro);
       expect(again).toMatchObject({ stale: true, refresh: "started" });
@@ -1131,13 +1140,14 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     });
 
     it("si tarda más que su plazo se corta por tiempo: no guarda nada y lo vencido se sigue entregando", async () => {
-      // El plazo del refresco es el de quien recibió lo vencido (el tiempo va en la llave).
+      // The refresh time limit is that of whoever received the expired (the time goes in the key).
       const quick = makeDeps(db, { limits: { ...LIMITS, timeoutMs: 400 } });
-      // El tiempo va en la llave: lo guardado y lo vencido son de quien pide con este plazo.
+      // The time goes in the key: what is saved and what is expired belong to whoever asks with
+      // this limit.
       expect((await read(beto, sales, quick)).origin).toBe("source");
       age(90_000);
       expect((await read(beto, sales, quick)).refresh).toBe("started");
-      // La fuente no responde: la consulta del refresco queda retenida hasta pasar su plazo.
+      // The source does not respond: the refresh query is held until it passes its deadline.
       const open = closeGate();
       changeSource("nunca llega");
       await drain(quick);
@@ -1151,8 +1161,8 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     });
 
     it("en una conexión con umbral de aviso, el refresco corre sin confirmar, guarda y queda marcado en el historial y en la auditoría, a nombre de quien recibió lo vencido", async () => {
-      // Decisión del equipo del 22-nov-2026 (ADR 0111): como el precalentado. Quien recibió lo vencido
-      // ya tiene su respuesta: no hay a quién pedirle la confirmación.
+      // Team decision of 22-Nov-2026 (ADR 0111): like prewarming. Whoever received the expired already
+      // has their answer: there is nobody to ask for confirmation.
       const { updateConnection } = await import("./connections");
       const { listAudit } = await import("@mixto/db");
       const MB = 1024 * 1024;
@@ -1162,7 +1172,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         queryLimits: { confirmReadMb: 100 },
       });
       estimatedBytes = 300 * MB;
-      // Quien ejecuta sigue teniendo que confirmar: sin lo aceptado, no corre.
+      // Whoever runs still has to confirm: without acceptance, it does not run.
       const asked = await failure(read(beto));
       expect(asked.details).toMatchObject({ reason: "read_confirmation_required" });
       const first = await runQuery(jobDeps, beto, workspaceId, {
@@ -1176,13 +1186,13 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       expect(await read(beto)).toMatchObject({ stale: true, refresh: "started" });
       const before = source.activity.queries;
       await drain();
-      // El refresco corrió sobre el umbral, sin confirmación, y guardó.
+      // The refresh ran over the threshold, without confirmation, and saved.
       expect(source.activity.queries).toBe(before + 1);
       expect((await jobs())[0]).toMatchObject({ status: "succeeded", error: null });
       const next = await read(caro);
       expect(next).toMatchObject({ origin: "cache", stale: false, refresh: null });
       expect(regions(next.rows)).toEqual(["este", "oeste"]);
-      // Marcado en el historial, a nombre de Beto...
+      // Marked in the history, in Beto's name...
       const refreshed = (await history()).filter((run) => run.readUnconfirmed);
       expect(refreshed).toHaveLength(1);
       expect(refreshed[0]).toMatchObject({
@@ -1190,7 +1200,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         status: "succeeded",
         fromCache: false,
       });
-      // ...y en la auditoría.
+      // ...and in the audit.
       const audit = (
         await listAudit(db, { workspaceId, action: "query_run.read_unconfirmed" }, { limit: 50 })
       ).rows;
@@ -1204,7 +1214,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
           estimatedBytesRead: 300 * MB,
         },
       });
-      // La ficha del dataset lo dice, para que la pantalla lo avise; sin umbral, no.
+      // The dataset record says so, so the screen warns it; without a threshold, no.
       const info = await getDatasetCacheSettings(settingsDeps(), ana, {
         workspaceId,
         datasetId: sales,
@@ -1225,7 +1235,8 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       const smaller = { ...jobDeps, limits: { ...LIMITS, maxRows: 1 } };
       await drain(smaller);
       expect((await jobs())[0]).toMatchObject({ status: "succeeded" });
-      // Nada se guardó: lo vencido sigue siendo lo de antes, y la fuente no recibió otra consulta.
+      // Nothing was saved: the expired is still the previous one, and the source received no other
+      // query.
       expect(regions((await read(caro)).rows)).toEqual(["norte", "sur"]);
     });
   });
@@ -1261,7 +1272,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     it("un refresco que ya estaba calculando cuando se invalida guarda bajo la llave vieja: nadie lo ve", async () => {
       await expired();
       await read(beto);
-      // La fuente retiene la consulta del refresco: está en vuelo.
+      // The source holds the refresh query: it is in flight.
       const open = closeGate();
       const running = drain();
       await until(() => gate.held === 1);
@@ -1272,7 +1283,8 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       changeSource("tarde");
       open();
       await running;
-      // Lo que calculó el trabajo quedó bajo la llave de antes de invalidar: el lector va a la fuente.
+      // What the job calculated was left under the key from before invalidating: the reader goes to
+      // the source.
       const served = await read(caro);
       expect(served).toMatchObject({ origin: "source", stale: false });
       expect(regions(served.rows)).toEqual(["tarde"]);
@@ -1309,7 +1321,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     it("cambiar la credencial de la conexión corta lo vencido", async () => {
       await expired();
       const { updateConnection } = await import("./connections");
-      // Volver a escribir la misma clave sella otra vez el secreto: otra llave (ADR 0041).
+      // Writing the same key again seals the secret again: another key (ADR 0041).
       await updateConnection(roomy(jobDeps), ana, {
         workspaceId,
         connectionId,
@@ -1336,7 +1348,8 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       });
       expect(info.stale).toMatchObject({ seconds: null, available: false });
 
-      // Aunque alguien la deje puesta (otra instalación, un cambio de modo), el motor no la sirve.
+      // Even if someone leaves it set (another installation, a mode change), the engine does not
+      // serve it.
       await policy(onAsync, 60);
       await db.update(dataset).set({ cacheStaleSeconds: 600 }).where(eq(dataset.id, onAsync));
       const serverlessDeps = makeDeps(db, { asyncSourcesStore: false });
@@ -1349,7 +1362,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
       });
       expect(await jobs()).toHaveLength(0);
 
-      // En modo servidor la cola espera en el mismo proceso y guarda: sí se entrega.
+      // In server mode the queue waits in the same process and saves: it is indeed delivered.
       const inServer = await newDataset("Ventas con trabajos, en servidor", asyncConnectionId);
       await policy(inServer, 60);
       await stale(inServer, 600);
@@ -1381,8 +1394,8 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     });
 
     it("en modo servidor, con umbral de aviso en una fuente con trabajos, el refresco también corre sin confirmar, guarda y queda marcado", async () => {
-      // La confirmación de una fuente con trabajos la pide quien conduce su sesión, antes de
-      // lanzar el trabajo: otro camino que el de una fuente entera. La decisión es la misma.
+      // The confirmation of a source with jobs is asked by whoever drives its session, before
+      // launching the job: a different path from that of a whole source. The decision is the same.
       const { updateConnection } = await import("./connections");
       const { listAudit } = await import("@mixto/db");
       const MB = 1024 * 1024;
@@ -1445,7 +1458,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         before: { cacheStaleSeconds: 600 },
         after: { cacheStaleSeconds: 7200 },
       });
-      // Repetir el mismo valor no deja otra fila.
+      // Repeating the same value does not leave another row.
       await stale(sales, 7200);
       expect(
         (await listAudit(db, { workspaceId, action: "dataset.updated" }, { limit: 50 })).rows,
@@ -1460,7 +1473,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
         setDatasetStale(settingsDeps(), viewer, { workspaceId, datasetId: sales }, 1),
       );
       expect(denied.code).toBe("forbidden");
-      // No cambió.
+      // It did not change.
       const [row] = await db.select().from(dataset).where(eq(dataset.id, sales));
       expect(row?.cacheStaleSeconds).toBe(7200);
     });

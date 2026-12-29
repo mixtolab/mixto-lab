@@ -1,7 +1,7 @@
 /**
- * El catálogo muestra todos los tokens en los dos modos. Lo que se exige sale del esquema del
- * tema y del código de las escalas, no de las listas que el catálogo recorre: un token o una
- * escala nueva que no llegue al catálogo da rojo.
+ * The catalog shows all the tokens in both modes. What is required comes from the theme schema and
+ * from the scales code, not from the lists the catalog walks: a new token or scale that does not
+ * reach the catalog goes red.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -22,7 +22,7 @@ const labels: CatalogLabels = {
 
 const html = renderToStaticMarkup(<TokenCatalog tokens={factoryTheme} labels={labels} />);
 
-/** El pedazo de la página de cada modo. */
+/** The piece of the page for each mode. */
 function panel(mode: string): string {
   const parts = html.split(/(?=<section data-mx-scope=)/);
   const found = parts.find((part) => part.startsWith(`<section data-mx-scope="${mode}"`));
@@ -33,7 +33,7 @@ function panel(mode: string): string {
 const shown = (mode: string) =>
   new Set([...panel(mode).matchAll(/data-token="([^"]+)"/g)].map((m) => m[1]));
 
-/** Las claves de un objeto del esquema, mirando dentro de lo opcional. */
+/** The keys of an object of the schema, looking inside the optional. */
 function shapeKeys(schema: unknown): string[] {
   if (schema === null || typeof schema !== "object") return [];
   if ("shape" in schema) return Object.keys(schema.shape as object);
@@ -42,7 +42,8 @@ function shapeKeys(schema: unknown): string[] {
 }
 
 function schemaTokens(): string[] {
-  // Los valores del tema van en `custom`; `base` no es un valor: dice sobre cuál de fábrica se hizo.
+  // The theme values go in `custom`; `base` is not a value: it says on which factory one it was
+  // made.
   const { custom } = themeTokensV5Schema.shape;
   const { base: _base, ...shape } = custom.unwrap().shape;
   return Object.entries(shape).flatMap(([key, value]) =>
@@ -52,7 +53,7 @@ function schemaTokens(): string[] {
   );
 }
 
-/** Cómo se nombra en el catálogo cada escala que exporta `theme-scales.ts`. */
+/** How each scale `theme-scales.ts` exports is named in the catalog. */
 const SCALES: Record<string, (value: unknown) => string[]> = {
   colorPrimitives: (v) =>
     Object.entries(v as Record<string, object>).flatMap(([family, steps]) =>
@@ -83,7 +84,7 @@ const SCALES: Record<string, (value: unknown) => string[]> = {
   easingScale: (v) => Object.keys(v as object).map((k) => `easing.${k}`),
   breakpointScale: (v) => Object.keys(v as object).map((k) => `breakpoint.${k}`),
   layerScale: (v) => Object.keys(v as object).map((k) => `layer.${k}`),
-  // Las dos densidades se ven en las filas de cada medida de componente.
+  // The two densities are seen in the rows of each component measure.
   DENSITIES: (v) => (v as string[]).map((density) => `density.${density}.controlHeight`),
   componentSizes: (v) =>
     Object.keys(v as object).flatMap((k) => [

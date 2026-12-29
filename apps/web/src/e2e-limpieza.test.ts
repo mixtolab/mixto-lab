@@ -1,8 +1,8 @@
 /**
- * El borrado de lo que los recorridos crean (ADR 0110), con una base de prueba y el
- * almacén de verdad: borra el esquema y el rol de cada conexión, también el de una conexión sin
- * fila, aguanta dos limpiezas a la vez, no toca lo de otra base, y la comprobación del cierre
- * señala lo que crece. Los datos son inventados.
+ * The deletion of what the walkthroughs create (ADR 0110), with a test database and the real store:
+ * it deletes the schema and role of each connection, also that of a connection without a row,
+ * withstands two cleanups at once, does not touch another database's, and the closing check points
+ * out what grows. The data is made up.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { closeDatabase, connection, createDatabase, type Database } from "@mixto/db";
@@ -27,7 +27,7 @@ function storeOf(t: TestDatabase) {
   });
 }
 
-/** Una conexión con una tabla cargada: deja su esquema y su rol. Devuelve el nombre del rol. */
+/** A connection with a loaded table: it leaves its schema and its role. Returns the role name. */
 async function loaded(t: TestDatabase, withRow: boolean): Promise<{ role: string; id: string }> {
   const workspaceId = await insertWorkspace(t.db, `ws-${randomUUID().slice(-8)}`, "LIM");
   const id = randomUUID();
@@ -50,7 +50,7 @@ async function loaded(t: TestDatabase, withRow: boolean): Promise<{ role: string
       columns: [{ name: "id", type: "integer" }],
       rows: [[[1]]],
     });
-    // Y lo de los datasets guardados de su espacio (ADR 0269).
+    // And that of the saved datasets of its workspace (ADR 0269).
     const saved = { workspaceId, savedDatasets: true } as const;
     await store.replaceTable({
       ...saved,
@@ -106,7 +106,7 @@ describe("el borrado de los roles de lectura de los recorridos", () => {
       sql`select count(*)::int as n from pg_namespace where nspname ~ '^mixto_data_[cd]_'`,
     );
     expect(schemas.rows[0]?.n).toBe(0);
-    // La conexión sigue como estaba: lo que se borra es su lugar en el almacén, no su fila.
+    // The connection stays as it was: what is deleted is its place in the store, not its row.
     const rows = await a.db.select().from(connection).where(eq(connection.id, withRow.id));
     expect(rows).toHaveLength(1);
   });

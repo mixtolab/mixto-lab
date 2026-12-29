@@ -52,7 +52,7 @@ describe("tema compilado con caché por versión", () => {
   it("avisa con su nombre del token de la versión 1 que la versión actual no admite", () => {
     const compiler = createThemeCompiler();
     const seen: { ignored: string[]; error: unknown }[] = [];
-    // Válido en la versión 1: la conversión suelta la letra y el color, no el tema.
+    // Valid in version 1: the conversion drops the font and the color, not the theme.
     const old = {
       schemaVersion: 1,
       ...defaultThemeTokensV1,
@@ -66,7 +66,7 @@ describe("tema compilado con caché por versión", () => {
       expect(compiled.ignored).toEqual(["fontSans", "light.ring"]);
       expect(compiled.tokens.light.primary).toBe("#0f766e");
       expect(compiled.tokens.radius).toBe(2);
-      // Lo que se suelta vuelve a lo de fábrica de cuando el tema se guardó: Tinta (ADR 0213).
+      // What is dropped goes back to the factory one of when the theme was saved: Tinta (ADR 0213).
       expect(compiled.tokens.light.ring).toBe(factoryThemeV2.light.ring);
       expect(compiled.tokens.fontSans).toBe(factoryThemeV2.fontSans);
       expect(compiled.css).toContain(`--mx-font-sans:${factoryThemeV2.fontSans};`);

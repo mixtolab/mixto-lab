@@ -1,7 +1,6 @@
 /**
- * El registro de seguridad (SR-07, ADR 0122), sin base de datos: sus reglas de volumen y de
- * secretos. Los eventos de entrada y salida con la base están en `security-events.test.ts`. Los
- * datos son inventados.
+ * The security log (SR-07, ADR 0122), without a database: its volume and secret rules. The sign-in
+ * and sign-out events with the database are in `security-events.test.ts`. The data is made up.
  */
 import { AppError, createLogger } from "@mixto/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -78,11 +77,11 @@ describe("el volumen del registro de seguridad", () => {
       log.signInFailed({ reason: "invalid_credentials", userId: "persona-1" }, NO_REQUEST);
     }
     expect(named("auth.sign_in_failed")).toHaveLength(3);
-    // Una sola línea avisa que se empezó a limitar, por muchos intentos que sigan.
+    // A single line warns that limiting started, however many attempts follow.
     const limited = named("security_log.limited");
     expect(limited).toHaveLength(1);
     expect(limited[0]).toMatchObject({ event: "auth.sign_in_failed", cause: "subject", limit: 3 });
-    // El resumen sale al cerrar la ventana, con la cuenta exacta.
+    // The summary comes out on closing the window, with the exact count.
     expect(named("security_log.summary")).toHaveLength(0);
     advance(60_001);
     log.flush();
@@ -105,7 +104,7 @@ describe("el volumen del registro de seguridad", () => {
     advance(-3_600_000);
     log.signInFailed({ reason: "invalid_credentials", userId: "persona-1" }, NO_REQUEST);
     expect(named("security_log.summary")).toHaveLength(1);
-    // Y la ventana nueva escribe con detalle otra vez.
+    // And the new window writes with detail again.
     expect(named("auth.sign_in_failed")).toHaveLength(4);
   });
 
@@ -122,14 +121,14 @@ describe("el volumen del registro de seguridad", () => {
 
   it("una rociada de sujetos distintos llena el tope global, y el intento de otra persona queda contado", () => {
     const { log, named, advance } = build();
-    // Mil direcciones distintas, cada una con un solo intento.
+    // A thousand different addresses, each with a single attempt.
     for (let i = 0; i < 1000; i += 1) {
       log.signInFailed(
         { reason: "invalid_credentials", userId: null },
         { address: `203.0.113.${i % 250}-${i}` },
       );
     }
-    // Otra persona, en la misma ventana, falla una vez.
+    // Another person, in the same window, fails once.
     log.signInFailed({ reason: "invalid_credentials", userId: "otra-persona" }, NO_REQUEST);
 
     const written = named("auth.sign_in_failed");
@@ -142,7 +141,7 @@ describe("el volumen del registro de seguridad", () => {
     expect(summary).toMatchObject({
       event: "auth.sign_in_failed",
       written: 5,
-      // Mil intentos y uno de otra persona: todo lo que no tiene detalle está contado.
+      // A thousand attempts and one of another person: everything without detail is counted.
       suppressed: 996,
       suppressedByGlobal: 996,
     });
@@ -169,7 +168,7 @@ describe("el volumen del registro de seguridad", () => {
     for (let i = 0; i < 50; i += 1) {
       log.signInFailed({ reason: "invalid_credentials", userId: null }, { address: `a-${i}` });
     }
-    // Cuatro sujetos con su intento, y la cubeta común con su cupo de 3: 4 + 3.
+    // Four subjects with their attempt, and the common bucket with its quota of 3: 4 + 3.
     expect(named("auth.sign_in_failed")).toHaveLength(7);
     advance(60_001);
     log.flush();
@@ -263,9 +262,9 @@ describe("un 403 se anota una sola vez por error", () => {
   });
 
   it("el identificador de la petición no descarta nada: lo elige quien pide", () => {
-    // Que una pantalla dibujada dos veces en una petición se anote una vez lo cuida quien llama,
-    // con la petición misma (`./denied`, probado en `security-denied.test.ts`). Aquí dos avisos
-    // con el mismo identificador son dos líneas: si no, repetirlo serviría para esconderse.
+    // That a screen drawn twice in one request is noted once is taken care of by the caller, with
+    // the request itself (`./denied`, tested in `security-denied.test.ts`). Here two warnings with
+    // the same identifier are two lines: if not, repeating it would serve to hide.
     const { log, named } = build();
     const event = {
       via: "page" as const,
@@ -294,7 +293,7 @@ describe("lo que escribe la librería y el aviso de dirección sin resolver", ()
       ["warn", "User not found"],
       ["warn", "User not found"],
       ["warn", "User not found"],
-      // Un mensaje repetido no le quita el lugar a otro.
+      // A repeated message does not take another's place.
       ["error", "Failed to read session from database"],
     ]);
     expect(named("auth.library")[3]).toMatchObject({ details: [{ code: "X1" }] });
@@ -310,7 +309,7 @@ describe("lo que escribe la librería y el aviso de dirección sin resolver", ()
     const prefix = "m".repeat(120);
     log.library("warn", `${prefix} uno`, []);
     log.library("warn", `${prefix} dos`, []);
-    // Comparten cupo: la llave es el comienzo del mensaje, no el mensaje entero.
+    // They share a quota: the key is the start of the message, not the whole message.
     expect(named("auth.library")).toHaveLength(1);
   });
 

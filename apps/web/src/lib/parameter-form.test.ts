@@ -144,7 +144,7 @@ describe("valores con que se corre", () => {
       tienda: "Centro",
       minimo: 10.5,
       activos: true,
-      // La forma que lee el motor de consultas (ADR 0030): un rango fijo dice que lo es.
+      // The shape the query engine reads (ADR 0030): a fixed range says it is one.
       periodo: { kind: "fixed", from: "2026-01-01", to: "2026-01-31" },
       zonas: ["norte", "sur"],
     });
@@ -202,7 +202,7 @@ describe("valores con que se corre", () => {
 
 describe("problemas de la definición", () => {
   const text = (name: string): DatasetParameter => newParameter("text", name);
-  /** Un dataset de una conexión: no lee de otros ni resume. */
+  /** A dataset of a connection: it does not read others or summarize. */
   const alone = { references: [], summaryOf: null };
 
   it("sin problemas no dice nada", () => {

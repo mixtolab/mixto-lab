@@ -1,12 +1,12 @@
 /**
- * Una forma sobre un resultado que no cabe en el tope (ADR 0226), contra un MySQL y un MariaDB de
- * verdad. Cada forma se calcula dos veces sobre el mismo dataset: con un tope que lo corta, y
- * entonces la fuente filtra, agrupa, ordena y corta; y con uno que lo deja entero, y entonces todo
- * lo hace el motor de forma. Las dos tienen que dar lo mismo, o la primera decir que no puede.
+ * A shape over a result that does not fit in the cap (ADR 0226), against a real MySQL and MariaDB. Each shape
+ * is calculated twice over the same dataset: with a cap that cuts it, and then the source filters, groups,
+ * orders and cuts; and with one that leaves it whole, and then the shape engine does everything. Both have to
+ * give the same, or the first say it cannot.
  *
- * Las formas se arman al azar con una semilla fija, sobre una consulta sin orden y sobre dos que
- * piden uno que no es el de la clave, una de ellas con una unión de tablas. Los datos son inventados: mayúsculas, tildes,
- * espacios al final, fechas en cero, instantes y números que un `FLOAT` redondea al escribirlos.
+ * The shapes are built at random with a fixed seed, over a query without order and over two that ask for one
+ * that is not that of the key, one of them with a table join. The data is made up: upper and lower case,
+ * accents, trailing spaces, zero dates, instants and numbers a `FLOAT` rounds on writing them.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -46,11 +46,11 @@ import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const ROWS = 2000;
-/** El tope que corta: ni las filas ni los grupos más finos caben. */
+/** The cap that cuts: neither the rows nor the finest groups fit. */
 const SMALL = 40;
 const BATCHES = 6;
 const SHAPES_PER_BATCH = 50;
@@ -87,7 +87,7 @@ const COLUMNS = [
 const NUMERIC = ["id", "i", "big", "n", "r", "d8"];
 const ORDERABLE = ["id", "i", "big", "n", "r", "d8", "d", "tm", "ts", "tz"];
 
-/** Los datos de una fila, como texto de SQL. Cada columna repite con su propio período. */
+/** The data of a row, as SQL text. Each column repeats with its own period. */
 function rowValues(g: number): string {
   const pick = <T>(values: readonly T[], step: number) => values[(g * step) % values.length] as T;
   const or = (period: number, value: string) => (g % period === 0 ? "NULL" : value);
@@ -116,7 +116,7 @@ function rowValues(g: number): string {
   ].join(",");
 }
 
-/** Igualdad con el margen de la suma de decimales en otro orden. */
+/** Equality with the margin of adding decimals in another order. */
 function close(a: unknown, b: unknown): boolean {
   if (typeof a === "number" && typeof b === "number") {
     return Object.is(a, b) || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
@@ -147,7 +147,7 @@ for (const [service, server] of SERVERS) {
     let ana: Actor;
     let datasetId: string;
     let create: (name: string, query: string) => Promise<string>;
-    /** El dataset sobre el que corre `run`; el sencillo, salvo donde una prueba pide otro. */
+    /** The dataset `run` runs over; the simple one, except where a test asks for another. */
     let target: string;
     const others = {} as Record<"desordenado" | "unido" | "tasas", string>;
 
@@ -220,8 +220,8 @@ for (const [service, server] of SERVERS) {
       await admin.query("CREATE TABLE peso (k int)");
       await admin.query(`INSERT INTO peso WITH RECURSIVE s(k) AS
       (SELECT 0 UNION ALL SELECT k + 1 FROM s WHERE k < 96) SELECT k FROM s`);
-      // 45 grupos con un solo 1 y cada uno con una fila menos que el anterior: promedios distintos
-      // que con los cuatro decimales de MySQL empatan.
+      // 45 groups with a single 1 and each with one row fewer than the previous: different averages
+      // that with MySQL's four decimals tie.
       await admin.query("CREATE TABLE tasas (k int, v int)");
       await admin.query(`INSERT INTO tasas WITH RECURSIVE s(k, i) AS
       (SELECT 0, 1 UNION ALL
@@ -240,7 +240,7 @@ for (const [service, server] of SERVERS) {
       };
       datasetId = await create("V", "select * from v");
       others.desordenado = await create("Otro orden", "select * from v order by t desc, id");
-      // MySQL lee primero la tabla chica: al numerar las filas, el orden de la consulta se pierde.
+      // MySQL reads the small table first: on numbering the rows, the query order is lost.
       others.unido = await create(
         "Unido",
         `select v.* from v join (select distinct k, 100 - k as peso from peso) w on w.k = v.i + 40
@@ -275,13 +275,16 @@ for (const [service, server] of SERVERS) {
       return { outcome, run: response.run };
     }
 
-    /** Sin orden pedido, MariaDB numera las filas como quiere: cualquiera de esos órdenes vale. */
+    /**
+     * Without a requested order, MariaDB numbers the rows as it wants: any of those orders is
+     * valid.
+     */
     const freeOrder = () => service === "mariadb" && target === datasetId;
 
     /**
-     * Los mismos grupos en otro orden. Con un límite pueden ser otros, siempre que existan tal cual y
-     * vengan en el orden que pide la forma. La fila del resto tiene que sumar lo que quedó fuera; su
-     * menor, su mayor y su promedio los comparan las consultas con orden.
+     * The same groups in another order. With a limit they may be others, as long as they exist as is
+     * and come in the order the shape asks. The rest row has to add up what was left out; its
+     * minimum, its maximum and its average are compared by the queries with order.
      */
     async function sameInAnotherOrder(
       request: ShapeRequest,
@@ -310,7 +313,7 @@ for (const [service, server] of SERVERS) {
       const adds = (unlimited.measures ?? []).every(({ name, agg }) => {
         if (rest === undefined || !["count_rows", "count", "sum"].includes(agg)) return true;
         const index = got.columns.findIndex((column) => column.name === name);
-        // Con un mínimo, el resto no trae la cifra que le falta a algún grupo.
+        // With a minimum, the rest does not bring the figure some group lacks.
         if (request.minimum !== undefined && rest[index] === null) return true;
         const total = left.reduce((sum, row) => sum + Number(row[index]), 0);
         return close(Number(rest[index]), total);
@@ -324,7 +327,7 @@ for (const [service, server] of SERVERS) {
       );
     }
 
-    /** Cómo le fue a la fuente frente al motor con todas las filas. */
+    /** How the source did against the engine with all the rows. */
     async function compare(shape: ShapeRequest): Promise<string> {
       const whole = await run(shape);
       const inSource = await run(shape, SMALL);
@@ -337,7 +340,7 @@ for (const [service, server] of SERVERS) {
         return want.ok ? `failed ${got.error.message} ${JSON.stringify(got.error.details)}` : "ok";
       }
       if (!want.ok) return `answered where the engine fails: ${want.error.message}`;
-      // Los dos sin aplicarlo también darían lo mismo.
+      // Both without applying it would also give the same.
       if (shape.minimum !== undefined && want.result.withheld === undefined) return "no minimum";
       const rows = got.result.truncated
         ? want.result.rows.slice(0, got.result.rows.length)
@@ -361,7 +364,7 @@ for (const [service, server] of SERVERS) {
       };
     };
 
-    /** La misma forma, sin entregar lo que sale de menos de `rows` filas. */
+    /** The same shape, without delivering what comes from fewer than `rows` rows. */
     const withMinimum = (request: ShapeRequest, rows: number, whole: boolean): ShapeRequest => {
       const measures = request.shape?.measures;
       if (measures === undefined) return request;
@@ -426,11 +429,11 @@ for (const [service, server] of SERVERS) {
           config: source.reader,
         });
         const queries = {
-          // Un orden que no es el de la clave: se nota si se pierde al filtrar.
+          // An order that is not that of the key: it shows if it is lost on filtering.
           plano: "select * from v order by big desc, id desc",
-          // Dos columnas con el mismo nombre: MySQL no admite envolver esta consulta.
+          // Two columns with the same name: MySQL does not admit wrapping this query.
           repetido: "select id, t, c, c, i from v order by id",
-          // Sin orden pedido, también MariaDB filtra en la fuente.
+          // Without a requested order, MariaDB also filters at the source.
           suelto: "select * from v",
         };
         for (const name of ["plano", "repetido", "suelto"] as const) {
@@ -534,7 +537,7 @@ for (const [service, server] of SERVERS) {
         });
       });
 
-      // Una prueba por cada cifra que ordena: juntas llegaban a su plazo en GitHub.
+      // One test per figure that orders: together they reached their deadline on GitHub.
       describe.each([
         ["el grupo que no llega al mínimo", 7, false, "id = 0"],
         ["el grupo al que le falta una cifra", 2, true, "id % 4 = 0 or id % 5 < 3"],
@@ -615,7 +618,7 @@ for (const [service, server] of SERVERS) {
           const shape = groups(["k"], {
             measures: [{ name: "p", agg: "avg", field: "v" }],
             sort: [{ field: "p", direction: "desc" }],
-            // Los tres promedios más altos empatan redondeados: pedir dos obliga a saber cuáles.
+            // The three highest averages tie rounded: asking for two forces knowing which.
             limit: { count: 2, rest },
           });
           expect(await compare(shape)).toBe("ok");
@@ -648,9 +651,9 @@ for (const [service, server] of SERVERS) {
       });
 
       it.each([
-        // La rellena hasta los decimales que promete.
+        // Pads it up to the decimals it promises.
         ["una condición", 'SUM(IF([t] = "Norte", [n], 0))'],
-        // MariaDB la rellena hasta los que guarda, que son más.
+        // MariaDB pads it up to those it keeps, which are more.
         ["un producto", "SUM([n] * 0.5)"],
       ])("los ceros con que la base rellena %s no llegan al widget", async (_, text) => {
         const asked = {
@@ -689,15 +692,15 @@ for (const [service, server] of SERVERS) {
             ),
           );
         }
-        // Hasta una hondura, bien; desde ahí, el rechazo. Nunca un error de la base.
+        // Up to a depth, fine; from there on, the rejection. Never a database error.
         const refused = outcomes.indexOf("rejected too_nested");
         expect(refused).toBeGreaterThan(0);
         expect(outcomes.slice(0, refused)).toEqual(Array(refused).fill("ok"));
         expect(new Set(outcomes.slice(refused))).toEqual(new Set(["rejected too_nested"]));
       }, 60_000);
 
-      // Van por tandas, cada una con su semilla y su plazo: juntas pasaban el plazo con la máquina
-      // cargada.
+      // They go in batches, each with its seed and its deadline: together they passed the deadline
+      // with the machine loaded.
       it.each(
         Array.from({ length: BATCHES }, (_, batch) => ({
           batch: batch + 1,
@@ -789,7 +792,7 @@ for (const [service, server] of SERVERS) {
           let answered = 0;
           for (let n = 0; n < SHAPES_PER_BATCH; n += 1) {
             const random = randomShape();
-            // Una de cada dos, con el mínimo de filas que se le pone a un agente (ADR 0271).
+            // One of every two, with the minimum of rows set for an agent (ADR 0271).
             const shape = n % 2 === 0 ? random : withMinimum(random, 2 + (n % 5), n % 3 === 0);
             const outcome = await compare(shape);
             if (outcome === "ok") answered += 1;
@@ -800,7 +803,8 @@ for (const [service, server] of SERVERS) {
             }
           }
           expect(wrong).toEqual([]);
-          // Que de verdad se haya comparado. Con orden pedido, una parte se rechaza por el orden.
+          // That it really was compared. With a requested order, a part is rejected because of the
+          // order.
           expect(answered).toBeGreaterThan(SHAPES_PER_BATCH / (over === "sencillo" ? 3 : 5));
         },
         120_000,

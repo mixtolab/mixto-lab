@@ -1,6 +1,6 @@
 /**
- * El editor de páginas (tarea 21 de F2, ADR 0236): cada widget instalado que la galería agrega
- * queda listo para publicar, y la vista previa de un borrador respeta los permisos.
+ * The page editor (task 21 of F2, ADR 0236): each installed widget the gallery adds is left ready
+ * to publish, and the preview of a draft respects permissions.
  */
 
 import { createMemorySqlConnector, createSampleSource } from "@mixto/connectors/testing";
@@ -47,7 +47,7 @@ import { addMember, insertUser, insertWorkspace } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 import { buildWidgetRegistry } from "./widgets";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const registry = buildWidgetRegistry(INSTALLED_WIDGETS, { testWidgets: false });
@@ -76,7 +76,7 @@ afterAll(async () => {
 const datasetDeps = (): DatasetDeps => ({ db, usageProviders: [pageDatasetUsages] });
 const pageDeps = (): PageDeps => ({ db, widgets: registry, reviewer });
 
-/** Un dataset publicado con una columna de cada tipo y un parámetro obligatorio de rango. */
+/** A published dataset with a column of each type and a mandatory range parameter. */
 async function publishedDataset(): Promise<string> {
   const [c] = await db
     .insert(connection)
@@ -127,7 +127,7 @@ beforeEach(async () => {
   await publishedDataset();
 });
 
-/** Lo que una persona elegiría en la galería: lo mínimo que cada ranura obligatoria pide. */
+/** What a person would choose in the gallery: the minimum each mandatory slot asks for. */
 function choose(type: EditorWidgetType, dataset: EditorDataset): WidgetChoice {
   const fields: Record<string, FieldPick[]> = {};
   const used = new Set<string>();
@@ -169,7 +169,7 @@ describe("la galería", () => {
         choices: [],
       },
     ]);
-    // Quien no edita consultas no ve ningún dataset.
+    // Whoever does not edit queries sees no dataset.
     expect(await editorDatasets(datasetDeps(), viewer, workspaceId)).toEqual([]);
     expect(pageJsonSchema()).toMatchObject({ properties: { widgets: {} } });
   });
@@ -189,7 +189,7 @@ describe("la galería", () => {
   it("con comparación y minitendencia, lo que las admite queda listo para publicar", async () => {
     const { types, dataset } = await editorContext();
     const able = types.filter((type) => type.data?.compare === true || type.data?.trend != null);
-    // Las dos capacidades las declara algún tipo instalado: si no, esta prueba no miraría nada.
+    // Some installed type declares both capabilities: if not, this test would look at nothing.
     expect(able.some((type) => type.data?.compare === true)).toBe(true);
     expect(able.some((type) => type.data?.trend != null)).toBe(true);
     for (const type of able) {
@@ -199,7 +199,8 @@ describe("la galería", () => {
         trend: "col_date",
       });
       const [widget] = document.widgets as { data: { compare?: unknown; extra?: unknown } }[];
-      // Solo con alguna medida hay qué comparar: la tabla de `choose` muestra filas tal cual.
+      // Only with some measure is there something to compare: the table of `choose` shows rows as
+      // is.
       const measured = JSON.stringify(widget?.data).includes('"agg"');
       expect(widget?.data.compare !== undefined, type.type).toBe(
         measured && type.data?.compare === true,
@@ -228,13 +229,13 @@ describe("la galería", () => {
       const all = [...asked.compare, ...asked.trend];
       if (all.length === 0) continue;
       asking += 1;
-      // Cada una con un valor distinto del inicial: así se escribe de verdad.
+      // Each with a value different from the initial one: that way it really is written.
       const other = (o: (typeof all)[number]) =>
         o.kind === "boolean" ? !o.fallback : (o.values.find((v) => v !== o.fallback) ?? o.fallback);
       const main = type.data?.slots[0]?.name ?? "";
       const given = Object.fromEntries(all.map((o) => [o.path, other(o)]));
       const usual = choose(type, dataset);
-      // Las de una lista van en un campo de la primera ranura, que ha de ser una medida.
+      // Those of a list go in a field of the first slot, which must be a measure.
       const fields = all.some((o) => o.path.includes(".*."))
         ? { [main]: [{ column: "col_integer", agg: "sum" as const, options: given }] }
         : usual.fields;
@@ -258,7 +259,7 @@ describe("la galería", () => {
       expect(check.problems, type.type).toEqual([]);
       expect(check.publishable, type.type).toBe(true);
     }
-    // Algún tipo instalado pregunta algo: si no, esta prueba no miraría nada.
+    // Some installed type asks something: if not, this test would look at nothing.
     expect(asking).toBeGreaterThan(0);
   });
 
@@ -288,7 +289,7 @@ describe("la galería", () => {
   it("todos juntos en una página no se pisan ni repiten nombres", async () => {
     const { types, dataset } = await editorContext();
     let document = emptyPageDocument("Página");
-    // Dos vueltas: los nombres y los lugares se repiten.
+    // Two turns: names and places repeat.
     for (const type of [...types, ...types]) {
       document = addWidget(document, type, choose(type, dataset));
     }
@@ -299,7 +300,7 @@ describe("la galería", () => {
   });
 });
 
-/** Un modelo publicado sobre el dataset: dos métricas, la fecha común y dos cortes. */
+/** A published model over the dataset: two metrics, the common date and two cuts. */
 async function publishedModel(datasetId: string): Promise<string> {
   const deps = { db, dialectOf: () => createMemorySqlConnector([]).manifest.dialect };
   const created = await createDataModel(deps, owner, { workspaceId, name: "Modelo de prueba" });

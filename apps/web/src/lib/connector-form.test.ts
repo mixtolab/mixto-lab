@@ -25,7 +25,7 @@ const field = (over: Partial<FormField> & Pick<FormField, "key" | "kind">): Form
   ...over,
 });
 
-// Un conector inventado: nada de lo que sigue nombra uno real.
+// A made-up connector: nothing of what follows names a real one.
 const FIELDS: FormField[] = [
   field({ key: "host", kind: "text", required: true }),
   field({ key: "port", kind: "integer", default: 7000 }),
@@ -77,7 +77,7 @@ describe("campos visibles y avanzados", () => {
     expect(keys(numbered, {})).toEqual(["port"]);
   });
 
-  // Una cadena de condiciones: la llave depende de "usar llave", que depende del modo.
+  // A chain of conditions: the key depends on "use key", which depends on the mode.
   const CHAIN: FormField[] = [
     field({
       key: "mode",
@@ -100,7 +100,7 @@ describe("campos visibles y avanzados", () => {
   it("un campo oculto no deja a la vista a los que dependen de él", () => {
     const tunnel = { ...initialValues(CHAIN), mode: "tunnel", useKey: true, key: "k" };
     expect(keys(CHAIN, tunnel)).toEqual(["mode", "useKey", "key"]);
-    // Al volver al modo directo, "usar llave" queda marcado pero oculto: la llave ya no aplica.
+    // On going back to direct mode, "use key" stays checked but hidden: the key no longer applies.
     const direct = { ...tunnel, mode: "direct" };
     expect(keys(CHAIN, direct)).toEqual(["mode"]);
     expect(toConfig(CHAIN, direct)).toEqual({ mode: "direct" });
@@ -111,7 +111,7 @@ describe("campos visibles y avanzados", () => {
       CHAIN[0] as FormField,
       field({ key: "path", kind: "text", visibleWhen: { field: "mode", equals: ["direct"] } }),
     ];
-    // El servidor le pone "direct" al modo vacío, y con eso "path" aplica.
+    // The server puts "direct" on the empty mode, and with that "path" applies.
     expect(keys(fields, { mode: "", path: "" })).toEqual(["mode", "path"]);
   });
 });
@@ -178,7 +178,7 @@ describe("secretos guardados que hay que escribir de nuevo", () => {
   });
 
   it("vaciar un campo que vuelve a su valor por defecto no es un cambio", () => {
-    // El servidor guarda 7000 y "plain" para lo vacío: los datos legibles quedan iguales.
+    // The server saves 7000 and "plain" for the empty: the readable data stay the same.
     const emptied = { ...original, port: "", mode: "" };
     expect(secretsToRewrite(FIELDS, ["token"], original, emptied)).toEqual([]);
     expect(secretsToRewrite(FIELDS, ["token"], original, { ...original, port: " 7000 " })).toEqual(
@@ -194,7 +194,7 @@ describe("secretos guardados que hay que escribir de nuevo", () => {
       "token",
       "note",
     ]);
-    // Un secreto guardado que hoy no es un campo del conector no se pide.
+    // A saved secret that is not a field of the connector today is not asked.
     expect(secretsToRewrite(FIELDS, ["gone"], original, original, true)).toEqual([]);
   });
 });
@@ -402,7 +402,7 @@ describe("el diagnóstico por pasos", () => {
     expect(isTestReport({ ok: true })).toBe(false);
     expect(isTestReport({ ok: true, steps: [{ step: 1 }] })).toBe(false);
     expect(isTestReport(null)).toBe(false);
-    // La pantalla elige textos y estilos con estos valores: uno desconocido no pasa.
+    // The screen chooses texts and styles with these values: an unknown one does not pass.
     const step = { step: "connect", status: "passed" };
     expect(isTestReport({ ok: true, steps: [step], writeAccess: "unknown" })).toBe(true);
     expect(isTestReport({ ok: true, steps: [step] })).toBe(false);

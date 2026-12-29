@@ -1,8 +1,8 @@
 /**
- * Al completar una subida, la revisión de texto lee lo que el conector declara en
- * `resource.upload` (ADR 0100), con la base y el almacén de verdad. Los conectores de
- * aquí son inventados: el de archivos con otras extensiones y otras codificaciones declaradas. Los
- * archivos también son inventados, y un "libro de cálculo" es solo el comienzo de un zip.
+ * On completing an upload, the text check reads what the connector declares in `resource.upload`
+ * (ADR 0100), with the real database and store. The connectors here are made up: the files one with
+ * other extensions and other declared encodings. The files are made up too, and a "spreadsheet" is
+ * only the beginning of a zip.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -50,7 +50,7 @@ const box = createSecretBox({
   purpose: STORED_SECRETS_PURPOSE,
 });
 
-/** El conector de archivos con otro nombre, otros campos del recurso y otra subida. */
+/** The files connector with another name, other resource fields and another upload. */
 function inventedConnector(id: string, upload: UploadDeclaration, withEncodingField = true) {
   const files = createFilesConnector();
   const fields = withEncodingField
@@ -65,28 +65,28 @@ function inventedConnector(id: string, upload: UploadDeclaration, withEncodingFi
 }
 
 /**
- * Acepta CSV y libros de cálculo, y declara texto solo el CSV, en UTF-8. Su campo `encoding`
- * (el del conector de archivos) ofrece igual windows-1252: la revisión no lo lee.
+ * Accepts CSV and spreadsheets, and declares as text only the CSV, in UTF-8. Its `encoding` field
+ * (that of the files connector) offers windows-1252 all the same: the check does not read it.
  */
 const BOOKS = "archivos-y-libros";
 const BOOKS_UPLOAD: UploadDeclaration = {
   extensions: ["csv", "xlsx"],
   text: [{ extension: "csv", encodings: ["utf-8"] }],
 };
-/** Sin campo `encoding`, y declara el CSV en windows-1252. */
+/** Without an `encoding` field, and declares the CSV in windows-1252. */
 const LATIN = "archivos-occidentales";
 const LATIN_UPLOAD: UploadDeclaration = {
   extensions: ["csv"],
   text: [{ extension: "csv", encodings: ["windows-1252"] }],
 };
 
-/** El comienzo de un zip, como el de un libro de cálculo: trae nulos y controles. */
+/** The beginning of a zip, like that of a spreadsheet: it brings nulls and controls. */
 const ZIP = Uint8Array.from([
   0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00, 0x21, 0x00, 0x62, 0xee,
 ]);
-/** "México", en windows-1252: no es UTF-8 válido. */
+/** "México", in windows-1252: it is not valid UTF-8. */
 const LATIN_TEXT = Uint8Array.from([0x6e, 0x0a, 0x4d, 0xe9, 0x78, 0x69, 0x63, 0x6f, 0x0a]);
-/** "México", en UTF-8. */
+/** "México", in UTF-8. */
 const UTF8_TEXT = new TextEncoder().encode("n\nMéxico\n");
 
 let t: TestDatabase;
@@ -119,7 +119,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await store?.close();
   await t?.drop();
-  // Los roles de lectura son de todo el servidor: se borran después de borrar la base.
+  // The read roles belong to the whole server: they are dropped after dropping the database.
   const admin = createDatabase(testDatabaseAdminUrl(), { poolMax: 1 });
   for (const role of roles) await admin.execute(sql.raw(`drop role if exists "${role}"`));
   await closeDatabase(admin);
@@ -162,7 +162,7 @@ const folderOf = (uploadId: string) => `uploads/${workspaceId}/${uploadId}/`;
 const uploadRow = async (id: string) =>
   (await db.select().from(fileUpload).where(eq(fileUpload.id, id)))[0];
 
-/** Anuncia y sube todos los trozos, sin completar. */
+/** Announces and uploads all the chunks, without completing. */
 async function stage(connectionId: string, fileName: string, bytes: Uint8Array) {
   const { upload } = await startUpload(deps, owner, {
     workspaceId,
@@ -187,7 +187,10 @@ async function complete(connectionId: string, uploadId: string, using: FileDeps 
   return completeUpload(using, owner, { workspaceId, connectionId, uploadId });
 }
 
-/** El error con que se rechaza, y que la subida ya no está: ni su fila ni sus trozos. */
+/**
+ * The error it is rejected with, and that the upload is no longer there: neither its row nor its
+ * chunks.
+ */
 async function rejected(connectionId: string, uploadId: string, using: FileDeps = deps) {
   let error: unknown;
   try {
@@ -229,12 +232,12 @@ describe("una extensión que el conector no declara texto", () => {
 
 describe("las codificaciones salen de la declaración, no del campo encoding", () => {
   it("con solo UTF-8 declarado, un CSV en windows-1252 se rechaza aunque el campo lo ofrezca", async () => {
-    // El campo `encoding` del recurso de este conector ofrece windows-1252.
+    // The `encoding` field of this connector's resource offers windows-1252.
     const encoding = FILES_RESOURCE_FIELDS.find((field) => field.key === "encoding");
     expect(encoding?.options.map((option) => option.value)).toContain("windows-1252");
     const error = await rejected(books, await stage(books, "ventas.csv", LATIN_TEXT));
     expect(error.details).toMatchObject({ reason: "not_text" });
-    // En UTF-8 pasa.
+    // In UTF-8 it passes.
     const { upload } = await complete(books, await stage(books, "ventas.csv", UTF8_TEXT));
     expect(upload.status).toBe("stored");
   });
@@ -242,7 +245,7 @@ describe("las codificaciones salen de la declaración, no del campo encoding", (
   it("sin campo encoding, lo declarado en windows-1252 pasa", async () => {
     const { upload } = await complete(latin, await stage(latin, "ventas.csv", LATIN_TEXT));
     expect(upload.status).toBe("stored");
-    // Y lo que no es texto en windows-1252 tampoco pasa aquí.
+    // And what is not text in windows-1252 does not pass here either.
     const error = await rejected(latin, await stage(latin, "ventas.csv", ZIP));
     expect(error.details).toMatchObject({ reason: "not_text" });
   });
@@ -250,8 +253,9 @@ describe("las codificaciones salen de la declaración, no del campo encoding", (
 
 describe("una extensión que el conector ya no acepta al completar", () => {
   it("se quita con unsupported_extension, sin leer su contenido como texto", async () => {
-    // La subida empezó con el conector que aceptaba libros de cálculo; al completarla, la
-    // versión instalada ya no los acepta (otra versión del conector, en otro registro).
+    // The upload started with the connector that accepted spreadsheets; on completing it, the
+    // installed version no longer accepts them (another version of the connector, in another
+    // registry).
     const id = await stage(books, "ventas.xlsx", ZIP);
     const updated = createConnectorRegistry();
     updated.register(
@@ -282,7 +286,8 @@ describe("una extensión que el conector ya no acepta al completar", () => {
   });
 
   it("si la versión nueva la acepta y no la declara texto, se guarda", async () => {
-    // Al revés: empezó como CSV de texto y la versión instalada al completar lo declara no texto.
+    // The other way around: it started as text CSV and the version installed on completing declares
+    // it not text.
     const id = await stage(books, "ventas.csv", ZIP);
     const updated = createConnectorRegistry();
     updated.register(inventedConnector(BOOKS, { extensions: ["csv"], text: [] }));

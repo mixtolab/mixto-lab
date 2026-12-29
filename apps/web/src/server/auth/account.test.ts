@@ -1,11 +1,11 @@
 /**
- * Pruebas de la cuenta (ADR 0060; otro cambio, ADR 0117) contra una base real. Demuestran: cambiar
- * la contraseña sin escribir la actual falla; cambiarla cierra las otras sesiones de la persona y
- * deja la que hizo el cambio; ver y cerrar sesiones pide que la sesión que pide haya vuelto a
- * identificarse hace poco, y volver a identificarse le da un token nuevo; probar contraseñas desde
- * una sesión choca con un límite de esa sesión, que los fallos de la entrada no gastan; y cerrar una
- * sesión desde la lista la deja inválida en la petición siguiente. Las personas, los correos y las
- * claves son inventados.
+ * Account tests (ADR 0060; another change, ADR 0117) against a real database. They show: changing
+ * the password without writing the current one fails; changing it closes the person's other sessions
+ * and leaves the one that made the change; viewing and closing sessions asks that the asking session
+ * has identified itself again recently, and identifying again gives it a new token; trying passwords
+ * from a session hits a limit of that session, which the sign-in failures do not use up; and closing
+ * a session from the list leaves it invalid on the next request. The people, emails and keys are
+ * made up.
  */
 import { createLogger, isAppError } from "@mixto/core";
 import {
@@ -41,8 +41,8 @@ import { type AuthService, createAuthService, type WithHeaders } from "./service
 import { addressKey, emailKey, sessionProofKey } from "./throttle";
 import { CREDENTIAL_PROVIDER, createUserWithPassword } from "./users";
 
-// Estas pruebas cuentan intentos y cruzan sesiones: corren el mismo scrypt con un costo chico
-// (ver `./testing/cheap-password-hash`). El costo de la app lo prueban otros archivos.
+// These tests count attempts and cross sessions: they run the same scrypt with a small cost (see
+// `./testing/cheap-password-hash`). Other files test the app's cost.
 vi.mock("./password-hash", async (importOriginal) =>
   (await import("./testing/cheap-password-hash")).withCheapCost(await importOriginal()),
 );
@@ -93,7 +93,7 @@ async function newPerson() {
   });
 }
 
-/** Las cookies que deja una respuesta, como las mandaría el navegador en la petición siguiente. */
+/** The cookies a response leaves, as the browser would send them on the next request. */
 function cookiesFrom(response: WithHeaders<unknown>): Headers {
   const pairs = response.responseHeaders
     .getSetCookie()
@@ -102,7 +102,7 @@ function cookiesFrom(response: WithHeaders<unknown>): Headers {
   return new Headers(pairs.length > 0 ? { cookie: pairs.join("; ") } : {});
 }
 
-/** Entra con la contraseña, como desde un navegador nuevo, y devuelve sus cookies y su sesión. */
+/** Signs in with the password, as from a new browser, and returns its cookies and session. */
 async function browser(email: string, password = PASSWORD) {
   const signedIn = await service.signIn({ email, password }, new Headers());
   expect(signedIn.result).toMatchObject({ ok: true });
@@ -117,10 +117,12 @@ async function browser(email: string, password = PASSWORD) {
   };
 }
 
-/** Quién pide: la persona, su sesión y el token de la cookie con la que llega (`SessionRef`). */
+/**
+ * Who asks: the person, their session and the token of the cookie they arrive with (`SessionRef`).
+ */
 type Who = { userId: string; sessionId: string; sessionToken: string };
 
-/** El mismo navegador después de recibir una cookie nueva: la misma sesión, con el token de esa cookie. */
+/** The same browser after receiving a new cookie: the same session, with that cookie's token. */
 function withCookies<T extends Who>(who: T, cookies: Headers): T & { cookies: Headers } {
   return { ...who, cookies, sessionToken: tokenOf(cookies) };
 }
@@ -131,10 +133,10 @@ async function signIn(email: string, password: string) {
 
 const deps = () => ({ db, logger, now: () => new Date(clock) });
 
-/** Las cookies que dejó cada cambio de contraseña, con el token nuevo de la sesión que lo pidió. */
+/** The cookies each password change left, with the new token of the session that asked for it. */
 const issued: Headers[] = [];
 
-/** La cookie que dejó el último cambio, como la mandaría el navegador en la petición siguiente. */
+/** The cookie the last change left, as the browser would send it on the next request. */
 function lastIssued(): Headers {
   const last = issued.at(-1);
   if (!last) throw new Error("no cookie issued");
@@ -161,7 +163,7 @@ function change(
   );
 }
 
-/** Cierra sesiones como quien pide. Sin decir más, cierra las demás. */
+/** Closes sessions as whoever asks. Without saying more, it closes the others. */
 function close(who: Who, overrides: Partial<Pick<CloseOwnSessionsInput, "only" | "address">> = {}) {
   return closeOwnSessions(deps(), {
     userId: who.userId,
@@ -173,8 +175,8 @@ function close(who: Who, overrides: Partial<Pick<CloseOwnSessionsInput, "only" |
 }
 
 /**
- * Vuelve a identificarse con la contraseña, como quien pide. La cookie nueva, con el token que
- * estrena la sesión, queda en `issued` (`lastIssued`).
+ * Identifies again with the password, as whoever asks. The new cookie, with the token the session
+ * debuts, stays in `issued` (`lastIssued`).
  */
 function identify(who: Who, currentPassword = PASSWORD) {
   const issueSessionCookie = async (token: string) => {
@@ -191,7 +193,7 @@ function identify(who: Who, currentPassword = PASSWORD) {
   );
 }
 
-/** Lo que ve quien pide en la lista de sus sesiones. */
+/** What whoever asks sees in the list of their sessions. */
 const listOf = (who: Who, now?: Date) =>
   listOwnSessions(
     db,
@@ -200,9 +202,9 @@ const listOf = (who: Who, now?: Date) =>
   );
 
 /**
- * Deja la sesión marcada como identificada tantos milisegundos antes de la hora de la base, que es
- * la que pone la marca y la que dice si fue hace poco (ADR 0117). No le cambia el token: es un
- * atajo de la prueba para lo que no prueba el estreno.
+ * Leaves the session marked as identified so many milliseconds before the database time, which is
+ * the one that sets the mark and the one that says whether it was recently (ADR 0117). It does not
+ * change its token: it is a shortcut of the test for what does not test the debut.
  */
 async function identifiedAgo(sessionId: string, ms: number) {
   await db
@@ -211,8 +213,11 @@ async function identifiedAgo(sessionId: string, ms: number) {
     .where(eq(session.id, sessionId));
 }
 
-/** Deja a la persona como quien entra solo con el proveedor: sin contraseña en la instalación. */
-/** Una identidad de un proveedor de identidad, guardada como la guarda la entrada (`oidcProviderId`). */
+/**
+ * Leaves the person as whoever signs in only with the provider: without a password in the
+ * installation.
+ */
+/** An identity of an identity provider, saved as the sign-in saves it (`oidcProviderId`). */
 const TEST_PROVIDER_ID = oidcProviderId("https://proveedor.ejemplo.test");
 
 async function makeProviderOnly(userId: string) {
@@ -226,7 +231,7 @@ async function makeProviderOnly(userId: string) {
   });
 }
 
-/** Margen de las pruebas del plazo: mucho más que lo que tarda una prueba. */
+/** Margin of the deadline tests: much more than what a test takes. */
 const MINUTE = 60_000;
 
 const sessionIdsOf = async (userId: string) =>
@@ -242,7 +247,7 @@ async function storedHash(userId: string) {
   return row?.password ?? null;
 }
 
-/** El token que lleva la cookie de sesión de esas cabeceras: lo que va antes de la firma. */
+/** The token the session cookie of those headers carries: what goes before the signature. */
 function tokenOf(cookies: Headers): string {
   const name = sessionCookieName(false);
   const pair = (cookies.get("cookie") ?? "").split("; ").find((p) => p.startsWith(`${name}=`));
@@ -254,7 +259,7 @@ function tokenOf(cookies: Headers): string {
 const auditOf = (workspaceId: string) =>
   db.select().from(auditLog).where(eq(auditLog.workspaceId, workspaceId)).orderBy(auditLog.id);
 
-/** Espera a que haya al menos tantas consultas de esta base esperando un candado. */
+/** Waits until there are at least that many queries of this database waiting for a lock. */
 async function waitingForALock(atLeast: number) {
   await expect
     .poll(
@@ -271,10 +276,10 @@ async function waitingForALock(atLeast: number) {
     .toBeGreaterThanOrEqual(atLeast);
 }
 
-/** Espera a que alguna consulta de esta base quede esperando un candado. */
+/** Waits until some query of this database is left waiting for a lock. */
 const someoneWaitsForALock = () => waitingForALock(1);
 
-/** Retiene la fila de una sesión hasta que se suelte, como otro cierre en curso. */
+/** Holds the row of a session until released, like another close in progress. */
 async function holdSessionRow(sessionId: string) {
   let release = () => {};
   const held = new Promise<void>((resolve) => {
@@ -297,7 +302,7 @@ async function holdSessionRow(sessionId: string) {
   return { release, done };
 }
 
-/** Retiene la fila de la cuenta de alguien hasta que se suelte, como otro cambio en curso. */
+/** Holds the account row of someone until released, like another change in progress. */
 async function holdAccountRow(userId: string, changeTo?: string) {
   let release = () => {};
   const held = new Promise<void>((resolve) => {
@@ -318,9 +323,9 @@ async function holdAccountRow(userId: string, changeTo?: string) {
   return { release, done };
 }
 
-// Cada entrada y cada cambio con clave paga un hash lento a propósito, y estas pruebas los repiten
-// por decenas: solas tardan hasta 2,3 s, y con el equipo cargado pasan de los 5 s de las demás
-// (ADR 0042, punto 2). El plazo es holgura para esa carga, no lo que la prueba comprueba.
+// Each sign-in and each password change pays a slow hash on purpose, and these tests repeat them by
+// the dozens: alone they take up to 2.3 s, and with the machine loaded they pass the 5 s of the
+// others (ADR 0042, point 2). The deadline is slack for that load, not what the test checks.
 describe("cambiar la contraseña", { timeout: 30_000 }, () => {
   it("con la actual: cambia, cierra las otras sesiones y deja viva la que hizo el cambio", async () => {
     const person = await newPerson();
@@ -333,15 +338,15 @@ describe("cambiar la contraseña", { timeout: 30_000 }, () => {
     const result = await change(here, { address: "203.0.113.7" });
     expect(result).toMatchObject({ ok: true, sessionsClosed: 2, email: person.email });
 
-    // La petición siguiente de cada navegador: el que cambió sigue dentro, con la cookie que le
-    // dejó el cambio; los demás no. Su sesión es la misma, con otro token (ADR 0112): la cookie de
-    // antes, que alguien pudo copiar, ya no entra.
+    // The next request of each browser: the one that changed is still in, with the cookie the
+    // change left; the others are not. Its session is the same, with another token (ADR 0112): the
+    // previous cookie, which someone may have copied, no longer signs in.
     expect((await service.getSession(lastIssued()))?.session.id).toBe(here.sessionId);
     expect(await service.getSession(here.cookies)).toBeNull();
     expect(await service.getSession(laptop.cookies)).toBeNull();
     expect(await service.getSession(phone.cookies)).toBeNull();
     expect(await sessionIdsOf(person.id)).toEqual([here.sessionId]);
-    // Con la de antes ya no se entra; con la nueva, sí.
+    // With the old one one no longer signs in; with the new one, yes.
     expect(await signIn(person.email, PASSWORD)).toEqual({
       ok: false,
       reason: "invalid_credentials",
@@ -360,8 +365,8 @@ describe("cambiar la contraseña", { timeout: 30_000 }, () => {
       after: { email: person.email, sessionsClosed: 2 },
       ip: "203.0.113.7",
     });
-    // Ni las contraseñas, ni la huella, ni el token (el de antes o el nuevo) o el identificador de
-    // una sesión.
+    // Neither the passwords, nor the fingerprint, nor the token (the previous or the new) or the
+    // identifier of a session.
     const [renewed] = await db
       .select({ token: session.token })
       .from(session)
@@ -398,14 +403,15 @@ describe("cambiar la contraseña", { timeout: 30_000 }, () => {
     );
 
     expect(result).toMatchObject({ ok: true, sessionsClosed: 0 });
-    // La sesión sigue en la base con su token nuevo, pero nadie tiene su cookie: hay que volver a
-    // entrar, ya con la contraseña nueva. Nunca vuelve a valer el token de antes.
+    // The session is still in the database with its new token, but nobody has its cookie: one has
+    // to sign in again, now with the new password. The previous token never becomes valid again.
     expect(await sessionIdsOf(person.id)).toEqual([here.sessionId]);
     expect(await service.getSession(here.cookies)).toBeNull();
     expect(await signIn(person.email, NEW_PASSWORD)).toMatchObject({ ok: true });
     const failure = logLines.find((line) => line.includes("auth.rotated_session_cookie_failed"));
     expect(failure).toContain(person.id);
-    // Ni el token de antes ni el nuevo, que es el que iba en la llamada que falló.
+    // Neither the previous token nor the new one, which is the one that went in the call that
+    // failed.
     const [renewed] = await db
       .select({ token: session.token })
       .from(session)
@@ -456,7 +462,7 @@ describe("cambiar la contraseña", { timeout: 30_000 }, () => {
     });
     expect(await hasLocalPassword(db, person.id)).toBe(false);
     expect(await change(here)).toEqual({ ok: false, reason: "no_password" });
-    // No se le creó una contraseña ni se gastó un intento.
+    // No password was created for them nor was an attempt spent.
     expect(await storedHash(person.id)).toBeNull();
     expect(await db.select().from(authThrottle)).toEqual([]);
   });
@@ -480,7 +486,7 @@ describe("cambiar la contraseña", { timeout: 30_000 }, () => {
     const person = await newPerson();
     const here = await browser(person.email);
     const other = await browser(person.email);
-    // Otro cambio tiene tomada la cuenta y deja otra contraseña guardada.
+    // Another change holds the account and leaves another password saved.
     const meanwhile = "contraseña guardada por otro cambio";
     const holder = await holdAccountRow(person.id, meanwhile);
     const attempt = change(here);
@@ -498,11 +504,12 @@ describe("cambiar la contraseña", { timeout: 30_000 }, () => {
     const here = await browser(person.email);
     const other = await browser(person.email);
     const before = await storedHash(person.id);
-    // El cambio queda esperando la fila de la cuenta, ya con la contraseña comprobada...
+    // The change is left waiting for the account row, with the password already checked...
     const holder = await holdAccountRow(person.id);
     const attempt = change(here);
     await someoneWaitsForALock();
-    // ...y mientras tanto, desde otro navegador ya identificado, se cierra la sesión que lo pidió.
+    // ...and meanwhile, from another already identified browser, the session that asked for it is
+    // closed.
     await identifiedAgo(other.sessionId, 0);
     expect(await close(other, { only: here.sessionId })).toEqual({ ok: true, closed: 1 });
     holder.release();
@@ -519,11 +526,11 @@ describe("cambiar la contraseña", { timeout: 30_000 }, () => {
     const here = await browser(person.email);
     const link = await createResetLinkAsOperator(db, { email: person.email });
     if (!link) throw new Error("no reset link");
-    // El cambio queda a medias, con sus candados tomados, esperando una sesión que otro retiene...
+    // The change is left halfway, with its locks taken, waiting for a session another holds...
     const holder = await holdSessionRow(here.sessionId);
     const attempt = change(here);
     await waitingForALock(1);
-    // ...y en ese momento alguien usa el enlace: toma su fila y va por la cuenta.
+    // ...and at that moment someone uses the link: takes its row and goes for the account.
     const byLink = completePasswordReset(db, {
       token: link.token,
       password: "la clave que trae el enlace 3",
@@ -535,8 +542,9 @@ describe("cambiar la contraseña", { timeout: 30_000 }, () => {
     holder.release();
     await holder.done;
 
-    // Sin el mismo orden de candados, cada uno espera al otro y la base aborta a uno de los dos.
-    // Con el mismo orden, el enlace espera al cambio, que termina y lo borra: ya no vale.
+    // Without the same lock order, each waits for the other and the database aborts one of the two.
+    // With the same order, the link waits for the change, which finishes and deletes it: it is no
+    // longer valid.
     expect(await attempt).toMatchObject({ ok: true });
     const linked = await byLink;
     expect(isAppError(linked) && linked.code === "not_found").toBe(true);
@@ -552,7 +560,7 @@ describe("cambiar la contraseña", { timeout: 30_000 }, () => {
     const attempts = Array.from({ length: 6 }, () => signIn(person.email, PASSWORD));
     expect(await change(here)).toMatchObject({ ok: true });
     await Promise.all(attempts);
-    // Las que terminaron antes del cambio fueron cerradas por él; las demás no llegaron a valer.
+    // Those that ended before the change were closed by it; the rest did not come to be valid.
     expect(await sessionIdsOf(person.id)).toEqual([here.sessionId]);
   });
 
@@ -561,7 +569,7 @@ describe("cambiar la contraseña", { timeout: 30_000 }, () => {
     const beto = await newPerson();
     const anaHere = await browser(ana.email);
     const betoHere = await browser(beto.email);
-    // Ana manda la sesión de Beto: no es de ella, así que su cambio no tiene sesión que conservar.
+    // Ana sends Beto's session: it is not theirs, so their change has no session to keep.
     expect(await change({ userId: ana.id, sessionId: betoHere.sessionId })).toEqual({
       ok: false,
       reason: "session_closed",
@@ -588,10 +596,10 @@ describe("límite de intentos de la contraseña actual (ADR 0117)", { timeout: 3
     if (!blocked.ok && blocked.reason === "too_many_attempts") {
       expect(blocked.retryAfterSeconds).toBe(SESSION_PROOF_THROTTLE.lockMs / 1000);
     }
-    // Bloqueado, no se probó nada: la contraseña sigue siendo la de antes.
+    // Blocked, nothing was tried: the password is still the previous one.
     expect(await storedHash(person.id)).toBe(before);
 
-    // El bloqueo vence solo.
+    // The block expires by itself.
     clock += SESSION_PROOF_THROTTLE.lockMs + 1;
     expect(await change(here)).toMatchObject({ ok: true });
   });
@@ -601,18 +609,18 @@ describe("límite de intentos de la contraseña actual (ADR 0117)", { timeout: 3
     const here = await browser(person.email);
     expect(SESSION_PROOF_THROTTLE.maxFailures).toBe(10);
     const wrong = { ok: false, reason: "wrong_password" };
-    // Seis y cuatro: diez entre las dos.
+    // Six and four: ten between the two.
     for (let i = 0; i < 6; i += 1) {
       expect(await identify(here, `${WRONG}-i${i}`)).toEqual(wrong);
     }
     for (let i = 0; i < 4; i += 1) {
       expect(await change(here, { currentPassword: `${WRONG}-c${i}` })).toEqual(wrong);
     }
-    // Las dos quedan frenadas, aunque traigan la buena.
+    // Both are stopped, even if they bring the right one.
     expect(await identify(here)).toMatchObject({ ok: false, reason: "too_many_attempts" });
     expect(await change(here)).toMatchObject({ ok: false, reason: "too_many_attempts" });
     expect(await listOf(here)).toEqual({ ok: false, reason: "identify_first" });
-    // La fila es una sola: la de esta sesión.
+    // There is a single row: that of this session.
     const rows = await db.select().from(authThrottle);
     expect(rows.map((r) => [r.key, r.failures])).toEqual([[sessionProofKey(here.sessionId), 10]]);
   });
@@ -623,11 +631,11 @@ describe("límite de intentos de la contraseña actual (ADR 0117)", { timeout: 3
     for (let i = 0; i < SESSION_PROOF_THROTTLE.maxFailures - 1; i += 1) {
       await identify(here, `${WRONG}-${i}`);
     }
-    // La sesión estrena token sin probar la contraseña (como al volver del proveedor).
+    // The session debuts a token without trying the password (as on returning from the provider).
     const token = await markIdentified(db, { ...here, ageSeconds: 0 });
     if (token === null) throw new Error("the session was not marked");
     expect(await service.getSession(here.cookies)).toBeNull();
-    // El décimo fallo, ya con el token nuevo, cuenta en la misma clave y bloquea el siguiente.
+    // The tenth failure, already with the new token, counts on the same key and blocks the next.
     const now = { ...here, sessionToken: token };
     expect(await identify(now, WRONG)).toEqual({ ok: false, reason: "wrong_password" });
     expect(await identify(now)).toMatchObject({ ok: false, reason: "too_many_attempts" });
@@ -637,7 +645,7 @@ describe("límite de intentos de la contraseña actual (ADR 0117)", { timeout: 3
     const person = await newPerson();
     const owner = await browser(person.email);
     const stolen = await browser(person.email);
-    // Cualquiera, sin sesión, provoca diez fallos con el correo de la persona en la entrada.
+    // Anyone, without a session, causes ten failures with the person's email at sign-in.
     for (let i = 0; i < EMAIL_THROTTLE.maxFailures; i += 1) {
       expect(await signIn(person.email, `${WRONG}-${i}`)).toMatchObject({ ok: false });
     }
@@ -645,7 +653,8 @@ describe("límite de intentos de la contraseña actual (ADR 0117)", { timeout: 3
       ok: false,
       reason: "too_many_attempts",
     });
-    // La dueña, con su sesión, se identifica con la buena, ve sus sesiones y cierra la otra.
+    // The owner, with their session, identifies with the right one, sees their sessions and closes
+    // the other.
     expect(await identify(owner)).toEqual({ ok: true });
     const now = withCookies(owner, lastIssued());
     const listed = await listOf(now);
@@ -654,9 +663,9 @@ describe("límite de intentos de la contraseña actual (ADR 0117)", { timeout: 3
     );
     expect(await close(now, { only: stolen.sessionId })).toEqual({ ok: true, closed: 1 });
     expect(await service.getSession(stolen.cookies)).toBeNull();
-    // Y también puede cambiar la contraseña.
+    // And can also change the password.
     expect(await change(now)).toMatchObject({ ok: true });
-    // La entrada sigue frenada: esto no le borra los fallos al correo.
+    // The sign-in is still stopped: this does not erase the email's failures.
     expect(await signIn(person.email, NEW_PASSWORD)).toMatchObject({
       reason: "too_many_attempts",
     });
@@ -681,7 +690,7 @@ describe("límite de intentos de la contraseña actual (ADR 0117)", { timeout: 3
   it("una copia de la cookie gasta el contador de esa sesión; la dueña sale, vuelve a entrar y tiene uno nuevo", async () => {
     const person = await newPerson();
     const owner = await browser(person.email);
-    // La copia es la misma sesión: el mismo número y el mismo contador.
+    // The copy is the same session: the same number and the same counter.
     const copy = { ...owner, cookies: new Headers(owner.cookies) };
     for (let i = 0; i < SESSION_PROOF_THROTTLE.maxFailures; i += 1) {
       expect(await identify(copy, `${WRONG}-${i}`)).toEqual({
@@ -692,27 +701,27 @@ describe("límite de intentos de la contraseña actual (ADR 0117)", { timeout: 3
     expect(await identify(owner)).toMatchObject({ ok: false, reason: "too_many_attempts" });
     expect(await change(owner)).toMatchObject({ ok: false, reason: "too_many_attempts" });
 
-    // La salida: salir cierra la sesión, y con ella la copia.
+    // The way out: signing out closes the session, and with it the copy.
     await service.signOut(owner.cookies);
     expect(await service.getSession(copy.cookies)).toBeNull();
-    // Esos fallos no tocaron la entrada: vuelve a entrar con su contraseña.
+    // Those failures did not touch the sign-in: they sign in again with their password.
     const again = await browser(person.email);
     expect(again.sessionId).not.toBe(owner.sessionId);
-    // La sesión nueva tiene su propio contador: se identifica, ve y cierra.
+    // The new session has its own counter: it identifies, sees and closes.
     expect(await identify(again)).toEqual({ ok: true });
     expect(await listOf(withCookies(again, lastIssued()))).toMatchObject({ ok: true });
   });
 
   it("diez fallos desde una sesión no bloquean a otra de la misma persona", async () => {
     const person = await newPerson();
-    // Quien copió una sesión vieja gasta su contador probando contraseñas.
+    // Whoever copied an old session spends its counter trying passwords.
     const stolen = await browser(person.email);
     const owner = await browser(person.email);
     for (let i = 0; i < SESSION_PROOF_THROTTLE.maxFailures; i += 1) {
       await identify(stolen, `${WRONG}-${i}`);
     }
     expect(await identify(stolen)).toMatchObject({ reason: "too_many_attempts" });
-    // La dueña, en su sesión, no está bloqueada.
+    // The owner, in their session, is not blocked.
     expect(await identify(owner)).toEqual({ ok: true });
     expect(await close(withCookies(owner, lastIssued()), { only: stolen.sessionId })).toEqual({
       ok: true,
@@ -810,10 +819,10 @@ describe("ver las sesiones abiertas", { timeout: 30_000 }, () => {
 
   it("entrar no cuenta: con la contraseña o sin ella, la sesión nueva no ve nada", async () => {
     const person = await newPerson();
-    // Con la contraseña, recién.
+    // With the password, just now.
     const byPassword = await browser(person.email);
     expect(await listOf(byPassword)).toEqual({ ok: false, reason: "identify_first" });
-    // Sin ella (`startSession`: la invitación, el primer arranque o la vuelta del proveedor).
+    // Without it (`startSession`: the invitation, the first start or the return from the provider).
     const started = await service.startSession(person.id, new Headers());
     const startedCookies = cookiesFrom(started);
     const byStart = await service.getSession(startedCookies);
@@ -828,7 +837,7 @@ describe("ver las sesiones abiertas", { timeout: 30_000 }, () => {
       ok: false,
       reason: "identify_first",
     });
-    // Ninguna nace marcada.
+    // None is born marked.
     const marks = await db
       .select({ identifiedAt: session.identifiedAt })
       .from(session)
@@ -842,14 +851,14 @@ describe("ver las sesiones abiertas", { timeout: 30_000 }, () => {
     const here = await browser(person.email);
     await identifiedAgo(other.sessionId, 0);
     expect(await listOf(here)).toEqual({ ok: false, reason: "identify_first" });
-    // Tampoco cierra: ni las demás ni la que sí está identificada.
+    // It does not close either: not the others nor the one that is identified.
     expect(await close(here)).toEqual({ ok: false, reason: "identify_first" });
     expect(await close(here, { only: other.sessionId })).toEqual({
       ok: false,
       reason: "identify_first",
     });
     expect(await service.getSession(other.cookies)).not.toBeNull();
-    // Ni pasando el número de otra persona: la sesión tiene que ser de quien pide.
+    // Not even passing another person's number: the session has to belong to whoever asks.
     const stranger = await newPerson();
     const theirs = await browser(stranger.email);
     await identifiedAgo(theirs.sessionId, 0);
@@ -869,7 +878,8 @@ describe("ver las sesiones abiertas", { timeout: 30_000 }, () => {
     expect(await listOf(here)).toMatchObject({ ok: true });
     await identifiedAgo(here.sessionId, REAUTH_WINDOW_MS + MINUTE);
     expect(await listOf(here)).toEqual({ ok: false, reason: "identify_first" });
-    // Aunque esta instancia crea que es una hora antes, o una hora después, decide la base.
+    // Even if this instance believes it is one hour earlier, or one hour later, the database
+    // decides.
     for (const shift of [-60 * MINUTE, 60 * MINUTE]) {
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
@@ -893,10 +903,10 @@ describe("ver las sesiones abiertas", { timeout: 30_000 }, () => {
       .where(eq(session.id, here.sessionId));
     if (!row) throw new Error("session row missing");
 
-    // La forma de la cookie es la buena: con el token, firmado igual, la sesión abre.
+    // The shape of the cookie is the right one: with the token, signed the same, the session opens.
     const withToken = new Headers({ cookie: `${name}=${await signed(row.token)}` });
     expect((await service.getSession(withToken))?.session.id).toBe(here.sessionId);
-    // Con el número de la lista, firmado o no, no abre nada.
+    // With the list number, signed or not, it opens nothing.
     for (const value of [here.sessionId, await signed(here.sessionId)]) {
       expect(await service.getSession(new Headers({ cookie: `${name}=${value}` }))).toBeNull();
     }
@@ -971,7 +981,7 @@ describe("cerrar sesiones propias", { timeout: 30_000 }, () => {
       await identifiedAgo(a.sessionId, 0);
       await identifiedAgo(b.sessionId, 0);
       const results = await Promise.all([close(a), close(b)]);
-      // Van en fila: la primera cierra las demás y la segunda ya no tiene sesión.
+      // They go in line: the first closes the others and the second no longer has a session.
       expect(results.filter((r) => r.ok)).toEqual([{ ok: true, closed: 2 }]);
       expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, reason: "session_closed" }]);
       const left = await sessionIdsOf(person.id);
@@ -989,7 +999,7 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     const person = await newPerson();
     const workspaceId = await insertWorkspace(db, `robada-${person.id}`, CURRENCY);
     await addMember(db, workspaceId, person.id, "editor");
-    // Quien copió la cookie tiene la sesión, pero no sabe la contraseña.
+    // Whoever copied the cookie has the session, but does not know the password.
     const stolen = await browser(person.email);
     const owner = await browser(person.email);
     expect(await listOf(stolen)).toEqual({ ok: false, reason: "identify_first" });
@@ -1005,7 +1015,7 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     expect(await service.getSession(owner.cookies)).not.toBeNull();
     expect(await sessionIdsOf(person.id)).toHaveLength(2);
 
-    // La dueña, que sí la sabe, se identifica, cierra la robada y cambia la contraseña.
+    // The owner, who does know it, identifies, closes the stolen one and changes the password.
     expect(await identify(owner)).toEqual({ ok: true });
     const ownerNow = withCookies(owner, lastIssued());
     expect(await close(ownerNow, { only: stolen.sessionId })).toEqual({ ok: true, closed: 1 });
@@ -1013,7 +1023,7 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     expect(await change(ownerNow)).toMatchObject({ ok: true, sessionsClosed: 0 });
     expect(await service.getSession(lastIssued())).not.toBeNull();
 
-    // Ni la contraseña, ni la que se probó, ni la huella, ni un token quedan escritos.
+    // Neither the password, nor the one tried, nor the fingerprint, nor a token are left written.
     const written = JSON.stringify(await auditOf(workspaceId)) + logLines.join("\n");
     for (const secret of [
       PASSWORD,
@@ -1032,7 +1042,7 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     const here = await browser(person.email);
     const other = await browser(person.email);
     const before = tokenOf(here.cookies);
-    // Alguien copió la cookie de esta sesión antes de que su dueña se identificara.
+    // Someone copied the cookie of this session before its owner identified.
     const copied = new Headers(here.cookies);
 
     expect(await identify(here)).toEqual({ ok: true });
@@ -1040,19 +1050,20 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     expect(tokenOf(fresh)).not.toBe(before);
     expect((await service.getSession(fresh))?.session.id).toBe(here.sessionId);
     expect(await service.getSession(copied)).toBeNull();
-    // La copia ya no llega a ninguna sesión desde la que ver o cerrar. Tampoco una petición suya que
-    // hubiera leído la sesión antes del estreno (`here` lleva el token de antes): no ve ni cierra.
+    // The copy no longer reaches any session from which to view or close. Nor does a request of its
+    // that had read the session before the debut (`here` carries the previous token): it neither
+    // sees nor closes.
     expect(await listOf(here)).toEqual({ ok: false, reason: "identify_first" });
     expect(await close(here, { only: other.sessionId })).toEqual({
       ok: false,
       reason: "session_closed",
     });
     expect(await service.getSession(other.cookies)).not.toBeNull();
-    // La dueña, con la cookie nueva, sí.
+    // The owner, with the new cookie, does.
     const now = withCookies(here, fresh);
     expect(await listOf(now)).toMatchObject({ ok: true });
     expect(await close(now, { only: other.sessionId })).toEqual({ ok: true, closed: 1 });
-    // La hora de apertura no cambió: la vida máxima sigue contando desde que se entró.
+    // The opening time did not change: the maximum life keeps counting from when they signed in.
     const [row] = await db
       .select({ createdAt: session.createdAt, identifiedAt: session.identifiedAt })
       .from(session)
@@ -1064,7 +1075,8 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
   it("la marca la pone la base con su hora, aunque el reloj de la app esté corrido", async () => {
     const person = await newPerson();
     const here = await browser(person.email);
-    // Esta instancia cree que es otro día: ni la marca ni el plazo salen de su reloj.
+    // This instance believes it is another day: neither the mark nor the deadline come from its
+    // clock.
     clock = START - 24 * 60 * MINUTE;
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
@@ -1091,7 +1103,7 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     await identifiedAgo(here.sessionId, REAUTH_WINDOW_MS + MINUTE);
     expect(await close(here)).toEqual({ ok: false, reason: "identify_first" });
     expect(await service.getSession(other.cookies)).not.toBeNull();
-    // No había contraseña que probar: no se gastó ningún intento.
+    // There was no password to try: no attempt was spent.
     expect(await db.select().from(authThrottle)).toEqual([]);
     await identifiedAgo(here.sessionId, REAUTH_WINDOW_MS - MINUTE);
     expect(await close(here)).toEqual({ ok: true, closed: 1 });
@@ -1102,15 +1114,15 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     const person = await newPerson();
     const here = await browser(person.email);
     const other = await browser(person.email);
-    // Cinco segundos después del plazo: lo que tarde la prueba solo lo aleja más.
+    // Five seconds after the deadline: whatever the test takes only moves it further away.
     await identifiedAgo(here.sessionId, REAUTH_WINDOW_MS + 5_000);
     expect(await listOf(here)).toEqual({ ok: false, reason: "identify_first" });
     expect(await close(here)).toEqual({ ok: false, reason: "identify_first" });
     expect(await service.getSession(other.cookies)).not.toBeNull();
 
-    // Cinco segundos antes del plazo. Un rechazo vale como falla solo si la base, medida después de
-    // mirar, dice que el plazo seguía sin vencer. Si la máquina tardó tanto que venció, se repite:
-    // la prueba no depende de cuánto tarde.
+    // Five seconds before the deadline. A rejection counts as a failure only if the database,
+    // measured after looking, says the deadline had not yet expired. If the machine took so long
+    // that it expired, it is repeated: the test does not depend on how long it takes.
     const beforeTheDeadline = async <T extends { ok: boolean }>(look: () => Promise<T>) => {
       for (let attempt = 0; attempt < 20; attempt += 1) {
         await identifiedAgo(here.sessionId, REAUTH_WINDOW_MS - 5_000);
@@ -1133,12 +1145,12 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     const person = await newPerson();
     const here = await browser(person.email);
     const other = await browser(person.email);
-    // A la marca le queda un segundo y medio cuando el cierre empieza...
+    // The mark has a second and a half left when the close starts...
     await identifiedAgo(here.sessionId, REAUTH_WINDOW_MS - 1_500);
     const holder = await holdSessionRow(other.sessionId);
     const closing = close(here);
     await someoneWaitsForALock();
-    // ...y el cierre sigue esperando una fila que otro retiene cuando el plazo ya pasó.
+    // ...and the close is still waiting for a row another holds when the deadline has passed.
     await expect
       .poll(async () => (await listOf(here)).ok, { timeout: 10_000, interval: 250 })
       .toBe(false);
@@ -1152,7 +1164,8 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     const person = await newPerson();
     const owner = await browser(person.email);
     const other = await browser(person.email);
-    // Quien copió la cookie manda una petición, y la petición ya leyó su sesión: todavía vale.
+    // Whoever copied the cookie sends a request, and the request already read their session: it is
+    // still valid.
     const copied = new Headers(owner.cookies);
     const read = await service.readSession(copied);
     if (!read) throw new Error("the copied cookie should still open the session");
@@ -1162,8 +1175,8 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
       sessionToken: read.token,
     };
     expect(inFlight.sessionId).toBe(owner.sessionId);
-    // Otra cosa retiene un instante la fila de la sesión. La dueña se identifica y, detrás de
-    // ella, la petición de la copia pide cerrar las demás sesiones: las dos esperan esa fila.
+    // Something else holds the session row for an instant. The owner identifies and, behind them,
+    // the copy's request asks to close the other sessions: both wait for that row.
     const holder = await holdSessionRow(owner.sessionId);
     const identifying = identify(owner);
     await waitingForALock(1);
@@ -1172,11 +1185,11 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     holder.release();
     await holder.done;
     expect(await identifying).toEqual({ ok: true });
-    // La marca y el token nuevo ya están puestos sobre ese mismo número de sesión, pero la petición
-    // llegó con el token de antes: no cierra nada y no ve nada. La base entrega la fila en el orden
-    // en que se pidió, y entonces el cierre encuentra que su token ya no es el de la sesión
-    // (`session_closed`). Si alguna vez se la diera primero al cierre, la sesión todavía no estaría
-    // marcada (`identify_first`). En los dos casos no cierra, que es lo que se exige.
+    // The mark and the new token are already set on that same session number, but the request
+    // arrived with the previous token: it closes nothing and sees nothing. The database hands the
+    // row in the order it was asked, and then the close finds that its token is no longer the
+    // session's (`session_closed`). If it ever gave it first to the close, the session would not
+    // yet be marked (`identify_first`). In both cases it does not close, which is what is demanded.
     const refused = await closing;
     expect(refused.ok).toBe(false);
     expect(["session_closed", "identify_first"]).toContain(refused.ok ? "" : refused.reason);
@@ -1185,7 +1198,7 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     expect(await service.getSession(other.cookies)).not.toBeNull();
     expect(await sessionIdsOf(person.id)).toHaveLength(2);
     expect(await service.getSession(copied)).toBeNull();
-    // La dueña, con la cookie que le dejó identificarse, ve y cierra.
+    // The owner, with the cookie identifying left them, sees and closes.
     const now = withCookies(owner, lastIssued());
     expect(await listOf(now)).toMatchObject({ ok: true });
     expect(await close(now)).toEqual({ ok: true, closed: 1 });
@@ -1194,7 +1207,8 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
   it("dos identificaciones a la vez desde la misma cookie: marca una sola, y su cookie es la que vale", async () => {
     const person = await newPerson();
     const here = await browser(person.email);
-    // Las dos ya comprobaron la contraseña y van a marcar: esperan la fila, que otro retiene.
+    // Both already checked the password and are going to mark: they wait for the row, which another
+    // holds.
     const holder = await holdSessionRow(here.sessionId);
     const both = [identify(here), identify(here)];
     await waitingForALock(2);
@@ -1203,14 +1217,15 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     const results = await Promise.all(both);
     expect(results.filter((r) => r.ok)).toEqual([{ ok: true }]);
     expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, reason: "session_closed" }]);
-    // Una sola cookie emitida, y es la de la sesión: ninguna quedó con un token que ya no vale.
+    // A single cookie issued, and it is the session's: none was left with a token that is no longer
+    // valid.
     expect(issued).toHaveLength(1);
     const fresh = lastIssued();
     expect((await service.getSession(fresh))?.session.id).toBe(here.sessionId);
     expect(logLines.join("\n")).not.toContain("auth.rotated_session_cookie_failed");
 
-    // Una identificación que llega después con la cookie de antes tampoco vuelve a estrenar token:
-    // la cookie nueva de la dueña sigue valiendo.
+    // An identification arriving later with the previous cookie does not debut a token again
+    // either: the owner's new cookie is still valid.
     expect(await identify(here)).toEqual({ ok: false, reason: "session_closed" });
     expect(issued).toHaveLength(1);
     expect((await service.getSession(fresh))?.session.id).toBe(here.sessionId);
@@ -1223,7 +1238,7 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     await db.delete(session).where(eq(session.id, here.sessionId));
     expect(await identify(here)).toEqual({ ok: false, reason: "session_closed" });
     expect(issued).toEqual([]);
-    // Y una sesión de otra persona no se marca con el número de quien pide.
+    // And a session of another person is not marked with the number of whoever asks.
     const stranger = await newPerson();
     const theirs = await browser(stranger.email);
     expect(
@@ -1271,8 +1286,8 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
       password: false,
       provider: true,
     });
-    // Quien tiene contraseña y además una identidad del proveedor tiene los dos caminos; sin el
-    // proveedor configurado en la instalación, solo la contraseña.
+    // Whoever has a password and also a provider identity has both paths; without the provider
+    // configured in the installation, only the password.
     const both = await newPerson();
     await db.insert(account).values({
       userId: both.id,

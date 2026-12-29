@@ -1,8 +1,8 @@
 /**
- * Cada evento del registro de seguridad nace en un solo punto, y ningún 403 ni pantalla de "sin
- * permiso" se escapa de él (SR-07, ADR 0122). Estas pruebas leen el código de la app: si alguien
- * suma una ruta, una acción o una pantalla que muestre un permiso negado sin pasar por
- * `registerDenied` / `Forbidden`, o escribe a mano una línea de seguridad, fallan.
+ * Each event of the security log is born at a single point, and no 403 or "no permission" screen
+ * escapes it (SR-07, ADR 0122). These tests read the app code: if someone adds a route, an action
+ * or a screen that shows a denied permission without going through `registerDenied` / `Forbidden`,
+ * or writes a security line by hand, they fail.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -43,9 +43,9 @@ describe("cada evento nace en un solo punto", () => {
 
 describe("ninguna acción del servidor traga un 403 sin anotarlo", () => {
   /**
-   * Cada archivo "use server" de la app. Los que pueden recibir un `403` de lo que llaman anotan
-   * con `registerActionDenied`. Los demás dicen por qué no: no llaman a nada que lance `forbidden`.
-   * Un archivo nuevo no está en ninguna lista y la prueba falla hasta que se decida.
+   * Each "use server" file of the app. Those that can receive a `403` from what they call note with
+   * `registerActionDenied`. The others say why not: they call nothing that throws `forbidden`. A
+   * new file is in no list and the test fails until it is decided.
    */
   const REGISTERING = [
     "app/(public)/invite/[token]/actions.ts",
@@ -105,7 +105,8 @@ describe("ninguna acción del servidor traga un 403 sin anotarlo", () => {
 
 describe("ningún 403 se escapa", () => {
   it("quien convierte un `forbidden` en respuesta o en aviso pasa por registerDenied", () => {
-    // Quien compara un código con "forbidden" lo está tratando: lo anota o es el punto mismo.
+    // Whoever compares a code with "forbidden" is handling it: they note it or are the point
+    // itself.
     const treating = only(/(?:===|!==|==|case)\s*"forbidden"/).filter(
       (file) => !file.name.startsWith("components/") && !file.name.startsWith("lib/"),
     );
@@ -138,8 +139,8 @@ describe("ningún 403 se escapa", () => {
       "app/api/auth/sign-out/route.ts",
       "app/api/health/route.ts",
       "app/api/internal/tick/route.ts",
-      // La puerta de los agentes. Su único 403 es el de otro sitio, que ya anota el paso previo;
-      // un permiso negado a una herramienta lo anota `server/agent-door/door.ts`.
+      // The agents' door. Its only 403 is the cross-site one, which the pre-step already notes; a
+      // permission denied to a tool is noted by `server/agent-door/door.ts`.
       "app/api/mcp/route.ts",
     ]);
     for (const route of outside) {
@@ -171,7 +172,7 @@ describe("ningún 403 se escapa", () => {
       expect(use.tag, use.name).toMatch(/\bctx=\{ctx\}/);
       expect(use.tag, use.name).toMatch(/\bpermission="[a-z]+\.[a-z]+"/);
     }
-    // Y no hay otra forma de importarlo y dibujarlo sin esas propiedades.
+    // And there is no other way to import it and draw it without those properties.
     const bare = only(/<Forbidden\s*\/>/).map((file) => file.name);
     expect(bare).toEqual([]);
   });

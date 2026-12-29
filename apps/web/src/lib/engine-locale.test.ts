@@ -2,7 +2,7 @@ import { createFormatter } from "@mixto/core/format";
 import { describe, expect, it } from "vitest";
 import { engineLocale } from "./engine-locale";
 
-/** `qaa` es un código de uso privado: ningún motor trae datos de él. */
+/** `qaa` is a private-use code: no engine brings data for it. */
 const UNKNOWN = "qaa-QA";
 
 describe("el formato con que escribe este motor", () => {

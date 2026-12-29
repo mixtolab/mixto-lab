@@ -1,12 +1,12 @@
 /**
- * Invalidar a mano y precalentar (tarea 19 de F1, ADR 0043), con la base de verdad, la caché de
- * Postgres y una fuente de mentira que cuenta cuántas consultas recibe. Las personas, las
- * ventas y los documentos son inventados.
+ * Invalidating by hand and prewarming (task 19 of F1, ADR 0043), with the real database, the
+ * Postgres cache and a fake source that counts how many queries it receives. The people, sales and
+ * documents are made up.
  *
- * Qué demuestra: que invalidar vuelve a la fuente solo en su alcance, que cada invalidación y
- * cada cambio de precalentado deja su fila en la auditoría, que quien no puede no deja rastro, y
- * que el precalentado calcula lo vencido con el alcance de quien lo encendió, sin ruido en el
- * historial.
+ * What it shows: that invalidating goes back to the source only within its scope, that each
+ * invalidation and each prewarming change leaves its row in the audit, that whoever cannot leaves
+ * no trace, and that prewarming computes the expired with the scope of whoever turned it on,
+ * without noise in the history.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -97,7 +97,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.execute(sql`truncate cache_entry`);
-  // El precalentado mira todos los espacios: lo que dejaron las pruebas anteriores no cuenta.
+  // Prewarming looks at all workspaces: what the earlier tests left does not count.
   await db.update(dataset).set({ prewarmUserId: null, prewarmNextAt: null });
   clock = createManualClock(new Date("2031-06-10T12:00:00.000Z"));
   dir = await mkdtemp(join(tmpdir(), "mixto-qops-"));
@@ -211,7 +211,7 @@ async function failure(promise: Promise<unknown>) {
   throw new Error("expected an error");
 }
 
-/** Lee los dos datasets para llenar la caché y cuenta cuántas consultas hicieron falta. */
+/** Reads the two datasets to fill the cache and counts how many queries were needed. */
 async function fill() {
   const before = source.activity.queries;
   await read(ana, sales);
@@ -222,7 +222,7 @@ async function fill() {
 describe("invalidar a mano", () => {
   it("un dataset: vuelve a la fuente solo ese, y queda en la auditoría con su autor", async () => {
     expect(await fill()).toBe(2);
-    expect(await fill()).toBe(0); // todo sale de la caché
+    expect(await fill()).toBe(0); // everything comes from the cache
 
     await invalidate(beto, { kind: "dataset", datasetId: sales });
     const again = await read(caro, sales);
@@ -279,7 +279,7 @@ describe("invalidar a mano", () => {
   });
 
   it("un dataset o una conexión que no son del espacio dan no_encontrado y no dejan fila", async () => {
-    // Un dataset de otro espacio: existe, pero no en este.
+    // A dataset of another workspace: it exists, but not in this one.
     const other = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
     const stranger = await addMember(
       db,
@@ -361,7 +361,7 @@ describe("el precalentado", () => {
       active: true,
       blocked: [],
     });
-    // Encenderlo otra vez, la misma persona: no hay cambio y no hay fila nueva.
+    // Turning it on again, the same person: there is no change and no new row.
     await setDatasetPrewarm(settings, beto, target, true);
     expect((await setDatasetPrewarm(settings, ana, target, false)).prewarm?.enabled).toBe(false);
     expect(await audit("dataset.prewarm_changed")).toMatchObject([
@@ -385,7 +385,7 @@ describe("el precalentado", () => {
     expect(first).toMatchObject({ checked: 1, warmed: 1, fresh: 0 });
     expect(source.activity.queries).toBe(1);
 
-    // Otra persona, el mismo alcance: sin precalentado habría ido a la fuente.
+    // Another person, the same scope: without prewarming it would have gone to the source.
     const reader = await read(caro, sales);
     expect(reader.origin).toBe("cache");
     expect(source.activity.queries).toBe(1);
@@ -406,16 +406,16 @@ describe("el precalentado", () => {
     await warm();
     const rowsAfterFirst = (await history()).length;
 
-    clock.advance(70_000); // pasó el minuto de espera, lo guardado (300 s) sigue vigente
+    clock.advance(70_000); // the minute of waiting passed, what is saved (300 s) is still current
     expect(await warm()).toMatchObject({ checked: 1, warmed: 0, fresh: 1 });
     expect(source.activity.queries).toBe(1);
     expect((await history()).length).toBe(rowsAfterFirst);
 
-    clock.advance(300_000); // venció
+    clock.advance(300_000); // expired
     expect(await warm()).toMatchObject({ warmed: 1 });
     expect(source.activity.queries).toBe(2);
     expect((await history()).filter((row) => row.origin === "prewarm")).toHaveLength(2);
-    // El lector sigue recibiendo de la caché, sin esperar a la fuente.
+    // The reader keeps receiving from the cache, without waiting for the source.
     expect((await read(caro, sales)).origin).toBe("cache");
     expect(source.activity.queries).toBe(2);
   });
@@ -475,8 +475,8 @@ describe("el precalentado", () => {
     ).toMatchObject({ enabled: true, active: false });
   });
 
-  // Revisión de la tarea 19 (propuesta): las esperas y la señal no tenían prueba. Cada una falla
-  // si se quita su defensa.
+  // Review of task 19 (proposal): the waits and the signal had no test. Each fails if its defense
+  // is removed.
   it("quien lo encendió ya no puede editar consultas: se salta sin consultar y espera una hora", async () => {
     await enable(sales, caro);
     await db
@@ -487,7 +487,7 @@ describe("el precalentado", () => {
     expect(source.activity.queries).toBe(0);
     expect(await history()).toHaveLength(0);
 
-    // Recupera el permiso: no se vuelve a mirar hasta pasada la hora.
+    // Recovers the permission: it is not looked at again until the hour passes.
     await db
       .update(member)
       .set({ role: "editor" })
@@ -505,7 +505,7 @@ describe("el precalentado", () => {
     expect(await warm()).toMatchObject({ checked: 1, skipped: 1 });
     clock.advance(9 * 60_000);
     expect((await warm()).checked).toBe(0);
-    // Con una política que guarda, pasados los diez minutos ya se calienta.
+    // With a policy that saves, after ten minutes it is already warmed.
     await policy(sales, { kind: "duration", seconds: 3600 });
     clock.advance(2 * 60_000);
     expect(await warm()).toMatchObject({ checked: 1, warmed: 1 });
@@ -526,7 +526,7 @@ describe("el precalentado", () => {
   });
 
   it("una falla queda como una ejecución fallida y espera quince minutos: no llena el historial", async () => {
-    // Una consulta publicada que la fuente rechaza (la tabla ya no existe).
+    // A published query that the source rejects (the table no longer exists).
     const broken = await newDataset("Rota", connectionId, 'select * from "tienda"."no_existe"');
     await policy(broken, { kind: "duration", seconds: 300 });
     await enable(broken);
@@ -563,11 +563,11 @@ describe("el precalentado", () => {
     expect(await warm()).toMatchObject({ warmed: 1 });
     expect(source.activity.queries).toBe(1);
 
-    // Beto, que tiene el alcance del precalentado, lo recibe de la caché y solo con lo suyo.
+    // Beto, who has the prewarming scope, receives it from the cache and only with their own.
     const mine = await read(beto, sales);
     expect(mine.origin).toBe("cache");
     expect(mine.rows.map((row) => row[1])).toEqual(["norte"]);
-    // Caro tiene otro alcance: ni ve lo de Beto ni lo recibe de la caché.
+    // Caro has another scope: neither sees Beto's nor receives it from the cache.
     const hers = await read(caro, sales);
     expect(hers.origin).toBe("source");
     expect(hers.rows.map((row) => row[1])).toEqual(["sur"]);

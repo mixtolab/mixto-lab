@@ -5,10 +5,10 @@ import { compiledWorker } from "./testing/compiled-worker";
 import { TurnRequest, WorkerFailed, WorkerPool, type WorkerPoolOptions } from "./worker-pool";
 
 const FILE = new URL("./testing/pool-worker.ts", import.meta.url);
-// El hilo de prueba es TypeScript (usa `serveJobs`): corre compilado, como en `shape-runner.test.ts`.
+// The test thread is TypeScript (uses `serveJobs`): it runs compiled, as in `shape-runner.test.ts`.
 const COMPILED = await compiledWorker(FILE);
 
-/** Cuántos hilos hay vivos de verdad (arrancados y sin salir), y lo más que llegó a haber. */
+/** How many threads are really alive (started and not exited), and the most there ever were. */
 interface Census {
   live: number;
   most: number;
@@ -50,7 +50,7 @@ afterEach(async () => {
   await Promise.all(pools.splice(0).map((pool) => pool.close()));
 });
 
-/** Una bandera compartida con un hilo que la espera: sin ella el hilo no sigue. */
+/** A flag shared with a thread that waits for it: without it the thread does not go on. */
 function gate() {
   const buffer = new SharedArrayBuffer(4);
   const flag = new Int32Array(buffer);
@@ -63,7 +63,7 @@ function gate() {
   };
 }
 
-/** Una promesa que alguien cumple desde afuera. */
+/** A promise someone fulfils from outside. */
 function later() {
   let settle: () => void = () => undefined;
   const promise = new Promise<void>((resolve) => {
@@ -72,7 +72,7 @@ function later() {
   return { promise, settle };
 }
 
-/** Corre un trabajo que se queda esperando la bandera y avisa cuando ya empezó. */
+/** Runs a job that stays waiting for the flag and notifies when it has started. */
 function hold(
   pool: WorkerPool,
   door: ReturnType<typeof gate>,
@@ -88,9 +88,9 @@ function hold(
 }
 
 /**
- * Un trabajo largo, como lo sigue quien pide: lo abre, y si el hilo devuelve el turno lo vuelve a
- * pedir con el mismo trabajo hasta que el hilo dice `fin`, que es cuando quien prueba sube la
- * bandera. Cuenta los tramos que tuvo; `onTramo` sabe de qué trabajo es cada uno.
+ * A long job, as whoever asks follows it: opens it, and if the thread returns the turn asks again
+ * with the same job until the thread says `fin`, which is when whoever tests raises the flag. It
+ * counts the stretches it had; `onTramo` knows which job each one belongs to.
  */
 function long(
   pool: WorkerPool,
@@ -160,7 +160,7 @@ describe("el grupo de hilos", () => {
     const pool = poolOf();
     const error = await rejection(pool.run({ do: "echo", values: [() => 1] }, () => undefined, A));
     expect(error).toBeInstanceOf(Error);
-    // El hilo que no recibió nada se termina y sale del grupo.
+    // The thread that received nothing ends and leaves the group.
     await vi.waitFor(() => expect(pool.stats()).toEqual({ live: 0, busy: 0, queued: 0 }));
   });
 
@@ -175,7 +175,7 @@ describe("el grupo de hilos", () => {
     const error = await rejection(job.finished);
     expect(error).toBeInstanceOf(AppError);
     expect(error).toMatchObject({ code: "conflict", details: { reason: "cancelled" } });
-    // El hilo no quedó haciendo el trabajo: se terminó y salió del grupo.
+    // The thread was not left doing the job: it ended and left the group.
     await vi.waitFor(() => expect(pool.stats().live).toBe(0));
     const parts: unknown[] = [];
     await pool.run({ do: "echo", values: ["otra vez"] }, (value) => parts.push(value), A);
@@ -247,7 +247,7 @@ describe("el grupo de hilos", () => {
     first.open();
     await one.finished;
     await two.begun;
-    // El mismo hilo pasó al que esperaba: no se arrancó otro.
+    // The same thread passed to the one waiting: another was not started.
     expect(pool.stats()).toEqual({ live: 1, busy: 1, queued: 0 });
     second.open();
     await two.finished;
@@ -305,7 +305,8 @@ describe("el grupo de hilos", () => {
     await running.begun;
     const waiting = hold(pool, gate());
     await vi.waitFor(() => expect(pool.stats().queued).toBe(1));
-    // Quien espera ya mira cada trabajo antes de cerrar: ninguna falla queda sin oyente.
+    // Whoever waits already looks at each job before closing: no failure is left without a
+    // listener.
     const waitingEnded = rejection(waiting.finished);
     const runningEnded = rejection(running.finished);
     await pool.close();
@@ -323,11 +324,11 @@ describe("el reparto entre dueños", () => {
     const second = long(pool, door, A.owner);
     await Promise.all([first.begun, second.begun]);
     expect(pool.stats()).toMatchObject({ live: 2, busy: 2 });
-    // Los dos hilos son de la persona A, y sus trabajos no terminan mientras la bandera esté baja.
+    // The two threads belong to person A, and their jobs do not finish while the flag is low.
     const parts: unknown[] = [];
     await pool.run({ do: "echo", values: ["de B"] }, (value) => parts.push(value), B);
     expect(parts).toEqual(["de B"]);
-    // Los trabajos de A siguen: devolvieron el turno y volvieron a la cola, no terminaron.
+    // A's jobs continue: they returned the turn and went back to the queue, they did not finish.
     door.open();
     const tramos = await Promise.all([first.finished, second.finished]);
     expect(tramos.some((count) => count > 1)).toBe(true);
@@ -353,7 +354,7 @@ describe("el reparto entre dueños", () => {
     one.open();
     await a1.finished;
     await b1.begun;
-    // A tenía un hilo y B ninguno: el hilo fue a B aunque A llegó antes.
+    // A had one thread and B none: the thread went to B although A arrived earlier.
     expect(order).toEqual(["b1"]);
     expect(pool.stats().queued).toBe(1);
     four.open();
@@ -372,10 +373,10 @@ describe("el reparto entre dueños", () => {
     };
     const first = long(pool, door, A.owner, countA);
     await first.begun;
-    // A tiene el único hilo y tres pedidos más en la cola, que llegaron antes que B.
+    // A has the only thread and three more requests in the queue, which arrived before B.
     const rest = [1, 2, 3].map(() => long(pool, door, A.owner, countA));
     await vi.waitFor(() => expect(pool.stats().queued).toBe(3));
-    // Lo que cuenta son los tramos de A que empiezan entre que B llega y B sale.
+    // What counts are A's stretches that start between B arriving and B coming out.
     const tramosBefore = tramosOfA;
     let tramosWhenB = -1;
     await pool.run(
@@ -385,9 +386,9 @@ describe("el reparto entre dueños", () => {
       },
       B,
     );
-    // El hilo que se libera va a B, no a otro pedido de A (a lo más uno ya tenía el hilo dado
-    // cuando B llegó). Con el desempate por orden de llegada, B esperaba un tramo por cada pedido
-    // de A que estaba en la cola antes que él: 3 o 4.
+    // The thread that frees up goes to B, not to another request of A (at most one already had the
+    // thread given when B arrived). With the tiebreak by order of arrival, B waited one stretch for
+    // each request of A that was in the queue before them: 3 or 4.
     expect(tramosWhenB - tramosBefore).toBeLessThanOrEqual(1);
     door.open();
     await Promise.all([first.finished, ...rest.map((job) => job.finished)]);
@@ -413,7 +414,7 @@ describe("el reparto entre dueños", () => {
 
   it("un trabajo que sigue no pasa por el tope de la cola: ya tenía lugar", async () => {
     const pool = poolOf({ size: 1, queueMax: 1, queuePerOwnerMax: 1 });
-    // Un trabajo de B que ya tuvo su primera vuelta.
+    // A job of B that already had its first turn.
     const job = pool.open(B.owner, 0);
     const abort = new AbortController();
     await pool.run({ do: "echo", values: [] }, () => undefined, { job, signal: abort.signal });
@@ -435,9 +436,9 @@ describe("el reparto entre dueños", () => {
   });
 
   it("con una sola persona y 10 pedidos, el primero termina antes de que empiece el último", async () => {
-    // Entre los pedidos de una misma persona no hay turnos: el que tiene el hilo sigue hasta
-    // terminar aunque los otros esperen. Con turnos, el primero devolvía el hilo después de su
-    // primer paso (los otros nueve ya esperaban) y volvía a la cola detrás de todos.
+    // Between requests of the same person there are no turns: the one with the thread goes on until
+    // it finishes even though the others wait. With turns, the first returned the thread after its
+    // first step (the other nine were already waiting) and went back to the queue behind all.
     const pool = poolOf({ size: 1, queueMax: 16, queuePerOwnerMax: 16 });
     const STEPS = 3;
     const events: string[] = [];
@@ -464,7 +465,7 @@ describe("el reparto entre dueños", () => {
     await Promise.all(requests);
     expect(events.indexOf("termina 0")).toBeGreaterThanOrEqual(0);
     expect(events.indexOf("termina 0")).toBeLessThan(events.indexOf("empieza 9"));
-    // Y cada uno sale entero antes del siguiente: nadie más esperaba.
+    // And each comes out whole before the next: nobody else was waiting.
     expect(events).toEqual(
       Array.from({ length: 10 }, (_, index) => [`empieza ${index}`, `termina ${index}`]).flat(),
     );
@@ -480,8 +481,8 @@ describe("el reparto entre dueños", () => {
         return { abort, ended: rejection(job.finished), begun: job.begun };
       });
       await vi.waitFor(() => expect(pool.stats()).toMatchObject({ busy: 2, queued: 6 }));
-      // Se cortan los dos que corren mientras otros esperan: los que esperan reciben hilo recién
-      // cuando el que se está terminando salió, porque cuenta hasta entonces.
+      // The two that run are cut while others wait: those waiting receive a thread only when the
+      // one ending has exited, because it counts until then.
       const [first, second, third, fourth] = lanes;
       first?.abort.abort();
       second?.abort.abort();
@@ -491,7 +492,7 @@ describe("el reparto entre dueños", () => {
       expect(pool.stats().live).toBeLessThanOrEqual(2);
     }
     expect(census.most).toBeLessThanOrEqual(2);
-    // Y después de la ráfaga el grupo sigue sirviendo.
+    // And after the burst the group keeps serving.
     const parts: unknown[] = [];
     await pool.run({ do: "echo", values: ["vivo"] }, (value) => parts.push(value), A);
     expect(parts).toEqual(["vivo"]);
@@ -506,11 +507,11 @@ describe("lo que pesan los trabajos abiertos", () => {
     const first = pool.open(A.owner, 300);
     expect(pool.spare(first, 800, () => evicted.push("primero"))).toBe(false);
     expect(pool.spare(first, 300, () => evicted.push("primero"))).toBe(true);
-    // Lo de sobra no cuenta para la mitad de su dueño: entra otro suyo.
+    // What is surplus does not count toward its owner's half: another of theirs gets in.
     const second = pool.open(A.owner, 100);
     expect(pool.spare(second, 300, () => evicted.push("segundo"))).toBe(true);
     expect(pool.reservedBytes()).toBe(1000);
-    // Otro necesita el lugar: se quita lo más nuevo, y solo hasta que cabe.
+    // Another needs the space: the newest is removed, and only until it fits.
     const third = pool.open(B.owner, 200);
     expect(evicted).toEqual(["segundo"]);
     expect(pool.reservedBytes()).toBe(900);
@@ -553,7 +554,7 @@ describe("lo que pesan los trabajos abiertos", () => {
     });
     expect(pool.reservedBytes()).toBe(0.6 * MIB);
     pool.release(first);
-    // Cerrar dos veces no descuenta dos veces.
+    // Closing twice does not subtract twice.
     pool.release(first);
     expect(pool.reservedBytes()).toBe(0);
     const second = pool.open(B.owner, 0.6 * MIB);
@@ -565,7 +566,7 @@ describe("lo que pesan los trabajos abiertos", () => {
     const pool = poolOf({ bytesMax: MIB });
     const first = pool.open(A.owner, 300_000);
     const other = pool.open(B.owner, 300_000);
-    // Crecer a menos de lo que pesa no hace nada.
+    // Growing to less than what it weighs does nothing.
     pool.grow(first, 100_000);
     expect(pool.reservedBytes()).toBe(600_000);
     pool.grow(first, 500_000);
@@ -587,7 +588,8 @@ describe("lo que pesan los trabajos abiertos", () => {
       details: { reason: "shape_rows_too_big", max: 1 },
     });
     expect(pool.reservedBytes()).toBe(800_000);
-    // Al cerrarlo descuenta lo que creció, también lo de su dueño: otro suyo entra después.
+    // On closing it, it subtracts what it grew, also from its owner's: another of theirs gets in
+    // afterwards.
     pool.release(first);
     expect(pool.reservedBytes()).toBe(300_000);
     const again = pool.open(A.owner, 600_000);
@@ -660,7 +662,7 @@ describe("lo que pesan los trabajos abiertos", () => {
       }
     })();
     await started.promise;
-    // B le pide el turno: el trabajo de A vuelve a la cola, y sus filas siguen pesando.
+    // B asks for the turn: A's job goes back to the queue, and its rows keep weighing.
     await pool.run({ do: "echo", values: ["de B"] }, () => undefined, B);
     expect(pool.reservedBytes()).toBe(0.7 * MIB);
     let refused: unknown;
@@ -679,7 +681,7 @@ describe("lo que pesan los trabajos abiertos", () => {
 });
 
 describe("un pedido con búferes transferidos (ADR 0189, segunda ronda)", () => {
-  /** Un pedido `buffer` cuyo búfer de cada tramo es una copia nueva de `master`. */
+  /** A `buffer` request whose buffer in each stretch is a new copy of `master`. */
   function turnOf(master: ArrayBuffer, built: ArrayBuffer[], fail = false): TurnRequest {
     return new TurnRequest(() => {
       const buffer = master.slice(0);
@@ -697,8 +699,8 @@ describe("un pedido con búferes transferidos (ADR 0189, segunda ronda)", () => 
     const built: ArrayBuffer[] = [];
     const parts: unknown[] = [];
     await pool.run(turnOf(master, built), (value) => parts.push(value), A);
-    // Falla en el hilo, después de soltar el búfer: el grupo lo termina, y el hilo nuevo no sabe
-    // del búfer anterior.
+    // Fails in the thread, after releasing the buffer: the group ends it, and the new thread does
+    // not know of the previous buffer.
     await expect(
       pool.run(turnOf(master, built, true), (value) => parts.push(value), A),
     ).rejects.toBeInstanceOf(WorkerFailed);
@@ -706,15 +708,15 @@ describe("un pedido con búferes transferidos (ADR 0189, segunda ronda)", () => 
     await pool.run(turnOf(master, built), (value) => parts.push(value), A);
     expect(parts).toEqual([
       { first: 7, previousDetached: null },
-      // El hilo soltó el búfer del tramo anterior antes de avisar que terminó.
+      // The thread released the previous stretch's buffer before notifying it finished.
       { first: 7, previousDetached: true },
       { first: 7, previousDetached: null },
       { first: 7, previousDetached: true },
     ]);
-    // Cada tramo armó su copia y la transfirió: en el proceso quedó desprendida.
+    // Each stretch built its copy and transferred it: in the process it was left detached.
     expect(built).toHaveLength(4);
     expect(built.every((buffer) => buffer.detached)).toBe(true);
-    // La de quien pide no cambia: sirve para el tramo siguiente.
+    // That of whoever asks does not change: it serves for the next stretch.
     expect(master.detached).toBe(false);
     expect(new Uint8Array(master)[0]).toBe(7);
   });
@@ -728,7 +730,7 @@ describe("un pedido con búferes transferidos (ADR 0189, segunda ronda)", () => 
     }));
     await expect(pool.run(request, () => undefined, A)).rejects.toThrow();
     expect(buffer.detached).toBe(true);
-    // El hilo sigue sirviendo.
+    // The thread keeps serving.
     const parts: unknown[] = [];
     await pool.run({ do: "echo", values: [1] }, (value) => parts.push(value), A);
     expect(parts).toEqual([1]);

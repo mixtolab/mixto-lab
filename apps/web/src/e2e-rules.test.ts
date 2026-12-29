@@ -1,8 +1,8 @@
 /**
- * Reglas de los recorridos de punta a punta que se comprueban leyendo su código (ADR 0058): cada
- * recorrido usa el `test` de `e2e/fixtures.ts`, que falla si la consola del navegador muestra una
- * violación de la política de contenido. Un recorrido nuevo que importara el `test` de Playwright
- * directo, o que abriera su propio navegador, quedaría sin ese vigilante.
+ * Rules of the end-to-end walkthroughs checked by reading their code (ADR 0058): each walkthrough
+ * uses the `test` of `e2e/fixtures.ts`, which fails if the browser console shows a violation of the
+ * content policy. A new walkthrough that imported Playwright's `test` directly, or opened its own
+ * browser, would be left without that watcher.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,11 +15,11 @@ const specs = readdirSync(E2E)
   .filter((name) => name.endsWith(".spec.ts"))
   .map((name) => ({ name, text: readFileSync(join(E2E, name), "utf8") }));
 
-/** El `test` sale del archivo con el vigilante. */
+/** The `test` comes from the file with the watcher. */
 const FROM_FIXTURES = /import\s*\{[^}]*\btest\b[^}]*\}\s*from\s*"\.\/fixtures"/;
-/** Cualquier cosa (que no sea solo un tipo) importada directo de Playwright. */
+/** Anything (that is not just a type) imported directly from Playwright. */
 const FROM_PLAYWRIGHT = /^import\s+(?!type\b)[^;]*from\s*"@playwright\/test"/m;
-/** Un navegador abierto a mano, fuera de los contextos que vigila el `test`. */
+/** A browser opened by hand, outside the contexts the `test` watches. */
 const OWN_BROWSER = /\b(chromium|firefox|webkit)\s*\.\s*(launch|connect)|connectOverCDP/;
 
 describe("recorridos vigilados", () => {

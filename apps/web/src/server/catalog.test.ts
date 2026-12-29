@@ -1,9 +1,9 @@
 /**
- * El catálogo de una conexión (tarea 7 de F1): leerlo por el conector, guardar su foto y
- * explorarla. Las fuentes, tablas y claves son inventadas.
+ * The catalog of a connection (task 7 of F1): reading it through the connector, saving its snapshot
+ * and exploring it. The sources, tables and keys are made up.
  *
- * La condición de la tarea es la prueba de las mil tablas (más abajo): una fuente con mil tablas
- * se lee una vez y después se explora y se busca sin volver a ella.
+ * The task's condition is the thousand-table test (below): a source with a thousand tables is read
+ * once and then explored and searched without going back to it.
  */
 import { randomBytes } from "node:crypto";
 import {
@@ -73,7 +73,7 @@ let deps: CatalogDeps;
 let workspaceId: string;
 let owner: Actor;
 let editor: Actor;
-/** Las tablas de la fuente de esta prueba: se pueden cambiar entre una lectura y otra. */
+/** The tables of this test's source: they can be changed between one read and another. */
 let tables: MemoryTable[];
 
 beforeAll(async () => {
@@ -84,7 +84,7 @@ afterAll(async () => {
   await t?.drop();
 });
 
-/** Una tabla inventada con unas columnas. */
+/** A made-up table with some columns. */
 function table(path: string[], columns: string[] = ["id", "valor"], extra = {}): MemoryTable {
   return {
     path,
@@ -99,7 +99,7 @@ function table(path: string[], columns: string[] = ["id", "valor"], extra = {}):
   };
 }
 
-/** Un catálogo de mil tablas repartidas en diez esquemas, cada una con ocho columnas. */
+/** A catalog of a thousand tables spread over ten schemas, each with eight columns. */
 function thousandTables(): MemoryTable[] {
   return Array.from({ length: 1000 }, (_, i) =>
     table(
@@ -180,7 +180,7 @@ describe("leer el catálogo y guardar su foto", () => {
   it("explorar usa solo la foto: sin sesión abierta en la fuente", async () => {
     const connectionId = await connect();
     await refreshCatalog(deps, owner, target(connectionId));
-    // Una base sin conectores instalados no puede abrir ninguna sesión, y aun así se explora.
+    // A database without installed connectors cannot open any session, and still it is explored.
     const sinConectores = { db, box, registry: createConnectorRegistry() };
     const page = await getCatalog(sinConectores, owner, { ...target(connectionId), q: "pedidos" });
     expect(paths(page ?? { resources: [] })).toEqual(["tienda.pedidos"]);
@@ -229,12 +229,12 @@ describe("leer el catálogo y guardar su foto", () => {
   });
 
   it("el mismo número de transacción y la misma hora, con otro catálogo, dejan ver el segundo", async () => {
-    // Lo que deja una restauración de la base: Postgres vuelve a dar un número de transacción
-    // (`xmin`) que ya había dado, y si además coincide la hora, la fila de un catálogo distinto
-    // queda con el mismo `xmin` y el mismo `read_at` que la que la app tiene en memoria. Restaurar
-    // un respaldo no cabe en una prueba, así que aquí el choque se arma con dos escrituras de la
-    // fila dentro de una misma transacción: mismo `xmin`, misma hora, otro contenido. Con la
-    // versión hecha de `xmin` y la hora, la app seguía sirviendo el primero.
+    // What a restore of the database leaves: Postgres gives again a transaction number (`xmin`) it
+    // had already given, and if the time also matches, the row of a different catalog is left with
+    // the same `xmin` and the same `read_at` as the one the app has in memory. Restoring a backup
+    // does not fit in a test, so here the clash is built with two writes of the row within a single
+    // transaction: same `xmin`, same time, other content. With the version made of `xmin` and the
+    // time, the app kept serving the first.
     const connectionId = await connect();
     const contentNow = async () => {
       const [row] = await db
@@ -249,7 +249,7 @@ describe("leer el catálogo y guardar su foto", () => {
     await refreshCatalog(deps, owner, target(connectionId));
     const three = await contentNow();
 
-    // Una sola conexión, para que las lecturas de la app vayan dentro de la transacción.
+    // A single connection, so the app reads go inside the transaction.
     const one = createDatabase(t.url, { poolMax: 1 });
     try {
       const write = (content: string, count: number) =>
@@ -268,7 +268,7 @@ describe("leer el catálogo y guardar su foto", () => {
       const first = await marks();
       expect((await getCatalog({ db: one }, owner, target(connectionId)))?.total).toBe(2);
       await write(three, 3);
-      // Sin esto la prueba no mostraría nada: la segunda fila coincide con la primera en lo viejo.
+      // Without this the test would show nothing: the second row matches the first in the old part.
       expect(await marks()).toEqual(first);
       const page = await getCatalog({ db: one }, owner, target(connectionId));
       expect(page?.total).toBe(3);
@@ -367,7 +367,7 @@ describe("una conexión que se está quitando (ADR 0056)", () => {
     const connectionId = await connect();
     await refreshCatalog(deps, owner, target(connectionId));
     expect(await getCatalog(deps, owner, target(connectionId))).not.toBeNull();
-    // La foto sigue guardada, pero la conexión ya no existe para nadie.
+    // The snapshot is still saved, but the connection no longer exists for anyone.
     await db
       .update(connection)
       .set({ deletingAt: new Date(), deletingBy: owner.userId })
@@ -393,7 +393,7 @@ describe("una conexión que se está quitando (ADR 0056)", () => {
 });
 
 describe("una fuente que no responde, y nombres que la base no acepta", () => {
-  /** Un conector inventado que cuenta sesiones y cierres, y se cuelga donde se le pida. */
+  /** A made-up connector that counts sessions and closes, and hangs where asked. */
   function stubbornRegistry(options: {
     capabilities?: "catalog"[];
     hang?: "open" | "introspect";
@@ -419,7 +419,8 @@ describe("una fuente que no responde, y nombres que la base no acepta", () => {
             async execute() {
               throw new Error("no se usa");
             },
-            // No mira la señal: así se comprueba que el plazo no depende del conector.
+            // It does not look at the signal: that way it is checked that the deadline does not
+            // depend on the connector.
             async introspect(): Promise<Catalog> {
               if (options.hang === "introspect") await never();
               return options.catalog ?? { resources: [], truncated: false };
@@ -456,7 +457,7 @@ describe("una fuente que no responde, y nombres que la base no acepta", () => {
       message: expect.stringContaining("catalog"),
       details: { errorClass: "timeout" },
     });
-    // La sesión no queda abierta esperando a un conector que no contesta.
+    // The session is not left open waiting for a connector that does not answer.
     expect(counts.closes).toBe(1);
     expect(await getCatalog(deps, owner, target(connectionId))).toBeNull();
   });
@@ -604,7 +605,7 @@ describe("explorar la foto", () => {
     await expect(
       getCatalogResource(deps, owner, { ...target(connectionId), path: ["tienda", "nada"] }),
     ).rejects.toSatisfy(failsWith("not_found", "no_such_resource"));
-    // Sin foto tampoco hay recurso.
+    // Without a snapshot there is no resource either.
     const other = await connect("Otra");
     await expect(
       getCatalogResource(deps, owner, { ...target(other), path: ["tienda", "pedidos"] }),
@@ -654,7 +655,8 @@ describe("una fuente con mil tablas", () => {
     const read = await refreshCatalog(deps, owner, target(connectionId));
     expect(read).toMatchObject({ resourceCount: 1000, truncated: false });
 
-    // Desde aquí la fuente no se toca: sin conectores no hay con qué abrir una sesión.
+    // From here on the source is not touched: without connectors there is nothing to open a session
+    // with.
     const offline = { db, box, registry: createConnectorRegistry() };
     const base = target(connectionId);
 
@@ -663,7 +665,7 @@ describe("una fuente con mil tablas", () => {
     expect(first?.resources).toHaveLength(50);
     expect(first?.groups).toHaveLength(10);
 
-    // Buscar: por nombre, por columna y por varias palabras.
+    // Searching: by name, by column and by several words.
     const named = await getCatalog(offline, owner, { ...base, q: "tabla_0420" });
     expect(paths(named ?? { resources: [] })).toEqual(["esquema_00.tabla_0420"]);
     const byColumn = await getCatalog(offline, owner, { ...base, q: "region" });
@@ -673,7 +675,7 @@ describe("una fuente con mil tablas", () => {
     const none = await getCatalog(offline, owner, { ...base, q: "no existe esta tabla" });
     expect(none?.matched).toBe(0);
 
-    // Un grupo, recorrido por páginas hasta el final, sin repetir ni perder ninguno.
+    // A group, walked by pages to the end, without repeating or losing any.
     const seen = new Set<string>();
     for (let offset = 0; ; offset += 40) {
       const page = await getCatalog(offline, owner, {
@@ -687,14 +689,14 @@ describe("una fuente con mil tablas", () => {
     }
     expect(seen.size).toBe(100);
 
-    // Y las columnas de una tabla, al abrirla.
+    // And the columns of a table, on opening it.
     const opened = await getCatalogResource(offline, owner, {
       ...base,
       path: ["esquema_05", "tabla_0005"],
     });
     expect(opened.resource.columns).toHaveLength(8);
 
-    // Después de la primera, cada búsqueda parte de la foto ya armada: tiene que ser ágil.
+    // After the first, each search starts from the already built snapshot: it has to be quick.
     const started = performance.now();
     for (let i = 0; i < 20; i += 1) {
       await getCatalog(offline, owner, { ...base, q: `tabla_0${i}` });
@@ -794,7 +796,7 @@ describe("prueba del secreto filtrado", () => {
   const API_KEY = "llave-api-inventada-0a1b2c3d";
   const SECRETS = [PASSWORD, API_KEY];
 
-  /** Un conector que declara catálogo y repite sus secretos en el error y en el registro. */
+  /** A connector that declares a catalog and repeats its secrets in the error and in the log. */
   function leakyCatalogRegistry() {
     const registry = createConnectorRegistry();
     registry.register(
@@ -847,14 +849,14 @@ describe("prueba del secreto filtrado", () => {
     expect(leaksIn([error, toPublicError(error)], SECRETS)).toEqual([]);
     expect(lines.length).toBeGreaterThan(0);
     expect(leaksIn(lines, SECRETS)).toEqual([]);
-    // Y lo que quedó guardado no es ninguna foto, así que tampoco hay nada que filtrar.
+    // And what was saved is no snapshot, so there is nothing to leak either.
     expect(leaksIn(await db.select().from(catalogSnapshot), SECRETS)).toEqual([]);
   });
 });
 
 describe("clip: recortar antes de limpiar", () => {
   const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-  // Lo que hacía antes: limpiar todo el texto y recién después cortar.
+  // What it did before: clean the whole text and only then cut.
   const before = (text: string, max: number): string => {
     const clean = text.replaceAll("\u0000", "�").replace(LONE, "�");
     if (clean.length <= max) return clean;

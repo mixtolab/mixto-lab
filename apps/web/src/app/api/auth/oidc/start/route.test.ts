@@ -1,10 +1,11 @@
 /**
- * Empezar la entrada con el proveedor de identidad (ADR 0058, cambios de la revisión): la ruta
- * responde una página de la app con `Refresh`, nunca una redirección al proveedor, y deja la
- * cookie del flujo. Lo que hace el flujo se prueba en `server/auth/oidc.test.ts`; aquí el
- * proveedor se cambia por uno que responde lo que pide cada prueba.
+ * Starting the sign-in with the identity provider (ADR 0058, review changes): the route responds
+ * with a page of the app with `Refresh`, never a redirect to the provider, and leaves the flow
+ * cookie. What the flow does is tested in `server/auth/oidc.test.ts`; here the provider is swapped
+ * for one that answers what each test asks.
  *
- * Con `purpose=reauth` (ADR 0117) la ruta pide la sesión de quien llega y la sella en el flujo.
+ * With `purpose=reauth` (ADR 0117) the route asks for the session of whoever arrives and seals it
+ * in the flow.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,7 +21,7 @@ const state = vi.hoisted(() => ({
   session: null as { user: { id: string }; session: { id: string } } | null,
   sessionReads: 0,
   cookies: [] as Array<{ name: string; value: string; attributes: Record<string, unknown> }>,
-  /** De qué cabecera sale la dirección de quien pide, y qué intermediarios se declararon. */
+  /** Which header the requester's address comes from, and which intermediaries were declared. */
   addressConfig: {
     CLIENT_IP_HEADER: undefined as string | undefined,
     TRUSTED_PROXIES: [] as string[],
@@ -94,7 +95,8 @@ describe("empezar la entrada con el proveedor", () => {
 
   it("responde una página de la app con Refresh, no una redirección, y deja la cookie del flujo", async () => {
     const response = await send({ next: "/w/huerto/datasets" });
-    // Una redirección al proveedor la bloquearía `form-action` cuando el envío es del navegador.
+    // A redirect to the provider would be blocked by `form-action` when the submit is the
+    // browser's.
     expect(response.status).toBe(200);
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("refresh")).toBe(`0;url=${TARGET}`);
@@ -223,21 +225,22 @@ describe("empezar la entrada con el proveedor", () => {
   });
 
   it("reconoce el rechazo del límite aunque lo lance otra copia del módulo", async () => {
-    // El flujo es uno por proceso y lo arma la copia que primero lo pide: casi siempre la de la
-    // pantalla de entrada, que se abre antes de apretar el botón. La ruta trae otra copia de
-    // `oidc.ts` (ver `AppError` en `@mixto/core`): el rechazo llega con la clase de la otra.
+    // The flow is one per process and is built by the copy that first asks for it: almost always
+    // that of the sign-in screen, which is opened before pressing the button. The route brings
+    // another copy of `oidc.ts` (see `AppError` in `@mixto/core`): the rejection arrives with the
+    // class of the other one.
     vi.resetModules();
     const other = await import("@/server/auth/oidc");
     expect(other.OidcRateLimitedError).not.toBe(OidcRateLimitedError);
     state.begin = () => Promise.reject(new other.OidcRateLimitedError(60));
     const response = await send({ next: "/w/huerto" });
     expect(response.status).toBe(303);
-    // El aviso del límite, no el de "el proveedor no responde".
+    // The limit's notice, not that of "the provider does not respond".
     expect(response.headers.get("location")).toBe(
       "https://bi.ejemplo.test/login?error=oidc_rate_limited&next=%2Fw%2Fhuerto",
     );
     expect(state.cookies).toEqual([]);
-    // Y lo que no es ese rechazo sigue sin serlo.
+    // And what is not that rejection still is not.
     const lookalike = { name: "OidcRateLimitedError", retryAfterSeconds: 60 };
     for (const value of [new Error("x"), lookalike, null, undefined]) {
       expect(value instanceof OidcRateLimitedError).toBe(false);

@@ -1,6 +1,6 @@
 /**
- * Elegir la política de caché (tarea 10 de F1, ADR 0041): la del dataset, la de su conexión y la
- * de la instalación, con la base de verdad. Quién puede cambiarla y qué queda en la auditoría.
+ * Choosing the cache policy (task 10 of F1, ADR 0041): the dataset's, its connection's and the
+ * installation's, with the real database. Who can change it and what stays in the audit.
  */
 import { randomBytes } from "node:crypto";
 import { createConnectorRegistry } from "@mixto/connectors";
@@ -118,7 +118,7 @@ describe("la política de un dataset", () => {
       connection: null,
       effective: { policy: { kind: "duration", seconds: 600 }, source: "installation" },
     });
-    // Lo que sale cumple la forma que prometen las rutas.
+    // What comes out meets the shape the routes promise.
     expect(cacheSettingsDto.safeParse(settings).success).toBe(true);
   });
 
@@ -193,7 +193,7 @@ describe("la política de un dataset", () => {
     await setDatasetCachePolicy(deps, editor, target(), { kind: "duration", seconds: 60 });
     await setDatasetCachePolicy(deps, editor, target(), { kind: "manual" });
     const audit = (await listAudit(db, { workspaceId, action: "dataset.updated" })).rows;
-    // De la más nueva a la más vieja.
+    // From the newest to the oldest.
     expect(audit.map((entry) => [entry.before, entry.after])).toEqual([
       [{ cachePolicy: { kind: "duration", seconds: 60 } }, { cachePolicy: { kind: "manual" } }],
       [{ cachePolicy: null }, { cachePolicy: { kind: "duration", seconds: 60 } }],

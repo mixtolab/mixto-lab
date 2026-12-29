@@ -1,8 +1,7 @@
 /**
- * La puerta de las imágenes (ADR 0212). Las direcciones internas se prueban con la puerta de
- * verdad y su regla de producción (`imageNetworkOptions`), con un resolvedor de mentira: el
- * rechazo llega antes de conectar. El contenido, los topes y las redirecciones, con una red de
- * mentira que anota cada petición.
+ * The images door (ADR 0212). Internal addresses are tested with the real door and its production
+ * rule (`imageNetworkOptions`), with a fake resolver: the rejection arrives before connecting. The
+ * content, the caps and the redirects, with a fake network that notes each request.
  */
 import type { ConnectorNetwork } from "@mixto/connectors";
 import { createGuardedNetwork, type Resolver } from "@mixto/connectors/network";
@@ -18,7 +17,7 @@ import {
   sniffImageType,
 } from "./image-fetch";
 
-// Cabeceras de imagen armadas a mano, con el ancho y el alto donde los pone cada formato.
+// Image headers built by hand, with the width and height where each format puts them.
 const be16 = (n: number) => [(n >>> 8) & 255, n & 255];
 const be32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const le16 = (n: number) => [n & 255, (n >>> 8) & 255];
@@ -31,7 +30,7 @@ const bytes = (...parts: readonly (string | readonly number[])[]) =>
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const png = (w: number, h: number) =>
   bytes(PNG_SIGNATURE, be32(13), "IHDR", be32(w), be32(h), [8, 6, 0, 0, 0]);
-// SOI, un APP0 (JFIF) que hay que saltar y el SOF0 con alto y ancho.
+// SOI, an APP0 (JFIF) that has to be skipped and the SOF0 with height and width.
 const jpeg = (w: number, h: number, frame = 0xc0) =>
   bytes(
     [0xff, 0xd8, 0xff, 0xe0, 0, 16],
@@ -42,10 +41,10 @@ const jpeg = (w: number, h: number, frame = 0xc0) =>
     be16(w),
     [3],
   );
-// El descriptor de un cuadro: dónde va y cuánto mide.
+// The descriptor of a frame: where it goes and how much it measures.
 const gifFrame = (w: number, h: number, left = 0, top = 0) =>
   bytes([0x2c], le16(left), le16(top), le16(w), le16(h), [0]);
-// El lienzo y, sin paleta ni extensiones, el primer cuadro del mismo tamaño.
+// The canvas and, without palette or extensions, the first frame of the same size.
 const gif = (w: number, h: number, frame = gifFrame(w, h)) =>
   bytes("GIF89a", le16(w), le16(h), [0, 0, 0], [...frame]);
 const webp = (w: number, h: number) =>
@@ -95,10 +94,10 @@ const CONFIG: Parameters<typeof imageNetworkOptions>[0] = {
   CONNECTOR_INSTALLATION_ALLOW: [],
 };
 
-/** Una dirección pública puesta en una interfaz de esta máquina, como en un servidor alquilado. */
+/** A public address set on an interface of this machine, as on a rented server. */
 const PUBLIC_OF_THIS_MACHINE = "203.1.113.77";
 
-/** Como responde el sistema: `localhost` es esta máquina. */
+/** As the system responds: `localhost` is this machine. */
 const NAMES: Readonly<Record<string, readonly string[]>> = {
   localhost: ["127.0.0.1", "::1"],
   "interno.ejemplo.test": ["10.1.2.3"],
@@ -112,7 +111,7 @@ const resolve: Resolver = async (host) => {
   return found;
 };
 
-/** La puerta de producción de las imágenes, con un resolvedor de mentira. */
+/** The production door of images, with a fake resolver. */
 const guarded = () =>
   createGuardedNetwork({
     ...imageNetworkOptions(CONFIG, createLogger({ level: "error" })),
@@ -135,7 +134,7 @@ interface Call {
   readonly init: RequestInit | undefined;
 }
 
-/** Una red de mentira: cada dirección responde lo que dice `routes`; anota cada petición. */
+/** A fake network: each address responds what `routes` says; it notes each request. */
 function fakeNetwork(routes: Record<string, () => Response>, fallback?: ConnectorNetwork) {
   const calls: Call[] = [];
   const network: ConnectorNetwork = {
@@ -186,8 +185,8 @@ describe("las direcciones internas no se alcanzan", () => {
     });
   }
 
-  // La propia máquina por su dirección pública. Se mira la puerta sin conectar: sin el rechazo,
-  // lo que pase después depende de la red del equipo que corre la prueba.
+  // The machine itself by its public address. The door is looked at without connecting: without the
+  // rejection, what happens next depends on the network of the machine running the test.
   for (const host of [
     PUBLIC_OF_THIS_MACHINE,
     "esta-maquina.ejemplo.test",
@@ -275,8 +274,8 @@ describe("solo https", () => {
 });
 
 describe("solo el puerto 443", () => {
-  // Con otro puerto, el porqué del rechazo (que vuelve a quien mira) diría qué servicios tiene
-  // abiertos un servidor público: la app serviría para tantearlos desde su IP.
+  // With another port, the reason of the rejection (which goes back to whoever looks) would say
+  // which services a public server has open: the app would serve to probe them from its IP.
   for (const port of [22, 80, 444, 5432, 6379, 8443, 65535]) {
     it(`rechaza el puerto ${port} sin salir a la red`, async () => {
       const { network, calls } = fakeNetwork({});
@@ -319,7 +318,7 @@ describe("tope de píxeles, leído de la cabecera", () => {
   it("lee ancho y alto de cada formato", () => {
     expect(imageSizeOf("image/png", png(640, 480))).toEqual({ width: 640, height: 480 });
     expect(imageSizeOf("image/jpeg", jpeg(640, 480))).toEqual({ width: 640, height: 480 });
-    // Progresivo (SOF2).
+    // Progressive (SOF2).
     expect(imageSizeOf("image/jpeg", jpeg(640, 480, 0xc2))).toEqual({ width: 640, height: 480 });
     expect(imageSizeOf("image/gif", gif(640, 480))).toEqual({ width: 640, height: 480 });
     expect(imageSizeOf("image/webp", webp(640, 480))).toEqual({ width: 640, height: 480 });
@@ -342,7 +341,7 @@ describe("tope de píxeles, leído de la cabecera", () => {
     });
   }
 
-  // Los dos casos se comprobaron en Chromium: abre el tamaño grande (revisión).
+  // Both cases were checked in Chromium: it opens the large size (review).
   it("cuenta el primer cuadro de un GIF, que agranda el lienzo en el navegador", async () => {
     expect(imageSizeOf("image/gif", gif(1, 1, gifFrame(3000, 2000)))).toEqual({
       width: 3000,
@@ -352,7 +351,7 @@ describe("tope de píxeles, leído de la cabecera", () => {
       width: 3010,
       height: 3010,
     });
-    // Con paleta, control gráfico y un comentario antes del cuadro.
+    // With palette, graphic control and a comment before the frame.
     const full = bytes(
       "GIF89a",
       le16(1),
@@ -367,8 +366,8 @@ describe("tope de píxeles, leído de la cabecera", () => {
   });
 
   it("no lee un JPEG que esconde su tamaño detrás de un `FF 00`", async () => {
-    // `FF 00 00 06`: para libjpeg, basura; leído como trozo con largo, salta adentro del comentario,
-    // donde hay un cuadro de 1×1. El navegador salta el comentario entero y abre el de verdad.
+    // `FF 00 00 06`: for libjpeg, junk; read as a chunk with length, it jumps inside the comment,
+    // where there is a 1×1 frame. The browser skips the whole comment and opens the real one.
     const fake = [0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0];
     const body = bytes(
       [0xff, 0xd8, 0xff, 0x00, 0x00, 0x06],
@@ -388,15 +387,15 @@ describe("tope de píxeles, leído de la cabecera", () => {
 
   it("rechaza una imagen cuyo tamaño no se puede leer, o que mide cero", async () => {
     for (const body of [
-      // La firma de PNG sin su IHDR.
+      // The PNG signature without its IHDR.
       bytes(PNG_SIGNATURE, be32(13), "tEXt", [0, 0, 0, 0, 0, 0, 0, 0]),
-      // Un JPEG que empieza la imagen sin haber dicho su tamaño.
+      // A JPEG that starts the image without having said its size.
       bytes([0xff, 0xd8, 0xff, 0xda, 0, 2], [0, 0, 0, 0]),
       png(0, 480),
       gif(640, 0),
-      // Un GIF sin ningún cuadro.
+      // A GIF without any frame.
       bytes("GIF89a", le16(3), le16(2), [0, 0, 0, 0x3b]),
-      // Un control gráfico que dice no medir nada: cada decodificador lee otra cosa.
+      // A graphic control that says it measures nothing: each decoder reads something else.
       bytes("GIF89a", le16(3), le16(2), [0, 0, 0], [0x21, 0xf9, 0], [...gifFrame(3, 2)]),
     ]) {
       const { network } = fakeNetwork({ [url]: () => image(body) });
@@ -414,7 +413,7 @@ describe("solo imágenes, por su contenido", () => {
     ["WebP", WEBP, "image/webp"],
   ] as const) {
     it(`acepta ${name} y la sirve con el tipo que se reconoció`, async () => {
-      // La cabecera miente en el tipo de imagen: manda el contenido.
+      // The header lies about the image type: the content rules.
       const { network } = fakeNetwork({ [url]: () => image(body, "image/x-cualquiera") });
       const got = await fetchImage(network, url);
       expect(got.type).toBe(type);
@@ -478,13 +477,15 @@ describe("topes", () => {
       [url]: () => new Response(body, { status: 200, headers: { "content-type": "image/png" } }),
     });
     expect(await reasonOf(fetchImage(network, url))).toBe("too_large");
-    // Dejó de leer apenas pasó: no se tragó la respuesta (que no termina nunca). A lo más se pidió
-    // el trozo que pasó el tope y el que la corriente deja pedido por adelantado.
+    // It stopped reading as soon as it passed: it did not swallow the response (which never ends).
+    // At most the chunk that passed the cap was asked for and the one the stream leaves asked
+    // ahead.
     expect(sent).toBeLessThanOrEqual(IMAGE_MAX_BYTES + 2 * 256 * 1024);
   });
 
-  // Guardar cada trozo costaba más de 1 GiB por imagen cuando llega de a un byte (revisión). Si se
-  // copia apenas llega, a quien manda se le puede reusar el mismo trozo sin que se note.
+  // Keeping each chunk cost more than 1 GiB per image when it arrives one byte at a time (review).
+  // If it is copied as soon as it arrives, the sender can be reused the same chunk without it
+  // showing.
   it("copia cada trozo apenas llega, sin guardarlo", async () => {
     const whole = png(3, 2);
     const chunk = new Uint8Array(1);

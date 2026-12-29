@@ -1,18 +1,20 @@
 /**
- * Pruebas de cómo nace una sesión, cuánto vive y cuántas puede tener abiertas una cuenta (ADR 0112), contra una base real. Demuestran la condición de la tarea:
+ * Tests of how a session is born, how long it lives and how many an account can have open (ADR 0112), against
+ * a real database. They show the task's condition:
  *
- * - una sesión abierta hace más de la vida máxima no entra aunque se haya usado ayer, ni al leerla
- *   desde el servidor ni al renovarla desde el proxy, y la vida máxima se configura;
- * - al volver a entrar, la sesión que traía la cookie deja de valer (SA-12), también por la entrada
- *   sin contraseña; si la entrada falla, sigue;
- * - al pasar del tope se cierra la sesión usada hace más tiempo, y las entradas de una misma cuenta
- *   van de a una, por turno: ninguna se cuela, ninguna falla y no se pasan del tope.
+ * - a session opened longer ago than the maximum life does not get in even if used yesterday, neither on
+ *   reading it
+ *   from the server nor on renewing it from the proxy, and the maximum life is configured;
+ * - on signing in again, the session the cookie brought stops being valid (SA-12), also through the sign-in
+ *   without password; if the sign-in fails, it continues;
+ * - on passing the cap the session used longest ago is closed, and the sign-ins of one account
+ *   go one at a time, by turn: none slips in, none fails and they do not pass the cap.
  *
- * La edad de una sesión se cambia escribiendo sus horas en la fila, con horas o días de margen. La
- * hora de apertura se escribe con la hora de la base, que es la que la mide;
- * el vencimiento, con la de la app, que es la que mira la librería. Ninguna prueba depende de
- * cuánto tarde la máquina (ADR 0042, ADR 0092). Las dos entradas a la vez desde dos procesos están
- * en `session-cap-processes.test.ts`. Personas, correos y claves inventados.
+ * The age of a session is changed by writing its times in the row, with hours or days of margin. The opening
+ * time is written with the database time, which is the one that measures it; the expiry, with the app's,
+ * which is the one the library looks at. No test depends on how long the machine takes (ADR 0042, ADR 0092).
+ * The two sign-ins at once from two processes are in `session-cap-processes.test.ts`. People, emails and keys
+ * made up.
  */
 import { createLogger, SESSION_MAX_AGE_HOURS_LIMIT } from "@mixto/core";
 import {
@@ -42,15 +44,15 @@ import {
 } from "./session-lifecycle";
 import { createUserWithPassword, lockSessionsOf } from "./users";
 
-// Estas pruebas abren muchas sesiones: corren el mismo scrypt con un costo chico (ver
-// `./testing/cheap-password-hash`). El costo de la app lo prueban otros archivos.
+// These tests open many sessions: they run the same scrypt with a small cost (see
+// `./testing/cheap-password-hash`). Other files test the app's cost.
 vi.mock("./password-hash", async (importOriginal) =>
   (await import("./testing/cheap-password-hash")).withCheapCost(await importOriginal()),
 );
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-/** La vida máxima de fábrica (ADR 0112): 720 horas, 30 días. */
+/** The factory maximum life (ADR 0112): 720 hours, 30 days. */
 const MAX_AGE = 720 * HOUR;
 
 const BASE_CONFIG: AuthConfig = {
@@ -64,8 +66,8 @@ const PASSWORD = "una clave de prueba larga 7";
 let t: TestDatabase;
 let db: Database;
 /**
- * Otro grupo de conexiones a la misma base, como otra instancia de la app: las entradas que
- * esperan su turno ocupan una conexión cada una y no pueden dejar sin conexiones a la prueba.
+ * Another group of connections to the same database, like another instance of the app: the sign-ins
+ * waiting their turn take one connection each and cannot leave the test without connections.
  */
 let otherDb: Database;
 let service: AuthService;
@@ -87,7 +89,7 @@ afterAll(async () => {
   await t.drop();
 });
 
-/** La misma autenticación sobre el otro grupo de conexiones. */
+/** The same authentication over the other group of connections. */
 function buildOther(config: Partial<AuthConfig> = {}): AuthService {
   return createAuthService(
     createAuth({ db: otherDb, config: { ...BASE_CONFIG, ...config }, logger }),
@@ -109,7 +111,7 @@ async function newPerson() {
   });
 }
 
-/** Las cookies que deja una respuesta, como las mandaría el navegador en la petición siguiente. */
+/** The cookies a response leaves, as the browser would send them on the next request. */
 function cookiesFrom(response: WithHeaders<unknown>): Headers {
   const pairs = response.responseHeaders
     .getSetCookie()
@@ -118,7 +120,10 @@ function cookiesFrom(response: WithHeaders<unknown>): Headers {
   return new Headers(pairs.length > 0 ? { cookie: pairs.join("; ") } : {});
 }
 
-/** Entra con la contraseña, como desde el navegador que manda `cookies`, y dice con qué sesión. */
+/**
+ * Signs in with the password, as from the browser that sends `cookies`, and says with which
+ * session.
+ */
 async function enter(email: string, options: { with?: AuthService; cookies?: Headers } = {}) {
   const signedIn = await (options.with ?? service).signIn(
     { email, password: PASSWORD },
@@ -132,9 +137,9 @@ async function enter(email: string, options: { with?: AuthService; cookies?: Hea
 }
 
 /**
- * Pone la edad de una sesión: se abrió hace `openedAgo`, con la hora de la base, que es la que
- * mide la vida máxima; y se renovó hace `usedAgo`, con la hora de la app y el vencimiento que le
- * dejó esa renovación (siete días después), que es lo que mira la librería.
+ * Sets the age of a session: it was opened `openedAgo` ago, with the database time, which is the
+ * one that measures the maximum life; and was renewed `usedAgo` ago, with the app time and the
+ * expiry that renewal left it (seven days later), which is what the library looks at.
  */
 async function age(sessionId: string, times: { openedAgo: number; usedAgo: number }) {
   const now = Date.now();
@@ -152,7 +157,7 @@ async function age(sessionId: string, times: { openedAgo: number; usedAgo: numbe
 const exists = async (sessionId: string) =>
   (await db.select({ id: session.id }).from(session).where(eq(session.id, sessionId))).length > 0;
 
-/** Las sesiones de alguien que abren algo: vigentes, no pendientes. */
+/** Someone's sessions that open something: current, not pending. */
 const liveSessionsOf = async (userId: string) =>
   (
     await db
@@ -166,8 +171,8 @@ const logged = (msg: string) =>
   logLines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((l) => l.msg === msg);
 
 /**
- * Cuántas consultas de esta base esperan un candado para activar una sesión: el turno de la cuenta
- * (la fila de la persona) o sus sesiones.
+ * How many queries of this database wait for a lock to activate a session: the account turn (the
+ * person row) or their sessions.
  */
 async function waitingToActivate(): Promise<number> {
   const result = await db.execute<{ waiting: number }>(
@@ -179,12 +184,12 @@ async function waitingToActivate(): Promise<number> {
   return result.rows[0]?.waiting ?? 0;
 }
 
-/** Espera a que haya tantas consultas esperando el turno de una cuenta o sus sesiones. */
+/** Waits until there are that many queries waiting for the turn of an account or its sessions. */
 async function waitingOnSessions(atLeast: number) {
   await expect.poll(waitingToActivate, { timeout: 10_000 }).toBeGreaterThanOrEqual(atLeast);
 }
 
-/** Cuántas consultas de esta base esperan un candado, el que sea. */
+/** How many queries of this database wait for a lock, whichever. */
 async function waitingOnAnyLock(): Promise<number> {
   const result = await db.execute<{ waiting: number }>(
     sql`select count(*)::int as waiting from pg_stat_activity
@@ -194,9 +199,8 @@ async function waitingOnAnyLock(): Promise<number> {
 }
 
 /**
- * Espera a que eso termine o a que esté esperando un candado (`waiting` cuenta a quienes esperan),
- * lo que pase primero. No mira el reloj: si no pasa ninguna de las dos, la corta el plazo de la
- * prueba.
+ * Waits until that finishes or is waiting for a lock (`waiting` counts those waiting), whichever
+ * happens first. It does not look at the clock: if neither happens, the test deadline cuts it.
  */
 async function settledOrWaiting(work: Promise<unknown>, waiting: () => Promise<number>) {
   let settled = false;
@@ -213,7 +217,8 @@ describe("vida máxima", () => {
   it("una sesión abierta hace más de la vida máxima no entra aunque se haya usado ayer, y se borra", async () => {
     const person = await newPerson();
     const here = await enter(person.email);
-    // Se abrió hace 31 días y se usó ayer: para la librería sigue vigente seis días más.
+    // It was opened 31 days ago and used yesterday: for the library it is still current six more
+    // days.
     await age(here.sessionId, { openedAgo: MAX_AGE + DAY, usedAgo: DAY });
 
     expect(await service.getSession(here.cookies)).toBeNull();
@@ -226,7 +231,7 @@ describe("vida máxima", () => {
   it("lo mismo al renovarla, que es lo que hace el proxy en cada página: además quita la cookie", async () => {
     const person = await newPerson();
     const here = await enter(person.email);
-    // Usada hace dos días: le toca renovarse, y la renovación no la salva.
+    // Used two days ago: it is due for renewal, and renewal does not save it.
     await age(here.sessionId, { openedAgo: MAX_AGE + DAY, usedAgo: 2 * DAY });
 
     const renewed = await service.refreshSession(here.cookies);
@@ -257,7 +262,7 @@ describe("vida máxima", () => {
     const person = await newPerson();
     const here = await enter(person.email);
     await age(here.sessionId, { openedAgo: DAY, usedAgo: 2 * DAY });
-    // La librería no conoce la columna: al renovar la sesión no la borra ni la corre.
+    // The library does not know the column: on renewing the session it does not erase or shift it.
     await db
       .update(session)
       .set({ identifiedAt: sql`now() - make_interval(secs => 180)` })
@@ -288,15 +293,15 @@ describe("vida máxima", () => {
 
     expect(await short.getSession(old.cookies)).toBeNull();
     expect((await short.getSession(fresh.cookies))?.session.id).toBe(fresh.sessionId);
-    // Con el valor de fábrica, una de tres horas entra.
+    // With the factory value, one three hours old gets in.
     const other = await enter(person.email);
     await age(other.sessionId, { openedAgo: 3 * HOUR, usedAgo: HOUR });
     expect((await service.getSession(other.cookies))?.session.id).toBe(other.sessionId);
   });
 
   it("con el reloj de la app tres horas atrasado, una sesión pasada de la vida máxima no entra ni se renueva", async () => {
-    // Otra instancia de la app, con su reloj corrido. Antes de la revisión el corte lo calculaba
-    // la app con su reloj: esa instancia seguía aceptando la sesión tanto como estuviera atrasada.
+    // Another instance of the app, with its clock skewed. Before the review the cut was calculated
+    // by the app with its clock: that instance kept accepting the session as long as it was behind.
     const person = await newPerson();
     const read = await enter(person.email);
     const renewed = await enter(person.email);
@@ -334,7 +339,7 @@ describe("vida máxima", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     let sessionId: string;
     try {
-      // Esta instancia cree que es hace diez días.
+      // This instance believes it is ten days ago.
       vi.setSystemTime(Date.now() - 10 * DAY);
       sessionId = (await enter(person.email)).sessionId;
     } finally {
@@ -346,7 +351,7 @@ describe("vida máxima", () => {
       })
       .from(session)
       .where(eq(session.id, sessionId));
-    // Con el reloj de la app habría quedado abierta "hace diez días". El margen es de un día.
+    // With the app clock it would have been left opened "ten days ago". The margin is one day.
     expect(row?.sinceOpened).toBeGreaterThanOrEqual(0);
     expect(row?.sinceOpened).toBeLessThan(DAY / 1000);
   });
@@ -356,8 +361,8 @@ describe("vida máxima", () => {
     const here = await enter(person.email);
     const old = await enter(person.email);
     await age(old.sessionId, { openedAgo: MAX_AGE + DAY, usedAgo: DAY });
-    // Ver la lista pide haberse identificado hace poco, y eso le da a la sesión un token nuevo: la
-    // lista se pide con ese (ADR 0117).
+    // Seeing the list asks for having identified recently, and that gives the session a new token:
+    // the list is asked with that one (ADR 0117).
     const [opened] = await db
       .select({ token: session.token })
       .from(session)
@@ -395,7 +400,7 @@ describe("al volver a entrar, la sesión que traía la cookie deja de valer (SA-
     expect(logged("auth.previous_session_closed")).toEqual([
       expect.objectContaining({ userId: person.id }),
     ]);
-    // Ni el token ni la cookie quedan en el registro.
+    // Neither the token nor the cookie are left in the log.
     const [row] = await db.select().from(session).where(eq(session.id, after.sessionId));
     expect(logLines.join("\n")).not.toContain(row?.token ?? "sin token");
   });
@@ -458,7 +463,7 @@ describe("tope de sesiones por cuenta", () => {
     const first = await enter(person.email, { with: three });
     const second = await enter(person.email, { with: three });
     const third = await enter(person.email, { with: three });
-    // La primera se abrió antes que todas, pero es la que se usó hace menos.
+    // The first was opened before all, but is the one used least long ago.
     await age(first.sessionId, { openedAgo: 5 * DAY, usedAgo: HOUR });
     await age(second.sessionId, { openedAgo: 4 * DAY, usedAgo: 3 * DAY });
     await age(third.sessionId, { openedAgo: 3 * DAY, usedAgo: 2 * DAY });
@@ -476,7 +481,7 @@ describe("tope de sesiones por cuenta", () => {
   it("las vencidas y las que pasaron la vida máxima se borran al entrar y no cuentan para el tope", async () => {
     const two = build({ SESSION_MAX_PER_ACCOUNT: 2 });
     const person = await newPerson();
-    // Tres sesiones abiertas con el tope de fábrica; la entrada siguiente, con un tope de dos.
+    // Three sessions open with the factory cap; the next sign-in, with a cap of two.
     const expired = await enter(person.email);
     const old = await enter(person.email);
     const open = await enter(person.email);
@@ -491,7 +496,7 @@ describe("tope de sesiones por cuenta", () => {
     expect(await exists(expired.sessionId)).toBe(false);
     expect(await exists(old.sessionId)).toBe(false);
     expect(await liveSessionsOf(person.id)).toEqual([open.sessionId, fresh.sessionId].sort());
-    // Ninguna vigente se cerró por el tope.
+    // No current one was closed by the cap.
     expect(logged("auth.sessions_evicted")).toEqual([]);
   });
 
@@ -537,8 +542,8 @@ describe("tope de sesiones por cuenta", () => {
   it("si la sesión se cierra antes de quedar vigente (un cambio de contraseña en ese instante), la entrada no vale", async () => {
     const person = await newPerson();
     const here = await enter(person.email);
-    // Otro proceso tiene tomadas las sesiones de la cuenta, como un cambio de contraseña en curso:
-    // la entrada nueva escribe su fila y su activación espera.
+    // Another process holds the account sessions, like a password change in progress: the new
+    // sign-in writes its row and its activation waits.
     let release = () => {};
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -551,7 +556,7 @@ describe("tope de sesiones por cuenta", () => {
       await lockSessionsOf(tx, person.id);
       locked();
       await held;
-      // Cierra todas, también la que la entrada acaba de escribir.
+      // It closes all, also the one the sign-in just wrote.
       await tx.delete(session).where(eq(session.userId, person.id));
     });
     await reached;
@@ -569,11 +574,12 @@ describe("tope de sesiones por cuenta", () => {
   });
 
   it("las entradas que llegan mientras otra se activa esperan su turno: no se cuelan ni la hacen fallar", async () => {
-    // La toma de candados lee qué filas tomar al empezar y las toma después. Antes de la revisión,
-    // una entrada que quedaba vigente en medio obligaba a empezar de nuevo, y a la tercera vez la
-    // entrada fallaba: con 48 entradas a la vez de una cuenta, desde 16 procesos, fallaron 2 y 17
-    // de 720. Aquí la toma se hace en dos pasos y en medio llega otra entrada de la misma cuenta,
-    // cada vez que se toma. Con el turno, esa otra espera: la toma ocurre una sola vez.
+    // The lock taking reads which rows to take on starting and takes them after. Before the review,
+    // a sign-in left current in between forced starting over, and the third time the sign-in
+    // failed: with 48 sign-ins at once of one account, from 16 processes, 2 and 17 of 720 failed.
+    // Here the taking is done in two steps and in between another sign-in of the same account
+    // arrives, each time it is taken. With the turn, that other waits: the taking happens only
+    // once.
     const limits = sessionLimitsFrom({ SESSION_MAX_PER_ACCOUNT: 2 });
     const others = buildOther({ SESSION_MAX_PER_ACCOUNT: 2 });
     const person = await newPerson();
@@ -619,7 +625,8 @@ describe("tope de sesiones por cuenta", () => {
     });
     expect(result).toEqual({ ok: true, closed: 0 });
     expect(rounds).toBe(1);
-    // La que llegó en medio entra después, con su turno, y cierra la usada hace más tiempo.
+    // The one that arrived in between signs in afterwards, with its turn, and closes the one used
+    // longest ago.
     const arrived = await Promise.all(arrivals);
     expect(arrived).toHaveLength(1);
     const arrivedSession = await service.getSession(cookiesFrom(arrived[0] as WithHeaders<void>));
@@ -634,7 +641,7 @@ describe("tope de sesiones por cuenta", () => {
     const others = buildOther({ SESSION_MAX_PER_ACCOUNT: 2 });
     const person = await newPerson();
     const older = await enter(person.email);
-    // La prueba tiene el turno de la cuenta: las cuatro escriben su fila y esperan.
+    // The test holds the account turn: the four write their row and wait.
     let release = () => {};
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -664,7 +671,7 @@ describe("tope de sesiones por cuenta", () => {
     const started = await Promise.all(entries);
     const entered: string[] = [];
     for (const one of started) {
-      // Todas recibieron su cookie: ninguna falló. Las dos primeras ya las cerró el tope.
+      // All received their cookie: none failed. The first two were already closed by the cap.
       expect(one.responseHeaders.getSetCookie()).not.toEqual([]);
       const current = await service.getSession(cookiesFrom(one));
       if (current) entered.push(current.session.id);
@@ -672,15 +679,15 @@ describe("tope de sesiones por cuenta", () => {
     expect(entered).toHaveLength(2);
     expect(await liveSessionsOf(person.id)).toEqual([...entered].sort());
     expect(await service.getSession(older.cookies)).toBeNull();
-    // Ninguna quedó a medias.
+    // None was left halfway.
     const rows = await db.select().from(session).where(eq(session.userId, person.id));
     expect(rows).toHaveLength(2);
   });
 
   it("usar un enlace de contraseña que comprueba el correo mientras la cuenta entra: no se traban", async () => {
-    // El enlace toma las sesiones y toca la fila de la persona; la entrada toma la fila de la
-    // persona (su turno) y después las sesiones. Con el orden cruzado, cada uno esperaba al otro
-    // y la base cortaba a uno de los dos ("deadlock detected").
+    // The link takes the sessions and touches the person row; the sign-in takes the person row (its
+    // turn) and then the sessions. With the crossed order, each waited for the other and the
+    // database cut one of the two ("deadlock detected").
     const limits = sessionLimitsFrom({});
     const person = await newPerson();
     let link = "";
@@ -709,7 +716,8 @@ describe("tope de sesiones por cuenta", () => {
       updatedAt: now,
     });
 
-    // La entrada ya tiene su turno y todavía no tomó las sesiones: en ese momento se usa el enlace.
+    // The sign-in already has its turn and has not yet taken the sessions: at that moment the link
+    // is used.
     let reset: Promise<unknown> = Promise.resolve();
     const withResetInBetween = async (tx: DatabaseExecutor, userId: string) => {
       reset = completePasswordReset(otherDb, { token, password: "otra clave larga nueva 5" });
@@ -720,7 +728,7 @@ describe("tope de sesiones por cuenta", () => {
     const result = await activateSession(db, { userId: person.id, sessionId: pendingId }, limits, {
       lock: withResetInBetween,
     });
-    // La entrada termina primero y el enlace después: el enlace cierra la sesión recién abierta.
+    // The sign-in finishes first and the link afterwards: the link closes the newly opened session.
     expect(result).toEqual({ ok: true, closed: 0 });
     await expect(reset).resolves.toMatchObject({ sessionsClosed: 1 });
     expect(await db.select().from(session).where(eq(session.userId, person.id))).toEqual([]);
@@ -730,7 +738,7 @@ describe("tope de sesiones por cuenta", () => {
 });
 
 describe("lo que el arreglo supone que no pasa", () => {
-  /** Tiene tomadas las sesiones de alguien hasta que se suelte; al soltar, puede cerrarlas todas. */
+  /** Holds someone's sessions until released; on releasing, it can close them all. */
   async function holdSessionsOf(userId: string, options: { thenClose: boolean }) {
     let release = () => {};
     const held = new Promise<void>((resolve) => {
@@ -765,8 +773,8 @@ describe("lo que el arreglo supone que no pasa", () => {
   });
 
   it("una sesión vigente que la activación no tiene tomada: lanza sin cerrar nada y la fila queda pendiente", async () => {
-    // Con el turno no puede pasar: solo queda vigente una sesión con el turno de su cuenta. Si
-    // pasara (una fila escrita a mano), la activación no cuenta a ciegas.
+    // With the turn it cannot happen: only a session with the turn of its account is left current.
+    // If it happened (a hand-written row), the activation does not count blindly.
     const limits = sessionLimitsFrom({ SESSION_MAX_PER_ACCOUNT: 1 });
     const person = await newPerson();
     const open = await enter(person.email);
@@ -780,7 +788,7 @@ describe("lo que el arreglo supone que no pasa", () => {
       createdAt: now,
       updatedAt: now,
     });
-    // Toma todas menos la vigente.
+    // Takes all but the current one.
     let rounds = 0;
     const missing = async (tx: DatabaseExecutor, userId: string) => {
       rounds += 1;
@@ -811,7 +819,7 @@ describe("lo que el arreglo supone que no pasa", () => {
       });
       return id;
     };
-    // Una entrada en curso; otra cortada hace más que la vida máxima más larga que se puede poner.
+    // A sign-in in progress; another cut longer ago than the longest maximum life that can be set.
     const inFlight = await insertPending(now);
     const abandoned = await insertPending(
       new Date(now.getTime() - SESSION_MAX_AGE_HOURS_LIMIT * HOUR - DAY),
@@ -826,7 +834,7 @@ describe("lo que el arreglo supone que no pasa", () => {
     expect(await exists(inFlight)).toBe(true);
     expect(await exists(abandoned)).toBe(false);
     expect(await exists(expired.sessionId)).toBe(false);
-    // Y la que estaba en curso todavía se activa.
+    // And the one in progress is still activated.
     expect(
       await activateSession(db, { userId: person.id, sessionId: inFlight }, sessionLimitsFrom({})),
     ).toEqual({ ok: true, closed: 0 });

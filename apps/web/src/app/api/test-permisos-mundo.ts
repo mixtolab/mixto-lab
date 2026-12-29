@@ -1,8 +1,8 @@
 /**
- * El mundo de la prueba de permisos por ruta (`permisos.test.ts`, ADR 0136): dos espacios con lo
- * mismo adentro, las personas de cada caso y cómo se llama a una ruta como lo haría la app. Todo
- * se arma con los servicios de verdad sobre la base de prueba; los nombres, los pedidos y las
- * personas son inventados.
+ * The world of the per-route permission test (`permisos.test.ts`, ADR 0136): two workspaces with
+ * the same inside, the people of each case and how a route is called as the app would. Everything
+ * is built with the real services over the test database; the names, requests and people are made
+ * up.
  */
 import { readdir } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
@@ -41,20 +41,19 @@ import { DEFAULT_SAVED, setSavedDataset } from "@/server/saved-datasets";
 import { addMember, insertUser, insertWorkspace } from "@/server/test-helpers";
 import { HTTP_METHODS, type HttpMethod } from "./permisos";
 
-// ── Lo que la prueba cambia en la app ──────────────────────────────────────────────────
+// ── What the test changes in the app ───────────────────────────────────────────────────
 
 /**
- * Lo que las sustituciones de la prueba leen: quién pide (la sesión) y qué permisos trae cada rol
- * de prueba. Los roles de fábrica no se tocan; un rol de prueba es una clave guardada en la fila
- * de miembro de verdad, con la lista de permisos que el caso necesita (en F4 lo harán los roles a
- * medida).
+ * What the test replacements read: who asks (the session) and which permissions each test role
+ * brings. The factory roles are not touched; a test role is a key saved in the real member row,
+ * with the permission list the case needs (in F4 the custom roles will do it).
  */
 export interface HarnessState {
   userId: string | null;
   readonly roles: Map<string, readonly Permission[]>;
 }
 
-// ── Las rutas en el disco ──────────────────────────────────────────────────────────────
+// ── The routes on disk ─────────────────────────────────────────────────────────────────
 
 export type RouteHandler = (
   request: Request,
@@ -62,7 +61,7 @@ export type RouteHandler = (
 ) => Promise<Response>;
 
 export interface FoundRoute {
-  /** La carpeta desde `src/app`, con `/`: `api/w/[slug]/datasets`. */
+  /** The folder from `src/app`, with `/`: `api/w/[slug]/datasets`. */
   readonly route: string;
   readonly methods: ReadonlyMap<HttpMethod, RouteHandler>;
 }
@@ -84,8 +83,8 @@ async function routeFiles(dir: string): Promise<string[]> {
 }
 
 /**
- * Todas las rutas de `src/app`, con los métodos que exporta cada una de verdad: se importa el
- * módulo, no se lee su texto.
+ * All routes of `src/app`, with the methods each one really exports: the module is imported, its
+ * text is not read.
  */
 export async function discoverRoutes(appDir: string): Promise<FoundRoute[]> {
   const found: FoundRoute[] = [];
@@ -104,13 +103,14 @@ export async function discoverRoutes(appDir: string): Promise<FoundRoute[]> {
   return found;
 }
 
-// ── Una fuente de recursos de prueba ───────────────────────────────────────────────────
+// ── A test resource source ─────────────────────────────────────────────────────────────
 
 export const RESOURCE_CONNECTOR_ID = "recurso-de-prueba";
 
 /**
- * Un conector de recursos inventado: devuelve una fila con la etiqueta de su conexión. Así, si la
- * vista previa o la carga de un espacio leyera la conexión de otro, la marca de ese otro saldría.
+ * A made-up resource connector: it returns a row with the label of its connection. That way, if the
+ * preview or the load of a workspace read another's connection, that other one's placeholder would
+ * come out.
  */
 export function createResourceTestConnector() {
   return defineConnector({
@@ -151,9 +151,9 @@ export function createResourceTestConnector() {
   });
 }
 
-// ── Los objetos de un espacio ──────────────────────────────────────────────────────────
+// ── The objects of a workspace ─────────────────────────────────────────────────────────
 
-/** Los objetos de un espacio que una ruta puede nombrar, por la parte de la dirección o del cuerpo. */
+/** The objects of a workspace a route can name, by the part of the address or of the body. */
 export const ID_KEYS = [
   "connectionId",
   "spareConnectionId",
@@ -186,14 +186,15 @@ export type IdKey = (typeof ID_KEYS)[number];
 export type Ids = Readonly<Record<IdKey, string>>;
 
 /**
- * Los objetos que son de una persona y no del espacio: una consulta larga solo la ve quien la
- * pidió, y cada persona edita su propio borrador. Para cada persona de un caso se arma lo suyo.
+ * The objects that belong to a person and not to the workspace: a long query is only seen by
+ * whoever asked for it, and each person edits their own draft. For each person of a case their own
+ * is built.
  */
 const PERSONAL_KEYS: readonly IdKey[] = ["jobId", "draftRevision", "modelDraftRevision"];
 
 /**
- * Lo que no es un id sino un valor (la revisión del borrador propio): no se cruza con el del otro
- * espacio ni se busca en las respuestas, porque un número corto sale en cualquier texto.
+ * What is not an id but a value (the revision of the own draft): it is not crossed with that of the
+ * other workspace nor looked for in the responses, because a short number appears in any text.
  */
 export const VALUE_KEYS: readonly IdKey[] = [
   "draftRevision",
@@ -208,8 +209,8 @@ const isIdKey = (key: string | symbol): key is IdKey =>
   typeof key === "string" && (ID_KEYS as readonly string[]).includes(key);
 
 /**
- * Qué objetos nombra una receta: se la corre una vez con unos ids que anotan cuáles se leen. Así
- * se arma lo que hace falta y se cruza cada uno con el del otro espacio.
+ * Which objects a recipe names: it is run once with ids that note which are read. That way what is
+ * needed is built and each one is crossed with that of the other workspace.
  */
 export function idsUsedBy(build: (ids: Ids) => unknown): IdKey[] {
   const used = new Set<IdKey>();
@@ -226,11 +227,11 @@ export function idsUsedBy(build: (ids: Ids) => unknown): IdKey[] {
   return ID_KEYS.filter((key) => used.has(key));
 }
 
-/** El archivo que se sube: siempre del mismo largo, con la marca del espacio adentro. */
+/** The file that is uploaded: always of the same length, with the workspace placeholder inside. */
 export function csvOf(mark: string): Uint8Array {
   return new TextEncoder().encode(`id,nota\n1,${mark}\n2,${mark}\n`);
 }
-/** Un trozo que vale como el único trozo del archivo de cualquier espacio. */
+/** A chunk that is valid as the only chunk of the file of any workspace. */
 export const UPLOAD_PART = csvOf(`marca-${uuidv7()}`);
 
 export interface Workspace {
@@ -238,7 +239,9 @@ export interface Workspace {
   readonly workspaceId: string;
   readonly owner: Actor;
   readonly ids: Ids;
-  /** Textos que solo existen en este espacio: si salen en una respuesta de otro, se filtró. */
+  /**
+   * Texts that only exist in this workspace: if they come out in a response of another, it leaked.
+   */
   readonly marks: readonly string[];
 }
 
@@ -276,7 +279,7 @@ async function uploaded(
   return upload.id;
 }
 
-/** Una consulta larga de esta persona. */
+/** A long query of this person. */
 export async function jobOf(actor: Actor, workspaceId: string, connectionId: string) {
   const job = await submitQueryJob(getQueryJobDeps(), actor, workspaceId, {
     target: { kind: "ad_hoc", connectionId, text: SAMPLE_QUERY, parameters: [] },
@@ -287,8 +290,8 @@ export async function jobOf(actor: Actor, workspaceId: string, connectionId: str
 }
 
 /**
- * El borrador de esta persona, con cambios desde la última versión. Devuelve su revisión: la que
- * tiene a la vista quien edita.
+ * This person's draft, with changes since the last version. Returns its revision: the one whoever
+ * edits has in view.
  */
 async function draftWithChanges(
   actor: Actor,
@@ -305,7 +308,7 @@ async function draftWithChanges(
   return saved.revision;
 }
 
-/** Un modelo de datos sobre ese dataset, con una sola medida que lleva la marca. */
+/** A data model over that dataset, with a single measure that carries the placeholder. */
 export const modelDocumentOf = (datasetId: string, description: string) => ({
   schemaVersion: 1,
   tables: { pedidos: { datasetId, kind: "rows" } },
@@ -322,7 +325,7 @@ export const modelDocumentOf = (datasetId: string, description: string) => ({
   openTables: [],
 });
 
-/** Como `draftWithChanges`, para el borrador de un modelo. */
+/** Like `draftWithChanges`, for the draft of a model. */
 async function modelDraftWithChanges(
   actor: Actor,
   target: { workspaceId: string; modelId: string },
@@ -339,7 +342,10 @@ async function modelDraftWithChanges(
   return saved.revision;
 }
 
-/** Los grupos que se arman solo si la receta nombra alguno de sus objetos: son los que más pesan. */
+/**
+ * The groups that are built only if the recipe names one of their objects: they are the ones that
+ * weigh most.
+ */
 const FILE_KEYS: readonly IdKey[] = [
   "filesConnectionId",
   "uploadId",
@@ -349,11 +355,12 @@ const FILE_KEYS: readonly IdKey[] = [
 const RESOURCE_KEYS: readonly IdKey[] = ["resourceConnectionId", "resourceTableId"];
 
 /**
- * Arma un espacio con su propietaria y lo que la receta nombra, con los servicios de verdad. Las
- * conexiones, el catálogo y el dataset con sus versiones van siempre: así una lista que no filtra
- * por el espacio trae algo del otro y se ve. Los archivos, los recursos y la consulta larga (con su
- * ejecución en el historial) van solo si la receta nombra alguno de los suyos. Cada nombre y cada
- * dato lleva una marca propia del espacio. Lo que no se arma queda con un id que no existe.
+ * Builds a workspace with its owner and what the recipe names, with the real services. The
+ * connections, the catalog and the dataset with its versions always go: that way a list that does
+ * not filter by the workspace brings something of the other and it shows. The files, the resources
+ * and the long query (with its run in the history) go only if the recipe names one of theirs. Each
+ * name and each value carries a placeholder of the workspace. What is not built is left with an id
+ * that does not exist.
  */
 export async function buildWorkspace(db: Database, needs: readonly IdKey[]): Promise<Workspace> {
   const wants = (group: readonly IdKey[]) => group.some((key) => needs.includes(key));
@@ -406,7 +413,7 @@ export async function buildWorkspace(db: Database, needs: readonly IdKey[]): Pro
   });
   const ownDraft = await draftWithChanges(owner, target);
 
-  // Una página con una versión publicada y otra sin publicar, las dos con la marca del espacio.
+  // A page with one published version and one unpublished, both with the workspace placeholder.
   const pageDeps = getPageDeps();
   const pageDocumentOf = (title: string) => ({
     schemaVersion: 1,
@@ -432,8 +439,8 @@ export async function buildWorkspace(db: Database, needs: readonly IdKey[]): Pro
     baseNumber: 1,
   });
 
-  // Una regla de comparación. Su nombre no admite la marca (lleva guiones): tiene la suya, que
-  // también cuenta como marca del espacio.
+  // A comparison rule. Its name does not admit the placeholder (it carries hyphens): it has its
+  // own, which also counts as a workspace placeholder.
   const ruleMark = `regla_${uuidv7().slice(-12)}`;
   const madeRule = await createComparisonRule({ db }, owner, {
     workspaceId,
@@ -441,7 +448,7 @@ export async function buildWorkspace(db: Database, needs: readonly IdKey[]): Pro
     alignment: { kind: "shift", amount: 52, unit: "week" },
   });
 
-  // Un modelo de datos con una versión publicada y otra sin publicar.
+  // A data model with one published version and one unpublished.
   const modelDeps = getDataModelDeps();
   const madeModel = await createDataModel(modelDeps, owner, {
     workspaceId,
@@ -525,7 +532,7 @@ export async function buildWorkspace(db: Database, needs: readonly IdKey[]): Pro
       })
     ).id;
   }
-  // Otro dataset, en modo guardado: es el que se puede refrescar.
+  // Another dataset, in saved mode: it is the one that can be refreshed.
   if (wants(["savedDatasetId"])) {
     const guarded = await createDataset(deps, owner, {
       workspaceId,
@@ -542,15 +549,15 @@ export async function buildWorkspace(db: Database, needs: readonly IdKey[]): Pro
     });
     ids.savedDatasetId = guarded.id;
   }
-  // La consulta larga de la dueña corre en el proceso y deja su ejecución en el historial.
+  // The owner's long query runs in the process and leaves its run in the history.
   if (wants(["jobId"])) ids.jobId = await jobOf(owner, workspaceId, connectionId);
   return { slug, workspaceId, owner, ids, marks: [mark, ruleMark] };
 }
 
 /**
- * Una persona del espacio con un rol de prueba que trae exactamente estos permisos, y sus objetos
- * propios. Los suyos se piden mientras su rol todavía puede pedirlos (como quien perdió un permiso
- * después de pedir una consulta larga); después su rol queda con lo que dice el caso.
+ * A person of the workspace with a test role that brings exactly these permissions, and their own
+ * objects. Theirs are requested while their role can still request them (like whoever lost a
+ * permission after asking for a long query); afterwards their role is left with what the case says.
  */
 export async function personWith(
   db: Database,
@@ -581,12 +588,12 @@ export async function personWith(
   return { actor, ids: { ...home.ids, ...personal } };
 }
 
-// ── Lo que no debe cambiar ─────────────────────────────────────────────────────────────
+// ── What must not change ───────────────────────────────────────────────────────────────
 
 /**
- * Tablas con `workspace_id` que un pedido rechazado sí puede escribir, y por qué. Todo lo demás de
- * un espacio queda igual después de un rechazo. Un pedido hecho en otro espacio no escribe ni en
- * estas.
+ * Tables with `workspace_id` that a rejected request may write, and why. Everything else of a
+ * workspace stays the same after a rejection. A request made in another workspace does not write
+ * even in these.
  */
 export const LOG_TABLES: Readonly<Record<string, string>> = {
   audit_log: "la auditoría anota también lo que se negó",
@@ -594,8 +601,8 @@ export const LOG_TABLES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Lo guardado de un espacio, tabla por tabla (todas las que tienen `workspace_id`, también las de
- * registro), para ver si un pedido lo cambió.
+ * What is saved of a workspace, table by table (all those with `workspace_id`, also the log ones),
+ * to see whether a request changed it.
  */
 export async function snapshot(db: Database, workspaceId: string): Promise<Map<string, string>> {
   const tables = await db.execute<{ table_name: string }>(sql`
@@ -616,7 +623,7 @@ export async function snapshot(db: Database, workspaceId: string): Promise<Map<s
   return result;
 }
 
-/** Las tablas que cambiaron entre dos fotos, sin contar las de `ignore`. */
+/** The tables that changed between two snapshots, not counting those in `ignore`. */
 export function changedTables(
   before: ReadonlyMap<string, string>,
   after: ReadonlyMap<string, string>,
@@ -628,13 +635,13 @@ export function changedTables(
     .sort();
 }
 
-// ── Llamar a una ruta ──────────────────────────────────────────────────────────────────
+// ── Calling a route ────────────────────────────────────────────────────────────────────
 
-/** Lo que una receta pide: las partes de la dirección, lo de `?` y el cuerpo. */
+/** What a recipe asks for: the parts of the address, what comes after `?` and the body. */
 export interface RouteCall {
   readonly params?: Readonly<Record<string, string>>;
   readonly query?: Readonly<Record<string, string>>;
-  /** JSON, o bytes tal cual. */
+  /** JSON, or bytes as they are. */
   readonly body?: unknown;
 }
 
@@ -643,7 +650,7 @@ export interface Answer {
   readonly text: string;
 }
 
-/** Llama a la ruta como lo hace el marco: con la petición y las partes de la dirección. */
+/** Calls the route as the framework does: with the request and the parts of the address. */
 export async function callRoute(
   handler: RouteHandler,
   route: string,
@@ -661,7 +668,7 @@ export async function callRoute(
   for (const [key, value] of Object.entries(call.query ?? {})) url.searchParams.set(key, value);
   const init: RequestInit = { method };
   if (call.body instanceof Uint8Array) {
-    // Una copia propia: el cuerpo de una petición es un `ArrayBuffer` que no se comparte.
+    // An own copy: the body of a request is an `ArrayBuffer` that is not shared.
     init.body = call.body.slice();
     init.headers = { "content-type": "application/octet-stream" };
   } else if (call.body !== undefined) {
@@ -669,6 +676,6 @@ export async function callRoute(
     init.headers = { "content-type": "application/json" };
   }
   const response = await handler(new Request(url, init), { params: Promise.resolve(params) });
-  // Se lee entera, también la que responde por partes: así termina lo que la ruta empezó.
+  // It is read whole, also the one that answers in parts: that way what the route started finishes.
   return { status: response.status, text: await response.text() };
 }

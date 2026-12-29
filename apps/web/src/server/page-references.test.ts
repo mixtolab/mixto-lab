@@ -1,6 +1,6 @@
 /**
- * Las referencias de una página (ADR 0159), cada una con su ruta y su razón exactas. La base no
- * participa: los hechos se escriben a mano.
+ * The references of a page (ADR 0159), each with its exact path and reason. The database does not
+ * take part: the facts are written by hand.
  */
 import { type DatasetDefinition, type Page, plainColumn, uuidv7, validatePage } from "@mixto/core";
 import { validatePageWidgets } from "@mixto/widgets";
@@ -156,15 +156,15 @@ describe("las referencias de una página", () => {
       "unknown_column /widgets/0/data/shape/calculated/1/denominator",
       "unknown_column /widgets/0/data/shape/sort/0/field",
       "unknown_column /widgets/0/data/slots/value/0",
-      // El evento `open` de la tarjeta no trae punto; eso lo dice el contrato de widget.
+      // The card's `open` event brings no point; the widget contract says that.
       "unknown_column /widgets/0/interactions/0/pass/periodo/field",
       "unknown_column /widgets/0/options/extra/field",
     ]);
   });
 
   it("encuentra en `options` las mismas referencias a campos que el contrato de widget", () => {
-    // La regla vive en dos lugares: con la forma conocida la aplica `@mixto/widgets`; sin
-    // conocerla, esta revisión. Las dos tienen que ver los mismos lugares.
+    // The rule lives in two places: with the known shape `@mixto/widgets` applies it; without
+    // knowing it, this check. Both have to see the same places.
     const options = {
       format: "currency",
       a: { kind: "field", field: "no_a" },
@@ -228,7 +228,7 @@ describe("las referencias de una página", () => {
       path: "/widgets/0/data/slots/value/0",
       params: { name: "total", actual: "text" },
     });
-    // Contar un texto sí es un número.
+    // Counting a text is indeed a number.
     expect(
       found(kpi({ shape: { measures: [{ name: "total", agg: "count", field: "tienda" }] } })),
     ).toEqual([]);
@@ -260,7 +260,7 @@ describe("las referencias de una página", () => {
 
   const CALENDAR = uuidv7();
   const calendarColumns = [plainColumn("dia", "date"), plainColumn("contra", "date")];
-  /** Los hechos con una regla de calendario y, si se da, lo que se sabe de su dataset. */
+  /** The facts with a calendar rule and, if given, what is known of its dataset. */
   const withCalendar = (published?: DatasetDefinition | null): PageFacts => {
     const base = facts();
     return {

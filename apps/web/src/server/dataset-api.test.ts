@@ -1,7 +1,7 @@
 /**
- * Las rutas JSON de datasets, sin la parte de HTTP: lo que sale de cada operación pasa por el
- * esquema de salida (el mismo que valida la ruta y que lee el editor), y las partes comunes de
- * `api.ts` (leer el cuerpo, la dirección y los errores) se prueban con peticiones sueltas.
+ * The JSON routes of datasets, without the HTTP part: what comes out of each operation goes through
+ * the output schema (the same the route validates and the editor reads), and the common parts of
+ * `api.ts` (reading the body, the address and the errors) are tested with loose requests.
  */
 import { createConnectorRegistry } from "@mixto/connectors";
 import { createMemorySqlConnector, createSampleSource } from "@mixto/connectors/testing";
@@ -137,7 +137,7 @@ describe("de punta a punta, con los esquemas de salida", () => {
     expect(first).toMatchObject({ created: true, published: false });
     expect(first.version.number).toBe(1);
 
-    // Otra vez, sin cambios: no crea una versión nueva.
+    // Again, without changes: it does not create a new version.
     const again = saveVersionDto.parse(
       await versionSave(deps, ctx, created.id, { note: null, expectedRevision: saved.revision }),
     );
@@ -175,7 +175,7 @@ describe("de punta a punta, con los esquemas de salida", () => {
     expect(diff.identical).toBe(false);
     expect(diff.query.changed).toBe(true);
 
-    // Volver a la primera: va al borrador y se puede publicar de nuevo.
+    // Going back to the first: it goes to the draft and can be published again.
     const restored = draftDto.parse(
       await versionRestore(deps, ctx, created.id, first.version.id, true),
     );
@@ -209,7 +209,7 @@ describe("de punta a punta, con los esquemas de salida", () => {
       folder: "Ventas/Mensual",
     });
     await datasetCreate(deps, ctx, { connectionId, name: "Otro", folder: "ventas/mensual" });
-    // Beto parte de cero, Ana publica una versión después.
+    // Beto starts from zero, Ana publishes a version afterwards.
     const beto = await datasetEditor(deps, other, d.id);
     expect(beto.draft.publishedChanged).toBe(false);
     const mine = await datasetEditor(deps, ctx, d.id);
@@ -298,11 +298,11 @@ describe("partes comunes de las rutas", () => {
     expect(await reason(readBody(post(" ".repeat(MAX_BODY_BYTES + 1)), newDatasetInput))).toBe(
       "body_too_large",
     );
-    // El tope es de bytes, no de letras: una letra con tilde pesa dos.
+    // The cap is of bytes, not of letters: a letter with an accent weighs two.
     expect(await reason(readBody(post("á".repeat(MAX_BODY_BYTES / 2 + 1)), newDatasetInput))).toBe(
       "body_too_large",
     );
-    // Si la petición ya declara que se pasa, ni se lee.
+    // If the request already declares it goes over, it is not even read.
     const declared = new Request("http://x.test/a", {
       method: "POST",
       body: "{}",

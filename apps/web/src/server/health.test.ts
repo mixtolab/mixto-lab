@@ -9,7 +9,7 @@ import { handleTick } from "./tick";
 
 const quiet = createLogger({ sink: () => {} });
 const SECRET = "secreto-de-tareas-inventado-para-pruebas";
-// Llaves inventadas, distintas en cada corrida.
+// Made-up keys, different in each run.
 const box = () =>
   createSecretBox({
     keyring: secretKeyringFrom(`k1:${randomBytes(32).toString("base64")}`),
@@ -50,7 +50,7 @@ describe("estado de la instalación", () => {
     expect(report.masterKey).toBe("ok");
     expect(report.heartbeat.lastSucceededAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 
-    // Otra llave (una restauración con la llave equivocada): la instancia no atiende.
+    // Another key (a restore with the wrong key): the instance does not serve.
     const lines: string[] = [];
     const wrong = await checkHealth({
       db: test.db,
@@ -62,7 +62,7 @@ describe("estado de la instalación", () => {
   });
 
   it("si la base no responde, no atiende y no dice más", async () => {
-    // Un puerto donde no escucha nadie.
+    // A port where nobody listens.
     const db = createDatabase("postgres://nadie:nada@127.0.0.1:9/ninguna");
     try {
       const report = await checkHealth({ db, secretBox: box(), logger: quiet });

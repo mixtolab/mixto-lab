@@ -1,12 +1,12 @@
 /**
- * El tope de sesiones por cuenta con dos entradas a la vez desde dos procesos (ADR 0112),
- * contra una base real. Cada proceso es una app aparte, con su propio pool: nada en memoria los
- * pone en fila, solo la base.
+ * The cap of sessions per account with two sign-ins at once from two processes (ADR 0112), against
+ * a real database. Each process is a separate app, with its own pool: nothing in memory puts them
+ * in line, only the database.
  *
- * Para que las dos entradas coincidan de verdad, y no por suerte del reloj (ADR 0092), la prueba
- * tiene tomada una sesión de la cuenta mientras los dos procesos entran: los dos escriben su fila y
- * quedan esperando en la activación. Solo cuando la base muestra a los dos esperando, la suelta.
- * Las personas, los correos y las claves son inventados.
+ * For the two sign-ins to really coincide, and not by clock luck (ADR 0092), the test holds a
+ * session of the account while the two processes sign in: both write their row and are left waiting
+ * at activation. Only when the database shows both waiting, it releases it. The people, emails and
+ * keys are made up.
  */
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -20,9 +20,9 @@ import { type AuthConfig, createAuth } from "./auth";
 import { createAuthService, type SignInResult } from "./service";
 import { createUserWithPassword, lockSessionsOf } from "./users";
 
-// La contraseña se guarda con un costo chico (ver `./testing/cheap-password-hash`). Los procesos
-// hijos usan el código de la app tal cual: leen el costo de lo guardado, así que comprobarla
-// también les cuesta poco.
+// The password is saved with a small cost (see `./testing/cheap-password-hash`). The child
+// processes use the app code as is: they read the cost from what is saved, so checking it also
+// costs them little.
 vi.mock("./password-hash", async (importOriginal) =>
   (await import("./testing/cheap-password-hash")).withCheapCost(await importOriginal()),
 );
@@ -49,23 +49,23 @@ afterAll(async () => {
   await t.drop();
 });
 
-/** Lo que cada proceso hijo escribe al terminar: el resultado de su entrada y sus cookies. */
+/** What each child process writes on finishing: the result of its sign-in and its cookies. */
 interface ChildOutput {
   result: SignInResult;
   setCookie: string[];
 }
 
-/** Así empieza la línea con la que el proceso hijo dice cómo le fue. */
+/** That is how the line with which the child process says how it went starts. */
 const RESULT_MARK = "mixto-test-result ";
 
-/** La línea del resultado en lo que escribió el hijo, o lanza diciendo qué escribió. */
+/** The result line in what the child wrote, or throws saying what it wrote. */
 function parseOutput(stdout: string, stderr: string): ChildOutput {
   const line = stdout.split("\n").find((l) => l.startsWith(RESULT_MARK));
   if (line === undefined) throw new Error(`no result from child: ${stdout} ${stderr}`);
   return JSON.parse(line.slice(RESULT_MARK.length)) as ChildOutput;
 }
 
-/** Un proceso de Node aparte que arma la autenticación de la app y entra una vez. */
+/** A separate Node process that builds the app authentication and signs in once. */
 function signInFromAnotherProcess(email: string) {
   const script = [
     `import { createLogger } from "@mixto/core";`,
@@ -124,7 +124,7 @@ function signInFromAnotherProcess(email: string) {
   return { child, done, stderr: () => stderr };
 }
 
-/** Lo que el navegador mandaría después de una respuesta de la librería. */
+/** What the browser would send after a response of the library. */
 function cookiesAfter(setCookies: string[]): Headers {
   const pairs = setCookies
     .map((line) => line.split(";")[0] ?? "")
@@ -133,9 +133,9 @@ function cookiesAfter(setCookies: string[]): Headers {
 }
 
 /**
- * Cuántas consultas de esta base esperan un candado para activar una sesión: el turno de la cuenta
- * (la fila de la persona) o sus sesiones. De dos entradas a la vez, una tiene el turno y espera
- * las sesiones, y la otra espera el turno.
+ * How many queries of this database wait for a lock to activate a session: the account turn (the
+ * person row) or their sessions. Of two sign-ins at once, one has the turn and waits for the
+ * sessions, and the other waits for the turn.
  */
 async function waitingOnSessions(): Promise<number> {
   const result = await db.execute<{ waiting: number }>(
@@ -148,9 +148,9 @@ async function waitingOnSessions(): Promise<number> {
 }
 
 describe("tope de sesiones por cuenta, desde dos procesos", () => {
-  // Arranca dos procesos de Node, que compilan el código de la autenticación al empezar: con el
-  // equipo cargado eso pasa de los 5 s de una prueba común. Lo que se espera adentro es un hecho
-  // (los dos esperando en la base), no un plazo.
+  // It starts two Node processes, which compile the authentication code on starting: with the
+  // machine loaded that passes the 5 s of a common test. What is waited for inside is a fact (both
+  // waiting in the database), not a deadline.
   it("dos entradas a la vez de la misma cuenta no pasan del tope", async () => {
     const service = createAuthService(
       createAuth({ db, config: CONFIG, logger: createLogger({ level: "error" }) }),
@@ -190,7 +190,7 @@ describe("tope de sesiones por cuenta, desde dos procesos", () => {
         .poll(waitingOnSessions, { timeout: 45_000 })
         .toBe(2)
         .catch((error: unknown) => {
-          // Si los hijos no llegaron, lo que escribieron dice por qué.
+          // If the children did not arrive, what they wrote says why.
           const said = children.map((c) => c.stderr()).join(" | ");
           throw new Error(`${String(error)}; children stderr: ${said}`);
         });
@@ -204,7 +204,8 @@ describe("tope de sesiones por cuenta, desde dos procesos", () => {
         .from(session)
         .where(and(eq(session.userId, person.id), gt(session.expiresAt, new Date())))
         .orderBy(asc(session.id));
-      // Las dos nuevas quedan; la que había, usada hace más tiempo, se cerró para no pasar de dos.
+      // The two new ones remain; the one there was, used longest ago, was closed so as not to pass
+      // two.
       expect(live).toHaveLength(2);
       expect(live.map((row) => row.id)).not.toContain(existing.id);
       for (const output of outputs) {

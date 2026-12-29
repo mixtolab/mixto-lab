@@ -1,13 +1,13 @@
 /**
- * La revisión de los datos de una página en el grupo de hilos de las formas (ADR 0177), con
- * el hilo de verdad (`shape-worker.ts`), compilado:
+ * The check of a page's data in the shapes thread group (ADR 0177), with the real thread
+ * (`shape-worker.ts`), compiled:
  *
- * - del hilo sale lo mismo que de `checkPageReferences` en el hilo del proceso;
- * - mientras revisa, el proceso sigue atendiendo;
- * - una revisión larga le cede el hilo a otra persona entre un widget y otro;
- * - la que no termina en su plazo lo dice y no entrega una parte.
+ * - from the thread comes the same as from `checkPageReferences` in the process thread;
+ * - while it checks, the process keeps serving;
+ * - a long check yields the thread to another person between one widget and another;
+ * - the one that does not finish in its deadline says so and delivers no part.
  *
- * Nada mide tiempos: se mira el orden en que pasan las cosas. Los datos son inventados.
+ * Nothing measures times: the order in which things happen is looked at. The data is made up.
  */
 import { type DatasetDefinition, type Page, plainColumn, uuidv7, validatePage } from "@mixto/core";
 import { mockRegistry } from "@mixto/widgets/testing";
@@ -57,7 +57,7 @@ const facts: PageFacts = {
   settings: { locale: "es", timezone: "UTC", currency: "XTS" },
 };
 
-/** Widgets con 11 formas cada uno, ordenadas por una variable de campo de 50 candidatos. */
+/** Widgets with 11 shapes each, ordered by a field variable of 50 candidates. */
 function pageOf(widgets: number, result: Record<string, unknown>): Page {
   const box = (i: number) => ({ x: 0, y: i * 2, w: 12, h: 2 });
   const checked = validatePage({
@@ -87,17 +87,18 @@ function pageOf(widgets: number, result: Record<string, unknown>): Page {
 }
 const sorted = { shape: { sort: [{ field: { kind: "variable", name: "m" }, direction: "asc" }] } };
 /**
- * Una página de varios widgets pesados. Lo que se prueba es el orden (el proceso atiende mientras
- * tanto, otra persona entra entre un widget y otro), y para eso bastan unos pocos: cada uno ya
- * tarda unos 27 ms sin carga. Con 60 la revisión gastaba 1,6 s de CPU sin carga y 3,4 s con un
- * quemador por núcleo, y con la máquina más cargada pasaba el plazo de 5 s de vitest (ADR
+ * A page of several heavy widgets. What is tested is the order (the process serves meanwhile,
+ * another person gets in between one widget and another), and a few are enough for that: each
+ * already takes some 27 ms without load. With 60 the check spent 1.6 s of CPU without load and 3.4
+ * s with a burner per core, and with the machine more loaded it passed vitest's 5 s deadline (ADR
  * 0207).
  */
 const LONG_WIDGETS = 6;
-// La página larga tiene que tener más widgets que la rota (2) para que se vea el ceder entre uno y otro.
+// The long page has to have more widgets than the rotation (2) so the yielding between one and another
+// is seen.
 if (LONG_WIDGETS < 3) throw new Error("LONG_WIDGETS tiene que ser al menos 3");
 const long = pageOf(LONG_WIDGETS, { ...sorted, slots: {} });
-/** Con problemas de todas las partes: la ranura, un filtro, y una variable sin valor común. */
+/** With problems of all the parts: the slot, a filter, and a variable without a common value. */
 const broken = pageOf(2, {
   shape: {
     filters: [
@@ -138,7 +139,7 @@ describe("la revisión de una página en el grupo de hilos", () => {
     });
     setImmediate(count);
     expect((await reviewing).ok).toBe(true);
-    // Hecha en el hilo del proceso, la revisión sería un solo bloque: ninguna vuelta entre medio.
+    // Done in the process thread, the check would be a single block: no turn in between.
     expect(turns).toBeGreaterThan(100);
   });
 
@@ -151,7 +152,8 @@ describe("la revisión de una página en el grupo de hilos", () => {
       return outcome;
     };
     const [first, second] = await Promise.all([ask("persona-a", long), ask("persona-b", broken)]);
-    // Llegó después y salió antes; la primera igual terminó, con todos sus widgets.
+    // It arrived later and came out first; the first one finished all the same, with all its
+    // widgets.
     expect(order).toEqual(["persona-b", "persona-a"]);
     expect(first.ok && first.widgets.size).toBe(LONG_WIDGETS);
     expect(second.ok && second.widgets.size).toBe(2);

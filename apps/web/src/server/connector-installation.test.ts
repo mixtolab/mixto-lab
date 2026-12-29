@@ -1,6 +1,7 @@
 /**
- * La lista de los servicios de la propia instalación, armada desde la configuración (ADR 0121). Cada servidor sale de quien conecta: la base, del conductor de Postgres; el almacén,
- * del propio almacén. Las direcciones, nombres y claves son inventados.
+ * The list of the installation's own services, built from the configuration (ADR 0121). Each server comes
+ * from whoever connects: the database, from the Postgres driver; the store, from the store itself. The
+ * addresses, names and keys are made up.
  */
 import { createGuardedNetwork, type Resolver } from "@mixto/connectors/network";
 import { createLogger, isAppError, loadConfig } from "@mixto/core";
@@ -17,7 +18,7 @@ const valid = {
 };
 
 beforeEach(() => {
-  // Lo que el conductor de la base lee del entorno: que la máquina de la prueba no lo decida.
+  // What the database driver reads from the environment: that the test machine does not decide it.
   for (const name of ["PGSSLMODE", "PGHOST", "PGPORT"]) vi.stubEnv(name, "");
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -163,7 +164,7 @@ describe("la puerta de la app", () => {
   });
 
   it("una base escrita como 0.0.0.0 es la de esta máquina: no se alcanza por 127.0.0.1", async () => {
-    // El conductor de la base conecta a `0.0.0.0` y llega a esta máquina: la lista lo sabe.
+    // The database driver connects to `0.0.0.0` and reaches this machine: the list knows it.
     const env = { DATABASE_URL: "postgres://app:clave@0.0.0.0:5595/app" };
     expect(connectorInstallation(loadConfig({ ...valid, ...env })).destinations[0]).toEqual({
       service: "database",
@@ -182,7 +183,8 @@ describe("la puerta de la app", () => {
       { CONNECTOR_INSTALLATION_SERVICES: "no-existe.instalacion.test" },
       lines,
     );
-    // A la persona, la variable y el código; el nombre es de la instalación y va solo al registro.
+    // To the person, the variable and the code; the name belongs to the installation and goes only
+    // to the log.
     expect(await reach(network, "10.0.0.50", 5432)).toBe(
       "a server name from CONNECTOR_INSTALLATION_SERVICES could not be resolved (ENOTFOUND): connections cannot be checked until it resolves, and this installation's log says which name it is",
     );

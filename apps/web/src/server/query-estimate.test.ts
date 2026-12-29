@@ -1,8 +1,8 @@
 /**
- * Estimar antes de ejecutar (tarea 30 de F1, ADR 0090), con la base de verdad y una fuente de
- * mentira que informa lo que leería (la que "cobra": bytes y filas). Lo que importa: la
- * estimación nunca ejecuta la consulta, pasa por los mismos permisos y el mismo acceso a datos
- * que ejecutar, y dice cuándo la fuente no sabe estimar en vez de inventar un número.
+ * Estimating before running (task 30 of F1, ADR 0090), with the real database and a fake source
+ * that reports what it would read (the one that "charges": bytes and rows). What matters:
+ * estimating never executes the query, goes through the same permissions and the same data access
+ * as running, and says when the source does not know how to estimate instead of making up a number.
  */
 import { randomBytes } from "node:crypto";
 import {
@@ -79,11 +79,11 @@ let hanging: string;
 let sizedConnection: string;
 let inline: string;
 let otherSpace: string;
-/** Lo que hace la sesión de la fuente de `hanging` cuando le piden estimar. */
+/** What the session of the `hanging` source does when asked to estimate. */
 let hang: (call: CallOptions) => Promise<Estimate>;
-/** Lo que informa la fuente "de tamaño": se fija en cada prueba. */
+/** What the "size" source reports: it is set in each test. */
 let sized: Estimate = {};
-/** Cuántas sesiones se abrieron contra la fuente en esta prueba. */
+/** How many sessions were opened against the source in this test. */
 let opens = 0;
 
 beforeAll(async () => {
@@ -95,9 +95,9 @@ afterAll(async () => {
 });
 
 /**
- * El mismo conector en memoria, con otro nombre, contando cuántas sesiones se abrieron (el
- * `openSessions` de la fuente es cuántas hay abiertas ahora, no cuántas se abrieron) y, si se
- * pide, con otra forma de estimar.
+ * The same in-memory connector, with another name, counting how many sessions were opened (the
+ * source's `openSessions` is how many are open now, not how many were opened) and, if asked, with
+ * another way of estimating.
  */
 function counting(
   base: ReturnType<typeof createMemorySqlConnector>,
@@ -134,7 +134,7 @@ beforeEach(async () => {
     defineConnector({
       upgrades: inlineConnector.upgrades,
       test: inlineConnector.test,
-      // Este conector siempre define cómo escribir un valor: el tipo lo deja opcional.
+      // This connector always defines how to write a value: the type leaves it optional.
       literal: inlineConnector.literal as NonNullable<typeof inlineConnector.literal>,
       manifest: inlineConnector.manifest,
       async open(config, context) {
@@ -216,7 +216,7 @@ async function failure(run: Promise<unknown>) {
   throw new Error("expected an error");
 }
 
-/** Lo que quedó en el historial de este espacio: la base de la prueba se comparte. */
+/** What was left in this workspace's history: the test database is shared. */
 const history = () => db.select().from(queryRun).where(eq(queryRun.workspaceId, workspaceId));
 
 describe("una fuente que informa lo que leería", () => {
@@ -230,12 +230,12 @@ describe("una fuente que informa lo que leería", () => {
     if (told.kind !== "estimated") throw new Error("expected an estimate");
     expect(told.bytesRead).toBeGreaterThan(0);
     expect(told.rows).toBeGreaterThan(0);
-    // Nunca llegó a ejecutar: la fuente no vio ninguna consulta, y no hay fila en el historial.
+    // It never got to execute: the source saw no query, and there is no history row.
     expect(sample.activity.queries).toBe(0);
     expect(opens).toBe(1);
     expect(await history()).toHaveLength(0);
     expect(await db.select().from(querySlot)).toHaveLength(0);
-    // La línea del registro dice qué fue, sin texto ni filas.
+    // The log line says what it was, without text or rows.
     const logged = lines.find((line) => line.includes("query.estimate")) ?? "";
     expect(logged).toContain("estimated");
     expect(logged).not.toContain("clientes");
@@ -263,7 +263,7 @@ describe("una fuente que informa lo que leería", () => {
     );
     expect(lowered).toMatchObject({ kind: "estimated", maxBytesRead: 10, overLimit: true });
     if (lowered.kind !== "estimated") throw new Error("expected an estimate");
-    // Lo estimado pasa el tope: quien llama lo puede decir, y ejecutar no iría a la fuente.
+    // The estimate passes the cap: the caller can say so, and running would not go to the source.
     expect(lowered.bytesRead).toBeGreaterThan(10);
     const raised = await estimateQuery(
       deps,
@@ -303,7 +303,7 @@ describe("una fuente que informa lo que leería", () => {
     expect(
       (await estimateQuery(deps, owner, workspaceId, { target: draft, params: {} })).kind,
     ).toBe("estimated");
-    // La publicada no existe todavía: es el mismo rechazo que al ejecutar.
+    // The published one does not exist yet: it is the same rejection as on running.
     const notYet = await failure(
       estimateQuery(deps, owner, workspaceId, {
         target: { ...draft, source: "published" },
@@ -431,9 +431,9 @@ describe("los mismos permisos y el mismo acceso que ejecutar", () => {
       expect(error.code).toBe("forbidden");
       expect(error.details.reason).toBe("data_access_restricted");
       expect(opens).toBe(0);
-      // Una estimación no es una ejecución: ni siquiera el intento queda en el historial.
+      // An estimate is not a run: not even the attempt stays in the history.
       expect(await history()).toHaveLength(0);
-      // Quien la ve entera sí estima el SQL libre (y no obtiene las filas).
+      // Whoever sees it whole can indeed estimate free SQL (and does not get the rows).
       const whole = await estimateQuery(deps, owner, workspaceId, estimate(CUSTOMERS));
       expect(whole.kind).toBe("estimated");
     });
@@ -453,7 +453,7 @@ describe("cuando la fuente falla", () => {
         sourceError: { sourceMessage: "relation tienda.no_existe does not exist" },
       },
     });
-    // No es una ejecución: no hay número de ejecución al que apuntar ni historial.
+    // It is not a run: there is no run number to point to nor history.
     expect(shown.details).not.toHaveProperty("runId");
     expect(await history()).toHaveLength(0);
     expect(await db.select().from(querySlot)).toHaveLength(0);
@@ -507,7 +507,7 @@ describe("cuando la fuente falla", () => {
     await reached(pending);
     vi.advanceTimersByTime(199);
     expect(source.aborted).toBe(false);
-    // Mientras espera tiene su lugar en la conexión: cuenta para el tope de consultas a la vez.
+    // While it waits it has its slot on the connection: it counts for the cap of queries at once.
     expect(await db.select().from(querySlot)).toHaveLength(1);
     vi.advanceTimersByTime(1);
     expect(source.aborted).toBe(true);
@@ -571,8 +571,8 @@ describe("el umbral de aviso de la conexión (ADR 0090)", () => {
     expect(await told()).toMatchObject({ confirmReadBytes: 100 * MB, overConfirm: false });
     sized = { bytesRead: 100 * MB };
     expect(await told()).toMatchObject({ overConfirm: true });
-    // El umbral no es el tope de lectura: son dos cosas, cada una con su cuenta. Con 5000 MB se
-    // pasan los dos (el techo de la prueba es 10^9 bytes); con 100 MB, solo el umbral.
+    // The threshold is not the read cap: they are two things, each with its own count. With 5000 MB
+    // both are passed (the test ceiling is 10^9 bytes); with 100 MB, only the threshold.
     sized = { bytesRead: 5000 * MB };
     expect(await told()).toMatchObject({ overConfirm: true, overLimit: true });
     sized = { bytesRead: 100 * MB };
@@ -584,7 +584,7 @@ describe("el umbral de aviso de la conexión (ADR 0090)", () => {
     await threshold(sizedConnection, 100);
     sized = { rows: 10 };
     expect(await told()).toMatchObject({ bytesRead: null, overConfirm: true });
-    // Sin umbral, no hay nada que confirmar.
+    // Without a threshold, there is nothing to confirm.
     await threshold(sizedConnection, null);
     expect(await told()).toMatchObject({ bytesRead: null, overConfirm: false });
     await threshold(sizedConnection, 100);
@@ -632,7 +632,8 @@ describe("el umbral de aviso de la conexión (ADR 0090)", () => {
         target: { kind: "dataset", datasetId: created.id, source: "published" },
         params: {},
       });
-    // Lo que estima la fuente es de antes del filtro: el número no sale, la pregunta sí.
+    // What the source estimates is from before the filter: the number does not come out, the
+    // question does.
     sized = { bytesRead: 100 * MB - 1, rows: 7 };
     expect(await ask()).toMatchObject({
       kind: "estimated",
@@ -644,7 +645,7 @@ describe("el umbral de aviso de la conexión (ADR 0090)", () => {
     });
     sized = { bytesRead: 100 * MB, rows: 7 };
     expect(await ask()).toMatchObject({ bytesRead: null, withheld: true, overConfirm: true });
-    // A quien no tiene filtro de filas el número le llega.
+    // To whoever has no row filter the number arrives.
     await setAttributeGrant({ db }, owner, {
       workspaceId,
       attributeId: regionId,
@@ -671,7 +672,7 @@ describe("el umbral de aviso de la conexión (ADR 0090)", () => {
   });
 });
 
-/** Una propietaria para el otro espacio de la prueba. */
+/** An owner for the test's other workspace. */
 async function asOwnerOf(space: string): Promise<Actor> {
   return addMember(
     db,

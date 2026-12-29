@@ -1,14 +1,14 @@
 /**
- * Proveedor de identidad inventado, solo para pruebas. Corre en la propia máquina y habla
- * OIDC lo justo: descripción, llaves, autorización, canje del código y datos de la persona.
- * Firma sus tokens con una llave RSA que genera al partir. Las personas son inventadas.
+ * A made-up identity provider, only for tests. It runs on the machine itself and speaks just enough
+ * OIDC: description, keys, authorization, code exchange and person data. It signs its tokens with
+ * an RSA key it generates on starting. The people are made up.
  *
- * Cada prueba puede torcerlo (`tamper`) para comprobar que la app rechaza lo que debe.
+ * Each test can twist it (`tamper`) to check the app rejects what it must.
  *
- * Como un proveedor de verdad, el token lleva `auth_time`: cuándo se identificó la persona. Si la
- * app pide una identificación nueva (`prompt=login` o `max_age=0`), es la hora de la autorización;
- * si no, la de la sesión que la persona ya tenía abierta en el proveedor (`authenticatedAt`), o la
- * de la autorización si no se dijo otra.
+ * Like a real provider, the token carries `auth_time`: when the person identified. If the app asks
+ * for a new identification (`prompt=login` or `max_age=0`), it is the authorization time; if not,
+ * that of the session the person already had open at the provider (`authenticatedAt`), or that of
+ * the authorization if no other was said.
  */
 import {
   createHash,
@@ -23,12 +23,12 @@ import type { AddressInfo } from "node:net";
 export interface FakePerson {
   sub: string;
   email?: string;
-  /** Lo que el proveedor declara. Se deja pasar cualquier cosa para probar valores raros. */
+  /** What the provider declares. Anything is let through to test odd values. */
   emailVerified?: unknown;
   name?: string;
   /**
-   * Desde cuándo tiene abierta su sesión en el proveedor, en segundos, con el reloj del proveedor.
-   * Es el `auth_time` de una autorización que no pide identificarse de nuevo.
+   * Since when they have had their session open at the provider, in seconds, with the provider
+   * clock. It is the `auth_time` of an authorization that does not ask to identify again.
    */
   authenticatedAt?: number;
 }
@@ -36,37 +36,37 @@ export interface FakePerson {
 export interface FakeProviderOptions {
   clientId?: string;
   clientSecret?: string;
-  /** Métodos que el proveedor anuncia para presentarse. Sin esto, no anuncia ninguno. */
+  /** Methods the provider announces to present itself. Without this, it announces none. */
   authMethods?: string[];
-  /** Si el correo no va en el token y hay que pedirlo aparte. */
+  /** Whether the email is not in the token and has to be asked apart. */
   emailOnlyInUserInfo?: boolean;
-  /** Puerto fijo, para un recorrido a mano. Sin esto toma uno libre. */
+  /** Fixed port, for a hand walkthrough. Without this it takes a free one. */
   port?: number;
   /**
-   * Nombre con que se anuncia la pantalla de entrada (`authorization_endpoint`), cuando no es el
-   * del emisor. Tiene que llegar a esta misma máquina (`localhost`): así la pantalla queda en otro
-   * origen que el emisor, como permite el estándar.
+   * Name with which the sign-in screen (`authorization_endpoint`) is announced, when it is not that
+   * of the issuer. It has to reach this same machine (`localhost`): that way the screen is on
+   * another origin than the issuer, as the standard allows.
    */
   authorizationHost?: string;
 }
 
 export interface FakeTamper {
-  /** Cambia los datos del token antes de firmarlo. */
+  /** Changes the token data before signing it. */
   claims?: (claims: Record<string, unknown>) => Record<string, unknown>;
-  /** Firma con una llave que el proveedor no publica. */
+  /** Signs with a key the provider does not publish. */
   rogueKey?: boolean;
-  /** Cambia los datos de la persona que entrega aparte. */
+  /** Changes the person data it delivers apart. */
   userInfo?: (claims: Record<string, unknown>) => Record<string, unknown>;
   /**
-   * No respeta el pedido de una identificación nueva (`prompt=login`, `max_age`): entrega la
-   * sesión que la persona ya tenía, con su `auth_time` viejo.
+   * It does not respect the request for a new identification (`prompt=login`, `max_age`): it
+   * delivers the session the person already had, with its old `auth_time`.
    */
   ignoreReauth?: boolean;
-  /** Corre el reloj del proveedor estos segundos: mueve `iat`, `exp` y `auth_time` por igual. */
+  /** Shifts the provider clock by these seconds: it moves `iat`, `exp` and `auth_time` alike. */
   clockSkewSeconds?: number;
 }
 
-/** Lo que la app pidió en una autorización, para comprobar qué manda. */
+/** What the app asked in an authorization, to check what it sends. */
 export interface AuthorizationRequest {
   prompt: string | null;
   maxAge: string | null;
@@ -83,20 +83,20 @@ export interface FakeProvider {
   issuer: string;
   clientId: string;
   clientSecret: string;
-  /** Lo que se puede torcer. Cada prueba lo deja como lo encontró con `reset`. */
+  /** What can be twisted. Each test leaves it as found with `reset`. */
   tamper: FakeTamper;
-  /** Los canjes de código que recibió, para comprobar qué manda la app. */
+  /** The code exchanges it received, to check what the app sends. */
   tokenRequests: TokenRequest[];
-  /** Las autorizaciones que atendió, en orden. */
+  /** The authorizations it served, in order. */
   authorizations: AuthorizationRequest[];
-  /** Cuántas veces se leyó la descripción del proveedor. */
+  /** How many times the provider description was read. */
   discoveryReads: () => number;
   /**
-   * Hace lo que haría el navegador en el proveedor: recibe la dirección a la que la app mandó
-   * a la persona, la deja entrar como `person` y devuelve la dirección de vuelta a la app.
+   * Does what the browser would do at the provider: receives the address the app sent the person
+   * to, lets them sign in as `person` and returns the return address to the app.
    */
   authorize(authorizationUrl: string, person: FakePerson): URL;
-  /** Para un recorrido con navegador: quién entra cuando alguien visita la autorización. */
+  /** For a walkthrough with a browser: who signs in when someone visits the authorization. */
   signInAs(person: FakePerson | null): void;
   reset(): void;
   close(): Promise<void>;
@@ -108,7 +108,7 @@ interface Grant {
   challenge: string;
   redirectUri: string;
   used: boolean;
-  /** El `auth_time` que llevará el token, con el reloj del proveedor. */
+  /** The `auth_time` the token will carry, with the provider clock. */
   authTime: number;
 }
 
@@ -149,7 +149,7 @@ export async function startFakeOidcProvider(
   let issuer = "";
   let authorizationEndpoint = "";
   const tamper: FakeTamper = {};
-  /** La hora del proveedor, en segundos, con el corrimiento que pida la prueba. */
+  /** The provider time, in seconds, with the shift the test asks. */
   const providerNow = () => Math.floor(Date.now() / 1000) + (tamper.clockSkewSeconds ?? 0);
 
   function grantFor(authorizationUrl: URL, person: FakePerson): URL {
@@ -169,7 +169,7 @@ export async function startFakeOidcProvider(
     const prompt = q.get("prompt");
     const maxAge = q.get("max_age");
     authorizations.push({ prompt, maxAge });
-    // Pedir una identificación nueva: la persona vuelve a escribir sus datos ahora mismo.
+    // Asking for a new identification: the person writes their data again right now.
     const reauthRequested = prompt === "login" || maxAge === "0";
     const now = providerNow();
     const authTime =

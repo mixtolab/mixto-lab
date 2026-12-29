@@ -1,7 +1,7 @@
 /**
- * La puerta de los agentes (F2b tarea 3, ADR 0262) con el cliente de referencia del protocolo
- * (`@modelcontextprotocol/client`), la base de verdad y la ruta de verdad. Las herramientas y los
- * datos son inventados.
+ * The agents' door (F2b task 3, ADR 0262) with the protocol's reference client
+ * (`@modelcontextprotocol/client`), the real database and the real route. The tools and data are
+ * made up.
  */
 
 import { createHash, createHmac } from "node:crypto";
@@ -24,7 +24,7 @@ import { queryDeps } from "./testing/world";
 const ORIGIN = "http://mixto.test";
 const URL_OF_DOOR = `${ORIGIN}/api/mcp`;
 
-/** Las dos épocas del protocolo que habla el cliente de referencia. */
+/** The two eras of the protocol the reference client speaks. */
 const ERAS = [
   { era: "modern", mode: { pin: "2026-07-28" } },
   { era: "legacy", mode: "legacy" },
@@ -59,7 +59,7 @@ async function keyFor(
   return { key, grantId: grant.id };
 }
 
-/** El cliente de referencia, con la puerta atendiendo sus peticiones sin abrir un puerto. */
+/** The reference client, with the door serving its requests without opening a port. */
 async function connect(key: string, mode: (typeof ERAS)[number]["mode"] = ERAS[0].mode) {
   const client = new Client(
     { name: "reference-client", version: "1" },
@@ -100,7 +100,7 @@ const callOf = (name: string, args: object = {}, id = 1) => ({
   params: { name, arguments: args },
 });
 
-/** La respuesta que trae el texto de un resultado de herramienta. */
+/** The response that carries the text of a tool result. */
 function replyOf(result: { content?: unknown }): {
   ok: boolean;
   data?: unknown;
@@ -110,7 +110,7 @@ function replyOf(result: { content?: unknown }): {
   return JSON.parse(first?.text ?? "");
 }
 
-/** El interruptor del espacio de prueba. Nace apagado: cada prueba que lo necesita lo enciende. */
+/** The switch of the test workspace. It is born off: each test that needs it turns it on. */
 const turnAgents = (enabled: boolean, callsPerDay: number | null = null) =>
   saveAgentSettings(db, {
     workspaceId,
@@ -166,7 +166,7 @@ describe.each(ERAS)("el cliente de referencia, época $era", ({ era, mode }) => 
     });
     expect(tools[1]?.annotations?.readOnlyHint).toBe(false);
 
-    // El cliente valida la respuesta contra el esquema que se le publicó.
+    // The client validates the response against the schema that was published to it.
     const result = await client.callTool({ name: "describe_space", arguments: {} });
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toEqual(replyOf(result));
@@ -193,7 +193,7 @@ describe("lo que la persona puede y lo que entregó", () => {
     const names = async (key: string) =>
       (await (await connect(key)).listTools()).tools.map((tool) => tool.name);
     expect(await names((await keyFor(owner, "structure")).key)).toEqual(["describe_space"]);
-    // Quien solo mira no recibe la que escribe, aunque su llave alcance borradores.
+    // Whoever only looks does not receive the one that writes, even if their key reaches drafts.
     expect(await names((await keyFor(viewer, "drafts")).key)).toEqual(["describe_space"]);
   });
 
@@ -208,7 +208,7 @@ describe("lo que la persona puede y lo que entregó", () => {
       expect(result.isError).toBe(true);
       expect(result.structuredContent).toBeUndefined();
       expect(replyOf(result).error).toMatchObject({ code: "forbidden", reason });
-      // Y queda en el registro de seguridad, con quién, qué y por qué.
+      // And it stays in the security log, with who, what and why.
       expect(lines.map((line) => JSON.parse(line))).toContainEqual(
         expect.objectContaining({
           msg: "authz.denied",
@@ -303,7 +303,7 @@ describe("límites", () => {
     expect(third.error).toMatchObject({ code: "rate_limited", reason: "too_many_calls" });
     expect(third.error?.retryAfterSeconds).toBeGreaterThan(0);
     expect(writtenNotes).toHaveLength(2);
-    // Otra llave tiene su propia cuenta.
+    // Another key has its own count.
     const other = await connect((await keyFor(owner)).key);
     const result = await other.callTool({ name: "write_note", arguments: { text: "podar" } });
     expect(result.isError).toBeFalsy();
@@ -322,7 +322,7 @@ describe("límites", () => {
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(await statusOf(key)).toBe(200);
-    // Y otra dirección no hereda el freno.
+    // And another address does not inherit the brake.
     deps = { ...deps, addressOf: () => "203.0.113.8" };
     expect(await statusOf("mixto_key_no")).toBe(401);
   });
@@ -359,7 +359,8 @@ describe("límites", () => {
         },
       },
     });
-    // Aceptada, sería un flujo abierto que empieza por `notifications/subscriptions/acknowledged`.
+    // Accepted, it would be an open stream that starts with
+    // `notifications/subscriptions/acknowledged`.
     const reader = response.body?.getReader();
     const first = new TextDecoder().decode((await reader?.read())?.value);
     await reader?.cancel();

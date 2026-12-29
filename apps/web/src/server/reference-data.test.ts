@@ -1,8 +1,8 @@
 /**
- * Los datos de referencia, leídos por los conectores de la app (F2, tarea 27, ADR 0152): uno de
- * cada familia, tomados del registro como los toma la app. Los totales que anuncia el generador
- * tienen que salir de lo que cada conector entrega. Vive aquí porque solo la app lleva los
- * conectores: el paquete del generador no puede depender de ninguno (ADR 0081).
+ * The reference data, read by the app's connectors (F2, task 27, ADR 0152): one of each family,
+ * taken from the registry as the app takes them. The totals the generator announces have to come
+ * out of what each connector delivers. It lives here because only the app carries the connectors:
+ * the generator package cannot depend on any (ADR 0081).
  */
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -45,7 +45,7 @@ function connector(id: string): AnyConnector {
   return found;
 }
 
-/** Los valores de cada fila, por el nombre de su columna. */
+/** The values of each row, by the name of its column. */
 async function readAll(cursor: ResultCursor): Promise<Record<string, Row[number]>[]> {
   const records: Record<string, Row[number]>[] = [];
   try {
@@ -62,11 +62,11 @@ async function readAll(cursor: ResultCursor): Promise<Record<string, Row[number]
   return records;
 }
 
-/** Suma exacta de importes de dos decimales, en unidades mínimas. */
+/** Exact sum of two-decimal amounts, in minor units. */
 const minorSum = (values: readonly unknown[]): number =>
   values.reduce<number>((sum, value) => sum + Math.round(Number(value) * 100), 0);
 
-/** Un método que la sesión solo trae si su familia lo declara. */
+/** A method the session only brings if its family declares it. */
 function declared<T>(method: T | undefined, name: string): T {
   if (method === undefined) throw new Error(`La sesión no trae "${name}"`);
   return method;
@@ -145,7 +145,7 @@ serviceSuite("postgres", ["TEST_DATABASE_URL"], "datos de referencia por el cone
   }, 120_000);
 });
 
-/** Lee una tabla escrita como archivo, subida al conector de archivos como la sube una persona. */
+/** Reads a table written as a file, uploaded to the files connector as a person uploads it. */
 async function readUpload(
   folder: string,
   name: string,

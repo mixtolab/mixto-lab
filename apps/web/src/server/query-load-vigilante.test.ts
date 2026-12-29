@@ -1,7 +1,8 @@
 /**
- * El vigilante de P4 de la prueba de carga (`e2e/carga/vigilante.ts`) no está ciego: con historiales
- * armados a mano marca el salto que debe marcar, y no marca lo que el texto permite (la activa de la
- * señal, quien llegó antes, algo que cambió a la vez). Las transacciones, fotos y horas son inventadas.
+ * The P4 watcher of the load test (`e2e/carga/vigilante.ts`) is not blind: with hand-built histories it
+ * marks the skip it must mark, and does not mark what the text allows (the active one of the signal,
+ * whoever arrived earlier, something that changed at the same time). The transactions, snapshots and
+ * times are made up.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -105,15 +106,15 @@ describe("las fotos", () => {
 
 describe("el vigilante de los turnos", () => {
   /**
-   * R pidió una y espera sin que nunca se le tomara una. A P ya se le tomó la suya una vez (volvió a la
-   * cola sin lugar) y se le vuelve a tomar: por turnos, R iba antes.
+   * R asked for one and waits without ever having had one taken. P already had theirs taken once (it
+   * went back to the queue without a slot) and has one taken again: by turns, R went first.
    */
   function history(extra: (b: ReturnType<typeof builder>) => Partial<WatchHistory> = () => ({})) {
     const b = builder();
     const jobs: JobVersion[] = [
       b.job(10, 100, snap(10, 11), { jobId: "r1", userId: "R", status: "queued", runAfter: 100 }),
       b.job(11, 110, snap(11, 12), { jobId: "p1", userId: "P", status: "queued", runAfter: 110 }),
-      // Primera toma de P: nadie la había tenido, y R tampoco esperaba antes que P.
+      // First take of P: nobody had had it, and R was not waiting before P either.
       b.job(12, 200, snap(12, 13), {
         jobId: "p1",
         userId: "P",
@@ -129,7 +130,7 @@ describe("el vigilante de los turnos", () => {
       }),
     ];
     const signals: SignalVersion[] = [b.signal(14, 398, snap(14, 15), [])];
-    // La segunda toma de P, con todo lo anterior a la vista.
+    // The second take of P, with all the earlier in view.
     jobs.push(
       b.job(20, 400, snap(20, 21), {
         jobId: "p1",
@@ -156,7 +157,8 @@ describe("el vigilante de los turnos", () => {
   });
 
   it("el salto trae lo que vio el vigilante: la toma, su foto G, las versiones de las dos personas y las tomas a la vez", () => {
-    // Otra transacción, a la vez, tomó una consulta de S: G no la ve, y la foto de la toma sí.
+    // Another transaction, at the same time, took a query of S: G does not see it, and the snapshot
+    // of the take does.
     const h = history((b) => ({
       jobs: [
         b.job(9, 90, snap(9, 10), { jobId: "s1", userId: "S", status: "queued" }),
@@ -172,7 +174,7 @@ describe("el vigilante de los turnos", () => {
     if (skip === undefined) throw new Error("sin salto");
     const text = explainTurnSkip(h, skip).split("\n");
     expect(text[0]).toBe("salto: toma 6 de p1 (persona P), xid 20, foto 20:21:, reloj 0.001");
-    // G es la señal anotada antes de la toma; de P se ve desde su última versión que ve G.
+    // G is the signal noted before the take; of P it is seen from its last version that G sees.
     expect(text[1]).toBe("  G: 5, xid 14, foto 14:15:, reloj -0.001");
     expect(text).toContain("  tomó P:");
     expect(text).toContain(
@@ -193,8 +195,9 @@ describe("el vigilante de los turnos", () => {
   });
 
   it("no cuenta una toma de quien toma que G no ve: la toma pudo no verla, y lo suyo solo queda más viejo", () => {
-    // R tuvo su toma a los 250 y espera; P, a los 200. Por turnos va P. Un refresco de P se tomó a la
-    // vez que la toma juzgada (la foto de la toma lo ve, G no): con él, P parecería ir después que R.
+    // R had its take at 250 and waits; P, at 200. By turns P goes. A refresh of P was taken at the
+    // same time as the judged take (the take's snapshot sees it, G does not): with it, P would seem
+    // to go after R.
     const b = builder();
     const verdict = judgeTurns({
       jobs: [
@@ -260,7 +263,7 @@ describe("el vigilante de los turnos", () => {
   it("no juzga a quien tuvo algo escrito a la vez: pudo verse o no", () => {
     const verdict = judgeTurns(
       history((b) => ({
-        // Otra transacción, que empezó antes de que la toma escribiera y no se veía en G, tocó la de R.
+        // Another transaction, which started before the take wrote and was not seen in G, touched R's.
         jobs: [
           b.job(18, 399, snap(18, 19), {
             jobId: "r1",
@@ -276,11 +279,11 @@ describe("el vigilante de los turnos", () => {
   });
 
   it("no juzga a quien otra toma a la vez le tomó la suya, aunque el número de esa transacción pase el xmax de la foto de la toma", () => {
-    // El historial de la carga (corrida 17 de 100, con carga pesada): la toma juzgada (xid 20) tiene una
-    // foto con `xmax` 17, menor que su propio número, porque el `xmax` es la última terminada más uno. La
-    // otra (xid 18) empezó antes, recibió su número antes que la juzgada al tomar la de R, y la tenía con
-    // candado cuando la juzgada pasó por ella (`skip locked`). Escribió su toma después de que la juzgada
-    // empezara.
+    // The load history (run 17 of 100, with heavy load): the judged take (xid 20) has a snapshot with
+    // `xmax` 17, lower than its own number, because `xmax` is the last finished one plus one. The other
+    // (xid 18) started earlier, received its number before the judged one on taking R's, and had it
+    // locked when the judged one passed by it (`skip locked`). It wrote its take after the judged one
+    // started.
     const h = history((b) => ({
       jobs: [
         {
@@ -303,9 +306,9 @@ describe("el vigilante de los turnos", () => {
   });
 
   it("juzga a quien otra toma le tomó la suya después de que la toma juzgada pasara por ella, aunque haya empezado antes", () => {
-    // La otra empezó antes que la juzgada (su `now()` es 395 y el de la juzgada 400), pero recibió su
-    // número (22) después que la juzgada (20): su primer candado, el de la de R, es posterior al de la
-    // juzgada, que ya había pasado por la de R. La de R estaba libre: la juzgada tenía que tomarla.
+    // The other started before the judged one (its `now()` is 395 and the judged one's 400), but
+    // received its number (22) after the judged one (20): its first lock, that of R's, is later than
+    // the judged one's, which had already passed by R's. R's was free: the judged one had to take it.
     const h = history((b) => ({
       jobs: [
         {
@@ -320,8 +323,8 @@ describe("el vigilante de los turnos", () => {
       ],
     }));
     const verdict = judgeTurns(h);
-    // La toma de la de R también se juzga, y para ella la de P sí fue a la vez (número menor): P queda
-    // sin juzgar ahí. Es la única.
+    // The take of R's is also judged, and for it that of P was indeed at the same time (lower number):
+    // P is left unjudged there. It is the only one.
     expect(verdict.ambiguous).toBe(1);
     expect(verdict.skips).toEqual([
       {
@@ -334,9 +337,9 @@ describe("el vigilante de los turnos", () => {
   });
 
   it("con un reloj que retrocede, la toma no se juzga y queda anotada: ni verde ni un salto", () => {
-    // Una transacción posterior a la toma (número 25, y su foto ve terminada la 24) quedó con un reloj
-    // anterior al `now()` de la toma (400): el reloj retrocedió. Por el reloj sería la foto G de la toma,
-    // y vería lo que la toma no pudo ver.
+    // A transaction later than the take (number 25, and its snapshot sees 24 finished) was left with a
+    // clock earlier than the take's `now()` (400): the clock went back. By the clock it would be the G
+    // snapshot of the take, and would see what the take could not see.
     const verdict = judgeTurns(
       history((b) => ({ signals: [{ ...b.signal(25, 398, snap(24, 26), []), clock: 399n }] })),
     );
@@ -395,7 +398,8 @@ describe("el vigilante de los turnos", () => {
           status: "running",
           claimedAt: 200,
         }),
-        // La renovación de la toma: sigue en curso con la misma hora de la toma. No es una toma.
+        // The renewal of the take: it is still in progress with the same take time. It is not a
+        // take.
         b.job(13, 250, snap(13, 14), {
           jobId: "p1",
           userId: "P",
@@ -408,8 +412,8 @@ describe("el vigilante de los turnos", () => {
           status: "queued",
           claimedAt: 200,
         }),
-        // Una toma cuya transacción empezó en el mismo microsegundo que la primera: `claim` deja la
-        // hora de la toma 1 µs después de la anterior, no la de su `now()`.
+        // A take whose transaction started in the same microsecond as the first: `claim` leaves the
+        // take time 1 µs after the previous one, not that of its `now()`.
         b.job(20, 200, snap(20, 21), {
           jobId: "p1",
           userId: "P",
@@ -426,8 +430,8 @@ describe("el vigilante de los turnos", () => {
 
 describe("el vigilante de la cola de una conexión", () => {
   /**
-   * W espera en una conexión de tope 1 desde el milisegundo 5; se suelta el lugar de H y alguien lo
-   * recibe.
+   * W waits on a connection of cap 1 from millisecond 5; H's slot is released and someone receives
+   * it.
    */
   function history(receiver: SlotVersion[], cap = 1): WatchHistory {
     const b = builder();
@@ -485,8 +489,8 @@ describe("el vigilante de la cola de una conexión", () => {
   });
 
   it("con un reloj que retrocede, la entrega no se juzga y queda anotada: ni verde ni un salto", () => {
-    // La entrega a R (número 40) y, con reloj anterior a su `now()`, una fila de una transacción posterior
-    // (número 45): sería su foto G.
+    // The delivery to R (number 40) and, with a clock earlier than its `now()`, a row of a later
+    // transaction (number 45): it would be its G snapshot.
     const b = builder();
     const verdict = judgeSeats(
       history([
@@ -534,7 +538,7 @@ describe("el vigilante de la cola de una conexión", () => {
 
   it("no compara dos llegadas del mismo milisegundo: el reparto lee la llegada en milisegundos", () => {
     const b = builder();
-    // W llegó en el microsegundo 500 y R en el 900 del mismo milisegundo; las dos esperaban.
+    // W arrived at microsecond 500 and R at 900 of the same millisecond; both were waiting.
     const at = (micros: number) => 100_000 + micros;
     const waiting = (xid: number, slotId: string, userId: string, created: number) =>
       b.slot(xid, created, snap(xid, xid + 1), {
@@ -564,7 +568,7 @@ describe("el vigilante de la cola de una conexión", () => {
       });
     expect(verdict(at(900)).withWaiting).toBe(1);
     expect(verdict(at(900)).skips).toEqual([]);
-    // Un milisegundo después, W iba delante: es un salto.
+    // One millisecond later, W went ahead: it is a skip.
     expect(verdict(at(1500)).skips).toEqual([
       { slotId: "r", connectionId: "c", userId: "R", ahead: 1, free: 1 },
     ]);
@@ -619,8 +623,8 @@ describe("el vigilante de la cola de una conexión", () => {
 
   it("cuenta la entrega por menos lugares a quien llegó después, y no la cuenta si los dos tenían los mismos", () => {
     const b = builder();
-    // Tope 2: W (o X) corre una; W espera otra desde el milisegundo 4 y R, sin ninguna, desde el 5; se
-    // suelta la de H y la recibe R.
+    // Cap 2: W (or X) runs one; W waits for another from millisecond 4 and R, without any, from 5; H's
+    // is released and R receives it.
     const verdict = (runner: string) =>
       judgeSeats({
         jobs: [],
@@ -679,7 +683,7 @@ describe("el vigilante de la cola de una conexión", () => {
     expect(verdict("W").withWaiting).toBe(1);
     expect(verdict("W").byFewer).toBe(1);
     expect(verdict("W").skips).toEqual([]);
-    // Si la que corre es de X, W y R tenían cero: R pasó delante de quien esperaba desde antes.
+    // If the one running is X's, W and R had zero: R passed ahead of whoever waited from before.
     expect(verdict("X").byFewer).toBe(0);
     expect(verdict("X").skips).toEqual([
       { slotId: "r", connectionId: "c", userId: "R", ahead: 1, free: 1 },
@@ -708,8 +712,8 @@ describe("el vigilante de la cola de una conexión", () => {
           createdAt: 501,
           cap: 1,
         }),
-        // W llega a la cola justo antes: la última foto anterior a la entrega es la suya, y lo suyo
-        // todavía no estaba confirmado en ella.
+        // W arrives at the queue just before: the last snapshot before the delivery is theirs, and
+        // their own was not yet committed in it.
         b.slot(39, 698, snap(39, 40), {
           op: "I",
           slotId: "w",

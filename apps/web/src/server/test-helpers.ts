@@ -1,6 +1,6 @@
 /**
- * Ayudas para las pruebas con base de la app. Los datos son inventados. La cuenta se crea sin
- * contraseña real: la contraseña es asunto de la tarea 5 y tiene sus propias pruebas.
+ * Helpers for the app's tests with a database. The data is made up. The account is created without
+ * a real password: the password is a matter of task 5 and has its own tests.
  */
 import { type Actor, actorFromMember, createLogger, uuidv7 } from "@mixto/core";
 import {
@@ -17,9 +17,9 @@ import { createSecurityLog } from "./auth/security-log";
 import { type ConnectionTestGuard, createConnectionTestGuard } from "./connection-test-limit";
 
 /**
- * La guarda de las pruebas de conexión (ADR 0125) para las pruebas que no son del límite: topes
- * tan altos que ninguna prueba los toca. Siguen siendo reales (cuentan en la base y cumplen que
- * lo compartido supere a lo personal); las pruebas del límite arman la suya con topes bajos.
+ * The connection test guard (ADR 0125) for tests that are not about the limit: caps so high no test
+ * touches them. They are still real (they count in the database and comply with the shared one
+ * exceeding the personal one); the limit tests build theirs with low caps.
  */
 export function roomyTestGuard(db: Database): ConnectionTestGuard {
   const logger = createLogger({ level: "error", sink: () => {} });
@@ -38,17 +38,17 @@ export function roomyTestGuard(db: Database): ConnectionTestGuard {
 }
 
 /**
- * Las mismas dependencias con el límite holgado: para crear o cambiar conexiones en una prueba que
- * no mira el límite.
+ * The same dependencies with the roomy limit: to create or change connections in a test that does
+ * not look at the limit.
  */
 export function roomy<T extends { db: Database }>(deps: T): T & { testGuard: ConnectionTestGuard } {
   return { ...deps, testGuard: roomyTestGuard(deps.db) };
 }
 
 /**
- * Lo que una carga agrega para reemplazar la tabla de ese nombre, si la conexión ya tiene una
- * cargada: el id que manda la pantalla cuando la persona dice que la reemplaza. Sin tabla
- * cargada no agrega nada, y la carga es de una tabla nueva.
+ * What a load adds to replace the table of that name, if the connection already has one loaded: the
+ * id the screen sends when the person says it replaces it. Without a loaded table it adds nothing,
+ * and the load is of a new table.
  */
 export async function replacing(
   db: DatabaseExecutor,
@@ -79,7 +79,7 @@ export async function insertUser(
   return { id };
 }
 
-/** La moneda la pone cada prueba: la regla de agnosticismo no deja fijarla fuera de ellas. */
+/** Each test sets the currency: the agnosticism rule does not let it be fixed outside them. */
 export async function insertWorkspace(
   db: DatabaseExecutor,
   slug: string,

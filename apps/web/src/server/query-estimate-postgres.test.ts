@@ -1,14 +1,14 @@
 /**
- * Estimar contra un Postgres de verdad (revisión de la tarea 30, ADR 0090): el motor, el conector
- * de Postgres y su `explain`. Lo que importa aquí es lo que la fuente en memoria no deja ver:
+ * Estimating against a real Postgres (review of task 30, ADR 0090): the engine, the Postgres
+ * connector and its `explain`. What matters here is what the in-memory source does not let one see:
  *
- * - La estimación de Postgres sale de las filas que calcula el plan (filas por ancho) y cambia con
- *   los valores. Con un filtro de filas de por medio, ese número diría cuántas filas hay de lo que
- *   la persona no ve: no se le entrega.
- * - `explain` no ejecuta la consulta, pero el planificador sí evalúa una función declarada
- *   inmutable. Lo hace dentro de la transacción de solo lectura y con el plazo de la estimación.
+ * - The Postgres estimate comes from the rows the plan calculates (rows by width) and changes with
+ *   the values. With a row filter in between, that number would say how many rows there are of what
+ *   the person does not see: it is not delivered to them.
+ * - `explain` does not execute the query, but the planner does evaluate a function declared
+ *   immutable. It does so inside the read-only transaction and with the estimation deadline.
  *
- * Los datos son inventados.
+ * The data is made up.
  */
 import { randomBytes } from "node:crypto";
 import { createPostgresConnector, POSTGRES_MANIFEST } from "@mixto/connector-postgres";
@@ -61,19 +61,20 @@ let deps: QueryRunDeps;
 let workspaceId: string;
 let ana: Actor;
 let beto: Actor;
-/** Editora sin ningún valor en el atributo: no recibe ninguna fila. */
+/** Editor without any value on the attribute: receives no row. */
 let caro: Actor;
 let connectionId: string;
 let datasetId: string;
 
-/** La cuenta con que consulta el conector. */
+/** The account the connector queries with. */
 let reader: ReaderAccount;
 
 beforeAll(async () => {
   t = await createTestDatabase();
   db = t.db;
   reader = await createReaderAccount(t.url);
-  // Dos clientes del sur, uno enorme y uno chico, y uno del norte. Beto solo ve el norte.
+  // Two customers of the south, one huge and one small, and one of the north. Beto only sees the
+  // north.
   await db.$client.query(
     `create schema ${SCHEMA};
      create table ${SCHEMA}.ventas (id integer primary key, region text not null, cliente text not null, monto integer not null);
@@ -186,7 +187,7 @@ describe("estimar con un filtro de filas de por medio, contra Postgres", () => {
     const small = await estimateQuery(deps, ana, workspaceId, published("Kiosco Chico"));
     if (big.kind !== "estimated" || small.kind !== "estimated") throw new Error("estimate");
     expect(big.withheld).toBe(false);
-    // Es lo que hace delicado al número: dice cuántas filas hay de cada cliente.
+    // It is what makes the number delicate: it says how many rows there are of each customer.
     expect(big.bytesRead).toBeGreaterThan((small.bytesRead ?? 0) * 5);
   });
 
@@ -204,10 +205,10 @@ describe("estimar con un filtro de filas de por medio, contra Postgres", () => {
         overConfirm: false,
       });
     }
-    // Las tres respuestas son la misma: nada en ellas depende de lo que no ve.
+    // The three responses are the same: nothing in them depends on what they do not see.
     expect(big).toEqual(small);
     expect(big).toEqual(own);
-    // Y de esas filas no recibe ninguna al ejecutar.
+    // And of those rows they receive none on executing.
     const ran = await runQuery(deps, beto, workspaceId, {
       ...published("Almacén Grande"),
       origin: "editor",
@@ -216,8 +217,8 @@ describe("estimar con un filtro de filas de por medio, contra Postgres", () => {
   });
 
   it("bajar el tope de lectura en la petición no deja recuperar el número de a poco", async () => {
-    // Con el número a la vista, `overLimit` contra un tope elegido es una pregunta de sí o no
-    // sobre el número: unas veinte preguntas lo dan entero.
+    // With the number in view, `overLimit` against a chosen cap is a yes-or-no question about the
+    // number: some twenty questions give it whole.
     for (const maxBytesRead of [1, 1000, 100_000]) {
       const told = await estimateQuery(
         deps,
@@ -231,7 +232,7 @@ describe("estimar con un filtro de filas de por medio, contra Postgres", () => {
         maxBytesRead: LIMITS.maxBytesRead,
       });
     }
-    // A quien ve todas las filas el tope de la petición le sigue valiendo.
+    // To whoever sees all rows the request cap still applies.
     const whole = await estimateQuery(
       deps,
       ana,
@@ -254,13 +255,14 @@ describe("ejecutar con un filtro de filas de por medio, contra Postgres", () => 
     );
 
   it("bajar el tope de lectura al ejecutar tampoco dice cuánto hay de lo que no ve", async () => {
-    // Antes, el tope pedido cortaba según lo estimado de antes del filtro: 100.000 rechazaba al
-    // cliente grande del sur y dejaba pasar al chico. Eran preguntas de sí o no sobre el número.
+    // Before, the requested cap cut according to the estimate from before the filter: 100,000
+    // rejected the big southern customer and let the small one through. They were yes-or-no
+    // questions about the number.
     for (const maxBytesRead of [1, 1000, 100_000, 1_000_000]) {
       expect(await outcomeOf(beto, "Almacén Grande", maxBytesRead)).toBe("ejecutó: 0 filas");
       expect(await outcomeOf(beto, "Kiosco Chico", maxBytesRead)).toBe("ejecutó: 0 filas");
     }
-    // A quien ve todas las filas el tope que pide le sigue valiendo.
+    // To whoever sees all rows the cap they ask still applies.
     expect(await outcomeOf(ana, "Almacén Grande", 100_000)).toBe("source_error: bytes_read");
     expect(await outcomeOf(ana, "Kiosco Chico", 100_000)).toBe("ejecutó: 1000 filas");
   });
@@ -320,10 +322,10 @@ describe("lo que el planificador evalúa al estimar, contra Postgres", () => {
     );
     expect(error.code).toBe("source_error");
     expect(error.details).toMatchObject({ errorClass: "timeout" });
-    // La función duerme 20 segundos: se cortó, no se esperó.
+    // The function sleeps 20 seconds: it was cut, not waited for.
     expect(performance.now() - started).toBeLessThan(15_000);
-    // Y la fuente dejó de trabajar: se le pidió cortar, y la consulta deja de correr mucho antes
-    // de los 20 segundos que duraría sola.
+    // And the source stopped working: it was asked to cut, and the query stops running long before
+    // the 20 seconds it would last alone.
     const stillRunning = async () => {
       const { rows } = await db.$client.query(
         `select count(*)::int as n from pg_stat_activity

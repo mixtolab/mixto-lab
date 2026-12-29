@@ -1,11 +1,11 @@
 /**
- * Caché de resultados (tarea 10 de F1, ADR 0041) de punta a punta, con la base de verdad, la caché
- * de Postgres, un almacén de archivos y fuentes de mentira que cuentan cuántas consultas reciben.
+ * Result cache (task 10 of F1, ADR 0041) end to end, with the real database, the Postgres cache, a
+ * file store and fake sources that count how many queries they receive.
  *
- * Tres grupos: la condición de la tarea (veinte peticiones simultáneas, dos instancias, una sola
- * consulta), las cuatro políticas, y las reglas de caché del contrato de acceso a datos (ADR
- * 0032): alcance distinto no comparte, un cambio de regla invalida, y sin política todo es como
- * antes. Las personas, las ventas y los documentos son inventados.
+ * Three groups: the task's condition (twenty simultaneous requests, two instances, a single query),
+ * the four policies, and the cache rules of the data access contract (ADR 0032): different scope
+ * does not share, a rule change invalidates, and without policy everything is as before. The
+ * people, sales and documents are made up.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -87,7 +87,7 @@ const CEILING = {
 const SLOW_PORT = 7001;
 const MAX_AGE_MS = 30 * 24 * 3600_000;
 
-/** Ventas de una tienda inventada: id, región, sucursal, vendedora y documento. */
+/** Sales of a made-up store: id, region, branch, seller and document. */
 const SALES = {
   path: ["tienda", "ventas"],
   kind: "table" as const,
@@ -107,14 +107,14 @@ const SALES = {
     [6, "centro", 10, "Rosa Paz", "DOC-1006"],
   ],
 };
-/** Las ventas del norte: otra tabla, para tener una consulta distinta con la fuente de mentira. */
+/** The north sales: another table, to have a different query with the fake source. */
 const NORTH = {
   path: ["tienda", "ventas_norte"],
   kind: "table" as const,
   columns: SALES.columns,
   rows: SALES.rows.slice(0, 2),
 };
-/** Las mismas ventas del norte, en una tabla que tarda un segundo en responder. */
+/** The same north sales, in a table that takes a second to respond. */
 const PAUSED = { ...NORTH, path: ["tienda", "ventas_pausadas"], batchDelayMs: 1000 };
 const PAUSED_SQL = 'select * from "tienda"."ventas_pausadas"';
 const NORTH_SQL = 'select * from "tienda"."ventas_norte"';
@@ -146,7 +146,7 @@ let governed: string;
 beforeAll(async () => {
   t = await createTestDatabase();
   db = t.db;
-  // La segunda instancia tiene su propio grupo de conexiones a la misma base.
+  // The second instance has its own group of connections to the same database.
   second = createDatabase(t.url, { poolMax: 8 });
 });
 afterAll(async () => {
@@ -154,14 +154,14 @@ afterAll(async () => {
   await t?.drop();
 });
 
-/** Una instancia de la app: su propia base, su propia caché, su propio registro de conectores. */
+/** An instance of the app: its own database, its own cache, its own connector registry. */
 function instance(
   database: Database,
   options: {
     inlineMaxBytes?: number;
     installationSeconds?: number;
     cache?: Cache;
-    /** Corre antes de que la consulta llegue a la fuente, con lo que el motor le pide. */
+    /** Runs before the query reaches the source, with what the engine asks of it. */
     beforeExecute?: (asked: { timeoutMs: number }, signal: AbortSignal) => Promise<void>;
   } = {},
 ): QueryRunDeps {
@@ -307,9 +307,9 @@ const published = (datasetId: string, extra: Partial<QueryRunRequest> = {}): Que
 const run = (actor: Actor, request: QueryRunRequest, deps: QueryRunDeps = first) =>
   runQuery(deps, actor, workspaceId, request);
 /**
- * Para una prueba que deja peticiones esperando algo que solo ella suelta. Si Vitest la corta por
- * plazo, su cuerpo sigue: al terminar, como sea que termine, se sueltan (`release`) y se espera a
- * que acaben, antes de que la siguiente vacíe la caché. Si no, escriben en lo que ella cuenta.
+ * For a test that leaves requests waiting for something only it releases. If Vitest cuts it by
+ * deadline, its body goes on: on ending, however it ends, they are released (`release`) and waited
+ * for to finish, before the next one empties the cache. If not, they write into what it counts.
  */
 function drainedAtEnd(release: () => void) {
   const started: Promise<unknown>[] = [];
@@ -349,12 +349,12 @@ describe("la condición de la tarea: veinte peticiones simultáneas, dos instanc
     expect(answers.filter((a) => a.origin === "source")).toHaveLength(1);
     expect(answers.filter((a) => a.origin === "cache")).toHaveLength(19);
 
-    // Las veinte quedan en el historial: una de la fuente y diecinueve de la caché.
+    // The twenty stay in the history: one from the source and nineteen from the cache.
     const rows = await history();
     expect(rows.filter((row) => row.datasetId === slowDataset)).toHaveLength(20);
     expect(rows.filter((row) => row.fromCache)).toHaveLength(19);
     expect(rows.filter((row) => row.fromCache && row.bytesRead !== null)).toHaveLength(0);
-    // Las diecinueve esperaron lo que tarda la fuente (400 ms), no veinte veces eso.
+    // The nineteen waited what the source takes (400 ms), not twenty times that.
     expect(elapsed).toBeLessThan(2500);
     console.info(
       `[tarea 10] 20 peticiones, 2 instancias: ${slow.activity.queries} consulta a la fuente, ` +
@@ -363,14 +363,14 @@ describe("la condición de la tarea: veinte peticiones simultáneas, dos instanc
   });
 
   it("sin la espera compartida serían veinte: la prueba lo detecta", async () => {
-    // La misma ráfaga con una política sin caché llega veinte veces a la fuente. Es el control
-    // de la prueba anterior: lo que baja de veinte a uno es la caché, no la fuente.
+    // The same burst with a no-cache policy reaches the source twenty times. It is the control of
+    // the previous test: what goes down from twenty to one is the cache, not the source.
     const uncached = await newDataset("Ventas sin caché", connectionId);
     await policy(uncached, { kind: "none" });
-    // Que van de verdad a la vez lo dice una barrera, no una fuente lenta: las primeras no pasan
-    // hasta que hay en la fuente tantas como la conexión le deja a una sola persona (ADR 0114).
-    // Con la fuente lenta, la prueba gastaba en tandas de 400 ms buena parte de sus cinco
-    // segundos (ADR 0168).
+    // That they really go at once is said by a barrier, not by a slow source: the first ones do not
+    // pass until there are as many in the source as the connection lets a single person have (ADR
+    // 0114). With the slow source, the test spent a good part of its five seconds in 400 ms batches
+    // (ADR 0168).
     const together = personShareOnConnection(first.concurrency.maxConcurrent);
     let arrived = 0;
     let open: () => void = () => {};
@@ -384,7 +384,7 @@ describe("la condición de la tarea: veinte peticiones simultáneas, dos instanc
     };
     const instances = [instance(db, { beforeExecute }), instance(second, { beforeExecute })];
     const tracked = drainedAtEnd(() => open());
-    // Con menos de dos, la barrera no probaría que se solapan.
+    // With fewer than two, the barrier would not prove they overlap.
     expect(together).toBeGreaterThan(1);
     await Promise.all(
       Array.from({ length: 20 }, (_, i) =>
@@ -395,20 +395,20 @@ describe("la condición de la tarea: veinte peticiones simultáneas, dos instanc
   });
 
   it("esperar a otra petición cuenta en el tiempo de la consulta: ninguna pasa de su límite (revisión)", async () => {
-    // El tiempo de la consulta lo mueve la prueba, y el orden lo ponen los hechos: quién llegó a
-    // la fuente y quién perdió el reclamo. Antes dormía 50 ms para que la primera ganara, la
-    // cortaba a los 800 contra una fuente de 1000 y medía que la otra acabara antes de 1900: con
-    // la máquina cargada, esos números medían la máquina (ADR 0168).
+    // The query time is moved by the test, and the order is set by the facts: who reached the
+    // source and who lost the claim. Before it slept 50 ms so the first would win, cut it at 800
+    // against a source of 1000 and measured that the other finished before 1900: with the machine
+    // loaded, those numbers measured the machine (ADR 0168).
     await policy(sales, { kind: "manual" });
     const limit = CEILING.timeoutMs;
     let queryClock = Math.ceil(performance.now());
     const spy = vi.spyOn(performance, "now").mockImplementation(() => queryClock);
-    // No en un `finally`: a una prueba que Vitest corta por plazo no le corre, y el resto del
-    // archivo seguiría con el reloj quieto.
+    // Not in a `finally`: it does not run for a test Vitest cuts by deadline, and the rest of the
+    // file would go on with the clock still.
     onTestFinished(() => spy.mockRestore());
     const ended = new AbortController();
     const tracked = drainedAtEnd(() => ended.abort());
-    /** Una petición de esta prueba: se cancela y se espera al terminar la prueba. */
+    /** A request of this test: it is cancelled and waited for when the test ends. */
     const ask = (deps: QueryRunDeps, signal?: AbortSignal) =>
       tracked(
         run(
@@ -419,7 +419,7 @@ describe("la condición de la tarea: veinte peticiones simultáneas, dos instanc
           deps,
         ),
       );
-    // Quien calcula llega a la fuente y se queda ahí hasta que la prueba lo corta.
+    // Whoever calculates reaches the source and stays there until the test cuts it.
     let reached: () => void = () => {};
     const atSource = new Promise<void>((resolve) => {
       reached = resolve;
@@ -432,7 +432,9 @@ describe("la condición de la tarea: veinte peticiones simultáneas, dos instanc
         });
       },
     });
-    /** Una instancia que espera: avisa cuando pierde el reclamo y anota lo que pide a la fuente. */
+    /**
+     * An instance that waits: says when it loses the claim and notes what it asks of the source.
+     */
     const follower = () => {
       let lose: () => void = () => {};
       const lost = new Promise<void>((resolve) => {
@@ -466,7 +468,7 @@ describe("la condición de la tarea: veinte peticiones simultáneas, dos instanc
     await atSource;
     const queries = source.activity.queries;
 
-    // Quien gasta todo su límite esperando se corta, y no llega a ir a la fuente.
+    // Whoever spends all their limit waiting is cut, and does not get to go to the source.
     const exhausted = follower();
     const late = settle(ask(exhausted.deps));
     await exhausted.lost;
@@ -476,7 +478,7 @@ describe("la condición de la tarea: veinte peticiones simultáneas, dos instanc
     });
     expect(exhausted.asked).toEqual([]);
 
-    // Quien toma el turno después de esperar va a la fuente solo con lo que le queda.
+    // Whoever takes the turn after waiting goes to the source only with what is left to them.
     const waited = 4000;
     const heir = follower();
     const next = settle(ask(heir.deps));
@@ -486,7 +488,8 @@ describe("la condición de la tarea: veinte peticiones simultáneas, dos instanc
     expect((await leader).error).toMatchObject({ details: { reason: "cancelled" } });
     expect((await next).error).toBeNull();
     expect(heir.asked).toEqual([limit - waited]);
-    // La de quien calculaba nunca llegó a la fuente: la única consulta es la de quien heredó.
+    // That of whoever was calculating never reached the source: the only query is that of whoever
+    // inherited.
     expect(source.activity.queries - queries).toBe(1);
   });
 
@@ -503,7 +506,7 @@ describe("la condición de la tarea: veinte peticiones simultáneas, dos instanc
       ),
     );
     expect(outcomes.every((o) => o.status === "rejected")).toBe(true);
-    // Un error no se guarda ni se comparte: nada queda en la caché.
+    // An error is neither saved nor shared: nothing stays in the cache.
     const entries = await db.execute<{ n: number }>(
       sql`select count(*)::int as n from cache_entry where key like 'qres/%'`,
     );
@@ -543,7 +546,7 @@ describe("las cuatro políticas", () => {
   });
 
   it("hasta una hora del día: vale hasta la próxima, en la zona del espacio", async () => {
-    // 18:00 en Calcuta (+05:30) son las 12:30 UTC: en media hora, desde las 12:00 UTC.
+    // 18:00 in Calcutta (+05:30) is 12:30 UTC: in half an hour, from 12:00 UTC.
     await db
       .update(workspace)
       .set({ timezone: "Asia/Kolkata" })
@@ -558,7 +561,7 @@ describe("las cuatro políticas", () => {
 
     clock.advance(60_000);
     expect((await run(ana, published(sales))).origin).toBe("source");
-    // Lo nuevo vale hasta mañana a las 18:00 de allá.
+    // The new is valid until tomorrow at 18:00 over there.
     clock.advance(12 * 3600_000);
     const tomorrow = await run(ana, published(sales));
     expect(tomorrow.origin).toBe("cache");
@@ -600,7 +603,7 @@ describe("las cuatro políticas", () => {
     await run(ana, published(b));
     expect(queries()).toBe(2);
 
-    // Un dataset: solo ese.
+    // A dataset: only that one.
     await invalidateQueryCache(first.queryCache as QueryCacheDeps, workspaceId, {
       kind: "dataset",
       datasetId: a,
@@ -609,7 +612,7 @@ describe("las cuatro políticas", () => {
     await run(ana, published(b));
     expect(queries()).toBe(3);
 
-    // Una conexión: todos los suyos.
+    // A connection: all of its own.
     await invalidateQueryCache(first.queryCache as QueryCacheDeps, workspaceId, {
       kind: "connection",
       connectionId,
@@ -618,36 +621,37 @@ describe("las cuatro políticas", () => {
     await run(ana, published(b));
     expect(queries()).toBe(5);
 
-    // Todo el espacio.
+    // The whole workspace.
     await invalidateQueryCache(first.queryCache as QueryCacheDeps, workspaceId, { kind: "all" });
     await run(ana, published(a));
     await run(ana, published(b));
     expect(queries()).toBe(7);
-    // Otra instancia ve la misma invalidación, porque la generación vive en la caché compartida.
+    // Another instance sees the same invalidation, because the generation lives in the shared
+    // cache.
     expect((await run(ana, published(a), other)).origin).toBe("cache");
     expect(queries()).toBe(7);
   });
 
   it("sin política en ningún lado, la instalación decide; sin eso, como hoy", async () => {
-    // Sin nada configurado: sin caché.
+    // With nothing configured: without cache.
     await run(ana, published(sales));
     await run(ana, published(sales));
     expect(source.activity.queries).toBe(2);
 
-    // La instalación pide 60 segundos por defecto.
+    // The installation asks 60 seconds by default.
     const withDefault = instance(db, { installationSeconds: 60 });
     await run(ana, published(sales), withDefault);
     expect((await run(ana, published(sales), withDefault)).origin).toBe("cache");
     expect(source.activity.queries).toBe(3);
 
-    // La conexión pide otra cosa: manda sobre la instalación.
+    // The connection asks something else: it rules over the installation.
     await db
       .update(connection)
       .set({ cachePolicy: "none", cacheSeconds: null, cacheDailyAt: null })
       .where(eq(connection.id, connectionId));
     expect((await run(ana, published(sales), withDefault)).origin).toBe("source");
 
-    // Y el dataset, sobre la conexión.
+    // And the dataset, over the connection.
     await policy(sales, { kind: "duration", seconds: 30 });
     await run(ana, published(sales), withDefault);
     expect((await run(ana, published(sales), withDefault)).origin).toBe("cache");
@@ -733,7 +737,7 @@ describe("qué cambia la llave", () => {
 
   it("volver a una versión anterior sirve lo guardado de esa versión, no de la que se dejó", async () => {
     await policy(sales, { kind: "manual" });
-    await run(ana, published(sales)); // versión 1
+    await run(ana, published(sales)); // version 1
     const { saveDraft, openDraft } = await import("./datasets");
     const state = await openDraft({ db }, ana, { workspaceId, datasetId: sales });
     await saveDraft({ db }, ana, {
@@ -778,15 +782,16 @@ describe("qué cambia la llave", () => {
       .where(eq(connection.id, connectionId));
     expect((await run(ana, published(sales))).origin).toBe("source");
     expect(slow.activity.queries).toBe(1);
-    // El nombre no cuenta: renombrar no vacía la caché.
+    // The name does not count: renaming does not empty the cache.
     await db.update(connection).set({ name: "Otro nombre" }).where(eq(connection.id, connectionId));
     expect((await run(ana, published(sales))).origin).toBe("cache");
   });
 
   it("cambiar solo la credencial de la conexión no sirve lo que respondió la anterior (revisión)", async () => {
-    // En una fuente donde la credencial decide qué se ve (una bodega con una cuenta de servicio,
-    // una API con su ficha), lo guardado con la credencial anterior ya no corresponde. Aquí la
-    // credencial nueva no entra: si la caché la ignorara, seguiría entregando lo de antes.
+    // In a source where the credential decides what is seen (a warehouse with a service account, an
+    // API with its token), what was saved with the previous credential no longer corresponds. Here
+    // the new credential does not get in: if the cache ignored it, it would keep delivering the
+    // old.
     await policy(sales, { kind: "manual" });
     expect((await run(ana, published(sales))).origin).toBe("source");
     expect((await run(ana, published(sales))).origin).toBe("cache");
@@ -799,7 +804,7 @@ describe("qué cambia la llave", () => {
     await expect(run(ana, published(sales))).rejects.toMatchObject({
       details: { errorClass: "authentication" },
     });
-    // Volver a escribirla, aunque sea la misma, también va a la fuente: no se compara el valor.
+    // Writing it again, even the same, also goes to the source: the value is not compared.
     await updateConnection(roomy(first), ana, {
       workspaceId,
       connectionId,
@@ -807,7 +812,7 @@ describe("qué cambia la llave", () => {
     });
     expect((await run(ana, published(sales))).origin).toBe("source");
     expect((await run(ana, published(sales))).origin).toBe("cache");
-    // El nombre sigue sin contar.
+    // The name still does not count.
     await updateConnection(roomy(first), ana, { workspaceId, connectionId, name: "Tienda 2" });
     expect((await run(ana, published(sales))).origin).toBe("cache");
   });
@@ -823,7 +828,7 @@ describe("qué cambia la llave", () => {
     expect(ids(full)).toEqual(ALL_IDS);
     expect(full.truncated).toBe(false);
 
-    // Cada uno se sirve después de lo suyo, y lo cortado sigue marcado como cortado.
+    // Each one is served after its own, and what was cut is still marked as cut.
     const smallAgain = await run(ana, published(sales, { limits: { maxRows: 2 } }));
     expect(smallAgain).toMatchObject({ origin: "cache", truncated: true, truncatedBy: "rows" });
     expect(source.activity.queries).toBe(2);
@@ -920,23 +925,23 @@ describe("reglas de caché del contrato de acceso a datos (ADR 0032)", () => {
   });
 
   it("alcance distinto nunca comparte un resultado", async () => {
-    // Beto lo calcula y queda guardado.
+    // Beto calculates it and it is saved.
     const forBeto = await run(beto, published(governed));
     expect(ids(forBeto)).toEqual([1, 2]);
     expect(forBeto.origin).toBe("source");
     expect((await run(beto, published(governed))).origin).toBe("cache");
 
-    // Ninguna otra persona con otro alcance recibe lo de Beto, aunque ya esté guardado.
+    // No other person with another scope receives Beto's, even though it is already saved.
     const forCaro = await run(caro, published(governed));
     expect([forCaro.origin, ids(forCaro)]).toEqual(["source", [3, 4, 5, 6]]);
     const forAna = await run(ana, published(governed));
     expect([forAna.origin, ids(forAna)]).toEqual(["source", ALL_IDS]);
-    // Quien no tiene ningún valor recibe cerrado, no lo guardado de otro.
+    // Whoever has no value receives closed, not what another saved.
     const forDani = await run(dani, published(governed));
     expect([forDani.origin, forDani.rows]).toEqual(["source", []]);
     expect(source.activity.queries).toBe(4);
 
-    // Y cada uno sigue recibiendo lo suyo desde la caché.
+    // And each one keeps receiving their own from the cache.
     for (const [actor, expected] of [
       [beto, [1, 2]],
       [caro, [3, 4, 5, 6]],
@@ -950,7 +955,7 @@ describe("reglas de caché del contrato de acceso a datos (ADR 0032)", () => {
   });
 
   it("el comodín y la lista completa de valores no son el mismo alcance", async () => {
-    // Una persona con todos los valores explícitos no comparte con quien tiene el comodín.
+    // A person with all values explicit does not share with whoever has the wildcard.
     const eve = await addMember(
       db,
       workspaceId,
@@ -1001,7 +1006,7 @@ describe("reglas de caché del contrato de acceso a datos (ADR 0032)", () => {
     expect((await run(beto, published(governed))).origin).toBe("cache");
     const queriesBefore = source.activity.queries;
 
-    // A Beto le cambian la región: de norte a sur.
+    // Beto's region is changed: from north to south.
     await setAttributeGrant({ db }, ana, {
       workspaceId,
       attributeId: regionId,
@@ -1013,7 +1018,7 @@ describe("reglas de caché del contrato de acceso a datos (ADR 0032)", () => {
     expect(ids(after)).toEqual([3, 4]);
     expect(source.activity.queries).toBe(queriesBefore + 1);
 
-    // Le quitan todo: lo guardado de antes no sirve; cerrado por defecto.
+    // Everything is taken away from them: what was saved before does not serve; closed by default.
     await setAttributeGrant({ db }, ana, {
       workspaceId,
       attributeId: regionId,
@@ -1029,7 +1034,7 @@ describe("reglas de caché del contrato de acceso a datos (ADR 0032)", () => {
     const before = await run(beto, published(governed));
     expect(before.columns.map((c) => c.name)).toContain("documento");
     expect(before.columns.find((c) => c.name === "documento")?.masked).toBeUndefined();
-    // Ahora `documento` es sensible: quien no tiene el permiso la recibe vacía y marcada.
+    // Now `documento` is sensitive: whoever lacks the permission receives it empty and marked.
     await setDatasetAccess({ db }, ana, {
       workspaceId,
       datasetId: governed,
@@ -1040,7 +1045,7 @@ describe("reglas de caché del contrato de acceso a datos (ADR 0032)", () => {
     expect(after.origin).toBe("source");
     expect(after.columns.find((c) => c.name === "documento")).toMatchObject({ masked: true });
     expect(JSON.stringify(after)).not.toContain("DOC-100");
-    // Y lo guardado de la columna oculta tampoco la deja ver.
+    // And what was saved of the hidden column does not let them see it either.
     await setDatasetAccess({ db }, ana, {
       workspaceId,
       datasetId: governed,
@@ -1064,7 +1069,7 @@ describe("reglas de caché del contrato de acceso a datos (ADR 0032)", () => {
       sql`select value from cache_entry where key like 'qres/%'`,
     );
     expect(rows.rows).toHaveLength(1);
-    // Lo guardado va comprimido; se lee por la misma vía que usa la app.
+    // What is saved goes compressed; it is read by the same way the app uses.
     const { gunzipSync } = await import("node:zlib");
     const envelope = JSON.parse(rows.rows[0]?.value ?? "{}") as { body: { inline: string } };
     const text = gunzipSync(Buffer.from(envelope.body.inline, "base64")).toString("utf8");
@@ -1080,7 +1085,7 @@ describe("reglas de caché del contrato de acceso a datos (ADR 0032)", () => {
     expect((await run(caro, published(sales))).origin).toBe("cache");
     expect((await run(dani, published(sales))).origin).toBe("cache");
     expect(source.activity.queries).toBe(1);
-    // La huella del historial es idéntica para las tres: no suma nada del acceso.
+    // The history fingerprint is identical for the three: it adds nothing of access.
     const hashes = new Set((await history()).map((row) => row.paramsHash));
     expect(hashes.size).toBe(1);
   });
@@ -1092,7 +1097,8 @@ describe("reglas de caché del contrato de acceso a datos (ADR 0032)", () => {
       params: {},
       origin: "editor",
     };
-    // Alguien con acceso completo lo corre; quien no, no lo recibe, ni "de la caché".
+    // Someone with full access runs it; whoever has not, does not receive it, not even "from the
+    // cache".
     await run(ana, adHoc, withDefault);
     try {
       await run(beto, adHoc, withDefault);
@@ -1116,14 +1122,14 @@ describe("resultados grandes y fallos de almacenamiento", () => {
     expect(listed[0]?.key.startsWith(`qres/${workspaceId}/`)).toBe(true);
     expect(source.activity.queries).toBe(1);
 
-    // Si el archivo desaparece, es un fallo de caché, no del resultado: se vuelve a calcular.
+    // If the file disappears, it is a cache miss, not a result failure: it is calculated again.
     await files.delete(listed[0]?.key ?? "");
     const again = await run(ana, published(sales), tiny);
     expect(again.origin).toBe("source");
     expect(again.rows).toEqual(miss.rows);
     expect(source.activity.queries).toBe(2);
 
-    // Invalidar deja el archivo sin entrada y la limpieza lo borra.
+    // Invalidating leaves the file without an entry and the cleanup deletes it.
     await invalidateQueryCache(tiny.queryCache as QueryCacheDeps, workspaceId, { kind: "all" });
     await db.execute(sql`delete from cache_entry where key like 'qres/%'`);
     expect(await pruneResultFiles(createPostgresCache(db, { now: clock.now }), files)).toBe(1);
@@ -1184,11 +1190,11 @@ describe("el lugar de la conexión (tarea 11) se toma después de la caché", ()
     const taken = await hold(connectionId);
     expect(taken).not.toBeNull();
     try {
-      // Con el lugar ocupado por otra consulta, la guardada se entrega...
+      // With the slot occupied by another query, the saved one is delivered...
       const hit = await run(ana, published(sales), tight);
       expect(hit.origin).toBe("cache");
       expect(ids(hit)).toEqual(ALL_IDS);
-      // ...y una que sí tiene que ir a la fuente recibe "demasiadas peticiones".
+      // ...and one that does have to go to the source receives "too many requests".
       await expect(
         run(ana, published(sales, { limits: { maxRows: 5 } }), tight),
       ).rejects.toMatchObject({ code: "rate_limited", details: { reason: "connection_busy" } });
@@ -1224,8 +1230,8 @@ describe("el lugar de la conexión (tarea 11) se toma después de la caché", ()
   });
 
   it("lo que se espera por un lugar no cuenta en el tiempo de la consulta", async () => {
-    // La fuente lenta tarda unos 400 ms. El lugar se libera a los 700 ms y la petición pide 900:
-    // si la espera contara, 700 + 400 pasaría de su tiempo.
+    // The slow source takes some 400 ms. The slot is freed at 700 ms and the request asks 900: if
+    // the wait counted, 700 + 400 would pass its time.
     const slowDataset = await newDataset("Ventas lentas", slowConnectionId);
     await policy(slowDataset, { kind: "duration", seconds: 300 });
     const patient = { ...first, concurrency: { maxConcurrent: 1, maxWaiting: 4, maxWaitMs: 5000 } };
@@ -1243,8 +1249,9 @@ describe("el lugar de la conexión (tarea 11) se toma después de la caché", ()
 });
 
 describe("una caché que no responde no deja esperando a quien lee o cambia las generaciones", () => {
-  // Las generaciones se leen antes de llegar a `serve`, directo de la caché. La caché de estas
-  // pruebas no da error: no responde nunca. El plazo de rendirse (3 s) es de la prueba.
+  // The generations are read before reaching `serve`, straight from the cache. The cache of these
+  // tests does not give an error: it never responds. The deadline to give up (3 s) belongs to the
+  // test.
   const silent = <T>(): Promise<T> => new Promise<T>(() => {});
   const mute = (): Cache => ({ ...createPostgresCache(db), get: silent, set: silent });
   const outcomeOf = async (work: Promise<unknown>): Promise<unknown> => {
@@ -1281,11 +1288,11 @@ describe("una caché que no responde no deja esperando a quien lee o cambia las 
 });
 
 describe("una generación que la caché pierde no revive lo invalidado (ADR 0097)", () => {
-  // Con Redis una generación puede desaparecer sin que nadie invalide: la caché la expulsa por
-  // falta de memoria. Antes, una generación que faltaba valía "0", el mismo valor con que se
-  // habían guardado los resultados anteriores a la primera invalidación: al faltar, volvían a
-  // tener llave y se entregaba lo invalidado. Hoy una que falta se crea nueva al leerla.
-  // Sin Redis la variante de Redis se salta, salvo que la corrida lo exija (ADR 0107).
+  // With Redis a generation can disappear without anyone invalidating: the cache evicts it for lack
+  // of memory. Before, a missing generation was worth "0", the same value with which the results
+  // prior to the first invalidation had been saved: on going missing, they had a key again and the
+  // invalidated was delivered. Today a missing one is created new on reading it. Without Redis the
+  // Redis variant is skipped, unless the run demands it (ADR 0107).
   const redis = checkService("redis", ["TEST_REDIS_URL"]);
   const redisUrl = redis.outcome === "ready" ? process.env.TEST_REDIS_URL : undefined;
   if (redis.outcome === "fail") {
@@ -1347,24 +1354,24 @@ describe("una generación que la caché pierde no revive lo invalidado (ADR 0097
         ofDataset,
       ];
 
-      // Se guarda un resultado, sin haber invalidado nunca.
+      // A result is saved, without ever having invalidated.
       expect((await run(ana, published(sales), a)).origin).toBe("source");
       expect((await run(ana, published(sales), b)).origin).toBe("cache");
-      // Alguien invalida: se vuelve a calcular y se guarda con la generación nueva.
+      // Someone invalidates: it is recalculated and saved with the new generation.
       await invalidateQueryCache(a.queryCache as QueryCacheDeps, workspaceId, ofDataset);
       expect((await run(ana, published(sales), a)).origin).toBe("source");
       expect((await run(ana, published(sales), b)).origin).toBe("cache");
       const queries = source.activity.queries;
 
-      // La caché expulsa las generaciones (lo mismo que borrarlas).
+      // The cache evicts the generations (the same as deleting them).
       for (const scope of scopes) {
         await (a.queryCache as QueryCacheDeps).cache.delete(epochName(workspaceId, scope));
       }
-      // Lo guardado antes de invalidar, con lo que valía una generación que falta, no se entrega:
-      // se vuelve a calcular, igual que después de invalidar.
+      // What was saved before invalidating, with what a missing generation was worth, is not
+      // delivered: it is recalculated, just as after invalidating.
       expect((await run(ana, published(sales), a)).origin).toBe("source");
       expect(source.activity.queries).toBe(queries + 1);
-      // Y las dos instancias acuerdan la nueva: la segunda ya la encuentra guardada.
+      // And both instances agree on the new one: the second already finds it saved.
       expect((await run(ana, published(sales), b)).origin).toBe("cache");
       expect(source.activity.queries).toBe(queries + 1);
     });
@@ -1432,8 +1439,8 @@ describe("las generaciones: una que falta se crea nueva y las instancias acuerda
   });
 
   it("si no se puede acordar una generación, falla a la vista en vez de usar un valor fijo", async () => {
-    // Una caché donde lo que se crea nunca se ve (otra instancia la crea y se pierde, siempre):
-    // tras unos intentos se rinde, y quien llama sigue sin caché.
+    // A cache where what is created is never seen (another instance creates it and it is lost,
+    // always): after a few attempts it gives up, and the caller goes on without cache.
     const churning: Cache = {
       ...createMemoryCache(),
       get: async () => undefined,
@@ -1443,7 +1450,7 @@ describe("las generaciones: una que falta se crea nueva y las instancias acuerda
       code: "internal",
       details: { reason: "cache_epoch_unreadable" },
     });
-    // Un valor que no es texto no es una generación: tampoco se usa.
+    // A value that is not text is not a generation: it is not used either.
     const odd = createMemoryCache();
     const where = target();
     await odd.set(epochName(where.workspaceId, { kind: "all" }), 7);
@@ -1455,8 +1462,8 @@ describe("las generaciones: una que falta se crea nueva y las instancias acuerda
 
 describe("los que esperan reciben el cálculo que esperaban, también si dura más que la política (ADR 0130)", () => {
   /**
-   * El reloj de la caché corre más rápido que el real mientras dura la prueba: un cálculo que
-   * tarda un segundo de verdad son varios de la caché, más que una política de dos segundos.
+   * The cache clock runs faster than the real one while the test lasts: a calculation that takes a
+   * real second is several of the cache's, more than a two-second policy.
    */
   async function withFastClock<T>(msPerTick: number, body: () => Promise<T>): Promise<T> {
     const tick = setInterval(() => clock.advance(msPerTick), 100);
@@ -1486,8 +1493,9 @@ describe("los que esperan reciben el cálculo que esperaban, también si dura m�
     expect(settled.filter((s) => s.status === "rejected")).toHaveLength(0);
     expect(slow.activity.queries - before).toBe(1);
 
-    // Qué dice la respuesta de quien esperó: sale como de la caché, con su edad y su vencimiento
-    // verdaderos (ya pasado, el cálculo duró más que la política), y no como vencida servida.
+    // What the response of whoever waited says: it comes out as from the cache, with its true age
+    // and expiry (already past, the calculation lasted longer than the policy), and not as served
+    // expired.
     const answers = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
     const waited = answers.filter((a) => a.origin === "cache");
     expect(answers.filter((a) => a.origin === "source")).toHaveLength(1);
@@ -1500,13 +1508,13 @@ describe("los que esperan reciben el cálculo que esperaban, también si dura m�
       expect((answer.expiresAt?.getTime() ?? Infinity) < clock.now().getTime()).toBe(true);
       expect(answer.rows).toEqual(answers.find((a) => a.origin === "source")?.rows);
     }
-    // Su fila del historial es la de una respuesta de la caché: sin bytes leídos de la fuente.
+    // Its history row is that of a cache response: without bytes read from the source.
     const rows = (await history()).filter((row) => row.datasetId === paused);
     expect(rows).toHaveLength(5);
     expect(rows.filter((row) => row.status === "succeeded")).toHaveLength(5);
     expect(rows.filter((row) => row.fromCache)).toHaveLength(4);
     expect(rows.filter((row) => row.fromCache && row.bytesRead !== null)).toHaveLength(0);
-    // Y nada vencido entró a la caché: quien llega después calcula de nuevo.
+    // And nothing expired got into the cache: whoever arrives afterwards calculates again.
     const later = await withFastClock(300, () => run(ana, published(paused), first));
     expect(later.origin).toBe("source");
     expect(slow.activity.queries - before).toBe(2);
@@ -1517,7 +1525,7 @@ describe("los que esperan reciben el cálculo que esperaban, también si dura m�
       const connection = slowConnectionId;
       const target = await newDataset(`Ventas para ${cut}`, connection, PAUSED_SQL);
       await policy(target, { kind: "duration", seconds: 2 });
-      // Para el permiso: el mismo dataset, filtrado por región.
+      // For the permission: the same dataset, filtered by region.
       if (cut === "cambiar un permiso") {
         await setDatasetAccess({ db }, ana, {
           workspaceId,
@@ -1529,8 +1537,8 @@ describe("los que esperan reciben el cálculo que esperaban, también si dura m�
       const asker = cut === "cambiar un permiso" ? beto : ana;
       const peer = cut === "cambiar un permiso" ? beto2 : ana;
       const before = slow.activity.queries;
-      // Los cortes llegan cuando de verdad ya hay quien calcula y dos esperando su reclamo, no
-      // después de un rato: la prueba mira los reclamos de la caché.
+      // The cuts arrive when there really already is someone calculating and two waiting for their
+      // claim, not after a while: the test looks at the cache claims.
       let won: () => void = () => {};
       const calculating = new Promise<void>((resolve) => {
         won = resolve;
@@ -1550,10 +1558,9 @@ describe("los que esperan reciben el cálculo que esperaban, también si dura m�
         };
       };
       const lead = instance(db, { cache: watching(db) });
-      // Cada una de las dos que esperan corre en su propia instancia: así se sabe que las DOS
-      // perdieron su reclamo. Contando reclamos perdidos en una instancia compartida, una sola
-      // que lo perdiera dos veces daba por esperando a las dos, y el corte podía llegar antes
-      // de que la otra armara su llave.
+      // Each of the two that wait runs in its own instance: that way it is known that BOTH lost
+      // their claim. Counting lost claims in a shared instance, a single one losing it twice passed
+      // for both waiting, and the cut could arrive before the other built its key.
       const followers = [0, 1].map(() => {
         let lost: () => void = () => {};
         const waiting = new Promise<void>((resolve) => {
@@ -1597,7 +1604,7 @@ describe("los que esperan reciben el cálculo que esperaban, también si dura m�
             grant: { all: false, values: ["sur"] },
           });
         }
-        // Quien llega después del corte tiene otra llave: no se une a ese cálculo.
+        // Whoever arrives after the cut has another key: does not join that calculation.
         const afterCut = settle(
           run(asker, published(target, { limits: { timeoutMs: 5000 } }), lead),
         );
@@ -1616,7 +1623,7 @@ describe("los que esperan reciben el cálculo que esperaban, también si dura m�
       }
       expect(outcome.afterCut.error).toBeNull();
       expect(outcome.afterCut.answer?.origin).toBe("source");
-      // El primero y quien llegó después: dos consultas. Los que esperaban no sumaron ninguna.
+      // The first and whoever arrived afterwards: two queries. Those waiting added none.
       expect(slow.activity.queries - before).toBe(2);
     }, 30_000);
   }

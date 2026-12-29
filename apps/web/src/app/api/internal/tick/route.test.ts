@@ -1,7 +1,7 @@
 /**
- * El punto de entrada de tareas responde sin copia en toda salida: bien, sin el secreto y con un
- * error (SR-05, ADR 0058). Lo que hace cada tarea se prueba en `server/tick.test.ts`; aquí solo se
- * cambia `handleTick` por uno que responde lo que pide cada prueba.
+ * The task entry point responds without caching on every exit: fine, without the secret and with an
+ * error (SR-05, ADR 0058). What each task does is tested in `server/tick.test.ts`; here only
+ * `handleTick` is swapped for one that responds what each test asks.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TickOutcome } from "@/server/tick";

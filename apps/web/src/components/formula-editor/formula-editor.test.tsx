@@ -1,7 +1,8 @@
 /**
- * El editor de fórmulas visto como HTML del servidor, en los dos idiomas: la ayuda de la función donde está el
- * cursor (al abrir, al final del texto) y el problema dicho con el lugar donde está. Las sugerencias y el lugar
- * de cada cosa en el texto los prueba `lib/formula-editor/assist.test.ts`; manejarlo, la verificación en la app.
+ * The formula editor seen as server HTML, in both languages: the help of the function where the cursor is (on
+ * opening, at the end of the text) and the problem said with the place where it is. The suggestions and the
+ * place of each thing in the text are tested by `lib/formula-editor/assist.test.ts`; handling it, the
+ * verification in the app.
  */
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";

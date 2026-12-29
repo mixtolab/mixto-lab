@@ -1,6 +1,6 @@
 /**
- * El estado del formulario de política de caché, que comparten el dataset y la conexión (tarea 31
- * de F1): de la política al formulario y de vuelta, sin pantalla.
+ * The state of the cache policy form, shared by the dataset and the connection (task 31 of F1):
+ * from the policy to the form and back, without a screen.
  */
 import { describe, expect, it } from "vitest";
 import type { CachePolicyDto } from "./cache-api";
@@ -80,21 +80,21 @@ describe("servir y refrescar (ADR 0111)", () => {
     expect(staleFromForm({ on: true, amount: "168", unit: "hours" })).toBe(604_800);
     expect(staleFromForm({ on: true, amount: "169", unit: "hours" })).toBeUndefined();
     expect(staleFromForm({ on: true, amount: "604801", unit: "seconds" })).toBeUndefined();
-    // Apagada, lo escrito no importa.
+    // Off, what is written does not matter.
     expect(staleFromForm({ on: false, amount: "abc", unit: "hours" })).toBeNull();
   });
 
   it("avisa que los refrescos no piden confirmar solo si la opción está encendida y la conexión tiene umbral", () => {
     const base = { available: true, applies: true, unconfirmedReads: false };
     const quiet = { notAvailable: false, noEffect: false, unconfirmedReads: false };
-    // Sin umbral en la conexión no hay nada que avisar, encendida o no.
+    // Without a threshold on the connection there is nothing to warn, on or off.
     expect(staleNotices(base, true)).toEqual(quiet);
     expect(staleNotices(base, false)).toEqual(quiet);
-    // Con umbral: al encenderla, sí; apagada, no.
+    // With a threshold: on turning it on, yes; off, no.
     const threshold = { ...base, unconfirmedReads: true };
     expect(staleNotices(threshold, true)).toEqual({ ...quiet, unconfirmedReads: true });
     expect(staleNotices(threshold, false)).toEqual(quiet);
-    // Los otros dos avisos siguen como estaban.
+    // The other two warnings stay as they were.
     expect(staleNotices({ ...base, available: false }, false).notAvailable).toBe(true);
     expect(staleNotices({ ...base, applies: false }, true).noEffect).toBe(true);
     expect(staleNotices({ ...base, applies: false }, false).noEffect).toBe(false);

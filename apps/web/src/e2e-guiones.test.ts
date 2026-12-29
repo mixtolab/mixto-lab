@@ -1,7 +1,7 @@
 /**
- * Lo que anota los guiones de un recorrido (`e2e/guiones.ts`). Si el navegador descarta
- * un guion al navegar, leerlo falla: eso solo puede tumbar a quien pide los guiones. El navegador
- * es de mentira: lo que se prueba es qué pasa con la lectura que falla.
+ * What notes the scripts of a walkthrough (`e2e/guiones.ts`). If the browser discards a script on
+ * navigating, reading it fails: that can only take down whoever asks for the scripts. The browser
+ * is fake: what is tested is what happens with the read that fails.
  */
 import { setImmediate } from "node:timers/promises";
 import type { Page, Response } from "@playwright/test";
@@ -47,7 +47,7 @@ describe("anotar los guiones de un recorrido", () => {
       llega("/a.js", async () => "uno");
       await guiones();
       llega("/descartado.js", descartado);
-      // Node avisa de una promesa sin recoger antes del turno siguiente del bucle de eventos.
+      // Node warns of an unhandled promise before the next turn of the event loop.
       await setImmediate();
       expect(sueltas).toEqual([]);
     } finally {

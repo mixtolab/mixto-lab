@@ -49,8 +49,8 @@ describe("llamada al punto de entrada", () => {
   });
 
   it("con el secreto corre el latido y deja su corrida", async () => {
-    // La hora la pone la prueba, a un instante del cambio de minuto: con la de la base, dos llamadas
-    // seguidas podían caer en minutos distintos.
+    // The test sets the time, at an instant of the minute change: with the database's, two
+    // consecutive calls could fall in different minutes.
     const callAt = (time: string) =>
       handleTick(`Bearer ${SECRET}`, { ...deps(), now: new Date(`2026-03-10T10:${time}Z`) });
     const heartbeats = () =>
@@ -65,9 +65,9 @@ describe("llamada al punto de entrada", () => {
       result: { started: 2, failed: 0 },
     });
     expect(await heartbeats()).toEqual([{ status: "succeeded" }]);
-    // Una segunda llamada en el mismo minuto no deja otra corrida.
+    // A second call in the same minute does not leave another run.
     expect(await callAt("20:59.900")).toMatchObject({ status: 200, result: { started: 0 } });
-    // En el minuto siguiente el latido vuelve a correr.
+    // In the next minute the heartbeat runs again.
     expect(await callAt("21:00.100")).toMatchObject({ status: 200, result: { started: 1 } });
     expect(await heartbeats()).toEqual([{ status: "succeeded" }, { status: "succeeded" }]);
   });

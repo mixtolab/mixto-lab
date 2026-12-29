@@ -6,7 +6,7 @@ import { INSTALLED_CONNECTORS } from "./connectors.generated";
 
 const PACKAGES = resolve(__dirname, "../../../../packages");
 
-/** Los paquetes `packages/connector-*` del repo que no son la plantilla. */
+/** The `packages/connector-*` packages of the repo that are not the template. */
 function connectorPackagesOnDisk(): string[] {
   return readdirSync(PACKAGES)
     .filter((dir) => dir.startsWith("connector-"))
@@ -53,7 +53,7 @@ describe("los conectores instalados", () => {
   it("dos paquetes con el mismo id: error que nombra a los dos, no uno que pisa al otro", () => {
     const first = INSTALLED_CONNECTORS[0];
     if (first === undefined) throw new Error("no hay conectores");
-    // El mismo conector bajo otro nombre de paquete repite su id.
+    // The same connector under another package name repeats its id.
     expect(() =>
       buildConnectorRegistry([first, { ...first, package: "@mixto/connector-copia" }]),
     ).toThrow(new RegExp(`@mixto/connector-copia repite el id ".+", que ya usa ${first.package}`));

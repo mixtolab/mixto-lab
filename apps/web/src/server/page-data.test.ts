@@ -1,14 +1,13 @@
 /**
- * La ruta de datos en lote (tarea 8 de F2, ADR 0183), del lado del servidor: el proveedor con la
- * puerta de la página, el motor de consultas, su caché de verdad y el grupo de hilos. Lo que se
- * prueba:
+ * The batch data route (task 8 of F2, ADR 0183), on the server side: the provider with the page
+ * door, the query engine, its real cache and the thread group. What is tested:
  *
- * - una página con diez widgets sobre un dataset es una consulta a la fuente y un pedido en el
- *   grupo de hilos, y con dos instancias a la vez sigue siendo una consulta;
- * - un widget que falla (su dataset o su forma) no tira a los demás;
- * - las partes salen apenas cada junta termina: la rápida no espera a la lenta.
+ * - a page with ten widgets over a dataset is one query to the source and one request in the
+ *   thread group, and with two instances at once it is still one query;
+ * - a widget that fails (its dataset or its shape) does not bring down the others;
+ * - the parts come out as soon as each join finishes: the fast one does not wait for the slow one.
  *
- * Las personas, las tiendas y las ventas son inventadas. Las sumas van calculadas a mano.
+ * The people, stores and sales are made up. The sums are calculated by hand.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -91,10 +90,10 @@ import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
 /**
- * Un rol a medida que edita páginas y no consultas. Los roles a medida llegan en F4 y hoy ningún
- * rol de fábrica tiene `page.edit` sin `query.edit`; la prueba de la escalada (ADR 0183, punto 3)
- * lo fabrica aquí: quien tenga en la base el rol `maquetador` sale de `findActor` con estos
- * permisos, en las páginas y en el motor. Los demás roles pasan tal cual.
+ * A custom role that edits pages and not queries. Custom roles arrive in F4 and today no factory
+ * role has `page.edit` without `query.edit`; the escalation test (ADR 0183, point 3) makes it here:
+ * whoever has the role `maquetador` in the database comes out of `findActor` with these
+ * permissions, in pages and in the engine. The other roles pass as is.
  */
 const LAYOUT_ROLE = vi.hoisted(() => ({
   key: "maquetador",
@@ -125,10 +124,10 @@ const CEILING = {
 const KEY = fingerprintKey("secreto-de-la-instalacion-para-pruebas-123456");
 const SLOW_PORT = SAMPLE_PORT + 1;
 const BIG_PORT = SAMPLE_PORT + 2;
-/** El techo para la página pesada: sus 100.000 filas tienen que llegar enteras. */
+/** The ceiling for the heavy page: its 100,000 rows have to arrive whole. */
 const BIG_CEILING = { ...CEILING, maxRows: 100_000, maxResultBytes: 64 * 1024 * 1024 };
 
-/** Ventas de tres tiendas: norte 120.00 + 15.00 = 135.00, sur 80.50; todo 215.50. */
+/** Sales of three stores: norte 120.00 + 15.00 = 135.00, sur 80.50; total 215.50. */
 const SALES = {
   path: ["tienda", "ventas"],
   kind: "table" as const,
@@ -144,8 +143,8 @@ const SALES = {
 };
 const DAY_MS = 86_400_000;
 /**
- * 100.000 ventas inventadas en siete tiendas, con su momento y su cliente: sobre ellas, la forma
- * más pesada que el esquema deja nombrar tarda segundos en un hilo.
+ * 100,000 made-up sales in seven stores, with their moment and customer: over them, the heaviest
+ * shape the schema lets one name takes seconds in a thread.
  */
 const MANY = {
   path: ["tienda", "muchas"],
@@ -163,14 +162,14 @@ const MANY = {
     i % 211,
   ]),
 };
-/** Solo regiones, sin montos: la versión nueva de un dataset que pierde su columna `monto`. */
+/** Only regions, without amounts: the new version of a dataset that loses its `monto` column. */
 const REGIONS = {
   path: ["tienda", "regiones"],
   kind: "table" as const,
   columns: [{ name: "region", type: "text" as const }],
   rows: [["norte"], ["sur"]],
 };
-/** Dos filas más en otra tabla, para una junta distinta: 7.00 + 3.00. */
+/** Two more rows in another table, for a different join: 7.00 + 3.00. */
 const OTHER = {
   ...SALES,
   path: ["tienda", "otras"],
@@ -194,7 +193,7 @@ let ana: Actor;
 beforeAll(async () => {
   t = await createTestDatabase();
   db = t.db;
-  // La segunda instancia tiene su propio grupo de conexiones a la misma base.
+  // The second instance has its own group of connections to the same database.
   second = createDatabase(t.url, { poolMax: 8 });
   dir = await mkdtemp(join(tmpdir(), "mixto-lote-"));
   files = createDiskFileStore(dir);
@@ -206,7 +205,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const LOADER = await compiledWorker(SHAPE_WORKER);
 const runner = new ShapeRunner({
   ...shapePoolOf({ INSTALLATION_SIZE: "small" }),
@@ -214,7 +213,7 @@ const runner = new ShapeRunner({
 });
 afterAll(() => runner.close());
 
-/** Una instancia de la app: su propia base, su propia caché y su propio registro de conectores. */
+/** An instance of the app: its own database, its own cache and its own connector registry. */
 function instance(database: Database, limits = CEILING): QueryRunDeps {
   const registry = createConnectorRegistry();
   registry.register(createMemorySqlConnector([source, slow, big]));
@@ -299,10 +298,10 @@ async function newDataset(
 
 const box3 = (y: number) => ({ x: 0, y, w: 3, h: 2 });
 const layoutAt = (y: number) => ({ phone: box3(y), tablet: box3(y), desktop: box3(y) });
-/** Los permisos negados que una prueba no mira. */
+/** The denied permissions a test does not look at. */
 const ignore = () => {};
 
-/** Una tarjeta del mock: una medida en la ranura `value`. */
+/** A card of the mock: a measure in the `value` slot. */
 function card(id: string, dataset: string, measure: PageWidget["data"]): Record<string, unknown> {
   return {
     id,
@@ -326,7 +325,7 @@ const sum = (dataset: string, filter?: string): NonNullable<PageWidget["data"]> 
   slots: { value: ["venta"] },
 });
 
-/** Publica una página con esos widgets (cada uno en su fila) y abre sus datos como lo hace la ruta. */
+/** Publishes a page with those widgets (each in its row) and opens its data as the route does. */
 async function openPage(
   datasets: Record<string, string>,
   widgets: Record<string, unknown>[],
@@ -375,7 +374,7 @@ const rowsOf = (part: WidgetDataPart | undefined) =>
 
 describe("una página con diez widgets sobre un dataset produce una consulta", () => {
   it("en la fuente: una consulta y un pedido en el grupo de hilos, con las diez respuestas", async () => {
-    // Sin caché: lo que junta es la ruta, no la caché.
+    // Without cache: what joins is the route, not the cache.
     const ventas = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', false);
     const regions = ["norte", "sur", undefined, "norte", "sur", undefined, "norte", "sur", "norte"];
     const widgets = [
@@ -398,7 +397,7 @@ describe("una página con diez widgets sobre un dataset produce una consulta", (
       );
       expect(source.activity.queries).toBe(1);
       expect(run).toHaveBeenCalledTimes(1);
-      // Cuatro formas distintas entre los diez widgets: cada una se calcula una vez.
+      // Four different shapes among the ten widgets: each is calculated once.
       expect(run.mock.calls[0]?.[0].shapes).toHaveLength(4);
       expect(run.mock.calls[0]?.[1]).toBe(ana.userId);
       const byWidget = new Map(parts.map((p) => [p.widget, p]));
@@ -449,8 +448,9 @@ describe("un widget que falla no tira a los demás", () => {
       card("fuente", "roto", sum("roto")),
       card("forma", "cambia", sum("cambia")),
     ]);
-    // Publicar revisa la forma contra las columnas de ese momento (ADR 0159, nota). Una
-    // versión nueva del dataset sin \`monto\` deja la forma de ese widget rota recién al correr.
+    // Publishing checks the shape against the columns of that moment (ADR 0159, note). A new
+    // version of the dataset without \`monto\` leaves the shape of that widget broken only on
+    // running.
     const draft = await openDraft({ db }, ana, { workspaceId, datasetId: cambia });
     await saveDraft({ db }, ana, {
       workspaceId,
@@ -487,7 +487,7 @@ describe("más datos de los que se pueden calcular", () => {
       card("cortado", "ventas", sum("ventas")),
       card("entero", "otras", sum("otras")),
     ]);
-    // Con un tope de dos filas, las tres ventas llegan cortadas y las dos otras, enteras.
+    // With a cap of two rows, the three sales arrive cut and the two others, whole.
     const parts = await collect(
       pageDataProvider(instance(db, { ...CEILING, maxRows: 2 }), ana, workspaceId, {
         parallel: 6,
@@ -505,7 +505,7 @@ describe("por partes", () => {
   it("la junta que termina primero sale primero, sin esperar a la que sigue en curso", async () => {
     const ventas = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', false);
     const otras = await newDataset(SAMPLE_PORT, 'select * from "tienda"."otras"', false);
-    // La junta de `otras` (dos filas) espera a que la soltemos, ya dentro del grupo de hilos.
+    // The join of `otras` (two rows) waits for us to release it, already inside the thread group.
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -545,7 +545,7 @@ describe("por partes", () => {
 });
 
 describe("una persona con una página pesada no deja sin datos a otra", () => {
-  /** La forma más pesada que el esquema deja nombrar, ordenada por la medida `m<orden>`. */
+  /** The heaviest shape the schema lets one name, ordered by the measure `m<orden>`. */
   const heaviest = (dataset: string, order: number): NonNullable<PageWidget["data"]> => ({
     dataset,
     params: {},
@@ -574,8 +574,8 @@ describe("una persona con una página pesada no deja sin datos a otra", () => {
       plainColumn("cliente", "integer"),
     ];
     const query = 'select * from "tienda"."muchas"';
-    // Dos datasets sobre las 100.000 filas: dos juntas, dos pedidos de Ana, de doce formas
-    // pesadas distintas cada uno (la misma forma se calcularía una vez).
+    // Two datasets over the 100,000 rows: two joins, two requests of Ana, of twelve different heavy
+    // shapes each (the same shape would be calculated once).
     const pesada1 = await newDataset(BIG_PORT, query, false, columns);
     const pesada2 = await newDataset(BIG_PORT, query, false, columns);
     const ventas = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', false);
@@ -595,7 +595,7 @@ describe("una persona con una página pesada no deja sin datos a otra", () => {
       beto,
     );
 
-    // Un grupo con los valores de fábrica de la talla chica: un solo hilo.
+    // A group with the factory values of the small size: a single thread.
     const pool = shapePoolOf({ INSTALLATION_SIZE: "small" });
     const shared = new ShapeRunner({ ...pool, workerOptions: LOADER });
     const stop = new AbortController();
@@ -612,7 +612,7 @@ describe("una persona con una página pesada no deja sin datos a otra", () => {
         () => finished.push("ana"),
         () => finished.push("ana cortada"),
       );
-      // Ana ya ocupa todos los hilos con sus formas pesadas.
+      // Ana already occupies all the threads with their heavy shapes.
       await vi.waitFor(() => expect(shared.stats().busy).toBe(pool.size), { timeout: 30_000 });
       const light = await collect(
         pageDataProvider(instance(db), beto, workspaceId, {
@@ -625,7 +625,7 @@ describe("una persona con una página pesada no deja sin datos a otra", () => {
       const byWidget = new Map(light.map((p) => [p.widget, p]));
       expect(rowsOf(byWidget.get("total"))).toEqual([["215.50"]]);
       expect(rowsOf(byWidget.get("norte"))).toEqual([["135.00"]]);
-      // Beto tuvo sus datos antes de que terminara la página de Ana.
+      // Beto had their data before Ana's page finished.
       expect(finished).toEqual(["beto"]);
       stop.abort();
       await heavy;
@@ -672,14 +672,14 @@ describe("quien solo ve la página corre sus datasets por ella (ADR 0183)", () =
     const open = await openPage({ ventas }, [card("total", "ventas", sum("ventas"))], beto);
     const pageId = open.page.view.id;
     expect(await shaped(beto, ventas, pageId)).toEqual([["215.50"]]);
-    // Sin la página, quien solo ve no ejecuta consultas.
+    // Without the page, whoever only views does not run queries.
     expect(await shaped(beto, ventas, undefined)).toBe("forbidden");
-    // La página no declara `otras`: nombrarla no abre ese dataset.
+    // The page does not declare `otras`: naming it does not open that dataset.
     expect(await shaped(beto, otras, pageId)).toBe("forbidden");
-    // Una página que no existe, o un texto que no es un id.
+    // A page that does not exist, or a text that is not an id.
     expect(await shaped(beto, ventas, uuidv7())).toBe("forbidden");
     expect(await shaped(beto, ventas, "no-es-un-id")).toBe("forbidden");
-    // La versión de borrador del dataset no corre por la página.
+    // The dataset's draft version does not run through the page.
     expect(
       await runQuery(instance(db), beto, workspaceId, {
         target: { kind: "dataset", datasetId: ventas, source: "draft" },
@@ -734,7 +734,8 @@ describe("quien solo ve la página corre sus datasets por ella (ADR 0183)", () =
     const open = await openPage({ ventas }, [card("total", "ventas", sum("ventas"))], beto);
     const otherId = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
     const carla = await addMember(db, otherId, beto.userId, "viewer");
-    // Beto también es de otro espacio: la página de este no le abre el dataset allá.
+    // Beto is also from another workspace: this one's page does not open the dataset there for
+    // them.
     expect(await shaped(carla, ventas, open.page.view.id, otherId)).toBe("forbidden");
     expect(source.activity.queries).toBe(0);
   });
@@ -808,7 +809,7 @@ describe("qué cifras salen de una división (ADR 0261)", () => {
           { name: "filas", agg: "count_rows" },
         ],
         calculated: [
-          // Nombra al que viene después.
+          // Names the one that comes after.
           { op: "cumulative", name: "acumulado_dos", field: "acumulado" },
           { op: "cumulative", name: "acumulado", field: "por_fila" },
           { op: "ratio", name: "por_fila", numerator: "venta", denominator: "filas" },
@@ -988,7 +989,7 @@ describe("cada columna lleva el formato de la columna del dataset si conserva su
       plainColumn("region", "text"),
       { ...plainColumn("monto", "decimal"), label: "Monto", format: "currency", decimals: 2 },
     ]);
-    // Una columna con rótulo y sin formato también lo lleva (ADR 0193).
+    // A column with a label and without format also carries it (ADR 0193).
     const rotulo = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', false, [
       plainColumn("region", "text"),
       { ...plainColumn("monto", "decimal"), label: "Monto" },
@@ -1036,9 +1037,9 @@ describe("cada columna lleva el formato de la columna del dataset si conserva su
 });
 
 /**
- * Las claves de dos tipos, iguales. `/queries/run` responde lo que devuelve `runQuery` con su
- * esquema estricto: un campo nuevo en `QueryRunResponse` que el esquema no conoce rompe la ruta en
- * cada respuesta que lo traiga (revisión de la tarea 8). Con claves distintas, esto no compila.
+ * The keys of two types, equal. `/queries/run` responds what `runQuery` returns with its strict
+ * schema: a new field in `QueryRunResponse` that the schema does not know breaks the route on each
+ * response that brings it (review of task 8). With different keys, this does not compile.
  */
 type SameKeys<A, B> = [Exclude<keyof A, keyof B>, Exclude<keyof B, keyof A>] extends [never, never]
   ? true
@@ -1076,7 +1077,7 @@ describe("un permiso negado a mitad de camino", () => {
       [card("total", "ventas", sum("ventas")), card("norte", "ventas", sum("ventas", "norte"))],
       beto,
     );
-    // Lo quitan del espacio después de abrir la petición: el motor lo vuelve a leer.
+    // They are removed from the workspace after opening the request: the engine reads it again.
     await db.execute(sql`delete from member where user_id = ${beto.userId}`);
     const denied: string[] = [];
     const parts = await collect(
@@ -1116,7 +1117,7 @@ describe("declarar un dataset en una página pide poder leerlo (ADR 0183, revisi
     const ventas = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', false);
     const maqui = await person("maqui", LAYOUT_ROLE.key);
     const widgets = [card("total", "ventas", sum("ventas"))];
-    // Crear una página que declara un dataset que no puede leer: no.
+    // Creating a page that declares a dataset they cannot read: no.
     expect(
       await codeOf(
         createPage(pages(), maqui, {
@@ -1127,7 +1128,7 @@ describe("declarar un dataset en una página pide poder leerlo (ADR 0183, revisi
         }),
       ),
     ).toBe("forbidden");
-    // Una página sin datasets sí: edita páginas.
+    // A page without datasets yes: they edit pages.
     const made = await createPage(pages(), maqui, {
       workspaceId,
       name: "Tablero propio",
@@ -1135,7 +1136,7 @@ describe("declarar un dataset en una página pide poder leerlo (ADR 0183, revisi
       document: documentWith({}, []),
     });
     const target = { workspaceId, pageId: made.page.id };
-    // Guardar una versión que lo declara: no.
+    // Saving a version that declares it: no.
     expect(
       await codeOf(
         savePageVersion(pages(), maqui, {
@@ -1145,7 +1146,7 @@ describe("declarar un dataset en una página pide poder leerlo (ADR 0183, revisi
         }),
       ),
     ).toBe("forbidden");
-    // La versión que lo declara la guarda Ana, que lo puede leer; publicarla, Maqui no.
+    // The version that declares it is saved by Ana, who can read it; publishing it, Maqui cannot.
     const byAna = await savePageVersion(pages(), ana, {
       ...target,
       baseNumber: 1,
@@ -1154,7 +1155,7 @@ describe("declarar un dataset en una página pide poder leerlo (ADR 0183, revisi
     expect(
       await codeOf(publishPageVersion(pages(), maqui, { ...target, versionId: byAna.version.id })),
     ).toBe("forbidden");
-    // Nada quedó publicado, y por la página no corre nada.
+    // Nothing was published, and through the page nothing runs.
     const shaped = await codeOf(
       runShapedQuery(instance(db), maqui, workspaceId, {
         datasetId: ventas,
@@ -1167,12 +1168,13 @@ describe("declarar un dataset en una página pide poder leerlo (ADR 0183, revisi
     );
     expect(shaped).toBe("forbidden");
     expect(source.activity.queries).toBe(0);
-    // Volver a una versión que ya no publica nada, en cambio, sí puede: no abre ningún dataset.
+    // Going back to a version that no longer publishes anything, on the other hand, they can: it
+    // opens no dataset.
     await publishPageVersion(pages(), ana, { ...target, versionId: byAna.version.id });
     expect(
       await codeOf(publishPageVersion(pages(), maqui, { ...target, versionId: made.version.id })),
     ).toBe("ok");
-    // Y volver a la que declara el dataset tampoco: publicar es abrirlo de nuevo.
+    // And going back to the one that declares the dataset neither: publishing is opening it again.
     expect(
       await codeOf(publishPageVersion(pages(), maqui, { ...target, versionId: byAna.version.id })),
     ).toBe("forbidden");
@@ -1189,7 +1191,7 @@ describe("declarar un dataset en una página pide poder leerlo (ADR 0183, revisi
     });
     const target = { workspaceId, pageId: made.page.id };
     await deletePage(pages(), ana, target);
-    // Sin publicar no abre ningún dato: quien edita páginas la puede traer de vuelta.
+    // Without publishing it opens no data: whoever edits pages can bring it back.
     expect(await codeOf(restorePage(pages(), maqui, target))).toBe("ok");
     await publishPageVersion(pages(), ana, { ...target, versionId: made.version.id });
     await deletePage(pages(), ana, target);
@@ -1198,8 +1200,8 @@ describe("declarar un dataset en una página pide poder leerlo (ADR 0183, revisi
   });
 
   it("si a quien publicó le quitan el permiso después, la página sigue entregando lo que publicó", async () => {
-    // Decisión del ADR 0183 (punto 3): la publicación es de la página, no de quien la hizo. Quien
-    // administra cierra el acceso despublicando o cambiando la página, o con el acceso por fila.
+    // Decision of ADR 0183 (point 3): the publication belongs to the page, not to whoever made it.
+    // Whoever administers closes access by unpublishing or changing the page, or with row access.
     const ventas = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', false);
     const elsa = await person("elsa", "editor");
     const beto = await person("beto", "viewer");
@@ -1251,13 +1253,13 @@ describe("una conexión con umbral de aviso (ADR 0090): publicar la página es l
       .from(dataset)
       .where(eq(dataset.id, muchas));
     const connectionId = row?.connectionId ?? "";
-    // Un mega: la fuente estima varios por leer la tabla entera.
+    // One mega: the source estimates several for reading the whole table.
     await updateConnection(roomy(instance(db)), ana, {
       workspaceId,
       connectionId,
       queryLimits: { confirmReadMb: 1 },
     });
-    // Por fuera de la página, quien ejecuta sigue teniendo que confirmar (ADR 0090, sin cambios).
+    // Outside the page, whoever runs still has to confirm (ADR 0090, unchanged).
     const direct = await runQuery(instance(db, BIG_CEILING), ana, workspaceId, {
       target: { kind: "dataset", datasetId: muchas, source: "published" },
       params: {},
@@ -1283,7 +1285,7 @@ describe("una conexión con umbral de aviso (ADR 0090): publicar la página es l
       })(open),
     );
     expect(parts.map(rowsOf)).toEqual([[[100_000]]]);
-    // Marcada en el historial y en la auditoría, a nombre de Beto y con la página que la pidió.
+    // Marked in the history and in the audit, in Beto's name and with the page that asked for it.
     const runs = await db
       .select()
       .from(queryRun)
@@ -1363,7 +1365,7 @@ describe("el acceso por columna vale por la ruta (connection-boundary, SHAPED_CA
     const main = (part: WidgetDataPart | undefined) =>
       part?.status === "ok" ? part.data.main : part?.status;
 
-    // Sensible: Ana (con `sensitive_data.view`) la ve; Beto la recibe vacía y marcada.
+    // Sensitive: Ana (with `sensitive_data.view`) sees it; Beto receives it empty and marked.
     await setDatasetAccess({ db }, ana, {
       workspaceId,
       datasetId: ventas,
@@ -1386,8 +1388,8 @@ describe("el acceso por columna vale por la ruta (connection-boundary, SHAPED_CA
     });
     expect(main(forBeto.get("total"))).toMatchObject({ rows: [[null]] });
 
-    // Oculta: a Beto no le llega. Lo que la nombra sale con error y sin ningún valor suyo; lo que
-    // no la nombra sale entero, sin ella.
+    // Hidden: it does not reach Beto. What names it comes out with an error and without any value
+    // of it; what does not name it comes out whole, without it.
     await setDatasetAccess({ db }, ana, {
       workspaceId,
       datasetId: ventas,
@@ -1734,7 +1736,7 @@ describe("un widget con fórmulas (ADR 0274)", () => {
   });
   const pages = () => ({ db, widgets: mockRegistry(), reviewer: runner });
 
-  /** Publica una página con un widget y devuelve lo que recibe cada quien. */
+  /** Publishes a page with a widget and returns what each one receives. */
   async function publish(
     data: Record<string, unknown>,
     variables: Record<string, unknown> = {},
@@ -1801,7 +1803,7 @@ describe("un widget con fórmulas (ADR 0274)", () => {
     );
     const part = await read(ana);
     if (part.status !== "ok") throw new Error(JSON.stringify(part));
-    // norte 135.00 y sur 80.50 de 215.50.
+    // norte 135.00 and sur 80.50 of 215.50.
     expect(part.data.main.rows.map((row) => row.map(Number))).toEqual([
       [expect.closeTo(135 / 215.5, 9), 270, 136],
       [expect.closeTo(80.5 / 215.5, 9), 161, 81.5],
@@ -1811,7 +1813,8 @@ describe("un widget con fórmulas (ADR 0274)", () => {
     expect(share).not.toHaveProperty("currency");
     expect(double).toMatchObject({ name: "doble", format: "currency", currency: "XQB" });
     expect(double).not.toHaveProperty("divided");
-    // Lo que es del motor no viaja, y la fórmula que apagó quien armó la página tampoco.
+    // What belongs to the engine does not travel, and neither does the formula that whoever built
+    // the page turned off.
     expect(double).not.toHaveProperty("magnitude");
     expect(part.formulas).toEqual([
       { field: "parte", text: SHARE },
@@ -1868,7 +1871,10 @@ describe("un widget con fórmulas (ADR 0274)", () => {
 });
 
 describe("las variables de la vista (tarea 10 en main, ronda 3)", () => {
-  /** El parámetro `region` del dataset: sin valor, el bloque no entra y salen todas. */
+  /**
+   * The `region` parameter of the dataset: without a value, the block does not get in and all come
+   * out.
+   */
   const REGION: DatasetParameter = {
     name: "region",
     label: null,
@@ -1879,14 +1885,17 @@ describe("las variables de la vista (tarea 10 en main, ronda 3)", () => {
   };
   const BY_REGION = 'select * from "tienda"."ventas" [[ where "region" = {{region}} ]]';
   const choice = (value: string) => ({ type: "choice", default: value });
-  /** La suma de `monto` del dataset `ventas`, con su parámetro `region` tomado de esa variable. */
+  /**
+   * The sum of `monto` of the `ventas` dataset, with its `region` parameter taken from that
+   * variable.
+   */
   const totalBy = (variable: string): NonNullable<PageWidget["data"]> => ({
     ...sum("ventas"),
     params: { region: { kind: "variable", name: variable } },
   });
   const pages = () => ({ db, widgets: mockRegistry(), reviewer: runner });
 
-  /** Publica una página con esas variables y esos widgets; devuelve cómo pedir sus datos. */
+  /** Publishes a page with those variables and widgets; returns how to ask for its data. */
   async function publish(
     datasets: Record<string, string>,
     variables: Record<string, unknown>,
@@ -1908,7 +1917,7 @@ describe("las variables de la vista (tarea 10 en main, ronda 3)", () => {
     const target = { workspaceId, pageId: made.page.id };
     await publishPageVersion(pages(), ana, { ...target, versionId: made.version.id });
     const ids = widgets.map((w) => String(w.id));
-    /** Lo que hace la ruta: la puerta estricta con las variables que mandó el visor. */
+    /** What the route does: the strict door with the variables the viewer sent. */
     return async (as: Actor, given: Record<string, unknown>) => {
       const parts = await servePageData(
         pages(),
@@ -1936,9 +1945,9 @@ describe("las variables de la vista (tarea 10 en main, ronda 3)", () => {
     const ask = await publish({ ventas }, { zona: choice("norte") }, [
       card("total", "ventas", totalBy("zona")),
     ]);
-    // Con el valor de la página, el norte: 120.00 + 15.00.
+    // With the page value, norte: 120.00 + 15.00.
     expect(await ask(ana, {})).toEqual(new Map([["total", [["135.00"]]]]));
-    // Con el de la vista (la dirección o la preferencia, ADR 0178), el sur.
+    // With that of the view (the address or the preference, ADR 0178), sur.
     expect(await ask(ana, { zona: "sur" })).toEqual(new Map([["total", [["80.50"]]]]));
   });
 
@@ -1955,9 +1964,9 @@ describe("las variables de la vista (tarea 10 en main, ronda 3)", () => {
         ["b", [["80.50"]]],
       ]),
     );
-    // Dos valores distintos del parámetro: dos consultas.
+    // Two different values of the parameter: two queries.
     expect(source.activity.queries).toBe(before + 2);
-    // Dos variables con el mismo valor: los dos widgets piden lo mismo, una consulta.
+    // Two variables with the same value: both widgets ask the same, one query.
     expect(await ask(ana, { zona: "sur", otra: "sur" })).toEqual(
       new Map([
         ["a", [["80.50"]]],
@@ -1983,7 +1992,7 @@ describe("las variables de la vista (tarea 10 en main, ronda 3)", () => {
       reason: "invalid_variable_value",
       name: "zona",
     });
-    // Nada llegó a la fuente.
+    // Nothing reached the source.
     expect(source.activity.queries).toBe(before);
   });
 
@@ -2004,7 +2013,7 @@ describe("las variables de la vista (tarea 10 en main, ronda 3)", () => {
       },
       [
         card("total", "ventas", totalBy("zona")),
-        // Este fija su parámetro en la página: ninguna variable lo cambia.
+        // This one fixes its parameter in the page: no variable changes it.
         card("fijo", "ventas", {
           ...sum("ventas"),
           params: { region: { kind: "value", value: "norte" } },
@@ -2017,17 +2026,17 @@ describe("las variables de la vista (tarea 10 en main, ronda 3)", () => {
         ["fijo", [["135.00"]]],
       ]),
     );
-    // El parámetro fijo no es una variable de la página: nombrarlo se rechaza.
+    // The fixed parameter is not a variable of the page: naming it is rejected.
     expect(await rejection(ask(beto, { region: "sur" }))).toMatchObject({
       reason: "unknown_variable",
       name: "region",
     });
-    // Un campo que no está entre los candidatos de la variable.
+    // A field that is not among the variable's candidates.
     expect(await rejection(ask(beto, { medida: "region" }))).toMatchObject({
       reason: "invalid_variable_value",
       name: "medida",
     });
-    // Una regla de comparación que la página no nombra (no suma reglas ni sus calendarios).
+    // A comparison rule the page does not name (it does not add rules or their calendars).
     expect(
       await rejection(ask(beto, { contra: { kind: "rule", name: "inventada" } })),
     ).toMatchObject({ reason: "invalid_variable_value", name: "contra" });
@@ -2082,7 +2091,8 @@ describe("las variables de la vista (tarea 10 en main, ronda 3)", () => {
     });
     const target = { workspaceId, pageId: made.page.id };
     await publishPageVersion(pages(), ana, { ...target, versionId: made.version.id });
-    // Mientras Beto la mira con la zona sur, Ana publica otra versión que ya no tiene la variable.
+    // While Beto looks at it with the zone sur, Ana publishes another version that no longer has
+    // the variable.
     const next = await savePageVersion(pages(), ana, {
       ...target,
       baseNumber: 1,
@@ -2100,7 +2110,7 @@ describe("las variables de la vista (tarea 10 en main, ronda 3)", () => {
         runner,
       }),
     );
-    // El visor recarga la página con el 409 («la página cambió»); con un 400 se queda en error.
+    // The viewer reloads the page with the 409 («la página cambió»); with a 400 it stays in error.
     expect(await rejection(asked.then(collect))).toMatchObject({
       code: "conflict",
       reason: "stale_page_version",
@@ -2109,7 +2119,7 @@ describe("las variables de la vista (tarea 10 en main, ronda 3)", () => {
 });
 
 describe("lo que quien pide manda no vuelve entero en el rechazo (K10, revisión)", () => {
-  /** El tope de lo que un rechazo puede traer: holgado para un nombre de 64 y su motivo. */
+  /** The cap on what a rejection can bring: roomy for a name of 64 and its reason. */
   const REJECTION_MAX_CHARS = 4096;
   const body = (variables: unknown) => ({
     protocol: 1,
@@ -2117,7 +2127,10 @@ describe("lo que quien pide manda no vuelve entero en el rechazo (K10, revisión
     variables,
     widgets: ["total"],
   });
-  /** La ruta lee el cuerpo así: `readBody` con su esquema, y el rechazo sale tal cual. */
+  /**
+   * The route reads the body like this: `readBody` with its schema, and the rejection comes out as
+   * is.
+   */
   async function readAsTheRoute(value: unknown): Promise<string> {
     const request = new Request("http://mixto.test/api", {
       method: "POST",
@@ -2131,7 +2144,7 @@ describe("lo que quien pide manda no vuelve entero en el rechazo (K10, revisión
     }
     return "aceptado";
   }
-  /** Entradas generadas: nombres largos, muchas variables, valores enormes o muy anidados. */
+  /** Generated inputs: long names, many variables, huge or very nested values. */
   const longName = (length: number) => `n${"x".repeat(length - 1)}`;
   const many = (count: number) =>
     Object.fromEntries(Array.from({ length: count }, (_, i) => [`v${i}`, "Norte"]));

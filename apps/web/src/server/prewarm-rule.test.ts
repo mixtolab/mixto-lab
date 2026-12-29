@@ -1,9 +1,8 @@
 /**
- * La regla del precalentado (ADR 0116): un dataset con un parámetro obligatorio sin valor por
- * defecto no se precalienta. La regla vive en el servidor: se prueba al encenderlo, en la tarea que
- * precalienta (también con lo que ya estaba encendido), en la ficha de la caché y en el aviso del
- * registro, con la base de verdad y una fuente que cuenta sus consultas. Las personas y las ventas
- * son inventadas.
+ * The prewarming rule (ADR 0116): a dataset with a mandatory parameter without a default value is
+ * not prewarmed. The rule lives in the server: it is tested on turning it on, in the task that
+ * prewarms (also with what was already on), in the cache record and in the log warning, with the
+ * real database and a source that counts its queries. The people and sales are made up.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -117,7 +116,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.execute(sql`truncate cache_entry`);
-  // El precalentado mira todos los espacios: lo que dejaron las pruebas anteriores no cuenta.
+  // Prewarming looks at all workspaces: what the earlier tests left does not count.
   await db.update(dataset).set({ prewarmUserId: null, prewarmNextAt: null });
   clock = createManualClock(new Date("2031-06-10T12:00:00.000Z"));
   dir = await mkdtemp(join(tmpdir(), "mixto-prewarm-rule-"));
@@ -176,7 +175,7 @@ beforeEach(async () => {
 
 let connectionId: string;
 
-/** Un dataset con política que guarda y sus parámetros, ya publicado. */
+/** A dataset with a saving policy and its parameters, already published. */
 async function publishedDataset(parameters: DatasetParameter[]): Promise<string> {
   const created = await createDataset({ db }, ana, {
     workspaceId,
@@ -195,7 +194,7 @@ async function publishedDataset(parameters: DatasetParameter[]): Promise<string>
   return created.id;
 }
 
-/** Publica otra versión del dataset con otros parámetros. */
+/** Publishes another version of the dataset with other parameters. */
 async function publishWith(datasetId: string, parameters: DatasetParameter[]): Promise<void> {
   const target = { workspaceId, datasetId };
   const draft = await openDraft({ db }, ana, target);
@@ -289,7 +288,7 @@ describe("encender el precalentado", () => {
     });
     expect(await prewarmOwner(id)).toBeNull();
     expect(await audit("dataset.prewarm_changed")).toHaveLength(0);
-    // La ficha dice lo mismo: no está encendido y qué le falta.
+    // The record says the same: it is not on and what it is missing.
     expect((await settingsOf(id)).prewarm).toEqual({
       enabled: false,
       byUserId: null,
@@ -334,13 +333,13 @@ describe("encender el precalentado", () => {
 describe("la tarea que precalienta", () => {
   it("un dataset que ya estaba encendido y no cumple no consulta la fuente ni deja ejecuciones", async () => {
     const id = await publishedDataset([text("region")]);
-    // Así quedó antes de la regla: encendido por la persona, sin valor por defecto.
+    // This is how it was left before the rule: turned on by the person, without a default value.
     await db.update(dataset).set({ prewarmUserId: beto.userId }).where(eq(dataset.id, id));
 
     expect(await warm()).toMatchObject({ checked: 1, warmed: 0, skipped: 1, failed: 0 });
     expect(source.activity.queries).toBe(0);
     expect(await prewarmRuns()).toHaveLength(0);
-    // Sigue encendido y a nombre de quien lo encendió: no se apagó solo.
+    // It stays on and in the name of whoever turned it on: it did not turn off by itself.
     expect(await prewarmOwner(id)).toBe(beto.userId);
     expect((await settingsOf(id)).prewarm).toEqual({
       enabled: true,
@@ -356,15 +355,16 @@ describe("la tarea que precalienta", () => {
     expect(await warm()).toMatchObject({ warmed: 1 });
     expect(source.activity.queries).toBe(1);
 
-    // La versión nueva pierde el valor por defecto: se publica igual (publicar no se traba).
+    // The new version loses the default value: it is published all the same (publishing is not
+    // blocked).
     await publishWith(id, [text("region")]);
-    // Todo lo guardado venció.
+    // Everything saved expired.
     clock.advance(11 * 60_000);
     expect(await warm()).toMatchObject({ checked: 1, warmed: 0, skipped: 1, failed: 0 });
     expect(source.activity.queries).toBe(1);
     expect(await prewarmRuns()).toHaveLength(1);
 
-    // Se arregla y vuelve solo, sin que nadie lo encienda otra vez.
+    // It is fixed and comes back by itself, without anyone turning it on again.
     await publishWith(id, [text("region", { default: "sur" })]);
     clock.advance(11 * 60_000);
     expect(await warm()).toMatchObject({ checked: 1, warmed: 1, skipped: 0 });
@@ -394,14 +394,14 @@ describe("la tarea que precalienta", () => {
     await warm({ announced });
     expect(needsValues()).toHaveLength(1);
     expect(needsValues()[0]).toMatchObject({ datasetId: id, parameters: ["region"] });
-    // Diez vueltas más con la misma versión: ningún aviso nuevo.
+    // Ten more rounds with the same version: no new warning.
     for (let round = 0; round < 10; round++) {
       clock.advance(11 * 60_000);
       expect(await warm({ announced })).toMatchObject({ skipped: 1 });
     }
     expect(needsValues()).toHaveLength(1);
 
-    // Una versión nueva que sigue sin cumplir avisa otra vez, una sola.
+    // A new version that still does not comply warns again, only once.
     await publishWith(id, [text("region"), text("canal")]);
     clock.advance(11 * 60_000);
     await warm({ announced });

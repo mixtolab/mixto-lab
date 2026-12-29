@@ -1,8 +1,8 @@
 /**
- * Un tope por persona o del almacén con un valor raro detiene el arranque de la app, con la variable
- * a la vista, como cualquier otra variable de la configuración (tarea 24, ADR 0114). Se corre el
- * arranque de verdad (`instrumentation-node.ts`) en un proceso aparte: no cae callado a su valor de
- * fábrica. Las claves son inventadas.
+ * A per-person or store cap with an odd value stops the app startup, with the variable in view, like
+ * any other configuration variable (task 24, ADR 0114). The real startup (`instrumentation-node.ts`)
+ * is run in a separate process: it does not silently fall to its factory value. The keys are made
+ * up.
  */
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";

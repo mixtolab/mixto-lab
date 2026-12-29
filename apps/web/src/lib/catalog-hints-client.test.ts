@@ -1,6 +1,7 @@
 /**
- * Lo que el editor hace con el servidor para completar con el catálogo (tarea 31 de F1): qué pide,
- * qué recuerda y qué hace cuando el servidor se niega. Sin red de verdad: el `fetch` es de mentira.
+ * What the editor does with the server to complete with the catalog (task 31 of F1): what it asks,
+ * what it remembers and what it does when the server refuses. Without a real network: the `fetch`
+ * is fake.
  */
 import { describe, expect, it } from "vitest";
 import { catalogHintsUrl, createCatalogLookup, HINTS_MEMORY_MS } from "./catalog-client";
@@ -92,7 +93,7 @@ describe("si el servidor se niega, no se ofrece ningún nombre", () => {
     expect(await completeFromCatalog(text, text.length, lookup)).toBeNull();
     const withTable = "select p. from tienda.pedidos p";
     expect(await completeFromCatalog(withTable, "select p.".length, lookup)).toBeNull();
-    // Después de la primera negativa ni siquiera se vuelve a preguntar.
+    // After the first refusal it is not even asked again.
     expect(urls).toHaveLength(1);
   });
 

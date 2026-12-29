@@ -1,13 +1,13 @@
 /**
- * Toda contraseña que se guarda sale de un solo punto, `hashPassword`, y cada lugar que la
- * transforma o la escribe se prueba con el costo de la app (ADR 0207). Estas pruebas leen el
- * código; la que exige haber pasado por cada lugar corre al final de `password-storage.test.ts`,
- * que es donde el hash tiene el costo de verdad.
+ * Every password saved comes from a single point, `hashPassword`, and each place that transforms or
+ * writes it is tested with the app's cost (ADR 0207). These tests read the code; the one that
+ * demands having gone through each place runs at the end of `password-storage.test.ts`, which is
+ * where the hash has the real cost.
  *
- * Por qué: desde el ADR 0207 las pruebas que crean cuentas o entran usan el costo chico. Un camino
- * nuevo que escribiera una contraseña nacería con una prueba de costo chico, y nada obligaría a
- * sumarlo a `password-storage`. Ahora la lista sale del código: el camino nuevo aparece solo, y
- * `password-storage` da rojo hasta que lo recorra.
+ * Why: since ADR 0207 the tests that create accounts or sign in use the small cost. A new path that
+ * wrote a password would be born with a small-cost test, and nothing would force adding it to
+ * `password-storage`. Now the list comes from the code: the new path appears by itself, and
+ * `password-storage` goes red until it walks it.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,7 +26,7 @@ import { REAL_COST } from "./testing/real-cost";
 
 const files = appSources();
 
-/** Los archivos de prueba de `src`, sin comentarios. */
+/** The test files of `src`, without comments. */
 function walkTests(root: string): SourceFile[] {
   return readdirSync(root, { recursive: true, encoding: "utf8" })
     .filter((name) => /\.test\.tsx?$/.test(name))
@@ -92,8 +92,8 @@ describe("el lector encuentra los lugares", () => {
   });
 
   it("cada forma que el lector no ve se prohíbe, y lo que sí ve pasa", () => {
-    // Cada ejemplo, solo, tiene que dar al menos una prohibición: si alguna regla dejara de
-    // atraparlo, esta prueba lo dice (ADR 0207).
+    // Each example, alone, has to give at least one prohibition: if some rule stopped catching it,
+    // this test says so (ADR 0207).
     const forbidden: Record<string, string> = {
       "objeto con ...": "await tx.update(account).set({ ...changes }).where(w);",
       "objeto sin {": "await tx.update(account).set(changes).where(w);",
@@ -107,7 +107,7 @@ describe("el lector encuentra los lugares", () => {
       onConflictDoUpdate:
         "await tx.insert(account).values({ userId }).onConflictDoUpdate({ target, set: { password } });",
       "SQL con la columna de drizzle":
-        // biome-ignore lint/suspicious/noTemplateCurlyInString: es código de ejemplo, no una plantilla.
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: it is example code, not a template.
         "await db.execute(sql`update ${account} set ${account.password} = ${x}`);",
       "SQL con el esquema":
         "await db.execute(sql.raw('insert into public.account (id) values (1)'));",
@@ -129,11 +129,11 @@ describe("el lector encuentra los lugares", () => {
       'await tx.insert(account).values({ userId, note: ok ? "a" : "b" }).onConflictDoNothing();',
       "await tx.delete(account).where(w);",
       "await tx.update(user).set({ ...changes });",
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: es código de ejemplo, no una plantilla.
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: it is example code, not a template.
       "const rows = await db.execute(sql`select 1 from ${user}`);",
     ].join("\n");
     expect(forbiddenPasswordForms(sample(allowed))).toEqual([]);
-    // El adaptador, solo con lo que tiene su archivo en la lista.
+    // The adapter, only with what its file has on the list.
     const session = "await ctx.context.internalAdapter.findSession(token);";
     expect(forbiddenPasswordForms(sample(session))).not.toEqual([]);
     expect(
@@ -142,7 +142,8 @@ describe("el lector encuentra los lugares", () => {
   });
 
   it("en la app hay lugares de los dos tipos", () => {
-    // Si el lector dejara de encontrar, la prueba de password-storage pasaría sin exigir nada.
+    // If the reader stopped finding, the password-storage test would pass without demanding
+    // anything.
     expect(hashCallSites().length).toBeGreaterThanOrEqual(4);
     expect(passwordWriteSites().length).toBeGreaterThanOrEqual(5);
   });
@@ -153,7 +154,7 @@ describe("el hash que se guarda sale solo de hashPassword", () => {
     expect(only(/\bscrypt(Sync)?\b|createPasswordHasher\(/)).toEqual([
       "server/auth/password-hash.ts",
     ]);
-    // De better-auth/crypto solo se usa lo que no toca contraseñas.
+    // Of better-auth/crypto only what does not touch passwords is used.
     for (const file of files) {
       for (const match of file.text.matchAll(
         /import\s*\{([^}]*)\}\s*from\s*["']better-auth\/crypto["']/g,
@@ -171,21 +172,21 @@ describe("el hash que se guarda sale solo de hashPassword", () => {
   });
 
   it("no hay ninguna forma de escribir la contraseña que el lector no vea", () => {
-    // Las formas que passwordWriteSites no sabe leer no se leen: se prohíben (ADR 0207). Entre
-    // ellas, el SQL escrito a mano, el objeto que no está a la vista, la cadena partida,
-    // onConflictDoUpdate y el internalAdapter de better-auth fuera de su lista.
+    // The forms passwordWriteSites cannot read are not read: they are forbidden (ADR 0207). Among
+    // them, hand-written SQL, the object not in view, the split string, onConflictDoUpdate and
+    // better-auth's internalAdapter outside its list.
     expect(forbiddenPasswordForms(files)).toEqual([]);
   });
 
   it("account se escribe por su nombre, que es lo que el lector ve", () => {
-    // Con otro nombre (`account as cuentas`), una escritura de la contraseña no aparecería en
-    // passwordWriteSites ni en forbiddenPasswordForms.
+    // With another name (`account as cuentas`), a password write would appear neither in
+    // passwordWriteSites nor in forbiddenPasswordForms.
     expect(only(/\baccount\s+as\s+\w+/)).toEqual([]);
   });
 
   it("de better-auth se llama solo a lo que no escribe contraseñas, y su manejador no se expone", () => {
-    // Cambiar, poner o restablecer la contraseña con la librería escribiría el hash por su cuenta
-    // (con `password.hash` de auth.ts), sin pasar por las escrituras que se buscan aquí.
+    // Changing, setting or resetting the password with the library would write the hash on its own
+    // (with `password.hash` of auth.ts), without going through the writes looked for here.
     const used = new Set(
       files.flatMap((file) => [...file.text.matchAll(/\.api\.(\w+)\(/g)].map((match) => match[1])),
     );
@@ -200,7 +201,7 @@ describe("el hash que se guarda sale solo de hashPassword", () => {
   });
 
   it("los paquetes no escriben contraseñas ni las transforman", () => {
-    // `apps/web` no se importa desde ningún paquete: un paquete no puede llamar a hashPassword.
+    // `apps/web` is not imported from any package: a package cannot call hashPassword.
     const root = join(SRC, "..", "..", "..", "packages");
     const packages = readdirSync(root, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
@@ -230,7 +231,8 @@ describe("el costo real va solo donde se prueba el costo", () => {
   const tests = walkTests(SRC);
 
   it("real-cost-watch corre antes de cada archivo de prueba de la app, primero en la lista", () => {
-    // Primero, para que su afterAll corra al final: si lanza, la compuerta ya soltó su reserva.
+    // First, so its afterAll runs at the end: if it throws, the test gate already released its
+    // reservation.
     const config = readFileSync(join(SRC, "..", "vitest.config.ts"), "utf8");
     expect(config).toMatch(
       /setupFiles:\s*\[\s*"\.\/src\/server\/auth\/testing\/real-cost-watch\.ts",\s*\.\.\.gate\.setupFiles\s*\]/,

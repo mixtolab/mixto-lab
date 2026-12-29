@@ -1,7 +1,7 @@
 /**
- * Un espacio de prueba con la base de verdad para las herramientas de descubrir (ADR 0268): dos
- * espacios con sus conexiones, datasets y páginas, todo inventado. Lo usan la suite de contrato de
- * cada herramienta y la matriz de permisos.
+ * A test workspace with the real database for the discovery tools (ADR 0268): two workspaces with
+ * their connections, datasets and pages, all made up. It is used by the contract suite of each tool
+ * and the permission matrix.
  */
 import { randomBytes } from "node:crypto";
 import { type ConnectorRegistry, createConnectorRegistry } from "@mixto/connectors";
@@ -46,11 +46,11 @@ export const MARKS = {
   connection: "Bodega violeta",
   dataset: "Cosechas almendra",
   page: "Panel ciruela",
-  /** Un valor que nombra la consulta del dataset: es dato, y ninguna de estas lo muestra. */
+  /** A value the dataset query names: it is data, and none of these shows it. */
   value: "variedad-tamarindo",
-  /** Lo que ve quien administra conexiones y un agente no. */
+  /** What whoever administers connections sees and an agent does not. */
   host: "servidor-quebrado.ejemplo.test",
-  /** El borrador de otra persona: nadie más lo ve. */
+  /** Another person's draft: nobody else sees it. */
   otherDraft: "borrador-reservado",
   far: "Cuaderno lejano",
 } as const;
@@ -66,18 +66,18 @@ export const TOOL_MARKS: ToolMarks = {
 export interface SpaceIds {
   readonly workspaceId: string;
   readonly connectionId: string;
-  /** Publicado. */
+  /** Published. */
   readonly datasetId: string;
   readonly unpublishedDatasetId: string;
-  /** Publicada, con una versión posterior sin publicar. */
+  /** Published, with a later unpublished version. */
   readonly pageId: string;
-  /** Sin publicar. */
+  /** Unpublished. */
   readonly draftPageId: string;
 }
 
 export interface Space {
   readonly ids: SpaceIds;
-  /** Una persona con ese rol, nueva en el espacio. */
+  /** A person with that role, new in the workspace. */
   person(role: string): Promise<Actor>;
 }
 
@@ -95,13 +95,13 @@ export function agentServices(db: Database): AgentToolServices {
   };
 }
 
-/** Una llave por archivo de pruebas: lo que cifra un juego de servicios lo abre otro. */
+/** One key per test file: what one set of services encrypts another opens. */
 const BOX = createSecretBox({
   keyring: secretKeyringFrom(`k1:${randomBytes(32).toString("base64")}`),
   purpose: STORED_SECRETS_PURPOSE,
 });
 
-/** El motor de consultas sobre la fuente de mentira, con topes chicos y sin caché. */
+/** The query engine over the fake source, with small caps and without cache. */
 export function queryDeps(db: Database, registry: ConnectorRegistry): QueryRunDeps {
   return {
     db,
@@ -138,7 +138,7 @@ const definition = (label: string, parameters: readonly object[] = []) => ({
   summaryOf: null,
 });
 
-/** Uno que la página tiene que entregar, y uno que ya trae un valor: ese valor es dato. */
+/** One the page has to deliver, and one that already brings a value: that value is data. */
 const PARAMETERS = [
   {
     name: "cosecha",
@@ -181,7 +181,7 @@ async function addDataset(
     .values({ ...saved, number: 1, definition: definition("Kilos cosechados", PARAMETERS) })
     .returning({ id: datasetVersion.id });
   if (!version) throw new Error("the version was not saved");
-  // Una versión posterior que nadie publicó: no es la que una página usa.
+  // A later version nobody published: it is not the one a page uses.
   await db
     .insert(datasetVersion)
     .values({ ...saved, number: 2, definition: definition("Kilos sin publicar") });
@@ -223,7 +223,7 @@ async function addPage(
   return row.id;
 }
 
-/** Un espacio completo. `names` pone los textos que después se buscan en las respuestas. */
+/** A complete workspace. `names` puts the texts later searched for in the responses. */
 export async function seedSpace(
   db: Database,
   names: { space: string; connection: string; dataset: string; page: string },
@@ -298,18 +298,18 @@ export const FAR_NAMES = {
 };
 
 /**
- * Las tablas donde un agente puede dejar algo: borradores. `page` es la ficha de una página que se
- * crea con su primera versión o se toca al guardar otra; `audit_log`, la nota de esa escritura. De
- * `page` lo que dice si algo se publicó o se borró cuenta como lo demás (`PUBLICATION`), con la
- * ficha de esas páginas (nombre, dirección, carpeta, autora): un agente nunca lo cambia. La ficha de
- * una página sin publicar se vigila en `draft-pages.test.ts`.
+ * The tables where an agent can leave something: drafts. `page` is the record of a page created with
+ * its first version or touched on saving another; `audit_log`, the note of that write. Of `page`
+ * what says whether something was published or deleted counts like the rest (`PUBLICATION`), with
+ * the record of those pages (name, address, folder, author): an agent never changes it. The record
+ * of an unpublished page is watched in `draft-pages.test.ts`.
  */
 const DRAFT_TABLES = new Set(["page_version", "dataset_draft", "page", "audit_log"]);
 const PUBLICATION = sql`(to_jsonb(t) - 'updated_at')`;
 
 /**
- * Todo lo guardado: cada fila de cada tabla, para ver si una herramienta movió algo. `besides` son
- * las tablas que una lectura sí escribe: el historial de lo que se consultó y los turnos.
+ * Everything saved: each row of each table, to see whether a tool moved something. `besides` are
+ * the tables a read does write: the history of what was queried and the turns.
  */
 export async function snapshot(
   db: Database,
@@ -351,9 +351,9 @@ export interface Examples {
 }
 
 /**
- * El arnés de la suite de contrato. La persona es una editora: puede editar consultas y páginas, y
- * no administra conexiones. Se llama fuera de las pruebas: abre una base para su archivo y cada
- * espacio de la suite es un par nuevo dentro de ella.
+ * The contract suite harness. The person is an editor: they can edit queries and pages, and do not
+ * administer connections. It is called outside the tests: it opens a database for its file and each
+ * suite workspace is a new pair inside it.
  */
 export function discoveryHarness(
   examples: (ids: { own: SpaceIds; far: SpaceIds }) => Examples,
@@ -383,7 +383,7 @@ export function discoveryHarness(
   };
 }
 
-/** Los ejemplos malos de una lista que se busca por texto. */
+/** The bad examples of a list searched by text. */
 export const LONG_SEARCH: Examples["bad"] = {
   long: {
     input: { search: "x".repeat(101) },
