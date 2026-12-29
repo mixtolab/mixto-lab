@@ -2,7 +2,7 @@
  * Tinta (ADR 0149) fue el tema de fábrica hasta la versión 2 del tema guardado. Desde la 3 lo es
  * la base nueva (ADR 0198), y Tinta queda como foto fija en `factoryThemeV2`: con ella se completa
  * un tema de la versión 2 para que conserve su aspecto (ADR 0213). La lista de sus valores es la
- * sección «Tinta (elegida)» de `docs/brand/mockup/values.md`; aquí se lee y se compara token por
+ * sección «Tinta (elegida)» de `packages/core/fixtures/theme/tinta-values.md`; aquí se lee y se compara token por
  * token con la foto, así que si cambia uno de los dos lados esta prueba da rojo.
  *
  * Las medidas (letra, pesos, esquinas) ya no son las de Tinta: son las de la base (ADR 0214), y no
@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 import { factoryThemeV2, THEME_MODES, type ThemeMode } from "./theme";
 
 const DOCUMENT = readFileSync(
-  fileURLToPath(new URL("../../../docs/brand/mockup/values.md", import.meta.url)),
+  fileURLToPath(new URL("../fixtures/theme/tinta-values.md", import.meta.url)),
   "utf8",
 );
 

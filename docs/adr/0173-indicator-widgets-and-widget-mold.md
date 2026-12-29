@@ -38,7 +38,7 @@ Todas leen la **primera fila** del resultado: son indicadores de un solo valor.
 ### 3. El diseño: la maqueta Tinta manda (ADR 0146 y 0149)
 
 La vara es la página de la maqueta aprobada (`docs/brand/mockup/tinta.html`, vista `pagina`) y
-sus valores (`docs/brand/mockup/values.md`). Lo que se tomó de ahí, y con qué clase del tema:
+sus valores (`packages/core/fixtures/theme/tinta-values.md`). Lo que se tomó de ahí, y con qué clase del tema:
 
 - **La cifra** (`figure.tsx`): paso `display` (40/44) desde tableta y `displaySmall` (32/36) en
   teléfono, en peso `figure` (300). Su **unidad** (lo que la función de formato escribe después del

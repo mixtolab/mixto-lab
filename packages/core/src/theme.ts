@@ -636,7 +636,7 @@ type BaseColorTokenV2 = Exclude<V2ColorToken, keyof typeof COLOR_FOLLOWS_V2>;
  * El tema de fábrica con que se publicó la versión 2: Tinta (ADR 0146 y 0149). Es una **foto
  * fija**, escrita con literales, igual que `defaultThemeTokensV1`: un tema de la versión 2 guardaba
  * solo lo que difería de esto, y para saber cómo se veía hay que completarlo con esto, no con el
- * tema de fábrica de hoy. La lista de sus valores es `docs/brand/mockup/values.md`.
+ * tema de fábrica de hoy. La lista de sus valores es `packages/core/fixtures/theme/tinta-values.md`.
  */
 export const factoryThemeV2 = {
   light: {
