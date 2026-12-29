@@ -4,6 +4,7 @@
  * (`query-pushdown-mysql.test.ts`), y todas ellas prometen lo mismo.
  */
 import type { CommonType } from "@mixto/connectors";
+import { AppError, isAppError } from "@mixto/core";
 import { parseFormula } from "@mixto/core/formula";
 import { describe, expect, it } from "vitest";
 import { type ShapeContext, type ShapeRequest, shapeResult } from "./shape";
@@ -67,5 +68,54 @@ describe("los ceros con que la fuente rellena un total exacto", () => {
     const zeros = promised === 0 ? "" : `.${"0".repeat(promised)}`;
     const totals = ["1200", "30", "0"].map((total) => `${total}${zeros}`);
     expect(await shown("integer", promised, totals)).toEqual([1200, 30, 0]);
+  });
+});
+
+describe("la fila del resto en una fuente que admite pocos valores (ADR 0287)", () => {
+  /** La fuente contesta tres tiendas; al contar el resto, falla con ese error. */
+  const asked = (failure: Error) =>
+    shapeInSource({
+      columns: [
+        { name: "tienda", type: "text" },
+        { name: "venta", type: "integer" },
+      ],
+      datetimeKinds: {},
+      request: {
+        shape: {
+          groupBy: ["tienda"],
+          measures: [{ name: "vendido", agg: "sum", field: "venta" }],
+          sort: [{ field: "vendido", direction: "desc" }],
+          limit: { count: 2, rest: true },
+        },
+        slots: { x: ["tienda"], y: ["vendido"] },
+      },
+      context: CONTEXT,
+      run: async (query) => {
+        if (query.exclude !== undefined) throw failure;
+        return {
+          rows: [
+            ["a", "3"],
+            ["b", "2"],
+            ["c", "1"],
+          ],
+          truncated: false,
+        };
+      },
+      shape: async (input, request) => shapeResult(input, request, CONTEXT),
+    }).then(
+      () => null,
+      (error: unknown) => (isAppError(error) ? error.details : error),
+    );
+
+  it("si los grupos a la vista no caben en la consulta, dice que el resto no se puede contar ahí", async () => {
+    const full = new AppError("validation_failed", "The query has too many values", {
+      details: { reason: "too_many_values", max: 2 },
+    });
+    expect(await asked(full)).toMatchObject({ cause: "rest_not_in_source" });
+  });
+
+  it("cualquier otra falla sale tal cual", async () => {
+    const other = new Error("otra cosa");
+    expect(await asked(other)).toBe(other);
   });
 });

@@ -44,16 +44,46 @@ describe("the form of an address", () => {
     "one.example.test,two.example.test,",
     "[::1]:27017",
     "10.0.0.5:27017,db",
+    "mongodb+srv://group.example.test",
+    " MongoDB+SRV://Group.a1b2c.example.test./ ",
+    "other+srv://ñandú.example.test",
   ])("%j is a list of servers", (text) => {
     expect(fitsAddressFormat("servers", text)).toBe(true);
   });
 
-  it.each(["", ",", "db:0", "db:65536", "db:", "db:abc", ":27017", "db:27017/sales", "a=b,c"])(
-    "%j is not a list of servers",
-    (text) => {
-      expect(fitsAddressFormat("servers", text)).toBe(false);
-    },
-  );
+  it.each([
+    "",
+    ",",
+    "db:0",
+    "db:65536",
+    "db:",
+    "db:abc",
+    ":27017",
+    "db:27017/sales",
+    "a=b,c",
+    "mongodb://group.example.test",
+    "+srv://group.example.test",
+    "mongodb+srv:group.example.test",
+    "mongodb+srv://",
+    "mongodb+srv://10.0.0.5",
+    "mongodb+srv://[::1]",
+    "mongodb+srv://a..b",
+    "mongodb+srv://reader@group.example.test",
+    "mongodb+srv://reader:<db_password>@group.example.test/?appName=Group",
+    "mongodb+srv://group.example.test:27017",
+    "mongodb+srv://group.example.test/sales",
+    "mongodb+srv://group.example.test/?tls=true",
+    "mongodb+srv://group.example.test#x",
+    "mongodb+srv://one.example.test,two.example.test",
+    "db.example.test,mongodb+srv://group.example.test",
+  ])("%j is not a list of servers", (text) => {
+    expect(fitsAddressFormat("servers", text)).toBe(false);
+  });
+
+  it("a name whose servers are in the DNS is not one server, nor a web address", () => {
+    expect(fitsAddressFormat("server", "mongodb+srv://group.example.test")).toBe(false);
+    expect(fitsAddressFormat("web_address", "mongodb+srv://group.example.test")).toBe(false);
+  });
 
   it.each([
     "https://api.example.test",

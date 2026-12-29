@@ -15,11 +15,12 @@ import {
   toSourceErrorData,
 } from "@mixto/connectors";
 import { serviceSuite } from "@mixto/connectors/testing/services";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DATABASE_PERMISSIONS_SQL, inDatabase, SERVER_PERMISSIONS_SQL } from "./access";
 import { readCatalog } from "./catalog";
 import { connectDriver, dispose, ownQuery } from "./connection";
 import { createSqlServerConnector } from "./connector";
+import { MAX_PARAMETERS } from "./manifest";
 import { OWNED_KINDS } from "./owned";
 import { readerAccountCommands } from "./refusal";
 import { testContext } from "./testing/admin";
@@ -424,11 +425,13 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
         await contained.sql("ALTER ROLE db_datareader ADD MEMBER interna");
         await guests.sql("CREATE TABLE cosas (id int)");
         await guests.sql("GRANT CONNECT TO guest");
-        await guests.sql("GRANT INSERT ON cosas TO guest");
+        // Solo leer: a una base abierta a invitados entra también la cuenta de las pruebas que corren
+        // a la vez, y si ahí pudiera escribir, su examen la rechazaría con razón.
+        await guests.sql("GRANT SELECT ON cosas TO guest");
         const config = { ...template, user: "interna", password };
         const own = await connectDriver(config, testContext(), new AbortController().signal);
         try {
-          await ownQuery(own, `INSERT INTO ${bracket(guests.name)}.dbo.cosas VALUES (1)`);
+          await ownQuery(own, `SELECT id FROM ${bracket(guests.name)}.dbo.cosas`);
         } finally {
           dispose(own);
         }
@@ -1091,6 +1094,23 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
     });
   });
 
+  describe("cuántos valores admite una consulta (ADR 0287)", () => {
+    const listed = async (count: number) => {
+      const params = Array.from(
+        { length: count },
+        (_, at): QueryParam => ({ name: `p${at + 1}`, type: "integer", value: at + 1 }),
+      );
+      const marks = params.map(({ name }) => `@${name}`).join(", ");
+      return rowsOf(await session(), `SELECT n FROM numeros WHERE n IN (${marks})`, params);
+    };
+
+    it("caben justo los que el conector declara", async () => {
+      expect(await listed(MAX_PARAMETERS)).toHaveLength(MAX_PARAMETERS);
+      // Uno más ya lo rechaza el servidor: por eso el motor avisa antes.
+      expect(await failureOf(listed(MAX_PARAMETERS + 1))).not.toBe("no error");
+    });
+  });
+
   describe("los textos en una base con página de códigos", () => {
     const WIDE = "Ñandú 縗 ✓";
 
@@ -1142,22 +1162,29 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       await usable(on);
     });
 
-    it("el plazo corre también mientras espera un candado", async () => {
-      await db.sql("CREATE TABLE trabada (id int)");
-      const on = await session();
-      await db.sql("BEGIN TRANSACTION");
-      try {
-        await db.sql("INSERT INTO trabada VALUES (1)");
-        const limits = { ...LIMITS, timeoutMs: 1000 };
-        expect(await failureOf(rowsOf(on, "SELECT id FROM trabada", [], { limits }))).toBe(
-          "timeout",
-        );
-        await untilRunning(0);
-      } finally {
-        await db.sql("ROLLBACK TRANSACTION");
-      }
-      await usable(on);
-    });
+    it.each([
+      ["trabada", "la sesión", []],
+      // El reloj de la sesión no suena nunca: el plazo lo cuenta el servidor.
+      ["trabada_tarde", "el servidor", ["setTimeout"]],
+    ] as const)(
+      "esperando un candado (%s), el plazo lo da %s y es plazo vencido",
+      async (table, _, stopped) => {
+        await db.sql(`CREATE TABLE ${table} (id int)`);
+        const on = await session();
+        await db.sql("BEGIN TRANSACTION");
+        try {
+          await db.sql(`INSERT INTO ${table} VALUES (1)`);
+          const limits = { ...LIMITS, timeoutMs: 1000 };
+          if (stopped.length > 0) vi.useFakeTimers({ toFake: [...stopped] });
+          const failure = failureOf(rowsOf(on, `SELECT id FROM ${table}`, [], { limits }));
+          expect(await failure.finally(() => vi.useRealTimers())).toBe("timeout");
+          await untilRunning(0);
+        } finally {
+          await db.sql("ROLLBACK TRANSACTION");
+        }
+        await usable(on);
+      },
+    );
 
     it("una consulta con dos errores está mal escrita, y la sesión sigue usable", async () => {
       const on = await session();

@@ -7,6 +7,7 @@ import { isAppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import {
   asksForOrder,
+  asSubquery,
   compilePushdown,
   nestedSelectsIn,
   type PushdownQuery,
@@ -284,6 +285,26 @@ describe("lo que se escribe", () => {
     expect(out.params.map((param) => param.value)).toEqual(["a", "b", "d", "e", "c"]);
   });
 
+  it("el resto de una clave que no se compara tal cual va con un join, y lee la columna una vez", () => {
+    const zona = { name: "zona", type: "text" as const };
+    const out = compilePushdown(
+      byZone({
+        exclude: {
+          keys: [zona],
+          values: ["a", "b", null].map((value) => [{ type: "text" as const, value }]),
+        },
+      }),
+      source,
+      { ...DIALECT, grouping: { ...GROUPING, distinctText: "same({x})" } },
+      null,
+    );
+    const joins = out.sql.split("\n").filter((line) => line.startsWith("LEFT JOIN"));
+    expect(joins).toHaveLength(1);
+    expect(joins[0]?.match(/"zona"/g)).toHaveLength(1);
+    expect(out.sql).toContain("q0.c0 IS NULL AND NOT (");
+    expect(out.params.map((param) => param.value)).toEqual(["a", "b"]);
+  });
+
   it.each([1, 2])("con marcas `?`, los valores van en el orden del texto (%i claves)", (count) => {
     const text = (value: string) => ({ type: "text" as const, value });
     const names = ["zona", "canal"].slice(0, count);
@@ -339,6 +360,33 @@ describe("lo que se escribe", () => {
   });
 });
 
+describe("cuántos valores admite la fuente (ADR 0287)", () => {
+  it("cuenta los de la consulta del autor y los que pone el motor", () => {
+    const asked = {
+      sql: "select * from t where a = $1",
+      params: [{ name: "p1", type: "integer" as const, value: 1 }],
+    };
+    const zones = (count: number) =>
+      byZone({
+        filters: [
+          {
+            kind: "in",
+            column: { name: "zona", type: "text" },
+            values: Array.from({ length: count }, (_, at) => ({ type: "text", value: `z${at}` })),
+          },
+        ],
+      });
+    const small = { ...DIALECT, maxParameters: 3 };
+    expect(compilePushdown(zones(2), asked, small, null).params).toHaveLength(3);
+    try {
+      compilePushdown(zones(3), asked, small, null);
+      expect.unreachable();
+    } catch (error) {
+      expect(isAppError(error) && error.details).toEqual({ reason: "too_many_values", max: 3 });
+    }
+  });
+});
+
 describe("las políticas de fila en la primera lectura", () => {
   const source = { sql: "select * from t order by a; -- fin", params: [] };
   const access = (filters: unknown) => ({
@@ -383,11 +431,138 @@ describe("las políticas de fila en la primera lectura", () => {
     expect(rowPrefilter(source, numbering, access([zona]) as never)).not.toBeNull();
   });
 
+  it("si los valores de la política no caben en la fuente, filtra la puerta (ADR 0287)", () => {
+    const small = { ...DIALECT, maxParameters: 3 };
+    const many = (count: number) => ({
+      ...zona,
+      values: Array.from({ length: count }, (_, at) => `zona ${at}`),
+    });
+    const asked = { ...source, params: [{ name: "p1", type: "integer" as const, value: 1 }] };
+    expect(rowPrefilter(asked, small, access([many(2)]) as never)).not.toBeNull();
+    expect(rowPrefilter(asked, small, access([many(3)]) as never)).toBeNull();
+  });
+
   it("no hay nada que escribir sin filtros o sin saber agrupar", () => {
     expect(rowPrefilter(source, NUMBERED, access([zona]) as never)).toBeNull();
     for (const kind of ["all", "none"]) {
       const whole = { rows: { kind }, masked: [], hidden: [] };
       expect(rowPrefilter(source, DIALECT, whole as never)).toBeNull();
     }
+  });
+});
+
+describe("una fuente que no acepta cualquier consulta dentro de otra (ADR 0288)", () => {
+  const TSQL = {
+    ...NUMBERED,
+    grouping: { ...GROUPING, plainSubqueries: true, distinctText: "same({x})" } as const,
+  };
+  const wrap = (sql: string, keepOrder = true) => asSubquery(sql, TSQL, keepOrder);
+
+  it.each([
+    ["select 1 as a", "", "select 1 as a", ""],
+    [
+      "with a as (select 1 as x), b (y) as (select x from a) select * from b",
+      "with a as (select 1 as x), b (y) as (select x from a) ",
+      "select * from b",
+      "",
+    ],
+    [
+      "with a as (select 1 as x) (select x from a)",
+      "with a as (select 1 as x) ",
+      "(select x from a)",
+      "",
+    ],
+    ["select a from t option (recompile);", "", "select a from t ", "\noption (recompile)"],
+    ["select 'option (', a from t -- option (x)", "", "select 'option (', a from t ", ""],
+  ])("sube el `with` y baja el `option`: %s", (sql, head, body, tail) => {
+    const found = wrap(sql);
+    expect([found.head, found.body.replace(/--.*/, ""), found.tail]).toEqual([head, body, tail]);
+  });
+
+  it.each([
+    ["select a from t order by a", true],
+    ["select top_a from t order by top_a", true],
+    ["select top 3 a from t union select b from u order by 1", true],
+    ["select a, row_number() over (order by a) as n from t order by offset_a", true],
+    ["select top 3 a from t order by a", false],
+    ["select a from t order by a offset 5 rows", false],
+    ["select a from t order by a offset 0 rows fetch next 3 rows only", false],
+    ["select a from (select top 1 a from t order by a) as d", false],
+    ["select row_number() over (order by a) as n from t", false],
+  ])("un orden que no corta filas lleva su `offset`: %s", (sql, added) => {
+    expect(wrap(sql).body).toBe(added ? `${sql}\nOFFSET 0 ROWS` : sql);
+  });
+
+  it("sin orden que respetar, lo quita, y si no puede le pone el corte", () => {
+    expect(wrap("select a from t order by a", false).body).toBe("select a from t ");
+    expect(wrap("select a from t order by abs(a)", false).body).toContain("OFFSET 0 ROWS");
+  });
+
+  it("envolver dos veces deja un solo `with` arriba y un solo `option` al final", () => {
+    const source = {
+      sql: "with a as (select 1 as zona) select * from a order by zona option (maxdop 1)",
+      params: [],
+    };
+    const access = {
+      rows: { kind: "filtered", filters: [{ column: "zona", type: "text", values: ["x"] }] },
+      masked: [],
+      hidden: [],
+    } as never;
+    const narrowed = rowPrefilter(source, TSQL, access)?.narrow([{ name: "zona", type: "text" }]);
+    if (narrowed == null) throw new Error("not narrowed");
+    const { sql } = compilePushdown(
+      byZone({ top: 3, order: [{ output: "key", index: 0, direction: "asc" }] }),
+      narrowed,
+      TSQL,
+      access,
+    );
+    expect(sql).toMatch(/^with a as \(select 1 as zona\) SELECT/);
+    expect(sql).toMatch(/\noption \(maxdop 1\)$/);
+    expect(sql.match(/with a|option \(/g)).toHaveLength(2);
+  });
+
+  it("donde la fuente junta textos distintos, se comparan y se agrupan por lo que los separa", () => {
+    const text = { name: "zona", type: "text" } as const;
+    const { sql } = compilePushdown(
+      byZone({
+        filters: [
+          { kind: "compare", column: text, op: "=", to: { type: "text", value: "a" } },
+          { kind: "in", column: text, values: [{ type: "text", value: "b" }] },
+        ],
+      }),
+      { sql: "select * from t", params: [] },
+      TSQL,
+      null,
+    );
+    expect(sql).toMatch(/same\(\(exact\(.*?\)\)\) = same\(\$1/);
+    expect(sql).toMatch(/same\(\(exact\(.*?\)\)\) IN \(same\(\$2/);
+    expect(sql).toContain("GROUP BY k0, same(k0)");
+  });
+
+  it("una hora con fracción de segundo no se compara donde la fuente la guarda con otra precisión", () => {
+    const rounding = { ...TSQL, grouping: { ...TSQL.grouping, roundsClock: true } as const };
+    const at = (value: string) => () =>
+      compilePushdown(
+        byZone({
+          filters: [
+            {
+              kind: "compare",
+              column: { name: "cuando", type: "datetime" },
+              op: "=",
+              to: { type: "datetime", value },
+            },
+          ],
+        }),
+        { sql: "select * from t", params: [] },
+        rounding,
+        null,
+      );
+    expect(at("2026-01-02T03:04:05")).not.toThrow();
+    expect(at("2026-01-02T03:04:05.000")).not.toThrow();
+    expect(at("2026-01-02T03:04:05.003")).toThrow(
+      expect.objectContaining({
+        details: expect.objectContaining({ cause: "filter_not_in_source" }),
+      }),
+    );
   });
 });

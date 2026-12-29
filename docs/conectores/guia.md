@@ -123,6 +123,9 @@ What the package contains (`src/`, and next to it `imagen/` and `package.json`):
   | `servers`     | One or more servers separated by commas, each with its port if it needs one           |
   | `web_address` | `https://` or `http://`, a server, its port and a path; no user, password, `?` or `#` |
 
+  `servers` also accepts, on its own, `<source>+srv://` and a name whose servers are listed in the DNS,
+  with nothing else in it (ADR 0293).
+
   It is only for `config.fields`. An address already saved is read without that check, so your
   connector still checks what it receives. The suite fails if a field gets a web address in the test
   data and does not say so.
@@ -154,6 +157,11 @@ What the package contains (`src/`, and next to it `imagen/` and `package.json`):
   session, and it does not go together with `read_only_session`. The connection test says so, and the
   suite checks it both ways: if you declare it, your connector must reject the `writer` and
   `partialWriter` accounts; if you do not, it must be able to read with them.
+
+- `dialect.maxParameters` (optional, `sql`): how many values your source accepts in one query, if it
+  is fewer than 10,000. Give the number that can really be used, minus the ones the protocol spends,
+  and test it against the source with exactly that number and with one more. Mixto Lab warns before
+  going over.
 
 - `requirements`: what it demands of the installation. There are four: `outbound_network` (going out
   to the network), `native_binaries` (running programs compiled for the machine), `local_disk` (a
@@ -207,6 +215,8 @@ Rules that are **not negotiable** (the suite or `pnpm lint` checks them):
 1. **The network.** Never open a connection on your own. The destination comes from
    `context.network.endpoint({ host, port })`, which checks it (internal and metadata destinations)
    and is the point where a tunnel can be added; an HTTP service uses `context.network.fetch`.
+   If the source lists its servers in the DNS (SRV records), `context.network.discover({ host,
+   service })` returns them unchecked: each one is then requested from `endpoint` (ADR 0293).
    Importing `net`, `tls`, `http`, `https`, `dns`, `undici` or calling the global `fetch` in the
    connector's code is a `pnpm lint` error (rule 5). The files in `src/testing/` and the tests are
    exempt.
@@ -613,7 +623,11 @@ It also declares a `dialect` in the manifest (the engine builds the query with i
   that the source accepts the author's query inside another one (ADR 0226). Also test whether it
   keeps that query's order: if it loses it when numbering the rows, declare `losesQueryOrder`; if it
   loses it even when filtering them, declare `filteringLosesOrder` as well ([ADR
-0267](../adr/0267-mariadb-resume-en-la-fuente.md)).
+0267](../adr/0267-mariadb-resume-en-la-fuente.md)). If your source compares, adds or nests in its
+  own way, there is a field for each difference ([ADR
+0288](../adr/0288-sql-server-summarizes-in-the-source.md)). The one most often missed: group "a" and "a "
+  with your `exactText`. If they come out as one group, `distinctText` is missing, and **a row-level
+  permission on one would show the other**.
 - `formulas` (optional, requires `grouping`): one template for each operation of a formula, with its
   slots numbered (`divide: "({0} / NULLIF({1}, 0))"`). The list, with what each one has to give, is
   in `FORMULA_OPERATIONS` (`packages/connectors/src/manifest.ts`), and `formula-postgres.ts` is the
@@ -622,7 +636,9 @@ It also declares a `dialect` in the manifest (the engine builds the query with i
   dividing by zero): declare it only if you can test it against a real database. The `formulas`
   check compares it with the server's calculation; for that, your harness loads the table
   `fixture.formulas` and says where it ended up with `formulasPath()`. If your source stores a
-  narrower range of dates and times than the years 0001 to 9999, say so with `instantRange`.
+  narrower range of dates and times than the years 0001 to 9999, say so with `instantRange`. If in
+  your source a comparison is not a value (you cannot ask for `select a = b`), declare `flag` and
+  `condition`, which turn one into the other ([ADR 0291](../adr/0291-formulas-in-sql-server.md)).
 - `exactNumbers` (optional): how many integer digits and how many decimals your source stores in an
   exact number, if it has a cap. Declaring it together with `formulas` requires three more
   operations (`fits`, `multiply` and `short_float`), because **a calculation that does not fit has

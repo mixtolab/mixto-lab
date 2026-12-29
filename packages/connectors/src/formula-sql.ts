@@ -24,6 +24,7 @@ import {
   type FormulaValue,
   writeValue,
 } from "@mixto/core/formula";
+import { comparedSql } from "./column-sql";
 import type { ParamType } from "./connector";
 import {
   FORMULA_OPERATIONS,
@@ -101,6 +102,10 @@ interface Sql {
   readonly short: boolean;
   /** Cuántos `SELECT` hay uno dentro de otro. Solo los traen las plantillas. */
   readonly nested: number;
+  /** De una condición escrita como un número igual a 1, el número: así no hay que escribirla dos veces. */
+  readonly decided?: Sql;
+  /** De una condición que se escribió a partir de su valor, el valor. */
+  readonly value?: Sql;
 }
 const word = (text: string): Sql => ({ pieces: [text], short: true, nested: 0 });
 const sql = (...parts: readonly (string | Sql)[]): Sql => ({
@@ -113,6 +118,11 @@ const list = (parts: readonly Sql[], separator: string): Sql =>
 
 const isNumber = (type: FormulaType) =>
   type === "integer" || type === "decimal" || type === "float";
+/** Lo que se escribe como una condición. Lo demás que es lógico (`IF`, `IFEMPTY`) sale de sus ramas. */
+const CONDITIONS: ReadonlySet<string> = new Set([
+  ...["equal", "not_equal", "less", "less_or_equal", "greater", "greater_or_equal"],
+  ...["in", "and", "or", "not", "isempty", "contains", "startswith"],
+]);
 const SIGNS: Readonly<Record<string, string>> = {
   add: "+",
   subtract: "-",
@@ -139,12 +149,15 @@ const SLOT_TYPES: Readonly<Record<FormulaOperation, readonly FormulaValueType[]>
   multiply: ["decimal", "decimal"],
   short_float: ["float"],
   condition: ["boolean"],
+  // Una condición no se puede nombrar: su texto se repite (`flag`).
+  flag: [],
   round: ["decimal", "integer"],
   floor: ["decimal"],
   ceiling: ["decimal"],
   truncate: ["decimal"],
   whole: ["decimal"],
   concat: ["text", "text"],
+  trim: ["text"],
   length: ["text"],
   left: ["text", "integer"],
   right: ["text", "integer"],
@@ -307,8 +320,60 @@ class Emitter {
     })(null);
   }
 
-  /** `summed`: es parte de una suma exacta más larga, que mira al final si cabe. */
+  /** ¿Una condición no es un valor en esta fuente? Entonces cada una se escribe donde puede ir. */
+  private get flags(): boolean {
+    return this.options.dialect.formulas?.flag !== undefined;
+  }
+
+  /**
+   * Un valor. `summed`: es parte de una suma exacta más larga, que mira al final si cabe.
+   */
   emit(node: FormulaNode, summed = false): Sql {
+    const written = this.write(node, summed);
+    if (!this.flags || !this.isCondition(node)) return written;
+    const { decided, value } = written;
+    if (value !== undefined) return value;
+    const flag =
+      decided === undefined
+        ? this.apply("flag", written)
+        : this.once([{ arg: decided, type: "decimal", repeats: true }], ([value = decided]) =>
+            this.apply("flag", sql("(", value, " = 1)")),
+          );
+    // Su texto va dos veces: una condición dentro de un valor dentro de otra condición crecería sin fin.
+    if (flag.pieces.length > MOST_PARTS) throw formulaNotInSource("size");
+    return flag;
+  }
+
+  /** Una condición: lo que va en un `WHEN`, un `AND` o un `NOT`. */
+  private test(node: FormulaNode): Sql {
+    const written = this.write(node);
+    if (!this.flags || this.isCondition(node)) return written;
+    return this.apply("condition", written);
+  }
+
+  /**
+   * Una condición que escribe la fuente. Nombrar sus partes pide un `SELECT`, y si una condición no es un valor
+   * no puede salir de ahí: sale su valor, y la condición se arma afuera.
+   */
+  private question(operation: "contains" | "starts_with", ...args: readonly Sql[]): Sql {
+    if (!this.flags || args.every(({ short }) => short)) return this.apply(operation, ...args);
+    const value = this.once(
+      args.map((arg) => ({ arg, type: "text", repeats: true })),
+      (ready) => this.apply("flag", this.apply(operation, ...ready)),
+    );
+    return { ...this.apply("condition", value), value };
+  }
+
+  /** Si `write` da una condición y no un valor. */
+  private isCondition(node: FormulaNode): boolean {
+    return (
+      node.kind === "call" &&
+      CONDITIONS.has(node.fn) &&
+      this.options.kinds.get(node)?.level !== "value"
+    );
+  }
+
+  private write(node: FormulaNode, summed = false): Sql {
     this.parts += 1;
     if (this.parts > MOST_PARTS) throw formulaNotInSource("size");
     const type = this.typeOf(node);
@@ -320,7 +385,9 @@ class Emitter {
         if (type === "integer") return this.apply("exact", column);
         if (type === "decimal") return this.fits(column);
         const converts =
-          type === "boolean" && this.options.dialect.formulas?.condition !== undefined;
+          type === "boolean" &&
+          !this.flags &&
+          this.options.dialect.formulas?.condition !== undefined;
         return converts ? this.apply("condition", column) : column;
       }
       case "call":
@@ -332,7 +399,9 @@ class Emitter {
 
   private value(value: CommonValue, type: FormulaType): Sql {
     if (type === "json" || type === "binary") throw new AppError("internal", "Not a formula value");
-    if (type === "boolean") return word(value === null ? "(1 = NULL)" : value ? "TRUE" : "FALSE");
+    if (type === "boolean" && !this.flags) {
+      return word(value === null ? "(1 = NULL)" : value ? "TRUE" : "FALSE");
+    }
     // Un entero viaja como decimal: si no, el que no cabe en el entero de la fuente fallaría.
     const parameter: FormulaParameter =
       type === "integer"
@@ -377,7 +446,13 @@ class Emitter {
   }
   /** Para comparar. */
   private comparable(node: FormulaNode): Sql {
-    return isNumber(this.typeOf(node)) ? this.exact(node) : this.emit(node);
+    if (isNumber(this.typeOf(node))) return this.exact(node);
+    return this.compared(this.typeOf(node), this.emit(node));
+  }
+  /** Un texto, como la fuente lo compara letra por letra (`distinctText`). */
+  private compared(type: FormulaType, value: Sql): Sql {
+    const written = comparedSql(this.options.dialect, type, "{0}");
+    return written === "{0}" ? value : this.fill(written, [value], []);
   }
   /** ¿Hay un aproximado, y la fuente no puede escribir siempre sus 15 cifras exactas? */
   private comparesShort(nodes: readonly FormulaNode[]): boolean {
@@ -402,7 +477,7 @@ class Emitter {
       );
     }
     // Contra un exacto también, salvo si como aproximados son el mismo: ahí deciden sus cifras.
-    return this.once(
+    const decided = this.once(
       [left, right].map((node) => ({
         arg: this.emit(node),
         type: this.typeOf(node) === "float" ? "float" : "decimal",
@@ -414,13 +489,23 @@ class Emitter {
           ([shortA = a, shortB = b]) => {
             const digits = (node: FormulaNode, value: Sql) =>
               this.typeOf(node) === "float" ? this.apply("fifteen", value) : value;
+            const exact = [digits(left, a), ` ${sign} `, digits(right, b)];
+            if (this.flags) {
+              // Un `CASE` no puede dar una condición: da un número, y vacío si falta uno de los dos.
+              return sql(
+                ...["CASE WHEN ", shortA, " = ", shortB, " THEN CASE WHEN ", ...exact],
+                ...[" THEN 1 ELSE 0 END WHEN ", shortA, ` ${sign} `, shortB, " THEN 1 WHEN "],
+                ...[shortA, " <> ", shortB, " THEN 0 END"],
+              );
+            }
             return sql(
-              ...["CASE WHEN ", shortA, " = ", shortB, " THEN ", digits(left, a), ` ${sign} `],
-              ...[digits(right, b), " ELSE ", shortA, ` ${sign} `, shortB, " END"],
+              ...["CASE WHEN ", shortA, " = ", shortB, " THEN ", ...exact],
+              ...[" ELSE ", shortA, ` ${sign} `, shortB, " END"],
             );
           },
         ),
     );
+    return this.flags ? { ...sql("(", decided, " = 1)"), decided } : decided;
   }
 
   /** Una cantidad sin decimales, entre esos dos topes: más allá, el resultado es el mismo. */
@@ -603,13 +688,13 @@ class Emitter {
         return sql(
           "(",
           list(
-            args.map((one) => this.emit(one)),
+            args.map((one) => this.test(one)),
             ` ${node.fn.toUpperCase()} `,
           ),
           ")",
         );
       case "not":
-        return sql("(NOT ", this.emit(arg(0)), ")");
+        return sql("(NOT ", this.test(arg(0)), ")");
       case "if":
       case "case":
         return this.choose(args, branch);
@@ -643,14 +728,16 @@ class Emitter {
           this.count(arg(2), 0, MOST_LETTERS),
         );
       case "trim":
-        return sql("TRIM(BOTH ' ' FROM ", this.emit(arg(0)), ")");
+        return this.options.dialect.formulas?.trim === undefined
+          ? sql("TRIM(BOTH ' ' FROM ", this.emit(arg(0)), ")")
+          : this.apply("trim", this.emit(arg(0)));
       case "upper":
       case "lower":
         return this.apply(node.fn, this.emit(arg(0)));
       case "contains":
-        return this.apply("contains", this.emit(arg(0)), this.emit(arg(1)));
+        return this.question("contains", this.emit(arg(0)), this.emit(arg(1)));
       case "startswith":
-        return this.apply("starts_with", this.emit(arg(0)), this.emit(arg(1)));
+        return this.question("starts_with", this.emit(arg(0)), this.emit(arg(1)));
       case "replace":
         return this.replace(args);
 
@@ -679,14 +766,24 @@ class Emitter {
   /** `IF` y `CASE`: parejas de condición y valor, y al final, lo que vale si ninguna se cumple. */
   private choose(args: readonly FormulaNode[], branch: (value: FormulaNode) => Sql): Sql {
     const parts: (string | Sql)[] = ["CASE"];
-    let i = 0;
-    for (; i + 1 < args.length; i += 2) {
-      const [condition, value] = [args[i], args[i + 1]];
-      if (condition && value) parts.push(" WHEN ", this.emit(condition), " THEN ", branch(value));
+    let left = args;
+    for (;;) {
+      const [condition, value, ...rest] = left;
+      if (condition === undefined || value === undefined) break;
+      parts.push(" WHEN ", this.test(condition), " THEN ", branch(value));
+      const [otherwise] = rest;
+      // Un `IF` en el «si no» de otro son más casos del mismo: hay fuentes que admiten pocos, uno dentro de otro.
+      const more = rest.length === 1 && otherwise !== undefined && this.isChoice(otherwise);
+      left = more ? otherwise.args : rest;
     }
-    const otherwise = args[i];
+    const [otherwise] = left;
     if (otherwise) parts.push(" ELSE ", branch(otherwise));
     return sql(...parts, " END");
+  }
+  private isChoice(node: FormulaNode): node is FormulaCallNode {
+    if (node.kind !== "call" || this.constant(node) !== undefined) return false;
+    this.parts += 1;
+    return node.fn === "if" || node.fn === "case";
   }
 
   /** Un instante y una hora de reloj no se comparan (ADR 0225, punto 3.8). */
@@ -750,7 +847,7 @@ class Emitter {
     const condition = node.args.find((_, i) => rules[i + skip] === "boolean");
     const value = node.args.find((_, i) => !["boolean", "table"].includes(rules[i + skip] ?? ""));
     const when = (what: Sql): SqlFragment =>
-      (condition ? sql("CASE WHEN ", this.emit(condition), " THEN ", what, " END") : what).pieces;
+      (condition ? sql("CASE WHEN ", this.test(condition), " THEN ", what, " END") : what).pieces;
     if (node.fn === "countrows") {
       return condition
         ? { aggregate: "count", type: "decimal", value: when(word("1")) }
@@ -770,7 +867,7 @@ class Emitter {
         return {
           aggregate: "count_distinct",
           type: isNumber(type) ? "decimal" : type,
-          value: when(this.comparable(value)),
+          value: when(isNumber(type) ? this.exact(value) : this.emit(value)),
         };
       case "sum":
       case "min":

@@ -19,6 +19,7 @@ import {
   writeValue,
 } from "@mixto/core/formula";
 import { compareValues } from "../compare-variation";
+import { hasTooManyValues } from "../compile";
 import { orderingOf, valueKey } from "../shape-values";
 import { comparedLabels } from "./compared";
 import { Engine, OtherPlace, StaleRange } from "./engine-context";
@@ -847,6 +848,9 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
           ...(group.whole
             ? { rest: top.map((line) => line.by) }
             : { fact: { ...group.fact, cuts: [] } }),
+        }).catch((error: unknown) => {
+          // Sin los grupos a la vista la misma pregunta cupo: los que no caben en la fuente son estos.
+          throw hasTooManyValues(error) ? questionError("rest_not_in_source") : error;
         });
         for (const [key, result] of found) rest.set(key, result);
       }

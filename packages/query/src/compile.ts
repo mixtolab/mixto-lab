@@ -30,7 +30,7 @@ import {
   type QueryParam,
   type SqlDialect,
 } from "@mixto/connectors";
-import { AppError, type QueryParameter } from "@mixto/core";
+import { AppError, isAppError, type QueryParameter } from "@mixto/core";
 import {
   assertQueryContext,
   brokenTextAt,
@@ -59,8 +59,26 @@ import {
 /** Cuántos valores puede llevar una consulta armada, contando cada elemento de una lista. */
 export const COMPILED_MAX_PARAMS = 10_000;
 
+/** Cuántos valores puede llevar una consulta en esta fuente: los del motor, o menos si admite menos. */
+export const maxParamsOf = ({ maxParameters }: Pick<SqlDialect, "maxParameters">): number =>
+  Math.min(COMPILED_MAX_PARAMS, maxParameters ?? COMPILED_MAX_PARAMS);
+
+/** Corta antes de que la fuente rechace la consulta: `count` son los valores que ya lleva. */
+export function assertParamCount(dialect: SqlDialect, count: number): void {
+  const max = maxParamsOf(dialect);
+  if (count > max) {
+    throw new AppError("validation_failed", "The query has too many values", {
+      details: { reason: "too_many_values", max },
+    });
+  }
+}
+
 /** La función de escape de una fuente sin parámetros. */
 export type LiteralWriter = (param: QueryParam) => string;
+
+/** Si una consulta no se mandó por llevar más valores de los que caben. */
+export const hasTooManyValues = (error: unknown): boolean =>
+  isAppError(error) && error.details.reason === "too_many_values";
 
 export interface CompiledQuery {
   /** El texto para la fuente. */
@@ -235,11 +253,7 @@ class QueryWriter {
   private one(value: TypedValue, typed: boolean): string {
     assertTypedValue(value);
     this.count += 1;
-    if (this.count > COMPILED_MAX_PARAMS) {
-      throw new AppError("validation_failed", "The query has too many values", {
-        details: { reason: "too_many_values", max: COMPILED_MAX_PARAMS },
-      });
-    }
+    assertParamCount(this.dialect, this.count);
     const param: QueryParam = { name: `p${this.count}`, ...value };
     if (this.dialect.parameters.style !== "inline") {
       this.params.push(param);

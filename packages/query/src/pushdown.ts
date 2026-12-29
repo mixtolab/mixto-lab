@@ -20,6 +20,7 @@ import {
   type CommonType,
   type CommonValue,
   columnValueSql,
+  comparedSql,
   dateBoundsSql,
   parameterTypeKey,
   placeholder,
@@ -29,7 +30,7 @@ import {
 } from "@mixto/connectors";
 import { type AccessDecision, AppError } from "@mixto/core";
 import { COMPARABLE } from "./access";
-import { COMPILED_MAX_PARAMS, type CompiledQuery } from "./compile";
+import { assertParamCount, type CompiledQuery, maxParamsOf } from "./compile";
 import { type SourceShapeCause, shapeError } from "./shape";
 import type { PushdownFormulas } from "./source-formulas";
 import { dialectProfile, lex } from "./template";
@@ -281,6 +282,88 @@ export function withoutOrder(sql: string, dialect: SqlDialect): string {
   return sql.slice(0, cut);
 }
 
+/** Una consulta lista para ir dentro de otra, y lo suyo que tiene que quedar afuera. */
+export interface Subquery {
+  /** Va antes del `SELECT` de más afuera: el `with` de la consulta, donde no puede ir adentro. */
+  readonly head: string;
+  readonly body: string;
+  /** Va al final de todo: su `option (…)`. */
+  readonly tail: string;
+}
+
+/** Las palabras y los signos que no están dentro de ningún paréntesis, con su lugar. */
+function topLevel(code: string): { readonly word: string; readonly at: number }[] {
+  const found: { word: string; at: number }[] = [];
+  let depth = 0;
+  for (const match of code.matchAll(/[(),]|[\p{L}\p{N}_$#@]+/gu)) {
+    const word = match[0].toLowerCase();
+    if (word === ")") depth -= 1;
+    if (depth === 0) found.push({ word, at: match.index });
+    if (word === "(") depth += 1;
+  }
+  return found;
+}
+
+/** Dónde empieza lo que sigue a un `with`: después del último paréntesis que no lleva coma. */
+function afterWith(words: ReturnType<typeof topLevel>): number {
+  if (words[0]?.word !== "with") return 0;
+  for (let i = 1; i < words.length; i += 1) {
+    const next = words[i + 1];
+    // `with a (x) as (…), b as (…) select`: un paréntesis que cierra y no le sigue nada de la lista.
+    if (words[i]?.word === ")" && next !== undefined && next.word !== "," && next.word !== "as") {
+      return next.at;
+    }
+  }
+  return 0;
+}
+
+const JOINS_QUERIES: ReadonlySet<string> = new Set(["union", "except", "intersect"]);
+
+/**
+ * La consulta del autor para ir dentro de otra. Con `keepOrder`, su orden queda escrito; sin él, se quita
+ * si quitarlo no cambia qué filas entrega (`withoutOrder`).
+ */
+export function asSubquery(sql: string, dialect: SqlDialect, keepOrder: boolean): Subquery {
+  const separated = withoutSeparator(sql, dialect);
+  if (dialect.grouping?.plainSubqueries !== true) {
+    const body = keepOrder ? separated : withoutOrder(separated, dialect);
+    return { head: "", body, tail: "" };
+  }
+  const words = topLevel(visibleCode(separated, dialect));
+  const start = afterWith(words);
+  // `option` es una palabra reservada: sin comillas y seguida de un paréntesis, es la cláusula.
+  const hint = words.findLastIndex(
+    ({ word }, i) => word === "option" && words[i + 1]?.word === "(",
+  );
+  const end = hint === -1 ? separated.length : (words[hint]?.at ?? separated.length);
+  const main = separated.slice(start, end);
+  const body = keepOrder ? main : withoutOrder(main, dialect);
+  return {
+    head: separated.slice(0, start),
+    body: withOffset(body, dialect),
+    // El salto: un comentario `--` al final de la consulta no se lo lleva.
+    tail: hint === -1 ? "" : `\n${separated.slice(end)}`,
+  };
+}
+
+/** Un `order by` que no corta filas, con un corte que las deja todas. */
+function withOffset(sql: string, dialect: SqlDialect): string {
+  const words = topLevel(visibleCode(sql, dialect));
+  const order = words.findLastIndex(
+    ({ word }, i) => word === "order" && words[i + 1]?.word === "by",
+  );
+  if (order === -1) return sql;
+  const after = words.slice(order).map(({ word }) => word);
+  const cuts = after.some(
+    (word, i) => word === "offset" && after.slice(i + 1).some((one) => /^rows?$/.test(one)),
+  );
+  // Un `top` corta las filas de su `select`, no las de una unión.
+  const before = words.slice(0, order).map(({ word }) => word);
+  const joins = before.some((word) => JOINS_QUERIES.has(word));
+  if (cuts || (!joins && before.includes("top"))) return sql;
+  return `${sql}\nOFFSET 0 ROWS`;
+}
+
 // ── El texto ───────────────────────────────────────────────────────────────────────────
 
 interface Access {
@@ -331,7 +414,9 @@ class Writer {
    * `oid` no). `NaN` e infinito no son iguales a ningún valor permitido, que siempre es finito.
    */
   private compared(column: SourceColumnRef): string {
-    if (column.type !== "decimal") return this.read(column);
+    if (column.type !== "decimal" || this.dialect.grouping?.plainValues === true) {
+      return this.read(column);
+    }
     const type = this.dialect.parameterTypes?.decimal ?? "decimal";
     return `CAST(${columnValueSql(this.dialect, "text", this.quoted(column))} AS ${type})`;
   }
@@ -346,14 +431,15 @@ class Writer {
     return `${this.source}.${quoteIdentifier(this.dialect, column.name)}`;
   }
 
+  /** Una marca con su valor, escrita para compararla con una columna de su tipo (`comparedSql`). */
+  comparedParam(value: SourceValue): string {
+    return comparedSql(this.dialect, value.type, this.param(value));
+  }
+
   /** Una marca con su valor, después de los de la consulta. */
   param({ type, value }: SourceValue): string {
     const position = this.params.length + 1;
-    if (position > COMPILED_MAX_PARAMS) {
-      throw new AppError("validation_failed", "The query has too many values", {
-        details: { reason: "too_many_values", max: COMPILED_MAX_PARAMS },
-      });
-    }
+    assertParamCount(this.dialect, position);
     const param: QueryParam = { name: `p${position}`, type, value } as QueryParam;
     this.params.push(param);
     const typed = parameterTypeKey(type, value) !== undefined;
@@ -388,22 +474,26 @@ class Writer {
       case "null":
         return `(${value(node.column)}) IS ${node.negated ? "NOT " : ""}NULL`;
       case "compare": {
-        this.comparable(node.column);
+        this.comparable(node.column, [node.to]);
         const { column, op, to } = node;
         const dated = from === "request" ? this.plainDate(column) : null;
-        if (dated === null) return test(`(${value(column)}) ${op} ${this.param(to)}`);
+        if (dated === null) {
+          const written = comparedSql(this.dialect, column.type, `(${value(column)})`);
+          return test(`${written} ${op} ${this.comparedParam(to)}`);
+        }
         // Una fecha fuera de los años que el conector entrega es nula: no cumple ninguna.
         const compared = `${dated.quoted} ${op} ${this.param(to)}`;
-        if (op === "=") return test(compared);
+        if (op === "=" || this.dialect.grouping?.plainValues === true) return test(compared);
         const bound = op.startsWith("<") ? `>= ${dated.first}` : `<= ${dated.last}`;
         return test(`${compared} AND ${dated.quoted} ${bound}`);
       }
       case "in": {
         if (node.values.length === 0) return "1 = 0";
-        this.comparable(node.column);
+        this.comparable(node.column, node.values);
         const dated = from === "request" ? this.plainDate(node.column) : null;
-        const column = dated?.quoted ?? `(${value(node.column)})`;
-        return test(`${column} IN (${node.values.map((v) => this.param(v)).join(", ")})`);
+        const column =
+          dated?.quoted ?? comparedSql(this.dialect, node.column.type, `(${value(node.column)})`);
+        return test(`${column} IN (${node.values.map((v) => this.comparedParam(v)).join(", ")})`);
       }
     }
   }
@@ -421,12 +511,16 @@ class Writer {
     return { quoted: this.quoted(column), ...dateBoundsSql(this.dialect, column.type) };
   }
 
-  private comparable(column: SourceColumnRef): void {
-    if (this.rounds(column)) throw cannotShapeInSource("filter_not_in_source");
+  private comparable(column: SourceColumnRef, values: readonly SourceValue[]): void {
+    const fraction = ({ type, value }: SourceValue) =>
+      type === "datetime" && typeof value === "string" && /\.\d*[1-9]/.test(value);
+    const clock = this.dialect.grouping?.roundsClock === true && values.some(fraction);
+    if (this.rounds(column) || clock) throw cannotShapeInSource("filter_not_in_source");
   }
 
   /**
-   * Lo que deja fuera los grupos ya contados. Con una clave, una lista. Con más, un `left join` por
+   * Lo que deja fuera los grupos ya contados. Con una clave, una lista. Con más, o si la clave no se
+   * compara tal cual (`distinctText`: con diez textos, seis veces más lento), un `left join` por
    * cada combinación de claves nulas y quedarse con lo que no calzó: la fuente lo resuelve con un hash,
    * y comparar cada fila contra cada grupo costaría filas × límite. No es un `not exists`: MariaDB
    * recuerda lo que dio una subconsulta para cada valor de la columna de afuera y lo busca con el orden
@@ -444,7 +538,9 @@ class Writer {
     const told = keys.flatMap((column, at) => (this.isMasked(column) ? [] : [{ column, at }]));
     const [only, ...more] = told;
     if (only === undefined) return { joins: [], conditions: () => ["1 = 0"] };
-    if (more.length === 0) {
+    // Donde comparar pide escribir algo más que la columna, una lista lo calcula una vez por cada valor.
+    const plain = comparedSql(this.dialect, only.column.type, "") === "";
+    if (more.length === 0 && plain) {
       const listed = values.flatMap((group) => group[only.at] ?? []);
       const of: SourceCondition[] = [
         { kind: "in", column: only.column, values: listed.filter((one) => one.value !== null) },
@@ -469,6 +565,12 @@ class Writer {
         .filter((_, i) => nulls[i] === "1")
         .map(({ column }) => `(${this.value(column)}) IS NULL`);
       const compared = told.filter((_, i) => nulls[i] === "0");
+      for (const { column, at } of compared) {
+        this.comparable(
+          column,
+          groups.flatMap((group) => group[at] ?? []),
+        );
+      }
       if (compared.length === 0) {
         conditions.push(`NOT (${empty.join(" AND ")})`);
         continue;
@@ -481,7 +583,11 @@ class Writer {
         return `SELECT ${named.join(", ")}`;
       });
       const name = `q${joins.length}`;
-      const equal = compared.map(({ column }, i) => `${name}.c${i} = ${this.value(column)}`);
+      const same = (type: CommonType, written: string) => comparedSql(this.dialect, type, written);
+      const equal = compared.map(
+        ({ column: { type }, column }, i) =>
+          `${same(type, `${name}.c${i}`)} = ${same(type, this.value(column))}`,
+      );
       joins.push(
         `LEFT JOIN (${rows.join(" UNION ALL ")}) AS ${name} ON ${[...equal, ...empty].join(" AND ")}`,
       );
@@ -531,8 +637,10 @@ export function conditionsSql(
 }
 
 /** La consulta del autor entera, con su orden y una condición: las filas salen como sin ella. */
-const rowsWhere = (source: CompiledQuery, dialect: SqlDialect, condition: string): string =>
-  `SELECT d.*\nFROM (\n${withoutSeparator(source.sql, dialect)}\n) AS d\nWHERE ${condition}`;
+const rowsWhere = (source: CompiledQuery, dialect: SqlDialect, condition: string): string => {
+  const { head, body, tail } = asSubquery(source.sql, dialect, true);
+  return `${head}SELECT d.*\nFROM (\n${body}\n) AS d\nWHERE ${condition}${tail}`;
+};
 
 /**
  * Las filas que le tocan a quien pide y que cumplen `filters`, sin nada más. Todas, si ninguna política
@@ -588,7 +696,7 @@ export function rowPrefilter(
   if (dialect.grouping.filteringLosesOrder && asksForOrder(source.sql, dialect)) return null;
   const { filters } = access.rows;
   const values = filters.reduce((sum, filter) => sum + filter.values.length, 0);
-  if (source.params.length + values > COMPILED_MAX_PARAMS) return null;
+  if (source.params.length + values > maxParamsOf(dialect)) return null;
   return {
     probe: { sql: rowsWhere(source, dialect, "1 = 0"), params: source.params },
     narrow(columns) {
@@ -602,14 +710,6 @@ export function rowPrefilter(
     },
   };
 }
-
-const AGGREGATES = {
-  count: (v: string) => `COUNT(${v})`,
-  count_distinct: (v: string) => `COUNT(DISTINCT ${v})`,
-  sum: (v: string) => `SUM(${v})`,
-  min: (v: string) => `MIN(${v})`,
-  max: (v: string) => `MAX(${v})`,
-} as const;
 
 /**
  * Las columnas que trae cada fila de la respuesta, en este orden:
@@ -670,9 +770,10 @@ function writePushdown(
   if (keepOrder && dialect.grouping.losesQueryOrder && asksForOrder(source.sql, dialect)) {
     throw cannotShapeInSource("query_order_not_kept");
   }
-  const separated = withoutSeparator(source.sql, dialect);
   // El orden de la consulta solo importa cuando la respuesta lo tiene que respetar.
-  const inner = keepOrder ? separated : withoutOrder(separated, dialect);
+  const { head, body: inner, tail } = asSubquery(source.sql, dialect, keepOrder);
+  const { countFunction: count = "COUNT", rowNumberOrder, integerTotals } = dialect.grouping;
+  const ordering = rowNumberOrder === undefined ? "" : `ORDER BY ${rowNumberOrder}`;
 
   // La capa que nombra las columnas del autor. Los valores de sus marcas van después de `FROM`,
   // en el `WHERE`: también en un dialecto de marcas `?`, el orden de la lista es el del texto.
@@ -699,7 +800,7 @@ function writePushdown(
       inside.push(`${writer.value(measure.column)} AS v${at}`);
     }
   });
-  if (keepOrder) inside.push("ROW_NUMBER() OVER () AS n");
+  if (keepOrder) inside.push(`ROW_NUMBER() OVER (${ordering}) AS n`);
   // Sin columnas que leer (solo se cuentan filas), la capa igual necesita una.
   const bare = keys.length === 0 && measures.length === 0;
   if (inside.length === 0 || (bare && select.kind === "rows")) inside.push("1 AS one");
@@ -729,24 +830,37 @@ function writePushdown(
   }
   // Una columna que llega vacía no tiene valores que esconder.
   const guarded = new Set((minimum?.values ?? []).filter((at) => emptyMeasure[at] === false));
-  const enough = (at: number) => `COUNT(v${at}) >= ${minimum?.rows}`;
+  const enough = (at: number) => `${count}(v${at}) >= ${minimum?.rows}`;
   /** Cero no esconde nada: no hay ningún valor detrás. */
-  const tooFew = (at: number) => `NOT (COUNT(v${at}) = 0 OR ${enough(at)})`;
+  const tooFew = (at: number) => `NOT (${count}(v${at}) = 0 OR ${enough(at)})`;
   const missing = [...guarded].map(tooFew);
   let body = projected;
   if (select.kind === "groups") {
     const chosen = keys.map((_, at) => (emptyKey[at] ? `NULL AS k${at}` : `k${at}`));
     measures.forEach((measure, at) => {
       const value = `v${at}`;
+      const type = measure.column?.type ?? "integer";
+      const total =
+        type === "integer" && integerTotals !== undefined
+          ? `CAST(${value} AS ${integerTotals})`
+          : value;
+      const single = {
+        count_rows: () => `${count}(*)`,
+        count: () => `${count}(${value})`,
+        count_distinct: () => `${count}(DISTINCT ${comparedSql(dialect, type, value)})`,
+        sum: () => `SUM(${total})`,
+        min: () => `MIN(${value})`,
+        max: () => `MAX(${value})`,
+      };
       // La suma y la cuenta: el promedio lo divide el motor, con sus mismos decimales.
       const parts =
         measure.agg === "avg"
           ? [
-              ["m", `SUM(${value})`],
-              ["c", `COUNT(${value})`],
-              ["a", `AVG(${value})`],
+              ["m", single.sum()],
+              ["c", single.count()],
+              ["a", `AVG(${total})`],
             ]
-          : [["m", measure.agg === "count_rows" ? "COUNT(*)" : AGGREGATES[measure.agg](value)]];
+          : [["m", single[measure.agg]()]];
       for (const [prefix, whole] of parts) {
         const expression =
           guarded.has(at) && prefix !== "c" ? `CASE WHEN ${enough(at)} THEN ${whole} END` : whole;
@@ -756,12 +870,19 @@ function writePushdown(
       }
     });
     // Sin nada que entregar, la respuesta igual es una fila.
-    if (bare) chosen.push("COUNT(*) AS one");
+    if (bare) chosen.push(`${count}(*) AS one`);
     if (keepOrder) chosen.push("MIN(n) AS n");
-    const groupBy = keys.flatMap((_, at) => (emptyKey[at] ? [] : [`k${at}`]));
+    const groupBy = keys.flatMap(({ type }, at) => {
+      if (emptyKey[at]) return [];
+      const name = `k${at}`;
+      // Donde la fuente junta textos distintos, lo que los separa va además del texto, que es el que sale.
+      return [...new Set([name, comparedSql(dialect, type, name)])];
+    });
     // Sin claves hay siempre una fila; con claves que llegan todas vacías, ninguna si no hay filas.
-    const having = groupBy.length === 0 && keys.length > 0 ? ["COUNT(*) > 0"] : [];
-    const below = [`COUNT(*) < ${minimum?.rows}`, ...(minimum?.whole ? missing : [])].join(" OR ");
+    const having = groupBy.length === 0 && keys.length > 0 ? [`${count}(*) > 0`] : [];
+    const below = [`${count}(*) < ${minimum?.rows}`, ...(minimum?.whole ? missing : [])].join(
+      " OR ",
+    );
     const counts = minimum?.countsBelow === true;
     if (minimum !== undefined && !counts) having.push(`NOT (${below})`);
     const closing =
@@ -778,7 +899,7 @@ function writePushdown(
       const sums = ["SUM(b) AS t", ...minimum.values.map((at) => `SUM(b${at}) AS t${at}`)];
       const flagged = `SELECT ${flags.join(", ")}\nFROM (\n${projected}\n) AS p${closing}`;
       return {
-        sql: `SELECT ${sums.join(", ")}\nFROM (\n${flagged}\n) AS g`,
+        sql: `${head}SELECT ${sums.join(", ")}\nFROM (\n${flagged}\n) AS g${tail}`,
         params: writer.values,
       };
     }
@@ -803,13 +924,14 @@ function writePushdown(
       throw new AppError("internal", "The limit of the grouped query is not valid");
     }
     const sql =
-      `SELECT ${picked}, t\nFROM (\nSELECT h.*, RANK() OVER (ORDER BY ${ranked.join(", ")}) AS r\n` +
-      `FROM (\nSELECT g.*, COUNT(*) OVER () AS t\nFROM (\n${body}\n) AS g\n) AS h\n) AS i\n` +
-      `WHERE r <= ${query.top}\nORDER BY r${keepOrder ? ", n" : ""}`;
+      `${head}SELECT ${picked}, t\nFROM (\nSELECT h.*, RANK() OVER (ORDER BY ${ranked.join(", ")}) AS r\n` +
+      `FROM (\nSELECT g.*, ${count}(*) OVER () AS t\nFROM (\n${body}\n) AS g\n) AS h\n) AS i\n` +
+      `WHERE r <= ${query.top}\nORDER BY r${keepOrder ? ", n" : ""}${tail}`;
     return { sql, params: writer.values };
   }
   // Sin cortar, agrupado solo importa el orden en que venían las filas: ordena el motor.
   const sorting = select.kind === "rows" ? order : order.filter((one) => one === "n");
   const sorted = sorting.length === 0 ? "" : `\nORDER BY ${sorting.join(", ")}`;
-  return { sql: `SELECT ${picked}\nFROM (\n${body}\n) AS g${sorted}`, params: writer.values };
+  const sql = `${head}SELECT ${picked}\nFROM (\n${body}\n) AS g${sorted}${tail}`;
+  return { sql, params: writer.values };
 }

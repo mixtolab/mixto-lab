@@ -4,7 +4,7 @@
  * los resúmenes que hace la fuente. Tienen que dar lo mismo, o la fuente decir que no puede.
  *
  * Los datos son inventados: nulos, mayúsculas, una columna vacía por su clase, una oculta y una política
- * de fila. Necesita TEST_DATABASE_URL, TEST_MYSQL_URL y TEST_MARIADB_URL.
+ * de fila. Necesita TEST_DATABASE_URL, TEST_MYSQL_URL, TEST_MARIADB_URL y TEST_SQLSERVER_URL.
  *
  * La copia que guarda la app (ADR 0226) se escribe con su propio dialecto sobre el mismo Postgres: es lo que
  * cambia entre leer la fuente y leer la copia.
@@ -20,6 +20,8 @@ import {
 import { createTestDatabase as createMysqlDatabase } from "@mixto/connector-mysql/testing";
 import { createPostgresConnector, POSTGRES_MANIFEST } from "@mixto/connector-postgres";
 import { createReaderAccount } from "@mixto/connector-postgres/testing";
+import { createSqlServerConnector, SQLSERVER_MANIFEST } from "@mixto/connector-sqlserver";
+import { createTestDatabase as createSqlServerDatabase } from "@mixto/connector-sqlserver/testing";
 import {
   type AnyConnector,
   type ColumnInfo,
@@ -90,13 +92,16 @@ interface Source {
   readonly stop: () => Promise<void>;
 }
 
-const text = (value: string | number | null, at: number): string => {
-  if (value === null) return "null";
-  // El booleano va como `1 = 1`: las dos bases lo entienden.
-  if (at === 6) return `(${value} = 1)`;
-  return typeof value === "number" ? String(value) : `'${value}'`;
+const insert = (boolean: (value: string | number) => string) => {
+  const text = (value: string | number | null, at: number): string => {
+    if (value === null) return "null";
+    if (at === 6) return boolean(value);
+    return typeof value === "number" ? String(value) : `'${value}'`;
+  };
+  return `insert into ventas values ${VALUES.map((row) => `(${row.map(text).join(",")})`).join(",")}`;
 };
-const INSERT = `insert into ventas values ${VALUES.map((row) => `(${row.map(text).join(",")})`).join(",")}`;
+/** El booleano va como `1 = 1`: Postgres, MySQL y MariaDB lo entienden. */
+const INSERT = insert((value) => `(${value} = 1)`);
 
 const startPostgres = (dialect: SqlDialect) => async (): Promise<Source> => {
   const t = await createTestDatabase();
@@ -212,6 +217,23 @@ const startMysql = (service: "mysql" | "mariadb") => async (): Promise<Source> =
   };
 };
 
+async function startSqlServer(): Promise<Source> {
+  const source = await createSqlServerDatabase();
+  await source.sql(
+    `create table ventas (id int primary key, zona nvarchar(20), canal varchar(20), monto decimal(18,2), unidades int,
+       tasa float, activo bit, dia date, momento datetime2(7), costo decimal(12,2),
+       secreto decimal(12,2), oculta varchar(20))`,
+  );
+  await source.sql(insert(String).replaceAll("'Ñ", "N'Ñ"));
+  return {
+    connector: createSqlServerConnector(),
+    dialect: SQLSERVER_MANIFEST.dialect,
+    config: await source.account((user) => [`GRANT SELECT TO ${user}`]),
+    sql: "select * from ventas",
+    stop: () => source.drop(),
+  };
+}
+
 const nothing = { hidden: [], masked: [], required: [], compared: [] };
 const ACCESS: readonly (AccessDecision | null)[] = [
   null,
@@ -239,6 +261,7 @@ const SERVICES: readonly [string, TestService, string, () => Promise<Source>][] 
   ["la copia de la app", "postgres", "TEST_DATABASE_URL", startCopy],
   ["mysql", "mysql", "TEST_MYSQL_URL", startMysql("mysql")],
   ["mariadb", "mariadb", "TEST_MARIADB_URL", startMysql("mariadb")],
+  ["sqlserver", "sqlserver", "TEST_SQLSERVER_URL", startSqlServer],
 ];
 
 describe.each(SERVICES)("%s", (_where, service, variable, start) => {
@@ -487,6 +510,74 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
       expect(result.rows.map((row) => Number(row[1]))).toEqual([allowed, allowed]);
     });
 
+    // How many IFs fit one inside another in SQL Server (ADR 0291): the figure of the app, or a notice.
+    if (service === "sqlserver") {
+      const nested = (condition: (at: number) => string, depth: number, place: "then" | "else") => {
+        let written = "[id]";
+        for (let at = depth; at > 0; at -= 1) {
+          const [then, other] = place === "then" ? [written, `${at}`] : [`${at * 10}`, written];
+          written = `IF(${condition(at)}, ${then}, ${other})`;
+        }
+        return written;
+      };
+      const exact = (at: number) => `[unidades] > ${at - 5}`;
+      const text = (at: number) => `[zona] = "Norte${" ".repeat(at % 3)}"`;
+      const approximate = (at: number) => `[tasa] > ${at / 8}`;
+      const mixed = (at: number) =>
+        `AND([tasa] <= ${at / 4}, OR([unidades] = ${at}, [costo] > ${at}))`;
+
+      it.each([
+        ["exact numbers", 5, exact],
+        ["texts", 5, text],
+        ["approximate numbers", 3, approximate],
+        ["AND and OR", 2, mixed],
+      ] as const)(
+        "nested IFs inside the sum of each group, with %s: %i of them fit",
+        { timeout: 120_000 },
+        async (_, fits, condition) => {
+          for (const place of ["then", "else"] as const) {
+            const shape = (depth: number): PageShape => ({
+              groupBy: ["canal"],
+              calculated: [formula("cifra", `SUM(${nested(condition, depth, place)})`)],
+              sort: [{ field: "canal", direction: "asc" }],
+            });
+            for (let depth = 1; depth <= fits; depth += 1) await same(shape(depth), OPEN, 40);
+            // One more, and as many as it takes to go through the three notices there are.
+            for (const depth of [fits + 1, fits + 3, fits + 5]) {
+              const asked = { shape: shape(depth), slots: { campos: ["canal", "cifra"] } };
+              const found = await both(asked, OPEN, 40);
+              expect(found.engine, `${place} ${depth}`).toHaveProperty("result");
+              expect(found.source, `${place} ${depth}`).not.toHaveProperty("result");
+            }
+          }
+        },
+      );
+
+      it.each([
+        ["exact numbers", 10, 60, exact],
+        ["texts", 10, 60, text],
+        ["approximate numbers", 5, 60, approximate],
+        ["AND and OR", 5, 32, mixed],
+      ] as const)(
+        "nested IFs that sort the rows, with %s: %i fit in the 'then', and at least %i in the 'else'",
+        { timeout: 120_000 },
+        async (_, fits, inElse, condition) => {
+          const shape = (depth: number, place: "then" | "else"): PageShape => ({
+            calculated: [formula("cifra", nested(condition, depth, place))],
+            sort: [
+              { field: "cifra", direction: "desc" },
+              { field: "id", direction: "asc" },
+            ],
+            limit: { count: 25, rest: false },
+          });
+          await same(shape(fits, "then"), OPEN, 40);
+          await same(shape(inElse, "else"), OPEN, 40);
+          const asked = { shape: shape(fits + 1, "then"), slots: { campos: ["cifra"] } };
+          expect((await both(asked, OPEN, 40)).source).not.toHaveProperty("result");
+        },
+      );
+    }
+
     it("con formas al azar", { timeout: 240_000 }, async () => {
       const random = seededRandom(274);
       const pick = <T>(items: readonly T[]): T => {
@@ -494,8 +585,8 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
         if (item === undefined) throw new Error("No hay de dónde elegir");
         return item;
       };
-      // MariaDB no dice en qué orden junta las filas de una consulta sin `ORDER BY`: ahí se pide siempre uno.
-      const sorts = () => (service === "mariadb" ? 0 : random());
+      // MariaDB y SQL Server no dicen en qué orden juntan las filas de una consulta sin `ORDER BY`: ahí se pide siempre uno.
+      const sorts = () => (service === "mariadb" || service === "sqlserver" ? 0 : random());
       const some = <T>(items: readonly T[], chance: number) =>
         items.filter(() => random() < chance);
       const KEYS = ["zona", "canal", "activo", "unidades"] as const;

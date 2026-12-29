@@ -173,6 +173,112 @@ describe("los nombres que anuncia el conjunto", () => {
   });
 });
 
+describe("a mongodb+srv:// address", () => {
+  const NAME = "grupo.a1b2c.ejemplo.test";
+  const ADDRESS = `mongodb+srv://${NAME}/`;
+
+  /**
+   * The real network gateway, with a fake DNS the test can change: which servers are behind the
+   * name, and which address each one leads to.
+   */
+  function namesOf(dns: {
+    servers: { name: string; port: number }[];
+    addresses: Record<string, string>;
+  }) {
+    const asked: string[] = [];
+    const network = createGuardedNetwork({
+      policy: DEFAULT_NETWORK_POLICY,
+      resolveService: async (query) => {
+        asked.push(query);
+        return dns.servers.map((one) => ({ ...one, priority: 0, weight: 0 }));
+      },
+      resolve: async (host) => {
+        asked.push(host);
+        const address = dns.addresses[host];
+        if (address === undefined) throw Object.assign(new Error("no"), { code: "ENOTFOUND" });
+        return [address];
+      },
+    });
+    return { asked, context: { ...testContext(), network } satisfies ConnectorContext };
+  }
+
+  it("reads from the primary, reaching every server through the gateway", async () => {
+    const [primary, copy] = [await server("principal"), await server("copia")];
+    const [one, two] = ["nodo-0.a1b2c.ejemplo.test", "nodo-1.a1b2c.ejemplo.test"];
+    const hosts = [`${one}:${copy.port}`, `${two}:${primary.port}`];
+    const common = { setName: "conjunto", hosts, primary: hosts[1] };
+    primary.hello = { ...common, isWritablePrimary: true, secondary: false };
+    copy.hello = { ...common, isWritablePrimary: false, secondary: true };
+    const { asked, context } = namesOf({
+      servers: [
+        { name: one, port: copy.port },
+        { name: `${two}.`, port: primary.port },
+      ],
+      addresses: { [one]: "127.0.0.1", [two]: "127.0.0.1" },
+    });
+    expect(await whoAnswers(configOf(ADDRESS), context)).toBe("principal");
+    expect(asked).toEqual([`_mongodb._tcp.${NAME}`, one, two]);
+  });
+
+  it("when the DNS changes, the next connection checks what is new and does not reach a forbidden place", async () => {
+    const one = await server("solo");
+    const node = "nodo-0.a1b2c.ejemplo.test";
+    const dns = {
+      servers: [{ name: node, port: one.port }],
+      addresses: { [node]: "127.0.0.1" } as Record<string, string>,
+    };
+    const { context } = namesOf(dns);
+    expect(await whoAnswers(configOf(ADDRESS), context)).toBe("solo");
+    const { connections } = one;
+
+    // The same server now leads to the metadata of the machine.
+    dns.addresses[node] = "169.254.169.254";
+    const moved = await failureOf(whoAnswers(configOf(ADDRESS), context));
+    expect(moved.errorClass).toBe("configuration");
+    expect(moved.message).toBe("That destination is not allowed");
+
+    // And so does another name of the same domain.
+    dns.servers = [{ name: "nuevo.a1b2c.ejemplo.test", port: one.port }];
+    dns.addresses["nuevo.a1b2c.ejemplo.test"] = "169.254.169.254";
+    expect((await failureOf(whoAnswers(configOf(ADDRESS), context))).errorClass).toBe(
+      "configuration",
+    );
+    expect(one.connections).toBe(connections);
+  });
+
+  it("with a single server of another domain, it connects to none", async () => {
+    const one = await server("solo");
+    const node = "nodo-0.a1b2c.ejemplo.test";
+    const { asked, context } = namesOf({
+      servers: [
+        { name: node, port: one.port },
+        { name: "base.interna.test", port: 27_017 },
+      ],
+      addresses: { [node]: "127.0.0.1", "base.interna.test": "127.0.0.1" },
+    });
+    const error = await failureOf(whoAnswers(configOf(ADDRESS), context));
+    expect(error.errorClass).toBe("configuration");
+    expect(error.sourceMessage).toContain("base.interna.test");
+    expect(asked).toEqual([`_mongodb._tcp.${NAME}`]);
+    expect(one.connections).toBe(0);
+  });
+
+  it("the connection test says at which step a name without servers fails", async () => {
+    const { context } = namesOf({ servers: [], addresses: {} });
+    const report = await connector.test(configOf(ADDRESS), context);
+    expect(report.ok).toBe(false);
+    expect(report.steps).toMatchObject([
+      { step: "resolve", status: "failed", error: { errorClass: "unavailable" } },
+    ]);
+  });
+
+  it("when the network cannot look up a name, it says so", async () => {
+    const { discover: _, ...network } = createGuardedNetwork({ policy: DEFAULT_NETWORK_POLICY });
+    const error = await failureOf(whoAnswers(configOf(ADDRESS), { ...testContext(), network }));
+    expect(error.errorClass).toBe("configuration");
+  });
+});
+
 describe("un servidor con el control de acceso apagado", () => {
   it("cuenta como que se puede escribir, digan lo que digan los permisos", async () => {
     const one = await server("solo");

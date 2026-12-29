@@ -14,10 +14,15 @@ db.createUser({ user: "mixto_reader", pwd: passwordPrompt(), roles: ["read"] })
 
 Creada así, la «Base donde se creó el usuario» es `ventas`, no `admin`.
 
+## La dirección
+
+Los servidores se escriben separados por comas. Si el servicio entrega una dirección `mongodb+srv://`, se
+escribe solo eso y el nombre del servidor, como en `mongodb+srv://grupo.ejemplo.test`
+([ADR 0293](../../docs/adr/0293-the-network-gateway-asks-which-servers-are-behind-a-name.md)). El usuario, la
+contraseña, la base y lo demás van en sus campos: con ellos dentro, la dirección se rechaza.
+
 ## Límites conocidos
 
-- **Las direcciones `mongodb+srv://` no se pueden usar todavía.** Pide en el servicio la dirección para
-  controladores antiguos, que empieza con `mongodb://`, y escribe solo sus servidores.
 - **Un conjunto de réplicas tiene que ser alcanzable por los nombres que anuncia.** Si se escribe una
   copia y al principal no se llega, el error dice cuál es. Se puede elegir leer de una copia.
 - **Un campo que no estaba en los documentos que se miraron detiene la carga.** Súmalo mirando más

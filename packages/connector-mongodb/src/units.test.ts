@@ -15,7 +15,7 @@ import {
 } from "./documents";
 import { toSourceError } from "./errors";
 import { canRead, privilegesOf, writeAccessOf } from "./privileges";
-import { filterOf, type MongodbConfig, serverOf, settingsOf } from "./settings";
+import { belongsTo, filterOf, type MongodbConfig, serverOf, settingsOf } from "./settings";
 
 function failureOf(work: () => unknown): SourceError {
   try {
@@ -73,6 +73,10 @@ describe("los servidores", () => {
       "mongodb://lector:clave-inventada-77@base.ejemplo.test/ventas",
       "lector:clave-inventada-77@base.ejemplo.test",
       "mongodb+srv://lector:clave-inventada-77@grupo.ejemplo.test",
+      "mongodb+srv://lector:clave-inventada-77/x@grupo.ejemplo.test/?w=majority",
+      "mongodb+srv://lector:%63lave-inventada-77@grupo.ejemplo.test",
+      "mongodb+srv://grupo.ejemplo.test/?password=clave-inventada-77",
+      "mongodb+srv://grupo.ejemplo.test/?clave-inventada-77",
     ]) {
       const error = failureOf(() => settingsOf({ ...CONFIG, servers }));
       expect(error.errorClass).toBe("configuration");
@@ -81,11 +85,68 @@ describe("los servidores", () => {
     }
   });
 
-  it("de una dirección SRV dice qué hacer", () => {
-    const servers = "mongodb+srv://grupo.ejemplo.test";
-    expect(failureOf(() => settingsOf({ ...CONFIG, servers })).help?.text.es).toContain(
-      "lista de servidores",
-    );
+  describe("a mongodb+srv:// address", () => {
+    const settings = (servers: string, more: Partial<MongodbConfig> = {}) =>
+      settingsOf({ ...CONFIG, servers, ...more });
+
+    it.each([
+      "mongodb+srv://grupo.a1b2c.ejemplo.test",
+      "  mongodb+srv://grupo.a1b2c.ejemplo.test/  ",
+      "MongoDB+SRV://GRUPO.a1b2c.ejemplo.test.",
+    ])("understands %j", (servers) => {
+      expect(settings(servers)).toMatchObject({
+        clusterName: "grupo.a1b2c.ejemplo.test",
+        servers: [],
+        credential: { user: "lector" },
+      });
+    });
+
+    it.each([
+      "mongodb+srv://lector@grupo.ejemplo.test",
+      "mongodb+srv://lector:<db_password>@grupo.ejemplo.test/?appName=Grupo",
+      "mongodb+srv://<db_username>:<db_password>@grupo.ejemplo.test",
+      "mongodb+srv://grupo.ejemplo.test/ventas",
+      "mongodb+srv://grupo.ejemplo.test/?tls=false",
+      "mongodb+srv://grupo.ejemplo.test#x",
+      "mongodb+srv://grupo.ejemplo.test?x",
+      "mongodb+srv://grupo.ejemplo.test\\x",
+    ])("of %j it asks to leave only the name: the rest has its own fields", (servers) => {
+      const error = failureOf(() => settings(servers));
+      expect(error.errorClass).toBe("configuration");
+      expect(error.help?.text.en).toContain("leave only mongodb+srv:// and the server name");
+      expect(error.sourceMessage).toBeUndefined();
+    });
+
+    it.each([
+      "mongodb+srv://",
+      "mongodb+srv://grupo",
+      "mongodb+srv://10.0.0.5",
+      "mongodb+srv://grupo.ejemplo.test:27017",
+      "mongodb+srv://uno.ejemplo.test,dos.ejemplo.test",
+      "mongodb+srv://grupo..ejemplo.test",
+      "mongodb+srv://%zz@grupo.ejemplo.test",
+      "base.ejemplo.test, mongodb+srv://grupo.ejemplo.test",
+    ])("rejects %j", (servers) => {
+      expect(failureOf(() => settings(servers)).errorClass).toBe("configuration");
+    });
+  });
+
+  it("a server is of the domain of the name only when it really hangs from it", () => {
+    const name = "grupo.a1b2c.ejemplo.test";
+    expect(belongsTo("nodo-0.a1b2c.ejemplo.test", name)).toBe(true);
+    expect(belongsTo("nodo.sub.A1B2C.ejemplo.test", name)).toBe(true);
+    for (const server of [
+      "nodo-0.ejemplo.test",
+      "nodo.otroa1b2c.ejemplo.test",
+      "a1b2c.ejemplo.test",
+      "a1b2c.ejemplo.test.otro.test",
+      "169.254.169.254",
+    ]) {
+      expect(belongsTo(server, name), server).toBe(false);
+    }
+    // A name with two labels is itself the domain: sharing the ending is not enough.
+    expect(belongsTo("nodo.ejemplo.test", "ejemplo.test")).toBe(true);
+    expect(belongsTo("otro.test", "ejemplo.test")).toBe(false);
   });
 
   it.each(["", "ventas/otra", "ventas.otra", "$ventas", "a b", "x".repeat(64)])(

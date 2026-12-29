@@ -41,14 +41,8 @@ import {
   namesIn,
 } from "@mixto/core/formula";
 import { openAccessGate } from "./access";
-import { COMPILED_MAX_PARAMS, type CompiledQuery } from "./compile";
-import {
-  accessibleRows,
-  type SourceColumnRef,
-  type SourceMeasure,
-  withoutOrder,
-  withoutSeparator,
-} from "./pushdown";
+import { assertParamCount, type CompiledQuery } from "./compile";
+import { accessibleRows, asSubquery, type SourceColumnRef, type SourceMeasure } from "./pushdown";
 
 /**
  * Los valores que una fórmula pone en una consulta que ya trae los suyos en `inner`, y que envuelve: sus
@@ -65,11 +59,7 @@ export function formulaValues(
   return {
     write: ({ type, value }) => {
       const position = inner.length + own.length + 1;
-      if (position > COMPILED_MAX_PARAMS) {
-        throw new AppError("validation_failed", "The query has too many values", {
-          details: { reason: "too_many_values", max: COMPILED_MAX_PARAMS },
-        });
-      }
+      assertParamCount(dialect, position);
       const param: QueryParam = { name: `p${position}`, type, value } as QueryParam;
       own.push(param);
       const typed = parameterTypeKey(type, value) !== undefined;
@@ -218,12 +208,8 @@ export function sourceWithFormulas(
 
   const rows = access === null ? source : accessibleRows(source, dialect, access);
   const limited = rows !== source;
-  const separated = withoutSeparator(source.sql, dialect);
-  const inner = limited
-    ? barrier.replaceAll("{0}", () => rows.sql)
-    : request.keepOrder
-      ? separated
-      : withoutOrder(separated, dialect);
+  const { head, body, tail } = asSubquery(rows.sql, dialect, limited || request.keepOrder);
+  const inner = limited ? barrier.replaceAll("{0}", () => body) : body;
 
   const { write, params } = formulaValues(dialect, rows.params);
   const selected = outputs.map(
@@ -236,8 +222,8 @@ export function sourceWithFormulas(
   return {
     source: {
       sql:
-        `SELECT ${selected.join(", ")}\nFROM (\nSELECT ${columns.join(", ")}\n` +
-        `FROM (\n${inner}\n) AS d\n) AS f`,
+        `${head}SELECT ${selected.join(", ")}\nFROM (\nSELECT ${columns.join(", ")}\n` +
+        `FROM (\n${inner}\n) AS d\n) AS f${tail}`,
       params: params(),
     },
     access:

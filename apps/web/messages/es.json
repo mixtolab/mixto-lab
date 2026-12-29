@@ -182,7 +182,7 @@
       "notANumber": "Escribe un número entero.",
       "invalidCharacters": "Tiene caracteres que no se aceptan.",
       "notAServer": "Escribe solo el nombre del servidor o su IP. Lo demás (puerto, usuario, contraseña) va en su propio campo.",
-      "notAServerList": "Escribe solo los servidores, separados por comas, con su puerto si hace falta. El usuario y la contraseña van en sus propios campos.",
+      "notAServerList": "Escribe solo los servidores, separados por comas, con su puerto si hace falta. Si tu dirección trae +srv://, deja solo su comienzo y el nombre del servidor. El usuario, la contraseña y lo demás van en sus propios campos.",
       "notAWebAddress": "Escribe una dirección que empiece con https:// o http://, sin usuario, contraseña, parámetros (?) ni #.",
       "addressRequired": "Lo que estaba guardado no tiene la forma que pide este campo. Escríbelo de nuevo.",
       "wrongPassword": "La contraseña actual no es correcta.",

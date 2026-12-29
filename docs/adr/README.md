@@ -275,7 +275,11 @@ cerrado después: manda el código.
 | 0284 | El editor de fórmulas                                     | F3 · 27             |
 | 0285 | La cuenta de SQL Server tiene que ver sus permisos        | F1b · 3             |
 | 0286 | Avisos de conexión sin cifrar y de que no se consulta     | F1b · 3             |
+| 0287 | How many values each source accepts                       | F1b · 3             |
+| 0288 | SQL Server summarizes in the source                       | F1b · 3             |
 | 0289 | El modelo elige solo la tabla resumen                     | F5a · 7             |
 | 0290 | Public text is written in English                         | Publicar            |
+| 0291 | Formulas are computed in SQL Server                       | F1b · 3             |
+| 0293 | The gateway asks which servers a name has                 | F1b · 5             |
 | 0294 | An icon with `currentColor` is painted by the theme       | F1 · 6              |
 | 0295 | An address field says what it accepts                     | Conectores          |

@@ -69,9 +69,9 @@ export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Pr
 /**
  * Los errores que se van solos al volver a preguntar, porque alguien más estaba administrando el
  * servidor: elegida como víctima de un interbloqueo (1205), sesión cortada (596) y una base que
- * se borró o cambió de estado mientras se miraba (911, 916, 942, 952).
+ * se borró o cambió de estado mientras se miraba (911, 913, 916, 942, 952).
  */
-const PASSING_ERRORS = new Set([596, 911, 916, 942, 952, 1205]);
+const PASSING_ERRORS = new Set([596, 911, 913, 916, 942, 952, 1205]);
 /** Cuánto se deja pasar entre un intento y el siguiente, como mucho. */
 const LONGEST_PAUSE_MS = 1000;
 

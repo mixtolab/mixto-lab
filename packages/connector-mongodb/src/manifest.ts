@@ -40,8 +40,8 @@ export const MONGODB_CONNECTION_FIELDS = [
     format: "servers",
     label: { en: "Server or servers", es: "Servidor o servidores" },
     help: {
-      en: "Name or address, with its port if it is not 27017. For a replica set, write one or more of its servers separated by commas: the others are found from there.",
-      es: "Nombre o dirección, con su puerto si no es el 27017. Si es un conjunto de réplicas, escribe uno o más de sus servidores separados por comas: los demás se encuentran a partir de ahí.",
+      en: "Name or address, with its port if it is not 27017. For a replica set, write one or more of its servers separated by commas: the others are found from there. If the service gives you an address that starts with mongodb+srv://, write only that and the server name, as in mongodb+srv://group.example.test.",
+      es: "Nombre o dirección, con su puerto si no es el 27017. Si es un conjunto de réplicas, escribe uno o más de sus servidores separados por comas: los demás se encuentran a partir de ahí. Si el servicio te da una dirección que empieza con mongodb+srv://, escribe solo eso y el nombre del servidor, como en mongodb+srv://grupo.ejemplo.test.",
     },
     required: true,
     example: "base1.ejemplo.test:27017, base2.ejemplo.test:27017",

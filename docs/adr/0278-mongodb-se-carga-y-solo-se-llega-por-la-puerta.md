@@ -64,10 +64,8 @@ se refresca a mano.
 
 ## Lo que no entra
 
-- **Las direcciones `mongodb+srv://`, que es lo que entrega MongoDB Atlas al copiar.** Un nombre
-  esconde la lista de servidores y para leerla la puerta a la red tendría que hacer otra clase de
-  consulta de nombres. Es un cambio al contrato común, así que queda como propuesta aparte. Mientras,
-  el error explica cómo pedir la dirección con la lista de servidores, que sí funciona.
+- Las direcciones `mongodb+srv://`, que es lo que entrega MongoDB Atlas al copiar. Entraron después, con
+  el [ADR 0293](0293-the-network-gateway-asks-which-servers-are-behind-a-name.md).
 - Entrar con certificado, con directorio de la empresa o con la identidad de una nube.
 - Consultar MongoDB directo, sin cargar.
 - Un nombre de columna de más de 63 bytes no cabe en el almacén y la carga falla. Se evita aplanando

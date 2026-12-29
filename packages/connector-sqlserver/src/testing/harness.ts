@@ -43,7 +43,7 @@ const COLUMN_TYPES = {
 } as const;
 
 /** El tipo de una columna. Un instante (con `Z`) es `datetimeoffset`; una hora, `datetime2`. */
-function sqlTypeOf(table: FixtureTable, index: number): string {
+function sqlTypeOf(table: Omit<FixtureTable, "key">, index: number): string {
   const column = table.columns[index];
   if (!column) return "nvarchar(2000)";
   const sample = table.rows.map((row) => row[index]).find((value) => typeof value === "string");
@@ -61,7 +61,7 @@ function columnValue(type: string, value: unknown): string | Buffer | null {
   return String(value);
 }
 
-async function createTable(admin: Connection, table: FixtureTable): Promise<void> {
+async function createTable(admin: Connection, table: Omit<FixtureTable, "key">): Promise<void> {
   const types = table.columns.map((_, index) => sqlTypeOf(table, index));
   const columns = table.columns.map((c, i) => `${ident(c.name)} ${types[i]}`).join(", ");
   await run(admin, `CREATE TABLE ${ident(table.name)} (${columns})`);
@@ -115,6 +115,7 @@ async function startSource(fixture: ConformanceFixture): Promise<ConformanceSour
     const db = await connectAdmin(server, database);
     inside = db;
     for (const table of fixture.tables) await createTable(db, table);
+    if (fixture.formulas) await createTable(db, fixture.formulas);
     for (const user of Object.values(users)) {
       await run(db, `CREATE USER ${ident(user)} FOR LOGIN ${ident(user)}`);
     }
@@ -157,6 +158,7 @@ async function startSource(fixture: ConformanceFixture): Promise<ConformanceSour
     writer: { ...config, user: users.writer },
     partialWriter: { ...config, user: users.partial },
     path: pathOf,
+    formulasPath: () => ["dbo", fixture.formulas?.name ?? ""],
     // La espera la hace el servidor: no hay máquina que entregue una fila antes del corte. Sin ella
     // las filas salen tan rápido que se llega al tope de filas antes de cancelar. El corte a media
     // entrega lo prueba `mssql.test.ts`.

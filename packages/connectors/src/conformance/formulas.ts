@@ -386,6 +386,28 @@ export class FormulaComparison {
     return problems;
   }
 
+  /**
+   * Solo las de la lista que con `other` se escriben de otra manera, hasta la primera diferencia: lo que
+   * hace falta para saber si una plantilla rota se nota.
+   */
+  async compareChanged(other: FormulaComparison): Promise<FormulaMismatch[]> {
+    for (const place of placesToTry()) {
+      const changed = this.written(FORMULA_CASES).filter(
+        (one) => this.textOf(one, place) !== other.textOf(one, place),
+      );
+      const problems = await this.compare(changed, place);
+      if (problems.length > 0) return problems;
+    }
+    return [];
+  }
+  private textOf(one: ComparableFormula, place: Place): string {
+    try {
+      return JSON.stringify(this.write(one, place));
+    } catch (error) {
+      return reasonOf(error);
+    }
+  }
+
   private differences(
     group: readonly { readonly one: ComparableFormula; readonly outcomes: readonly Outcome[] }[],
     rows: readonly Row[],
@@ -468,7 +490,10 @@ export class FormulaComparison {
       .map((value) => `${id} = ${write({ type: "integer", value })}`);
     const rows = `SELECT ${this.columns()}\nFROM ${this.source()}\nWHERE ${policy.join(" OR ")}`;
     const inner = this.dialect.formulas?.barrier.replaceAll("{0}", () => rows) ?? rows;
-    const filter = writeFragment(this.write(one, place), write);
+    const value = writeFragment(this.write(one, place), write);
+    // Donde una condición no es un valor, la fórmula da el valor.
+    const { flag, condition } = this.dialect.formulas ?? {};
+    const filter = flag === undefined ? value : (condition ?? "{0}").replaceAll("{0}", () => value);
     try {
       const found = await this.run({
         sql: `SELECT f.c0\nFROM (\n${inner}\n) AS f\nWHERE ${filter}`,

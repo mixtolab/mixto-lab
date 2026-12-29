@@ -182,7 +182,7 @@
       "notANumber": "Enter a whole number.",
       "invalidCharacters": "It has characters that are not accepted.",
       "notAServer": "Enter only the server name or its IP. Anything else (port, user, password) goes in its own field.",
-      "notAServerList": "Enter only the servers, separated by commas, with their port if needed. The user and the password go in their own fields.",
+      "notAServerList": "Enter only the servers, separated by commas, with their port if needed. If your address has +srv:// in it, leave only its start and the server name. The user, the password and the rest go in their own fields.",
       "notAWebAddress": "Enter an address that starts with https:// or http://, without a user, password, parameters (?) or #.",
       "addressRequired": "What was stored does not have the form this field asks for. Enter it again.",
       "wrongPassword": "The current password is not correct.",

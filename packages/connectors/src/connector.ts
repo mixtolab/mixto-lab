@@ -62,6 +62,13 @@ export interface NetworkEndpoint {
   readonly serverName: string;
 }
 
+/** A name with one or more servers behind it, listed in the DNS (SRV records). */
+export interface NetworkService {
+  readonly host: string;
+  /** The service name, without its underscore: `mongodb` asks for `_mongodb._tcp`. */
+  readonly service: string;
+}
+
 /**
  * La única puerta de un conector a la red. Quien la implementa revisa cada destino después de
  * resolver el nombre y antes de conectar, y es también el punto donde se suma un transporte (un
@@ -73,6 +80,15 @@ export interface ConnectorNetwork {
    * rechaza con un `SourceError` de clase `configuration`.
    */
   endpoint(target: NetworkTarget): Promise<NetworkEndpoint>;
+  /**
+   * Asks the DNS which servers provide a service. The answer is **where one wants to go, not where
+   * one may go**: each server still has to be requested from `endpoint`, as if a person had typed
+   * it. Nothing is stored: every call asks again (ADR 0293).
+   *
+   * It is optional because not every path can ask (a tunnel, for example). The app always provides
+   * it; whoever uses it says what happens when it is missing.
+   */
+  discover?(service: NetworkService): Promise<readonly NetworkTarget[]>;
   /** Un `fetch` que revisa el destino en cada salto, también después de una redirección. */
   fetch(url: string | URL, init?: RequestInit): Promise<Response>;
 }

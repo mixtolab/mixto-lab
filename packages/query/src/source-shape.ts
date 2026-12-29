@@ -31,6 +31,7 @@ import {
   writeValue,
 } from "@mixto/core/formula";
 import type { ResultColumn } from "./access";
+import { hasTooManyValues } from "./compile";
 import { addDays, dayNumber, isCalendarDate } from "./dates";
 import {
   cannotShapeInSource,
@@ -935,6 +936,9 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
         exclude: { keys, values: exclude },
         keepOrder: false,
         ...formulasFor({ summaries: ownSummaries }),
+      }).catch((error: unknown) => {
+        // La misma pregunta sin los grupos a la vista cupo: los que no caben en la fuente son estos.
+        throw hasTooManyValues(error) ? cannotShapeInSource("rest_not_in_source") : error;
       });
       const row = others.rows[0] ?? [];
       const measured = named(measuresOf(row, 0, counted, types));

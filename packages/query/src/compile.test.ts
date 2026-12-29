@@ -2,6 +2,7 @@
  * El armado de la consulta para la fuente: marcas, valores, bloques, nulos y listas en cada
  * dialecto. Los datos son inventados; la zona horaria es un dato de la prueba.
  */
+import type { SqlDialect } from "@mixto/connectors";
 import { memoryInlineLiteral } from "@mixto/connectors/testing";
 import { AppError, type DatasetParameter, isAppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import {
   checkTemplate,
   compileQuery,
   type LiteralWriter,
+  maxParamsOf,
   prepareQuery,
   typedParameters,
 } from "./compile";
@@ -233,6 +235,36 @@ describe("valores sin valor, listas y contexto", () => {
         max: COMPILED_MAX_PARAMS,
       });
     }
+  });
+});
+
+describe("cuántos valores admite la fuente (ADR 0287)", () => {
+  const withValues = (count: number, dialect: SqlDialect) =>
+    prepareQuery({
+      text: `select ${Array.from({ length: count }, () => "{{user.email}}").join(", ")}`,
+      declarations: [],
+      input: {},
+      context: CONTEXT,
+      dialect,
+    });
+  const detailsOf = (count: number, dialect: SqlDialect) => {
+    try {
+      withValues(count, dialect);
+      return null;
+    } catch (error) {
+      return isAppError(error) ? error.details : error;
+    }
+  };
+
+  it("vale el que declara, y se avisa con el primero que no cabe", () => {
+    const small = { ...NUMBERED, maxParameters: 3 };
+    expect(withValues(3, small).params).toHaveLength(3);
+    expect(detailsOf(4, small)).toEqual({ reason: "too_many_values", max: 3 });
+  });
+
+  it("una fuente que admite más que el motor se queda con el tope del motor", () => {
+    expect(maxParamsOf({ ...NUMBERED, maxParameters: 65_535 })).toBe(COMPILED_MAX_PARAMS);
+    expect(maxParamsOf(NUMBERED)).toBe(COMPILED_MAX_PARAMS);
   });
 });
 

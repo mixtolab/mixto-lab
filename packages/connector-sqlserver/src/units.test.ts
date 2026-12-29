@@ -260,6 +260,7 @@ describe("la conexión y los errores", () => {
     [failure("ELOGIN"), [18456, 4060], "configuration", true],
     [failure("EREQUEST", "x", 229), [], "permission", true],
     [failure("EREQUEST", "x", 102), [], "syntax", true],
+    [failure("EREQUEST", "x", 191), [], "limit_exceeded", true],
     [failure("EREQUEST", "x", 1222), [], "timeout", true],
     [failure("ESOCKET"), [], "unavailable", false],
     [failure("ESOCKET", "self-signed certificate"), [], "configuration", false],
@@ -439,7 +440,7 @@ describe("las consultas propias que caen por un error pasajero", () => {
   const signal = new AbortController().signal;
 
   it("se repiten hasta que contestan", async () => {
-    expect(await retryPassing(signal, failing([1205, 596, 911]))).toBe(4);
+    expect(await retryPassing(signal, failing([1205, 596, 911, 913]))).toBe(5);
   });
 
   it("no se repiten si el error es otro", async () => {
