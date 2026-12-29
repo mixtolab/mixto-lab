@@ -20,6 +20,14 @@ function job(name) {
   return next < 0 ? ci.slice(start) : ci.slice(start, start + 1 + next);
 }
 
+/** The script of the only `run: |` of a job. */
+const scriptOf = (text) =>
+  text
+    .slice(text.indexOf("        run: |\n") + "        run: |\n".length)
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n");
+
 const commands = [...job("suite").matchAll(/^ {12}command: (.+)$/gm)].map((m) => m[1]);
 
 /** The packages whose tests a turbo command runs. */
@@ -57,13 +65,39 @@ describe("the parts of the suite add up to `pnpm test`", () => {
   });
 });
 
+describe("the walks run in parts", () => {
+  it("each machine takes its share out of as many as there are", () => {
+    const text = job("flows-part");
+    const parts = JSON.parse(/^ {8}part: (\[.+\])$/m.exec(text)?.[1] ?? "[]");
+    assert.ok(parts.length > 1);
+    assert.deepEqual(
+      parts,
+      parts.map((_, i) => i + 1),
+    );
+    assert.match(
+      text,
+      /run: pnpm --filter @mixto\/web test:e2e --shard=\$\{\{ matrix\.part \}\}\/\$\{\{ strategy\.job-total \}\}$/m,
+    );
+  });
+
+  it("`Flujos` waits for all of them and is green only if they are", () => {
+    const text = job("flows");
+    assert.match(text, /^ {4}name: Flujos$/m);
+    assert.match(text, /^ {4}needs: flows-part$/m);
+    assert.match(text, /^ {4}if: always\(\)$/m);
+    const run = (FLOWS) =>
+      spawnSync("bash", ["-e", "-c", scriptOf(text)], { env: { PATH: process.env.PATH, FLOWS } })
+        .status;
+    assert.equal(run("success"), 0);
+    for (const result of ["failure", "cancelled", "skipped", ""]) {
+      assert.notEqual(run(result), 0, result);
+    }
+  });
+});
+
 describe("`Pruebas` is green only if everything is", () => {
   const text = job("test");
-  const script = text
-    .slice(text.indexOf("        run: |\n") + "        run: |\n".length)
-    .split("\n")
-    .map((line) => line.trim())
-    .join("\n");
+  const script = scriptOf(text);
   const run = (env) =>
     spawnSync("bash", ["-e", "-c", script], { env: { PATH: process.env.PATH, ...env } }).status;
   const green = {
