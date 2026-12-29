@@ -11,7 +11,7 @@ cell as a `slice` of the chunk; the Excel workbook one did the same with the XML
 texts from the chunk it receives). Whoever keeps few rows of a big file (a row limit, a
 filter, an aggregation, the cache) was keeping the whole file without knowing it.
 
-The memory count of the shapes (`resultMemoryBytes`, ADR 0175) weighs each text as a text of its
+The memory calculation of the shapes (`resultMemoryBytes`, ADR 0175) weighs each text as a text of its
 own. With cells like that, the heap held 8 to 18 times what was counted, and the shape queue believed it had
 room where it did not (ADR 0175, "What is assumed, and what happens if it fails", the first point).
 
@@ -62,7 +62,7 @@ JSON keeps any text, also one with lone surrogate halves.
 **3. What the test measures.** `retention.test.ts` reads a big file (50,000 rows, some 5 MB, in
 chunks of 64 KB), keeps one row of every 25, releases the rest, cleans the heap and compares what
 is left with the same rows built with texts of their own (what `resultMemoryBytes` counts, and whose
-count `result-memory.test.ts` compares with the heap). Three cases: CSV, workbook with shared
+calculation `result-memory.test.ts` compares with the heap). Three cases: CSV, workbook with shared
 texts and workbook with texts in the cell. It does not wait or measure time. `source-kit` cannot import
 `query` (the dependency rule forbids it), which is why the reference is rows of own texts and
 not the function. `own-text.test.ts` tests that the copy is exact, that it stays at one byte per letter and
@@ -80,7 +80,7 @@ above), three runs:
 | workbook, shared texts  | 0.89 MiB                      | 8.29 MiB (9.4 times)         | 0.67 MiB (0.76)       |
 | workbook, texts in cell | 0.89 MiB                      | 16.13 MiB (18.2 times)       | 0.57 MiB (0.64)       |
 
-With the fix what is retained stays below what is counted (the count is a ceiling, ADR 0175); with
+With the fix what is retained stays below what is counted (the calculation is a ceiling, ADR 0175); with
 today's reader, from 8.5 to 18 times above. The repo test gives red in the three cases without the
 copy (`AssertionError: expected 7854392 to be less than or equal to 1041410`, and the other two) and
 green with it.

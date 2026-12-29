@@ -23,7 +23,7 @@ call and stays in the audit with its before and its after.
 **2. The engine applies it, not each tool.** `runQuery` with `origin: "agent"` looks at the level in the
 connection that that same execution resolved, before reading the cache and before reaching the source. The
 caller says what it is going to deliver (`agentAnswer`), and without saying it, it counts as rows. A tool that
-forgets is left at the most closed. A set of services without an installation level is worth "Ningún dato".
+forgets is left at the most closed. A set of services without an installation level counts as "Ningún dato".
 
 **3. A sensitive column always arrives empty to an agent**, also if the person sees it in the app.
 There is no permission that changes it. It is decided where access is decided (`data-access.ts`, with
@@ -87,10 +87,10 @@ source sent, never, because it may repeat a value.
   "Ningún dato".
 - **With the smallest, the largest and the total of a group of three rows the three are known.** It is avoided with
   "No los recibe" or with a higher minimum.
-- **If all the rows of a group are worth the same, its average is the value of each one.** The minimum
+- **If all the rows of a group have the same value, its average is the value of each one.** The minimum
   counts rows, not distinct values.
 - **The count of what is missing is said**: how many groups did not come out and how many rows a group with
-  a null figure has. That does not say how much they are worth.
+  a null figure has. That does not say what their values are.
 - **Without a requested order, the groups come out as the dataset query delivers them.** If whoever wrote it
   ordered by a value, the order of the groups that do come out is visible.
   > **Note (ADR 0282).** No longer in force: without a requested order, the groups go by their keys.

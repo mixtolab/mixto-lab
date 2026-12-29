@@ -1,4 +1,4 @@
-# 0266. Formulas are computed in MySQL, and a count that does not fit fails
+# 0266. Formulas are computed in MySQL, and a calculation that does not fit fails
 
 Date: 2026-12-27. Status: the contract was approved by the team on 27-Dec-2026. Task 23 of F3. Follows
 [ADR 0228](0228-formula-language-contract.md) (the formula language) and
@@ -21,7 +21,7 @@ two, and a long formula can use them up.
 
 ## Decision
 
-1. **A count that does not fit makes the query fail. It never gives another figure.** Rounding or trimming would be showing a wrong
+1. **A calculation that does not fit makes the query fail. It never gives another figure.** Rounding or trimming would be showing a wrong
    number that looks like a good one.
 2. **The dialect says how far it is exact** (`exactNumbers`: how many integer digits and how many decimals). It is optional: without
    it, the source keeps what is needed, like Postgres, and nothing changes. MySQL declares 35 and 30.
@@ -56,7 +56,7 @@ is added is optional: no existing connector has to change.
 
 ## What the person sees
 
-If a count does not fit, the general error of the source. It does not say that it is because of the length of the number, because the only way of
+If a calculation does not fit, the general error of the source. It does not say that it is because of the length of the number, because the only way of
 making a row fail in MySQL inside a `SELECT` is to provoke a range error, and that message is the same for everything.
 
 ## MariaDB

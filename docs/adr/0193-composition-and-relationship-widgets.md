@@ -186,7 +186,7 @@ compares the list with what the single function writes with the form of the seri
 - **Heat map, without empty rows or columns.** A column or a row takes its place only with
   a cell whose crossing fits in both axes: a row that only crosses hidden columns (or the reverse)
   no longer takes an empty place and counts as hidden only if it did not fit in its axis (`Axis` in
-  `model.ts`). A cell without a value does leave its row and its column, as before: that is said below.
+  `model.ts`). A cell without a value does leave its row and its column, as before: that is stated underneath.
 - **Heat map, without fixed pixels.** The place of the scale comes out of the theme (`ChartTheme.space` and
   `font.size`, through `useChartTheme`): it goes one unit from the bottom edge, as thick as the type,
   and the grid leaves it `3 × unidad + letra`. The other margins are put by the layer with its unit.
@@ -204,7 +204,7 @@ enough.
 ### 11. The scale and the axis, measured in the app (29-Nov-2026, seventh round)
 
 The screenshots showed what the measure in Node did not see: on phone the bar of the scale covered
-the label "Tienda", the scale said no figure, and in the scatter the lowest and highest points
+the label "Tienda", the scale showed no figure, and in the scatter the lowest and highest points
 fell in the corner, over the figures of the axes.
 
 - **The scale goes on top.** Below go the column labels and their real height is not known when

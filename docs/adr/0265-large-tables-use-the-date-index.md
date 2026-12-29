@@ -1,11 +1,11 @@
-# 0265. Counts over large tables use the date index
+# 0265. Calculations over large tables use the date index
 
 Date: 2026-12-27. Status: proposed. Task 23 of F3. Follows [ADR 0226](0226-large-tables-are-summarized-at-the-source.md)
 (summarizing in the source) and [ADR 0237](0237-the-engine-that-computes-with-the-model.md) (model engine).
 
 ## Context
 
-With five million rows, a question to the model took between 2 and 10 seconds, and the same count written by hand,
+With five million rows, a question to the model took between 2 and 10 seconds, and the same calculation written by hand,
 half a second. An index on the date did not help: the whole table was always read. The causes, measured one by one:
 
 1. Each filter was written as `CASE WHEN ... THEN 1 ELSE 0 END = 1`. The source does not know how many rows that lets through:

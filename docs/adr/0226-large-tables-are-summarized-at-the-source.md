@@ -42,7 +42,7 @@ Bringing all the rows is no way out: with millions they do not fit.
 | `too_many_ties`         | The first ones tie in more groups than the cap                                      |
 | `order_not_in_source`   | The cut would depend on ordering by text, which the source does differently         |
 | `filter_not_in_source`  | Range over text, or date and time of which it is not known whether it is an instant |
-| `measure_not_in_source` | Smallest or largest of text or boolean; counts over JSON                            |
+| `measure_not_in_source` | Smallest or largest of text or boolean; calculations over JSON                      |
 | `too_nested`            | More `SELECT`s one inside another than the source admits                            |
 | `rest_not_in_source`    | Rest with keys of approximate decimals or binaries, or too many                     |
 

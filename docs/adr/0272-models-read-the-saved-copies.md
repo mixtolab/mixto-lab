@@ -71,7 +71,7 @@ decides that case too, and the screen tells it in the mode and in the option.
 - **The copies of a workspace are in the same store and one role reads them all** (ADR 0269). If one is not there, the
   whole statement fails and point 4 applies.
 - **The store computes the same as the source.** It is tested with Postgres on both sides. With another source, the copy brings
-  the values its connector delivered and the count is always done in the store: the result may differ in the
+  the values its connector delivered and the calculation is always done in the store: the result may differ in the
   cases that ADR 0269 already accepts.
 
 ## Limits that are accepted

@@ -20,7 +20,7 @@ The indicators (ADR 0173) only showed it because they measure 2 rows.
 
 **1. The state panel asks for no height: it takes up what is left over in the cell.** `DataState` receives `fill`.
 With it, the panel goes in a hole (`flex-1`, `basis-0`, `min-h-0`, without content in the flow) and is
-drawn inside, in absolute position. The hole is worth what is left of the cell after the title, and
+drawn inside, in absolute position. The hole is as large as what is left of the cell after the title, and
 the cell measures what the grid gives it in any state. If the panel does not fit, it scrolls
 inside (the error one, which has a button and a text that must be readable); the loading silhouette is
 clipped, because it says nothing. The centering is `justify-center-safe`: while it fits it goes to the center and,
@@ -55,7 +55,7 @@ data. On desktop (1280 px) and on phone (390 px).
 ## What is assumed
 
 - **The title and the padding of the cell fit in its height.** With one row (80 px) and a title of two
-  lines the cell already measured more than its box, with or without a state. The panel does not make it worse: the hole is worth
+  lines the cell already measured more than its box, with or without a state. The panel does not make it worse: the hole is as large as
   0 and the state is clipped. It is a widget with a box too low for its title; the
   editor says it, not the viewer.
 - **A widget with data that measures more than its cell** (a long table) keeps growing, as before.

@@ -192,5 +192,5 @@ Reviewed by: Opus, high effort (27-Nov-2026). Nothing serious: no code changed.
 
 The data route now passes the `variables` of the request in `DataAsk` and shapes with
 `open.page.variables`. It also asks for the strict check (`DataAsk.strict`): a variable the
-page does not declare or a value that does not fit is rejected saying which, instead of being worth its default
+page does not declare or a value that does not fit is rejected saying which, instead of taking its default
 value. Opening the page is still as here.

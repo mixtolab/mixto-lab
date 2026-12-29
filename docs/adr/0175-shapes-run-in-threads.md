@@ -436,7 +436,7 @@ second and third round. Review PR against `claude/arreglo-628`.
   of the small one and more rows than the factory ones (`medir-forma-hilo.ts 384 250000` and `384 400000`), the
   shape comes out with `shape_too_heavy`, `limit: "memory"`, and the process exits with 0.
 - _The configuration_: a value that is not in the list or that passes its caps stops the start with
-  `config_invalid`; empty counts as not said, also in `compose.yaml`. The guides, the examples and
+  `config_invalid`; empty counts as not given, also in `compose.yaml`. The guides, the examples and
   the inventory say the same as `SIZE_MACHINES`.
 - _The total deadline and the stretch_ do not change the result: each shape comes out whole or with its error.
 
@@ -445,7 +445,7 @@ Fixed here. The tie break between persons with the same threads busy was the ord
 of each request. With one thread (the small size, the factory one), each time it frees up nobody has
 threads busy, so the requests one person already had in the queue, which arrived earlier, pass
 before that of another, one per stretch. Measured with the `ShapeRunner` of the small one: person A asks 10
-times for 12 heavy shapes over 100,000 rows and right away person B asks for a count over 2 rows;
+times for 12 heavy shapes over 100,000 rows and right away person B asks for a calculation over 2 rows;
 B failed at 15.0 s with `rate_limited` (`shape_queue_timeout`). The factory test of the PR did not
 see it because A had a single request in the queue.
 
@@ -497,9 +497,9 @@ once:
 - `resultMemoryBytes` (`packages/query/src/result-memory.ts`) gives a ceiling of what the
   rows take in the V8 heap: each row with its array, each text with its header and one letter per byte
   if it is ASCII (two if not), each number in its box. Measured with the rows of the worst case
-  (`shape-measure.ts Etc/GMT+3 --hilo --talla=small --relleno=430 --cola`): 75.7 MiB according to the count,
-  73.8 to 75.2 in the heap counting what was left over on building them; the count takes 44 to 49 ms in the thread
-  of the process, of the order of copying the rows to the thread. (The review changed the count: it was not a ceiling
+  (`shape-measure.ts Etc/GMT+3 --hilo --talla=small --relleno=430 --cola`): 75.7 MiB according to the calculation,
+  73.8 to 75.2 in the heap counting what was left over on building them; the calculation takes 44 to 49 ms in the thread
+  of the process, of the order of copying the rows to the thread. (The review changed the calculation: it was not a ceiling
   with rows built with `push` or with `json` values; now the worst case weighs 89.9 MiB. See
   "Changes from the review (third)".)
 - `WorkerPool.open(dueño, bytes)` opens the request and its weight counts for `bytesMax` until `release`,
@@ -510,7 +510,7 @@ once:
   `shape_too_heavy`, `limit: "rows"`, `skipped: true`, without running.
 - The cap comes out of the size, like the threads: `shapeRowsMb` in `SIZE_MACHINES`, or `SHAPE_ROWS_MB`.
   In the small one, 96 MiB: it fits the factory worst case (76) and some 20 MiB of small requests waiting
-  (with the count of the review, 90 and some 6).
+  (with the calculation of the review, 90 and some 6).
   In the medium and the large one, 768.
 
 **What the measure found: `shape-measure.ts` underestimated.** With `--relleno`, the padding text
@@ -570,7 +570,7 @@ before the next. With the turn among those of the same person, it gives red.
 - Bringing down what the heaviest shape uses (the 15 times above) would leave more room for the queue in the
   small one; when it comes down, it is measured again and `shapeRowsMb` and the memory of the app are corrected.
 - Weighing the rows costs some 45 ms with the biggest factory result. If the query
-  delivered its size (it already computes it for its byte cap), the count could come out of there; it was
+  delivered its size (it already computes it for its byte cap), the calculation could come out of there; it was
   left in `@mixto/query` so as not to touch `query-run.ts`, which is a sensitive path.
 
 ## Changes from the review (third)
@@ -582,7 +582,7 @@ fourth round. Review PR against `claude/arreglo-628`.
 
 - _The weight is always discounted._ `ShapeRunner.run` opens the request and closes it in the `finally` that
   wraps all its laps: on finishing, on cancelling, on the thread falling, on passing the total deadline and
-  when the queue rejects it. `close()` empties the count and a later `release` does nothing.
+  when the queue rejects it. `close()` empties the tally and a later `release` does nothing.
 - _Without turns inside a person_, and the turn comes back when another arrives to wait: `#take` calls
   `#askTurns` on queueing, and this one only asks for the thread from an owner with more threads than the one who waits. The
   fix of the second review (the free thread goes to whoever has gone longest without receiving one) still stands.
@@ -591,8 +591,8 @@ fourth round. Review PR against `claude/arreglo-628`.
   all the same). The split of 1,152/896 is written as a hypothesis, and it says that Postgres was not measured.
 
 **Serious (of maintenance): `resultMemoryBytes` was not a ceiling.** Fixed here. Compared with the
-heap (`--expose-gc`, 20,000 rows per case), the count gave half of what a row built
-with `push` takes (V8 reserves for it up to half plus 16 extra places, and the count assumed the exact list),
+heap (`--expose-gc`, 20,000 rows per case), the calculation gave half of what a row built
+with `push` takes (V8 reserves for it up to half plus 16 extra places, and the calculation assumed the exact list),
 60% with a `json` of nested arrays and 76% with one of empty objects (it counted 16 bytes per
 letter of the JSON text, and an array of one element takes 56 bytes for its 2 letters). With a `json` of
 20,000 levels, `JSON.stringify` exhausted the stack and the request failed with a raw `RangeError`. With
@@ -602,17 +602,17 @@ stops holding.
 Now each array counts its header and the room it may have reserved on growing, and a `json` value is
 walked (without recursion or copy): each array like a row, each object with its header, a hidden
 class of its own and, per key, its text and its entry. The new test, `result-memory.test.ts`, compares the
-count with the heap with rows of each shape: with the count of the fourth round, 6 of 10 red; with
+calculation with the heap with rows of each shape: with the calculation of the fourth round, 6 of 10 red; with
 the new one, green. The factory worst case now weighs 89.9 MiB (before 75.7) and still fits in the 96
 of the small one, with some 6 MiB of room for other requests while it runs. With the queue full, the shapes
 added 767, 771 and 772 MiB against 896. `shape-measure.test.ts` and the tests of `shape-runner.test.ts`
 and `worker-pool.test.ts` stay green.
 
-**What the count does not see, and is left for an issue.** The CSV reader of `source-kit` builds each cell
+**What the calculation does not see, and is left for an issue.** The CSV reader of `source-kit` builds each cell
 with `current += text.slice(i, j)`: with `current` empty, V8 keeps the cell as a reference to the whole decoded
 chunk. With 200 rows kept from a CSV of 200 chunks, the heap retained 16.4 MiB and the
 count gave 0.07. A result filtered from a big file weighs in the process much more than what is
-counted. The fix goes in `source-kit` (each cell, a text of its own), not in the count: from outside one does not
+counted. The fix goes in `source-kit` (each cell, a text of its own), not in the calculation: from outside one does not
 see what a text retains.
 
 **Minor ones, for issues:** one person fills the whole cap with two requests (half is looked at before

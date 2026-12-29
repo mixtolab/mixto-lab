@@ -10,7 +10,7 @@ Date: 2026-12-27. Status: built, not reviewed. F3 task 23. It applies `RUNNING` 
 - **It adds up the rows of the answer as they ended up**: ordered, cut to the first N and with the rest row at the
   end. That is why it is computed on the server and last. With two breakdowns it does not start over in each store: it goes on.
 - **An empty value does not add.** Before the first value the running total is empty; afterwards, a row without data shows what there was so far.
-- **What goes inside can be a count**: `RUNNING([venta] / [boletas])` adds up those ratios, and `RUNNING(RUNNING([venta]))`
+- **What goes inside can be a calculation**: `RUNNING([venta] / [boletas])` adds up those ratios, and `RUNNING(RUNNING([venta]))`
   adds up the running total. `RUNNING([venta]) / TOTAL([venta])` is the curve that ends at one.
 - **Without a requested currency it goes per currency.** Where a currency had no rows, its running total carries on.
 - **One does not order by it** or by a measure that uses it: it depends on the order. It is rejected on reading the question

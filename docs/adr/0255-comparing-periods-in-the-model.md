@@ -102,7 +102,7 @@ breakdown. Whoever does not see the date of a table cannot compare, because they
 ## Tests
 
 In `model-engine.test.ts`, against Postgres. 120 random questions (five rules, four ranges, ten classes of breakdown and
-two configurations of zone, week and year) give the same as the count by hand. Twelve measures of all classes, in five
+two configurations of zone, week and year) give the same as the calculation by hand. Twelve measures of all classes, in five
 situations of currency, snapshots and permissions, give what the other period gives on being asked alone, with its same warnings. On
 breaking 54 parts of the code on purpose, the suite notices 52: the other two only lengthen the query text. A test counts the conditions comparing adds,
 from one day to 77 years and for each class of breakdown, and another puts in a sale of a new day halfway through the computation.

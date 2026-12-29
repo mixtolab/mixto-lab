@@ -45,7 +45,7 @@ or screens: they belong to tasks 2, 3 and 5.
    is repeated, and can use another table (`columnTable`).
 7. **The currency of a row** comes from a list of up to three columns, in order, and an optional fixed
    fallback: that of the row and, if missing, that of its branch. Without any, the row is left without a currency and it is warned of.
-8. **One does not join by an approximate number (`float`) or a text with a number.** Two counts of the same thing
+8. **One does not join by an approximate number (`float`) or a text with a number.** Two calculations of the same thing
    differ in the last digit and the row would be left "without data". Integer with decimal yes.
 9. **"Changes type" means that the new type no longer serves for that use.** From integer to decimal a
    sum still comes out; to text, no.

@@ -97,7 +97,7 @@ of open datasets of a connection.
 
 - **Rows trimmed per person (pending proposal).** Today whoever sees only a part of a source sees nothing of the
   chained one. Filtering on each read the rows of each source before crossing them is possible, but changes the
-  result of the counts depending on who looks; it is left to be decided apart.
+  result of the calculations depending on who looks; it is left to be decided apart.
 - **Long queries, estimation and result cache** do not apply to a chained dataset.
 - **Data models** do not admit it yet. They already read the copies of the datasets with a connection (ADR 0272); what is missing is
   adjusting how they read those of one that does not have it (F5a task 7), and the "Guardado" tab of a chained one says so.

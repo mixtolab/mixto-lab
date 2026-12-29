@@ -255,7 +255,7 @@ with the list full). The change of 70,000 additions is rejected in 0.2 s, at ope
 
 ### 8. Saving and not stepping on each other
 
-It is not of this task, but the contract needs it said:
+It is not of this task, but the contract needs it to be stated:
 
 - Whoever applies a change outside memory names the revision they work on. If the page
   already has another, nothing is applied and `stale_page` is answered, as today on saving.

@@ -205,7 +205,7 @@ zz-turnos.mts <compartido|propio>`, outside the turn, with a load of 12 to 15): 
 with its own `setImmediate`, 8 to 19 with the shared turn.
 
 **4. What a request weighs** (`packedWeight`) is the most between what its rows weigh
-(`resultMemoryBytes`, the usual count) and its table plus `others`. It never counts less than before,
+(`resultMemoryBytes`, the usual calculation) and its table plus `others`. It never counts less than before,
 so the size caps still hold. The request is opened with the weight of its rows at once
 (`rate_limited` still comes out without waiting). If the table weighs more, it grows (`grow`, `worker-pool.ts`):
 it throws `shape_rows_full` if it does not fit now, and if it would not fit even alone, its shapes come out with

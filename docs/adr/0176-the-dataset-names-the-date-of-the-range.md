@@ -1,4 +1,4 @@
-# 0176. The date the range filters is said by the dataset
+# 0176. The dataset says which date the range filters
 
 Date: 2026-11-26. Status: accepted, reviewed. Fix (serious one of the phase, from the own
 review of task 7). What is marked as a proposal was not asked for by the issue.
@@ -112,7 +112,7 @@ Own review (26-Nov-2026). Nothing serious: the code does not change.
   comparison with the column at `null`, with another name, with other capitals, without a shape (the date
   in a slot), with a text group beside it, with the maximum of a date as a measure and with the
   date marked as a measure in the dataset: no series is paired by a date that is not the
-  said column. A name in other capitals is another column: the shape looks for the exact name. The
+  column it names. A name in other capitals is another column: the shape looks for the exact name. The
   totals keep being compared. If `assertRangeColumn` is removed, 2 of 58 tests of
   `compare.test.ts` give red, as the PR says.
 - **In the app**, with `verify-mixto`: the column is chosen in es and en, on desktop and phone;

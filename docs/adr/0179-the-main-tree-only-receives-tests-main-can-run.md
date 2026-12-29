@@ -34,7 +34,7 @@ Tree C is main plus the PR tests main can run.
 - `superponerLadoDePruebas(arbolC, cabeza, paquetesNuevos)` copies and deletes nothing inside those
   folders.
 - Phase C uses the same set to say "does not exist in main" and not run them. Before they were
-  two counts; now it is one, so what does not reach the tree and what is not run cannot
+  two calculations; now it is one, so what does not reach the tree and what is not run cannot
   differ.
 
 It is by folder, not by name: it holds the same for a widget, a connector or any new package,
@@ -75,7 +75,7 @@ code: it adds this section and a line in the log. Everything was run inside the 
   tests give red: the end-to-end one, with the same reason as the train ("El paso previo «node
   ../../scripts/widgets.cjs» de apps/web falló … es un widget a medias"), and that of the overlay.
   With the guard, green. They do not depend on a deadline.
-- The count of "does not exist in main" of phase C gives the same as before for every package with vitest
+- The calculation of "does not exist in main" of phase C gives the same as before for every package with vitest
   of the PR: before it looked for a file of main starting with `<paquete>/`, now it looks for the folder in
   the set, and the packages of the gate are always `apps/<x>` or `packages/<x>`. Deleting a
   package of main, renaming it, moving its tests to a new one or adding a folder inside one that

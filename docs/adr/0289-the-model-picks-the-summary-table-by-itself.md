@@ -34,8 +34,8 @@ the measure comes out as `restricted`. The chained dataset's own policy applies 
 
 **3. The engine uses it per statement group, only if it gives the same.** For each group of measures over a table:
 
-- the table is a fact table and there is no comparison with another period;
-- each measure comes out of the counts: the sum of sums, the sum of counts, the smallest of the smallest, the average as sum
+- the table is of the rows kind and there is no comparison with another period;
+- each measure is computed with these calculations: the sum of sums, the sum of counts, the smallest of the smallest, the average as sum
   over count. A distinct count only over a column by which the summary groups as is, or from another table. No
   currency conversion or formulas. An exact sum comes out of an exact sum;
 - each breakdown and each filter over a column of the detail fits: a column grouped as is serves for everything; a cut date
@@ -55,7 +55,7 @@ database enforces it with the summary's credential (ADR 0275).
 ## Where it lives
 
 - `packages/query/src/model/summary.ts` decides whether a summary answers; `source.ts` reads it in place of the detail;
-  `fact-query.ts` builds the counts and goes back to the detail if it does not fit.
+  `fact-query.ts` builds the calculations and goes back to the detail if it does not fit.
 - `packages/query/src/model/fact.ts`: a closed table limits like a policy with no rows.
 - `apps/web/src/server/model-query.ts` builds the places of the chained ones and the summaries that are offered;
   `data-models.ts` and `model-datasets.ts` accept datasets without a connection.

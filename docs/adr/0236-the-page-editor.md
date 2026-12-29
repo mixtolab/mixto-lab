@@ -54,7 +54,7 @@ JSON and the autocomplete are our own: the autocomplete comes from the document 
 from that of each type's options and from the published datasets.
 
 **Data that does not fit says so.** When a result arrives cut by the cap of rows or of
-size, or its counts do not fit in the given memory, computing over a part would give false numbers. The
+size, or its calculations do not fit in the given memory, computing over a part would give false numbers. The
 part of that widget carries `cause: "too_much_data"` and the screen says the cause and what to do, without
 offering to retry. Changing the underlying cap is left for the data cube.
 

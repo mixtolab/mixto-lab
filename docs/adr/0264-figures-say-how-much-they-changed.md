@@ -29,7 +29,7 @@ chosen on adding it.
 - **Against what**: the widget says the dates of the other period and, if the current one has not ended yet, that
   it is still running. The other period is not trimmed (ADR 0162), so without saying it a part would read as
   a fall. The label of the compared line says what it is really against (previous period, previous
-  year, another measure). A loose stretch or an own calendar are said by their dates, and with the
+  year, another measure). A loose stretch or an own calendar are named by their dates, and with the
   dates off it says "(comparación)". In lines, without the compared line there is no notice of dates:
   there would be nothing compared in view.
 - **Nothing is forced**: each presentation decision of the comparison is an option of the widget,

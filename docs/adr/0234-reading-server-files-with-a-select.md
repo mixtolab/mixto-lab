@@ -28,8 +28,8 @@ because the name can be hidden.
 Two layers. The first is the one that guarantees.
 
 **1. In the connector: with an account that reaches the server no query runs**
-(proposal: the coordinating thread decided it, not the team). It is `server-access.ts`. It counts that, with its
-role or with any it can assume (`SET`; before 16, any it is a member of):
+(proposal: the coordinating thread decided it, not the team). It is `server-access.ts`. An account counts if, with
+its role or with any it can assume (`SET`; before 16, any it is a member of):
 
 - it is a superuser;
 - it can use `pg_read_server_files`, `pg_write_server_files` or `pg_execute_server_program`;

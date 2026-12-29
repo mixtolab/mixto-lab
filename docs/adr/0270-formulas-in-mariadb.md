@@ -34,7 +34,7 @@ named goes first to double precision.
   find what to change, even if the replacement is empty. The two templates look first whether there is a value. The
   random formulas found it.
 - **The 15 digits of an approximate number come out in one line** with `SFORMAT`, which rounds a tie to the even digit. In MySQL
-  the same count measures 1300 characters.
+  the same calculation measures 1300 characters.
 - **A very long text does not fit in the JSON.** It happens if, written there, it measures more than what the server lets be sent at
   once (`max_allowed_packet`, 16 MB from the factory). MariaDB would give empty without warning. The template makes it fail.
 - **It remembers what a subquery answered and looks it up the way the outer column compares** (ADR 0267). The rule of that
@@ -90,7 +90,7 @@ A product costs about twice as much as in MySQL. It is the price of passing each
 
 - **That the server check is enough.** It covers the two failures that are known. A version with another, different failure, that does not
   touch those values, would give another figure. The conformance suite bounds it, running against the latest patch of 11.4.
-- **A `FLOAT` column** reaches the count as the database stores it, not as the connector shows it: 1.1 is
+- **A `FLOAT` column** reaches the calculation as the database stores it, not as the connector shows it: 1.1 is
   1.10000002384186. The same happens in MySQL and [ADR 0233](0233-mysql-and-compatible-databases.md) already said so. It has to be solved on
   connecting the widgets.
 
@@ -120,4 +120,4 @@ take care of the sum, as ADR 0266 says.
 - **Writing a `once` template per type.** Ruled out: it would be seven almost identical templates instead of one and a list.
 - **Turning off what MariaDB remembers (`subquery_cache`).** Ruled out in ADR 0267: it changes how the author's query runs.
 - **Computing in layers, one query for each value that is named.** Ruled out: it would also compute what a condition
-  leaves out, and there a count that does not fit would make a row fail that did not ask for it.
+  leaves out, and there a calculation that does not fit would make a row fail that did not ask for it.

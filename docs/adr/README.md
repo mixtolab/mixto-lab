@@ -175,7 +175,7 @@ closed afterwards: the code rules.
 | 0172 | The viewer walks do not assume where the page is                | Fix                   |
 | 0173 | Indicator widgets and a mold for adding a widget                | F2 · 12               |
 | 0175 | Shapes run in separate threads                                  | Fix                   |
-| 0176 | The date the range filters is said by the dataset               | Fix                   |
+| 0176 | The dataset says which date the range filters                   | Fix                   |
 | 0177 | Publishing runs the shape engine over the columns               | Fix                   |
 | 0178 | Page variables: address and preference                          | F2 · 10               |
 | 0179 | Tree C only receives the tests main can run                     | Fix                   |
@@ -253,8 +253,8 @@ closed afterwards: the code rules.
 | 0262 | The agents' door: an MCP server over HTTP                       | F2b · 3               |
 | 0263 | The test threads start already compiled                         | -                     |
 | 0264 | A figure says how much it changed, against what and how         | -                     |
-| 0265 | Counts over large tables use the date index                     | F3 · 23               |
-| 0266 | Formulas in MySQL: a count that does not fit fails              | F3 · 23               |
+| 0265 | Calculations over large tables use the date index               | F3 · 23               |
+| 0266 | Formulas in MySQL: a calculation that does not fit fails        | F3 · 23               |
 | 0267 | MariaDB summarizes large tables at the source                   | F3 · 23               |
 | 0268 | The discovery tools                                             | F2b · 5               |
 | 0269 | Saved datasets: a copy that changes all at once                 | F4 · 3                |

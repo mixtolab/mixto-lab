@@ -46,7 +46,7 @@ cannot forget it:
 | Step                  | What it does                                                                                 | If it fails                                      |
 | --------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | Who calls             | It is read again on each call: person, permissions and scope                                 | It is not executed                               |
-| Turn                  | Calls per minute                                                                             | `rate_limited`, and it is added to a count       |
+| Turn                  | Calls per minute                                                                             | `rate_limited`, and it is added to a counter     |
 | Note the start        | Who, which tool and a keyed fingerprint of the input. Never a value                          | It is not executed                               |
 | Scope and permissions | The scope is enough and the person has each permission, plus `agent.use`                     | `forbidden`                                      |
 | Input                 | Size and schema                                                                              | `validation_failed`, with the path of each field |
@@ -55,7 +55,7 @@ cannot forget it:
 | Note the end          | Result, duration, rows and which datasets they came out of                                   | The data does not go out                         |
 
 The turn goes before the note. In the opposite order, an agent in a loop would write two notes for
-each held-back call, without a cap. The one that gets no turn is recorded in a count per
+each held-back call, without a cap. The one that gets no turn is recorded in a counter per
 authorization, tool and minute (`journal.limited`): it is seen in the activity and does not grow with each
 call.
 

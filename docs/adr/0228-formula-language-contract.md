@@ -72,7 +72,7 @@ what fails.
 
 ### 3. What is computed where
 
-**The source only does the per-row counts and the aggregations (adding, counting, minimum, maximum). Everything
+**The source only does the per-row calculations and the aggregations (adding, counting, minimum, maximum). Everything
 that comes afterwards, between totals, is always done by the Mixto Lab server, with a single code.**
 
 `(SUM(a) - SUM(b)) / SUM(a)` asks the source for two sums per group; the subtraction and the division belong to the
@@ -91,7 +91,7 @@ roundings and the conditions between totals do not depend on each engine, and th
 1. **Adding, subtracting and multiplying integers and decimals is exact.** If it does not fit, the source fails and it is
    reported: never a trimmed number.
 2. **Dividing per row gives an approximate number** (`float`, 15 digits), in all engines alike.
-   `1 / 2` is 0.5 even if both columns are integers. **Between totals, the whole count goes exact and
+   `1 / 2` is 0.5 even if both columns are integers. **Between totals, the whole calculation goes exact and
    is rounded once at the end**, like `ratio` today (ADR 0160).
    An `AVERAGE` alone is delivered as today (`decimal`, same ADR).
 3. **`ROUND` goes back to exact**: half moves away from zero, and an approximate one is taken by its 15 digits.
@@ -110,12 +110,12 @@ roundings and the conditions between totals do not depend on each engine, and th
 
 ### 5. Empty values
 
-1. A count with an empty value gives empty. Aggregations skip empty values; the sum of nothing is empty and the
+1. A calculation with an empty value gives empty. Aggregations skip empty values; the sum of nothing is empty and the
    count of nothing is zero (ADR 0160).
 2. Comparing with an empty value gives **empty**, neither yes nor no. `AND`, `OR` and `NOT` respect it: `NOT` of empty is
    empty, `OR` with a true part is true and `AND` with a false one is false. An empty condition is not
    met: `IF` takes the other path and an aggregation skips that row.
-3. **It is warned of** (proposal): if a per-row count came out empty because one of its parts was missing and
+3. **It is warned of** (proposal): if a per-row calculation came out empty because one of its parts was missing and
    another not, the answer brings `empty_operands` with how many rows and which column. It also counts the row
    whose **condition** was left unknown, in `IF` and `CASE` or at the end of an aggregation. Between totals, it says in
    how many groups. What `IFEMPTY` or `ISEMPTY` already handle is not warned of. It is one more warning of those of
@@ -197,7 +197,7 @@ it goes under another name.
    every currency (`[monto] > 0`, `IFEMPTY([devuelto], 0)`). Without a chosen currency, `TOTAL` and `RUNNING` go per
    currency.
 6. **Permissions.** Point 10 rules, and besides the permissions that follow the relationships (ADR 0225, point 4).
-7. A model metric does not use page variables: it is worth the same everywhere.
+7. A model metric does not use page variables: it has the same value everywhere.
 8. Renaming a measure changes the formulas that use it in the same version. Deleting one in use is
    rejected and says where.
 
@@ -266,13 +266,13 @@ map from operation to text template, with numbered gaps: `"divide": "({0} / null
    a row the policy hides. Writing them in nested queries is not enough: the engine may
    join them and evaluate the person's filter first, and an error ("the number does not fit") gives away
    someone else's row. The dialect declares its barrier and conformance tests it with a hidden row
-   that makes the count fail. Both things are needed, the barrier and the exact comparison of ADR 0032:
+   that makes the calculation fail. Both things are needed, the barrier and the exact comparison of ADR 0032:
    with only the barrier, a source that ignores capitals opens rows too many. Without either, a dataset with a
    policy goes through the copy or is refused.
 4. The source's message is treated as in ADR 0032. Mixto Lab's errors carry path and code,
    never a value of the data.
 5. There is no code, loops, network or reading of another dataset. Only the catalog functions and the
-   schema columns exist. The server count runs in the threads with a memory and time cap
+   schema columns exist. The server calculation runs in the threads with a memory and time cap
    of ADR 0175.
 
 Codes: `syntax`, `unknown_name`, `ambiguous_field`, `unknown_function`, `wrong_arguments`, `wrong_type`,
@@ -300,7 +300,7 @@ session wrote it: it does not replace the product's battery. It is in the projec
 | Test                                                                   | Result                                                                                                                |
 | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | 1,000 per-row formulas in the three engines (2.4 million cells)        | Equal. In one, DuckDB warned that the number did not fit                                                              |
-| 963 measures, with and without breakdown, in the three (20,223 groups) | Their aggregations equal. The final count is a single code: it was checked by hand in a small example                 |
+| 963 measures, with and without breakdown, in the three (20,223 groups) | Their aggregations equal. The final calculation is a single code: it was checked by hand in a small example           |
 | Writing and reading back                                               | Equal in the 1,000 per-row ones and in all the measures                                                               |
 | First run, with the templates written in good faith                    | 8 differences: decimals lost without warning in an `IF` (DuckDB); `0` and `-0` as two values and a rounding (MariaDB) |
 | On purpose: using MariaDB's own division                               | 45 differences: `1/3` gives 0.3333                                                                                    |
@@ -310,7 +310,7 @@ session wrote it: it does not replace the product's battery. It is in the projec
 
 ## Assumptions and what was not tested
 
-- The trial covers the counts, `IF`, `IFEMPTY`, `ISEMPTY`, `ROUND`, `ABS`, `&`, `LEN`, year, month, day,
+- The trial covers the calculations, `IF`, `IFEMPTY`, `ISEMPTY`, `ROUND`, `ABS`, `&`, `LEN`, year, month, day,
   start of month and the aggregations with a condition. It does **not** cover the rest of the catalog, `TOTAL`, `RUNNING`,
   `COMPARED`, time zones, currencies or relationships. The rules of point 7 are reasoned, not measured.
 - The cloud analytics connector and the API one were not tested. It is assumed that they admit the same
@@ -332,7 +332,7 @@ would be a property of the measure in the model, not of the language.
 Seventeen observations, all accepted; none changes what the team approved. The serious ones: permissions
 held only inside a model (now point 10), an error of the source gave away hidden rows
 (10.3), what was derived from a dataset lost its policies (8), the paths between tables contradicted
-ADR 0225 (7.1), and there were counts that gave another figure per row than between totals (4.3). The rest
+ADR 0225 (7.1), and there were calculations that gave another figure per row than between totals (4.3). The rest
 defines cases that were not written: texts, dates, `CHANGE`, empty values in conditions, currencies and caps.
 One answer differs from the proposal: text is not ordered in any way, instead of choosing one.
 
@@ -356,7 +356,7 @@ aggregations a formula asks for).
   column or aggregation is read, and whether the division is per row (approximate) or between totals (exact).
 - `random-formulas.ts` makes the seeded random formulas that the conformance of each connector will use.
 - Each catalog function has to bring its cases: a test fails if one is added without them.
-- **The warning looks at the data of a long count at once**, not at each sign: that way it grows with the formula
+- **The warning looks at the data of a long calculation at once**, not at each sign: that way it grows with the formula
   and not with its square. It warns of the same, and in one more case: if a part divided
   by zero and the others were also empty. A fixed value of the formula that gives empty (`DATE(2026, 2, 30)`) is not a piece of data that
   is missing and does not warn. Where there are conditions one inside another it does repeat parts; the server computes each
@@ -375,16 +375,16 @@ aggregations a formula asks for).
   with `ROUND` over 1,000,000 rows, 1.9 s; `MONTH` of an instant over 100,000 rows, 0.8 s. A sum of
   99 columns over 100,000 rows, 3.3 s, and its warning, 2.1 s.
 
-## Construction note: the SQL and the final count
+## Construction note: the SQL and the final calculation
 
 - **Where it ended up.** What writes the SQL is in `packages/connectors` (`formula-sql.ts`) and not in
   `packages/query`: the conformance suite lives there and has to test the same that is used. Separating
-  the aggregations from the final count is in `core` (`plan.ts`), because it writes no SQL. `packages/query`
+  the aggregations from the final calculation is in `core` (`plan.ts`), because it writes no SQL. `packages/query`
   builds the query (`formula-source.ts`) and delivers it to `compilePushdown` (ADR 0226). Both have
   an entry point of their own (`@mixto/connectors/formula` and `@mixto/query/formula`): that way a thread that builds a chart
   does not also load the formula catalog (1.2 MiB per thread).
 - **The row policy goes inside and then a barrier.** The source filters the allowed rows before
-  computing anything: a hidden row that would make a count fail does not make it fail. A
+  computing anything: a hidden row that would make a calculation fail does not make it fail. A
   masked column is not written in the query, and a hidden one answers as if it did not exist, also when a
   calculated column has the same name. Before writing anything it is checked, with the usual door
   (`openAccessGate`), that the policy can be applied to the columns the source of truth delivers: if
@@ -426,7 +426,7 @@ Two differences between the source and the server, which give not another figure
 
 - A text that goes over the cap makes the query fail in the source, and the person sees the general error of the
   source; on the server the error says `text_too_long`.
-- An approximate count that goes outside what fits in an approximate number is left empty on the server and makes
+- An approximate calculation that goes outside what fits in an approximate number is left empty on the server and makes
   the query fail in Postgres.
 
 Tested against Postgres 16: more than 60,000 random formulas in four time zones, without any

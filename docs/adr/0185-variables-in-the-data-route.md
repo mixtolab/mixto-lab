@@ -9,7 +9,7 @@ Until task 10, the data route (ADR 0183) rejected non-empty `variables`
 (`variables_not_supported`) and shaped with the default values. Task 10 made the viewer
 send the value of each variable it draws with (those of the web address or the preference, with the
 form of the `default` of the document), and the door (`openPageData`) check them with the same schema
-of the document (`variableValuesFrom`): what does not fit is worth its default value, silently. That
+of the document (`variableValuesFrom`): what does not fit takes its default value, silently. That
 is fine for opening an address (the page opens all the same and says so), but not for the route: if
 someone asks with a variable the page does not have or with a value that does not fit, delivering them the
 data of the default view without saying so is answering something other than what they asked.
@@ -21,7 +21,7 @@ data of the default view without saying so is answering something other than wha
    rejected with `validation_failed` and `unknown_variable`; a value that does not fit, with
    `invalid_variable_value`; both with `name`, the first in alphabetical order (the same form the
    preference already uses, `page-preference.ts`). If `variables` is not an object, `invalid_variables`.
-   A missing variable is worth its default value, as in task 10. The rejection comes out before the
+   A missing variable takes its default value, as in task 10. The rejection comes out before the
    first part: nothing reaches the source.
 2. **The check is that of task 10, not another.** `variablesMisfit` calls `parseVariableValue`
    with the rules the page names, the same function `variableValuesFrom` uses: the type, the

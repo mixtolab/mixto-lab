@@ -73,7 +73,7 @@ and the control heights are **not** of the theme (ADR 0141): they belong to the 
 Consequence: a theme converted from version 2 keeps its colors, its radius of 2, its unit
 of 5 and its typeface (ADR 0213), but takes the new type scale, the weight of figures and the control
 height. It looks almost as before, not identical. For it to be identical, those scales would have to
-be theme settings, which is a change of schema that nobody asked for. It is said so that the team
+be theme settings, which is a change of schema that nobody asked for. This is on record so that the team
 decides it if it matters.
 
 ## What is left for other tasks

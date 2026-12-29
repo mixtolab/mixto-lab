@@ -8,7 +8,7 @@ Date: 2026-12-28. Status: proposed, not reviewed. Task 23 of F3, third part of
 ## Context
 
 The contract is already approved: `COMPARED` and `CHANGE` use the period the widget already compares with (`compare`), and
-adding them does not change what is saved. Until now the page would not let itself be saved with them. In a data model they are
+adding them does not change what is saved. Until now the page could not be saved with them. In a data model they are
 already computed ([ADR 0255](0255-comparing-periods-in-the-model.md)).
 
 The usual comparison computes the shape in each period and then pairs the rows. A formula with `COMPARED`
@@ -30,7 +30,7 @@ Nothing new. The page check changes like this:
 
 - **The other period is counted with its own rows**, with the same filters, breakdowns and measures of the shape, in the
   same shape engine. Each aggregation that goes inside `COMPARED` is computed there, exactly, the same as in the period of the
-  question. The final count is made by the same formula (`compileFinal`).
+  question. The final calculation is made by the same formula (`compileFinal`).
 - **Each group reads that of its pair**, with the same rule that pairs the rows of the usual comparison: the
   same keys and, for the date, the one the rule says (a day, a month, an own calendar).
 - **Without a pair** (29 February against a year without it) it goes empty. **With a pair and no rows** (a store that did not

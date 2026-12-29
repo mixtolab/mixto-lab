@@ -34,7 +34,7 @@ the end of the scale (muted `caption`).
 - **The scale** goes from the lowest to the highest of what has to be shown (value, target and limits), with
   zero always inside: the bar is born at zero, towards the right or, if the value is negative,
   towards the left. The start and the end are written from the data that gives them, as it arrived, not
-  from the count (ADR 0173, "What is assumed").
+  from the calculation (ADR 0173, "What is assumed").
 - **The ranges.** The limits are where each range ends: with `b1 < b2 < b3`, they go from the start to
   `b1`, from `b1` to `b2` and from `b2` to the end. The last limit only ensures how far the scale reaches.
   Up to three (`MAX_RANGES`), those of a traffic light. A single limit separates nothing: a background remains, as

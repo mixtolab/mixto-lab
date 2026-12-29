@@ -15,7 +15,7 @@ prevented it:
    does not bring it, and the context that delivers it, the mode rule and the `Chart` component lived in
    `apps/web`, which nobody imports. ADR 0173 had left it open.
 2. **The layer was not enough.** An option cannot write style, and the dotted projection, the base
-   of a waterfall and a band without fill are only said with style in the library. Nor were
+   of a waterfall and a band without fill can only be expressed with style in the library. Nor were
    the marks over a series or the modules the two tasks ask for registered.
 
 ## Decision

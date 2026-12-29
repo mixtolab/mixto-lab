@@ -13,7 +13,7 @@ controls, cross selection or navigation.
 
 ## Decision
 
-### 1. The widget emits a name; what happens is said by the document
+### 1. The widget emits a name; the document says what happens
 
 `WidgetViewProps` adds `interactions` (`packages/widgets/src/view.ts`):
 
@@ -142,7 +142,7 @@ with `open_page` it takes it to another page.
   of version 1) the indicator is drawn as before: nothing that would do nothing is offered.
 - **The button is the name of the indicator** (in the card, the figure plus the field for the screen
   reader, because its name is the title of the cell) and its touch area covers the whole
-  indicator. `aria-pressed` says whether a field variable of its event is worth that name, and the chosen
+  indicator. `aria-pressed` says whether a field variable of its event has that name as its value, and the chosen
   one is underlined with the primary color of the theme: it is not marked with color alone.
 - **The name that is written is that of the result column** (the `name` of the measure). It is the
   same as the candidates of a field variable choose, which are output fields of the shape

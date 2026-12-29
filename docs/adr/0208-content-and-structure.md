@@ -9,7 +9,7 @@ browser draws of what another person wrote). F2 task 18 (N3). It depends on 4
 The F2 catalog asks, in Content, for text with format and dynamic values and the image; in
 Structure, the section and the tabs (also fixed on scrolling). The page document (0151)
 already had the containers (`layout.parent`) and the contract (0157) the areas, but there was no
-widget that used them. 0151 left said that the text "has to be structured (or a subset
+widget that used them. 0151 already said that the text "has to be structured (or a subset
 of Markdown), and dynamic values, references with `kind` and not templates".
 
 ## Decision
@@ -34,14 +34,14 @@ written by hand either. It stays as a question to the orchestrator (see "What re
 ### 2. The text is saved as blocks, not as HTML or Markdown
 
 ```
-blocks: [                                   1 a 200
-  { kind: "paragraph", content: Línea }
-  { kind: "heading",   content: Línea }
-  { kind: "list", ordered: false, items: [Línea, …] }   1 a 100 elementos
+blocks: [                                   1 to 200
+  { kind: "paragraph", content: Line }
+  { kind: "heading",   content: Line }
+  { kind: "list", ordered: false, items: [Line, …] }   1 to 100 items
 ]
-Línea = [Trozo, …]                          1 a 100
-Trozo = { kind: "text", text, bold: false, italic: false }   texto de 1 a 2.000
-      | { kind: "value", field: { kind: "field", field } }    optionFieldRef()
+Line = [Run, …]                             1 to 100
+Run = { kind: "text", text, bold: false, italic: false }    text of 1 to 2,000
+    | { kind: "value", field: { kind: "field", field } }    optionFieldRef()
 ```
 
 - **The easy way** was to save Markdown and pass it through a library with an HTML cleanup.

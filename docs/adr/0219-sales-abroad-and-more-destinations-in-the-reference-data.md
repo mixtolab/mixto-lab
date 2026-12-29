@@ -48,6 +48,6 @@ the Excel and JSON destinations, and the check that all sources answer the same.
   what the tables say of themselves: local day and time against the offset of the branch, currency,
   decimals, sign and price against the product, the total computed in SQL and the rows of the JSON.
 - What each comparison shows: only Postgres computes the answers through a path of its own (SQL).
-  CSV, Excel, API, S3, Drive and spreadsheet use the same count of the generator: they test that the data
-  arrives whole through each connector, not that the count is right. None goes through the query
+  CSV, Excel, API, S3, Drive and spreadsheet use the same calculation of the generator: they test that the data
+  arrives whole through each connector, not that the calculation is right. None goes through the query
   engine or the shape one yet.

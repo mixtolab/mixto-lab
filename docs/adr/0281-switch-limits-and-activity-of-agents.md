@@ -8,7 +8,7 @@ marked as a proposal was not asked for by the plan.
 
 The agents' door (ADR 0262) lets into any workspace where someone creates a key, without an
 administrator having turned it on, and the only thing it leaves of each call is two lines in the technical
-log. ADR 0262 left said that task 12 brings the switch, off from the factory, before or together
+log. ADR 0262 already said that task 12 brings the switch, off from the factory, before or together
 with the key screen, and that `journal` and `limited` move to writing in a table.
 
 ## Decision
@@ -37,7 +37,7 @@ authorization, with a fixed window that the first call opens. It is counted with
 (`insert … on conflict do update … where calls < cap`) on that row: two calls at once do not go past
 the cap and neither a lock nor a time window is needed. `auth_throttle` is not used because its cleanup deletes
 windows of more than an hour. The cap of each workspace is stored in `agent_settings.calls_per_day`; empty
-is worth `AGENT_CALLS_PER_DAY_DEFAULT` (5000, **proposal**). The maximum that can be set is a million.
+takes `AGENT_CALLS_PER_DAY_DEFAULT` (5000, **proposal**). The maximum that can be set is a million.
 The per-minute cap of each tool stays where it was (ADR 0258).
 
 **4. Each call is kept in `agent_call`.** `journal.start` writes the row before doing anything (if it
@@ -56,7 +56,7 @@ the table grow just when the limit holds it back (ADR 0258).
 in the last 24 hours and the list of calls with a filter by authorization and result, paginated with
 the same cursor as the audit (ADR 0077). A call without a result is seen as "Sin terminar".
 
-**7. Retention, also per workspace.** `agent_settings.retention_days` (1 to 3650; empty is worth 90, **proposal**). The
+**7. Retention, also per workspace.** `agent_settings.retention_days` (1 to 3650; empty means 90, **proposal**). The
 hourly cleanup deletes the notes and what was held back that are older than the term of their workspace, and the 24-hour
 windows that already closed. It is changed on the same screen as the cap; a term that is shortened deletes in the
 next cleanup, and one that is lengthened does not bring back what was already deleted.
@@ -89,7 +89,7 @@ is; if not, someone creates their key and the agent does not get in without anyo
 ## What was left out
 
 - A cap of rows or bytes per day: the cap of calls and that of rows per call (ADR 0258) already
-  bound what goes out; measuring it per day asks for a count that can be tested and is left for when
+  bound what goes out; measuring it per day calls for a counter that can be tested and is left for when
   real use is measured (task 15).
 - Exporting the activity and warnings when an authorization reaches its cap.
 - Revoking from this screen: the key screen is task 13.
