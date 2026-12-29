@@ -195,7 +195,7 @@ committed or neither:
   as in removal). The row is left `failed` with the error and with the previous data, unless it already belongs to
   another load: that one is not touched (from the review);
 - on a first load that does not get to commit there is no table, and the row does not say there is a
-  finished load: the `table_exists` warning always sees what there is. Since there is a table of the
+  finished load: the `table_exists` warning always sees what exists. Since there is a table of the
   account there is a ready row, and vice versa;
 - it goes at the end of the transaction, where whoever reads the table is waited for: the row is not held
   meanwhile (as in point 1);

@@ -97,7 +97,7 @@ same functions of the service as the routes (one round trip less and the same pe
 - **A "Connections" section in navigation**, not a tab of Settings: it is frequently
   used and the plan names it as a screen of its own.
 - **Testing data without saving** (`POST connections/test`): whoever creates a connection sees whether
-  it works before creating it. It notes nothing.
+  it works before creating it. It records nothing.
 - **The checkbox to remove an optional secret** and the computing on screen of which secrets
   have to be written again (the server already requires it; this way a round trip is not spent).
 - **The connector's icon**, if it declares one, is shown as an image from a `data:` URI and never
@@ -182,7 +182,7 @@ cache, files, mail) do not throw errors of their own that anyone distinguishes b
   in view and, if it was required, did not let one test or create. The screen looked at each condition
   against what was written; the server looks at it against the fields that do apply. Now the screen
   walks the fields the same as the server (`visibleFields`).
-- **After saving, the form still compared with what there was on opening the screen.**
+- **After saving, the form still compared with what was there when the screen opened.**
   After changing a readable datum and saving, any following save (changing only the name)
   asked for the secrets again and did not let it be sent. Now what was just saved, as the API answers
   it, becomes the starting point.

@@ -6,7 +6,7 @@ way out in each (A in point 2); then, on a case the proposal did not bring,
 that **lists go without a type** (way out B of "Point 2, the lists"). Task 26 of F1, a contract the team approves. What is marked as a proposal was not asked for.
 
 What was asked: closing the gaps of the connector contract (ADR 0022) that ADRs
-0030, 0031, 0035, 0036 and 0044 left noted, plus the three another pending item added. They are nine points. It is
+0030, 0031, 0035, 0036 and 0044 had noted, plus the three another pending item added. They are nine points. It is
 finished when the team approved each change, the expanded conformance suite tests each point, the
 four references and the template pass it, and the guide is up to date.
 
@@ -576,7 +576,7 @@ ways out with their cost and which was recommended. "Today" is before this chang
     decides what is a read is the source: either it opens the session read-only, or it classifies each
     statement before executing it. A filter of the connector that reads the text does not count." The warehouse
     comes to declare it. It costs that the suite does not distinguish a barrier of the source from a well-made
-    text filter: that is left written in the guide and the review of each connector looks at it.
+    text filter: that is written down in the guide and the review of each connector looks at it.
   - **B. A separate capability** for the second form. More precise, but they are two names for the
     same thing that matters to whoever uses the product, and two equal checks.
   - **C. Leaving the sentence as it is.** The warehouse still does not declare it and its barrier does not count.

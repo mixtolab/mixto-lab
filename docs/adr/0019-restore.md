@@ -14,7 +14,7 @@ Date: 2026-11-17. Status: accepted. Task 19 of F0. (0018 is used by task 16.)
   temporary one, which the app does not see and the backup does not copy). Only when both things went well is the
   database changed (the old one is deleted and the new one renamed) and the files changed. The
   fingerprints only say the copy is equal to the one that was made, not that it loads: that is why it is tested
-  by loading it before touching what there is. It asks for space for a second copy while it lasts.
+  by loading it before touching what is there. It asks for space for a second copy while it lasts.
 - **The key is checked before opening the app.** After the change only the app starts (the
   migration takes an old backup to the current version), without proxy or scheduler: nobody enters
   from outside and nobody seals anything. If the key opens what is saved, it brings everything up. If not, it leaves everything

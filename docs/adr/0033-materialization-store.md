@@ -456,8 +456,8 @@ fixed.
 - **What is not a read no longer runs.** Before, `prepare`, `listen`,
   `commit`, `do`, `lock table` and `set` went through the session. They read nothing of others, but a prepared statement stayed
   on the connection for the next session of the same space, and `commit` ended the transaction
-  the session believed it had open. Inside the cursor, the database rejects them all. In passing, the
-  guard against `COPY` is no longer needed.
+  the session believed it had open. Inside the cursor, the database rejects them all. As a side effect,
+  the guard against `COPY` is no longer needed.
 - **A query could jam the whole store by taking its locks (serious).** The numbers of
   the locks came from the secret so that nobody would guess them, but they are seen in `pg_locks`
   while the app holds them. In the test, a space's session read them from there, took them, and

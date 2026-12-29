@@ -71,7 +71,7 @@ issue.
   what for. So a walk does not pass without looking because of a missing permission.
 - **The test.** `apps/web/src/e2e-permisos.test.ts` creates a role with the guide's statements, without
   superuser, and with it creates a source, sees its query and empties a migrated installation: no
-  rows or turned-off triggers are left, and the audit log still does not let itself be emptied. For a
+  rows or turned-off triggers are left, and the audit log still cannot be emptied. For a
   role that only creates databases and roles the check names what it is missing, and it does not see the source's
   query. With the previous emptying the same test fails with `permission denied to
   set parameter "session_replication_role"`: it also watches what the issue asked.

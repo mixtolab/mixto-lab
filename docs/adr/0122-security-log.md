@@ -106,7 +106,7 @@ Whoever tries thousands of passwords or gropes thousands of routes would generat
   event has a global cap (200; 1000 for sign-ins and sign-outs; 100 for blocks).
 - Each event has its own: a spray of one does not spend the quota of the others.
 - What goes past the cap is not written: it is counted. The first suppressed line of the window leaves a
-  `security_log.limited` line (which event, by which quota and how much it is worth); on closing the window
+  `security_log.limited` line (which event, by which quota and its value); on closing the window
   **one** `security_log.summary` line comes out with how many were written and how many suppressed, by
   subject and by global cap. The summary comes out with the next event of that name or, if none
   arrives, with a clock that does not keep the process alive.

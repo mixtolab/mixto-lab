@@ -91,7 +91,7 @@ marked (and hidden). The job is finished by:
   same name within a connection is still another change's.) (Closed in [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md): the
   table and the row are removed together.)
 - **Isolation.** Checking with the row taken only helps if what is counted after waiting for
-  the lock is what there is at that moment. That is why the deletion's two transactions (the mark and
+  the lock is what exists at that moment. That is why the deletion's two transactions (the mark and
   the row) set READ COMMITTED themselves (`DELETION_TX`) and do not depend on how the session
   starts (see "Changes from the review", point 1). On the other side, whoever inserts can run in any
   mode: in READ COMMITTED the trigger reads the already marked row again and rejects; in REPEATABLE

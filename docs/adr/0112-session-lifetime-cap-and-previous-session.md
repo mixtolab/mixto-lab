@@ -126,7 +126,7 @@ call (`sessionCookie`, in `start-session.ts`; proposal).
 - **Why this way and not another.** A loose database lock (`pg_advisory_*`) cannot be
   used in the product (ADR 0067). A turn on a table of its own, like that of the first start,
   would queue all sign-ins of all accounts and would ask for a migration. Taking only the
-  sessions and starting over if a current one not taken appeared, which is what there was before the
+  sessions and starting over if a current one not taken appeared, as it was before the
   review, failed with many sign-ins at once (see "Changes from the review").
 - **Closings by cap go to the log and not to the audit** (`auth.sessions_evicted`, with the
   person, how many were closed and the cap; without tokens). The audit keeps what someone does in a

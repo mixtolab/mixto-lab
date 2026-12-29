@@ -71,7 +71,7 @@ the server), that text is seen, never the time of another zone. `lib/format.test
   day" is a word without a number and `Intl` swallows the minus sign: the function puts it in front. Its
   test found it.
 - **Sizes** (`bytes`, proposal): in steps of 1024, up to terabytes.
-- **How long ago** (`relative`): the units and the rounding of next-intl, which is what there was.
+- **How long ago** (`relative`): the units and the rounding of next-intl, which is what was there.
 
 **5. Column and widget.** `resolveFormat(columna, cambio)` starts from the type, puts the column's setting
 on top of it and the widget's change on top of that. Each piece (form, decimals, compact, date style, unit)
@@ -214,7 +214,7 @@ screen in `en`.
 - **The widget contract:** if the options keep a `FormatOverride`, their schema uses the exported lists
   (`VALUE_FORMAT_KINDS`, `DATE_STYLES`, `TIME_STYLES`, `DURATION_UNITS`) and carries the version and the
   conversion of the type (ADR 0157).
-- There is no `duration` as a column format of the dataset. If the dataset is to say it, that is version 3
+- There is no `duration` as a column format of the dataset. If the dataset is to declare it, that is version 3
   of `dataset-definition`, with its conversion.
 - There is no "change the currency" per widget: changing the label of an amount without converting it would
   falsify it. Columns keep no currency; today it is the workspace's.

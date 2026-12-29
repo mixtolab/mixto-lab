@@ -251,7 +251,7 @@ forgetting them would mean having no limit, and the compiler prevents it.
   creating a connection and changing its destination or its password count in this same limit.
 - **The start of the flow** (closed in [ADR 0133](0133-nobody-without-an-account-blocks-both-sign-ins.md)) (`/api/auth/oidc/start`) minted flow cookies without a cap and, when
   the provider discovery fails, it goes to the provider on each request (the failure is not stored).
-  Each cookie is worth three callbacks, and all of them go through the address and the global one.
+  Each cookie is good for three callbacks, and all of them go through the address and the global one.
 - **Uploads**: the cap on announced uploads per person or connection is still that task's.
 - **The audit of the tests that do run** keeps growing up to the maximum (60 per hour per
   connection, 1,440 a day), as the team decided in another change.

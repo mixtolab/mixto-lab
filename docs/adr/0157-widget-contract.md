@@ -209,8 +209,8 @@ Promise.all([import("./src/index.ts"), import("./src/testing/index.ts"), import(
   runs `checkWidgetContract` in its test. Each one adds `zod` to its `package.json`, and that changes
   `pnpm-lock.yaml`: two cannot enter at once.
 - **Task 5 (saving).** It runs `validatePageWidgets`, not only `validatePage`. It also checks the column
-  types of each slot (`slot.types`) against the dataset's columns. It decides whether a type that is not
-  installed lets it be saved as a draft; the widget is never discarded. It also decides whether it saves the
+  types of each slot (`slot.types`) against the dataset's columns. It decides whether it can be saved as
+  a draft with a type that is not installed; the widget is never discarded. It also decides whether it saves the
   converted page or leaves it in its version until the next save.
 - **Task 9 (viewer).** It builds the registry on loading without naming types: the list of widget packages
   comes from the installation, like the connectors (ADR 0081). It registers each with its `origin`: the
@@ -1073,7 +1073,7 @@ How it was left, in `readOptionRules`:
 - **Reading a node is a boundary.** Everything that throws when reading it, anywhere, gives
   `options_not_plain` with `cannot_freeze` on the path of the node; the root, the same. It is not one `try` per
   case: it is one per node, around its whole reading.
-- **Depth was not closed, and this has to be said as it is.** The boundary catches the stack that runs out on
+- **Depth was not closed, and there is no point softening it.** The boundary catches the stack that runs out on
   reading (20,000 levels give `cannot_freeze`), but it is not a cap. Measured with `register`, from 1,500 to
   3,000 levels by 100: some get in and others give `cannot_freeze`, without order (it depends on the stack), and
   with 2,400 `register` threw `RangeError` in a step after reading. The robust thing is a declared depth cap,

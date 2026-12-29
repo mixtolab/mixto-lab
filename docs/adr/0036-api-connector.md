@@ -11,8 +11,8 @@ pagination and request limit, and when no internal or metadata destination is re
 
 ## Decision
 
-**A package of its own, `@mixto/connector-api`** (`packages/connector-api`, id `http-json`). It is noted
-in the registry with `createApiConnector()`, in a single place of the app (`server/connectors.ts`).
+**A package of its own, `@mixto/connector-api`** (`packages/connector-api`, id `http-json`). It is added
+to the registry with `createApiConnector()`, in a single place of the app (`server/connectors.ts`).
 It brings no third-party dependencies: it talks to the service only through `context.network.fetch`.
 
 **What the manifest declares.** `api` family, `settingsVersion` 1.
@@ -142,8 +142,8 @@ suite requires, and not on the first read.
   `10` from `10.0`. The person corrects the column to float.
 - **Dates as numbers** (seconds since 1970) are not read: they are not among the forms
   `toCommonValue` accepts for `datetime`. They are read as integer and converted in the query.
-- **`page` and `offset` ask for one page too many** (the empty one that confirms the end), and that count
-  goes into `maxPages`.
+- **`page` and `offset` ask for one page too many** (the empty one that confirms the end), and that one
+  counts toward `maxPages`.
 - **GET only.** A service queried with `POST` (GraphQL, for example) does not fit yet.
 - **The default test path is `/`.** Many services do not answer there. Since opening a
   session asks for it, a test path that gives 404 prevents reading: that is why the field is in view and

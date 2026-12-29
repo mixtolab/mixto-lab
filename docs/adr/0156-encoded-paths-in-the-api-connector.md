@@ -89,7 +89,7 @@ like any change of its readable data.
    (the path of a resource). The app only receives the class of the error (`configuration`), so the text of
    that class, in es and en, now names the path among the possible causes
    (`connections.errorClass.configuration` and `resources.errors.source.configuration`). It does not assert
-   that it is the cause or say why: it is the most exact thing today's contract lets be said. The connector's
+   that it is the cause or say why: it is the most precise thing today's contract can say. The connector's
    message does say the reason («The path cannot go up a folder, not even with encoded slashes or dots»), but
    the interface does not show it.
 3. **Marking the path in its field on saving and saying the reason in es and en** are the same gap: the

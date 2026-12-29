@@ -24,7 +24,7 @@ which it does not understand.
 2. **It is read-only, and does not take the turn.** It sends **a single statement**, a `select` on
    `drizzle.__drizzle_migrations`, through the app's pool: without a transaction, without `set`, without
    `create`. That is why it works behind a connection intermediary in transaction mode, does not
-   wait for whoever migrates (the turn of ADR 0054 lets the journal be read) and the connection it opens is the
+   wait for whoever migrates (the turn of ADR 0054 allows the journal to be read) and the connection it opens is the
    one the first request uses. A `select` takes while running the weakest lock of the database
    (`access share`), which only clashes with whoever deletes or rewrites the table; there is no other lock.
    If the journal or its schema do not exist, the database was never migrated and everything is pending: it does not create it.

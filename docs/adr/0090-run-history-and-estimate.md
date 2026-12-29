@@ -227,7 +227,7 @@ does not change.
 - **What is compared with the threshold is what the source estimates.** A source may underestimate
   and not ask for confirmation for a read that later turns out large. Nothing is lost or
   corrupted, and the read cap still cuts; the warning is missing. It is the same assumption as
-  "The estimate is worth what the source is worth", further below.
+  "The estimate is only as good as the source", further below.
 - **Confirming belongs to the caller.** The engine checks that the request brings what was accepted and that
   it is enough; it cannot know whether there was a person behind it. A client that sends a huge
   number from the start in `confirmRead` skips the warning, the same as a person who confirms without reading. That is why
@@ -251,7 +251,7 @@ does not change.
   returns. Retention bounds the table to 90 days; if the assumption fails, the list is slow, not
   wrong. An index `(workspace_id, user_id, created_at)` would be a new migration: it remains
   open.
-- **The estimate is worth what the source is worth.** A source may underestimate. That is why on
+- **The estimate is only as good as the source.** A source may underestimate. That is why on
   running the other three places where the byte cap is enforced (ADR 0035) remain: the
   connector's own dry run, the cap that travels to the source and what the source reports per batch.
   If the estimate falls short, running still does not exceed the cap.

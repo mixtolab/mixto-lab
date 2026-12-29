@@ -217,15 +217,15 @@ only writes plain names, and the types that tie the session to the manifest (`Se
   shows or hides, `example` goes in gray, and a `multiline` secret accepts a key file.
 - **Task 9 (engine).** It enforces the limits by counting, even if the connector does not respect them, and
   uses `quoteIdentifier`, `qualifiedName` and `placeholder` to build the query. The result's size
-  cap is its own: it does not travel to the connector. It notes each source failure complete
+  cap is its own: it does not travel to the connector. It records each source failure in full
   (`toSourceErrorData`) in the history and in the log, because the general log does not bring
   the original message.
 - **Routes that return a source failure (6, 9, 13).** The public error does not bring the
   original message. The route adds it only after asking with `can` whether whoever asks can
   edit that query or administer that connection.
 - **Task 15 (warehouse).** It declares its source's `identifierEscape` looking at its documentation.
-- **Tasks 5, 15, 17 and 18.** Each connector declares with `defineConnector` and is noted in the
-  registry on starting the app. None names its platform outside its own folder.
+- **Tasks 5, 15, 17 and 18.** Each connector declares with `defineConnector` and is registered
+  when the app starts. None names its platform outside its own folder.
 
 ## How it is tested
 

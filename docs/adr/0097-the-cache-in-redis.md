@@ -161,7 +161,7 @@ is; it is **not** wrapped in `createDeadlineCache` (ADR 0083).
   every `REDIS_*` variable of the configuration reaches the `app` service (the class of serious failure the
   review found with the `DATABASE_*` ones).
 
-### 7. A missing generation is never worth what it was worth before (fix in `query-cache.ts`)
+### 7. A missing generation never has the value it had before (fix in `query-cache.ts`)
 
 The invalidation generations (`qepoch/<espacio>/…`, ADR 0041) live in the cache, not in the database.
 Until here a missing one was read as `"0"`, the same value with which the results

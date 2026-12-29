@@ -24,7 +24,7 @@ interactive authorization screen:
   (as a reader): choosing what the product sees is sharing that spreadsheet, and the connector cannot
   see any other. There is no person behind it with all their files.
 - The permission asked for is the read-only one for spreadsheets
-  (`.../auth/spreadsheets.readonly`), the smallest that lets values be read. With it the provider
+  (`.../auth/spreadsheets.readonly`), the smallest that allows reading values. With it the provider
   rejects every write even if the account is an editor of the spreadsheet.
 - There is no person's token to renew: the request signed with the key is exchanged for a token of
   one hour, and another is asked for when it expires. It is what the warehouse connector does, and the two use
@@ -489,7 +489,7 @@ a place in the contract for a text per connector; it stays for the next round.
    load all the same.
 5. Look that there are not many foreign spreadsheets in the service account's list: the check looks at
    up to 500 and, if there are more with none editable, it says `unknown`.
-6. In passing, leave in a record what `files.list` returned with `corpora=allDrives` and
+6. Along the way, leave in a record what `files.list` returned with `corpora=allDrives` and
    `supportsAllDrives=true` (only whether it brings `capabilities.canEdit` and `incompleteSearch`, without
    names), because it is what most depends on the real API.
 7. (From the review.) Share a spreadsheet as editor **by link** and another **with a group** the
@@ -538,7 +538,7 @@ server's name.**
   deadline of 3 s: `testConnection` throws `timeout` and leaves `lastTestOk` false.
 - **The fix.** The wait for `network.endpoint` does not go past the check's deadline or
   cancellation (`untilAborted`, the same wait the `resolve` step already used, now in `http.ts`
-  for both). In passing, that wait no longer leaves a rejection unhandled if the signal came already cut.
+  for both). That also means the wait no longer leaves a rejection unhandled if the signal came already cut.
   What it assumes: the question for the name stays alive until the gate's deadline, without anyone
   awaiting it; it saves nothing and what it delivers is discarded. Cutting it for real asks that
   `ConnectorNetwork.endpoint` receive the signal, which is changing the contract.

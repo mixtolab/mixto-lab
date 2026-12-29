@@ -97,7 +97,7 @@ free SQL, any of its connection) that message is not saved: in the history and i
 remain the error's class and the connector's fixed message, and an internal failure remains with its
 name and its trace, without its text. The error the engine delivers to whoever called it does not carry it
 inside either, not even as a cause: the route notes whole whatever is not an app error, and through there
-it would have been left written. Whoever sees the whole connection reads it in the response on running again.
+it would have ended up written. Whoever sees the whole connection reads it in the response on running again.
 Without a policy it is saved and noted whole, as before.
 
 **A decision that is not said does not run.** `executeQuery` always asks for the decision: without a policy
@@ -292,7 +292,7 @@ response for whoever must not see it. What changed, each thing with its test wri
    history (`query_run.error`) and the log saved it whole also for a dataset with a
    policy and for free SQL over a connection with policies. Against Postgres it was checked
    that that message repeats row values ("invalid input syntax for type integer:
-   "DOC-9001""). Nobody reads it today through the app, but F4 asks that a protected value not be left
+   "DOC-9001""). Nobody reads it today through the app, but F4 asks that a protected value not end up
    written in the history or in the logs, and that could not be met later without changing what
    F1 saves. Now the error's class and the connector's fixed message remain; an internal
    failure, with its name and its trace. The same with the error that comes out of the engine: an internal

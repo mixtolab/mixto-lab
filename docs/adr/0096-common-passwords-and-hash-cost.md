@@ -332,7 +332,7 @@ for the order they use a transformer the test unblocks by hand:
   that does not exist (now with a test), the ranges of the parameters (minor, below) and a repeated
   check in `completePasswordReset`, which changes nothing.
 
-**What is left said, without fixing here** (minor ones, to the review's issue)
+**Noted here and not fixed** (minor ones, to the review's issue)
 
 - The turns line has no maximum length. With many sign-ins at once, the real ones wait
   behind (120 ahead are 12 s), and without `CLIENT_IP_HEADER` there is no per-address limit to

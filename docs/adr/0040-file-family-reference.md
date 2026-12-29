@@ -22,7 +22,7 @@ on top of the materialization store (ADR 0033) without changing its contract.
 
 `@mixto/connector-files` (`packages/connector-files`, id `files`) is of the `tabular` family. It does
 not go out to the network, saves nothing and does not see the database: it receives the content on each read (`upload`, of the
-contract) and delivers the rows in batches, with the type of each column. It is noted in a single place of
+contract) and delivers the rows in batches, with the type of each column. It is registered in a single place of
 the app (`server/connectors.ts`).
 
 | Part             | Value                                                                       |
@@ -229,7 +229,7 @@ it deletes the connection. If something prevents it, nothing is removed.
 - **The finishing condition** (`apps/web/src/server/files-million.test.ts`): a made-up CSV
   of one million rows and five columns (43.4 MB) is uploaded in parts, looked at, loaded into the
   store with its isolated role and queried with the engine: count, group with sum by region,
-  filter by date, one row by id, and the installation's row cap. The counts are
+  filter by date, one row by id, and the installation's row cap. The results are
   compared with what is computed outside; the times are printed. The same, over HTTP against the
   built app, in `e2e/archivos.spec.ts`.
 - **The conformance suite by command:**
@@ -292,7 +292,7 @@ see whether some test noticed. Each fix has its test, written before and seen to
 - A part is not used in another upload, another connection or another space. File names do not
   reach any path, and table and column names do not reach any statement without quotes.
 - The condition: the million test uploads in parts, looks, loads with the isolated role and queries
-  through the engine; the counts are computed outside the database, and without a test database it fails instead
+  through the engine; the expected results are computed outside the database, and without a test database it fails instead
   of being skipped.
 - The change to the suite: the other three connectors still pass `wrong_credential` and
   `unreachable` by command (they are not skipped), and removing either of the two conditions makes

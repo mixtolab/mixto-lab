@@ -57,7 +57,7 @@ no record of it.
    not rotated keeps its previous key, which still opens it, and the audit does not claim it finished.
 6. **`complete` is measured inside the transaction, with the turn taken.** `remaining` is counted per
    space after the batch's changes. With a single batch at a time, what the last row of
-   a space says is what there was when the last change in it was committed.
+   a space says is what was there when the last change in it was committed.
 7. **One batch at a time, with a turn that does not wait.** The batch takes the row `secrets.reseal_turn` of
    `app_setting` with `select … for update skip locked`. If another instance holds it, this one does not wait or
    hang: it says `busy` and the next call of the scheduler does it. Without the turn, two instances at once could leave in their rows a `remaining` greater than

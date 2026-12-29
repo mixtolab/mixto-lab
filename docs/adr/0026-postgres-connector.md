@@ -10,8 +10,8 @@ when it passes the conformance suite against a container.
 ## Decision
 
 **A package of its own, `@mixto/connector-postgres`** (`packages/connector-postgres`). Everything that
-names Postgres lives there: the contract, the engine and the interface do not know it. It is noted in the
-registry with `createPostgresConnector()`; whoever notes it is the app, in a single place (task 6).
+names Postgres lives there: the contract, the engine and the interface do not know it. It is registered
+with `createPostgresConnector()`; the app is what registers it, in a single place (task 6).
 It declares `pg` and `pg-cursor` and the repo's packages it uses. (Since another pending item, `pg-cursor` only
 runs once what does not fit in a database cursor: [ADR 0059](0059-deadline-of-each-batch-in-the-postgres-connector.md).)
 
@@ -142,7 +142,7 @@ uses for the tests.
   server goes on with the query until it finishes or its deadline expires (which the query cannot
   take off since another pending item, ADR 0059).
 - The certificate of a server with its own authority is only accepted if the installation has
-  it (`NODE_EXTRA_CA_CERTS`); there is no field to upload it. It goes as pending.
+  it (`NODE_EXTRA_CA_CERTS`); there is no field to upload it. It is left pending.
 - Arrays and composite types arrive as Postgres text, which the person must
   interpret or convert in the query (`to_json`).
 - The catalog's `rowCount` is the one the server estimates in its statistics, and is missing while the
@@ -150,7 +150,7 @@ uses for the tests.
 
 ## For the tasks that follow
 
-- **Task 6.** It notes the connector with `createPostgresConnector()` in a single place of the app. The
+- **Task 6.** It registers the connector with `createPostgresConnector()` in a single place of the app. The
   form comes from the manifest: `advanced` folds `sslMode`, the selector has three options.
 - **Task 7 (catalog).** `introspect` delivers the whole catalog up to `maxResources`: for a
   source with a thousand tables the catalog snapshot goes through there; asking for only a part still does not

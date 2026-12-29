@@ -77,7 +77,7 @@ values** as soon as what is saved expires (`prewarm.ts`).
   olderThan, retentionDays }`, without author: the task did it). With the history up to date it is one row
   per hour and per space; with a large backlog, up to 20 in that hour. A cleanup that deletes
   nothing leaves no row.
-- This bounds what ADR 0031 and 0036 left said: the source's message can repeat a
+- This bounds what ADRs 0031 and 0036 had flagged: the source's message can repeat a
   value, and the history saves it; now it does not save it longer than the retention.
 
 ### Old uploads through the queue

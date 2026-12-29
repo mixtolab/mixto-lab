@@ -87,7 +87,7 @@ it for filters on phones); the variation badge with "what is good" per figure; t
 - **Task 22:** check with an automatic accessibility tool; here there is keyboard, names and roles, not that
   check.
 - Move the app's screens to the components (today they use their classes).
-- `h-tab` (ADR 0141) is still unused: tabs measure `h-control`, which today is worth the same.
+- `h-tab` (ADR 0141) is still unused: tabs measure `h-control`, which today has the same value.
 - The catalog does not show charts: they stay on their own screen (ADR 0142).
 
 > **Note (2026-11-26, ADR 0166):** `AppDataState` also accepts an already translated `title`. The viewer

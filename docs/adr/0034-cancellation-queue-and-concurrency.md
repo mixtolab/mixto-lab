@@ -113,7 +113,7 @@ canceled. From task 9 (ADR 0031): the per-connection limit adjustment goes into
 ### What is saved, and who sees it
 
 - **The requested query is sealed** with the secrets' box (context `query-job/<espacio>/
-  <número>`) because it carries the parameters' values, which ADR 0031 does not let be saved in the clear.
+  <número>`) because it carries the parameters' values, which ADR 0031 does not allow to be saved in the clear.
   It is deleted (empty column, with a database rule that requires it) as soon as the query finishes,
   in any way. It carries its version (`request_version`); an instance that does not know it does not
   take it.

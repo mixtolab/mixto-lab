@@ -49,7 +49,7 @@ Discarded:
   by a list in the test.
 - `e2e/apariencia-en-partes.spec.ts` checks in the built app that the screens under `w/[slug]/loading.tsx` do
   not send any `<svg>` or `<math>` in parts.
-- `src/svg-de-cliente.test.ts` does not let one be written in a file without `"use client"`.
+- `src/svg-de-cliente.test.ts` does not allow one to be written in a file without `"use client"`.
 
 ## What is assumed
 

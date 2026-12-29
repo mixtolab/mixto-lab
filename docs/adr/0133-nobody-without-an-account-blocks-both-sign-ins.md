@@ -44,7 +44,7 @@ library rejects without calling (an `iss` that does not match, an error the call
 cookie that does not open or a `state` that does not match did not spend one. Discovery does not go through the
 gate: its own deadline looks after it (point 2). What ends in a sign-in is discounted, as before.
 
-**The finding that changes the count.** The test provider announces
+**The finding that changes the calculation.** The test provider announces
 `authorization_response_iss_parameter_supported`, and the reproduction of the issue did not send `iss`: the
 library rejected locally and did not call the provider. With `iss=<emisor>`, which anyone reads from the
 provider's public configuration, an invented code **does** reach the exchange. Counting only what reaches the

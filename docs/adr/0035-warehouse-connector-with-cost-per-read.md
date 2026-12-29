@@ -14,7 +14,7 @@ made-up data. Nothing of the connector contract changed.
 ## Decision
 
 **A package of its own, `@mixto/connector-bigquery`** (`packages/connector-bigquery`), the same as
-the Postgres one. Everything that names the source lives there. It is noted in the app's registry with
+the Postgres one. Everything that names the source lives there. It is added to the app's registry with
 `createBigQueryConnector()` (a line in `server/connectors.ts`, its package in `package.json`
 and in `next.config.ts`).
 

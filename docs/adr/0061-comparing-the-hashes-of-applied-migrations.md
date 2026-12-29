@@ -30,7 +30,7 @@ the files. That happens if:
      `readMigrationFiles` does not return it.
    - The comparison goes **after taking the turn** and leaving the unique index (ADR 0054, point
      7). With the turn taken nobody notes in between, and an instance that was waiting compares with what
-     the other left noted, not with what was before (test). With dates already unique, each row has at
+     the other one recorded, not with what was there before (test). With dates already unique, each row has at
      most one file to compare with.
    - The migration transaction fixes its isolation level at `read committed`, whatever the database
      has by default: it is what makes the previous point true. See "Changes from the review".
@@ -187,7 +187,7 @@ was reproduced.
 
 ### Serious 1: with another isolation level in the database, the comparison looked at an old journal
 
-The PR claimed that the instance waiting for the turn compares with what the other left noted. It is
+The PR claimed that the instance waiting for the turn compares with what the other one recorded. It is
 true only if the transaction runs in `read committed`. The transaction started with a bare
 `begin`, so it took the level the database has by default (`default_transaction_isolation`, which
 whoever operates may set per database or per role). With `repeatable read` or `serializable`, a
@@ -209,7 +209,7 @@ Measured against Postgres, with the database at each of those two levels:
 
 Fix: the transaction starts with `begin transaction isolation level read committed`
 (`BEGIN`, in `migrate.ts`). Each statement sees what was committed until that moment, so what is
-read with the turn taken is what there is. It is the level migrations already ran with on every database
+read with the turn taken is what is there. It is the level migrations already ran with on every database
 that does not change it. The statements were not reordered to take the turn first: that would only
 work while nobody adds a read before.
 

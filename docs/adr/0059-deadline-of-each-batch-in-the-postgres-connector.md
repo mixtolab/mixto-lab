@@ -406,8 +406,8 @@ others.
 
 Looking at the notice the server sends is not enough. From version 14 it sends it on finishing the
 request, and only if the value differs from the last one it said: a change and its return within one same
-request are not seen. The same holds for reading the value on finishing: it says what there is at that moment, not
-what there was before.
+request are not seen. The same holds for reading the value on finishing: it says what is there at that moment, not
+what was there before.
 
 ### What was measured, and what is deduced from it
 

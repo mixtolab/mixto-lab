@@ -403,7 +403,7 @@ finishing, because removing a table can build a previous fingerprint again. See 
   all its file connections**, even if it does not touch the table a dataset queries. It is the
   prudent thing: a query can read any table of the space. Connections of a SQL source
   do not change.
-- A gap that is left said: if a process dies between the change of the table and the `ready` of its
+- A gap we leave on record: if a process dies between the change of the table and the `ready` of its
   row, the row stays in `loading` until the load expires and another takes it, and the fingerprint does not
   change meanwhile. What was saved before starting that load is no longer delivered (the row changed on
   taking it); what was computed during the window, with the old table, may still be delivered until
@@ -551,7 +551,7 @@ Without leaving them in the repo. All make some test fail:
 | `keep` that always says yes                            | 2               |
 | `serve` that does not ask `keep`                       | 2               |
 
-### Left noted, not changed
+### Noted, not changed
 
 - **Removing a table** is two steps: deleting the store's table and then its row. If it is cut in
   between, the row is left `ready` without a table and what was saved before keeps being delivered until it is
@@ -560,7 +560,7 @@ Without leaving them in the repo. All make some test fail:
 - **Loading and removing the same table within a single query**: if both things end between
   the query reading the fingerprint and reading it again, and the query read the table while it
   existed, the fingerprint comes out the same and what is computed is saved. It takes a whole load and removal
-  within one query; it is left said.
+  within one query; it is left on record.
 - **`put` can replace a newer entry with an older one** of the same key (two
   equal long queries). What remains is valid since its computation started, so it never goes past
   its policy. It is left.

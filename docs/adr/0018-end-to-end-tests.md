@@ -16,7 +16,7 @@ Date: 2026-11-17. Status: accepted. Task 16 of F0. What is marked as a proposal 
   database (`mixto_flows`), applies the migrations and starts the app with made-up variables.
   Playwright brings it up and shuts it down on its own. That way the walks test what is deployed.
 - **One at a time.** They all share one installation; each walk leaves it empty before
-  starting (`resetInstallation`). The audit log does not let itself be emptied because the database
+  starting (`resetInstallation`). The audit log cannot be emptied because the database
   prevents it, and that emptying is the only place in the repo that skips it: in this test database, and only
   during the emptying, `session_replication_role = replica` is set.
 - **The theme is changed by writing in the database** because the theme editor arrives in F3. It is the same

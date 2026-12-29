@@ -224,7 +224,7 @@ releases them (`controlDeadlines`, ADR 0115): what is healthy never runs against
   expires. The cancel request comes in through a new connection, which the jam does not reach: it models a
   network that died for that connection and not for all of them. The statement is cut and the session stays idle
   in its transaction, with the key taken. The pool's close does not reach the database. The database cuts the
-  session by itself, by its idle deadline (1 s in the test), and nothing is left written. Another test pins down
+  session by itself, by its idle deadline (1 s in the test), and nothing is written. Another test pins down
   that the new mode does not pass the close on to the database.
 - **The session:** each connection carries the four settings, with the default values or with another idle
   deadline.
@@ -320,7 +320,7 @@ was written.
   - "si la conexión se cae antes del aviso de lista, la que espera falla al tiro…": it looks after the `end`
     path;
   - "varias a la vez dentro de una transacción, y una falla con un error de la base…": a `Promise.all` inside
-    `db.transaction` does not hang or wait for its deadline, and nothing is left written.
+    `db.transaction` does not hang or wait for its deadline, and nothing is written.
 
 ### 2. Serious, by the rule of the runs: "the eight new tests go red with main" does not reproduce
 

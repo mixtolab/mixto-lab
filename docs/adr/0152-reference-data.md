@@ -6,7 +6,7 @@ Date: 2026-11-25. Status: in main, not reviewed. F2 task 27 (N3). It does not to
 
 Task 23 measures parity with the yardstick over a serious data set, and the internal log ("Reference data")
 asks for a generator with a fixed seed of an invented retail company, with a list of complexities, that loads
-the data into the F1 connector families. F1 left no small version: what there was are the `tienda` samples of
+the data into the F1 connector families. F1 left no small version: all that existed were the `tienda` samples of
 the conformance suite (`packages/connectors/src/testing/memory-source.ts`), which belong to the suite and are
 not touched.
 

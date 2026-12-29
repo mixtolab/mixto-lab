@@ -743,7 +743,7 @@ Fixed tests, in sessions with `-c default_transaction_isolation=serializable`:
   other requests of the same person waited behind the signal.
 - **Why nothing is lost if the signal is not written:** each write builds the whole list from the
   queue (`computeSignal` takes it from `pendingCandidates`; from the previous one it only takes what was granted and the honored
-  active one), it does not append the new query to what there was. The next write includes it without anyone
+  active one), it does not append the new query to what was there. The next write includes it without anyone
   asking for it again: the call that the same request wakes (`kickQueryJobs`) or, on serverless, the
   next task call. The signal never names a query that is not saved.
 - **An exception to the round's rule (approved by the coordinator):** while the signal is not

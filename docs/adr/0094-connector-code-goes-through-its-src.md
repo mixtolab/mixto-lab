@@ -164,7 +164,7 @@ thing with its test:
   loads resources brings its test in the app and its walk (like tasks 28 and 23), and the new
   forms the registry rejects.
 
-**In passing, on the same lines.** The search for links under `src/` moved from `check-deps` to the
+**Along the way, on the same lines.** The search for links under `src/` moved from `check-deps` to the
 registry: before, a link that was not an `exports` target was only seen by the lint, and the image
 build (which installs and compiles, without lint) took it. And `src/` has to be called that, exactly: on
 a disk that does not distinguish capitals the registry accepted `Src/` (the build failed later, without

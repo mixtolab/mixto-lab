@@ -192,7 +192,7 @@ looked for and what was measured, against real Postgres:
   waiting at 15 s; with a single attempt the three of the empty database fail (three
   runs); without each of the four settings of the wait the deadlines test fails; without
   checking the connection the dead process test expires at 60 s.
-- **The retry of creating the journal does not depend on the count.** Twelve instances stopped at
+- **The retry of creating the journal does not rest on the arithmetic.** Twelve instances stopped at
   creating the schema, twelve at the journal's and twelve with nothing in between, with the cap lowered to two
   attempts: 21 rounds, none fails.
 - **The read role does not take the turn.** Going in with its password, besides the ten ways of the

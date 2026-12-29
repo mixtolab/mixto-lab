@@ -83,7 +83,7 @@ A review of its own (2026-11-21), in another session and from scratch, against P
   Postgres connector it does not happen, because the database already delivers it normalized.
 - The fix (`isWrittenClockTime`): second 60 moves to the following minute with its fraction,
   except in `23:59:60`, where the fraction would leave it beyond the end of the day.
-- In passing, the same path without a zone looked at the year before moving to the next day: `0001-12-31 24:00:00 BC`
+- Along the way, the same path without a zone looked at the year before moving to the next day: `0001-12-31 24:00:00 BC`
   (which Postgres reads as `0001-01-01 00:00:00`) and `0000-12-31T24:00:00` arrived null. Now the
   year is looked at afterwards. The `BC` form is parity with Postgres. The `0000` form is not: Postgres
   rejects that year with any time, and the converter reads it as ISO 8601, the same as it already did with

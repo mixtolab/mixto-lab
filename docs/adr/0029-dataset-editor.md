@@ -39,7 +39,7 @@ added later.
   Each route is a few lines: it builds who asks (`apiContext`), validates the body and the
   address with the schema of `lib/dataset-api.ts`, calls the operation (`server/dataset-api.ts`,
   which is tested with the database) and answers going through the output schema. An empty body in the
-  routes that allow it is worth `{}`; one of more than 1 MB is rejected. Whoever is not a member is
+  routes that allow it counts as `{}`; one of more than 1 MB is rejected. Whoever is not a member is
   answered 404, as in the screens. Every error comes out with its stable code and its reason
   (`details.reason`); the interface reacts to the reason, never to the server's text. The browser
   talks to them through `lib/dataset-client.ts`, which returns failures as values.
@@ -79,8 +79,8 @@ added later.
 - `lib/dataset-api.ts` as the single place of the input and output forms, read by the server
   and the editor.
 - `inputClass` moved to `components/forms/classes.ts`: a client file cannot export
-  constants that are read from the server, and the dataset list needs them. In passing, the
-  audit screen, which imported the constant from the client file, is fixed.
+  constants that are read from the server, and the dataset list needs them. Along the way,
+  the audit screen, which imported the constant from the client file, is fixed.
 
 ## What remains open
 
@@ -129,7 +129,7 @@ branch). The repo's automatic reviewer left no findings: it does not review draf
   trick. There is a visible help, linked to the field: Esc and then Tab.
 - What a parameter's schema rejects (a name with capitals, a fixed date without a date,
   a choice without options) only gave the general notice. Now it is said next to the parameter
-  (`definitionProblems`). In passing, a problem of parameter 10 no longer also appears on 1.
+  (`definitionProblems`). Along the way, a problem of parameter 10 no longer also appears on 1.
 - A repeated column name broke the keys of the results table, of the
   Columns tab and of the comparison. Now they go by position.
 - The comparison showed the saved keys (`default`, `integer`) instead of texts of the

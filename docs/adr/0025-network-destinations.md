@@ -162,7 +162,7 @@ What it found was closed, with a test that fails with the previous code.
   (`NODE_USE_ENV_PROXY` with `HTTP_PROXY`), that agent hands the request to the proxy with
   the name, and it is the proxy that resolves it and connects: the check looked at one
   address and the connection went to another, exactly what the task asks to prevent. Now each door has
-  its agents and goes out directly. In passing, it does not share connections opened by other code.
+  its agents and goes out directly. It also does not share connections opened by other code.
 - **IPv6 metadata addresses were missing.** There was only one address of the block
   `fd00:ec2::/32`; in that block is also the one that hands out credentials to each container
   (`fd00:ec2::23`), and being of a private network it passed with the default value. Now the whole

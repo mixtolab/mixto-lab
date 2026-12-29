@@ -237,7 +237,7 @@ visibility, eight-level options, and cross selection and navigation with the cho
   - the dataset `id`s, their columns and their parameters;
   - the groups, the page of `open_page` and the named comparison rule.
 
-  A broken reference lets it be saved as a draft and not published. The list of datasets of `page_version`
+  With a broken reference it can be saved as a draft but not published. The list of datasets of `page_version`
   comes from `datasets`.
 - **Tasks 6 and 7.** They implement `shape`, `extra` and `compare` as they are written here. If they need
   another form, it goes in version 2.
@@ -305,7 +305,7 @@ maintenance (5), which is a figure of the PR.
 
 `serializePage` said "ready to save" and only checks the schema: its comment says it now.
 
-**Left written, without a code change:**
+**Recorded, without a code change:**
 
 - `checkPage` runs over the already converted page. With a version 2 that changes a path, the problems of the
   cross rules of a v1 document would come out with v2 paths. Whoever writes version 2 has to run the cross
@@ -785,8 +785,8 @@ What this ADR leaves to "On saving (task 5)" is set by ADR 0159: what is saved, 
 references are checked against the workspace.
 
 **Note of 2026-11-26 (task 6, ADR 0160).** The shape engine now exists. Document v1 did not change. What each
-operation does, in which order and with which types is in ADR 0160, which also says shapes that v1 lets be
-written and the engine cannot apply: `limit.rest` without `groupBy` or `measures`, a `sort` by a running total
+operation does, in which order and with which types is in ADR 0160, which also says shapes that v1 allows to
+be written and the engine cannot apply: `limit.rest` without `groupBy` or `measures`, a `sort` by a running total
 and a calculated field that names a later one. Their fix goes in `validatePage`, in another change.
 
 **Note of 2026-11-26 (fix, ADR 0167).** The shape of a problem and the list of reasons did not change. The

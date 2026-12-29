@@ -271,7 +271,7 @@ data (`testing/fixtures/libro-de-ventas.xlsx`, with its `.fods` source next to i
   characters per value, 8 MiB per row).
 - **Each cell** gives the text the sheet saved as CSV would give: a text as it is, a number with
   a point (the decimal separator of the options does not apply to a workbook), `true` or `false`, a formula
-  error as its text. A formula is worth what the spreadsheet saved as result: nothing is
+  error as its text. A formula has the value the spreadsheet saved as its result: nothing is
   computed. A number with a date or time format is written as a date, date and time or time, **without a
   zone** (the spreadsheet does not keep it), counting from 1900 or 1904 depending on the workbook, with the 29 February
   1900 that did not exist. A row without any value is not a row, like a blank line.

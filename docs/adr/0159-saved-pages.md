@@ -20,7 +20,7 @@ note). A version does not change: a trigger rejects `UPDATE`, direct `DELETE` an
   routes has no "save draft", so it was not added.
 - **The document is saved as it arrived**, in its schema version and with each widget in the version of its
   type. It is converted on reading. Saving the converted one would tie what is saved to the types installed
-  that day, and a conversion with a fault would be left written in a version that cannot be corrected.
+  that day, and a conversion with a fault would stay written in a version that cannot be corrected.
   Reading delivers the document in today's schema version; the conversion of each type's options is done by
   the viewer (`validatePageWidgets`, task 9).
 
@@ -40,7 +40,7 @@ note). A version does not change: a trigger rejects `UPDATE`, direct `DELETE` an
   version be published.
 - Saving and validating answer with the list of what is missing to publish
   (`check: { publishable, problems, warnings }`).
-- **Publishing and going back are the same operation**, and check again against what there is today, inside
+- **Publishing and going back are the same operation**, and check again against what exists today, inside
   their transaction. Going back to a version whose dataset no longer exists is rejected.
 
 **3. References that are checked** (`apps/web/src/server/page-references.ts`, reasons in
@@ -124,7 +124,7 @@ The draft as latest version, `baseNumber`, the short address asked for on creati
 - **Task 22 and F3.** They translate `PAGE_REFERENCE_REASONS` with es and en keys, with a test that compares
   them.
 - **F4, custom roles.** The schema change notice of a dataset joins the names of its uses: with a role
-  without `page.view` they would arrive empty and "a page" will have to be said instead.
+  without `page.view` they would arrive empty and the text will have to say "a page" instead.
 
 ## Note of 2026-11-26 (task 9)
 

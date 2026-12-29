@@ -101,4 +101,4 @@ step data) and `getOidc()` in `instance.ts`, which is null if there is no provid
 New routes: `/api/auth/oidc/callback` (the return) and `/login/link` (confirming with a password).
 
 To test without leaving the machine: `testing/fake-oidc-provider.ts` brings up a made-up
-provider that signs its tokens and lets itself be twisted (another key, another issuer, expired token).
+provider that signs its tokens and can be made to misbehave (another key, another issuer, expired token).

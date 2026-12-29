@@ -69,8 +69,8 @@ readable data and the names of the encrypted fields, never their values.
   by asking for it (`clearSecrets`); a required one cannot be deleted. The review put a
   limit on it: only while the readable data do not change (see "Changes from the review").
 - **Testing without saving** (`testConnectionDraft`), also on a saved connection: its
-  secrets complete what was not written, with the same limit. It notes nothing. The test of
-  a saved connection notes when and whether it passed.
+  secrets complete what was not written, with the same limit. It records nothing. The test of a
+  saved connection records when it ran and whether it passed.
 - **Seeing a connection converts it to today's version.** For that it opens its secrets (the
   conversion receives them) and returns only the readable data, passed besides through the redactor
   in case a conversion left a secret in a readable field. If it cannot be read whole, it

@@ -115,7 +115,7 @@ Cold review in another session (2026-11-18), with the plan's reviewer model.
 speaks of the draft "of another editor", that is, there is more than one draft per dataset. Keeping them
 as rows of `dataset_version` would force that table to stop being immutable and to skip
 version numbers. A separate table, mutable and with one row per person, is the simplest that
-meets it, and lets the database take care on its own that a version does not change. The plan has yet to say eight
+meets it, and lets the database make sure on its own that a version does not change. The plan still has to be updated to say eight
 tables.
 
 Fixed failures, each with a test that fails with the previous code:

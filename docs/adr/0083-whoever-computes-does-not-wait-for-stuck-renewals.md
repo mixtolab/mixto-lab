@@ -24,7 +24,7 @@ Whoever computes **does not wait** for their renewals. On finishing they close t
 `releaseIfOwner`. What the wait protected is now done by the renewal itself, without deadlines:
 
 - Before **each** step (taking back with `setIfAbsent`, the second look with `renewIfOwner`) it looks at
-  `closed`. A renewal that arrives after the closing takes nothing back and notes nothing.
+  `closed`. A renewal that arrives after the closing takes nothing back and records nothing.
 - If a step was already in flight when it was closed and returns the claim to it (it took it back or renewed it),
   **it releases it itself** with `releaseIfOwner(flight, owner)`: only if it is still its own, never
   another's. All the claim's operations compare the owner in a single step (ADR 0075), so
@@ -182,7 +182,7 @@ finish does not hold back the following ones") still holds up to two hanging one
 
 ### 3. Serious, open: the Postgres adapter does not cut its operations
 
-_(It was fixed in another change: see ADR 0088. What follows is what was left noted here.)_
+_(It was fixed in another change: see ADR 0088. What follows is what was noted here.)_
 
 The deadlines above make nobody wait forever, but they do not release what the operation
 has taken. A query to the database that does not respond goes on with its pool connection until the

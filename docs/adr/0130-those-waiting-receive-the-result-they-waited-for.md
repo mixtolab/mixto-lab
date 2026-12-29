@@ -30,7 +30,7 @@ not one: it was one for each request that was waiting.
    through the shared adapter; nothing depends on being in the same process.
    - **Always, not only if it did not enter `qres/`.** A calculation can finish with less life left than one
      round of waiting: the entry is saved and expires before whoever waits looks again. The delivery does not
-     depend on the life of the entry. What was born expired, what `keep` did not let be saved and what a refresh
+     depend on the life of the entry. What was born expired, what `keep` did not allow to be saved and what a refresh
      returns (`refresh` shares `leader`) are also published: a reader may be waiting for the claim of a refresh.
    - **The same thing the first one returns.** If whoever won the claim found something in force in `qres/` on
      looking again, that is what they deliver. **They do not publish again the delivery of another calculation**
@@ -307,7 +307,7 @@ Each one went red with the final suite: `decide` without looking at the delivery
 accepting the delivery that was already there on the first look; the one taking over publishing; `follow` without
 looking at the delivery of the previous owner (before the review no test marked it; now, a new one); "could not
 be known" taken as "it was not there", and taken as "it was there". And three of the PR's whose test was
-rewritten: delivering only if it was not saved, delivering only if `keep` let it be saved, and not delivering
+rewritten: delivering only if it was not saved, delivering only if `keep` allowed it to be saved, and not delivering
 what was born expired.
 
 ### Minor ones (not fixed here)
