@@ -1,94 +1,94 @@
-# 0214. Las escalas de la base nueva
+# 0214. The scales of the new base
 
-Fecha: 2026-11-30. Estado: aceptada. Aplica el
-[ADR 0198](0198-redesign-of-the-page-and-its-widgets.md) después del
+Date: 2026-11-30. Status: accepted. It applies
+[ADR 0198](0198-redesign-of-the-page-and-its-widgets.md) after
 [ADR 0213](0213-the-factory-theme-moves-to-the-new-base.md).
 
-## Qué pasaba
+## What was happening
 
-El tema de fábrica ya tenía los colores y la letra de la base, pero las medidas seguían siendo las
-de Tinta: esquinas de 2 px, la cifra en peso fino, el espacio de a 5 y los controles de 40. Y la
-base trae reglas para los gráficos (línea de 2 px, barra de 24 como máximo, carril de 8) que no
-existían en ningún lado como valor.
+The factory theme already had the colors and the type of the base, but the measures were still those
+of Tinta: corners of 2 px, the figure in a thin weight, space in steps of 5 and controls of 40. And the
+base brings rules for charts (line of 2 px, bar of 24 at most, track of 8) that did not
+exist anywhere as a value.
 
-## Decisión
+## Decision
 
-### La letra
+### The type
 
-Los pasos conservan su nombre y toman los valores de la base, para no renombrar cada uso:
+The steps keep their name and take the values of the base, so as not to rename each use:
 
-| Paso           | Papel en la base                  | Tamaño / línea | Antes   |
-| -------------- | --------------------------------- | -------------- | ------- |
-| `caption`      | Etiqueta                          | 12 / 16        | igual   |
-| `support`      | Apoyo                             | 13 / 20        | nuevo   |
-| `body`         | Texto                             | 14 / 20        | igual   |
-| `bodyLarge`    | Título de pieza                   | 15 / 22        | 16 / 24 |
-| `subtitle`     | Título de sección                 | 18 / 26        | 18 / 28 |
-| `heading`      | sin papel en la base; se conserva | 20 / 28        | igual   |
-| `title`        | Título de página                  | 28 / 34        | 24 / 32 |
-| `displaySmall` | Cifra                             | 30 / 36        | 32 / 36 |
-| `display`      | Cifra principal                   | 56 / 60        | 40 / 44 |
+| Step           | Role in the base              | Size / line | Before  |
+| -------------- | ----------------------------- | ----------- | ------- |
+| `caption`      | Label                         | 12 / 16     | same    |
+| `support`      | Support                       | 13 / 20     | new     |
+| `body`         | Text                          | 14 / 20     | same    |
+| `bodyLarge`    | Piece title                   | 15 / 22     | 16 / 24 |
+| `subtitle`     | Section title                 | 18 / 26     | 18 / 28 |
+| `heading`      | no role in the base; it stays | 20 / 28     | same    |
+| `title`        | Page title                    | 28 / 34     | 24 / 32 |
+| `displaySmall` | Figure                        | 30 / 36     | 32 / 36 |
+| `display`      | Main figure                   | 56 / 60     | 40 / 44 |
 
-- **`figure` pesa 650** (era 300). Es el peso de las cifras y de los títulos de página y de
-  sección. `strong` sigue en 600, que es el del título de pieza.
-- **La cifra de un indicador es `displaySmall` en todo tamaño de pantalla.** Antes pasaba a
-  `display` desde tableta. `display` queda para la cifra principal, una sola por página: la pide
-  el widget que la tenga.
+- **`figure` weighs 650** (it was 300). It is the weight of figures and of page and
+  section titles. `strong` stays at 600, which is that of the piece title.
+- **The figure of an indicator is `displaySmall` on every screen size.** Before it moved to
+  `display` from tablet up. `display` is left for the main figure, only one per page: the widget
+  that has it asks for it.
 
-### Las esquinas
+### The corners
 
-El radio de fábrica pasa de 2 a **8**, el de un control. Con los múltiplos que ya había (0,5; 1;
-1,5) da los tres de la base: 4 en una marca de dato, 8 en un control y 12 en una hoja.
+The factory radius goes from 2 to **8**, that of a control. With the multiples that already existed (0.5; 1;
+1.5) it gives the three of the base: 4 on a data mark, 8 on a control and 12 on a sheet.
 
-### El espacio y las alturas
+### Space and heights
 
-- La unidad de espacio de fábrica pasa de 5 a **4**: todo espacio es un múltiplo de 4.
-- Un control mide **36** de alto (era 40). Lo que se toca con el dedo sigue en 44.
-- El margen interior de una hoja pasa de 16 a **20**.
+- The factory space unit goes from 5 to **4**: all space is a multiple of 4.
+- A control measures **36** in height (it was 40). What is touched with a finger stays at 44.
+- The inner margin of a sheet goes from 16 to **20**.
 
-### Las medidas de los gráficos
+### The chart measures
 
-Una escala nueva, `chartScale`, con lo que dicen las reglas de los gráficos:
+A new scale, `chartScale`, with what the chart rules say:
 
-| Medida                                       | Valor |
-| -------------------------------------------- | ----- |
-| Grosor de una línea                          | 2     |
-| Punto final de una línea: radio y anillo     | 4 y 2 |
-| Relleno bajo una línea                       | 10 %  |
-| Ancho máximo de una barra                    | 24    |
-| Punta de una barra                           | 4     |
-| Aire entre barras y entre partes de un total | 2     |
-| Alto de una barra de avance y de su carril   | 8     |
+| Measure                                       | Value   |
+| --------------------------------------------- | ------- |
+| Thickness of a line                           | 2       |
+| End point of a line: radius and ring          | 4 and 2 |
+| Fill under a line                             | 10%     |
+| Maximum width of a bar                        | 24      |
+| Tip of a bar                                  | 4       |
+| Air between bars and between parts of a total | 2       |
+| Height of a progress bar and of its track     | 8       |
 
-Sale como variables `--mx-chart-*` y el carril tiene su clase (`h-track`). La capa de gráficos
-todavía no las usa: eso es otro cambio. Aquí quedan como valor, para que nadie las escriba a mano.
+It comes out as variables `--mx-chart-*` and the track has its class (`h-track`). The chart layer
+does not use them yet: that is another change. Here they are left as a value, so that nobody writes them by hand.
 
-La línea del minigráfico pasa de 1,25 a 1,5.
+The sparkline line goes from 1.25 to 1.5.
 
-## Lo que no entra en un tema guardado
+## What does not go into a saved theme
 
-Un tema guarda colores, radio, unidad de espacio, densidad y letras. La escala de letra, los pesos
-y las alturas de control **no** son del tema (ADR 0141): son del código, iguales para todos.
+A theme saves colors, radius, space unit, density and typefaces. The type scale, the weights
+and the control heights are **not** of the theme (ADR 0141): they belong to the code, the same for everyone.
 
-Consecuencia: un tema convertido desde la versión 2 conserva sus colores, su radio de 2, su unidad
-de 5 y su letra (ADR 0213), pero toma la escala de letra, el peso de las cifras y el alto de
-control nuevos. Se ve casi como antes, no idéntico. Para que fuera idéntico, esas escalas tendrían
-que ser ajustes del tema, que es un cambio de esquema que nadie pidió. Queda dicho para que el equipo lo
-decida si importa.
+Consequence: a theme converted from version 2 keeps its colors, its radius of 2, its unit
+of 5 and its typeface (ADR 0213), but takes the new type scale, the weight of figures and the control
+height. It looks almost as before, not identical. For it to be identical, those scales would have to
+be theme settings, which is a change of schema that nobody asked for. It is said so that the team
+decides it if it matters.
 
-## Lo que queda para otras tareas
+## What is left for other tasks
 
-- Que los títulos de página y de sección usen el peso 650: hoy sus componentes piden `strong`.
-- Que la capa de gráficos lea `chartScale`.
-- Que la barra de avance del indicador con viñeta use el carril de 8: hoy mide 16 porque
-  lleva los rangos adentro.
-- Que los controles usen el alto y las esquinas nuevas donde tienen medidas propias.
+- That page and section titles use weight 650: today their components ask for `strong`.
+- That the chart layer read `chartScale`.
+- That the progress bar of the bullet indicator use the track of 8: today it measures 16 because it
+  carries the ranges inside.
+- That the controls use the new height and corners where they have measures of their own.
 
-## Lo que se midió
+## What was measured
 
-- El radio de fábrica por sus múltiplos da 4, 8 y 12, y la punta de una barra es la esquina de una
-  marca de dato.
-- Toda medida de componente es múltiplo de 4, en las dos densidades.
-- Cada paso de letra es más grande que el anterior y su línea le alcanza.
-- Un tema de la versión 2 con cambios conserva su radio y su unidad de espacio al cambiar los de
-  fábrica (los ejemplos fijos de la conversión no cambiaron).
+- The factory radius by its multiples gives 4, 8 and 12, and the tip of a bar is the corner of a
+  data mark.
+- Every component measure is a multiple of 4, in both densities.
+- Each type step is larger than the previous one and its line is enough for it.
+- A version 2 theme with changes keeps its radius and its space unit on changing the factory
+  ones (the fixed examples of the conversion did not change).

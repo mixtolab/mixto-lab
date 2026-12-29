@@ -2,7 +2,7 @@
  * The scale of the bullet indicator and what is drawn on it: the background ranges, the value bar
  * and the goal mark. The positions are drawing coordinates (from 0 to `SCALE_WIDTH`), not numbers
  * that are shown: that is why `Number` is used here. What is written comes from the data as it
- * arrived, in the component (ADR 0173, «Qué se supone»).
+ * arrived, in the component (ADR 0173, «What is assumed»).
  */
 import type { GoodWhen } from "@mixto/widgets-kit/choices";
 
@@ -22,7 +22,7 @@ export const MAX_RANGES = 3;
 
 /**
  * The tone of each range, from worst to best: the steps of a single tone of the theme, as the base
- * of ADR 0198 asks («Datos: cantidad», for heat maps and ranges). The best range takes step 1, the
+ * of ADR 0198 asks («Data: quantity», for heat maps and ranges). The best range takes step 1, the
  * same as the rail without ranges; the worst, the most intense. They are whole classes so that
  * Tailwind sees them (ADR 0209).
  */

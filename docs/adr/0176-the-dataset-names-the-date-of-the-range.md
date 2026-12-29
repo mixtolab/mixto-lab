@@ -1,129 +1,129 @@
-# 0176. La fecha que filtra el rango la dice el dataset
+# 0176. The date the range filters is said by the dataset
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Arreglo (grave de la fase, de la revisión
-propia de la tarea 7). Lo marcado como propuesta no lo pedía el issue.
+Date: 2026-11-26. Status: accepted, reviewed. Fix (serious one of the phase, from the own
+review of task 7). What is marked as a proposal was not asked for by the issue.
 
-## Contexto
+## Context
 
-La comparación de período (ADR 0162) desplaza la dimensión de fecha de la forma como si fuera la
-fecha que filtra el rango. Nada lo probaba: si el rango filtra la fecha de compra y la forma agrupa
-por la fecha de alta de quien compra, y las altas caen dentro de cada rango, la comparación
-emparejaba el alta del 2 de marzo con el alta del 2 de febrero y mostraba una variación falsa, sin
-aviso. Con la definición v2 no se podía negar: ni el parámetro `date_range`, ni la variable de la
-página, ni el texto de la consulta dicen qué columna filtra el rango (ADR 0162, «El primer
-abierto»).
+The period comparison (ADR 0162) shifts the date dimension of the shape as if it were the
+date the range filters. Nothing proved it: if the range filters the purchase date and the shape groups
+by the sign-up date of the buyer, and the sign-ups fall inside each range, the comparison
+paired the sign-up of March 2 with the sign-up of February 2 and showed a false variation, without
+notice. With the v2 definition it could not be denied: neither the `date_range` parameter, nor the page
+variable, nor the query text says which column the range filters (ADR 0162, "The first
+open one").
 
-## Decisión
+## Decision
 
-**1. `dataset-definition` pasa a la versión 3.** El parámetro `date_range` suma
-`column: string | null`: el nombre de la columna del resultado que trae la fecha que el rango
-filtra, o el tramo que sale de ella (la semana, el mes). Va en el dataset, no en la página: lo sabe
-quien escribe la consulta y lo heredan todas las páginas. Los demás tipos de parámetro y las
-columnas no cambian.
+**1. `dataset-definition` moves to version 3.** The `date_range` parameter adds
+`column: string | null`: the name of the column of the result that brings the date the range
+filters, or the bucket that comes out of it (the week, the month). It goes in the dataset, not in the page: whoever
+writes the query knows it and all pages inherit it. The other parameter types and the
+columns do not change.
 
-**2. La conversión de la 2 a la 3 pone `column: null` en cada rango.** No adivina por el tipo ni
-por el nombre: adivinar es justo lo que este cambio viene a no hacer. La 1 pasa por la 2 y llega a
-la 3. Las copias congeladas (`packages/core/schemas/dataset-definition.v3.json`) y los pares de
-ejemplos (`packages/core/fixtures/dataset-definition/v3-*.json`) los exige la regla de versiones
-(ADR 0005); hay uno nuevo con la columna elegida (`v3-range-column.json`).
+**2. The conversion from 2 to 3 puts `column: null` on each range.** It does not guess by the type or
+by the name: guessing is just what this change comes not to do. 1 goes through 2 and reaches 3.
+The frozen copies (`packages/core/schemas/dataset-definition.v3.json`) and the pairs of
+examples (`packages/core/fixtures/dataset-definition/v3-*.json`) are demanded by the version rule
+(ADR 0005); there is a new one with the column chosen (`v3-range-column.json`).
 
-**3. Qué compara la comparación de período** (`assertRangeColumn` en
+**3. What the period comparison compares** (`assertRangeColumn` in
 `packages/query/src/compare.ts`):
 
-| La forma                                  | `column: null`             | `column: "x"`                               |
-| ----------------------------------------- | -------------------------- | ------------------------------------------- |
-| Sin dimensión de fecha (un total, grupos) | Compara                    | Compara                                     |
-| Con una dimensión de fecha `x`            | `date_dimension_unproven`  | Compara (y sigue la revisión de las fechas) |
-| Con una dimensión de fecha `y`            | `date_dimension_unproven`  | `date_dimension_not_range`                  |
-| Con dos dimensiones de fecha              | `date_dimension_ambiguous` | `date_dimension_ambiguous` (como antes)     |
+| The shape                                  | `column: null`             | `column: "x"`                          |
+| ------------------------------------------ | -------------------------- | -------------------------------------- |
+| Without a date dimension (a total, groups) | Compares                   | Compares                               |
+| With a date dimension `x`                  | `date_dimension_unproven`  | Compares (and the date check follows)  |
+| With a date dimension `y`                  | `date_dimension_unproven`  | `date_dimension_not_range`             |
+| With two date dimensions                   | `date_dimension_ambiguous` | `date_dimension_ambiguous` (as before) |
 
-Las dos razones nuevas van con la ruta de `compare`, como las demás del ADR 0162:
-`date_dimension_unproven` con `{ name }`; `date_dimension_not_range` con `{ name, column }`. Un
-total sí se compara con `null`: la guarda de `range_param_not_applied` ya prueba que el rango llega
-a la fuente, y un total no desplaza ninguna fecha. La comparación contra otra medida del mismo
-resultado no desplaza nada y no mira la columna. La revisión de que las fechas caen en el rango
-(`assertDatesOfRange`) se queda: prueba que la consulta filtra de verdad por esa columna.
+The two new reasons go with the path of `compare`, like the others of ADR 0162:
+`date_dimension_unproven` with `{ name }`; `date_dimension_not_range` with `{ name, column }`. A
+total is indeed compared with `null`: the guard of `range_param_not_applied` already proves that the range reaches
+the source, and a total shifts no date. The comparison against another measure of the same
+result shifts nothing and does not look at the column. The check that the dates fall in the range
+(`assertDatesOfRange`) stays: it proves that the query really filters by that column.
 
-**4. El motor lee el parámetro sin la columna** (propuesta). `queryParameterSchema` (tipo
-`QueryParameter`) es el parámetro de las versiones 1 y 2, el que el motor necesita para resolver
-valores y compilar. `datasetParameterSchema` (tipo `DatasetParameter`) es el de la definición v3.
-`queryParameterOf` quita la columna, y `runQuery` la quita al resolver un dataset. Así no cambian
-las formas guardadas que llevan parámetros (la consulta larga, `query_job`, sigue en su versión 4) ni
-el cuerpo de una consulta suelta, y no hacía falta otra conversión. `checkQueryParameters` es la
-revisión de parámetros que corre el motor; `checkDatasetDefinition` la llama y suma la columna.
+**4. The engine reads the parameter without the column** (proposal). `queryParameterSchema` (type
+`QueryParameter`) is the parameter of versions 1 and 2, the one the engine needs to resolve
+values and compile. `datasetParameterSchema` (type `DatasetParameter`) is that of the v3 definition.
+`queryParameterOf` removes the column, and `runQuery` removes it on resolving a dataset. That way the
+saved shapes that carry parameters (the long query, `query_job`, stays at its version 4) do not change, nor
+the body of a loose query, and no other conversion was needed. `checkQueryParameters` is the
+parameter check the engine runs; `checkDatasetDefinition` calls it and adds the column.
 
-**5. Guardar una versión revisa la columna** (`checkDatasetDefinition`): tiene que estar una sola
-vez entre las columnas medidas y ser `date` o `datetime`. Si no, `range_column_missing`,
-`range_column_ambiguous` o `range_column_not_date` en `parameters[i].column`. Sin resultado medido
-también es `range_column_missing` (propuesta): no hay de dónde elegirla. El borrador se guarda igual
-con el problema a la vista, como los demás de la definición.
+**5. Saving a version checks the column** (`checkDatasetDefinition`): it has to be a single
+time among the measured columns and be `date` or `datetime`. If not, `range_column_missing`,
+`range_column_ambiguous` or `range_column_not_date` on `parameters[i].column`. Without a measured result
+it is also `range_column_missing` (proposal): there is nowhere to choose it from. The draft is saved all the same
+with the problem in sight, like the others of the definition.
 
-**6. La pantalla del dataset deja elegirla.** En la pestaña de parámetros, cada rango tiene «Columna
-con la fecha que filtra el rango», con las fechas del último resultado medido y «Sin elegir». Si la
-elegida ya no está en el resultado, sigue en la lista y su problema sale junto al parámetro. La
-comparación entre versiones nombra el cambio («la columna de la fecha»). Textos en es y en.
+**6. The dataset screen lets it be chosen.** In the parameters tab, each range has "Columna
+con la fecha que filtra el rango", with the dates of the last measured result and "Sin elegir". If the
+chosen one is no longer in the result, it stays in the list and its problem comes out next to the parameter. The
+comparison between versions names the change ("la columna de la fecha"). Texts in es and en.
 
-## Lo que se supone
+## What is assumed
 
-- **El nombre de la columna de la forma es el de la columna del resultado.** Hoy la forma no
-  renombra columnas de agrupación ni saca fechas de un cálculo (todos los calculados son números).
-  Si un día la forma agrupa por un tramo calculado (`mes de fecha_compra`), esa columna tendrá otro
-  nombre y la comparación la negará con `date_dimension_not_range`: niega de más, nunca empareja
-  mal.
-- **Quien elige la columna dice la verdad.** Si elige `fecha_alta` para un rango que filtra la
-  compra, la comparación por alta pasa esta guarda. La revisión de fechas en el rango la sigue
-  mirando, con el mismo límite que tenía (ADR 0162, «Supuestos»). Lo que se cierra es el caso en que
-  nadie lo dijo.
-- **Una versión publicada cuya consulta cambia de columnas** conserva la columna que nombraba. Si la
-  columna se va del resultado, ninguna dimensión de fecha calza y la serie se niega; los totales se
-  siguen comparando. No se pierden ni se cambian datos.
+- **The name of the column of the shape is that of the column of the result.** Today the shape does not
+  rename grouping columns or take dates out of a calculation (all calculated ones are numbers).
+  If one day the shape groups by a calculated bucket (`mes de fecha_compra`), that column will have another
+  name and the comparison will deny it with `date_dimension_not_range`: it denies too much, it never pairs
+  wrong.
+- **Whoever chooses the column tells the truth.** If they choose `fecha_alta` for a range that filters the
+  purchase, the comparison by sign-up passes this guard. The check of dates in the range keeps
+  looking at it, with the same limit it had (ADR 0162, "Assumptions"). What is closed is the case in which
+  nobody said it.
+- **A published version whose query changes columns** keeps the column it named. If the
+  column goes from the result, no date dimension fits and the series is denied; the totals
+  keep being compared. No data is lost or changed.
 
-## Lo que no se eligió
+## What was not chosen
 
-- **`compare.dateField` en el documento de página v2.** Deja la respuesta a cada página y la repite
-  en cada una; quien arma la página no sabe por qué columna filtra la consulta.
-- **Llenar la columna en la conversión cuando el resultado trae una sola fecha.** Es la suposición
-  que el issue cierra: con una sola fecha que no es la del rango (el alta, con la compra fuera del
-  resultado), daría el número falso de antes.
-- **Subir la consulta larga a una versión 5** para guardar la columna. El motor no la usa; guardarla
-  pedía otra conversión sin ganancia.
+- **`compare.dateField` in the v2 page document.** It leaves the answer to each page and repeats it
+  in each one; whoever builds the page does not know which column the query filters by.
+- **Filling the column in the conversion when the result brings a single date.** It is the assumption
+  the issue closes: with a single date that is not that of the range (the sign-up, with the purchase outside the
+  result), it would give the false number of before.
+- **Raising the long query to a version 5** to keep the column. The engine does not use it; keeping it
+  asked for another conversion without gain.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **El formato `duration` por columna (ADR 0164)** va en la versión 4 de `dataset-definition`, con su
-  conversión desde la 3. No se agrega a la 3.
-- **Tareas 9, 12 a 15 y 21.** `date_dimension_unproven` y `date_dimension_not_range` todavía no
-  tienen texto que vea quien mira una página, como las demás razones del ADR 0162. El de
-  `date_dimension_unproven` tiene que decir dónde se arregla: en el dataset, eligiendo la columna.
-- **Un total contra un calendario con parejas salteadas** (hoy `calendar_not_contiguous`, ADR 0162)
-  podría filtrar las filas de origen por la columna del rango aunque la forma no agrupe por ella:
-  ahora se sabe cuál es.
-- **Dos dimensiones de fecha** (hoy `date_dimension_ambiguous`) se podrían comparar desplazando solo
-  la del rango y emparejando la otra por igualdad. No se hizo: no lo pedía el issue.
-- **Tarea 26 (contexto para agentes).** La columna del rango es parte de lo que un agente necesita
-  para proponer una comparación.
+- **The `duration` format per column (ADR 0164)** goes in version 4 of `dataset-definition`, with its
+  conversion from 3. It is not added to 3.
+- **Tasks 9, 12 to 15 and 21.** `date_dimension_unproven` and `date_dimension_not_range` do not yet
+  have a text seen by whoever views a page, like the other reasons of ADR 0162. That of
+  `date_dimension_unproven` has to say where it is fixed: in the dataset, choosing the column.
+- **A total against a calendar with skipped pairs** (today `calendar_not_contiguous`, ADR 0162)
+  could filter the source rows by the range column even if the shape does not group by it:
+  now it is known which it is.
+- **Two date dimensions** (today `date_dimension_ambiguous`) could be compared shifting only
+  that of the range and pairing the other by equality. It was not done: the issue did not ask for it.
+- **Task 26 (context for agents).** The range column is part of what an agent needs
+  to propose a comparison.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (26-nov-2026). Sin graves: no cambia el código.
+Own review (26-Nov-2026). Nothing serious: the code does not change.
 
-- **Lo que se comprobó.** La conversión de la 2 a la 3 con todos los tipos de parámetro, con y sin
-  rango y con dos rangos: todo abre, se vuelve a guardar igual y solo suma `column: null`. La
-  comparación con la columna en `null`, con otro nombre, con otras mayúsculas, sin forma (la fecha
-  en una ranura), con un grupo de texto al lado, con el máximo de una fecha como medida y con la
-  fecha marcada como medida en el dataset: ninguna serie se empareja por una fecha que no sea la
-  columna dicha. Un nombre en otras mayúsculas es otra columna: la forma busca el nombre exacto. Los
-  totales se siguen comparando. Si se quita `assertRangeColumn`, 2 de 58 pruebas de
-  `compare.test.ts` dan rojo, como dice el PR.
-- **En la app**, con `verify-mixto`: la columna se elige en es y en, en escritorio y teléfono;
-  sin medir solo ofrece «Sin elegir»; una columna que la consulta deja de traer sale como problema
-  y no deja guardar la versión mientras el resultado medido esté en pantalla.
-- **Queda abierto (menor).** Las columnas medidas viven en la pantalla hasta que se guarda el
-  borrador. Si se ejecuta la consulta nueva y se sale sin guardar, el borrador queda con la consulta
-  nueva y las columnas de antes; al volver, guardar la versión pasa la revisión de la columna contra
-  esas columnas viejas y la versión nombra una columna que su consulta ya no trae. La comparación
-  niega la serie (`date_dimension_not_range`): niega de más, nunca empareja mal. La causa es que las
-  columnas medidas no dicen de qué texto salieron; no es de este arreglo.
-- **Los plazos de 5 s que vio el constructor no son de este cambio.** Ni `compare-dates.ts`,
-  `dates.ts` ni `packages/platform` cambian en este PR. Solas, «toda pareja cae dentro del rango»
-  tarda 340 ms y «el que calcula con `keep` en falso» 45 ms, con la máquina cargada.
+- **What was checked.** The conversion from 2 to 3 with all parameter types, with and without
+  a range and with two ranges: everything opens, saves the same again and only adds `column: null`. The
+  comparison with the column at `null`, with another name, with other capitals, without a shape (the date
+  in a slot), with a text group beside it, with the maximum of a date as a measure and with the
+  date marked as a measure in the dataset: no series is paired by a date that is not the
+  said column. A name in other capitals is another column: the shape looks for the exact name. The
+  totals keep being compared. If `assertRangeColumn` is removed, 2 of 58 tests of
+  `compare.test.ts` give red, as the PR says.
+- **In the app**, with `verify-mixto`: the column is chosen in es and en, on desktop and phone;
+  without measuring it only offers "Sin elegir"; a column the query stops bringing comes out as a problem
+  and does not let the version be saved while the measured result is on screen.
+- **Left open (minor).** The measured columns live on screen until the
+  draft is saved. If the new query is executed and one leaves without saving, the draft is left with the new
+  query and the columns of before; on coming back, saving the version passes the column check against
+  those old columns and the version names a column its query no longer brings. The comparison
+  denies the series (`date_dimension_not_range`): it denies too much, it never pairs wrong. The cause is that the
+  measured columns do not say from which text they came; it is not of this fix.
+- **The 5 s deadlines the builder saw are not of this change.** Neither `compare-dates.ts`,
+  `dates.ts` nor `packages/platform` change in this PR. Alone, «toda pareja cae dentro del rango»
+  takes 340 ms and «el que calcula con `keep` en falso» 45 ms, with the machine loaded.

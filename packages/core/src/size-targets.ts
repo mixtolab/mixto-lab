@@ -50,8 +50,8 @@ export const SIZE_TARGETS: Readonly<Record<SizeName, Readonly<SizeTarget>>> = Ob
 
 /**
  * The memory of an instance of each size and how shapes use it (ADR 0175). The machine comes from
- * the table «A quién le calza cada talla» of `docs/size-targets.md`; the split is a proposal, and
- * the document says where each number comes from (section «La memoria de una instancia», which a
+ * the table «Who each size fits» of `docs/size-targets.md`; the split is a proposal, and
+ * the document says where each number comes from (section «An instance's memory», which a
  * test compares with this).
  *
  * The threads and their cap are the factory values of `SHAPE_WORKERS` and `SHAPE_WORKER_MEMORY_MB`
@@ -70,8 +70,8 @@ export interface SizeMachine {
   /**
    * The most that the rows of the shape requests in progress (waiting or running) take up, added
    * together, in MiB, according to `resultMemoryBytes` (`@mixto/query`). The heaviest factory shape
-   * fits, and with this queue full the memory is still within `appMemoryMb` (ADR 0175, «Cuarta
-   * ronda»).
+   * fits, and with this queue full the memory is still within `appMemoryMb` (ADR 0175, «Fourth
+   * round»).
    */
   shapeRowsMb: number;
 }
@@ -99,6 +99,6 @@ export const SIZE_MACHINES: Readonly<Record<SizeName, Readonly<SizeMachine>>> = 
 
 /**
  * What the app server takes up without shapes, in MiB, rounded up: what is left of `appMemoryMb` is
- * for the shapes. Measured in ADR 0175 («Tercera ronda»).
+ * for the shapes. Measured in ADR 0175 («Third round»).
  */
 export const APP_SERVER_MEMORY_MB = 256;

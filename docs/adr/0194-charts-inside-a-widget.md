@@ -1,271 +1,271 @@
-# 0194. Gráficos dentro de un widget: el tema llega por la pieza común y la capa suma marcas y cinco módulos
+# 0194. Charts inside a widget: the theme arrives through the common piece and the layer adds marks and five modules
 
-Fecha: 2026-11-27. Estado: aceptada, revisada. PR base de las tareas 14 y 15 de F2,
-pedido por el orquestador el 27-nov-2026. No toca rutas sensibles: cambia `packages/charts/src/`,
-`packages/widgets-kit/src/`, cuatro archivos de `apps/web/src/` (los del tema de gráficos),
-`apps/web/package.json` y `pnpm-lock.yaml`. Sin migraciones. El contrato de widget
-(`WidgetViewProps`) no cambia.
+Date: 2026-11-27. Status: accepted, reviewed. Base PR of F2 tasks 14 and 15,
+asked for by the orchestrator on 27-Nov-2026. It touches no sensitive paths: it changes `packages/charts/src/`,
+`packages/widgets-kit/src/`, four files of `apps/web/src/` (those of the chart theme),
+`apps/web/package.json` and `pnpm-lock.yaml`. No migrations. The widget contract
+(`WidgetViewProps`) does not change.
 
-## Qué faltaba
+## What was missing
 
-Los widgets con ejes (tareas 13 a 18) dibujan con la capa de gráficos (ADR 0142). Dos cosas lo
-impedían:
+The widgets with axes (tasks 13 to 18) draw with the chart layer (ADR 0142). Two things
+prevented it:
 
-1. **El tema no le llegaba a un widget.** `createChart` pide el tema activo. El contrato de widget
-   no lo trae, y el contexto que lo entrega, la regla del modo y el componente `Chart` vivían en
-   `apps/web`, que nadie importa. El ADR 0173 lo había dejado abierto.
-2. **La capa no alcanzaba.** Una opción no puede escribir estilo, y la proyección punteada, la base
-   de una cascada y una banda sin relleno solo se dicen con estilo en la librería. Tampoco estaban
-   registradas las marcas sobre una serie ni los módulos que piden las dos tareas.
+1. **The theme did not reach a widget.** `createChart` asks for the active theme. The widget contract
+   does not bring it, and the context that delivers it, the mode rule and the `Chart` component lived in
+   `apps/web`, which nobody imports. ADR 0173 had left it open.
+2. **The layer was not enough.** An option cannot write style, and the dotted projection, the base
+   of a waterfall and a band without fill are only said with style in the library. Nor were
+   the marks over a series or the modules the two tasks ask for registered.
 
-## Decisión
+## Decision
 
-### 1. El tema llega por contexto, desde la pieza común
+### 1. The theme arrives by context, from the common piece
 
-Es el mecanismo del ADR 0142 (punto 8), sin duplicar nada. Pasan a `@mixto/widgets-kit`:
+It is the mechanism of ADR 0142 (point 8), without duplicating anything. These move to `@mixto/widgets-kit`:
 
-| Entrada                           | Qué trae                                                                |
-| --------------------------------- | ----------------------------------------------------------------------- |
-| `@mixto/widgets-kit/chart-tokens` | `ChartTokens` (el contexto) y `ChartThemeProvider`. Solo importa React. |
-| `@mixto/widgets-kit/chart-theme`  | `useChartTheme`, `effectiveMode` y `DARK_QUERY` (la regla del modo).    |
-| `@mixto/widgets-kit/chart`        | `ChartCanvas`, `useChartValues`, `chartLanguage` y `WidgetChart`.       |
-| `@mixto/widgets-kit/legend`       | `ChartLegend`, `PALETTE_FILLS` y `paletteFill`.                         |
+| Entry                             | What it brings                                                               |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `@mixto/widgets-kit/chart-tokens` | `ChartTokens` (the context) and `ChartThemeProvider`. It only imports React. |
+| `@mixto/widgets-kit/chart-theme`  | `useChartTheme`, `effectiveMode` and `DARK_QUERY` (the mode rule).           |
+| `@mixto/widgets-kit/chart`        | `ChartCanvas`, `useChartValues`, `chartLanguage` and `WidgetChart`.          |
+| `@mixto/widgets-kit/legend`       | `ChartLegend`, `PALETTE_FILLS` and `paletteFill`.                            |
 
-La app los importa de ahí: el armazón del espacio (`w/[slug]/layout.tsx`) monta
-`ChartThemeProvider`, y `components/charts/chart.tsx` y `chart-format.tsx` usan `ChartCanvas` y
-`useChartValues`. Se borran `components/charts/chart-theme-provider.tsx`,
-`components/charts/chart-theme.tsx` y `lib/chart-mode.ts`. `apps/web` declara
-`@mixto/widgets-kit`, y la pieza declara `@mixto/charts`.
+The app imports them from there: the workspace shell (`w/[slug]/layout.tsx`) mounts
+`ChartThemeProvider`, and `components/charts/chart.tsx` and `chart-format.tsx` use `ChartCanvas` and
+`useChartValues`. `components/charts/chart-theme-provider.tsx`,
+`components/charts/chart-theme.tsx` and `lib/chart-mode.ts` are deleted. `apps/web` declares
+`@mixto/widgets-kit`, and the piece declares `@mixto/charts`.
 
-**Por qué tres entradas y no una.** El armazón está en la carga inicial de todas las pantallas
-(ADR 0166): `chart-tokens` solo trae el contexto, así que ninguna pantalla carga la capa ni lo que
-arma el tema si no dibuja un gráfico.
+**Why three entries and not one.** The shell is in the initial load of all screens
+(ADR 0166): `chart-tokens` only brings the context, so no screen loads the layer or what
+builds the theme if it does not draw a chart.
 
-**Por qué no leer las variables `--mx-*` ya compiladas.** No tocaba la app, pero ataba un paquete a
-los nombres y las unidades del CSS que escribe `apps/web/src/lib/theme-css.ts`, y pedía vigilar la
-etiqueta del tema para enterarse de un cambio. El contexto ya avisa.
+**Why not read the already compiled `--mx-*` variables.** It did not touch the app, but it tied a package to
+the names and units of the CSS that `apps/web/src/lib/theme-css.ts` writes, and asked for watching the
+theme tag to learn of a change. The context already tells.
 
-**La regla del modo sigue comparada con la hoja del tema.** `apps/web/src/lib/chart-mode.test.ts`
-compara `effectiveMode` (ahora en la pieza) con los selectores de `themeCss` (en la app).
+**The mode rule is still compared with the theme stylesheet.** `apps/web/src/lib/chart-mode.test.ts`
+compares `effectiveMode` (now in the piece) with the selectors of `themeCss` (in the app).
 
-### 2. `WidgetChart`: el gráfico de un widget
+### 2. `WidgetChart`: the chart of a widget
 
 ```tsx
 <WidgetChart option={option} label={t("label")} locale={props.locale} format={props.format} />;
 ```
 
-- **Sin título a la vista**: el de la celda lo pone el visor. `label` es el nombre accesible de la
-  figura.
-- **Llena la celda y no le pide alto** (regla de diseño 7 del ADR 0173): la figura es
-  `relative min-h-32 min-w-0 flex-1` y el dibujo va en una caja `absolute inset-0`. El alto mínimo
-  son 32 unidades de espacio del tema.
-- **Los valores salen de `props.format`**, no del contexto de la app: `useChartValues` arma el
-  formateador con el idioma, la zona, la moneda y el primer día de la semana del espacio.
-- **El idioma de lo que la capa escribe** es el de la pantalla (`props.locale`). La capa sabe `es`
-  y `en`; otro idioma se dibuja en `es`.
+- **Without a title in sight**: that of the cell is put by the viewer. `label` is the accessible name of the
+  figure.
+- **It fills the cell and asks it for no height** (design rule 7 of ADR 0173): the figure is
+  `relative min-h-32 min-w-0 flex-1` and the drawing goes in an `absolute inset-0` box. The minimum height
+  is 32 theme space units.
+- **The values come out of `props.format`**, not of the app context: `useChartValues` builds the
+  formatter with the language, the zone, the currency and the first day of the week of the workspace.
+- **The language of what the layer writes** is that of the screen (`props.locale`). The layer knows `es`
+  and `en`; another language is drawn in `es`.
 
-`ChartLegend` es la leyenda en HTML: cada nombre entero (`PART_NAME`) con la muestra de su color.
-Los rellenos van por índice en el orden de la paleta categórica y vuelven a empezar al acabarse,
-como la capa; `legend.test.tsx` los compara con `CHART_CATEGORICAL_TOKENS`. Es fija: no enciende ni
-apaga series.
+`ChartLegend` is the legend in HTML: each whole name (`PART_NAME`) with the swatch of its color.
+The fills go by index in the order of the categorical palette and start again when it runs out,
+like the layer; `legend.test.tsx` compares them with `CHART_CATEGORICAL_TOKENS`. It is fixed: it does not turn series
+on or off.
 
-### 3. Lo que una opción declara y la capa dibuja
+### 3. What an option declares and the layer draws
 
-Una opción sigue sin poder escribir estilo. Dice **qué es**, con un sí o un no, y
-`packages/charts/src/declared.ts` pone el cómo. Lo que dice la etiqueta de una marca (el valor, la
-parte o el nombre) y la pila dibujada en partes son del ADR 0204:
+An option still cannot write style. It says **what it is**, with a yes or no, and
+`packages/charts/src/declared.ts` puts the how. What the label of a mark says (the value, the
+share or the name) and the stack drawn in parts belong to ADR 0204:
 
-| Declaración                        | Dónde vale                             | Qué dibuja la capa                                                                                          |
-| ---------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `series[i].projected: true`        | Una línea                              | Trazo punteado. Con el mismo `name` que la serie que continúa, lleva su color.                              |
-| `series[i].spacer: true`           | Barras apiladas (`stack`) y sin `name` | No se pinta, no responde al cursor y no sale en el aviso, la leyenda ni el resumen para lector de pantalla. |
-| `series[i].markArea.filled: false` | La banda de una serie                  | La banda no se rellena y deja solo su nombre.                                                               |
+| Declaration                        | Where it holds                            | What the layer draws                                                                                                                   |
+| ---------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `series[i].projected: true`        | A line                                    | Dotted stroke. With the same `name` as the series it continues, it carries its color.                                                  |
+| `series[i].spacer: true`           | Stacked bars (`stack`) and without `name` | It is not painted, does not respond to the cursor and does not come out in the tooltip, the legend or the summary for a screen reader. |
+| `series[i].markArea.filled: false` | The band of a series                      | The band is not filled and leaves only its name.                                                                                       |
 
-`checkChartOption` rechaza una declaración fuera de su lugar o que no sea un sí o un no (salvo
-`labelShows`, que es una de tres, ADR 0204).
+`checkChartOption` rejects a declaration out of its place or one that is not a yes or no (except
+`labelShows`, which is one of three, ADR 0204).
 
-**La base de una cascada no se nombra.** El resumen para lector de pantalla lo arma la librería
-recorriendo todas las series. Mientras lo arma, el modelo recorre solo las que se nombran
-(`spoken-values.ts`), y después vuelve a verlas todas.
+**The base of a waterfall is not named.** The summary for a screen reader is built by the library
+walking all the series. While it builds it, the model walks only those that are named
+(`spoken-values.ts`), and afterwards sees them all again.
 
-### 4. Las marcas sobre una serie
+### 4. The marks over a series
 
-Se registran `markLine`, `markArea` y `markPoint`. Van con la forma de la librería, sin estilo:
+`markLine`, `markArea` and `markPoint` are registered. They go with the library's form, without style:
 
-- **Líneas de referencia** (`markLine`): un valor fijo (`{ yAxis: 7 }`, `{ xAxis: "Tres" }`) o un
-  cálculo (`{ type: "average" }`, `"median"`, `"min"`, `"max"`).
-- **Bandas y áreas de referencia** (`markArea`): dos esquinas, con `xAxis`, `yAxis` o `coord`.
-- **Anotaciones** (`markPoint`): un punto con `coord` o un cálculo.
+- **Reference lines** (`markLine`): a fixed value (`{ yAxis: 7 }`, `{ xAxis: "Tres" }`) or a
+  calculation (`{ type: "average" }`, `"median"`, `"min"`, `"max"`).
+- **Reference bands and areas** (`markArea`): two corners, with `xAxis`, `yAxis` or `coord`.
+- **Annotations** (`markPoint`): a point with `coord` or a calculation.
 
-El estilo sale del tema: son apoyo y no dato, así que van en los colores de los ejes. La etiqueta
-la escribe la capa: el nombre que la opción le dio a la marca y, si sale de un valor, ese valor con
-la forma del eje que cruza o con la de la serie. Una banda dice solo su nombre.
+The style comes from the theme: they are support and not data, so they go in the colors of the axes. The label
+is written by the layer: the name the option gave the mark and, if it comes from a value, that value with
+the form of the axis it crosses or with that of the series. A band says only its name.
 
-Una línea se dibuja en su valor exacto: la librería la ubica redondeada a dos decimales
-(`precision: 2` de fábrica), y con una tasa (un promedio de 1,533 %) caía en la marca de 2 % o fuera
-del eje. La capa le pone `precision: 20` a cada `markLine`; la opción no puede traer `precision`.
-El texto lo escribe la capa, según de dónde sale el valor. Eso no se adivina por el número: el
-widget sabe si la línea la puso la persona (un valor a mano) o sale de una cuenta suya (un
-promedio), y lo declara en cada valor fijo de una línea o de una anotación con
-`valueIs: "entered"` o `valueIs: "computed"`. `checkChartOption` rechaza un valor fijo (`xAxis`,
-`yAxis`) sin la declaración, la declaración en otro lugar o con otro valor, y la declaración en una
-marca que calcula la librería (`type: "average"`), que siempre es una cuenta. Lo puesto a mano se
-escribe como la persona lo puso, en el formato de la columna; lo calculado, redondeado como el
-puntero, a dos decimales más que las marcas del eje. La declaración no llega a la librería
-(`declared.ts`). La dispersión la pone por su opción de línea: `value` es a mano; `average` y
-`median`, cuenta. Los widgets de series (línea y área, barras, combinado; `seriesOption` en
-`widgets-kit`) la ponen igual: una línea de referencia `kind: "value"` la escribió la persona en las
-opciones y es `entered`; las de cálculo (`average`, `median`, `min`, `max`) van como `type`, que
-calcula la librería, y no declaran nada. La proyección es una serie y no una marca. Las bandas
-(`markArea`) solo dicen su nombre, así que no declaran (la declaración ahí se rechaza). Las
-anotaciones de esos widgets son puntos en `coord`, sobre el valor de un dato, y su etiqueta dice
-solo el nombre: no hay valor fijo que escribir. Era el caso dudoso y se decidió por la regla de
-arriba, que es sobre cómo se escribe un valor fijo: `checkChartOption` rechaza también `valueIs` en
-un dato de `markLine` o `markPoint` sin `xAxis` ni `yAxis`, porque declararía algo que nadie lee.
-La opción guardada de esos widgets no cambia (la declaración sale de `kind` al dibujar), así que
-siguen en su versión 1. Lo prueban «las marcas de la línea», «de las barras» y «del combinado»
-(`component.test.tsx` de cada widget), que caen sin la declaración, y el caso de `coord` en
-«un valor fijo dice si lo puso una persona o sale de una cuenta». Lo prueban «una línea de referencia se dibuja en su valor exacto»
-(`exact-values.test.ts`), que mira el alto donde se dibuja la línea contra el del valor en el eje,
-y «lo que decide cómo se escribe es lo que declara la marca, no el largo del valor», con el mismo
-1,234567 escrito entero a mano y como 1,235 calculado; y «un valor fijo dice si lo puso una persona
-o sale de una cuenta» (`declared.test.ts`), que cae sin la declaración.
+A line is drawn at its exact value: the library places it rounded to two decimals
+(`precision: 2` by default), and with a rate (an average of 1.533%) it fell on the 2% tick or outside
+the axis. The layer puts `precision: 20` on each `markLine`; the option cannot bring `precision`.
+The text is written by the layer, according to where the value comes from. That is not guessed by the number: the
+widget knows whether the line was put by the person (a value by hand) or comes from a calculation of its own (an
+average), and declares it in each fixed value of a line or of an annotation with
+`valueIs: "entered"` or `valueIs: "computed"`. `checkChartOption` rejects a fixed value (`xAxis`,
+`yAxis`) without the declaration, the declaration elsewhere or with another value, and the declaration on a
+mark the library computes (`type: "average"`), which is always a calculation. What is put by hand is
+written as the person put it, in the format of the column; what is computed, rounded like the
+pointer, to two decimals more than the axis ticks. The declaration does not reach the library
+(`declared.ts`). The scatter puts it by its line option: `value` is by hand; `average` and
+`median`, a calculation. The series widgets (line and area, bars, combined; `seriesOption` in
+`widgets-kit`) put it the same way: a `kind: "value"` reference line was written by the person in the
+options and is `entered`; the calculated ones (`average`, `median`, `min`, `max`) go as `type`, which the
+library computes, and declare nothing. The projection is a series and not a mark. The bands
+(`markArea`) only say their name, so they declare nothing (the declaration there is rejected). The
+annotations of those widgets are points at `coord`, over the value of a data item, and their label says
+only the name: there is no fixed value to write. It was the doubtful case and it was decided by the rule
+above, which is about how a fixed value is written: `checkChartOption` also rejects `valueIs` on
+a data item of `markLine` or `markPoint` without `xAxis` or `yAxis`, because it would declare something nobody reads.
+The saved option of those widgets does not change (the declaration comes from `kind` on drawing), so
+they stay at their version 1. «las marcas de la línea», «de las barras» and «del combinado»
+(`component.test.tsx` of each widget) test it, which fail without the declaration, and the case of `coord` in
+«un valor fijo dice si lo puso una persona o sale de una cuenta». «una línea de referencia se dibuja en su valor exacto»
+(`exact-values.test.ts`) tests it, which looks at the height where the line is drawn against that of the value on the axis,
+and «lo que decide cómo se escribe es lo que declara la marca, no el largo del valor», with the same
+1.234567 written whole by hand and as 1.235 computed; and «un valor fijo dice si lo puso una persona
+o sale de una cuenta» (`declared.test.ts`), which fails without the declaration.
 
-En la novena ronda la capa lo decidía por el largo (hasta seis cifras se escribía entero). Era
-adivinar: un valor a mano con siete cifras salía redondeado y una cuenta que diera corta salía como
-puesta. Se cambió en la décima ronda. Las marcas no
-responden al cursor ni abren aviso: lo que dicen va en su etiqueta, que no depende de pasar el
+In the ninth round the layer decided it by length (up to six figures it was written whole). It was
+guessing: a value by hand with seven figures came out rounded and a calculation that gave a short one came out as
+entered. It was changed in the tenth round. The marks do not
+respond to the cursor or open a tooltip: what they say goes in their label, which does not depend on hovering the
 cursor.
 
-### 5. Cinco módulos más
+### 5. Five more modules
 
-`boxplot`, `radar`, `treemap`, `sankey` y `tree` entran a `CHART_SERIES_TYPES`, cada uno con su
-muestra en `testing/fixtures.ts`. Las pruebas del dibujo y de los valores escritos recorren esa
-lista, así que cada módulo queda mirado en reposo, resaltado, con el aviso y con el cursor encima.
+`boxplot`, `radar`, `treemap`, `sankey` and `tree` enter `CHART_SERIES_TYPES`, each one with its
+sample in `testing/fixtures.ts`. The tests of the drawing and of the written values walk that
+list, so each module is looked at at rest, highlighted, with the tooltip and with the cursor over it.
 
-| Módulo    | Lo que hubo que resolver                                                                                                                                                                                                                                                 |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `boxplot` | La caja va del color del fondo y el borde, del de la serie. Los nombres de fábrica de sus cinco valores van en inglés fijo: la opción los trae en `dimensions` (el de la categoría y los cinco), y sin ellos se rechaza.                                                 |
-| `radar`   | Va sin símbolos salvo que la opción pida una figura con relleno; la etapa de `series-colors.ts` le conserva el color al resaltar (también a los símbolos). La etiqueta de cada valor va sobre su símbolo y se escribe con la forma de la serie; sin símbolo, se rechaza. |
-| `treemap` | La etiqueta es el nombre y el valor, con la forma de la serie. Borde y separación, del fondo. El nombre de un grupo va sobre su marco, que crece con la letra del tema. La opción puede apagar `breadcrumb`, `roam` y `nodeClick`.                                       |
-| `sankey`  | La librería pinta cada nodo con una mezcla de colores de la paleta según su valor. Ahora cada nodo toma un color de la paleta por su orden. Cada flujo lleva el color del nodo del que sale.                                                                             |
-| `tree`    | La etiqueta es el nombre y, si lo tiene, el valor. La librería no abre el aviso de un nodo por índice: la prueba lo abre con el cursor.                                                                                                                                  |
+| Module    | What had to be solved                                                                                                                                                                                                                                                                 |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boxplot` | The box goes in the background color and the border, in that of the series. The factory names of its five values go in fixed English: the option brings them in `dimensions` (that of the category and the five), and without them it is rejected.                                    |
+| `radar`   | It goes without symbols unless the option asks for a filled shape; the stage of `series-colors.ts` keeps its color on highlighting (also for the symbols). The label of each value goes over its symbol and is written with the form of the series; without a symbol, it is rejected. |
+| `treemap` | The label is the name and the value, with the form of the series. Border and gap, of the background. The name of a group goes over its frame, which grows with the theme type. The option can turn off `breadcrumb`, `roam` and `nodeClick`.                                          |
+| `sankey`  | The library paints each node with a mix of palette colors according to its value. Now each node takes a palette color by its order. Each flow carries the color of the node it comes from.                                                                                            |
+| `tree`    | The label is the name and, if it has one, the value. The library does not open the tooltip of a node by index: the test opens it with the cursor.                                                                                                                                     |
 
-Tres cambios más que salieron de ahí:
+Three more changes that came out of there:
 
-- **La etiqueta sobre un color de dato lleva su propio fondo.** La de una celda del mapa de calor y
-  la de un rectángulo del árbol van sobre una caja del color del fondo de la página. Se leen sobre
-  cualquier color de la paleta y en los dos extremos de la escala, en claro y en oscuro. Cambia
-  cómo se ve la etiqueta del mapa de calor que ya estaba.
-- **Sin movimiento, ninguna serie se anima.** El árbol de rectángulos trae la animación encendida
-  en la serie, y eso le ganaba a lo que dijera la opción entera.
-- **El resaltado de un radar conserva su color**, con una etapa como la de las líneas.
+- **The label over a data color carries its own background.** That of a heat map cell and
+  that of a treemap rectangle go over a box of the page background color. They read over
+  any color of the palette and at both ends of the scale, in light and in dark. It changes
+  how the label of the heat map that was already there looks.
+- **Without motion, no series animates.** The treemap brings animation turned on
+  in the series, and that won over what the whole option said.
+- **The highlighting of a radar keeps its color**, with a stage like that of the lines.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **La librería reparte la paleta por nombre de serie.** Por eso una proyección con el mismo `name`
-  lleva el color de su serie. Lo comprueba `declared.test.ts` («va punteada y con el color de la
-  serie que continúa»). Si una versión nueva lo cambia, la prueba da rojo; en pantalla la
-  proyección saldría de otro color, sin perder datos.
-- **Cinco piezas internas de la librería (echarts 6.1.0).** La capa toca el reparto de color del
-  sankey, el dato crudo de cada figura del radar, `eachSeries` y `getSeriesCount` del modelo
-  mientras se arma el resumen, las columnas del aviso de una caja y el orden de las etapas
-  (`PRIORITY.VISUAL`). Cada una tiene su prueba sobre el dibujo. Si una cambia al subir de versión,
-  da rojo ahí.
-- **Un widget fuera de un espacio no tiene tema.** `useChartTheme` lanza
-  `useChartTheme needs a ChartThemeProvider`. El visor aísla el error en esa celda (ADR 0166).
+- **The library shares out the palette by series name.** That is why a projection with the same `name`
+  carries the color of its series. `declared.test.ts` checks it («va punteada y con el color de la
+  serie que continúa»). If a new version changes it, the test gives red; on screen the
+  projection would come out in another color, without losing data.
+- **Five internal pieces of the library (echarts 6.1.0).** The layer touches the color sharing of the
+  sankey, the raw data of each radar shape, `eachSeries` and `getSeriesCount` of the model
+  while the summary is built, the columns of the tooltip of a box and the order of the stages
+  (`PRIORITY.VISUAL`). Each has its test over the drawing. If one changes on raising the version,
+  it gives red there.
+- **A widget outside a workspace has no theme.** `useChartTheme` throws
+  `useChartTheme needs a ChartThemeProvider`. The viewer isolates the error in that cell (ADR 0166).
 
-## Topes
+## Caps
 
-No hay colas, listas ni cachés nuevas en memoria. `hiding` (`spoken-values.ts`) es un `WeakSet` que
-guarda el modelo de un gráfico solo entre las dos etapas del resumen. No hay esperas nuevas: la de
-la letra del tema es la del ADR 0142 (3 s).
+There are no new queues, lists or caches in memory. `hiding` (`spoken-values.ts`) is a `WeakSet` that
+keeps the model of a chart only between the two stages of the summary. There are no new waits: that of
+the theme type is that of ADR 0142 (3 s).
 
-## Cómo se comprueba
+## How it is checked
 
-- `packages/charts/src/drawn.test.ts`: todo lo dibujado sale del tema, por módulo y por variante.
-- `packages/charts/src/written-values.test.ts`: ninguna cifra dibujada ni dicha sale sin la función
-  de formato.
-- `packages/charts/src/declared.test.ts`: las declaraciones, las marcas y lo propio de cada módulo.
-- `packages/widgets-kit/src/chart.test.tsx` y `legend.test.tsx`.
-- `apps/web/src/lib/chart-mode.test.ts`: la regla del modo contra la hoja del tema.
+- `packages/charts/src/drawn.test.ts`: everything drawn comes from the theme, per module and per variant.
+- `packages/charts/src/written-values.test.ts`: no figure drawn or said comes out without the format
+  function.
+- `packages/charts/src/declared.test.ts`: the declarations, the marks and what is proper to each module.
+- `packages/widgets-kit/src/chart.test.tsx` and `legend.test.tsx`.
+- `apps/web/src/lib/chart-mode.test.ts`: the mode rule against the theme stylesheet.
 
-## Cambios de la revisión
+## Changes from the review
 
-La revisión propia (28-nov-2026) arregló seis cosas. Las dos primeras las encontró; las tres
-siguientes las vio la tarea 14 en sus capturas; la del radar, el relevo de la revisión.
+The own review (28-Nov-2026) fixed six things. The first two it found; the next
+three were seen by task 14 in its screenshots; that of the radar, by the relay of the review.
 
-- **Una figura hueca o de imagen no pasa en lista.** La línea de referencia lleva sus extremos en
-  lista, y la revisión de la figura solo miraba texto: `["emptyCircle", "none"]` pasaba y dibujaba
-  un relleno blanco fijo. `option.ts` revisa cada figura de la lista y rechaza también la de imagen
-  (`image://`, trae sus colores) y la que elige una función. Prueba en `option.test.ts`.
-- **La etiqueta del árbol de rectángulos no tapa su rectángulo.** La librería estira la caja de la
-  etiqueta a todo el rectángulo, y su fondo lo tapaba entero. Lleva un contorno del color del fondo.
-  `drawn.test.ts` mide el contraste de cada etiqueta con lo que tiene detrás y que ningún fondo de
-  etiqueta tape la marca que nombra.
-- **El lienzo toma el fondo de su celda.** Tomaba el de la página, y la celda es una tarjeta
-  (`bg-card`): el dibujo se veía como un rectángulo de otro color. Un gráfico se dibuja en lienzo y
-  no ve la clase, así que quien pinta el fondo declara la superficie: `CHART_SURFACES` en
-  `@mixto/core` (`page` y `card`, cada una con su fondo y su letra), `chartTheme(tokens, modo,
-  superficie)`, y `ChartSurfaceProvider` en `@mixto/widgets-kit/chart-tokens`, que la celda
-  (`widget-cell.tsx`) pone junto a su clase (`CELL_SURFACE`, `CELL_CLASS`). Sin declarar, la página.
-  Pruebas: `widget-cell.test.tsx` (la celda y su clase dicen lo mismo, y el gráfico de adentro
-  toma la tarjeta), `chart.test.tsx` y `theme.test.ts`.
-- **La capa fija la grilla.** Quedaban los márgenes de fábrica de la librería (15 % a la izquierda,
-  65 px arriba, 80 px abajo): un hueco bajo el dibujo. El tema del gráfico (`style.ts`) pone la
-  grilla a `ChartTheme.space` del borde, que es la unidad de espacio del tema, con los nombres de
-  los ejes dentro (`outerBoundsMode: "same"`). Una opción todavía puede dar su grilla (una
-  composición con varias).
-- **La etiqueta de una línea de referencia va dentro del dibujo**, sobre el final de la línea
-  (`insideEndTop`). La de fábrica va después del final, fuera de la grilla, y el borde del lienzo
-  la cortaba («Meta 2…»). `option.ts` rechaza `start` y `end` en la etiqueta de una línea. En una
-  línea vertical la etiqueta va a lo largo de la línea.
-- **Un radar puede llevar símbolos, y con ellos la etiqueta de cada valor** (relevo de la
-  revisión). La capa rechazaba todo símbolo porque la librería aclara su relleno al resaltar, pero
-  la etapa de `series-colors.ts` ya lo corrige: con símbolos, nada de lo dibujado sale del tema en
-  reposo, con el cursor encima ni resaltado; sin la etapa sí aparecen colores aclarados. Y sin
-  símbolo la librería no dibuja ninguna etiqueta de valor, así que los valores de un radar solo se
-  leían con el cursor (la fase pide que nada dependa de él). Ahora una opción pide una figura con
-  relleno, `value-format.ts` escribe la etiqueta con la forma de la serie, y `option.ts` rechaza
-  una etiqueta sin símbolo (`series[i].label`), que antes no salía sin aviso. Pruebas:
-  `declared.test.ts` y la variante «un radar con sus valores» de `drawn.test.ts`, en rojo sin el
-  arreglo.
-- `fit.test.ts` mide las cajas de lo dibujado, texto incluido: el dibujo llega a dos unidades del
-  borde y ningún texto se sale (7 de sus 9 casos en rojo sin el arreglo).
+- **A hollow or image symbol does not pass in a list.** The reference line carries its ends in a
+  list, and the check of the symbol only looked at text: `["emptyCircle", "none"]` passed and drew
+  a fixed white fill. `option.ts` checks each symbol of the list and also rejects the image one
+  (`image://`, it brings its colors) and the one a function chooses. Test in `option.test.ts`.
+- **The treemap label does not cover its rectangle.** The library stretches the box of the
+  label to the whole rectangle, and its background covered it entirely. It carries an outline of the background color.
+  `drawn.test.ts` measures the contrast of each label with what it has behind and that no label
+  background cover the mark it names.
+- **The canvas takes the background of its cell.** It took that of the page, and the cell is a card
+  (`bg-card`): the drawing looked like a rectangle of another color. A chart is drawn on a canvas and
+  does not see the class, so whoever paints the background declares the surface: `CHART_SURFACES` in
+  `@mixto/core` (`page` and `card`, each with its background and its text color), `chartTheme(tokens, modo,
+  superficie)`, and `ChartSurfaceProvider` in `@mixto/widgets-kit/chart-tokens`, which the cell
+  (`widget-cell.tsx`) puts next to its class (`CELL_SURFACE`, `CELL_CLASS`). Without declaring, the page.
+  Tests: `widget-cell.test.tsx` (the cell and its class say the same, and the chart inside
+  takes the card), `chart.test.tsx` and `theme.test.ts`.
+- **The layer fixes the grid.** The library's factory margins were left (15% on the left,
+  65 px above, 80 px below): a gap under the drawing. The chart theme (`style.ts`) puts the
+  grid at `ChartTheme.space` from the edge, which is the theme space unit, with the names of
+  the axes inside (`outerBoundsMode: "same"`). An option can still give its grid (a
+  composition with several).
+- **The label of a reference line goes inside the drawing**, over the end of the line
+  (`insideEndTop`). The factory one goes past the end, outside the grid, and the edge of the canvas
+  cut it ("Meta 2…"). `option.ts` rejects `start` and `end` in the label of a line. On a
+  vertical line the label goes along the line.
+- **A radar can carry symbols, and with them the label of each value** (relay of the
+  review). The layer rejected every symbol because the library lightens its fill on highlighting, but
+  the stage of `series-colors.ts` already corrects it: with symbols, nothing drawn leaves the theme at
+  rest, with the cursor over it or highlighted; without the stage lightened colors do appear. And without
+  a symbol the library draws no value label, so the values of a radar were only
+  read with the cursor (the phase asks that nothing depend on it). Now an option asks for a filled
+  shape, `value-format.ts` writes the label with the form of the series, and `option.ts` rejects
+  a label without a symbol (`series[i].label`), which before did not come out without warning. Tests:
+  `declared.test.ts` and the variant «un radar con sus valores» of `drawn.test.ts`, red without the
+  fix.
+- `fit.test.ts` measures the boxes of what is drawn, text included: the drawing reaches two units from the
+  edge and no text goes out (7 of its 9 cases red without the fix).
 
-**Lo que queda:** un gráfico con la leyenda de la librería (`legend`) y sin grilla propia dibuja la
-leyenda sobre el dibujo, porque la grilla ya no deja 65 px arriba. Ningún widget de las tareas 14 y
-15 la usa (usan `ChartLegend`), y la muestra de la app da su grilla. Va como menor en el informe de
-la revisión, sin parche.
+**What remains:** a chart with the library legend (`legend`) and without a grid of its own draws the
+legend over the drawing, because the grid no longer leaves 65 px above. No widget of tasks 14 and
+15 uses it (they use `ChartLegend`), and the app sample gives its grid. It goes as minor in the report of
+the review, without a patch.
 
-**Control local (28-nov-2026).** Con la grilla nueva, el recorrido de números de los gráficos
-(`e2e/graficos-numeros.ts`) ponía el cursor en el centro del lienzo esperando el tercer período,
-y caía en el segundo: los rótulos del eje de montos ahora van dentro del lienzo y corren el dibujo
-a la derecha. Con los márgenes de fábrica (iguales a los dos lados) el centro del lienzo coincidía
-con el del dibujo por casualidad. La grilla está bien; lo que suponía la prueba, no. El recorrido
-anota dónde se pinta cada texto (`graficos-textos.ts`) y pone el cursor sobre el rótulo del
-período que lee, así no depende de los márgenes. Tres pruebas de la revisión pasan también con
-main y son guardas a propósito (que los rechazos nuevos no rechacen de más): van declaradas en el
-bloque `compuerta` del PR.
+**Local control (28-Nov-2026).** With the new grid, the walk of the chart numbers
+(`e2e/graficos-numeros.ts`) put the cursor at the center of the canvas expecting the third period,
+and landed on the second: the labels of the amounts axis now go inside the canvas and push the drawing
+to the right. With the factory margins (equal on both sides) the center of the canvas coincided
+with that of the drawing by chance. The grid is fine; what the test assumed, not. The walk
+notes where each text is painted (`graficos-textos.ts`) and puts the cursor over the label of the
+period it reads, so it does not depend on the margins. Three tests of the review also pass with
+main and are guards on purpose (that the new rejections not reject too much): they are declared in the
+`compuerta` block of the PR.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Un widget con gráfico** declara `@mixto/widgets-kit` y arma un `ChartOption` con `useMemo`. Lo
-  dibuja con `WidgetChart`. No importa `@mixto/charts` salvo sus tipos, ni la librería.
-- **La leyenda**, con `ChartLegend` y los nombres en el orden de las series. Si el widget usa la
-  leyenda de la librería, no pone las dos.
-- **Una proyección** son dos series con el mismo `name`: la real, y la proyectada con
-  `projected: true`, que empieza en el último punto real para que el trazo no se corte.
-- **Una cascada** son dos series de barras con el mismo `stack`: la base, sin nombre y con
-  `spacer: true`, y la que se ve.
-- **Los cuadrantes de una dispersión**: dos `markLine` (`xAxis` y `yAxis`, o `type: "average"`) y
-  un `markArea` con `filled: false` y `label.position` por cuadrante.
-- **Un diagrama de caja** trae en `dimensions` los seis nombres, de las claves de idioma del widget.
-  Los atípicos van como una serie `scatter` aparte.
-- **Si falta un módulo o una declaración**, se suma aquí (`lib.ts`, `option.ts`, `style.ts`,
-  `declared.ts`) con su muestra y su caso, no en el widget.
-- **Ideas, no defectos:**
-  - La pantalla de muestra (`settings/appearance/charts`) no muestra los módulos nuevos.
-  - `ChartLegend` no enciende ni apaga series. Si hace falta, es un estado del widget que arma la
-    opción sin la serie apagada.
-  - La paleta divergente sigue sin uso en `chartStyle` (ADR 0142).
+- **A widget with a chart** declares `@mixto/widgets-kit` and builds a `ChartOption` with `useMemo`. It
+  draws it with `WidgetChart`. It does not import `@mixto/charts` except its types, or the library.
+- **The legend**, with `ChartLegend` and the names in the order of the series. If the widget uses the
+  library legend, it does not put both.
+- **A projection** is two series with the same `name`: the real one, and the projected one with
+  `projected: true`, which starts at the last real point so that the stroke is not cut.
+- **A waterfall** is two bar series with the same `stack`: the base, without a name and with
+  `spacer: true`, and the one that is seen.
+- **The quadrants of a scatter**: two `markLine` (`xAxis` and `yAxis`, or `type: "average"`) and
+  a `markArea` with `filled: false` and `label.position` per quadrant.
+- **A box plot** brings in `dimensions` the six names, from the widget language keys.
+  The outliers go as a separate `scatter` series.
+- **If a module or a declaration is missing**, it is added here (`lib.ts`, `option.ts`, `style.ts`,
+  `declared.ts`) with its sample and its case, not in the widget.
+- **Ideas, not defects:**
+  - The sample screen (`settings/appearance/charts`) does not show the new modules.
+  - `ChartLegend` does not turn series on or off. If needed, it is a state of the widget that builds the
+    option without the turned-off series.
+  - The diverging palette is still unused in `chartStyle` (ADR 0142).

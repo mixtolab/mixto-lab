@@ -1,89 +1,89 @@
-# 0205. El clic en un punto de un gráfico
+# 0205. The click on a point of a chart
 
-Fecha: 2026-11-29. Estado: aceptada. Toca la capa de gráficos (`packages/charts`, ADR 0142 y 0194)
-y su pieza de React (`packages/widgets-kit/src/chart.tsx`).
+Date: 2026-11-29. Status: accepted. It touches the chart layer (`packages/charts`, ADR 0142 and 0194)
+and its React piece (`packages/widgets-kit/src/chart.tsx`).
 
-## Qué faltaba
+## What was missing
 
-La selección cruzada desde un gráfico (ADR 0195, «Para las tareas que siguen», punto 6) necesita
-que el widget emita `select` con `row`: el índice de una fila de `data.main.rows` (ADR 0195, punto
-1). La capa no entregaba ningún clic, y el widget no puede escucharlo solo: no ve la librería (ADR
-0142). Va antes que los widgets de series de la tarea 14, para que declaren su evento en la versión
-1 y no necesiten una versión 2 solo para sumarlo, como les pasó a los indicadores.
+The cross selection from a chart (ADR 0195, "For the tasks that follow", point 6) needs
+the widget to emit `select` with `row`: the index of a row of `data.main.rows` (ADR 0195, point
+1). The layer delivered no click, and the widget cannot listen for it alone: it does not see the library (ADR
+0142). It goes before the series widgets of task 14, so that they declare their event in version
+1 and do not need a version 2 only to add it, as happened to the indicators.
 
-## Decisión
+## Decision
 
-### 1. El dato dice su fila
+### 1. The data says its row
 
-Un punto se puede elegir si la opción le declara su fila: `row`, en el dato (`{ value: 6, row: 3 }`,
-también `{ value: [instante, cifra], row }`, un nodo, un flujo o un hijo de un árbol). La capa no
-sabe de filas ni de resultados: devuelve la que el widget escribió. Un punto sin `row` no se elige.
+A point can be chosen if the option declares its row: `row`, in the data (`{ value: 6, row: 3 }`,
+also `{ value: [instante, cifra], row }`, a node, a flow or a child of a tree). The layer does not
+know about rows or results: it returns the one the widget wrote. A point without `row` is not chosen.
 
-`checkChartOption` rechaza un `row` fuera de un dato de una serie (`series[i].data`, `nodes`,
-`links`, `edges` y sus `children`) o que no sea un entero desde cero. Dentro de `dataset.source` no
-se mira: ahí las claves son los nombres de las columnas que trae el dato, y una columna puede
-llamarse «row». Esos puntos no se eligen (la capa solo lee `series[i].data`, y hoy ni registra el
-conjunto de datos de la librería).
+`checkChartOption` rejects a `row` outside a data item of a series (`series[i].data`, `nodes`,
+`links`, `edges` and their `children`) or one that is not an integer from zero. Inside `dataset.source`
+nothing is looked at: there the keys are the names of the columns the data brings, and a column can
+be called "row". Those points are not chosen (the layer only reads `series[i].data`, and today it does not even register the
+dataset component of the library).
 
-La fila tiene que llegar a la librería: ninguna etapa de la capa que reescriba `data` la puede
-perder. Lo mira la prueba de guarda «la opción que se dibuja conserva la fila de cada dato, en cada
-muestra y variante» (`pick.test.ts`), que recorre `FIXTURES` y `VARIANTS`.
+The row has to reach the library: no stage of the layer that rewrites `data` may
+lose it. The guard test «la opción que se dibuja conserva la fila de cada dato, en cada
+muestra y variante» (`pick.test.ts`) looks at it, walking `FIXTURES` and `VARIANTS`.
 
-**Por qué en el dato y no por su lugar.** El lugar de un punto en la serie no es la fila: los
-widgets de series dejan fuera, en un eje de tiempo, las filas sin instante; una proyección es otra
-serie con los mismos puntos; y en un árbol o un sankey la librería numera los nodos a su manera. La
-fila escrita en el dato vale igual para todos los tipos.
+**Why in the data and not by its place.** The place of a point in the series is not the row: the
+series widgets leave out, on a time axis, the rows without an instant; a projection is another
+series with the same points; and in a tree or a sankey the library numbers the nodes its own way. The
+row written in the data holds the same for all types.
 
-### 2. Lo que entrega
+### 2. What it delivers
 
 ```ts
 interface ChartPick {
-  readonly row: number; // la fila declarada en el dato
-  readonly series: number | null; // su lugar en option.series; null = una categoría entera
+  readonly row: number; // the row declared in the data
+  readonly series: number | null; // its place in option.series; null = a whole category
 }
 ```
 
-`ChartSettings.onPick` lo recibe en la capa, y `onPick` de `WidgetChart` y `ChartCanvas` en la pieza
-de React. Nada de la librería sale: ni sus parámetros de evento ni su instancia.
+`ChartSettings.onPick` receives it in the layer, and `onPick` of `WidgetChart` and `ChartCanvas` in the React
+piece. Nothing of the library comes out: neither its event parameters nor its instance.
 
-- **Un clic sobre un punto** entrega su fila y el lugar de su serie en la opción que armó el widget.
-  El widget sabe qué columna dibuja cada serie, y con eso arma el `value` del evento (el nombre del
-  campo, como los indicadores, ADR 0195, punto 7). Un clic sobre un punto sin fila no entrega nada,
-  ni su categoría.
-- **Un clic en un gráfico con aviso por eje** (`tooltip.trigger: "axis"`) que no cae sobre un punto
-  elige lo que el aviso está mostrando: la categoría bajo el cursor, que la librería ya ubicó al
-  moverlo. En el teléfono el toque mueve el cursor antes del clic, así que vale igual. Sin esto, en
-  una línea solo se podría tocar un símbolo de pocos píxeles, y la librería los esconde cuando hay
-  muchos puntos.
-- **La fila de una categoría** es la que comparten los puntos del aviso que tienen fila; va con
-  `series: null`. Los puntos sin fila (un tramo de «Otros») no cuentan. **Si traen filas distintas
-  no se elige nada**: con una fila por categoría y serie (las barras al 100 % con la ranura de
-  series) la categoría no es una fila, y entregar la de una serie escribiría con `from` la
-  celda de una serie que nadie eligió. Esa regla es de la capa, no de cada widget. Tampoco tiene
-  fila un tramo que suma varias filas: el widget no se la declara.
-- **El aviso se abre al mover el cursor y al hacer clic** (`TOOLTIP_TRIGGER`, `"mousemove|click"`):
-  la capa lo fija y rechaza `triggerOn` en la opción. Así la categoría es la del lugar del clic
-  aunque el cursor no se haya movido después de un cambio de datos. Con `"mousemove"` solo, ese
-  clic elegía la categoría de antes.
-- **Sin `onPick`** la capa no escucha clics: ni en `createChart` ni en `ChartCanvas`. Mientras
-  tiene uno, `ChartCanvas` le entrega el clic a lo último que recibió (`canvasSettings`); si el
-  widget gana o pierde su `onPick` (cambian sus interacciones), el gráfico se arma de nuevo.
-- **Después de un cambio de datos** la fila es la de los datos nuevos: el aviso por eje se lee de la
-  opción que se está dibujando.
-- Las marcas (`markLine`, `markArea`, `markPoint`) y la base de una cascada (`spacer`) no responden
-  al cursor (ADR 0194), así que tampoco se eligen.
+- **A click on a point** delivers its row and the place of its series in the option the widget built.
+  The widget knows which column each series draws, and with that it builds the `value` of the event (the name of the
+  field, like the indicators, ADR 0195, point 7). A click on a point without a row delivers nothing,
+  not even its category.
+- **A click on a chart with an axis tooltip** (`tooltip.trigger: "axis"`) that does not land on a point
+  chooses what the tooltip is showing: the category under the cursor, which the library already located on
+  moving it. On the phone the touch moves the cursor before the click, so it holds the same. Without this, on
+  a line one could only touch a symbol of a few pixels, and the library hides them when there are
+  many points.
+- **The row of a category** is the one shared by the points of the tooltip that have a row; it goes with
+  `series: null`. The points without a row (an "Otros" segment) do not count. **If they bring different rows
+  nothing is chosen**: with one row per category and series (the 100% bars with the series
+  slot) the category is not a row, and delivering that of one series would write with `from` the
+  cell of a series nobody chose. That rule belongs to the layer, not to each widget. Nor does a segment that adds up several rows
+  have a row: the widget does not declare it.
+- **The tooltip opens on moving the cursor and on clicking** (`TOOLTIP_TRIGGER`, `"mousemove|click"`):
+  the layer fixes it and rejects `triggerOn` in the option. That way the category is that of the place of the click
+  even if the cursor has not moved after a data change. With `"mousemove"` alone, that
+  click chose the previous category.
+- **Without `onPick`** the layer listens for no clicks: neither in `createChart` nor in `ChartCanvas`. While
+  it has one, `ChartCanvas` delivers the click to the last thing it received (`canvasSettings`); if the
+  widget gains or loses its `onPick` (its interactions change), the chart is built again.
+- **After a data change** the row is that of the new data: the axis tooltip is read from the
+  option that is being drawn.
+- The marks (`markLine`, `markArea`, `markPoint`) and the base of a waterfall (`spacer`) do not respond
+  to the cursor (ADR 0194), so they are not chosen either.
 
-### 3. Cómo lo usa un widget
+### 3. How a widget uses it
 
 ```tsx
-const selection = pointSelection(props.interactions); // ADR 0195, punto 7
+const selection = pointSelection(props.interactions); // ADR 0195, point 7
 <WidgetChart
-  option={option} // cada dato con su `row`
+  option={option} // each data item with its `row`
   onPick={
     selection
       ? (pick) =>
           pick.series === null
-            ? selection.pick(pick.row) // una categoría: solo la fila, sin `value`
+            ? selection.pick(pick.row) // a category: only the row, without `value`
             : selection.pick(pick.row, fieldOf(pick.series))
       : undefined
   }
@@ -91,88 +91,88 @@ const selection = pointSelection(props.interactions); // ADR 0195, punto 7
 />;
 ```
 
-**Qué `value` va con `series: null`: ninguno.** Se eligió una categoría, no una medida, así que el
-evento lleva solo `row`; `pointSelection.pick` acepta el valor como opcional y entonces no lo manda
-(ni vacío). El visor ya trata un `value` que no viene como nada que escribir desde el valor (ADR
-0195, punto 2): `set_variable` con `from` sigue leyendo la celda de la fila.
+**Which `value` goes with `series: null`: none.** A category was chosen, not a measure, so the
+event carries only `row`; `pointSelection.pick` accepts the value as optional and then does not send it
+(not even empty). The viewer already treats a `value` that does not come as nothing to write from the value (ADR
+0195, point 2): `set_variable` with `from` keeps reading the cell of the row.
 
-El tipo declara `select` en sus eventos con `SELECT_EVENT_DECLARATION`, como los indicadores. Sin
-interacciones para `select`, el widget no pasa `onPick`.
+The type declares `select` in its events with `SELECT_EVENT_DECLARATION`, like the indicators. Without
+interactions for `select`, the widget does not pass `onPick`.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **La librería devuelve el dato tal como llegó** en el clic sobre un punto (`params.data`, de su
-  interfaz pública). Un aviso por eje nombra cada punto por su lugar en la serie, y el dato se lee
-  de la opción que se está dibujando, la del widget. Si algo de eso cambia, `pick.test.ts` da rojo y
-  en pantalla el clic no elige nada; no se escribe una fila equivocada.
-- **Una pieza interna de la librería (echarts 6.1.0):** la forma con que avisa qué puntos muestra un
-  aviso por eje (`dataByCoordSys[].dataByAxis[].seriesDataIndices`, en el evento `showTip`). La
-  prueba «elige la categoría bajo el cursor» la mira; si cambia, da rojo ahí. En pantalla solo se
-  perdería el clic por categoría, no el clic sobre un punto.
-- **La leyenda dibujada en Node.** Con la superficie SVG de las pruebas (`ssr: true`) la librería le
-  pone a la leyenda el dato de su serie, y un clic ahí sale como un clic en un punto. En el
-  navegador no pasa. Por eso la guarda de `componentType` se prueba sobre `pointPick`, no tocando
-  el dibujo.
-- **Un clic sobre un punto no elige además su categoría.** La superficie avisa del clic antes que
-  la librería diga si cayó sobre un punto, así que la categoría espera a que termine el clic (una
-  microtarea, sin plazos) y un punto la reemplaza. Lo mira «sobre un punto entrega el punto, una
-  sola vez», que con la categoría entregada al instante da rojo.
+- **The library returns the data as it arrived** in the click on a point (`params.data`, of its
+  public interface). An axis tooltip names each point by its place in the series, and the data is read
+  from the option being drawn, that of the widget. If any of that changes, `pick.test.ts` gives red and
+  on screen the click chooses nothing; a wrong row is not written.
+- **An internal piece of the library (echarts 6.1.0):** the way it tells which points an
+  axis tooltip shows (`dataByCoordSys[].dataByAxis[].seriesDataIndices`, in the `showTip` event). The
+  test «elige la categoría bajo el cursor» looks at it; if it changes, it gives red there. On screen only the
+  click by category would be lost, not the click on a point.
+- **The legend drawn in Node.** With the SVG surface of the tests (`ssr: true`) the library puts
+  on the legend the data of its series, and a click there comes out as a click on a point. In the
+  browser it does not happen. That is why the `componentType` guard is tested on `pointPick`, not touching
+  the drawing.
+- **A click on a point does not also choose its category.** The surface tells of the click before
+  the library says whether it landed on a point, so the category waits for the click to end (a
+  microtask, without deadlines) and a point replaces it. «sobre un punto entrega el punto, una
+  sola vez» looks at it, which with the category delivered at once gives red.
 
-## Topes
+## Caps
 
-No hay colas ni cachés nuevas. La capa recuerda solo los puntos del aviso abierto (a lo más uno por
-serie), y los suelta al cerrarse. La categoría de un clic espera solo hasta que el clic termina.
+There are no new queues or caches. The layer remembers only the points of the open tooltip (at most one per
+series), and releases them on closing. The category of a click waits only until the click ends.
 
-## Cómo se comprueba
+## How it is checked
 
-- `packages/charts/src/pick.test.ts`: se toca el dibujo como lo toca una persona (el cursor llega,
-  aprieta y suelta). Barras, dos series, torta (cada porción con su fila), árbol de rectángulos,
-  línea con aviso por eje (con categorías, en un eje de tiempo y acercada), un cambio de datos, un
-  clic fuera de la grilla, la fila compartida y las filas distintas, el gráfico soltado antes de
-  terminar el clic, un punto sin fila, sin oyente, dónde puede ir `row`, `triggerOn`, y la guarda
-  de que la fila llega a la librería. Los casos que miran que no se elija nada tocan también un
-  punto que sí se elige. Cada pieza del clic se rompió a propósito una por una, y cada rotura da
-  rojo (la revisión del 29-nov nombró nueve que quedaban en verde).
-- `packages/widgets-kit/src/chart.test.tsx`: el clic llega a lo último que recibió el gráfico, y
-  sin `onPick` la capa no escucha. `control.test.ts`: `pick` sin valor manda solo la fila.
-- El paso por React (`WidgetChart` le pasa `onPick` a `ChartCanvas`) no tiene prueba aquí: no hay
-  entorno de DOM. Lo cubre el recorrido de la tarea 14, que tiene que hacer clic en un punto y en
-  una categoría, en escritorio y en teléfono, y mirar que el evento llegó.
+- `packages/charts/src/pick.test.ts`: the drawing is touched as a person touches it (the cursor arrives,
+  presses and releases). Bars, two series, pie (each slice with its row), treemap,
+  line with an axis tooltip (with categories, on a time axis and zoomed), a data change, a
+  click outside the grid, the shared row and the different rows, the chart released before
+  the click ends, a point without a row, without a listener, where `row` can go, `triggerOn`, and the guard
+  that the row reaches the library. The cases that look that nothing is chosen also touch a
+  point that is chosen. Each piece of the click was broken on purpose one by one, and each break gives
+  red (the review of 29-Nov named nine that stayed green).
+- `packages/widgets-kit/src/chart.test.tsx`: the click reaches the last thing the chart received, and
+  without `onPick` the layer does not listen. `control.test.ts`: `pick` without a value sends only the row.
+- The pass through React (`WidgetChart` passes `onPick` to `ChartCanvas`) has no test here: there is no
+  DOM environment. The walk of task 14 covers it, which has to click on a point and on
+  a category, on desktop and on phone, and look that the event arrived.
 
-## Lo que no hace
+## What it does not do
 
-- **No se elige con el teclado: queda para la tarea 22**, que pide todo operable con teclado
-  y una alternativa en tabla para cada gráfico (el registro interno). La capa no tiene foco por
-  punto: dibuja en un lienzo, y su resumen para lector de pantalla es un texto. Las dos salidas usan
-  este mismo contrato: un recorrido por los puntos dentro de la capa llamaría al mismo `onPick`, y
-  una tabla fuera del lienzo llamaría a `selection.pick(row, value)`. Hasta entonces la selección
-  desde un gráfico es solo con ratón o toque, y el widget lo dice.
-- **No se marca el punto elegido.** Un indicador dice con `aria-pressed` y con el subrayado si está
-  elegido; un gráfico todavía no. No toca `ChartPick`, pero para marcar la categoría elegida el
-  widget tiene que saber qué columna alimenta cada variable, y `WidgetEventUse.selects` solo trae
-  nombres (`packages/widgets/src/view.ts`); `isChosen` solo sabe de variables de campo. Va a pedir
-  un cambio del ADR 0195 en `view.ts`, que es ruta sensible.
-- **Un grupo y una hoja de un árbol no se distinguen** (lo mismo un nodo y un flujo de un sankey):
-  si los dos llevan `row`, el clic en el encabezado del grupo sale igual que el de una hoja. Hoy
-  alcanza con no declararle fila al grupo, que entonces no se elige. Si se quiere elegir un grupo,
-  `ChartPick` suma un campo; es sumar, no cambiar.
-- **Clics que se pierden o hacen dos cosas** (medidos en la revisión del 29-nov):
-  - Un clic en un nombre de la leyenda de la librería que cae sobre la grilla apaga la serie y
-    además entrega una categoría. Los widgets usan `ChartLegend` (HTML), así que hoy no pasa.
-  - Un punto sin fila en un gráfico con aviso por eje no entrega nada, y dos píxeles al lado sí se
-    entrega la categoría. Con `triggerLineEvent: true` todo el relleno de un área queda sordo.
-  - Un toque de 300 ms o más no elige nada: la superficie solo arma el clic de un toque corto. Sirve
-    para apretar y leer el aviso sin elegir.
-  - Un doble clic son dos clics: el visor elige y quita (ADR 0195, punto 2), como en un indicador.
-  - Si el gráfico se suelta antes de terminar el clic, la categoría no se entrega.
-- **El cursor de mano** lo pone la librería sobre cada punto, se pueda elegir o no. No se tocó: va
-  con el rediseño.
+- **It is not chosen with the keyboard: it is left for task 22**, which asks for everything operable with the keyboard
+  and a table alternative for each chart (the internal record). The layer has no focus per
+  point: it draws on a canvas, and its summary for a screen reader is a text. The two ways out use
+  this same contract: a walk over the points inside the layer would call the same `onPick`, and
+  a table outside the canvas would call `selection.pick(row, value)`. Until then selection
+  from a chart is only with mouse or touch, and the widget says so.
+- **The chosen point is not marked.** An indicator says with `aria-pressed` and with the underline whether it is
+  chosen; a chart not yet. It does not touch `ChartPick`, but to mark the chosen category the
+  widget has to know which column feeds each variable, and `WidgetEventUse.selects` only brings
+  names (`packages/widgets/src/view.ts`); `isChosen` only knows about field variables. It is going to ask for
+  a change of ADR 0195 in `view.ts`, which is a sensitive path.
+- **A group and a leaf of a tree are not told apart** (the same a node and a flow of a sankey):
+  if both carry `row`, the click on the header of the group comes out the same as that of a leaf. Today
+  it is enough not to declare a row for the group, which then is not chosen. If one wants to choose a group,
+  `ChartPick` adds a field; it is adding, not changing.
+- **Clicks that are lost or do two things** (measured in the review of 29-Nov):
+  - A click on a name of the library legend that lands on the grid turns off the series and
+    also delivers a category. The widgets use `ChartLegend` (HTML), so today it does not happen.
+  - A point without a row on a chart with an axis tooltip delivers nothing, and two pixels to the side the
+    category is delivered. With `triggerLineEvent: true` the whole fill of an area stays deaf.
+  - A touch of 300 ms or more chooses nothing: the surface only builds the click from a short touch. It serves
+    to press and read the tooltip without choosing.
+  - A double click is two clicks: the viewer chooses and removes (ADR 0195, point 2), as in an indicator.
+  - If the chart is released before the click ends, the category is not delivered.
+- **The hand cursor** is put by the library over each point, whether it can be chosen or not. It was not touched: it goes
+  with the redesign.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Los widgets de series (tarea 14) escriben `row` en cada dato y en el de su proyección, declaran
-  `select` en la versión 1 y pasan `onPick` solo si hay interacciones.
-- Un árbol de rectángulos que se elige apaga `nodeClick`: si no, el clic además acerca el nodo.
-- **Las barras al 100 %**: una pila en partes acepta `{ value, row }` (`checkStacks`) y, al
-  cambiar el valor por su parte, conserva el objeto y su fila (hecho en otro cambio). La prueba de guarda
-  de aquí da rojo si una muestra o variante de la capa con `row` lo pierde.
+- The series widgets (task 14) write `row` in each data item and in that of its projection, declare
+  `select` in version 1 and pass `onPick` only if there are interactions.
+- A treemap that is chosen from turns off `nodeClick`: if not, the click also zooms into the node.
+- **The 100% bars**: a stack in parts accepts `{ value, row }` (`checkStacks`) and, on
+  changing the value for its part, keeps the object and its row (done in another change). The guard test
+  here gives red if a sample or variant of the layer with `row` loses it.

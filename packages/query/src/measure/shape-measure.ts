@@ -20,7 +20,7 @@
  * `--cola` also fills the queue: while the worst case runs, the process has other rows waiting, until those
  * of the worst case and those waiting weigh, according to `resultMemoryBytes`, what the size leaves to the
  * requests in progress (`shapeRowsMb`). It is the most the thread pool lets there be in the process (ADR
- * 0175, «Cuarta ronda»). `--cola=<MiB>` asks for another cap, to see where it stops being enough. The line
+ * 0175, «Fourth round»). `--cola=<MiB>` asks for another cap, to see where it stops being enough. The line
  * says how much the worst case rows weigh according to that calculation, how much they really take up on the
  * heap and how long the calculation takes.
  *
@@ -206,7 +206,7 @@ if (generatorText !== undefined && generator !== generatorText) {
  * each thread receives a transferred copy of the buffer, which it releases on finishing. `filas`,
  * as before: the rows themselves, with the structured clone. The waiting requests (`--cola`) hold
  * the same. `directo` is what the app does not do: the table arrives already built, as if the rows
- * were read from the file straight into columns (ADR 0189, «Para las tareas que siguen»). It is
+ * were read from the file straight into columns (ADR 0189, «For the tasks that follow»). It is
  * built before starting to measure, and what the table takes up is added by hand to what the shapes
  * add (it is outside the heap: they are its bytes). It is the least that path would add: it does
  * not count what reading the file would spend.

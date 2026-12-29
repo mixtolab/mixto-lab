@@ -1,145 +1,145 @@
-# 0213. El tema de fábrica pasa a ser la base nueva
+# 0213. The factory theme moves to the new base
 
-Fecha: 2026-11-29. Estado: aceptada. Aplica el
-[ADR 0198](0198-redesign-of-the-page-and-its-widgets.md). Cambia un esquema guardado: el tema sube a
-la versión 3.
+Date: 2026-11-29. Status: accepted. It applies
+[ADR 0198](0198-redesign-of-the-page-and-its-widgets.md). It changes a saved schema: the theme goes up to
+version 3.
 
-## Qué pasaba
+## What was happening
 
-El equipo aprobó una base nueva para el sistema de diseño (ADR 0198), pero la app seguía con Tinta: el
-tema de fábrica del código era el anterior. Además, el tema guardado no tenía dónde poner tres
-valores de la base: la variación a favor, la variación en contra y el carril de una barra de
-avance.
+The team approved a new base for the design system (ADR 0198), but the app was still on Tinta: the
+factory theme of the code was the previous one. Besides, the saved theme had nowhere to put three
+values of the base: the favorable change, the unfavorable change and the track of a progress
+bar.
 
-Un tema guardado es **solo lo que cambia** respecto del de fábrica. Eso vuelve delicado cambiar el
-de fábrica: a quien nunca tocó su tema le llega el cambio, que es lo que se quiere; pero a quien
-cambió un color le quedaría una mezcla de la base nueva con colores que eligió mirando Tinta.
+A saved theme is **only what changes** with respect to the factory one. That makes changing the
+factory one delicate: whoever never touched their theme gets the change, which is what is wanted; but whoever
+changed a color would be left with a mix of the new base with colors they chose looking at Tinta.
 
-## Decisión
+## Decision
 
-### 1. La versión 3 del tema
+### 1. Version 3 of the theme
 
-Es la 2 más tres colores: `trendUp` (sube), `trendDown` (baja) y `chartTrack` (carril). La
-variación deja de usar `success` y `danger`: esos dicen que algo anduvo bien o falló, y un tema
-puede querer el rojo de una falla distinto del de una baja.
+It is 2 plus three colors: `trendUp` (goes up), `trendDown` (goes down) and `chartTrack` (track). The
+change stops using `success` and `danger`: those say that something went well or failed, and a theme
+may want the red of a failure different from that of a fall.
 
-### 2. La conversión de la 2 a la 3 no le cambia el tema a quien lo tocó
+### 2. The conversion from 2 to 3 does not change the theme of whoever touched it
 
-- Un tema **sin ningún cambio** queda sin cambios y pasa a la base nueva. Un modo vacío no cuenta
-  como cambio.
-- Un tema **con algún cambio**, aunque sea un ajuste, conserva el aspecto que tenía, entero: se
-  completa con Tinta y se guarda **todo**, también lo que hoy coincide con la base nueva.
+- A theme **without any change** stays without changes and moves to the new base. An empty mode does not count
+  as a change.
+- A theme **with some change**, even if it is one setting, keeps the look it had, whole: it is
+  completed with Tinta and **everything** is saved, also what today coincides with the new base.
 
-Se guarda todo, y no solo lo que difiere de la base nueva, para que el resultado no dependa del tema
-de fábrica de hoy. Si guardara la diferencia, cada cambio posterior de un valor de fábrica (las
-esquinas y el espacio de otro cambio, por ejemplo) le cambiaría el aspecto a un tema convertido en todo lo
-que coincidía, y cambiaría también lo que la conversión entrega para un mismo documento, que tiene
-que quedar fijo. El costo es un documento más largo.
+Everything is saved, and not only what differs from the new base, so that the result does not depend on today's
+factory theme. If it saved the difference, each later change of a factory value (the
+corners and the space of another change, for example) would change the look of a converted theme in everything
+that coincided, and would also change what the conversion delivers for one same document, which has
+to stay fixed. The cost is a longer document.
 
-Para eso Tinta queda en el código como **foto fija**, `factoryThemeV2`, escrita con literales, igual
-que ya estaba la del tema de la versión 1. La prueba que comparaba el tema de fábrica con
-`docs/brand/mockup/values.md` ahora compara esa foto.
+For that Tinta stays in the code as a **frozen snapshot**, `factoryThemeV2`, written with literals, the same
+as that of the version 1 theme already was. The test that compared the factory theme with
+`docs/brand/mockup/values.md` now compares that snapshot.
 
-Lo que la versión 2 no tenía se llena con lo que entonces hacía ese trabajo: sube toma el valor de
-`success`, baja el de `danger`, y el carril el de `muted`.
+What version 2 did not have is filled with what did that job then: goes up takes the value of
+`success`, goes down that of `danger`, and the track that of `muted`.
 
-Lo mismo vale para un tema de la versión 1, que pasa por la 2.
+The same holds for a version 1 theme, which goes through 2.
 
-**Lo que se supone, y qué pasa si falla.** Se supone que quien cambió algo quiere seguir viendo lo
-que veía. Si alguien prefiere la base nueva, borra sus cambios y la toma: no pierde nada, porque
-sus cambios siguen guardados hasta que los borre. El caso contrario (darle la base nueva a quien
-había elegido colores sobre Tinta) no tiene vuelta sin que rehaga su tema.
+**What is assumed, and what happens if it fails.** It is assumed that whoever changed something wants to keep seeing what
+they saw. If someone prefers the new base, they delete their changes and take it: they lose nothing, because
+their changes stay saved until they delete them. The opposite case (giving the new base to whoever
+had chosen colors over Tinta) has no way back without their redoing their theme.
 
-### 3. La grilla, el eje y sus rótulos dejan de seguir a otro color
+### 3. The grid, the axis and its labels stop following another color
 
-En la versión 2 seguían a `muted`, `border` y `mutedForeground`. En la base no coinciden con esos
-(grilla, eje y tinta 3), así que pasan a tener valor de fábrica propio. Consecuencia: quien cambia
-`border` ya no mueve el eje del gráfico; si lo quiere, cambia `chartAxis`. Los tres colores del
-aviso del gráfico siguen como antes.
+In version 2 they followed `muted`, `border` and `mutedForeground`. In the base they do not coincide with those
+(grid, axis and ink 3), so they now have a factory value of their own. Consequence: whoever changes
+`border` no longer moves the chart axis; if they want it, they change `chartAxis`. The three colors of the
+chart tooltip stay as before.
 
-Un tema convertido no nota el cambio: la conversión le deja escritos los valores que veía.
+A converted theme does not notice the change: the conversion leaves written the values it saw.
 
-### 4. Los estados sirven como texto
+### 4. The states serve as text
 
-La tabla del ADR 0198 ponía en `danger` el rojo de falla (`#d03b3b`) y en `warning` el ámbar de
-aviso (`#fab219`). Pero la app usa esos dos como **color de texto**, y medidos así no pasan:
+The table of ADR 0198 put in `danger` the failure red (`#d03b3b`) and in `warning` the warning
+amber (`#fab219`). But the app uses those two as a **text color**, and measured that way they do not pass:
 
-| Como texto, en claro   | Sobre el fondo | Sobre la hoja | Sobre el acento |
-| ---------------------- | -------------- | ------------- | --------------- |
-| Falla `#d03b3b`        | 4,56           | 4,80          | **4,33**        |
-| Aviso `#fab219`        | **1,74**       | **1,83**      | **1,65**        |
-| Baja `#b42a2a`         | 6,03           | 6,35          | 5,73            |
-| Ámbar oscuro `#7b5600` | 6,28           | 6,62          | 5,96            |
+| As text, in light    | On the background | On the sheet | On the accent |
+| -------------------- | ----------------- | ------------ | ------------- |
+| Failure `#d03b3b`    | 4.56              | 4.80         | **4.33**      |
+| Warning `#fab219`    | **1.74**          | **1.83**     | **1.65**      |
+| Fall `#b42a2a`       | 6.03              | 6.35         | 5.73          |
+| Dark amber `#7b5600` | 6.28              | 6.62         | 5.96          |
 
-Por eso, en claro, `danger` toma el rojo de la baja y `warning` un ámbar oscuro del mismo tono. En
-oscuro `danger` es `#f08080` (el de falla, `#e66767`, daba 4,45 sobre el acento) y `warning` sigue
-en `#fab219`, que ahí da 9,49. Los colores de ícono de la base (falla y aviso) quedan para cuando
-los controles tengan ícono con color propio.
+That is why, in light, `danger` takes the red of the fall and `warning` a dark amber of the same tone. In
+dark `danger` is `#f08080` (that of failure, `#e66767`, gave 4.45 on the accent) and `warning` stays
+at `#fab219`, which there gives 9.49. The icon colors of the base (failure and warning) are left for when
+the controls have an icon with a color of its own.
 
-### 5. El acento es el velo
+### 5. The accent is the veil
 
-En la app `accent` es el fondo de lo que está bajo el cursor o seleccionado, no un color de marca.
-Toma el velo de la base, ya mezclado. El azul del interruptor encendido es de los controles.
+In the app `accent` is the background of what is under the cursor or selected, not a brand color.
+It takes the veil of the base, already mixed. The blue of the switch that is on belongs to the controls.
 
-### 6. Filo y velo van mezclados
+### 6. Edge and veil go mixed
 
-En la base son transparentes. El tema admite transparencia, pero la prueba de contraste mide
-colores opacos, y un color transparente da un resultado distinto según sobre qué caiga. Van
-mezclados: `border` sobre la hoja, `muted` sobre el fondo, `accent` sobre la hoja.
+In the base they are transparent. The theme admits transparency, but the contrast test measures
+opaque colors, and a transparent color gives a different result according to what it falls on. They go
+mixed: `border` on the sheet, `muted` on the background, `accent` on the sheet.
 
-### 7. La letra
+### 7. The typeface
 
-La de fábrica es la del sistema: `system-ui, -apple-system, Segoe UI, sans-serif`. Va sin comillas
-porque con `"Segoe UI"` el nombre llegaba cortado al lienzo de los gráficos (lo encontró la prueba
-de que todo lo dibujado sale del tema).
+The factory one is that of the system: `system-ui, -apple-system, Segoe UI, sans-serif`. It goes without quotes
+because with `"Segoe UI"` the name arrived cut at the chart canvas (the test that
+all that is drawn comes out of the theme found it).
 
-El archivo de Outfit **se sigue cargando**: un tema convertido que no había elegido letra conserva
-Outfit, que era la suya. Queda abierto cargarlo solo cuando el tema lo pide.
+The Outfit file **keeps being loaded**: a converted theme that had not chosen a typeface keeps
+Outfit, which was its own. Loading it only when the theme asks for it is left open.
 
-### 8. El aviso de un gráfico deja pasar el toque
+### 8. The tooltip of a chart lets the tap through
 
-El aviso va dibujado en el mismo lienzo que el gráfico, encima de los puntos, y su tamaño depende de
-la letra. Con la letra del sistema quedó tapando el punto de al lado: en teléfono, un toque sobre
-ese punto elegía la categoría entera en vez del punto (ADR 0205). No era un problema de la letra
-nueva sino del aviso, que con cualquier letra podía tapar un punto. Ahora no recibe el toque. Lo
-encontró y lo cuida el recorrido `series-clic-telefono`: con la letra anterior pasaba y con la del
-sistema no, con el toque en el mismo lugar.
+The tooltip is drawn on the same canvas as the chart, over the points, and its size depends on
+the typeface. With the system typeface it ended up covering the point beside: on a phone, a tap on
+that point selected the whole category instead of the point (ADR 0205). It was not a problem of the new
+typeface but of the tooltip, which with any typeface could cover a point. Now it does not receive the tap. The
+walk `series-clic-telefono` found it and watches it: with the previous typeface it passed and with the
+system one not, with the tap on the same place.
 
-### 9. La escala cruda
+### 9. The raw scale
 
-`colorPrimitives` pasa a ser la escala de la base: neutros, azul, rojo y los colores de serie. Las
-medidas (radio, letra, alturas) siguen siendo las de Tinta: son de otro cambio, que toca el mismo
-archivo.
+`colorPrimitives` becomes the scale of the base: neutrals, blue, red and the series colors. The
+measures (radius, type, heights) are still those of Tinta: they belong to another change, which touches the same
+file.
 
-## Lo que se midió
+## What was measured
 
-- Los 24 pares de texto sobre fondo que usa la app dan 4,5:1 o más en claro y en oscuro.
-- Para seis temas de la versión 2 con cambios distintos (un color, un ajuste, radio y letra, un
-  color que otros seguían, un color de gráfico, la letra de títulos), el tema convertido da los
-  mismos valores que daba sobre Tinta, token por token.
-- Las copias congeladas de las versiones 1 y 2 no cambiaron; la 3 y sus ejemplos convertidos
-  quedaron escritos (`packages/core/schemas`, `packages/core/fixtures/theme`).
-- Con un tema absurdo, todo lo que dibujan los gráficos sale del tema (`packages/charts`).
-- `pnpm lint`, `pnpm typecheck`, `pnpm test` y `pnpm build` en verde.
-- Recorridos: 188 de 190 pasan en la copia de trabajo. Los dos que no:
-  - `conexiones.spec.ts` («crear, probar, editar y eliminar una conexión»): pasó en la primera
-    corrida de esta rama y falló desde la segunda, siempre en la prueba de la conexión, en código
-    que este cambio no toca. No se comprobó en main ni en un entorno limpio.
-  - `error-sin-atrapar.spec.ts` («una acción del servidor que lee la sesión»): falla a veces, por
-    un estilo en línea que la política de contenido bloquea en `/account`. Pasó en dos corridas
-    completas y en cuatro repeticiones seguidas, y falló en otras dos corridas.
+- The 24 pairs of text on background that the app uses give 4.5:1 or more in light and in dark.
+- For six version 2 themes with different changes (a color, a setting, radius and typeface, a
+  color others followed, a chart color, the title typeface), the converted theme gives the
+  same values it gave over Tinta, token by token.
+- The frozen copies of versions 1 and 2 did not change; 3 and its converted examples were
+  written (`packages/core/schemas`, `packages/core/fixtures/theme`).
+- With an absurd theme, all that the charts draw comes out of the theme (`packages/charts`).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` green.
+- Walks: 188 of 190 pass in the working copy. The two that do not:
+  - `conexiones.spec.ts` ("crear, probar, editar y eliminar una conexión"): it passed in the first
+    run of this branch and failed from the second on, always in the connection test, in code
+    that this change does not touch. It was not checked in main or in a clean environment.
+  - `error-sin-atrapar.spec.ts` ("una acción del servidor que lee la sesión"): it fails sometimes, because of
+    an inline style the content policy blocks on `/account`. It passed in two full
+    runs and in four repetitions in a row, and failed in another two runs.
 
-## Lo que no se probó
+## What was not tested
 
-- La app levantada y usada a mano con el tema nuevo: se miraron las capturas de los recorridos
-  (`docs/brand/rediseno/aplicado/726/`), no una sesión de uso.
-- Las 96 capturas guardadas de componentes cambiaron todas; se miraron dos (botones en claro y
-  tabla en oscuro), no las 96.
-- Un espacio real con un tema guardado: la conversión se probó con documentos de ejemplo.
-- Que un tema de la versión 2 con transparencia propia se vea igual: la conversión copia el valor
-  tal cual, pero no hay ejemplo.
+- The app brought up and used by hand with the new theme: the screenshots of the walks were looked at
+  (`docs/brand/rediseno/aplicado/726/`), not a session of use.
+- The 96 saved component screenshots all changed; two were looked at (buttons in light and
+  table in dark), not the 96.
+- A real workspace with a saved theme: the conversion was tested with example documents.
+- That a version 2 theme with transparency of its own looks the same: the conversion copies the value
+  as is, but there is no example.
 
-## Nota del 28-dic-2026
+## Note of 28-Dec-2026
 
-Un tema convertido ya no se guarda entero: guarda sus cambios y el número de su tema de fábrica. Se ve
-igual. Ver el [ADR 0276](0276-a-saved-theme-remembers-its-factory-theme.md).
+A converted theme is no longer saved whole: it saves its changes and the number of its factory theme. It looks
+the same. See [ADR 0276](0276-a-saved-theme-remembers-its-factory-theme.md).

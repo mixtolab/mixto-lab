@@ -1,220 +1,220 @@
-# 0186. El grosor de la chispa y las medidas de disposición de los widgets, en las escalas del tema
+# 0186. The sparkline thickness and the layout measures of the widgets, in the theme scales
 
-Fecha: 2026-11-27. Estado: aceptada, revisada. Arreglo (N3), antes de la tarea 13. No
-toca rutas sensibles: el cambio está en `packages/core/src/theme-scales.ts`,
+Date: 2026-11-27. Status: accepted, reviewed. Fix (N3), before task 13. It
+touches no sensitive paths: the change is in `packages/core/src/theme-scales.ts`,
 `apps/web/src/lib/theme-css.ts`, `apps/web/src/lib/token-catalog.ts`, `apps/web/src/app/globals.css`,
-`packages/widgets-kit/src/`, `packages/widget-kpi-row/src/`, `packages/widget-kpi-card/src/`, los
-textos del catálogo de tokens y sus pruebas. El esquema del tema no cambia.
+`packages/widgets-kit/src/`, `packages/widget-kpi-row/src/`, `packages/widget-kpi-card/src/`, the
+texts of the token catalog and their tests. The theme schema does not change.
 
-## Qué pasaba
+## What was happening
 
-La tarea 12 (ADR 0173) dejó en los widgets de indicadores medidas que no salían del tema:
+Task 12 (ADR 0173) left in the indicator widgets measures that did not come out of the theme:
 
-- **La chispa** (la línea del minigráfico) iba en 1 px (`--mx-border-thin`): la maqueta Tinta la
-  aprobó en 1,25 px (`docs/brand/mockup/values.md`), y el tema solo tenía grosores de 1 y 2.
-- **Dos medidas de disposición escritas en clases:** el ancho mínimo de una columna de la fila de
-  indicadores (`minmax(min(100%,10rem),1fr)`) y los anchos de celda desde los que crece la cifra
-  dentro del medidor (`@min-[10rem]:` y `@3xs:`, que en Tailwind vale 16 rem).
-- **Dos grosores escritos que el ADR 0173 no nombraba** (revisión, K6b): la línea entre
-  indicadores de la fila (`w-px`) y el trazo de la flecha de la variación (`stroke-2`). El ADR
-  decía «no hay grosor escrito a mano», y no era cierto.
+- **The sparkline** (the line of the mini chart) went at 1 px (`--mx-border-thin`): the Tinta mockup
+  approved it at 1.25 px (`docs/brand/mockup/values.md`), and the theme only had thicknesses of 1 and 2.
+- **Two layout measures written in classes:** the minimum width of a column of the indicator
+  row (`minmax(min(100%,10rem),1fr)`) and the cell widths from which the figure inside
+  the gauge grows (`@min-[10rem]:` and `@3xs:`, which in Tailwind is 16 rem).
+- **Two written thicknesses that ADR 0173 did not name** (review, K6b): the line between
+  indicators of the row (`w-px`) and the stroke of the variation arrow (`stroke-2`). The ADR
+  said "there is no thickness written by hand", and it was not true.
 
-Nada impedía que los widgets de las tareas 13 a 18 escribieran los suyos.
+Nothing prevented the widgets of tasks 13 to 18 from writing their own.
 
-## Decisión
+## Decision
 
-### 1. Van a las escalas del tema, no al documento guardado
+### 1. They go to the theme scales, not to the saved document
 
-El ADR 0141 (punto 1) ya lo decidió: el documento guardado tiene solo lo semántico que un espacio
-puede cambiar (colores, radio base, unidad de espacio, densidad y letras); las escalas y las
-medidas de componente viven en `packages/core/src/theme-scales.ts` y salen compiladas, con el tema
-de cada petición, como variables `--mx-*` (`themeCss`). Los grosores de borde ya estaban ahí. Así
-un token de componente nuevo no obliga a una versión nueva del documento: **el tema guardado no
-cambia de forma, no hay versión 3 ni conversión**, y `packages/core/schemas/` no se toca. El tema
-de fábrica las trae porque toda hoja compilada las trae, guardado o no.
+ADR 0141 (point 1) already decided it: the saved document has only the semantic things a workspace
+can change (colors, base radius, space unit, density and typefaces); the scales and the
+component measures live in `packages/core/src/theme-scales.ts` and come out compiled, with the theme
+of each request, as `--mx-*` variables (`themeCss`). The border thicknesses were already there. That way
+a new component token does not force a new version of the document: **the saved theme does not
+change shape, there is no version 3 or conversion**, and `packages/core/schemas/` is not touched. The factory
+theme brings them because every compiled stylesheet brings them, saved or not.
 
-El issue y el encargo decían «tema guardado»; el orquestador aclaró el 27-nov-2026 que eran las
-escalas del tema. Si algún día un espacio tiene que poder cambiar el grosor de su chispa, eso es un
-cambio del ADR 0141, con su propia versión del esquema y su conversión, no de este arreglo.
+The issue and the assignment said "saved theme"; the orchestrator clarified on 27-Nov-2026 that it was the
+theme scales. If some day a workspace has to be able to change the thickness of its sparkline, that is a
+change of ADR 0141, with its own schema version and its conversion, not of this fix.
 
-### 2. Los nombres y en qué escala va cada uno
+### 2. The names and which scale each goes in
 
-| Escala (`theme-scales.ts`)    | Valor       | Px   | Sale como                                    | Se usa con                                          |
+| Scale (`theme-scales.ts`)     | Value       | Px   | Comes out as                                 | It is used with                                     |
 | ----------------------------- | ----------- | ---- | -------------------------------------------- | --------------------------------------------------- |
-| `strokeScale` (nueva)         | `spark`     | 1,25 | `--mx-stroke-spark: 1.25px`                  | `stroke-(length:--mx-stroke-spark)`                 |
-| `strokeScale` (nueva)         | `icon`      | 2    | `--mx-stroke-icon: 2px`                      | `stroke-(length:--mx-stroke-icon)`                  |
-| `layoutScale` (nueva)         | `columnMin` | 160  | `--mx-layout-column-min: 10rem`              | `minmax(min(100%,var(--mx-layout-column-min)),1fr)` |
-| `cellBreakpointScale` (nueva) | `sm`        | 160  | `--container-cell-sm: 10rem` (`globals.css`) | `@cell-sm:`                                         |
-| `cellBreakpointScale` (nueva) | `md`        | 256  | `--container-cell-md: 16rem` (`globals.css`) | `@cell-md:`                                         |
-| `borderScale` (ya estaba)     | `thin`      | 1    | `--mx-border-thin: 1px`                      | `before:w-(--mx-border-thin)`                       |
+| `strokeScale` (new)           | `spark`     | 1.25 | `--mx-stroke-spark: 1.25px`                  | `stroke-(length:--mx-stroke-spark)`                 |
+| `strokeScale` (new)           | `icon`      | 2    | `--mx-stroke-icon: 2px`                      | `stroke-(length:--mx-stroke-icon)`                  |
+| `layoutScale` (new)           | `columnMin` | 160  | `--mx-layout-column-min: 10rem`              | `minmax(min(100%,var(--mx-layout-column-min)),1fr)` |
+| `cellBreakpointScale` (new)   | `sm`        | 160  | `--container-cell-sm: 10rem` (`globals.css`) | `@cell-sm:`                                         |
+| `cellBreakpointScale` (new)   | `md`        | 256  | `--container-cell-md: 16rem` (`globals.css`) | `@cell-md:`                                         |
+| `borderScale` (already there) | `thin`      | 1    | `--mx-border-thin: 1px`                      | `before:w-(--mx-border-thin)`                       |
 
-`sizePrimitives` suma 160 y 256. El catálogo de tokens suma dos grupos, «Trazos de dibujo» y
-«Disposición dentro de una celda» (claves `settings.appearance.catalog.groups.strokes` y
-`.layout`), y su prueba exige que cada valor de cada escala nueva aparezca en los dos modos.
+`sizePrimitives` adds 160 and 256. The token catalog adds two groups, "Trazos de dibujo" and
+"Disposición dentro de una celda" (keys `settings.appearance.catalog.groups.strokes` and
+`.layout`), and its test demands that each value of each new scale appear in both modes.
 
-**Por qué un grosor aparte y no un paso de `borderScale`.** `borderScale` es una lista cerrada de
-bordes de caja (`thin`, `thick`) y del foco, y un borde de caja va en píxeles enteros: con 1,25 px
-el navegador lo redondea o lo dibuja borroso. Un trazo de SVG se suaviza y admite fracciones. Un
-paso `borderScale.spark` habría dado además `--mx-border-spark`, el nombre de un borde. Por eso
-`strokeScale` es otra escala, la de lo que se dibuja con trazo. La flecha de la variación entra ahí
-(`icon`) porque su trazo va en unidades del dibujo y crece con el ícono, como el de los íconos de
-`@mixto/ui` (`lucide-react`, 2 por defecto): no es un borde de 2 px. Con `stroke-width: 2px` en un
-SVG, el píxel de CSS es la unidad del dibujo, así que se ve igual que con `stroke-2`.
+**Why a separate thickness and not a step of `borderScale`.** `borderScale` is a closed list of
+box borders (`thin`, `thick`) and of focus, and a box border goes in whole pixels: with 1.25 px
+the browser rounds it or draws it blurry. An SVG stroke is smoothed and admits fractions. A
+step `borderScale.spark` would also have given `--mx-border-spark`, the name of a border. That is why
+`strokeScale` is another scale, that of what is drawn with a stroke. The variation arrow goes in there
+(`icon`) because its stroke goes in units of the drawing and grows with the icon, like that of the icons of
+`@mixto/ui` (`lucide-react`, 2 by default): it is not a 2 px border. With `stroke-width: 2px` in an
+SVG, the CSS pixel is the unit of the drawing, so it looks the same as with `stroke-2`.
 
-**Por qué los anchos de celda no son variables.** Una consulta `@container`, como una `@media`, no
-puede leer una variable CSS. Pasa lo mismo que con `breakpointScale` (ADR 0141, punto 7): un tema no
-los cambia, `globals.css` los repite como `--container-cell-*` y una prueba compara las dos listas.
-Se llaman `cell-*` y no `sm`/`md` sueltos porque Tailwind ya tiene `--container-sm` (24 rem) y los
-usa la app para los anchos máximos (`max-w-sm`); estos son los puntos de quiebre de **una celda**.
-`--container-*` no se borra: la app usa esos anchos en 26 líneas de 19 archivos
-(`git grep -c -E 'max-w-(3xs|2xs|xs|sm|md|lg|xl|[2-7]xl)' -- apps/web/src packages/ui/src`, sumando
-la cuenta de cada archivo).
+**Why the cell widths are not variables.** A `@container` query, like a `@media`, cannot
+read a CSS variable. The same happens as with `breakpointScale` (ADR 0141, point 7): a theme does not
+change them, `globals.css` repeats them as `--container-cell-*` and a test compares the two lists.
+They are called `cell-*` and not `sm`/`md` loose because Tailwind already has `--container-sm` (24 rem) and the
+app uses them for maximum widths (`max-w-sm`); these are the breakpoints of **a cell**.
+`--container-*` is not deleted: the app uses those widths in 26 lines of 19 files
+(`git grep -c -E 'max-w-(3xs|2xs|xs|sm|md|lg|xl|[2-7]xl)' -- apps/web/src packages/ui/src`, adding up
+the count of each file).
 
-**Por qué `columnMin` y no `indicatorColumn`.** Es la medida de cualquier widget que pone sus
-partes lado a lado y las parte en renglones cuando no caben (regla 8 de diseño del ADR 0173); hoy
-la usa la fila de indicadores, y una tabla de viñetas o una leyenda podrían usarla igual.
+**Why `columnMin` and not `indicatorColumn`.** It is the measure of any widget that puts its
+parts side by side and breaks them into lines when they do not fit (design rule 8 of ADR 0173); today
+the indicator row uses it, and a bullet table or a legend could use it the same.
 
-### 3. Lo que no cambia de la medida, y lo que sí
+### 3. What does not change in the measure, and what does
 
-- La cifra del medidor crece en los mismos anchos que antes (10 rem y 16 rem); la columna de la
-  fila sigue en 10 rem; la línea entre indicadores sigue en 1 px; la flecha sigue con trazo 2 en su
-  dibujo de 14. **Lo único que cambia a la vista es la chispa: de 1 a 1,25 px.**
-- El medidor y el punto final de la chispa siguen con la unidad de espacio (`--spacing`, 5 px):
-  no se escriben a mano.
+- The gauge figure grows at the same widths as before (10 rem and 16 rem); the column of the
+  row stays at 10 rem; the line between indicators stays at 1 px; the arrow keeps stroke 2 in its
+  drawing of 14. **The only thing that changes to the eye is the sparkline: from 1 to 1.25 px.**
+- The gauge and the end point of the sparkline keep the space unit (`--spacing`, 5 px):
+  they are not written by hand.
 
-### 4. Una regla que mira todo widget, sobre el CSS que compila
+### 4. A rule that looks at every widget, over the CSS it compiles
 
-La regla no mira nombres de clase sino el CSS que Tailwind compila de ellas, así que vale para
-cualquier clase de las familias de medida y de consulta de contenedor de Tailwind. Ningún nombre
-se la salta. Vive en `apps/web/src/lib/theme-tailwind.test.ts`, en la prueba «los widgets no
-escriben medidas: se mira el CSS que compilan sus clases». Va en la app porque necesita Tailwind y
-`globals.css`, que son de la app; `@mixto/widgets-kit` no declara Tailwind.
+The rule does not look at class names but at the CSS Tailwind compiles from them, so it holds for
+any class of the measure and container query families of Tailwind. No name
+gets past it. It lives in `apps/web/src/lib/theme-tailwind.test.ts`, in the test «los widgets no
+escriben medidas: se mira el CSS que compilan sus clases». It goes in the app because it needs Tailwind and
+`globals.css`, which belong to the app; `@mixto/widgets-kit` does not declare Tailwind.
 
-Toma cada palabra de cada texto entre comillas de `packages/widget-*/src` y de
-`packages/widgets-kit/src` (sin las pruebas ni los comentarios) y la compila con un compilador
-nuevo, igual al de la app. En lo que sale dentro de `@layer utilities`, da rojo con:
+It takes each word of each quoted text of `packages/widget-*/src` and of
+`packages/widgets-kit/src` (without the tests or the comments) and compiles it with a new
+compiler, the same as the app's. In what comes out inside `@layer utilities`, it gives red with:
 
-- **un largo escrito** en una declaración, con cualquier unidad de largo de CSS (`px`, `rem`, `em`,
-  `lh`, `ch`, `cm`, `mm`, `in`, `pt`, las de ventana con `s`, `l` o `d` delante y las de contenedor
-  `cq*`). Lo ven `w-px`, `border-2`, `border-b`, `ring-1`, `ring-offset-2`, `outline-offset-2`,
-  `w-[3cqw]` y `minmax(…,10rem)`. Un largo de cero (`m-0`) no es una medida.
-- **una variable que no es del tema**: solo valen `--mx-*`, `--tw-*` (las de Tailwind) y `--spacing`.
-  Lo ven `max-w-xs`, `basis-xs`, `columns-xs` y `w-(--container-3xs)`, que leen
-  `--container-*`.
-- **un grosor de trazo que no es una variable** (`stroke-2` da `stroke-width: 2`, sin unidad).
-- **una consulta `@container` con un ancho que no es de `cellBreakpointScale`**, o una `@media`
-  con uno que no es de `breakpointScale`.
+- **a written length** in a declaration, with any CSS length unit (`px`, `rem`, `em`,
+  `lh`, `ch`, `cm`, `mm`, `in`, `pt`, the viewport ones with `s`, `l` or `d` in front and the container ones
+  `cq*`). `w-px`, `border-2`, `border-b`, `ring-1`, `ring-offset-2`, `outline-offset-2`,
+  `w-[3cqw]` and `minmax(…,10rem)` see it. A length of zero (`m-0`) is not a measure.
+- **a variable that is not of the theme**: only `--mx-*`, `--tw-*` (those of Tailwind) and `--spacing` count.
+  `max-w-xs`, `basis-xs`, `columns-xs` and `w-(--container-3xs)`, which read
+  `--container-*`, see it.
+- **a stroke thickness that is not a variable** (`stroke-2` gives `stroke-width: 2`, without a unit).
+- **a `@container` query with a width that is not of `cellBreakpointScale`**, or a `@media`
+  with one that is not of `breakpointScale`.
 
-Además, en lo escrito: **todo punto de quiebre de contenedor** (`@x:`, `@min-x:`, `@max-x:`, también
-detrás de otra variante) **tiene que ser `cell-<paso>` con un paso de la escala**. Así da rojo
-`@cell-lg:`, que no genera nada y no se vería en el CSS, y también `@max-3xs:`, aunque su ancho
-(16 rem) coincida con el de `cell-md`.
+Besides, in what is written: **every container breakpoint** (`@x:`, `@min-x:`, `@max-x:`, also
+behind another variant) **has to be `cell-<paso>` with a step of the scale**. That way
+`@cell-lg:`, which generates nothing and would not be seen in the CSS, gives red, and also `@max-3xs:`, although its width
+(16 rem) coincides with that of `cell-md`.
 
-La única excepción es `sr-only`: su cuadro de 1 px esconde un texto a la vista y lo deja al lector
-de pantalla. No es una medida de la página.
+The only exception is `sr-only`: its 1 px box hides a text from sight and leaves it to the screen
+reader. It is not a measure of the page.
 
-La prueba comprueba primero que ve las clases de los widgets (`@container`, `font-figure`), y
-después que las que leen las escalas nuevas salen con su variable o su ancho de celda. Cada forma
-escrita a mano tiene su caso, que da rojo: las de antes y las que la revisión vio pasar.
-Las del tema tienen otro caso, que pasa. Con los widgets de main da rojo en las cinco medidas
-(`10rem` de la fila, `w-px`, `stroke-2`, y `@min-[10rem]` y `@3xs` de la cifra). Un widget nuevo
-queda cubierto sin copiar nada.
+The test checks first that it sees the widget classes (`@container`, `font-figure`), and
+afterwards that those that read the new scales come out with their variable or their cell width. Each form
+written by hand has its case, which gives red: those of before and those the review saw pass.
+Those of the theme have another case, which passes. With main's widgets it gives red on the five measures
+(`10rem` of the row, `w-px`, `stroke-2`, and `@min-[10rem]` and `@3xs` of the figure). A new widget
+is covered without copying anything.
 
-Lo que no es una clase lo sigue mirando `packages/widgets-kit/src/rules.test.ts`: el grosor o el
-tamaño de un dibujo escrito como atributo (`strokeWidth`, `stroke-width`, `width`, `height`), que
-no pasa por el CSS.
+What is not a class is still looked at by `packages/widgets-kit/src/rules.test.ts`: the thickness or the
+size of a drawing written as an attribute (`strokeWidth`, `stroke-width`, `width`, `height`), which
+does not go through the CSS.
 
-`apps/web/src/lib/theme-tailwind.test.ts` suma dos pruebas: toda variable `--mx-*` que nombra un
-widget o la pieza común la escribe el tema (una clase como `stroke-(length:--mx-stroke-spark)` no
-lleva `var(`, así que la prueba de la app no la veía), y los `--container-cell-*` de `globals.css`
-son los de `cellBreakpointScale`, cada uno con su variante compilada.
+`apps/web/src/lib/theme-tailwind.test.ts` adds two tests: every `--mx-*` variable a
+widget or the common piece names is written by the theme (a class like `stroke-(length:--mx-stroke-spark)` carries no
+`var(`, so the app's test did not see it), and the `--container-cell-*` of `globals.css`
+are those of `cellBreakpointScale`, each with its compiled variant.
 
-`packages/core/src/theme-tinta.test.ts` ata los valores a la maqueta: `strokeScale.spark` es el
-grosor de la fila «Chispa de un indicador» de `values.md`, y `layoutScale.columnMin` es el ancho
-de la regla `.kpis` de `tinta.html`. Los anchos de celda de la cifra del medidor no están en la
-maqueta (el medidor no está en ella, ADR 0173): son los de antes.
+`packages/core/src/theme-tinta.test.ts` ties the values to the mockup: `strokeScale.spark` is the
+thickness of the row "Chispa de un indicador" of `values.md`, and `layoutScale.columnMin` is the width
+of the `.kpis` rule of `tinta.html`. The cell widths of the gauge figure are not in the
+mockup (the gauge is not in it, ADR 0173): they are those of before.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que el navegador dibuja un trazo de SVG de 1,25 px con `vector-effect: non-scaling-stroke`.**
-  Las capturas de después lo muestran (ver el PR). Si un navegador lo redondeara, se vería en 1 px
-  como antes; no se pierde nada.
-- **Que Tailwind compila `@cell-sm:` como `@container (width >= 10rem)`.** Lo comprueba
-  `theme-tailwind.test.ts` contra el compilador de verdad.
-- **Que las clases de un widget están escritas enteras entre comillas.** La regla compila cada
-  palabra de cada texto entre comillas, que es también lo que lee Tailwind. Una clase que se arme
-  pegando trozos (`` `stroke-${n}` ``) no la genera Tailwind, y tampoco la ve la regla. Si la regla
-  deja de ver las clases de los widgets, su primera comprobación da rojo.
+- **That the browser draws an SVG stroke of 1.25 px with `vector-effect: non-scaling-stroke`.**
+  The screenshots of after show it (see the PR). If a browser rounded it, it would be seen at 1 px
+  as before; nothing is lost.
+- **That Tailwind compiles `@cell-sm:` as `@container (width >= 10rem)`.**
+  `theme-tailwind.test.ts` checks it against the real compiler.
+- **That the classes of a widget are written whole between quotes.** The rule compiles each
+  word of each quoted text, which is also what Tailwind reads. A class that is built by
+  gluing chunks (`` `stroke-${n}` ``) is not generated by Tailwind, and the rule does not see it either. If the rule
+  stops seeing the widget classes, its first check gives red.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tareas 13 a 18:** un trazo de dibujo va con `strokeScale` (si necesitas otro grosor, súmalo
-  ahí con su nombre y su razón, no lo escribas); un borde, con `borderScale`; las partes lado a lado,
-  con `--mx-layout-column-min`; lo que cambia con el ancho de la celda, con `@cell-sm:`/`@cell-md:`
-  sobre `@container`. Un punto de quiebre de celda nuevo va en `cellBreakpointScale` y en
-  `globals.css`, en el mismo PR (la prueba los compara).
-- La regla 6 de diseño del ADR 0173 («Grosores del tema») pasa a ser: `--mx-border-thin`,
-  `--mx-border-thick`, `--mx-stroke-spark`, `--mx-stroke-icon` o la unidad de espacio.
-- **Ideas, no defectos:** el avance del medidor y el punto final de la chispa usan la unidad de
-  espacio como grosor, así que cambian si un espacio cambia su unidad (de 3 a 6 px). Si eso no se
-  quiere, son dos valores más de `strokeScale` (`gaugeProgress`, `sparkDot`). Los gráficos con
-  ejes de la tarea 13 tienen los suyos en `values.md` (2,25 y 1,5 px): van en la capa de gráficos,
-  que recibe números, no en estas clases.
+- **Tasks 13 to 18:** a drawing stroke goes with `strokeScale` (if you need another thickness, add it
+  there with its name and its reason, do not write it); a border, with `borderScale`; the parts side by side,
+  with `--mx-layout-column-min`; what changes with the cell width, with `@cell-sm:`/`@cell-md:`
+  over `@container`. A new cell breakpoint goes in `cellBreakpointScale` and in
+  `globals.css`, in the same PR (the test compares them).
+- Design rule 6 of ADR 0173 ("Theme thicknesses") becomes: `--mx-border-thin`,
+  `--mx-border-thick`, `--mx-stroke-spark`, `--mx-stroke-icon` or the space unit.
+- **Ideas, not defects:** the progress of the gauge and the end point of the sparkline use the space
+  unit as thickness, so they change if a workspace changes its unit (from 3 to 6 px). If that is not
+  wanted, they are two more values of `strokeScale` (`gaugeProgress`, `sparkDot`). The charts with
+  axes of task 13 have their own in `values.md` (2.25 and 1.5 px): they go in the chart layer,
+  which receives numbers, not in these classes.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Opus, esfuerzo alto, el 27-nov-2026. Sin graves: el código no cambia con la revisión.
+Reviewed by: Opus, high effort, on 27-Nov-2026. Nothing serious: the code does not change with the review.
 
-Lo que se comprobó y se sostiene:
+What was checked and holds:
 
-- **La regla da rojo con el código de main** en las cuatro líneas con las cinco medidas, devolviendo
-  a main solo `figure.tsx`, `delta.tsx` y los dos `component.tsx` («1 failed | 6 passed»).
-- **Las dos listas de los anchos de celda están atadas en los dos sentidos:** cambiar solo
-  `--container-cell-md` en `globals.css` (a 15 rem) o solo `cellBreakpointScale.md` (a 160) da
-  rojo en «los puntos de quiebre de la celda son los de la escala».
-- **Todo tema guardado trae las variables nuevas:** un tema de versión 2 con colores, radio y unidad
-  propios, uno de versión 1, uno vacío y uno con un color ilegible compilan con
-  `--mx-stroke-spark: 1.25px`, `--mx-stroke-icon: 2px` y `--mx-layout-column-min: 10rem`, y el
-  catálogo muestra los dos grupos en claro y en oscuro. No dependen de lo guardado: salen de
+- **The rule gives red with main's code** on the four lines with the five measures, returning
+  to main only `figure.tsx`, `delta.tsx` and the two `component.tsx` («1 failed | 6 passed»).
+- **The two lists of the cell widths are tied in both directions:** changing only
+  `--container-cell-md` in `globals.css` (to 15 rem) or only `cellBreakpointScale.md` (to 160) gives
+  red in «los puntos de quiebre de la celda son los de la escala».
+- **Every saved theme brings the new variables:** a theme of version 2 with its own colors, radius and unit,
+  one of version 1, an empty one and one with an unreadable color compile with
+  `--mx-stroke-spark: 1.25px`, `--mx-stroke-icon: 2px` and `--mx-layout-column-min: 10rem`, and the
+  catalog shows the two groups in light and in dark. They do not depend on what is saved: they come out of
   `theme-scales.ts`.
-- **Las capturas:** las ocho de main contra las del PR dan las mismas cifras de píxeles distintos
-  (2028, 2002, 1604 y 1589, iguales en es y en en), todas en la franja de los minigráficos; la
-  fila, la flecha y los medidores no cambian.
+- **The screenshots:** the eight of main against those of the PR give the same figures of differing pixels
+  (2028, 2002, 1604 and 1589, the same in es and in en), all in the strip of the mini charts; the
+  row, the arrow and the gauges do not change.
 
-Lo que quedó como menor (no se arregla aquí; el orquestador lo vuelve issue):
+What was left as minor (it is not fixed here; the orchestrator turns it into an issue):
 
-- La regla de medidas es una lista de nombres y se le escapan formas que Tailwind compila a una
-  medida propia: `@max-3xs:`, `@max-sm:` y `@min-xs:` (puntos de quiebre de contenedor de
-  Tailwind, no de la celda), `basis-xs`, `columns-xs` y `w-(--container-3xs)` (anchos de
-  contenedor), `ring-offset-2` y `outline-offset-2`, y largos en `cqw`, `dvh`, `svh`, `lh`, `cm`,
-  `mm` o `in`. Lo de arriba («un punto de quiebre de celda que no es del tema») no es del todo
-  cierto hasta que la regla mire el CSS compilado y no los nombres.
-- Un `@cell-lg:` que no está en `cellBreakpointScale` no genera nada y ninguna prueba lo ve.
-- El README de las capturas dice que el guion de la comparación está en el PR, y el PR solo lo
-  describe.
+- The measures rule is a list of names and forms Tailwind compiles to a
+  measure of its own escape it: `@max-3xs:`, `@max-sm:` and `@min-xs:` (container breakpoints of
+  Tailwind, not of the cell), `basis-xs`, `columns-xs` and `w-(--container-3xs)` (container
+  widths), `ring-offset-2` and `outline-offset-2`, and lengths in `cqw`, `dvh`, `svh`, `lh`, `cm`,
+  `mm` or `in`. The above ("a cell breakpoint that is not of the theme") is not entirely
+  true until the rule looks at the compiled CSS and not at the names.
+- A `@cell-lg:` that is not in `cellBreakpointScale` generates nothing and no test sees it.
+- The README of the screenshots says the comparison script is in the PR, and the PR only
+  describes it.
 
-Lo que vuelve cuando la compuerta deje de tomar `auto-fit` por una prueba aislada: las dos líneas
-de `rules.test.ts` con `repeat(4,…)` vuelven a `repeat(auto-fit,…)`, la forma que usan los
-widgets, y la expresión de `theme-tinta.test.ts` vuelve a pedir `repeat(auto-fit,` en la regla
-`.kpis` de la maqueta en lugar de aceptar cualquier cosa antes de `minmax`.
+What comes back when the gate stops taking `auto-fit` for an isolated test: the two lines
+of `rules.test.ts` with `repeat(4,…)` go back to `repeat(auto-fit,…)`, the form the
+widgets use, and the expression of `theme-tinta.test.ts` asks again for `repeat(auto-fit,` in the rule
+`.kpis` of the mockup instead of accepting anything before `minmax`.
 
-### Los tres menores, arreglados en el mismo PR (27-nov-2026)
+### The three minor ones, fixed in the same PR (27-Nov-2026)
 
-El orquestador los dejó en este PR y no en un issue, porque son defectos de él.
+The orchestrator left them in this PR and not in an issue, because they are its defects.
 
-1. **La regla era una lista de nombres.** Ahora mira el CSS compilado (punto 4). Cada ejemplo que la
-   revisión vio pasar tiene su caso, y cada uno da rojo: `@max-3xs:`, `@max-sm:`, `@min-xs:`,
+1. **The rule was a list of names.** Now it looks at the compiled CSS (point 4). Each example the
+   review saw pass has its case, and each gives red: `@max-3xs:`, `@max-sm:`, `@min-xs:`,
    `md:@max-3xs:`, `basis-xs`, `columns-xs`, `w-(--container-3xs)`, `ring-offset-2`,
-   `outline-offset-2`, `w-[3cqw]`, `h-[10dvh]`, `mt-[2lh]` y `w-[5mm]`. `LITERAL_LENGTH` y
-   `HAND_MEASURE` se borraron de `rules.test.ts`.
-2. **`@cell-lg:` no se veía.** Un punto de quiebre de contenedor con un nombre que no es de
-   `cellBreakpointScale` da rojo, aunque no genere nada (`@cell-lg:block` y `@max-cell-xl:hidden`).
-3. **El guion de la comparación no estaba en el PR.** Ahora van enteros en el cuerpo el
-   recorrido temporal que guarda la caja de cada minigráfico y los dos guiones con `sharp`, y el
-   README de las capturas dice eso.
+   `outline-offset-2`, `w-[3cqw]`, `h-[10dvh]`, `mt-[2lh]` and `w-[5mm]`. `LITERAL_LENGTH` and
+   `HAND_MEASURE` were deleted from `rules.test.ts`.
+2. **`@cell-lg:` was not seen.** A container breakpoint with a name that is not of
+   `cellBreakpointScale` gives red, although it generates nothing (`@cell-lg:block` and `@max-cell-xl:hidden`).
+3. **The comparison script was not in the PR.** Now the temporary walk that keeps the box of
+   each mini chart and the two scripts with `sharp` go whole in the body, and the
+   README of the screenshots says that.
 
-**`auto-fit` volvió (27-nov-2026).** Otro cambio arregló la compuerta, que ya no toma `auto-fit` por una
-prueba aislada. Los casos de `apps/web/src/lib/theme-tailwind.test.ts` vuelven a escribir
-`repeat(auto-fit,…)`, la forma que usan los widgets: ahí fueron a parar las dos líneas de
-`rules.test.ts`. La expresión de `theme-tinta.test.ts` vuelve a pedir `repeat(auto-fit,` en la
-regla `.kpis` de la maqueta.
+**`auto-fit` came back (27-Nov-2026).** Another change fixed the gate, which no longer takes `auto-fit` for an
+isolated test. The cases of `apps/web/src/lib/theme-tailwind.test.ts` write again
+`repeat(auto-fit,…)`, the form the widgets use: that is where the two lines of
+`rules.test.ts` ended up. The expression of `theme-tinta.test.ts` asks again for `repeat(auto-fit,` in the
+`.kpis` rule of the mockup.

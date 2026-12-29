@@ -46,7 +46,7 @@ export default function BulletChart({ data, format, options }: WidgetViewProps<R
   const current = toNumber(value);
 
   // The slot goal rules; the option is the fallback, written with the shape of the value. The slot
-  // one is written from the data as it arrived (ADR 0173, «Qué se supone»).
+  // one is written from the data as it arrived (ADR 0173, «What is assumed»).
   const rawGoal = firstValue(main, "goal");
   const readGoal = toNumber(rawGoal);
   // In another currency or unit it is not drawn on the same scale, and how far it got is not

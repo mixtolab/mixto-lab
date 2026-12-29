@@ -1,6 +1,6 @@
 /**
- * How much memory the rows of a result take up at most on V8's heap, in bytes (ADR 0175, «Cuarta
- * ronda» and «Cambios de la revisión (tercera)»). It is what a shape request weighs while it is in
+ * How much memory the rows of a result take up at most on V8's heap, in bytes (ADR 0175, «Fourth
+ * round» and «Changes from the review (third)»). It is what a shape request weighs while it is in
  * the thread pool: its rows live in the process memory from when they arrive until the request ends,
  * whether it waits or runs.
  *

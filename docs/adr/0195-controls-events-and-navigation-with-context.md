@@ -1,236 +1,236 @@
-# 0195. Los eventos de un widget, los controles y la navegación con contexto
+# 0195. The events of a widget, the controls and navigation with context
 
-Fecha: 2026-11-27. Estado: aceptada, revisada (tarea 17 de F2, otro cambio, primera tanda). Toca dos rutas
-sensibles: `packages/widgets/src/` (`view.ts`, lo que recibe el componente) y
-`apps/web/src/server/page-viewer.ts` (lo que el servidor entrega al visor).
+Date: 2026-11-27. Status: accepted, reviewed (F2 task 17, another change, first batch). It touches two sensitive
+paths: `packages/widgets/src/` (`view.ts`, what the component receives) and
+`apps/web/src/server/page-viewer.ts` (what the server delivers to the viewer).
 
-## Qué faltaba
+## What was missing
 
-El documento de página ya declara interacciones (`set_variable`, `clear_variables`, `open_page`,
-ADR 0151) y cada tipo declara sus eventos (ADR 0157), pero un componente no tenía cómo emitir un
-evento ni cómo leer la variable que muestra (ADR 0178, «Para las tareas que siguen»). Sin eso no hay
-controles, selección cruzada ni navegación.
+The page document already declares interactions (`set_variable`, `clear_variables`, `open_page`,
+ADR 0151) and each type declares its events (ADR 0157), but a component had no way to emit an
+event or to read the variable it shows (ADR 0178, "For the tasks that follow"). Without that there are no
+controls, cross selection or navigation.
 
-## Decisión
+## Decision
 
-### 1. El widget emite un nombre; qué pasa lo dice el documento
+### 1. The widget emits a name; what happens is said by the document
 
-`WidgetViewProps` suma `interactions` (`packages/widgets/src/view.ts`):
+`WidgetViewProps` adds `interactions` (`packages/widgets/src/view.ts`):
 
-- `emit(evento, detalle)`. El detalle trae lo que el evento tenga: `value` (lo que eligió un
-  control), `row` (el punto elegido: el índice de una fila de `data.main.rows`) y `only` (de las
-  variables que el evento limpia, cuáles).
-- `events`: por evento, qué variables escribe, cuáles escribe desde el punto, cuáles limpia y si
-  abre una página. Un evento sin interacciones no está, y emitirlo no hace nada.
-- `variables`: **solo las que nombran sus interacciones**, con etiqueta, tipo, valor, si están en el
-  valor de la página y, en una de campo, sus candidatos. Así un control lee lo que muestra de la
-  variable de su `set_variable`, y un widget no ve el resto del estado de la página.
+- `emit(evento, detalle)`. The detail brings what the event has: `value` (what a
+  control chose), `row` (the chosen point: the index of a row of `data.main.rows`) and `only` (of the
+  variables the event clears, which ones).
+- `events`: per event, which variables it writes, which it writes from the point, which it clears and whether
+  it opens a page. An event without interactions is not there, and emitting it does nothing.
+- `variables`: **only those its interactions name**, with label, type, value, whether they are at the
+  page value and, in a field one, their candidates. That way a control reads what it shows from the
+  variable of its `set_variable`, and a widget does not see the rest of the page state.
 
-El componente no recibe la dirección, el enrutador ni el documento. El visor resuelve el evento con
-las interacciones del documento (`apps/web/src/lib/viewer/interactions.ts`, `resolveEvent`), en su
-orden: la que viene después manda sobre la misma variable. El visor sigue sin nombrar ningún tipo.
+The component does not receive the address, the router or the document. The viewer resolves the event with
+the document's interactions (`apps/web/src/lib/viewer/interactions.ts`, `resolveEvent`), in their
+order: the one that comes later rules over the same variable. The viewer still names no type.
 
-**Por qué el contrato no alcanzaba, y cómo queda.** Lo que fijó la tarea 9 (ADR 0166, punto 3) para
-`WidgetViewProps` eran el id, el tipo, las opciones, los datos, el idioma, el formato y las áreas: todo
-de lectura. El resumen aprobado del contrato (ADR 0157) declaraba los eventos de un tipo, pero dejaba
-«qué recibe el componente» fuera, así que un tipo podía declarar `change` y no tenía cómo emitirlo, ni
-cómo saber qué valor mostrar. `interactions` es lo mínimo que falta: un `emit` y lo que el documento
-dice de sus propios eventos. Es **opcional** (`interactions?: WidgetInteractions | undefined`): un
-widget que no emite eventos (los de las tareas 12, 13, 14 y 15) no la lee y sus pruebas no la pasan, y
-para ellos no cambia nada. El visor la pasa siempre; sin interacciones en el documento llega con
-`events` y `variables` vacíos. Un control que no la recibe, o que no encuentra la variable de su
-evento, lo dice en su celda (`widgets.controls.unbound`) en vez de dibujar algo que no haría nada.
+**Why the contract was not enough, and how it ends up.** What task 9 fixed (ADR 0166, point 3) for
+`WidgetViewProps` was the id, the type, the options, the data, the language, the format and the areas: all
+for reading. The approved summary of the contract (ADR 0157) declared the events of a type, but left
+"what the component receives" out, so a type could declare `change` and had no way to emit it, nor
+to know which value to show. `interactions` is the minimum that is missing: an `emit` and what the document
+says of its own events. It is **optional** (`interactions?: WidgetInteractions | undefined`): a
+widget that emits no events (those of tasks 12, 13, 14 and 15) does not read it and its tests do not pass it, and
+for them nothing changes. The viewer always passes it; without interactions in the document it arrives with
+empty `events` and `variables`. A control that does not receive it, or that does not find the variable of its
+event, says so in its cell (`widgets.controls.unbound`) instead of drawing something that would do nothing.
 
-### 2. Qué valor escribe cada acción
+### 2. Which value each action writes
 
-- **`set_variable` sin `from`** escribe `detail.value` si a simple vista es del tipo de la variable
-  (`fitsVariable`). La revisión completa la hace el servidor al leer la dirección (ADR 0178): el
-  navegador no carga Zod.
-- **`set_variable` con `from`** (selección cruzada) escribe la celda del punto (`valueFromCell`):
-  texto, número, lógico, fecha fija, un candidato de una variable de campo, o un elemento de una
-  lista. **Elegir otra vez lo ya elegido lo quita**: en una lista sale ese elemento y en las demás
-  la variable queda sin nada elegido (una de campo no cambia: no puede quedar sin valor). Un rango,
-  una comparación y una granularidad no salen de una celda: no se escribe nada.
-- **`clear_variables` vuelve cada variable al valor de la página**, y deja de recordarla (propuesta:
-  el ADR 0151 solo lo decía para una de campo). Es lo mismo que «Volver a los valores de la página»,
-  variable por variable: el autor que quiere «nada elegido» pone ese valor por defecto. Con `only`
-  el widget acota a algunas de las que el evento nombra, nunca a otra.
-- **`open_page`** pasa un valor fijo, una variable **como queda después del evento** o una celda del
-  punto. Si un evento abre una página, solo navega allá: sus cambios de variable no se aplican antes
-  en esta página (dos navegaciones seguidas dependerían de su orden).
+- **`set_variable` without `from`** writes `detail.value` if at a glance it is of the type of the variable
+  (`fitsVariable`). The complete check is done by the server on reading the address (ADR 0178): the
+  browser does not load Zod.
+- **`set_variable` with `from`** (cross selection) writes the cell of the point (`valueFromCell`):
+  text, number, logical, fixed date, a candidate of a field variable, or an element of a
+  list. **Choosing again what is already chosen removes it**: in a list that element goes out and in the others
+  the variable is left with nothing chosen (a field one does not change: it cannot be left without a value). A range,
+  a comparison and a granularity do not come out of a cell: nothing is written.
+- **`clear_variables` returns each variable to the page value**, and stops remembering it (proposal:
+  ADR 0151 only said so for a field one). It is the same as "Volver a los valores de la página",
+  variable by variable: the author who wants "nothing chosen" sets that value as the default. With `only`
+  the widget narrows to some of those the event names, never to another.
+- **`open_page`** passes a fixed value, a variable **as it is left after the event** or a cell of the
+  point. If an event opens a page, it only navigates there: its variable changes are not applied first
+  on this page (two navigations in a row would depend on their order).
 
-### 3. La cascada no es una pieza nueva
+### 3. The cascade is not a new piece
 
-Un control con opciones de un dataset es un widget con datos: sus opciones son las filas de su forma
-principal. Depender de otro control es nombrar la variable del padre en su enlace de datos (un
-parámetro o un filtro): el recálculo selectivo (ADR 0178, punto 5) ya vuelve a pedir sus opciones
-cuando el padre cambia. Lo que faltaba es que el hijo no se quede con un valor que ya no está en su
-lista: el padre declara `clear_variables` sobre el hijo en su mismo evento.
+A control with options of a dataset is a widget with data: its options are the rows of its main
+shape. Depending on another control is naming the parent's variable in its data binding (a
+parameter or a filter): selective recomputation (ADR 0178, point 5) already asks for its options again
+when the parent changes. What was missing is that the child not keep a value that is no longer in its
+list: the parent declares `clear_variables` on the child in its same event.
 
-### 4. La dirección de la otra página
+### 4. The address of the other page
 
-`open_page` nombra un id; el visor vive en `/w/<espacio>/p/<nombre>`. El servidor entrega, en vez
-del id, el nombre en la dirección de cada destino (`targetSlugs`, una consulta por página vista):
-solo páginas de este espacio y ya publicadas. Un destino que no está llega como `null`, el clic no
-navega y la página lo dice (`viewer.variables.notOpened`). El destino decide por su cuenta si quien
-llega lo puede ver.
+`open_page` names an id; the viewer lives at `/w/<espacio>/p/<nombre>`. The server delivers, instead
+of the id, the name in the address of each destination (`targetSlugs`, one query per page view):
+only pages of this workspace and already published. A destination that is not there arrives as `null`, the click does not
+navigate and the page says so (`viewer.variables.notOpened`). The destination decides on its own whether whoever
+arrives can see it.
 
-Los valores viajan como texto (`passSearch`): aquí no se sabe de qué tipo es cada variable del
-destino, y allá se revisan como en cualquier dirección. Lo que no se nombra sale de la preferencia o
-del valor de la página. Si no caben en el tope de 6.000 caracteres no se navega: no se manda una
-dirección a medias.
+The values travel as text (`passSearch`): here it is not known of which type each variable of the
+destination is, and there they are checked as in any address. What is not named comes out of the preference or
+of the page value. If they do not fit in the cap of 6,000 characters there is no navigation: no half
+address is sent.
 
-### 5. Un cambio no saca de la dirección a otra variable (menor K6b de otro cambio)
+### 5. A change does not push another variable out of the address (minor K6b of another change)
 
-`change` descartaba sin aviso una variable que ya estaba en la dirección cuando otra crecía. Se
-decidió **no dejar crecer** (`changeSearch`): si con los valores nuevos no cabe uno de ellos, o deja
-de caber una variable que hoy sí está, el cambio entero no se aplica y la página dice cuál se quiso
-cambiar. Una variable que ya no cabía antes no frena el cambio de otra. La prueba provoca el caso
+`change` discarded without a warning a variable that was already in the address when another grew. It was
+decided **not to let it grow** (`changeSearch`): if with the new values one of them does not fit, or a variable that
+is there today stops fitting, the whole change is not applied and the page says which one was meant to
+change. A variable that already did not fit before does not stop another's change. The test provokes the case
 (`interactions.test.ts`, «no deja crecer»).
 
-### 6. Los controles de la primera tanda
+### 6. The controls of the first batch
 
-Seis tipos, cada uno en su `packages/widget-control-<tipo>` con el molde del ADR 0173, todos de la
-categoría `controls` y todos con un solo evento:
+Six types, each one in its `packages/widget-control-<tipo>` with the mold of ADR 0173, all of the
+`controls` category and all with a single event:
 
-| Tipo                     | Escribe                                        | Opciones de                               | Evento               |
-| ------------------------ | ---------------------------------------------- | ----------------------------------------- | -------------------- |
-| `control-date-range`     | `date_range`                                   | sus atajos y, si se quiere, dos fechas    | `change` con `value` |
-| `control-select`         | `choice`, `text`, `number`, `list`, `field`    | sus datos, o los candidatos de campo      | `change` con `value` |
-| `control-comparison`     | `comparison`                                   | no comparar, período o año anterior       | `change` con `value` |
-| `control-granularity`    | `granularity`                                  | hora, día, semana, mes (y trimestre, año) | `change` con `value` |
-| `control-segmented`      | `choice`, `text`, `number`, `field`, `boolean` | sus datos, los candidatos, o sí y no      | `change` con `value` |
-| `control-active-filters` | (ninguna: limpia)                              | las variables de su `clear_variables`     | `clear` con `only`   |
+| Type                     | It writes                                      | Options from                               | Event                 |
+| ------------------------ | ---------------------------------------------- | ------------------------------------------ | --------------------- |
+| `control-date-range`     | `date_range`                                   | its shortcuts and, if wanted, two dates    | `change` with `value` |
+| `control-select`         | `choice`, `text`, `number`, `list`, `field`    | its data, or the field candidates          | `change` with `value` |
+| `control-comparison`     | `comparison`                                   | not comparing, previous period or year     | `change` with `value` |
+| `control-granularity`    | `granularity`                                  | hour, day, week, month (and quarter, year) | `change` with `value` |
+| `control-segmented`      | `choice`, `text`, `number`, `field`, `boolean` | its data, the candidates, or yes and no    | `change` with `value` |
+| `control-active-filters` | (none: it clears)                              | the variables of its `clear_variables`     | `clear` with `only`   |
 
-- **Lo común va en `@mixto/widgets-kit`, no copiado en cada control:** `control.ts` (qué variable
-  muestra un control, cuándo dos valores son el mismo, las opciones que salen de los datos, el valor
-  al elegir y la búsqueda sin mayúsculas ni tildes), `control-text.ts` (los atajos de fechas y cómo
-  se lee un valor de cualquier tipo) y `choice-group.tsx` (el grupo de opciones con los controles
-  del navegador: botones de opción o casillas, en fila como los chips de Tinta o en lista).
-- **Los atajos de fechas no se calculan en el navegador.** Cada atajo escribe un rango relativo
-  (`{ kind: "relative", preset: "this_month", … }`), que el servidor resuelve en la zona del espacio
-  (ADR 0187), igual que el valor por defecto de un parámetro. «Otras fechas» escribe dos días sin
-  hora (`fixed`), que no tienen zona.
-- **Elegir lo ya elegido** en un selector múltiple lo quita, y una lista vacía queda sin nada elegido
-  (`null`: el filtro no se aplica), no como lista vacía.
-- **Un valor que el control no ofrece** (un rango relativo de otros días, un corrimiento de
-  comparación, que llega del documento o de la dirección) se muestra también, elegido: la persona ve
-  qué se está mirando aunque no lo pueda elegir desde ahí.
-- **Topes.** Un control lee a lo más 500 opciones de sus datos (`CONTROL_OPTIONS_MAX`); el segmentado
-  dibuja a lo más 12 (`SEGMENTS_MAX`). Las que pasan no se ofrecen y el control lo dice
-  (`widgets.controls.truncated`); los datos cortados por la forma también.
-- **La etiqueta** es la de la variable (su `label`, o su nombre). Va arriba en texto apagado, como
-  los filtros de Tinta, o solo para el lector de pantalla (`showLabel: false`) cuando el título de la
-  celda ya la dice.
-- **Al teléfono** cada opción mide lo que un toque (`max-md:min-h-touch`), como los chips de Tinta.
+- **What is common goes in `@mixto/widgets-kit`, not copied in each control:** `control.ts` (which variable
+  a control shows, when two values are the same, the options that come out of the data, the value
+  on choosing and the search without capitals or accents), `control-text.ts` (the date shortcuts and how
+  a value of any type is read) and `choice-group.tsx` (the group of options with the browser's
+  controls: option buttons or checkboxes, in a row like the chips of Tinta or in a list).
+- **The date shortcuts are not computed in the browser.** Each shortcut writes a relative range
+  (`{ kind: "relative", preset: "this_month", … }`), which the server resolves in the zone of the workspace
+  (ADR 0187), the same as the default value of a parameter. "Otras fechas" writes two days without
+  a time (`fixed`), which have no zone.
+- **Choosing what is already chosen** in a multiple selector removes it, and an empty list is left with nothing chosen
+  (`null`: the filter does not apply), not as an empty list.
+- **A value the control does not offer** (a relative range of other days, a comparison
+  shift, which arrives from the document or from the address) is shown too, chosen: the person sees
+  what is being looked at even if they cannot choose it from there.
+- **Caps.** A control reads at most 500 options of its data (`CONTROL_OPTIONS_MAX`); the segmented one
+  draws at most 12 (`SEGMENTS_MAX`). Those over are not offered and the control says so
+  (`widgets.controls.truncated`); the data cut by the shape too.
+- **The label** is that of the variable (its `label`, or its name). It goes above in muted text, like
+  the filters of Tinta, or only for the screen reader (`showLabel: false`) when the title of the
+  cell already says it.
+- **On phone** each option measures what a touch does (`max-md:min-h-touch`), like the chips of Tinta.
 
-### 7. La versión 2 de los indicadores (tercera ronda)
+### 7. Version 2 of the indicators (third round)
 
-`kpi-card` y `kpi-row` pasan a la versión 2, que solo suma el evento `select` (el toque en un
-indicador): trae el punto (la fila 0, la única que tienen) y, como `value`, el nombre del campo del
-indicador, para escribir una variable de campo (`value: ["field"]`, el selector de métrica de otro
-widget). Con `from: { kind: "point", field }` escribe la cifra de cualquier columna de esa fila, y
-con `open_page` la lleva a otra página.
+`kpi-card` and `kpi-row` move to version 2, which only adds the `select` event (the touch on an
+indicator): it brings the point (row 0, the only one they have) and, as `value`, the name of the field of the
+indicator, to write a field variable (`value: ["field"]`, the metric selector of another
+widget). With `from: { kind: "point", field }` it writes the figure of any column of that row, and
+with `open_page` it takes it to another page.
 
-- **La conversión de la 1 a la 2 deja el widget como está** (`upgrades[1]`): nada de la versión 1
-  deja de valer. La copia congelada de la 1 no cambia; la de la 2 la escribió `writeMissingFrozen`.
-  La suite de contrato de cada uno corre las dos versiones y un ejemplo de la 2 con el evento.
-- **Lo común va en `@mixto/widgets-kit/control`:** la declaración del evento
-  (`SELECT_EVENT_DECLARATION`), `pointSelection` (emite y dice cuál está elegido) y la clase del
-  botón (`PICK_TARGET`). No se copia en cada indicador.
-- **Solo hay botón si el documento le da interacciones a `select`.** Sin ellas (o en un documento
-  de la versión 1) el indicador se dibuja como antes: no se ofrece algo que no haría nada.
-- **El botón es el nombre del indicador** (en la tarjeta, la cifra más el campo para el lector de
-  pantalla, porque su nombre es el título de la celda) y su área de toque cubre el indicador
-  entero. `aria-pressed` dice si una variable de campo de su evento vale ese nombre, y la elegida
-  se subraya con el color primario del tema: no se marca solo con color.
-- **El nombre que se escribe es el de la columna del resultado** (el `name` de la medida). Es lo
-  mismo que eligen los candidatos de una variable de campo, que son campos de salida de la forma
-  (ADR 0151): una tarjeta con `slots.value: [{ kind: "variable", name: "metrica" }]` muestra lo
-  que se tocó en la fila. Un nombre que no es candidato no se escribe (`fitsVariable`).
-- **El recorrido de resumen a detalle** (`apps/web/e2e/controles.ts`, en escritorio y teléfono)
-  lo usa entero por la ruta de datos de verdad: el segmentado elige la región, la fila cambia la
-  métrica de la tarjeta, la tarjeta abre el detalle con las dos (`open_page`), allá los filtros
-  activos quitan la región, y el botón de atrás vuelve al detalle filtrado y al resumen como quedó.
+- **The conversion from 1 to 2 leaves the widget as it is** (`upgrades[1]`): nothing of version 1
+  stops holding. The frozen copy of 1 does not change; that of 2 was written by `writeMissingFrozen`.
+  The contract suite of each one runs the two versions and an example of 2 with the event.
+- **What is common goes in `@mixto/widgets-kit/control`:** the declaration of the event
+  (`SELECT_EVENT_DECLARATION`), `pointSelection` (it emits and says which one is chosen) and the class of the
+  button (`PICK_TARGET`). It is not copied in each indicator.
+- **There is a button only if the document gives interactions to `select`.** Without them (or in a document
+  of version 1) the indicator is drawn as before: nothing that would do nothing is offered.
+- **The button is the name of the indicator** (in the card, the figure plus the field for the screen
+  reader, because its name is the title of the cell) and its touch area covers the whole
+  indicator. `aria-pressed` says whether a field variable of its event is worth that name, and the chosen
+  one is underlined with the primary color of the theme: it is not marked with color alone.
+- **The name that is written is that of the result column** (the `name` of the measure). It is the
+  same as the candidates of a field variable choose, which are output fields of the shape
+  (ADR 0151): a card with `slots.value: [{ kind: "variable", name: "metrica" }]` shows what
+  was touched in the row. A name that is not a candidate is not written (`fitsVariable`).
+- **The walk from summary to detail** (`apps/web/e2e/controles.ts`, on desktop and phone)
+  uses it whole through the real data route: the segmented one chooses the region, the row changes the
+  metric of the card, the card opens the detail with both (`open_page`), there the active
+  filters remove the region, and the back button returns to the filtered detail and to the summary as it was left.
 
-### 8. La vara de 300 ms, con la ruta de datos (cuarta ronda)
+### 8. The bar of 300 ms, with the data route (fourth round)
 
-Medida sobre el recorrido de resumen a detalle, con la ruta de datos de verdad (tarea 8, ADR 0183),
-la fuente de prueba en Postgres local y el armado `standalone` de los recorridos
-(`MIXTO_BUILD_TEST_WIDGETS=1 pnpm build`), en el M1 Pro de 8 núcleos: del clic en una región del
-control segmentado a la tarjeta con la cifra nueva, que es `change`, la página armada de nuevo en
-el servidor y la petición de datos de los widgets que usan la región. **12 cambios, entre 90 y
-222 ms, mediana 118 ms.** El botón de atrás, de 82 a 89 ms. Incluye la espera de Playwright entre
-un intento y otro de `toContainText`, así que es una cota por arriba. La prueba lee el reloj y no
-quedó en el repo: es un `.spec.ts` temporal que usa `prepararResumen` de `e2e/controles.ts`, toca
-`Sur` y `Norte` por turnos y toma `performance.now()` antes del clic y después de
-`expect(tarjeta).toContainText(cifra)`; se corrió con `~/.mixto/e2e-con-turno.sh <ese archivo>`.
-No cuenta un equipo medio ni una fuente remota.
+Measured over the walk from summary to detail, with the real data route (task 8, ADR 0183),
+the test source in local Postgres and the `standalone` build of the walks
+(`MIXTO_BUILD_TEST_WIDGETS=1 pnpm build`), on the 8-core M1 Pro: from the click on a region of the
+segmented control to the card with the new figure, which is `change`, the page built again on
+the server and the data request of the widgets that use the region. **12 changes, between 90 and
+222 ms, median 118 ms.** The back button, 82 to 89 ms. It includes Playwright's wait between
+one attempt and another of `toContainText`, so it is an upper bound. The test reads the clock and did not
+stay in the repo: it is a temporary `.spec.ts` that uses `prepararResumen` of `e2e/controles.ts`, touches
+`Sur` and `Norte` in turns and takes `performance.now()` before the click and after
+`expect(tarjeta).toContainText(cifra)`; it was run with `~/.mixto/e2e-con-turno.sh <ese archivo>`.
+It does not count an average device or a remote source.
 
-`targetSlugs` tiene su prueba con Postgres (`page-viewer.test.ts`, «cada página que abre un widget
-llega con su dirección»): un destino sin publicar llega como `null`, y también uno de otro espacio,
-aunque la versión publicada lo nombre (escrita a mano en la base, porque publicar no lo deja). Sin
-la condición del espacio, o sin la de publicada, da rojo.
+`targetSlugs` has its test with Postgres (`page-viewer.test.ts`, «cada página que abre un widget
+llega con su dirección»): an unpublished destination arrives as `null`, and also one of another workspace,
+even if the published version names it (written by hand in the database, because publishing does not allow it). Without
+the workspace condition, or without the published one, it gives red.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **El punto es una fila de la forma principal que el widget tenía a la vista.** Si los datos
-  cambiaron entre el dibujo y el clic, el índice se lee contra el resultado que el visor le pasó a
-  ese dibujo; una fila o una columna que no está no escribe nada.
-- **Dos pestañas o un clic doble:** cada evento es una navegación a una dirección completa; gana la
-  última, como en el ADR 0178. No se pierde ni se corrompe nada guardado.
+- **The point is a row of the main shape the widget had in sight.** If the data
+  changed between the drawing and the click, the index is read against the result the viewer passed to
+  that drawing; a row or a column that is not there writes nothing.
+- **Two tabs or a double click:** each event is a navigation to a complete address; the last
+  one wins, as in ADR 0178. Nothing saved is lost or corrupted.
 
-## Topes
+## Caps
 
-No hay cola ni caché nueva. La consulta de destinos pide a lo más tantas páginas como interacciones
-tiene la página vista, y la corta el plazo de sentencia de la conexión.
+There is no new queue or cache. The query for destinations asks for at most as many pages as the page view has
+interactions, and the statement deadline of the connection cuts it.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-**Lo que falta de la tarea 17** (esta ronda dejó el camino de los eventos, sin ningún control):
+**What is missing of task 17** (this round left the path of the events, without any control):
 
-1. ~~Los seis controles de la primera tanda~~ (segunda ronda, punto 6), con la prueba de componente
-   de cada uno (tercera ronda). La versión 2 de los indicadores con `select` quedó en la tercera
-   ronda (punto 7).
-2. ~~La selección cruzada y la navegación desde los indicadores~~ (tercera ronda, punto 7).
-3. ~~El recorrido de resumen a detalle con el botón de atrás, en escritorio y teléfono, y las
-   capturas en `docs/brand/widgets/controles/`~~ (tercera ronda, punto 7). ~~La habilidad
-   `verify-mixto`~~ (cuarta ronda): el botón de atrás no lo puede apretar, lo cubre el recorrido.
-4. ~~La prueba de `targetSlugs` con Postgres (`page-viewer.test.ts`): un destino sin publicar o de otro
-   espacio llega como `null`.~~ (cuarta ronda, punto 8).
-5. ~~Volver a medir la vara de 300 ms con la ruta de datos de la tarea 8~~ (cuarta ronda, punto 8).
-6. La selección cruzada desde los gráficos, cuando entre el PR base de la tarea 14.
-7. ~~La bitácora de F2~~ (cuarta ronda).
+1. ~~The six controls of the first batch~~ (second round, point 6), with the component test
+   of each one (third round). Version 2 of the indicators with `select` stayed in the third
+   round (point 7).
+2. ~~Cross selection and navigation from the indicators~~ (third round, point 7).
+3. ~~The walk from summary to detail with the back button, on desktop and phone, and the
+   screenshots in `docs/brand/widgets/controles/`~~ (third round, point 7). ~~The
+   `verify-mixto` skill~~ (fourth round): it cannot press the back button, the walk covers it.
+4. ~~The test of `targetSlugs` with Postgres (`page-viewer.test.ts`): an unpublished destination or one of another
+   workspace arrives as `null`.~~ (fourth round, point 8).
+5. ~~Measuring again the bar of 300 ms with the data route of task 8~~ (fourth round, point 8).
+6. Cross selection from charts, when the base PR of task 14 comes in.
+7. ~~The F2 log~~ (fourth round).
 
-**Mejora posible.** El lector de pantalla lee la tarjeta elegible como «21 (mirar tickets)», con el
-nombre de la columna: una columna del resultado no trae etiqueta. Se podría tomar la del candidato
-de una variable de campo que la nombre (`choices`), cuando la hay.
+**Possible improvement.** The screen reader reads the choosable card as "21 (mirar tickets)", with the
+name of the column: a result column brings no label. That of the candidate of a field
+variable that names it (`choices`) could be taken, when there is one.
 
-## Cambios de la revisión (28-nov-2026)
+## Changes from the review (28-Nov-2026)
 
-Revisó: Fable 5.2, esfuerzo alto. El resumen del contrato (`interactions` en `WidgetViewProps`, los
-cuatro tipos nuevos y lo que suma `page-viewer.ts`) queda aprobado tal como está en «Decisión»,
-puntos 1 y 4.
+Reviewed by: Fable 5.2, high effort. The summary of the contract (`interactions` in `WidgetViewProps`, the
+four new types and what `page-viewer.ts` adds) is approved as it is in "Decision",
+points 1 and 4.
 
-**Un segundo evento se arma sobre el primero.** Cada cambio es una navegación, y mientras el servidor
-arma la página la que se ve sigue con los valores de antes. Un segundo control tocado en ese rato
-(el segmentado y enseguida la fila de indicadores, por ejemplo) armaba su dirección con
-`page.variables`, es decir con el valor viejo del primero: el primer cambio se perdía sin aviso, y
-si su variable se recordaba, la preferencia guardada quedaba distinta de lo que se veía. «Gana la
-última» (el supuesto de arriba) vale para dos clics en el mismo control, no para dos controles. Solo
-funcionaba si el servidor respondía antes del segundo toque.
+**A second event is built over the first.** Each change is a navigation, and while the server
+builds the page the one seen still has the previous values. A second control touched in that while
+(the segmented one and right after the indicator row, for example) built its address with
+`page.variables`, that is, with the old value of the first: the first change was lost without a warning, and
+if its variable was remembered, the saved preference ended up different from what was seen. "The last
+one wins" (the assumption above) holds for two clicks on the same control, not for two controls. It only
+worked if the server answered before the second touch.
 
-Ahora `apps/web/src/lib/viewer/pending-values.ts` guarda los valores de la última navegación hasta
-que llega su página (la que se ve tiene la dirección que se pidió) o la persona va atrás o adelante
-(`popstate`). Una página de una navegación anterior que llegue antes no lo suelta. `go` y `apply`
-de `useVariableUrl`, y `resolveEvent` en el visor, trabajan sobre `latest()`: las variables con lo
-pendiente encima. No hay plazos: no depende de cuánto tarde el servidor.
+Now `apps/web/src/lib/viewer/pending-values.ts` keeps the values of the last navigation until
+its page arrives (the one seen has the address that was asked for) or the person goes back or forward
+(`popstate`). A page of an earlier navigation that arrives first does not release it. `go` and `apply`
+of `useVariableUrl`, and `resolveEvent` in the viewer, work over `latest()`: the variables with what is
+pending on top. There are no deadlines: it does not depend on how long the server takes.
 
-- La prueba que lo provoca: `controles.spec.ts`, «dos controles tocados seguidos, antes de que
-  responda el servidor, quedan los dos». Retiene las respuestas de navegación del resumen hasta
-  después del segundo toque. Con el código anterior da rojo; con el arreglo, verde.
-- La lógica, sin navegador: `pending-values.test.ts`.
+- The test that provokes it: `controles.spec.ts`, «dos controles tocados seguidos, antes de que
+  responda el servidor, quedan los dos». It holds back the navigation responses of the summary until
+  after the second touch. With the previous code it gives red; with the fix, green.
+- The logic, without a browser: `pending-values.test.ts`.
 
-**Supuesto, y qué pasa si falla.** Lo pendiente se suelta al ver la dirección pedida. Si el servidor
-redirige a otra página, el visor se desmonta y lo pendiente se va con él. Si una navegación falla,
-Next recarga la página entera. En ningún caso se guarda nada distinto de lo que la persona eligió.
+**Assumption, and what happens if it fails.** What is pending is released on seeing the address asked for. If the server
+redirects to another page, the viewer is unmounted and what is pending goes with it. If a navigation fails,
+Next reloads the whole page. In no case is anything saved different from what the person chose.

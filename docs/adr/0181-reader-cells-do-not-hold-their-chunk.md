@@ -1,44 +1,44 @@
-# 0181. Las celdas de un lector no retienen su trozo
+# 0181. A reader's cells do not hold on to their chunk
 
-Fecha: 2026-11-27. Estado: aceptada, revisada. Arreglo (menor de la tercera revisión). Lo marcado como propuesta no lo pedía el issue.
+Date: 2026-11-27. Status: accepted, reviewed. Fix (minor item of the third review). What is marked as a proposal was not asked for by the issue.
 
-## Contexto
+## Context
 
-V8 guarda un texto cortado de otro (`slice`, `substring`, `trim`) de 13 caracteres o más como una
-vista del texto grande, no como una copia: mientras viva el pedazo, vive el trozo entero. El
-lector de CSV de `source-kit` leía el archivo en trozos de 64 KB (`PUSH_CHARS`) y dejaba cada
-celda como un `slice` del trozo; el de libros de Excel hacía lo mismo con el XML (`saxes` corta sus
-textos del trozo que recibe). Quien guarda pocas filas de un archivo grande (un límite de filas, un
-filtro, una agregación, la caché) guardaba sin saberlo el archivo entero.
+V8 keeps a text cut from another (`slice`, `substring`, `trim`) of 13 characters or more as a
+view of the big text, not as a copy: while the piece lives, the whole chunk lives. The CSV
+reader of `source-kit` read the file in chunks of 64 KB (`PUSH_CHARS`) and left each
+cell as a `slice` of the chunk; the Excel workbook one did the same with the XML (`saxes` cuts its
+texts from the chunk it receives). Whoever keeps few rows of a big file (a row limit, a
+filter, an aggregation, the cache) was keeping the whole file without knowing it.
 
-La cuenta de memoria de las formas (`resultMemoryBytes`, ADR 0175) pesa cada texto como un texto
-propio. Con celdas así, el montón tenía de 8 a 18 veces lo contado, y la cola de las formas creía
-tener lugar donde no lo tenía (ADR 0175, «Qué se supone, y qué pasa si falla», el primer punto).
+The memory count of the shapes (`resultMemoryBytes`, ADR 0175) weighs each text as a text of its
+own. With cells like that, the heap held 8 to 18 times what was counted, and the shape queue believed it had
+room where it did not (ADR 0175, "What is assumed, and what happens if it fails", the first point).
 
-## Decisión
+## Decision
 
-**1. `ownText` (`packages/source-kit/src/own-text.ts`) copia un texto a uno propio** y los dos
-lectores lo usan en el punto donde arman la celda: `endField` del lector de CSV (`csv.ts`) y, en
-`workbook.ts`, `unescapeText` (textos compartidos y textos dentro de la celda) y los demás valores
-de celda que salen del XML (booleano que no es `0` ni `1`, error, fecha escrita, número sin
-formato de fecha). Lo que hace después `cells.ts` (convertir, inferir el tipo) parte de celdas ya
-propias.
+**1. `ownText` (`packages/source-kit/src/own-text.ts`) copies a text into one of its own** and the two
+readers use it at the point where they build the cell: `endField` of the CSV reader (`csv.ts`) and, in
+`workbook.ts`, `unescapeText` (shared texts and texts inside the cell) and the other cell
+values that come out of the XML (boolean that is not `0` or `1`, error, written date, number without
+date format). What `cells.ts` does afterwards (convert, infer the type) starts from cells that are already
+their own.
 
-**2. La copia es `JSON.parse(JSON.stringify(texto))`, y solo desde 13 caracteres.** Más corto, V8
-siempre copia y no hace falta copiar otra vez. Medido, es la copia más barata de las que dan un
-texto exacto de cualquier contenido:
+**2. The copy is `JSON.parse(JSON.stringify(texto))`, and only from 13 characters.** Shorter, V8
+always copies and there is no need to copy again. Measured, it is the cheapest copy of those that give an
+exact text of any content:
 
-| Forma de copiar                          | Montón (200.000 textos de 38 caracteres, de trozos de 80 KB) | 1.000.000 de celdas por el lector (200.000 filas, 5 columnas) |
-| ---------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------- |
-| sin copiar (el lector de hoy)            | 23,90 MiB                                                    | 255 ms                                                        |
-| `JSON.parse(JSON.stringify(t))`          | 12,66 MiB                                                    | 350 ms                                                        |
-| `Buffer.from(t).toString()` (`utf8`)     | 12,69 MiB                                                    | 390 ms (con `isWellFormed`)                                   |
-| `t.split("").join("")`                   | 12,66 MiB                                                    | 520 ms                                                        |
-| `(" " + t).slice(1)`, `"" + t`, `repeat` | 18,76 a 23,90 MiB: siguen siendo vistas                      | —                                                             |
+| Way of copying                           | Heap (200,000 texts of 38 characters, from chunks of 80 KB) | 1,000,000 cells through the reader (200,000 rows, 5 columns) |
+| ---------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------ |
+| without copying (today's reader)         | 23.90 MiB                                                   | 255 ms                                                       |
+| `JSON.parse(JSON.stringify(t))`          | 12.66 MiB                                                   | 350 ms                                                       |
+| `Buffer.from(t).toString()` (`utf8`)     | 12.69 MiB                                                   | 390 ms (with `isWellFormed`)                                 |
+| `t.split("").join("")`                   | 12.66 MiB                                                   | 520 ms                                                       |
+| `(" " + t).slice(1)`, `"" + t`, `repeat` | 18.76 to 23.90 MiB: they are still views                    | —                                                            |
 
-Cómo se produjo (la segunda columna sale de un `node --expose-gc` con el script de abajo, una forma
-por corrida; la tercera, de una prueba temporal que lee ese archivo con `readFile` cinco veces, en
-un M1 Pro con la máquina en turno):
+How it was produced (the second column comes out of a `node --expose-gc` with the script below, one way
+per run; the third, of a temporary test that reads that file with `readFile` five times, on
+an M1 Pro with the machine in turn):
 
 ```js
 const methods = { none: (s) => s, json: (s) => JSON.parse(JSON.stringify(s)) /* … */ };
@@ -55,80 +55,80 @@ global.gc();
 console.log(((process.memoryUsage().heapUsed - before) / 1048576).toFixed(2), "MiB");
 ```
 
-`Buffer` por `utf8` cambia una mitad de par suelta por `U+FFFD`, y por `utf16le` pasa todo texto
-latino a dos bytes por letra (el doble de lo que cuenta `resultMemoryBytes`); la ida y vuelta por
-JSON conserva cualquier texto, también uno con mitades de par sueltas.
+`Buffer` through `utf8` changes a lone surrogate half into `U+FFFD`, and through `utf16le` it turns every Latin
+text into two bytes per letter (double what `resultMemoryBytes` counts); the round trip through
+JSON keeps any text, also one with lone surrogate halves.
 
-**3. Qué mide la prueba.** `retention.test.ts` lee un archivo grande (50.000 filas, unos 5 MB, en
-trozos de 64 KB), guarda una fila de cada 25, suelta lo demás, limpia el montón y compara lo que
-queda con las mismas filas armadas con textos propios (lo que `resultMemoryBytes` cuenta, y cuya
-cuenta compara con el montón `result-memory.test.ts`). Tres casos: CSV, libro con textos
-compartidos y libro con textos en la celda. No espera ni mide tiempo. `source-kit` no puede importar
-`query` (la regla de dependencias lo prohíbe), por eso la referencia son filas de textos propios y
-no la función. `own-text.test.ts` prueba que la copia es exacta, que queda a un byte por letra y
-que V8 sigue cortando como vista desde 13 caracteres (si lo moviera, esa prueba da rojo).
+**3. What the test measures.** `retention.test.ts` reads a big file (50,000 rows, some 5 MB, in
+chunks of 64 KB), keeps one row of every 25, releases the rest, cleans the heap and compares what
+is left with the same rows built with texts of their own (what `resultMemoryBytes` counts, and whose
+count `result-memory.test.ts` compares with the heap). Three cases: CSV, workbook with shared
+texts and workbook with texts in the cell. It does not wait or measure time. `source-kit` cannot import
+`query` (the dependency rule forbids it), which is why the reference is rows of own texts and
+not the function. `own-text.test.ts` tests that the copy is exact, that it stays at one byte per letter and
+that V8 still cuts as a view from 13 characters (if it moved it, that test gives red).
 
-## Medido
+## Measured
 
-Con una copia temporal de `retention.test.ts` dentro de `packages/query` que además imprimía
-`resultMemoryBytes({ rows })` de las filas guardadas (2.000 filas; no queda en el repo por lo dicho
-arriba), tres corridas:
+With a temporary copy of `retention.test.ts` inside `packages/query` that besides printed
+`resultMemoryBytes({ rows })` of the rows kept (2,000 rows; it does not stay in the repo for what was said
+above), three runs:
 
-| Caso                      | Contado (`resultMemoryBytes`) | Retenido con el lector de hoy | Retenido con el arreglo |
-| ------------------------- | ----------------------------- | ----------------------------- | ----------------------- |
-| CSV                       | 0,89 MiB                      | 7,49 MiB (8,5 veces)          | 0,58 MiB (0,66)         |
-| libro, textos compartidos | 0,89 MiB                      | 8,29 MiB (9,4 veces)          | 0,67 MiB (0,76)         |
-| libro, textos en la celda | 0,89 MiB                      | 16,13 MiB (18,2 veces)        | 0,57 MiB (0,64)         |
+| Case                    | Counted (`resultMemoryBytes`) | Retained with today's reader | Retained with the fix |
+| ----------------------- | ----------------------------- | ---------------------------- | --------------------- |
+| CSV                     | 0.89 MiB                      | 7.49 MiB (8.5 times)         | 0.58 MiB (0.66)       |
+| workbook, shared texts  | 0.89 MiB                      | 8.29 MiB (9.4 times)         | 0.67 MiB (0.76)       |
+| workbook, texts in cell | 0.89 MiB                      | 16.13 MiB (18.2 times)       | 0.57 MiB (0.64)       |
 
-Con el arreglo lo retenido queda por debajo de lo contado (la cuenta es un techo, ADR 0175); con el
-lector de hoy, de 8,5 a 18 veces por encima. La prueba del repo da rojo en los tres casos sin la
-copia (`AssertionError: expected 7854392 to be less than or equal to 1041410`, y los otros dos) y
-verde con ella.
+With the fix what is retained stays below what is counted (the count is a ceiling, ADR 0175); with
+today's reader, from 8.5 to 18 times above. The repo test gives red in the three cases without the
+copy (`AssertionError: expected 7854392 to be less than or equal to 1041410`, and the other two) and
+green with it.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que V8 corte como vista desde 13 caracteres** (`SLICED_MIN_CHARS`). Se comprobó con
-  `own-text.test.ts` contra el Node 24 de este repo. Si otro V8 la corta desde menos, un texto de
-  unos pocos caracteres retiene su trozo: la memoria queda por encima de lo contado, sin perder
-  ni corromper datos, y la prueba da rojo para que se ajuste el número.
-- **Que el costo de copiar sea aceptable.** El lector de CSV tarda 37 % más en 1.000.000 de celdas
-  (350 contra 255 ms; el lector solo, 146 contra 98 ms). Es un costo por celda de 13 caracteres o más.
-  Cada copia deja un texto intermedio de basura (el JSON), que el recolector junta. Si fuera
-  demasiado, no se pierde ni se corrompe nada: el lector solo tarda más.
-- **Que los demás lectores del kit ya entreguen textos propios.** Se revisaron leyendo el código:
-  `source-kit` tiene dos lectores de texto, el de CSV y el de libros, y los dos pasan ahora por
-  `ownText`. Las columnas `json` salen de `JSON.parse`, que da textos nuevos, no vistas (la fila
-  `JSON.parse(JSON.stringify(t))` de la tabla, 12,66 MiB, es la misma copia); `serialText` arma
-  textos nuevos, y `cells.ts` solo convierte. Lo que una celda JSON retiene, si algún día un lector
-  suma otro formato, lo cubre la regla de abajo.
+- **That V8 cuts as a view from 13 characters** (`SLICED_MIN_CHARS`). It was checked with
+  `own-text.test.ts` against the Node 24 of this repo. If another V8 cuts it from fewer, a text of
+  a few characters retains its chunk: memory ends up above what is counted, without losing
+  or corrupting data, and the test gives red so that the number is adjusted.
+- **That the cost of copying is acceptable.** The CSV reader takes 37% longer on 1,000,000 cells
+  (350 against 255 ms; the reader alone, 146 against 98 ms). It is a cost per cell of 13 characters or more.
+  Each copy leaves an intermediate text of garbage (the JSON), which the collector gathers. If it were
+  too much, nothing is lost or corrupted: the reader only takes longer.
+- **That the other readers of the kit already deliver texts of their own.** They were reviewed reading the code:
+  `source-kit` has two text readers, the CSV one and the workbook one, and both now go through
+  `ownText`. The `json` columns come out of `JSON.parse`, which gives new texts, not views (the row
+  `JSON.parse(JSON.stringify(t))` of the table, 12.66 MiB, is the same copy); `serialText` builds
+  new texts, and `cells.ts` only converts. What a JSON cell retains, if some day a reader
+  adds another format, is covered by the rule below.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Todo lector nuevo que corte celdas de un texto más grande (otro formato, otro conector que
-  decodifique por trozos) pasa cada celda por `ownText`. La prueba de `retention.test.ts` se
-  extiende sumándole su caso.
+- Every new reader that cuts cells from a bigger text (another format, another connector that
+  decodes by chunks) passes each cell through `ownText`. The test of `retention.test.ts` is
+  extended by adding its case.
 
-## Cambios de la revisión
+## Changes from the review
 
-La revisión (27-nov-2026) encontró dos caminos del lector de libros que seguían entregando la celda
-cortada del trozo del XML. Medido con las mismas 50.000 filas de `retention.test.ts`:
+The review (27-Nov-2026) found two paths of the workbook reader that kept delivering the cell
+cut from the XML chunk. Measured with the same 50,000 rows of `retention.test.ts`:
 
-- **Un texto con `_x` que no es un escape** (`cliente_x-0000001`). `unescapeText` copiaba solo los
-  textos sin `_x`; con `_x`, devolvía lo que da `replace`, y si ningún escape calza `replace`
-  devuelve el mismo texto, todavía una vista del trozo. Retenía de 11 a 21 veces lo contado (textos
-  compartidos, textos en la celda y resultados de fórmula). Ahora `unescapeText` copia siempre.
-- **Una celda `inlineStr` con `<v>` en lugar de `<is>`.** Su valor salía tal como venía, sin
-  copiar: 18,6 veces lo contado. Ahora pasa por `ownText` como los demás.
+- **A text with `_x` that is not an escape** (`cliente_x-0000001`). `unescapeText` copied only the
+  texts without `_x`; with `_x`, it returned what `replace` gives, and if no escape fits `replace`
+  returns the same text, still a view of the chunk. It retained from 11 to 21 times what was counted (shared
+  texts, texts in the cell and formula results). Now `unescapeText` always copies.
+- **An `inlineStr` cell with `<v>` instead of `<is>`.** Its value came out as it came, without
+  copying: 18.6 times what was counted. Now it goes through `ownText` like the others.
 
-La prueba suma «ninguna forma de celda de un libro retiene su trozo»: cada camino por el que una
-celda del libro da un texto (compartido, en la celda, fórmula, error, `inlineStr` sin `<is>`, fecha
-escrita, booleano que no es 0 ni 1, número que no es número), con un `_x` que no es escape en los
-nombres. Con el código anterior dan rojo los cuatro primeros que retenían (`expected 9771664 to be
-less than or equal to 1032260` y tres más); con el arreglo, 11 de 11 en verde. Un camino nuevo de
-`cellValue` se suma a esa lista.
+The test adds «ninguna forma de celda de un libro retiene su trozo»: each path by which a
+cell of the workbook gives a text (shared, in the cell, formula, error, `inlineStr` without `<is>`, written
+date, boolean that is not 0 or 1, number that is not a number), with an `_x` that is not an escape in the
+names. With the previous code the first four that retained give red (`expected 9771664 to be
+less than or equal to 1032260` and three more); with the fix, 11 of 11 green. A new path of
+`cellValue` is added to that list.
 
-También se midió el costo, con los textos de la tabla de arriba (una forma por corrida, tres
-corridas): para 210.000 textos de 38 caracteres, la ida y vuelta por JSON tarda 32 ms y `Buffer`
-por `latin1` (solo para ASCII, con su comprobación) 55 ms; para 20.000 de 400, 12 y 10 ms. Con
-textos cortos, los que más se repiten, la ida y vuelta por JSON sigue siendo la copia exacta más
-barata; en textos largos y solo ASCII `latin1` gana poco, y deja otro camino para el resto.
+The cost was also measured, with the texts of the table above (one way per run, three
+runs): for 210,000 texts of 38 characters, the round trip through JSON takes 32 ms and `Buffer`
+through `latin1` (only for ASCII, with its check) 55 ms; for 20,000 of 400, 12 and 10 ms. With
+short texts, those that repeat the most, the round trip through JSON is still the cheapest exact
+copy; in long ASCII-only texts `latin1` wins little, and leaves another path for the rest.

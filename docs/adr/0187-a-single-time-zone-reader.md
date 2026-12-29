@@ -1,215 +1,215 @@
-# 0187. Un solo lector de la hora de una zona, en core
+# 0187. A single reader of a zone's time, in core
 
-Fecha: 2026-11-27. Estado: aceptada, revisada. Arreglo. Toca una ruta sensible:
-`packages/query/src/` (`dates.ts`, `cache-expiry.ts`, `compare-times.ts`); no cambia SQL ni lo que
-llega a una fuente.
+Date: 2026-11-27. Status: accepted, reviewed. Fix. It touches a sensitive path:
+`packages/query/src/` (`dates.ts`, `cache-expiry.ts`, `compare-times.ts`); it does not change SQL or what
+reaches a source.
 
-## Contexto
+## Context
 
-Leer qué hora marca el reloj de una zona, o cuánto se adelanta, estaba escrito cinco veces, cada una
-con su `Intl.DateTimeFormat`: el lector de `core` que creó otro cambio (`zone-clock.ts`, ADR 0169) y
-cuatro copias, cada una con su excepción en `scripts/check-format.mjs`: `calendarDayIn` en
-`query/dates.ts`, `wallClockAt` y `offsetAt` en `query/cache-expiry.ts`, `localDay` en
-`platform/jobs/query-run-prune.ts` y `offsetFrom` en `query/compare-times.ts`. Una sexta lectura, la
-validación de la zona en `apps/web/src/lib/workspace-settings.ts`, armaba otro `DateTimeFormat` con
-`timeZone`. No se comportaban igual en los bordes del calendario.
+Reading what time a zone's clock shows, or how far ahead it is, was written five times, each
+with its own `Intl.DateTimeFormat`: the reader of `core` that another change created (`zone-clock.ts`, ADR 0169) and
+four copies, each with its exception in `scripts/check-format.mjs`: `calendarDayIn` in
+`query/dates.ts`, `wallClockAt` and `offsetAt` in `query/cache-expiry.ts`, `localDay` in
+`platform/jobs/query-run-prune.ts` and `offsetFrom` in `query/compare-times.ts`. A sixth reading, the
+validation of the zone in `apps/web/src/lib/workspace-settings.ts`, built another `DateTimeFormat` with
+`timeZone`. They did not behave the same at the edges of the calendar.
 
-## Decisión
+## Decision
 
-**1. Todos leen con `zoneClock`.** Las cuatro copias y la validación pasan a `@mixto/core`. Lo que una
-copia hacía y el lector no, se le sumó al lector:
+**1. All of them read with `zoneClock`.** The four copies and the validation move to `@mixto/core`. What a
+copy did and the reader did not was added to the reader:
 
-- `instantsAt(wall)`: los instantes en que el reloj marca una hora de reloj, de menor a mayor. Dos si
-  la hora se repite; si no existe, el primer instante que ya la pasó. Es lo que calculaba
-  `instantsAtLocalTime` de la caché, y `startOfDay` es ahora su primer instante a medianoche.
-- `dateAt(instant)`: la fecha `AAAA-MM-DD` de un instante en la zona. La usan `calendarDayIn` y
-  `localDay`. `platform` sigue sin depender de `query`.
-- `isKnownTimeZone(zona)`: si el lector puede armarse con esa zona. La usa `isTimeZone` de los
-  ajustes, así que la zona que se guarda es la que después se lee.
-- **La forma para series** (`zoneClock(zona, { series: true })`): el adelanto se pregunta en los dos
-  bordes de cada hora UTC y, si es el mismo, vale para toda la hora. Era lo que hacía
-  `compare-times.ts` (ADR 0162) y lo usa ahí. Recuerda cada borde mientras el lector vive, sin
-  olvidar ninguno: lo que ocupa crece con lo leído, y se arma uno por serie (ver «Cambios de la
-  revisión»). Sin la opción, cada lectura es una sola pregunta a `Intl`, que es lo barato para
-  instantes sueltos (`shape-cost.test.ts` cuenta esas preguntas).
+- `instantsAt(wall)`: the instants at which the clock shows a clock time, from earliest to latest. Two if
+  the time repeats; if it does not exist, the first instant that already passed it. It is what
+  `instantsAtLocalTime` of the cache computed, and `startOfDay` is now its first instant at midnight.
+- `dateAt(instant)`: the `AAAA-MM-DD` date of an instant in the zone. `calendarDayIn` and
+  `localDay` use it. `platform` still does not depend on `query`.
+- `isKnownTimeZone(zona)`: whether the reader can be built with that zone. `isTimeZone` of the
+  settings uses it, so the zone that is saved is the one read afterwards.
+- **The form for series** (`zoneClock(zona, { series: true })`): the offset is asked at the two
+  edges of each UTC hour and, if it is the same, it holds for the whole hour. It was what
+  `compare-times.ts` did (ADR 0162) and it uses it there. It remembers each edge while the reader lives, without
+  forgetting any: what it takes up grows with what is read, and one is built per series (see "Changes from the
+  review"). Without the option, each reading is a single question to `Intl`, which is what is cheap for
+  loose instants (`shape-cost.test.ts` counts those questions).
 
-**2. Se queda la conducta más estricta,** la de `zoneClock`. Una zona que no existe es un `AppError`
-con `invalid_timezone`; un instante, una hora o un día fuera de los años 0001 a 9999 en la zona, o un
-instante que `Date` no puede contar, uno con `date_out_of_range`. Lo de alrededor de un instante (un
-día antes, la hora siguiente) se mira sin ese tope, así que los bordes del calendario se leen. Lo que
-cambió, cada uno con su prueba roja con el código de main:
+**2. The stricter behavior stays,** that of `zoneClock`. A zone that does not exist is an `AppError`
+with `invalid_timezone`; an instant, a time or a day outside the years 0001 to 9999 in the zone, or an
+instant `Date` cannot count, one with `date_out_of_range`. What is around an instant (a
+day before, the next hour) is looked at without that cap, so the edges of the calendar are read. What
+changed, each with its test red with main's code:
 
-| Copia                 | Caso                                  | Antes                                             | Ahora                      |
-| --------------------- | ------------------------------------- | ------------------------------------------------- | -------------------------- |
-| `calendarDayIn`       | `new Date(NaN)`                       | `RangeError` de `Intl`                            | `date_out_of_range`        |
-| `instantsAtLocalTime` | `"+05:30"`, `0050-06-15` a las 10:00  | `Date.UTC` lo leía como 1950                      | `0050-06-15T04:30:00.000Z` |
-| `instantsAtLocalTime` | `"+05:30"`, `0001-01-01` a las 00:00  | no miraba la era                                  | `0000-12-31T18:30:00.000Z` |
-| `timeReader`          | `UTC`, `0001-01-01T00:00:00Z`         | `date_out_of_range` (preguntaba por el día antes) | el punto, `dayStart`       |
-| `localDay`            | un instante de 1 a. C. y uno de 10000 | `"0001-12-31"`, `"10000-01-01"`                   | `date_out_of_range`        |
-| `localDay`            | una zona que no existe                | `RangeError`                                      | `invalid_timezone`         |
+| Copy                  | Case                                | Before                                              | Now                        |
+| --------------------- | ----------------------------------- | --------------------------------------------------- | -------------------------- |
+| `calendarDayIn`       | `new Date(NaN)`                     | `RangeError` from `Intl`                            | `date_out_of_range`        |
+| `instantsAtLocalTime` | `"+05:30"`, `0050-06-15` at 10:00   | `Date.UTC` read it as 1950                          | `0050-06-15T04:30:00.000Z` |
+| `instantsAtLocalTime` | `"+05:30"`, `0001-01-01` at 00:00   | did not look at the era                             | `0000-12-31T18:30:00.000Z` |
+| `timeReader`          | `UTC`, `0001-01-01T00:00:00Z`       | `date_out_of_range` (it asked about the day before) | the point, `dayStart`      |
+| `localDay`            | an instant of 1 BC and one of 10000 | `"0001-12-31"`, `"10000-01-01"`                     | `date_out_of_range`        |
+| `localDay`            | a zone that does not exist          | `RangeError`                                        | `invalid_timezone`         |
 
-Para la limpieza no cambia nada visible: la hora es la de la base, y quien llama atrapaba cualquier
-error y saltaba el espacio. Las demás coinciden en todo lo de 0001 a 9999 lejos de los bordes (la
-revisión lo midió en 22 zonas).
+For the cleanup nothing visible changes: the time is that of the database, and whoever calls caught any
+error and skipped the workspace. The others coincide in everything from 0001 to 9999 away from the edges (the
+review measured it in 22 zones).
 
-**3. `compare-times.ts`** saca del lector la segunda vuelta de una hora repetida (`instantsAt`: hay un
-instante anterior con la misma hora) y el comienzo del día (`startOfDay`, uno por día seguido). El
-texto de la fecha y la hora lo sigue armando él. _(Cambió en la segunda ronda: lee cada punto con
-`point`, que también escribe la fecha y la hora. Ver «Segunda ronda de la revisión».)_
+**3. `compare-times.ts`** takes from the reader the second pass of a repeated hour (`instantsAt`: there is an
+earlier instant with the same time) and the start of the day (`startOfDay`, one per consecutive day). The
+text of the date and the time it still builds itself. _(It changed in the second round: it reads each point with
+`point`, which also writes the date and the time. See "Second round of the review".)_
 
-**4. Sin excepciones.** Se borran de `check-format.mjs` las cuatro de las copias y la de
-`workspace-settings.ts`, que ya no usa `Intl.DateTimeFormat`.
+**4. Without exceptions.** The four of the copies and that of
+`workspace-settings.ts`, which no longer uses `Intl.DateTimeFormat`, are deleted from `check-format.mjs`.
 
-**5. La regla** (`scripts/check-zone-reader.mjs`, corre en `check-zone-reader.test.mjs` con
-`pnpm test`): en el código del producto, fuera de `zone-clock.ts` y de `format.ts`, da rojo cualquier
-`DateTimeFormat` que no sea `Intl.DateTimeFormat().resolvedOptions()` sin nada entre los paréntesis
-(lee la zona del equipo; lo usan `i18n/request.ts` y el formulario del espacio), y cualquier
-`Temporal`. _(Cambió en la segunda ronda: tampoco deja pasar esa forma; la zona del equipo es
-`deviceTimeZone`, del lector.)_ No tiene excepciones. Es más estricta que «un `DateTimeFormat` con `timeZone`» porque
-las opciones pueden llegar en una variable. **Propuesta:** `Temporal` no lo pedía el issue; Node 24
-no lo trae, pero cuando lo traiga también lee zonas.
+**5. The rule** (`scripts/check-zone-reader.mjs`, runs in `check-zone-reader.test.mjs` with
+`pnpm test`): in the product code, outside `zone-clock.ts` and `format.ts`, any
+`DateTimeFormat` that is not `Intl.DateTimeFormat().resolvedOptions()` with nothing between the parentheses
+(it reads the device zone; `i18n/request.ts` and the workspace form use it) gives red, and any
+`Temporal`. _(It changed in the second round: it does not let that form through either; the device zone is
+`deviceTimeZone`, of the reader.)_ It has no exceptions. It is stricter than "a `DateTimeFormat` with `timeZone`" because
+the options can arrive in a variable. **Proposal:** the issue did not ask for `Temporal`; Node 24
+does not bring it, but when it does it also reads zones.
 
-## Cómo se comprueba
+## How it is checked
 
-- `packages/core/src/zone-clock.test.ts`: la hora repetida y la que no existe en `Europe/Madrid` y en
-  `America/Santiago`, el día saltado de Apia, los bordes del calendario, `dateAt`,
-  `isKnownTimeZone`; la forma para series lee lo mismo que la suelta en siete zonas (un año entero,
-  cada 53 minutos, y cada comienzo de día), pregunta menos de una vez cada 20 instantes en una serie
-  de un minuto, y no vuelve a preguntar lo que ya leyó en una serie revuelta de 22.000 horas (con el
-  tope de 10.000 de la primera versión, esa prueba da rojo).
-- Las pruebas de cada copia: `dates.test.ts`, `cache-expiry.test.ts` (suma la hora repetida y la
-  medianoche que no existe en Santiago), `compare-times.test.ts` y `query-run-prune.test.ts`. Las de
-  la tabla de arriba dan rojo con las cuatro copias de main.
-- `scripts/check-zone-reader.test.mjs`: el repo pasa, y con la copia de `dates.ts` de main de vuelta
-  da rojo (`git show origin/main:packages/query/src/dates.ts > packages/query/src/dates.ts && node
-  scripts/check-zone-reader.mjs`: dos líneas, salida 1).
-- Costo de la comparación, con el arnés del ADR 0162 (`pnpm exec tsx
-  packages/query/src/measure/compare-measure.ts America/Santiago`, 100.000 filas, mediana de 5, en el
-  turno, carga de 7 a 13): «un instante distinto por fila» da 851 ms con main y 780 ms con la rama;
-  los otros tres casos, iguales (27/28, 388/377 y 79/81 ms).
+- `packages/core/src/zone-clock.test.ts`: the repeated hour and the one that does not exist in `Europe/Madrid` and in
+  `America/Santiago`, the skipped day of Apia, the edges of the calendar, `dateAt`,
+  `isKnownTimeZone`; the form for series reads the same as the loose one in seven zones (a whole year,
+  every 53 minutes, and each start of day), asks less than once every 20 instants in a series
+  of one minute, and does not ask again what it already read in a shuffled series of 22,000 hours (with the
+  cap of 10,000 of the first version, that test gives red).
+- The tests of each copy: `dates.test.ts`, `cache-expiry.test.ts` (it adds the repeated hour and the
+  midnight that does not exist in Santiago), `compare-times.test.ts` and `query-run-prune.test.ts`. Those of
+  the table above give red with main's four copies.
+- `scripts/check-zone-reader.test.mjs`: the repo passes, and with main's copy of `dates.ts` back
+  it gives red (`git show origin/main:packages/query/src/dates.ts > packages/query/src/dates.ts && node
+  scripts/check-zone-reader.mjs`: two lines, exit 1).
+- Cost of the comparison, with the harness of ADR 0162 (`pnpm exec tsx
+  packages/query/src/measure/compare-measure.ts America/Santiago`, 100,000 rows, median of 5, in the
+  turn, load 7 to 13): "one different instant per row" gives 851 ms with main and 780 ms with the branch;
+  the other three cases, the same (27/28, 388/377 and 79/81 ms).
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-Ningún dato se pierde ni se cambia: el lector solo responde, y lo que guarda una tarea (el día de la
-limpieza, cuándo vence la caché) sigue igual que antes en los años 0001 a 9999 lejos de los bordes.
+No data is lost or changed: the reader only answers, and what a task saves (the day of the
+cleanup, when the cache expires) stays the same as before in the years 0001 to 9999 away from the edges.
 
-- Que una zona no cambia de adelanto dos veces entre dos días seguidos (ADR 0169). Si pasara, una
-  hora o un comienzo de día de esos podría salir corrido.
-- La forma para series supone además que no cambia dos veces en una misma hora UTC (ADR 0162). Es
-  más débil que la anterior. Si pasara, un instante de esa hora se leería con el adelanto de sus
-  bordes.
+- That a zone does not change offset twice between two consecutive days (ADR 0169). If it did, one
+  of those times or a start of day could come out shifted.
+- The form for series assumes besides that it does not change twice within one UTC hour (ADR 0162). It is
+  weaker than the previous one. If it did, an instant of that hour would be read with the offset of its
+  edges.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 14 (series):** quien lea muchos instantes cercanos usa `zoneClock(zona, { series: true })`,
-  uno por serie, y lo suelta con ella: recuerda todo lo que lee mientras vive. Para unos pocos
-  sueltos, sin la opción. La fecha de un instante es `dateAt`; con la hora, la vuelta y el comienzo
-  del día, `point`, que es lo barato para una serie: `instantsAt` y `startOfDay` buscan desde la hora
-  de reloj y miran horas que la serie no toca.
-- `timeTicks` de la capa de gráficos arma un lector suelto cada vez que la librería pide las marcas
-  (ADR 0169). Podría usar la forma para series; no se midió si hace falta.
-- La regla lee texto, como `check-format`: no ve `Intl` guardado en otra variable
-  (`const I = Intl`). Eso ya lo marca `check-format` (un `Intl` suelto es un uso sin excepción).
+- **Task 14 (series):** whoever reads many nearby instants uses `zoneClock(zona, { series: true })`,
+  one per series, and releases it with it: it remembers everything it reads while it lives. For a few
+  loose ones, without the option. The date of an instant is `dateAt`; with the time, the pass and the start
+  of the day, `point`, which is what is cheap for a series: `instantsAt` and `startOfDay` search from the clock
+  time and look at hours the series does not touch.
+- `timeTicks` of the chart layer builds a loose reader each time the library asks for the ticks
+  (ADR 0169). It could use the form for series; it was not measured whether it is needed.
+- The rule reads text, like `check-format`: it does not see `Intl` kept in another variable
+  (`const I = Intl`). `check-format` already marks that (a loose `Intl` is a use without exception).
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Opus, esfuerzo alto (27-nov-2026).
+Reviewed by: Opus, high effort (27-Nov-2026).
 
-**El tope de 10.000 bordes de la forma para series se quitó (grave, de mantenimiento).** Era un
-número fijo sin razón escrita y, al pasarlo, el lector olvidaba el borde más viejo y lo volvía a
-preguntar. Eso solo es barato si la serie se lee en orden y toca menos de 10.000 horas. Una
-comparación de período lee las filas en el orden en que las entrega la consulta, que puede no estar
-ordenada, y el tope de filas de fábrica (100.000) deja pasar series de años. Medido en el turno,
-`timeReader` en `America/Santiago`, 100.000 instantes, mediana de 3, contra main y contra la rama
-sin el tope:
+**The cap of 10,000 edges of the form for series was removed (serious, of maintenance).** It was a
+fixed number without a written reason and, on going over it, the reader forgot the oldest edge and asked for it
+again. That is only cheap if the series is read in order and touches fewer than 10,000 hours. A
+period comparison reads the rows in the order the query delivers them, which may not be
+sorted, and the factory row cap (100,000) lets series of years through. Measured in the turn,
+`timeReader` in `America/Santiago`, 100,000 instants, median of 3, against main and against the branch
+without the cap:
 
-| Serie                                     | Main     | Con el tope | Sin el tope |
-| ----------------------------------------- | -------- | ----------- | ----------- |
-| Una por minuto, en orden                  | 157 ms   | 131 ms      | 127 ms      |
-| Una por minuto, revuelta                  | 193 ms   | 213 ms      | 193 ms      |
-| Una por hora, 11 años, en orden           | 629 ms   | 1.324 ms    | 529 ms      |
-| Una por hora, 11 años, de la última atrás | 634 ms   | 1.312 ms    | 534 ms      |
-| Una por hora, 11 años, revuelta           | 718 ms   | 23.671 ms   | 628 ms      |
-| Una por día, 274 años, revuelta           | 1.684 ms | 30.246 ms   | 3.477 ms    |
+| Series                                     | Main     | With the cap | Without the cap |
+| ------------------------------------------ | -------- | ------------ | --------------- |
+| One per minute, in order                   | 157 ms   | 131 ms       | 127 ms          |
+| One per minute, shuffled                   | 193 ms   | 213 ms       | 193 ms          |
+| One per hour, 11 years, in order           | 629 ms   | 1,324 ms     | 529 ms          |
+| One per hour, 11 years, from last to first | 634 ms   | 1,312 ms     | 534 ms          |
+| One per hour, 11 years, shuffled           | 718 ms   | 23,671 ms    | 628 ms          |
+| One per day, 274 years, shuffled           | 1,684 ms | 30,246 ms    | 3,477 ms        |
 
-La comparación corre en el proceso del servidor web, de una sola vez: con el tope, esos 24 s
-bloqueaban el proceso entero. Sin el tope, la memoria que ocupa el lector al terminar fue de 4 MB en
-las series por hora y 29 MB en la de 274 años (main: 5 y 20 MB). Crece con lo leído, como la serie
-misma, que ya está en memoria, y se suelta con el lector, que se arma uno por comparación. Es lo que
-hacía `compare-times.ts` en main (ADR 0162).
+The comparison runs in the web server process, all at once: with the cap, those 24 s
+blocked the whole process. Without the cap, the memory the reader takes up on finishing was 4 MB in
+the hourly series and 29 MB in that of 274 years (main: 5 and 20 MB). It grows with what is read, like the series
+itself, which is already in memory, and is released with the reader, one of which is built per comparison. It is what
+`compare-times.ts` did in main (ADR 0162).
 
-La prueba nueva de `zone-clock.test.ts`, «recuerda lo que leyó mientras vive…», lee 22.000 horas de
-Santiago revueltas con semilla fija, como lo hace `compare-times.ts`, y cuenta las preguntas a
-`Intl`. Con el tope daba rojo: 189.625 preguntas, con un límite de 44.000. Se borró la prueba
-«recuerda a lo más 10.000 bordes…», que fijaba justo el olvido.
+The new test of `zone-clock.test.ts`, «recuerda lo que leyó mientras vive…», reads 22,000 hours of
+Santiago shuffled with a fixed seed, as `compare-times.ts` does, and counts the questions to
+`Intl`. With the cap it gave red: 189,625 questions, with a limit of 44,000. The test
+«recuerda a lo más 10.000 bordes…», which fixed precisely the forgetting, was deleted.
 
-El arnés del ADR 0162 se reproduce: «un instante distinto por fila», 823 ms con main y 754 ms con
-la rama. Solo mide una serie por minuto en orden (unas 1.700 horas), que nunca llegaba al tope.
+The harness of ADR 0162 reproduces: "one different instant per row", 823 ms with main and 754 ms with
+the branch. It only measures a series per minute in order (some 1,700 hours), which never reached the cap.
 
-**Lo demás se comprobó y queda igual.** Comparé las copias de main con la rama en 22 zonas (Santiago,
-Madrid, Nueva York, Lord Howe, Chatham, Katmandú, La Habana, Asunción, Beirut, El Cairo, Troll, St.
-John's, Apia, São Paulo, Teherán, Kiritimati, Scoresbysund, Dublín, Casablanca, `UTC`, `Etc/GMT+3`
-y `+05:30`), alrededor de cada cambio de hora de 1994, 2011, 2016, 2018, 2025, 2026 y 2031:
+**The rest was checked and stays the same.** I compared main's copies with the branch in 22 zones (Santiago,
+Madrid, New York, Lord Howe, Chatham, Kathmandu, Havana, Asunción, Beirut, Cairo, Troll, St.
+John's, Apia, São Paulo, Tehran, Kiritimati, Scoresbysund, Dublin, Casablanca, `UTC`, `Etc/GMT+3`
+and `+05:30`), around each time change of 1994, 2011, 2016, 2018, 2025, 2026 and 2031:
 
-- `timeReader`: 237.944 puntos cada 10 minutos, en orden y revueltos. Las únicas diferencias son las
-  44 del primer día del calendario de la tabla de arriba.
-- `instantsAtLocalTime` y `cacheExpiresAt` (`daily_at` cada 30 minutos): 771.264 casos, sin
-  diferencias.
-- `localDay` contra `calendarDayIn`: 593.486 minutos, sin diferencias.
+- `timeReader`: 237,944 points every 10 minutes, in order and shuffled. The only differences are the
+  44 of the first day of the calendar of the table above.
+- `instantsAtLocalTime` and `cacheExpiresAt` (`daily_at` every 30 minutes): 771,264 cases, without
+  differences.
+- `localDay` against `calendarDayIn`: 593,486 minutes, without differences.
 
-## Segunda ronda de la revisión
+## Second round of the review
 
-Construyó: Opus, esfuerzo alto (27-nov-2026). Cuatro puntos del orquestador.
+Built by: Opus, high effort (27-Nov-2026). Four points of the orchestrator.
 
-**1. La comparación ya no es más lenta que main.** Con la revisión, una serie revuelta de 100.000 días
-tardaba el doble que main. La causa: `timeReader` preguntaba, por cada punto, `instantsAt` (cinco
-miradas a un día o dos del instante y sus candidatos) y `startOfDay` (otras tantas alrededor de la
-medianoche, una vez por día seguido). En una serie por día revuelta, esas miradas caen en horas que
-la serie no toca, así que casi todas eran preguntas nuevas a `Intl`, y el último día recordado nunca
-servía. Ahora el lector tiene `point(instante)`, que hace las miradas de main: un día antes (si el
-reloj iba más adelantado, se atrasó entre medio, y es la segunda vuelta si el instante de ese atraso
-marcaba la misma hora) y un milisegundo antes (empieza el día si ese ya era del día anterior). Las
-dos miradas caen casi siempre en horas que la serie ya preguntó. Una prueba nueva compara `point` con
-`instantsAt` y `startOfDay` en seis zonas cada 15 minutos de un año: la regla vive en los dos lados.
-Quitando cada guarda de `point` da rojo (7 y 4 fallas).
+**1. The comparison is no longer slower than main.** With the review, a shuffled series of 100,000 days
+took twice as long as main. The cause: `timeReader` asked, for each point, `instantsAt` (five
+looks at a day or two from the instant and its candidates) and `startOfDay` (as many around
+midnight, once per consecutive day). In a series by day shuffled, those looks fall in hours that
+the series does not touch, so almost all were new questions to `Intl`, and the last remembered day never
+served. Now the reader has `point(instante)`, which makes main's looks: a day before (if the
+clock was further ahead, it went back in between, and it is the second pass if the instant of that
+setback showed the same time) and a millisecond before (the day starts if that one already belonged to the previous day). The
+two looks almost always fall in hours the series already asked about. A new test compares `point` with
+`instantsAt` and `startOfDay` in six zones every 15 minutes of a year: the rule lives on both sides.
+Removing each guard of `point` gives red (7 and 4 failures).
 
-Medido con un arnés nuevo, que repite los casos de la revisión (`pnpm exec tsx
-packages/query/src/measure/time-reader-measure.ts America/Santiago`: 100.000 instantes, mediana de
-3, revueltas con semilla fija). Las tres columnas, una detrás de otra en el mismo turno, con
-`compare-times.ts` de main, de la rama tras la revisión (`0941f227`) y de ahora. La máquina estaba
-cargada (`uptime`: 17,58 20,42 17,34): valen las proporciones.
+Measured with a new harness, which repeats the cases of the review (`pnpm exec tsx
+packages/query/src/measure/time-reader-measure.ts America/Santiago`: 100,000 instants, median of
+3, shuffled with a fixed seed). The three columns, one after another in the same turn, with
+`compare-times.ts` of main, of the branch after the review (`0941f227`) and of now. The machine was
+loaded (`uptime`: 17.58 20.42 17.34): the proportions hold.
 
-| Serie                            | Main     | Tras la revisión | Ahora    |
+| Series                           | Main     | After the review | Now      |
 | -------------------------------- | -------- | ---------------- | -------- |
-| Una por minuto, en orden         | 156 ms   | 130 ms           | 113 ms   |
-| Una por minuto, revuelta         | 180 ms   | 194 ms           | 147 ms   |
-| Una por hora, en orden           | 641 ms   | 572 ms           | 550 ms   |
-| Una por hora, de la última atrás | 634 ms   | 567 ms           | 547 ms   |
-| Una por hora, revuelta           | 711 ms   | 669 ms           | 556 ms   |
-| Una por día, revuelta            | 1.706 ms | 3.070 ms         | 1.457 ms |
+| One per minute, in order         | 156 ms   | 130 ms           | 113 ms   |
+| One per minute, shuffled         | 180 ms   | 194 ms           | 147 ms   |
+| One per hour, in order           | 641 ms   | 572 ms           | 550 ms   |
+| One per hour, from last to first | 634 ms   | 567 ms           | 547 ms   |
+| One per hour, shuffled           | 711 ms   | 669 ms           | 556 ms   |
+| One per day, shuffled            | 1,706 ms | 3,070 ms         | 1,457 ms |
 
-El arnés del ADR 0162 (`pnpm exec tsx packages/query/src/measure/compare-measure.ts
-America/Santiago`, columna «Comparar», mediana de 5, main y ahora en el mismo turno, carga de 11 a
-18): 28/28, 389/388, 81/81 y, en «un instante distinto por fila», 847 ms con main y 772 ms ahora.
+The harness of ADR 0162 (`pnpm exec tsx packages/query/src/measure/compare-measure.ts
+America/Santiago`, column "Comparar", median of 5, main and now in the same turn, load 11 to
+18): 28/28, 389/388, 81/81 and, in "one different instant per row", 847 ms with main and 772 ms now.
 
-**2. La zona del equipo también va por el lector.** La nota del ADR 0164 decía que `zone-clock.ts` era
-la única excepción de lectura de zona de `check-format`, pero `apps/web/src/i18n/request.ts` y
-`workspace-fields.tsx` conservaban la suya de `Intl.DateTimeFormat`: leían la zona del servidor y la
-del navegador con `Intl.DateTimeFormat().resolvedOptions()`. Ahora usan `deviceTimeZone()`, del
-lector. Se borró la excepción de `request.ts`, y la del formulario quedó solo con
-`Intl.DisplayNames`, que nombra monedas e idiomas. La regla `check-zone-reader` ya no deja pasar
-ningún `DateTimeFormat` fuera del lector y de `format.ts`, y su prueba lo dice. La nota del ADR 0164
-ahora es cierta.
+**2. The device zone also goes through the reader.** The note of ADR 0164 said that `zone-clock.ts` was
+the only zone reading exception of `check-format`, but `apps/web/src/i18n/request.ts` and
+`workspace-fields.tsx` kept their own `Intl.DateTimeFormat`: they read the server zone and that
+of the browser with `Intl.DateTimeFormat().resolvedOptions()`. Now they use `deviceTimeZone()`, of the
+reader. The exception of `request.ts` was deleted, and that of the form was left only with
+`Intl.DisplayNames`, which names currencies and languages. The rule `check-zone-reader` no longer lets
+any `DateTimeFormat` outside the reader and `format.ts` through, and its test says so. The note of ADR 0164
+is now true.
 
-**3. El texto de la fecha y la hora.** `core` no tenía una forma pública de escribir una fecha
-`AAAA-MM-DD`: `format.ts` escribe para personas, según el idioma, y `dateAt` la armaba adentro. Ahora
-`point` devuelve la fecha y la hora escritas con la misma función que usa `dateAt`, y
-`compare-times.ts` ya no tiene su propio relleno de ceros. Solo les suma la fracción que trae el
-texto. `dates.ts` (`fromDayNumber`) sigue escribiendo fechas de calendario sin zona con la suya: no
-lee una zona, y pasarla a `core` es otro cambio.
+**3. The text of the date and the time.** `core` had no public way of writing an
+`AAAA-MM-DD` date: `format.ts` writes for people, according to the language, and `dateAt` built it inside. Now
+`point` returns the date and the time written with the same function `dateAt` uses, and
+`compare-times.ts` no longer has its own zero padding. It only adds to them the fraction the
+text brings. `dates.ts` (`fromDayNumber`) keeps writing calendar dates without a zone with its own: it does not
+read a zone, and moving it to `core` is another change.
 
-**4. `isTimeZone` tiene su prueba** en `apps/web/src/lib/workspace-settings.test.ts`: acepta un
-nombre IANA, un alias y un desfase fijo; rechaza una zona que no existe, una vacía, una con espacio
-y una de más de 64 letras; cada zona que lista `Intl.supportedValuesOf("timeZone")` la acepta y la
-puede leer el lector (`isKnownTimeZone` y `dateAt`), y el esquema de los ajustes devuelve la clave
+**4. `isTimeZone` has its test** in `apps/web/src/lib/workspace-settings.test.ts`: it accepts an
+IANA name, an alias and a fixed offset; it rejects a zone that does not exist, an empty one, one with a space
+and one of more than 64 letters; each zone `Intl.supportedValuesOf("timeZone")` lists is accepted and
+can be read by the reader (`isKnownTimeZone` and `dateAt`), and the settings schema returns the key
 `timezone`.

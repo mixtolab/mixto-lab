@@ -1,210 +1,210 @@
-# 0170. El cuelgue de una prueba se corta por aviso, y una muerte sin informe se nombra
+# 0170. A test hang is cut by notice, and a death without a report is named
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Arreglo de mantenimiento, parte de otro cambio (clase
-K2). Toca una ruta sensible (`scripts/compuerta/` y su prueba): lleva revisión propia. Sigue los
-ADR [0119](0119-the-test-gate-from-main.md),
-[0129](0129-the-trace-of-a-package-that-did-not-finish.md) y [0139](0139-not-being-able-to-look-is-not-green.md).
+Date: 2026-11-26. Status: accepted, reviewed. Maintenance fix, part of another change (class
+K2). It touches a sensitive path (`scripts/compuerta/` and its test): it carries its own review. It follows
+ADRs [0119](0119-the-test-gate-from-main.md),
+[0129](0129-the-trace-of-a-package-that-did-not-finish.md) and [0139](0139-not-being-able-to-look-is-not-green.md).
 
-## Qué pasaba
+## What was happening
 
-En el control (26-nov-2026) falló «un paquete colgado no terminó…» de
-`scripts/compuerta.test.mjs`. Otro cambio lo explica así: con la máquina cargada, los paquetes sanos no
-alcanzaban en el tope de 20 s. **El registro no lo sostiene**
+In the control (26-Nov-2026) «un paquete colgado no terminó…» of
+`scripts/compuerta.test.mjs` failed. Another change explains it so: with the machine loaded, the healthy packages did not
+make it within the cap of 20 s. **The log does not support it**
 (`~/.mixto/ci-local/pr-638-2b3db2d.log`):
 
-- La prueba falló a los 22 s. Cuando pasa tarda unos 45 s (en el mismo registro, 45 017 ms): un
-  corte de 20 s en P y otro en C. Las fases van en serie y C sí cortó a los 20 s, así que P no pudo
-  agotar su tope.
-- Si un paquete sano hubiera pasado el tope, la salida diría que no terminó y sus pruebas no
-  contarían como desaparecidas (ADR 0129). Salían como desaparecidas las de `uno` y las de `tres`.
+- The test failed at 22 s. When it passes it takes some 45 s (in the same log, 45,017 ms): a
+  cut of 20 s in P and another in C. The phases go in series and C did cut at 20 s, so P could not
+  have used up its cap.
+- If a healthy package had passed the cap, the output would say it did not finish and its tests would not
+  count as vanished (ADR 0129). Those of `uno` and those of `tres` came out as vanished.
 
-De eso se infiere que P acabó sin pruebas y sin vencerse: su vitest murió o no arrancó. La línea que
-lo decía quedó fuera, porque la prueba mostraba solo los últimos 3000 caracteres de la salida. **Esa
-muerte sigue sin explicar.** Este ADR no la arregla: hace que la próxima vez se vea.
+From that it is inferred that P ended without tests and without expiring: its vitest died or did not start. The line that
+said so was left out, because the test showed only the last 3000 characters of the output. **That
+death is still unexplained.** This ADR does not fix it: it makes it be seen next time.
 
-Aparte, la dependencia de reloj que describe otro cambio sí existe y se demuestra sin carga: con el
-vitest de un solo paquete arrancando 25 s tarde, tres de estas pruebas dan rojo con el código de
-main (ver «Medido»).
+Apart from that, the clock dependency another change describes does exist and is demonstrated without load: with the
+vitest of a single package starting 25 s late, three of these tests give red with main's
+code (see "Measured").
 
-## Decisión
+## Decision
 
-**1. Lo colgado a propósito se corta cuando avisa.** `COMPUERTA_CORTE_POR_AVISO=<carpeta>` es una
-costura para las pruebas de la compuerta. Con ella, cada corrida y cada listado de vitest recibe en
-`COMPUERTA_AVISO` un archivo propio, con nombre al azar, dentro de esa carpeta. Crearlo vence ese
-comando por el mismo camino que su tope: se recoge el rastro y se mata su grupo. La prueba de
-mentira avisa solo después de que el reportero anotó que empezó, para que el rastro la pueda nombrar.
-El motivo dice «se cortó porque avisó que estaba colgado», no «pasó el tope».
+**1. What is hung on purpose is cut when it gives notice.** `COMPUERTA_CORTE_POR_AVISO=<carpeta>` is a
+seam for the tests of the gate. With it, each run and each listing of vitest receives in
+`COMPUERTA_AVISO` a file of its own, with a random name, inside that folder. Creating it expires that
+command by the same path as its cap: the trace is collected and its group is killed. The fake
+test gives notice only after the reporter noted that it started, so that the trace can name it.
+The reason says "se cortó porque avisó que estaba colgado", not "pasó el tope".
 
-Sin la variable no cambia nada: no hay aviso, ningún comando recibe `COMPUERTA_AVISO` y solo corta el
-tope. El PR no puede ponerla: la compuerta la lee de su propio entorno, el del control. Y un aviso
-solo puede cortar antes, que es rojo (o, en C, pide declararse); nunca da un verde.
+Without the variable nothing changes: there is no notice, no command receives `COMPUERTA_AVISO` and only the
+cap cuts. The PR cannot set it: the gate reads it from its own environment, that of the control. And a notice
+can only cut earlier, which is red (or, in C, asks to be declared); it never gives a green.
 
-Lo que en esas pruebas tiene que responder ya no compite contra un plazo corto: `COMPUERTA_PS_MS`
-(el plazo de `ps` al recoger el rastro, antes el menor entre 5 s y el de la recolección) y
-`COMPUERTA_ALVENCER_MS` (cuánto espera el corte a su rastro, 30 s) las cambian solo las pruebas. El
-plazo de la base sigue en 3 s en ellas porque su base no responde nunca: el resultado no depende de
-cuánto sea. El tope por paquete queda en el de las demás pruebas del archivo, 3 min, como red.
+What in those tests has to answer no longer competes against a short deadline: `COMPUERTA_PS_MS`
+(the deadline of `ps` on collecting the trace, before the lesser of 5 s and that of the collection) and
+`COMPUERTA_ALVENCER_MS` (how long the cut waits for its trace, 30 s) are changed only by the tests. The
+deadline of the database stays at 3 s in them because their database never answers: the result does not depend on
+how long it is. The cap per package stays at that of the other tests of the file, 3 min, as a net.
 
-**El tope de reloj de verdad tiene su prueba**, sin la costura: un vitest que no termina en ningún
-paquete ni paso. No hay trabajo sano que la carga pueda dejar fuera, así que no depende de la
-máquina.
+**The real clock cap has its test**, without the seam: a vitest that does not finish in any
+package or step. There is no healthy work the load can leave out, so it does not depend on the
+machine.
 
-**2. Un vitest que termina sin informe se nombra** (pedido del orquestador, para otro cambio). El motivo
-dice la fase y cómo terminó: la señal (`signalCode`), el código de salida o por qué no arrancó. Con
-un código mayor que 128 agrega qué señal suele esconder: un shell cuyo hijo muere por una señal sale
-así, sin señal propia. Deja un rastro como el del ADR 0129, con ese dato, la salida, los procesos
-que queden en su grupo y lo que diga la base. Vale para correr y para listar.
+**2. A vitest that ends without a report is named** (asked by the orchestrator, for another change). The reason
+says the phase and how it ended: the signal (`signalCode`), the exit code or why it did not start. With
+a code greater than 128 it adds which signal it usually hides: a shell whose child dies by a signal exits
+so, without a signal of its own. It leaves a trace like that of ADR 0129, with that datum, the output, the processes
+left in its group and what the database says. It holds for running and for listing.
 
-En P, las pruebas de main de ese paquete **ya no cuentan como desaparecidas**: sale un motivo con
-cuántas quedaron sin correr, y las cifras las cuentan aparte. Lo declarado de ese paquete no queda
-«sin uso». Sigue siendo rojo y no se declara. Si lo que murió fue el listado, el motivo dice que no
-se pudo contar, no «0».
+In P, the main tests of that package **no longer count as vanished**: a reason comes out with
+how many were left without running, and the figures count them apart. What is declared of that package is not left
+"without use". It is still red and is not declared. If what died was the listing, the reason says that it
+could not be counted, not "0".
 
-**3. Las fallas de `compuerta.test.mjs` muestran todos los motivos de rojo** y después el final de la
-salida.
+**3. The failures of `compuerta.test.mjs` show all the reasons for red** and afterwards the end of the
+output.
 
-## Medido
+## Measured
 
-Comandos desde la raíz, dentro del turno. El arnés usa `arrancarCarga` de
-`scripts/compuerta/carga.mjs` y corre `node --test --test-name-pattern=<las pruebas>
-scripts/compuerta.test.mjs` diez veces.
+Commands from the root, inside the turn. The harness uses `arrancarCarga` of
+`scripts/compuerta/carga.mjs` and runs `node --test --test-name-pattern=<las pruebas>
+scripts/compuerta.test.mjs` ten times.
 
-- **La falla no se reprodujo con el arnés**, con el código de main (`010a6fb`): 0 fallas en
-  10 vueltas con 12 quemadores (carga de 1 min entre 30 y 87) y 0 en 10 con 48
-  (`COMPUERTA_QUEMADORES=48`; entre 119 y 167). Eran las siete pruebas que tienen un plazo o un
-  cuelgue, solas: no el archivo entero ni los demás de `node --test`.
-- **La demora fija.** Un `COMPUERTA_VITEST` que espera 25 s antes de arrancar el vitest de un solo
-  paquete, con las seis pruebas que usaban un tope corto. Con el código de main dan rojo: con la
-  demora en `uno`, «se cuelga solo con la máquina cargada» y «se cuelga en dos pasos»; con la
-  demora en `tres`, «un paquete colgado no terminó» y «se cuelga solo con la máquina cargada».
-- Las otras tres (el listado, esconder un borrado y colgarse solo contra main) toleran la demora:
-  sus aserciones no distinguen un corte por lentitud de uno por cuelgue, así que podían pasar sin
-  haber provocado el suyo. Tienen la misma causa y van igual.
-- «El tope corta un comando colgado aunque un proceso suelto…» daba 10 s para que node arrancara e
-  imprimiera. Ahora avisa después de imprimir.
+- **The failure did not reproduce with the harness**, with main's code (`010a6fb`): 0 failures in
+  10 laps with 12 burners (1 min load between 30 and 87) and 0 in 10 with 48
+  (`COMPUERTA_QUEMADORES=48`; between 119 and 167). They were the seven tests that have a deadline or a
+  hang, alone: not the whole file or the others of `node --test`.
+- **The fixed delay.** A `COMPUERTA_VITEST` that waits 25 s before starting the vitest of a single
+  package, with the six tests that used a short cap. With main's code they give red: with the
+  delay in `uno`, «se cuelga solo con la máquina cargada» and «se cuelga en dos pasos»; with the
+  delay in `tres`, «un paquete colgado no terminó» and «se cuelga solo con la máquina cargada».
+- The other three (the listing, hiding a deletion and hanging only against main) tolerate the delay:
+  their assertions do not tell a cut by slowness from one by hang, so they could pass without
+  having provoked theirs. They have the same cause and go the same.
+- «El tope corta un comando colgado aunque un proceso suelto…» gave 10 s for node to start and
+  print. Now it gives notice after printing.
 
-Las cifras del código nuevo están en el PR y en la bitácora.
+The figures of the new code are in the PR and in the log.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que la corrida entera de cada prueba cabe en el plazo propio de la prueba** (150 o 200 s), y cada
-  paquete sano en el tope de 3 min de todo el archivo. Son redes, no plazos que estas pruebas
-  esperen. En las 10 vueltas con el arnés la más larga tardó 9,1 s; con el arranque de un paquete
-  atrasado 25 s, 106 s, porque la demora se suma en cada paso. Si falla, la prueba da rojo.
-- **Que vitest le cuenta al reportero que una prueba empezó mientras ella sigue en marcha.** La
-  prueba de mentira espera esa anotación antes de avisar. Si no llegara, no avisa y la prueba vence
-  su propio plazo: rojo.
-- **Que el número de grupo de un vitest muerto no pasó a otro proceso** al listar los procesos del
-  rastro. Ahí solo se leen, no se mata nada. Si pasó, el rastro muestra un proceso ajeno.
+- **That the whole run of each test fits in the test's own deadline** (150 or 200 s), and each
+  healthy package in the cap of 3 min of the whole file. They are nets, not deadlines these tests
+  wait for. In the 10 laps with the harness the longest took 9.1 s; with the start of a package
+  delayed 25 s, 106 s, because the delay adds up at each step. If it fails, the test gives red.
+- **That vitest tells the reporter that a test started while it is still running.** The
+  fake test waits for that note before giving notice. If it did not arrive, it does not give notice and the test expires
+  its own deadline: red.
+- **That the group number of a dead vitest did not pass to another process** on listing the processes of the
+  trace. There they are only read, nothing is killed. If it did, the trace shows a foreign process.
 
-Nada de esto toca datos.
+None of this touches data.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Una prueba de la compuerta que cuelgue algo usa `cuelgue()` y avisa (`COLGARSE`). No se le pone un
-  `COMPUERTA_LIMITE_MS` corto salvo que **todo** lo que ese tope corte esté colgado.
-- La próxima vez que P quede sin pruebas, el motivo trae la señal y la ruta del rastro: va a otro cambio.
-- Las pruebas de `compuerta.test.mjs` levantan sus servicios de mentira en el mismo proceso que las
-  corre, y la compuerta les da 4 s para responder (`comprobarServicios`). Mientras una prueba arma su
-  repo con `git` sin soltar el proceso, esos servidores no contestan. No se vio fallar; si pasa, el
-  camino es sacar los servidores a un proceso aparte.
-- El paso previo del `scripts.test` y `node:test` dicen cómo terminaron solo en parte (el paso previo
-  sí; `node:test` todavía no nombra la señal).
+- A test of the gate that hangs something uses `cuelgue()` and gives notice (`COLGARSE`). It is not given a
+  short `COMPUERTA_LIMITE_MS` unless **everything** that cap cuts is hung.
+- The next time P is left without tests, the reason brings the signal and the path of the trace: it goes to another change.
+- The tests of `compuerta.test.mjs` bring up their fake services in the same process that runs
+  them, and the gate gives them 4 s to answer (`comprobarServicios`). While a test builds its
+  repo with `git` without releasing the process, those servers do not answer. It was not seen to fail; if it happens, the
+  way is to take the servers out to a separate process.
+- The previous step of the `scripts.test` and `node:test` say how they ended only in part (the previous step
+  yes; `node:test` does not yet name the signal).
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Opus 5.5, alto (26-nov-2026). **Sin graves:** la compuerta no afloja. No cambia código; deja
-un menor y tres observaciones. Todo se corrió dentro del turno, sobre la punta `71a5137`.
+Reviewed by: Opus 5.5, high (26-Nov-2026). **Nothing serious:** the gate does not loosen. It does not change code; it leaves
+one minor item and three observations. Everything was run inside the turn, on the tip `71a5137`.
 
-**Un vitest que muere sigue en rojo, y el motivo dice cómo.** Un envoltorio puesto en
-`COMPUERTA_VITEST` lanza el vitest de verdad en `packages/uno`. Cuando el reportero anota la primera
-prueba que empieza, lo mata, y después muere él con SIGTERM, con SIGKILL o con `exit 0`. Para A
-espera 2 s: ahí el código del PR tarda 6 s. El envoltorio comprueba que el informe todavía no
-existía. Se probó en cada paso: la lista de main, P, A, C y la corrida con carga.
+**A vitest that dies is still red, and the reason says how.** A wrapper put in
+`COMPUERTA_VITEST` launches the real vitest in `packages/uno`. When the reporter notes the first
+test that starts, it kills it, and afterwards dies itself with SIGTERM, with SIGKILL or with `exit 0`. For A
+it waits 2 s: there the code of the PR takes 6 s. The wrapper checks that the report did not yet
+exist. It was tried at each step: the list of main, P, A, C and the run with load.
 
-- Los 15 casos dan rojo. El motivo dice «lo mató la señal SIGTERM», «lo mató la señal SIGKILL» o
-  «salió con 0, sin señal», y trae la ruta del rastro.
-- En P sale «N pruebas de main quedaron sin correr» y ninguna como «desaparece».
-- En C no se puede declarar: «No se pudo mirar qué pruebas pasan con el código de main».
-- Una configuración con la sintaxis rota y una que importa un paquete que no existe dan rojo con
-  «no arrancó».
-- **Borrar una prueba y hacer que el paquete no informe no sirve para esconderla.** El caso probado
-  borra `resta.test.ts`, pone `process.exit(0)` en la configuración y declara `quita-archivo` y
-  `config`. Da rojo «vitest no dejó informe en la fase P (salió con 0…)», que no se declara.
-- Matar al vitest directamente con TERM, INT o HUP no deja informe JSON (vitest 5.1).
+- The 15 cases give red. The reason says "lo mató la señal SIGTERM", "lo mató la señal SIGKILL" or
+  "salió con 0, sin señal", and brings the path of the trace.
+- In P "N pruebas de main quedaron sin correr" comes out and none as "desaparece".
+- In C it cannot be declared: "No se pudo mirar qué pruebas pasan con el código de main".
+- A configuration with broken syntax and one that imports a package that does not exist give red with
+  "no arrancó".
+- **Deleting a test and making the package not report does not serve to hide it.** The case tried
+  deletes `resta.test.ts`, puts `process.exit(0)` in the configuration and declares `quita-archivo` and
+  `config`. It gives red "vitest no dejó informe en la fase P (salió con 0…)", which is not declared.
+- Killing vitest directly with TERM, INT or HUP leaves no JSON report (vitest 5.1).
 
-**Las variables nuevas no las puede poner un PR.** `ajuste()` y `recogerRastro` las leen del
-entorno de la compuerta. `compuerta.sh` saca la compuerta de main con `git archive`.
-`ci-local.sh` y `entorno-base.sh` no fijan ninguna `COMPUERTA_*` ni leen archivos del árbol.
+**The new variables cannot be set by a PR.** `ajuste()` and `recogerRastro` read them from the
+environment of the gate. `compuerta.sh` takes the gate out of main with `git archive`.
+`ci-local.sh` and `entorno-base.sh` set no `COMPUERTA_*` and read no files of the tree.
 
-Si el control las tuviera puestas, `COMPUERTA_PS_MS` y `COMPUERTA_ALVENCER_MS` solo cambian lo que
-trae el rastro. `COMPUERTA_CORTE_POR_AVISO` deja que una prueba se corte a sí misma, que es lo
-mismo que colgarse hasta el tope. Eso da rojo, salvo en C, donde ya se declaraba. Ninguna de las
-tres pesa más que `COMPUERTA_LIMITE_MS`, que ya existía. Sin aviso corta el tope: lo prueba «sin la
+If the control had them set, `COMPUERTA_PS_MS` and `COMPUERTA_ALVENCER_MS` only change what
+the trace brings. `COMPUERTA_CORTE_POR_AVISO` lets a test cut itself, which is the
+same as hanging up to the cap. That gives red, except in C, where it was already declared. None of the
+three weighs more than `COMPUERTA_LIMITE_MS`, which already existed. Without a notice the cap cuts: it is tested by «sin la
 costura, el tope de reloj…».
 
-**La condición de terminada se cumple sobre la punta.** Con el arnés del PR y 12 quemadores (carga
-de 1 min entre 23 y 46), las nueve pruebas de cuelgue, tope y muerte pasaron 90 de 90 en 10
-vueltas. «Un paquete colgado no terminó» tardó entre 7,8 y 11,8 s.
+**The done condition is met on the tip.** With the harness of the PR and 12 burners (1 min load
+between 23 and 46), the nine tests of hang, cap and death passed 90 of 90 in 10
+laps. «Un paquete colgado no terminó» took between 7.8 and 11.8 s.
 
-Dos mutaciones, cada una con sus pruebas:
+Two mutations, each with its tests:
 
-- M5, un motivo por paso en vez de uno por paquete: «dos pasos» da rojo.
-- M1, P deja de apartar las pruebas del paquete colgado: «un paquete colgado no terminó» da rojo.
+- M5, a reason per step instead of one per package: «dos pasos» gives red.
+- M1, P stops setting aside the tests of the hung package: «un paquete colgado no terminó» gives red.
 
-`node --test` sobre `compuerta`, `compuerta-rastro`, `-k1`, `-k2`, `-k3` y `-lectura` dio 166 de
+`node --test` over `compuerta`, `compuerta-rastro`, `-k1`, `-k2`, `-k3` and `-lectura` gave 166 of
 166.
 
-**El costo.** La compuerta de este PR sobre su propia punta tardó 622 s. La de main, en el control, tardó 470 s, y en el de otro cambio, 324 s. Por fase, la lista y P tardan lo mismo (P: 155 s
-contra 147 s). La diferencia está en node:test (242 s contra 149 s) y en la corrida con carga
-(164 s contra 28 s). Ahí vuelven a correr las pruebas nuevas o cambiadas del PR, y este PR cambia
-`compuerta.test.mjs`. En el camino sano, la compuerta no agrega trabajo: sin la costura no hay
-aviso ni sondeo, y el rastro solo se recoge cuando falta el informe. Esa corrida dio rojo por mi
-entorno, no por el PR: el Postgres 17 de mi copia cortó la conexión.
+**The cost.** The gate of this PR on its own tip took 622 s. That of main, in the control, took 470 s, and in that of another change, 324 s. By phase, the list and P take the same (P: 155 s
+against 147 s). The difference is in node:test (242 s against 149 s) and in the run with load
+(164 s against 28 s). There the new or changed tests of the PR run again, and this PR changes
+`compuerta.test.mjs`. On the healthy path, the gate adds no work: without the seam there is no
+notice or polling, and the trace is only collected when the report is missing. That run gave red because of my
+environment, not because of the PR: the Postgres 17 of my copy cut the connection.
 
-**Menor (K6b).** Un vitest que deja su informe y después muere por una señal no lo dice bien. Al
-listar, dice «vitest salió con 1 sin decir qué archivo falló», sin la señal. Al correr, dice «vitest
-salió con 1 … (lo mató la señal SIGTERM, sin código de salida)», que se contradice. Las dos dan
-rojo. La causa:
+**Minor (K6b).** A vitest that leaves its report and afterwards dies by a signal does not say it well. On
+listing, it says "vitest salió con 1 sin decir qué archivo falló", without the signal. On running, it says "vitest
+salió con 1 … (lo mató la señal SIGTERM, sin código de salida)", which contradicts itself. Both give
+red. The cause:
 
-- `terminar(codigo ?? 1, …)` en `ejecutar.mjs:276` guarda un 1 que nadie devolvió.
-- El mensaje de la lista (`ejecutar.mjs:662`) no usa `comoTermino`.
+- `terminar(codigo ?? 1, …)` in `ejecutar.mjs:276` keeps a 1 nobody returned.
+- The message of the list (`ejecutar.mjs:662`) does not use `comoTermino`.
 
-Este ADR dice que nombrar cómo terminó «vale para correr y para listar». Lo atajaría una prueba en
-el `describe` de este ADR: un `COMPUERTA_VITEST` que deja el informe y se mata con SIGTERM, al
-listar y al correr. El motivo tendría que nombrar SIGTERM y no decir «salió con 1».
+This ADR says that naming how it ended "holds for running and for listing". A test in
+the `describe` of this ADR would catch it: a `COMPUERTA_VITEST` that leaves the report and kills itself with SIGTERM, on
+listing and on running. The reason would have to name SIGTERM and not say "salió con 1".
 
-**Observaciones** (sin falla concreta):
+**Observations** (without a concrete failure):
 
-- Ninguna prueba cuida que un vitest **con** informe no deje rastro. Las dos de `compuerta-rastro`
-  que pedían la carpeta vacía eran de un vitest sin informe, así que esa cobertura no se perdió.
-  Hoy el código no lo hace.
-- En C, un vitest que deja su informe y sale distinto de cero sin una falla se declara por archivo,
-  aunque lo haya matado una señal. Es la regla de antes (`sinExplicacion`); este PR solo le agrega
-  la señal al texto.
-- La razón de la declaración `reloj` nombra las dos esperas que marca la regla (la red de 60 s del
-  `after` y el sondeo de 50 ms). El sondeo de 20 ms de `COLGARSE` va en una cadena, y la regla no
-  lo marca.
+- No test takes care that a vitest **with** a report leave no trace. The two of `compuerta-rastro`
+  that asked for the empty folder were of a vitest without a report, so that coverage was not lost.
+  Today the code does not do it.
+- In C, a vitest that leaves its report and exits non-zero without a failure is declared per file,
+  even if a signal killed it. It is the previous rule (`sinExplicacion`); this PR only adds
+  the signal to the text.
+- The reason of the `reloj` declaration names the two waits the rule marks (the 60 s net of the
+  `after` and the 50 ms polling). The 20 ms polling of `COLGARSE` goes in a string, and the rule does not
+  mark it.
 
-## Nota del 26-nov-2026: la costura llega a las pruebas del rastro
+## Note of 26-Nov-2026: the seam reaches the trace tests
 
-La prueba «un paquete que pasa su tope…» de `scripts/compuerta-rastro.test.mjs` falló en el paso de
-guiones con la máquina cargada: exigía que el vitest de mentira escribiera su línea antes de un tope
-de 1,5 s. Ahora, en ese archivo, vale lo mismo que arriba, sin cambiar la compuerta:
+The test «un paquete que pasa su tope…» of `scripts/compuerta-rastro.test.mjs` failed in the scripts
+step with the machine loaded: it demanded that the fake vitest write its line before a cap
+of 1.5 s. Now, in that file, the same as above holds, without changing the gate:
 
-- Lo colgado avisa cuando lo que el rastro tiene que mostrar ya es cierto (la línea escrita y el
-  proceso suelto visible en `ps`). `limiteMs` queda de red (120 s). Vale para `correrVitest`,
-  `listarVitest` y las dos pruebas de `correr` que exigían una salida antes del tope.
-- Donde se afirma qué procesos hay en el rastro, `ps` lleva `COMPUERTA_PS_MS` de 30 s.
-- La carrera «terminó solo mientras se recogía» se arma con dos hechos: el vitest de mentira no sale
-  hasta que empieza la recolección, y el `pg` de mentira no responde hasta que él ya no existe.
-- «No quedó ningún proceso» espera a que se vayan, con tope.
+- What is hung gives notice when what the trace has to show is already true (the line written and the
+  loose process visible in `ps`). `limiteMs` is left as a net (120 s). It holds for `correrVitest`,
+  `listarVitest` and the two tests of `correr` that demanded an output before the cap.
+- Where it is asserted which processes there are in the trace, `ps` carries `COMPUERTA_PS_MS` of 30 s.
+- The race "it ended by itself while being collected" is built with two facts: the fake vitest does not exit
+  until the collection starts, and the fake `pg` does not answer until the former no longer exists.
+- "No process was left" waits for them to go, with a cap.
 
-El tope de reloj de verdad lo siguen probando «sin la costura, el tope de reloj…»
-(`compuerta.test.mjs`) y «si termina solo mientras se recoge…» (`correr`). Las cifras están en el
-PR y en el registro interno.
+The real clock cap is still tested by «sin la costura, el tope de reloj…»
+(`compuerta.test.mjs`) and «si termina solo mientras se recoge…» (`correr`). The figures are in the
+PR and in the internal record.
 
-**Qué se supone, y qué pasa si falla:** que recoger el rastro cabe en los 30 s que el corte lo espera
-(en estas pruebas, que corren la compuerta en su mismo proceso, ese plazo es el de siempre) y que
-un `node` que mira una base real arranca y responde en los 20 s de la recolección. Son redes. Si
-fallan, la prueba da rojo; nada toca datos.
+**What is assumed, and what happens if it fails:** that collecting the trace fits in the 30 s the cut waits for it
+(in these tests, which run the gate in their own process, that deadline is the usual one) and that
+a `node` that looks at a real database starts and answers within the 20 s of the collection. They are nets. If
+they fail, the test gives red; nothing touches data.

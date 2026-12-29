@@ -1,144 +1,144 @@
-# 0207. Las pruebas gastan la CPU que necesita lo que prueban
+# 0207. Tests spend the CPU that what they test needs
 
-Fecha: 2026-11-29. Estado: aceptada. Amplía el ADR 0096 («Las pruebas»).
+Date: 2026-11-29. Status: accepted. Extends ADR 0096 ("Tests").
 
-## Qué pasaba
+## What was happening
 
-Dos archivos de pruebas de `apps/web` pasaban el plazo de 5 s de vitest con la máquina cargada, ya
-por tercera vez el 29-nov: `src/server/auth/password-reset.test.ts` (hasta 11 pruebas en una
-corrida) y `src/server/page-review-pool.test.ts` (dos pruebas). Medido dentro del turno:
+Two test files of `apps/web` went past vitest's deadline of 5 s with the machine loaded, already
+for the third time on 29-Nov: `src/server/auth/password-reset.test.ts` (up to 11 tests in one
+run) and `src/server/page-review-pool.test.ts` (two tests). Measured inside the turn:
 
-- **`password-reset.test.ts`**: sus 44 pruebas sumaban 38 s sin carga, 52 s con la suite al lado y
-  57 s con un quemador por núcleo (la más lenta, 2,6 s, 3,5 s y 4,0 s). Con el mismo código y el
-  costo chico del hash, 1,0 s, 1,4 s y 2,4 s: más del 95 % del tiempo era scrypt con el costo de la
-  app (unos 280 ms por transformación sin carga, 128 MiB). Cada
-  persona nueva y cada entrada transforman una vez, y las pruebas de «usar el enlace» crean dos o
-  tres personas y entran varias veces. No era espera a la base ni al freno de intentos.
-- **`page-review-pool.test.ts`**: arrancar un hilo con el cargador de TypeScript cuesta unos 150 ms
-  sin carga y 300 ms con un quemador por núcleo; no es la causa. Lo que cuesta es la página de la
-  prueba: 60 widgets pesados, que se revisan en 1,6 s sin carga y 3,4 s con un quemador por núcleo,
-  y la prueba de ceder el hilo revisa esa página y otra. Más carga que eso y pasa los 5 s.
+- **`password-reset.test.ts`**: its 44 tests added up to 38 s without load, 52 s with the suite alongside and
+  57 s with one burner per core (the slowest, 2.6 s, 3.5 s and 4.0 s). With the same code and the
+  small cost of the hash, 1.0 s, 1.4 s and 2.4 s: more than 95% of the time was scrypt with the cost of the
+  app (about 280 ms per transformation without load, 128 MiB). Each
+  new person and each sign-in transform once, and the tests of "using the link" create two or
+  three people and sign in several times. It was not waiting on the database or on the attempt brake.
+- **`page-review-pool.test.ts`**: starting a thread with the TypeScript loader costs about 150 ms
+  without load and 300 ms with one burner per core; it is not the cause. What costs is the page of the
+  test: 60 heavy widgets, which are checked in 1.6 s without load and 3.4 s with one burner per core,
+  and the test of yielding the thread checks that page and another. More load than that and it goes past the 5 s.
 
-En los dos casos la prueba no mide tiempos: mira el orden de las cosas o lo que queda en la base.
-El tiempo lo ponía el tamaño del trabajo, que no hacía falta para lo que prueban.
+In both cases the test does not measure times: it looks at the order of things or what is left in the database.
+The time came from the size of the work, which was not needed for what they test.
 
-## Decisión
+## Decision
 
-1. **Una prueba gasta la CPU que necesita lo que prueba, no más.** Si mira el orden, el estado o la
-   base, el trabajo que hace en el camino es el mínimo que lo muestra. No se suben plazos para
-   cubrir un trabajo que la prueba no necesita.
-2. **El costo de la app en el hash lo prueban los archivos que lo miran**: `password-hash.test.ts` y
-   `password-storage.test.ts`, este último también al crear, al cambiar y al restablecer con un
-   enlace. Los demás archivos que crean cuentas o entran ponen el costo chico con el `vi.mock` de
-   `testing/cheap-password-hash.ts`, como ya hacían los que cuentan intentos (ADR 0096). Reemplaza
-   la regla del ADR 0096 «todo lo demás usa el costo real». El código de la app no cambia: el costo
-   sigue siendo `SCRYPT_COST`, y lo de prueba solo existe en los archivos de prueba.
-3. `password-reset.test.ts` pasa al costo chico, y deja de usar `better-auth/crypto` para armar un
-   hash (ADR 0096, «Para las tareas que siguen»).
-4. `page-review-pool.test.ts` revisa una página de 6 widgets pesados en vez de 60. Cada uno sigue
-   siendo el mismo (11 formas sobre 400 columnas). Lo que prueban «mientras revisa, el proceso
-   sigue atendiendo» y «una revisión larga le cede el hilo» no depende de cuántos son mientras sean
-   al menos tres, más que los de la página rota de la misma prueba (2); la prueba lo exige.
+1. **A test spends the CPU that what it tests needs, no more.** If it looks at order, state or the
+   database, the work it does on the way is the minimum that shows it. Deadlines are not raised to
+   cover work the test does not need.
+2. **The app's cost in the hash is tested by the files that look at it**: `password-hash.test.ts` and
+   `password-storage.test.ts`, the latter also on creating, changing and resetting with a
+   link. The other files that create accounts or sign in put the small cost with the `vi.mock` of
+   `testing/cheap-password-hash.ts`, as those that count attempts already did (ADR 0096). It replaces
+   the rule of ADR 0096 "everything else uses the real cost". The app code does not change: the cost
+   is still `SCRYPT_COST`, and what is for testing only exists in the test files.
+3. `password-reset.test.ts` moves to the small cost, and stops using `better-auth/crypto` to build a
+   hash (ADR 0096, "For the tasks that follow").
+4. `page-review-pool.test.ts` checks a page of 6 heavy widgets instead of 60. Each one is still
+   the same (11 shapes over 400 columns). What "while it checks, the process
+   keeps serving" and "a long check yields the thread to it" test does not depend on how many there are as long as they are
+   at least three, more than those of the broken page of the same test (2); the test demands it.
 
-5. **Cada lugar que transforma o escribe una contraseña se recorre con el costo de la app, y la
-   lista sale del código**. El punto común es `hashPassword` de `password-hash.ts`, lo único
-   que arma el hash que se guarda. `testing/password-writers.ts` lee `src` y encuentra quién lo
-   llama y cada escritura de `account.password` (`update(account).set({ password })` o
-   `insert(account).values({ password })`; una transformación puede terminar en dos escrituras,
-   como al restablecer). No usa nombres de funciones: el lugar es el archivo y la línea.
-   `password-storage.test.ts` observa sin reemplazar (`hashPassword` pasa al de la app y
-   `update`/`insert` de drizzle siguen siendo los mismos) desde qué línea de la app se llamó a cada
-   uno, y su último bloque exige haber pasado por todos. Un camino nuevo da rojo ahí hasta que se
-   le suma su caso. `password-writes.guard.test.ts` cuida lo que el lector supone: que nadie más
-   transforma (scrypt, `createPasswordHasher`, `better-auth/crypto`), que no hay escrituras a mano
-   en SQL ni en los paquetes, que la tabla `account` no se usa con otro nombre, que de better-auth
-   se llama solo a lo que no escribe contraseñas, que la app no importa nada de `testing/`, y que
-   `password-storage` sigue sin el costo chico.
-   Se eligió la prueba que corre y no una lista escrita a mano: la lista se quedaría atrás, y leer
-   el código solo no dice si una prueba pasó de verdad por ese lugar.
+5. **Each place that transforms or writes a password is walked with the app's cost, and the
+   list comes from the code**. The common point is `hashPassword` of `password-hash.ts`, the only thing
+   that builds the hash that is saved. `testing/password-writers.ts` reads `src` and finds who
+   calls it and each write of `account.password` (`update(account).set({ password })` or
+   `insert(account).values({ password })`; a transformation can end in two writes,
+   as on resetting). It does not use function names: the place is the file and the line.
+   `password-storage.test.ts` observes without replacing (`hashPassword` passes to the app's and
+   `update`/`insert` of drizzle are still the same) from which line of the app each one
+   was called, and its last block demands having gone through all of them. A new path gives red there until
+   its case is added. `password-writes.guard.test.ts` takes care of what the reader assumes: that nobody else
+   transforms (scrypt, `createPasswordHasher`, `better-auth/crypto`), that there are no writes by hand
+   in SQL or in the packages, that the `account` table is not used under another name, that of better-auth
+   only what does not write passwords is called, that the app imports nothing from `testing/`, and that
+   `password-storage` is still without the small cost.
+   The test that runs was chosen and not a list written by hand: the list would fall behind, and reading
+   the code alone does not say whether a test really went through that place.
 
-   **Lo que el lector no ve se prohíbe, no se intenta leer**.
-   `forbiddenPasswordForms` en `testing/password-writers.ts` da rojo, en la app y en los paquetes,
-   con cada una de estas formas:
-   - `update(account)`/`insert(account)` que no sigue con `.set(`/`.values(` en la misma cadena
+   **What the reader does not see is forbidden, it is not attempted to be read**.
+   `forbiddenPasswordForms` in `testing/password-writers.ts` gives red, in the app and in the packages,
+   with each of these forms:
+   - `update(account)`/`insert(account)` that does not continue with `.set(`/`.values(` in the same chain
      (`const q = tx.update(account); q.set(…)`);
-   - un `.set(`/`.values(` sobre `account` cuyo objeto no está a la vista: sin `{` (una variable,
-     un ternario, una lista), con `...`, o con una clave entre comillas o calculada
+   - a `.set(`/`.values(` over `account` whose object is not in sight: without `{` (a variable,
+     a ternary, a list), with `...`, or with a quoted or computed key
      (`{ "password": x }`, `{ [columna]: x }`);
-   - `onConflictDoUpdate` sobre `account`: su `set` escribe sin pasar por `.set(`;
-   - SQL a mano: una plantilla `sql` que nombra `account` y `password`, o cualquier cadena que diga
-     `update … account` (también `public.account` o `"account"`), `insert into … account` o
-     `set … password =` (también como segunda columna);
-   - el `internalAdapter` de better-auth fuera de su lista (`INTERNAL_ADAPTER_USES`: hoy
-     `start-session.ts` con `findUserById`, `createSession` y `findSession`), y la función de
-     contraseñas de la librería (`ctx.context.password`, `password.hash(`, `auth.$context`).
+   - `onConflictDoUpdate` over `account`: its `set` writes without going through `.set(`;
+   - SQL by hand: a `sql` template that names `account` and `password`, or any string that says
+     `update … account` (also `public.account` or `"account"`), `insert into … account` or
+     `set … password =` (also as a second column);
+   - the `internalAdapter` of better-auth outside its list (`INTERNAL_ADAPTER_USES`: today
+     `start-session.ts` with `findUserById`, `createSession` and `findSession`), and the password
+     function of the library (`ctx.context.password`, `password.hash(`, `auth.$context`).
 
-   Por qué prohibir y no leer: cada forma que el lector aprendiera a leer abre la siguiente (un
-   `...cambios` armado en otro archivo, una cadena repartida en funciones, SQL con columnas
-   calculadas). Seguirlas hasta el final es escribir un analizador de TypeScript, y aun así no
-   sabría qué hay en una variable. Hoy la app no usa ninguna de estas formas sobre `account`
-   (medido: cero en 355 archivos de la app y 448 de los paquetes), así que prohibirlas no cuesta
-   nada y deja al lector con lo único que sabe ver. Quien necesite una de ellas cambia esta regla
-   aquí, con su prueba. Cada prohibición tiene su ejemplo en `password-writes.guard.test.ts`, que
-   exige que el ejemplo, solo, dé rojo; y lo que el lector sí ve pasa.
+   Why forbid and not read: each form the reader learned to read opens the next one (a
+   `...cambios` built in another file, a string split across functions, SQL with computed
+   columns). Following them to the end is writing a TypeScript analyzer, and even so it would not
+   know what is in a variable. Today the app uses none of these forms over `account`
+   (measured: zero in 355 files of the app and 448 of the packages), so forbidding them costs
+   nothing and leaves the reader with the only thing it knows how to see. Whoever needs one of them changes this rule
+   here, with its test. Each prohibition has its example in `password-writes.guard.test.ts`, which
+   demands that the example, alone, give red; and what the reader does see passes.
 
-6. **El costo real va solo donde se prueba el costo, y lo vigila una pieza que corre siempre**. `testing/real-cost-watch.ts` va en `setupFiles` de `apps/web`. Cuenta cada llamada a
-   `scrypt` o `scryptSync` con trabajo del costo de la app, mirando scrypt mismo y no
-   `password-hash.ts`. Así no reemplaza nada, y un archivo que carga copias reales del módulo sigue
-   probando lo mismo. Al terminar cada archivo,
-   si transformó con el costo de la app y no está en `testing/real-cost.ts`, el archivo falla y
-   dice qué hacer. Hoy la lista tiene tres archivos, cada uno con su porqué:
-   - `password-hash.test.ts`, que prueba el costo;
-   - `password-storage.test.ts`, que prueba que cada lugar que guarda usa el costo de la app (punto
+6. **The real cost goes only where the cost is tested, and a piece that always runs watches over it**. `testing/real-cost-watch.ts` goes in `setupFiles` of `apps/web`. It counts each call to
+   `scrypt` or `scryptSync` with work of the app's cost, looking at scrypt itself and not at
+   `password-hash.ts`. That way it replaces nothing, and a file that loads real copies of the module keeps
+   testing the same. On finishing each file,
+   if it transformed with the app's cost and is not in `testing/real-cost.ts`, the file fails and
+   says what to do. Today the list has three files, each with its why:
+   - `password-hash.test.ts`, which tests the cost;
+   - `password-storage.test.ts`, which tests that each place that saves uses the app's cost (point
      5);
-   - `password-queue-copies.test.ts`, que carga dos copias reales del módulo con
-     `vi.resetModules`, donde un `vi.mock` reemplazaría lo que prueba.
+   - `password-queue-copies.test.ts`, which loads two real copies of the module with
+     `vi.resetModules`, where a `vi.mock` would replace what it tests.
 
-   Lo que escribe contraseñas se cubre en `password-storage` (punto 5). Lo demás va con el costo
-   chico, como lo arme cada archivo (`withCheapCost`, o `CHEAP_COST` en `password-queue`): lo que
-   cuenta es lo que corre, y eso lo ve `real-cost-watch`. Probado con un archivo que transformaba
-   una vez sin la lista: cayó con el aviso.
+   What writes passwords is covered in `password-storage` (point 5). The rest goes with the small
+   cost, however each file builds it (`withCheapCost`, or `CHEAP_COST` in `password-queue`): what
+   counts is what runs, and `real-cost-watch` sees that. Tested with a file that transformed
+   once without the list: it failed with the warning.
 
-   Cómo se cuida al vigía mismo:
-   - **El umbral se mide contra `SCRYPT_COST`, no contra el costo chico**: cuenta la llamada que
-     hace al menos la mitad del trabajo de la app (`isRealCostWork`, en `testing/real-cost.ts`).
-     Subir el costo chico no lo apaga. La mitad porque toda operación con el costo de la app tiene
-     una llamada así: transformar es una con todo el trabajo, y comparar hace el de hoy en una o
-     dos (lo guardado y el relleno), y de dos que suman el total una es al menos la mitad. Con el
-     formato viejo son 1/4 y 3/4. Comparar un hash viejo con el costo chico (1/4 del de hoy) ya no
-     cuenta: es el costo de lo guardado, no el de la app.
-   - Para leer `SCRYPT_COST` sin cargar `password-hash.ts`, el costo vive en `password-cost.ts`,
-     que no importa nada, y `password-hash.ts` lo vuelve a exportar. Un módulo que carga el
-     arranque de las pruebas queda guardado, y el `vi.mock` del costo chico ya no lo reemplazaría.
-   - **Nada lo deja mudo sin dar rojo**: `password-hash.test.ts` transforma y compara con el costo
-     de la app y exige que el contador suba, con `scrypt` y con `scryptSync`, y que el costo chico
-     quede bajo el umbral. Si `password-hash.ts` dejara scrypt de `node:crypto` por otra cosa, esa
-     prueba cae.
-   - **Va primero en `setupFiles`**, antes del arranque de la compuerta de conexiones. Vitest corre
-     los `afterAll` de los arranques al revés y deja de correr los que siguen apenas uno lanza:
-     primero en la lista, el del vigía corre al final, y aunque falle la compuerta ya soltó su
-     reserva y dio su informe. El guardia exige ese orden.
-   - El contador se pone en cero arriba de todo en `real-cost-watch.ts`, que corre antes de cargar
-     cada archivo, y no en un `beforeAll`: así cuenta también lo que se transforma al cargarlo.
+   How the watchman itself is taken care of:
+   - **The threshold is measured against `SCRYPT_COST`, not against the small cost**: it counts the call that
+     does at least half the work of the app (`isRealCostWork`, in `testing/real-cost.ts`).
+     Raising the small cost does not turn it off. Half because every operation with the app's cost has
+     such a call: transforming is one with all the work, and comparing does today's in one or
+     two (what is saved and the padding), and of two that add up to the total one is at least half. With the
+     old format they are 1/4 and 3/4. Comparing an old hash with the small cost (1/4 of today's) no longer
+     counts: it is the cost of what is saved, not that of the app.
+   - To read `SCRYPT_COST` without loading `password-hash.ts`, the cost lives in `password-cost.ts`,
+     which imports nothing, and `password-hash.ts` exports it again. A module loaded by the
+     startup of the tests stays saved, and the `vi.mock` of the small cost would no longer replace it.
+   - **Nothing leaves it mute without giving red**: `password-hash.test.ts` transforms and compares with the cost
+     of the app and demands that the counter go up, with `scrypt` and with `scryptSync`, and that the small cost
+     stay below the threshold. If `password-hash.ts` left scrypt of `node:crypto` for something else, that
+     test fails.
+   - **It goes first in `setupFiles`**, before the startup of the connections gate. Vitest runs
+     the `afterAll` of the startups backwards and stops running those that follow as soon as one throws:
+     first in the list, the watchman's runs at the end, and even if it fails the gate has already released its
+     reserve and given its report. The guard demands that order.
+   - The counter is set to zero at the very top of `real-cost-watch.ts`, which runs before loading
+     each file, and not in a `beforeAll`: that way it also counts what is transformed on loading it.
 
-   `src/ops/reset-link.test.ts` pasa al costo chico. Transformaba 14 veces en el proceso de la
-   prueba, al crear personas y al restablecer; el comando, en el proceso hijo, no transforma. No
-   miraba el costo ni el formato de lo guardado: eso lo prueba `password-storage` (bloque 2). Sus
-   15 pruebas sumaban de 4,6 a 5,0 s sin carga y de 5,7 a 6,0 s con 8 quemadores; ahora 0,5 s y de
-   1,0 a 1,2 s (3 corridas de cada una).
+   `src/ops/reset-link.test.ts` moves to the small cost. It transformed 14 times in the process of the
+   test, on creating people and on resetting; the command, in the child process, does not transform. It did not
+   look at the cost or the format of what is saved: `password-storage` tests that (block 2). Its
+   15 tests added up to 4.6 to 5.0 s without load and 5.7 to 6.0 s with 8 burners; now 0.5 s and
+   1.0 to 1.2 s (3 runs of each).
 
-## Lo que no cubre
+## What it does not cover
 
-- Las prohibiciones del punto 5 leen el texto: no ven `account` pasado por otra variable
-  (`const t = account`) ni sacado de un objeto (`schema.account`). Lo que sí cuidan es que el
-  nombre no cambie con `as`. Tampoco miran fuera de `src` ni de los paquetes (`scripts/`,
-  `deploy/`), que hoy no escriben contraseñas.
-- `real-cost-watch` no ve un proceso hijo. Hoy los hijos que se lanzan en las pruebas no
-  transforman (`reset-link`) o comprueban un hash guardado con el costo chico
+- The prohibitions of point 5 read the text: they do not see `account` passed through another variable
+  (`const t = account`) or taken out of an object (`schema.account`). What they do take care of is that the
+  name not change with `as`. Nor do they look outside `src` or the packages (`scripts/`,
+  `deploy/`), which today write no passwords.
+- `real-cost-watch` does not see a child process. Today the children launched in the tests do not
+  transform (`reset-link`) or check a hash saved with the small cost
   (`session-cap-processes`).
-- `oidc.test.ts` › «confirmar dos veces a la vez deja un solo enlace» cayó por 5 s en el control, con carga 11. No es el costo del hash: el archivo ya usaba el chico, y la prueba tarda
-  23 ms sin carga y de 62 a 77 ms con 8 quemadores (3 corridas de cada una). Tres entradas a la vez
-  de la misma persona se esperan entre sí (ADR 0112), y con la suite al lado algo las deja
-  esperando más de 5 s. Queda en otro cambio.
-- Las otras pruebas que otro cambio nombra (`query-cache-stale`, `redis.test.ts` y las demás) no se
-  miraron aquí.
+- `oidc.test.ts` › «confirmar dos veces a la vez deja un solo enlace» failed by 5 s in the control, with load 11. It is not the cost of the hash: the file already used the small one, and the test takes
+  23 ms without load and 62 to 77 ms with 8 burners (3 runs of each). Three sign-ins at once
+  of the same person wait for each other (ADR 0112), and with the suite alongside something leaves them
+  waiting more than 5 s. It stays in another change.
+- The other tests another change names (`query-cache-stale`, `redis.test.ts` and the rest) were not
+  looked at here.

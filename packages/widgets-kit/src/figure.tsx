@@ -16,7 +16,7 @@ export function splitFigure(text: string): { figure: string; unit: string } | nu
 }
 
 /**
- * The figure of a card or of a row: the base's «Cifra» (30/36), at every screen size. `display` is
+ * The figure of a card or of a row: the base's «Figure» (30/36), at every screen size. `display` is
  * the main figure, only one per page: the widget that has it asks for it.
  */
 export const FIGURE_ON_PAGE = "text-display-small";
@@ -57,7 +57,7 @@ export function Figure({
 }
 
 /**
- * The figure of the base of ADR 0198 («Cifra» and «Cifra principal»): the unit goes at the same
+ * The figure of the base of ADR 0198 («Figure» and «Main figure»): the unit goes at the same
  * size and weight as the digits (`48,2 M`). They are 30/36 and 56/60 at weight 650: `displaySmall`
  * and `display`.
  */
