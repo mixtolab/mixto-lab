@@ -51,6 +51,9 @@ function transportOf(ssl: unknown): DatabaseTransport {
   if (ssl === true) return "verified";
   // Una forma que no se reconoce no se da por verificada.
   if (!isRecord(ssl)) return "unverified";
+  // With libpq semantics, `verify-ca` checks the certificate chain and not the server name: it
+  // brings its own `checkServerIdentity`. Any certificate from the same authority passes as the database.
+  if (ssl.checkServerIdentity !== undefined) return "unverified";
   return ssl.rejectUnauthorized === false ? "unverified" : "verified";
 }
 

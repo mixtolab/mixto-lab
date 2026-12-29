@@ -7,6 +7,9 @@
  * las formas verificadas y la instalación que lo usa se rechazaría. Por eso las guías piden
  * `verify-full`.
  */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { redact } from "@mixto/core";
 import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +69,22 @@ describe("lo que el conductor hace con cada forma de pedir (o no pedir) TLS", ()
     vi.stubEnv("PGSSLMODE", "require");
     expect(readDatabaseTransport(url("?sslmode=disable"))?.transport).toBe("none");
     expect(readDatabaseTransport(url("?sslmode=no-verify"))?.transport).toBe("unverified");
+  });
+
+  it("uselibpqcompat with verify-ca does not check the server name: it is not verified", () => {
+    const folder = mkdtempSync(join(tmpdir(), "mixto-ca-"));
+    const ca = join(folder, "ca.pem");
+    // The driver only reads the file when it builds the client; it does not parse it without connecting.
+    writeFileSync(ca, "autoridad inventada");
+    try {
+      const query = `?uselibpqcompat=true&sslmode=verify-ca&sslrootcert=${encodeURIComponent(ca)}`;
+      expect(readDatabaseTransport(url(query))?.transport).toBe("unverified");
+      expect(
+        databaseTransportProblems({ DATABASE_URL: url(query), PLAINTEXT_NETWORKS: [] }),
+      ).not.toEqual([]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it("una forma que el conductor no puede leer no se da por buena", () => {
