@@ -4,6 +4,7 @@
  * written by the format function (ADR 0164); here only what goes after the last digit is separated
  * to give it another size. What is read and what a screen reader hears is the same text, whole.
  */
+import { type CountUp, counting } from "./entrance";
 
 /**
  * Up to the last digit is the figure; what follows, the unit. Without digits there is no figure.
@@ -28,19 +29,40 @@ export const FIGURE_LEADING = "text-display-small @cell-md:text-display";
  */
 export const FIGURE_IN_DRAWING = "text-heading @cell-sm:text-title @cell-md:text-display-small";
 
+/**
+ * How the digits of an element count up on arriving (ADR 0302): its `ref`. The final value keeps
+ * its place and is the only one a screen reader, a search or a copy finds: what it says on its way
+ * is drawn over it (`[data-counting]` in `globals.css`), without its unit if that one is smaller.
+ */
+function arriving(count: CountUp | undefined, whole: boolean) {
+  if (count === undefined) return undefined;
+  const said = (share: number) => {
+    const now = count(share);
+    return whole ? now : (splitFigure(now)?.figure ?? now);
+  };
+  return counting(count, said);
+}
+
 export function Figure({
   text,
   size = FIGURE_ON_PAGE,
   wholeUnit = false,
+  count,
 }: {
   text: string;
+  /** How it goes up to its value on arriving (`countUp`). */
+  count?: CountUp | undefined;
   size?: string | undefined;
   /** The unit as large as the digits, as in the approved sample (ADR 0296). */
   wholeUnit?: boolean;
 }) {
   const parts = splitFigure(text);
   return (
-    <span className={`numeric block min-w-0 break-words font-figure text-foreground ${size}`}>
+    <span
+      ref={arriving(count, wholeUnit)}
+      data-enter={count && "figure"}
+      className={`numeric block min-w-0 break-words font-figure text-foreground ${size}`}
+    >
       {parts === null ? (
         // A value that could not be written («Sin valor») is not shouted: it goes as a note.
         <span className="text-subtitle font-regular text-muted-foreground">{text}</span>
@@ -64,7 +86,15 @@ export function Figure({
 export const BASE_FIGURE = "text-display-small";
 export const BASE_MAIN_FIGURE = "text-display";
 
-export function BaseFigure({ text, size = BASE_FIGURE }: { text: string; size?: string }) {
+export function BaseFigure({
+  text,
+  size = BASE_FIGURE,
+  count,
+}: {
+  text: string;
+  size?: string;
+  count?: CountUp | undefined;
+}) {
   const parts = splitFigure(text);
   return parts === null ? (
     // A value that could not be written («Sin valor») is not shouted: it goes as a note.
@@ -74,6 +104,8 @@ export function BaseFigure({ text, size = BASE_FIGURE }: { text: string; size?: 
   ) : (
     <span
       data-figure="value"
+      ref={arriving(count, true)}
+      data-enter={count && "figure"}
       className={`numeric block min-w-0 break-words font-figure text-foreground ${size}`}
     >
       {text}

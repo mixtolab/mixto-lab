@@ -13,8 +13,32 @@
 </p>
 
 Mixto Lab is an open source BI platform that runs on your own servers. Connect your databases, define
-your metrics and publish pages your team can filter. There is no account to open with us and no copy of
-your data on our side.
+your metrics and publish pages your team can filter, built by hand or by your own AI agent. There is no
+account to open with us and no copy of your data on our side.
+
+## Ask your agent for the page
+
+Tell your agent what you want to know. It looks at the data you can see, builds a real page in Mixto
+Lab and changes it as you talk. You get a draft to review, not a picture of a chart.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/agent-dark.webp">
+  <img src="docs/images/agent-light.webp" alt="A person asks their agent which stores are behind goal. The agent creates a page in Mixto Lab, answers that Hillcrest has been behind every week since July, adds a chart when asked, and the person publishes the page">
+</picture>
+</p>
+
+- **Your agent, not ours.** Mixto Lab speaks MCP over HTTP, the open protocol agents use to work with
+  other tools. It gives them 16 tools to read data and build pages.
+- **With your permissions.** An agent sees what the person who authorized it can see. For each connection
+  you choose whether it gets rows, only totals or no data at all.
+- **It drafts, you publish.** An agent cannot publish. Mixto Lab checks every change before saving it
+  and tells the agent what to fix.
+- **Off until you turn it on.** An administrator turns agents on for a workspace, sets a daily limit and
+  sees every call they make.
+
+One piece is still missing: the screen where you create the agent's key. Until it is there, you cannot
+connect an agent to your own installation.
 
 ## One page answers the next question too
 
@@ -104,8 +128,9 @@ Mixto Lab is under construction and has no published releases yet.
 - **The analyst is an early version.** It answers questions about the page you are reading, with the
   provider and key you set, and stays hidden until you set one. So far it has only been tested with a
   simulated model, not with a real provider.
-- **Next** come agents that prepare pages with your permissions, your own theme edited from the app, and
-  alerts when a number moves.
+- **Agents cannot connect yet.** The tools they use to build pages work and are tested. The screen to
+  create their keys comes next.
+- **Later** come your own theme edited from the app, and alerts when a number moves.
 
 The project started in Spanish. The decision records, the code comments and some file names are still in
 Spanish while they are being translated.

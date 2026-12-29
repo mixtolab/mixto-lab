@@ -41,6 +41,8 @@ test("los indicadores se dibujan con sus números, en es y en en; las cuatro tar
   page,
   context,
 }) => {
+  // It measures where things end up, not how they arrive (ADR 0302).
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const dataset = await prepararVentas(page);
   await crearPagina(page, dataset, "indicadores", WIDGETS_INDICADORES);
   await fuenteDeIndicadores(page);

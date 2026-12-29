@@ -4,6 +4,7 @@ import { ACCENT_STROKE } from "@mixto/widgets-kit/choices";
 import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
 import { PICK_TARGET, pointSelection } from "@mixto/widgets-kit/control";
 import { Delta } from "@mixto/widgets-kit/delta";
+import { countUp } from "@mixto/widgets-kit/entrance";
 import { FIGURE_LEADING, Figure } from "@mixto/widgets-kit/figure";
 import { columnLabel, PART_NAME } from "@mixto/widgets-kit/name";
 import {
@@ -114,6 +115,7 @@ export default function KpiRow({
             form,
           );
           const lead = leads && position === 0;
+          const writeValue = write.value(main.columns[valueAt], form);
           const goalAt = slotIndex(main, "goal", position);
           const goalColumn = main.columns[goalAt];
           const goal = toNumber(row?.[goalAt]);
@@ -147,9 +149,10 @@ export default function KpiRow({
                   title
                 )}
               </dt>
-              <dd className="m-0 mt-1 flex flex-col gap-1">
+              <dd data-enter="column" className="m-0 mt-1 flex flex-col gap-1">
                 <Figure
-                  text={write.value(main.columns[valueAt], form)(value)}
+                  text={writeValue(value)}
+                  count={countUp(value, writeValue)}
                   size={lead ? FIGURE_LEADING : undefined}
                   wholeUnit
                 />

@@ -206,3 +206,22 @@
     outline-offset: var(--mx-border-focus-offset);
   }
 }
+
+/*
+ * A figure on its way to its value (ADR 0302): what it says now is drawn over the final one, which
+ * keeps its place. Without a layer, to win over the color class of the figure.
+ */
+[data-counting] {
+  position: relative;
+  color: transparent;
+}
+[data-counting] > * {
+  color: var(--color-foreground);
+}
+[data-counting]::after {
+  content: attr(data-counting) / "";
+  position: absolute;
+  inset: 0;
+  white-space: nowrap;
+  color: var(--color-foreground);
+}

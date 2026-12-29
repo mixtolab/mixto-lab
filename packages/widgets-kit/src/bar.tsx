@@ -58,7 +58,7 @@ export function Bar({
       preserveAspectRatio="none"
       className={`shrink-0 rounded-theme bg-muted ${className}`}
     >
-      <path d={`M0 0h${share}v1H0z`} className={fill ?? ACCENT_FILL[accent]} />
+      <path data-enter="bar" d={`M0 0h${share}v1H0z`} className={fill ?? ACCENT_FILL[accent]} />
     </svg>
   );
 }
