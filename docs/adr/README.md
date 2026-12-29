@@ -85,52 +85,52 @@ closed afterwards: the code rules.
 | 0076 | The watched `override` in `pnpm-workspace.yaml`                 | F1                    |
 | 0077 | The audit is ordered by the database time                       | F1                    |
 | 0078 | Version of the catalog index and trimming                       | F1                    |
-| 0079 | On completing an upload, the start has to be text               | F1                    |
+| 0079 | When an upload completes, its start has to be text              | F1                    |
 | 0080 | `client_encoding` and `extra_float_digits` in the store         | F1                    |
 | 0081 | The app discovers the installed connectors by itself            | F1                    |
 | 0083 | Whoever computes does not wait for renewals that do not respond | F1                    |
-| 0084 | An instant is taken to UTC before looking at the range          | F1                    |
-| 0085 | The queue cap is measured by the maximum at once                | F1                    |
-| 0086 | A cap of connections for the whole test run                     | F1                    |
+| 0084 | An instant is converted to UTC before checking the range        | F1                    |
+| 0085 | The queue's cap is measured by the peak concurrency             | F1                    |
+| 0086 | A connection cap for the whole test run                         | F1                    |
 | 0087 | The image case travels with the connector                       | F1                    |
-| 0088 | The database pool cuts off what does not respond                | F1                    |
-| 0089 | End of day and the leap second arrive                           | F1                    |
+| 0088 | The database pool cuts off whatever does not respond            | F1                    |
+| 0089 | End of day and leap seconds arrive                              | F1                    |
 | 0090 | Run history and estimate before running                         | F1                    |
 | 0091 | Queryable API connector: load and refresh                       | F1                    |
-| 0092 | Tests that do not depend on how long the machine takes          | F1                    |
+| 0092 | Tests that do not depend on how fast the machine is             | F1                    |
 | 0093 | The image test runs unless known to be exempt                   | F1                    |
-| 0094 | A connector's code always goes through its `src/`               | F1                    |
+| 0094 | Connector code is always loaded from its `src/`                 | F1                    |
 | 0095 | Online spreadsheet connector                                    | F1                    |
 | 0096 | Common passwords and hash cost                                  | F1                    |
 | 0097 | The cache in Redis                                              | F1                    |
-| 0098 | The gate releases the admission of whoever stops, by itself     | F1                    |
+| 0098 | The gate releases a stalled process's admission by itself       | F1                    |
 | 0100 | The connector declares which uploads are text                   | F1                    |
-| 0102 | The wait warning and the cases that are built                   | F1                    |
+| 0102 | The waiting notice and test cases verified as set up            | F1                    |
 | 0104 | The slot queue receives its wait from outside                   | F1                    |
-| 0105 | The file of a table is noted with its load                      | F1                    |
+| 0105 | A table's file is recorded with its load                        | F1                    |
 | 0106 | The contract checks the limits before the connector             | F1                    |
-| 0107 | The suites of a real service are not skipped silently           | F1                    |
-| 0108 | Remote file read like an uploaded file                          | F1                    |
-| 0109 | The result cache dates at the start, in one place               | F1                    |
-| 0110 | The walks delete the read roles they create                     | F1                    |
-| 0111 | Serve and refresh the expired, and the catalog in the editor    | F1                    |
-| 0112 | Maximum life, cap per account and the previous session          | F1                    |
-| 0113 | Rotation in the audit and an inventory of keys                  | F1                    |
+| 0107 | Real-service suites are not skipped silently                    | F1                    |
+| 0108 | A remote file, read like an uploaded one                        | F1                    |
+| 0109 | The result cache timestamps at the start, in one place          | F1                    |
+| 0110 | The walkthroughs drop the read roles they create                | F1                    |
+| 0111 | Stale-while-revalidate, and the catalog in the editor           | F1                    |
+| 0112 | Maximum lifetime, per-account cap and the previous session      | F1                    |
+| 0113 | Key rotation in the audit log, and a key inventory              | F1                    |
 | 0114 | Load test, queue and limit per person                           | F1                    |
-| 0115 | Tests that do not depend on the machine (2)                     | F1                    |
-| 0116 | One cleanup row per day and no pre-warming without value        | F1                    |
-| 0117 | Identifying again before seeing and closing sessions            | F1                    |
-| 0118 | The turn of a long query in its connection's queue              | F1                    |
+| 0115 | Tests that do not depend on machine speed (2)                   | F1                    |
+| 0116 | One cleanup row per day, no prewarming without a value          | F1                    |
+| 0117 | Reauthenticating before viewing and closing sessions            | F1                    |
+| 0118 | A long query takes its turn in its connection's queue           | F1                    |
 | 0119 | The test gate from main                                         | F1                    |
 | 0120 | TLS on the installation's connections                           | F1                    |
-| 0121 | The installation's services, outside the connections            | F1                    |
-| 0122 | Security log: sign-ins, sign-outs, failures, 403                | F1                    |
+| 0121 | Installation services are off limits to connections             | F1                    |
+| 0122 | Security log: sign-ins, sign-outs, failures, 403s               | F1                    |
 | 0123 | The process console goes through the log                        | F1                    |
-| 0124 | How each acceptance criterion of F1 is measured                 | F1                    |
-| 0125 | Request limit: OIDC and connection tests                        | F1                    |
+| 0124 | How each F1 acceptance criterion is measured                    | F1                    |
+| 0125 | Rate limit: OIDC and connection tests                           | F1                    |
 | 0126 | The app logo and the tab icons                                  | F1                    |
-| 0127 | The workspace home, by permission and what was done             | F1                    |
-| 0128 | The dates of a spreadsheet, by the cell format                  | F1                    |
+| 0127 | The space home page, by permission and progress                 | F1                    |
+| 0128 | Spreadsheet dates, by cell format                               | F1                    |
 | 0129 | The trace of a package that did not finish                      | F1                    |
 | 0130 | Those who wait receive the calculation they waited for          | F1                    |
 | 0131 | Unencrypted Redis only where declared                           | F1                    |
@@ -292,3 +292,4 @@ closed afterwards: the code rules.
 | 0301 | The tests run on several machines at once                       | The team, 29-Dec      |
 | 0302 | The content of a cell arrives                                   | The team, 29-Dec      |
 | 0303 | A desktop app with everything inside                            | The team, 29-Dec      |
+| 0304 | A page with sample data                                         | The team, 29-Dec      |

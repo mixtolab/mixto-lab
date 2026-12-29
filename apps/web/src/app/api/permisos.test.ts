@@ -47,6 +47,7 @@ import { z } from "zod";
 import { handleApi, respond } from "@/server/api";
 import type { CurrentSession } from "@/server/auth";
 import { localRunsIdle } from "@/server/query-jobs";
+import { shapeRunner } from "@/server/shape-runner";
 import { KNOWN_GAPS, PUBLIC_ROUTES, ROUTE_PERMISSIONS, type RouteNeed } from "./permisos";
 import {
   type CheckTarget,
@@ -120,6 +121,27 @@ vi.mock("@/server/connector-network", async (importOriginal) => {
     getConnectorNetwork: () => network,
   };
 });
+// Publicar una página la revisa en un hilo: aquí arranca ya compilado (ADR 0263).
+const COMPILED = await vi.hoisted(async () => {
+  const { compiledWorker, SHAPE_WORKER } = await import("@/server/testing/compiled-worker");
+  return compiledWorker(SHAPE_WORKER);
+});
+vi.mock("@/server/shape-runner", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/server/shape-runner")>();
+  let shared: InstanceType<typeof real.ShapeRunner> | undefined;
+  return {
+    ...real,
+    shapeRunner: () => {
+      shared ??= new real.ShapeRunner({
+        size: 1,
+        memoryMb: 512,
+        rowsMb: 256,
+        workerOptions: COMPILED,
+      });
+      return shared;
+    },
+  };
+});
 
 /** What the app keeps once per process; the test builds it and releases it. */
 const holder = globalThis as typeof globalThis & {
@@ -181,6 +203,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   await localRunsIdle();
+  await shapeRunner().close();
   await holder.__mixtoMaterialization?.close();
   forgetProcessState();
   state.db = null;

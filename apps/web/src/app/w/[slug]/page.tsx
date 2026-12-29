@@ -2,6 +2,7 @@ import { Database, LayoutDashboard, Plug, Table2 } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { buttonSecondary } from "@/components/forms/classes";
+import { SamplePanel } from "@/components/home/sample-panel";
 import { PageHeader } from "@/components/page-header";
 import { PageTile } from "@/components/page-tile";
 import { Panel } from "@/components/panel";
@@ -12,10 +13,12 @@ import { workspaceHref } from "@/lib/nav";
 import { pageHref } from "@/lib/page-href";
 import { getAppFormat } from "@/lib/server-format";
 import { getWorkspaceContext } from "@/server/access";
+import { getConnectorRegistry } from "@/server/connectors";
 import { datasetList, getDatasetDeps } from "@/server/dataset-api";
 import { getDb } from "@/server/db";
 import { getHomeCounts, getHomeProgress } from "@/server/home";
 import { listPages } from "@/server/pages";
+import { sampleConnectorId } from "@/server/sample/connector";
 
 const STEPS = [
   { key: "connect", Icon: Plug, path: "/connections" },
@@ -64,6 +67,14 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
     query: { allowed: canQuery, done: progress.hasDatasets === true },
     page: { allowed: ctx.allowed("page.edit"), done: progress.hasPages === true },
   } as const;
+
+  // Whoever has no page yet and can do the three steps gets them done with invented data (ADR 0304).
+  const offersSample =
+    progress.hasPages === false &&
+    states.connect.allowed &&
+    states.query.allowed &&
+    states.page.allowed &&
+    sampleConnectorId(getConnectorRegistry()) !== undefined;
 
   const icon = "size-3.5";
   const stats = [
@@ -117,7 +128,7 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
             {canQuery ? (
               <Link
                 href={workspaceHref(ctx.workspace.slug, "/datasets/new")}
-                className={buttonPrimary}
+                className={offersSample ? `${buttonSecondary} shadow-raised` : buttonPrimary}
               >
                 {t("newDataset")}
               </Link>
@@ -125,6 +136,8 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
           </>
         }
       />
+
+      {offersSample ? <SamplePanel slug={ctx.workspace.slug} /> : null}
 
       <StatStrip label={t("stats.label")} stats={stats} />
 

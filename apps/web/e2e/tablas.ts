@@ -109,6 +109,24 @@ export const WIDGET_GRANDE_FIJA = widget(
   caja(0, 14, 12, 5),
 );
 
+/** A table that compares with another period, with amounts that do not fit in a phone card. */
+export const COMPARED_TABLE = {
+  ...widget(
+    "compared",
+    "table",
+    "Venta comparada",
+    { columns: [{ label: "Día" }, { label: "Venta", format: "currency" }], bars: true },
+    {
+      shape: { groupBy: ["dia"], measures: [suma("venta", "venta")] },
+      slots: { columns: ["dia", "venta"] },
+    },
+    caja(0, 0, 12, 5),
+    caja(0, 0, 12, 5),
+  ),
+  // The bar of a compared measure is an option of the latest version.
+  typeVersion: 5,
+};
+
 /**
  * The made-up sale of row `n` of the big table: spread out, without randomness, and different in each
  * row.
@@ -170,6 +188,24 @@ export async function fuenteDeTablas(page: Page): Promise<void> {
               { label: ["dia"], value: ["venta"], against: ["anterior"] },
             ),
           ),
+        compared: () =>
+          ok("compared", {
+            ...forma(
+              [dia, medida("venta")],
+              dias.slice(0, 5).map((fila, i) => [fila[0], 1_386_170_948 + i]),
+              { columns: ["dia", "venta"] },
+            ),
+            comparison: {
+              against: { kind: "previous_period" },
+              measures: ["venta"],
+              values: Array.from({ length: 5 }, () => [1_197_000_000]),
+              periods: {
+                current: { from: "2026-03-01", to: "2026-03-05" },
+                comparison: { from: "2026-02-24", to: "2026-02-28" },
+                inProgress: false,
+              },
+            },
+          }),
         grande: () => ok("grande", grande()),
         grande_fija: () => ok("grande_fija", grande()),
       };

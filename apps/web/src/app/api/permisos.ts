@@ -149,6 +149,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   },
 
   // ── Pages ────────────────────────────────────────────────────────────────────────────
+  // The sample creates one of each: a connection, a dataset and a page (ADR 0304).
+  "api/w/[slug]/sample": { POST: needs("connection.manage", "query.edit", "page.edit") },
   // `page.view` reads the published one and nothing else; drafts, versions and changes ask for
   // `page.edit`.
   "api/w/[slug]/pages": { GET: needs("page.view"), POST: needs("page.edit") },

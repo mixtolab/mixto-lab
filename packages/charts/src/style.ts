@@ -154,7 +154,13 @@ export function chartStyle(theme: ChartTheme) {
     categoryAxis: axis,
     // Some five marks, not the ten the library looks for: the exact figure is said by the tooltip,
     // and the axis only gives the scale.
-    valueAxis: { ...axis, splitNumber: chartScale.valueTicks },
+    // On a narrow chart with sideways bars the amounts do not fit one next to the other: the ones
+    // that would be written over another are left out.
+    valueAxis: {
+      ...axis,
+      splitNumber: chartScale.valueTicks,
+      axisLabel: { ...axis.axisLabel, hideOverlap: true },
+    },
     timeAxis: axis,
     logAxis: axis,
     visualMap: {

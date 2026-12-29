@@ -10,6 +10,7 @@ import {
   calendarNames,
   calendarWriter,
   createFormatter,
+  currencyDecimals,
   FORMAT_REASONS,
   type FormatEnvironment,
   type FormatReason,
@@ -999,4 +1000,8 @@ describe("la hoja de un mes", () => {
     expect(calendarWriter("es").date("2026-02-30")).toBe("2026-02-30");
     expect(calendarWriter("no es un idioma").dayNumber("2026-12-14")).toBe("14");
   });
+});
+
+it("a currency says how many decimals its amounts are written with", () => {
+  expect(["USD", "CLP", "JPY", "KWD"].map(currencyDecimals)).toEqual([2, 0, 0, 3]);
 });
