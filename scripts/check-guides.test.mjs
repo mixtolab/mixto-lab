@@ -227,7 +227,7 @@ test("cómo se leen las partes de una guía", () => {
 test("el guion sale con 1 si las guías no calzan", () => {
   const mal = spawnSync(process.execPath, [SCRIPT], { cwd: repo(), encoding: "utf8" });
   assert.equal(mal.status, 1);
-  assert.match(mal.stderr, /docs\/instalacion\.md:1: no se pudo leer/);
+  assert.match(mal.stderr, /docs\/installation\.md:1: no se pudo leer/);
   const bien = spawnSync(process.execPath, [SCRIPT], { cwd: RAIZ, encoding: "utf8" });
   assert.equal(bien.status, 0);
 });

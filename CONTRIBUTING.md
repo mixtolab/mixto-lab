@@ -24,7 +24,7 @@ pnpm check:agnostic
 ```
 
 If the PR changes or deletes a test that exists on `main`, the CI test gate asks you to declare it
-([ADR 0119](docs/adr/0119-la-compuerta-de-pruebas-desde-main.md)). Its message includes the exact
+([ADR 0119](docs/adr/0119-the-test-gate-from-main.md)). Its message includes the exact
 line to paste into the PR description, inside a `compuerta` block; you only write the reason.
 
 ## Reference screenshots
@@ -77,13 +77,13 @@ node scripts/instalar-freno-de-autoria.mjs --nombre "<your name>" --correo <your
 
 The hidden email that GitHub gives you in Settings > Emails works. The script also installs a
 safeguard: `git push` stops if any commit the destination does not have yet carries another email
-([ADR 0277](docs/adr/0277-ningun-commit-sale-con-un-correo-que-no-va.md)). It does not change git's
+([ADR 0277](docs/adr/0277-no-commit-goes-out-with-the-wrong-email.md)). It does not change git's
 global configuration.
 
 ## Decisions
 
 Each technical decision goes in a short document in `docs/adr`, with its row in [the
-index](docs/adr/README.md). A new connector starts from [the guide](docs/conectores/guia.md).
+index](docs/adr/README.md). A new connector starts from [the guide](docs/connectors/guide.md).
 
 ## License
 

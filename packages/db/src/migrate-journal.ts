@@ -227,7 +227,7 @@ function advice(problems: readonly JournalProblem[]): string[] {
   }
   if (kinds.has("unknown")) {
     lines.push(
-      "Migration without a file: the database was migrated by a newer version than this one (or by a branch), and this version does not understand what it saved. Do not run this version on it: run the version that migrated it, or restore the backup taken before that update (docs/despliegue/restaurar.md; in serverless mode, docs/despliegue/serverless.md).",
+      "Migration without a file: the database was migrated by a newer version than this one (or by a branch), and this version does not understand what it saved. Do not run this version on it: run the version that migrated it, or restore the backup taken before that update (docs/deployment/restore.md; in serverless mode, docs/deployment/serverless.md).",
     );
   }
   if (kinds.has("skipped")) {
@@ -237,7 +237,7 @@ function advice(problems: readonly JournalProblem[]): string[] {
   }
   if (kinds.has("pending")) {
     lines.push(
-      "Pending migration: this version does not apply migrations when it starts. Run the migration with the direct database address before publishing it (docs/despliegue/serverless.md, step 4).",
+      "Pending migration: this version does not apply migrations when it starts. Run the migration with the direct database address before publishing it (docs/deployment/serverless.md, step 4).",
     );
   }
   lines.push(

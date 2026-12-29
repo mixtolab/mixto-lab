@@ -1,5 +1,5 @@
 /**
- * El inventario de llaves (`docs/seguridad/inventario-de-llaves.md`) nombra cada variable que lee
+ * El inventario de llaves (`docs/security/key-inventory.md`) nombra cada variable que lee
  * la configuración, y cada secreto con su algoritmo, su lugar y su rotación (ADR 0113).
  *
  * Nada de esto es una lista copiada a mano: las variables salen del propio esquema de
@@ -15,7 +15,7 @@ import { configSchema, markSecret, SECRET_VARIABLES, secretVariablesOf } from ".
 
 const CONFIG_SOURCE = readFileSync(new URL("./config.ts", import.meta.url), "utf8");
 const INVENTORY = readFileSync(
-  new URL("../../../docs/seguridad/inventario-de-llaves.md", import.meta.url),
+  new URL("../../../docs/security/key-inventory.md", import.meta.url),
   "utf8",
 );
 

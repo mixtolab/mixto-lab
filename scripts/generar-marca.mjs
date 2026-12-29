@@ -1,4 +1,4 @@
-// Genera los PNG de la marca desde los SVG negro y blanco de `docs/marca/logo/svg/` y deja en
+// Genera los PNG de la marca desde los SVG negro y blanco de `docs/brand/logo/svg/` y deja en
 // `apps/web/src/app/` las copias que usa la app (ADR 0143).
 //
 // Uso: node scripts/generar-marca.mjs
@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const MARCA = join(ROOT, "docs/marca/logo");
+const MARCA = join(ROOT, "docs/brand/logo");
 const APP = join(ROOT, "apps/web/src/app");
 const { chromium } = createRequire(join(ROOT, "apps/web/package.json"))("@playwright/test");
 
@@ -39,54 +39,49 @@ const PNG = [
     `png/favicon-${n}.png`,
     n,
     n,
-    pieza("mixto-simbolo-negro", 0, 0, n, n),
+    pieza("mixto-symbol-black", 0, 0, n, n),
   ]),
   // La pantalla de inicio recorta las esquinas sola: va el cuadrado entero.
-  ["png/apple-touch-icon-180.png", 180, 180, pieza("mixto-icono-cuadrado-negro", 0, 0, 180, 180)],
-  ...[512, 1024].map((n) => [
-    `png/icono-app-${n}.png`,
-    n,
-    n,
-    pieza("mixto-icono-negro", 0, 0, n, n),
-  ]),
+  ["png/apple-touch-icon-180.png", 180, 180, pieza("mixto-icon-square-black", 0, 0, 180, 180)],
+  ...[512, 1024].map((n) => [`png/app-icon-${n}.png`, n, n, pieza("mixto-icon-black", 0, 0, n, n)]),
   [
-    "png/perfil-400.png",
+    "png/profile-400.png",
     400,
     400,
-    fondo(NEGRO, 0, 0, 400, 400) + pieza("mixto-simbolo-blanco", 90, 90, 220, 220),
+    fondo(NEGRO, 0, 0, 400, 400) + pieza("mixto-symbol-white", 90, 90, 220, 220),
   ],
   [
-    "png/vista-previa-enlace-1200x630.png",
+    "png/link-preview-1200x630.png",
     1200,
     630,
-    fondo(NEGRO, 0, 0, 1200, 630) + pieza("mixtolab-logo-blanco", 240, 245, 720, 140),
+    fondo(NEGRO, 0, 0, 1200, 630) + pieza("mixtolab-logo-white", 240, 245, 720, 140),
   ],
   [
-    "vista-general.png",
+    "overview.png",
     1100,
     700,
     fondo(BLANCO, 0, 0, 550, 700) +
       fondo(NEGRO, 550, 0, 550, 700) +
-      pieza("mixtolab-logo-negro", 61, 190, 428, 83) +
-      pieza("mixto-icono-negro", 149, 396, 96, 96) +
-      pieza("mixto-simbolo-negro", 265, 444, 48, 48) +
-      pieza("mixto-simbolo-negro", 333, 460, 32, 32) +
-      pieza("mixto-simbolo-negro", 385, 476, 16, 16) +
-      pieza("mixtolab-logo-blanco", 611, 190, 428, 83) +
-      pieza("mixto-simbolo-blanco", 796, 414, 58, 58),
+      pieza("mixtolab-logo-black", 61, 190, 428, 83) +
+      pieza("mixto-icon-black", 149, 396, 96, 96) +
+      pieza("mixto-symbol-black", 265, 444, 48, 48) +
+      pieza("mixto-symbol-black", 333, 460, 32, 32) +
+      pieza("mixto-symbol-black", 385, 476, 16, 16) +
+      pieza("mixtolab-logo-white", 611, 190, 428, 83) +
+      pieza("mixto-symbol-white", 796, 414, 58, 58),
   ],
   [
-    "vista-general-mixtolab.png",
+    "overview-mixtolab.png",
     900,
     260,
     fondo(BLANCO, 0, 0, 450, 260) +
       fondo(NEGRO, 450, 0, 450, 260) +
-      pieza("mixtolab-logo-negro", 55, 97, 339, 66) +
-      pieza("mixtolab-logo-blanco", 505, 97, 339, 66),
+      pieza("mixtolab-logo-black", 55, 97, 339, 66) +
+      pieza("mixtolab-logo-white", 505, 97, 339, 66),
   ],
 ];
 
-/** La app no puede leer `docs/marca` al construirse: lleva copias (ADR 0126). */
+/** La app no puede leer `docs/brand` al construirse: lleva copias (ADR 0126). */
 const COPIAS = [
   ["favicon-16.png", "icon1.png"],
   ["favicon-32.png", "icon2.png"],

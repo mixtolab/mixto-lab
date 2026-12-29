@@ -4,7 +4,7 @@
 // mismas filas y los consulta con SQL, todo dentro de la imagen real: el libro ejercita las
 // dependencias de su lector tal como la imagen las instaló. Comprueba también que el enlace, que es
 // un secreto, no vuelve en lo que responde la app. Las tablas llevan nombres que ningún otro caso
-// usa: todos cargan en el mismo espacio. Qué tiene que probar un caso: `docs/conectores/guia.md`,
+// usa: todos cargan en el mismo espacio. Qué tiene que probar un caso: `docs/connectors/guide.md`,
 // "The image case".
 import assert from "node:assert/strict";
 import { FILE_NAME, LINK_KEY, WORKBOOK_NAME } from "./fuente-simulada.mjs";

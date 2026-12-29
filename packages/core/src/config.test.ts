@@ -204,7 +204,7 @@ describe("loadConfig", () => {
         {
           variable: "CLIENT_IP_HEADER",
           problem:
-            "is required when RUN_MODE=serverless: set it to the header in which the platform puts the address of whoever makes the request (see docs/despliegue/serverless.md)",
+            "is required when RUN_MODE=serverless: set it to the header in which the platform puts the address of whoever makes the request (see docs/deployment/serverless.md)",
         },
       ]);
     }

@@ -1,4 +1,4 @@
-// La marca no tiene color: ni en los íconos que la app sirve ni en `docs/marca/logo/` (ADR 0143).
+// La marca no tiene color: ni en los íconos que la app sirve ni en `docs/brand/logo/` (ADR 0143).
 // Va aquí, con `node --test`, y no en las pruebas de la app: turbo no mira `docs/` para decidir si
 // vuelve a correr, y daría por pasada una corrida vieja.
 //
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { deflateSync, inflateSync } from "node:zlib";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const MARCA = join(ROOT, "docs/marca/logo");
+const MARCA = join(ROOT, "docs/brand/logo");
 const APP = join(ROOT, "apps/web/src/app");
 
 /** El índigo descartado, #3d32e0. */
@@ -166,7 +166,7 @@ const deMarca = archivos(MARCA).map((ruta) => ({
   nombre: relative(MARCA, ruta).replaceAll("\\", "/"),
 }));
 
-test("docs/marca/logo: solo archivos que esta prueba sabe mirar, y ninguno se llama índigo", () => {
+test("docs/brand/logo: solo archivos que esta prueba sabe mirar, y ninguno se llama índigo", () => {
   assert.ok(deMarca.length >= 15, `solo se ven ${deMarca.length} archivos`);
   const desconocidos = deMarca.filter(({ nombre }) => !/\.(png|svg|html)$/.test(nombre));
   assert.deepEqual(desconocidos, []);
@@ -176,7 +176,7 @@ test("docs/marca/logo: solo archivos que esta prueba sabe mirar, y ninguno se ll
   );
 });
 
-test("docs/marca/logo: ningún SVG ni HTML escribe el índigo, en hexadecimal ni con rgb()", () => {
+test("docs/brand/logo: ningún SVG ni HTML escribe el índigo, en hexadecimal ni con rgb()", () => {
   const faltas = deMarca
     .filter(({ nombre }) => !nombre.endsWith(".png"))
     .flatMap(({ ruta, nombre }) =>
@@ -185,7 +185,7 @@ test("docs/marca/logo: ningún SVG ni HTML escribe el índigo, en hexadecimal ni
   assert.deepEqual(faltas, []);
 });
 
-test("docs/marca/logo: ningún PNG pinta el índigo, y fuera de los acabados no hay color", () => {
+test("docs/brand/logo: ningún PNG pinta el índigo, y fuera de los acabados no hay color", () => {
   const faltas = [];
   for (const { ruta, nombre } of deMarca.filter((f) => f.nombre.endsWith(".png"))) {
     const cuenta = contarColores(readFileSync(ruta));
@@ -224,7 +224,7 @@ test("la app sirve solo estos íconos, y ninguno trae color", () => {
   }
 });
 
-test("los PNG de la app son los mismos de docs/marca/logo/png", () => {
+test("los PNG de la app son los mismos de docs/brand/logo/png", () => {
   for (const [copia, original] of [
     ["icon1.png", "favicon-16.png"],
     ["icon2.png", "favicon-32.png"],
@@ -241,7 +241,7 @@ test("los PNG de la app son los mismos de docs/marca/logo/png", () => {
 test("el ícono de la pestaña lleva el símbolo de la marca, negro en claro y blanco en oscuro", () => {
   const trazo = (svg) => /<path[^>]* d="([^"]+)"/.exec(svg)?.[1];
   const icono = readFileSync(join(APP, "icon.svg"), "utf8");
-  const simbolo = readFileSync(join(MARCA, "svg/mixto-simbolo-negro.svg"), "utf8");
+  const simbolo = readFileSync(join(MARCA, "svg/mixto-symbol-black.svg"), "utf8");
   assert.ok(trazo(icono));
   assert.equal(trazo(icono), trazo(simbolo));
   assert.match(

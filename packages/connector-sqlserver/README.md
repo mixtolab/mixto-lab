@@ -1,7 +1,7 @@
 # SQL Server connector
 
 Reads tables and views from SQL Server and compatible databases. The decisions are in [ADR
-0253](../../docs/adr/0253-sql-server-solo-lectura-y-decimales.md).
+0253](../../docs/adr/0253-sql-server-read-only-and-decimals.md).
 
 ## The account has to be read-only
 

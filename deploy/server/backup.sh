@@ -12,7 +12,7 @@
 #   SHA256SUMS      huellas de los tres archivos, para comprobar la copia antes de restaurar
 #
 # La carpeta se arma con otro nombre y se renombra al final: o está completa o no está.
-# La llave maestra NO va en el respaldo: se guarda aparte (ver docs/despliegue/restaurar.md).
+# La llave maestra NO va en el respaldo: se guarda aparte (ver docs/deployment/restore.md).
 #
 # El respaldo no va cifrado y trae la base entera (correos, huellas de contraseñas, sesiones):
 # sus carpetas y archivos quedan con permiso solo para quien administra la máquina.

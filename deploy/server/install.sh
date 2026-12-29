@@ -17,7 +17,7 @@
 # Al actualizar, primero arma la versión nueva y le pregunta si arrancaría con esta configuración.
 # Recién entonces detiene la app, comprueba que ningún otro contenedor alcance la base y
 # que nada más siga conectado a ella, respalda con la etiqueta "antes-de-actualizar" y recién
-# después cambia la versión. Si la versión nueva falla, docs/despliegue/restaurar.md dice cómo
+# después cambia la versión. Si la versión nueva falla, docs/deployment/restore.md dice cómo
 # volver a la anterior. Volver es correr esto mismo con el código anterior: la migración se niega
 # sobre la base que dejó la versión nueva, y el guion dice qué respaldo restaurar.
 set -eu
@@ -269,7 +269,7 @@ else
     docker compose up -d --wait db ||
       die "The database did not start, so there is no backup: nothing was changed."
     # Ninguna instancia de la versión que corría puede seguir viva: la versión nueva da por hecho
-    # que no queda ninguna (docs/despliegue/servidor.md, "Upgrading"; ADR 0064). Las de esta
+    # que no queda ninguna (docs/deployment/server.md, "Upgrading"; ADR 0064). Las de esta
     # instalación se acaban de detener. Primero se mira qué otros contenedores alcanzan la base:
     # una instancia levantada a mano aparece ahí aunque en este momento no tenga ninguna conexión
     # abierta. No se detiene desde aquí: se dice cuál es y lo decide quien actualiza.
@@ -344,7 +344,7 @@ if [ "$started" = false ]; then
   say "" >&2
   say "Mixto Lab did not start. Look at: docker compose logs" >&2
   if [ "$first_install" = false ]; then
-    # Volver a la versión anterior (docs/despliegue/restaurar.md): la base que se acaba de
+    # Volver a la versión anterior (docs/deployment/restore.md): la base que se acaba de
     # respaldar trae una migración posterior a todas las de este código, así que la migración
     # se niega (ADR 0061). Se mira en los datos, no en lo que diga el registro.
     going_back=false
@@ -365,7 +365,7 @@ if [ "$started" = false ]; then
       # nombra ningún respaldo, antes que nombrar uno que puede no ser.
       [ -z "$previous_version" ] || set_env MIXTO_VERSION "$previous_version"
       say "The backups in deploy/server/backups could not be read to tell which one to restore." >&2
-      say "Look at \"mixtoVersion\" in the manifest.json of each one (docs/despliegue/restaurar.md)." >&2
+      say "Look at \"mixtoVersion\" in the manifest.json of each one (docs/deployment/restore.md)." >&2
     elif [ "$going_back" = true ] && [ "$built" = true ]; then
       # La imagen de esta versión quedó hecha y es la que va a correr al restaurar: su versión
       # se queda anotada, para que los respaldos de después digan la versión que corre.
@@ -383,13 +383,13 @@ if [ "$started" = false ]; then
       else
         say "No backup taken before an update was made by this version: none is named here." >&2
         say "Look at \"mixtoVersion\" in the manifest.json of each backup in deploy/server/backups," >&2
-        say "check out that version and run ./install.sh again (docs/despliegue/restaurar.md)." >&2
+        say "check out that version and run ./install.sh again (docs/deployment/restore.md)." >&2
         say "To keep the newer version instead, check out that one and run ./install.sh." >&2
       fi
     else
       [ -z "$previous_version" ] || set_env MIXTO_VERSION "$previous_version"
       before="$(ls -d backups/mixto-*-antes-de-actualizar 2>/dev/null | tail -n 1)"
-      say "To go back to the version that was running, follow docs/despliegue/restaurar.md" >&2
+      say "To go back to the version that was running, follow docs/deployment/restore.md" >&2
       say "with the backup taken before this update: deploy/server/$before" >&2
     fi
   fi

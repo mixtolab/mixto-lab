@@ -397,7 +397,7 @@ describe("install.sh al actualizar", () => {
     }
   });
 
-  // La vuelta atrás de docs/despliegue/restaurar.md: el código vuelve a la versión anterior y
+  // La vuelta atrás de docs/deployment/restore.md: el código vuelve a la versión anterior y
   // `migrate` se niega, porque la base trae una migración que esa versión no tiene (ADR 0061).
   describe("la vuelta atrás: el código anterior sobre la base que migró la versión nueva", () => {
     it("nombra el respaldo de antes de actualizar, no el que acaba de tomar, y dice que es lo esperado", () => {

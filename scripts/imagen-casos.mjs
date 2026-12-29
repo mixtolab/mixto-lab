@@ -11,7 +11,7 @@
 //
 // Qué conectores hay lo dice `scripts/connectors-installed.cjs`, la misma regla que arma el
 // registro de la app (ADR 0081): aquí no hay una lista de conectores. `deploy/server/` solo
-// corre lo que este cargador le entrega. La guía (`docs/conectores/guia.md`) dice qué tiene que
+// corre lo que este cargador le entrega. La guía (`docs/connectors/guide.md`) dice qué tiene que
 // probar un caso.
 import { existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";

@@ -21,11 +21,11 @@ export const GUIAS = {
   archivos: [
     // Lo primero que lee quien llega al repo: dice cómo se instala y cómo se prueba.
     "README.md",
-    "docs/instalacion.md",
+    "docs/installation.md",
     // Quien instala lo usa para saber qué llaves hay y cómo se rotan (ADR 0113).
-    "docs/seguridad/inventario-de-llaves.md",
+    "docs/security/key-inventory.md",
   ],
-  carpetas: ["docs/despliegue", "docs/conectores"],
+  carpetas: ["docs/deployment", "docs/connectors"],
 };
 
 /**
@@ -47,7 +47,7 @@ const EJEMPLO = "el conector de ejemplo que la guía hace crear a quien la sigue
  */
 export const EXCEPCIONES = new Map([
   [
-    "docs/conectores/guia.md",
+    "docs/connectors/guide.md",
     new Map([
       ["packages/connector-spreadsheets", EJEMPLO],
       ["packages/connector-spreadsheets/src/testing/harness.ts", EJEMPLO],
@@ -55,7 +55,7 @@ export const EXCEPCIONES = new Map([
     ]),
   ],
   [
-    "docs/despliegue/serverless.md",
+    "docs/deployment/serverless.md",
     new Map([["deploy/examples/", "dice dónde irán los ejemplos por plataforma cuando los haya"]]),
   ],
 ]);

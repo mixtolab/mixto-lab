@@ -24,8 +24,10 @@ so the change is made in the source and goes out with the next copy.
   the person who decides reads them there. In the public repository both are in English.
 - **What readers see first is translated now**: README, installation, deployment, connector guide,
   key inventory, contributing, security, the packages' READMEs and the example environment files.
-  Their file names stay the same for now, because scripts, error messages and other documents point
-  to them.
+  Their file names kept the Spanish at first, because scripts, error messages and other documents
+  point to them. Since 2026-12-29 the guides, the folders of `docs/` and every decision record have
+  English names, changed together with whatever pointed to them. The number of a decision does not
+  change, so "ADR 0119" still finds it.
 - **The rest is translated by zones**, one zone per pull request and with no other change in it,
   when no open pull request touches that zone. Until its turn comes, a file in Spanish can receive
   new comments in English. A pull request with other work does not translate the rest of a file: the

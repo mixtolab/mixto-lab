@@ -1,7 +1,7 @@
 // El caso de este conector para la prueba de la imagen del modo servidor
 // (`deploy/server/image-connectors.test.mjs`): prueba una conexión, sube un CSV, lo carga en
 // el almacén y lo consulta, todo dentro de la imagen real. Qué tiene que probar un caso:
-// `docs/conectores/guia.md`, "The image case".
+// `docs/connectors/guide.md`, "The image case".
 import assert from "node:assert/strict";
 
 /** El `id` del manifiesto del conector. */

@@ -6,7 +6,7 @@
 #                                                         reemplaza lo que haya (volver atrás)
 #
 # Antes: la instalación tiene que existir (./install.sh) y su .env tiene que tener la MISMA
-# MASTER_KEY con que se hizo el respaldo. La guía completa está en docs/despliegue/restaurar.md.
+# MASTER_KEY con que se hizo el respaldo. La guía completa está en docs/deployment/restore.md.
 #
 # Qué hace:
 #   1. Comprueba las huellas del respaldo y que no venga de una versión más nueva que esta.
@@ -35,7 +35,7 @@ fi
 source_dir="$(cd "$1" 2>/dev/null && pwd)" || die "Backup folder not found: $1"
 cd "$(dirname "$0")"
 
-[ -f .env ] || die "This installation has no .env. Run ./install.sh first, with the MASTER_KEY of the backup (see docs/despliegue/restaurar.md)."
+[ -f .env ] || die "This installation has no .env. Run ./install.sh first, with the MASTER_KEY of the backup (see docs/deployment/restore.md)."
 for file in database.dump files.tar.gz manifest.json SHA256SUMS; do
   [ -f "$source_dir/$file" ] || die "The backup is incomplete: $file is missing."
 done

@@ -1,5 +1,5 @@
 /**
- * Trazos del logo de todos los días (el sólido), tomados de `docs/marca/logo/svg/mixtolab-logo-negro.svg`
+ * Trazos del logo de todos los días (el sólido), tomados de `docs/brand/logo/svg/mixtolab-logo-black.svg`
  * con los decimales a tres cifras. El símbolo y el nombre comparten un lienzo de 821 × 160; el
  * símbolo solo ocupa los primeros 160 de ancho. Sin color: lo pone quien dibuja (ver `Logo`).
  */

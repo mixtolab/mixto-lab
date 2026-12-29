@@ -43,7 +43,7 @@ const NEW_DIR = `packages/connector-${NEW_ID}`;
 const NEW_FACTORY = "createHojasInventadasConnector";
 const NEW_SPECIFIER = `@mixto/connector-${NEW_ID}`;
 const GENERATED_REGISTRY = "apps/web/src/server/connectors.generated.ts";
-const GUIDE = "docs/conectores/guia.md";
+const GUIDE = "docs/connectors/guide.md";
 
 /** Los comandos corren como si fueran de la copia, no de la prueba que los lanza. */
 function run(cwd: string, command: string, args: readonly string[]): string {

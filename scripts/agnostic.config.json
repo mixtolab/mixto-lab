@@ -5,10 +5,10 @@
     "short": "Mixto",
     "rest": "Lab",
     "allowedIn": [
-      "docs/marca/logo/",
+      "docs/brand/logo/",
       "docs/porque/marca.md",
       "docs/plan/marca-y-diseno.md",
-      "docs/adr/0230-el-producto-se-llama-mixto-lab.md",
+      "docs/adr/0230-the-product-is-called-mixto-lab.md",
       "scripts/agnostic.config.json",
       "scripts/check-agnostic.test.mjs"
     ]

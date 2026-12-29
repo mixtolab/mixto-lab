@@ -6,7 +6,7 @@
 // esa carpeta salvo, al correr `pnpm install`, el lockfile (ADR 0044). No hay que registrarlo en
 // la app: al instalar, `.pnpmfile.cjs` lo suma a la app y su registro se arma solo (ADR 0081).
 // Trae también su caso para la prueba de la imagen (`imagen/caso.mjs`), que se descubre solo.
-// Después hay que instalar y escribir el driver; la guía dice cómo (docs/conectores/guia.md).
+// Después hay que instalar y escribir el driver; la guía dice cómo (docs/connectors/guide.md).
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,7 +112,7 @@ if (llamadoDirecto(import.meta.url)) {
   try {
     const created = scaffold(root, id);
     console.log(`Creado packages/connector-${id} (${created.length} archivos).\n`);
-    console.log("Sigue así (docs/conectores/guia.md):");
+    console.log("Sigue así (docs/connectors/guide.md):");
     console.log("  1. pnpm install        (suma el conector a la app y actualiza pnpm-lock.yaml)");
     console.log(`  2. pnpm --filter @mixto/connector-${id} test      (pasa tal como viene)`);
     console.log(`  3. escribe packages/connector-${id}/src/driver.ts y cambia manifest.ts`);

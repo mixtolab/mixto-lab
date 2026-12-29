@@ -27,7 +27,7 @@ import { SIZE_NAMES } from "./size-targets";
 /**
  * Lo que declara que una variable guarda un secreto: una llave, una contraseña, o una dirección
  * con la clave dentro. Es la única declaración (ADR 0113): `SECRET_VARIABLES` sale de ella y
- * el inventario de llaves (`docs/seguridad/inventario-de-llaves.md`) se comprueba contra ella. No
+ * el inventario de llaves (`docs/security/key-inventory.md`) se comprueba contra ella. No
  * cambia cómo se lee ni cómo se valida la variable; solo la nombra. Toda variable secreta nueva
  * se marca con `markSecret`, `secret` u `optionalSecret`.
  */
@@ -350,7 +350,7 @@ const base = z.object({
   // A qué redes pueden llegar los conectores. Las direcciones de metadatos de nube, las de enlace
   // local y las que no se enrutan se bloquean siempre, con cualquier ajuste. Las redes privadas,
   // esta misma máquina y el espacio compartido se permiten (`allow`, por defecto), no (`deny`) o
-  // solo en los rangos de una lista. Ver docs/adr/0025-destinos-de-red.md.
+  // solo en los rangos de una lista. Ver docs/adr/0025-network-destinations.md.
   CONNECTOR_PRIVATE_NETWORKS: networkRule,
   // Rangos que los conectores no pueden alcanzar además, sean públicos o privados.
   CONNECTOR_BLOCKED_NETWORKS: addressList,
@@ -370,7 +370,7 @@ const base = z.object({
   // para una instalación real.
   ENABLE_TEST_WIDGETS: z.enum(["", "0", "1"]).default("0"),
   // Límites de cada consulta. Son el techo: una conexión, un conjunto de datos o una petición
-  // pueden bajarlos, nunca subirlos. Ver docs/adr/0031-motor-de-consultas.md.
+  // pueden bajarlos, nunca subirlos. Ver docs/adr/0031-query-engine.md.
   QUERY_MAX_ROWS: z.coerce.number().int().min(1).max(10_000_000).default(100_000),
   QUERY_TIMEOUT_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
   // Tamaño del resultado como va en la respuesta, en megabytes.
@@ -429,7 +429,7 @@ const base = z.object({
   // Cuántos días se guarda el historial de ejecuciones (`query_run`). La limpieza horaria borra lo
   // más viejo (ADR 0043).
   QUERY_RUN_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
-  // Talla de la instalación (`docs/metas-de-tamano.md`): de ella salen los valores de fábrica de
+  // Talla de la instalación (`docs/size-targets.md`): de ella salen los valores de fábrica de
   // lo que depende de la memoria de la máquina. Hoy, los hilos que calculan las formas de las
   // páginas, el tope de memoria de cada uno y lo que ocupan las filas de los pedidos de formas en
   // curso (ADR 0175); cada uno se puede fijar aparte.
@@ -505,7 +505,7 @@ function dependencyProblems(env: RawEnv): ConfigProblem[] {
     // 0133). La plataforma siempre la pone en alguna cabecera; hay que decir en cuál.
     need(
       "CLIENT_IP_HEADER",
-      "when RUN_MODE=serverless: set it to the header in which the platform puts the address of whoever makes the request (see docs/despliegue/serverless.md)",
+      "when RUN_MODE=serverless: set it to the header in which the platform puts the address of whoever makes the request (see docs/deployment/serverless.md)",
     );
   }
   problems.push(...s3EndpointProblems(env));

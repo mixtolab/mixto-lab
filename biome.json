@@ -14,7 +14,7 @@
       "!**/drizzle/meta",
       "!packages/core/schemas",
       "!packages/core/fixtures",
-      "!docs/marca",
+      "!docs/brand",
       "!docs/plan",
       "!docs/porque"
     ]

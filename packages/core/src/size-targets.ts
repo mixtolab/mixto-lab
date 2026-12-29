@@ -1,7 +1,7 @@
 /**
  * Metas de tamaño (F0 tarea 17): contra qué se mide la escala en todas las fases. Son
  * hipótesis, no promesas: cada fase mide contra ellas en su cierre y las corrige con lo medido.
- * La explicación y el registro de mediciones están en `docs/metas-de-tamano.md`; una prueba
+ * La explicación y el registro de mediciones están en `docs/size-targets.md`; una prueba
  * exige que ese documento y estos números digan lo mismo.
  *
  * Son metas del producto, no límites: nada en la app se niega a pasar de ellas. Los límites
@@ -50,7 +50,7 @@ export const SIZE_TARGETS: Readonly<Record<SizeName, Readonly<SizeTarget>>> = Ob
 
 /**
  * La memoria de una instancia de cada talla y cómo la usan las formas (ADR 0175). La máquina sale
- * de la tabla «A quién le calza cada talla» de `docs/metas-de-tamano.md`; el reparto es propuesta,
+ * de la tabla «A quién le calza cada talla» de `docs/size-targets.md`; el reparto es propuesta,
  * y el documento dice de dónde sale cada número (sección «La memoria de una instancia», que una
  * prueba compara con esto).
  *

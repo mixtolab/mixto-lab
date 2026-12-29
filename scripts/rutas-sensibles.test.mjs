@@ -1,4 +1,4 @@
-// La lista de rutas sensibles (docs/plantillas/rutas-sensibles.md) decide qué PR no entra a main sin
+// La lista de rutas sensibles (docs/templates/sensitive-routes.md) decide qué PR no entra a main sin
 // su revisión propia. Estas pruebas corren el comando tal como está escrito ahí, sobre archivos de
 // muestra del repo.
 import assert from "node:assert/strict";
@@ -10,8 +10,8 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const RAIZ = fileURLToPath(new URL("..", import.meta.url));
-const LISTA = "docs/plantillas/rutas-sensibles.txt";
-const doc = readFileSync(join(RAIZ, "docs/plantillas/rutas-sensibles.md"), "utf8");
+const LISTA = "docs/templates/sensitive-routes.txt";
+const doc = readFileSync(join(RAIZ, "docs/templates/sensitive-routes.md"), "utf8");
 const expresiones = readFileSync(join(RAIZ, LISTA), "utf8").split("\n").filter(Boolean);
 
 /** Un archivo cambiado (M), agregado (A) o borrado (D), como lo imprime `git diff --name-status`. */
@@ -170,7 +170,7 @@ const MARCADOS = {
 
 /** Lo que la lista deja fuera. */
 const SIN_MARCAR = [
-  // Lo que `rutas-sensibles.md` dice que queda fuera a propósito.
+  // Lo que `sensitive-routes.md` dice que queda fuera a propósito.
   cambiado("apps/web/src/server/datasets.ts"),
   cambiado("apps/web/src/server/files.ts"),
   // Vecinos de la fila de páginas: el pedido de una página y su preferencia no deciden qué se
@@ -207,7 +207,7 @@ function filtroDelDocumento() {
   const bloque = [...doc.matchAll(/```sh\n([\s\S]*?)```/g)]
     .map((m) => m[1])
     .find((b) => b.includes(LISTA));
-  assert.ok(bloque, "rutas-sensibles.md ya no trae el comando");
+  assert.ok(bloque, "sensitive-routes.md ya no trae el comando");
   const lineas = bloque.trimEnd().split("\n");
   const diff = lineas.findIndex((l) => l.startsWith("git diff --name-status "));
   assert.ok(diff >= 0, "el comando ya no parte de `git diff --name-status`");

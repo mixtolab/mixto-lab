@@ -18,7 +18,7 @@ const ROWS: Record<keyof SizeTarget, string> = {
   ownStoreGb: "Almacén propio (GB)",
 };
 
-const DOC = new URL("../../../docs/metas-de-tamano.md", import.meta.url);
+const DOC = new URL("../../../docs/size-targets.md", import.meta.url);
 
 /** Lee una tabla de tres tallas del documento, por su título: medida → [chica, mediana, grande]. */
 function documentTable(text: string, title = "## Las tres tallas"): Map<string, number[]> {

@@ -198,12 +198,12 @@ test("la lista privada de palabras prohibidas sale del entorno y del archivo loc
 });
 
 test("el nombre del producto va completo, también si se corta en dos líneas (ADR 0230)", () => {
-  const productName = { short: "Mixto", rest: "Lab", allowedIn: ["docs/marca/"] };
+  const productName = { short: "Mixto", rest: "Lab", allowedIn: ["docs/brand/"] };
   const check = (path, text) => checkFile(path, text, { ...config, productName });
   assert.deepEqual(check("README.md", "# Mixto Lab\nUn caso mixto y el repo Mixto_lab."), []);
   assert.deepEqual(check("docs/a.md", "> Se llama Mixto\n> Lab desde hoy."), []);
   assert.deepEqual(check("scripts/a.sh", "# Instala Mixto\n# Lab en un comando."), []);
-  assert.deepEqual(check("docs/marca/nota.md", "Antes era Mixto."), []);
+  assert.deepEqual(check("docs/brand/nota.md", "Antes era Mixto."), []);
   assert.deepEqual(check("apps/web/messages/es.json", '{\n  "name": "Mixto"\n}'), [
     'apps/web/messages/es.json:2: el nombre es "Mixto Lab", completo',
   ]);

@@ -1,8 +1,8 @@
 # 0288. SQL Server summarizes in the source
 
 Date: 2026-12-28. Status: the contract fields and the second read are approved; how the fields are used is proposed. Follows
-[ADR 0226](0226-las-tablas-grandes-se-resumen-en-la-fuente.md) (the source filters, groups, sorts and
-cuts) and [ADR 0253](0253-sql-server-solo-lectura-y-decimales.md) (the connector).
+[ADR 0226](0226-large-tables-are-summarized-at-the-source.md) (the source filters, groups, sorts and
+cuts) and [ADR 0253](0253-sql-server-read-only-and-decimals.md) (the connector).
 
 ## Context
 

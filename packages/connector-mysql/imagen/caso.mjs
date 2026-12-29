@@ -1,7 +1,7 @@
 // El caso de este conector para la prueba de la imagen del modo servidor
 // (`deploy/server/image-connectors.test.mjs`). Corre dentro de la imagen real: comprueba que
 // el conector carga, abre una conexión cifrada y lee de un MySQL de verdad con lo que la imagen
-// instaló (`mysql2` incluido). Qué tiene que probar un caso: `docs/conectores/guia.md`.
+// instaló (`mysql2` incluido). Qué tiene que probar un caso: `docs/connectors/guide.md`.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 

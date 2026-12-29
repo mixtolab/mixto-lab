@@ -5,7 +5,7 @@
 //
 // Lo que ya prueba tal como viene: que la imagen lleva el conector y la app lo anuncia con su
 // manifiesto. Eso es el piso, no el caso entero. Cuando escribas el driver, completa `run` con lo
-// que pide la guía (`docs/conectores/guia.md`, "The image case"): abrir una conexión de
+// que pide la guía (`docs/connectors/guide.md`, "The image case"): abrir una conexión de
 // verdad y leer algo de la fuente, dentro de la imagen. Si la fuente no corre en la prueba, escribe
 // `imagen/fuente-simulada.mjs` (la guía dice cómo).
 import assert from "node:assert/strict";

@@ -1,6 +1,6 @@
 # Connector for MySQL and compatible databases
 
-The decisions are in `docs/adr/0233-mysql-y-compatibles.md`.
+The decisions are in `docs/adr/0233-mysql-and-compatible-databases.md`.
 
 ## Known limits when summarizing large tables
 

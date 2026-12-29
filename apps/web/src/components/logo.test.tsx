@@ -58,7 +58,7 @@ function partes(d: string): { ordenes: string; numeros: number[] } {
 
 it("el logo completo es la variante con el nombre entero de la marca, sin redibujar", () => {
   const original = readFileSync(
-    new URL("../../../../docs/marca/logo/svg/mixtolab-logo-negro.svg", import.meta.url),
+    new URL("../../../../docs/brand/logo/svg/mixtolab-logo-black.svg", import.meta.url),
     "utf8",
   );
   const app = dibujo("full");

@@ -154,9 +154,9 @@ describe("MigrationJournalError", () => {
       compareJournal([...FILES.map(row), { hash: hashOf("n"), created_at: "9000" }], FILES),
     );
     expect(error.message).toContain("restore the backup");
-    expect(error.message).toContain("docs/despliegue/restaurar.md");
+    expect(error.message).toContain("docs/deployment/restore.md");
     // Las dos guías: la vuelta atrás del modo servidor y la de serverless.
-    expect(error.message).toContain("docs/despliegue/serverless.md");
+    expect(error.message).toContain("docs/deployment/serverless.md");
   });
 
   it("corta la lista larga y cuenta el resto", () => {

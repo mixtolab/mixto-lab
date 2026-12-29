@@ -7,8 +7,8 @@
 
 <p align="center">
   <a href="#try-it"><b>Try it</b></a> ·
-  <a href="docs/instalacion.md">Installation guide</a> ·
-  <a href="docs/conectores/guia.md">Write a connector</a> ·
+  <a href="docs/installation.md">Installation guide</a> ·
+  <a href="docs/connectors/guide.md">Write a connector</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
@@ -71,8 +71,8 @@ TLS_MODE=internal HTTP_PORT=8080 HTTPS_PORT=8443 ./install.sh localhost
 
 Open `https://localhost:8443/setup`, create your account and connect your first source. The browser
 warns about the certificate, because on a trial the installation issues its own. For a real server,
-follow the [server guide](docs/despliegue/servidor.md) or the [serverless
-guide](docs/despliegue/serverless.md).
+follow the [server guide](docs/deployment/server.md) or the [serverless
+guide](docs/deployment/serverless.md).
 
 When you are done, `docker compose down -v` in that same folder stops the trial and removes its database
 and files. Then delete the `backups` folder and the `.env` file, which holds the secrets of the trial.
@@ -123,9 +123,9 @@ packages/widgets/    Widget registry
 packages/tools/      Contract for the tools an agent can call, and its suite
 packages/agent/      Agent foundation
 docs/adr/            One decision per file (index in docs/adr/README.md)
-docs/conectores/     Guide to writing a connector (docs/conectores/guia.md)
+docs/connectors/     Guide to writing a connector (docs/connectors/guide.md)
 packages/connector-plantilla/ Template to start a new connector from
-docs/instalacion.md  Installation guide
+docs/installation.md  Installation guide
 apps/web/e2e/        End-to-end tests
 ```
 

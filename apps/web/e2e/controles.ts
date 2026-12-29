@@ -288,7 +288,7 @@ async function preferencias(contexto: BrowserContext, url: string, idioma: Idiom
 
 type Aparato = "escritorio" | "telefono";
 
-/** Las capturas de `docs/marca/widgets/controles/`, si se pide la carpeta (`CAPTURAS_DEL_VISOR`). */
+/** Las capturas de `docs/brand/widgets/controles/`, si se pide la carpeta (`CAPTURAS_DEL_VISOR`). */
 async function capturar(page: Page, aparato: Aparato, nombre: string): Promise<void> {
   if (!process.env.CAPTURAS_DEL_VISOR) return;
   const alto = page.viewportSize()?.height ?? 720;

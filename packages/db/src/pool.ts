@@ -572,7 +572,7 @@ function rawQuery(client: TimedClient, text: string, values: readonly string[]):
 /**
  * Pone los ajustes de la sesión, para toda la vida de la conexión. Van con una sentencia después de
  * abrirla, y no como parámetros del arranque: un intermediario de conexiones rechaza los
- * parámetros de arranque que no conoce, y la app puede entrar por uno (`docs/instalacion.md`). Si
+ * parámetros de arranque que no conoce, y la app puede entrar por uno (`docs/installation.md`). Si
  * la base no admite alguno, se pone uno por uno y se sigue sin ese.
  */
 async function prepareSession(client: TimedClient): Promise<void> {

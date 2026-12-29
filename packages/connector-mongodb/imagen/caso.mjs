@@ -2,7 +2,7 @@
 // (`deploy/server/image-connectors.test.mjs`). Corre dentro de la imagen real: comprueba que
 // el conector carga, abre una conexión y lee de un MongoDB de verdad con lo que la imagen instaló
 // (`mongodb` incluido), y que lo cargado se consulta. Qué tiene que probar un caso:
-// `docs/conectores/guia.md`.
+// `docs/connectors/guide.md`.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 

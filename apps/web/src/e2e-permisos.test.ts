@@ -1,6 +1,6 @@
 /**
  * Los permisos del usuario de los recorridos, con roles de verdad y sin superusuario (ADR 0071). La guía decía que alcanzaba con crear bases y roles; con solo eso, 22 de los 70
- * recorridos no pasan. Aquí se crea un rol con las órdenes de `docs/instalacion.md` y se comprueba
+ * recorridos no pasan. Aquí se crea un rol con las órdenes de `docs/installation.md` y se comprueba
  * que le alcanza para lo que hacen los recorridos: crear una fuente, ver sus consultas y vaciar
  * una instalación sin dejar disparadores apagados, tampoco cuando el vaciado falla a la mitad. Y
  * que al rol que solo crea bases y roles la comprobación previa le dice lo que le falta.
@@ -37,7 +37,7 @@ const MARCA = `marca_permisos_${SUFIJO}`;
 
 const q = (name: string): string => `"${name}"`;
 
-/** Las órdenes de `docs/instalacion.md` para el usuario de los recorridos, con estos nombres. */
+/** Las órdenes de `docs/installation.md` para el usuario de los recorridos, con estos nombres. */
 const ORDENES_DE_LA_GUIA = [
   `create role ${q(DE_LA_GUIA)} login createdb createrole password '${CLAVE}'`,
   `grant pg_read_all_stats to ${q(DE_LA_GUIA)}`,
@@ -152,7 +152,7 @@ describe("los permisos del usuario de los recorridos", () => {
     const mensaje = mensajeDePermisos(faltan);
     expect(mensaje).toContain("ser dueño de la base");
     expect(mensaje).toContain("pg_read_all_stats");
-    expect(mensaje).toContain("docs/instalacion.md");
+    expect(mensaje).toContain("docs/installation.md");
   });
 
   it("al rol de la guía no le falta nada, y no es superusuario", async () => {

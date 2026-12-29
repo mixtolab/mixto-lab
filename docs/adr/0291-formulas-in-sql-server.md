@@ -1,8 +1,8 @@
 # 0291. Formulas are computed in SQL Server
 
 Date: 2026-12-28. Status: the two new contract operations are approved; how they are used is proposed.
-Follows [ADR 0228](0228-contrato-del-lenguaje-de-formulas.md) (the formula language), [ADR
-0266](0266-las-formulas-en-mysql.md) (what does not fit fails) and [ADR
+Follows [ADR 0228](0228-formula-language-contract.md) (the formula language), [ADR
+0266](0266-formulas-in-mysql.md) (what does not fit fails) and [ADR
 0288](0288-sql-server-summarizes-in-the-source.md) (summarizing in SQL Server).
 
 ## Context

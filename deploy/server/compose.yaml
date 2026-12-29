@@ -9,7 +9,7 @@
 # - scheduler  llama al punto de entrada de tareas por la red interna, cada 20 segundos.
 # - backup     respaldo diario de la base y de los archivos en ./backups.
 # - redis      opcional, apagado de fábrica: la caché compartida, si CACHE_DRIVER=redis. Se enciende
-#              con COMPOSE_PROFILES=redis en .env (docs/despliegue/servidor.md).
+#              con COMPOSE_PROFILES=redis en .env (docs/deployment/server.md).
 #
 # Ningún puerto de la app ni de la base queda abierto hacia afuera: solo el del proxy.
 
@@ -117,7 +117,7 @@ services:
       # servicio al compose, súmalo aquí.
       CONNECTOR_INSTALLATION_SERVICES: app,proxy
       # Los que sí se alcanzan, a propósito: database (tus datos en esta misma base), files, cache
-      # o app. Vacío de fábrica. Ver docs/instalacion.md.
+      # o app. Vacío de fábrica. Ver docs/installation.md.
       CONNECTOR_INSTALLATION_ALLOW: ${CONNECTOR_INSTALLATION_ALLOW:-}
       QUERY_MAX_ROWS: ${QUERY_MAX_ROWS:-}
       QUERY_TIMEOUT_SECONDS: ${QUERY_TIMEOUT_SECONDS:-}

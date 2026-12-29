@@ -3,7 +3,7 @@
 // y guarda una conexión contra una planilla de mentira (`fuente-simulada.mjs`, con su API de
 // archivos para la advertencia de escritura), carga una hoja al
 // almacén y la consulta con SQL, todo dentro de la imagen real. Qué tiene que probar un caso:
-// `docs/conectores/guia.md`, "The image case".
+// `docs/connectors/guide.md`, "The image case".
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { SHEET_EMAIL, SHEET_ID } from "./fuente-simulada.mjs";

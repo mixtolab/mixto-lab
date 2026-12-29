@@ -1,7 +1,7 @@
 # Conector de MongoDB
 
 Lee una colección como tabla. Se carga al almacén y se consulta con SQL. Decisiones en el
-[ADR 0278](../../docs/adr/0278-mongodb-se-carga-y-solo-se-llega-por-la-puerta.md).
+[ADR 0278](../../docs/adr/0278-mongodb-is-loaded-and-only-reached-through-the-gateway.md).
 
 ## La cuenta
 

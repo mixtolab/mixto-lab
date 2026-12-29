@@ -1,6 +1,6 @@
 /**
  * La receta de la guía para pasar la plantilla a la familia `sql` (sección 5 de
- * `docs/conectores/guia.md`), hecha aquí paso a paso y medida con la suite. Antes era una
+ * `docs/connectors/guide.md`), hecha aquí paso a paso y medida con la suite. Antes era una
  * medición a mano; ahora, si la suite cambia y la receta deja de alcanzar, esta prueba falla.
  * Esta carpeta (`verificacion/`) no se copia a un conector nuevo.
  *

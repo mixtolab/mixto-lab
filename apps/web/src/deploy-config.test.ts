@@ -154,7 +154,7 @@ describe("modo servidor (deploy/server/compose.yaml)", () => {
     const env = composeEnvironment(compose, "app");
     // De fábrica solo va la base del compose, y la guía pide sumar `redis` con `REDIS_URL`.
     expect(env.PLAINTEXT_NETWORKS).toBe("db,");
-    const guide = read("docs/despliegue/servidor.md");
+    const guide = read("docs/deployment/server.md");
     expect(guide).toContain("PLAINTEXT_NETWORKS=redis");
     const withRedis = { ...env, CACHE_DRIVER: "redis", REDIS_URL: "redis://:clave@redis:6379" };
     expect(() => loadConfig(withRedis)).toThrow(/REDIS_URL[\s\S]*PLAINTEXT_NETWORKS/);
@@ -240,7 +240,7 @@ describe("modo serverless (deploy/serverless/serverless.env.example)", () => {
     const withoutTls = { ...config, DATABASE_URL: example.DATABASE_URL?.split("?")[0] ?? "" };
     expect(databaseTransportProblems(withoutTls).map((p) => p.variable)).toEqual(["DATABASE_URL"]);
     // Las guías recomiendan verify-full, no require: en pg 9 require deja de verificar.
-    for (const guide of ["docs/instalacion.md", "docs/despliegue/serverless.md"]) {
+    for (const guide of ["docs/installation.md", "docs/deployment/serverless.md"]) {
       expect(read(guide), guide).toContain("sslmode=verify-full");
     }
   });
@@ -251,9 +251,9 @@ describe("modo serverless (deploy/serverless/serverless.env.example)", () => {
     const attempt = () => loadConfig({ ...filled, CLIENT_IP_HEADER: "" });
     expect(attempt).toThrow(/CLIENT_IP_HEADER is required when RUN_MODE=serverless/);
     expect(attempt).toThrow(/header in which the platform puts the address/);
-    expect(attempt).toThrow(/docs\/despliegue\/serverless\.md/);
+    expect(attempt).toThrow(/docs\/deployment\/serverless\.md/);
     // La guía lo dice, con la nota para quien ya tiene una instalación y actualiza.
-    const guide = read("docs/despliegue/serverless.md");
+    const guide = read("docs/deployment/serverless.md");
     expect(guide).toContain("CLIENT_IP_HEADER");
     expect(guide).toMatch(/If you already have an installation/);
   });
@@ -264,12 +264,12 @@ describe("modo serverless (deploy/serverless/serverless.env.example)", () => {
   });
 });
 
-/** Nombres de variables de entorno citados en la sección de configuración de `docs/instalacion.md`. */
+/** Nombres de variables de entorno citados en la sección de configuración de `docs/installation.md`. */
 function installationGuideVariables(markdown: string): string[] {
   const start = markdown.indexOf("## 2. Write the configuration");
   const end = markdown.indexOf("## 3. Create the tables");
-  expect(start, "sección 2 de docs/instalacion.md").toBeGreaterThan(-1);
-  expect(end, "sección 3 de docs/instalacion.md").toBeGreaterThan(start);
+  expect(start, "sección 2 de docs/installation.md").toBeGreaterThan(-1);
+  expect(end, "sección 3 de docs/installation.md").toBeGreaterThan(start);
   const section = markdown.slice(start, end);
   const found = new Set<string>();
   for (const match of section.matchAll(/`([A-Z][A-Z0-9_]+)`/g)) {
@@ -281,9 +281,9 @@ function installationGuideVariables(markdown: string): string[] {
 
 describe("ejemplo de entorno (apps/web/.env.example)", () => {
   const example = envFile(read("apps/web/.env.example"));
-  const guideVars = installationGuideVariables(read("docs/instalacion.md"));
+  const guideVars = installationGuideVariables(read("docs/installation.md"));
 
-  it("trae todas las variables que nombra docs/instalacion.md", () => {
+  it("trae todas las variables que nombra docs/installation.md", () => {
     expect(guideVars.length).toBeGreaterThan(0);
     for (const name of guideVars) {
       expect(name in example, `falta ${name} en apps/web/.env.example`).toBe(true);

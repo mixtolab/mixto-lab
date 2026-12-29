@@ -4,7 +4,7 @@
  *
  * Esta plantilla es de la familia `tabular`: la fuente entrega las filas de un recurso (una tabla,
  * una hoja, un archivo). Para una fuente que ejecuta consultas (`sql`) o para un servicio HTTP
- * (`api`) cambia la familia y lo que le sigue; la guía (`docs/conectores/guia.md`) dice qué.
+ * (`api`) cambia la familia y lo que le sigue; la guía (`docs/connectors/guide.md`) dice qué.
  */
 import type { ConnectorField, ConnectorManifest } from "@mixto/connectors";
 

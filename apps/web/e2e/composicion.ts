@@ -398,7 +398,7 @@ async function puntosConAire(page: Page, titulo: string): Promise<Dibujo> {
   return dibujo;
 }
 
-/** Qué widgets van a cada carpeta de `docs/marca/widgets/`, con la clave de su nombre accesible. */
+/** Qué widgets van a cada carpeta de `docs/brand/widgets/`, con la clave de su nombre accesible. */
 const CARPETAS = {
   composicion: [
     ["dona", COMPOSICION.dona.titulo, "donut"],
@@ -414,8 +414,8 @@ const CARPETAS = {
 } as const;
 
 /**
- * Las capturas de `docs/marca/widgets/composicion/` y `relacion/`, si se pide la carpeta de marca
- * (`CAPTURAS_DEL_VISOR`, la de `docs/marca/widgets`): cada celda, en español e inglés, claro y
+ * Las capturas de `docs/brand/widgets/composicion/` y `relacion/`, si se pide la carpeta de marca
+ * (`CAPTURAS_DEL_VISOR`, la de `docs/brand/widgets`): cada celda, en español e inglés, claro y
  * oscuro. Con la ventana del alto de la página, las barras fijas del armazón no tapan las celdas.
  */
 async function capturar(page: Page): Promise<void> {
