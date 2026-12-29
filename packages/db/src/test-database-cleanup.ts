@@ -31,7 +31,7 @@ export const READER_ROLE_PREFIX = "mixto_reader_";
  * Las bases de prueba llevan una marca ("owned") en el nombre: dicen que su dueño tomó el candado
  * antes de crearlas. Una base `mixto_test_*` sin esa marca (el formato de antes del candado,
  * `mixto_test_<hora>_<número>`) no se toca: no hay candado que diga si está en uso (ADR 0053,
- * sección "Cambios").
+ * sección "Changes").
  */
 const OWNED_DATABASE = /^mixto_test_owned_(\d+)_[0-9a-f]+$/;
 

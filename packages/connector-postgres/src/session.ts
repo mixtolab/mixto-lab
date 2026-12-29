@@ -17,8 +17,8 @@
  *   `extra_float_digits`, with `set_config` or with a function that does it), and the server writes
  *   the rows of a `fetch` only when it has finished it, with the values there are then. That is why
  *   each batch request sets them before the `fetch` and reads them after, in the same request: if
- *   either was left changed, the batch is not delivered and the call fails (ADR 0059, "Cambios del
- *   arreglo" and "Cambios de la revisión del arreglo").
+ *   either was left changed, the batch is not delivered and the call fails (ADR 0059, "Changes from
+ *   the fix" and "Changes from the review of the fix").
  * - The text of whoever writes the query always travels inside a prepared statement, where the
  *   server does not accept more than one statement: never in a simple request.
  * - What does not fit in a cursor (what is not a read) runs only once, so that the server says why

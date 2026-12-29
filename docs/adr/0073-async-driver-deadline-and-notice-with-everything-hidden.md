@@ -1,137 +1,137 @@
-# 0073. El plazo del conductor asíncrono y el aviso de cambio con todo oculto
+# 0073. The async driver's deadline and the change notice with everything hidden
 
-Fecha: 2026-11-20. Estado: aceptada, revisada.
+Date: 2026-11-20. Status: accepted, reviewed.
 
-Otro pendiente (dos hallazgos de Codex: otros cambios). Toca una ruta sensible
-(`apps/web/src/server/query-run.ts`): lleva revisión propia.
+Another pending item (two Codex findings: other changes). It touches a sensitive route
+(`apps/web/src/server/query-run.ts`): it carries a review of its own.
 
-## Qué estaba mal
+## What was wrong
 
-1. En un conector con `async_jobs`, `estimate`, `start` y `check` corrían con la señal del trabajo
-   pero sin plazo. El camino directo sí lo tiene (`withinTime`, ADR 0031). Un `check` que no
-   responde dejaba la llamada esperando sin fin: el latido seguía renovando la toma, el lugar de la
-   conexión no se soltaba y el plazo del trabajo no cortaba nada. Además, `stop` (detener el
-   trabajo en la fuente) tampoco tenía plazo: un conector que se cuelga en `check` puede colgarse
-   también ahí.
-2. El aviso de cambio de esquema (ADR 0038) comparaba contra las columnas que guardó la versión
-   publicada menos las ocultas por la política (ADR 0032). Si se ocultaban todas, la línea base
-   quedaba vacía, y `observeResultSchema` leía esa lista vacía como "la versión no guardó columnas,
-   no hay con qué comparar". Una columna nueva en la fuente, que nadie clasificó y por eso llega, no
-   dejaba aviso.
+1. In a connector with `async_jobs`, `estimate`, `start` and `check` ran with the job's signal
+   but without a deadline. The direct path does have it (`withinTime`, ADR 0031). A `check` that does not
+   respond left the call waiting without end: the heartbeat kept renewing the take, the connection's
+   slot was not released and the job's deadline cut nothing. Besides, `stop` (stopping the
+   job at the source) had no deadline either: a connector that hangs in `check` may hang
+   there too.
+2. The schema change notice (ADR 0038) compared against the columns the published version saved
+   minus those hidden by policy (ADR 0032). If all were hidden, the baseline
+   was left empty, and `observeResultSchema` read that empty list as "the version saved no columns,
+   there is nothing to compare with". A new column at the source, which nobody classified and therefore arrives, left
+   no notice.
 
-## Decisión
+## Decision
 
-**Plazo.** Las llamadas a la fuente del conductor (`asyncDriver`, `query-jobs.ts`) van por
-`withinTime` con el tiempo que le queda al trabajo, y el error sigue diciendo el tiempo entero de
-la consulta. Se deja de esperar al cumplirse el plazo o al cancelar, conteste o no el conector, y
-la señal que recibe la llamada se activa en los dos casos. No se agregó nada a `query-run.ts` para
-esto: el comprobante y `stop` viven en el conductor, así que el plazo va ahí.
+**Deadline.** The driver's calls to the source (`asyncDriver`, `query-jobs.ts`) go through
+`withinTime` with the time the job has left, and the error still says the whole time of
+the query. Waiting stops on reaching the deadline or on canceling, whether the connector answers or not, and
+the signal the call receives is activated in both cases. Nothing was added to `query-run.ts` for
+this: the receipt and `stop` live in the driver, so the deadline goes there.
 
-- `check` vencido: se pide detener el trabajo en la fuente y la consulta falla con `timeout`.
-  Cancelar un `check` colgado también corta: se detiene allá y queda cancelada.
-- `start` vencido: si el conector entrega su comprobante después, nadie lo guardó y la sesión ya se
-  cerró. Quien lo recibe tarde lo detiene con una sesión nueva (`stopSourceJob`).
-- `estimate` vencido: no hay trabajo en la fuente que detener.
-- `stop` tiene plazo propio, `STOP_GRACE_MS` (10 s; `stopGraceMs` en las dependencias, solo para
-  que una prueba lo baje). **La espera por `stop` va antes de soltar el lugar**: en serverless lo
-  que corre después de responder se corta, así que detener en segundo plano sería detener a medias.
-  El costo es que, si la fuente no responde al detener, el lugar se suelta hasta 10 s después del
-  plazo. Si no se logra detener, el trabajo sigue en la fuente hasta el plazo que se le dio al
-  lanzarlo (`timeoutMs`), y el lugar se suelta igual: la consulta ya terminó para quien la pidió.
+- `check` expired: the job at the source is asked to stop and the query fails with `timeout`.
+  Canceling a hung `check` also cuts: it is stopped there and is left canceled.
+- `start` expired: if the connector delivers its receipt afterwards, nobody saved it and the session already
+  closed. Whoever receives it late stops it with a new session (`stopSourceJob`).
+- `estimate` expired: there is no job at the source to stop.
+- `stop` has its own deadline, `STOP_GRACE_MS` (10 s; `stopGraceMs` in the dependencies, only so
+  that a test lowers it). **The wait for `stop` goes before releasing the slot**: in serverless what
+  runs after responding is cut off, so stopping in the background would be stopping halfway.
+  The cost is that, if the source does not respond on stopping, the slot is released up to 10 s after the
+  deadline. If it is not managed to stop, the job goes on at the source until the deadline it was given on
+  launching it (`timeoutMs`), and the slot is released all the same: the query already ended for whoever asked for it.
 
-**Aviso.** `observeResultSchema` recibe lo que guardó la versión entera y la lista de columnas
-ocultas aparte, y decide por sí mismo: sin columnas guardadas no compara; con columnas guardadas
-compara siempre, contra lo guardado menos lo oculto, aunque eso sea una lista vacía. `noteResultSchema`
-(`query-run.ts`) ya no filtra por su cuenta, así que ninguna llamada puede dejar la línea base
-vacía por ocultar.
+**Notice.** `observeResultSchema` receives what the whole version saved and the list of hidden
+columns separately, and decides by itself: without saved columns it does not compare; with saved
+columns it always compares, against what was saved minus the hidden, even if that is an empty list. `noteResultSchema`
+(`query-run.ts`) no longer filters on its own, so no call can leave the baseline
+empty by hiding.
 
-No cambia ninguna forma guardada ni su versión: la línea base no se guarda, se arma en cada
-ejecución. Un dataset publicado antes de este arreglo con todo oculto no tiene aviso guardado (nunca
-se comparó); la primera ejecución lo compara y avisa solo lo que de verdad cambió. Si tenía un aviso
-viejo de cuando había columnas visibles, esa primera ejecución lo reemplaza por lo que pasa hoy,
-como pasa al ocultar una sola columna.
+No saved shape or its version changes: the baseline is not saved, it is built on each
+run. A dataset published before this fix with everything hidden has no saved notice (it was never
+compared); the first run compares it and warns only of what really changed. If it had an old
+notice from when there were visible columns, that first run replaces it with what happens today,
+as happens on hiding a single column.
 
-## Lo que se supone y qué pasa si falla
+## What is assumed and what happens if it fails
 
-- Un conector que no mira la señal sigue corriendo su llamada colgada en segundo plano después del
-  plazo. No se pierde ni se corrompe nada: la consulta ya terminó, su lugar se soltó, y el resultado
-  tardío se descarta.
-- Una llamada que se corta (serverless) a mitad de `stop` deja el trabajo en la fuente hasta su
-  propio plazo. Es lo mismo que pasaba antes de este arreglo.
+- A connector that does not look at the signal keeps running its hung call in the background after the
+  deadline. Nothing is lost or corrupted: the query already ended, its slot was released, and the late
+  result is discarded.
+- A call cut off (serverless) halfway through `stop` leaves the job at the source until its
+  own deadline. It is the same that happened before this fix.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un conector nuevo con `async_jobs` no necesita poner plazos propios para que la consulta termine,
-  pero sí conviene que mire la señal: así deja de gastar apenas se cumple el plazo y no cuando
-  termina por su cuenta. La guía del conector (tarea 20) puede decirlo.
-- Quien llame a `observeResultSchema` pasa las columnas guardadas completas y las ocultas por
-  separado; nunca la lista ya filtrada.
-- Sin proceso residente, un `check` colgado retiene la llamada hasta el plazo del trabajo, que
-  puede pasar el tiempo máximo de la función. Si la función se corta, la toma vence y la siguiente
-  llamada retoma el trabajo (con comprobante no se da por interrumpido), que termina por su plazo.
-  No se inventó un plazo por llamada: queda abierto en el PR.
+- A new connector with `async_jobs` does not need to set deadlines of its own for the query to end,
+  but it is worth having it look at the signal: so it stops spending as soon as the deadline is met and not when
+  it finishes on its own. The connector guide (task 20) can say it.
+- Whoever calls `observeResultSchema` passes the complete saved columns and the hidden ones
+  separately; never the already filtered list.
+- Without a resident process, a hung `check` holds the call until the job's deadline, which
+  may exceed the function's maximum time. If the function is cut off, the take expires and the following
+  call takes the job back (with a receipt it is not given as interrupted), which ends by its deadline.
+  No deadline per call was invented: it remains open in the PR.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (2026-11-20), en otra sesión y desde cero. Sin hallazgos graves: la
-revisión no cambió código. Los menores quedaron en el informe de la revisión, para un issue.
+A review of its own (2026-11-20), in another session and from scratch. No serious findings: the
+review did not change code. The minor ones were left in the review report, for an issue.
 
-**Lo que la revisión midió y se sostiene**
+**What the review measured and holds**
 
-- Las 8 pruebas del plazo fallan con el `query-jobs.ts` de main, y 3 de las 6 del aviso fallan con
-  el `dataset-schema.ts` y el `query-run.ts` de main, como dice el PR. Ninguna aserción que ya
-  existía cambió; `makeDeps` ahora envuelve el conector de memoria para todas las pruebas del
-  archivo, y sin una falla pedida deja pasar cada llamada tal cual. Quitando a propósito una
-  pieza del arreglo cada vez (detener el comprobante tardío de `start`, detener al vencer
-  `check`, el plazo de `stop`), en los tres casos falla alguna prueba.
-- **Dos instancias.** Con un `check` colgado, se venció la toma a mano y una segunda llamada tomó
-  el mismo trabajo, antes y después del plazo, con la primera todavía viva. En los dos casos: una
-  sola consulta lanzada en la fuente, una sola fila en el historial, ningún lugar tomado, y el
-  trabajo cerrado con `timeout`. Quien llega segundo no vuelve a lanzar nada: sigue el mismo
-  comprobante.
-- **Sin proceso residente.** Con un plazo de 4 s y un `check` colgado, la llamada de tareas quedó
-  retenida 4 s. Otro trabajo tomado en la misma llamada terminó en 31 ms, y quien pidió la
-  consulta pudo mirar su estado en 2 ms: ninguna petición de una persona espera al conductor. Lo
-  que espera es la respuesta de la llamada de tareas y la limpieza de lo vencido, que va después.
-- **El aviso.** Con todo oculto y una columna nueva, queda `added` también por la cola. Con
-  ocultas y sensibles mezcladas y la fuente igual, no queda nada. Al comparar, una columna oculta
-  no está en la línea base ni en lo medido, así que la comparación no la nombra.
-- **Quién lee el aviso.** Un aviso guardado no se recalcula al cambiar la política. Se midió:
-  llega `salario`, queda `added`, después se la clasifica oculta, y el aviso la sigue nombrando,
-  con su tipo, hasta la ejecución siguiente, que lo quita. Ya pasaba en main al ocultar una
-  columna cualquiera. El aviso sale solo por `listDatasets` y `getDataset`, que piden
-  `query.edit`, y por la auditoría, que pide `audit.view`. El ADR 0032 dice que quien edita
-  consultas ve los nombres de todas las columnas, también los de una oculta: nadie sin ese
-  permiso lo recibe.
+- The 8 deadline tests fail with main's `query-jobs.ts`, and 3 of the 6 of the notice fail with
+  main's `dataset-schema.ts` and `query-run.ts`, as the PR says. No assertion that already
+  existed changed; `makeDeps` now wraps the memory connector for all the file's
+  tests, and without a requested failure lets each call through as is. Removing on purpose one
+  piece of the fix each time (stopping the late receipt of `start`, stopping on `check`
+  expiring, the deadline of `stop`), in all three cases some test fails.
+- **Two instances.** With a hung `check`, the take was expired by hand and a second call took
+  the same job, before and after the deadline, with the first still alive. In both cases: a
+  single query launched at the source, a single row in the history, no slot taken, and the
+  job closed with `timeout`. Whoever arrives second launches nothing again: follows the same
+  receipt.
+- **Without a resident process.** With a 4 s deadline and a hung `check`, the tasks call was
+  held for 4 s. Another job taken in the same call finished in 31 ms, and whoever asked for the
+  query could look at its state in 2 ms: no request of a person waits for the driver. What
+  waits is the response of the tasks call and the cleanup of expired things, which goes afterwards.
+- **The notice.** With everything hidden and a new column, `added` is also left through the queue. With
+  hidden and sensitive ones mixed and the source the same, nothing is left. On comparing, a hidden column
+  is neither in the baseline nor in what is measured, so the comparison does not name it.
+- **Who reads the notice.** A saved notice is not recalculated on changing the policy. It was measured:
+  `salario` arrives, `added` is left, afterwards it is classified as hidden, and the notice keeps naming it,
+  with its type, until the following run, which removes it. It already happened in main on hiding any
+  column. The notice comes out only through `listDatasets` and `getDataset`, which ask for
+  `query.edit`, and through the audit, which asks for `audit.view`. ADR 0032 says that whoever edits
+  queries sees the names of all columns, also those of a hidden one: nobody without that
+  permission receives it.
 
-**Precisiones a lo que dice este ADR**
+**Precisions to what this ADR says**
 
-- **"La espera por `stop` va antes de soltar el lugar".** Con un `check` y un `stop` colgados en
-  la misma sesión, y el plazo de `stop` de verdad (10 s), se midió: plazo de 1 s, lugar suelto a
-  los 11 s. El "antes de 5 s" del issue vale cuando `stop` contesta. En ese caso el trabajo de la
-  fuente no se detuvo; lo corta el plazo que se le dio al lanzarlo.
-- **"Cancelar un `check` colgado también corta: se detiene allá".** Vale si `stop` contesta por
-  la sesión que tiene el `check` colgado. Con la sesión trabada entera se midió: la consulta queda
-  cancelada y suelta su lugar, pero el trabajo sigue en la fuente hasta el plazo que se le dio al
-  lanzarlo. En main ese caso no terminaba nunca. Un `stop` por una sesión nueva lo cubriría
-  (`stopSourceJob` ya existe); queda para un issue, porque sube el peor caso hasta soltar el
-  lugar. Estimado, sin medir: de 10 s a unos 22 s (10 para abrir, 10 para detener y 2 para
-  cerrar).
-- **"`start` vencido: quien lo recibe tarde lo detiene con una sesión nueva".** Eso corre después
-  de cerrar la consulta, en segundo plano. Vale mientras el proceso siga vivo. Sin proceso
-  residente lo que corre después de responder se corta, y ese trabajo sigue en la fuente hasta el
-  plazo que se le dio al lanzarlo.
-- **El plazo de `stop`.** Un `stop` sano que tarde más de 10 s ahora se deja de esperar a los 10 s
-  (antes se esperaba entero). El conector de bodega se da 30 s por llamada. El pedido ya salió
-  hacia la fuente, así que el efecto es chico.
+- **"The wait for `stop` goes before releasing the slot".** With a `check` and a `stop` hung in
+  the same session, and the real `stop` deadline (10 s), it was measured: deadline of 1 s, slot released
+  at 11 s. The issue's "before 5 s" holds when `stop` answers. In that case the source's
+  job did not stop; the deadline it was given on launching it cuts it.
+- **"Canceling a hung `check` also cuts: it is stopped there".** It holds if `stop` answers through
+  the session that has the hung `check`. With the whole session stuck it was measured: the query is left
+  canceled and releases its slot, but the job goes on at the source until the deadline it was given on
+  launching it. In main that case never ended. A `stop` through a new session would cover it
+  (`stopSourceJob` already exists); it stays for an issue, because it raises the worst case up to releasing the
+  slot. Estimated, not measured: from 10 s to about 22 s (10 to open, 10 to stop and 2 to
+  close).
+- **"`start` expired: whoever receives it late stops it with a new session".** That runs after
+  closing the query, in the background. It holds while the process stays alive. Without a resident
+  process what runs after responding is cut off, and that job goes on at the source until the
+  deadline it was given on launching it.
+- **The `stop` deadline.** A healthy `stop` that takes more than 10 s now is no longer waited for at 10 s
+  (before it was waited for whole). The warehouse connector gives itself 30 s per call. The request already left
+  toward the source, so the effect is small.
 
-**Lo que queda abierto, y por qué no es grave**
+**What remains open, and why it is not serious**
 
-- **Sin proceso residente, un `check` colgado retiene la llamada de tareas** hasta el plazo del
-  trabajo o hasta que la plataforma corte la función. Ya pasaba en main. No cuelga a ninguna
-  persona, no pierde nada y no corre dos veces (medido arriba). Arreglarlo pide un plazo por
-  llamada que hoy no existe en la configuración ni en el contrato del conector: es una decisión
-  del equipo. Propuesta: un plazo por llamada a `check` que, al cumplirse sin proceso residente,
-  suelte la llamada (`QuerySuspended`) para que la siguiente vuelva a preguntar; el plazo del
-  trabajo sigue mandando.
-- **`stop` por la misma sesión trabada**, como se dijo arriba.
+- **Without a resident process, a hung `check` holds the tasks call** until the job's
+  deadline or until the platform cuts the function. It already happened in main. It hangs no
+  person, loses nothing and does not run twice (measured above). Fixing it asks for a deadline per
+  call that today does not exist in the configuration or in the connector contract: it is a team
+  decision. Proposal: a deadline per `check` call that, on being met without a resident process,
+  releases the call (`QuerySuspended`) so that the following one asks again; the job's
+  deadline still rules.
+- **`stop` through the same stuck session**, as said above.

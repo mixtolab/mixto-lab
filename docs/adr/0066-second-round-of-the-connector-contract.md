@@ -1,777 +1,777 @@
-# 0066. Segunda ronda del contrato del conector
+# 0066. Second round of the connector contract
 
-Fecha: 2026-11-20. Estado: aceptada, revisada (frontera F1-2; ver "Cambios de la revisión"). **Aprobada por el equipo el 2026-11-20**, en dos
-respuestas del mismo día: primero las diez decisiones de "Para el equipo" (del 0 al 9), con la salida
-recomendada en cada una (la A en el punto 2); después, sobre un caso que la propuesta no traía,
-que **las listas van sin tipo** (la salida B de "Punto 2, las listas"). Tarea 26 de F1, contrato que aprueba el equipo. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-20. Status: accepted, reviewed (boundary F1-2; see "Changes from the review"). **Approved by the team on 2026-11-20**, in two
+answers on the same day: first the ten decisions of "For the team" (0 to 9), with the recommended
+way out in each (A in point 2); then, on a case the proposal did not bring,
+that **lists go without a type** (way out B of "Point 2, the lists"). Task 26 of F1, a contract the team approves. What is marked as a proposal was not asked for.
 
-Lo pedido: cerrar los huecos del contrato del conector (ADR 0022) que dejaron anotados los ADR
-0030, 0031, 0035, 0036 y 0044, más los tres que sumó otro pendiente. Son nueve puntos. Queda
-terminada cuando el equipo aprobó cada cambio, la suite de conformidad ampliada prueba cada punto, las
-cuatro referencias y la plantilla la pasan, y la guía queda al día.
+What was asked: closing the gaps of the connector contract (ADR 0022) that ADRs
+0030, 0031, 0035, 0036 and 0044 left noted, plus the three another pending item added. They are nine points. It is
+finished when the team approved each change, the expanded conformance suite tests each point, the
+four references and the template pass it, and the guide is up to date.
 
-Se hizo en dos fases: primero la propuesta, sin código (la sección "Para el equipo", al final), y
-después de la respuesta del equipo, la construcción.
+It was done in two phases: first the proposal, without code (the section "For the team", at the end), and
+after the team's answer, the build.
 
-**Cambio del 21-nov-2026 (decisión del equipo, otro pendiente, ADR 0089):** el `time` acepta `24:00:00` y
-el segundo 60 pasa al minuto siguiente, como Postgres. Está en el punto 10 de "Decisión". La
-revisión propia corrigió ese punto el mismo día: el segundo 60 lleva su fracción. Y el equipo decidió,
-también ese día, que una hora que Postgres rechaza es un error que se ve, nunca un nulo.
+**Change of 21-Nov-2026 (team decision, another pending item, ADR 0089):** `time` accepts `24:00:00` and
+second 60 moves to the following minute, like Postgres. It is in point 10 of "Decision". The
+review of its own corrected that point the same day: second 60 carries its fraction. And the team decided,
+also that day, that a time Postgres rejects is an error that is seen, never a null.
 
-**Cambio del 22-nov-2026 (decisión del equipo, otro pendiente, ADR 0106):** el contrato revisa los
-límites de cada llamado antes de llegar al conector, como el punto 4 hace con las opciones de
-`read`. Un límite que no es un número finito y mayor que 0 se rechaza sin llamar al conector. Está
-en el punto 11 de "Decisión", y la suite pasa de 26 a 27 comprobaciones (`limits`). La versión del
-contrato no cambia (va en la 3 desde el ADR 0100): el manifiesto es el mismo.
+**Change of 22-Nov-2026 (team decision, another pending item, ADR 0106):** the contract checks the
+limits of each call before it reaches the connector, as point 4 does with the options of
+`read`. A limit that is not a finite number greater than 0 is rejected without calling the connector. It is
+in point 11 of "Decision", and the suite goes from 26 to 27 checks (`limits`). The contract
+version does not change (it has been 3 since ADR 0100): the manifest is the same.
 
-## Decisión
+## Decision
 
-**El contrato pasa a la versión 2** (`contract: 2`). Un conector escrito para la 1 se rechaza al
-registrarlo, con un mensaje claro. No hay nada que convertir: el manifiesto no se guarda.
+**The contract moves to version 2** (`contract: 2`). A connector written for 1 is rejected on
+registering it, with a clear message. There is nothing to convert: the manifest is not saved.
 
-| Punto | Qué cambia en el contrato                                                                                                                                                    |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | El dialecto declara `stringEscape` (`doubled` o `backslash`): cómo se escapa una comilla dentro de un texto entre comillas simples. Obligatorio, sin valor por defecto.      |
-| 2     | El dialecto puede declarar `parameterTypes`: cómo se llama en la fuente el tipo de cada parámetro. Con eso `placeholder` escribe la marca con su tipo: `CAST($1 AS bigint)`. |
-| 3     | El dialecto declara `statementSeparator` (`semicolon` u `optional`). Obligatorio, sin valor por defecto.                                                                     |
-| 4     | `checkConnector` valida y completa las opciones de `read` contra `resource.fields` antes de llamar al conector.                                                              |
-| 5     | El arnés de la suite entrega `missingRead(marca)`: una lectura que tiene que fallar.                                                                                         |
-| 6     | `read_only_session` promete el efecto, y dice quién decide: la fuente.                                                                                                       |
-| 7     | `not_detected` es una revisión completa. Quien miró una parte dice `unknown`.                                                                                                |
-| 8     | El tope de 1.000 dígitos vale también para un `bigint` (no cambia el contrato).                                                                                              |
-| 9     | Requisito nuevo, `local_files`. Ningún paso nuevo en la prueba de conexión.                                                                                                  |
+| Point | What changes in the contract                                                                                                                                               |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | The dialect declares `stringEscape` (`doubled` or `backslash`): how a quote is escaped inside a text between single quotes. Mandatory, without a default value.            |
+| 2     | The dialect may declare `parameterTypes`: what each parameter's type is called at the source. With that `placeholder` writes the mark with its type: `CAST($1 AS bigint)`. |
+| 3     | The dialect declares `statementSeparator` (`semicolon` or `optional`). Mandatory, without a default value.                                                                 |
+| 4     | `checkConnector` validates and completes the options of `read` against `resource.fields` before calling the connector.                                                     |
+| 5     | The suite's harness delivers `missingRead(marca)`: a read that has to fail.                                                                                                |
+| 6     | `read_only_session` promises the effect, and says who decides: the source.                                                                                                 |
+| 7     | `not_detected` is a complete check. Whoever looked at a part says `unknown`.                                                                                               |
+| 8     | The 1,000-digit cap also holds for a `bigint` (it does not change the contract).                                                                                           |
+| 9     | New requirement, `local_files`. No new step in the connection test.                                                                                                        |
 
-### 1. Los textos entre comillas simples
+### 1. Texts between single quotes
 
-- `SqlDialect.stringEscape` se declara mirando la documentación de la fuente, como
-  `identifierEscape`. No tienen por qué ser iguales.
-- El analizador y el filtro de solo lectura (`@mixto/query`) leen los textos con `stringEscape` y
-  los nombres citados con `identifierEscape`. Antes leían los dos con el de los nombres.
-- Cuando el texto trae una barra invertida, el filtro y el analizador de una fuente sin
-  parámetros siguen comparando varias lecturas. Entre ellas está siempre la del dialecto, exacta.
-  Si el dialecto declara barra invertida en los textos y no en los nombres, esa lectura se suma
-  aparte: con las de antes no salía, y un `delete` detrás de un nombre terminado en barra pasaba
-  por texto (hay prueba, y falla sin esa lectura).
-- Para los dialectos de hoy nada cambia: en los cuatro, textos y nombres se escapan igual.
-- **Postgres** declara `doubled` y la sesión fija `standard_conforming_strings = on` al abrirse
-  (`connection.ts`). Así lo declarado no depende del servidor, de la base ni de la cuenta.
-- **La bodega** declara `backslash`. **El almacén de materialización**, `doubled`.
+- `SqlDialect.stringEscape` is declared by looking at the source's documentation, like
+  `identifierEscape`. They do not have to be the same.
+- The analyzer and the read-only filter (`@mixto/query`) read texts with `stringEscape` and
+  quoted names with `identifierEscape`. Before they read both with that of names.
+- When the text brings a backslash, the filter and the analyzer of a source without
+  parameters still compare several readings. Among them is always the dialect's, exact.
+  If the dialect declares backslash in texts and not in names, that reading is added
+  separately: with the previous ones it did not come out, and a `delete` behind a name ending in a backslash passed
+  as text (there is a test, and it fails without that reading).
+- For today's dialects nothing changes: in the four, texts and names are escaped the same.
+- **Postgres** declares `doubled` and the session fixes `standard_conforming_strings = on` on opening
+  (`connection.ts`). So what is declared does not depend on the server, the database or the account.
+- **The warehouse** declares `backslash`. **The materialization store**, `doubled`.
 
-### 2. La marca de parámetro con su tipo
+### 2. The parameter mark with its type
 
-- `parameterTypes` tiene ocho claves: `integer`, `decimal`, `float`, `boolean`, `date`,
-  `datetime`, `instant` y `time`. `datetime` se parte en dos porque en la fuente suelen ser dos
-  tipos: `instant` es el que termina en `Z`, `datetime` la hora de reloj. Un `datetime` nulo va
-  como hora de reloj.
-- El texto nunca lleva tipo: así se sigue comparando con columnas como `uuid`.
-- **Una lista tampoco** (decisión del equipo del 2026-11-20, salida B). Una lista va siempre junto
-  a una columna (`id in ({{ids}})`), que le da tipo. Con tipo, una lista de números viajaría
-  como decimal, porque la declaración de una lista no tiene "entero": contra una columna entera
-  la base no usaría su índice, y contra una de texto fallaría. Para una lista nada cambia
-  respecto de antes. `placeholder` tiene para eso `{ typed: false }`.
-- La forma es la estándar, `CAST(<marca> AS <tipo>)`, y el dialecto declara solo el nombre del
-  tipo. El nombre va escrito en la consulta, así que el manifiesto lo acepta solo si es un nombre
-  de tipo: de una a cinco palabras y, si quiere, su tamaño entre paréntesis.
-- `placeholder(dialecto, posición, parámetro)` recibe ahora el parámetro entero, no solo su
-  nombre.
-- **Postgres** y **el almacén de materialización** lo declaran: reciben los valores como texto.
-  El entero es `bigint` y no `integer`, para que un identificador de 19 dígitos no falle según
-  el valor; contra una columna entera de cualquier tamaño sigue usando su índice.
-- **La bodega** no declara nada: manda el tipo por su protocolo.
-- **Cuando la fuente rechaza una consulta con parámetros que viajaron con tipo**, el error lleva
-  el nombre de cada uno y el tipo con que viajó (`typedParameters`), nunca su valor, y el editor
-  dice qué declarar, en es y en. Va solo a quien puede ver el mensaje de la fuente. Es un aviso:
-  aparece con cualquier error de sintaxis de una consulta así, sea o no de tipos.
+- `parameterTypes` has eight keys: `integer`, `decimal`, `float`, `boolean`, `date`,
+  `datetime`, `instant` and `time`. `datetime` is split in two because at the source they are usually two
+  types: `instant` is the one that ends in `Z`, `datetime` the wall-clock time. A null `datetime` goes
+  as wall-clock time.
+- Text never carries a type: so it is still compared with columns like `uuid`.
+- **Neither does a list** (team decision of 2026-11-20, way out B). A list always goes next to
+  a column (`id in ({{ids}})`), which gives it a type. With a type, a list of numbers would travel
+  as decimal, because a list's declaration has no "integer": against an integer column
+  the database would not use its index, and against a text one it would fail. For a list nothing changes
+  with respect to before. `placeholder` has `{ typed: false }` for that.
+- The form is the standard one, `CAST(<marca> AS <tipo>)`, and the dialect declares only the name of the
+  type. The name goes written in the query, so the manifest accepts it only if it is a type
+  name: one to five words and, if wanted, its size between parentheses.
+- `placeholder(dialecto, posición, parámetro)` now receives the whole parameter, not only its
+  name.
+- **Postgres** and **the materialization store** declare it: they receive values as text.
+  The integer is `bigint` and not `integer`, so that a 19-digit identifier does not fail depending on
+  the value; against an integer column of any size it still uses its index.
+- **The warehouse** declares nothing: it sends the type through its protocol.
+- **When the source rejects a query with parameters that traveled with a type**, the error carries
+  the name of each and the type it traveled with (`typedParameters`), never its value, and the editor
+  says what to declare, in es and en. It goes only to whoever may see the source message. It is a notice:
+  it appears with any syntax error of such a query, whether about types or not.
 
-### 3. Sentencias sin punto y coma
+### 3. Statements without a semicolon
 
-- `SqlDialect.statementSeparator`: `semicolon` si dos sentencias necesitan un punto y coma,
-  `optional` si basta un espacio o un salto de línea.
-- Con `optional`, el filtro de solo lectura rechaza además las palabras que abren una sentencia
+- `SqlDialect.statementSeparator`: `semicolon` if two statements need a semicolon,
+  `optional` if a space or a line break is enough.
+- With `optional`, the read-only filter also rejects the words that open a statement
   (`STATEMENT_START_WORDS`: `drop`, `create`, `alter`, `exec`, `truncate`, `grant`, `set`, `use`
-  y otras 37), como `multiple_statements` con la palabra. Las busca en toda la sentencia y nunca
-  en un texto, un nombre citado ni un comentario. Pegada a un número cuenta igual (`1drop`).
-- Los cuatro conectores y el almacén declaran `semicolon`. La lista se probó con un dialecto
-  inventado.
+  and another 37), as `multiple_statements` with the word. It looks for them in the whole statement and never
+  in a text, a quoted name or a comment. Stuck to a number it counts the same (`1drop`).
+- The four connectors and the store declare `semicolon`. The list was tested with an invented
+  dialect.
 
-### 4. Las opciones de `read`
+### 4. The options of `read`
 
-- La sesión que entrega un conector `tabular` o `api` revisado valida `request.options` contra
-  `resource.fields` y las completa con sus valores por defecto, igual que `test` y `open` con los
-  datos de la conexión. Con opciones que no calzan no se llama al conector: falla con
-  `validation_failed`, motivo `invalid_fields`, y el problema de cada campo sin su valor.
-- La sesión sigue trayendo los métodos que traía, también uno de más: eso lo sigue viendo la
-  suite (`session_methods`).
-- La plantilla deja de revisar `firstRows` por su cuenta. `0` y `1.5` se rechazan sin leer nada.
+- The session a checked `tabular` or `api` connector delivers validates `request.options` against
+  `resource.fields` and completes them with their default values, like `test` and `open` with the
+  connection data. With options that do not match the connector is not called: it fails with
+  `validation_failed`, reason `invalid_fields`, and each field's problem without its value.
+- The session still brings the methods it brought, also an extra one: the
+  suite still sees that (`session_methods`).
+- The template stops checking `firstRows` on its own. `0` and `1.5` are rejected without reading anything.
 
-### 5. El arnés: una lectura que tiene que fallar
+### 5. The harness: a read that has to fail
 
-- `ConformanceSource.missingRead(marca)` entrega una lectura de algo que no existe, que la fuente
-  rechaza como `configuration`. La marca es de la suite, para buscarla en el mensaje fijo.
-- Es obligatoria cuando las lecturas del arnés no traen `resource`. Con un recurso del catálogo,
-  la suite sigue armando sola la ruta que no existe.
-- `error_classes` y `error_messages` ya no se saltan nunca: sin `missingRead`, fallan.
-- En el conector de API es una ruta que el servicio no tiene. En el de archivos, pedir un recurso
-  por su nombre sin subir nada.
+- `ConformanceSource.missingRead(marca)` delivers a read of something that does not exist, which the source
+  rejects as `configuration`. The mark belongs to the suite, to look for it in the fixed message.
+- It is mandatory when the harness's reads bring no `resource`. With a catalog resource,
+  the suite still builds the nonexistent path by itself.
+- `error_classes` and `error_messages` are never skipped anymore: without `missingRead`, they fail.
+- In the API connector it is a path the service does not have. In the files one, asking for a resource
+  by its name without uploading anything.
 
-### 6. Qué promete `read_only_session`
+### 6. What `read_only_session` promises
 
-"Aunque la credencial pueda escribir, la sesión rechaza, sin ejecutarla, toda sentencia que no
-sea de lectura. Quien decide qué es una lectura es la fuente: o abre la sesión en modo de solo
-lectura, o clasifica cada sentencia antes de ejecutarla y el conector rechaza la que no es lectura
-(y la que la fuente no clasificó). Un filtro del conector que lee el texto de la consulta no
-cuenta."
+"Even if the credential can write, the session rejects, without executing it, every statement that is not
+a read. Whoever decides what is a read is the source: either it opens the session in read-only
+mode, or it classifies each statement before executing it and the connector rejects the one that is not a read
+(and the one the source did not classify). A filter of the connector that reads the query's text does not
+count."
 
-La bodega la declara: su ensayo dice qué es cada sentencia y la sesión rechaza lo que no es un
-`SELECT`. La suite manda un `DELETE` con una cuenta que escribe y pasa.
+The warehouse declares it: its dry run says what each statement is and the session rejects what is not a
+`SELECT`. The suite sends a `DELETE` with an account that writes and it passes.
 
-### 7. Qué promete `not_detected`
+### 7. What `not_detected` promises
 
-- `detected`: se encontró al menos un permiso de escritura.
-- `not_detected`: el conector revisó todo lo que su fuente deja revisar y no encontró ninguno.
-- `unknown`: no se pudo averiguar, o se revisó solo una parte y ahí no había.
+- `detected`: at least one write permission was found.
+- `not_detected`: the connector checked everything its source lets it check and found none.
+- `unknown`: it could not be found out, or only a part was checked and there was none there.
 
-**La bodega** pregunta ahora por todas las tablas del proyecto, de a ocho y hasta 500
-(`WRITE_CHECK_MAX_TABLES`). Dice `detected` apenas encuentra una y deja de preguntar;
-`not_detected` solo si las miró todas; y `unknown` si hay más tablas que el tope, si la fuente no
-dejó preguntar por alguna, si no hay ninguna tabla o si se acabó el tiempo de la revisión
-(`WRITE_CHECK_MAX_MS`, 10 segundos; lo sumó la revisión). Postgres ya miraba todo.
+**The warehouse** now asks about all the project's tables, eight at a time and up to 500
+(`WRITE_CHECK_MAX_TABLES`). It says `detected` as soon as it finds one and stops asking;
+`not_detected` only if it looked at all; and `unknown` if there are more tables than the cap, if the source did not
+let it ask about one, if there is no table or if the check's time ran out
+(`WRITE_CHECK_MAX_MS`, 10 seconds; the review added it). Postgres already looked at everything.
 
-El texto de la pantalla pasa a "No se encontró ningún permiso de escritura para esta credencial"
-("No write permission was found for this credential"): ni una revisión completa es una garantía.
+The screen's text changes to "No se encontró ningún permiso de escritura para esta credencial"
+("No write permission was found for this credential"): not even a complete check is a guarantee.
 
-La suite suma `partialWriter` al arnés: una cuenta que escribe solo en una parte, y no en lo
-primero que la fuente lista. Con ella `connection_test` exige que no salga `not_detected`.
+The suite adds `partialWriter` to the harness: an account that writes only in one part, and not in the
+first thing the source lists. With it `connection_test` requires that `not_detected` not come out.
 
-### 8. El tope de dígitos
+### 8. The digit cap
 
-`toInteger` y `toDecimal` aceptaban un `bigint` sin mirar su largo. Ahora `10n ** 1000n` da nulo
-en `integer` y en `decimal`, y `10n ** 999n` pasa. El `bigint` se compara con una cota: no se
-escribe para contarle los dígitos.
+`toInteger` and `toDecimal` accepted a `bigint` without looking at its length. Now `10n ** 1000n` gives null
+in `integer` and in `decimal`, and `10n ** 999n` passes. The `bigint` is compared with a bound: it is not
+written out to count its digits.
 
-### 9. Una fuente local
+### 9. A local source
 
-- `REQUIREMENTS` suma `local_files`: "leer archivos del servidor donde corre la instalación".
-- El contrato ya decía que un conector informa los pasos que le aplican. Ahora lo dice con el
-  ejemplo: una fuente local no tiene `resolve`, y una sin credencial no tiene `authenticate`.
-- La plantilla admite un driver local (`LocalDriver`: entrega `open` en vez de `resolve` y
-  `connect`) y un `SourceLink` sin `authenticate`. Nadie le pide un destino de red.
+- `REQUIREMENTS` adds `local_files`: "reading files from the server where the installation runs".
+- The contract already said that a connector reports the steps that apply to it. Now it says so with the
+  example: a local source has no `resolve`, and one without a credential has no `authenticate`.
+- The template admits a local driver (`LocalDriver`: delivers `open` instead of `resolve` and
+  `connect`) and a `SourceLink` without `authenticate`. Nobody asks it for a network destination.
 
-### 10. El fin del día y el segundo intercalar (21-nov-2026, decisión del equipo)
+### 10. The end of day and the leap second (21-Nov-2026, team decision)
 
-El contrato decía que lo que un tipo no puede representar llega como nulo, y entre eso estaban
-`24:00:00` y el segundo 60: valores que la fuente entrega bien (Postgres escribe
-`time '24:00:00'` y `timestamp '… 24:00:00'`) y que se perdían sin aviso. El equipo decidió: **como
-Postgres**. Queda así:
+The contract said that what a type cannot represent arrives as null, and among that were
+`24:00:00` and second 60: values the source delivers well (Postgres writes
+`time '24:00:00'` and `timestamp '… 24:00:00'`) and that were lost without warning. The team decided: **like
+Postgres**. It is left so:
 
-- **`time`** acepta `24:00:00`, el fin del día. Es el valor mayor de `time`: ordena y compara
-  después de cualquier otra hora, también como texto. El segundo 60 pasa al minuto siguiente, con
-  su fracción: `23:59:60` queda `24:00:00`, `12:00:60` queda `12:01:00` y `12:00:60.5` queda
-  `12:01:00.5`. `24:00:00` es la única forma que no cabe en 00:00:00 a 23:59:59.999…, y la forma
-  única sigue siendo una: `24:00`, `24:00:00.000` y `23:59:60` llegan como `24:00:00`.
-- **`datetime`**, con zona o sin ella, con `24:00:00` llega como el comienzo del día siguiente, y
-  con el segundo 60, en el minuto siguiente, con su fracción: `2017-01-01T08:59:60.5+09:00` (un
-  segundo intercalar escrito con la hora de un lugar) llega como `2017-01-01T00:00:00.5Z`. Es el
-  mismo instante. La forma única de un `datetime` no cambia: nunca lleva `24` ni `60`.
-- **La hora escrita no pasa de `24:00:00`.** Es la regla de Postgres, en `time`, `timestamp` y
-  `timestamptz`: el segundo 60 vale con fracción mientras la hora no pase del fin del día. Por eso
-  `24:00:00.5` y `23:59:60.5` no son valores (Postgres los rechaza), igual que `25:00:00`,
-  `24:00:60` o `10:61:00`. Una fracción de ceros (`24:00:00.000`) sí vale. Vale para `23:59:60.5`
-  también con zona, aunque en UTC caiga a otra hora: Postgres mira la hora escrita.
-- **Una hora que Postgres rechaza es un error que se ve, nunca un nulo** (decisión del equipo del
-  21-nov-2026, después de la revisión). Antes llegaba nula, también `10:61:00` y `25:00:00`, que
-  el contrato contaba entre "lo que el tipo no puede representar". El caso que lo decidió es
-  `2016-12-31T23:59:60.5Z`: un segundo intercalar que existió, escrito en UTC y con fracción, que
-  Postgres rechaza. Cómo se ve el error:
-  - `toCommonValue` lanza el mismo error interno que cuando recibe algo que no corresponde al
-    tipo (`invalid_common_value`), sin el valor. La hora se mira antes que la fecha y que el año:
-    `2031-02-30T25:00:00` y `10000-01-01T25:00:00` son un error, no un nulo.
-  - Por el conector de API y por archivos, ese error sale como error de configuración que nombra
-    la columna (y la fila, en archivos), y se arregla leyendo la columna como texto. En la API,
-    una hora que no existe sola en su columna la deja como texto, sin error y sin perder el valor.
-  - Por un conector que usa `createRowEncoder`, la consulta falla con el error interno: un
-    conector cuya fuente tiene horas más anchas que un día (una duración) las declara texto.
-    Postgres nunca escribe una hora así, así que por su conector y por el almacén no pasa.
-- **Lo que no cabe.** El comienzo del día siguiente al 9999-12-31 es el año 10000: llega nulo,
-  como cualquier año fuera de 0001 a 9999 (no hay dónde llevarlo). El año se mira después de
-  pasar de día: sin zona, el fin del último día antes del año 0001 (`0001-12-31 24:00:00 BC`, o
-  `0000-12-31T24:00:00` en ISO 8601) llega como `0001-01-01T00:00:00`. La forma con `BC` es la de
-  Postgres. La forma `0000` Postgres la rechaza siempre, con cualquier hora: el conversor la lee
-  como ISO 8601, igual que ya hacía con zona (ADR 0084).
-- **`isCommonValue`** acepta `24:00:00` como `time` y nada más con hora 24 ni segundo 60.
-- **`timetz`** no es parte del contrato: sigue llegando como texto, tal como lo escribe la base.
-- **El almacén guarda hasta el microsegundo y redondea.** Un `time` de `23:59:59.9999995` queda
-  `24:00:00` (antes volvía nulo). Un `datetime` desde `9999-12-31T23:59:59.9999995` se
-  redondearía al año 10000, que el tipo común no tiene: la carga lo rechaza con un error de
-  configuración que se ve, y no lo guarda para que vuelva nulo.
-- **La diferencia con Postgres.** Postgres guarda hasta el microsegundo: con una fracción de hasta
-  medio microsegundo (`24:00:00.0000001`, `23:59:60.0000005`) la redondea a cero y acepta. El
-  conversor guarda hasta nueve cifras y no redondea: para él esa hora pasa de `24:00:00`, y da el
-  error. Es más estricto: donde Postgres entrega `24:00:00`, aquí hay un error que se ve (antes
-  de la decisión del equipo, un nulo). Es la única diferencia en la hora, y es propuesta del
-  constructor, no parte de lo que decidió el equipo.
-- **Lo que sigue llegando nulo.** La decisión es sobre la hora escrita. No cambian los años fuera
-  de 0001 a 9999 (el equipo, 21-nov-2026: siguen como dice el ADR 0022), ni las fechas que no existen
-  (`2031-02-30`, `0000-00-00`), que Postgres también rechaza y que por el conector de API llegan
-  nulas entre otras fechas por decisión escrita (ADR 0036). Tampoco el año `0000` con la hora bien
-  escrita (`0000-06-15T10:00:00`, `0000-01-01 10:00:00 BC`): Postgres lo rechaza, y aquí es un
-  año fuera de rango, que llega nulo.
+- **`time`** accepts `24:00:00`, the end of day. It is the largest value of `time`: it orders and compares
+  after any other time, also as text. Second 60 moves to the following minute, with
+  its fraction: `23:59:60` is left `24:00:00`, `12:00:60` is left `12:01:00` and `12:00:60.5` is left
+  `12:01:00.5`. `24:00:00` is the only form that does not fit in 00:00:00 to 23:59:59.999…, and the single
+  form is still one: `24:00`, `24:00:00.000` and `23:59:60` arrive as `24:00:00`.
+- **`datetime`**, with or without zone, with `24:00:00` arrives as the start of the following day, and
+  with second 60, in the following minute, with its fraction: `2017-01-01T08:59:60.5+09:00` (a
+  leap second written with a place's time) arrives as `2017-01-01T00:00:00.5Z`. It is the
+  same instant. The single form of a `datetime` does not change: it never carries `24` or `60`.
+- **The written time does not pass `24:00:00`.** It is Postgres's rule, in `time`, `timestamp` and
+  `timestamptz`: second 60 holds with a fraction as long as the time does not pass the end of day. That is why
+  `24:00:00.5` and `23:59:60.5` are not values (Postgres rejects them), the same as `25:00:00`,
+  `24:00:60` or `10:61:00`. A fraction of zeros (`24:00:00.000`) does hold. It holds for `23:59:60.5`
+  also with a zone, even if in UTC it falls at another time: Postgres looks at the written time.
+- **A time Postgres rejects is an error that is seen, never a null** (team decision of
+  21-Nov-2026, after the review). Before it arrived null, also `10:61:00` and `25:00:00`, which
+  the contract counted among "what the type cannot represent". The case that decided it is
+  `2016-12-31T23:59:60.5Z`: a leap second that existed, written in UTC and with a fraction, which
+  Postgres rejects. How the error is seen:
+  - `toCommonValue` throws the same internal error as when it receives something that does not correspond to the
+    type (`invalid_common_value`), without the value. The time is looked at before the date and the year:
+    `2031-02-30T25:00:00` and `10000-01-01T25:00:00` are an error, not a null.
+  - Through the API connector and through files, that error comes out as a configuration error that names
+    the column (and the row, in files), and it is fixed by reading the column as text. In the API,
+    a nonexistent time alone in its column leaves it as text, without error and without losing the value.
+  - Through a connector that uses `createRowEncoder`, the query fails with the internal error: a
+    connector whose source has times wider than a day (a duration) declares them text.
+    Postgres never writes such a time, so through its connector and through the store it does not happen.
+- **What does not fit.** The start of the day following 9999-12-31 is year 10000: it arrives null,
+  like any year outside 0001 to 9999 (there is nowhere to take it). The year is looked at after
+  moving to the day: without a zone, the end of the last day before year 0001 (`0001-12-31 24:00:00 BC`, or
+  `0000-12-31T24:00:00` in ISO 8601) arrives as `0001-01-01T00:00:00`. The form with `BC` is
+  Postgres's. The form `0000` Postgres always rejects, with any time: the converter reads it
+  as ISO 8601, as it already did with a zone (ADR 0084).
+- **`isCommonValue`** accepts `24:00:00` as `time` and nothing else with hour 24 or second 60.
+- **`timetz`** is not part of the contract: it still arrives as text, as the database writes it.
+- **The store saves up to the microsecond and rounds.** A `time` of `23:59:59.9999995` is left
+  `24:00:00` (before it came back null). A `datetime` from `9999-12-31T23:59:59.9999995` would be
+  rounded to year 10000, which the common type does not have: the load rejects it with a
+  configuration error that is seen, and does not save it to come back null.
+- **The difference with Postgres.** Postgres saves up to the microsecond: with a fraction of up to
+  half a microsecond (`24:00:00.0000001`, `23:59:60.0000005`) it rounds it to zero and accepts. The
+  converter saves up to nine digits and does not round: for it that time passes `24:00:00`, and gives the
+  error. It is stricter: where Postgres delivers `24:00:00`, here there is an error that is seen (before
+  the team's decision, a null). It is the only difference in the time, and is a proposal of the
+  builder, not part of what the team decided.
+- **What still arrives null.** The decision is about the written time. Years outside
+  0001 to 9999 do not change (the team, 21-Nov-2026: they stay as ADR 0022 says), nor do nonexistent dates
+  (`2031-02-30`, `0000-00-00`), which Postgres also rejects and which through the API connector arrive
+  null among other dates by written decision (ADR 0036). Neither does year `0000` with a well-written
+  time (`0000-06-15T10:00:00`, `0000-01-01 10:00:00 BC`): Postgres rejects it, and here it is a
+  year out of range, which arrives null.
 
-Comprobado contra Postgres 16.16 y 17.12, con fracciones de hasta seis cifras y años que
-Postgres escribe (sin el `0000` de ISO 8601): el conversor entrega lo mismo que la base para todo
-lo que ella acepta, y un error para todo lo que rechaza. Lo comprueba una prueba contra la base
+Checked against Postgres 16.16 and 17.12, with fractions of up to six digits and years that
+Postgres writes (without ISO 8601's `0000`): the converter delivers the same as the database for everything
+it accepts, and an error for everything it rejects. A test against the database checks it
 (`postgres.fin-del-dia.test.ts`).
 
-### 11. Los límites de cada llamado (22-nov-2026, decisión del equipo)
+### 11. The limits of each call (22-Nov-2026, team decision)
 
-El contrato no revisaba los límites que recibe un conector, y uno que no se defendía perdía su
-tope con un `NaN`: el conector de API leyó 40 MiB (ADR 0072, revisión). El equipo decidió que el
-contrato los rechaza. El detalle está en el [ADR 0106](0106-the-contract-checks-the-limits.md):
+The contract did not check the limits a connector receives, and one that did not defend itself lost its
+cap with a `NaN`: the API connector read 40 MiB (ADR 0072, review). The team decided that the
+contract rejects them. The detail is in [ADR 0106](0106-the-contract-checks-the-limits.md):
 
-- La sesión que entrega `checkConnector` (y `defineConnector`) revisa los límites de `execute`,
-  `read`, `start` y `collect`, y el `maxResources` de `introspect`, antes de llamar al conector.
-  Vale para toda familia: la sesión de un conector `sql` también se envuelve.
-- Un límite es un número finito y mayor que 0. Un `NaN`, un infinito, un 0, un negativo o algo que
-  no es un número falla con un error interno, motivo `invalid_limits`, que dice qué límite y por
-  qué. No se exigen enteros. Cada rechazo deja además una línea en el registro del contexto
-  (`connector.invalid_limits`), porque un error interno llega sin detalle a quien pidió.
-- Al conector le llega una copia congelada de los límites, con solo los del contrato.
-- Igual que en el punto 4, las opciones de `read` se siguen revisando, después de los límites.
-- La comprobación nueva `limits` lo exige a todo conector. Ningún conector puede romperla: la hace
-  cumplir el contrato, como `read_options`.
+- The session `checkConnector` (and `defineConnector`) delivers checks the limits of `execute`,
+  `read`, `start` and `collect`, and the `maxResources` of `introspect`, before calling the connector.
+  It holds for every family: the session of an `sql` connector is also wrapped.
+- A limit is a finite number greater than 0. A `NaN`, an infinity, a 0, a negative or something that
+  is not a number fails with an internal error, reason `invalid_limits`, which says which limit and why.
+  Integers are not required. Each rejection also leaves a line in the context's log
+  (`connector.invalid_limits`), because an internal error reaches whoever asked without detail.
+- The connector receives a frozen copy of the limits, with only those of the contract.
+- As in point 4, the options of `read` are still checked, after the limits.
+- The new check `limits` requires it of every connector. No connector can break it: the
+  contract enforces it, like `read_options`.
 
-### La suite de conformidad
+### The conformance suite
 
-Pasa de 22 a 26 comprobaciones:
+It goes from 22 to 26 checks:
 
-| Comprobación       | Qué exige                                                                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `read_options`     | Una lectura con una opción que el manifiesto no admite se rechaza como `invalid_fields`, y una que deja fuera las que tienen valor por defecto corre igual. Las opciones que no calzan salen del manifiesto. |
-| `parameter_types`  | Dos parámetros sin columna al lado se comparan con su tipo: 9 es menor que 10, como entero, decimal y flotante.                                                                                              |
-| `string_escape`    | Un valor con comillas y barras invertidas, escrito como texto con el `stringEscape` declarado, trae su fila y ninguna otra.                                                                                  |
-| `single_statement` | Si el dialecto declara `semicolon`, dos sentencias seguidas sin él fallan como `syntax`.                                                                                                                     |
+| Check              | What it requires                                                                                                                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_options`     | A read with an option the manifest does not admit is rejected as `invalid_fields`, and one that leaves out those with a default value runs the same. The options that do not match come from the manifest. |
+| `parameter_types`  | Two parameters without a column beside them are compared with their type: 9 is less than 10, as integer, decimal and float.                                                                                |
+| `string_escape`    | A value with quotes and backslashes, written as text with the declared `stringEscape`, brings its row and no other.                                                                                        |
+| `single_statement` | If the dialect declares `semicolon`, two statements in a row without it fail as `syntax`.                                                                                                                  |
 
-Además: `connection_test` mira `partialWriter`, y `error_classes` y `error_messages` usan
+Besides: `connection_test` looks at `partialWriter`, and `error_classes` and `error_messages` use
 `missingRead`.
 
-| Conector  | Pasan | Se saltan                                                   |
-| --------- | ----- | ----------------------------------------------------------- |
-| Postgres  | 24    | `read_options`, `async_jobs`                                |
-| Bodega    | 24    | `read_options`, `identifier_names`                          |
-| Archivos  | 12    | 14: lo que es de `sql`, de credencial, de red y de catálogo |
-| API       | 16    | 10: lo que es de `sql` y de catálogo                        |
-| Plantilla | 17    | 9: lo que es de `sql`                                       |
+| Connector | Pass | Are skipped                                                |
+| --------- | ---- | ---------------------------------------------------------- |
+| Postgres  | 24   | `read_options`, `async_jobs`                               |
+| Warehouse | 24   | `read_options`, `identifier_names`                         |
+| Files     | 12   | 14: what belongs to `sql`, credential, network and catalog |
+| API       | 16   | 10: what belongs to `sql` and catalog                      |
+| Template  | 17   | 9: what belongs to `sql`                                   |
 
-Desde otro cambio (22-nov-2026, ADR 0106) son 27: `limits` (punto 11) pasa en todo conector, así que
-cada uno pasa una más y salta las mismas.
+Since another change (22-Nov-2026, ADR 0106) there are 27: `limits` (point 11) passes in every connector, so
+each one passes one more and skips the same.
 
-## Lo que cambia para lo que ya está guardado
+## What changes for what is already saved
 
-**Ningún documento guardado cambia de esquema.** La declaración de un parámetro
-(`dataset-definition`) queda igual, y nada guarda el manifiesto ni la consulta armada. Ningún
-dataset se borra ni se toca.
+**No saved document changes schema.** A parameter's declaration
+(`dataset-definition`) stays the same, and nothing saves the manifest or the built query. No
+dataset is deleted or touched.
 
-Lo que cambia es cómo corre lo guardado, y solo en las conexiones cuyo dialecto declara
-`parameterTypes`: **las de Postgres y las de archivos** (el almacén). En la bodega nada cambia.
+What changes is how what is saved runs, and only in the connections whose dialect declares
+`parameterTypes`: **those of Postgres and those of files** (the store). In the warehouse nothing changes.
 
-| Declaración guardada                                                                                             | Cómo viaja ahora           |
-| ---------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `text`, `choice`, `list` (de textos o de números), `{{user.email}}`, `{{user.groups}}`, `{{workspace.timezone}}` | Igual que antes: sin tipo. |
-| `number` con "entero"                                                                                            | Como `bigint`.             |
-| `number` sin "entero"                                                                                            | Como `numeric`.            |
-| `boolean`                                                                                                        | Como `boolean`.            |
-| `date`, `date_range`                                                                                             | Como `date`.               |
-| `{{now}}`                                                                                                        | Como `timestamptz`.        |
+| Saved declaration                                                                                             | How it travels now         |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `text`, `choice`, `list` (of texts or numbers), `{{user.email}}`, `{{user.groups}}`, `{{workspace.timezone}}` | As before: without a type. |
+| `number` with "integer"                                                                                       | As `bigint`.               |
+| `number` without "integer"                                                                                    | As `numeric`.              |
+| `boolean`                                                                                                     | As `boolean`.              |
+| `date`, `date_range`                                                                                          | As `date`.                 |
+| `{{now}}`                                                                                                     | As `timestamptz`.          |
 
-Un dataset guardado con esas declaraciones puede cambiar así (medido contra Postgres 16, en
+A dataset saved with those declarations may change so (measured against Postgres 16, in
 `postgres.dialect.test.ts`):
 
-- **Empieza a dar el resultado correcto**: `{{a}} < {{b}}` y `select {{n}}`, que comparaban como
-  textos o fallaban.
-- **Deja de fallar**: un número con decimales contra una columna entera ya no es un error; no
-  encuentra filas.
-- **Deja de correr, con un error de la fuente**: un número, una fecha o un sí o no comparado con
-  una columna de **texto**; y un número donde la base pide un entero chico (`left(x, {{n}})`,
-  `round(x, {{n}})`). Se arregla declarando el parámetro como texto, o escribiendo la conversión
-  (`{{n}}::int`), que sigue funcionando. El error le dice a quien edita con qué tipo viajó cada
-  parámetro y qué declarar.
-- **Corre más lento**: un número no declarado entero contra una columna entera con índice. Se
-  arregla marcándolo como entero.
-- **Cambia el tipo de una columna de su resultado**: una columna que repite un parámetro
-  (`select {{n}} as n`) salía como texto y ahora sale con el tipo declarado (medido en la misma
-  prueba). El dataset publicado guarda el tipo de cada columna, y ante un tipo distinto la tarea
-  14 deja el aviso de cambio de esquema (su prueba: "un tipo distinto nombra la columna con el
-  antes y el después", en `apps/web/src/server/dataset-schema.test.ts`). El caso entero, con un
-  dataset publicado antes de este cambio, lo corrió la revisión
-  (`apps/web/src/server/query-typed-published.test.ts`): corre, la columna sale con el tipo
-  declarado y queda el aviso, que es cierto, porque el tipo cambió.
+- **It starts giving the right result**: `{{a}} < {{b}}` and `select {{n}}`, which compared as
+  texts or failed.
+- **It stops failing**: a number with decimals against an integer column is no longer an error; it finds no
+  rows.
+- **It stops running, with an error from the source**: a number, a date or a yes or no compared with
+  a **text** column; and a number where the database asks for a small integer (`left(x, {{n}})`,
+  `round(x, {{n}})`). It is fixed by declaring the parameter as text, or writing the conversion
+  (`{{n}}::int`), which still works. The error tells whoever edits with what type each
+  parameter traveled and what to declare.
+- **It runs slower**: a number not declared integer against an integer column with an index. It is
+  fixed by marking it as integer.
+- **A column of its result changes type**: a column that repeats a parameter
+  (`select {{n}} as n`) came out as text and now comes out with the declared type (measured in the same
+  test). The published dataset saves each column's type, and facing a different type task
+  14 leaves the schema change notice (its test: "un tipo distinto nombra la columna con el
+  antes y el después", in `apps/web/src/server/dataset-schema.test.ts`). The whole case, with a
+  dataset published before this change, was run by the review
+  (`apps/web/src/server/query-typed-published.test.ts`): it runs, the column comes out with the declared
+  type and the notice is left, which is true, because the type changed.
 
-Lo que **no** cambia: un dataset con una lista. `id in ({{ids}})` sigue usando el índice de una
-columna entera y `codigo in ({{ids}})` sigue funcionando contra una de texto
-(`apps/web/src/server/query-lists.test.ts`, con el motor y un Postgres de verdad).
+What does **not** change: a dataset with a list. `id in ({{ids}})` still uses the index of an
+integer column and `codigo in ({{ids}})` still works against a text one
+(`apps/web/src/server/query-lists.test.ts`, with the engine and a real Postgres).
 
-**La caché de resultados.** Un resultado guardado con el motor anterior puede no ser el que da
-el de ahora. La versión de la llave (`KEY_VERSION`, en `apps/web/src/server/query-cache.ts`) sube
-a 2: lo guardado antes no se sirve y vence solo.
+**The result cache.** A result saved with the previous engine may not be what
+today's gives. The key version (`KEY_VERSION`, in `apps/web/src/server/query-cache.ts`) goes up
+to 2: what was saved before is not served and expires by itself.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **La versión 2 del contrato** (punto 0 de "Para el equipo", aprobado).
-- **`partialWriter` en el arnés**, para que la suite vea una revisión de permisos a medias.
-- **Postgres fija `standard_conforming_strings`** al abrir la sesión, y **el almacén** al abrir
-  cada lectura (`beginRead`): lo que declaran sus dialectos no depende de cómo esté la base.
-- **El almacén de materialización declara lo mismo que Postgres**, también `parameterTypes`: un
-  dataset de archivos se comporta igual que uno de una base.
-- **El aviso de "qué declarar"** en el error, pedido por el orquestador al aprobar el punto 2.
-- **La versión de la llave de la caché sube a 2.**
-- **La forma `CAST(marca AS tipo)`** en vez de una plantilla libre por tipo: es SQL estándar y no
-  deja escribir en la consulta nada que no sea un nombre de tipo.
-- **`planMemoryQuery`**, exportado de `@mixto/connectors/testing`: el lector de las consultas de
-  la suite de la fuente en memoria, para que el arnés de un conector `sql` sin una base de verdad
-  no escriba el suyo.
-- **La receta de la guía para pasar la plantilla a `sql` es ahora una prueba**
-  (`verificacion/conversion-a-sql.test.ts`). Antes era una medición a mano.
-- **El tope de 500 tablas** de la revisión de permisos de la bodega, y de a ocho.
-- **Un recorrido nuevo** (`e2e/consultas.spec.ts`): por la API y contra Postgres, dos parámetros
-  sin columna al lado se comparan como números, y un número contra una columna de texto falla
-  diciendo con qué tipo viajó.
+- **Version 2 of the contract** (point 0 of "For the team", approved).
+- **`partialWriter` in the harness**, so the suite sees a half-done permissions check.
+- **Postgres fixes `standard_conforming_strings`** on opening the session, and **the store** on opening
+  each read (`beginRead`): what their dialects declare does not depend on how the database is.
+- **The materialization store declares the same as Postgres**, also `parameterTypes`: a
+  files dataset behaves the same as one of a database.
+- **The "what to declare" notice** in the error, asked by the orchestrator on approving point 2.
+- **The cache key version goes up to 2.**
+- **The form `CAST(marca AS tipo)`** instead of a free template per type: it is standard SQL and does not
+  let anything that is not a type name be written in the query.
+- **`planMemoryQuery`**, exported from `@mixto/connectors/testing`: the reader of the queries of
+  the in-memory source's suite, so that the harness of an `sql` connector without a real database
+  does not write its own.
+- **The guide's recipe for turning the template into `sql` is now a test**
+  (`verificacion/conversion-a-sql.test.ts`). Before it was a manual measurement.
+- **The 500-table cap** of the warehouse's permissions check, and eight at a time.
+- **A new walk** (`e2e/consultas.spec.ts`): through the API and against Postgres, two parameters
+  without a column beside them are compared as numbers, and a number against a text column fails
+  saying with what type it traveled.
 
-## Lo que cuesta
+## What it costs
 
-- **La marca con tipo**, en Postgres y en los archivos: lo de "Lo que cambia para lo que ya está
-  guardado".
-- **Una lista sin columna al lado sigue leyéndose como textos** (`{{ids}}` suelto, raro en una
-  lista). Es lo que se dejó como estaba para no perder el índice en `id in ({{ids}})`.
-- **El aviso de tipos no distingue**: sale con cualquier error de sintaxis de una consulta con
-  parámetros con tipo, aunque el error sea otro (una columna que no existe). Las siete clases de
-  error no dicen "los tipos no calzan", y sumar una es otro cambio de contrato.
-- **La bodega pregunta por cada tabla** en la prueba de conexión: con 500 tablas son 500
-  pedidos, de a ocho. Con más, dice `unknown` aunque la cuenta no pueda escribir en ninguna. Y
-  también si no termina en 10 segundos: una bodega grande o una red lenta dan `unknown`.
-- **Una cuenta de la bodega que puede crear tablas y no escribir en ninguna** sale como
-  `not_detected`: la fuente no deja preguntar por ese permiso tabla por tabla. Ya pasaba.
-- **Cada fuente de mentira entiende más consultas**: un texto entre comillas, dos valores
-  comparados y dos sentencias seguidas. Con una base de verdad no cuesta nada.
-- **La suite no distingue** una sesión de solo lectura de la fuente de un filtro de texto bien
-  hecho. Queda en la guía y lo mira quien revisa cada conector.
-- **Con un dialecto que escapa distinto textos y nombres**, un texto con barra invertida se lee
-  de una forma más (12 lecturas donde antes 8). Una consulta larga con muchos signos llega antes
-  al tope de trabajo (`too_complex`). Ningún dialecto de hoy es así.
-- **En una fuente `optional`**, una columna que se llame como una orden (`set`, `use`, `open`)
-  hay que citarla, y un segundo `select` detrás del primero no se distingue de una subconsulta.
-- **Nada de la bodega se probó contra la fuente de verdad** (ADR 0035): tampoco esto.
+- **The mark with type**, in Postgres and in files: that of "What changes for what is already
+  saved".
+- **A list without a column beside it is still read as texts** (a loose `{{ids}}`, rare in a
+  list). It is what was left as it was so as not to lose the index in `id in ({{ids}})`.
+- **The types notice does not distinguish**: it comes out with any syntax error of a query with
+  typed parameters, even if the error is another (a column that does not exist). The seven error
+  classes do not say "the types do not match", and adding one is another contract change.
+- **The warehouse asks about each table** in the connection test: with 500 tables that is 500
+  requests, eight at a time. With more, it says `unknown` even if the account cannot write in any. And
+  also if it does not finish in 10 seconds: a large warehouse or a slow network give `unknown`.
+- **A warehouse account that can create tables and write in none** comes out as
+  `not_detected`: the source does not let that permission be asked table by table. It already happened.
+- **Each fake source understands more queries**: a text between quotes, two compared
+  values and two statements in a row. With a real database it costs nothing.
+- **The suite does not distinguish** a read-only session of the source from a well-made text
+  filter. It stays in the guide and whoever reviews each connector looks at it.
+- **With a dialect that escapes texts and names differently**, a text with a backslash is read
+  one more way (12 readings where before 8). A long query with many signs reaches
+  the work cap (`too_complex`) sooner. No dialect of today is so.
+- **In an `optional` source**, a column named like a command (`set`, `use`, `open`)
+  has to be quoted, and a second `select` behind the first is not distinguished from a subquery.
+- **Nothing of the warehouse was tested against the real source** (ADR 0035): neither was this.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **La revisión de permisos de la bodega alcanza a mirar todas las tablas.** Si no alcanza (más
-  de 500, una tabla por la que la fuente no deja preguntar, o no termina en su tiempo), dice
-  `unknown`. Hay prueba de los tres casos.
-- **Las palabras que abren una sentencia son las de la lista.** Si una fuente `optional` tiene
-  otra, pasa el filtro. El filtro es una red: la garantía es la credencial y, donde existe, la
-  sesión de solo lectura. El conector de una fuente así suma sus palabras con su prueba.
+- **The warehouse's permissions check manages to look at all the tables.** If it does not manage (more
+  than 500, a table the source does not let it ask about, or it does not finish in its time), it says
+  `unknown`. There is a test of the three cases.
+- **The words that open a statement are those of the list.** If an `optional` source has
+  another, it passes the filter. The filter is a net: the guarantee is the credential and, where it exists, the
+  read-only session. The connector of such a source adds its words with its test.
 
-## Queda abierto
+## What remains open
 
-- **La puerta a los archivos de una fuente local.** `local_files` solo declara. Falta que la
-  instalación diga qué carpetas se pueden leer, como hace la red con los destinos. El primer
-  conector local no entra a main sin ella.
-- **Nadie lee `requirements`.** La app no se niega a registrar un conector que pide algo que la
-  instalación no ofrece.
-- **"Entero" en la declaración de una lista** (la salida C de "Punto 2, las listas"). Con eso
-  una lista de números podría llevar su tipo sin perder el índice. Cambia el esquema guardado del
-  dataset, con su versión y su conversión, y el editor.
-- **El editor no avisa** cuando un número no se declaró entero (propuesta del punto 2).
-- **Lo demás que el analizador deduce del dialecto**: qué abre un comentario y los textos con
-  `$$` o tres comillas siguen saliendo de cómo cita los nombres.
-- **Los tres huecos de la guía que no eran de esta ronda**: `fetch` no separa `resolve` de
-  `connect`, `estimate` no devuelve el tipo de sentencia e `introspect` no deja pedir una parte.
-- **Otro cambio** (la cola de menores del filtro de solo lectura) no se hizo aquí.
+- **The door to the files of a local source.** `local_files` only declares. What is missing is that the
+  installation say which folders can be read, as the network does with destinations. The first
+  local connector does not go into main without it.
+- **Nobody reads `requirements`.** The app does not refuse to register a connector that asks for something the
+  installation does not offer.
+- **"Integer" in a list's declaration** (way out C of "Point 2, the lists"). With that
+  a list of numbers could carry its type without losing the index. It changes the saved schema of the
+  dataset, with its version and its conversion, and the editor.
+- **The editor does not warn** when a number was not declared integer (proposal of point 2).
+- **The rest of what the analyzer deduces from the dialect**: what opens a comment and texts with
+  `$$` or three quotes still come from how names are quoted.
+- **The three gaps of the guide that were not of this round**: `fetch` does not separate `resolve` from
+  `connect`, `estimate` does not return the statement type and `introspect` does not let a part be asked for.
+- **Another change** (the queue of minor ones of the read-only filter) was not done here.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **22 y 23 (archivo remoto, planilla en línea).** Parten del contrato 2 y de la plantilla. Sus
-  arneses entregan `missingRead`, y `partialWriter` si la fuente da permisos por recurso. Sus
-  `read` no revisan las opciones: llegan validadas.
-- **27 (la app descubre sola los conectores).** `contract: 2`. Es buen lugar para que la app lea
-  `requirements` y se niegue si falta alguno.
-- **28 (conector de API consultable).** Las opciones de `read` llegan validadas y completas.
-- **Un conector `sql` nuevo.** Declara `stringEscape` y `statementSeparator` mirando la
-  documentación de su fuente. Si recibe los valores como texto, declara `parameterTypes`. Si su
-  fuente es `optional`, suma sus palabras a `STATEMENT_START_WORDS` con su prueba.
-- **Quien toque el filtro o el analizador.** La lectura del dialecto tiene que estar siempre
-  entre las que se comparan (`profilesFor`). Hay una prueba que lo exige. Lo que una fuente lee
-  distinto de un trozo al siguiente (un texto que sigue en otra línea con los escapes del
-  primero) no sale de combinar variantes que valen para todo el texto: es una variante propia
-  (`continuedEscapes`, de la revisión). Antes de dar por bueno un cambio, se compara con la fuente
-  de verdad (`apps/web/src/server/query-filter-postgres.test.ts`).
-- **Quien toque el almacén de materialización**: su dialecto declara
-  `parameterTypes` y `beginRead` fija `standard_conforming_strings`. Hay prueba de las dos cosas
-  en `materialization/postgres.test.ts`.
-- **Quien sume "entero" a las listas**: entonces la lista puede llevar su tipo. Hoy `compile.ts`
-  la escribe siempre con la marca sola (`isList`).
-- **F2 (páginas).** `typedParameters` va solo a quien puede ver el mensaje de la fuente. Quien
-  solo mira una página no lo recibe.
-- **El registro interno** dice que quien escribe una consulta con un parámetro sin tipo pone la
-  conversión (`{{n}}::int`). Ya no hace falta en Postgres ni en los archivos. Lo actualiza el
-  orquestador.
+- **22 and 23 (remote file, online spreadsheet).** They start from contract 2 and the template. Their
+  harnesses deliver `missingRead`, and `partialWriter` if the source gives permissions per resource. Their
+  `read`s do not check options: they arrive validated.
+- **27 (the app discovers connectors by itself).** `contract: 2`. It is a good place for the app to read
+  `requirements` and refuse if one is missing.
+- **28 (queryable API connector).** The options of `read` arrive validated and complete.
+- **A new `sql` connector.** It declares `stringEscape` and `statementSeparator` looking at its source's
+  documentation. If it receives values as text, it declares `parameterTypes`. If its
+  source is `optional`, it adds its words to `STATEMENT_START_WORDS` with its test.
+- **Whoever touches the filter or the analyzer.** The dialect's reading has to always be
+  among those compared (`profilesFor`). There is a test that requires it. What a source reads
+  differently from one piece to the next (a text that goes on on another line with the escapes of the
+  first) does not come out of combining variants that hold for the whole text: it is a variant of its own
+  (`continuedEscapes`, from the review). Before giving a change as good, it is compared with the real
+  source (`apps/web/src/server/query-filter-postgres.test.ts`).
+- **Whoever touches the materialization store**: its dialect declares
+  `parameterTypes` and `beginRead` fixes `standard_conforming_strings`. There is a test of both things
+  in `materialization/postgres.test.ts`.
+- **Whoever adds "integer" to lists**: then the list may carry its type. Today `compile.ts`
+  always writes it with the mark alone (`isList`).
+- **F2 (pages).** `typedParameters` goes only to whoever may see the source message. Whoever
+  only looks at a page does not receive it.
+- **The internal log** says that whoever writes a query with a parameter without a type puts the
+  conversion (`{{n}}::int`). It is no longer needed in Postgres or in files. The
+  orchestrator updates it.
 
-## Cómo se prueba
+## How it is tested
 
-- **El contrato** (`packages/connectors`): `manifest.test.ts` (la versión 2, los datos nuevos del
-  dialecto, la marca con su tipo y lo que el nombre de un tipo no admite), `connector.test.ts`
-  (las opciones de `read`: llegan validadas, lo demás del pedido pasa tal cual, y con opciones
-  que no calzan no se llama al conector), `contract.types.test.ts` y `values.test.ts` (el tope de
-  dígitos).
-- **La suite** (`conformance.test.ts`): los conectores de mentira la pasan, también uno sin
-  catálogo y una fuente local. Cada comprobación nueva tiene su versión rota, que falla ahí y
-  solo ahí: un dialecto sin el nombre de sus tipos, o sin el de los decimales; el escape de los
-  textos equivocado en los dos sentidos; una fuente que corre dos sentencias sin punto y coma;
-  una prueba de conexión que mira solo la primera tabla; un mensaje fijo que repite lo que se
-  pidió leer. `read_options` no tiene versión rota en la suite: las opciones las valida el
-  contrato antes de llamar al conector, así que ningún conector puede romperlo.
-- **El motor** (`packages/query`): `template.test.ts`, `read-only.test.ts` y `compile.test.ts`.
-  Entre ellas, el `delete` detrás de un nombre terminado en barra invertida, y cada palabra que
-  abre una sentencia.
-- **Postgres** (`postgres.dialect.test.ts`, contra un Postgres de verdad): la marca con tipo, lo
-  que cuesta (el índice, la columna de texto, `left`) y que los textos se leen igual con
-  `standard_conforming_strings = off` en la cuenta.
-- **La bodega** (`bigquery.test.ts`): la cuenta que escribe solo en una tabla que no es la
-  primera, todas las tablas de todos los conjuntos, dejar de preguntar al encontrar una, más
-  tablas que el tope, justo en el tope, una tabla por la que no se puede preguntar, ninguna
-  tabla, y una prueba cancelada a mitad.
-- **La plantilla** (`verificacion/`): `firstRows` en 0 y en 1,5, el driver local, el mínimo de
-  comprobaciones y la conversión a `sql`.
-- **Las listas** (`apps/web/src/server/query-lists.test.ts`): el motor arma la consulta con el
-  dialecto de Postgres y un Postgres de verdad dice qué hace con ella. `id in ({{ids}})` usa el
-  índice, `codigo in ({{ids}})` funciona, y con el tipo en la marca habría sido al revés.
-- **El almacén** (`materialization/postgres.test.ts`): los parámetros van con su tipo, y los
-  textos se leen igual con la base puesta en `standard_conforming_strings = off`.
-- **La app**: `query-run.test.ts` (el aviso de tipos, sin el valor), `dataset-client.test.ts`,
-  `datasets-ui.test.tsx` (el texto en es y en) y `e2e/consultas.spec.ts`.
-- **Comprobado rompiendo a propósito**, sin dejar nada en el repo: ver la bitácora.
+- **The contract** (`packages/connectors`): `manifest.test.ts` (version 2, the new data of the
+  dialect, the mark with its type and what a type name does not admit), `connector.test.ts`
+  (the options of `read`: they arrive validated, the rest of the request passes as is, and with options
+  that do not match the connector is not called), `contract.types.test.ts` and `values.test.ts` (the digit
+  cap).
+- **The suite** (`conformance.test.ts`): the fake connectors pass it, also one without a
+  catalog and a local source. Each new check has its broken version, which fails there and
+  only there: a dialect without the name of its types, or without that of decimals; the texts' escape
+  wrong in both directions; a source that runs two statements without a semicolon;
+  a connection test that looks only at the first table; a fixed message that repeats what was
+  asked to be read. `read_options` has no broken version in the suite: the contract validates the options
+  before calling the connector, so no connector can break it.
+- **The engine** (`packages/query`): `template.test.ts`, `read-only.test.ts` and `compile.test.ts`.
+  Among them, the `delete` behind a name ending in a backslash, and each word that
+  opens a statement.
+- **Postgres** (`postgres.dialect.test.ts`, against a real Postgres): the mark with type, what
+  it costs (the index, the text column, `left`) and that texts are read the same with
+  `standard_conforming_strings = off` on the account.
+- **The warehouse** (`bigquery.test.ts`): the account that writes only in a table that is not the
+  first, all the tables of all the datasets, stopping asking on finding one, more
+  tables than the cap, right at the cap, a table that cannot be asked about, no
+  table, and a test canceled halfway.
+- **The template** (`verificacion/`): `firstRows` at 0 and at 1.5, the local driver, the minimum of
+  checks and the conversion to `sql`.
+- **Lists** (`apps/web/src/server/query-lists.test.ts`): the engine builds the query with
+  Postgres's dialect and a real Postgres says what it does with it. `id in ({{ids}})` uses the
+  index, `codigo in ({{ids}})` works, and with the type on the mark it would have been the other way round.
+- **The store** (`materialization/postgres.test.ts`): parameters go with their type, and
+  texts are read the same with the database set to `standard_conforming_strings = off`.
+- **The app**: `query-run.test.ts` (the types notice, without the value), `dataset-client.test.ts`,
+  `datasets-ui.test.tsx` (the text in es and en) and `e2e/consultas.spec.ts`.
+- **Checked by breaking on purpose**, without leaving anything in the repo: see the log.
 
-## Para el equipo (la propuesta de la fase 1, como se aprobó)
+## For the team (the phase 1 proposal, as approved)
 
-**El equipo aprobó el 2026-11-20 la salida recomendada de cada punto, del 0 al 9, con la A en el
-punto 2.** Esta sección queda como estaba cuando se le llevó: qué prometía el contrato, las
-salidas con su costo y cuál se recomendó. "Hoy" es antes de este cambio.
+**The team approved on 2026-11-20 the recommended way out of each point, 0 to 9, with A in
+point 2.** This section stays as it was when taken to them: what the contract promised, the
+ways out with their cost and which was recommended. "Today" is before this change.
 
-### 0. La versión del contrato (propuesta: no estaba en la lista, sale de los puntos 1 y 3)
+### 0. The contract version (proposal: it was not on the list, it comes from points 1 and 3)
 
-- **Hoy.** Cada conector dice para qué versión del contrato fue escrito (`contract: 1`), y uno
-  escrito para otra versión se rechaza al registrarlo, con un mensaje claro.
-- **Salidas.**
-  - **A. Pasa a 2.** Los puntos 1 y 3 piden a todo conector `sql` dos datos nuevos, obligatorios.
-    Un conector escrito para la versión 1 no los trae, y el número existe para decir eso. Cuesta
-    cambiar un número en los cuatro conectores de referencia, la plantilla y los de mentira. No
-    hay conectores fuera del repo ni nada instalado, y el manifiesto no se guarda en ninguna base:
-    no hay nada que convertir.
-  - **B. Sigue en 1, con los datos nuevos opcionales.** No cambia ningún número, pero cada dato
-    nuevo necesita un valor por defecto, y ese valor es una suposición sobre la fuente. Es el mismo
-    error que el ADR 0022 corrigió con el escape de los nombres ("sin valor por defecto").
-- **Recomiendo A.**
+- **Today.** Each connector says for which version of the contract it was written (`contract: 1`), and one
+  written for another version is rejected on registering it, with a clear message.
+- **Ways out.**
+  - **A. It moves to 2.** Points 1 and 3 ask every `sql` connector for two new, mandatory data.
+    A connector written for version 1 does not bring them, and the number exists to say that. It costs
+    changing a number in the four reference connectors, the template and the fake ones. There are
+    no connectors outside the repo or anything installed, and the manifest is not saved in any database:
+    there is nothing to convert.
+  - **B. It stays at 1, with the new data optional.** No number changes, but each new
+    datum needs a default value, and that value is an assumption about the source. It is the same
+    mistake ADR 0022 corrected with the names' escape ("without a default value").
+- **I recommend A.**
 
-### 1. Cómo se escapan los textos entre comillas simples
+### 1. How texts between single quotes are escaped
 
-- **Hoy.** El dialecto dice cómo se escapa una comilla dentro de un **nombre** citado
-  (`identifierEscape`). De los **textos** no dice nada: el analizador supone que es igual que en
-  los nombres. Hay fuentes donde no lo es (nombres que repiten la comilla, textos con barra
-  invertida). Ahí una consulta bien escrita con `'O\'Brien'` antes de un parámetro se rechaza.
-- **Salidas.**
-  - **A. El dialecto lo declara** (`stringEscape`: `doubled` o `backslash`), obligatorio y sin
-    valor por defecto, mirando la documentación de la fuente. El analizador y el filtro de solo
-    lectura leen los textos con eso. La suite lo comprueba contra la fuente: busca un valor con
-    comillas y barras invertidas escrito como texto, y tiene que volver esa fila y ninguna otra.
-    Cuesta una línea por conector `sql`, y que cada fuente de mentira entienda un texto entre
-    comillas en la consulta.
-  - **B. Dejarlo deducido.** No cuesta nada hoy; el primer conector con reglas distintas para
-    nombres y textos rechaza consultas correctas.
-- **Recomiendo A.**
+- **Today.** The dialect says how a quote is escaped inside a quoted **name**
+  (`identifierEscape`). Of **texts** it says nothing: the analyzer assumes it is the same as in
+  names. There are sources where it is not (names that repeat the quote, texts with a
+  backslash). There a well-written query with `'O\'Brien'` before a parameter is rejected.
+- **Ways out.**
+  - **A. The dialect declares it** (`stringEscape`: `doubled` or `backslash`), mandatory and without
+    a default value, looking at the source's documentation. The analyzer and the read-only
+    filter read texts with that. The suite checks it against the source: it looks for a value with
+    quotes and backslashes written as text, and that row and no other has to come back.
+    It costs one line per `sql` connector, and each fake source understanding a text between
+    quotes in the query.
+  - **B. Leaving it deduced.** It costs nothing today; the first connector with different rules for
+    names and texts rejects correct queries.
+- **I recommend A.**
 
-### 2. La marca de parámetro con su tipo
+### 2. The parameter mark with its type
 
-- **Hoy.** El contrato dice que cada parámetro viaja con su tipo, pero la marca que va en el texto
-  (`$1`) no lo lleva. En Postgres el valor llega como texto y la base adivina su tipo por el lugar
-  donde está. Donde no hay lugar que lo diga, sale mal: `{{a}} < {{b}}` con 9 y 10 da falso (los
-  compara como textos) y `select {{n}}` falla. Por eso hoy se escribe `{{n}}::int`. En la bodega no
-  pasa: su protocolo manda el tipo aparte.
-- **Salidas.**
-  - **A. El dialecto dice cómo se llama cada tipo en su fuente y el motor escribe siempre la marca
-    con su tipo**, con la forma estándar `CAST($1 AS bigint)`. Vale para número, sí o no, fecha,
-    fecha y hora, y hora. El texto sigue sin tipo, para no romper la comparación con columnas como
-    `uuid`. Una fuente que recibe el tipo por su protocolo (la bodega) no declara nada. La suite
-    lo comprueba con una consulta donde el parámetro no tiene columna al lado. Con esto un
-    parámetro declarado número es un número en toda fuente, no lo que cada base adivine. Lo que
-    cuesta, comprobado contra Postgres 16:
-    - Un parámetro número que **no se declaró entero** viaja como decimal. Comparado con una
-      columna entera, la base convierte la columna y **no usa su índice**: en una tabla grande la
-      consulta es más lenta. Se arregla marcando el parámetro como entero (ahí sí lo usa).
-    - Un número comparado con una columna de **texto** deja de funcionar (hoy la base lo toma
-      como texto). Hay que declarar el parámetro como texto.
-    - Donde la base pide un entero chico (`left(nombre, {{n}})`, `round(x, {{n}})`) hoy funciona
-      sin nada y pasaría a pedir `{{n}}::int`. Sumar días a una fecha ya lo pide hoy.
-  - **B. Dejarlo como está** y que quien escribe la consulta ponga la conversión. No cuesta nada
-    y no rompe nada, pero el hueco queda: una comparación entre dos parámetros da un resultado
-    equivocado sin avisar.
-- **Recomiendo A.** Un resultado equivocado sin aviso es peor que una consulta lenta o un error
-  que dice qué falta, y los tres costos se arreglan en la declaración del parámetro. Queda como
-  propuesta aparte que el editor avise cuando un número no se declaró entero.
-- **Lo que esta propuesta no vio.** Esa última frase no vale para una lista de números, que no
-  se puede declarar entera. Se le llevó al equipo aparte: ver "Punto 2, las listas", más abajo.
+- **Today.** The contract says that each parameter travels with its type, but the mark that goes in the text
+  (`$1`) does not carry it. In Postgres the value arrives as text and the database guesses its type by the place
+  where it is. Where there is no place to say it, it comes out wrong: `{{a}} < {{b}}` with 9 and 10 gives false (it
+  compares them as texts) and `select {{n}}` fails. That is why today one writes `{{n}}::int`. In the warehouse it
+  does not happen: its protocol sends the type separately.
+- **Ways out.**
+  - **A. The dialect says what each type is called at its source and the engine always writes the mark
+    with its type**, with the standard form `CAST($1 AS bigint)`. It holds for number, yes or no, date,
+    date and time, and time. Text stays without a type, so as not to break the comparison with columns such as
+    `uuid`. A source that receives the type through its protocol (the warehouse) declares nothing. The suite
+    checks it with a query where the parameter has no column beside it. With this a
+    parameter declared number is a number at every source, not what each database guesses. What
+    it costs, checked against Postgres 16:
+    - A number parameter **not declared integer** travels as decimal. Compared with an
+      integer column, the database converts the column and **does not use its index**: in a large table the
+      query is slower. It is fixed by marking the parameter as integer (then it does use it).
+    - A number compared with a **text** column stops working (today the database takes it
+      as text). The parameter has to be declared as text.
+    - Where the database asks for a small integer (`left(nombre, {{n}})`, `round(x, {{n}})`) today it works
+      without anything and would come to ask for `{{n}}::int`. Adding days to a date already asks for it today.
+  - **B. Leaving it as it is** and having whoever writes the query put the conversion. It costs nothing
+    and breaks nothing, but the gap stays: a comparison between two parameters gives a wrong
+    result without warning.
+- **I recommend A.** A wrong result without warning is worse than a slow query or an error
+  that says what is missing, and the three costs are fixed in the parameter's declaration. It remains as a
+  separate proposal that the editor warn when a number was not declared integer.
+- **What this proposal did not see.** That last sentence does not hold for a list of numbers, which
+  cannot be declared integer. It was taken to the team separately: see "Point 2, the lists", further below.
 
-### 3. Sentencias sin punto y coma
+### 3. Statements without a semicolon
 
-- **Hoy.** El filtro de solo lectura supone que una segunda sentencia necesita `;`. En una fuente
-  donde basta un espacio, `select 1 drop table t` pasa el filtro. Ninguno de los cuatro
-  conectores de hoy es así.
-- **Salidas.**
-  - **A. El dialecto lo declara** (`statementSeparator`: `semicolon` u `optional`), obligatorio y
-    sin valor por defecto. Para una fuente `optional` el filtro rechaza además las palabras que
-    abren una sentencia (`drop`, `create`, `alter`, `exec`, `truncate`, `grant` y otras). La suite
-    comprueba la declaración contra la fuente: si dice `semicolon`, dos sentencias seguidas sin
-    `;` tienen que fallar como consulta mal escrita. Cuesta una línea por conector `sql`, y en una
-    fuente `optional` una columna que se llame como una de esas órdenes hay que citarla.
-  - **B. No declararlo** y dejarlo como advertencia en la guía. El filtro queda con ese agujero
-    para el primer conector de esa clase.
-- **Recomiendo A.** El filtro sigue siendo una red, no la garantía: la garantía es la credencial.
+- **Today.** The read-only filter assumes that a second statement needs `;`. In a source
+  where a space is enough, `select 1 drop table t` passes the filter. None of the four
+  connectors of today is so.
+- **Ways out.**
+  - **A. The dialect declares it** (`statementSeparator`: `semicolon` or `optional`), mandatory and
+    without a default value. For an `optional` source the filter also rejects the words that
+    open a statement (`drop`, `create`, `alter`, `exec`, `truncate`, `grant` and others). The suite
+    checks the declaration against the source: if it says `semicolon`, two statements in a row without
+    `;` have to fail as a badly written query. It costs one line per `sql` connector, and in an
+    `optional` source a column named like one of those commands has to be quoted.
+  - **B. Not declaring it** and leaving it as a warning in the guide. The filter keeps that hole
+    for the first connector of that kind.
+- **I recommend A.** The filter is still a net, not the guarantee: the guarantee is the credential.
 
-### 4. Validar y completar las opciones de `read`
+### 4. Validating and completing the options of `read`
 
-- **Hoy.** El contrato dice que `read` recibe las opciones "ya validadas contra los campos del
-  manifiesto", con sus valores por defecto. Nadie lo hace: la sesión las recibe tal cual. Por eso
-  la plantilla acepta `firstRows: 0` (entrega una fila) y `1.5` (puede entregar dos), aunque su
-  manifiesto pide un entero de 1 o más.
-- **Salidas.**
-  - **A. Lo hace el contrato**, igual que ya hace con los datos de la conexión: antes de llamar a
-    `read`, las opciones se validan y se completan contra los campos del manifiesto. Con opciones
-    que no calzan ni siquiera se llama al conector: falla con `validation_failed` y el problema de
-    cada campo, sin su valor. No le veo costo: cada conector deja de revisarlas por su cuenta.
-  - **B. Que cada conector las revise.** Es lo de hoy, y es como se coló el defecto de la
-    plantilla, que es el molde de todo conector nuevo.
-- **Recomiendo A.**
+- **Today.** The contract says that `read` receives the options "already validated against the
+  manifest's fields", with their default values. Nobody does it: the session receives them as is. That is why
+  the template accepts `firstRows: 0` (delivers one row) and `1.5` (may deliver two), even though its
+  manifest asks for an integer of 1 or more.
+- **Ways out.**
+  - **A. The contract does it**, as it already does with the connection data: before calling
+    `read`, the options are validated and completed against the manifest's fields. With options
+    that do not match the connector is not even called: it fails with `validation_failed` and each
+    field's problem, without its value. I see no cost: each connector stops checking them on its own.
+  - **B. That each connector check them.** It is today's way, and it is how the template's
+    defect slipped in, which is the mold of every new connector.
+- **I recommend A.**
 
-### 5. Provocar "un recurso que no existe" sin catálogo
+### 5. Provoking "a resource that does not exist" without a catalog
 
-- **Hoy.** La suite solo sabe pedir algo que no existe si el conector tiene catálogo. En los que
-  definen lo que leen por opciones (API, archivos), dos comprobaciones se saltan: que el error
-  caiga en su clase y que el mensaje fijo no repita lo que se mandó.
-- **Salidas.**
-  - **A. El arnés entrega una lectura que tiene que fallar** (`missingRead`), armada con una marca
-    que le da la suite, para poder buscarla en el mensaje. Es obligatoria en un conector sin
-    catálogo: esas dos comprobaciones dejan de saltarse. Cuesta una función en el arnés de API y
-    en el de archivos.
-  - **B. Dejarlo en las pruebas propias de cada conector**, como hoy.
-- **Recomiendo A.** Es de la suite (ADR 0023), no del contrato aprobado; va aquí porque el issue
-  lo pide.
+- **Today.** The suite only knows how to ask for something that does not exist if the connector has a catalog. In those that
+  define what they read by options (API, files), two checks are skipped: that the error
+  fall in its class and that the fixed message not repeat what was sent.
+- **Ways out.**
+  - **A. The harness delivers a read that has to fail** (`missingRead`), built with a mark
+    the suite gives it, so it can be looked for in the message. It is mandatory in a connector without a
+    catalog: those two checks stop being skipped. It costs a function in the API harness and
+    in the files one.
+  - **B. Leaving it in each connector's own tests**, as today.
+- **I recommend A.** It belongs to the suite (ADR 0023), not to the approved contract; it goes here because the issue
+  asks for it.
 
-### 6. Qué promete `read_only_session`
+### 6. What `read_only_session` promises
 
-- **Hoy.** "Abre cada sesión en modo de solo lectura en la fuente." Postgres lo cumple. La bodega
-  no tiene tal modo: antes de cada consulta le pregunta a la fuente qué clase de sentencia es y
-  solo deja pasar una lectura. Esa barrera es buena, pero no calza con la frase, así que la bodega
-  no declara la capacidad.
-- **Salidas.**
-  - **A. La capacidad promete el efecto, y dice quién decide.** "Aunque la credencial pueda
-    escribir, la sesión rechaza, sin ejecutarla, toda sentencia que no sea de lectura. Quien
-    decide qué es lectura es la fuente: o abre la sesión en solo lectura, o clasifica cada
-    sentencia antes de ejecutarla. Un filtro del conector que lee el texto no cuenta." La bodega
-    pasa a declararla. Cuesta que la suite no distingue una barrera de la fuente de un filtro de
-    texto bien hecho: eso queda escrito en la guía y lo mira la revisión de cada conector.
-  - **B. Una capacidad aparte** para la segunda forma. Más preciso, pero son dos nombres para lo
-    mismo que le importa a quien usa el producto, y dos comprobaciones iguales.
-  - **C. Dejar la frase como está.** La bodega sigue sin declararla y su barrera no cuenta.
-- **Recomiendo A.**
+- **Today.** "It opens each session in read-only mode at the source." Postgres meets it. The warehouse
+  has no such mode: before each query it asks the source what kind of statement it is and
+  only lets a read through. That barrier is good, but it does not fit the sentence, so the warehouse
+  does not declare the capability.
+- **Ways out.**
+  - **A. The capability promises the effect, and says who decides.** "Even if the credential can
+    write, the session rejects, without executing it, every statement that is not a read. Whoever
+    decides what is a read is the source: either it opens the session read-only, or it classifies each
+    statement before executing it. A filter of the connector that reads the text does not count." The warehouse
+    comes to declare it. It costs that the suite does not distinguish a barrier of the source from a well-made
+    text filter: that is left written in the guide and the review of each connector looks at it.
+  - **B. A separate capability** for the second form. More precise, but they are two names for the
+    same thing that matters to whoever uses the product, and two equal checks.
+  - **C. Leaving the sentence as it is.** The warehouse still does not declare it and its barrier does not count.
+- **I recommend A.**
 
-### 7. Qué promete `write_check` cuando dice `not_detected`
+### 7. What `write_check` promises when it says `not_detected`
 
-- **Hoy.** La prueba de conexión dice si la credencial puede escribir: `detected`, `not_detected`
-  o `unknown`. El contrato no dice cuánto hay que mirar para decir `not_detected`, y la pantalla lo
-  muestra como "La credencial no puede escribir". Postgres mira todo lo que puede; la bodega mira
-  **solo la primera tabla**: una cuenta que escribe en otra sale como "no puede escribir".
-- **Salidas.**
-  - **A. `not_detected` quiere decir "revisé todo lo que esta fuente deja revisar y no encontré
-    permiso de escritura".** Quien revisó solo una parte dice `unknown`. La bodega pasa a mirar
-    todas las tablas, con un tope: si encuentra una donde puede escribir dice `detected`; si las
-    miró todas y en ninguna, `not_detected`; si no alcanzó a mirarlas todas, `unknown`. La suite
-    suma una cuenta que escribe solo en una parte y exige que nunca salga `not_detected`
-    (propuesta). El texto de la pantalla cambia a "No se encontró ningún permiso de escritura para
-    esta credencial" ("No write permission was found for this credential"), porque ni la revisión
-    completa es una garantía (una función de la fuente puede escribir). Cuesta que la prueba de
-    conexión de la bodega haga un pedido por tabla, hasta el tope.
-  - **B. `not_detected` quiere decir solo "no vi nada en lo que miré".** La bodega no cambia y
-    solo cambia el texto. No cumple lo que pide el issue: la persona sigue sin saber cuánto se
-    miró.
-- **Recomiendo A.**
+- **Today.** The connection test says whether the credential can write: `detected`, `not_detected`
+  or `unknown`. The contract does not say how much has to be looked at to say `not_detected`, and the screen
+  shows it as "La credencial no puede escribir". Postgres looks at everything it can; the warehouse looks
+  at **only the first table**: an account that writes in another comes out as "cannot write".
+- **Ways out.**
+  - **A. `not_detected` means "I checked everything this source lets me check and found no
+    write permission".** Whoever checked only a part says `unknown`. The warehouse comes to look
+    at all the tables, with a cap: if it finds one where it can write it says `detected`; if it
+    looked at all and in none, `not_detected`; if it did not manage to look at all, `unknown`. The suite
+    adds an account that writes only in one part and requires that `not_detected` never come out
+    (proposal). The screen's text changes to "No se encontró ningún permiso de escritura para
+    esta credencial" ("No write permission was found for this credential"), because not even the complete
+    check is a guarantee (a function of the source may write). It costs the warehouse's
+    connection test making one request per table, up to the cap.
+  - **B. `not_detected` means only "I saw nothing in what I looked at".** The warehouse does not change and
+    only the text changes. It does not meet what the issue asks: the person still does not know how much was
+    looked at.
+- **I recommend A.**
 
-### 8. El tope de dígitos (no cambia el contrato)
+### 8. The digit cap (it does not change the contract)
 
-El contrato ya dice que un número de más de 1.000 dígitos llega como nulo. Un `bigint` se lo
-saltaba. Se arregla sin esperar: `10n ** 1000n` da nulo en `integer` y en `decimal`, y
-`10n ** 999n` pasa.
+The contract already says that a number of more than 1,000 digits arrives as null. A `bigint` skipped it.
+It is fixed without waiting: `10n ** 1000n` gives null in `integer` and in `decimal`, and
+`10n ** 999n` passes.
 
-### 9. Una fuente local, sin red ni credencial (hueco 12 de la guía)
+### 9. A local source, without network or credential (gap 12 of the guide)
 
-- **Hoy.** Mirándolo bien son tres cosas distintas:
-  - **Los pasos.** El contrato ya dice que un conector informa solo los pasos de la prueba que le
-    aplican: el de archivos informa solo `read` y pasa la suite. No falta nada, salvo decirlo en
-    la guía.
-  - **El `NetworkEndpoint`.** No lo pide el contrato: lo pide la plantilla, que obliga a su
-    `resolve` a devolver un destino de red.
-  - **El requisito.** Hay tres (`outbound_network`, `native_binaries`, `local_disk`) y ninguno
-    dice "lee archivos del servidor": `local_disk` es un disco para archivos temporales. Hoy,
-    además, nada en la app lee los requisitos: son solo una declaración.
-- **Salidas.**
-  - **A. Un requisito nuevo, `local_files`** ("lee archivos del servidor donde corre la
-    instalación"), ningún paso nuevo, y la plantilla deja de exigir un destino de red a una fuente
-    que no tiene red. Cuesta poco. Lo que no hace: no impide que un conector así lea cualquier
-    archivo del servidor. Para eso hace falta una puerta a los archivos, como la de la red, y que
-    la instalación decida qué carpetas se pueden leer. No hay ningún conector local en el plan,
-    así que eso queda para cuando llegue el primero.
-  - **B. A más la puerta a los archivos ahora.** Es lo robusto si mañana hay un conector local,
-    pero es una pieza de seguridad nueva sin nadie que la use ni con qué probarla de verdad.
-  - **C. No tocar el contrato:** solo arreglar la plantilla y la guía.
-- **Recomiendo A.** Deja el contrato diciendo la verdad sin construir una pieza que nadie usa.
-  El primer conector local no entra a main sin la puerta a los archivos: queda como issue.
+- **Today.** Looking closely they are three different things:
+  - **The steps.** The contract already says that a connector reports only the test steps that
+    apply to it: the files one reports only `read` and passes the suite. Nothing is missing, except saying so in
+    the guide.
+  - **The `NetworkEndpoint`.** The contract does not ask for it: the template does, which forces its
+    `resolve` to return a network destination.
+  - **The requirement.** There are three (`outbound_network`, `native_binaries`, `local_disk`) and none
+    says "reads files from the server": `local_disk` is a disk for temporary files. Today,
+    besides, nothing in the app reads requirements: they are only a declaration.
+- **Ways out.**
+  - **A. A new requirement, `local_files`** ("reads files from the server where the
+    installation runs"), no new step, and the template stops requiring a network destination of a source
+    that has no network. It costs little. What it does not do: it does not prevent such a connector from reading any
+    file on the server. For that a door to the files is needed, like the network's, and
+    the installation deciding which folders can be read. There is no local connector in the plan,
+    so that stays for when the first one arrives.
+  - **B. A plus the door to the files now.** It is the robust way if tomorrow there is a local connector,
+    but it is a new security piece with nobody to use it or anything to really test it with.
+  - **C. Not touching the contract:** only fixing the template and the guide.
+- **I recommend A.** It leaves the contract saying the truth without building a piece nobody uses.
+  The first local connector does not go into main without the door to the files: it stays as an issue.
 
-### Punto 2, las listas (decidido el 2026-11-20, después de la propuesta)
+### Point 2, the lists (decided on 2026-11-20, after the proposal)
 
-La propuesta decía que los tres costos de la marca con tipo "se arreglan en la declaración del
-parámetro". Al construir se vio que para una lista de números no es así, y se le llevó al equipo
-antes de abrir el PR.
+The proposal said that the three costs of the typed mark "are fixed in the parameter's
+declaration". On building it was seen that for a list of numbers it is not so, and it was taken to the team
+before opening the PR.
 
-- **El caso.** La declaración de una lista no tiene "entero": una lista de números viaja siempre
-  como decimal. Medido contra Postgres 16: `id in ({{ids}})` sobre una columna entera con índice
-  deja de usarlo, sin arreglo en la declaración (solo reescribiendo la consulta:
-  `id = any(array[{{ids}}]::bigint[])`); y `codigo in ({{ids}})` sobre una columna de texto pasa
-  a fallar.
-- **Salidas.**
-  - **A. Como se aprobó**: la lista de números va con tipo. Parejo con los demás números, pero
-    `id in ({{ids}})` pierde el índice.
-  - **B. Las listas van sin tipo, como hasta hoy**; todo lo demás, con tipo. Para las listas no
-    cambia nada. Queda como estaba el caso raro de una lista sin columna al lado, que la base
-    toma por textos.
-  - **C. Sumar "entero" a la declaración de una lista**, y entonces darle tipo. Cambia el esquema
-    guardado del dataset y el editor: no cabe en esta tarea.
-- **Se recomendó B ahora y C como issue. El equipo eligió B el 2026-11-20.** La C queda abierta.
+- **The case.** A list's declaration has no "integer": a list of numbers always travels
+  as decimal. Measured against Postgres 16: `id in ({{ids}})` over an indexed integer column
+  stops using it, without a fix in the declaration (only rewriting the query:
+  `id = any(array[{{ids}}]::bigint[])`); and `codigo in ({{ids}})` over a text column starts
+  failing.
+- **Ways out.**
+  - **A. As approved**: the list of numbers goes with a type. Even with the other numbers, but
+    `id in ({{ids}})` loses the index.
+  - **B. Lists go without a type, as until today**; everything else, with a type. For lists nothing
+    changes. The rare case of a list without a column beside it, which the database
+    takes as texts, stays as it was.
+  - **C. Adding "integer" to a list's declaration**, and then giving it a type. It changes the saved
+    schema of the dataset and the editor: it does not fit in this task.
+- **B now and C as an issue was recommended. The team chose B on 2026-11-20.** C stays open.
 
-## Lo que no se decidió aquí
+## What was not decided here
 
-- El resto de lo que el analizador deduce del dialecto por parecido (qué abre un comentario, los
-  textos con `$$`). No lo pedía el issue. Con parámetros aparte una lectura equivocada solo
-  rechaza o hace fallar la consulta, y sin parámetros el analizador ya lee todas las variantes.
-- Otro cambio (la cola de menores del filtro de solo lectura).
+- The rest of what the analyzer deduces from the dialect by likeness (what opens a comment, texts
+  with `$$`). The issue did not ask for it. With parameters separately a wrong reading only
+  rejects or makes the query fail, and without parameters the analyzer already reads all the variants.
+- Another change (the queue of minor ones of the read-only filter).
 
-## Cambios de la revisión (2026-11-20)
+## Changes from the review (2026-11-20)
 
-Revisó Fable 5.2, esfuerzo alto, contra Postgres 16 y con las fuentes de prueba del repo. Dos
-hallazgos graves, cada uno arreglado con su prueba, que falla sin el arreglo. Ninguno cambia una
-decisión del equipo. Lo demás se reprodujo sin encontrar falla, o va en la lista de menores del
-informe (PR de revisión).
+Fable 5.2 reviewed, high effort, against Postgres 16 and with the repo's test sources. Two
+serious findings, each fixed with its test, which fails without the fix. Neither changes a
+team decision. The rest was reproduced without finding a failure, or goes in the list of minor ones of the
+report (review PR).
 
-### Grave 1: un texto con escapes que sigue en la línea siguiente pasaba el filtro
+### Serious 1: a text with escapes that goes on on the next line passed the filter
 
-- **Qué pasaba.** En Postgres un texto sigue en el trozo entre comillas de la línea siguiente, y
-  ese trozo se lee como el primero: detrás de `E'x'`, en `'\''` la barra escapa la comilla,
-  aunque `standard_conforming_strings` esté prendido. El analizador leía cada trozo por
-  separado, como un texto suelto. Las lecturas que el filtro compara son variantes que valen
-  para todo el texto, y ninguna combinación daba la de Postgres, que cambia de un trozo al
-  siguiente.
-- **El caso.** `select E'x'⏎'\'' as a, 'a\' as b; delete from t --'` y
-  `select E'x'⏎'\'' as a, 'a\' as b into t2` pasaban el filtro sin ningún problema, con el
-  dialecto de Postgres y con el del almacén. Medido contra Postgres 16 con una cuenta que
-  escribe, fuera de la sesión del conector: el primero borra las filas y el segundo crea la tabla.
-- **Hasta dónde llegaba.** No llegaba a escribir desde la app: la consulta viaja en una
-  sentencia preparada (una sola sentencia) y dentro de una transacción de solo lectura, y la
-  garantía sigue siendo la credencial. Pero el filtro es la red que esta tarea declara y cambia,
-  y tenía un hoyo. Con parámetros, además, el analizador ponía la marca donde Postgres lee un
-  texto (la consulta fallaba en la fuente) o la veía en un texto donde Postgres lee consulta.
-  Venía de antes de esta tarea (tareas 8 y 9).
-- **El arreglo.** Una variante más de lectura, `continuedEscapes`: un texto `E'...'` sigue en el
-  trozo siguiente si entre los dos solo hay espacios y comentarios de línea, con al menos un
-  salto de línea, y cada trozo que sigue lleva los escapes del primero. Es la lectura de base de
-  un dialecto que cita con comillas dobles, y para los demás se compara cuando el texto la puede
-  cambiar (trae una barra, una `E` con comilla y un salto de línea). En el filtro, como las
-  otras variantes, solo puede rechazar de más.
-- **Las pruebas.** `read-only.test.ts` y `template.test.ts` ("un texto con escapes que sigue en
-  la línea siguiente") y, contra un Postgres de verdad,
-  `apps/web/src/server/query-filter-postgres.test.ts`: cada caso se corre primero en la base, para
-  comprobar que escribe, y después por el filtro, con los dos dialectos.
-- **Cómo se buscó más.** Con un comparador al azar, que no queda en el repo: consultas armadas
-  con trozos de comillas, barras, prefijos, comentarios y `$$`, más una escritura; las que pasan
-  el filtro se corren en Postgres y se mira si escribieron. Antes del arreglo encontró este caso
-  y ningún otro. Después, en 2.000.000 de consultas (928.281 pasaron el filtro y 35.991 corrieron
-  en la base), ninguna escribió.
+- **What was happening.** In Postgres a text goes on in the quoted piece of the next line, and
+  that piece is read like the first: behind `E'x'`, in `'\''` the backslash escapes the quote,
+  even if `standard_conforming_strings` is on. The analyzer read each piece
+  separately, as a loose text. The readings the filter compares are variants that hold
+  for the whole text, and no combination gave Postgres's, which changes from one piece to the
+  next.
+- **The case.** `select E'x'⏎'\'' as a, 'a\' as b; delete from t --'` and
+  `select E'x'⏎'\'' as a, 'a\' as b into t2` passed the filter without any problem, with
+  Postgres's dialect and with the store's. Measured against Postgres 16 with an account that
+  writes, outside the connector's session: the first deletes the rows and the second creates the table.
+- **How far it reached.** It did not reach writing from the app: the query travels in a
+  prepared statement (a single statement) and inside a read-only transaction, and the
+  guarantee is still the credential. But the filter is the net this task declares and changes,
+  and it had a hole. With parameters, besides, the analyzer put the mark where Postgres reads a
+  text (the query failed at the source) or saw it in a text where Postgres reads query.
+  It came from before this task (tasks 8 and 9).
+- **The fix.** One more reading variant, `continuedEscapes`: a text `E'...'` goes on in the
+  next piece if between the two there are only spaces and line comments, with at least a
+  line break, and each following piece carries the first's escapes. It is the base reading of
+  a dialect that quotes with double quotes, and for the others it is compared when the text may
+  change it (it brings a backslash, an `E` with a quote and a line break). In the filter, like the
+  other variants, it can only reject too much.
+- **The tests.** `read-only.test.ts` and `template.test.ts` ("un texto con escapes que sigue en
+  la línea siguiente") and, against a real Postgres,
+  `apps/web/src/server/query-filter-postgres.test.ts`: each case is first run in the database, to
+  check that it writes, and then through the filter, with both dialects.
+- **How more was searched for.** With a random comparer, which does not stay in the repo: queries built
+  with pieces of quotes, backslashes, prefixes, comments and `$$`, plus a write; those that pass
+  the filter are run in Postgres and it is looked whether they wrote. Before the fix it found this case
+  and no other. Afterwards, in 2,000,000 queries (928,281 passed the filter and 35,991 ran
+  in the database), none wrote.
 
-### Grave 2: la revisión de permisos de la bodega no tenía tiempo propio
+### Serious 2: the warehouse's permissions check had no time of its own
 
-- **Qué pasaba.** La revisión lista todos los conjuntos de datos y pregunta tabla por tabla. El
-  tope de 500 tablas acota las preguntas, pero no los pedidos para listar (un proyecto con miles
-  de conjuntos casi vacíos) ni el tiempo. Lo que cortaba era el plazo de la prueba de conexión
-  entera (30 segundos en la app), y entonces la prueba no decía `unknown`: fallaba completa, con
-  "tardó demasiado", aunque conectar, presentarse y leer hubieran pasado. El ADR decía que una
-  revisión a medias da `unknown`.
-- **Reproducido.** Con la fuente simulada, 104 tablas, 40 ms por pregunta y un plazo de 300 ms,
-  la prueba lanza `TimeoutError` en vez de entregar su informe.
-- **El arreglo.** La revisión tiene su propio tiempo, `WRITE_CHECK_MAX_MS` (10 segundos,
-  propuesta). Al cumplirse, deja de pedir y dice `unknown`, y la prueba de conexión entrega su
-  informe con los demás pasos. Lo que encuentra antes lo dice igual (`detected`). Si quien pidió
-  la prueba la corta, sale su motivo, como antes.
-- **Las pruebas.** `bigquery.test.ts`, "la revisión tiene su propio tiempo": no alcanza a
-  preguntar por todas, no termina de listar, encuentra antes de que se acabe, con tiempo de sobra
-  y cortada por quien la pidió. Las pruebas que cuentan preguntas usan un conector con tiempo de
-  sobra, para no depender de la máquina.
+- **What was happening.** The check lists all the datasets and asks table by table. The
+  500-table cap bounds the questions, but not the listing requests (a project with thousands
+  of almost empty datasets) or the time. What cut was the deadline of the whole connection test
+  (30 seconds in the app), and then the test did not say `unknown`: it failed whole, with
+  "it took too long", even if connecting, authenticating and reading had passed. The ADR said that a
+  half-done check gives `unknown`.
+- **Reproduced.** With the simulated source, 104 tables, 40 ms per question and a 300 ms deadline,
+  the test throws `TimeoutError` instead of delivering its report.
+- **The fix.** The check has its own time, `WRITE_CHECK_MAX_MS` (10 seconds,
+  proposal). On being met, it stops asking and says `unknown`, and the connection test delivers its
+  report with the other steps. What it finds before it says the same (`detected`). If whoever asked for
+  the test cuts it, their reason comes out, as before.
+- **The tests.** `bigquery.test.ts`, "la revisión tiene su propio tiempo": it does not manage to
+  ask about all, does not finish listing, finds before it runs out, with time to spare
+  and cut by whoever asked. The tests that count questions use a connector with time to
+  spare, so as not to depend on the machine.
 
-### Lo que se corrió y no dio falla
+### What was run and gave no failure
 
-Cada punto tiene su corrida. Las pruebas que quedan en el repo van nombradas.
+Each point has its run. The tests that stay in the repo are named.
 
-- **El dataset publicado antes del cambio** cuya columna repite un parámetro: de punta a punta,
-  con el motor, el conector y un Postgres de verdad
-  (`apps/web/src/server/query-typed-published.test.ts`). "Antes" es el mismo conector sin
-  `parameterTypes`, que arma la consulta como el motor anterior. La columna pasa de `text` a
-  `integer`, la ejecución entrega su resultado y queda el aviso de la tarea 14 (`retyped`).
-  De paso: con el motor anterior `select {{n}}` no fallaba en Postgres, salía como texto.
-- **La zona horaria.** En la misma prueba, con la base puesta en una zona que no es UTC:
-  `{{now}}` contra una columna de hora de reloj y una fecha contra un instante encuentran la
-  misma fila antes y después del cambio, y `select {{now}}` devuelve el mismo instante. Un
-  control en la prueba muestra que con la zona de la base no la encontrarían. No toman la zona
-  del servidor porque las dos sesiones fijan la suya al abrirse; eso ya era así.
-- **`standard_conforming_strings`.** La consulta no lo puede dejar cambiado. Una lectura que
-  llama a `set_config(..., false)` lo ve en `off`, y la lectura siguiente de la misma sesión lo
-  ve en `on`: cada lectura corre en una transacción que se deshace. Probado en el conector
-  (`postgres.dialect.test.ts`) y en el almacén (`materialization/postgres.test.ts`).
-- **El tope de dígitos** vale antes de la fuente también para un parámetro. Por el motor
-  (`prepareQuery`, con el dialecto de Postgres), un entero y un decimal de 1.001 dígitos,
-  `1e99999` y `1e-99999` se rechazan como `wrong_type`; uno de 1.000 dígitos pasa. Fue una
-  corrida suelta: el paquete ya tiene sus pruebas del tope.
-- **El aviso de tipos** no le llega a quien no puede ver el mensaje de la fuente, lleva nombres
-  y tipos y nunca el valor, y no queda en el historial
+- **The dataset published before the change** whose column repeats a parameter: end to end,
+  with the engine, the connector and a real Postgres
+  (`apps/web/src/server/query-typed-published.test.ts`). "Before" is the same connector without
+  `parameterTypes`, which builds the query like the previous engine. The column goes from `text` to
+  `integer`, the run delivers its result and the notice of task 14 is left (`retyped`).
+  By the way: with the previous engine `select {{n}}` did not fail in Postgres, it came out as text.
+- **The time zone.** In the same test, with the database set to a zone that is not UTC:
+  `{{now}}` against a wall-clock column and a date against an instant find the
+  same row before and after the change, and `select {{now}}` returns the same instant. A
+  control in the test shows that with the database's zone they would not find it. They do not take the
+  server's zone because both sessions fix theirs on opening; that was already so.
+- **`standard_conforming_strings`.** The query cannot leave it changed. A read that
+  calls `set_config(..., false)` sees it `off`, and the following read of the same session
+  sees it `on`: each read runs in a transaction that is undone. Tested in the connector
+  (`postgres.dialect.test.ts`) and in the store (`materialization/postgres.test.ts`).
+- **The digit cap** holds before the source also for a parameter. Through the engine
+  (`prepareQuery`, with Postgres's dialect), an integer and a decimal of 1,001 digits,
+  `1e99999` and `1e-99999` are rejected as `wrong_type`; one of 1,000 digits passes. It was a
+  loose run: the package already has its cap tests.
+- **The types notice** does not reach whoever cannot see the source message, carries names
+  and types and never the value, and is not left in the history
   (`apps/web/src/server/data-access.test.ts`, "con qué tipo viajó un parámetro").
-- **La suite.** Las tablas del PR se reprodujeron: 8 arneses, 0 con falla, y cada comprobación
-  que se salta dice por qué. Las pruebas de los ocho paquetes que toca el PR pasaron sobre su
-  punta (en el conector de Postgres, 149 y 3 saltadas, como declara).
-- **La versión de la llave de la caché.** Con `KEY_VERSION` de vuelta en 1, las pruebas de la
-  caché pasan igual: ninguna la fija. Va en la lista de menores.
+- **The suite.** The PR's tables were reproduced: 8 harnesses, 0 failing, and each check
+  that is skipped says why. The tests of the eight packages the PR touches passed on its
+  head (in the Postgres connector, 149 and 3 skipped, as it declares).
+- **The cache key version.** With `KEY_VERSION` back to 1, the cache tests
+  pass the same: none fixes it. It goes in the list of minor ones.
 
-### Lo que se comprobó leyendo, sin una corrida propia
+### What was checked by reading, without a run of its own
 
-- **Las opciones de `read`.** La única ruta de la app que lee recursos es `readUpload`
-  (`apps/web/src/server/files.ts`), y la sesión sale del conector del registro, que
-  `registry.register` pasa por `checkConnector`; `guardConnector` llama al `open` de ese
-  conector. El conector de API todavía no se lee desde la app (tarea 28).
-- **`local_files`.** La plantilla no es dependencia de la app, el registro nombra solo los cuatro
-  conectores, y ni la plantilla ni el contrato leen archivos del servidor.
-- **Lo guardado.** El PR no toca `packages/core` ni `packages/db`: ningún documento cambia de
-  forma. La versión de la llave entra en la única función que arma la llave de la caché de
-  resultados (`queryCacheDigest`).
-- **El aviso de tipos y la auditoría.** El motor no escribe en la auditoría al correr una
-  consulta, y el aviso se arma solo en el error que se le responde a quien pidió.
-- **`memory-sql-connector.ts`** no se leyó entero: se miró por lo que hace fallar a cada versión
-  rota de la suite y por sus pruebas.
+- **The options of `read`.** The only path of the app that reads resources is `readUpload`
+  (`apps/web/src/server/files.ts`), and the session comes from the registry's connector, which
+  `registry.register` passes through `checkConnector`; `guardConnector` calls that connector's
+  `open`. The API connector is not yet read from the app (task 28).
+- **`local_files`.** The template is not a dependency of the app, the registry names only the four
+  connectors, and neither the template nor the contract read server files.
+- **What is saved.** The PR does not touch `packages/core` or `packages/db`: no document changes
+  shape. The key version enters the only function that builds the result cache
+  key (`queryCacheDigest`).
+- **The types notice and the audit.** The engine does not write to the audit on running a
+  query, and the notice is built only in the error answered to whoever asked.
+- **`memory-sql-connector.ts`** was not read whole: it was looked at by what makes each broken
+  version of the suite fail and by its tests.
 
-### Lo que la revisión deja dicho
+### What the review leaves said
 
-- **Los 10 segundos de la revisión de permisos son una propuesta.** Con una red lenta, una
-  bodega con menos de 500 tablas también puede quedar en `unknown`. Es el costo de que la prueba
-  de conexión siempre entregue su informe. Si se prefiere otra cosa (más tiempo, o más preguntas
-  a la vez), se cambia `WRITE_CHECK_MAX_MS` o `WRITE_CHECK_PARALLEL`.
+- **The 10 seconds of the permissions check are a proposal.** With a slow network, a
+  warehouse with fewer than 500 tables may also end up `unknown`. It is the cost of the connection
+  test always delivering its report. If something else is preferred (more time, or more questions
+  at once), `WRITE_CHECK_MAX_MS` or `WRITE_CHECK_PARALLEL` is changed.

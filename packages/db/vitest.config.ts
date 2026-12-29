@@ -14,8 +14,8 @@ export default defineConfig({
         "src/test-gate.test.ts": 16,
         // These launch child processes that connect on their own, outside the count of the test
         // process (migrating with a single pool, and two copies of `createTestDatabase`): their
-        // reservation is the one that covers what they open (ADR 0086, "Lo que la compuerta no
-        // ve").
+        // reservation is the one that covers what they open (ADR 0086, "What the gate
+        // does not see").
         "src/migrate.test.ts": 10,
         "src/test-database-cleanup.test.ts": 16,
       },

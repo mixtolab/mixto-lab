@@ -6,7 +6,7 @@
  * - **Una reserva por archivo de pruebas, todo o nada.** Cada archivo pide su reserva entera
  *   (`size` lugares) antes de empezar y no pide nada más hasta terminar. Quien espera no tiene
  *   lugares tomados, así que nadie puede estar esperando por lo que otro espera: no hay forma de
- *   trabarse entre dos (ver el ADR, "Por qué no se traba").
+ *   trabarse entre dos (ver el ADR, "Why it does not deadlock").
  * - **Entra de a uno.** Un candado de admisión deja a un solo proceso a la vez mirar y tomar
  *   lugares. Sin él, dos procesos podrían tomar cada uno la mitad de lo que necesitan y soltarlo.
  * - **La admisión se corta sola.** El candado de admisión (y el de "primero") es de transacción, y

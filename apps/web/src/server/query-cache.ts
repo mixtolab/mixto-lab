@@ -326,7 +326,7 @@ async function readEpoch(cache: Cache, name: string): Promise<string> {
 
 /**
  * The generations are read straight from the cache, before reaching `serve`: with a deadline per
- * operation (ADR 0083, "Cambios de la revisión"). If the cache does not respond, it fails when the
+ * operation (ADR 0083, "Changes from the review"). If the cache does not respond, it fails when the
  * deadline expires, and the caller goes on without cache, the same as with any other failure. A
  * missing one is created on reading it (see `epochName`).
  */

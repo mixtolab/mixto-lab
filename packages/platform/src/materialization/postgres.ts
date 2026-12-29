@@ -59,7 +59,7 @@
  * the connection lock, the ledger step that the caller passes. That is why every store transaction
  * goes in `read committed`, whatever the database says (`begin`).
  *
- * **Loading a table notes its row** (ADR 0069, "El paso de la cuenta al cargar"): `replaceTable`
+ * **Loading a table notes its row** (ADR 0069, "The account's step on loading"): `replaceTable`
  * runs, at the end of the transaction that changes the table and with the same locks, the ledger step
  * the caller passes (the `ready` row with its columns, its count, its time and its origin). Both
  * things are committed or neither: if the process dies at any point, the whole previous load or the

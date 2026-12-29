@@ -1,539 +1,539 @@
-# 0069. La baja con su fila, el plazo ocioso y cancelar en el servidor
+# 0069. Removal with its row, the idle deadline and canceling on the server
 
-Fecha: 2026-11-20. Estado: aceptada, revisada (ver "Cambios de la revisión" y, del punto 5,
-"Cambios de la revisión"). Arreglo de otro pendiente (N4) y otro cambio (N3), en
-un solo PR porque tocan la misma sesión del almacén. Cambia el contrato del almacén de la tarea 16
-([ADR 0033](0033-materialization-store.md) y [0064](0064-files-each-connection-has-its-own-tables.md)):
-`dropTable` recibe lo que la cuenta hace con la baja. Toca una ruta sensible
-(`packages/platform/src/materialization/`). Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review" and, for point 5,
+"Changes from the review"). Fix of another pending item (N4) and another change (N3), in
+a single PR because they touch the same store session. It changes the store contract of task 16
+([ADR 0033](0033-materialization-store.md) and [0064](0064-files-each-connection-has-its-own-tables.md)):
+`dropTable` receives what the account does with the removal. It touches a sensitive route
+(`packages/platform/src/materialization/`). What is marked as a proposal was not asked for.
 
-Lo pedido, en cuatro puntos:
+What was asked, in four points:
 
-1. **La baja y la carga a la vez.** La fila y la tabla quedan siempre de acuerdo, sin que la fila
-   quede tomada mientras se habla con el almacén.
-2. **La carga vieja que sigue viva.** Una recarga dada por abandonada que en verdad sigue viva no
-   deja en el almacén una tabla sin su fila. Sin depender de cuánto tarda nada.
-3. **El plazo ocioso.** Una consulta que pone `idle_in_transaction_session_timeout` en 0 no apaga
-   el plazo que promete la sesión.
-4. **Cancelar corta en el servidor.** Con el tope en 2, cancelar varias lecturas largas
-   deja, al rato, no más conexiones de lectura que el tope. Sin los `pg_terminate_backend` de las
-   pruebas.
+1. **Removal and load at once.** The row and the table are always left in agreement, without the row
+   being held while talking with the store.
+2. **The old load that is still alive.** A reload given up as abandoned that is in truth still alive does not
+   leave in the store a table without its row. Without depending on how long anything takes.
+3. **The idle deadline.** A query that sets `idle_in_transaction_session_timeout` to 0 does not turn off
+   the deadline the session promises.
+4. **Canceling cuts on the server.** With the cap at 2, canceling several long reads
+   leaves, after a while, no more read connections than the cap. Without the tests'
+   `pg_terminate_backend`.
 
-## Decisión
+## Decision
 
-### 1. La tabla y la fila se van juntas
+### 1. The table and the row go together
 
-**Qué pasaba.** `removeMaterialization` leía la fila, quitaba la tabla y después, en otra
-transacción, borraba la fila si todavía nombraba la carga leída. Si entre la lectura y la baja una
-recarga ponía su tabla, la baja se la llevaba y la recarga dejaba la fila lista: fila sin tabla.
-La ventana crecía con una lectura larga, porque quitar la tabla la espera hasta 30 segundos.
+**What was happening.** `removeMaterialization` read the row, removed the table and then, in another
+transaction, deleted the row if it still named the load read. If between the read and the removal a
+reload put its table, the removal took it away and the reload left the row ready: row without a table.
+The window grew with a long read, because removing the table waits for it up to 30 seconds.
 
-**Qué se hizo.** Quitar la tabla y quitar la fila son ahora una sola transacción del almacén, con
-el candado de la conexión (`connection/<id>`). Es el mismo candado con que `replaceTable` revisa
-que la fila todavía nombre su carga antes de poner su tabla.
+**What was done.** Removing the table and removing the row are now a single transaction of the store, with
+the connection's lock (`connection/<id>`). It is the same lock with which `replaceTable` checks
+that the row still names its load before putting its table.
 
-- `dropTable(owner, table, { account })`. Dentro de su transacción, el almacén:
-  1. quita la copia del esquema anterior, si la hay, y la tabla. Aquí espera a quien la lee;
-  2. corre el paso de la cuenta con esa misma transacción (`account(tx)`);
-  3. confirma.
+- `dropTable(owner, table, { account })`. Inside its transaction, the store:
+  1. removes the copy of the previous schema, if there is one, and the table. Here it waits for whoever reads it;
+  2. runs the account's step with that same transaction (`account(tx)`);
+  3. commits.
 
-  Si el paso falla, se deshace todo: la tabla vuelve y el error sale tal cual, sin pasar por los
-  errores del almacén.
-- El paso de la cuenta (`service.ts`) borra la fila solo si todavía nombra la carga que se leyó,
-  la misma conexión y el mismo nombre, y anota `materialization.deleted` con la fila borrada. Si
-  no borra ninguna, es `conflict` (`loading`): una carga tomó el nombre y manda ella.
-- Si el almacén vuelve sin haber corrido el paso, `removeMaterialization` responde `internal`: un
-  almacén que quita la tabla sin la fila es una falla, y se dice (propuesta).
+  If the step fails, everything is undone: the table comes back and the error comes out as is, without going through the
+  store's errors.
+- The account's step (`service.ts`) deletes the row only if it still names the load that was read,
+  the same connection and the same name, and notes `materialization.deleted` with the deleted row. If
+  it deletes none, it is `conflict` (`loading`): a load took the name and it rules.
+- If the store returns without having run the step, `removeMaterialization` answers `internal`: a
+  store that removes the table without the row is a failure, and it is said (proposal).
 
-**La fila no queda tomada mientras se habla con el almacén.** La espera larga (una lectura que
-tiene la tabla) es antes del paso de la cuenta, con la fila libre. Una carga puede tomarla en ese
-rato, y entonces el paso no encuentra la fila y se deshace todo. La fila queda tomada solo desde
-el `delete` hasta la confirmación, y en ese tramo se escriben la fila y la auditoría, sin esperar
-a nadie del almacén. Lo que la toma por otro lado son transacciones cortas de la cuenta (tomar el
-nombre, cerrar una carga), que no esperan nada del almacén: no se pueden esperar en círculo.
+**The row is not left held while talking with the store.** The long wait (a read that
+has the table) is before the account's step, with the row free. A load may take it in that
+while, and then the step does not find the row and everything is undone. The row is held only from
+the `delete` until the commit, and in that stretch the row and the audit are written, without waiting
+for anyone of the store. What takes it from the other side are short account transactions (taking the
+name, closing a load), which wait for nothing of the store: they cannot wait in a circle.
 
-**Lo que queda cubierto:**
+**What is covered:**
 
-- una carga entera entre la lectura y la baja: `conflict`, y su tabla y su fila quedan;
-- una carga que tomó el nombre y no terminó: `conflict`, y lo cargado antes se sigue leyendo
-  hasta que la carga pone lo suyo;
-- la carga vieja que sigue viva (punto 2).
+- a whole load between the read and the removal: `conflict`, and its table and its row stay;
+- a load that took the name and did not finish: `conflict`, and what was loaded before is still read
+  until the load puts its own;
+- the old load that is still alive (point 2).
 
-**Descartado:**
+**Discarded:**
 
-- **Que `dropTable` exija el número de carga** (la propuesta y del ADR 0064). Solo, no
-  alcanza. Después de una carga fallida, la fila lleva el número de la fallida y la tabla el de la
-  anterior buena, así que la baja necesitaría otra regla para quitarla. Y el caso de la carga vieja
-  sigue abierto: la fila y la tabla se siguen yendo en dos pasos.
-- **Reclamar la fila como si fuera una carga** (ponerla `loading` con un número de baja y después
-  quitar). Si algo se corta en medio, la fila queda "cargando" una hora. Además, la conversión del
-  formato anterior mira esas filas.
-- **Tomar la fila (`for update`) durante `dropTable`.** Es lo que el issue y el ADR 0056 no
-  permiten: la fila quedaría tomada mientras se espera a quien lee.
+- **That `dropTable` require the load number** (the proposal of ADR 0064). Alone, it is not
+  enough. After a failed load, the row carries the number of the failed one and the table that of the
+  previous good one, so removal would need another rule to remove it. And the case of the old load
+  stays open: the row and the table still go in two steps.
+- **Claiming the row as if it were a load** (setting it `loading` with a removal number and then
+  removing). If something is cut off in between, the row is left "loading" for an hour. Besides, the conversion of the
+  previous format looks at those rows.
+- **Taking the row (`for update`) during `dropTable`.** It is what the issue and ADR 0056 do not
+  allow: the row would be held while waiting for whoever reads.
 
-### 2. La carga vieja que sigue viva
+### 2. The old load that is still alive
 
-Con lo del punto 1, una baja y una carga, por más vieja que sea, solo se pueden dar en dos
-órdenes, porque las dos van con el candado de la conexión:
+With point 1, a removal and a load, however old, can only happen in two
+orders, because both go with the connection's lock:
 
-- **la carga pone su tabla antes.** Si la fila todavía la nombra, la baja se lleva la tabla y la
-  fila juntas, y la carga, al cerrar, no encuentra su fila (`conflict`). Si la fila nombra otra
-  carga, la baja se deshace;
-- **la baja va antes.** La carga llega a poner su tabla, revisa la fila con el candado tomado, no
-  la encuentra y no pone nada.
+- **the load puts its table first.** If the row still names it, the removal takes the table and the
+  row together, and the load, on closing, does not find its row (`conflict`). If the row names another
+  load, the removal is undone;
+- **the removal goes first.** The load gets to put its table, checks the row with the lock taken, does
+  not find it and puts nothing.
 
-No hay plazo en el medio: da igual cuánto tarde cada una.
+There is no deadline in between: how long each takes does not matter.
 
-**Toda transacción del almacén va en `read committed`**, diga lo que diga la base o el rol
-(`begin isolation level read committed`). No estaba pedido (propuesta), pero sin esto el punto 2
-depende de cómo esté configurada la base. Lo que se revisa con el candado tomado (si la fila
-todavía nombra la carga, si la conexión se borró) tiene que ver lo que confirmó quien tenía el
-candado antes. En `repeatable read`, la foto se toma con la primera sentencia, que es la que pide
-el candado, antes de esperar. Si quien opera deja la base o el rol en `repeatable read`
-(`default_transaction_isolation`), la carga vieja vería la fila que la baja ya quitó y dejaría su
-tabla sin fila. Con la base en `repeatable read` y sin este cambio, la prueba falla así ("una tabla
-sin su fila"). Vale para todas las transacciones del almacén (`inTransaction` y `prepare`, que
-revisa `isGone` igual). Con la base como viene, ya era `read committed`: para ella no cambia nada.
+**Every store transaction goes in `read committed`**, whatever the database or the role says
+(`begin isolation level read committed`). It was not asked for (proposal), but without this point 2
+depends on how the database is configured. What is checked with the lock taken (whether the row
+still names the load, whether the connection was deleted) has to see what was committed by whoever had the
+lock before. In `repeatable read`, the snapshot is taken with the first statement, which is the one that asks
+for the lock, before waiting. If whoever operates leaves the database or the role in `repeatable read`
+(`default_transaction_isolation`), the old load would see the row the removal already removed and would leave its
+table without a row. With the database in `repeatable read` and without this change, the test fails so ("a table
+without its row"). It holds for all the store's transactions (`inTransaction` and `prepare`, which
+checks `isGone` likewise). With the database as it comes, it was already `read committed`: for it nothing changes.
 
-### 3. El plazo ocioso
+### 3. The idle deadline
 
-La sesión fijaba el plazo ocioso antes de cada tanda, y la base lo cuenta cuando la tanda termina
-y la transacción queda esperando. Una consulta que lo ponía en 0 mientras entregaba filas dejaba
-la transacción abierta sin plazo.
+The session fixed the idle deadline before each batch, and the database counts it when the batch ends
+and the transaction stays waiting. A query that set it to 0 while delivering rows left
+the transaction open without a deadline.
 
-Ahora el pedido de cada tanda es: fijar los dos plazos, `fetch` y fijar de nuevo el plazo ocioso.
-Va todo en un mismo pedido. Entre la tanda y el plazo que la sigue, la transacción nunca queda
-esperando sin él. La consulta corre solo dentro del `fetch`, así que nada suyo corre después. En el
-pedido van solo números y el nombre fijo del cursor, nada de la consulta. De la respuesta se toma
-el resultado del `fetch` (`fetchedOf`), no el último.
+Now each batch's request is: fixing the two deadlines, `fetch` and fixing the idle deadline again.
+All goes in one request. Between the batch and the deadline that follows it, the transaction is never left
+waiting without it. The query runs only inside the `fetch`, so nothing of its runs afterwards. Only
+numbers and the cursor's fixed name go in the request, nothing of the query. From the response the
+result of the `fetch` is taken (`fetchedOf`), not the last one.
 
-**Una tanda que falla se deshace en seguida** (lo que el ADR 0059, punto 6, dejaba para otro cambio;
-el issue no lo pedía, así que va como propuesta).
-Si la tanda falla, lo que sigue en el pedido no corre: la transacción queda abortada, la base suelta
-sus tablas y los `set local` vuelven atrás, también el plazo ocioso, que queda en el de la base
-(sin plazo, si la base no lo fija). Antes, la primera tanda que fallaba se deshacía en seguida,
-pero una de las siguientes esperaba a que quien leía cerrara el cursor, y si no lo cerraba la
-transacción quedaba abierta sin plazo. Ahora toda tanda que falla deshace la transacción antes
-de devolver el error.
+**A batch that fails is undone right away** (what ADR 0059, point 6, left for another change;
+the issue did not ask for it, so it goes as a proposal).
+If the batch fails, what follows in the request does not run: the transaction is left aborted, the database releases
+its tables and the `set local`s go back, also the idle deadline, which is left at the database's
+(without a deadline, if the database does not fix it). Before, the first batch that failed was undone right away,
+but one of the following ones waited for whoever read to close the cursor, and if they did not close it the
+transaction was left open without a deadline. Now every failing batch undoes the transaction before
+returning the error.
 
-### 4. Cancelar corta en el servidor
+### 4. Canceling cuts on the server
 
-**De las dos opciones del issue, la primera: cortar lo que corre**, que es lo que hace
-`pg_cancel_backend`. **Propuesta: no por `pg_cancel_backend`, sino por el pedido de corte del
-protocolo de Postgres**, el mismo que manda cualquier cliente de Postgres al cancelar. Los dos
-llegan a lo mismo en el servidor (la base interrumpe la sentencia de ese proceso); cambia el
-camino. Por qué el camino, abajo. Al soltar una conexión con error (una lectura cancelada, una
-conexión perdida), el pool del almacén (`reader-pool.ts`):
+**Of the issue's two options, the first: cutting what runs**, which is what
+`pg_cancel_backend` does. **Proposal: not by `pg_cancel_backend`, but by the Postgres protocol's cancel
+request**, the same any Postgres client sends on canceling. Both
+arrive at the same on the server (the database interrupts that process's statement); the
+path changes. Why the path, below. On releasing a connection with an error (a canceled read, a
+lost connection), the store's pool (`reader-pool.ts`):
 
-- manda por un socket aparte un paquete de 16 bytes: el largo, el código del pedido de corte, y el
-  número de proceso y la clave que el servidor le dio a esa conexión al abrirla;
-- guarda el lugar de la conexión hasta que termina de cerrar (`closeKeepingSlot`), como ya lo
-  hacía con todos los demás cierres (ADR 0045), en vez de soltarlo antes de cerrar (propuesta).
-- espera a lo más 5 segundos a entregar el pedido (`cancelTimeoutMs`, propuesta), y recién con el
-  pedido entregado cierra la conexión (de la revisión; el PR la cerraba a la par).
+- sends through a separate socket a 16-byte packet: the length, the cancel request code, and the
+  process number and the key the server gave that connection on opening it;
+- keeps the connection's slot until it finishes closing (`closeKeepingSlot`), as it already
+  did with all other closes (ADR 0045), instead of releasing it before closing (proposal).
+- waits at most 5 seconds to deliver the request (`cancelTimeoutMs`, proposal), and only with the
+  request delivered closes the connection (from the review; the PR closed it alongside).
 
-El pedido va solo a una conexión que se descarta: si llega tarde, no corta la consulta de otro.
+The request goes only to a connection that is being discarded: if it arrives late, it does not cut another's query.
 
-**El tope en el servidor vale al rato, no en cada instante.** Con una consulta en curso, la
-librería `pg` no manda el aviso de cierre: corta el socket (`client.end()` lo hace así para no
-quedar colgada), así que el lugar vuelve apenas el pedido de corte quedó entregado. El proceso del
-servidor se va cuando atiende el corte. Por ese rato, que son milisegundos, el servidor puede
-tener una conexión de lectura más que el tope por cada conexión que se está cortando. Medido en la prueba, con muestras cada 2 ms durante las seis cancelaciones:
-nunca hubo más de una conexión de lectura a la vez, porque la conexión nueva tarda más en entrar
-que la vieja en irse. Esperar a que el servidor contestara el corte antes de soltar el lugar
-queda abierto (ver "Cambios de la revisión": se puede hacer sin partes privadas de `pg`).
+**The cap on the server holds after a while, not at each instant.** With a query in progress, the
+`pg` library does not send the close notice: it cuts the socket (`client.end()` does so to not
+be left hanging), so the slot comes back as soon as the cancel request is delivered. The server
+process leaves when it attends to the cut. For that while, which is milliseconds, the server may
+have one read connection more than the cap for each connection being cut. Measured in the test, with samples every 2 ms during the six cancellations:
+there was never more than one read connection at a time, because the new connection takes longer to get in
+than the old one to leave. Waiting for the server to answer the cut before releasing the slot
+remains open (see "Changes from the review": it can be done without private parts of `pg`).
 
-**Por qué no `pg_cancel_backend`:**
+**Why not `pg_cancel_backend`:**
 
-- pide una sesión más, con su entrada por clave. Con el tope lleno, o el servidor lleno, puede no
-  haber lugar, y es justo cuando más hace falta cortar;
-- necesita el número de proceso del servidor. Detrás de un intermediario de conexiones en modo
-  transacción, ese número es el de una conexión del intermediario que puede estar ya sirviendo a
-  otro: se cortaría la consulta de otro;
-- el pedido del protocolo no abre sesión ni ocupa un lugar, el servidor lo atiende aunque esté
-  lleno, y un intermediario que lo atiende (es lo común) lo pasa a la conexión que corresponde.
+- it asks for one more session, with its password login. With the cap full, or the server full, there may be
+  no room, and that is precisely when cutting is most needed;
+- it needs the server process number. Behind a connection intermediary in transaction
+  mode, that number is that of a connection of the intermediary that may already be serving
+  another: another's query would be cut;
+- the protocol's request opens no session and takes no slot, the server attends it even if
+  full, and an intermediary that attends it (the common case) passes it to the corresponding connection.
 
-**Por qué no `client_connection_check_interval`:**
+**Why not `client_connection_check_interval`:**
 
-- cualquier usuario lo puede cambiar (`context = user`, comprobado en Postgres 16.16): la consulta
-  se lo apaga con `set_config`, igual que el plazo ocioso, y habría que fijarlo de nuevo en cada
-  tanda;
-- detrás de un intermediario, el que se va es el cliente del intermediario. La conexión del
-  intermediario al servidor sigue, y el servidor no nota nada;
-- depende de cada cuánto se revisa: es un plazo más.
+- any user can change it (`context = user`, checked in Postgres 16.16): the query
+  turns it off with `set_config`, the same as the idle deadline, and it would have to be fixed again on each
+  batch;
+- behind an intermediary, what leaves is the intermediary's client. The intermediary's connection
+  to the server goes on, and the server notices nothing;
+- it depends on how often it is checked: it is one more deadline.
 
-**El costo.** Poco. Con una consulta en curso, el lugar vuelve cuando el pedido de corte quedó
-entregado (milisegundos) y, si no se puede entregar, a su plazo (`cancelTimeoutMs`). Sin consulta en curso (una conexión que se perdió, por
-ejemplo), quien espera un lugar espera además el cierre normal, que tiene su plazo de 2 s. El ADR
-0045 soltaba el lugar antes de cerrar porque esperar ese cierre frenaba a los demás sin acortar lo
-que seguía corriendo. Ahora lo que acorta lo que sigue corriendo es el corte.
+**The cost.** Little. With a query in progress, the slot comes back when the cancel request is
+delivered (milliseconds) and, if it cannot be delivered, at its deadline (`cancelTimeoutMs`). Without a query in progress (a connection that was lost, for
+example), whoever waits for a slot also waits for the normal close, which has its 2 s deadline. ADR
+0045 released the slot before closing because waiting for that close held others back without shortening what
+went on running. Now what shortens what goes on running is the cut.
 
-### 5. El paso de la cuenta al cargar (2026-11-22)
+### 5. The account's step on loading (2026-11-22)
 
-Lo marcado como propuesta no estaba pedido.
+What is marked as a proposal was not asked for.
 
-**Qué pasaba.** `materialize` cambiaba la tabla en el almacén (`replaceTable`) y, en otra
-transacción, dejaba la fila `ready` con sus columnas, su cuenta, su hora y su origen
-(`resource_load`). Si el proceso moría entre las dos, la tabla era la nueva y la fila describía la
-anterior (o, en una primera carga, había una tabla consultable cuya fila no estaba `ready`, y una
-carga nueva con ese nombre la tomaba sin avisar). La fila quedaba `loading` hasta el relevo de la
-hora y el refresco siguiente volvía a leer con las opciones de antes: el cambio pedido se revertía
-sin aviso. Lo mostró la revisión de la tarea 28 (ADR 0091).
+**What was happening.** `materialize` changed the table in the store (`replaceTable`) and, in another
+transaction, left the row `ready` with its columns, its count, its time and its origin
+(`resource_load`). If the process died between the two, the table was the new one and the row described the
+previous one (or, on a first load, there was a queryable table whose row was not `ready`, and a
+new load with that name took it without warning). The row stayed `loading` until the hour's
+relief and the following refresh read again with the previous options: the requested change was reverted
+without warning. The review of task 28 showed it (ADR 0091).
 
-**Qué se hizo.** El mismo paso que ya tenía la baja: `ReplaceTableRequest.account` es lo que la
-cuenta hace con la carga. Recibe la transacción del cambio y lo que quedó cargado (`rowCount` y
-las columnas guardadas), y `replaceTable` lo corre **al final de la transacción que cambia la
-tabla**, con los mismos candados (la conexión y la tabla), después de `drop`, `rename`, `grant` y
-el número de carga. `materialize` le pasa el `update` a `ready` y el registro de auditoría. Se
-confirman las dos cosas o ninguna:
+**What was done.** The same step removal already had: `ReplaceTableRequest.account` is what the
+account does with the load. It receives the transaction of the change and what was loaded (`rowCount` and
+the saved columns), and `replaceTable` runs it **at the end of the transaction that changes the
+table**, with the same locks (the connection and the table), after `drop`, `rename`, `grant` and
+the load number. `materialize` passes it the `update` to `ready` and the audit record. Both things are
+committed or neither:
 
-- si el proceso muere en cualquier punto, queda la carga anterior entera, con su fila (sus
-  columnas, su cuenta, su hora y su origen), o la nueva entera. Nunca la tabla de una con la fila
-  de otra;
-- si el paso falla (la fila ya no nombra esta carga, un documento que no se pudo guardar, la base
-  de la cuenta), la tabla anterior queda y el error sale tal cual (no pasa por `toStoreError`,
-  como en la baja). La fila queda `failed` con el error y con lo anterior, salvo que ya sea de
-  otra carga: esa no se toca (de la revisión);
-- en una primera carga que no llega a confirmar no hay tabla, y la fila no dice que haya una
-  carga terminada: el aviso `table_exists` ve siempre lo que hay. Desde que hay una tabla de la
-  cuenta hay una fila lista, y al revés;
-- va al final de la transacción, donde se espera a quien lee la tabla: la fila no queda tomada
-  mientras tanto (como en el punto 1);
-- no cambia `begin`, `lock_timeout` ni los plazos largos del almacén (ADR 0088): la transacción
-  es la misma, con una sentencia más.
+- if the process dies at any point, the previous load is left whole, with its row (its
+  columns, its count, its time and its origin), or the new one whole. Never one's table with another's
+  row;
+- if the step fails (the row no longer names this load, a document that could not be saved, the
+  account's database), the previous table stays and the error comes out as is (it does not go through `toStoreError`,
+  as in removal). The row is left `failed` with the error and with the previous data, unless it already belongs to
+  another load: that one is not touched (from the review);
+- on a first load that does not get to commit there is no table, and the row does not say there is a
+  finished load: the `table_exists` warning always sees what there is. Since there is a table of the
+  account there is a ready row, and vice versa;
+- it goes at the end of the transaction, where whoever reads the table is waited for: the row is not held
+  meanwhile (as in point 1);
+- it does not change `begin`, `lock_timeout` or the store's long deadlines (ADR 0088): the transaction
+  is the same, with one more statement.
 
-**Propuesta: si el almacén confirma y la respuesta se pierde** (la conexión cae al confirmar),
-`replaceTable` rechaza con el cambio ya confirmado, y la fila ya está `ready` con la tabla nueva.
-El `catch` de `materialize` pasa a `failed` solo una fila que sigue `loading` con el número de esta
-carga; si ya está `ready` con ese número, la carga terminó y se devuelve esa fila. Antes habría
-dejado `failed` una fila que describe la tabla nueva.
+**Proposal: if the store commits and the response is lost** (the connection drops on committing),
+`replaceTable` rejects with the change already committed, and the row is already `ready` with the new table.
+`materialize`'s `catch` moves to `failed` only a row that is still `loading` with the number of this
+load; if it is already `ready` with that number, the load finished and that row is returned. Before it would have
+left `failed` a row that describes the new table.
 
-**Qué se supone y qué pasa si falla.**
+**What is assumed and what happens if it fails.**
 
-- Que el almacén de Postgres viva en la misma base que la cuenta (igual que la baja). Si no,
-  el paso no encuentra `materialization` y falla: la tabla anterior queda, la carga falla y no se
-  puede cargar hasta corregirlo. No se pierde nada.
-- Que el proceso muera **antes** de cambiar la tabla (leyendo, armando la tabla de espera): la
-  fila queda `loading` hasta el relevo de la hora, con la carga anterior intacta. No cambió, es
-  coherente con el punto 1 y no se pierde nada.
-- Un almacén que cambie la tabla sin correr el paso es una falla del almacén: `materialize` dice
-  `internal`, como `removeMaterialization`.
+- That the Postgres store lives in the same database as the account (the same as removal). If not,
+  the step does not find `materialization` and fails: the previous table stays, the load fails and it cannot
+  be loaded until it is corrected. Nothing is lost.
+- That the process dies **before** changing the table (reading, building the waiting table): the
+  row stays `loading` until the hour's relief, with the previous load intact. It did not change, it is
+  consistent with point 1 and nothing is lost.
+- A store that changes the table without running the step is a store failure: `materialize` says
+  `internal`, like `removeMaterialization`.
 
-**Se prueba** en `service.test.ts` ("la fila de una carga y su tabla se confirman juntas", más la reproducción del issue sin `skip`) y en la suite de conformidad
-(`materialization-conformance.ts`, que toda implementación pasa). Con el código de antes fallan la
-reproducción, cuatro de las cinco pruebas nuevas de `service.test.ts` y el caso de la suite de
-conformidad. La quinta ("si otra carga tomó el nombre mientras esta corría…") pasa igual: la para
-la mirada que el almacén ya hacía, no el paso nuevo (corregido en la revisión; antes decía que
-todas fallaban). Las que sumó la revisión están en "Cambios de la revisión".
+**It is tested** in `service.test.ts` ("la fila de una carga y su tabla se confirman juntas", plus the issue's reproduction without `skip`) and in the conformance suite
+(`materialization-conformance.ts`, which every implementation passes). With the previous code the
+reproduction fails, four of the five new tests of `service.test.ts` and the case of the conformance
+suite. The fifth ("si otra carga tomó el nombre mientras esta corría…") passes the same: the
+look the store already did stops it, not the new step (corrected in the review; before it said
+they all failed). Those the review added are in "Changes from the review".
 
-## Qué se supone y qué pasa si falla
+## What is assumed and what happens if it fails
 
-- **El almacén de Postgres vive en la misma base que la cuenta** (ADR 0033; `factory.ts` le da el
-  pool de la app). Si se armara con otra base, el paso de la cuenta no encuentra
-  `materialization`, falla y la baja se deshace entera: la tabla y la fila quedan. No se pierde
-  nada; la baja no se puede hacer hasta corregirlo.
-- **`replaceTable` revisa la fila con el candado de la conexión tomado antes de poner su tabla**
-  (ya era así). Es lo que impide que una carga ponga su tabla después de la baja. Lo cuida la
-  prueba de la carga vieja.
-- **El proceso puede caerse en cualquier momento de la baja.** La transacción se deshace: la tabla
-  y la fila quedan como estaban. Si se cae con la confirmación en vuelo, o se fueron las dos o
-  quedaron las dos.
-- **El servidor, o el intermediario, atiende el pedido de corte.** Si no se puede entregar (la
-  conexión falla o vence su plazo), queda en el registro (`materialization.reader_cancel_failed`).
-  Si se entrega y alguien lo tira (un intermediario que no lo pasa), no se nota. En los dos casos
-  el lugar vuelve igual, y lo que corría termina con su plazo, como antes del arreglo: por ese rato
-  el servidor tiene una conexión de lectura más que el tope por cada pedido perdido (con tope 2 y
-  seis pedidos perdidos seguidos, la revisión contó seis). Es una lectura en una transacción de
-  solo lectura: no hay datos que perder. Lo prueba "si el pedido de corte no llega…".
-- **Quien recibe el pedido de corte cierra ese socket recién cuando ya lo atendió** (de la
-  revisión). Así lo hace Postgres (16.16) y así lo hace PgBouncer (1.26.1), que lo cierra cuando ya
-  lo pasó a la base: es lo medido. El pool cierra la conexión cuando ve ese cierre. Si un
-  intermediario cerrara ese socket antes de pasar el pedido, la conexión se cerraría primero y el
-  pedido se podría perder: vale lo de arriba, lo que corría termina con su plazo. No se pierde
-  nada.
-- **La librería `pg` guarda el número de proceso y la clave en `processID` y `secretKey`.**
-  `@types/pg` no los declara: se leen con `Reflect.get` y se revisan. Si una versión los cambia de
-  nombre, no se manda nada y vale lo del punto anterior. La prueba lo nota: vuelve a
-  contar seis conexiones con tope 2.
-- **El pedido de corte va sin cifrar**, como el de los clientes de Postgres hasta la versión 16,
-  aunque la conexión de lectura vaya cifrada (la dirección sale de `DATABASE_URL`, que puede pedir
-  `sslmode`). Lleva el número de proceso y la clave de una conexión que ya se descarta, nada de la
-  consulta ni de la clave del rol: quien lo vea en la red solo puede cortar esa conexión. Postgres
-  lo atiende igual (no pasa por `pg_hba`). Un intermediario que exige cifrado a sus clientes puede
-  rechazarlo: entonces vale lo del punto anterior.
+- **The Postgres store lives in the same database as the account** (ADR 0033; `factory.ts` gives it the
+  app's pool). If it were built with another database, the account's step does not find
+  `materialization`, fails and the removal is undone whole: the table and the row stay. Nothing is
+  lost; the removal cannot be done until it is corrected.
+- **`replaceTable` checks the row with the connection's lock taken before putting its table**
+  (it already was so). It is what prevents a load from putting its table after the removal. The
+  old load test watches it.
+- **The process may crash at any moment of the removal.** The transaction is undone: the table
+  and the row stay as they were. If it crashes with the commit in flight, either both went or
+  both stayed.
+- **The server, or the intermediary, attends the cancel request.** If it cannot be delivered (the
+  connection fails or its deadline expires), it is left in the log (`materialization.reader_cancel_failed`).
+  If it is delivered and someone throws it away (an intermediary that does not pass it on), it is not noticed. In both cases
+  the slot comes back the same, and what ran ends by its deadline, as before the fix: for that while
+  the server has one read connection more than the cap for each lost request (with cap 2 and
+  six requests lost in a row, the review counted six). It is a read in a read-only
+  transaction: there is no data to lose. "si el pedido de corte no llega…" tests it.
+- **Whoever receives the cancel request closes that socket only when it has already attended it** (from the
+  review). Postgres (16.16) does so and PgBouncer (1.26.1) does so, which closes it when it has already
+  passed it to the database: it is what was measured. The pool closes the connection when it sees that close. If an
+  intermediary closed that socket before passing on the request, the connection would close first and the
+  request could be lost: the above holds, what ran ends by its deadline. Nothing is
+  lost.
+- **The `pg` library keeps the process number and the key in `processID` and `secretKey`.**
+  `@types/pg` does not declare them: they are read with `Reflect.get` and checked. If a version changes their
+  names, nothing is sent and the previous point holds. The test notices: it counts
+  six connections again with cap 2.
+- **The cancel request goes unencrypted**, like that of Postgres clients up to version 16,
+  even if the read connection goes encrypted (the address comes from `DATABASE_URL`, which may ask for
+  `sslmode`). It carries the process number and the key of a connection already being discarded, nothing of the
+  query or the role's password: whoever sees it on the network can only cut that connection. Postgres
+  attends it anyway (it does not go through `pg_hba`). An intermediary that requires encryption of its clients may
+  reject it: then the previous point holds.
 
-## Cómo se prueba
+## How it is tested
 
-Contra el Postgres de prueba (16.16). Cada prueba nueva de un arreglo se corrió sobre el código
-anterior y falló. La del pedido de corte que no llega es una guarda de lo que pasa si el arreglo
-no alcanza. (La revisión la corrió con el pool anterior: ahí falla, porque exige que el pedido
-haya salido.)
+Against the test Postgres (16.16). Each new test of a fix was run on the previous
+code and failed. That of the cancel request that does not arrive is a guard of what happens if the fix
+does not reach. (The review ran it with the previous pool: there it fails, because it requires that the request
+have gone out.)
 
 - `packages/platform/src/materialization/service.test.ts`, "la baja y una carga a la vez",
-  con un almacén que corre algo justo antes o justo después de su `dropTable`. Cada una revisa
-  que la fila y la tabla digan lo mismo, con el número de carga anotado en la tabla:
-  - una carga entera entre la lectura y la baja: `conflict`, se sigue leyendo lo nuevo y nada se
-    anota como quitado;
-  - una carga que toma el nombre antes de la baja: `conflict`, se sigue leyendo lo anterior hasta
-    que la carga pone lo suyo;
-  - una carga de hace 61 minutos que sigue viva y termina después de la baja: no queda ni fila ni
-    tabla, y la carga da `conflict`;
-  - lo mismo, con la base en `repeatable read` y la carga esperando el candado de la conexión
-    mientras la baja corre el paso de la cuenta. Falla quitando solo el `read committed`.
-- `packages/platform/src/testing/materialization-conformance.ts` (toda implementación): si el paso
-  de la cuenta falla, la tabla queda y su error sale tal cual; si sale bien, corrió una vez, con
-  una transacción viva, y la tabla ya no está.
+  with a store that runs something right before or right after its `dropTable`. Each one checks
+  that the row and the table say the same, with the load number noted on the table:
+  - a whole load between the read and the removal: `conflict`, the new one is still read and nothing is
+    noted as removed;
+  - a load that takes the name before the removal: `conflict`, the previous one is still read until
+    the load puts its own;
+  - a load from 61 minutes ago that is still alive and finishes after the removal: neither row nor
+    table is left, and the load gives `conflict`;
+  - the same, with the database in `repeatable read` and the load waiting for the connection's lock
+    while the removal runs the account's step. It fails removing only the `read committed`.
+- `packages/platform/src/testing/materialization-conformance.ts` (every implementation): if the account's
+  step fails, the table stays and its error comes out as is; if it goes well, it ran once, with
+  a live transaction, and the table is no longer there.
 - `packages/platform/src/materialization/postgres.test.ts`:
-  - una consulta que pone el plazo ocioso en 0 y deja el cursor abierto: la base cierra la
-    transacción pasado el plazo (1 s) y el proceso se va;
-  - una consulta que apaga el plazo ocioso y falla en la segunda tanda: sin cerrar el cursor, la
-    transacción ya no está (antes quedaba `idle in transaction (aborted)`);
-  - al cancelar, lo que corría se corta en el servidor en segundos, aunque la consulta se haya
-    quitado el plazo y la sesión le diera un minuto;
-  - si el pedido de corte no llega (un intermediario TCP delante de la base que lo tira), lo que
-    corría termina igual con su plazo y el lugar vuelve: con tope 1, la lectura siguiente anda;
-  - cerrar la sesión con un llamado en curso, y cancelar con el almacén andando: lo que corría se
-    corta, sin `pg_terminate_backend`;
-  - con el tope en 2, seis lecturas de `pg_sleep(120)` canceladas una tras otra: al rato no hay
-    más de dos conexiones de lectura y nada sigue durmiendo. Sin el arreglo contaba seis.
-- Los dos `pg_terminate_backend` ya no están.
+  - a query that sets the idle deadline to 0 and leaves the cursor open: the database closes the
+    transaction once the deadline (1 s) passes and the process leaves;
+  - a query that turns off the idle deadline and fails on the second batch: without closing the cursor, the
+    transaction is no longer there (before it stayed `idle in transaction (aborted)`);
+  - on canceling, what ran is cut on the server within seconds, even if the query removed its
+    deadline and the session gave it a minute;
+  - if the cancel request does not arrive (a TCP intermediary in front of the database that throws it away), what
+    ran ends anyway by its deadline and the slot comes back: with cap 1, the following read works;
+  - closing the session with a call in progress, and canceling with the store running: what ran is
+    cut, without `pg_terminate_backend`;
+  - with the cap at 2, six reads of `pg_sleep(120)` canceled one after another: after a while there are no
+    more than two read connections and nothing is still sleeping. Without the fix it counted six.
+- The two `pg_terminate_backend`s are gone.
 
-**Las pruebas que cambiaron**, en `postgres.test.ts`. Ninguna afloja lo que miraba: donde antes
-el plazo terminaba lo que corría, ahora el plazo es largo a propósito, para que solo el corte
-pueda terminarlo a tiempo.
+**The tests that changed**, in `postgres.test.ts`. None loosens what it looked at: where before
+the deadline ended what ran, now the deadline is long on purpose, so that only the cut
+can end it in time.
 
-- "lo que queda corriendo en el servidor al cancelar termina con su plazo" (plazo de 1,5 s; el
-  proceso se va en menos de 6 s) se partió en dos:
-  - "al cancelar, lo que corría se corta en el servidor…": plazo de 60 s; el proceso se va en
-    menos de 5 s;
-  - "si el pedido de corte no llega…": la de antes tal cual (1,5 s y 6 s), con las lecturas a
-    través del intermediario que tira el corte. Comprueba además que tiró exactamente un pedido y
-    que el lugar vuelve.
-- "cerrar la sesión con un llamado en curso…": antes `pg_sleep(2)` con plazo de 5 s, una pausa
-  fija de 150 ms y `pg_terminate_backend` al final. Ahora `pg_sleep(30)` con plazo de 60 s,
-  espera a ver el proceso durmiendo, y al final exige que el proceso se vaya en menos de 5 s.
-- "cancelar suelta la conexión y el almacén sigue andando": antes `pg_sleep(3)` con plazo de 5 s y
-  `pg_terminate_backend` de lo que siguiera activo. Ahora `pg_sleep(60)` con plazo de 120 s, y
-  exige que nada del rol siga activo en menos de 5 s.
+- "lo que queda corriendo en el servidor al cancelar termina con su plazo" (1.5 s deadline; the
+  process leaves in less than 6 s) was split in two:
+  - "al cancelar, lo que corría se corta en el servidor…": 60 s deadline; the process leaves in
+    less than 5 s;
+  - "si el pedido de corte no llega…": the previous one as is (1.5 s and 6 s), with the reads
+    through the intermediary that throws away the cut. It also checks that it threw away exactly one request and
+    that the slot comes back.
+- "cerrar la sesión con un llamado en curso…": before `pg_sleep(2)` with a 5 s deadline, a fixed
+  150 ms pause and `pg_terminate_backend` at the end. Now `pg_sleep(30)` with a 60 s deadline,
+  it waits to see the process sleeping, and at the end requires that the process leave in less than 5 s.
+- "cancelar suelta la conexión y el almacén sigue andando": before `pg_sleep(3)` with a 5 s deadline and
+  `pg_terminate_backend` of whatever stayed active. Now `pg_sleep(60)` with a 120 s deadline, and
+  it requires that nothing of the role stay active in less than 5 s.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Otra implementación del almacén** (un motor embebido, fuera de la base de la cuenta) no puede
-  usar una transacción común con la cuenta. Tiene que dar lo mismo de otra forma: que ninguna carga
-  ponga su tabla entre la baja y el paso de la cuenta, y que, si el paso falla, la tabla quede. Por
-  ejemplo: tomar el candado de la conexión en la base de la cuenta, apartar la tabla, correr el
-  paso y quitarla solo si se confirmó. La suite de conformidad prueba lo que se ve desde afuera.
-- **El paso de la cuenta tiene que ser corto.** Corre con el candado de la conexión y la tabla
-  tomados: no espera nada de afuera. Vale igual para `ReplaceTableRequest.account` (punto 5).
-- **Otra implementación del almacén**, al cargar, tiene que dar lo mismo que el punto 5: que
-  ninguna tabla se pueda consultar sin que su fila diga que es la suya.
-- Quien llama a `removeMaterialization` recibe `conflict` cuando una carga tomó el nombre;
-  `files.ts` ya lo trata así.
-- **Propuesta:** declarar `cancel` en `POSTGRES_STORE_CAPABILITIES`. Hoy ya es cierto (cancelar
-  corta en el servidor), pero cambia lo que la app espera de la sesión, y no estaba pedido.
-- **Propuesta:** mandar el pedido de corte cifrado cuando la conexión va cifrada.
+- **Another implementation of the store** (an embedded engine, outside the account's database) cannot
+  use a common transaction with the account. It has to give the same another way: that no load
+  put its table between the removal and the account's step, and that, if the step fails, the table stay. For
+  example: taking the connection's lock in the account's database, setting the table aside, running the
+  step and removing it only if it committed. The conformance suite tests what is seen from outside.
+- **The account's step has to be short.** It runs with the connection's and the table's locks
+  taken: it waits for nothing from outside. It holds the same for `ReplaceTableRequest.account` (point 5).
+- **Another implementation of the store**, on loading, has to give the same as point 5: that
+  no table can be queried without its row saying it is its own.
+- Whoever calls `removeMaterialization` receives `conflict` when a load took the name;
+  `files.ts` already treats it so.
+- **Proposal:** declare `cancel` in `POSTGRES_STORE_CAPABILITIES`. Today it is already true (canceling
+  cuts on the server), but it changes what the app expects of the session, and it was not asked for.
+- **Proposal:** send the cancel request encrypted when the connection goes encrypted.
 
-## Queda abierto
+## What remains open
 
-- **El tope estricto en el servidor, en cada instante.** Hoy vale al rato: mientras el corte
-  llega (milisegundos), el servidor puede tener una conexión de lectura más que el tope (arriba,
-  punto 4). Para que valga siempre, el pool tendría que esperar a que el servidor conteste el
-  corte antes de soltar el lugar, y eso hoy depende de partes de `pg` que no son públicas.
+- **The strict cap on the server, at each instant.** Today it holds after a while: while the cut
+  arrives (milliseconds), the server may have one read connection more than the cap (above,
+  point 4). For it to always hold, the pool would have to wait for the server to answer the
+  cut before releasing the slot, and that today depends on parts of `pg` that are not public.
 
-- **`transaction_timeout` en Postgres 17.** El ADR 0059 (punto 4) mostró que, en 17, una consulta
-  que sube y baja `transaction_timeout` deja sin armar el plazo de la sentencia y el ocioso. El
-  conector de Postgres lo desarma antes y después de cada tanda; la sesión del almacén todavía no.
-  No estaba en lo pedido, y CI corre 16: hay que probarlo a mano contra un 17, como en el 0059.
-- La baja de toda una conexión (`deleteConnection`) con una carga vieja que sigue viva no tiene
-  prueba nueva propia. Ese camino ya lo cortaba la marca de la conexión borrada (`isGone`, ADR
-  0064), y pasa por la misma `removeMaterialization` que prueban las pruebas de arriba.
+- **`transaction_timeout` in Postgres 17.** ADR 0059 (point 4) showed that, in 17, a query
+  that raises and lowers `transaction_timeout` leaves the statement's and the idle deadline unarmed. The
+  Postgres connector disarms it before and after each batch; the store's session not yet.
+  It was not in what was asked, and CI runs 16: it has to be tested by hand against a 17, as in 0059.
+- The removal of a whole connection (`deleteConnection`) with an old load that is still alive has no
+  new test of its own. That path was already cut off by the deleted-connection mark (`isGone`, ADR
+  0064), and goes through the same `removeMaterialization` the tests above test.
 
-## Cambios de la revisión (2026-11-20)
+## Changes from the review (2026-11-20)
 
-Revisión propia, antes de entrar a main, contra Postgres 16.16 y contra un intermediario de
-conexiones de verdad (PgBouncer 1.26.1 en modo transacción, en un contenedor aparte). Dos
-hallazgos graves, arreglados en la rama de la tarea: el primero, de fondo; el segundo, una corrida
-que el PR afirmaba y no se reproduce.
+A review of its own, before going into main, against Postgres 16.16 and against a real connection
+intermediary (PgBouncer 1.26.1 in transaction mode, in a separate container). Two
+serious findings, fixed on the task's branch: the first, a deep one; the second, a run
+the PR claimed and that cannot be reproduced.
 
-**Grave: detrás de un intermediario de conexiones, el pedido de corte se perdía siempre.** Al
-soltar con error, el pool empezaba a abrir el socket del pedido y, en el mismo paso, cerraba la
-conexión (`client.end()` corta el socket si hay una consulta en curso). El cierre llegaba antes
-que el pedido. Contra Postgres directo no importa: el proceso está ocupado y no mira su socket.
-Un intermediario sí lo mira: reconoce el pedido por la clave que le dio al cliente, y a un cliente
-que ya cerró no lo conoce.
+**Serious: behind a connection intermediary, the cancel request was always lost.** On
+releasing with an error, the pool began to open the request's socket and, in the same step, closed the
+connection (`client.end()` cuts the socket if there is a query in progress). The close arrived before
+the request. Against Postgres directly it does not matter: the process is busy and does not look at its socket.
+An intermediary does look: it recognizes the request by the key it gave the client, and a client
+that already closed it does not know.
 
-- Medido con el pool del PR a través de PgBouncer: el `pg_sleep` seguía corriendo pasados 6
-  segundos y el intermediario anotaba `failed cancel request`. Nada quedaba en el registro de la
-  app. Directo, el proceso se iba en 6 ms.
-- Con cada pedido perdido el lugar volvía en seguida, así que el servidor juntaba una conexión de
-  lectura por cada lectura cancelada: con tope 2 y seis canceladas, seis. Es lo que otro cambio pedía
-  arreglar, y el ADR decía que un intermediario "lo pasa a la conexión que corresponde".
-- **El arreglo** (`reader-pool.ts`): la conexión se cierra recién cuando el pedido quedó
-  entregado. El pool manda el pedido y espera a que quien lo recibe cierre ese socket: Postgres lo
-  cierra cuando ya avisó al proceso, y el intermediario, cuando ya lo pasó. Ya no cierra su lado
-  apenas escribe (así lo hace un cliente de Postgres). Si el pedido no se puede entregar, espera a
-  lo más `cancelTimeoutMs` y cierra igual. En todo ese rato la conexión sigue con su lugar tomado
-  y no se le pasa a nadie. `cut` ya no puede fallar hacia quien suelta: si abrir el socket lanza
-  un error, queda en el registro y el cierre sigue.
-- Medido con el arreglo a través de PgBouncer, con dos lecturas a la vez: la cancelada se va en 8
-  ms (`successfully sent cancel request`) y la otra termina entera.
-- **Pruebas, que fallan sin el arreglo:**
-  - `postgres.test.ts`, "detrás de un intermediario de conexiones, cancelar corta igual…": las
-    lecturas pasan por un intermediario que solo pasa el pedido de un cliente que sigue conectado
-    (como PgBouncer). Sin el arreglo lo tira, y el proceso sigue durmiendo;
-  - `reader-pool.test.ts`, "si el pedido de corte no se entrega…": con el pedido atrasado en el
-    camino, quien pide una conexión espera el plazo del pedido (1,5 s en la prueba), queda el
-    aviso, y la conexión que recibe es otra de la base. Sin el arreglo el lugar volvía en seguida.
+- Measured with the PR's pool through PgBouncer: the `pg_sleep` was still running after 6
+  seconds and the intermediary noted `failed cancel request`. Nothing stayed in the app's
+  log. Directly, the process left in 6 ms.
+- With each lost request the slot came back right away, so the server gathered one read
+  connection for each canceled read: with cap 2 and six canceled, six. It is what another change asked
+  to fix, and the ADR said that an intermediary "passes it to the corresponding connection".
+- **The fix** (`reader-pool.ts`): the connection is closed only when the request is
+  delivered. The pool sends the request and waits for whoever receives it to close that socket: Postgres closes
+  it when it has already notified the process, and the intermediary, when it has already passed it on. It no longer closes its side
+  as soon as it writes (that is how a Postgres client does it). If the request cannot be delivered, it waits at
+  most `cancelTimeoutMs` and closes anyway. In all that time the connection keeps its slot taken
+  and is not given to anyone. `cut` can no longer fail toward whoever releases: if opening the socket throws
+  an error, it stays in the log and the close goes on.
+- Measured with the fix through PgBouncer, with two reads at once: the canceled one leaves in 8
+  ms (`successfully sent cancel request`) and the other finishes whole.
+- **Tests, which fail without the fix:**
+  - `postgres.test.ts`, "detrás de un intermediario de conexiones, cancelar corta igual…": the
+    reads go through an intermediary that only passes on the request of a client still connected
+    (like PgBouncer). Without the fix it throws it away, and the process keeps sleeping;
+  - `reader-pool.test.ts`, "si el pedido de corte no se entrega…": with the request delayed on the
+    way, whoever asks for a connection waits the request's deadline (1.5 s in the test), the
+    warning stays, and the connection they receive is another one of the database. Without the fix the slot came back right away.
 
-**Grave, por la regla de las corridas: "si el pedido de corte no llega…" no pasa con el código
-anterior.** El PR, este ADR y la bitácora decían que esa prueba pasaba también con el código
-anterior. Con el `reader-pool.ts` anterior falla: exige que el intermediario haya tirado un pedido,
-y el código anterior no mandaba ninguno. La prueba está bien; lo que estaba mal era la frase.
-Corregida aquí ("Cómo se prueba") y en la bitácora.
+**Serious, by the rule of runs: "si el pedido de corte no llega…" does not pass with the previous
+code.** The PR, this ADR and the log said that that test also passed with the previous
+code. With the previous `reader-pool.ts` it fails: it requires that the intermediary have thrown away a request,
+and the previous code sent none. The test is right; what was wrong was the sentence.
+Corrected here ("How it is tested") and in the log.
 
-**Qué cambia en el costo.** Con el pedido entregado, nada que se note (milisegundos). Si no se
-puede entregar (la red no contesta), cada conexión soltada con error guarda su lugar hasta 5
-segundos más el cierre. Antes volvía en seguida, con lo que corría todavía en el servidor.
+**What changes in cost.** With the request delivered, nothing noticeable (milliseconds). If it cannot
+be delivered (the network does not answer), each connection released with an error keeps its slot up to 5
+seconds plus the close. Before it came back right away, with what ran still on the server.
 
-**Lo que la revisión probó y está bien:**
+**What the review tested and is right:**
 
-- cada prueba nueva del PR falla al volver atrás solo su parte (`postgres-session.ts`,
-  `reader-pool.ts`, `service.ts`, y el `read committed` de `begin`);
-- la fila y la tabla quedan de acuerdo en 450 vueltas de dos bajas y dos cargas a la vez, con dos
-  almacenes sobre la misma base y desfases al azar, y con la carga vieja que pone su tabla antes
-  de la baja y cierra después. La cuenta y el almacén viven siempre en la misma base
-  (`factory.ts` le da al almacén el pool de la app);
-- ninguna transacción de la app queda con una fila tomada mientras llama al almacén;
-- el plazo ocioso vale también si la consulta lo apaga a nivel de sesión (`set_config(…, false)`)
-  o en la última tanda, y `reset all` y `discard all` no corren (error de sintaxis);
-- cancelar una lectura que ya terminó no manda ningún pedido, y la conexión vuelve al pool;
-- borrar una conexión (`deleteConnection`) con una carga vieja que sigue viva, en los tres
-  órdenes (la carga pone su tabla antes de la baja, entre la baja y `dropConnection`, y después
-  del borrado): no queda fila, tabla ni esquema, y la carga termina con `conflict` o con
-  `connection_removed`. Con un borrador, que no se sube.
+- each new test of the PR fails on reverting only its part (`postgres-session.ts`,
+  `reader-pool.ts`, `service.ts`, and the `read committed` of `begin`);
+- the row and the table stay in agreement in 450 rounds of two removals and two loads at once, with two
+  stores on the same database and random offsets, and with the old load that puts its table before
+  the removal and closes afterwards. The account and the store always live in the same database
+  (`factory.ts` gives the store the app's pool);
+- no app transaction is left holding a row while it calls the store;
+- the idle deadline also holds if the query turns it off at session level (`set_config(…, false)`)
+  or on the last batch, and `reset all` and `discard all` do not run (syntax error);
+- canceling a read that already finished sends no request, and the connection goes back to the pool;
+- deleting a connection (`deleteConnection`) with an old load still alive, in the three
+  orders (the load puts its table before the removal, between the removal and `dropConnection`, and after
+  the deletion): no row, table or schema is left, and the load ends with `conflict` or with
+  `connection_removed`. With a draft, which is not committed.
 
-**Queda abierto, además de lo de abajo:**
+**Remains open, besides what is below:**
 
-- **El tope estricto no pide partes privadas de `pg`.** La sesión sabe cuándo terminó lo que
-  corría (la promesa de su consulta). Si se la pasa al pool al soltar, el pool puede esperar el
-  error del corte, con plazo, y despedirse con el aviso de cierre: el lugar volvería cuando el
-  proceso del servidor ya no está. Encolar una consulta detrás de la que corre no sirve: `pg` lo
-  da por obsoleto.
-- Los menores van en el informe de la revisión (PR de revisión), para un issue.
+- **The strict cap does not ask for private parts of `pg`.** The session knows when what was
+  running finished (the promise of its query). If it passes it to the pool on releasing, the pool can wait for the
+  cut's error, with a deadline, and say goodbye with the close notice: the slot would come back when the
+  server process is no longer there. Queuing a query behind the running one does not work: `pg`
+  gives it as obsolete.
+- The minor ones go in the review report (review PR), for an issue.
 
-## Cambios de la revisión (2026-11-22)
+## Changes from the review (2026-11-22)
 
-Revisión propia del punto 5, antes de entrar a main, contra Postgres 16.16. **El código
-del producto no cambió**: el paso corre donde dice el punto 5 y la revisión no logró que la fila y
-la tabla dijeran cosas distintas. Dos hallazgos graves, los dos de mantenimiento (de las pruebas y
-de una corrida afirmada), arreglados en la rama de la tarea. Ninguno de la fase.
+A review of its own of point 5, before going into main, against Postgres 16.16. **The product's
+code did not change**: the step runs where point 5 says and the review did not manage to make the row and
+the table say different things. Two serious findings, both of maintenance (of the tests and
+of a claimed run), fixed on the task's branch. None of the phase.
 
-**Grave: las pruebas no demostraban lo que el arreglo promete.** Se rompió a propósito el paso
-nuevo y lo de antes, una cosa por vez, y se corrieron `service.test.ts` y `postgres.test.ts` (que
-incluye la suite de conformidad). Tres roturas quedaban en verde:
+**Serious: the tests did not demonstrate what the fix promises.** The new step
+and the previous one were broken on purpose, one thing at a time, and `service.test.ts` and `postgres.test.ts` (which
+includes the conformance suite) were run. Three breakages stayed green:
 
-- **El paso en una transacción propia, antes de la que cambia la tabla.** Es otro cambio al revés: si
-  el proceso muere entre las dos, la fila queda lista con la carga nueva y la tabla es la anterior.
-  Las pruebas del PR matan a la carga con el paso ya corrido, y ahí da lo mismo en qué transacción
-  corrió. Prueba nueva: "el paso corre en la transacción que cambia la tabla…". Con el paso corrido
-  y sin confirmar, por la transacción del paso se ven la fila lista y la tabla con el número de esta
-  carga; desde afuera, la fila `loading` y la tabla con el número de la anterior.
-- **El paso sin exigir el número de carga.** El almacén mira que la fila nombre la carga antes de
-  cambiar la tabla, pero no la toma, y tomar el nombre no pide el candado de la conexión: otra
-  carga puede tomarlo entre esa mirada y el paso. Ahí lo único que impide marcar lista la fila de
-  la otra es la condición del paso, y ninguna prueba llegaba a ese punto. Prueba nueva: "si otra
+- **The step in a transaction of its own, before the one that changes the table.** It is another change backwards: if
+  the process dies between the two, the row is left ready with the new load and the table is the previous one.
+  The PR's tests kill the load with the step already run, and there it does not matter in which transaction
+  it ran. New test: "el paso corre en la transacción que cambia la tabla…". With the step run
+  and not committed, through the step's transaction the ready row and the table with this
+  load's number are seen; from outside, the row `loading` and the table with the previous one's number.
+- **The step without requiring the load number.** The store checks that the row name the load before
+  changing the table, but does not take it, and taking the name does not ask for the connection's lock: another
+  load may take it between that look and the step. There the only thing preventing marking the other's row as ready
+  is the step's condition, and no test reached that point. New test: "si otra
   carga toma el nombre entre la mirada del almacén y el paso de la cuenta…".
-- **Sin la mirada del almacén** (`superseded`, de antes). En main, quitarla ponía tres pruebas en
-  rojo. Con el PR, ninguna: el paso también exige el número y la tapa. Sigue siendo lo único que
-  cuida a quien carga con número y sin paso (`ReplaceTableRequest.loadId`). Prueba nueva: "el
+- **Without the store's look** (`superseded`, from before). In main, removing it turned three tests
+  red. With the PR, none: the step also requires the number and covers it. It is still the only thing that
+  watches whoever loads with a number and without a step (`ReplaceTableRequest.loadId`). New test: "el
   almacén no pone la tabla de una carga que la fila ya no nombra, tampoco sin paso de la cuenta".
 
-Con las tres pruebas, cada rotura da rojo. Las dos primeras fallan además con el código de antes;
-la tercera cuida algo de antes y con el código de antes pasa.
+With the three tests, each breakage gives red. The first two also fail with the previous code;
+the third watches something from before and passes with the previous code.
 
-**Grave, por la regla de las corridas: no todas las pruebas nuevas fallan con el código de antes.**
-Este ADR decía "las pruebas nuevas fallan con el código de antes" y la bitácora, "las cinco de
-`service.test.ts` fallan". Con `postgres.ts`, `service.ts` y `types.ts` de main, de las seis que
-elige `-t 324` fallan cinco (la reproducción y cuatro nuevas) y pasa una: "si otra carga tomó el
-nombre mientras esta corría…". Las pruebas están bien; lo que estaba mal eran las frases.
-Corregidas aquí (punto 5, "Se prueba") y en la bitácora.
+**Serious, by the rule of runs: not all the new tests fail with the previous code.**
+This ADR said "the new tests fail with the previous code" and the log, "the five of
+`service.test.ts` fail". With main's `postgres.ts`, `service.ts` and `types.ts`, of the six that
+`-t 324` chooses five fail (the reproduction and four new ones) and one passes: "si otra carga tomó el
+nombre mientras esta corría…". The tests are right; what was wrong were the sentences.
+Corrected here (point 5, "It is tested") and in the log.
 
-**Lo que la revisión probó y está bien:**
+**What the review tested and is right:**
 
-- **Muertes de verdad.** Un proceso hijo que carga y se mata con `SIGKILL` en cuatro puntos (tras
-  tomar el nombre, armando la tabla de espera, dentro de la transacción con el paso ya corrido, y
-  tras confirmar sin haber respondido), en una primera carga y en un refresco. En los ocho casos la
-  fila y la tabla dicen lo mismo (columnas, cuenta, origen y número de carga): en los tres primeros
-  puntos queda lo de antes entero (sin tabla, si era la primera carga) y la fila `loading`; en el
-  cuarto, lo nuevo entero y la fila `ready`. Con un borrador, que no se sube.
-- **La hora que queda** cuando el proceso muere antes de confirmar. Refrescar y quitar responden
-  `conflict` (`loading`); consultar lee la tabla anterior (o no hay tabla, si era la primera
-  carga); pasada la hora, una carga la releva y queda lista. Es lo que el punto 5 dice. Lo que no
-  dice está en "Queda abierto", abajo.
-- **Esperas dentro del paso.** Con otra transacción teniendo tomada la fila de la carga, la del
-  espacio o la de la persona (las que pide la auditoría), el paso espera a lo más el plazo del
-  candado (`lock_timeout`), falla, la tabla anterior queda, la conexión vuelve al pool y se puede
-  cargar de nuevo en seguida.
-- **500 vueltas** de tres cargas (una dada por abandonada, una que la releva) y dos bajas a la
-  vez, con dos almacenes sobre la misma base y desfases al azar: tras cada vuelta las columnas, la
-  cuenta y el origen de la fila son los de la tabla. Ningún abrazo mortal ni plazo vencido.
-- **El `catch` de `materialize`.** Sin la condición de `loading`, o sin devolver la carga que
-  quedó lista, la prueba de la respuesta perdida da rojo. Si la confirmación sigue en vuelo cuando
-  el `catch` corre, su `update` espera la fila, que la transacción del almacén tiene tomada desde
-  el paso, y decide con lo que quedó confirmado.
-- **Nada se aflojó.** La suite de conformidad y `service.test.ts` solo sumaron líneas (más quitar
-  el `skip`). Quitar el `read committed`, el número anotado en la tabla o el paso entero sigue
-  dando rojo, con la suite del PR y con la de main.
-- **El rol aislado no cambia.** El paso corre con la credencial de la app, en la conexión del pool
-  de la app con que el almacén cambia la tabla. El PR no toca permisos, roles ni la sesión de
-  lectura.
-- **Los dos caminos pasan por el paso.** Archivos (`files.ts`) y recursos de API
-  (`resource-load.ts`) cargan solo por `materialize`; nadie más llama a `replaceTable`. La baja
-  (`dropTable`) no cambió. Las pruebas de los llamadores (131, en `apps/web`) pasan.
+- **Real deaths.** A child process that loads and is killed with `SIGKILL` at four points (after
+  taking the name, building the waiting table, inside the transaction with the step already run, and
+  after committing without having responded), on a first load and on a refresh. In the eight cases the
+  row and the table say the same (columns, count, origin and load number): at the first three
+  points what was before stays whole (without a table, if it was the first load) and the row `loading`; at the
+  fourth, the new whole and the row `ready`. With a draft, which is not committed.
+- **The hour that remains** when the process dies before committing. Refreshing and removing answer
+  `conflict` (`loading`); querying reads the previous table (or there is no table, if it was the first
+  load); once the hour passes, a load relieves it and it is left ready. It is what point 5 says. What it does not
+  say is in "What remains open", below.
+- **Waits inside the step.** With another transaction holding the load's row, the
+  space's or the person's (those the audit asks for), the step waits at most the lock's deadline
+  (`lock_timeout`), fails, the previous table stays, the connection goes back to the pool and it can be
+  loaded again right away.
+- **500 rounds** of three loads (one given up as abandoned, one that relieves it) and two removals at
+  once, with two stores on the same database and random offsets: after each round the columns, the
+  count and the origin of the row are those of the table. No deadlock or expired deadline.
+- **`materialize`'s `catch`.** Without the `loading` condition, or without returning the load that
+  was left ready, the lost response test gives red. If the commit is still in flight when
+  the `catch` runs, its `update` waits for the row, which the store's transaction has held since
+  the step, and decides with what was committed.
+- **Nothing was loosened.** The conformance suite and `service.test.ts` only added lines (plus removing
+  the `skip`). Removing the `read committed`, the number noted on the table or the whole step still
+  gives red, with the PR's suite and with main's.
+- **The isolated role does not change.** The step runs with the app's credential, on the connection of the app's
+  pool with which the store changes the table. The PR does not touch permissions, roles or the read
+  session.
+- **Both paths go through the step.** Files (`files.ts`) and API resources
+  (`resource-load.ts`) load only through `materialize`; nobody else calls `replaceTable`. Removal
+  (`dropTable`) did not change. The callers' tests (131, in `apps/web`) pass.
 
-**Queda abierto.** Va en el informe de la revisión (el PR de revisión), para sus issues.
+**Remains open.** It goes in the review report (the review PR), for its issues.
 
-De antes, fuera de este arreglo:
+From before, outside this fix:
 
-- **Grave: el archivo que alimenta la tabla se anota en otra transacción** (`linkUpload`, en
-  `files.ts`), después de `materialize`. Para una tabla de archivos, el origen no está en la fila
-  sino en `file_upload` (ADR 0091, punto 3), así que otro cambio lo deja afuera. Reproducido haciendo
-  que no corra ninguna transacción de la cuenta después de que la carga confirmó, tras reemplazar
-  una tabla con otro archivo: la tabla y su fila son las del archivo nuevo; la pantalla sigue
-  nombrando el anterior, con sus opciones; el nuevo queda como archivo que espera y la limpieza lo
-  borra a las 24 horas, aunque el ADR 0040 promete conservar el archivo mientras exista su tabla;
-  y "cargar de nuevo" con lo que la pantalla muestra vuelve a poner los datos del anterior. Es la
-  misma familia que otro cambio, del lado del archivo. No lo trae ni lo agrava este arreglo, y
-  `files.ts` es de otro hilo: no se tocó. Propuesta: que `materialize` reciba de quien llama un
-  paso más para la misma transacción, y que `files.ts` anote ahí el archivo.
-- **"Hasta el relevo de la hora" no es solo.** Nada releva la fila: queda `loading` hasta que una
-  persona carga de nuevo o quita la tabla, pasada la hora. Y mientras alguna fila de la conexión
-  esté `loading`, por vieja que sea, la caché de resultados de la conexión no se usa
-  (`storeStamp`, en `query-cache.ts`, no mira la antigüedad; su comentario todavía habla de la
-  ventana que cerró otro cambio).
-- **Tomar el nombre a la vez que una baja** puede responder `internal` ("The materialization row
-  is missing"): la carga choca con la fila que la baja está quitando y después no la encuentra.
-  Salió 9 veces en las 500 vueltas. No deja nada mal; la persona ve un error interno.
-- **`inTransaction` no mira qué contestó `commit`.** Si un paso de la cuenta se tragara un error de
-  la base, la transacción quedaría abortada, `commit` la desharía sin dar error y el almacén
-  respondería bien. Los dos pasos de hoy no se tragan nada.
-- **Ninguna prueba cuida la marca de conexión borrada dentro del cambio de tabla** (`isGone`, en
-  `replaceTable`): quitándola, todas las pruebas del almacén pasan. La revisión de más arriba la
-  probó con un borrador que no se subió.
+- **Serious: the file that feeds the table is noted in another transaction** (`linkUpload`, in
+  `files.ts`), after `materialize`. For a files table, the origin is not on the row
+  but in `file_upload` (ADR 0091, point 3), so another change leaves it out. Reproduced by making
+  no account transaction run after the load committed, after replacing
+  a table with another file: the table and its row are those of the new file; the screen keeps
+  naming the previous one, with its options; the new one stays as a pending file and the cleanup
+  deletes it at 24 hours, even though ADR 0040 promises to keep the file while its table exists;
+  and "load again" with what the screen shows puts the previous data back. It is the
+  same family as another change, on the file's side. This fix neither brings nor worsens it, and
+  `files.ts` belongs to another thread: it was not touched. Proposal: that `materialize` receive from whoever calls one
+  more step for the same transaction, and that `files.ts` note the file there.
+- **"Until the hour's relief" is not alone.** Nothing relieves the row: it stays `loading` until a
+  person loads again or removes the table, once the hour has passed. And while some row of the connection
+  is `loading`, however old, the connection's result cache is not used
+  (`storeStamp`, in `query-cache.ts`, does not look at age; its comment still talks of the
+  window another change closed).
+- **Taking the name at the same time as a removal** may answer `internal` ("The materialization row
+  is missing"): the load collides with the row the removal is removing and then does not find it.
+  It came out 9 times in the 500 rounds. It leaves nothing wrong; the person sees an internal error.
+- **`inTransaction` does not look at what `commit` answered.** If an account step swallowed a database
+  error, the transaction would be left aborted, `commit` would undo it without error and the store
+  would respond well. Today's two steps swallow nothing.
+- **No test watches the deleted-connection mark inside the table change** (`isGone`, in
+  `replaceTable`): removing it, all the store's tests pass. The review further above
+  tested it with a draft that was not committed.
 
-De este arreglo, menores:
+From this fix, minor ones:
 
-- **Un plazo de candado vencido dentro del paso** sale como el error crudo de la base (queda
-  `internal` en la fila). El mismo plazo, en el cambio de tabla, sale como "la tabla estaba
-  ocupada".
-- **El caso nuevo de la suite de conformidad, solo, no nota** un paso que corre en otra
-  transacción (con el pool en vez de la conexión del cambio). Lo notan las pruebas de
-  `service.test.ts`, que son de esta implementación.
+- **A lock deadline expired inside the step** comes out as the database's raw error (it is left
+  `internal` on the row). The same deadline, in the table change, comes out as "the table was
+  busy".
+- **The new case of the conformance suite, alone, does not notice** a step that runs in another
+  transaction (with the pool instead of the change's connection). The tests of
+  `service.test.ts`, which belong to this implementation, notice it.
 
-## Cambios en otros ADR
+## Changes in other ADRs
 
-Notas en el [0033](0033-materialization-store.md) (quitar, cancelar y la tarea 11), el
-[0045](0045-shared-connection-cap-for-the-store-and-tests.md) (la excepción del lugar y lo que
-dejaba abierto), el [0056](0056-removing-a-connection-without-losing-its-data.md) y el
-[0059](0059-deadline-of-each-batch-in-the-postgres-connector.md) (lo que mandaban a otro cambio), y el
-[0064](0064-files-each-connection-has-its-own-tables.md) (lo que decía de otros cambios).
+Notes in [0033](0033-materialization-store.md) (removing, canceling and task 11), in
+[0045](0045-shared-connection-cap-for-the-store-and-tests.md) (the slot exception and what it
+left open), in [0056](0056-removing-a-connection-without-losing-its-data.md) and in
+[0059](0059-deadline-of-each-batch-in-the-postgres-connector.md) (what they sent to another change), and in
+[0064](0064-files-each-connection-has-its-own-tables.md) (what it said of other changes).

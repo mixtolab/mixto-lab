@@ -1,357 +1,357 @@
-# 0060. Pantalla de cuenta: contraseña, sesiones abiertas y cierre por un administrador
+# 0060. Account screen: password, open sessions and closing by an administrator
 
-Fecha: 2026-11-20. Estado: aceptada, revisada. Arreglo (SA-03 y SA-15 de la
-[lista de control](../security/checklist.md)). Toca rutas sensibles:
-`apps/web/src/server/auth/` (`account.ts`, nuevo; `users.ts`, `password-reset.ts`, `paths.ts`,
-`reset-mail.ts` y la prueba `reset-mail.test.ts`) y `apps/web/src/server/members.ts`. Lo marcado
-como propuesta no estaba pedido. Lo que cambió la revisión está al final, en "Cambios de la
-revisión". Desde el [ADR 0112](0112-session-lifetime-cap-and-previous-session.md), cambiar la
-contraseña le da un token nuevo a la sesión que la cambia (el token sale de `account.ts` solo hacia
-quien pone la cookie), y la lista de sesiones no muestra las que pasaron la vida máxima. Desde su
-revisión, si una entrada es reciente (SA-15) lo dice la base con su hora, que es la que pone la
-hora de apertura de la sesión, y no el reloj de la app. Desde el
-[ADR 0117](0117-signing-in-again-before-viewing-and-closing-sessions.md), ver y cerrar las sesiones
-propias piden volver a identificarse (con la contraseña o con el proveedor), entrar no cuenta, ya
-no hay "entrada reciente", y la contraseña actual se prueba contra un límite de intentos de la
-sesión, no el de la entrada.
+Date: 2026-11-20. Status: accepted, reviewed. Fix (SA-03 and SA-15 of the
+[control list](../security/checklist.md)). It touches sensitive routes:
+`apps/web/src/server/auth/` (`account.ts`, new; `users.ts`, `password-reset.ts`, `paths.ts`,
+`reset-mail.ts` and the test `reset-mail.test.ts`) and `apps/web/src/server/members.ts`. What is marked
+as a proposal was not asked for. What the review changed is at the end, in "Changes from the
+review". Since [ADR 0112](0112-session-lifetime-cap-and-previous-session.md), changing the
+password gives a new token to the session that changes it (the token leaves `account.ts` only toward
+whoever sets the cookie), and the session list does not show those past the maximum lifetime. Since its
+review, whether a sign-in is recent (SA-15) is said by the database with its time, which is the one that sets the
+session's opening time, and not by the app's clock. Since
+[ADR 0117](0117-signing-in-again-before-viewing-and-closing-sessions.md), viewing and closing one's own
+sessions ask to identify oneself again (with the password or with the provider), signing in does not count, there
+is no "recent sign-in" anymore, and the current password is tried against an attempts limit of the
+session, not that of sign-in.
 
-## Qué cambia de ADR anteriores
+## What changes from earlier ADRs
 
-- [ADR 0007](0007-authentication.md), "Queda abierto": las pantallas de cuenta (cambiar la
-  contraseña y cerrar las otras sesiones) quedan hechas aquí.
-- `revokeUserSessions` (ADR 0007) sigue cerrando todas las sesiones de una persona, y ahora dice
-  cuántas cerró y las toma con candado en un orden fijo (ver "El orden de los candados").
-- Usar un enlace de contraseña ([ADR 0020](0020-password-recovery.md)) cierra las
-  sesiones con esa misma pieza. Lo demás del enlace no cambia.
+- [ADR 0007](0007-authentication.md), "What remains open": the account screens (changing the
+  password and closing the other sessions) are done here.
+- `revokeUserSessions` (ADR 0007) still closes all of a person's sessions, and now says
+  how many it closed and takes them with a lock in a fixed order (see "The order of the locks").
+- Using a password link ([ADR 0020](0020-password-recovery.md)) closes the
+  sessions with that same piece. The rest of the link does not change.
 
-## Qué faltaba
+## What was missing
 
-El plan de F0 ponía una pantalla `/account` con nombre, contraseña, sesiones abiertas e idioma
-personal (el registro interno), y no se construyó. Una persona con sesión no podía cambiar su
-contraseña ni ver o cerrar sus sesiones. Un administrador solo podía cortarle el acceso a alguien
-quitándolo del espacio. Escenario del issue: a una persona le roban el portátil y no puede cerrar
-esa sesión desde otro equipo.
+The F0 plan put an `/account` screen with name, password, open sessions and personal
+language (the internal log), and it was not built. A person with a session could not change their
+password or see or close their sessions. An administrator could only cut someone's access
+by removing them from the space. Scenario of the issue: a person has their laptop stolen and cannot close
+that session from another device.
 
-## Decisión
+## Decision
 
-### La pantalla
+### The screen
 
-- **`/account`** (`ACCOUNT_PATH` en `server/auth/paths.ts`), fuera de los espacios: la cuenta es
-  una sola para toda la instalación. Usa el tema de la instalación, como las otras pantallas que no
-  son de un espacio (ADR 0008). Sin sesión, lleva a entrar y vuelve aquí.
-- **Se llega desde el menú de la cuenta**, con la opción "Cuenta" (la clave `shell.account`
-  existía sin uso). El enlace lleva `?from=` con el espacio del que se viene, y "Volver" lleva
-  ahí. Ese valor pasa por `safeReturnPath`: solo puede ser una ruta de esta misma app.
-- **Cuatro partes:** los datos (nombre y correo, solo para leer), el idioma, la contraseña y las
-  sesiones abiertas. También tiene el botón de salir: fuera de un espacio no está el menú de la
-  cuenta.
-- **Las fechas van en tiempo relativo** ("hace 3 horas"). Fuera de un espacio no hay zona horaria
-  de dónde sacarla, y el tiempo relativo no la necesita.
+- **`/account`** (`ACCOUNT_PATH` in `server/auth/paths.ts`), outside the spaces: the account is
+  one for the whole installation. It uses the installation's theme, like the other screens that
+  are not of a space (ADR 0008). Without a session, it leads to signing in and comes back here.
+- **It is reached from the account menu**, with the "Account" option (the key `shell.account`
+  existed unused). The link carries `?from=` with the space one comes from, and "Back" leads
+  there. That value goes through `safeReturnPath`: it can only be a path of this same app.
+- **Four parts:** the data (name and email, read-only), the language, the password and the
+  open sessions. It also has the sign-out button: outside a space there is no account
+  menu.
+- **Dates go in relative time** ("3 hours ago"). Outside a space there is no time zone
+  to take it from, and relative time does not need it.
 
-### Cambiar la contraseña (SA-03)
+### Changing the password (SA-03)
 
-- **Se escribe la actual y la nueva dos veces.** La persona y su sesión salen de la cookie
-  (`getSession`), nunca del formulario.
-- **El mismo límite de intentos que la entrada.** Comprobar la contraseña actual cuenta en
-  `auth_throttle` con las mismas claves y las mismas reglas que la pantalla de entrada:
-  - la huella del correo, con 10 fallos y 15 minutos de bloqueo;
-  - la dirección de origen, si la instalación la conoce, con 30 y 15.
+- **The current one and the new one twice are typed.** The person and their session come from the cookie
+  (`getSession`), never from the form.
+- **The same attempts limit as sign-in.** Checking the current password counts in
+  `auth_throttle` with the same keys and the same rules as the sign-in screen:
+  - the email's fingerprint, with 10 failures and 15 minutes of blocking;
+  - the source address, if the installation knows it, with 30 and 15.
 
-  Los fallos se suman entre las dos pantallas: diez entre las dos bloquean las dos. Si no fuera
-  así, la cuenta tendría diez intentos más por aquí cada 15 minutos.
+  Failures add up between the two screens: ten between the two block both. If it were not
+  so, the account would have ten more attempts here every 15 minutes.
 
-  Como en la entrada:
-  - el intento se cuenta antes de comprobar, así una ráfaga de intentos a la vez no pasa de diez;
-  - acertar borra la cuenta del correo y le descuenta el intento a la dirección;
-  - si el correo ya está bloqueado, a la dirección no se le carga nada.
+  As at sign-in:
+  - the attempt is counted before checking, so a burst of attempts at once does not exceed ten;
+  - succeeding clears the email's count and discounts the attempt from the address;
+  - if the email is already blocked, nothing is charged to the address.
 
-  El conteo va fuera de la transacción del cambio: dentro, un error que la deshiciera borraría
-  también el intento. Los ganchos de la entrada (`throttle.ts`) no cambiaron. Una contraseña nueva
-  que no cumple el largo no gasta un intento, porque no se llegó a probar la actual.
-- **El cambio es una transacción, en este orden**, que es el mismo de quien usa un enlace de
-  contraseña (el ADR 0020 lo exige para que valga el cuidado de la entrada, y la revisión sumó el
-  primer paso):
-  1. Toma con candado el enlace de contraseña pendiente de la persona, si tiene uno.
-  2. Toma la fila de la cuenta con candado y comprueba que la contraseña guardada es la misma que
-     se comprobó. Si cambió entremedio, por otro cambio o un enlace, no pisa la otra y dice
-     "cambió mientras tanto".
-  3. Toma las sesiones de la persona con candado y comprueba que la que pide sigue abierta. Si
-     otra sesión la cerró entremedio, no cambia nada y lleva a entrar.
-  4. Cambia la contraseña, cierra todas las demás sesiones, deja la que pidió y borra el enlace
-     que tomó en el paso 1.
+  The counting goes outside the change's transaction: inside, an error that undid it would also erase
+  the attempt. The sign-in hooks (`throttle.ts`) did not change. A new password
+  that does not meet the length does not spend an attempt, because the current one was not tried.
+- **The change is a transaction, in this order**, which is the same as that of whoever uses a password
+  link (ADR 0020 requires it for the sign-in's care to hold, and the review added the
+  first step):
+  1. It takes with a lock the person's pending password link, if they have one.
+  2. It takes the account's row with a lock and checks that the saved password is the same as
+     the one checked. If it changed in between, by another change or a link, it does not step on the other and says
+     "it changed meanwhile".
+  3. It takes the person's sessions with a lock and checks that the asking one is still open. If
+     another session closed it in between, it changes nothing and leads to signing in.
+  4. It changes the password, closes all other sessions, leaves the asking one and deletes the link
+     it took in step 1.
 
-  Una entrada con la contraseña de antes que corre a la vez no queda dentro: la anula la
-  comprobación de `signIn` (ADR 0020).
-- **Quien entra solo con el proveedor de identidad ve por qué no aplica**, en lugar del
-  formulario: su cuenta no tiene contraseña aquí, y se cambia en el proveedor. Se eligió explicarlo
-  y no esconder la sección: sin explicación, la persona buscaría el formulario. La acción del
-  servidor también se niega (`no_password`); no se le crea una contraseña desde aquí, porque no
-  hay una actual que comprobar. La recuperación por correo sí puede crearle una (ADR 0020), y eso
-  no cambia.
-- La acción del servidor está en `app/account/actions.ts` y la regla en `changeOwnPassword`
+  A sign-in with the previous password running at once does not get in: the
+  `signIn` check voids it (ADR 0020).
+- **Whoever signs in only with the identity provider sees why it does not apply**, instead of the
+  form: their account has no password here, and it is changed at the provider. Explaining it was chosen
+  and not hiding the section: without an explanation, the person would look for the form. The server
+  action also refuses (`no_password`); a password is not created from here, because there is no
+  current one to check. Email recovery can create one (ADR 0020), and that
+  does not change.
+- The server action is in `app/account/actions.ts` and the rule in `changeOwnPassword`
   (`server/auth/account.ts`).
 
-### Ver y cerrar las sesiones propias (SA-15)
+### Seeing and closing one's own sessions (SA-15)
 
-- **La lista muestra solo las sesiones vigentes de la persona.** De cada una:
-  - cuándo empezó;
-  - la última renovación;
-  - la dirección y el navegador, si la sesión los guardó al abrirse.
+- **The list shows only the person's sessions in force.** For each:
+  - when it started;
+  - the last renewal;
+  - the address and the browser, if the session saved them on opening.
 
-  La de esta petición va primero y marcada. El navegador es texto que manda el propio navegador:
-  se acorta a 200 caracteres y se parte donde haga falta, para que no ensanche la página.
-- **"Último uso registrado", no "último uso".** La tabla `session` no guarda cada uso: su
-  `updated_at` se mueve solo cuando la sesión se renueva, a lo más una vez al día (ADR 0007). La
-  pantalla lo dice tal cual: el último uso cae entre esa hora y un día después. Anotar cada uso
-  sería una escritura en la base por petición, y una migración. No se hizo.
-- **El número que nombra cada sesión no sirve para entrar.** Es el identificador de la fila. La
-  cookie lleva el token, firmado con `AUTH_SECRET`, y la sesión se busca por el token. Una prueba
-  pone el identificador como cookie, solo y firmado con la llave, y no abre nada. Ni el token ni
-  la contraseña guardada salen nunca de `server/auth/account.ts`.
-- **Cerrar pide probar otra vez quién se es** (SA-15, "previa reautenticación"; lo sumó la
-  revisión). Tener la sesión no basta: quien la hubiera robado cerraría las de su dueño cada vez
-  que este volviera a entrar.
-  - **Con contraseña en la instalación, se escribe.** Un solo campo sirve a todos los botones de
-    cierre de la lista. Se comprueba con la misma pieza que el cambio de contraseña
-    (`checkCurrentPassword`, en `account.ts`): cuenta en `auth_throttle` con las claves y las
-    reglas de la entrada. Los fallos de cerrar sesiones, de cambiar la contraseña y de la entrada
-    se suman: diez entre las tres bloquean las tres.
-  - **Sin contraseña aquí (quien entra solo con el proveedor), vale una entrada reciente.** La
-    sesión que pide tiene que haberse abierto hace a lo más 10 minutos (`RECENT_SIGN_IN_MS`, en
-    `policy.ts`). Si no, no se cierra nada, y la pantalla dice que hay que volver a entrar y deja
-    el botón para hacerlo con el proveedor, que vuelve a la cuenta. Quien copió una sesión vieja
-    no puede abrir una nueva; la dueña sí. Qué cubre y qué no, en "Lo que se supone".
-  - Ver la lista no pide nada más que la sesión.
-- **Se cierra una, o todas las demás.** La propia no se cierra desde la lista: para eso está
-  salir. Si piden cerrar una sesión que no existe, o que es de otra persona, no se cierra nada y la
-  respuesta es la misma que si ya estuviera cerrada. Todo pasa con las sesiones de la persona
-  tomadas con candado, y solo si la sesión que pide sigue abierta.
-- **Cerrar una sesión la deja inválida en su petición siguiente**: la sesión se lee de la base en
-  cada petición (ADR 0007).
+  That of this request goes first and marked. The browser is text the browser itself sends:
+  it is shortened to 200 characters and split where needed, so it does not widen the page.
+- **"Last recorded use", not "last use".** The `session` table does not save each use: its
+  `updated_at` moves only when the session is renewed, at most once a day (ADR 0007). The
+  screen says it as is: the last use falls between that time and a day later. Noting each use
+  would be a database write per request, and a migration. It was not done.
+- **The number that names each session does not serve to get in.** It is the row's identifier. The
+  cookie carries the token, signed with `AUTH_SECRET`, and the session is looked up by the token. A test
+  puts the identifier as a cookie, alone and signed with the key, and opens nothing. Neither the token nor
+  the saved password ever leave `server/auth/account.ts`.
+- **Closing asks to prove again who one is** (SA-15, "after reauthentication"; the
+  review added it). Having the session is not enough: whoever had stolen it would close those of its owner each time
+  they signed in again.
+  - **With a password in the installation, it is typed.** A single field serves all the close
+    buttons of the list. It is checked with the same piece as the password change
+    (`checkCurrentPassword`, in `account.ts`): it counts in `auth_throttle` with the keys and the
+    rules of sign-in. Failures of closing sessions, of changing the password and of sign-in
+    add up: ten among the three block all three.
+  - **Without a password here (whoever signs in only with the provider), a recent sign-in counts.** The
+    asking session has to have been opened at most 10 minutes ago (`RECENT_SIGN_IN_MS`, in
+    `policy.ts`). If not, nothing is closed, and the screen says one has to sign in again and leaves
+    the button to do it with the provider, which comes back to the account. Whoever copied an old session
+    cannot open a new one; the owner can. What it covers and what not, in "What is assumed".
+  - Seeing the list asks for nothing more than the session.
+- **One is closed, or all the others.** One's own is not closed from the list: that is what
+  signing out is for. If asked to close a session that does not exist, or that belongs to another person, nothing is closed and the
+  response is the same as if it were already closed. Everything happens with the person's sessions
+  taken with a lock, and only if the asking session is still open.
+- **Closing a session leaves it invalid on its following request**: the session is read from the database on
+  each request (ADR 0007).
 
-### Un administrador cierra las sesiones de un miembro (SA-15)
+### An administrator closes a member's sessions (SA-15)
 
-- **Quién puede: quien podría quitarlo.** Se decide con el contrato de permisos tal como está
-  aprobado (ADR 0006): `decideMemberChange` con el cambio `remove`, en `decideCloseMemberSessions`
-  (`server/members.ts`). La pantalla y la acción preguntan ahí, y solo ahí. No se tocó
-  `packages/core/src/permissions.ts`. Por qué esta regla:
-  - Quitar a alguien ya le cierra todas sus sesiones, así que cerrarlas sin quitarlo no le da a
-    nadie un poder que no tuviera.
-  - Hace falta `member.manage`, y nadie actúa sobre quien tiene más permisos que él: un
-    administrador no cierra las sesiones de un propietario, y otro propietario sí.
-  - No se usó `resetAccess`. Ese cambio sirve para entregar otra contraseña, entró después como
-    propuesta del ADR 0020 y lleva además una regla de todos los espacios que aquí no se aplica.
-- **Sobre sí mismo no** (`self_target`). Las propias se cierran desde la cuenta, que deja viva la
-  sesión de quien pide. Esa negativa va antes de la regla de quitar. Por eso la negativa del último
-  propietario no llega a esta decisión: el único que podría actuar sobre el último propietario es
-  él mismo.
-- **Cierra todas las sesiones de la persona, no solo "las de este espacio".** Las sesiones son de
-  la cuenta: la persona queda fuera de todos sus espacios hasta que vuelva a entrar, igual que
-  cuando hoy se la quita de uno. A diferencia del enlace de contraseña (ADR 0020), no se exige
-  poder sobre ella en todos sus espacios: cerrar sesiones no le da acceso a nadie, solo lo quita.
-- **El miembro sigue en el espacio, con su rol.** Corre con las filas de miembros del espacio
-  tomadas con candado y el actor leído de nuevo, como cambiar un rol o quitar.
-- **Queda en la auditoría del espacio** desde el que se pidió (`member.sessions_closed`):
-  - quién lo hizo (autor) y a quién (correo y rol, antes y después);
-  - cuántas sesiones se cerraron;
-  - la dirección, si se conoce.
+- **Who can: whoever could remove them.** It is decided with the permissions contract as
+  approved (ADR 0006): `decideMemberChange` with the change `remove`, in `decideCloseMemberSessions`
+  (`server/members.ts`). The screen and the action ask there, and only there.
+  `packages/core/src/permissions.ts` was not touched. Why this rule:
+  - Removing someone already closes all their sessions, so closing them without removing gives
+    nobody a power they did not have.
+  - `member.manage` is needed, and nobody acts on whoever has more permissions than them: an
+    administrator does not close an owner's sessions, and another owner does.
+  - `resetAccess` was not used. That change serves to hand over another password, came in later as a
+    proposal of ADR 0020 and also carries a rule of all spaces that does not apply here.
+- **Not on oneself** (`self_target`). One's own are closed from the account, which keeps alive the
+  asking session. That refusal goes before the removal rule. That is why the refusal of the last
+  owner does not reach this decision: the only one who could act on the last owner is
+  themselves.
+- **It closes all the person's sessions, not only "those of this space".** Sessions belong to
+  the account: the person is left out of all their spaces until they sign in again, the same
+  as when today they are removed from one. Unlike the password link (ADR 0020), power over
+  them in all their spaces is not required: closing sessions gives nobody access, it only takes it away.
+- **The member stays in the space, with their role.** It runs with the space's member rows
+  taken with a lock and the actor read again, like changing a role or removing.
+- **It stays in the audit of the space** from which it was asked (`member.sessions_closed`):
+  - who did it (author) and to whom (email and role, before and after);
+  - how many sessions were closed;
+  - the address, if known.
 
-  Queda fila aunque no hubiera ninguna sesión abierta: igual se sabe quién lo intentó.
-- **En Miembros**, el botón "Cerrar sesiones" pide una segunda confirmación, como quitar. Al
-  terminar dice cuántas se cerraron y que la persona sigue siendo miembro.
+  A row remains even if there was no open session: it is still known who tried.
+- **In Members**, the "Close sessions" button asks for a second confirmation, like removing. On
+  finishing it says how many were closed and that the person is still a member.
 
-### El idioma personal
+### The personal language
 
-Ya existía: el menú de la cuenta, que guarda el idioma en la cookie de este navegador
-(`setLocaleAction`). La cuenta lo muestra con un selector que usa esa misma acción y esa misma
-cookie: no hay un segundo lugar donde se guarde. La columna `user.locale` no se escribe. Gana sobre
-la cookie (`pickLocale`), así que escribirla dejaría sin efecto el selector del menú.
+It already existed: the account menu, which saves the language in this browser's cookie
+(`setLocaleAction`). The account shows it with a selector that uses that same action and that same
+cookie: there is no second place where it is saved. The column `user.locale` is not written. It wins over
+the cookie (`pickLocale`), so writing it would leave the menu selector without effect.
 
-### El orden de los candados
+### The order of the locks
 
-Todo el que cierra varias sesiones de una persona usa `closeSessions` (`server/auth/users.ts`).
-Esa función las toma primero con `lockSessionsOf`, en el orden de su identificador. Así lo hacen:
+Everything that closes several sessions of a person uses `closeSessions` (`server/auth/users.ts`).
+That function takes them first with `lockSessionsOf`, in the order of their identifier. So do:
 
-- quitar un miembro (por `revokeUserSessions`);
-- usar un enlace de contraseña;
-- cambiar la contraseña;
-- cerrar las sesiones propias;
-- el cierre de un administrador.
+- removing a member (through `revokeUserSessions`);
+- using a password link;
+- changing the password;
+- closing one's own sessions;
+- an administrator's close.
 
-Dos cierres sobre la misma persona van en fila y no se traban tomando filas en órdenes distintos.
-El segundo ve lo que dejó el primero. Dos sesiones que se cierran una a la otra en el mismo
-instante terminan con una sola abierta, y la otra petición responde que ya no tiene sesión. Hay una
-prueba que lo repite cinco veces.
+Two closes on the same person go in line and do not get stuck taking rows in different orders.
+The second sees what the first left. Two sessions that close each other at the same
+instant end with a single open one, and the other request answers that it no longer has a session. There is a
+test that repeats it five times.
 
-## Lo que se supone
+## What is assumed
 
-- **La entrada reciente de quien no tiene contraseña es una entrada, no una identificación nueva
-  frente al proveedor.** La app no le pide al proveedor que vuelva a identificar a la persona
-  (`max_age` o `prompt=login`, y comprobar `auth_time`): si el navegador todavía tiene abierta la
-  sesión del proveedor, volver a entrar no pide nada. Entonces:
-  - contra una cookie de sesión copiada, sirve: quien la copió no tiene la sesión del proveedor,
-    no puede abrir una sesión nueva, y la suya deja de ser reciente a los 10 minutos;
-  - contra un equipo robado con la sesión del proveedor abierta, no sirve: quien lo tiene entra
-    como la dueña. Eso se corta en el proveedor, o lo corta un administrador cerrando las
-    sesiones del miembro. Ninguna comprobación de la app lo distingue sin pedirle al proveedor una
-    identificación nueva; queda abierto.
-  - una sesión copiada en sus primeros 10 minutos todavía puede cerrar las demás. La dueña vuelve
-    a entrar y la cierra.
+- **The recent sign-in of whoever has no password is a sign-in, not a new identification
+  before the provider.** The app does not ask the provider to identify the person again
+  (`max_age` or `prompt=login`, and checking `auth_time`): if the browser still has the
+  provider's session open, signing in again asks nothing. So:
+  - against a copied session cookie, it works: whoever copied it does not have the provider's session,
+    cannot open a new session, and theirs stops being recent after 10 minutes;
+  - against a stolen device with the provider's session open, it does not work: whoever has it signs in
+    as the owner. That is cut at the provider, or an administrator cuts it by closing the
+    member's sessions. No check of the app distinguishes it without asking the provider for a
+    new identification; it remains open.
+  - a session copied within its first 10 minutes can still close the others. The owner signs
+    in again and closes it.
 
-  Si falla, lo que pasa es que se cierran sesiones que su dueña puede volver a abrir. No se
-  pierde ni se corrompe nada. Hoy ninguna pantalla crea una cuenta sin contraseña (las cuentas
-  nacen en la puesta en marcha o con una invitación, con contraseña): este camino es para las
-  que lleguen sin ella.
-- **El límite de intentos compartido también frena a la dueña.** Diez fallos con su correo
-  bloquean por 15 minutos la entrada, el cambio de contraseña y el cierre de sesiones, también
-  con la contraseña buena. Los puede provocar cualquiera desde la pantalla de entrada, sin
-  sesión, y repetirlos. Mientras dure, la dueña no puede echar una sesión robada desde la cuenta.
-  Tampoco pierde las suyas: quien robó la sesión ya no puede cerrárselas. Es el costo del bloqueo
-  por correo que la entrada ya tenía (ADR 0007), y el encargo pide que este límite sea el mismo y
-  compartido. Las salidas no pasan por ese límite:
-  - el enlace por correo, que cierra todas las sesiones y borra la cuenta de fallos (ADR 0020);
-  - un administrador, que cierra las sesiones del miembro o le genera el enlace;
-  - la consola de quien opera la instalación.
-- **La limpieza de cada hora borra las sesiones vencidas en el orden en que las encuentra**, no
-  por identificador. Para que choque con un cierre tienen que darse tres cosas a la vez:
-  - la misma persona tiene dos o más sesiones vencidas que la limpieza todavía no borró;
-  - las dos corren en el mismo instante;
-  - las filas quedaron en órdenes distintos.
+  If it fails, what happens is that sessions their owner can open again are closed. Nothing is
+  lost or corrupted. Today no screen creates an account without a password (accounts
+  are born at setup or with an invitation, with a password): this path is for those
+  that arrive without one.
+- **The shared attempts limit also holds back the owner.** Ten failures with their email
+  block for 15 minutes sign-in, password change and session closing, also
+  with the good password. Anyone can provoke them from the sign-in screen, without a
+  session, and repeat them. While it lasts, the owner cannot kick out a stolen session from the account.
+  They do not lose theirs either: whoever stole the session can no longer close them. It is the cost of the per-email
+  blocking sign-in already had (ADR 0007), and the task asks that this limit be the same and
+  shared. The ways out do not go through that limit:
+  - the email link, which closes all sessions and clears the failures count (ADR 0020);
+  - an administrator, who closes the member's sessions or generates the link for them;
+  - the console of whoever operates the installation.
+- **The hourly cleanup deletes expired sessions in the order it finds them**, not
+  by identifier. For it to clash with a close three things have to happen at once:
+  - the same person has two or more expired sessions the cleanup has not yet deleted;
+  - both run at the same instant;
+  - the rows ended up in different orders.
 
-  Si pasa, Postgres detecta el interbloqueo y aborta una de las dos. Esa petición responde un
-  error y no cambia nada; repetirla basta, y la limpieza vuelve a correr a la hora siguiente. No
-  se pierde ni se corrompe nada. Entrar, salir y renovar tocan una sola fila de sesión por vez, y
-  no pueden formar ese ciclo.
+  If it happens, Postgres detects the deadlock and aborts one of the two. That request answers an
+  error and changes nothing; repeating it is enough, and the cleanup runs again the following hour. Nothing
+  is lost or corrupted. Signing in, signing out and renewing touch a single session row at a time, and
+  cannot form that cycle.
 
-  No es nuevo. Antes de este cambio, quitar un miembro y usar un enlace de contraseña también
-  borraban varias sesiones con un `delete` suelto, sin orden, y podían chocar así con la limpieza
-  o entre ellos. Ahora solo queda la limpieza: `packages/platform/src/jobs/builtin.ts` está fuera
-  de esta tarea, y que borre en el mismo orden queda abierto.
+  It is not new. Before this change, removing a member and using a password link also
+  deleted several sessions with a loose `delete`, without order, and could clash so with the cleanup
+  or with each other. Now only the cleanup remains: `packages/platform/src/jobs/builtin.ts` is outside
+  this task, and having it delete in the same order remains open.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **Cambiar la contraseña y cerrar las sesiones propias quedan en la auditoría** de cada espacio
-  de la persona (`account.password_changed`, `account.sessions_closed`). Quien actúa es la persona
-  misma. Llevan su correo, cuántas sesiones se cerraron y la dirección; nunca un token, un
-  identificador de sesión ni una contraseña. Sirve para saber, después de un robo, quién cerró qué
-  y desde dónde.
-- **Cambiar la contraseña borra el enlace de contraseña que estuviera pendiente.** Con él alguien
-  podría cambiarla otra vez después de este cambio.
-- **Con correo configurado, se avisa a la casilla de la cuenta** que la contraseña cambió desde la
-  cuenta y que se cerraron las otras sesiones, igual que con un enlace (ADR 0020). El texto es
-  otro: el del enlace dice que se cerraron todas.
-- **Volver al espacio del que se llegó** (`?from=`).
-- **Las tres acciones nuevas de auditoría** se suman a la lista cerrada (`packages/core/src/audit.ts`)
-  con su texto en los dos idiomas. Sus nombres no cambian después.
+- **Changing the password and closing one's own sessions stay in the audit** of each space
+  of the person (`account.password_changed`, `account.sessions_closed`). Whoever acts is the person
+  themselves. They carry their email, how many sessions were closed and the address; never a token, a
+  session identifier or a password. It serves to know, after a theft, who closed what
+  and from where.
+- **Changing the password deletes the pending password link.** With it someone
+  could change it again after this change.
+- **With email configured, the account's mailbox is warned** that the password changed from the
+  account and that the other sessions were closed, the same as with a link (ADR 0020). The text is
+  another: the link's says all were closed.
+- **Going back to the space one came from** (`?from=`).
+- **The three new audit actions** are added to the closed list (`packages/core/src/audit.ts`)
+  with their text in both languages. Their names do not change afterwards.
 
-## Lo que cuesta
+## What it costs
 
-- Cerrar las sesiones de un miembro toma con candado las filas de miembros de su espacio por un
-  instante, como cambiar un rol o quitar.
-- Cada cambio de contraseña y cada cierre propio deja una fila en cada espacio de la persona.
-- Sin migración y sin dependencias nuevas.
+- Closing a member's sessions takes with a lock their space's member rows for an
+  instant, like changing a role or removing.
+- Each password change and each own close leaves a row in each space of the person.
+- No migration and no new dependencies.
 
-## Queda abierto
+## What remains open
 
-- **Pedirle al proveedor una identificación nueva antes de cerrar sesiones.** Quien entra solo
-  con el proveedor prueba quién es con una entrada reciente, y la app no exige que el proveedor
-  la haya vuelto a identificar (`max_age` y `auth_time`). Hace falta tocar la entrada con el
-  proveedor (ADR 0015) y marcar la sesión que nació de una identificación nueva, que es una
-  columna y una migración. Hasta entonces SA-15 queda cumplido para las cuentas con contraseña, y
-  para las demás con el límite que dice "Lo que se supone".
-- **Que la sesión que cambia la contraseña estrene token.** Ya está hecho
-  ([ADR 0112](0112-session-lifetime-cap-and-previous-session.md), punto 3): quien copió la cookie
-  anterior deja de entrar al cambiar la contraseña.
-- **Cambiar el nombre desde la cuenta.** El plan lo ponía en `/account`; la pantalla lo muestra
-  sin cambiarlo.
-- **Que un administrador cierre las sesiones de todos los miembros de una vez.** El recorrido de
-  seguridad lo nombra ("o de todos").
-- **El último uso exacto de cada sesión.** Hoy se sabe con un día de margen.
-- **Que la limpieza de cada hora borre las sesiones vencidas en el orden de su identificador**,
-  como todo lo demás (ver "Lo que se supone").
+- **Asking the provider for a new identification before closing sessions.** Whoever signs in only
+  with the provider proves who they are with a recent sign-in, and the app does not require that the provider
+  have identified them again (`max_age` and `auth_time`). It requires touching the sign-in with the
+  provider (ADR 0015) and marking the session born of a new identification, which is a
+  column and a migration. Until then SA-15 is met for accounts with a password, and
+  for the others with the limit "What is assumed" says.
+- **That the session changing the password get a new token.** It is already done
+  ([ADR 0112](0112-session-lifetime-cap-and-previous-session.md), point 3): whoever copied the previous
+  cookie stops getting in on changing the password.
+- **Changing the name from the account.** The plan put it in `/account`; the screen shows it
+  without changing it.
+- **That an administrator close the sessions of all members at once.** The security
+  walk names it ("or of all").
+- **The exact last use of each session.** Today it is known with a day's margin.
+- **That the hourly cleanup delete expired sessions in the order of their identifier**,
+  like everything else (see "What is assumed").
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Quien cierre varias sesiones de una persona usa `closeSessions` (con `keep` para dejar una), o
-  toma antes sus filas con `lockSessionsOf`. Nunca un `delete` suelto sobre varias filas.
-- **Vida máxima de la sesión y tope por cuenta:** se arma sobre `closeSessions` y
-  `listOwnSessions`. Si la sesión suma una vida máxima, la lista puede mostrarla.
-- **Registro de seguridad:** entradas, salidas, intentos fallidos y 403 van ahí. Los cierres
-  de sesión y el cambio de contraseña ya quedan en la auditoría.
-- **El idioma de la cuenta:** si una tarea empieza a escribir `user.locale`, el selector del menú
-  y el de la cuenta tienen que escribirlo también. Si no, la cookie deja de mandar.
-- **Roles a medida (F4):** `decideCloseMemberSessions` tiene que pasarle a `decideMemberChange`
-  los roles del espacio, como el resto de los cambios de miembros.
-- **Segundo factor y correo (F6):** lo que pida probar otra vez quién se es pasa por
-  `checkCurrentPassword` o por la entrada reciente, como cerrar sesiones. Un cambio de cuenta nuevo
-  (el correo, el segundo factor) no se salta esa prueba.
-- **Cerrar la sesión anterior al volver a entrar:** quien vuelve a entrar con el proveedor
-  para cerrar sesiones queda con una sesión nueva; la que traía la cookie la cerrará otro cambio.
+- Whoever closes several sessions of a person uses `closeSessions` (with `keep` to leave one), or
+  first takes their rows with `lockSessionsOf`. Never a loose `delete` on several rows.
+- **Session maximum lifetime and cap per account:** it is built on `closeSessions` and
+  `listOwnSessions`. If the session adds a maximum lifetime, the list can show it.
+- **Security log:** sign-ins, sign-outs, failed attempts and 403s go there. Session
+  closes and password change already stay in the audit.
+- **The account's language:** if a task starts writing `user.locale`, the menu selector
+  and the account's have to write it too. If not, the cookie stops ruling.
+- **Custom roles (F4):** `decideCloseMemberSessions` has to pass `decideMemberChange`
+  the space's roles, like the rest of member changes.
+- **Second factor and email (F6):** what asks to prove again who one is goes through
+  `checkCurrentPassword` or through the recent sign-in, like closing sessions. A new account change
+  (the email, the second factor) does not skip that proof.
+- **Closing the previous session on signing in again:** whoever signs in again with the provider
+  to close sessions is left with a new session; the one the cookie carried another change will close.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia antes de entrar a main (Fable 5.2, esfuerzo alto). Dos hallazgos graves,
-arreglados aquí, cada uno con una prueba que falla sin el arreglo. Los menores quedan para un
+A review of its own before going into main (Fable 5.2, high effort). Two serious findings,
+fixed here, each with a test that fails without the fix. The minor ones stay for an
 issue.
 
-### Grave: un enlace de contraseña usado a la vez que el cambio trababa a los dos
+### Serious: a password link used at the same time as the change stuck both
 
-- **Qué pasaba.** Usar un enlace toma la fila del enlace y después la de la cuenta
-  (`completePasswordReset`). El cambio desde la cuenta tomaba la cuenta y borraba el enlace
-  pendiente al final: el orden inverso. Con los dos a la vez, cada uno esperaba la fila que tenía
-  el otro y Postgres abortaba a uno (40P01). A esa persona le salía un error.
-- **Por qué es grave.** Funcionaba solo si las dos cosas no pasaban a la vez, y el PR no lo decía
-  en "Lo que se supone": ahí estaba solo la limpieza de cada hora. Cabía lo robusto, y el resto
-  del cambio ya cuidaba el orden de los candados de las sesiones.
-- **Cómo se reproduce.** `account.test.ts`, "un enlace de contraseña usado a la vez que el cambio:
-  van en fila, sin trabarse". Otra transacción retiene una sesión, el cambio queda a medias con
-  la cuenta tomada, y entonces se usa el enlace. Contra el código anterior, el enlace termina con
+- **What was happening.** Using a link takes the link's row and then the account's
+  (`completePasswordReset`). The change from the account took the account and deleted the pending
+  link at the end: the reverse order. With both at once, each waited for the row the other
+  had and Postgres aborted one (40P01). That person got an error.
+- **Why it is serious.** It only worked if the two things did not happen at once, and the PR did not say so
+  in "What is assumed": only the hourly cleanup was there. The robust way fitted, and the rest
+  of the change already looked after the order of the session locks.
+- **How it is reproduced.** `account.test.ts`, "un enlace de contraseña usado a la vez que el cambio:
+  van en fila, sin trabarse". Another transaction holds a session, the change stays halfway with
+  the account taken, and then the link is used. Against the previous code, the link ends with
   `deadlock detected`.
-- **El arreglo.** El cambio toma primero el enlace pendiente, en el mismo orden que quien lo usa,
-  y al final borra el que tomó, por su identificador. Un enlace usado a la vez espera al cambio y
-  después ya no vale. Uno que naciera durante el cambio no se toca: es igual a uno pedido un
-  instante después.
+- **The fix.** The change takes the pending link first, in the same order as whoever uses it,
+  and at the end deletes the one it took, by its identifier. A link used at once waits for the change and
+  then no longer holds. One born during the change is not touched: it is the same as one asked for an
+  instant later.
 
-### Grave: una sesión robada cerraba las de su dueño, sin probar nada (SA-15)
+### Serious: a stolen session closed its owner's, without proving anything (SA-15)
 
-- **Qué pasaba.** Cerrar sesiones pedía solo tener una. Quien copiara una sesión podía cerrar las
-  demás cada vez que la dueña volviera a entrar. A la dueña, que sí sabe la contraseña, el cambio
-  de contraseña y el cierre le respondían "tu sesión ya no existe". La pantalla que se hizo para
-  echar a quien robó una sesión le daba a ese mismo la herramienta para echar a la dueña. El PR
-  lo dejaba dicho en "Queda abierto".
-- **Por qué es grave.** SA-15 pide la reautenticación y el issue nombra SA-15. Y cabía, sin
-  migración: para las cuentas con contraseña la comprobación ya existía, con su límite de
-  intentos. A la dueña le quedaban salidas sin sesión (el enlace por correo, un administrador, la
-  consola), pero ninguna en la pantalla de la cuenta.
-- **Cómo se reproduce.** Contra el código anterior: la dueña entra, la sesión copiada llama a
-  `closeOwnSessions` sin más, y el `changeOwnPassword` de la dueña responde `session_closed`.
-  Repetido tres veces, las tres igual; con una cuenta sin contraseña, lo mismo. Ahora es la
-  prueba "una sesión robada, sin la contraseña, no cierra nada; la dueña sí la cierra a ella".
-- **Qué no cubre.** Lo que dice "Lo que se supone": un equipo robado con la sesión del proveedor
-  abierta, y el bloqueo de 15 minutos que cualquiera puede provocar con diez fallos. En los dos
-  casos la dueña conserva sus sesiones y le quedan el enlace por correo, un administrador y la
-  consola.
-- **El arreglo.** La sección "Ver y cerrar las sesiones propias": la contraseña actual o, sin
-  contraseña aquí, una entrada reciente. La comprobación de la contraseña salió de
-  `changeOwnPassword` a `checkCurrentPassword`, y la usan los dos. Las dos acciones de cierre
-  quedaron en una (`closeSessionsAction`), con un solo formulario. El recorrido con el proveedor
-  de mentira (`e2e/entrar-con-proveedor.spec.ts`) prueba el camino de quien no tiene contraseña:
-  entrada vieja, botón de volver a entrar, vuelta a la cuenta y cierre.
-- **Se descartó:**
-  - una ventana de "entrada reciente" también para quien tiene contraseña: pedirla en el momento
-    es más fuerte, y una sesión copiada recién no pasa;
-  - quitarle el cierre a quien entra solo con el proveedor: incumple la condición del issue;
-  - pedirle al proveedor una identificación nueva: no cabe aquí (ver "Queda abierto").
+- **What was happening.** Closing sessions asked only for having one. Whoever copied a session could close the
+  others each time the owner signed in again. To the owner, who does know the password, the password
+  change and the close answered "your session no longer exists". The screen made to
+  kick out whoever stole a session gave that very person the tool to kick out the owner. The PR
+  left it said in "What remains open".
+- **Why it is serious.** SA-15 asks for reauthentication and the issue names SA-15. And it fitted, without
+  a migration: for accounts with a password the check already existed, with its attempts
+  limit. The owner was left with ways out without a session (the email link, an administrator, the
+  console), but none on the account screen.
+- **How it is reproduced.** Against the previous code: the owner signs in, the copied session calls
+  `closeOwnSessions` with nothing more, and the owner's `changeOwnPassword` answers `session_closed`.
+  Repeated three times, the three the same; with an account without a password, the same. Now it is the
+  test "una sesión robada, sin la contraseña, no cierra nada; la dueña sí la cierra a ella".
+- **What it does not cover.** What "What is assumed" says: a stolen device with the provider's session
+  open, and the 15-minute block anyone can provoke with ten failures. In both
+  cases the owner keeps their sessions and is left with the email link, an administrator and the
+  console.
+- **The fix.** The section "Seeing and closing one's own sessions": the current password or, without
+  a password here, a recent sign-in. The password check moved from
+  `changeOwnPassword` to `checkCurrentPassword`, and both use it. The two close actions
+  became one (`closeSessionsAction`), with a single form. The walk with the fake
+  provider (`e2e/entrar-con-proveedor.spec.ts`) tests the path of whoever has no password:
+  old sign-in, button to sign in again, back to the account and close.
+- **Discarded:**
+  - a "recent sign-in" window also for whoever has a password: asking for it at the moment
+    is stronger, and a newly copied session does not pass;
+  - taking the close away from whoever signs in only with the provider: it breaches the issue's condition;
+  - asking the provider for a new identification: it does not fit here (see "What remains open").
 
-### Menores, para un issue
+### Minor ones, for an issue
 
-- Cambiar la contraseña deja abierta la misma sesión, con el mismo token (va con otro cambio).
-- El cierre por un administrador no deja fila en los otros espacios de la persona ni le avisa, y
-  quien administra un espacio puede repetirlo sobre alguien que es propietario en otro. Es lo
-  mismo que ya permite quitar, una vez; cerrar se puede repetir.
-- El número de sesiones cerradas cuenta también las vencidas que la limpieza no borró, que la
-  lista no muestra.
-- La auditoría de la cuenta lee los espacios de la persona sin candado: si uno se borra en ese
-  instante, el cambio falla con un error y hay que repetirlo.
-- `closeSessions` borra por persona después de tomar las filas: una sesión que nace entre las dos
-  cosas se borra sin haber sido tomada en orden.
+- Changing the password leaves the same session open, with the same token (it goes with another change).
+- An administrator's close leaves no row in the person's other spaces or warns them, and
+  whoever administers a space can repeat it on someone who is an owner in another. It is the
+  same as removing already allows, once; closing can be repeated.
+- The number of closed sessions also counts the expired ones the cleanup did not delete, which the
+  list does not show.
+- The account's audit reads the person's spaces without a lock: if one is deleted at that
+  instant, the change fails with an error and has to be repeated.
+- `closeSessions` deletes by person after taking the rows: a session born between the two
+  things is deleted without having been taken in order.

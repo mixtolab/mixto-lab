@@ -1,600 +1,600 @@
-# 0064. Archivos: cada conexión con sus propias tablas
+# 0064. Files: each connection with its own tables
 
-Fecha: 2026-11-19. Estado: aceptada, revisada (ver "Cambios de la revisión") y con la decisión del
-20-nov-2026 sobre las instancias anteriores (ver "Actualizar exige detener antes las instancias
-anteriores"). Arreglo, con la decisión del equipo
-(opción 2: un esquema y un rol por conexión dentro del almacén). Cambia el contrato de la tarea 16
-(ADR 0033) y deshace la ampliación del ADR 0032 que trajo el ADR 0040. Toca rutas sensibles
+Date: 2026-11-19. Status: accepted, reviewed (see "Changes from the review") and with the decision of
+20-Nov-2026 on previous instances (see "Upgrading requires stopping the previous instances
+first"). Fix, with the team's decision
+(option 2: a schema and a role per connection inside the store). It changes the contract of task 16
+(ADR 0033) and undoes the extension of ADR 0032 that ADR 0040 brought. It touches sensitive routes
 (`packages/platform/src/materialization/`, `apps/web/src/server/connections.ts`, `data-access.ts`
-y `query-run.ts`): lleva revisión propia. Lo marcado como propuesta no estaba pedido.
+and `query-run.ts`): it carries a review of its own. What is marked as a proposal was not asked for.
 
-## Qué pasaba
+## What was happening
 
-Las tablas de archivos eran del espacio: un esquema `mixto_data_<espacio>` y un rol de lectura por
-espacio. Una consulta por cualquier conexión de archivos veía las tablas de todas. Para que eso no
-abriera datos de más, `connectionsSharingData` (en `data-access.ts`) medía el acceso a una
-conexión de archivos contra los datasets de todas las del espacio (la ampliación del ADR 0032). La
-garantía era de la app, no de la base. Y se armaba esto: un dataset de B que lee una tabla
-que cargó A; al quitar A, el dataset de B pierde sus datos, y no se puede tener un grupo de
-archivos protegido y otro abierto en el mismo espacio.
+The files tables belonged to the space: a schema `mixto_data_<espacio>` and a read role per
+space. A query through any files connection saw the tables of all. So that that would not
+open data too much, `connectionsSharingData` (in `data-access.ts`) measured access to a
+files connection against the datasets of all those of the space (the extension of ADR 0032). The
+guarantee belonged to the app, not the database. And this was built: a dataset of B that reads a table
+A loaded; on removing A, B's dataset loses its data, and one cannot have a protected group of
+files and another open one in the same space.
 
-## Decisión
+## Decision
 
-**Cada conexión tiene su lugar en el almacén**, como una conexión de SQL tiene su base:
+**Each connection has its place in the store**, as an SQL connection has its database:
 
-| Qué                     | Nombre                                                      |
-| ----------------------- | ----------------------------------------------------------- |
-| Las tablas              | `mixto_data_c_<conexión sin guiones>`                       |
-| El rol de lectura       | `mixto_reader_<24 hex de sha256(etiqueta, base, conexión)>` |
-| Las conexiones borradas | `mixto_data_load.mixto_gone` (nada vuelve a crear su lugar) |
+| What                    | Name                                                             |
+| ----------------------- | ---------------------------------------------------------------- |
+| The tables              | `mixto_data_c_<conexión sin guiones>`                            |
+| The read role           | `mixto_reader_<24 hex de sha256(etiqueta, base, conexión)>`      |
+| The deleted connections | `mixto_data_load.mixto_gone` (nothing creates their place again) |
 
-La etiqueta del rol es `mixto/materialization-role/connection/v1`; la del formato anterior era
-`mixto/materialization-role/v1`, con el espacio en lugar de la conexión. Las cargas siguen
-armándose en `mixto_data_load` y la app se sigue ordenando con `mixto_data_load.mixto_lock`. El rol se crea igual que antes (ADR 0033: `LOGIN` con su clave
-derivada, sin atributos, solo lectura) y la comprobación de aislamiento trata como ajeno a todo
-esquema del almacén que no es el suyo.
+The role's label is `mixto/materialization-role/connection/v1`; that of the previous format was
+`mixto/materialization-role/v1`, with the space instead of the connection. Loads are still
+built in `mixto_data_load` and the app still orders itself with `mixto_data_load.mixto_lock`. The role is created as before (ADR 0033: `LOGIN` with its derived
+password, without attributes, read-only) and the isolation check treats as foreign every
+schema of the store that is not its own.
 
-- **El contrato de la tarea 16 cambia.** `replaceTable`, `dropTable` y `openSession` reciben la
-  conexión (`StoreOwner`: espacio y conexión), no el espacio. `dropWorkspace` se va y entra
-  `dropConnection`. Entra `legacy`, opcional, para dejar atrás el formato anterior (abajo).
-- **El acceso es por conexión** (ADR 0032 sin ampliación). Se quitó `connectionsSharingData`: una
-  conexión de archivos se mide sola, como una de SQL. La familia `tabular` sigue diciendo qué
-  conexión corre sus consultas sobre el almacén (`sourceOf`, en `query-run.ts`); lo que se quitó es
-  que todas las de esa familia compartieran la sesión y el acceso del espacio. La base impide el cruce: con el nombre suelto
-  de una tabla de A, una consulta por B da 42P01 (no existe en su esquema); con el esquema de A da
-  42501 (sin permiso). La prueba lo afirma además mirando los privilegios del rol de B sobre cada
-  tabla de la base.
-- **Una tabla que no es de la conexión** se responde con el motivo `table_not_in_connection` (los
-  errores 42P01 y 3F000 del almacén llevan su marca, `isStoreMissingTable`). La pantalla lo
-  explica con las claves `datasets.errors.table_not_in_connection` (es y en).
-- **Las conexiones de todos los roles** siguen bajo el tope compartido del ADR 0045.
-- **Quitar una conexión** (ADR 0056) borra su esquema y su rol en el tiempo de los datos. En la
-  marca, una conexión que puede vivir en el almacén (un conector que no es de la familia `sql`, o
-  uno desconocido) exige el almacén. `finishDeletion` llama a `dropConnection` después de quitar
-  sus archivos, siempre, aunque no queden tablas: se puede repetir, y si se corta lo termina la
-  cola. `dropConnection` convierte primero, saca al rol de su grupo de conexiones y en una
-  transacción, con los candados `store` y `connection/<id>`, borra el esquema entero y el rol y
-  escribe la marca en `mixto_gone`. `prepare` y el cambio de tabla de `replaceTable` revisan la
-  marca con el mismo candado: una carga o una sesión que llega tarde recibe `connection_removed` y
-  no vuelve a crear nada. Borrar una conexión de SQL no necesita el almacén.
-- **Caché y precalentado.** La huella de lo cargado (`storeStamp`, ADR 0041) es de la conexión,
-  no del espacio: cargar una tabla de B no vuelve a calcular lo guardado de A.
-- **Catálogo.** La sesión solo ve su esquema, así que `introspect` lista solo lo de su conexión. La
-  lista de tablas que muestra la app (`listFiles`) ya filtraba por la conexión.
-- **Subidas.** `linkUpload` y `removeTable` sueltan solo los archivos de su conexión.
-- **La cola** borra por conexión y corre la tarea de la conversión (abajo).
+- **The contract of task 16 changes.** `replaceTable`, `dropTable` and `openSession` receive the
+  connection (`StoreOwner`: space and connection), not the space. `dropWorkspace` goes and
+  `dropConnection` comes in. `legacy` comes in, optional, to leave the previous format behind (below).
+- **Access is per connection** (ADR 0032 without extension). `connectionsSharingData` was removed: a
+  files connection is measured alone, like an SQL one. The `tabular` family still says which
+  connection runs its queries on the store (`sourceOf`, in `query-run.ts`); what was removed is
+  that all those of that family share the space's session and access. The database prevents crossing: with the loose name
+  of a table of A, a query through B gives 42P01 (it does not exist in its schema); with A's schema it gives
+  42501 (no permission). The test also asserts it by looking at the privileges of B's role on each
+  table of the database.
+- **A table that is not of the connection** is answered with the reason `table_not_in_connection` (the
+  store's 42P01 and 3F000 errors carry their mark, `isStoreMissingTable`). The screen
+  explains it with the keys `datasets.errors.table_not_in_connection` (es and en).
+- **The connections of all roles** are still under the shared cap of ADR 0045.
+- **Removing a connection** (ADR 0056) deletes its schema and its role in the data's time. In the
+  mark, a connection that may live in the store (a connector that is not of the `sql` family, or
+  an unknown one) requires the store. `finishDeletion` calls `dropConnection` after removing
+  its files, always, even if no tables remain: it can be repeated, and if it is cut off the
+  queue finishes it. `dropConnection` converts first, takes the role out of its connection pool and in a
+  transaction, with the locks `store` and `connection/<id>`, deletes the whole schema and the role and
+  writes the mark in `mixto_gone`. `prepare` and the table change of `replaceTable` check the
+  mark with the same lock: a load or a session that arrives late receives `connection_removed` and
+  does not create anything again. Deleting an SQL connection does not need the store.
+- **Cache and warm-up.** The fingerprint of what is loaded (`storeStamp`, ADR 0041) belongs to the connection,
+  not the space: loading a table of B does not recompute what is saved of A.
+- **Catalog.** The session only sees its schema, so `introspect` lists only that of its connection. The
+  list of tables the app shows (`listFiles`) already filtered by connection.
+- **Uploads.** `linkUpload` and `removeTable` release only the files of their connection.
+- **The queue** deletes per connection and runs the conversion task (below).
 
-## La conversión del formato anterior
+## The conversion of the previous format
 
-Lo que el formato anterior dejó en `mixto_data_<espacio>` pasa al esquema de su conexión según la
-cuenta (`materialization.connection_id`), tabla por tabla, con `alter table … set schema`: la tabla
-cambia de lugar sin copiar una fila, y o queda entera en el esquema nuevo o queda donde estaba. Se
-le quita el permiso al rol anterior y se le da al de la conexión. Cada tabla va en su transacción,
-con el candado del espacio (el que tomaba el código anterior para cargar o quitar) y el de la
-conexión; la dueña se lee adentro, con la tabla quieta.
+What the previous format left in `mixto_data_<espacio>` moves to its connection's schema according to the
+account (`materialization.connection_id`), table by table, with `alter table … set schema`: the table
+changes place without copying a row, and it either stays whole in the new schema or stays where it was. The
+permission is removed from the previous role and given to the connection's. Each table goes in its transaction,
+with the space's lock (the one the previous code took to load or remove) and the
+connection's; the owner is read inside, with the table still.
 
-**Quién es la dueña** (revisión). Una tabla del esquema del espacio es de una conexión solo si su
-fila de la cuenta **terminó una carga** (`refreshed_at`). Que una fila lleve su nombre no alcanza:
-una fila que nunca cargó (una carga que falló o que va por la mitad) no se lleva una tabla que
-quedó allá sin fila y que pudo ser de otra conexión. El formato anterior ponía la tabla y después
-anotaba la hora, así que toda tabla que dejó con dueña tiene esa hora.
+**Who the owner is** (review). A table of the space's schema belongs to a connection only if its
+account row **finished a load** (`refreshed_at`). That a row carries its name is not enough:
+a row that never loaded (a load that failed or is halfway) does not take a table that
+was left there without a row and could belong to another connection. The previous format put the table and then
+noted the time, so every table it left with an owner has that time.
 
-**Cuándo corre y por qué.**
+**When it runs and why.**
 
-- **Antes de cualquier operación sobre una conexión** (`ready`, `dropTable`, `dropConnection`), y
-  de nuevo cada hora como `prepare`. Así ninguna consulta, carga ni borrado ve el lugar a medias,
-  en los dos modos (servidor y sin servidor), sin un gancho de arranque que el modo sin servidor no
-  tiene. `dropConnection` convierte siempre antes de borrar, para no dejar atrás una tabla que
-  después nadie quitaría.
-- **Antes de cada lectura de una sesión** (`execute` e `introspect`; revisión): si en el esquema del
-  espacio hay algo de la conexión, pasa primero. Cuesta una consulta al catálogo por lectura, y
-  nada más mientras el espacio no tenga su esquema anterior (dos más si lo tiene ya retirado). Es
-  lo que hace que una carga de una instancia con el código anterior, antes de la retirada, se lea
-  en la consulta siguiente y no hasta una hora después.
-- **Al cargar o quitar una tabla** (revisión): el cambio de tabla de `replaceTable` y `dropTable`
-  se llevan también la copia de ese nombre que haya en el esquema del espacio, si el nombre es de
-  la conexión según la cuenta. Así lo hacía el formato anterior, y así ninguna copia queda atrás.
-  Con el espacio ya retirado, solo una que quedó al retirarlo (abajo, "Actualizar exige detener
-  antes las instancias anteriores").
-- **Una tarea de la cola, cada hora** (`materialization.convert_shared`, hasta diez minutos): para
-  cada espacio cuyo lugar anterior no se retiró, pasa lo que ninguna operación tocó, avisa de los
-  datasets partidos y retira el rol y el esquema anteriores (`legacy.retire`) cuando ya no queda
-  nada con dueña ni una tabla con dos copias sin decidir. Lo que no tiene dueña (una tabla sin fila
-  en la cuenta) se queda en el esquema, que entonces no se borra. La retirada queda anotada, y
-  desde ahí nada pasa de ese esquema a una conexión.
-- **No es una migración.** La conversión necesita las piezas del almacén (los nombres, los
-  candados, los roles y sus claves, que salen del secreto de la instalación) y el permiso de crear
-  roles, que la app puede no tener: sin él el almacén avisa que no está disponible y lo demás
-  anda, pero una migración que falla deja la instalación sin arrancar. Además tiene que poder
-  repetirse y cortarse. No hay despliegue gradual a esta versión: actualizar exige detener antes
-  toda instancia con el código anterior.
+- **Before any operation on a connection** (`ready`, `dropTable`, `dropConnection`), and
+  again every hour like `prepare`. So no query, load or deletion sees the place half done,
+  in both modes (server and serverless), without a start hook that serverless mode does not
+  have. `dropConnection` always converts before deleting, so as not to leave behind a table that
+  nobody would remove afterwards.
+- **Before each read of a session** (`execute` and `introspect`; review): if there is something of the
+  connection in the space's schema, it passes first. It costs a catalog query per read, and
+  nothing more while the space has no previous schema (two more if it has it already retired). It is
+  what makes a load of an instance with the previous code, before retirement, be read
+  on the following query and not up to an hour later.
+- **On loading or removing a table** (review): the table change of `replaceTable` and `dropTable`
+  also take the copy of that name there is in the space's schema, if the name belongs to
+  the connection according to the account. That is how the previous format did it, and so no copy is left behind.
+  With the space already retired, only one left on retiring it (below, "Upgrading requires stopping
+  the previous instances first").
+- **A queue task, every hour** (`materialization.convert_shared`, up to ten minutes): for
+  each space whose previous place was not retired, it passes what no operation touched, warns of the
+  split datasets and retires the previous role and schema (`legacy.retire`) when nothing
+  with an owner is left and no table with two undecided copies. What has no owner (a table without a row
+  in the account) stays in the schema, which then is not deleted. Retirement is noted, and
+  from then on nothing moves from that schema to a connection.
+- **It is not a migration.** The conversion needs the store's pieces (the names, the
+  locks, the roles and their passwords, which come from the installation's secret) and the permission to create
+  roles, which the app may not have: without it the store warns it is not available and the rest
+  works, but a migration that fails leaves the installation without starting. Besides it has to be able to
+  be repeated and cut off. There is no gradual deployment to this version: upgrading requires stopping first
+  every instance with the previous code.
 
-**Se puede repetir, cortar y correr en dos instancias.** Lo que ya pasó no se pasa de nuevo; una
-vuelta cortada deja cada tabla en un lugar u otro, entera. Si una lectura tiene tomada una tabla,
-la espera termina en `lock_timeout` (30 s) con `cannot_convert`, y se retoma en la vuelta o la
-operación siguiente. Entre dos instancias, los candados ordenan cada tabla y la retirada la hace
-una sola (`removed`).
+**It can be repeated, cut off and run on two instances.** What already moved is not moved again; a
+cut-off round leaves each table in one place or the other, whole. If a read holds a table,
+the wait ends in `lock_timeout` (30 s) with `cannot_convert`, and it is resumed on the following round or
+operation. Between two instances, the locks order each table and retirement is done by
+a single one (`removed`).
 
-**Un nombre que ya existe en el destino** (revisión): decide el número de carga. Cada tabla del
-lugar de una conexión lleva anotado, como comentario en la base, el número de la carga de la cuenta
-que la escribió (`materialization.load_id`), y una carga solo pone su tabla si la fila todavía la
-nombra. Con las dos copias a la vista:
+**A name that already exists at the destination** (review): the load number decides. Each table of a
+connection's place carries noted, as a comment in the database, the number of the account load
+that wrote it (`materialization.load_id`), and a load only puts its table if the row still
+names it. With both copies in view:
 
-- si la fila está lista con el número que lleva la tabla de la conexión, describe esa. La del
-  espacio es ajena (una carga vieja que terminó tarde, por ejemplo): no se mueve ni se toca, y
-  cuenta como sin dueña;
-- si está lista con otro número, esa carga no la terminó este código: la terminó una instancia con
-  el código anterior, y su tabla es la del espacio. Reemplaza a la de la conexión en la misma
-  transacción, y se registra `materialization.legacy_replaced`;
-- si la fila no está lista, o la tabla de la conexión no lleva número (una base restaurada sin
-  comentarios), **no se puede saber** cuál vale: no se toca ninguna, la conexión sigue leyendo la
-  suya y la cola avisa cada hora (`materialization.legacy_unsettled`) y no retira el espacio. Ver
-  "Cambios de la revisión", "Lo que quedaba abierto del grave 2".
+- if the row is ready with the number the connection's table carries, it describes that one. The
+  space's is foreign (an old load that finished late, for example): it is not moved or touched, and
+  counts as ownerless;
+- if it is ready with another number, this code did not finish that load: an instance with
+  the previous code finished it, and its table is the space's. It replaces the connection's in the same
+  transaction, and `materialization.legacy_replaced` is logged;
+- if the row is not ready, or the connection's table carries no number (a database restored without
+  comments), **it cannot be known** which holds: neither is touched, the connection keeps reading
+  its own and the queue warns every hour (`materialization.legacy_unsettled`) and does not retire the space. See
+  "Changes from the review", "What was left open of serious 2".
 
-El PR dejaba siempre las dos y se lo dejaba a quien opera; ver "Cambios de la revisión".
+The PR always left both and left it to whoever operates; see "Changes from the review".
 
-### Los datasets partidos
+### The split datasets
 
-Un dataset que juntaba tablas de dos conexiones deja de correr: la base no deja que una lea las de
-otra. **No se borra ni se cambia.** Quien lo ejecuta recibe `table_not_in_connection`, y la pantalla
-dice que la tabla es de otra conexión, que por eso dejó de funcionar y que sigue guardado y se
-puede corregir.
+A dataset that joined tables of two connections stops running: the database does not let one read those of
+another. **It is not deleted or changed.** Whoever runs it receives `table_not_in_connection`, and the screen
+says the table belongs to another connection, that that is why it stopped working and that it is still saved and
+can be corrected.
 
-Para quien opera la instalación, la tarea busca antes de retirar los datasets de la familia
-`tabular` cuya versión publicada o algún borrador nombra una tabla de otra conexión del espacio, y
-al retirar escribe uno por uno `materialization.dataset_split` en el registro de la instalación,
-una vez (lo escribe la instancia que quitó el lugar; abajo, cuándo no). No va a auditoría: la lista
-de acciones de F1 está cerrada (ADR 0043). La búsqueda es sobre el texto de la consulta: reconoce
-el nombre entre comillas tal cual, y sin comillas como palabra entera, sin distinguir mayúsculas y
-también fuera de ASCII (la base lee `años` sin comillas). Puede contar de más (una columna o un
-alias con el mismo nombre de una tabla); lo único que no reconoce es un nombre escrito con escapes
+For whoever operates the installation, the task looks before retiring for the `tabular` family datasets
+whose published version or some draft names a table of another connection of the space, and
+on retiring writes one by one `materialization.dataset_split` in the installation's log,
+once (the instance that removed the place writes it; below, when not). It does not go to the audit: the list
+of F1 actions is closed (ADR 0043). The search is over the query's text: it recognizes
+the name between quotes as is, and without quotes as a whole word, without distinguishing case and
+also outside ASCII (the database reads `años` without quotes). It may count too much (a column or an
+alias with the same name as a table); the only thing it does not recognize is a name written with escapes
 (`U&"…"`).
 
-### Los documentos guardados
+### The saved documents
 
-**No cambia ninguno.** Los datasets, sus versiones y borradores siguen como estaban. La llave de la
-caché no sube su versión (`KEY_VERSION`): la huella nueva cuenta solo las filas de la conexión, y
-una llave armada con el formato anterior solo coincide con una nueva si todas las filas del espacio
-eran de esa conexión; en ese caso la consulta no podía leer otra cosa, y el resultado guardado es
-el mismo.
+**None changes.** Datasets, their versions and drafts stay as they were. The cache
+key does not raise its version (`KEY_VERSION`): the new fingerprint counts only the connection's rows, and
+a key built with the previous format only coincides with a new one if all the space's rows
+belonged to that connection; in that case the query could read nothing else, and the saved result is
+the same.
 
-## Qué supone y qué pasa si falla
+## What it assumes, and what happens if it fails
 
-- **Ninguna instancia con el código anterior corre después de actualizar** (decisión del
-  20-nov-2026, abajo). Si igual queda una, lee y carga en el esquema del espacio. Una tabla que ya
-  se movió le falta (su consulta falla, nada se pierde). Una carga suya **antes de la retirada**
-  deja la tabla en el esquema del espacio, y la lectura siguiente de una instancia nueva la pasa:
-  si era nueva, se mueve; si recargó una que ya se había movido, reemplaza a la de antes. **Después
-  de la retirada** no pasa nada a ninguna conexión: la cola da error (`legacy_reappeared`) hasta que
-  quien opera decide. Lo que no se puede arreglar desde el código nuevo, ni detectar, es lo que la
-  instancia anterior **quita**: quita en el esquema del espacio, donde la tabla ya no está, y borra
-  la fila. La tabla queda en el lugar de la conexión sin fila (la conexión la sigue leyendo aunque
-  la pantalla no la muestra) hasta que se vuelve a cargar con ese nombre o se quita la conexión; y
-  si lo que quitó fue una conexión, quedan su esquema y su rol. No se pierde ni se cruza nada, pero
-  queda algo que se pidió borrar. Eso lo cierra la regla de detener antes, no el código.
-- **Mover una tabla espera a quien la lee** (`AccessExclusive`), y mientras espera, las lecturas
-  de esa tabla que llegan después esperan detrás. La espera no pasa de `lock_timeout` (30 s), una
-  vez por tabla; lo que no se movió se mueve después.
-- **El aviso de datasets partidos puede contar de más** (arriba). Si la búsqueda falla, no se
-  retira, y la vuelta siguiente busca de nuevo. Sale una vez en lo normal, pero no está
-  garantizado: se pierde si el proceso muere entre la retirada y el registro; no sale mientras una
-  tabla con dos copias sin decidir deje el espacio sin retirar; y se repite si quien opera borra la
-  marca de la retirada (la tarea lo vuelve a retirar). En ningún caso se pierde un dato: quien
-  ejecuta el dataset recibe igual su motivo, y cada falla queda en el registro de consultas
+- **No instance with the previous code runs after upgrading** (decision of
+  20-Nov-2026, below). If one remains anyway, it reads and loads in the space's schema. A table that
+  already moved is missing for it (its query fails, nothing is lost). A load of its own **before retirement**
+  leaves the table in the space's schema, and the following read of a new instance moves it:
+  if it was new, it moves; if it reloaded one already moved, it replaces the previous one. **After
+  retirement** nothing moves to any connection: the queue gives an error (`legacy_reappeared`) until
+  whoever operates decides. What cannot be fixed from the new code, or detected, is what the
+  previous instance **removes**: it removes in the space's schema, where the table no longer is, and deletes
+  the row. The table stays in the connection's place without a row (the connection keeps reading it even though
+  the screen does not show it) until it is loaded again with that name or the connection is removed; and
+  if what it removed was a connection, its schema and role remain. Nothing is lost or crossed, but
+  something that was asked to be deleted remains. The rule of stopping first closes that, not the code.
+- **Moving a table waits for whoever reads it** (`AccessExclusive`), and while it waits, reads
+  of that table that arrive afterwards wait behind. The wait does not exceed `lock_timeout` (30 s), once
+  per table; what did not move moves later.
+- **The split datasets warning may count too much** (above). If the search fails, it does not
+  retire, and the following round searches again. It comes out once normally, but it is not
+  guaranteed: it is lost if the process dies between retirement and the log; it does not come out while a
+  table with two undecided copies leaves the space unretired; and it repeats if whoever operates deletes the
+  retirement mark (the task retires it again). In no case is a datum lost: whoever
+  runs the dataset receives its reason anyway, and each failure stays in the query log
   (`query.run.failed`).
-- **`mixto_gone` crece** con una fila por conexión borrada que no es de SQL (un uuid y una fecha). Es lo
-  que garantiza que una sesión o una carga tardía no vuelva a crear el lugar.
-- **Otra instancia puede guardar en su grupo una conexión de la base del rol borrado.** La base no
-  la corta al borrar el rol; esa conexión ya no lee nada (el esquema no existe) y el grupo la cierra
-  sola a los diez segundos sin uso. Nada vuelve a crear el lugar.
-- **42P01 frente a 42501.** Con el nombre suelto de otra tabla la base responde "no existe", no "sin
-  permiso": no dice si la tabla existe en otro lugar. La prueba no se queda con el código: afirma
-  también que el rol no tiene ningún privilegio sobre las tablas de otra conexión.
+- **`mixto_gone` grows** with a row for each deleted connection that is not SQL (a uuid and a date). It is what
+  guarantees that a late session or load does not create the place again.
+- **Another instance may keep in its pool a connection of the deleted role's database.** The database does not
+  cut it on deleting the role; that connection reads nothing anymore (the schema does not exist) and the pool closes it
+  by itself after ten seconds without use. Nothing creates the place again.
+- **42P01 versus 42501.** With the loose name of another table the database answers "does not exist", not "no
+  permission": it does not say whether the table exists elsewhere. The test does not stop at the code: it also
+  asserts that the role has no privilege on another connection's tables.
 
-## Lo que cuesta
+## What it costs
 
-- Un rol de base y un grupo de conexiones por conexión de archivos, no por espacio (bajo el mismo
-  tope compartido).
-- Una consulta ya no junta tablas de dos conexiones de archivos. Para juntarlas, se cargan en la
-  misma conexión.
-- El índice único `(workspace_id, table_name)` de `materialization` sigue por espacio: dos
-  conexiones del mismo espacio no pueden tener una tabla con el mismo nombre (`table_taken`), aunque
-  ya vivan en esquemas distintos. Pasarlo a `(connection_id, table_name)` es una migración y queda
-  abierto.
+- One database role and one connection pool per files connection, not per space (under the same
+  shared cap).
+- A query no longer joins tables of two files connections. To join them, they are loaded in the
+  same connection.
+- The unique index `(workspace_id, table_name)` of `materialization` is still per space: two
+  connections of the same space cannot have a table with the same name (`table_taken`), although
+  they already live in different schemas. Moving it to `(connection_id, table_name)` is a migration and remains
+  open.
 
-## Propuestas
+## Proposals
 
-- El informe de los datasets partidos en el registro de la instalación, y no en auditoría ni en
-  una pantalla propia.
-- Que una conexión de un conector desconocido cuente como del almacén al quitarla (exige el almacén
-  y llama a `dropConnection`): lo prudente es no dejar un lugar sin quitar.
-- Un comando de operación para resolver `legacy_reappeared` (mostrar las dos copias de cada tabla y
-  borrar la marca de la retirada), en lugar del SQL a mano de hoy.
+- The report of split datasets in the installation's log, and not in the audit or in
+  a screen of its own.
+- That a connection of an unknown connector count as the store's on removing it (requires the store
+  and calls `dropConnection`): the prudent thing is not to leave a place unremoved.
+- An operations command to resolve `legacy_reappeared` (showing both copies of each table and
+  deleting the retirement mark), instead of today's SQL by hand.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **F6 (varios espacios):** `dropWorkspace` ya no existe. Al borrar un espacio, llamar a
-  `dropConnection` por cada conexión que pueda vivir en el almacén antes de que la cascada borre las
-  filas. Si el espacio tenía todavía su lugar anterior, la tarea de la conversión retira el rol y el
-  esquema (vacío) cuando la cuenta ya no tiene filas.
-- **22 y 23 (planillas y API):** su conexión tiene su propio lugar. Lo que cargan solo lo lee esa
-  conexión, y su acceso se mide solo. Una que quiera juntar datos de dos fuentes tiene que cargarlos
-  en la misma conexión. Ojo con las dos reglas: al quitarla, toda conexión que no es de la familia
-  `sql` (también una `api`) pasa por `dropConnection`, pero solo las de la familia `tabular` corren
-  consultas sobre el almacén (`sourceOf`) y entran en la búsqueda de datasets partidos. Una familia
-  que cargue en el almacén y se consulte tiene que entrar en `sourceOf`.
-- **Quitar `legacy`** cuando no quede ninguna instalación con el formato anterior: el contrato lo
-  tiene opcional para eso. Una instalación nueva nunca lo usa.
-- **El índice por conexión** (arriba), con su migración nueva (ADR 0048).
-- **Otros cambios** seguían abiertos al escribir esto; hoy los dos están cerrados. El caso de dos pasadas del borrado que quitaban la tabla de
-  **otra** conexión con el mismo nombre ya no se puede armar (cada una quita en su esquema); el del
-  mismo nombre dentro de una conexión sigue siendo de otro cambio. La revisión dejó la pieza que otro cambio
-  proponía: el número de carga va anotado junto a la tabla (su comentario en la base, `loadOf` y
-  `noteLoad` en `postgres.ts`) y `replaceTable` ya se niega a poner la tabla de una carga que la
-  fila dejó de nombrar. Lo que falta para otro cambio es que `dropTable` exija ese número. (Cerrados
-  en el [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md), por otro camino: `dropTable` no exige el número, sino que se lleva la
-  tabla y la fila juntas, en una transacción del almacén. Eso cubre también lo que el número no
-  alcanzaba.)
+- **F6 (several spaces):** `dropWorkspace` no longer exists. On deleting a space, call
+  `dropConnection` for each connection that may live in the store before the cascade deletes the
+  rows. If the space still had its previous place, the conversion task retires the role and the
+  (empty) schema when the account no longer has rows.
+- **22 and 23 (spreadsheets and API):** their connection has its own place. What they load only that
+  connection reads, and its access is measured alone. One that wants to join data of two sources has to load them
+  in the same connection. Mind the two rules: on removing it, every connection that is not of the
+  `sql` family (also an `api` one) goes through `dropConnection`, but only those of the `tabular` family run
+  queries on the store (`sourceOf`) and enter the split datasets search. A family
+  that loads into the store and is queried has to enter `sourceOf`.
+- **Remove `legacy`** when no installation with the previous format is left: the contract has it
+  optional for that. A new installation never uses it.
+- **The index per connection** (above), with its new migration (ADR 0048).
+- **Other changes** were still open when this was written; today both are closed. The case of two passes of the deletion that removed the table of
+  **another** connection with the same name can no longer be built (each removes in its schema); that of the
+  same name inside a connection is still another change's. The review left the piece the other change
+  proposed: the load number goes noted next to the table (its comment in the database, `loadOf` and
+  `noteLoad` in `postgres.ts`) and `replaceTable` already refuses to put the table of a load the
+  row stopped naming. What is missing for another change is that `dropTable` require that number. (Closed
+  in [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md), by another path: `dropTable` does not require the number, but takes the
+  table and the row together, in one store transaction. That also covers what the number did not
+  reach.)
 
-## Cómo se prueba
+## How it is tested
 
-- `packages/platform/src/materialization/postgres.test.ts`: el rol de una conexión no lee nada
-  fuera de su esquema; una consulta por B que nombra una tabla de A falla por la base, con y sin el
-  esquema de A; el tope compartido con varias conexiones del mismo espacio; quitar una conexión
-  borra su esquema y su rol, y una sesión que llega tarde recibe `connection_removed`.
-- `packages/platform/src/materialization/legacy.test.ts`: la conversión con datos (conteo y huella
-  de las filas), una operación que convierte lo suyo antes, cortada y retomada, dos instancias a la
-  vez y la retirada con tablas sin dueña. De la revisión: una recarga del código anterior reemplaza
-  a la de la conexión; una tabla ajena que llega tarde al esquema del espacio no reemplaza a la
-  que la conexión cargó ni a la que ya pasó; con dos copias y la fila sin terminar no se toca
-  ninguna, se avisa y no se retira; lo que una instancia anterior carga se lee en la consulta
-  siguiente; si no puede reemplazar porque alguien lee la tabla, falla sin perder nada y se
-  retoma; la conversión de antes de leer respeta el plazo y la cancelación; quitar o volver a
-  cargar una tabla se lleva la copia del espacio; y una tabla sin fila no pasa a la conexión que
-  toma su nombre con una carga que no termina. De la decisión del 20-nov-2026: una instancia
-  anterior que reaparece después de retirar (la del `it.fails` de antes) hace fallar `convert` y
-  `retire` sin tocar ninguna copia, ni al leer ni al cargar desde la versión nueva, y borrada la
-  marca la cola vuelve a las reglas de antes; cada rastro (el rol, o una tabla sin la nota) se ve
-  solo; y en una base que nunca usó el almacén la cola no crea nada. `service.test.ts`: una carga
-  que dejó de ser la de la fila no pone su tabla.
-- La suite de conformidad del almacén: el catálogo y las consultas de una conexión solo ven lo suyo.
-- `apps/web/src/server/connection-delete.test.ts`: la reproducción ya no se arma; quitar
-  una conexión borra su lugar, también cortada y terminada por la cola; el `it.fails` pasó
-  a `it`.
-- `apps/web/src/server/files-access.test.ts`, `query-cache-files.test.ts` y `files.test.ts`:
-  acceso, caché, precalentado y subidas por conexión; otra conexión no quita una tabla de esta, y
-  cada conexión lista solo sus tablas en `listFiles` (la lista de tablas de la pantalla: el
-  conector de archivos no declara `catalog`) y en `introspect` de su sesión.
-- `apps/web/src/server/store-conversion.test.ts`: la tarea con datos, el aviso que sale una vez, el
-  dataset partido que falla con su motivo y no se borra; y la tarea misma (`appJobsOf`) que termina
-  con error, en cada vuelta y sin tocar las copias, cuando una instancia anterior reaparece.
-- `deploy/install.test.mjs`: `install.sh` pregunta a la base quién sigue conectado después de
-  detener la app y antes del respaldo; si queda alguien, o si no puede preguntar, no cambia nada.
+- `packages/platform/src/materialization/postgres.test.ts`: a connection's role reads nothing
+  outside its schema; a query through B that names a table of A fails by the database, with and without A's
+  schema; the shared cap with several connections of the same space; removing a connection
+  deletes its schema and its role, and a session that arrives late receives `connection_removed`.
+- `packages/platform/src/materialization/legacy.test.ts`: the conversion with data (count and fingerprint
+  of the rows), an operation that converts its own first, cut off and resumed, two instances at
+  once and retirement with ownerless tables. From the review: a reload of the previous code replaces
+  that of the connection; a foreign table that arrives late in the space's schema does not replace the one
+  the connection loaded or the one already moved; with two copies and the unfinished row neither is
+  touched, it warns and does not retire; what a previous instance loads is read on the following
+  query; if it cannot replace because someone reads the table, it fails without losing anything and
+  resumes; the conversion before reading respects the deadline and cancellation; removing or loading
+  a table again takes the space's copy; and a table without a row does not move to the connection that
+  takes its name with a load that does not finish. From the decision of 20-Nov-2026: a previous
+  instance that reappears after retiring (the one of the earlier `it.fails`) makes `convert` and
+  `retire` fail without touching any copy, neither on reading nor on loading from the new version, and with the
+  mark deleted the queue goes back to the previous rules; each trace (the role, or a table without the note) is seen
+  alone; and in a database that never used the store the queue creates nothing. `service.test.ts`: a load
+  that stopped being the row's does not put its table.
+- The store's conformance suite: the catalog and queries of a connection only see their own.
+- `apps/web/src/server/connection-delete.test.ts`: the reproduction can no longer be built; removing
+  a connection deletes its place, also cut off and finished by the queue; the `it.fails` became
+  `it`.
+- `apps/web/src/server/files-access.test.ts`, `query-cache-files.test.ts` and `files.test.ts`:
+  access, cache, warm-up and uploads per connection; another connection does not remove a table of this one, and
+  each connection lists only its tables in `listFiles` (the screen's table list: the
+  files connector does not declare `catalog`) and in its session's `introspect`.
+- `apps/web/src/server/store-conversion.test.ts`: the task with data, the warning that comes out once, the
+  split dataset that fails with its reason and is not deleted; and the task itself (`appJobsOf`) that ends
+  with an error, on each round and without touching the copies, when a previous instance reappears.
+- `deploy/install.test.mjs`: `install.sh` asks the database who is still connected after
+  stopping the app and before the backup; if someone remains, or if it cannot ask, it changes nothing.
 
-## Cambios de la revisión (2026-11-19)
+## Changes from the review (2026-11-19)
 
-Revisó Fable 5.2, esfuerzo alto. Dos hallazgos graves. El primero quedó arreglado. El segundo,
-arreglado en parte: quedaba un caso que no se puede decidir con lo que la base sabe y que pedía
-una decisión ("Lo que quedaba abierto del grave 2"); el equipo la tomó el 20-nov-2026 (última sección). Cada arreglo tiene su prueba, que falla sin él. Lo
-demás se reprodujo contra Postgres de verdad sin encontrar falla, o va en la lista de menores del
-informe.
+Fable 5.2 reviewed, high effort. Two serious findings. The first was fixed. The second,
+fixed in part: a case remained that cannot be decided with what the database knows and that asked for
+a decision ("What was left open of serious 2"); the team took it on 20-Nov-2026 (last section). Each fix has its test, which fails without it. The
+rest was reproduced against a real Postgres without finding a failure, or goes in the list of minor ones of the
+report.
 
-### Grave 1: una conexión leía una tabla que nunca cargó
+### Serious 1: a connection read a table it never loaded
 
-La conversión decidía de quién es una tabla del esquema del espacio solo porque una fila de la
-cuenta llevaba su nombre, sin mirar si esa fila había cargado algo. Y `materialize` anota la fila
-(`loading`) antes de llamar al almacén, que convierte antes de cargar.
+The conversion decided whose a table of the space's schema is only because an account row
+carried its name, without looking whether that row had loaded anything. And `materialize` notes the row
+(`loading`) before calling the store, which converts before loading.
 
-- **El caso.** En el esquema del espacio queda una tabla sin fila, por ejemplo `reservada`, que
-  cargó otra conexión (el ADR 0056 ya anota cómo se llega ahí: "lo peor que pasa es una tabla sin
-  fila en el almacén"). Una persona con acceso a la conexión A sube un archivo con ese nombre y la
-  carga falla (pasa el tope de filas, un tipo que no calza, la cancela). El nombre lo ve cualquiera
-  en el catálogo de la base.
-- **Lo que pasaba.** La fila de A quedaba `failed` y la tabla ajena quedaba en el esquema de A, con
-  permiso para su rol: `select * from reservada` por A devolvía sus 7 filas. Era el cruce que este
-  ADR cierra, por otro camino. Con la carga exitosa y la conversión ya hecha en el proceso, quedaba
-  en cambio un conflicto sin fin: `legacy_conflict` cada hora y el espacio sin retirar nunca.
-- **El arreglo.** La dueña es la fila que terminó una carga (arriba, "Quién es la dueña"), en las
-  tres consultas de la conversión y dentro de la transacción que mueve. Y el cambio de tabla de una
-  carga que sí termina se lleva la copia del espacio con ese nombre, como hacía el formato
-  anterior, así que no queda nada que resolver.
+- **The case.** In the space's schema a table without a row remains, for example `reservada`, which
+  another connection loaded (ADR 0056 already notes how one gets there: "the worst that happens is a table without
+  a row in the store"). A person with access to connection A uploads a file with that name and the
+  load fails (it passes the row cap, a type that does not match, they cancel it). Anyone sees the name
+  in the database's catalog.
+- **What happened.** A's row was left `failed` and the foreign table ended up in A's schema, with
+  permission for its role: `select * from reservada` through A returned its 7 rows. It was the crossing this
+  ADR closes, by another path. With the load successful and the conversion already done in the process, what was left
+  instead was an endless conflict: `legacy_conflict` every hour and the space never retired.
+- **The fix.** The owner is the row that finished a load (above, "Who the owner is"), in the
+  three conversion queries and inside the transaction that moves. And the table change of a
+  load that does finish takes the space's copy with that name, as the previous
+  format did, so nothing is left to resolve.
 
-### Grave 2 (arreglado en parte): con una instancia del código anterior, la cuenta y el almacén quedaban en desacuerdo sin fin
+### Serious 2 (fixed in part): with an instance of the previous code, the account and the store disagreed without end
 
-El PR lo dejaba como supuesto: "no se pierde nada, lo resuelve quien opera". Se reprodujo con el
-almacén y el servicio de `b00342e` corriendo sobre la misma base que los de esta rama:
+The PR left it as an assumption: "nothing is lost, whoever operates resolves it". It was reproduced with the
+store and the service of `b00342e` running on the same database as those of this branch:
 
-- **Recarga.** La instancia anterior recarga `ventas` (20 filas) después de la conversión: la fila
-  dice "lista, 20 filas" y las instancias nuevas siguen leyendo las 10 de antes, sin plazo. La
-  caché de resultados guardaba esas 10 bajo la huella de la carga nueva. Al quitar la tabla desde
-  una instancia nueva, la copia de 20 filas quedaba en el esquema del espacio sin fila: un dato que
-  se pidió borrar, donde nadie lo ve ni lo quita, y que el grave 1 dejaba adoptar.
-- **Tabla nueva.** Una que la instancia anterior carga después de la conversión no se veía desde
-  una instancia nueva hasta una hora después (lo que recuerda `ready`), con su fila en "lista".
-- **Por qué es grave y no un supuesto aceptable.** Quien opera no tiene con qué decidir (ninguna
-  herramienta, solo SQL a mano sobre la base), y mientras tanto se sirve un dato que la cuenta
-  desmiente. Es la misma vara que la revisión del ADR 0054: que hoy no haya instalaciones no
-  alcanza, porque lo que pasa si un supuesto falla nunca puede ser perder ni corromper datos.
-- **El arreglo.** Tres piezas, las tres del almacén:
-  1. cargar o quitar una tabla se lleva la copia del espacio con ese nombre (con el candado del
-     espacio, que se toma solo si esa copia existe);
-  2. el número de carga va con la tabla. `replaceTable` recibe `loadId` (opcional; lo pasa
-     `materialize`), lo anota como comentario de la tabla y solo pone la tabla si la fila todavía
-     nombra esa carga; si otra tomó el nombre mientras corría, falla con `conflict` y la tabla
-     queda como estaba. Con las dos copias, la conversión sabe cuál describe la fila ("Un nombre
-     que ya existe en el destino", arriba) sin suponer cuál llegó última. `LegacyConversion` ya no
-     trae `conflicts`; trae `replaced`;
-  3. la sesión mira antes de cada lectura si hay algo de su conexión en el esquema del espacio.
-     Va en la lectura y no al abrir la sesión porque `query-run.ts` lee la huella de la caché
-     entre las dos: si la huella ya es la de la carga nueva, esa carga ya está en la base cuando
-     se mira, y lo que se lee y se guarda es lo suyo. Si la carga entra después, la huella cambia
-     y lo calculado no se guarda (`keep`).
-- **Por qué el número y no el orden.** La primera versión de este arreglo reemplazaba siempre
-  ("la del espacio llegó después, así que es la más nueva"). Eso descansa en que hay una carga a
-  la vez por tabla, el supuesto de tiempo que otro cambio (caso B) y el ADR 0056 ya muestran que
-  falla: una carga vieja de una instancia anterior, de una conexión que ya se quitó, termina
-  tarde y deja su tabla en el esquema del espacio con un nombre que hoy es de otra. Reproducido:
-  A leía las 7 filas ajenas y perdía su tabla. Con el número, esa tabla no es de nadie y no se
-  toca (tiene prueba en los dos sentidos).
-- **Qué supone ahora y qué pasa si falla.** Que en el esquema del espacio, mientras una tabla no
-  se convierte, es la que su fila describe: es lo que suponía el formato anterior, que no anotaba
-  nada junto a la tabla. Si falla (la misma carga vieja de otro cambio, pero pisando una tabla que
-  todavía no pasó), la conversión se lleva lo que hay bajo ese nombre, que es lo mismo que el
-  formato anterior ya le daba a leer a esa conexión y a todas las del espacio: no abre nada que no
-  estuviera abierto ni pierde nada que no se hubiera perdido.
-- **El número vive en el comentario de la tabla.** Una base restaurada sin comentarios deja las
-  tablas sin número: ahí la conversión no reemplaza nada (no tiene con qué probar cuál vale) y
-  avisa. La carga siguiente de cada tabla vuelve a anotarlo.
+- **Reload.** The previous instance reloads `ventas` (20 rows) after the conversion: the row
+  says "ready, 20 rows" and the new instances keep reading the 10 from before, without a deadline. The
+  result cache saved those 10 under the new load's fingerprint. On removing the table from
+  a new instance, the 20-row copy was left in the space's schema without a row: a datum that
+  was asked to be deleted, where nobody sees or removes it, and that serious 1 let be adopted.
+- **New table.** One the previous instance loads after the conversion was not seen from
+  a new instance until an hour later (what `ready` remembers), with its row "ready".
+- **Why it is serious and not an acceptable assumption.** Whoever operates has nothing to decide with (no
+  tool, only SQL by hand on the database), and meanwhile a datum the account
+  contradicts is served. It is the same bar as the review of ADR 0054: that today there are no installations is not
+  enough, because what happens if an assumption fails can never be losing or corrupting data.
+- **The fix.** Three pieces, the three of the store:
+  1. loading or removing a table takes the space's copy with that name (with the space's
+     lock, which is taken only if that copy exists);
+  2. the load number goes with the table. `replaceTable` receives `loadId` (optional; `materialize`
+     passes it), notes it as a comment on the table and only puts the table if the row still
+     names that load; if another took the name while it ran, it fails with `conflict` and the table
+     is left as it was. With both copies, the conversion knows which the row describes ("A name
+     that already exists at the destination", above) without assuming which arrived last. `LegacyConversion` no longer
+     brings `conflicts`; it brings `replaced`;
+  3. the session looks before each read whether there is something of its connection in the space's schema.
+     It goes on the read and not on opening the session because `query-run.ts` reads the cache
+     fingerprint between the two: if the fingerprint is already that of the new load, that load is already in the database when
+     looking, and what is read and saved is its own. If the load comes in afterwards, the fingerprint changes
+     and what was computed is not saved (`keep`).
+- **Why the number and not the order.** The first version of this fix always replaced
+  ("the space's arrived later, so it is the newest"). That rests on there being one load at a
+  time per table, the time assumption that another change (case B) and ADR 0056 already show
+  fails: an old load of a previous instance, of a connection already removed, finishes
+  late and leaves its table in the space's schema with a name that today is another's. Reproduced:
+  A read the 7 foreign rows and lost its table. With the number, that table belongs to nobody and is not
+  touched (it has a test in both directions).
+- **What it assumes now and what happens if it fails.** That in the space's schema, while a table is not
+  converted, it is the one its row describes: it is what the previous format assumed, which noted
+  nothing next to the table. If it fails (the same old load of the other change, but stepping on a table that
+  had not moved yet), the conversion takes what is under that name, which is the same as what the
+  previous format already gave that connection and all those of the space to read: it opens nothing that was not
+  open or loses anything that had not been lost.
+- **The number lives in the table's comment.** A database restored without comments leaves the
+  tables without a number: there the conversion replaces nothing (it has nothing to prove which holds with) and
+  warns. The following load of each table notes it again.
 
-- **Lo que cuesta.** Reemplazar espera a quien lee la tabla de antes (`AccessExclusive`). Mientras
-  una lectura larga la tenga tomada, las demás lecturas de esa conexión esperan a lo más su propio
-  plazo o el de los candados (30 s) y fallan con `cannot_convert`, en vez de leer la carga de antes
-  como si fuera la de ahora; las dos copias quedan enteras y la lectura siguiente lo retoma. Solo
-  pasa con una instancia del código anterior recargando a la vez. La conversión de antes de leer no
-  espera más que el plazo de la lectura, ni después de cancelada.
+- **What it costs.** Replacing waits for whoever reads the previous table (`AccessExclusive`). While
+  a long read holds it, the other reads of that connection wait at most their own
+  deadline or that of the locks (30 s) and fail with `cannot_convert`, instead of reading the previous load
+  as if it were the current one; both copies are left whole and the following read resumes it. It only
+  happens with an instance of the previous code reloading at once. The conversion before reading does not
+  wait longer than the read's deadline, or after it is canceled.
 
-### Lo que quedaba abierto del grave 2: dos copias y la fila sin terminar
+### What was left open of serious 2: two copies and the unfinished row
 
-El equipo eligió la salida 1 el 20-nov-2026: ver "Actualizar exige detener antes las instancias
-anteriores", abajo.
+The team chose way out 1 on 20-Nov-2026: see "Upgrading requires stopping the previous instances
+first", below.
 
-**El caso** (era el `it.fails` de `legacy.test.ts`, "dos copias sin poder saber cuál vale"). La
-instancia anterior recarga `ventas` (20 filas) y, antes de que ninguna instancia nueva lea esa
-conexión, el nombre se vuelve a tomar para otra carga que falla o que sigue en curso (de la
-instancia anterior o de una nueva). Tomar el nombre pisa el número de carga de la fila: la fila
-ya no dice que la última que terminó fue la de 20. Quedan la tabla de la conexión (10 filas, la de
-antes) y la del espacio (20), y la conexión lee la de 10.
+**The case** (it was the `it.fails` of `legacy.test.ts`, "dos copias sin poder saber cuál vale"). The
+previous instance reloads `ventas` (20 rows) and, before any new instance reads that
+connection, the name is taken again for another load that fails or is still in progress (of the
+previous instance or of a new one). Taking the name overwrites the row's load number: the row
+no longer says that the last one that finished was the 20-row one. What remains is the connection's table (10 rows, the
+previous one) and the space's (20), and the connection reads the 10-row one.
 
-**Por qué no se arregló con otra regla.** Con la fila y el número anotado no se puede distinguir
-esa tabla del espacio (la última carga buena) de una ajena que llegó tarde (la de otro cambio, que no
-se debe tomar): las dos se ven igual. Pasar el número anterior desde `materialize` cerraría solo
-la variante en que la segunda carga es del código nuevo, no la de dos cargas seguidas de la
-instancia anterior. Decidir a ciegas en cualquiera de los dos sentidos pierde o cruza datos; por
-eso no se toca ninguna.
+**Why it was not fixed with another rule.** With the row and the noted number one cannot distinguish
+that space table (the last good load) from a foreign one that arrived late (the other change's, which
+must not be taken): the two look the same. Passing the previous number from `materialize` would close only
+the variant where the second load is of the new code, not that of two loads in a row of the
+previous instance. Deciding blindly in either direction loses or crosses data; that
+is why neither is touched.
 
-**Qué pasa antes de la retirada.** Nada se pierde ni se cruza: las dos copias quedan enteras. La
-conexión lee la carga de antes hasta que esa tabla se vuelve a cargar con éxito o se quita (las
-dos cosas, desde la app, dejan una sola copia). Mientras dure, la cola avisa cada hora
-(`materialization.legacy_unsettled`) y no retira el espacio. Solo puede pasar mientras corre una
-instancia con el código anterior, que la decisión del 20-nov-2026 excluye. Después de la retirada
-ya no es este caso: la cola da error.
+**What happens before retirement.** Nothing is lost or crossed: both copies are left whole. The
+connection reads the previous load until that table is loaded again successfully or removed (both
+things, from the app, leave a single copy). While it lasts, the queue warns every hour
+(`materialization.legacy_unsettled`) and does not retire the space. It can only happen while an
+instance with the previous code runs, which the decision of 20-Nov-2026 excludes. After retirement
+it is no longer this case: the queue gives an error.
 
-**Las salidas que había** (ninguna era de la revisión):
+**The ways out there were** (none was the review's):
 
-1. **Cerrarle el paso al código anterior**: que actualizar a esta versión exija detener antes
-   todas las instancias anteriores, dicho en `docs/installation.md` y `docs/deployment/`, y que la
-   tarea de la cola dé error si ve que el rol del espacio vuelve a aparecer después de retirado.
-   Cuesta una ventana sin servicio en esa actualización (hoy no hay ninguna instalación). Es la
-   única que cierra también lo que una instancia anterior _quita_ (menor 3 del informe).
-2. **Fallar las lecturas de esa conexión mientras dure la duda.** No sirve nunca un dato viejo,
-   pero deja la conexión entera sin leer hasta que alguien recargue esa tabla, también cuando la
-   del espacio era una ajena.
-3. **Dejarlo como queda**: se sirve la carga de antes, con el aviso.
+1. **Closing the way to the previous code**: that upgrading to this version require stopping all
+   previous instances first, said in `docs/installation.md` and `docs/deployment/`, and that the
+   queue task give an error if it sees that the space's role appears again after being retired.
+   It costs a window without service in that upgrade (today there is no installation). It is the
+   only one that also closes what a previous instance _removes_ (minor 3 of the report).
+2. **Failing that connection's reads while the doubt lasts.** It never serves an old datum,
+   but leaves the whole connection without reading until someone reloads that table, also when the
+   space's was a foreign one.
+3. **Leaving it as it stands**: the previous load is served, with the warning.
 
-### Lo que se buscó y no falló
+### What was looked for and did not fail
 
-- **El cruce por la base, entrando con el rol de B** (por `openSession` y con `set session
-  authorization`): nombre suelto y calificado, `set_config('search_path')` con `query_to_xml`,
-  `set role`, `pg_stats` del esquema de A (vacío aunque la carga hace `analyze`), una tabla nueva
-  de A, una carga de A detenida a la mitad en `mixto_data_load`, `mixto_gone`, `mixto_lock` y la
-  cuenta. No sale ni una fila. Lo que B sí ve de A es lo que el ADR 0033 ya acepta: nombres de
-  tablas y columnas, filas aproximadas y tamaño, por el catálogo (va a la lista de menores, porque
-  ahora es entre conexiones de un mismo espacio).
-- **La caché sin subir `KEY_VERSION`.** La huella se arma igual que en `b00342e` (los mismos
-  campos, en el mismo orden) y la llave lleva la conexión aparte: una llave de antes coincide con
-  una de ahora solo si todas las filas del espacio eran de esa conexión.
-- **El tope de conexiones** con 12 conexiones de archivos de un espacio y tres consultas a la vez
-  por cada una, con tope 3: nunca más de 3 conexiones de lectura abiertas.
-- **Las pruebas que cambiaron** siguen midiendo lo mismo; el `it.fails` que pasó a `it`
-  detiene la pasada en el mismo punto y mira la tabla de la otra conexión.
+- **Crossing through the database, entering with B's role** (through `openSession` and with `set session
+  authorization`): loose and qualified name, `set_config('search_path')` with `query_to_xml`,
+  `set role`, `pg_stats` of A's schema (empty even though the load does `analyze`), a new table
+  of A, a load of A stopped halfway in `mixto_data_load`, `mixto_gone`, `mixto_lock` and the
+  account. Not a row comes out. What B does see of A is what ADR 0033 already accepts: names of
+  tables and columns, approximate rows and size, through the catalog (it goes to the list of minor ones, because
+  now it is between connections of the same space).
+- **The cache without raising `KEY_VERSION`.** The fingerprint is built as in `b00342e` (the same
+  fields, in the same order) and the key carries the connection separately: a previous key coincides with
+  a current one only if all the space's rows belonged to that connection.
+- **The connection cap** with 12 files connections of a space and three queries at once
+  for each, with cap 3: never more than 3 read connections open.
+- **The tests that changed** still measure the same; the `it.fails` that became `it`
+  stops the pass at the same point and looks at the other connection's table.
 
-## Actualizar exige detener antes las instancias anteriores (20-nov-2026)
+## Upgrading requires stopping the previous instances first (20-Nov-2026)
 
-**La decisión.** El equipo eligió la salida 1 de "Lo que quedaba abierto del grave 2": actualizar a esta
-versión exige detener antes **todas** las instancias con el código anterior, en todas las máquinas
-y en la plataforma. No hay despliegue gradual a esta versión. Cuesta una ventana sin servicio en esa
-actualización. La regla sirve para toda actualización (una instancia vieja tampoco entiende lo que
-la nueva migró), pero en esta es obligatoria: es lo que cierra lo que la conversión no puede
-decidir sola.
+**The decision.** The team chose way out 1 of "What was left open of serious 2": upgrading to this
+version requires stopping first **all** instances with the previous code, on all machines
+and on the platform. There is no gradual deployment to this version. It costs a window without service in that
+upgrade. The rule serves every upgrade (an old instance does not understand what
+the new one migrated either), but in this one it is mandatory: it is what closes what the conversion cannot
+decide alone.
 
-**Dónde se dice.** `docs/installation.md` (sección [Upgrading](../installation.md#upgrading)), `docs/deployment/server.md` y
-`docs/deployment/serverless.md` dicen, en el paso de actualizar, que primero se detienen todas,
-por qué, y cómo comprobar que no queda ninguna:
+**Where it is said.** `docs/installation.md` (section [Upgrading](../installation.md#upgrading)), `docs/deployment/server.md` and
+`docs/deployment/serverless.md` say, in the upgrade step, that all are stopped first,
+why, and how to check that none remains:
 
-- **Modo servidor:** `install.sh` ya detenía la app y el programador antes del respaldo. Ahora,
-  con la base levantada, pregunta además en `pg_stat_activity` quién sigue conectado a la base
-  (fuera de su propia consulta y de los respaldos, `pg_dump` y `psql`). Si queda alguien, no
-  sigue, dice quién (`pid`, usuario, aplicación, desde cuándo) y no cambia nada; si no pudo
-  preguntar, tampoco sigue. No corta esas sesiones: una instancia viva se volvería a conectar.
-  Es lo que se ve en ese momento: una instancia sin ninguna conexión abierta no aparece. Por eso
-  la segunda revisión le sumó, antes, la pregunta que no depende del momento: qué contenedores
-  alcanzan la base ("Cambios de la segunda revisión", abajo).
-- **Serverless:** la app entra por un intermediario en modo transacción, y la base ve al
-  intermediario, no a cada función: preguntarle a la base no distingue una función de la versión
-  anterior. Se comprueba en la plataforma (ninguna versión anterior publicada ni recibiendo
-  tráfico, tampoco una vista previa con la misma base, y el programador detenido).
-- **A mano:** la misma consulta a `pg_stat_activity`, con las instancias detenidas.
+- **Server mode:** `install.sh` already stopped the app and the scheduler before the backup. Now,
+  with the database up, it also asks `pg_stat_activity` who is still connected to the database
+  (besides its own query and the backups, `pg_dump` and `psql`). If someone remains, it does not
+  go on, says who (`pid`, user, application, since when) and changes nothing; if it could not
+  ask, it does not go on either. It does not cut those sessions: a live instance would connect again.
+  It is what is seen at that moment: an instance without any open connection does not appear. That is why
+  the second review added, before, the question that does not depend on the moment: which containers
+  reach the database ("Changes from the second review", below).
+- **Serverless:** the app comes in through an intermediary in transaction mode, and the database sees the
+  intermediary, not each function: asking the database does not distinguish a function of the previous
+  version. It is checked on the platform (no previous version published or receiving
+  traffic, not even a preview with the same database, and the scheduler stopped).
+- **By hand:** the same query to `pg_stat_activity`, with the instances stopped.
 
-**Lo que hace el código.**
+**What the code does.**
 
-- **La retirada queda anotada** en `mixto_data_load.mixto_retired` (una fila por espacio, junto a
-  las de los candados; la crea el almacén, no es una migración), y cada tabla que queda sin dueña en
-  el esquema del espacio lleva en su comentario la nota `mixto/materialization-retired/v1`. Desde
-  ahí nada pasa de ese esquema a una conexión: ni la conversión de cada operación, ni la de antes
-  de leer, ni la cola. Cargar o quitar una tabla solo se lleva una copia que tenga la nota (como
-  antes, una tabla sin dueña cuyo nombre toma la conexión).
-- **Si el código anterior reaparece** en un espacio ya retirado (su rol existe de nuevo, o hay en
-  su esquema una tabla de la credencial de la app sin la nota), `legacy.convert` y `legacy.retire`
-  fallan con `conflict`, motivo `legacy_reappeared`, y dicen qué vieron (`role`, `tables`). No
-  tocan ninguna de las dos copias ni el rol. `legacy.workspaces` vuelve a listar el espacio. La
-  tarea de la cola registra `materialization.legacy_reappeared` con el espacio y lo que vio, sigue
-  con los demás espacios y termina con error (la corrida queda fallida, con `jobs.run_failed`), en
-  cada vuelta, hasta que se resuelva. Leer y cargar desde la versión nueva tampoco tocan la copia
-  del espacio: la conexión lee la suya.
-- **Por qué una nota en el comentario y no el número de cada objeto (`oid`).** Un respaldo
-  restaurado (`pg_dump` y `pg_restore`, como hacen `backup.sh` y `restore.sh`) crea las tablas con
-  números nuevos y conserva los comentarios: con los números, una base restaurada daría un falso
-  aviso por cada tabla que quedó al retirar. El código anterior no comenta tablas (`b00342e` no
-  tiene `comment on table`), así que una tabla suya nunca lleva la nota. Si falla (una base
-  restaurada **sin** comentarios, por ejemplo con `pg_restore --no-comments`): las tablas que
-  quedaron pierden la nota y la cola da un `legacy_reappeared` falso (`role: false`, `tables` con
-  esas tablas). No se toca nada; se resuelve borrando la marca, y como esas tablas no tienen dueña,
-  la cola vuelve a retirar y les pone la nota.
-- **Con una tabla sin decidir ya no se retira** (cambio frente a otro cambio, que retiraba igual y
-  seguía mirando el espacio). Con la marca, retirar dejaría esas dos copias donde nada las vuelve a
-  mirar. Lo que cuesta: el rol del espacio sigue y el aviso de datasets partidos espera hasta que
-  esa tabla se vuelva a cargar o se quite desde la app. Solo pasa si una instancia anterior corrió
-  antes de la retirada (lo que la regla excluye) o con una base restaurada sin comentarios.
-- **Una base que nunca usó el almacén** no se toca: la cola lee la marca solo si su tabla existe,
-  y no crea nada.
+- **Retirement is noted** in `mixto_data_load.mixto_retired` (one row per space, next to
+  the locks' rows; the store creates it, it is not a migration), and each table left ownerless in
+  the space's schema carries in its comment the note `mixto/materialization-retired/v1`. From
+  then on nothing moves from that schema to a connection: neither each operation's conversion, nor that before
+  reading, nor the queue. Loading or removing a table only takes a copy that has the note (as
+  before, an ownerless table whose name the connection takes).
+- **If the previous code reappears** in an already retired space (its role exists again, or there is in
+  its schema a table of the app's credential without the note), `legacy.convert` and `legacy.retire`
+  fail with `conflict`, reason `legacy_reappeared`, and say what they saw (`role`, `tables`). They do not
+  touch either copy or the role. `legacy.workspaces` lists the space again. The
+  queue task logs `materialization.legacy_reappeared` with the space and what it saw, goes on
+  with the other spaces and ends with an error (the run is left failed, with `jobs.run_failed`), on
+  each round, until it is resolved. Reading and loading from the new version do not touch the space's
+  copy either: the connection reads its own.
+- **Why a note in the comment and not each object's number (`oid`).** A restored backup
+  (`pg_dump` and `pg_restore`, as `backup.sh` and `restore.sh` do) creates the tables with
+  new numbers and keeps the comments: with the numbers, a restored database would give a false
+  warning for each table left on retiring. The previous code does not comment tables (`b00342e` has no
+  `comment on table`), so a table of its own never carries the note. If it fails (a database
+  restored **without** comments, for example with `pg_restore --no-comments`): the tables that
+  remained lose the note and the queue gives a false `legacy_reappeared` (`role: false`, `tables` with
+  those tables). Nothing is touched; it is resolved by deleting the mark, and since those tables have no owner,
+  the queue retires again and puts the note on them.
+- **With an undecided table it is no longer retired** (change from the other change, which retired anyway and
+  kept looking at the space). With the mark, retiring would leave those two copies where nothing looks at them
+  again. What it costs: the space's role goes on and the split datasets warning waits until
+  that table is loaded again or removed from the app. It only happens if a previous instance ran
+  before retirement (which the rule excludes) or with a database restored without comments.
+- **A database that never used the store** is not touched: the queue reads the mark only if its table exists,
+  and creates nothing.
 
-**Qué hace quien opera si la cola da error.** Lo dice `docs/installation.md`, "If the queue
+**What whoever operates does if the queue gives an error.** `docs/installation.md` says it, "If the queue
 reports a leftover old instance":
 
-1. detener esa instancia y comprobar que no queda ninguna;
-2. mirar las dos copias: la de la conexión en `mixto_data_c_<conexión>`, la de la instancia
-   anterior en `mixto_data_<espacio>` (las tablas sin la nota);
-3. decidir y borrar la marca:
+1. stop that instance and check that none remains;
+2. look at both copies: the connection's in `mixto_data_c_<conexión>`, the previous
+   instance's in `mixto_data_<espacio>` (the tables without the note);
+3. decide and delete the mark:
    `delete from mixto_data_load.mixto_retired where workspace_id = '<espacio>'`.
 
-Borrada la marca, la vuelta siguiente aplica las reglas de antes de la retirada ("Un nombre que ya
-existe en el destino"): si la fila de la cuenta describe la copia del espacio (la instancia
-anterior terminó esa carga y nadie cargó después), la cola **la pasa y reemplaza a la de la
-conexión**; si describe la de la conexión, la del espacio queda sin dueña; si no se puede saber,
-quedan las dos y avisa `legacy_unsettled` hasta que esa tabla se cargue o se quite desde la app.
-Para quedarse con la de la conexión, basta volver a cargar la tabla desde la app antes de borrar la
-marca. Después la cola retira de nuevo, y el aviso de datasets partidos sale otra vez. Hoy es SQL
-a mano: un comando de operación queda como propuesta.
+With the mark deleted, the following round applies the rules from before retirement ("A name that already
+exists at the destination"): if the account row describes the space's copy (the previous
+instance finished that load and nobody loaded afterwards), the queue **moves it and replaces the
+connection's**; if it describes the connection's, the space's is left ownerless; if it cannot be known,
+both remain and it warns `legacy_unsettled` until that table is loaded or removed from the app.
+To keep the connection's, it is enough to load the table again from the app before deleting the
+mark. Then the queue retires again, and the split datasets warning comes out again. Today it is SQL
+by hand: an operations command remains as a proposal.
 
-**Desde cuándo se detecta y qué no.**
+**Since when it is detected and what is not.**
 
-- La detección empieza con la retirada. Antes, lo que una instancia anterior carga en el espacio
-  lo resuelve la conversión con las reglas de la revisión, sin error.
-- No ve la primera aparición en un espacio que nunca se retiró, ni una instancia anterior que
-  **quita** una tabla (borra la fila y la copia del espacio, si la hay, sin dejar nada nuevo). Por
-  eso lo que una instancia anterior quita (el punto 3 de otro cambio, y la menor 3 de la revisión) lo
-  cierra la regla de detener antes, no la detección.
-- Una instancia anterior que recuerda su lugar con el rol ya retirado no llega a escribir: su
-  cambio de tabla le da permiso de lectura a ese rol, que no existe, y la transacción entera
-  falla. Una que prepara de nuevo vuelve a crear el rol y escribe: esa se detecta. Visto con el
-  código de `b00342e` (abajo).
+- Detection starts with retirement. Before, what a previous instance loads in the space
+  the conversion resolves with the review's rules, without error.
+- It does not see the first appearance in a space never retired, or a previous instance that
+  **removes** a table (deletes the row and the space's copy, if any, without leaving anything new). That is
+  why what a previous instance removes (point 3 of the other change, and minor 3 of the review) is
+  closed by the rule of stopping first, not by detection.
+- A previous instance that remembers its place with the role already retired does not get to write: its
+  table change gives read permission to that role, which does not exist, and the whole transaction
+  fails. One that prepares again creates the role again and writes: that one is detected. Seen with the
+  code of `b00342e` (below).
 
-**Qué supone y qué pasa si falla.** Supone que quien actualiza detiene antes todas las instancias
-anteriores. Si no lo hace: lo que esa instancia escribe después de la retirada queda en el esquema
-del espacio sin pasar a ninguna conexión, y la cola da error hasta que quien opera decide; lo que
-quita deja una tabla sin fila en el lugar de su conexión. Supone también que una base restaurada
-conserva los comentarios (arriba). En ningún caso se pierde ni se corrompe un dato: no se toca
-ninguna copia sin saber cuál vale.
+**What it assumes and what happens if it fails.** It assumes that whoever upgrades stops all previous
+instances first. If they do not: what that instance writes after retirement stays in the space's
+schema without moving to any connection, and the queue gives an error until whoever operates decides; what
+it removes leaves a table without a row in its connection's place. It also assumes that a restored database
+keeps the comments (above). In no case is a datum lost or corrupted: no copy is touched
+without knowing which holds.
 
-La comprobación de `install.sh` se probó con su docker de prueba (`deploy/install.test.mjs`) y, la
-función tal cual, contra un Postgres 16 en Docker: sin nadie da cero; lista una sesión ociosa y una
-con una consulta en curso, y no cuenta las del respaldo; muerto el cliente, la ociosa desaparece y
-la de la consulta sigue hasta que termina (por eso el guion dice "espera" en ese caso). El
-constructor no corrió una actualización entera con Docker; la corrió la segunda revisión (abajo).
+The check of `install.sh` was tested with its test docker (`deploy/install.test.mjs`) and, the
+function as is, against a Postgres 16 in Docker: with nobody it gives zero; it lists an idle session and one
+with a query in progress, and does not count the backup's; with the client killed, the idle one disappears and
+the query's goes on until it finishes (that is why the script says "wait" in that case). The
+builder did not run a whole upgrade with Docker; the second review did (below).
 
-**Cómo se probó.** En el repositorio, con el ayudante que repite las sentencias del código
-anterior (`packages/platform/src/testing/legacy-layout.ts`), las pruebas de "Cómo se prueba";
-las nuevas fallan con el almacén de antes. Aparte, fuera del repositorio, el almacén y el servicio
-reales de `b00342e` corriendo sobre la misma base que el almacén de esta rama: una instancia
-anterior que recuerda su lugar no escribe con el rol retirado; otra que prepara de nuevo recarga
-`ventas` (20 filas) y la cola falla con `legacy_reappeared` (`role: true`, `tables: 1`) sin tocar
-las copias (20 en el espacio, 10 en la conexión, también después de leer); y quitar desde esa
-instancia borra la fila y deja la tabla de la conexión, sin rastro. Con el almacén de antes, la
-misma corrida no da error: reemplaza la copia de la conexión con la del espacio y vuelve a retirar.
+**How it was tested.** In the repository, with the helper that repeats the previous code's statements
+(`packages/platform/src/testing/legacy-layout.ts`), the tests of "How it is tested";
+the new ones fail with the previous store. Separately, outside the repository, the real store and service
+of `b00342e` running on the same database as this branch's store: a previous
+instance that remembers its place does not write with the role retired; another that prepares again reloads
+`ventas` (20 rows) and the queue fails with `legacy_reappeared` (`role: true`, `tables: 1`) without touching
+the copies (20 in the space, 10 in the connection, also after reading); and removing from that
+instance deletes the row and leaves the connection's table, without a trace. With the previous store, the
+same run gives no error: it replaces the connection's copy with the space's and retires again.
 
-## Cambios de la segunda revisión (2026-11-20)
+## Changes from the second review (2026-11-20)
 
-Revisó Fable 5.2, esfuerzo alto, solo el cambio del 20-nov-2026 (detener antes las instancias
-anteriores). Un hallazgo grave, en `install.sh`, arreglado con sus pruebas. Lo demás se reprodujo
-y se sostiene.
+Fable 5.2 reviewed, high effort, only the change of 20-Nov-2026 (stopping previous instances
+first). One serious finding, in `install.sh`, fixed with its tests. The rest was reproduced
+and holds.
 
-### El grave: `install.sh` dejaba pasar una instancia anterior viva una de cada tres veces
+### The serious one: `install.sh` let a previous live instance through one time in three
 
-La comprobación era una foto de `pg_stat_activity`. Una instancia sin tráfico suelta sus conexiones
-a los diez segundos (el pool de la app), y la revisión de salud de la imagen le abre una cada
-quince: entre una y otra, la base no la ve. Y `docker compose stop app scheduler` no detiene una
-instancia levantada a mano.
+The check was a snapshot of `pg_stat_activity`. An instance without traffic releases its connections
+after ten seconds (the app's pool), and the image's health check opens one every
+fifteen: between one and the other, the database does not see it. And `docker compose stop app scheduler` does not stop an
+instance brought up by hand.
 
-- **Medido**, en una actualización entera con Docker de `b00342e` a `66e615c` (proyecto e imagen
-  propios), con una instancia anterior viva levantada con `docker compose run -d app`: con la app
-  detenida, la pregunta dio cero sesiones en 13 de 40 muestras.
-- **De punta a punta**, con una levantada con `docker run --network`: el guion se negó dos veces y
-  al tercer intento, ocho segundos después, respaldó, construyó y arrancó la versión nueva con esa
-  instancia todavía andando. El mensaje del guion invita a eso mismo ("espera y vuelve a correr").
-- **Por qué es grave.** Es la única comprobación de la regla que eligió el equipo, y solo funcionaba si
-  la instancia tenía una conexión abierta en ese instante: un parche donde cabía lo robusto.
-- **El arreglo.** La base no abre ningún puerto hacia afuera (`compose.yaml`): le llega quien
-  está en una de sus redes de Docker. Antes de mirar las sesiones, `install.sh` lista los
-  contenedores andando en esas redes (`other_containers`). Pueden estar la base, el proxy y el
-  respaldo de la instalación; cualquier otro lo nombra y no sigue, tenga o no una conexión abierta.
-  Si no puede preguntar, tampoco sigue. No detiene nada: lo decide quien actualiza. La pregunta por
-  las sesiones se queda, para lo que no es un contenedor de esas redes y para la consulta en curso
-  que deja una instancia ya detenida.
-- **Con el arreglo**, la misma corrida: con las dos instancias vivas se negó las tres veces que se
-  corrió, nombrándolas; detenidas todas, terminó y la app respondió por el proxy. Las pruebas del
-  guion pasan también con `dash`, que es el `/bin/sh` de una máquina Linux.
-- **Qué supone y qué pasa si falla.** Que una instancia levantada a mano está en una de las
-  redes de Docker de la base, que es como le llega por su nombre (`db`). No es el único camino:
-  lo que corre en la máquina misma fuera de esas redes (un proceso del anfitrión, o un contenedor
-  con `--network host`) llega en Linux a la dirección interna de la base, y también quien entre
-  por un puerto que alguien le abrió en `compose.yaml`. Comprobado: un contenedor con
-  `--network host` contesta `pg_isready` contra esa dirección. Esas instancias no se listan: para
-  ellas queda la pregunta por las sesiones, con el mismo límite de antes (solo ve a quien tiene
-  una conexión abierta), y después el error de la cola. Nada se pierde. Un contenedor ajeno en esa red (un monitor) hace que el guion se niegue
-  hasta que se detenga: es a propósito, porque no hay cómo saber que no es la app.
+- **Measured**, on a whole upgrade with Docker from `b00342e` to `66e615c` (project and image
+  of its own), with a previous live instance brought up with `docker compose run -d app`: with the app
+  stopped, the question gave zero sessions in 13 of 40 samples.
+- **End to end**, with one brought up with `docker run --network`: the script refused twice and
+  on the third attempt, eight seconds later, backed up, built and started the new version with that
+  instance still running. The script's message invites exactly that ("wait and run again").
+- **Why it is serious.** It is the only check of the rule the team chose, and it only worked if
+  the instance had an open connection at that instant: a patch where the robust way fitted.
+- **The fix.** The database opens no port outward (`compose.yaml`): whoever is
+  on one of its Docker networks reaches it. Before looking at sessions, `install.sh` lists the
+  containers running on those networks (`other_containers`). The database, the proxy and the
+  installation's backup may be there; any other it names and does not go on, whether or not it has an open connection.
+  If it cannot ask, it does not go on either. It stops nothing: whoever upgrades decides that. The question about
+  sessions stays, for what is not a container of those networks and for the query in progress
+  an already stopped instance leaves.
+- **With the fix**, the same run: with both live instances it refused the three times it was
+  run, naming them; with all stopped, it finished and the app answered through the proxy. The script's
+  tests also pass with `dash`, which is the `/bin/sh` of a Linux machine.
+- **What it assumes and what happens if it fails.** That an instance brought up by hand is on one of the
+  database's Docker networks, which is how it reaches it by its name (`db`). It is not the only path:
+  what runs on the machine itself outside those networks (a host process, or a container
+  with `--network host`) reaches on Linux the database's internal address, and also whoever comes in
+  through a port someone opened for them in `compose.yaml`. Checked: a container with
+  `--network host` answers `pg_isready` against that address. Those instances are not listed: for
+  them the question about sessions remains, with the same limit as before (it only sees who has
+  an open connection), and afterwards the queue's error. Nothing is lost. A foreign container on that network (a monitor) makes the script refuse
+  until it is stopped: it is on purpose, because there is no way of knowing it is not the app.
 
-### Lo que se reprodujo y se sostiene
+### What was reproduced and holds
 
-- **Lo demás de `install.sh`**, en la misma corrida con Docker: con una sesión ociosa abierta se
-  niega, no cambia nada (ni la versión anotada ni un respaldo nuevo) y `docker compose up -d`
-  vuelve a levantar la versión anterior con su misma imagen; con un cliente muerto que dejó una
-  consulta en curso se niega hasta que la consulta termina (80 segundos en la prueba) y después
-  pasa. `mixto` es superusuario en la base, así que ve la aplicación de cada sesión.
-- **`legacy_reappeared`**, con el almacén y el servicio reales de `b00342e` sobre la misma base:
-  una instancia anterior que solo lee vuelve a crear el rol y se detecta (`role: true`,
-  `tables: 0`); con el espacio reaparecido, recargar una tabla, quitar otra y borrar una conexión
-  desde la versión nueva dejan intactas las tres copias del espacio (20 filas cada una), y
-  `convert` y `retire` siguen fallando; borrada la marca, la cola retira y esas copias quedan sin
-  dueña, con la nota. Por la tarea de la cola, con dos espacios y el reaparecido primero, el otro
-  se convierte y se retira en la misma vuelta.
-- **Sin retirar con una tabla sin decidir.** Con la fila en cada estado (`failed`, `loading` de
-  hace dos horas, lista con la tabla sin número) y por cada salida (recargar, quitar la tabla,
-  borrar la conexión): la salida funciona, la conexión lee la suya todo el tiempo, no se pierde
-  nada, y después la cola retira y anota. Con la fila `loading` de hace menos de una hora ninguna
-  de las tres se puede todavía (`conflict`, `loading`): es la regla de siempre de una carga en
-  curso, y pasada la hora vale lo anterior. Ninguna conexión queda trabada.
-- **El `it.fails` que pasó a `it`**: con el almacén de `04de88e` falla en su aserción de fondo (la
-  cola no da error). Prueba lo que ahora se promete, que es otra cosa que lo que prometía el
-  `it.fails`: no que la conexión lea la última carga, sino que la cola lo diga y no toque ninguna.
+- **The rest of `install.sh`**, in the same run with Docker: with an idle session open it
+  refuses, changes nothing (neither the noted version nor a new backup) and `docker compose up -d`
+  brings the previous version up again with its same image; with a dead client that left a
+  query in progress it refuses until the query finishes (80 seconds in the test) and then
+  passes. `mixto` is superuser in the database, so it sees each session's application.
+- **`legacy_reappeared`**, with the real store and service of `b00342e` on the same database:
+  a previous instance that only reads creates the role again and is detected (`role: true`,
+  `tables: 0`); with the space reappeared, reloading a table, removing another and deleting a connection
+  from the new version leave the three copies of the space intact (20 rows each), and
+  `convert` and `retire` keep failing; with the mark deleted, the queue retires and those copies are left
+  ownerless, with the note. Through the queue task, with two spaces and the reappeared one first, the other
+  is converted and retired in the same round.
+- **Not retiring with an undecided table.** With the row in each state (`failed`, `loading` from
+  two hours ago, ready with the unnumbered table) and by each way out (reloading, removing the table,
+  deleting the connection): the way out works, the connection reads its own all the time, nothing is lost,
+  and afterwards the queue retires and notes. With the row `loading` from less than an hour ago none
+  of the three can yet (`conflict`, `loading`): it is the usual rule of a load in
+  progress, and once the hour passes the above holds. No connection is left stuck.
+- **The `it.fails` that became `it`**: with the store of `04de88e` it fails on its main assertion (the
+  queue gives no error). It tests what is now promised, which is something else than what the
+  `it.fails` promised: not that the connection read the last load, but that the queue say so and touch neither.
 
-### Lo que queda, sin ser grave
+### What remains, without being serious
 
-- **La primera aparición en un espacio que nunca tuvo archivos no da error** (el PR lo anota).
-  Reproducido: la instancia anterior carga, la cola convierte y retira sin avisar, y recién la
-  recarga siguiente da `legacy_reappeared`. No se pierde nada (la conexión lee lo que dice su
-  fila), pero nadie se entera de que hay una instancia anterior viva. Propuesta: que la cola anote
-  como retirado todo espacio que no tiene lugar anterior, así cualquier aparición da error.
-- **Mientras una tabla queda sin decidir no hay marca**, así que ahí una instancia anterior nunca
-  da error: solo el aviso de cada hora (`legacy_unsettled`).
-- **En serverless y a mano no hay comprobación equivalente**: la base ve al intermediario. Sigue
-  siendo la regla, dicha en los documentos.
+- **The first appearance in a space that never had files gives no error** (the PR notes it).
+  Reproduced: the previous instance loads, the queue converts and retires without warning, and only the
+  following reload gives `legacy_reappeared`. Nothing is lost (the connection reads what its
+  row says), but nobody learns there is a live previous instance. Proposal: that the queue note
+  as retired every space that has no previous place, so any appearance gives an error.
+- **While a table is left undecided there is no mark**, so there a previous instance never
+  gives an error: only the hourly warning (`legacy_unsettled`).
+- **In serverless and by hand there is no equivalent check**: the database sees the intermediary. It is still
+  the rule, said in the documents.

@@ -60,7 +60,7 @@ if (runMode === "serverless") {
 
 /**
  * What can be said of an error that was not expected, to be able to diagnose it without writing its
- * text (ADR 0065, "Cambios de la revisión"): the class and the code. The class comes from whoever
+ * text (ADR 0065, "Changes from the review"): the class and the code. The class comes from whoever
  * built the error (a name in the code), not from its `name` property, which is any data. Both go
  * through a strict shape: what does not meet it is not written.
  */

@@ -1,161 +1,161 @@
-# 0089. El fin del día y el segundo intercalar llegan, y el borde del almacén no vuelve nulo
+# 0089. The end of the day and the leap second arrive, and the store's edge does not come back null
 
-Fecha: 2026-11-21. Estado: aceptada, revisada (frontera F1-2; ver "Cambios de la revisión" y "Decisiones del equipo
-después de la revisión", al final). Otro pendiente
-(nivel N2, frontera F1-2). Cambia el contrato del conector (ADR 0066, punto 10) por decisión de
-el equipo del 21-nov-2026. Toca `packages/connectors/src/values.ts` (ruta sensible): lleva revisión
-propia.
+Date: 2026-11-21. Status: accepted, reviewed (boundary F1-2; see "Changes from the review" and "Team decisions
+after the review", at the end). Another pending item
+(level N2, boundary F1-2). It changes the connector contract (ADR 0066, point 10) by
+team decision of 21-Nov-2026. It touches `packages/connectors/src/values.ts` (a sensitive route): it carries a review of
+its own.
 
-## Contexto
+## Context
 
-La revisión propia encontró valores que la fuente entrega bien y que el conversor común
-descartaba sin aviso:
+The review itself found values that the source delivers correctly and that the common converter
+discarded without warning:
 
-- `time '24:00:00'` (el fin del día) y `timestamp`/`timestamptz` escritos con `24:00:00`.
-- El segundo intercalar, `23:59:60`.
-- En el almacén, un instante que la base redondea al año 10000, que el tipo común no tiene.
+- `time '24:00:00'` (the end of the day) and `timestamp`/`timestamptz` written with `24:00:00`.
+- The leap second, `23:59:60`.
+- In the store, an instant that the database rounds to the year 10000, which the common type does not have.
 
-## Decisión
+## Decision
 
-**Como Postgres** (el equipo, 21-nov-2026). Se comprobó contra Postgres 16.16 y 17: en `time`,
-`24:00:00` vale; `23:59:60` queda `24:00:00` y `12:00:60` queda `12:01:00`; en `timestamp` y
-`timestamptz`, `24:00:00` es el comienzo del día siguiente y el segundo 60 pasa al minuto
-siguiente, con su fracción (`12:00:60.5` queda `12:01:00.5`); `24:00:00.5` y `23:59:60.5` son un
-error, porque la hora escrita no puede pasar de `24:00:00`. `timetz` no es del contrato y llega
-como texto.
+**Like Postgres** (the team, 21-Nov-2026). It was checked against Postgres 16.16 and 17: in `time`,
+`24:00:00` is valid; `23:59:60` becomes `24:00:00` and `12:00:60` becomes `12:01:00`; in `timestamp` and
+`timestamptz`, `24:00:00` is the start of the following day and second 60 moves to the following
+minute, with its fraction (`12:00:60.5` becomes `12:01:00.5`); `24:00:00.5` and `23:59:60.5` are an
+error, because the written time cannot go past `24:00:00`. `timetz` is not in the contract and arrives
+as text.
 
-1. `toCommonValue("time", …)` acepta `24:00:00` y pasa el segundo 60 al minuto siguiente.
-2. `toCommonValue("datetime", …)`, con zona o sin ella, lleva el `24:00:00` y el segundo 60 al
-   día o al minuto siguiente. Se resuelve con `Date`, que ya sabe pasar de día, de mes y de año.
-   Sin zona, el año se mira después de pasar de día: si cae en el año 10000, llega nulo (no cabe).
-3. La hora escrita no pasa de `24:00:00` (como Postgres): el segundo 60 lleva su fracción salvo
-   en `23:59:60`, y `24:00:00` no lleva ninguna. Una hora que Postgres rechaza es un error, no un
-   nulo (ver "Decisiones del equipo después de la revisión"). Los años fuera de 0001 a 9999 siguen
-   llegando nulos.
-4. `isCommonValue("time", "24:00:00")` es verdadero. Un `datetime` nunca lleva `24` ni `60`.
-5. **El almacén.** Un `time` redondeado al borde ya vuelve como `24:00:00` (antes, nulo). Un
-   `datetime` que desde `9999-12-31T23:59:59.9999995` se redondearía al año 10000 se **rechaza al
-   cargar** (`storageText`, error de configuración, sin el valor), porque la lectura no puede
-   devolverlo. Se rechaza y no se recorta: el almacén redondea la séptima cifra en todo el rango, y
-   recortarla solo en ese borde sería tratarla de dos maneras.
+1. `toCommonValue("time", …)` accepts `24:00:00` and moves second 60 to the following minute.
+2. `toCommonValue("datetime", …)`, with or without a zone, takes `24:00:00` and second 60 to the
+   following day or minute. It is solved with `Date`, which already knows how to move to the next day, month and year.
+   Without a zone, the year is looked at after moving to the next day: if it falls in the year 10000, it arrives null (it does not fit).
+3. The written time does not go past `24:00:00` (like Postgres): second 60 carries its fraction except
+   in `23:59:60`, and `24:00:00` carries none. A time Postgres rejects is an error, not a
+   null (see "Team decisions after the review"). Years outside 0001 to 9999 still
+   arrive null.
+4. `isCommonValue("time", "24:00:00")` is true. A `datetime` never carries `24` or `60`.
+5. **The store.** A `time` rounded to the edge already comes back as `24:00:00` (before, null). A
+   `datetime` that from `9999-12-31T23:59:59.9999995` would be rounded to the year 10000 is **rejected on
+   loading** (`storageText`, a configuration error, without the value), because reading cannot
+   return it. It is rejected and not trimmed: the store rounds the seventh digit across the whole range, and
+   trimming it only at that edge would be treating it in two ways.
 
-Ordenar, filtrar y comparar un `time` con `24:00:00` funciona porque es el mayor y su texto ordena
-igual que su valor; el almacén lo guarda en `time without time zone`, que lo admite.
+Sorting, filtering and comparing a `time` with `24:00:00` works because it is the largest and its text sorts
+the same as its value; the store saves it in `time without time zone`, which admits it.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que la base redondea a microsegundos con 7 cifras o más.** Si otra versión redondeara distinto,
-  el rechazo del borde seguiría siendo un error visible (no un nulo) en lo que cruce, y lo que no
-  se rechazó volvería como valor o como nulo por el año fuera de rango: se vería en la prueba de
-  carga y lectura del almacén, que corre contra la base de cada versión.
-- **Que una fuente acepta `24:00:00` como parámetro `time`.** Si no (otra bodega), la fuente falla
-  con su error y el valor no se cambia.
+- **That the database rounds to microseconds with 7 digits or more.** If another version rounded differently,
+  the rejection at the edge would still be a visible error (not a null) in what crosses it, and what was
+  not rejected would come back as a value or as null because of the out-of-range year: it would be seen in the store's
+  load and read test, which runs against each version's database.
+- **That a source accepts `24:00:00` as a `time` parameter.** If not (another warehouse), the source fails
+  with its error and the value is not changed.
 
-## Lo que cambia para lo que ya está guardado
+## What changes for what is already saved
 
-Nada. Un documento guardado con un `time` o un `datetime` ya cumplía la forma única; esta decisión
-solo **suma** una forma válida (`24:00:00` en `time`). No cambia ningún esquema ni hay conversión.
+Nothing. A saved document with a `time` or a `datetime` already met the single form; this decision
+only **adds** a valid form (`24:00:00` in `time`). It changes no schema and there is no conversion.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un conector nuevo no normaliza a mano estos valores: los pasa por `createRowEncoder`.
-- Quien dibuje o formatee un `time` debe aceptar `24:00:00` (hoy nada en la app lo interpreta).
-- Si una fuente tiene un `time` sin `24:00:00` (por ejemplo, un parámetro de bodega), la suite de
-  conformidad podría pedir un caso de borde; queda como propuesta.
-- El comienzo del año 10000 no cabe en el tipo común: si el equipo quisiera ampliar el rango, es otra
-  decisión del contrato.
+- A new connector does not normalize these values by hand: it passes them through `createRowEncoder`.
+- Whoever draws or formats a `time` must accept `24:00:00` (today nothing in the app interprets it).
+- If a source has a `time` without `24:00:00` (for example, a warehouse parameter), the conformance
+  suite could ask for an edge case; it remains a proposal.
+- The start of the year 10000 does not fit in the common type: if the team wanted to widen the range, it is another
+  decision of the contract.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (2026-11-21), en otra sesión y desde cero, contra Postgres 16.16 y
-17.12. Un hallazgo grave, arreglado con sus pruebas. Lo demás se sostiene.
+A review of its own (2026-11-21), in another session and from scratch, against Postgres 16.16 and
+17.12. One serious finding, fixed with its tests. The rest holds.
 
-**El grave: el segundo 60 con fracción llegaba nulo, y Postgres lo acepta**
+**The serious one: second 60 with a fraction arrived null, and Postgres accepts it**
 
-- El arreglo pedía que `24:00:00` y el segundo 60 vinieran sin fracción, y el punto 10 del ADR
-  0066 lo daba como la regla de Postgres. No lo es. Postgres pide que la hora escrita no pase de
-  `24:00:00`: rechaza `24:00:00.5` y `23:59:60.5`, pero acepta `12:00:60.5` (queda `12:01:00.5`) en
-  `time`, `timestamp` y `timestamptz`.
-- Lo que se perdía: un segundo intercalar con fracción escrito con la hora de un lugar. El del
-  31-dic-2016 en Tokio es `2017-01-01T08:59:60.5+09:00`; Postgres lo lee como
-  `2017-01-01 00:00:00.5+00`, y el conversor entregaba `null`. Por el conector de API, en una
-  columna con otras fechas, llegaba nulo sin aviso. En un archivo era un error que se ve, y por el
-  conector de Postgres no pasa, porque la base ya lo entrega normalizado.
-- El arreglo (`isWrittenClockTime`): el segundo 60 pasa al minuto siguiente con su fracción,
-  salvo en `23:59:60`, donde la fracción lo dejaría más allá del fin del día.
-- De paso, el mismo camino sin zona miraba el año antes de pasar de día: `0001-12-31 24:00:00 BC`
-  (que Postgres lee como `0001-01-01 00:00:00`) y `0000-12-31T24:00:00` llegaban nulos. Ahora el
-  año se mira después. La forma con `BC` es paridad con Postgres. La forma `0000` no: Postgres
-  rechaza ese año con cualquier hora, y el conversor lo lee como ISO 8601, igual que ya hacía con
-  zona (ADR 0084, que decía que el `0000` sin zona seguía nulo: ahora llega cuando el fin del día
-  lo lleva al año 0001).
-- Pruebas que fallan sin el arreglo: dos en `values.test.ts` (una tercera fija lo que sigue
-  llegando nulo), una en el conector de API (`records.test.ts`), una en archivos (`cells.test.ts`)
-  y dos contra la base en `postgres.fin-del-dia.test.ts`. Una de estas pregunta a la base por 400
-  horas escritas en cinco formas (`time`, `timestamp` y `timestamptz`, y el último día del
-  calendario) y pide que el conversor entregue lo mismo que ella acepta y nulo lo que rechaza.
+- The fix asked for `24:00:00` and second 60 to come without a fraction, and point 10 of ADR
+  0066 gave that as Postgres's rule. It is not. Postgres asks that the written time not go past
+  `24:00:00`: it rejects `24:00:00.5` and `23:59:60.5`, but accepts `12:00:60.5` (it becomes `12:01:00.5`) in
+  `time`, `timestamp` and `timestamptz`.
+- What was lost: a leap second with a fraction written with the time of a place. That of
+  31-Dec-2016 in Tokyo is `2017-01-01T08:59:60.5+09:00`; Postgres reads it as
+  `2017-01-01 00:00:00.5+00`, and the converter delivered `null`. Through the API connector, in a
+  column with other dates, it arrived null without warning. In a file it was an error that is seen, and through the
+  Postgres connector it does not happen, because the database already delivers it normalized.
+- The fix (`isWrittenClockTime`): second 60 moves to the following minute with its fraction,
+  except in `23:59:60`, where the fraction would leave it beyond the end of the day.
+- In passing, the same path without a zone looked at the year before moving to the next day: `0001-12-31 24:00:00 BC`
+  (which Postgres reads as `0001-01-01 00:00:00`) and `0000-12-31T24:00:00` arrived null. Now the
+  year is looked at afterwards. The `BC` form is parity with Postgres. The `0000` form is not: Postgres
+  rejects that year with any time, and the converter reads it as ISO 8601, the same as it already did with
+  a zone (ADR 0084, which said that `0000` without a zone stayed null: now it arrives when the end of the day
+  takes it to the year 0001).
+- Tests that fail without the fix: two in `values.test.ts` (a third one fixes what still
+  arrives null), one in the API connector (`records.test.ts`), one in files (`cells.test.ts`)
+  and two against the database in `postgres.fin-del-dia.test.ts`. One of these asks the database about 400
+  times written in five forms (`time`, `timestamp` and `timestamptz`, and the last day of the
+  calendar) and asks that the converter deliver the same it accepts and null what it rejects.
 
-**Lo que se comprobó y se sostiene**
+**What was checked and holds**
 
-- Las 10 pruebas del arreglo fallan con el `values.ts` y el `postgres-values.ts` de main (4, 2, 1
-  y 3), como dice el PR.
-- Contra Postgres 16.16 y 17.12, 48.495 textos de `time`, `timetz`, `timestamp` y `timestamptz`:
-  las dos versiones dan lo mismo en todos, y el conversor no acepta nada que la base rechace. Esa
-  muestra no trae el año `0000`, que es la única forma que el conversor acepta y Postgres no.
-  `date` no cambia: el tipo común solo lee `AAAA-MM-DD`.
-- Lo que ya andaba llega igual: tres millones de textos al azar por el conversor de main y por el
-  nuevo, idénticos salvo donde main daba nulo por la hora 24 o el segundo 60. Todo lo que sale
-  tiene la forma común.
-- El almacén: 7.500 valores con siete a nueve cifras de fracción, cargados y leídos. Ninguno
-  vuelve nulo ni corrido en más de medio microsegundo, y solo se rechaza lo que cruza al año 10000.
-- No hay documento guardado que convertir: solo se suma una forma válida de `time`.
+- The 10 tests of the fix fail with main's `values.ts` and `postgres-values.ts` (4, 2, 1
+  and 3), as the PR says.
+- Against Postgres 16.16 and 17.12, 48,495 texts of `time`, `timetz`, `timestamp` and `timestamptz`:
+  the two versions give the same in all, and the converter accepts nothing the database rejects. That
+  sample brings no year `0000`, which is the only form the converter accepts and Postgres does not.
+  `date` does not change: the common type only reads `AAAA-MM-DD`.
+- What already worked arrives the same: three million random texts through main's converter and the
+  new one, identical except where main gave null because of hour 24 or second 60. Everything that comes out
+  has the common form.
+- The store: 7,500 values with seven to nine fraction digits, loaded and read. None
+  comes back null or shifted by more than half a microsecond, and only what crosses to the year 10000 is rejected.
+- There is no saved document to convert: only a valid form of `time` is added.
 
-**Quedó abierto** (lo resolvió el equipo el mismo día: ver la sección que sigue)
+**What remained open** (the team solved it the same day: see the following section)
 
-- Para el equipo: `2016-12-31T23:59:60.5Z`, un segundo intercalar de verdad en UTC y con fracción,
-  llegaba nulo porque Postgres lo rechaza.
-- Los años fuera de 0001 a 9999 llegan nulos sin aviso (`9999-12-31 24:00:00` sin zona, y lo que
-  una consulta calcula en el almacén): es la regla del contrato desde el ADR 0022, no algo de este
-  arreglo.
-- Los menores están en el informe del PR de la revisión.
+- For the team: `2016-12-31T23:59:60.5Z`, a true leap second in UTC and with a fraction,
+  arrived null because Postgres rejects it.
+- Years outside 0001 to 9999 arrive null without warning (`9999-12-31 24:00:00` without a zone, and what
+  a query computes in the store): it is the contract's rule since ADR 0022, not something of this
+  fix.
+- The minor ones are in the report of the review PR.
 
-## Decisiones del equipo después de la revisión (2026-11-21)
+## Team decisions after the review (2026-11-21)
 
-**1. Una hora que Postgres rechaza es un error que se ve, como en Postgres. Nunca llega nula sin
-aviso.** Vale para `2016-12-31T23:59:60.5Z` y para toda hora escrita que Postgres rechaza.
+**1. A time Postgres rejects is an error that is seen, as in Postgres. It never arrives null without
+warning.** It holds for `2016-12-31T23:59:60.5Z` and for every written time Postgres rejects.
 
-- La regla entera, medida contra Postgres 16.16 y 17.12: es un error todo lo que pasa de
-  `24:00:00` (`24:00:00.5`, `23:59:60.5`, `24:00:60`, `24:01:00`) y todo lo que no es una hora
-  (hora 25, minuto 60, segundo 61), en `time` y en `datetime`, con zona o sin ella. Antes todo eso
-  llegaba nulo; `10:61:00` y `25:00:00`, desde el ADR 0022.
-- `toCommonValue` lanza el error interno de siempre (`invalid_common_value`, sin el valor). No se
-  creó un error nuevo a propósito: el conector de API y el de archivos ya lo llevan a un error de
-  configuración que nombra la columna, y otro error habría salido por la API sin decir cuál.
-- La hora se mira antes que la fecha y que el año, porque Postgres rechaza igual (medido en el
-  16.16): `2031-02-30T25:00:00`, `10000-01-01T25:00:00` y `0044-03-15 25:00:00 BC` son un error.
-- Por el conector de API: una columna con otras fechas y una hora que no existe ya no entrega un
-  nulo; la lectura falla con "A column cannot be read as its type" y el nombre de la columna. Sola
-  en su columna, la deja como texto, sin error. Por archivos ya era un error. Por el conector de
-  Postgres y por el almacén no pasa: la base nunca escribe una hora así.
-- Los 30.525 textos que Postgres 16 y 17 rechazaron en la medición de la revisión (555 de `time`,
-  4.995 de `timestamp` y 24.975 de `timestamptz`) dan error. Los 12.870 que acepta y que el
-  conversor ya entregaba llegan igual. Tres millones de textos al azar contra el conversor
-  anterior: la única diferencia es "antes nulo, ahora error", y solo con una hora que no existe.
-- Pruebas que fallan sin el cambio: tres en `values.test.ts` (las dos listas de lo que no
-  corresponde al tipo y la de la regla), una en el conector de API y la de paridad contra la base,
-  que ahora pide un error para lo que la base rechaza. Las horas que pasaron de la lista "llega
-  nulo" a la lista "es un error" no son pruebas aflojadas: es lo que la decisión cambia.
-- **Una diferencia con Postgres que queda, y ahora se ve.** Una fracción de hasta medio
-  microsegundo sobre el fin del día (`24:00:00.0000001`, `23:59:60.0000004`): Postgres la redondea
-  y entrega `24:00:00`; el conversor no redondea y da el error (antes, nulo). 330 de los textos
-  medidos. Es propuesta del constructor, no decisión del equipo.
-- **Lo que esta decisión no toca.** Las fechas que no existen (`2031-02-30`, `0000-00-00`):
-  Postgres también las rechaza, y por el conector de API siguen llegando nulas entre otras fechas,
-  por decisión escrita en el ADR 0036 y con sus pruebas. Lo mismo el año `0000` con la hora bien
-  escrita (`0000-06-15T10:00:00`, `0000-01-01 10:00:00 BC`): Postgres lo rechaza y aquí llega
-  nulo, como año fuera de rango. La decisión del equipo se tomó sobre la hora escrita; si la quiere
-  igual para las fechas, es otro cambio.
+- The whole rule, measured against Postgres 16.16 and 17.12: everything that goes past
+  `24:00:00` is an error (`24:00:00.5`, `23:59:60.5`, `24:00:60`, `24:01:00`) and so is everything that is not a time
+  (hour 25, minute 60, second 61), in `time` and in `datetime`, with or without a zone. Before all that
+  arrived null; `10:61:00` and `25:00:00`, since ADR 0022.
+- `toCommonValue` throws the usual internal error (`invalid_common_value`, without the value). No
+  new error was created on purpose: the API connector and the files one already carry it to a
+  configuration error that names the column, and another error would have come out through the API without saying which.
+- The time is looked at before the date and the year, because Postgres rejects the same (measured on
+  16.16): `2031-02-30T25:00:00`, `10000-01-01T25:00:00` and `0044-03-15 25:00:00 BC` are an error.
+- Through the API connector: a column with other dates and a time that does not exist no longer delivers a
+  null; the read fails with "A column cannot be read as its type" and the column's name. Alone
+  in its column, it leaves it as text, without error. Through files it was already an error. Through the
+  Postgres connector and through the store it does not happen: the database never writes such a time.
+- The 30,525 texts that Postgres 16 and 17 rejected in the review's measurement (555 of `time`,
+  4,995 of `timestamp` and 24,975 of `timestamptz`) give an error. The 12,870 it accepts and that the
+  converter already delivered arrive the same. Three million random texts against the previous
+  converter: the only difference is "before null, now error", and only with a time that does not exist.
+- Tests that fail without the change: three in `values.test.ts` (the two lists of what does not
+  correspond to the type and that of the rule), one in the API connector and that of parity against the database,
+  which now asks for an error for what the database rejects. The times that went from the list "arrives
+  null" to the list "is an error" are not loosened tests: it is what the decision changes.
+- **A difference with Postgres that remains, and is now seen.** A fraction of up to half a
+  microsecond over the end of the day (`24:00:00.0000001`, `23:59:60.0000004`): Postgres rounds it
+  and delivers `24:00:00`; the converter does not round and gives the error (before, null). 330 of the texts
+  measured. It is the builder's proposal, not a team decision.
+- **What this decision does not touch.** Dates that do not exist (`2031-02-30`, `0000-00-00`):
+  Postgres rejects them too, and through the API connector they still arrive null among other dates,
+  by the decision written in ADR 0036 and with its tests. The same with the year `0000` with the time well
+  written (`0000-06-15T10:00:00`, `0000-01-01 10:00:00 BC`): Postgres rejects it and here it arrives
+  null, as a year out of range. The team's decision was taken on the written time; if it wants it
+  the same for dates, it is another change.
 
-**2. Los años fuera de 0001 a 9999 siguen como dice el ADR 0022: llegan nulos.** Decidido por el equipo:
-no se toca. Vale para `9999-12-31 24:00:00` sin zona, que es el año 10000, y para lo que una
-consulta calcula en el almacén y cae fuera del rango.
+**2. Years outside 0001 to 9999 stay as ADR 0022 says: they arrive null.** Decided by the team:
+it is not touched. It holds for `9999-12-31 24:00:00` without a zone, which is the year 10000, and for what a
+query computes in the store and falls outside the range.

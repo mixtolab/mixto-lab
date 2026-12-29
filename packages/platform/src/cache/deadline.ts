@@ -1,5 +1,5 @@
 /**
- * Deadline per operation for the cache (ADR 0083, "Cambios de la revisión").
+ * Deadline per operation for the cache (ADR 0083, "Changes from the review").
  *
  * The `Cache` contract has no way to cancel an operation, and an adapter may end up without
  * answering (the network was cut without notice, the row is held by someone else). Whoever waits

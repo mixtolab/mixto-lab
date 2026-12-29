@@ -1,120 +1,120 @@
-# 0085. El tope de la cola se mide por el máximo a la vez, no por cuántas terminan en una llamada
+# 0085. The queue's cap is measured by the maximum at once, not by how many finish in one call
 
-Fecha: 2026-11-21. Estado: aceptada, revisada.
+Date: 2026-11-21. Status: accepted, reviewed.
 
-## Qué pasó
+## What happened
 
-La prueba "varias a la vez sobre una conexión con tope 2 nunca pasan del tope"
-(`query-jobs.test.ts`) falló con `expected 3 to be 2` cuando la máquina estaba cargada. Se temió un
-defecto del tope de la cola (ADR 0034).
+The test "varias a la vez sobre una conexión con tope 2 nunca pasan del tope"
+(`query-jobs.test.ts`) failed with `expected 3 to be 2` when the machine was loaded. A
+defect of the queue's cap was feared (ADR 0034).
 
-## Qué era
+## What it was
 
-**Era de la prueba, no del tope.** La prueba lanzaba cinco consultas en una misma llamada y
-afirmaba que `succeeded` valía exactamente 2 y `waiting` 3. Pero ese número no es lo que promete
-el tope. El tope promete que nunca hay más de 2 lugares `running` a la vez en la conexión, y eso
-lo garantiza la base: `acquireSlot` toma el lugar en una transacción corta bajo
-`select … for update` de la fila de la conexión (`query-slots.ts`), cuenta los `running` y recién
-ahí inserta. Nada depende del orden de los eventos.
+**It was the test's, not the cap's.** The test launched five queries in a single call and
+asserted that `succeeded` was exactly 2 and `waiting` 3. But that number is not what the
+cap promises. The cap promises that there are never more than 2 `running` places at once on the connection, and that
+is guaranteed by the database: `acquireSlot` takes the place in a short transaction under
+`select … for update` of the connection's row (`query-slots.ts`), counts the `running` ones and only
+then inserts. Nothing depends on the order of events.
 
-Las cinco consultas de una llamada corren a la vez (`Promise.all` en `runQueryJobs`), cada una por
-su camino. Si una de las dos primeras termina y suelta su lugar antes de que una tercera llegue a
-pedir el suyo, la tercera lo encuentra libre y también termina en esa misma llamada: 3 de 2, sin
-que ninguna vez hubiera más de 2 corriendo. En una máquina rápida las cinco piden su lugar casi al
-mismo tiempo y salen 2 y 3; con la máquina lenta se escalonan y salen 3, 4 o 5.
+The five queries of a call run at once (`Promise.all` in `runQueryJobs`), each on
+its own path. If one of the first two finishes and releases its place before a third gets to
+ask for its own, the third finds it free and also finishes in that same call: 3 of 2, without
+there ever having been more than 2 running. On a fast machine the five ask for their place almost at the
+same time and 2 and 3 come out; with the machine slow they are staggered and 3, 4 or 5 come out.
 
-## Cómo se comprobó
+## How it was checked
 
-- Un vigilante en la base de la prueba (un disparador sobre `query_slot` que, a cada cambio, anota
-  el máximo de lugares `running` de esa conexión): el pico fue 2 o menos en todas las corridas, 32
-  de ellas con la CPU cargada a propósito (24 procesos de bucle propios, detenidos por su número).
-- La reproducción a propósito: tres de las cinco consultas esperan, por un hecho (las dos primeras
-  ya cerraron) y no por un plazo, antes de pedir su lugar. Resultado: más de 2 terminan en la misma
-  llamada y el pico sigue en 2. Es exactamente el "3 de 2", hecho a la fuerza.
+- A watcher in the test's database (a trigger on `query_slot` that, on each change, notes
+  the maximum of `running` places of that connection): the peak was 2 or less in all runs, 32
+  of them with the CPU loaded on purpose (24 loop processes of its own, stopped by their number).
+- The reproduction on purpose: three of the five queries wait, for a fact (the first two
+  already closed) and not for a deadline, before asking for their place. Result: more than 2 finish in the same
+  call and the peak is still 2. It is exactly the "3 of 2", forced.
 
-## Decisión
+## Decision
 
-1. La prueba del tope afirma el pico del vigilante (`≤ 2` y `> 0`) y que las cinco terminan a
-   fin de cuentas. No afirma cuántas terminan en una llamada. El vigilante no usa ningún plazo.
-   (La revisión volvió a afirmar el 2 y el 3 exactos, reteniendo en la fuente a las que toman
-   lugar: ver "Cambios de la revisión".)
-2. Se agrega la prueba escalonada, que hace con un hecho lo que la máquina lenta hace con el reloj.
-3. El código de la cola no cambia: el tope ya estaba garantizado por la base.
-4. Las pruebas de `account.test.ts` pagan una clave con hash lento a propósito, hasta 2,3 s solas;
-   con la máquina cargada pasaban de los 5 s. Llevan `{ timeout: 30_000 }` por `describe`, como
-   manda el ADR 0042 (punto 2) y como ya hace `auth.test.ts`.
+1. The cap's test asserts the watcher's peak (`≤ 2` and `> 0`) and that the five finish in
+   the end. It does not assert how many finish in one call. The watcher uses no deadline.
+   (The review went back to asserting the exact 2 and 3, holding in the source those that take a
+   place: see "Changes from the review".)
+2. The staggered test is added, which does with a fact what the slow machine does with the clock.
+3. The queue's code does not change: the cap was already guaranteed by the database.
+4. The `account.test.ts` tests pay for a password with a hash that is slow on purpose, up to 2.3 s alone;
+   with the machine loaded they went over the 5 s. They carry `{ timeout: 30_000 }` per `describe`, as
+   ADR 0042 (point 2) orders and as `auth.test.ts` already does.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Una prueba que quiere comprobar un tope, un orden o "nunca más de N" no cuenta lo que devolvió
-  una llamada suelta: cuántas terminan en una llamada depende de la velocidad. O retiene a las
-  que tomaron lugar hasta haber mirado (la compuerta `withGate` de `query-jobs.test.ts`), y
-  entonces lo que se afirma es exacto, o mide el máximo con el vigilante.
-- El vigilante (`installSlotWatcher`) se puede copiar, pero entero: los que anotan van en fila
-  con su propio candado. Un disparador que solo cuenta ve lo confirmado y lo suyo, y anota de
-  menos justo cuando dos toman lugar a la vez (ver "Cambios de la revisión").
-- Para forzar un orden que la máquina lenta produce sola, esperar un hecho (`until` sobre la
-  base), no un plazo corto. Y que sea el hecho correcto: una consulta se cierra y después suelta
-  su lugar, en dos escrituras. Quien va a mirar los lugares espera las dos.
-- Un plazo propio de 30 s es para una prueba que hace un trabajo lento a propósito (ADR 0042,
-  punto 2). Si la prueba falla a veces sin ese trabajo, se busca la causa.
+- A test that wants to check a cap, an order or "never more than N" does not count what a
+  loose call returned: how many finish in one call depends on speed. Either it holds
+  those that took a place until having looked (the `withGate` gate of `query-jobs.test.ts`), and
+  then what is asserted is exact, or it measures the maximum with the watcher.
+- The watcher (`installSlotWatcher`) can be copied, but whole: those that note go in line
+  with their own lock. A trigger that only counts sees what is committed and its own, and notes too
+  little precisely when two take a place at once (see "Changes from the review").
+- To force an order the slow machine produces by itself, wait for a fact (`until` over the
+  database), not a short deadline. And let it be the right fact: a query closes and afterwards releases
+  its place, in two writes. Whoever is going to look at the places waits for both.
+- A deadline of 30 s of its own is for a test that does slow work on purpose (ADR 0042,
+  point 2). If the test sometimes fails without that work, the cause is looked for.
 
-## Cambios de la revisión (2026-11-21)
+## Changes from the review (2026-11-21)
 
-Otra sesión revisó el cambio desde cero, rompiendo a propósito lo que cada prueba cuida. La
-conclusión se sostiene: el "3 de 2" era de la prueba. Se leyó cada camino que toma o suelta un
-lugar (tomar, esperar turno, cancelar, vencer, la llamada que muere, la que se retoma, soltar dos
-veces) y no hay un orden que deje tres lugares tomados con tope 2: todo cambio a `running` pasa
-por `step`, bajo el candado de la conexión, y lo demás solo borra filas o acorta su vencimiento.
-Lo que sí cambió, todo en `query-jobs.test.ts`:
+Another session reviewed the change from scratch, breaking on purpose what each test looks after. The
+conclusion holds: the "3 of 2" was the test's. Each path that takes or releases a
+place was read (taking, waiting a turn, canceling, expiring, the call that dies, the one taken up again, releasing twice)
+and there is no order that leaves three places taken with cap 2: every change to `running` goes
+through `step`, under the connection's lock, and the rest only delete rows or shorten their expiry.
+What did change, all in `query-jobs.test.ts`:
 
-1. **El vigilante anotaba de menos justo cuando el tope falla.** Contaba los lugares con la vista
-   de su propia transacción, y una transacción no ve lo que otra todavía no confirmó: dos lugares
-   tomados a la vez sin candado quedaban anotados como 1. Las 32 corridas con pico de 2 o menos no
-   podían mostrar la falla que se temía. Ahora los que anotan van en fila, con un candado propio
-   por conexión que dura hasta confirmar, y el vigilante tiene su prueba: dos transacciones toman
-   lugar sin verse y tiene que anotar 2. Con el vigilante de antes esa prueba da `expected 1 to
+1. **The watcher noted too little precisely when the cap fails.** It counted the places with the view
+   of its own transaction, and a transaction does not see what another has not yet committed: two places
+   taken at once without a lock were noted as 1. The 32 runs with a peak of 2 or less could not
+   show the failure that was feared. Now those that note go in line, with a lock of its own
+   per connection that lasts until committing, and the watcher has its test: two transactions take a
+   place without seeing each other and it has to note 2. With the previous watcher that test gives `expected 1 to
    be 2`.
-2. **Sin el candado de la conexión, las dos pruebas del tope podían dar verde.** Quitando el
-   `for update` de `query-slots.ts`: verde 6 de 6 en una tanda y 4 de 10 en otra. Las cinco
-   consultas llegaban a pedir lugar con unos milisegundos de diferencia y se ponían en fila solas.
-   La prueba del tope ahora hace dos cosas. Las cinco piden su lugar juntas (ninguna pasa hasta
-   que llegaron todas). Y las que toman lugar quedan retenidas en la fuente hasta que la prueba
-   miró: con eso se espera un hecho (cada una está retenida o volvió a la cola) y se afirma lo
-   exacto, como antes: 2 corriendo, 3 en la cola, `succeeded: 2` y `waiting: 3`. Ya no
-   depende de la máquina, porque las dos primeras no sueltan su lugar hasta que las otras tres ya
-   se fueron. Comprobado: sin el candado, rojo 15 de 15 (lo anota el vigilante, en esa llamada o
-   en las que siguen); con tope 3, rojo; con la cola sin mirar el tope propio de la conexión,
-   rojo (4 corriendo). `query-slots.test.ts` ya cuidaba el candado por su lado (rojo 10 de 10 sin
-   él).
-3. **La prueba escalonada dependía de cuál escritura ganaba.** `finish` cierra la consulta y
-   después suelta su lugar: son dos escrituras. Las tardías esperaban solo el cierre, y si
-   llegaban antes de que el lugar se soltara no encontraban lugar y la prueba fallaba con
-   `expected 2 to be greater than 2`. Ahora esperan los dos hechos, y la prueba hace lento el
-   soltar a propósito (un disparador que espera 0,1 s antes de borrar el lugar): con la espera de
-   antes falla siempre; con la de ahora pasa.
-4. **"Con proceso residente también" tenía esa misma carrera, y más plazo no la quitaba.** La
-   prueba esperaba el cierre y enseguida exigía que no quedara ningún lugar. Con el soltar lento
-   falla siempre con `expected [ … ] to have a length of +0 but got 1`, con 5 s o con 25 s de
-   espera. Ahora espera los dos hechos. El issue decía que falló 1 de 3 corrida sola. Que esa
-   falla haya sido esta carrera es lo más probable, pero no está probado: no se logró reproducir
-   la falla natural (0 de 30 sola y 0 de 20 con 36 procesos de carga) y la causa se demostró
-   provocándola. Si era otra cosa, la prueba vuelve a fallar a veces, con el plazo de 5 s.
-5. **Plazos que se quitaron.** Los 30 s del `describe` de los plazos del conductor, los
-   30 s de "un tiempo máximo corto la corta" y de "una consulta larga dura más que el tiempo de
-   una petición", y los 25 s de la espera del proceso residente. No eran holgura para un trabajo
-   lento (ADR 0042, punto 2): con 60 procesos ocupando la máquina (carga de 81 en 12 núcleos)
-   esas pruebas tardan 1,3 s como máximo. Y aflojaban una comprobación: las pruebas
-   dicen que el tope de cuánto tarda en cerrar una consulta con plazo de 1 s es el de Vitest.
-   Este punto no lleva una prueba que dé rojo: lo respaldan las mediciones.
-6. **Lo que se dejó.** Los 30 s de `account.test.ts` sí son holgura para el hash lento: con esa
-   misma carga dos de sus pruebas tardaron 6,6 s y 5,2 s. Ninguna comprobación del archivo cambió.
-7. **El plazo de 1 s del producto.** Las pruebas necesitan llegar a la llamada colgada
-   antes de que se cumpla el segundo. Solas llegan en 7 a 71 ms; con 60 procesos de carga, en 31
-   a 117 ms. Queda como riesgo anotado, no como falla: haría falta una máquina unas ocho veces
-   más lenta que esa. La falla "por un plazo de 1 s" que nombra el issue sigue sin identificar.
+2. **Without the connection's lock, the two cap tests could give green.** Removing the
+   `for update` of `query-slots.ts`: green 6 of 6 in one batch and 4 of 10 in another. The five
+   queries got to asking for a place a few milliseconds apart and lined up by themselves.
+   The cap test now does two things. The five ask for their place together (none passes until
+   all have arrived). And those that take a place are held in the source until the test
+   looked: with that a fact is awaited (each one is held or went back to the queue) and the
+   exact thing is asserted, as before: 2 running, 3 in the queue, `succeeded: 2` and `waiting: 3`. It no longer
+   depends on the machine, because the first two do not release their place until the other three have already
+   left. Checked: without the lock, red 15 of 15 (the watcher notes it, in that call or
+   in those that follow); with cap 3, red; with the queue not looking at the connection's own cap,
+   red (4 running). `query-slots.test.ts` already looked after the lock on its side (red 10 of 10 without
+   it).
+3. **The staggered test depended on which write won.** `finish` closes the query and
+   afterwards releases its place: they are two writes. The late ones waited only for the closing, and if they
+   arrived before the place was released they found no place and the test failed with
+   `expected 2 to be greater than 2`. Now they wait for both facts, and the test makes the
+   release slow on purpose (a trigger that waits 0.1 s before deleting the place): with the previous
+   wait it always fails; with today's it passes.
+4. **"With a resident process too" had that same race, and more deadline did not remove it.** The
+   test waited for the closing and right away required that no place be left. With the slow release
+   it always fails with `expected [ … ] to have a length of +0 but got 1`, with 5 s or with 25 s of
+   waiting. Now it waits for both facts. The issue said it failed 1 of 3 runs alone. That that
+   failure was this race is most likely, but it is not proven: the natural failure could not be reproduced
+   (0 of 30 alone and 0 of 20 with 36 load processes) and the cause was demonstrated
+   by provoking it. If it was something else, the test will sometimes fail again, with the 5 s deadline.
+5. **Deadlines that were removed.** The 30 s of the `describe` of the driver's deadlines, the
+   30 s of "un tiempo máximo corto la corta" and of "una consulta larga dura más que el tiempo de
+   una petición", and the 25 s of the wait of the resident process. They were not slack for slow
+   work (ADR 0042, point 2): with 60 processes occupying the machine (load of 81 on 12 cores)
+   those tests take 1.3 s at most. And they loosened a check: the tests
+   say that the cap on how long closing a query with a 1 s deadline takes is Vitest's.
+   This point does not carry a test that gives red: the measurements back it.
+6. **What was left.** The 30 s of `account.test.ts` are slack for the slow hash: with that
+   same load two of its tests took 6.6 s and 5.2 s. No check of the file changed.
+7. **The product's 1 s deadline.** The tests need to get to the hanging call
+   before the second is met. Alone they get there in 7 to 71 ms; with 60 load processes, in 31
+   to 117 ms. It stays as a noted risk, not as a failure: it would take a machine about eight times
+   slower than that one. The failure "by a 1 s deadline" the issue names remains unidentified.
 
-Corridas de la versión revisada: `query-jobs.test.ts`, `account.test.ts` y `query-slots.test.ts`
-(84 pruebas) 20 de 20 con 36 procesos propios ocupando la máquina (carga de 56 a 85 en 12
-núcleos), detenidos por su número. Con la suite entera de `apps/web` corriendo a la vez sobre la
-misma base, las pruebas a las que se les quitó el plazo tardaron 1,3 s como máximo.
+Runs of the reviewed version: `query-jobs.test.ts`, `account.test.ts` and `query-slots.test.ts`
+(84 tests) 20 of 20 with 36 processes of its own occupying the machine (load from 56 to 85 on 12
+cores), stopped by their number. With the whole suite of `apps/web` running at once on the
+same database, the tests whose deadline was removed took 1.3 s at most.
