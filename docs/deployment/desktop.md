@@ -17,8 +17,8 @@ pnpm install
 pnpm --filter @mixto/web build
 pnpm --filter @mixto/web build:ops
 pnpm --filter @mixto/db build:migrate
-pnpm --filter @mixto/desktop runtime
-pnpm --filter @mixto/desktop app
+pnpm --filter @mixto/desktop run runtime
+pnpm --filter @mixto/desktop run app
 ```
 
 The last command prints where it left `Mixto Lab.app`. It only opens on the computer that built it: it has no
