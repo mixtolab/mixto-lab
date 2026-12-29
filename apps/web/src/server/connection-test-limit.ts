@@ -1,15 +1,15 @@
 /**
- * El límite de las pruebas de conexión (ADR 0125) y de los cambios de destino o secreto
- * (ADR 0244): cada uno es un intento nuevo contra una fuente. Probar una conexión abre la red hacia una
- * fuente: sin tope, una persona puede sondear puertos con borradores, adivinar la clave de una
- * base con otro secreto, o llenar `audit_log` con `connection.tested`.
+ * The limit of connection tests (ADR 0125) and of changes of target or secret (ADR 0244): each one is a
+ * new attempt against a source. Testing a connection opens the network towards a source: without a cap,
+ * a person can probe ports with drafts, guess the password of a database with another secret, or fill
+ * `audit_log` with `connection.tested`.
  *
- * Se cuenta DESPUÉS de comprobar que quien pide administra el espacio (quien no puede recibe 403
- * y no gasta cupo de nadie) y ANTES de leer la conexión, abrir sus secretos o llamar a la fuente.
- * Un rechazo no deja fila en `audit_log` ni cambia la fecha de la última prueba: nada se probó.
- * Queda en el registro de seguridad (ADR 0122), con su propio tope.
+ * It is counted AFTER checking that whoever asks administers the workspace (whoever cannot receives 403
+ * and spends nobody's quota) and BEFORE reading the connection, opening its secrets or calling the
+ * source. A rejection leaves no row in `audit_log` or changes the date of the last test: nothing was
+ * tested. It stays in the security log (ADR 0122), with its own cap.
  *
- * Las llaves y los topes están en `./auth/rate-limit` y `./auth/policy`.
+ * The keys and the caps are in `./auth/rate-limit` and `./auth/policy`.
  */
 import { type Actor, AppError, type Logger } from "@mixto/core";
 import type { Database } from "@mixto/db";
@@ -18,26 +18,26 @@ import { admit, createRules, draftTestRules, savedTestRules } from "./auth/rate-
 import type { RequestInfo, SecurityLog } from "./auth/security-log";
 
 export interface ConnectionTestGuard {
-  /** Cuenta una prueba de una conexión guardada. Lanza `rate_limited` si no cabe. */
+  /** Counts a test of a saved connection. Throws `rate_limited` if it does not fit. */
   admitSaved(actor: Actor, target: { workspaceId: string; connectionId: string }): Promise<void>;
-  /** Cuenta una prueba de datos que no se guardan. Lanza `rate_limited` si no cabe. */
+  /** Counts a test of data that is not saved. Throws `rate_limited` if it does not fit. */
   admitDraft(actor: Actor, target: { workspaceId: string; connectionId?: string }): Promise<void>;
   /**
-   * Cuenta una conexión nueva que lleva datos de destino o secretos (ADR 0244): abrirla
-   * después llega a la fuente con lo que se escribió.
+   * Counts a new connection that carries target data or secrets (ADR 0244): opening it afterwards
+   * reaches the source with what was typed.
    */
   admitCreate(actor: Actor, target: { workspaceId: string }): Promise<void>;
-  /** Cuenta un cambio del destino o de los secretos de una conexión guardada (ADR 0244). */
+  /** Counts a change of the target or of the secrets of a saved connection (ADR 0244). */
   admitChange(actor: Actor, target: { workspaceId: string; connectionId: string }): Promise<void>;
 }
 
 export interface ConnectionTestGuardOptions {
   db: Database;
   logger: Logger;
-  /** Topes por ventana. Obligatorios: olvidarlos sería quedar sin límite. */
+  /** Caps per window. Mandatory: forgetting them would be to be left without a limit. */
   limits: ConnectionTestLimits;
   securityLog: SecurityLog;
-  /** De qué petición viene, para el registro. */
+  /** Which request it comes from, for the log. */
   request?: RequestInfo;
   now?: () => Date;
 }
@@ -68,8 +68,8 @@ export function createConnectionTestGuard(
       },
       request,
     );
-    // A quien pide no se le dice qué llave se agotó: si fue la de todos, no se entera de quién
-    // más prueba.
+    // Whoever asks is not told which key ran out: if it was everyone's, they do not find out who
+    // else is testing.
     throw new AppError("rate_limited", "Too many connection tests", {
       details: {
         reason: scope === "connection_write" ? "connection_change_limit" : "connection_test_limit",
@@ -79,8 +79,8 @@ export function createConnectionTestGuard(
   }
 
   return {
-    // Se toma campo por campo: quien llama puede pasar el borrador entero, con su configuración
-    // y sus secretos, y de ahí solo interesan los números.
+    // It is taken field by field: the caller may pass the whole draft, with its configuration and
+    // its secrets, and only the numbers matter from it.
     admitSaved: (actor, target) =>
       check(
         "connection_test",
@@ -98,8 +98,8 @@ export function createConnectionTestGuard(
         {
           userId: actor.userId,
           workspaceId: target.workspaceId,
-          // Lo escribió quien pide y nadie lo comprobó todavía: el registro lo anota solo si tiene
-          // forma de identificador (`SecurityLog.rateLimited`).
+          // Whoever asks wrote it and nobody checked it yet: the log notes it only if it has the
+          // shape of an identifier (`SecurityLog.rateLimited`).
           connectionId: target.connectionId,
         },
       ),

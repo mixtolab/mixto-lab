@@ -1,6 +1,6 @@
 /**
- * Lo que la puerta le pone a `runTool` (ADR 0258) para una petición: quién llama, el turno, dónde
- * queda anotada cada llamada y la huella de su entrada (ADR 0262).
+ * What the door puts on `runTool` (ADR 0258) for a request: who calls, the turn, where each call is
+ * noted and the fingerprint of its input (ADR 0262).
  */
 import { createHash, createHmac } from "node:crypto";
 import { type AgentLimitReason, AppError, effectiveCallsPerDay, type Logger } from "@mixto/core";
@@ -18,7 +18,7 @@ import { admit, agentCallRule } from "../auth/rate-limit";
 import type { RequestInfo, SecurityLog } from "../auth/security-log";
 import type { AgentToolServices } from "./services";
 
-/** La llave de la huella de una entrada: derivada del secreto de la instalación, solo para esto. */
+/** The key of the fingerprint of an input: derived from the installation secret, only for this. */
 const agentInputKey = (authSecret: string): Buffer =>
   createHash("sha256").update(`mixto/agent-input/v1:${authSecret}`).digest();
 
@@ -31,13 +31,13 @@ export interface AgentHostInput {
   query: AgentToolServices["query"];
   runner?: AgentToolServices["runner"];
   request: RequestInfo;
-  /** La llave tal como llegó. Se vuelve a leer en cada llamada. */
+  /** The key as it arrived. It is read again on each call. */
   key: string;
   fingerprintSecret: string;
   signal: AbortSignal;
 }
 
-/** El motivo con que se niega una llamada cuando el interruptor del espacio está apagado. */
+/** The reason a call is denied with when the workspace switch is off. */
 export const AGENTS_OFF_REASON = "agents_off";
 
 export const agentsOff = (): AppError =>
@@ -46,9 +46,10 @@ export const agentsOff = (): AppError =>
   });
 
 /**
- * Anota un intento que el interruptor apagado rechazó, en la misma cuenta por minuto de lo frenado:
- * así quien apagó la puerta ve si el agente sigue insistiendo, sin una fila por intento. Si la
- * cuenta falla, el rechazo sale igual y la falta queda en el registro.
+ * Notes an attempt the switched-off switch rejected, in the same per-minute count of what was
+ * stopped: that way whoever turned off the door sees whether the agent keeps insisting, without one
+ * row per attempt. If the count fails, the rejection goes out all the same and the lack stays in
+ * the log.
  */
 export async function countRefusedWhileOff(
   db: Database,
@@ -71,12 +72,12 @@ export function createAgentToolHost(input: AgentHostInput): ToolHost<AgentToolSe
   const { db, logger, securityLog, request, key, fingerprintSecret, signal } = input;
   const { widgets, connectors, query, runner } = input;
   const inputKey = agentInputKey(fingerprintSecret);
-  // Una petición trae una sola llamada: lo que se sabe de ella se guarda aquí.
+  // A request brings a single call: what is known about it is kept here.
   let limitedBy: AgentLimitReason = "per_minute";
   return {
     async caller() {
       const caller = await readAgentCaller(db, key);
-      // En cada llamada, no solo al entrar: apagar el interruptor corta la siguiente (ADR 0281).
+      // On each call, not only on entering: turning off the switch cuts the next one (ADR 0281).
       const settings = await getAgentSettings(db, caller.actor.workspaceId);
       if (!settings.enabled) {
         await countRefusedWhileOff(db, logger, caller);
@@ -84,8 +85,8 @@ export function createAgentToolHost(input: AgentHostInput): ToolHost<AgentToolSe
       }
       return caller;
     },
-    // Si apagaron el interruptor mientras la llamada corría, su respuesta no sale. `runTool` anota la
-    // llamada como retenida, con lo que se leyó, y el agente recibe el motivo (ADR 0281).
+    // If the switch was turned off while the call was running, its reply does not go out. `runTool`
+    // notes the call as held, with what was read, and the agent receives the reason (ADR 0281).
     async holdReply(caller) {
       const settings = await getAgentSettings(db, caller.actor.workspaceId);
       if (settings.enabled) return null;
@@ -100,7 +101,8 @@ export function createAgentToolHost(input: AgentHostInput): ToolHost<AgentToolSe
     logger,
     fingerprint: (text) => createHmac("sha256", inputKey).update(text, "utf8").digest("hex"),
     async takeTurn({ caller, tool, perMinute }) {
-      // Sin llave ni aprobación (el agente de la app) se cuenta por persona. Por la puerta siempre hay.
+      // Without key or approval (the app's agent) it is counted by person. Through the door there
+      // always is.
       const grantId = caller.grantId ?? caller.actor.userId;
       const { userId, workspaceId } = caller.actor;
       const refuse = (
@@ -133,7 +135,7 @@ export function createAgentToolHost(input: AgentHostInput): ToolHost<AgentToolSe
       return { granted: true };
     },
     journal: {
-      // Una cuenta por autorización, herramienta, motivo y minuto: nunca una fila por llamada.
+      // One count per authorization, tool, reason and minute: never one row per call.
       async limited(call) {
         await countLimitedAgentCall(db, {
           workspaceId: call.workspaceId,

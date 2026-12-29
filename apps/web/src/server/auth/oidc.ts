@@ -1,21 +1,22 @@
 /**
- * Entrada con un proveedor de identidad (OIDC). El protocolo lo lleva una librería certificada;
- * aquí está lo que es de Mixto Lab: qué se le pide al proveedor, qué se le cree y a qué persona de
- * la app corresponde quien llega.
+ * Sign-in with an identity provider (OIDC). A certified library handles the protocol; here is what
+ * is Mixto Lab's: what is asked of the provider, what is believed from it and which person of the
+ * app whoever arrives corresponds to.
  *
- * - Flujo de código con PKCE, `state` y `nonce`. Los datos del flujo viajan sellados en una
- *   cookie de diez minutos, atada al navegador que lo empezó.
- * - Del proveedor se comprueba todo: firma, emisor, destinatario, vencimiento y `nonce`.
- * - La identidad de alguien es el par emisor y `sub`. El correo solo sirve la primera vez, para
- *   encontrar la cuenta, y solo si el proveedor lo declara verificado.
- * - No se crean cuentas: quien no tiene cuenta con ese correo no entra.
- * - No se guardan los tokens del proveedor: para entrar no hacen falta.
- * - Volver a identificarse desde la cuenta (SA-15, ADR 0117) es un flujo aparte: pide al proveedor
- *   una identificación nueva (`prompt=login`, `max_age=0`), exige que el token la demuestre
- *   (`auth_time`) y no abre otra sesión: marca la que lo pidió y le da un token nuevo.
+ * - Code flow with PKCE, `state` and `nonce`. The flow data travels sealed in a ten-minute cookie,
+ *   tied to the browser that started it.
+ * - Everything from the provider is checked: signature, issuer, audience, expiry and `nonce`.
+ * - Someone's identity is the pair of issuer and `sub`. The email only serves the first time, to
+ *   find the account, and only if the provider declares it verified.
+ * - No accounts are created: whoever has no account with that email does not get in.
+ * - The provider tokens are not kept: they are not needed to sign in.
+ * - Identifying again from the account (SA-15, ADR 0117) is a flow apart: it asks the provider for
+ *   a new identification (`prompt=login`, `max_age=0`), demands that the token prove it
+ *   (`auth_time`) and does not open another session: it marks the one that asked for it and gives
+ *   it a new token.
  *
- * Este archivo no depende del marco web: recibe y devuelve textos. Las cookies y las
- * redirecciones las ponen la ruta y las acciones que lo usan.
+ * This file does not depend on the web framework: it receives and returns texts. Cookies and
+ * redirects are set by the route and the actions that use it.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
@@ -43,29 +44,33 @@ import type { RequestInfo, SecurityLog } from "./security-log";
 import type { AuthService, SignInResult, WithHeaders } from "./service";
 import { CREDENTIAL_PROVIDER, OIDC_PROVIDER_PREFIX } from "./users";
 
-/** Ruta a la que el proveedor devuelve a la persona. Hay que registrarla en el proveedor. */
+/** Route the provider returns the person to. It has to be registered at the provider. */
 export const OIDC_CALLBACK_PATH = "/api/auth/oidc/callback";
-/** Cuánto dura un flujo empezado, y cuánto se espera la contraseña para enlazar. */
+/** How long a started flow lasts, and how long the password to link is waited for. */
 export const OIDC_FLOW_TTL_MS = 10 * 60_000;
-/** Cada cuánto se vuelve a leer la descripción del proveedor. */
+/** How often the provider description is read again. */
 const DISCOVERY_TTL_MS = 60 * 60_000;
 
-/** La marca de un `OidcRateLimitedError`, la misma en cada copia de este módulo (ver `AppError`). */
+/**
+ * The brand of an `OidcRateLimitedError`, the same in every copy of this module (see `AppError`).
+ */
 const RATE_LIMITED_BRAND = Symbol.for("mixto.auth.OidcRateLimitedError");
 
 /**
- * El límite no dejó empezar la entrada (ADR 0133): esta dirección tiene demasiados inicios que no
- * terminaron en entrada. No se habló con el proveedor ni se dejó ninguna cookie.
+ * The limit did not let the sign-in start (ADR 0133): this address has too many starts that did not
+ * end in a sign-in. The provider was not talked to and no cookie was left.
  *
- * Se reconoce por su marca y no por la identidad de la clase. El flujo es uno por proceso y lo arma
- * la copia de este módulo que primero lo pide (casi siempre la de la pantalla de entrada), pero
- * quien atrapa el rechazo es la ruta del inicio, que trae su propia copia. Sin la marca, la ruta lo
- * tomaría por "el proveedor no responde": otro aviso para la persona y un error en el registro.
+ * It is recognized by its brand and not by the identity of the class. There is one flow per process
+ * and it is built by the copy of this module that first asks for it (almost always that of the
+ * sign-in screen), but whoever catches the rejection is the start route, which brings its own copy.
+ * Without the brand, the route would take it for "the provider does not respond": another notice
+ * for the person and an error in the log.
  */
 export class OidcRateLimitedError extends Error {
   /**
-   * `instanceof OidcRateLimitedError` mira la marca, así vale entre copias del módulo. La clase no tiene
-   * hijas: una hija heredaría esta misma pregunta y tendría que declarar su propia marca.
+   * `instanceof OidcRateLimitedError` looks at the brand, so it holds between copies of the module. The
+   * class has no children: a child would inherit this same question and would have to declare its own
+   * brand.
    */
   static override [Symbol.hasInstance](value: unknown): boolean {
     return hasErrorBrand(value, RATE_LIMITED_BRAND);
@@ -79,7 +84,10 @@ export class OidcRateLimitedError extends Error {
 
 brandErrorClass(OidcRateLimitedError.prototype, RATE_LIMITED_BRAND);
 
-/** El límite no dejó llegar al proveedor. Lo lanza la llamada que iba a salir, desde adentro. */
+/**
+ * The limit did not let the provider be reached. The call that was about to go out throws it, from
+ * inside.
+ */
 class ProviderCallRefused extends Error {
   constructor() {
     super("the rate limit refused the call to the provider");
@@ -88,30 +96,31 @@ class ProviderCallRefused extends Error {
 }
 
 /**
- * Lo que una vuelta tiene que pasar antes de su primera llamada al proveedor (ADR 0133). Cuenta la
- * vuelta una sola vez, aunque la librería haga varias llamadas (canje, llaves, datos de la persona).
+ * What a return has to pass before its first call to the provider (ADR 0133). It counts the return a
+ * single time, even if the library makes several calls (exchange, keys, person data).
  */
 interface ProviderGate {
   pass(): Promise<void>;
 }
 
 /**
- * La vuelta en curso, para la llamada que sale desde adentro de la librería. Cada vuelta corre
- * dentro de la suya (`run`), así que dos vueltas a la vez nunca se confunden.
+ * The return in course, for the call that goes out from inside the library. Each return runs inside
+ * its own (`run`), so two returns at once are never confused.
  */
 const providerCalls = new AsyncLocalStorage<ProviderGate>();
 
 /**
- * Toda llamada al proveedor que hace la librería con la descripción ya leída (canje del código,
- * llaves, datos de la persona) pasa por aquí: dentro de una vuelta, primero se cuenta. Lo que la
- * librería rechaza antes (un `state` o un `iss` que no calzan, un error que trae la vuelta) nunca
- * llega aquí y no gasta nada. Leer la descripción no pasa por aquí: tiene su propio guardado.
+ * Every call to the provider the library makes with the description already read (code exchange,
+ * keys, person data) goes through here: inside a return, it is counted first. What the library
+ * rejects before (a `state` or an `iss` that do not match, an error the return brings) never gets
+ * here and spends nothing. Reading the description does not go through here: it has its own cache.
  */
 async function gatedFetch(url: string, options: client.CustomFetchOptions): Promise<Response> {
   await providerCalls.getStore()?.pass();
   const { body, ...rest } = options;
   if (body === undefined) return fetch(url, rest);
-  // Los bytes se copian a un `Uint8Array` propio: es el tipo que `fetch` declara aceptar.
+  // The bytes are copied to a `Uint8Array` of their own: it is the type `fetch` declares it
+  // accepts.
   return fetch(url, { ...rest, body: body instanceof Uint8Array ? new Uint8Array(body) : body });
 }
 const PROVIDER_TIMEOUT_SECONDS = 10;
@@ -124,7 +133,7 @@ export interface OidcSettings {
   issuer: string;
   clientId: string;
   clientSecret: string;
-  /** Nombre para el botón de entrada, si la instalación puso uno. */
+  /** Name for the sign-in button, if the installation set one. */
   name: string | null;
   scopes: string;
 }
@@ -134,7 +143,7 @@ export type OidcConfig = Pick<
   "OIDC_ISSUER" | "OIDC_CLIENT_ID" | "OIDC_CLIENT_SECRET" | "OIDC_NAME" | "OIDC_SCOPES"
 >;
 
-/** Los datos del proveedor, o nulo si la instalación no configuró uno. */
+/** The provider data, or null if the installation did not configure one. */
 export function oidcSettingsFrom(config: OidcConfig): OidcSettings | null {
   const {
     OIDC_ISSUER: issuer,
@@ -152,72 +161,75 @@ export function oidcSettingsFrom(config: OidcConfig): OidcSettings | null {
 }
 
 /**
- * Nombre con el que se guarda la cuenta enlazada. Lleva el emisor: si la instalación cambia de
- * proveedor, un `sub` del nuevo no se confunde con el mismo `sub` del anterior.
+ * Name the linked account is saved with. It carries the issuer: if the installation changes
+ * provider, a `sub` of the new one is not confused with the same `sub` of the earlier one.
  */
 export function oidcProviderId(issuer: string): string {
   return `${OIDC_PROVIDER_PREFIX}${issuer}`;
 }
 
-/** Por qué no se dejó entrar. Sale en el registro; a la persona se le dice menos. */
+/** Why they were not let in. It comes out in the log; the person is told less. */
 export type OidcRejection =
-  /** No hay flujo empezado en este navegador, venció o no coincide con la respuesta. */
+  /** There is no started flow in this browser, it expired or it does not match the response. */
   | "flow_invalid"
-  /** El proveedor devolvió un error, por ejemplo porque la persona canceló. */
+  /** The provider returned an error, for example because the person cancelled. */
   | "provider_denied"
-  /** No se pudo hablar con el proveedor o su respuesta no pasó las comprobaciones. */
+  /** The provider could not be talked to or its response did not pass the checks. */
   | "provider_error"
-  /** El proveedor no entregó un correo. */
+  /** The provider did not deliver an email. */
   | "no_email"
-  /** El correo trae una letra que, en minúsculas, se confunde con otra: no sirve para enlazar. */
+  /**
+   * The email carries a letter which, in lowercase, is confused with another: it is no use for
+   * linking.
+   */
   | "email_ambiguous"
-  /** El proveedor no declara verificado el correo. */
+  /** The provider does not declare the email verified. */
   | "email_unverified"
-  /** No hay cuenta con ese correo. */
+  /** There is no account with that email. */
   | "no_account"
   /**
-   * La cuenta ya tiene enlazada otra identidad de este mismo proveedor y no tiene contraseña
-   * con la que confirmar que es la misma persona.
+   * The account already has another identity of this same provider linked and has no password with
+   * which to confirm it is the same person.
    */
   | "identity_conflict"
   /**
-   * Al volver a identificarse: el proveedor respondió por una identidad que no es la enlazada a
-   * quien lo pidió (otra persona, o una identidad sin enlazar).
+   * On identifying again: the provider answered for an identity that is not the one linked to
+   * whoever asked (another person, or an unlinked identity).
    */
   | "reauth_other_person"
   /**
-   * Al volver a identificarse: el token no demuestra una identificación nueva (sin `auth_time`, o
-   * con un `auth_time` posterior a su propia emisión).
+   * On identifying again: the token does not prove a new identification (without `auth_time`, or
+   * with an `auth_time` later than its own issuance).
    */
   | "reauth_unproven"
-  /** Al volver a identificarse: el proveedor dice que la persona se identificó hace demasiado. */
+  /** On identifying again: the provider says the person identified themselves too long ago. */
   | "reauth_stale"
   /**
-   * Al volver a identificarse: la sesión que lo pidió ya no es la de este navegador, o ya no
-   * existe.
+   * On identifying again: the session that asked for it is no longer that of this browser, or no
+   * longer exists.
    */
   | "reauth_session_changed"
   /**
-   * El límite de vueltas (ADR 0125) no dejó llegar al proveedor: esta cookie de flujo, esta
-   * dirección o todas las vueltas juntas pasaron su tope. La vuelta no hizo ninguna llamada.
+   * The limit of returns (ADR 0125) did not let the provider be reached: this flow cookie, this
+   * address or all the returns together passed their cap. The return made no call.
    */
   | "rate_limited";
 
 export type OidcOutcome =
-  /** Entra. `linked` dice si la cuenta se enlazó en este paso. */
+  /** Gets in. `linked` says whether the account was linked in this step. */
   | { kind: "signed_in"; userId: string; next: string; linked: boolean }
   /**
-   * Hay cuenta con ese correo, pero falta comprobar que quien llega es su dueño: la app nunca
-   * comprobó ese correo, o la cuenta ya tiene otra identidad de este proveedor. Antes de
-   * enlazar se pide la contraseña, una sola vez.
+   * There is an account with that email, but it still has to be checked that whoever arrives is its
+   * owner: the app never checked that email, or the account already has another identity of this
+   * provider. Before linking the password is asked for, a single time.
    */
   | { kind: "confirm_password"; linkCookie: string; next: string }
   /**
-   * Volvió a identificarse: el proveedor demostró una identificación nueva de la misma persona,
-   * hace `ageSeconds` según su propio reloj. Falta marcar la sesión (`reidentify`).
+   * Identified again: the provider proved a new identification of the same person, `ageSeconds` ago
+   * by its own clock. The session still has to be marked (`reidentify`).
    */
   | { kind: "reidentified"; userId: string; sessionId: string; ageSeconds: number; next: string }
-  /** `reauth` dice que el flujo era para volver a identificarse: la persona vuelve a su cuenta. */
+  /** `reauth` says the flow was to identify again: the person returns to their account. */
   | { kind: "rejected"; reason: OidcRejection; next: string; reauth?: true };
 
 export interface PendingLink {
@@ -230,17 +242,17 @@ export type ConfirmLinkResult =
   | { ok: false; reason: "expired" }
   | Exclude<SignInResult, { ok: true }>;
 
-/** Quién empezó un flujo para volver a identificarse: la persona y la sesión que se marcará. */
+/** Who started a flow to identify again: the person and the session that will be marked. */
 export interface ReauthRequest {
   userId: string;
   sessionId: string;
 }
 
-/** Dónde se contó el inicio de un flujo, para descontarlo si termina en entrada (ADR 0133). */
+/** Where the start of a flow was counted, to discount it if it ends in a sign-in (ADR 0133). */
 interface FlowStart {
-  /** La dirección con que se contó (o la compartida de las que no traen ninguna). */
+  /** The address it was counted with (or the shared one of those that bring none). */
   address: string;
-  /** El comienzo de la ventana en que se contó, en milisegundos. */
+  /** The start of the window it was counted in, in milliseconds. */
   windowStartedAt: number;
 }
 
@@ -251,13 +263,13 @@ interface FlowState {
   next: string;
   exp: number;
   /**
-   * Solo si el inicio se contó por dirección. Va sellado con lo demás. Una cookie sin este campo
-   * (de antes de este cambio, o de una instalación sin dirección) no descuenta nada.
+   * Only if the start was counted by address. It goes sealed with the rest. A cookie without this
+   * field (from before this change, or from an installation without an address) discounts nothing.
    */
   start?: FlowStart;
   /**
-   * Solo en un flujo para volver a identificarse. Va sellado con lo demás: no se puede agregar ni
-   * cambiar desde el navegador. Una cookie sin este campo es siempre una entrada normal.
+   * Only in a flow to identify again. It goes sealed with the rest: it cannot be added or changed
+   * from the browser. A cookie without this field is always a normal sign-in.
    */
   reauth?: ReauthRequest;
 }
@@ -275,22 +287,24 @@ export interface OidcDeps {
   db: Database;
   settings: OidcSettings;
   appUrl: string;
-  /** Sella los datos de paso que viajan en cookies. Ver `./flow-box`. */
+  /** Seals the pass data that travels in cookies. See `./flow-box`. */
   flowBox: SecretBox;
   logger: Logger;
   /**
-   * Topes de la vuelta del proveedor (ADR 0125) y del inicio (ADR 0133). Obligatorios: olvidarlos
-   * sería quedar sin límite. Ninguna vuelta llega al proveedor sin contarse antes.
+   * Caps of the provider return (ADR 0125) and of the start (ADR 0133). Mandatory: forgetting them
+   * would be to be left without a limit. No return reaches the provider without being counted
+   * first.
    */
   limits: OidcLimits;
   /**
-   * Si la instalación dijo de qué cabecera sale la dirección (`CLIENT_IP_HEADER`). Con eso, una
-   * petición que no la trae se cuenta en una llave compartida, en vez de quedar sin límite.
+   * Whether the installation said from which header the address comes (`CLIENT_IP_HEADER`). With
+   * that, a request that does not bring it is counted on a shared key, instead of being left
+   * without a limit.
    */
   trackAddress: boolean;
-  /** Cuánto se guarda un fallo al leer la descripción del proveedor, en milisegundos. */
+  /** How long a failure to read the provider description is kept, in milliseconds. */
   discoveryRetryMs: number;
-  /** Donde se anota lo que el límite rechaza (ADR 0122). */
+  /** Where what the limit rejects is noted (ADR 0122). */
   securityLog: SecurityLog;
   now?: () => Date;
 }
@@ -323,17 +337,18 @@ function isFlowState(value: unknown): value is FlowState {
   );
 }
 
-/** Lo más que puede haber pasado desde que la persona se identificó en el proveedor. */
+/** The most that may have passed since the person identified themselves at the provider. */
 const REAUTH_MAX_AGE_SECONDS = REAUTH_WINDOW_MS / 1000;
 
 /**
- * Cuánto antes de emitir el token se identificó la persona, según el propio token: `iat` menos
- * `auth_time`, dos horas del mismo reloj, el del proveedor. Nunca se compara una hora del proveedor
- * con la de la app o la de la base. Que el token es de ahora no sale de ninguna hora: lleva el
- * `nonce` de este flujo, que nació hace a lo más `OIDC_FLOW_TTL_MS`.
+ * How long before issuing the token the person identified themselves, according to the token
+ * itself: `iat` minus `auth_time`, two times from the same clock, the provider's. A provider time
+ * is never compared with that of the app or of the database. That the token is from now does not
+ * come from any time: it carries the `nonce` of this flow, which was born at most
+ * `OIDC_FLOW_TTL_MS` ago.
  *
- * Nulo si el token no lo demuestra: sin `auth_time` (el estándar lo exige cuando se pidió
- * `max_age`), sin `iat`, o con un `auth_time` posterior a la emisión.
+ * Null if the token does not prove it: without `auth_time` (the standard demands it when `max_age`
+ * was asked for), without `iat`, or with an `auth_time` later than the issuance.
  */
 export function identificationAge(claims: { auth_time?: unknown; iat?: unknown }): number | null {
   const { auth_time: authTime, iat } = claims;
@@ -357,8 +372,8 @@ function isLinkState(value: unknown): value is LinkState {
 }
 
 /**
- * Cómo se presenta la app ante el proveedor: con el método que el proveedor anuncia. Si no
- * anuncia ninguno, el estándar dice que es el secreto en la cabecera.
+ * How the app presents itself to the provider: with the method the provider announces. If it
+ * announces none, the standard says it is the secret in the header.
  */
 function clientAuth(secret: string): client.ClientAuth {
   const basic = client.ClientSecretBasic(secret);
@@ -373,13 +388,13 @@ function clientAuth(secret: string): client.ClientAuth {
   };
 }
 
-/** Forma de un código de error del estándar, como `access_denied`. */
+/** Shape of an error code of the standard, like `access_denied`. */
 const PROVIDER_ERROR_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
 
 /**
- * De un error de la librería se anota qué fue, nunca la respuesta entera del proveedor. El
- * código de error llega en la dirección de vuelta, que escribe quien quiera: solo se anota si
- * tiene la forma de un código.
+ * Of a library error what it was is noted, never the whole response of the provider. The error code
+ * arrives in the return address, which anyone writes: it is only noted if it has the shape of a
+ * code.
  */
 function describeError(error: unknown): Record<string, unknown> {
   if (!(error instanceof Error)) return { name: "unknown" };
@@ -396,9 +411,9 @@ function describeError(error: unknown): Record<string, unknown> {
 }
 
 /**
- * Dice si un correo trae alguna letra fuera del alfabeto básico que, al pasar a minúsculas,
- * queda igual a una letra básica. Dos correos distintos se compararían como el mismo, así que
- * un correo así no se usa para encontrar la cuenta.
+ * Says whether an email carries some letter outside the basic alphabet which, on going to
+ * lowercase, is left equal to a basic letter. Two different emails would compare as the same, so
+ * such an email is not used to find the account.
  */
 function foldsIntoBasicLetters(email: string): boolean {
   for (const char of email) {
@@ -426,15 +441,17 @@ export function createOidc({
   const limitOptions = { db, logger, ...(now ? { now } : {}) };
   const redirectUri = new URL(OIDC_CALLBACK_PATH, appUrl).toString();
   const providerUrl = new URL(settings.issuer);
-  /** La descripción guardada: desde cuándo y por cuánto vale (una hora; un fallo, un rato corto). */
+  /**
+   * The kept description: since when and for how long it holds (an hour; a failure, a short while).
+   */
   let discovered:
     | { at: number; ttlMs: number; configuration: Promise<client.Configuration> }
     | undefined;
 
   /**
-   * La descripción del proveedor, leída de su dirección conocida. Se guarda una hora. Un fallo se
-   * guarda `discoveryRetryMs`: mientras, quien empieza o vuelve recibe el mismo fallo sin
-   * que se le pregunte de nuevo al proveedor. Las lecturas que llegan a la vez comparten una sola.
+   * The provider description, read from its well-known address. It is kept for an hour. A failure
+   * is kept for `discoveryRetryMs`: meanwhile, whoever starts or returns receives the same failure
+   * without the provider being asked again. Reads arriving at once share a single one.
    */
   function configuration(): Promise<client.Configuration> {
     const at = clock().getTime();
@@ -443,21 +460,21 @@ export function createOidc({
       .discovery(providerUrl, settings.clientId, undefined, clientAuth(settings.clientSecret), {
         timeout: PROVIDER_TIMEOUT_SECONDS,
         execute: [
-          // Se comprueba la firma del token aunque llegue directo del proveedor.
+          // The token signature is checked even though it arrives straight from the provider.
           client.enableNonRepudiationChecks,
-          // La configuración solo deja pasar http cuando el proveedor está en la propia máquina.
+          // The configuration only lets http through when the provider is on the machine itself.
           ...(providerUrl.protocol === "http:" ? [client.allowInsecureRequests] : []),
         ],
       })
       .then((config) => {
-        // Desde aquí, cada llamada de la librería al proveedor se cuenta antes de salir.
+        // From here on, each call of the library to the provider is counted before going out.
         config[client.customFetch] = gatedFetch;
         return config;
       });
     const entry = { at, ttlMs: DISCOVERY_TTL_MS, configuration: pending };
     discovered = entry;
     pending.catch(() => {
-      // Se guarda el fallo desde que se supo, no desde que se preguntó.
+      // The failure is kept from when it was known, not from when it was asked.
       if (discovered === entry) {
         discovered = { at: clock().getTime(), ttlMs: discoveryRetryMs, configuration: pending };
       }
@@ -482,18 +499,19 @@ export function createOidc({
   }
 
   /**
-   * Empieza la entrada: devuelve a dónde mandar a la persona y la cookie que hay que dejarle.
-   * Lanza si no se puede leer la descripción del proveedor, y `OidcRateLimitedError` si la
-   * dirección de `request` pasó su tope de inicios que no terminaron en entrada (ADR 0133).
+   * Starts the sign-in: returns where to send the person and the cookie that has to be left with
+   * them. Throws if the provider description cannot be read, and `OidcRateLimitedError` if the
+   * address of `request` passed its cap of starts that did not end in a sign-in (ADR 0133).
    *
-   * El inicio se cuenta por la dirección de quien pide, antes de leer la descripción del
-   * proveedor; si después algo falla y no sale ninguna cookie, se descuenta. Sin `request` (o sin
-   * dirección, en una instalación que no dijo de dónde sale) no se cuenta: no hay en qué confiar.
+   * The start is counted by the address of whoever asks, before reading the provider description;
+   * if afterwards something fails and no cookie goes out, it is discounted. Without `request` (or
+   * without an address, in an installation that did not say where it comes from) it is not counted:
+   * there is nothing to trust.
    *
-   * Con `reauth` es un flujo para volver a identificarse desde la cuenta (ADR 0117): le pide al
-   * proveedor una identificación nueva aunque la persona tenga abierta su sesión allá
-   * (`prompt=login`, y `max_age=0`, con el que el estándar obliga a mandar `auth_time`), y la
-   * vuelta va siempre a la cuenta.
+   * With `reauth` it is a flow to identify again from the account (ADR 0117): it asks the provider
+   * for a new identification even if the person has their session open there (`prompt=login`, and
+   * `max_age=0`, with which the standard obliges to send `auth_time`), and the return always goes
+   * to the account.
    */
   async function begin(
     next: unknown,
@@ -556,8 +574,8 @@ export function createOidc({
       );
       return { redirectTo: url.toString(), flowCookie };
     } catch (error) {
-      // No salió ninguna cookie: ese inicio no queda contado. La regla del inicio es de las que
-      // descuentan lo que sale bien, así que `refundSuccess` la descuenta entera.
+      // No cookie went out: that start is not left counted. The start rule is one of those that
+      // discount what goes well, so `refundSuccess` discounts it whole.
       await start?.admission.refundSuccess();
       throw error;
     }
@@ -567,21 +585,24 @@ export function createOidc({
     issuer: string;
     sub: string;
     email: string | null;
-    /** El proveedor entregó un correo, pero no sirve para comparar. */
+    /** The provider delivered an email, but it is no use for comparing. */
     emailAmbiguous: boolean;
     emailVerified: boolean;
     /**
-     * Cuánto antes de emitir el token se identificó la persona (`identificationAge`), o nulo si el
-     * token no lo dice.
+     * How long before issuing the token the person identified themselves (`identificationAge`), or
+     * null if the token does not say.
      */
     identificationAge: number | null;
   }
 
-  /** Canjea el código y devuelve quién dice el proveedor que es. Lanza si algo no cuadra. */
+  /**
+   * Exchanges the code and returns who the provider says it is. Throws if something does not add
+   * up.
+   */
   async function identityFrom(params: URLSearchParams, flow: FlowState): Promise<Identity> {
     const config = await configuration();
-    // La dirección se arma con la de la app, no con la que traiga la petición: detrás de un
-    // intermediario pueden no coincidir, y el proveedor compara con la registrada.
+    // The address is built with that of the app, not with the one the request brings: behind an
+    // intermediary they may not match, and the provider compares with the registered one.
     const currentUrl = new URL(redirectUri);
     currentUrl.search = params.toString();
     const tokens = await client.authorizationCodeGrant(config, currentUrl, {
@@ -596,8 +617,8 @@ export function createOidc({
     const { sub } = claims;
     if (!isText(sub) || sub.length > SUB_MAX_LENGTH) throw new Error("invalid subject");
 
-    // El correo sale del token. Si el token no lo trae, se le pregunta al proveedor, que debe
-    // responder por la misma persona.
+    // The email comes from the token. If the token does not bring it, the provider is asked, which
+    // has to answer for the same person.
     let source: Readonly<Record<string, unknown>> = claims;
     if (claims.email === undefined && config.serverMetadata().userinfo_endpoint) {
       source = await client.fetchUserInfo(config, tokens.access_token, sub);
@@ -609,16 +630,17 @@ export function createOidc({
       sub,
       email: email === null || emailAmbiguous ? null : normalizeEmail(email),
       emailAmbiguous,
-      // Solo vale el verdadero de verdad: ni un texto "true" ni un dato ausente.
+      // Only the real true holds: neither a text "true" nor a missing value.
       emailVerified: source.email_verified === true,
-      // Del token, nunca de la consulta aparte: es lo que el proveedor firmó para este flujo.
+      // From the token, never from the separate query: it is what the provider signed for this
+      // flow.
       identificationAge: identificationAge(claims),
     };
   }
 
   /**
-   * Enlaza la identidad del proveedor con una persona de la app. Repetirlo no cambia nada.
-   * Responde falso, sin tocar nada, si entre medio la identidad quedó enlazada a otra persona.
+   * Links the provider identity with a person of the app. Repeating it changes nothing. Answers
+   * false, without touching anything, if in between the identity got linked to another person.
    */
   async function link(userId: string, providerId: string, sub: string): Promise<boolean> {
     return db.transaction(async (tx) => {
@@ -631,7 +653,7 @@ export function createOidc({
         .from(account)
         .where(and(eq(account.providerId, providerId), eq(account.accountId, sub)));
       if (owner?.userId !== userId) return false;
-      // El proveedor respondió por el correo: queda comprobado también en la app.
+      // The provider answered for the email: it is left checked in the app too.
       await tx
         .update(user)
         .set({ emailVerified: true })
@@ -640,7 +662,7 @@ export function createOidc({
     });
   }
 
-  /** Decide a quién corresponde la identidad que entregó el proveedor. */
+  /** Decides to whom the identity the provider delivered corresponds. */
   async function resolve(identity: Identity, next: string): Promise<OidcOutcome> {
     const providerId = oidcProviderId(identity.issuer);
     const [linked] = await db
@@ -660,12 +682,13 @@ export function createOidc({
       .where(eq(user.email, identity.email));
     if (!found) return { kind: "rejected", reason: "no_account", next };
 
-    // Dos casos piden una prueba más antes de enlazar:
-    // - La app nunca comprobó el correo de la cuenta. Si quien la creó no es el dueño del
-    //   correo, enlazar sin más le dejaría una cuenta que el dueño usaría creyéndola suya.
-    // - La cuenta ya tiene otra identidad de este proveedor. El mismo correo con otro `sub`
-    //   puede ser otra persona que heredó el correo.
-    // La prueba es la contraseña de la cuenta: quien la sabe demuestra que la cuenta es suya.
+    // Two cases ask for one more proof before linking:
+    // - The app never checked the account email. If whoever created it is not the owner of the
+    //   email, linking without more would leave them an account the owner would use believing it
+    //   theirs.
+    // - The account already has another identity of this provider. The same email with another
+    //   `sub` may be another person who inherited the email. The proof is the account password:
+    //   whoever knows it proves the account is theirs.
     const [sameProvider] = await db
       .select({ id: account.id })
       .from(account)
@@ -689,8 +712,8 @@ export function createOidc({
         );
         return { kind: "confirm_password", linkCookie, next };
       }
-      // Sin contraseña no hay con qué confirmar. Una cuenta que nadie pudo usar todavía (sin
-      // contraseña y sin otra identidad) se enlaza; una con otra identidad, no.
+      // Without a password there is nothing to confirm with. An account nobody could use yet
+      // (without a password and without another identity) is linked; one with another identity, no.
       if (sameProvider) return { kind: "rejected", reason: "identity_conflict", next };
     }
     if (!(await link(found.id, providerId, identity.sub))) {
@@ -700,10 +723,10 @@ export function createOidc({
   }
 
   /**
-   * La vuelta de un flujo para volver a identificarse. Solo vale la identidad ya enlazada a la
-   * persona que lo pidió: no se enlaza nada ni se pide la contraseña. Y el token tiene que
-   * demostrar una identificación de hace a lo más `REAUTH_WINDOW_MS`, medida con el reloj del
-   * proveedor (`identificationAge`). Si el proveedor no lo demuestra, no cambia nada.
+   * The return of a flow to identify again. Only the identity already linked to the person who
+   * asked for it holds: nothing is linked and the password is not asked for. And the token has to
+   * prove an identification at most `REAUTH_WINDOW_MS` ago, measured with the provider's clock
+   * (`identificationAge`). If the provider does not prove it, nothing changes.
    */
   async function resolveReauth(identity: Identity, reauth: ReauthRequest): Promise<OidcOutcome> {
     const next = ACCOUNT_PATH;
@@ -734,13 +757,17 @@ export function createOidc({
   }
 
   /**
-   * Termina la entrada con lo que devolvió el proveedor y la cookie del flujo. Nunca lanza por
-   * algo que venga de afuera: lo que no cuadra termina en un rechazo con su motivo.
+   * Finishes the sign-in with what the provider returned and the flow cookie. It never throws
+   * because of something that comes from outside: what does not add up ends in a rejection with its
+   * reason.
    */
   async function complete(input: {
     params: URLSearchParams;
     flowCookie: string | undefined;
-    /** De dónde llegó la vuelta: su dirección (si la instalación la configuró) y su número. */
+    /**
+     * Where the return arrived from: its address (if the installation configured it) and its
+     * number.
+     */
     request: RequestInfo;
   }): Promise<OidcOutcome> {
     const flow = await unseal(input.flowCookie, FLOW_CONTEXT);
@@ -759,11 +786,11 @@ export function createOidc({
     const next = safeReturnPath(flow.next);
     if (input.params.get("state") !== flow.state) return reject("flow_invalid", next);
 
-    // Se cuenta justo antes de la primera llamada al proveedor, desde adentro de la librería
-    // (`gatedFetch`, ADR 0133). Lo que ella rechaza antes de llamar (un `iss` que no calza, un
-    // error que trae la vuelta) no gasta ninguna llave, como no la gastan una cookie que no abre
-    // o un `state` que no coincide. Las llaves de la dirección y de todos descuentan lo que
-    // termina en entrada.
+    // It is counted just before the first call to the provider, from inside the library
+    // (`gatedFetch`, ADR 0133). What it rejects before calling (an `iss` that does not match, an
+    // error the return brings) spends no key, just as a cookie that does not open or a `state` that
+    // does not match spend none. The keys of the address and of everyone discount what ends in a
+    // sign-in.
     const flowCookie = input.flowCookie ?? "";
     let admitted: Extract<Admission, { ok: true }> | undefined;
     let refused: Extract<Admission, { ok: false }> | undefined;
@@ -778,7 +805,8 @@ export function createOidc({
           try {
             result = await admit(limitOptions, oidcCallbackRules(limits, { flowCookie, address }));
           } catch (error) {
-            // La base no respondió: la llamada no sale, y la vuelta termina con ese error.
+            // The database did not answer: the call does not go out, and the return ends with that
+            // error.
             countFailed = { error };
             throw error;
           }
@@ -796,7 +824,7 @@ export function createOidc({
     try {
       identity = await providerCalls.run(gate, () => identityFrom(input.params, flow));
     } catch (error) {
-      // Lo que pasó se lee de la cuenta, no del error que deja salir la librería.
+      // What happened is read from the count, not from the error the library lets out.
       if (countFailed) throw countFailed.error;
       if (refused) {
         securityLog.rateLimited(
@@ -817,7 +845,7 @@ export function createOidc({
         error: describeError(error),
       });
     }
-    /** Lo que termina en entrada no gasta cupo de la dirección ni de todos, ni su inicio. */
+    /** What ends in a sign-in spends no quota of the address or of everyone, nor its start. */
     const refund = async () => {
       await admitted?.refundSuccess();
       if (flow.start) {
@@ -845,7 +873,7 @@ export function createOidc({
     return outcome;
   }
 
-  /** Lo que muestra la pantalla que pide la contraseña, o nulo si no hay nada pendiente. */
+  /** What the screen that asks for the password shows, or null if there is nothing pending. */
   async function readPendingLink(linkCookie: string | undefined): Promise<PendingLink | null> {
     const pending = await unseal(linkCookie, LINK_CONTEXT);
     if (!isLinkState(pending)) return null;
@@ -853,9 +881,9 @@ export function createOidc({
   }
 
   /**
-   * Enlaza la identidad pendiente si la contraseña es la de la cuenta. La contraseña se
-   * comprueba por la entrada de siempre: cuenta para el mismo límite de intentos y, si es
-   * buena, deja la sesión abierta.
+   * Links the pending identity if the password is that of the account. The password is checked
+   * through the usual sign-in: it counts towards the same attempt limit and, if it is good, leaves
+   * the session open.
    */
   async function confirmLink(
     input: { linkCookie: string | undefined; password: string },
@@ -872,12 +900,12 @@ export function createOidc({
     );
     if (!signedIn.result.ok) return { ...signedIn, result: signedIn.result };
     if (signedIn.result.userId !== pending.userId) {
-      // El correo ya no es de la cuenta que estaba pendiente: no se enlaza nada.
+      // The email no longer belongs to the account that was pending: nothing is linked.
       logger.warn("auth.oidc.rejected", { reason: "link_user_changed" });
       return { ...signedIn, result: { ok: false, reason: "expired" } };
     }
     if (!(await link(pending.userId, pending.providerId, pending.sub))) {
-      // Mientras la persona escribía su contraseña, la identidad quedó enlazada a otra cuenta.
+      // While the person was typing their password, the identity got linked to another account.
       logger.warn("auth.oidc.rejected", { reason: "identity_conflict" });
       return { ...signedIn, result: { ok: false, reason: "expired" } };
     }
@@ -889,16 +917,17 @@ export function createOidc({
   }
 
   /**
-   * Marca como identificada la sesión que volvió del proveedor y le da un token nuevo
-   * (`markIdentified`), y pone su cookie con `issueCookie`. Solo si la sesión de este navegador
-   * (`session`: su número y el token de su cookie, leídos en esta petición) es la que empezó el
-   * flujo y sigue con ese token: si entretanto salió, entró con otra cuenta, la sesión se cerró o
-   * estrenó token por otro lado, no marca nada. Dice si quedó marcada.
+   * Marks as identified the session that returned from the provider and gives it a new token
+   * (`markIdentified`), and sets its cookie with `issueCookie`. Only if the session of this browser
+   * (`session`: its number and the token of its cookie, read in this request) is the one that
+   * started the flow and still has that token: if meanwhile it signed out, signed in with another
+   * account, the session was closed or got a new token elsewhere, it marks nothing. Says whether it
+   * was marked.
    *
-   * Si la base no responde al marcar, tampoco marca: se anota por el registro, que no escribe los
-   * valores de la consulta (entre ellos va el token de la cookie), y la persona vuelve a su cuenta
-   * con el aviso. Si poner la cookie falla, la marca queda hecha con un token que nadie tiene: la
-   * persona vuelve a entrar. Se anota, sin el token.
+   * If the database does not answer on marking, it does not mark either: it is noted through the
+   * log, which does not write the values of the query (the cookie token goes among them), and the
+   * person returns to their account with the notice. If setting the cookie fails, the mark stays
+   * made with a token nobody has: the person signs in again. It is noted, without the token.
    */
   async function reidentify(
     outcome: Extract<OidcOutcome, { kind: "reidentified" }>,
@@ -935,7 +964,7 @@ export function createOidc({
   }
 
   return {
-    /** Nombre para el botón, si la instalación puso uno. */
+    /** Name for the button, if the installation set one. */
     name: settings.name,
     redirectUri,
     begin,

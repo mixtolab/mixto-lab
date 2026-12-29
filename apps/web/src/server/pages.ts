@@ -1,16 +1,17 @@
 /**
- * El servicio de páginas (ADR 0159). Una página tiene versiones inmutables; cada guardado agrega
- * una, y `published_version_id` dice cuál ve quien puede ver la página. El borrador es la última
- * versión mientras no sea la publicada.
+ * The page service (ADR 0159). A page has immutable versions; each save adds one, and
+ * `published_version_id` says which one whoever can see the page sees. The draft is the last
+ * version while it is not the published one.
  *
- * - Lo que se guarda pasa `validatePage`: una página que no valida no entra.
- * - Una referencia rota (dataset, columna, grupo, página, tipo no instalado) se guarda y no se
- *   publica. Publicar, que también es volver a una versión, revisa todo de nuevo contra lo que hay
- *   hoy: revisa sin transacción y publica solo si, con los candados tomados, nada de lo que leyó
- *   cambió.
- * - Todo lo que cambia una página toma el candado de su fila: publicar, volver y guardar a la vez
- *   quedan en fila.
- * - `page.view` lee la publicada y nada más; borradores, versiones y cambios piden `page.edit`.
+ * - What is saved passes `validatePage`: a page that does not validate does not get in.
+ * - A broken reference (dataset, column, group, page, type not installed) is saved and not
+ *   published. Publishing, which is also going back to a version, checks everything again against
+ *   what there is today: it checks without a transaction and publishes only if, with the locks
+ *   taken, nothing of what it read changed.
+ * - Everything that changes a page takes its row lock: publishing, going back and saving at once
+ *   queue up.
+ * - `page.view` reads the published one and nothing else; drafts, versions and changes ask for
+ *   `page.edit`.
  */
 
 import { isDeepStrictEqual } from "node:util";
@@ -68,17 +69,17 @@ import {
 } from "./page-references";
 import type { ShapeRunner } from "./shape-runner";
 
-/** Tope de cada lista: las páginas de un espacio y las versiones de una página. */
+/** Cap of each list: the pages of a workspace and the versions of a page. */
 export const PAGE_LIST_LIMIT = 500;
 export const PAGE_VERSION_LIST_LIMIT = 500;
 
 export interface PageDeps {
   db: Database;
-  /** Los tipos de widget instalados. Uno que no está no deja publicar. */
+  /** The installed widget types. One that is not there does not let publish. */
   widgets: WidgetRegistry;
   /**
-   * Quien revisa los datos de los widgets: el grupo de hilos de las formas (ADR 0177). De él, las
-   * páginas solo usan la revisión, que no recibe filas.
+   * Who checks the data of the widgets: the thread group of the shapes (ADR 0177). Of it, pages
+   * only use the check, which receives no rows.
    */
   reviewer: Pick<ShapeRunner, "review">;
 }
@@ -89,8 +90,8 @@ export interface PageTarget {
 }
 
 /**
- * La señal de la petición (ADR 0175): si quien pide se va, la revisión suelta su lugar en el grupo
- * de hilos y la llamada falla con `cancelled` sin guardar ni publicar nada.
+ * The request signal (ADR 0175): if whoever asks leaves, the check releases its slot in the thread
+ * group and the call fails with `cancelled` without saving or publishing anything.
  */
 export interface Cancellable {
   signal?: AbortSignal | undefined;
@@ -112,11 +113,11 @@ export interface PageSummary {
   slug: string;
   folder: string | null;
   published: { versionId: string; number: number } | null;
-  /** El número de la última versión guardada. null para quien no edita páginas. */
+  /** The number of the last saved version. null for whoever does not edit pages. */
   latestNumber: number | null;
 }
 
-/** Qué le falta a un documento para poder publicarse, y los avisos que no lo impiden. */
+/** What a document is missing to be publishable, and the warnings that do not prevent it. */
 export interface PageCheck {
   publishable: boolean;
   problems: readonly PageReferenceProblem[];
@@ -137,9 +138,9 @@ function invalidField(field: string, problem: string): AppError {
   });
 }
 
-// ── Permisos y búsqueda ────────────────────────────────────────────────────────────────
+// ── Permissions and search ────────────────────────────────────────────────────────────────
 
-/** Vuelve a leer a quien pide y comprueba su permiso sobre las páginas. */
+/** Reads again whoever asks and checks their permission over pages. */
 async function assertPage(
   db: DatabaseExecutor,
   actor: Actor,
@@ -161,19 +162,19 @@ const canEdit = (actor: Actor, workspaceId: string) =>
   can(actor, "page.edit", { type: "page", workspaceId });
 
 /**
- * Los datasets que declara una versión: lo que se guarda en `page_version.dataset_ids`, la columna
- * por la que el motor deja correr un dataset a quien solo ve la página publicada (ADR 0183).
+ * The datasets a version declares: what is saved in `page_version.dataset_ids`, the column through
+ * which the engine lets a dataset run for whoever only sees the published page (ADR 0183).
  */
 export function declaredDatasetIds(doc: Page): string[] {
   return [...new Set(Object.values(doc.datasets).map((d) => d.id.toLowerCase()))];
 }
 
 /**
- * Declarar un dataset en una página, o publicar una versión que lo declara, es darle sus datos a
- * quien vea la página (ADR 0183, punto 3). Por eso pide que quien lo hace pueda leer ese dataset hoy
- * (`query.edit` sobre él, lo mismo que el motor le pide para correrlo): sin esto, alguien con
- * `page.edit` y sin `query.edit` leería cualquier dataset publicado armando una página que lo
- * declare. `current` es quien pide, recién leído de la base.
+ * Declaring a dataset on a page, or publishing a version that declares it, is giving its data to
+ * whoever sees the page (ADR 0183, point 3). That is why it asks that whoever does it can read that
+ * dataset today (`query.edit` on it, the same the engine asks to run it): without this, someone with
+ * `page.edit` and without `query.edit` would read any published dataset by building a page that
+ * declares it. `current` is whoever asks, just read from the database.
  */
 function assertReadsDatasets(current: Actor, workspaceId: string, ids: readonly string[]): void {
   for (const id of ids) assertCan(current, "query.edit", { type: "query", workspaceId, id });
@@ -183,9 +184,9 @@ const declaredModelIds = (doc: Page): string[] =>
   Object.values(doc.models).map((m) => m.id.toLowerCase());
 
 /**
- * Lo mismo que con los datasets, para los modelos (ADR 0246): declarar uno es dar sus cifras a quien
- * vea la página, así que quien lo hace tiene que poder leer hoy cada dataset de lo publicado. Uno
- * que no existe o no está publicado no abre nada: publicar la página lo rechaza.
+ * The same as with datasets, for models (ADR 0246): declaring one is giving its figures to whoever
+ * sees the page, so whoever does it has to be able to read today each dataset of what is published.
+ * One that does not exist or is not published opens nothing: publishing the page rejects it.
  */
 async function assertReadsModels(
   db: DatabaseExecutor,
@@ -200,8 +201,8 @@ async function assertReadsModels(
 }
 
 /**
- * La página del espacio; una borrada no existe (ADR 0252). Con `lock`, su fila queda tomada hasta
- * el fin de la transacción.
+ * The workspace page; a deleted one does not exist (ADR 0252). With `lock`, its row is left taken
+ * until the end of the transaction.
  */
 async function findRow(db: DatabaseExecutor, target: PageTarget, lock = false): Promise<PageRow> {
   if (!isUuid(target.pageId)) throw notFound();
@@ -239,14 +240,14 @@ async function latestNumberOf(db: DatabaseExecutor, pageId: string): Promise<num
   return row?.number ?? 0;
 }
 
-/** El documento guardado, en la versión de esquema de hoy. Uno más nuevo que la app se rechaza. */
+/** The saved document, in today's schema version. One newer than the app is rejected. */
 function readDocument(raw: unknown): PageDocumentContent {
   return pageDocument.serialize(pageDocument.parse(raw).value);
 }
 
-// ── Textos de la ficha ─────────────────────────────────────────────────────────────────
+// ── Sheet texts ─────────────────────────────────────────────────────────────────
 
-/** Medio par sustituto: valida como texto y Postgres no lo guarda. */
+/** Half a surrogate pair: it validates as text and Postgres does not save it. */
 const LONE_SURROGATE = /\p{Surrogate}/u;
 
 function cleanName(name: string): string {
@@ -286,12 +287,13 @@ function cleanNote(value: string | null | undefined): string | null {
   return trimmed;
 }
 
-// ── Revisar un documento ───────────────────────────────────────────────────────────────
+// ── Check a document ───────────────────────────────────────────────────────────────
 
 /**
- * Lee de la base lo que la página nombra. Con `lock` (al publicar), toma sus reglas de comparación
- * y después los datasets (los calendarios incluidos) con `for share`, en orden de id: publicar o borrar uno de ellos toma su fila con `for update`, así que
- * espera a que la publicación termine, y entonces ya la ve entre los usos.
+ * Reads from the database what the page names. With `lock` (on publishing), it takes its comparison rules and
+ * then the datasets (calendars included) with `for share`, in id order: publishing or deleting one of them
+ * takes its row with `for update`, so it waits for the publication to finish, and then it already sees it
+ * among the uses.
  */
 async function loadFacts(
   db: DatabaseExecutor,
@@ -301,7 +303,7 @@ async function loadFacts(
   lock: boolean,
 ): Promise<PageFacts> {
   const datasets = new Map<string, { published: DatasetDefinition | null }>();
-  // Primero las reglas: de ellas salen los calendarios, que también son datasets en uso.
+  // First the rules: from them come the calendars, which are also datasets in use.
   const comparisonRules = await loadComparisonRules(
     db,
     workspaceId,
@@ -387,7 +389,7 @@ async function loadFacts(
       },
     ]),
   );
-  // Una página que navega a sí misma pasa valores a las variables del documento que se revisa.
+  // A page that navigates to itself passes values to the variables of the document being checked.
   if (self !== null && pageIds.has(self)) {
     pages.set(self, { variables: new Set(Object.keys(doc.variables)) });
   }
@@ -410,7 +412,7 @@ async function loadFacts(
   };
 }
 
-/** Los ids que el documento escribe pueden venir en mayúsculas; la base los da en minúsculas. */
+/** The ids the document writes may come in uppercase; the database gives them in lowercase. */
 function lowerIds(doc: Page): Page {
   return {
     ...doc,
@@ -444,19 +446,20 @@ type Invalid = { valid: false; problems: readonly PageProblem[] };
 type Review = Invalid | ({ valid: true } & Reviewed);
 interface Reviewed {
   doc: Page;
-  /** Lo que se leyó de la base para revisar: publicar comprueba que siga igual. */
+  /** What was read from the database to check: publishing checks it stays the same. */
   facts: PageFacts;
   check: PageCheck;
 }
 
 /**
- * `validatePage`, los tipos de widget (`validatePageWidgets`) y las referencias, juntos. Lee la base
- * sin candados y espera un hilo (ADR 0177): se llama fuera de toda transacción.
+ * `validatePage`, the widget types (`validatePageWidgets`) and the references, together. It reads
+ * the database without locks and waits for a thread (ADR 0177): it is called outside any
+ * transaction.
  */
 /**
- * Cómo revisa cada operación. `saving`: crear y guardar no se niegan si el grupo de hilos no tiene
- * lugar o el hilo no arranca (ADR 0159, punto 2): dejan `review_incomplete` y guardan, y publicar
- * exige la revisión completa. Validar y publicar responden el error del grupo.
+ * How each operation checks. `saving`: creating and saving do not refuse if the thread group has no
+ * slot or the thread does not start (ADR 0159, point 2): they leave `review_incomplete` and save,
+ * and publishing demands the full check. Validating and publishing answer the group's error.
  */
 interface ReviewMode extends Cancellable {
   saving: boolean;
@@ -475,8 +478,8 @@ async function review(
   const widgets = validatePageWidgets(raw, deps.widgets);
   const doc = lowerIds(base.page);
   const facts = await loadFacts(deps.db, workspaceId, doc, self, false);
-  // Primero sobre el documento como llegó, así las rutas son las suyas. Si está bien y algún
-  // widget se convierte, se mira también la página convertida, que es la que se va a dibujar.
+  // First on the document as it arrived, so the paths are its own. If it is fine and some widget is
+  // converted, the converted page is also looked at, which is the one that is going to be drawn.
   let references = await referencesOf(deps, actor, doc, facts, mode);
   if (references.length === 0 && widgets.ok && widgets.upgradedWidgets.length > 0) {
     references = await referencesOf(deps, actor, lowerIds(widgets.page), facts, mode);
@@ -491,9 +494,9 @@ async function review(
 }
 
 /**
- * Lo que el grupo de hilos responde cuando no puede revisar ahora: no tiene lugar (`rate_limited`,
- * con la razón del grupo) o el hilo no arranca o se cae (`shape_worker_failed`). No es un error del
- * documento: al guardar queda como `review_incomplete`.
+ * What the thread group answers when it cannot check now: it has no slot (`rate_limited`, with the
+ * group's reason) or the thread does not start or crashes (`shape_worker_failed`). It is not a
+ * document error: on saving it is left as `review_incomplete`.
  */
 function unavailableCause(error: unknown): string | null {
   if (!isAppError(error)) return null;
@@ -504,9 +507,9 @@ function unavailableCause(error: unknown): string | null {
 }
 
 /**
- * Las referencias de una página. Los datos de sus widgets se revisan en el grupo de hilos de las
- * formas, repartido por persona: el proceso sigue atendiendo mientras tanto. Si la revisión no
- * termina, la página no se puede publicar.
+ * The references of a page. The data of its widgets are checked in the thread group of the shapes,
+ * shared out per person: the process keeps serving meanwhile. If the check does not finish, the
+ * page cannot be published.
  */
 async function referencesOf(
   deps: PageDeps,
@@ -530,7 +533,7 @@ async function referencesOf(
       signal,
     );
   } catch (error) {
-    // Un corte de quien pide (`cancelled`) no es falta de lugar: sigue su curso y no guarda.
+    // A cut by whoever asks (`cancelled`) is not lack of a slot: it goes its way and does not save.
     const cause = unavailableCause(error);
     if (!saving || cause === null) throw error;
     return incomplete({ limit: "unavailable", cause });
@@ -547,7 +550,7 @@ function assertValid(result: Review): asserts result is Extract<Review, { valid:
   });
 }
 
-/** Revisa un documento sin guardarlo. */
+/** Checks a document without saving it. */
 export async function validatePageDraft(
   deps: PageDeps,
   actor: Actor,
@@ -570,7 +573,7 @@ export async function validatePageDraft(
     : { valid: false, publishable: false, problems: result.problems, warnings: [] };
 }
 
-// ── Leer ───────────────────────────────────────────────────────────────────────────────
+// ── Read ───────────────────────────────────────────────────────────────────────────────
 
 async function summaries(
   db: DatabaseExecutor,
@@ -623,7 +626,7 @@ async function summaries(
   });
 }
 
-/** Las páginas que la persona ve, en el orden de la lista. */
+/** The pages the person sees, in the order of the list. */
 function pageRows(db: DatabaseExecutor, workspaceId: string, editor: boolean) {
   return db
     .select()
@@ -638,7 +641,7 @@ function pageRows(db: DatabaseExecutor, workspaceId: string, editor: boolean) {
     .orderBy(asc(sql`coalesce(lower(${page.folder}), '')`), asc(sql`lower(${page.name})`), page.id);
 }
 
-/** Las páginas del espacio. Quien no edita páginas ve solo las publicadas. */
+/** The workspace pages. Whoever does not edit pages sees only the published ones. */
 export async function listPages(
   deps: Pick<PageDeps, "db">,
   actor: Actor,
@@ -651,8 +654,8 @@ export async function listPages(
 }
 
 /**
- * Busca entre todas las páginas que la persona ve, por su nombre y su carpeta. El tope se aplica
- * después de buscar, y `total` cuenta todas las que cumplen.
+ * Searches among all the pages the person sees, by their name and their folder. The cap is applied
+ * after searching, and `total` counts all that match.
  */
 export async function findPages(
   deps: Pick<PageDeps, "db">,
@@ -669,8 +672,9 @@ export async function findPages(
 }
 
 /**
- * Una página con su documento publicado. Para quien no edita páginas, una sin publicar no existe.
- * Todo sale de una sola foto de la base: la ficha y el documento son de la misma publicación.
+ * A page with its published document. For whoever does not edit pages, an unpublished one does not
+ * exist. Everything comes from a single snapshot of the database: the sheet and the document are
+ * from the same publication.
  */
 export async function getPage(
   deps: Pick<PageDeps, "db">,
@@ -729,7 +733,7 @@ async function versionSummary(
   return summary;
 }
 
-/** Las versiones de una página, de la más nueva a la más vieja, hasta el tope de la lista. */
+/** The versions of a page, from the newest to the oldest, up to the cap of the list. */
 export async function listPageVersions(
   deps: Pick<PageDeps, "db">,
   actor: Actor,
@@ -769,7 +773,7 @@ export async function getPageVersion(
   };
 }
 
-// ── Guardar ────────────────────────────────────────────────────────────────────────────
+// ── Save ────────────────────────────────────────────────────────────────────────────
 
 async function insertVersion(
   tx: DatabaseExecutor,
@@ -780,8 +784,8 @@ async function insertVersion(
   doc: Page,
   note: string | null,
 ): Promise<VersionRow> {
-  // El documento se guarda como llegó, en su versión de esquema; se convierte al leerlo. Ya pasó
-  // `validatePage`: es un objeto con su `schemaVersion`.
+  // The document is saved as it arrived, in its schema version; it is converted on reading it. It
+  // already passed `validatePage`: it is an object with its `schemaVersion`.
   const document = raw as PageDocumentContent;
   const [version] = await tx
     .insert(pageVersion)
@@ -814,7 +818,7 @@ export interface SavedPageVersion {
   check: PageCheck;
 }
 
-/** Crea una página con su primera versión, sin publicar. */
+/** Creates a page with its first version, unpublished. */
 export async function createPage(
   deps: PageDeps,
   actor: Actor,
@@ -825,8 +829,8 @@ export async function createPage(
   const folder = cleanFolder(input.folder);
   const note = cleanNote(input.note);
   await assertPage(deps.db, actor, "page.edit", input.workspaceId);
-  // Antes de la transacción: la revisión espera un hilo. Lo que dice es un aviso (una página con
-  // referencias rotas se guarda); publicar revisa de nuevo.
+  // Before the transaction: the check waits for a thread. What it says is a warning (a page with
+  // broken references is saved); publishing checks again.
   const result = await review(deps, actor, input.workspaceId, input.document, null, {
     signal: input.signal,
     saving: true,
@@ -835,7 +839,7 @@ export async function createPage(
   try {
     return await deps.db.transaction(async (tx) => {
       const current = await assertPage(tx, actor, "page.edit", input.workspaceId);
-      // Declarar un dataset es darle sus datos a quien vea la página (ADR 0183, punto 3).
+      // Declaring a dataset is giving its data to whoever sees the page (ADR 0183, point 3).
       assertReadsDatasets(current, input.workspaceId, declaredDatasetIds(result.doc));
       await assertReadsModels(tx, current, input.workspaceId, result.doc);
       const [row] = await tx
@@ -877,11 +881,14 @@ export async function createPage(
 export interface PageVersionInput extends PageTarget, Cancellable {
   document: unknown;
   note?: string | null | undefined;
-  /** El número de la última versión que vio quien guarda. Si ya hay una más nueva, se rechaza. */
+  /**
+   * The number of the last version whoever saves saw. If there is already a newer one, it is
+   * rejected.
+   */
   baseNumber: number;
 }
 
-/** Que nadie haya guardado después de la versión que vio quien guarda. Devuelve la última. */
+/** That nobody has saved after the version whoever saves saw. Returns the last one. */
 async function assertBase(db: DatabaseExecutor, pageId: string, base: number): Promise<number> {
   const latest = await latestNumberOf(db, pageId);
   if (base !== latest) {
@@ -892,7 +899,7 @@ async function assertBase(db: DatabaseExecutor, pageId: string, base: number): P
   return latest;
 }
 
-/** Guarda una versión nueva. No cambia lo publicado. */
+/** Saves a new version. It does not change what is published. */
 export async function savePageVersion(
   deps: PageDeps,
   actor: Actor,
@@ -901,16 +908,16 @@ export async function savePageVersion(
   const note = cleanNote(input.note);
   await assertPage(deps.db, actor, "page.edit", input.workspaceId, input.pageId);
   const before = await findRow(deps.db, input);
-  // Antes de ocupar un hilo; con el candado se mira otra vez.
+  // Before occupying a thread; with the lock it is looked at again.
   await assertBase(deps.db, before.id, input.baseNumber);
-  // Fuera de la transacción, como al crear: lo que dice es un aviso.
+  // Outside the transaction, as on creating: what it says is a warning.
   const result = await review(deps, actor, before.workspaceId, input.document, before.id, {
     signal: input.signal,
     saving: true,
   });
   return deps.db.transaction(async (tx) => {
     const current = await assertPage(tx, actor, "page.edit", input.workspaceId, input.pageId);
-    // El candado de la página ordena los números de versión y las publicaciones.
+    // The page lock orders the version numbers and the publications.
     const row = await findRow(tx, input, true);
     const latest = await assertBase(tx, row.id, input.baseNumber);
     assertValid(result);
@@ -941,19 +948,19 @@ export async function savePageVersion(
   });
 }
 
-// ── Cambiar la ficha ───────────────────────────────────────────────────────────────────
+// ── Change the sheet ───────────────────────────────────────────────────────────────────
 
 export interface PageRename extends PageTarget, Cancellable {
   name: string;
   folder?: string | null | undefined;
-  /** Lo que veía quien pide: su lista puede ser de hace rato. */
+  /** What whoever asks was seeing: their list may be from a while ago. */
   from: { name: string; folder: string | null };
 }
 
 /**
- * Cambia el nombre y la carpeta; la dirección no, que es lo que otros tienen guardado. El título que
- * se dibuja es del documento y nace igual al nombre: si nadie lo cambió, lo sigue con una versión
- * nueva, que como toda versión se ve recién al publicarla (ADR 0252).
+ * Changes the name and the folder; not the address, which is what others have saved. The title that
+ * is drawn belongs to the document and is born the same as the name: if nobody changed it, it
+ * follows it with a new version, which like any version is seen only on publishing it (ADR 0252).
  */
 export async function renamePage(
   deps: PageDeps,
@@ -972,7 +979,7 @@ export async function renamePage(
   const stored = latest?.document as Record<string, unknown> | undefined;
   const document =
     name !== before.name && stored?.title === before.name ? { ...stored, title: name } : null;
-  // Fuera de la transacción, como al guardar: la revisión espera un hilo.
+  // Outside the transaction, as on saving: the check waits for a thread.
   const result =
     document === null
       ? null
@@ -984,8 +991,8 @@ export async function renamePage(
     const current = await assertPage(tx, actor, "page.edit", input.workspaceId, input.pageId);
     const row = await findRow(tx, input, true);
     if (row.name === name && row.folder === folder) return { retitled: false };
-    // Quien pide cambia lo que veía, y lo revisado salió de `before`: si otra persona cambió algo
-    // desde entonces, se rechaza en vez de deshacerle el cambio.
+    // Whoever asks changes what they were seeing, and what was checked came from `before`: if
+    // another person changed something since then, it is rejected instead of undoing their change.
     const { from } = input;
     if (row.name !== from.name || row.folder !== from.folder || row.name !== before.name) {
       throw new AppError("conflict", "The page changed since it was loaded", {
@@ -996,7 +1003,7 @@ export async function renamePage(
     if (document !== null && result !== null) {
       await assertBase(tx, row.id, base);
       assertValid(result);
-      // Toda versión nueva pide lo mismo por sus datasets (ADR 0183, punto 3).
+      // Every new version asks the same for its datasets (ADR 0183, point 3).
       assertReadsDatasets(current, row.workspaceId, declaredDatasetIds(result.doc));
       await assertReadsModels(tx, current, row.workspaceId, result.doc);
       versionId = (await insertVersion(tx, actor, row, base + 1, document, result.doc, null)).id;
@@ -1015,11 +1022,12 @@ export async function renamePage(
   });
 }
 
-// ── Borrar y restaurar ─────────────────────────────────────────────────────────────────
+// ── Delete and restore ─────────────────────────────────────────────────────────────────
 
 /**
- * Borrar marca la página y no quita nada: sus versiones, lo publicado y lo que cada persona recordó
- * se quedan para restaurarla. Desde ya no se abre, no da datos ni aparece en listas (ADR 0252).
+ * Deleting marks the page and removes nothing: its versions, what is published and what each person
+ * remembered stay to restore it. From then on it does not open, gives no data or appears in lists
+ * (ADR 0252).
  */
 export async function deletePage(
   deps: Pick<PageDeps, "db">,
@@ -1047,13 +1055,13 @@ export async function deletePage(
   });
 }
 
-/** Cuántas veces se vuelve a buscar dirección si una página nueva la toma justo antes. */
+/** How many times an address is looked for again if a new page takes it just before. */
 const RESTORE_ATTEMPTS = 3;
 
 /**
- * Trae de vuelta una página borrada tal como estaba. Si otra tomó su dirección, vuelve con un
- * número al final. Volver a mostrar lo publicado es darle sus datos a quien la vea, así que pide lo
- * mismo que publicar (ADR 0183, punto 3). Restaurar una que no está borrada no hace nada.
+ * Brings back a deleted page as it was. If another took its address, it comes back with a number at
+ * the end. Showing what is published again is giving its data to whoever sees it, so it asks the
+ * same as publishing (ADR 0183, point 3). Restoring one that is not deleted does nothing.
  */
 export async function restorePage(
   deps: Pick<PageDeps, "db">,
@@ -1077,8 +1085,8 @@ async function restoreRow(
 ): Promise<{ slug: string }> {
   const current = await assertPage(tx, actor, "page.edit", target.workspaceId, target.pageId);
   if (!isUuid(target.pageId)) throw notFound();
-  // Las restauraciones de un espacio van de a una: varias a la vez elegirían la misma dirección
-  // libre. `no key update` no estorba a quien inserta filas del espacio, como páginas o auditoría.
+  // The restores of a workspace go one at a time: several at once would choose the same free
+  // address. `no key update` does not disturb whoever inserts workspace rows, like pages or audit.
   await tx
     .select({ id: workspace.id })
     .from(workspace)
@@ -1124,7 +1132,7 @@ export interface DeletedPage {
   name: string;
 }
 
-/** Las páginas borradas, de la más reciente a la más vieja: solo para quien puede restaurarlas. */
+/** The deleted pages, from the most recent to the oldest: only for whoever can restore them. */
 export async function listDeletedPages(
   deps: Pick<PageDeps, "db">,
   actor: Actor,
@@ -1139,15 +1147,15 @@ export async function listDeletedPages(
     .limit(PAGE_LIST_LIMIT);
 }
 
-// ── Publicar y volver ──────────────────────────────────────────────────────────────────
+// ── Publish and go back ──────────────────────────────────────────────────────────────────
 
 /**
- * Cuántas veces se revisa de nuevo si lo que la página nombra cambia mientras se revisa. Pasadas,
- * la publicación se rechaza con `page_references_changed` y no cambia nada.
+ * How many times it is checked again if what the page names changes while it is being checked. Past
+ * them, the publication is rejected with `page_references_changed` and nothing changes.
  */
 export const PUBLISH_REVIEW_ATTEMPTS = 3;
 
-/** La revisión de la versión que se quiere publicar, o `null` si ya es la publicada. */
+/** The check of the version to be published, or `null` if it is already the published one. */
 async function reviewToPublish(
   deps: PageDeps,
   actor: Actor,
@@ -1164,14 +1172,14 @@ async function reviewToPublish(
 }
 
 /**
- * Publica una versión: desde ahora es la que ve quien puede ver la página. Publicar una más vieja
- * que la actual es volver a ella, y queda anotado así. Las dos revisan las referencias contra lo
- * que hay hoy. Publicar la que ya está publicada no hace nada.
+ * Publishes a version: from now on it is the one whoever can see the page sees. Publishing one older
+ * than the current one is going back to it, and is noted that way. Both check the references against
+ * what there is today. Publishing the one already published does nothing.
  *
- * La revisión espera un hilo, así que corre sin transacción ni candados. Después, con la página, sus
- * reglas y sus datasets tomados, se vuelve a leer lo que la página nombra: solo se publica si es
- * exactamente lo que se revisó (la versión no cambia y los tipos de widget son los del proceso). Si
- * cambió, se revisa de nuevo.
+ * The check waits for a thread, so it runs without a transaction or locks. Afterwards, with the
+ * page, its rules and its datasets taken, what the page names is read again: it is only published if
+ * it is exactly what was checked (the version does not change and the widget types are those of the
+ * process). If it changed, it is checked again.
  */
 export async function publishPageVersion(
   deps: PageDeps,
@@ -1193,13 +1201,14 @@ export async function publishPageVersion(
 export type PublishTarget = PageTarget & {
   versionId: string;
   /**
-   * La última versión que vio quien publica lo que tiene a la vista. Si ya hay una más nueva, se
-   * rechaza. Sin ella se publica la versión pedida: volver a una vieja es eso (ADR 0236).
+   * The last version whoever publishes what they have in sight saw. If there is already a newer
+   * one, it is rejected. Without it the requested version is published: going back to an old one is
+   * that (ADR 0236).
    */
   baseNumber?: number | undefined;
 };
 
-/** Publica con lo revisado, o devuelve `null` si hay que revisar de nuevo. */
+/** Publishes with what was checked, or returns `null` if it has to be checked again. */
 async function publishReviewed(
   tx: DatabaseExecutor,
   actor: Actor,
@@ -1209,15 +1218,15 @@ async function publishReviewed(
   const current = await assertPage(tx, actor, "page.edit", target.workspaceId, target.pageId);
   const row = await findRow(tx, target, true);
   const version = await versionRow(tx, row.id, target.versionId);
-  // Con el candado tomado: nadie puede guardar entre esta mirada y la publicación.
+  // With the lock taken: nobody can save between this look and the publication.
   if (target.baseNumber !== undefined) await assertBase(tx, row.id, target.baseNumber);
   if (row.publishedVersionId === version.id) return versionSummary(tx, version, version.id);
-  // La columna que lee el motor, tal como quedó guardada: quien publica (también al volver a una
-  // versión vieja) tiene que poder leer cada dataset que esa versión le abre a quien la vea (ADR
-  // 0183, punto 3). Con el candado de la página tomado y quien pide recién leído.
+  // The column the engine reads, as it was left saved: whoever publishes (also on going back to an
+  // old version) has to be able to read each dataset that version opens to whoever sees it (ADR
+  // 0183, point 3). With the page lock taken and whoever asks just read.
   assertReadsDatasets(current, row.workspaceId, version.datasetIds);
   await assertReadsModels(tx, current, row.workspaceId, pageDocument.parse(version.document).value);
-  // Era la publicada cuando se miró y ya no lo es: falta revisarla.
+  // It was the published one when it was looked at and no longer is: it remains to be checked.
   if (reviewed === null) return null;
   assertValid(reviewed);
   const facts = await loadFacts(tx, row.workspaceId, reviewed.doc, row.id, true);
@@ -1240,26 +1249,26 @@ async function publishReviewed(
     after: {
       versionId: version.id,
       number: version.number,
-      // Se vuelve a una versión más vieja que la que estaba publicada.
+      // It goes back to a version older than the one that was published.
       rollback: previous !== null && version.number < previous.number,
     },
   });
   return versionSummary(tx, version, version.id);
 }
 
-// ── Dónde se usa un dataset ────────────────────────────────────────────────────────────
+// ── Where a dataset is used ────────────────────────────────────────────────────────────
 
 /**
- * Las páginas cuya versión publicada o última versión declaran el dataset, o nombran una regla de
- * comparación que lo lee como calendario. Las versiones viejas
- * no cuentan: nadie las ve, y volver a una la revisa de nuevo. Cada uso lleva nombre e id solo si
- * quien pregunta puede ver de dónde sale: lo publicado pide `page.view`; lo que solo está en la
- * última versión, `page.edit`. Sin eso sabe que hay un uso (borrar sigue pidiendo confirmar).
+ * The pages whose published version or last version declare the dataset, or name a comparison rule
+ * that reads it as a calendar. Old versions do not count: nobody sees them, and going back to one
+ * checks it again. Each use carries name and id only if whoever asks can see where it comes from:
+ * what is published asks for `page.view`; what is only in the last version, `page.edit`. Without
+ * that they know there is a use (deleting still asks to confirm).
  */
 export const pageDatasetUsages: DatasetUsageProvider = async (db, target) => {
   const latest = sql`${pageVersion.number} = (select max(v.number) from page_version v where v.page_id = ${page.id})`;
   const declares = sql`${pageVersion.datasetIds} @> array[${target.datasetId.toLowerCase()}]::uuid[]`;
-  // El calendario de una regla que la página nombra también es un dataset en uso (ADR 0162).
+  // The calendar of a rule the page names is also a dataset in use (ADR 0162).
   const rules = await calendarRuleNames(db, target.workspaceId, target.datasetId);
   const uses =
     rules.length === 0 ? declares : or(declares, versionNamesRule(rules.map((r) => r.name)));

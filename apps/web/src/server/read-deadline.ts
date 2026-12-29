@@ -5,14 +5,14 @@
 import { SourceError } from "@mixto/connectors";
 
 /**
- * Lo más que tarda una vista previa: abrir la fuente y leer su primera página. Es una pantalla
- * que espera, no una carga: el mismo plazo que leer el catálogo de una fuente.
+ * The most a preview takes: open the source and read its first page. It is a screen that waits, not
+ * a load: the same deadline as reading the catalog of a source.
  */
 export const RESOURCE_PREVIEW_TIMEOUT_MS = 60_000;
 
 /**
- * La señal de una lectura con plazo: se corta al cumplirse `ms` (con un error de la fuente de
- * clase `timeout`) o cuando corta quien pidió, lo que pase primero. `stop` suelta el reloj.
+ * The signal of a read with a deadline: it is cut when `ms` are up (with a source error of class
+ * `timeout`) or when whoever asked cuts, whichever happens first. `stop` releases the clock.
  */
 export function deadlineOf(
   given: AbortSignal | undefined,
@@ -29,7 +29,9 @@ export function deadlineOf(
   };
 }
 
-/** El reloj del sistema. No retiene el proceso: un plazo pendiente no impide que termine. */
+/**
+ * The system clock. It does not hold the process: a pending deadline does not keep it from ending.
+ */
 function systemClock(ms: number, fire: () => void): () => void {
   const timer = setTimeout(fire, ms);
   timer.unref();
@@ -37,9 +39,10 @@ function systemClock(ms: number, fire: () => void): () => void {
 }
 
 /**
- * Espera algo del conector sin pasar de la señal. Si la señal se corta antes, falla con su motivo
- * sin esperar al conector (puede no contestar nunca), y lo que llegue después se suelta con
- * `late`: una sesión o un resultado que nadie va a usar se cierra.
+ * Waits for something from the connector without going past the signal. If the signal is cut
+ * before, it fails with its reason without waiting for the connector (it may never answer), and
+ * whatever arrives later is released with `late`: a session or a result nobody is going to use is
+ * closed.
  */
 export async function untilCut<T>(
   signal: AbortSignal,

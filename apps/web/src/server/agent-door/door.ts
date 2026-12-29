@@ -1,15 +1,15 @@
 /**
- * La puerta por donde se conectan los agentes externos (F2b tarea 3, ADR 0262): un servidor MCP por
- * HTTP. No nombra ninguna herramienta ni ningún agente: lista las del registro y ejecuta con
- * `runTool` la que le pidan.
+ * The door through which external agents connect (F2b task 3, ADR 0262): an MCP server over HTTP.
+ * It names no tool and no agent: it lists those of the registry and runs with `runTool` the one
+ * asked for.
  *
- * Cada petición se atiende sola, sin sesión ni memoria entre una y otra: trae su llave, se lee de
- * nuevo quién es, y una llave revocada o vencida queda fuera en la petición siguiente. Sirve igual
- * con varias instancias y en serverless. La llave viaja solo en `Authorization: Bearer`; la cookie
- * del navegador no se mira.
+ * Each request is served alone, without session or memory between one and another: it brings its
+ * key, who it is is read again, and a revoked or expired key is left out on the next request. It
+ * works the same with several instances and on serverless. The key travels only in
+ * `Authorization: Bearer`; the browser cookie is not looked at.
  *
- * El orden importa: origen, llave, cuerpo y recién entonces el protocolo. Quien no
- * trae una llave que valga no hace leer su cuerpo ni llega al protocolo.
+ * The order matters: origin, key, body and only then the protocol. Whoever does not bring a key
+ * that holds does not get their body read nor reach the protocol.
  */
 
 import { AppError, isAppError, type Logger, toPublicError } from "@mixto/core";
@@ -32,29 +32,29 @@ import { agentsOff, countRefusedWhileOff, createAgentToolHost } from "./host";
 import type { AgentToolServices } from "./services";
 
 /**
- * Tope del cuerpo de una petición. La entrada de una herramienta llega a 1,2 MB medida como JSON
- * compacto (`TOOL_MAX_INPUT_BYTES`); escrita con escapes o con sangrías puede ocupar más.
+ * Cap of a request body. A tool's input reaches 1.2 MB measured as compact JSON
+ * (`TOOL_MAX_INPUT_BYTES`); written with escapes or with indentation it may take up more.
  */
 export const AGENT_DOOR_MAX_BODY_BYTES = 4 * 1024 * 1024;
 
-/** La versión de lo que la puerta ofrece, no la de la app. */
+/** The version of what the door offers, not that of the app. */
 const DOOR_INFO = { name: "mixto", title: "Mixto Lab", version: "1" } as const;
 
 export interface AgentDoorDeps {
   db: Database;
   logger: Logger;
   registry: ToolRegistry<AgentToolServices>;
-  /** Los tipos de widget y los conectores instalados, para las herramientas que los leen. */
+  /** The installed widget types and connectors, for the tools that read them. */
   widgets: AgentToolServices["widgets"];
   connectors: AgentToolServices["connectors"];
-  /** El motor de consultas, para las que leen datos. */
+  /** The query engine, for those that read data. */
   query: AgentToolServices["query"];
   runner?: AgentToolServices["runner"];
   securityLog: SecurityLog;
-  /** El origen de la app: una petición de navegador desde otro sitio no entra. */
+  /** The app's origin: a browser request from another site does not get in. */
   appOrigin: string;
   addressOf: (headers: Headers) => string | null;
-  /** La instalación dijo de qué cabecera sale la dirección (`CLIENT_IP_HEADER`). */
+  /** The installation said from which header the address comes (`CLIENT_IP_HEADER`). */
   trackAddress: boolean;
   fingerprintSecret: string;
 }
@@ -77,13 +77,13 @@ function refuse(
   );
 }
 
-/** Igual sin llave, con una mal escrita, desconocida, vencida o revocada. */
+/** The same without a key, with a badly written, unknown, expired or revoked one. */
 const unauthorized = (): Response =>
   refuse(new AppError("unauthenticated", "A valid access key is required"), {
     "www-authenticate": 'Bearer realm="mixto"',
   });
 
-/** Un rechazo que el protocolo entiende, para lo que no llega a la librería. */
+/** A rejection the protocol understands, for what does not reach the library. */
 const malformed = (code: number, message: string): Response =>
   Response.json(
     { jsonrpc: "2.0", id: null, error: { code, message } },
@@ -95,8 +95,9 @@ function bearerKey(header: string | null): string | null {
 }
 
 /**
- * Lee quién entra. La llave se busca primero y la que vale entra sin contarse: ningún límite por
- * dirección deja fuera a quien tiene una llave buena, aunque comparta su dirección con quien no.
+ * Reads who gets in. The key is looked up first and one that holds gets in without being counted:
+ * no per-address limit leaves out whoever has a good key, even if they share their address with
+ * someone who does not.
  */
 async function authenticate(request: Request, deps: AgentDoorDeps): Promise<Entry | Response> {
   const key = bearerKey(request.headers.get("authorization"));
@@ -109,12 +110,14 @@ async function authenticate(request: Request, deps: AgentDoorDeps): Promise<Entr
   return rejectedKey(request, deps);
 }
 
-/** Una llave que no vale se cuenta por dirección y, pasado el tope, recibe 429 en vez de 401. */
+/**
+ * A key that does not hold is counted by address and, past the cap, receives 429 instead of 401.
+ */
 async function rejectedKey(request: Request, deps: AgentDoorDeps): Promise<Response> {
   const { db, logger, securityLog } = deps;
   const info = requestInfoFrom(request, deps.addressOf);
   const address = addressForLimit(deps.addressOf(request.headers), deps.trackAddress);
-  // Sin una dirección en la que confiar no hay límite por dirección (ADR 0133).
+  // Without an address to trust there is no per-address limit (ADR 0133).
   const admission = address === null ? null : await admit({ db, logger }, [agentKeyRule(address)]);
   if (admission && !admission.ok) {
     securityLog.rateLimited(
@@ -129,7 +132,10 @@ async function rejectedKey(request: Request, deps: AgentDoorDeps): Promise<Respo
   return unauthorized();
 }
 
-/** El idioma de los títulos: el de la persona, el de su espacio o el que pida el agente. */
+/**
+ * The language of the titles: that of the person, that of their workspace or the one the agent asks
+ * for.
+ */
 async function languageOf(
   db: Database,
   { actor }: ToolCaller,
@@ -153,14 +159,14 @@ function listed(tool: ToolDescription, language: Locale) {
     outputSchema: { ...tool.outputSchema, type: "object" as const },
     annotations: {
       readOnlyHint: tool.effect !== "write_draft",
-      // Lo que se escribe son borradores: nada se borra ni sale de la app.
+      // What is written are drafts: nothing is deleted or leaves the app.
       destructiveHint: false,
       openWorldHint: false,
     },
   };
 }
 
-/** Una falla de la app no viaja con su mensaje, que puede nombrar tablas o valores. */
+/** A failure of the app does not travel with its message, which may name tables or values. */
 async function guarded<T>(logger: Logger, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
@@ -170,11 +176,11 @@ async function guarded<T>(logger: Logger, work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** El servidor de una petición: se arma con quien entró y se descarta al responder. */
+/** The server of one request: it is built with who got in and discarded on answering. */
 function serverFor(request: Request, entry: Entry, deps: AgentDoorDeps): Server {
   const { db, logger, registry, securityLog } = deps;
   const server = new Server(DOOR_INFO, { capabilities: { tools: {} } });
-  // Todas en una respuesta: el registro tiene tope (`TOOL_REGISTRY_MAX`).
+  // All in one answer: the registry has a cap (`TOOL_REGISTRY_MAX`).
   server.setRequestHandler("tools/list", () =>
     guarded(logger, async () => {
       const language = await languageOf(db, entry.caller, request.headers.get("accept-language"));
@@ -198,7 +204,7 @@ function serverFor(request: Request, entry: Entry, deps: AgentDoorDeps): Server 
       });
       const { name, arguments: input } = message.params;
       const outcome = await runTool(registry, { name, input }, host);
-      // Un permiso negado a un agente va al registro de seguridad como cualquier otro (SR-07).
+      // A permission denied to an agent goes to the security log like any other (SR-07).
       if (!outcome.reply.ok && outcome.reply.error.code === "forbidden") {
         const { userId, workspaceId } = entry.caller.actor;
         const details = { action: name, reason: outcome.reply.error.reason };
@@ -209,7 +215,8 @@ function serverFor(request: Request, entry: Entry, deps: AgentDoorDeps): Server 
           ...requestInfoFrom(request, deps.addressOf),
         });
       }
-      // Va el texto que se midió. Lo que se dibuja en la app (`screen`) no sale por aquí.
+      // The text that was measured goes. What is drawn in the app (`screen`) does not go out
+      // through here.
       return {
         content: [{ type: "text" as const, text: outcome.text }],
         ...(outcome.reply.ok ? { structuredContent: { ...outcome.reply } } : { isError: true }),
@@ -220,9 +227,9 @@ function serverFor(request: Request, entry: Entry, deps: AgentDoorDeps): Server 
 }
 
 /**
- * Atiende una petición `POST` de la puerta. Una falla propia de antes del protocolo (buscar la
- * llave, mirar el interruptor, leer el cuerpo) se anota como `agent.door_failed` y sale como un
- * 500 con la forma de las demás respuestas, sin el mensaje del error.
+ * Serves a `POST` request of the door. A failure of its own before the protocol (looking up the
+ * key, looking at the switch, reading the body) is noted as `agent.door_failed` and comes out as a
+ * 500 with the shape of the other answers, without the error message.
  */
 export async function handleAgentDoor(request: Request, deps: AgentDoorDeps): Promise<Response> {
   try {
@@ -239,9 +246,9 @@ async function receive(request: Request, deps: AgentDoorDeps): Promise<Response>
   }
   const entry = await authenticate(request, deps);
   if (entry instanceof Response) return entry;
-  // El interruptor del espacio se mira en cada petición, sin guardar la respuesta: apagarlo corta
-  // la siguiente (ADR 0281). Va después de la llave, así que quien no trae una que valga no se
-  // entera de si la puerta está encendida.
+  // The workspace switch is looked at on each request, without keeping the answer: turning it off
+  // cuts the next one (ADR 0281). It goes after the key, so whoever does not bring one that holds
+  // does not find out whether the door is on.
   const settings = await getAgentSettings(deps.db, entry.caller.actor.workspaceId);
   if (!settings.enabled) {
     await countRefusedWhileOff(deps.db, deps.logger, entry.caller);
@@ -261,7 +268,7 @@ async function receive(request: Request, deps: AgentDoorDeps): Promise<Response>
   } catch {
     return malformed(ProtocolErrorCode.ParseError, "Parse error: the body is not valid JSON");
   }
-  // Un lote metería muchas llamadas en una petición. El protocolo ya no los tiene.
+  // A batch would put many calls in one request. The protocol no longer has them.
   if (Array.isArray(message)) {
     return malformed(
       ProtocolErrorCode.InvalidRequest,
@@ -270,7 +277,7 @@ async function receive(request: Request, deps: AgentDoorDeps): Promise<Response>
   }
 
   const handler = createMcpHandler(() => serverFor(request, entry, deps), {
-    // Sin avisos del servidor al agente no hay por qué dejar una conexión abierta.
+    // Without notices from the server to the agent there is no reason to leave a connection open.
     maxSubscriptions: 0,
     onerror: (error) => deps.logger.debug("agent.protocol_rejected", { error }),
   });

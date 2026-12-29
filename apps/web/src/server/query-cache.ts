@@ -1,21 +1,21 @@
 /**
- * Caché de resultados del motor de consultas (tarea 10 de F1, ADR 0041), del lado de la app: qué
- * política rige, la llave de cada resultado, y cómo se invalida. Guardar, comprimir, mandar lo
- * grande al almacén de archivos y la espera compartida entre instancias son de
- * `@mixto/platform` (`createResultCache`); aquí se decide qué se guarda y bajo qué llave.
+ * Result cache of the query engine (F1 task 10, ADR 0041), on the app side: what policy rules, the
+ * key of each result, and how it is invalidated. Saving, compressing, sending the large to the file
+ * store and the wait shared between instances belong to `@mixto/platform` (`createResultCache`);
+ * here it is decided what is saved and under which key.
  *
- * Las reglas del contrato de acceso a datos (ADR 0032) que esta llave cumple:
- * 1. La llave lleva la huella entera de la consulta (`queryFingerprint`: valores, variables de
- *    contexto usadas y la decisión de acceso de quien pide) más el dataset y su versión. Suma la
- *    conexión (un dataset se mueve sin cambiar de versión), el estado de la conexión, los
- *    límites que pidió quien consulta y la generación de invalidación. No quita nada ni arma
- *    por su cuenta la parte del acceso: la toma de la huella.
- * 2. Se guarda lo que devuelve `executeQuery` con esa misma decisión, ya filtrado. Nunca filas
- *    crudas para filtrar después.
- * 3. La decisión de acceso se toma en cada pedido, antes de buscar aquí; y el SQL libre (una
- *    consulta suelta o un borrador) no entra a la caché: corre como antes, tras
- *    `assertFullConnectionAccess`. Un cambio de política o de valores cambia la llave en el
- *    pedido siguiente: no hace falta invalidar para estar correcto.
+ * The rules of the data access contract (ADR 0032) this key meets:
+ * 1. The key carries the whole fingerprint of the query (`queryFingerprint`: values, context
+ *    variables used and the access decision of whoever asks) plus the dataset and its version. It
+ *    adds the connection (a dataset moves without changing version), the state of the connection,
+ *    the limits whoever queries asked for and the invalidation generation. It removes nothing and
+ *    does not build the access part on its own: it takes it from the fingerprint.
+ * 2. What `executeQuery` returns with that same decision is saved, already filtered. Never raw rows
+ *    to filter afterwards.
+ * 3. The access decision is taken on each request, before looking here; and free SQL (a loose query
+ *    or a draft) does not enter the cache: it runs as before, after `assertFullConnectionAccess`. A
+ *    change of policy or values changes the key on the next request: there is no need to invalidate
+ *    to be correct.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { type ColumnInfo, isCommonType, type Row } from "@mixto/connectors";
@@ -44,24 +44,25 @@ import {
 import { and, eq } from "drizzle-orm";
 
 /**
- * El formato de la llave y de lo guardado. Subirlo deja lo anterior sin uso.
+ * The format of the key and of what is saved. Raising it leaves what came before unused.
  *
- * La 2 (ADR 0066): la marca de un parámetro va con el nombre de su tipo en las fuentes que lo
- * declaran, así que la misma consulta con los mismos valores puede dar otro resultado que con el
- * motor anterior (`{{a}} < {{b}}` comparaba 9 y 10 como textos). Lo guardado antes no se sirve.
+ * Version 2 (ADR 0066): the placeholder of a parameter goes with the name of its type in the
+ * sources that declare it, so the same query with the same values may give another result than with
+ * the previous engine (`{{a}} < {{b}}` compared 9 and 10 as texts). What was saved before is not
+ * served.
  */
 const KEY_VERSION = 2;
 
-/** Lo que el motor de consultas necesita para usar la caché. Sin esto, no hay caché (como antes). */
+/** What the query engine needs to use the cache. Without this, there is no cache (as before). */
 export interface QueryCacheDeps {
   results: ResultCache;
-  /** La caché de la instalación: de ella salen las generaciones de invalidación. */
+  /** The installation cache: from it come the invalidation generations. */
   cache: Cache;
-  /** La política por defecto de la instalación (`QUERY_CACHE_DEFAULT_SECONDS`). */
+  /** The default policy of the installation (`QUERY_CACHE_DEFAULT_SECONDS`). */
   installation: CachePolicy;
-  /** Lo más que vive un resultado guardado (`QUERY_CACHE_MAX_AGE_HOURS`). */
+  /** The longest a saved result lives (`QUERY_CACHE_MAX_AGE_HOURS`). */
   maxAgeMs: number;
-  /** El reloj con que se armó `results`: de él sale la edad de lo que se entrega. */
+  /** The clock `results` was built with: from it comes the age of what is delivered. */
   now: () => Date;
 }
 
@@ -69,42 +70,42 @@ export function installationPolicyOf(defaultSeconds: number): CachePolicy {
   return installationCachePolicy(defaultSeconds);
 }
 
-// ── Qué política rige, y lo que de la conexión entra en la llave ──────────────────────────────
+// ── What policy rules, and what of the connection enters the key ──────────────────────────────
 
 export interface CacheContext {
   policy: CachePolicy;
   source: "dataset" | "connection" | "installation";
-  /** La zona horaria del espacio: de ella depende "hasta una hora del día". */
+  /** The workspace time zone: "until a time of day" depends on it. */
   timezone: string;
-  /** Qué estado de la conexión produjo el resultado (ver `connectionStamp`). */
+  /** What state of the connection produced the result (see `connectionStamp`). */
   connectionStamp: string;
   /**
-   * Cuánto después de vencido se entrega lo guardado, en milisegundos ("servir y refrescar", ADR
-   * 0111). Cero: nunca se entrega lo vencido. Solo con una política que vence por tiempo: una
-   * `manual` no vence, y el tope de vida de la instalación manda siempre.
+   * How long after expiring what was saved is delivered, in milliseconds ("serve and refresh", ADR
+   * 0111). Zero: the expired is never delivered. Only with a policy that expires by time: a
+   * `manual` one does not expire, and the life cap of the installation always rules.
    */
   staleMs: number;
 }
 
 /**
- * Una huella de lo que identifica a qué fuente le habla una conexión y con qué credencial: el
- * conector, la versión de sus datos guardados, los datos que no son secretos (servidor, base,
- * usuario) y los secretos tal como están sellados en la base. Cambiar a dónde apunta una conexión
- * o su credencial cambia la llave: nadie recibe lo que respondió otra fuente u otra cuenta (en una
- * bodega o una API, la credencial decide qué se ve). No incluye el nombre ni la fecha de la
- * última prueba, que no cambian qué se lee.
+ * A fingerprint of what identifies which source a connection talks to and with which credential:
+ * the connector, the version of its saved data, the data that are not secrets (server, database,
+ * user) and the secrets as they are sealed in the database. Changing where a connection points or
+ * its credential changes the key: nobody receives what another source or another account answered
+ * (in a warehouse or an API, the credential decides what is seen). It does not include the name or
+ * the date of the last test, which do not change what is read.
  *
- * Los secretos no se abren: entra la huella de su texto sellado, que da la bóveda
- * (`sealedSecretsStamp` en `connection-vault.ts`, el único módulo que toca esa tabla) y cambia
- * cada vez que se escribe (el sellado lleva un número al azar). Por eso volver a escribir la
- * misma contraseña, o rotar la llave maestra, también cambia la llave: lo guardado se vuelve a
- * calcular una vez, que es el lado seguro (revisión de la tarea 10).
+ * The secrets are not opened: the fingerprint of their sealed text enters, which the vault gives
+ * (`sealedSecretsStamp` in `connection-vault.ts`, the only module that touches that table) and
+ * which changes each time it is written (the sealing carries a random number). That is why writing
+ * the same password again, or rotating the master key, also changes the key: what was saved is
+ * calculated again once, which is the safe side (task 10 review).
  */
 export function connectionStamp(row: {
   connectorId: string;
   settingsVersion: number;
   config: unknown;
-  /** La huella de los secretos sellados de la conexión; `null` si no tiene ninguno. */
+  /** The fingerprint of the sealed secrets of the connection; `null` if it has none. */
   secrets: string | null;
 }): string {
   return createHash("sha256")
@@ -115,7 +116,7 @@ export function connectionStamp(row: {
     .digest("hex");
 }
 
-/** El JSON con las claves de cada objeto en orden, para que el mismo dato dé siempre lo mismo. */
+/** The JSON with the keys of each object in order, so that the same data always give the same. */
 export function stable(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stable);
   if (value !== null && typeof value === "object") {
@@ -129,9 +130,9 @@ export function stable(value: unknown): unknown {
 }
 
 /**
- * La política que rige un dataset y lo que entra en su llave desde la conexión. `secretsStamp`
- * da la huella de los secretos de la conexión (la bóveda, que es quien puede leerlos); se pide
- * solo si la política guarda algo.
+ * The policy that rules a dataset and what enters its key from the connection. `secretsStamp` gives
+ * the fingerprint of the connection secrets (the vault, which is what can read them); it is asked
+ * for only if the policy saves something.
  */
 export async function cacheContextOf(
   db: DatabaseExecutor,
@@ -185,29 +186,30 @@ export async function cacheContextOf(
 }
 
 /**
- * Qué tiene cargado una conexión de archivos en el almacén de materialización (ADR 0033): una
- * huella de la fila de cada una de sus tablas (cuál es, en qué estado va su última carga y cuándo
- * terminó). Una consulta sobre el almacén ve solo las tablas de su conexión (ADR 0064): recargar,
- * agregar o quitar una cambia lo que pueden entregar las consultas de esa conexión, así que cambia
- * la llave de esas y de ninguna otra. Sale de la base y no de un aviso: no depende de que nadie
- * recuerde invalidar, ni de que la caché esté arriba.
+ * What a file connection has loaded in the materialization store (ADR 0033): a fingerprint of the
+ * row of each of its tables (which it is, in what state its last load is and when it ended). A
+ * query over the store sees only the tables of its connection (ADR 0064): reloading, adding or
+ * removing one changes what the queries of that connection can deliver, so it changes the key of
+ * those and of no other. It comes from the database and not from a notice: it does not depend on
+ * anyone remembering to invalidate, or on the cache being up.
  *
- * La carga cambia la fila al empezar (`load_id`, nuevo en cada carga) y al terminar
- * (`refreshed_at`), y la tabla del almacén cambia entre las dos. **Mientras alguna fila de la
- * conexión está en `loading` no hay huella (`null`) y la caché no se usa**: lo que se calcula en
- * medio puede ser la tabla vieja o la nueva, y si la carga no llega a marcarse lista (falla o muere
- * entre cambiar la tabla y anotarlo) la fila no vuelve a cambiar sola, así que una llave armada en
- * ese estado seguiría entregando la tabla vieja (revisión de la integración, ADR 0041). La carga
- * de otra conexión no la toca: sus tablas no las lee esta.
+ * The load changes the row on starting (`load_id`, new on each load) and on ending
+ * (`refreshed_at`), and the store table changes between the two. **While some row of the connection
+ * is in `loading` there is no fingerprint (`null`) and the cache is not used**: what is calculated
+ * in between may be the old table or the new one, and if the load does not get marked ready (it
+ * fails or dies between changing the table and noting it) the row does not change again on its own,
+ * so a key built in that state would keep delivering the old table (integration review, ADR 0041).
+ * The load of another connection does not touch it: this one does not read its tables.
  *
- * Quitar una tabla borra su fila, así que la huella puede volver a un valor que ya tuvo. Por eso
- * quien calcula vuelve a leerla al terminar y solo guarda si no cambió (`keep` en
- * `query-run-cache.ts`): lo que vio otra cosa que lo de su huella no queda bajo ella.
+ * Removing a table deletes its row, so the fingerprint may go back to a value it already had. That
+ * is why whoever calculates reads it again on finishing and only saves if it did not change (`keep`
+ * in `query-run-cache.ts`): what saw something other than that of its fingerprint does not stay
+ * under it.
  *
- * Antes del ADR 0064 la huella juntaba las filas de todo el espacio. No hace falta cambiar la
- * versión de las llaves: una llave de entonces solo coincide con una de ahora si todas las filas
- * del espacio eran de esta conexión (o no había ninguna), y en ese caso la consulta veía las
- * mismas tablas que ve hoy.
+ * Before ADR 0064 the fingerprint gathered the rows of the whole workspace. There is no need to
+ * change the key version: a key from then only matches one from now if all the rows of the
+ * workspace belonged to this connection (or there were none), and in that case the query saw the
+ * same tables it sees today.
  */
 export async function storeStamp(
   db: DatabaseExecutor,
@@ -252,25 +254,25 @@ export async function storeStamp(
     .digest("hex");
 }
 
-// ── Invalidación ───────────────────────────────────────────────────────────────────────────────
+// ── Invalidation ───────────────────────────────────────────────────────────────────────────────
 
-/** Hasta dónde se invalida: todo el espacio, una conexión o un dataset. */
+/** How far it is invalidated: the whole workspace, a connection or a dataset. */
 export type InvalidationScope =
   | { kind: "all" }
   | { kind: "connection"; connectionId: string }
   | { kind: "dataset"; datasetId: string };
 
 /**
- * La caché no sabe borrar por prefijo, así que invalidar es cambiar la "generación" de un alcance:
- * un valor al azar que va dentro de la llave de cada resultado. Lo guardado con la generación
- * anterior queda sin llave que lo encuentre y se va solo, por su vencimiento. Una consulta que
- * ya había partido cuando se invalidó guarda su resultado con la generación vieja: nadie lo ve.
+ * The cache cannot delete by prefix, so invalidating is changing the "generation" of a scope: a
+ * random value that goes inside the key of each result. What was saved with the earlier generation
+ * is left without a key that finds it and goes away on its own, by its expiry. A query that had
+ * already started when it was invalidated saves its result with the old generation: nobody sees it.
  *
- * **Una generación que falta nunca vale lo que valía antes.** Puede faltar porque nunca se creó,
- * porque venció o porque la caché la expulsó (Redis con poca memoria; ADR 0097). Si faltar fuera
- * un valor fijo (antes, "0"), el resultado guardado con ese valor antes de invalidar volvería a
- * tener llave y se entregaría lo invalidado. Por eso al leerla, si falta, se crea una nueva al
- * azar (`readEpochs`).
+ * **A missing generation is never worth what it was worth before.** It may be missing because it
+ * was never created, because it expired or because the cache evicted it (Redis short of memory; ADR
+ * 0097). If missing were a fixed value (before, "0"), the result saved with that value before
+ * invalidating would have a key again and the invalidated would be delivered. That is why on
+ * reading it, if it is missing, a new random one is created (`readEpochs`).
  */
 export function epochName(workspaceId: string, scope: InvalidationScope): string {
   switch (scope.kind) {
@@ -284,14 +286,16 @@ export function epochName(workspaceId: string, scope: InvalidationScope): string
 }
 
 /**
- * Cuánto vive una generación creada al leerla: más que lo que puede vivir un resultado (el mayor
- * `QUERY_CACHE_MAX_AGE_HOURS` que acepta la configuración, 8760 horas, más una de margen). Nada
- * depende de esto: si venciera antes, la siguiente lectura crea otra y lo guardado con la
- * anterior se vuelve a calcular, que es lo mismo que una invalidación.
+ * How long a generation created on reading lives: more than a result can live (the largest
+ * `QUERY_CACHE_MAX_AGE_HOURS` the configuration accepts, 8760 hours, plus one of margin). Nothing
+ * depends on this: if it expired before, the next read creates another and what was saved with the
+ * earlier one is calculated again, which is the same as an invalidation.
  */
 const NEW_EPOCH_TTL_MS = (8760 + 1) * 3_600_000;
 
-/** Cuántas veces se intenta acordar una generación con las demás instancias antes de rendirse. */
+/**
+ * How many times it is tried to agree on a generation with the other instances before giving up.
+ */
 const EPOCH_ATTEMPTS = 3;
 
 export interface Epochs {
@@ -301,9 +305,9 @@ export interface Epochs {
 }
 
 /**
- * Lee la generación de un alcance. Si falta la crea, con un valor al azar y `setIfAbsent`: si dos
- * instancias lo hacen a la vez, una sola gana y las dos usan la misma. Sirve igual con cualquier
- * caché (memoria, Postgres, Redis), sin código propio de ninguna.
+ * Reads the generation of a scope. If it is missing it creates it, with a random value and
+ * `setIfAbsent`: if two instances do it at once, only one wins and both use the same. It serves the
+ * same with any cache (memory, Postgres, Redis), without code of its own for any.
  */
 async function readEpoch(cache: Cache, name: string): Promise<string> {
   for (let attempt = 0; attempt < EPOCH_ATTEMPTS; attempt += 1) {
@@ -312,19 +316,19 @@ async function readEpoch(cache: Cache, name: string): Promise<string> {
     if (found !== undefined) break;
     const created = randomUUID();
     if (await cache.setIfAbsent(name, created, { ttlMs: NEW_EPOCH_TTL_MS })) return created;
-    // Otra instancia la creó entre medio: se lee la suya.
+    // Another instance created it in between: theirs is read.
   }
-  // Sin una generación firme no se puede armar la llave: quien llama sigue sin caché.
+  // Without a firm generation the key cannot be built: the caller goes on without cache.
   throw new AppError("internal", "The cache generation could not be read", {
     details: { reason: "cache_epoch_unreadable" },
   });
 }
 
 /**
- * Las generaciones se leen directo de la caché, antes de llegar a `serve`: con plazo por
- * operación (ADR 0083, "Cambios de la revisión"). Si la caché no responde, falla al cumplirse el
- * plazo, y quien llama sigue sin caché, igual que con cualquier otro fallo. Una que falta se crea
- * al leerla (ver `epochName`).
+ * The generations are read straight from the cache, before reaching `serve`: with a deadline per
+ * operation (ADR 0083, "Cambios de la revisión"). If the cache does not respond, it fails when the
+ * deadline expires, and the caller goes on without cache, the same as with any other failure. A
+ * missing one is created on reading it (see `epochName`).
  */
 export async function readEpochs(
   cache: Cache,
@@ -347,8 +351,8 @@ export async function readEpochs(
 }
 
 /**
- * Invalida lo guardado de un alcance: a partir de aquí ninguna petición lo encuentra. Quien
- * llama es quien decide si la persona puede hacerlo y lo anota en la auditoría (tarea 19).
+ * Invalidates what was saved of a scope: from here on no request finds it. The caller decides
+ * whether the person can do it and notes it in the audit (task 19).
  */
 export async function invalidateQueryCache(
   deps: Pick<QueryCacheDeps, "cache" | "maxAgeMs">,
@@ -356,10 +360,11 @@ export async function invalidateQueryCache(
   scope: InvalidationScope,
   operationMs: number = CACHE_OPERATION_MS,
 ): Promise<void> {
-  // La generación vive lo que vive lo más viejo que pudiera haber guardado, más un margen. Si falta
-  // antes (expulsada) o después (vencida), la lectura siguiente crea otra: nada se revive.
-  // Con plazo: si la caché no responde, invalidar falla en vez de quedarse esperando. Si la
-  // escritura llega después igual, lo guardado queda invalidado entonces: nunca revive nada.
+  // The generation lives what the oldest thing it could have saved lives, plus a margin. If it goes
+  // missing before (evicted) or after (expired), the next read creates another: nothing is revived.
+  // With a deadline: if the cache does not respond, invalidating fails instead of staying waiting.
+  // If the write arrives later anyway, what was saved is left invalidated then: it never revives
+  // anything.
   await createDeadlineCache(deps.cache, operationMs).set(
     epochName(workspaceId, scope),
     randomUUID(),
@@ -367,31 +372,33 @@ export async function invalidateQueryCache(
   );
 }
 
-// ── La llave ───────────────────────────────────────────────────────────────────────────────────
+// ── The key ───────────────────────────────────────────────────────────────────────────────────
 
 export interface CacheKeyParts {
   workspaceId: string;
   connectionId: string;
   connectionStamp: string;
   datasetId: string;
-  /** El número de la versión publicada que corre. */
+  /** The number of the published version that runs. */
   version: number;
   /**
-   * La huella de la consulta (`queryFingerprint`): valores, contexto usado y decisión de acceso.
-   * Entra entera.
+   * The fingerprint of the query (`queryFingerprint`): values, context used and access decision. It
+   * enters whole.
    */
   fingerprint: string;
-  /** Los límites con que corre: un resultado cortado a menos filas no le sirve a quien pide más. */
+  /** The limits it runs with: a result cut to fewer rows does not serve whoever asks for more. */
   limits: QueryLimits;
   epochs: Epochs;
   /**
-   * Solo si la conexión corre sobre el almacén de materialización (archivos): qué hay cargado en
-   * el espacio (`storeStamp`). `null` en las demás.
+   * Only if the connection runs over the materialization store (files): what is loaded in the
+   * workspace (`storeStamp`). `null` in the rest.
    */
   store: string | null;
 }
 
-/** SHA-256 de todo lo que hace distinto a un resultado. Dos pedidos comparten si, y solo si, es igual. */
+/**
+ * SHA-256 of everything that makes a result different. Two requests share if, and only if, it is equal.
+ */
 export function queryCacheDigest(parts: CacheKeyParts): string {
   const { limits } = parts;
   return createHash("sha256")
@@ -413,9 +420,9 @@ export function queryCacheDigest(parts: CacheKeyParts): string {
     .digest("hex");
 }
 
-// ── Lo que se guarda ───────────────────────────────────────────────────────────────────────────
+// ── What is saved ───────────────────────────────────────────────────────────────────────────
 
-/** Un `QueryResult` como se guarda: JSON llano. Lleva sus columnas, con `masked` (ADR 0038). */
+/** A `QueryResult` as it is saved: flat JSON. It carries its columns, with `masked` (ADR 0038). */
 export type StoredQueryResult = {
   columns: { name: string; type: string; masked?: true }[];
   rows: JsonValue[][];
@@ -447,7 +454,10 @@ export function toStored(result: QueryResult): StoredQueryResult {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** Lo guardado de vuelta a un resultado, o `null` si no tiene la forma (se vuelve a calcular). */
+/**
+ * What was saved back to a result, or `null` if it does not have the shape (it is calculated
+ * again).
+ */
 export function fromStored(value: unknown): QueryResult | null {
   if (!isRecord(value) || !Array.isArray(value.columns) || !Array.isArray(value.rows)) return null;
   if (typeof value.truncated !== "boolean" || !isRecord(value.stats)) return null;
@@ -505,7 +515,7 @@ export function fromStored(value: unknown): QueryResult | null {
   return { columns, rows, truncated: value.truncated, truncatedBy, stats: out };
 }
 
-/** Cuándo vence lo guardado en `storedAt` con esta política y esta zona. */
+/** When what was saved at `storedAt` expires with this policy and this zone. */
 export function expiryOf(context: CacheContext): (storedAt: Date) => Date | null {
   return (storedAt) => cacheExpiresAt(context.policy, storedAt, context.timezone);
 }

@@ -1,7 +1,7 @@
 /**
- * El interruptor y los límites de los agentes de un espacio (F2b tarea 12, ADR 0281). Cambiarlos
- * pide `agent.configure` y deja su fila de auditoría en la misma transacción. Quien ya no es
- * miembro no cambia nada: el permiso se comprueba con el actor que llega, leído en esta petición.
+ * The switch and the limits of a workspace's agents (F2b task 12, ADR 0281). Changing them asks for
+ * `agent.configure` and leaves its audit row in the same transaction. Whoever is no longer a member
+ * changes nothing: the permission is checked with the actor that arrives, read in this request.
  */
 import {
   type Actor,
@@ -15,7 +15,10 @@ import { type Database, getAgentSettings, recordAudit, saveAgentSettings } from 
 
 export { getAgentSettings };
 
-/** Revisa lo que llega de afuera: un tope que no es un entero entre 1 y el máximo no se guarda. */
+/**
+ * Checks what arrives from outside: a cap that is not an integer between 1 and the maximum is not
+ * saved.
+ */
 export function parseAgentSettings(input: {
   enabled: unknown;
   callsPerDay: unknown;
@@ -41,7 +44,7 @@ export function parseAgentSettings(input: {
   };
 }
 
-/** Guarda el interruptor y el tope. Si nada cambió, no deja fila de auditoría. */
+/** Saves the switch and the cap. If nothing changed, it leaves no audit row. */
 export async function updateAgentSettings(
   db: Database,
   actor: Actor,

@@ -1,9 +1,9 @@
 /**
- * La caja que cifra los secretos guardados en la base, una por proceso. Las llaves salen de la
- * configuración (`MASTER_KEY` y `MASTER_KEY_READ_ONLY`), que el arranque ya validó.
+ * The box that encrypts the secrets saved in the database, one per process. The keys come from the
+ * configuration (`MASTER_KEY` and `MASTER_KEY_READ_ONLY`), which startup already validated.
  *
- * Quien guarda un secreto lo sella con un contexto que dice qué es y de quién, por ejemplo
- * `workspace/<id>/connection/<id>/password`, y da el mismo al abrirlo.
+ * Whoever saves a secret seals it with a context that says what it is and whose, for example
+ * `workspace/<id>/connection/<id>/password`, and gives the same on opening it.
  */
 import { createSecretBox, type SecretBox, secretKeyringFrom } from "@mixto/core";
 import { getConfig } from "./config";

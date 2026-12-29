@@ -1,28 +1,30 @@
 /**
- * Archivos que sube una persona para consultarlos con SQL (tarea 17 de F1, ADR 0040), del lado de
- * la app. Un conector de la familia de archivos lee el contenido; la app lo guarda, lo carga al
- * almacén de materialización y lleva la cuenta.
+ * Files a person uploads to query them with SQL (F1 task 17, ADR 0040), on the app side. A
+ * connector of the file family reads the content; the app saves it, loads it into the
+ * materialization store and keeps the count.
  *
- * El camino de un archivo:
- * 1. `startUpload`: se anuncia el nombre y el tamaño. La app dice en cuántos trozos se sube.
- * 2. `putPart`: cada trozo en su petición, a lo más del tamaño dicho. Nunca hay un archivo entero
- *    en memoria, y así también sirve donde una petición no puede ser grande.
- * 3. `completeUpload`: se comprueba que estén todos y que el tamaño calce, y se calcula la huella.
- * 4. `previewUpload`: las columnas con el tipo que infiere el conector, las primeras filas y lo
- *    que haya que corregir. Se puede pedir otra vez con otras opciones.
- * 5. `loadUpload`: la persona confirma el nombre de la tabla, las opciones y los tipos, y las
- *    filas pasan del archivo al almacén (`materialize`, ADR 0033), con su avance.
+ * The path of a file:
+ * 1. `startUpload`: the name and size are announced. The app says in how many chunks it is
+ *    uploaded.
+ * 2. `putPart`: each chunk in its own request, at most of the stated size. There is never a whole
+ *    file in memory, and that way it also serves where a request cannot be large.
+ * 3. `completeUpload`: it is checked that all are there and that the size matches, and the
+ *    fingerprint is calculated.
+ * 4. `previewUpload`: the columns with the type the connector infers, the first rows and whatever
+ *    needs correcting. It can be asked again with other options.
+ * 5. `loadUpload`: the person confirms the table name, the options and the types, and the rows pass
+ *    from the file to the store (`materialize`, ADR 0033), with their progress.
  *
- * Todo pide `connection.manage`: quien sube un archivo a una conexión la administra. Lo que se
- * consulta después pasa por el motor (`runQuery`) y su decisión de acceso. Lo que abre el
- * contenido de un archivo (la vista previa, que devuelve filas, y la carga, que las copia a una
- * tabla y dice en qué fila falla) pide además ver todo lo que hay en el almacén
- * (`assertFullConnectionAccess`, ADR 0032): administrar conexiones no exime de las políticas de
- * acceso.
+ * Everything asks for `connection.manage`: whoever uploads a file to a connection administers it.
+ * What is queried afterwards goes through the engine (`runQuery`) and its access decision. What
+ * opens the content of a file (the preview, which returns rows, and the load, which copies them to
+ * a table and says in which row it fails) also asks to see everything there is in the store
+ * (`assertFullConnectionAccess`, ADR 0032): administering connections does not exempt from the
+ * access policies.
  *
- * Los trozos viven en el almacén de archivos de la instalación (`uploads/<espacio>/<subida>/`) y
- * la cuenta en `file_upload`. Una subida que no se terminó o no se cargó se borra a las 24 horas,
- * al subir otro archivo a la misma conexión.
+ * The chunks live in the installation's file store (`uploads/<workspace>/<upload>/`) and the count
+ * in `file_upload`. An upload that was not finished or not loaded is deleted after 24 hours, on
+ * uploading another file to the same connection.
  */
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -102,25 +104,25 @@ import { assertFullConnectionAccess } from "./data-access";
 import { isConnectionDeleting } from "./db-errors";
 import { deadlineOf, RESOURCE_PREVIEW_TIMEOUT_MS, untilCut } from "./read-deadline";
 
-/** El tamaño de cada trozo con que se sube un archivo. */
+/** The size of each chunk a file is uploaded with. */
 export const UPLOAD_PART_BYTES = 4 * 1024 * 1024;
-/** Cuánto vive una subida que no se terminó o no se cargó. */
+/** How long an upload that was not finished or not loaded lives. */
 export const UPLOAD_STALE_MS = 24 * 60 * 60 * 1000;
-/** Plazo de gracia antes de recolectar objetos no anotados o volver a revisar una carpeta. */
+/** Grace period before collecting unnoted objects or checking a folder again. */
 export const UPLOAD_ORPHAN_GRACE_MS = 15 * 60 * 1000;
-/** Plazo del reclamo temporal mientras la limpieza borra objetos fuera de transacción. */
+/** Deadline of the temporary claim while the cleanup deletes objects outside a transaction. */
 export const UPLOAD_SWEEP_CLAIM_MS = 10 * 60 * 1000;
-/** Espera base tras fallar al borrar los trozos de una subida vencida (duplica hasta el tope). */
+/** Base wait after failing to delete the chunks of an expired upload (it doubles up to the cap). */
 export const UPLOAD_CLEANUP_BACKOFF_BASE_MS = 2 * 60 * 60 * 1000;
-/** Tope de espera entre reintentos de limpieza de una subida que falla al borrar. */
+/** Cap of the wait between cleanup retries of an upload that fails on deleting. */
 export const UPLOAD_CLEANUP_BACKOFF_MAX_MS = 24 * 60 * 60 * 1000;
-/** Desde cuántas fallas seguidas la limpieza pasa de aviso (`warn`) a error (`error`). */
+/** From how many failures in a row the cleanup goes from warning (`warn`) to error (`error`). */
 export const UPLOAD_CLEANUP_ERROR_THRESHOLD = 3;
-/** Las filas que muestra la vista previa. */
+/** The rows the preview shows. */
 export const PREVIEW_ROWS = 20;
-/** Lo más largo que la vista previa muestra de un valor de texto. Lo que sigue se recorta. */
+/** The longest the preview shows of a text value. What follows is trimmed. */
 export const PREVIEW_CELL_CHARS = 500;
-/** Filas por lote al cargar: lo que el almacén recibe de una vez. */
+/** Rows per batch on loading: what the store receives at once. */
 export const LOAD_BATCH_ROWS = 5000;
 
 export interface FileDeps {
@@ -132,9 +134,9 @@ export interface FileDeps {
   files: FileStore;
   store: MaterializationStore;
   limits: {
-    /** El archivo más grande que se acepta, en bytes. */
+    /** The largest file accepted, in bytes. */
     maxUploadBytes: number;
-    /** Las filas más que puede tener una tabla cargada. */
+    /** The most rows a loaded table can have. */
     maxRows: number;
   };
   now?: () => Date;
@@ -153,7 +155,7 @@ interface UploadTarget extends Target {
   uploadId: string;
 }
 
-// ── Lo que sale de aquí ────────────────────────────────────────────────────────────────
+// ── What comes out of here ────────────────────────────────────────────────────────────────
 
 export interface UploadView {
   id: string;
@@ -176,11 +178,11 @@ export interface PreviewColumn {
 
 export interface Preview {
   upload: UploadView;
-  /** El nombre de tabla que se propone, a partir del nombre del archivo. */
+  /** The table name that is proposed, from the file name. */
   suggestedTable: string;
   columns: PreviewColumn[];
   rows: Row[];
-  /** Las opciones con que se leyó, con sus valores por defecto. */
+  /** The options it was read with, with their default values. */
   options: FieldValues;
 }
 
@@ -191,40 +193,42 @@ export interface LoadedTable {
   rowCount: number | null;
   columns: { name: string; type: CommonType; sourceType: string }[];
   refreshedAt: Date | null;
-  /** El archivo con que se cargó, si todavía está. */
+  /** The file it was loaded with, if it is still there. */
   upload: { id: string; fileName: string; size: number; load: FileLoad | null } | null;
   /**
-   * Cómo se leyó de su fuente, si la tabla se cargó desde un recurso del conector y se puede
-   * refrescar a mano (ADR 0091). Las opciones no son secretas: los secretos de la conexión no
-   * viajan aquí.
+   * How it was read from its source, if the table was loaded from a resource of the connector and
+   * can be refreshed by hand (ADR 0091). The options are not secret: the connection secrets do not
+   * travel here.
    */
   resource: ResourceLoad | null;
-  /** Por qué falló la última carga, si falló. Solo el código y el motivo. */
+  /** Why the last load failed, if it failed. Only the code and the reason. */
   error: { code: string; reason: string | null; errorClass: string | null } | null;
 }
 
 export interface FilesOverview {
   tables: LoadedTable[];
-  /** Archivos subidos que todavía no se cargaron en ninguna tabla. */
+  /** Uploaded files that have not been loaded into any table yet. */
   pending: UploadView[];
   limits: { maxUploadBytes: number; maxRows: number; partBytes: number };
 }
 
 export interface LoadProgress {
-  /** `analyzing`: mirando el archivo para saber de qué tipo es cada columna. */
+  /** `analyzing`: looking at the file to know of what type each column is. */
   phase: "analyzing" | "loading";
-  /** Lo que se ha leído del archivo en esta pasada, y lo que pesa. */
+  /** What has been read of the file in this pass, and what it weighs. */
   bytes: number;
   total: number;
-  /** Las filas que ya pasaron al almacén. */
+  /** The rows that already passed to the store. */
   rows: number;
 }
 
-// ── Pequeñas ayudas ────────────────────────────────────────────────────────────────────
+// ── Small helpers ────────────────────────────────────────────────────────────────────
 
 const notFound = () => new AppError("not_found", "Upload not found");
 
-/** El archivo ya alimenta otra tabla: no se carga en una segunda (ADR 0105, revisión). */
+/**
+ * The file already feeds another table: it is not loaded into a second one (ADR 0105, revision).
+ */
 const feedsOtherTable = (table: string) =>
   new AppError("conflict", "The file already feeds another table", {
     details: { reason: "in_use", table },
@@ -237,7 +241,7 @@ function invalid(field: string, problem: string, reason = "invalid_fields"): App
 }
 
 const folderOf = (workspaceId: string, uploadId: string) => `uploads/${workspaceId}/${uploadId}/`;
-/** Clave nueva e inmutable para cada escritura de trozo: nunca pisa un objeto ya guardado. */
+/** New and immutable key for each chunk write: it never overwrites an already saved object. */
 const newPartKey = (workspaceId: string, uploadId: string, index: number) =>
   `${folderOf(workspaceId, uploadId)}part-${String(index).padStart(6, "0")}-${randomBytes(8).toString("hex")}.bin`;
 
@@ -251,7 +255,7 @@ const viewOf = (row: UploadRow): UploadView => ({
   createdAt: row.createdAt,
 });
 
-/** Vuelve a leer a quien pide y comprueba que puede administrar conexiones. */
+/** Reads again whoever asks and checks that they can administer connections. */
 export async function assertManager(
   db: DatabaseExecutor,
   actor: Actor,
@@ -269,14 +273,14 @@ export async function assertManager(
 
 interface UploadSource {
   connectorId: string;
-  /** Lo que el conector declara de sus subidas: extensiones, y cuáles son texto (ADR 0100). */
+  /** What the connector declares of its uploads: extensions, and which are text (ADR 0100). */
   upload: UploadDeclaration;
   fields: Parameters<typeof assertFieldValues>[0];
 }
 
 /**
- * La conexión del espacio, si su conector copia sus filas al almacén de materialización (todo
- * conector que no es de la familia SQL). Una que se está quitando (ADR 0056) no existe para nadie.
+ * The workspace connection, if its connector copies its rows to the materialization store (every
+ * connector that is not of the SQL family). One being removed (ADR 0056) does not exist for anyone.
  */
 export async function storeSourceOf(
   deps: Pick<FileDeps, "db" | "registry">,
@@ -290,7 +294,7 @@ export async function storeSourceOf(
       and(
         eq(connection.id, target.connectionId),
         eq(connection.workspaceId, target.workspaceId),
-        // Una conexión que se está quitando (ADR 0056) ya no recibe archivos ni cargas.
+        // A connection being removed (ADR 0056) no longer receives files or loads.
         isNull(connection.deletingAt),
       ),
     );
@@ -304,10 +308,10 @@ export async function storeSourceOf(
   return { connectorId: row.connectorId, manifest };
 }
 
-/** La conexión del espacio, si su conector lee archivos que se suben. */
+/** The workspace connection, if its connector reads uploaded files. */
 async function uploadSourceOf(deps: FileDeps, target: Target): Promise<UploadSource> {
   const source = await storeSourceOf(deps, target).catch((error: unknown) => {
-    // Una conexión de SQL no recibe archivos: el motivo es el de siempre.
+    // A SQL connection does not receive files: the reason is the usual one.
     if (isAppError(error) && error.details.reason === "not_a_store_source") {
       throw new AppError("validation_failed", "This connection does not take uploaded files", {
         details: { reason: "not_an_upload_source" },
@@ -333,7 +337,7 @@ const nowOf = (deps: Pick<FileDeps, "now">) => deps.now?.() ?? new Date();
 const hasActiveLease = (row: Pick<UploadRow, "leaseUntil">, now: Date) =>
   row.leaseUntil !== null && row.leaseUntil > now;
 
-/** Espera progresiva para reintentar una subida que falló al limpiarse (2h, 4h, 8h, 16h, 24h). */
+/** Progressive wait to retry an upload that failed on being cleaned (2h, 4h, 8h, 16h, 24h). */
 export function cleanupBackoffMs(attempts: number): number {
   const step = Math.max(0, Math.min(attempts - 1, 10));
   return Math.min(UPLOAD_CLEANUP_BACKOFF_MAX_MS, UPLOAD_CLEANUP_BACKOFF_BASE_MS * 2 ** step);
@@ -399,7 +403,7 @@ async function scheduleFolderGc(
     });
 }
 
-/** Intenta borrar de inmediato un objeto pendiente y quitar su entrada de `file_upload_gc`. */
+/** Tries to delete a pending object immediately and remove its `file_upload_gc` entry. */
 async function deleteGcObjectNow(
   deps: Pick<FileDeps, "db" | "files" | "logger">,
   storageKey: string,
@@ -410,12 +414,12 @@ async function deleteGcObjectNow(
       .delete(fileUploadGc)
       .where(and(eq(fileUploadGc.kind, "object"), eq(fileUploadGc.target, storageKey)));
   } catch (error) {
-    // Si falla aquí, la entrada sigue en `file_upload_gc` para que la limpieza lo reintente.
+    // If it fails here, the entry stays in `file_upload_gc` so that the cleanup retries it.
     deps.logger.warn("file_upload.object_delete_deferred", { storageKey, error });
   }
 }
 
-/** Suelta el reclamo temporal de borrado de una subida si todavía nos pertenece. */
+/** Releases the temporary deletion claim of an upload if it still belongs to us. */
 async function releaseSweepClaim(
   deps: Pick<FileDeps, "db" | "logger">,
   uploadId: string,
@@ -431,13 +435,13 @@ async function releaseSweepClaim(
   }
 }
 
-/** El nombre de una tabla que se escribe sin comillas: minúsculas, dígitos y guion bajo. */
+/** The name of a table that is written without quotes: lowercase, digits and underscore. */
 const TABLE_NAME = /^[a-z_][a-z0-9_]*$/;
 
 /**
- * Palabras que SQL reserva: escritas sin comillas en una consulta no nombran una tabla. Unas dan
- * un error (`order`, `select`) y otras, peor, devuelven otra cosa sin avisar (`user`,
- * `current_date`). Una prueba compara la lista con las que reserva la base del almacén.
+ * Words SQL reserves: written without quotes in a query they do not name a table. Some give an
+ * error (`order`, `select`) and others, worse, return something else without warning (`user`,
+ * `current_date`). A test compares the list with those the store's database reserves.
  */
 const RESERVED_WORDS: ReadonlySet<string> = new Set(
   (
@@ -453,11 +457,13 @@ const RESERVED_WORDS: ReadonlySet<string> = new Set(
   ).split(" "),
 );
 
-/** Un nombre que se escribe sin comillas pero no sirve tal cual: lo reserva SQL o el sistema. */
+/**
+ * A name that is written without quotes but does not serve as is: SQL or the system reserves it.
+ */
 const needsPrefix = (name: string) =>
   /^[0-9]/.test(name) || name.startsWith("pg_") || RESERVED_WORDS.has(name);
 
-/** Un nombre de tabla para el archivo `Ventas del mes.csv`: `ventas_del_mes`. */
+/** A table name for the file `Ventas del mes.csv`: `ventas_del_mes`. */
 export function suggestTableName(fileName: string): string {
   const withoutExtension = fileName.replace(/\.[^.]*$/, "");
   const plain = withoutExtension
@@ -468,12 +474,12 @@ export function suggestTableName(fileName: string): string {
     .replace(/^_+|_+$/g, "")
     .slice(0, MATERIALIZATION_NAME_MAX_BYTES);
   if (plain === "") return "archivo";
-  // Un número al comienzo, el catálogo del sistema (se busca antes que las tablas de la conexión)
-  // o una palabra reservada: con un prefijo sirve. El largo se recorta después de ponerlo.
+  // A number at the start, the system catalog (it is searched before the connection's tables) or a
+  // reserved word: with a prefix it serves. The length is trimmed after putting it.
   return needsPrefix(plain) ? `t_${plain}`.slice(0, MATERIALIZATION_NAME_MAX_BYTES) : plain;
 }
 
-/** Revisa el nombre de la tabla que se escribe en una consulta. */
+/** Checks the name of the table that is written in a query. */
 export function checkFileTable(table: unknown): string {
   if (
     typeof table !== "string" ||
@@ -482,26 +488,27 @@ export function checkFileTable(table: unknown): string {
   ) {
     throw invalid("table", "invalid_name");
   }
-  // `pg_`: el catálogo del sistema se busca antes que las tablas de la conexión.
+  // `pg_`: the system catalog is searched before the connection's tables.
   if (!TABLE_NAME.test(table) || table.startsWith("pg_")) throw invalid("table", "invalid_name");
   if (RESERVED_WORDS.has(table)) throw invalid("table", "reserved_name");
   return table;
 }
 
 /**
- * Qué tabla dice la petición que reemplaza, y qué se le pide entonces a `materialize`. Cargar con
- * el nombre de una tabla que ya existe no la reemplaza por coincidir: la petición tiene que decir
- * cuál reemplaza (`replaces`, su id). Si no, la tabla y cómo se cargó se irían sin aviso.
+ * Which table the request says it replaces, and what is then asked of `materialize`. Loading with
+ * the name of a table that already exists does not replace it by coinciding: the request has to say
+ * which one it replaces (`replaces`, its id). If not, the table and how it was loaded would go
+ * without warning.
  *
- * - Sin `replaces`, la carga es de una tabla nueva. Si la conexión ya tiene una cargada con ese
- *   nombre, `conflict` con motivo `table_exists` y cuál es (`tableId`): la pantalla ofrece
- *   reemplazarla o elegir otro nombre.
- * - Con `replaces`, esa tabla tiene que existir en la conexión (`not_found`) y llamarse así: una
- *   carga no le cambia el nombre a una tabla.
+ * - Without `replaces`, the load is of a new table. If the connection already has one loaded with
+ *   that name, `conflict` with reason `table_exists` and which one it is (`tableId`): the screen
+ *   offers to replace it or choose another name.
+ * - With `replaces`, that table has to exist in the connection (`not_found`) and be named so: a
+ *   load does not change a table's name.
  *
- * Se revisa aquí, antes de leer nada de la fuente, y `materialize` lo vuelve a comprobar al tomar
- * el nombre, con la fila bloqueada: entre las dos cosas otra carga pudo crear la tabla o quitarla.
- * Lo usan la carga de un archivo y la de un recurso (ADR 0091, revisión).
+ * It is checked here, before reading anything from the source, and `materialize` checks it again on
+ * taking the name, with the row locked: between the two things another load may have created the
+ * table or removed it. The load of a file and that of a resource use it (ADR 0091, revision).
  */
 export async function loadTargetOf(
   deps: Pick<FileDeps, "db">,
@@ -520,7 +527,7 @@ export async function loadTargetOf(
           eq(materialization.tableName, table),
         ),
       );
-    // Una fila que nunca terminó una carga no tiene tabla que perder.
+    // A row that never finished a load has no table to lose.
     if (named !== undefined && named.refreshedAt !== null) {
       throw new AppError("conflict", "A table with that name is already loaded", {
         details: { reason: "table_exists", tableId: named.id },
@@ -563,11 +570,11 @@ function checkFileName(name: unknown, extensions: readonly string[]): string {
   return trimmed;
 }
 
-// ── Subir ──────────────────────────────────────────────────────────────────────────────
+// ── Upload ──────────────────────────────────────────────────────────────────────────────
 
 /**
- * Borra todos los objetos de una subida del almacén de archivos: los anotados en `file_upload_part`
- * y cualquier otro que exista dentro de la carpeta `uploads/<espacio>/<subida>/`.
+ * Deletes all the objects of an upload from the file store: those noted in `file_upload_part` and
+ * any other that exists inside the `uploads/<workspace>/<upload>/` folder.
  */
 async function deleteUploadObjects(
   deps: Pick<FileDeps, "files">,
@@ -580,7 +587,9 @@ async function deleteUploadObjects(
   for (const key of keys) await deps.files.delete(key);
 }
 
-/** Cuántas subidas vencidas quita la cola en una vuelta. Lo que quede, lo toma la hora siguiente. */
+/**
+ * How many expired uploads the queue removes in one turn. What is left is taken by the next hour.
+ */
 export const UPLOAD_SWEEP_BATCH = 200;
 
 function sweepEligibility(
@@ -592,7 +601,8 @@ function sweepEligibility(
     or(isNull(fileUpload.cleanupNextAt), lte(fileUpload.cleanupNextAt, params.now)),
     or(isNull(fileUpload.claimUntil), lte(fileUpload.claimUntil, params.now)),
     or(
-      // Ya marcada "en descarte" (por ejemplo un descarte o barrido cortado a mitad): se retoma.
+      // Already marked "being discarded" (for example a discard or sweep cut halfway): it is
+      // resumed.
       isNotNull(fileUpload.discardingAt),
       and(
         lt(fileUpload.createdAt, params.before),
@@ -622,9 +632,9 @@ function sweepEligibility(
 }
 
 /**
- * Recoge las entradas vencidas de `file_upload_gc` (objetos huérfanos de `putPart` caídos o
- * reemplazados, y revisión puntual de la carpeta de subidas cerradas o borradas) sin listar nunca
- * la raíz `uploads/`.
+ * Picks up the expired entries of `file_upload_gc` (orphan objects of crashed or replaced
+ * `putPart`, and a one-off check of the folder of closed or deleted uploads) without ever listing
+ * the `uploads/` root.
  */
 async function sweepGcQueue(
   deps: Pick<FileDeps, "db" | "files" | "logger" | "now">,
@@ -675,7 +685,7 @@ async function sweepGcQueue(
       claimed = true;
 
       if (entry.kind === "object") {
-        // Solo se borra si ninguna fila de `file_upload_part` apunta a esta clave.
+        // It is only deleted if no `file_upload_part` row points to this key.
         const [referenced] = await deps.db
           .select({ storageKey: fileUploadPart.storageKey })
           .from(fileUploadPart)
@@ -684,8 +694,8 @@ async function sweepGcQueue(
           await deps.files.delete(entry.target);
         }
       } else {
-        // Carpeta puntual de una subida ya cerrada (`stored`) o ya borrada: se borra todo lo que
-        // no esté vigente en `file_upload_part`.
+        // One-off folder of an upload already closed (`stored`) or already deleted: everything not
+        // current in `file_upload_part` is deleted.
         const committed = await deps.db
           .select({ storageKey: fileUploadPart.storageKey })
           .from(fileUploadPart)
@@ -736,13 +746,13 @@ async function sweepGcQueue(
 }
 
 /**
- * Quita, en todos los espacios, las subidas que no se terminaron o no se cargaron y ya vencieron
- * (tarea 19 de F1, ADR 0043; endurecido en otro pendiente, ADR 0052): marca la subida como "en
- * descarte" en una transacción corta, borra toda su carpeta fuera de transacción, borra las filas
- * en otra transacción corta y anota `file_upload.expired`. También procesa las entradas vencidas
- * de `file_upload_gc`. `batchSize` cambia cuántas subidas toma la vuelta (por defecto
- * `UPLOAD_SWEEP_BATCH`): lo usan las pruebas para ver qué pasa cuando hay más vencidas que un
- * lote sin tener que crear cientos.
+ * Removes, in all workspaces, the uploads that were not finished or not loaded and already expired
+ * (F1 task 19, ADR 0043; hardened in another pending item, ADR 0052): marks the upload "being
+ * discarded" in a short transaction, deletes its whole folder outside a transaction, deletes the
+ * rows in another short transaction and notes `file_upload.expired`. It also processes the expired
+ * entries of `file_upload_gc`. `batchSize` changes how many uploads the turn takes (by default
+ * `UPLOAD_SWEEP_BATCH`): tests use it to see what happens when there are more expired than a batch
+ * without having to create hundreds.
  */
 export async function sweepStaleUploads(
   deps: Pick<FileDeps, "db" | "files" | "logger" | "now">,
@@ -807,7 +817,7 @@ export async function sweepStaleUploads(
       });
       if (!claimed) continue;
 
-      // Borra los trozos conocidos y toda la carpeta fuera de toda transacción de la base.
+      // Deletes the known chunks and the whole folder outside any database transaction.
       await deleteUploadObjects(deps, claimed.row, claimed.knownKeys);
 
       const sweptRow = claimed.row;
@@ -817,8 +827,8 @@ export async function sweepStaleUploads(
           .where(and(eq(fileUpload.id, sweptRow.id), eq(fileUpload.claimId, claimId)))
           .returning({ id: fileUpload.id });
         if (gone.length === 0) return false;
-        // Revisa la carpeta una vez más pasado el plazo de gracia por si un `putPart` tardío
-        // murió justo después de escribir.
+        // Checks the folder once more after the grace period in case a late `putPart` died just
+        // after writing.
         await scheduleFolderGc(tx, sweptRow, new Date(now + UPLOAD_ORPHAN_GRACE_MS));
         await recordAudit(tx, {
           workspaceId: sweptRow.workspaceId,
@@ -876,7 +886,7 @@ export async function sweepStaleUploads(
   return { removed, failed };
 }
 
-/** Anuncia un archivo que se va a subir. Dice en cuántos trozos y de qué tamaño. */
+/** Announces a file that is going to be uploaded. Says in how many chunks and of what size. */
 export async function startUpload(
   deps: FileDeps,
   actor: Actor,
@@ -916,21 +926,21 @@ export async function startUpload(
       return row;
     })
     .catch((error: unknown) => {
-      // Empezaron a quitar la conexión justo después de comprobarla (ADR 0056).
+      // Someone started removing the connection just after checking it (ADR 0056).
       if (isConnectionDeleting(error)) throw new AppError("not_found", "Connection not found");
       throw error;
     });
   return { upload: viewOf(created) };
 }
 
-/** El tamaño que tiene que tener el trozo `index` de una subida. */
+/** The size chunk `index` of an upload has to have. */
 function partSizeOf(row: UploadRow, index: number): number {
   return index === row.partCount - 1
     ? row.sizeBytes - row.partSize * (row.partCount - 1)
     : row.partSize;
 }
 
-/** Guarda un trozo en una clave nueva e inmutable y la anota en `file_upload_part`. */
+/** Saves a chunk in a new and immutable key and notes it in `file_upload_part`. */
 export async function putPart(
   deps: FileDeps,
   actor: Actor,
@@ -938,8 +948,8 @@ export async function putPart(
 ): Promise<void> {
   await assertManager(deps.db, actor, input);
   const now = nowOf(deps);
-  // 1. Comprobación previa sin candados y registro en `file_upload_gc`: si el proceso muere
-  //    después de `files.put` y antes de anotar el trozo, la cola de recolección lo borra.
+  // 1. Prior check without locks and record in `file_upload_gc`: if the process dies after
+  //    `files.put` and before noting the chunk, the collection queue deletes it.
   const row = await findUpload(deps.db, input);
   if (row.discardingAt !== null) throw notFound();
   if (row.status !== "uploading") {
@@ -957,7 +967,7 @@ export async function putPart(
   const key = newPartKey(row.workspaceId, row.id, index);
   await scheduleObjectGc(deps.db, row, key, new Date(now.getTime() + UPLOAD_ORPHAN_GRACE_MS));
 
-  // 2. Escritura al almacén de archivos fuera de toda transacción, a una clave que nunca se pisa.
+  // 2. Write to the file store outside any transaction, to a key that is never overwritten.
   try {
     await deps.files.put(key, input.body);
   } catch (error) {
@@ -965,9 +975,9 @@ export async function putPart(
     throw error;
   }
 
-  // 3. Transacción corta: toma la fila de la subida, comprueba que sigue abierta y que nuestra
-  //    reserva en `file_upload_gc` sigue libre (no venció ni fue reclamada por la recolección), y
-  //    anota la clave vigente en `file_upload_part`.
+  // 3. Short transaction: takes the upload row, checks that it is still open and that our
+  //    reservation in `file_upload_gc` is still free (it did not expire or was claimed by the
+  //    collection), and notes the current key in `file_upload_part`.
   const commitNow = nowOf(deps);
   const outcome = await deps.db.transaction(
     async (
@@ -1038,8 +1048,9 @@ export async function putPart(
     },
   );
 
-  // 4. Borrado inmediato fuera de transacción (objeto propio si se rechazó, o el viejo si se
-  //    reemplazó). Si falla o el proceso muere, la entrada en `file_upload_gc` lo recoge después.
+  // 4. Immediate deletion outside a transaction (own object if it was rejected, or the old one if
+  //    it was replaced). If it fails or the process dies, the entry in `file_upload_gc` picks it up
+  //    later.
   if (!outcome.ok) {
     await deleteGcObjectNow(deps, key);
     if (outcome.reason === "not_found") throw notFound();
@@ -1068,11 +1079,12 @@ const notText = () =>
   });
 
 /**
- * Quita una subida que no se puede completar y responde con el motivo (`reason`): su comienzo no
- * es texto, o su conector ya no acepta su extensión. Solo la quita si sigue abierta y con los
- * mismos trozos que se miraron: un `putPart` que los cambió entre medio es un conflicto, no un
- * descarte. Si el almacén de objetos no responde, la subida queda marcada "en descarte" (nunca
- * como válida) y la limpieza termina el borrado; el motivo se responde igual.
+ * Removes an upload that cannot be completed and answers with the reason (`reason`): its start is
+ * not text, or its connector no longer accepts its extension. It only removes it if it is still
+ * open and with the same chunks that were looked at: a `putPart` that changed them in between is a
+ * conflict, not a discard. If the object store does not respond, the upload is left marked "being
+ * discarded" (never as valid) and the cleanup finishes the deletion; the reason is answered all the
+ * same.
  */
 async function rejectUpload(
   deps: FileDeps,
@@ -1115,7 +1127,7 @@ async function rejectUpload(
   throw reason;
 }
 
-/** Cierra la subida: están todos los trozos, el tamaño calza y se calcula la huella. */
+/** Closes the upload: all chunks are there, the size matches and the fingerprint is calculated. */
 export async function completeUpload(
   deps: FileDeps,
   actor: Actor,
@@ -1123,7 +1135,7 @@ export async function completeUpload(
 ): Promise<UploadStart> {
   const current = await assertManager(deps.db, actor, input);
   const source = await uploadSourceOf(deps, input);
-  // 1. Transacción corta: lee la subida y la lista vigente de trozos en `file_upload_part`.
+  // 1. Short transaction: reads the upload and the current list of chunks in `file_upload_part`.
   const snapshot = await deps.db.transaction(
     async (
       tx,
@@ -1152,9 +1164,9 @@ export async function completeUpload(
   if ("alreadyStored" in snapshot) return { upload: viewOf(snapshot.alreadyStored) };
   const { row, parts } = snapshot;
 
-  // Qué es el archivo para su conector, según lo que declara hoy (ADR 0100). La subida pudo
-  // empezar con otra versión del conector: si la de hoy ya no acepta su extensión, nadie la va a
-  // poder leer, y se quita como una que no es texto.
+  // What the file is for its connector, according to what it declares today (ADR 0100). The upload
+  // may have started with another version of the connector: if today's no longer accepts its
+  // extension, nobody is going to be able to read it, and it is removed like one that is not text.
   const uploadKind = uploadKindOf(source.upload, row.fileName);
   if (uploadKind === undefined) {
     return rejectUpload(
@@ -1178,7 +1190,8 @@ export async function completeUpload(
     });
   }
 
-  // 2. Cálculo de la huella fuera de toda transacción, leyendo exactamente esas claves inmutables.
+  // 2. Calculation of the fingerprint outside any transaction, reading exactly those immutable
+  //    keys.
   const hash = createHash("sha256");
   const head = new HeadCollector();
   for (let index = 0; index < row.partCount; index += 1) {
@@ -1186,8 +1199,8 @@ export async function completeUpload(
     if (!part) throw invalid("parts", "missing", "parts_missing");
     const bytes = await deps.files.get(part.storageKey);
     if (bytes === undefined) {
-      // Un `putPart` concurrente pudo reemplazar este trozo y borrar el objeto viejo, o la
-      // limpieza descartó la subida: comprobamos cuál fue el caso.
+      // A concurrent `putPart` may have replaced this chunk and deleted the old object, or the
+      // cleanup discarded the upload: we check which was the case.
       const latest = await deps.db.transaction(async (tx) => {
         const [u] = await tx.select().from(fileUpload).where(eq(fileUpload.id, row.id));
         if (!u || u.discardingAt !== null) return { kind: "gone" as const };
@@ -1215,15 +1228,16 @@ export async function completeUpload(
   }
   const sha256 = hash.digest("hex");
 
-  // Si el conector declara texto su extensión, el comienzo tiene que ser texto en alguna de las
-  // codificaciones que declara (ADR 0079 y 0100). Si no, la subida se quita entera,
-  // con sus trozos, y quien la hizo recibe el motivo. Lo que no declara texto (un libro de
-  // cálculo) no se revisa aquí: queda a cargo del conector, al leerlo.
+  // If the connector declares its extension text, the start has to be text in some of the encodings
+  // it declares (ADR 0079 and 0100). If not, the whole upload is removed, with its chunks, and
+  // whoever did it receives the reason. What does not declare text (a spreadsheet) is not checked
+  // here: it is left to the connector, on reading it.
   if (uploadKind.text && !looksLikeText(head.head(), uploadKind.encodings)) {
     return rejectUpload(deps, current.userId, row, parts, notText());
   }
 
-  // 3. Transacción corta: cierra la subida solo si sigue abierta y la lista de trozos no cambió.
+  // 3. Short transaction: closes the upload only if it is still open and the list of chunks did not
+  //    change.
   const now = nowOf(deps);
   const stored = await deps.db.transaction(async (tx) => {
     const currentRow = await findUpload(tx, input, true);
@@ -1266,8 +1280,8 @@ export async function completeUpload(
       )
       .returning();
     if (!updated) throw notFound();
-    // Programa una revisión puntual de la carpeta para recoger cualquier objeto no anotado que
-    // haya dejado un proceso caído entre `files.put` y su transacción de anotación.
+    // Schedules a one-off check of the folder to pick up any unnoted object left by a process that
+    // crashed between `files.put` and its noting transaction.
     await scheduleFolderGc(tx, updated, new Date(now.getTime() + UPLOAD_ORPHAN_GRACE_MS));
     await recordAudit(tx, {
       workspaceId: row.workspaceId,
@@ -1282,14 +1296,15 @@ export async function completeUpload(
   return { upload: viewOf(stored) };
 }
 
-// ── Leer lo subido ─────────────────────────────────────────────────────────────────────
+// ── Reading what was uploaded
+// ─────────────────────────────────────────────────────────────────────
 
 interface StoredPartRef {
   partIndex: number;
   storageKey: string;
 }
 
-/** Lo subido como lo lee un conector, por trozos desde `file_upload_part`. */
+/** What was uploaded as a connector reads it, by chunks from `file_upload_part`. */
 function contentOf(
   deps: FileDeps,
   row: UploadRow,
@@ -1320,9 +1335,9 @@ function contentOf(
 }
 
 /**
- * Toma una subida ya cerrada (`stored`) en una transacción corta, deja una marca compartida con
- * vencimiento (`lease_until`) y lee sus trozos vigentes de `file_upload_part`. Si la limpieza o
- * el descarte ya marcaron `discarding_at`, falla limpio con `not_found`.
+ * Takes an already closed upload (`stored`) in a short transaction, leaves a shared mark with
+ * expiry (`lease_until`) and reads its current chunks from `file_upload_part`. If the cleanup or
+ * the discard already marked `discarding_at`, it fails cleanly with `not_found`.
  */
 async function holdStoredUpload(
   deps: Pick<FileDeps, "db" | "now">,
@@ -1362,7 +1377,7 @@ async function holdStoredUpload(
   return { row, parts, until };
 }
 
-/** Renueva `lease_until` si una lectura larga se acerca a la mitad del plazo. */
+/** Renews `lease_until` if a long read approaches half the term. */
 async function renewUploadHold(
   deps: Pick<FileDeps, "db" | "now">,
   uploadId: string,
@@ -1381,9 +1396,9 @@ async function renewUploadHold(
 }
 
 /**
- * Suelta una marca compartida tomada por `putPart`, `previewUpload` o `loadUpload`. Si la marca
- * ya venció no descuenta, para no restar del contador de una operación nueva que haya reiniciado
- * el plazo tras el vencimiento.
+ * Releases a shared mark taken by `putPart`, `previewUpload` or `loadUpload`. If the mark already
+ * expired it does not decrement, so as not to subtract from the counter of a new operation that has
+ * restarted the term after the expiry.
  */
 async function releaseUploadHold(
   deps: Pick<FileDeps, "db" | "logger" | "now">,
@@ -1414,12 +1429,13 @@ async function releaseUploadHold(
         .where(eq(fileUpload.id, found.id));
     });
   } catch (error) {
-    // Si la base falla al soltar, la marca vence sola al cumplirse `lease_until`.
+    // If the database fails on releasing, the mark expires on its own when `lease_until` is
+    // reached.
     deps.logger.warn("file_upload.lease_release_failed", { uploadId, error });
   }
 }
 
-/** Abre una sesión del conector de la conexión, con el plazo de quien llama. */
+/** Opens a session of the connection's connector, with the caller's deadline. */
 async function openSource(deps: FileDeps, target: Target, signal: AbortSignal) {
   return openConnectionSession(
     { ...deps, log: deps.logger },
@@ -1427,7 +1443,7 @@ async function openSource(deps: FileDeps, target: Target, signal: AbortSignal) {
   );
 }
 
-/** Lo que el conector lee de un archivo, con las opciones ya revisadas contra sus campos. */
+/** What the connector reads from a file, with the options already checked against its fields. */
 async function readUpload(
   session: ConnectorSession,
   request: {
@@ -1458,9 +1474,8 @@ async function readUpload(
 }
 
 /**
- * Un valor de la vista previa: un texto más largo que el tope se corta y lo dice con `…`. Un objeto
- * o una lista (una columna JSON) se mide por su texto, y si pasa el tope viaja como ese texto
- * cortado.
+ * A preview value: a text longer than the cap is cut and says so with `…`. An object or a list (a
+ * JSON column) is measured by its text, and if it goes over the cap it travels as that cut text.
  */
 export function clipForPreview(value: Row[number]): Row[number] {
   const text = typeof value === "object" && value !== null ? JSON.stringify(value) : value;
@@ -1470,8 +1485,8 @@ export function clipForPreview(value: Row[number]): Row[number] {
 }
 
 /**
- * Lo que saldría al cargar el archivo con estas opciones: las columnas con su tipo (inferido
- * mirando todo el archivo) y las primeras filas, con los valores muy largos recortados.
+ * What would come out on loading the file with these options: the columns with their type (inferred
+ * looking at the whole file) and the first rows, with the very long values trimmed.
  */
 export async function previewUpload(
   deps: FileDeps,
@@ -1479,9 +1494,9 @@ export async function previewUpload(
   input: UploadTarget & { options: unknown; signal?: AbortSignal },
 ): Promise<Preview> {
   const current = await assertManager(deps.db, actor, input);
-  // La vista previa muestra filas del archivo. Una tabla cargada de otro archivo puede tener una
-  // política de acceso (ADR 0032), y quien administra conexiones no está exento de ella: se pide
-  // ver todo lo que hay en el almacén, igual que para el SQL libre.
+  // The preview shows rows of the file. A table loaded from another file may have an access policy
+  // (ADR 0032), and whoever administers connections is not exempt from it: seeing everything there
+  // is in the store is asked for, the same as for free SQL.
   await assertFullConnectionAccess(deps.db, current, input);
   const source = await uploadSourceOf(deps, input);
   const { row, parts, until } = await holdStoredUpload(deps, input);
@@ -1527,7 +1542,7 @@ export async function previewUpload(
       batch !== null && rows.length < PREVIEW_ROWS;
       batch = await nextBatch()
     ) {
-      // Es una muestra: un valor de un mega se recorta, no viaja entero al navegador.
+      // It is a sample: a one-mega value is trimmed, it does not travel whole to the browser.
       for (const values of batch) rows.push(values.map(clipForPreview));
     }
     return {
@@ -1545,16 +1560,16 @@ export async function previewUpload(
   }
 }
 
-// ── Cargar ─────────────────────────────────────────────────────────────────────────────
+// ── Load ─────────────────────────────────────────────────────────────────────────────
 
 export interface LoadRequest extends UploadTarget {
   table: unknown;
   options: unknown;
-  /** El tipo que la persona confirmó para cada columna. Las que no se nombran se infieren. */
+  /** The type the person confirmed for each column. Those not named are inferred. */
   typeOverrides: unknown;
   /**
-   * El id de la tabla que esta carga reemplaza. Sin él la carga es de una tabla nueva, y si el
-   * nombre ya es de una tabla cargada no sigue (`loadTargetOf`).
+   * The id of the table this load replaces. Without it the load is of a new table, and if the name
+   * already belongs to a loaded table it does not go on (`loadTargetOf`).
    */
   replaces?: unknown;
   signal?: AbortSignal;
@@ -1571,10 +1586,10 @@ export function checkOverrides(value: unknown): Record<string, CommonType> {
 }
 
 /**
- * Carga el archivo en la tabla que se eligió. Una tabla que ya existía se reemplaza solo si la
- * petición dice cuál (`replaces`); si no, la carga no sigue (`table_exists`). Al reemplazarla lo
- * hace de una vez: quien consulta ve la anterior o la nueva, nunca una a medias. Si la carga
- * falla, la anterior queda. Devuelve la tabla como quedó.
+ * Loads the file into the chosen table. A table that already existed is replaced only if the
+ * request says which one (`replaces`); if not, the load does not go on (`table_exists`). On
+ * replacing it it does so at once: whoever queries sees the previous one or the new one, never a
+ * half one. If the load fails, the previous one stays. Returns the table as it was left.
  */
 export async function loadUpload(
   deps: FileDeps,
@@ -1582,10 +1597,10 @@ export async function loadUpload(
   input: LoadRequest,
 ): Promise<LoadedTable> {
   const current = await assertManager(deps.db, actor, input);
-  // Cargar también pide ver todo lo que hay en el almacén, igual que la vista previa. Un archivo
-  // guardado es una copia de las filas de su tabla: quien lo cargara encima de otra tabla lo
-  // leería por un dataset abierto, y el tipo que elige para cada columna dice, por la fila en
-  // que falla, qué valores trae. Va antes de abrir el archivo.
+  // Loading also asks to see everything there is in the store, the same as the preview. A saved
+  // file is a copy of the rows of its table: whoever loaded it on top of another table would read
+  // it through an open dataset, and the type they choose for each column says, by the row in which
+  // it fails, what values it brings. It goes before opening the file.
   await assertFullConnectionAccess(deps.db, current, input);
   const source = await uploadSourceOf(deps, input);
   const { row, parts, until } = await holdStoredUpload(deps, input);
@@ -1597,19 +1612,19 @@ export async function loadUpload(
     table = checkFileTable(input.table);
     const options = assertFieldValues(source.fields, input.options ?? {});
     const typeOverrides = checkOverrides(input.typeOverrides);
-    // Un archivo alimenta una sola tabla (`file_upload.table_name`). Si ya alimenta una, solo se
-    // vuelve a cargar en esa: pasarlo a otra dejaría a la primera sin su archivo, y al quitar o
-    // reemplazar la segunda se borraría el archivo de una tabla que existe (ADR 0040; ADR 0105,
-    // revisión). Aquí se dice antes de leer nada; lo que decide es la condición de `linkUpload`,
-    // dentro de la transacción de la carga.
+    // A file feeds a single table (`file_upload.table_name`). If it already feeds one, it is only
+    // loaded again into that one: passing it to another would leave the first without its file, and
+    // on removing or replacing the second the file of a table that exists would be deleted (ADR
+    // 0040; ADR 0105, revision). Here it is said before reading anything; what decides is the
+    // condition of `linkUpload`, inside the load transaction.
     if (row.tableName !== null && row.tableName !== table) throw feedsOtherTable(row.tableName);
-    // Antes de leer el archivo: una tabla que ya existe no se reemplaza sin decirlo.
+    // Before reading the file: a table that already exists is not replaced without saying so.
     const claim = await loadTargetOf(deps, row, table, input.replaces);
     const signal = input.signal ?? new AbortController().signal;
     const settings = deps.registry.get(source.connectorId)?.manifest.settingsVersion ?? 1;
 
-    // Una pasada por el archivo es una cuenta de bytes que parte de cero. Con los tipos ya
-    // elegidos hay una sola; si hay que averiguarlos, la primera es el análisis.
+    // One pass over the file is a byte count that starts from zero. With the types already chosen
+    // there is only one; if they have to be found out, the first is the analysis.
     let phase: LoadProgress["phase"] = "analyzing";
     let bytes = 0;
     let rows = 0;
@@ -1642,7 +1657,7 @@ export async function loadUpload(
       upload: content,
       options,
       typeOverrides,
-      // Una fila más que el tope: así el almacén sabe que se pasó, no que justo llegó.
+      // One row more than the cap: that way the store knows it went over, not that it just arrived.
       maxRows: deps.limits.maxRows + 1,
       maxBatchRows: LOAD_BATCH_ROWS,
       signal,
@@ -1662,9 +1677,9 @@ export async function loadUpload(
       options: { ...options },
       typeOverrides,
     });
-    // El archivo se anota en la misma transacción en que la tabla cambia y su fila queda `ready`
-    // (ADR 0105): si el proceso muere en cualquier punto, la tabla, su fila y el archivo que la
-    // alimenta dicen lo mismo, y la limpieza no ve como huérfano al archivo de una tabla que existe.
+    // The file is noted in the same transaction in which the table changes and its row is left
+    // `ready` (ADR 0105): if the process dies at any point, the table, its row and the file that
+    // feeds it say the same, and the cleanup does not see as orphan the file of a table that exists.
     const intoTable = table;
     let replaced: ReplacedUpload[] = [];
     const record = await materialize(deps.db, deps.store, {
@@ -1683,13 +1698,14 @@ export async function loadUpload(
         replaced = await linkUpload(tx, nowOf(deps), row, intoTable, load);
       },
     });
-    // Lo lento, ya con todo confirmado: si falla o el proceso cae, la cola de `file_upload_gc`,
-    // que ya quedó anotada en la misma transacción, lo recoge.
+    // The slow part, with everything already committed: if it fails or the process crashes, the
+    // `file_upload_gc` queue, already noted in the same transaction, picks it up.
     await deleteReplacedUploads(deps, replaced);
     return (await tablesOf(deps, row, { id: record.id }))[0] ?? fail();
   } catch (error) {
     if (table !== undefined) await dropEmptyFailure(deps, row, table);
-    // Empezaron a quitar la conexión mientras se leía el archivo (ADR 0056): ya no existe.
+    // Someone started removing the connection while the file was being read (ADR 0056): it no
+    // longer exists.
     if (isConnectionDeleting(error)) throw new AppError("not_found", "Connection not found");
     throw error;
   } finally {
@@ -1703,29 +1719,30 @@ function fail(): never {
   throw new AppError("internal", "The materialization row is missing");
 }
 
-/** Un archivo anterior de la tabla que dejó de alimentarla, con los objetos que le quedan por borrar. */
+/** An earlier file of the table that stopped feeding it, with the objects it has left to delete. */
 interface ReplacedUpload {
   readonly other: UploadRow;
   readonly knownKeys: string[];
 }
 
 /**
- * Anota qué archivo alimenta la tabla y suelta el archivo anterior de esa misma tabla: ya no se
- * puede volver a cargar con él, y no tiene sentido guardar su contenido. La tabla es de la
- * conexión (ADR 0064): solo se sueltan los archivos de esta conexión, nunca el de otra que haya
- * usado el mismo nombre.
+ * Notes which file feeds the table and releases the previous file of that same table: it can no
+ * longer be loaded again with it, and there is no point in keeping its content. The table belongs
+ * to the connection (ADR 0064): only the files of this connection are released, never that of
+ * another that used the same name.
  *
- * Corre dentro de la transacción en que la carga deja la fila `ready` (`onReady` de `materialize`,
- * ADR 0105), así que solo toca la base: los objetos de los archivos sueltos se borran después, con
- * `deleteReplacedUploads`, y mientras tanto su carpeta queda anotada en `file_upload_gc`.
+ * It runs inside the transaction in which the load leaves the row `ready` (`onReady` of
+ * `materialize`, ADR 0105), so it only touches the database: the objects of the released files are
+ * deleted afterwards, with `deleteReplacedUploads`, and meanwhile their folder is noted in
+ * `file_upload_gc`.
  *
- * Si el archivo ya no está o se empezó a descartar (la subida estaba tomada por esta carga, así
- * que no debería pasar), falla: la carga se deshace entera, tabla incluida. Antes se salteaba y la
- * tabla quedaba sin su archivo.
+ * If the file is no longer there or started being discarded (the upload was taken by this load, so
+ * it should not happen), it fails: the whole load is undone, table included. Before, it was skipped
+ * and the table was left without its file.
  *
- * Tampoco se anota un archivo que ya alimenta otra tabla (`conflict`, `in_use`): la condición va
- * en el mismo `update`, con la fila tomada, así que vale también si otra carga lo anotó mientras
- * esta leía (ADR 0105, revisión). Sin ella, la otra tabla quedaba sin su archivo.
+ * A file that already feeds another table is not noted either (`conflict`, `in_use`): the condition
+ * goes in the same `update`, with the row taken, so it also holds if another load noted it while
+ * this one was reading (ADR 0105, revision). Without it, the other table was left without its file.
  */
 async function linkUpload(
   tx: DatabaseExecutor,
@@ -1745,9 +1762,9 @@ async function linkUpload(
         sql`${fileUpload.id} <> ${row.id}`,
       ),
     )
-    // Con candado: si otra carga acaba de pasar uno de estos archivos a otra tabla, se espera a que
-    // termine y, ya con la fila vuelta a leer, deja de contar como de esta (ya no se borra el
-    // archivo de una tabla que existe).
+    // With a lock: if another load has just moved one of these files to another table, it waits for
+    // it to finish and, with the row read again, it stops counting as this one's (the file of a
+    // table that exists is no longer deleted).
     .orderBy(asc(fileUpload.id))
     .for("update");
   const keysByUpload = new Map<string, string[]>();
@@ -1763,7 +1780,8 @@ async function linkUpload(
       else keysByUpload.set(part.uploadId, [part.storageKey]);
     }
     for (const other of others) {
-      // Si el borrado inmediato falla o el proceso cae, la cola lo recogerá igual.
+      // If the immediate deletion fails or the process crashes, the queue will pick it up all the
+      // same.
       await scheduleFolderGc(tx, other, now);
     }
     await tx.delete(fileUpload).where(inArray(fileUpload.id, ids));
@@ -1780,7 +1798,7 @@ async function linkUpload(
     )
     .returning({ id: fileUpload.id });
   if (linked === undefined) {
-    // El `update` ya esperó a quien tuviera la fila: lo que se lee ahora es lo que quedó.
+    // The `update` already waited for whoever had the row: what is read now is what was left.
     const [found] = await tx
       .select({ tableName: fileUpload.tableName, discardingAt: fileUpload.discardingAt })
       .from(fileUpload)
@@ -1793,7 +1811,7 @@ async function linkUpload(
   return others.map((other) => ({ other, knownKeys: keysByUpload.get(other.id) ?? [] }));
 }
 
-/** Borra los objetos de los archivos que la carga soltó, ya confirmada. */
+/** Deletes the objects of the files the load released, already committed. */
 async function deleteReplacedUploads(
   deps: FileDeps,
   replaced: readonly ReplacedUpload[],
@@ -1816,8 +1834,8 @@ async function deleteReplacedUploads(
 }
 
 /**
- * Una primera carga que falló no deja una tabla vacía a la vista: el error ya le llegó a quien
- * cargó. Si la tabla tenía datos de antes, se queda como está, con su error.
+ * A first load that failed does not leave an empty table in sight: the error already reached
+ * whoever loaded. If the table had data from before, it stays as it is, with its error.
  */
 export async function dropEmptyFailure(
   deps: Pick<FileDeps, "db" | "store" | "logger">,
@@ -1848,7 +1866,7 @@ export async function dropEmptyFailure(
   }
 }
 
-// ── Lo que hay cargado ─────────────────────────────────────────────────────────────────
+// ── What is loaded ─────────────────────────────────────────────────────────────────
 
 function loadOf(raw: unknown): FileLoad | null {
   if (raw === null || raw === undefined) return null;
@@ -1883,9 +1901,9 @@ function errorOf(raw: unknown): LoadedTable["error"] {
 }
 
 /**
- * Las opciones de una carga guardada, como las entiende el conector de hoy. La pantalla las propone
- * al cargar de nuevo y las vuelve a mandar: sin convertirlas, lo guardado antes se leería con las
- * reglas nuevas (ADR 0238). Si no se pueden convertir, no se proponen.
+ * The options of a saved load, as today's connector understands them. The screen proposes them on
+ * loading again and sends them again: without converting them, what was saved before would be read
+ * with the new rules (ADR 0238). If they cannot be converted, they are not proposed.
  */
 function loadForToday<T extends { settingsVersion: number; options: Record<string, unknown> }>(
   connector: AnyConnector | undefined,
@@ -1965,7 +1983,7 @@ export async function tablesOf(
   });
 }
 
-/** Las tablas cargadas desde la conexión y los archivos que esperan. */
+/** The tables loaded from the connection and the files that are waiting. */
 export async function listFiles(
   deps: FileDeps,
   actor: Actor,
@@ -1997,9 +2015,9 @@ export async function listFiles(
   };
 }
 
-// ── Quitar ─────────────────────────────────────────────────────────────────────────────
+// ── Remove ─────────────────────────────────────────────────────────────────────────────
 
-/** Descarta un archivo subido que no se cargó. Uno que alimenta una tabla se va con ella. */
+/** Discards an uploaded file that was not loaded. One that feeds a table goes with it. */
 export async function discardUpload(
   deps: FileDeps,
   actor: Actor,
@@ -2009,7 +2027,7 @@ export async function discardUpload(
   const now = nowOf(deps);
   const claimId = uuidv7();
   const claimUntil = new Date(now.getTime() + UPLOAD_SWEEP_CLAIM_MS);
-  // Transacción corta 1: marca la fila como "en descarte" para que ninguna operación nueva entre.
+  // Short transaction 1: marks the row "being discarded" so that no new operation enters.
   const { row, knownKeys } = await deps.db.transaction(async (tx) => {
     const found = await findUpload(tx, input, true);
     if (found.discardingAt !== null) throw notFound();
@@ -2041,8 +2059,8 @@ export async function discardUpload(
     return { row: updated ?? found, knownKeys: parts.map((part) => part.storageKey) };
   });
 
-  // Borra todos los trozos y toda la carpeta fuera de transacción. Si falla, suelta solo el
-  // reclamo: la marca `discarding_at` queda para que la limpieza termine el borrado.
+  // Deletes all the chunks and the whole folder outside a transaction. If it fails, it releases
+  // only the claim: the `discarding_at` mark stays so that the cleanup finishes the deletion.
   try {
     await deleteUploadObjects(deps, row, knownKeys);
   } catch (error) {
@@ -2050,8 +2068,8 @@ export async function discardUpload(
     throw error;
   }
 
-  // Transacción corta 2: borra la fila (cascada a `file_upload_part`), programa la revisión
-  // tardía de la carpeta y deja la auditoría.
+  // Short transaction 2: deletes the row (cascade to `file_upload_part`), schedules the late check
+  // of the folder and leaves the audit.
   await deps.db.transaction(async (tx) => {
     const gone = await tx
       .delete(fileUpload)
@@ -2071,9 +2089,9 @@ export async function discardUpload(
 }
 
 /**
- * Quita una subida: la marca "en descarte", borra sus objetos fuera de transacción y después su
- * fila. Se puede repetir: si algo se corta, lo que queda sigue marcado y el intento siguiente lo
- * termina. `actorId` es quien la pidió, o `null` si la termina la cola.
+ * Removes an upload: marks it "being discarded", deletes its objects outside a transaction and then
+ * its row. It can be repeated: if something is cut, what is left stays marked and the next attempt
+ * finishes it. `actorId` is whoever asked for it, or `null` if the queue finishes it.
  */
 async function deleteUpload(
   deps: Pick<FileDeps, "db" | "files" | "logger" | "now">,
@@ -2091,7 +2109,8 @@ async function deleteUpload(
       .where(eq(fileUpload.id, row.id))
       .for("update");
     if (!found) return undefined;
-    // Una condición de quien llama, mirada con la fila ya tomada: si falla, no se marca nada.
+    // A condition of the caller, looked at with the row already taken: if it fails, nothing is
+    // marked.
     if (guard) await guard(tx, found);
     const [updated] = await tx
       .update(fileUpload)
@@ -2139,15 +2158,15 @@ async function deleteUpload(
   });
 }
 
-/** Quita una tabla cargada del almacén, con el archivo que la alimentó si lo hay. */
+/** Removes a loaded table from the store, with the file that fed it if there is one. */
 export async function removeTable(
   deps: FileDeps,
   actor: Actor,
   input: Target & { materializationId: string },
 ): Promise<void> {
   const current = await assertManager(deps.db, actor, input);
-  // Una conexión que se está quitando (ADR 0056) ya no muestra ni quita tablas por su cuenta.
-  // Sirve a toda conexión que guarda tablas en el almacén, no solo a las de archivos (ADR 0091).
+  // A connection being removed (ADR 0056) no longer shows or removes tables on its own. It serves
+  // every connection that keeps tables in the store, not only file ones (ADR 0091).
   await storeSourceOf(deps, input);
   if (!isUuid(input.materializationId)) throw new AppError("not_found", "Table not found");
   const [row] = await deps.db
@@ -2168,27 +2187,29 @@ export async function removeTable(
     materializationId: row.id,
     actorId: current.userId,
     ...(deps.now ? { now: deps.now } : {}),
-    // En la misma transacción en que se van la tabla y su fila (ADR 0105, revisión): si el
-    // proceso muere en cualquier punto, o no se quitó nada, o la tabla ya no está y sus archivos
-    // ya están en descarte, donde la limpieza los termina.
+    // In the same transaction in which the table and its row go (ADR 0105, revision): if the
+    // process dies at any point, either nothing was removed, or the table is no longer there and
+    // its files are already being discarded, where the cleanup finishes them.
     onRemoved: async (tx) => {
       fed = await releaseTableUploads(tx, nowOf(deps), input, tableName);
     },
   });
-  // Lo lento, ya con todo confirmado. Si falla o el proceso cae, la limpieza lo retoma.
+  // The slow part, with everything already committed. If it fails or the process crashes, the
+  // cleanup resumes it.
   for (const upload of fed) await deleteUpload(deps, current.userId, upload);
 }
 
 /**
- * Suelta los archivos que alimentaban una tabla que se quita: dejan de nombrarla y quedan "en
- * descarte". Corre dentro de la transacción de la baja (`onRemoved` de `removeMaterialization`,
- * ADR 0105, revisión), así que solo toca la base. Desde que se confirma, ninguna vista previa ni
- * carga los toma, y la limpieza (`sweepStaleUploads`) termina de borrarlos si quien quitó la tabla
- * no llega a hacerlo. Antes se buscaban después de la baja, en otro tiempo: si el proceso moría en
- * medio, o el almacén de archivos no respondía, quedaban con el nombre de una tabla que ya no
- * existe, sin que nadie los mostrara ni los recogiera.
+ * Releases the files that fed a table being removed: they stop naming it and are left "being
+ * discarded". It runs inside the removal transaction (`onRemoved` of `removeMaterialization`, ADR
+ * 0105, revision), so it only touches the database. From the moment it is committed, no preview or
+ * load takes them, and the cleanup (`sweepStaleUploads`) finishes deleting them if whoever removed
+ * the table does not get to do it. Before, they were looked for after the removal, at another time:
+ * if the process died in between, or the file store did not respond, they were left with the name
+ * of a table that no longer exists, with nobody showing or collecting them.
  *
- * Son los de esta conexión: el de otra con el mismo nombre de tabla no se toca (ADR 0064).
+ * They are those of this connection: that of another with the same table name is not touched (ADR
+ * 0064).
  */
 async function releaseTableUploads(
   tx: DatabaseExecutor,
@@ -2216,21 +2237,22 @@ async function releaseTableUploads(
 }
 
 /**
- * Lo que una conexión de archivos deja en la instalación: sus tablas en el almacén y sus archivos
- * subidos. Lo llama el borrado de la conexión (ADR 0056) cuando ella ya está marcada "en borrado":
- * desde ahí nada nuevo puede colgarle una tabla, una subida ni un dataset, y esto corre fuera de
- * toda transacción.
+ * What a file connection leaves in the installation: its tables in the store and its uploaded
+ * files. The deletion of the connection calls it (ADR 0056) when it is already marked "being
+ * deleted": from there nothing new can hang a table, an upload or a dataset on it, and this runs
+ * outside any transaction.
  *
- * Se puede repetir sin error, a medias o entero: una tabla ya quitada se salta, quitar una tabla
- * que no existe en el almacén no falla, y cada subida pasa por el mismo camino del descarte
- * (marca, objetos, fila) que retoma desde donde se cortó. Dos pasadas a la vez tampoco se
- * estorban: cada paso es idempotente y el reclamo de una subida lo gana la última que llega.
+ * It can be repeated without error, halfway or whole: an already removed table is skipped, removing
+ * a table that does not exist in the store does not fail, and each upload goes through the same
+ * discard path (mark, objects, row) that resumes from where it was cut. Two passes at once do not
+ * get in each other's way either: each step is idempotent and the claim of an upload is won by the
+ * last one to arrive.
  */
 export async function removeConnectionFiles(
   deps: Pick<FileDeps, "db" | "files" | "store" | "logger" | "now">,
   target: Target & { actorId: string | null },
 ): Promise<void> {
-  // En orden de nombre: si algo corta el recorrido, lo que alcanzó a quitarse es siempre lo mismo.
+  // In name order: if something cuts the walk, what got to be removed is always the same.
   const tables = await deps.db
     .select({ id: materialization.id })
     .from(materialization)
@@ -2249,8 +2271,8 @@ export async function removeConnectionFiles(
         actorId: target.actorId,
       });
     } catch (error) {
-      // Otra pasada ya la quitó (a esa le tocó "no encontrada", y a esta, si alcanzó a quitar la
-      // tabla pero no la fila, "cargando"): lo que se quería ya está hecho.
+      // Another pass already removed it (that one got "not found", and this one, if it got to
+      // remove the table but not the row, "loading"): what was wanted is already done.
       if (isAppError(error) && ["not_found", "conflict"].includes(error.code)) {
         const [left] = await deps.db
           .select({ id: materialization.id })

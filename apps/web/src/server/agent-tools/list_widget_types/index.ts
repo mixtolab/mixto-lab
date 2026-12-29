@@ -37,7 +37,7 @@ export const tool = defineTool<AgentToolServices>()({
         name: text,
         description: text,
         category: z.string(),
-        /** `none`: no lleva datos. `optional`: puede ir sin ellos. */
+        /** `none`: it carries no data. `optional`: it may go without them. */
         data: z.enum(["none", "optional", "required"]),
       }),
     ),

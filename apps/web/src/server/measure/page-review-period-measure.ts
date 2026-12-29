@@ -1,14 +1,14 @@
 /**
- * Cuánto tarda la revisión de una página que compara contra otro período (ADR 0177, «Cambios de la
- * revisión»). No es una prueba: un tiempo depende de la máquina. Se corre a mano, desde la raíz:
+ * How long the check of a page that compares against another period takes (ADR 0177, «Cambios de la
+ * revisión»). It is not a test: a time depends on the machine. It is run by hand, from the root:
  *
- *   pnpm exec tsx apps/web/src/server/measure/page-review-period-measure.ts pesado
- *   pnpm exec tsx apps/web/src/server/measure/page-review-period-measure.ts plano
- *   pnpm exec tsx apps/web/src/server/measure/page-review-period-measure.ts liviano
+ * pnpm exec tsx apps/web/src/server/measure/page-review-period-measure.ts pesado pnpm exec tsx
+ * apps/web/src/server/measure/page-review-period-measure.ts plano pnpm exec tsx
+ * apps/web/src/server/measure/page-review-period-measure.ts liviano
  *
- * Da el total de la revisión (lo que en la app corre en un hilo) y la parte más larga: un widget
- * con sus resultados extra, que es lo que el hilo hace sin devolver el turno. Las páginas son
- * inventadas, tienen 1.000 columnas y quedan dentro de los topes del documento.
+ * It gives the total of the check (what in the app runs in a thread) and the longest part: a widget
+ * with its extra results, which is what the thread does without giving back the turn. The pages are
+ * invented, have 1,000 columns and stay within the document caps.
  */
 import {
   DATASET_MAX_COLUMNS,
@@ -27,13 +27,13 @@ import {
   widgetDataTasks,
 } from "../page-references";
 
-/** La revisión pide una moneda y estas páginas no tienen montos: da lo mismo cuál. */
+/** The check asks for a currency and these pages have no amounts: it makes no difference which. */
 const [ANY_CURRENCY = ""] = Intl.supportedValuesOf("currency");
 const ID = uuidv7();
 const many = <T>(n: number, make: (i: number) => T): T[] =>
   Array.from({ length: n }, (_, i) => make(i));
 
-// c1 es la fecha del rango; c2, el texto que filtran las variables; las demás, números.
+// c1 is the date of the range; c2, the text the variables filter; the rest, numbers.
 const columns = many(DATASET_MAX_COLUMNS, (i) =>
   plainColumn(`c${i}`, i === 1 ? "date" : i === 2 ? "text" : "decimal"),
 );
@@ -122,7 +122,7 @@ const documentOf = (widgets: number) => ({
 });
 const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
-// Tantos widgets como quepan en el documento.
+// As many widgets as fit in the document.
 let most = 1;
 while (most < PAGE_MAX_WIDGETS && bytesOf(documentOf(most + 1)) <= PAGE_MAX_BYTES) most += 1;
 const registry = createWidgetRegistry();

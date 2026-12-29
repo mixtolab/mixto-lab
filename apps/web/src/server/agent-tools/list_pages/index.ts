@@ -28,9 +28,9 @@ export const tool = defineTool<AgentToolServices>()({
         name: z.string(),
         slug: z.string(),
         folder: z.string().nullable(),
-        /** Nulo: nadie la ha publicado. */
+        /** Null: nobody has published it. */
         publishedVersion: z.int().nullable(),
-        /** La última guardada. Nulo para quien no edita páginas. */
+        /** The last saved one. Null for whoever does not edit pages. */
         latestVersion: z.int().nullable(),
       }),
     ),

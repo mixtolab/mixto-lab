@@ -1,17 +1,18 @@
 /**
- * Estado de la instalación para `/api/health`. Lo leen la revisión de salud de la imagen, quien
- * opera la instalación y el guion de restauración; un intermediario también puede usarlo para
- * dejar de mandar peticiones a una instancia que no puede atender. Es público: no dice
- * versiones, nombres, cantidades ni nada de los espacios.
+ * State of the installation for `/api/health`. It is read by the image health check, whoever
+ * operates the installation and the restore script; an intermediary can also use it to stop sending
+ * requests to an instance that cannot serve. It is public: it says no versions, names, quantities
+ * or anything of the workspaces.
  *
- * - `database`: la base responde.
- * - `masterKey`: la llave de la instalación abre lo que guardó (ver `readKeyCheck`). `missing`
- *   es una instalación nueva antes de la primera llamada al punto de entrada de tareas.
- * - `heartbeat`: cuándo terminó bien el último latido. Si se queda atrás, el programador no
- *   está llamando.
+ * - `database`: the database responds.
+ * - `masterKey`: the installation key opens what it saved (see `readKeyCheck`). `missing` is a new
+ *   installation before the first call to the task entry point.
+ * - `heartbeat`: when the last heartbeat ended well. If it lags behind, the scheduler is not
+ *   calling.
  *
- * La instancia no puede atender (503) si la base no responde o si la llave no corresponde a lo
- * guardado: en ese caso es mejor no atender que guardar secretos con una llave equivocada.
+ * The instance cannot serve (503) if the database does not respond or if the key does not
+ * correspond to what is saved: in that case it is better not to serve than to save secrets with a
+ * wrong key.
  */
 import type { Logger, SecretBox } from "@mixto/core";
 import { type DatabaseExecutor, job, jobRun } from "@mixto/db";
@@ -31,7 +32,7 @@ export interface HealthDeps {
   logger: Logger;
 }
 
-/** Una llave que abrió una vez sigue abriendo mientras viva el proceso: no se vuelve a mirar. */
+/** A key that opened once keeps opening while the process lives: it is not looked at again. */
 const confirmedKeys = new WeakSet<SecretBox>();
 
 export async function checkHealth({ db, secretBox, logger }: HealthDeps): Promise<HealthReport> {

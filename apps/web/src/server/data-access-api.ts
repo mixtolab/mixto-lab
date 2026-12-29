@@ -1,18 +1,18 @@
 /**
- * Lo que hace la ruta del acceso a datos de un dataset, sin la parte de HTTP (ADR 0273): arma la
- * ficha que ve quien administra el acceso y pasa el cambio de las clases de columna al servicio
- * (`data-access.ts`), que es quien pide el permiso, cuida que dos cambios no se pisen y deja la
- * auditoría.
+ * What the data access route of a dataset does, without the HTTP part (ADR 0273): it builds the
+ * sheet whoever administers access sees and passes the change of column classes to the service
+ * (`data-access.ts`), which is the one that asks for the permission, takes care that two changes do
+ * not overwrite each other and leaves the audit.
  *
- * La ficha trae, además de las clases guardadas, lo que hace falta para elegir sabiendo qué pasa:
- * - Las columnas que guardó la versión publicada. La política nombra columnas del resultado, y si
- *   nombra una que el resultado no trae el motor no entrega nada (ADR 0032, regla 6).
- * - Si la conexión ya tiene alguna política. La primera cambia quién puede escribir SQL libre
- *   contra ella y publicar, mover o borrar sus datasets.
- * - Los demás datasets publicados de la conexión que no tienen ninguna política: siguen
- *   entregando todas sus columnas, también si leen la misma tabla.
+ * The sheet brings, besides the saved classes, what is needed to choose knowing what happens:
+ * - The columns the published version saved. The policy names result columns, and if it names one
+ *   the result does not bring the engine delivers nothing (ADR 0032, rule 6).
+ * - Whether the connection already has some policy. The first one changes who can write free SQL
+ *   against it and publish, move or delete its datasets.
+ * - The other published datasets of the connection that have no policy: they keep delivering all
+ *   their columns, also if they read the same table.
  *
- * Los nombres de las columnas no son datos (ADR 0032): la ficha no trae ningún valor.
+ * The column names are not data (ADR 0032): the sheet brings no value.
  */
 import { AppError, can, datasetDefinitionDocument, isUuid } from "@mixto/core";
 import { connection, dataset, datasetVersion } from "@mixto/db";
@@ -31,12 +31,12 @@ import {
   setDatasetColumnClasses,
 } from "./data-access";
 
-/** Cuántos datasets sin política trae cada página. El total se dice siempre. */
+/** How many datasets without a policy each page brings. The total is always said. */
 export const OPEN_DATASETS_PAGE = 50;
 
 /**
- * El cursor de la lista de datasets sin política, como viaja por la ruta: opaco para quien lo
- * recibe, que solo lo devuelve tal cual para pedir la página que sigue.
+ * The cursor of the list of datasets without a policy, as it travels through the route: opaque for
+ * whoever receives it, who only returns it as is to ask for the next page.
  */
 const cursorText = (cursor: OpenDatasetsCursor): string =>
   Buffer.from(JSON.stringify([cursor.key, cursor.id]), "utf8").toString("base64url");
@@ -67,9 +67,9 @@ const openDto = (open: OpenDatasets): OpenDatasetsDto => ({
 type PublishedColumns = NonNullable<NonNullable<DatasetAccessDto["published"]>["columns"]>;
 
 /**
- * Las columnas que guardó una versión. `null` si no guardó ninguna (se publicó sin haber medido
- * su resultado) o si el documento es de una versión de la app que esta no sabe leer: en los dos
- * casos no se sabe qué trae el resultado, y la pantalla lo dice en vez de suponerlo.
+ * The columns a version saved. `null` if it saved none (it was published without having measured
+ * its result) or if the document is of an app version this one cannot read: in both cases it is not
+ * known what the result brings, and the screen says so instead of assuming it.
  */
 function columnsOf(definition: unknown): PublishedColumns | null {
   try {
@@ -82,7 +82,7 @@ function columnsOf(definition: unknown): PublishedColumns | null {
   }
 }
 
-/** Lo que la ficha dice de la conexión del dataset; `null` si lee de otros datasets. */
+/** What the sheet says of the dataset's connection; `null` if it reads from other datasets. */
 async function connectionSheet(
   deps: DataAccessDeps,
   ctx: ApiContext,
@@ -91,8 +91,8 @@ async function connectionSheet(
 ): Promise<DatasetAccessDto["connection"]> {
   const { connectionId, connectionName } = row;
   if (connectionId === null || connectionName === null) return null;
-  // La misma cuenta que usa el motor para negar el SQL libre: no hay dos formas de saber si una
-  // conexión tiene políticas.
+  // The same count the engine uses to deny free SQL: there are no two ways of knowing whether a
+  // connection has policies.
   const { governed } = await connectionAccess(deps.db, ctx.actor, {
     workspaceId: ctx.workspaceId,
     connectionId,
@@ -121,7 +121,7 @@ async function sheetOf(
       publishedDefinition: datasetVersion.definition,
     })
     .from(dataset)
-    // Un dataset que lee de otros no tiene conexión: su política vale sobre su propio resultado.
+    // A dataset that reads from others has no connection: its policy holds over its own result.
     .leftJoin(
       connection,
       and(eq(connection.id, dataset.connectionId), eq(connection.workspaceId, dataset.workspaceId)),
@@ -156,7 +156,7 @@ async function sheetOf(
   };
 }
 
-/** La ficha del acceso de un dataset. Pide `data_access.manage`. */
+/** The access sheet of a dataset. Asks for `data_access.manage`. */
 export async function datasetAccessSheet(
   deps: DataAccessDeps,
   ctx: ApiContext,
@@ -170,8 +170,8 @@ export async function datasetAccessSheet(
 }
 
 /**
- * Cambia las clases de las columnas de un dataset y devuelve la ficha como quedó. Pide
- * `data_access.manage`, y que la política guardada sea la que vio quien manda el cambio.
+ * Changes the classes of a dataset's columns and returns the sheet as it was left. Asks for
+ * `data_access.manage`, and that the saved policy be the one whoever sends the change saw.
  */
 export async function changeDatasetColumnClasses(
   deps: DataAccessDeps,
@@ -189,8 +189,8 @@ export async function changeDatasetColumnClasses(
 }
 
 /**
- * Una página más de los datasets de la conexión que siguen sin política. `after` es el `next` de
- * la página anterior. Pide `data_access.manage`.
+ * One more page of the connection datasets still without a policy. `after` is the `next` of the
+ * previous page. Asks for `data_access.manage`.
  */
 export async function openDatasetsPage(
   deps: DataAccessDeps,

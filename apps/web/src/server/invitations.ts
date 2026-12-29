@@ -1,14 +1,14 @@
 /**
- * Invitaciones a un espacio. Un administrador invita un correo con un rol; la persona recibe un
- * enlace que sirve una sola vez y vence a los 7 días. En la base se guarda solo el hash del
- * token: quien lea la base no puede usar los enlaces.
+ * Invitations to a workspace. An administrator invites an email with a role; the person receives a
+ * link that serves only once and expires after 7 days. Only the hash of the token is saved in the
+ * database: whoever reads the database cannot use the links.
  *
- * Una invitación vale mientras quien la hizo siga pudiendo invitar con ese rol. Si a esa persona
- * la quitaron del espacio o le bajaron el rol, sus invitaciones pendientes dejan de servir: así
- * quitar a alguien no le deja un enlace guardado para volver a entrar.
+ * An invitation holds as long as whoever made it can still invite with that role. If that person
+ * was removed from the workspace or their role was lowered, their pending invitations stop serving:
+ * that way removing someone does not leave them a saved link to get back in.
  *
- * Cada cambio deja su fila de auditoría (tarea 10) en la misma transacción. En las filas va el
- * correo y el rol, nunca el token ni su hash.
+ * Each change leaves its audit row (task 10) in the same transaction. The rows carry the email and
+ * the role, never the token or its hash.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { type Actor, AppError, assertAllowed, decideMemberChange, isUuid } from "@mixto/core";
@@ -42,7 +42,7 @@ export interface PendingInvitation {
   createdAt: Date;
 }
 
-/** ¿Quien hizo la invitación todavía puede invitar con ese rol en ese espacio? */
+/** Can whoever made the invitation still invite with that role in that workspace? */
 async function inviterStillAllowed(
   db: DatabaseExecutor,
   inv: { workspaceId: string; role: string; invitedBy: string | null },
@@ -53,8 +53,8 @@ async function inviterStillAllowed(
 }
 
 /**
- * Invitaciones vigentes de un espacio: no aceptadas, sin vencer y hechas por alguien que todavía
- * puede invitar con ese rol.
+ * Current invitations of a workspace: not accepted, not expired and made by someone who can still
+ * invite with that role.
  */
 export async function listPendingInvitations(
   db: DatabaseExecutor,
@@ -89,16 +89,16 @@ export async function listPendingInvitations(
 }
 
 export interface CreatedInvitation {
-  /** El token va solo en el enlace; no se guarda ni se vuelve a mostrar. */
+  /** The token goes only in the link; it is not saved or shown again. */
   token: string;
   invitation: PendingInvitation;
-  /** Invitaciones anteriores al mismo correo que esta reemplaza. */
+  /** Earlier invitations to the same email that this one replaces. */
   replaced: string[];
 }
 
 /**
- * Invita un correo con un rol. Si el correo ya es miembro, se rechaza. Si ya tenía una
- * invitación pendiente, esta la reemplaza: el enlace anterior deja de servir.
+ * Invites an email with a role. If the email is already a member, it is rejected. If it already had
+ * a pending invitation, this one replaces it: the earlier link stops serving.
  */
 export async function createInvitation(
   db: Database,
@@ -166,13 +166,13 @@ export async function createInvitation(
   });
 }
 
-/** Anula una invitación pendiente. Pide el mismo permiso que invitar con ese rol. */
+/** Cancels a pending invitation. It asks for the same permission as inviting with that role. */
 export async function revokeInvitation(
   db: Database,
   actor: Actor,
   input: { workspaceId: string; invitationId: string },
 ): Promise<{ before: PendingInvitation }> {
-  // Un identificador mal formado no es de ninguna invitación.
+  // A badly formed identifier belongs to no invitation.
   if (!isUuid(input.invitationId)) throw new AppError("not_found", "Invitation not found");
   return db.transaction(async (tx) => {
     const [row] = await tx
@@ -218,13 +218,13 @@ export interface InvitationView {
   workspaceId: string;
   workspaceSlug: string;
   workspaceName: string;
-  /** Ya existe una cuenta con ese correo: para aceptar, tiene que entrar con ella. */
+  /** An account with that email already exists: to accept, they have to sign in with it. */
   hasAccount: boolean;
 }
 
 /**
- * Busca una invitación vigente por su token. Usada, vencida, inexistente o hecha por alguien que
- * ya no puede invitar con ese rol: nada.
+ * Looks for a current invitation by its token. Used, expired, nonexistent or made by someone who
+ * can no longer invite with that role: nothing.
  */
 export async function findInvitationByToken(
   db: DatabaseExecutor,
@@ -274,12 +274,12 @@ export interface AcceptResult {
 }
 
 /**
- * Acepta una invitación dentro de una transacción que bloquea su fila, así un enlace no sirve dos
- * veces aunque se use desde dos pestañas a la vez. Ahí mismo se vuelve a comprobar que quien
- * invitó todavía puede hacerlo.
+ * Accepts an invitation inside a transaction that locks its row, so a link does not serve twice
+ * even if used from two tabs at once. Right there it is checked again that whoever invited can
+ * still do it.
  *
- * - Sin cuenta con ese correo: `newAccount` crea la cuenta (con su contraseña).
- * - Con cuenta: solo la puede aceptar esa misma persona, ya dentro (`signedInUserId`).
+ * - Without an account with that email: `newAccount` creates the account (with its password).
+ * - With an account: only that same person can accept it, already signed in (`signedInUserId`).
  */
 export async function acceptInvitation(
   db: Database,
@@ -336,7 +336,7 @@ export async function acceptInvitation(
       .onConflictDoNothing()
       .returning({ userId: member.userId });
     await tx.update(invitation).set({ acceptedAt: sql`now()` }).where(eq(invitation.id, inv.id));
-    // Quien acepta es el autor: la cuenta nueva ya existe dentro de esta transacción.
+    // Whoever accepts is the author: the new account already exists inside this transaction.
     await recordAudit(tx, {
       workspaceId: inv.workspaceId,
       actorId: userId,
@@ -344,7 +344,8 @@ export async function acceptInvitation(
       entityType: "invitation",
       entityId: inv.id,
       before: null,
-      // Si ya era miembro, el rol no cambia: la fila lo dice para no mentir sobre el rol.
+      // If they were already a member, the role does not change: the row says so to avoid lying
+      // about the role.
       after: { email: inv.email, role: inv.role, userId, alreadyMember: joined.length === 0 },
     });
     const [ws] = await tx

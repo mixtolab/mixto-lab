@@ -1,6 +1,6 @@
 /**
- * Lo que necesita el motor de consultas en la app: lo de las conexiones, más los límites de la
- * instalación y la llave de la huella de los valores.
+ * What the query engine needs in the app: that of the connections, plus the installation limits and
+ * the key of the value fingerprint.
  */
 import type { AppConfig, Logger } from "@mixto/core";
 import { createResultCache, MATERIALIZATION_MAX_LOAD_MS } from "@mixto/platform";
@@ -21,7 +21,7 @@ import type { SavedDatasetDeps } from "./saved-datasets";
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
-/** El techo de cada consulta, como lo dice la configuración. */
+/** The ceiling of each query, as the configuration says it. */
 export function installLimits(config: AppConfig): QueryLimits {
   return {
     maxRows: config.QUERY_MAX_ROWS,
@@ -31,7 +31,7 @@ export function installLimits(config: AppConfig): QueryLimits {
   };
 }
 
-/** La caché de resultados de la instalación (ADR 0041), con lo que dice su configuración. */
+/** The installation result cache (ADR 0041), with what its configuration says. */
 export function installQueryCache(config: AppConfig, logger: Logger): QueryCacheDeps {
   const cache = getCache();
   const maxAgeMs = config.QUERY_CACHE_MAX_AGE_HOURS * 3_600_000;
@@ -50,13 +50,13 @@ export function installQueryCache(config: AppConfig, logger: Logger): QueryCache
   };
 }
 
-/** Cuántas consultas corren a la vez por conexión y cuánto espera la cola corta. */
+/** How many queries run at once per connection and how long the short queue waits. */
 export function installConcurrency(config: AppConfig): SlotPolicy {
   return {
     maxConcurrent: config.QUERY_MAX_CONCURRENT,
     maxWaiting: config.QUERY_QUEUE_MAX,
     maxWaitMs: config.QUERY_QUEUE_WAIT_SECONDS * 1000,
-    // Por persona: ni más de N corriendo en todas las conexiones, ni más de Q esperando en una.
+    // Per person: no more than N running across all connections, no more than Q waiting on one.
     maxPerPerson: config.QUERY_MAX_PER_PERSON,
     maxWaitingPerPerson: config.QUERY_QUEUE_PER_PERSON,
   };
@@ -76,14 +76,14 @@ export function getQueryRunDeps(requestId?: string): QueryRunDeps {
     limits: installLimits(config),
     agentOutput: config.AGENT_DATA_OUTPUT_DEFAULT,
     concurrency: installConcurrency(config),
-    // En modo servidor, soltar un lugar despierta a la corredora de consultas largas (ADR 0118).
+    // In server mode, releasing a slot wakes the long query runner (ADR 0118).
     ...(config.RUN_MODE === "server"
       ? { afterSlotRelease: () => kickQueryJobs(getQueryJobDeps(requestId)) }
       : {}),
     fingerprintKey: fingerprintKey(config.AUTH_SECRET),
-    // Lo vencido se entrega solo si alguien lo refresca (tarea 31, ADR 0111): la cola de consultas
-    // largas, que sirve en serverless. Con una fuente que lanza trabajos, el refresco solo guarda
-    // en modo servidor (ADR 0041).
+    // The expired is delivered only if someone refreshes it (task 31, ADR 0111): the long query
+    // queue, which serves in serverless. With a source that launches jobs, the refresh only saves
+    // in server mode (ADR 0041).
     refresh: {
       submit: (input) => submitRefreshJob(getQueryJobDeps(requestId), input),
       asyncSourcesStore: config.RUN_MODE === "server",
@@ -91,7 +91,7 @@ export function getQueryRunDeps(requestId?: string): QueryRunDeps {
   };
 }
 
-/** Lo que necesita guardar un dataset en el almacén y refrescarlo (ADR 0269). */
+/** What saving a dataset in the store and refreshing it needs (ADR 0269). */
 export function getSavedDatasetDeps(requestId?: string): SavedDatasetDeps {
   const config = getConfig();
   const { store, ...deps } = getQueryRunDeps(requestId);
@@ -111,7 +111,9 @@ export function getSavedDatasetDeps(requestId?: string): SavedDatasetDeps {
   };
 }
 
-/** Lo que necesita invalidar la caché a mano (ADR 0043): la base y la caché de la instalación. */
+/**
+ * What invalidating the cache by hand needs (ADR 0043): the database and the installation cache.
+ */
 export function getCacheInvalidationDeps(): CacheInvalidationDeps {
   return {
     db: getDb(),
@@ -122,7 +124,7 @@ export function getCacheInvalidationDeps(): CacheInvalidationDeps {
   };
 }
 
-/** Lo que necesita elegir y leer la política de caché (ADR 0041). */
+/** What choosing and reading the cache policy needs (ADR 0041). */
 export function getCacheSettingsDeps(): CacheSettingsDeps {
   return {
     db: getDb(),
@@ -134,7 +136,10 @@ export function getCacheSettingsDeps(): CacheSettingsDeps {
   };
 }
 
-/** Lo de las consultas largas: dónde queda el resultado, cuánto dura todo y si el proceso se queda. */
+/**
+ * What belongs to long queries: where the result ends up, how long everything lasts and whether the
+ * process stays.
+ */
 export function getQueryJobDeps(requestId?: string): QueryJobDeps {
   const config = getConfig();
   return {
@@ -143,7 +148,7 @@ export function getQueryJobDeps(requestId?: string): QueryJobDeps {
     jobTimeoutMs: config.QUERY_JOB_TIMEOUT_SECONDS * 1000,
     maxJobsPerPerson: config.QUERY_JOBS_PER_PERSON,
     resultTtlMs: config.QUERY_JOB_RESULT_HOURS * 60 * 60 * 1000,
-    // En modo servidor el proceso sigue vivo después de responder; en serverless no.
+    // In server mode the process stays alive after responding; in serverless it does not.
     resident: config.RUN_MODE === "server",
   };
 }

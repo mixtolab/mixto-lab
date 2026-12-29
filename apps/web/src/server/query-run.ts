@@ -1,42 +1,43 @@
 /**
- * Ejecutar una consulta: los nueve pasos del motor (ADR 0031), del lado de la app.
+ * Running a query: the nine steps of the engine (ADR 0031), on the app side.
  *
- * 1. Resolver: qué texto y qué parámetros corren, sobre qué conexión. Una consulta suelta los
- *    trae en la petición; un dataset, su versión publicada o el borrador de quien pide.
- * 2. Validar parámetros: tipos, valores por defecto y validaciones (`@mixto/query`). Además, el
- *    filtro de solo lectura sobre la consulta ya armada, sin valores.
- * 3. Autorizar: `can` antes de todo lo demás. Hoy toda ejecución pide `query.edit`; las
- *    páginas (F2) suman la suya. Después, el acceso a datos (ADR 0032): la versión publicada
- *    de un dataset corre con la decisión de acceso de quien pide; una consulta suelta o un
- *    borrador son SQL libre, y solo corren para quien ve toda la conexión.
- * 4. Llave: la huella de los valores, de las variables de contexto que la consulta usa y del
- *    acceso de quien pide, firmada con una llave del servidor. Va al historial; la caché
- *    (tarea 10) la reutiliza.
- * 5. Caché (tarea 10, ADR 0041): solo la versión publicada de un dataset, con la política que
- *    rija. Un resultado vigente se entrega sin tocar la fuente; si no hay, una sola instancia lo
- *    calcula y las demás esperan (`query-run-cache.ts`). Todo lo demás corre como antes.
- * 6-8. Estimar, ejecutar con límites y normalizar (`executeQuery` de `@mixto/query`), sobre una
- *    sesión que abre la bóveda (`openConnectionSession`) con el conector envuelto.
- * 9. Guardar y registrar: una fila en `query_run` por cada ejecución autorizada, haya salido
- *    bien o no, y una línea en el registro. Ninguna de las dos lleva valores ni filas; la falla
- *    de la fuente va completa (`toSourceErrorData`), salvo con una política de por medio.
+ * 1. Resolve: which text and which parameters run, over which connection. A loose query brings them
+ *    in the request; a dataset, its published version or the draft of whoever asks.
+ * 2. Validate parameters: types, default values and validations (`@mixto/query`). Also, the
+ *    read-only filter over the already built query, without values.
+ * 3. Authorize: `can` before everything else. Today every run asks for `query.edit`; pages (F2) add
+ *    their own. Then, data access (ADR 0032): the published version of a dataset runs with the
+ *    access decision of whoever asks; a loose query or a draft are free SQL, and only run for
+ *    whoever sees the whole connection.
+ * 4. Key: the fingerprint of the values, of the context variables the query uses and of the access
+ *    of whoever asks, signed with a server key. It goes to the history; the cache (task 10) reuses
+ *    it.
+ * 5. Cache (task 10, ADR 0041): only the published version of a dataset, with the ruling policy. A
+ *    current result is delivered without touching the source; if there is none, a single instance
+ *    calculates it and the rest wait (`query-run-cache.ts`). Everything else runs as before. 6-8.
+ *    Estimate, run with limits and normalize (`executeQuery` of `@mixto/query`), over a session the
+ *    vault opens (`openConnectionSession`) with the wrapped connector.
+ * 9. Save and record: a row in `query_run` for each authorized run, whether it went well or not,
+ *    and a line in the log. Neither carries values or rows; the source failure goes whole
+ *    (`toSourceErrorData`), except with a policy involved.
  *
- * El mensaje original de la fuente sale en la respuesta solo a quien puede editar la consulta
- * y, si el dataset tiene política, además ve toda la conexión: ese mensaje puede repetir un
- * valor de una fila que la persona no recibe. Por lo mismo, cuando hay una política de por
- * medio (la del dataset que corre o, en el SQL libre, alguna de su conexión) ese mensaje no se
- * guarda en el historial ni en el registro: ahí queda la clase del error y el mensaje fijo del
- * conector, y quien ve toda la conexión lo lee en la respuesta al volver a ejecutar.
+ * The original message of the source comes out in the response only to whoever can edit the query
+ * and, if the dataset has a policy, also sees the whole connection: that message may repeat a value
+ * of a row the person does not receive. For the same reason, when there is a policy involved (that
+ * of the dataset that runs or, in free SQL, some of its connection) that message is not saved in
+ * the history or in the log: there the error class and the fixed message of the connector stay, and
+ * whoever sees the whole connection reads it in the response on running again.
  *
- * Este es el único camino que ejecuta una consulta contra una fuente. Toda superficie nueva
- * (páginas, exploración, agente, exportación, envíos, precalentado) llama a `runQuery` con el
- * actor de la persona, y así hereda el acceso a datos sin volver a escribirlo.
+ * This is the only path that runs a query against a source. Every new surface (pages, exploration,
+ * agent, export, sends, prewarming) calls `runQuery` with the person's actor, and thus inherits
+ * data access without writing it again.
  *
- * La cola de consultas largas (tarea 11, `query-jobs.ts`) también: guarda lo resuelto al pedir
- * (`checkRunRequest`, que ya decide el acceso), y al correr vuelve a decidir con quien pidió.
- * Una fuente que lanza trabajos le entrega al motor la sesión de la que recoge (`QueryDriver`),
- * no las filas. Y el resultado guardado lleva la huella de la decisión (`AccessStamp`): quien lo
- * entrega después pregunta `sameAccessToday` y, si la regla cambió, no lo entrega.
+ * The long query queue (task 11, `query-jobs.ts`) too: it saves what was resolved on asking
+ * (`checkRunRequest`, which already decides access), and on running it decides again with whoever
+ * asked. A source that launches jobs hands the engine the session from which it collects
+ * (`QueryDriver`), not the rows. And the saved result carries the fingerprint of the decision
+ * (`AccessStamp`): whoever delivers it later asks `sameAccessToday` and, if the rule changed, does
+ * not deliver it.
  */
 import { createHash, createHmac } from "node:crypto";
 import {
@@ -175,34 +176,36 @@ export interface QueryRunDeps {
   network: ConnectorNetwork;
   logger: Logger;
   /**
-   * El almacén de materialización. Con él se consultan las conexiones de fuentes que no ejecutan
-   * SQL (archivos): sus filas viven ahí. Sin él, esas conexiones no se pueden consultar.
+   * The materialization store. With it the connections of sources that do not run SQL (files) are
+   * queried: their rows live there. Without it, those connections cannot be queried.
    */
   store?: MaterializationStore;
-  /** El techo de la instalación (`QUERY_*`). */
+  /** The installation ceiling (`QUERY_*`). */
   limits: QueryLimits;
-  /** La llave de la huella de los valores (`fingerprintKey`). */
+  /** The key of the value fingerprint (`fingerprintKey`). */
   fingerprintKey: Uint8Array;
-  /** La caché de resultados (tarea 10, ADR 0041). Sin ella, todo sale de la fuente, como antes. */
+  /**
+   * The result cache (task 10, ADR 0041). Without it, everything comes from the source, as before.
+   */
   queryCache?: QueryCacheDeps;
-  /** Cuántas consultas corren a la vez por conexión: el techo de la instalación (tarea 11). */
+  /** How many queries run at once per connection: the installation ceiling (task 11). */
   concurrency: SlotPolicy;
   /**
-   * Se llama al soltar el lugar de una consulta, con su conexión. En modo servidor despierta a la
-   * corredora de consultas largas: la activa de la señal puede estar reteniendo ese lugar (ADR
-   * 0118, "Segunda ronda").
+   * It is called on releasing a query's slot, with its connection. In server mode it wakes the long
+   * query runner: the active one of the signal may be holding that slot (ADR 0118, "Segunda
+   * ronda").
    */
   afterSlotRelease?: ((connectionId: string) => void) | undefined;
-  /** El reloj. Para las pruebas. */
+  /** The clock. For tests. */
   now?: () => Date;
   /**
-   * Quien refresca lo vencido (tarea 31, ADR 0111). Sin él, ningún dataset entrega lo vencido,
-   * aunque tenga la opción encendida.
+   * Who refreshes what expired (task 31, ADR 0111). Without it, no dataset delivers the expired,
+   * even with the option on.
    */
   refresh?: RefreshQueue;
   /**
-   * El nivel de salida hacia agentes de una conexión que no eligió el suyo
-   * (`AGENT_DATA_OUTPUT_DEFAULT`, ADR 0271). Sin él, el más cerrado.
+   * The output level towards agents of a connection that did not choose its own
+   * (`AGENT_DATA_OUTPUT_DEFAULT`, ADR 0271). Without it, the most closed.
    */
   agentOutput?: AgentOutputLevel;
 }
@@ -210,14 +213,14 @@ export interface QueryRunDeps {
 export { currentConnectionStamp, QueryRefreshSkipped, queryContextOf };
 
 /**
- * Dónde corre una sentencia del modelo: en una conexión, o en el almacén sobre las copias guardadas
- * de los datasets que lee (ADR 0272), que pueden ser de conexiones distintas.
+ * Where a model statement runs: on a connection, or in the store over the saved copies of the
+ * datasets it reads (ADR 0272), which may be of different connections.
  */
 export type ModelPlaceTarget =
   | { kind: "connection"; connectionId: string }
   | { kind: "copies"; copies: readonly { id: string; connectionId: string }[] };
 
-/** Qué se ejecuta: un dataset, o una consulta suelta sobre una conexión. */
+/** What is run: a dataset, or a loose query over a connection. */
 export type QueryRunTarget =
   | { kind: "dataset"; datasetId: string; source: "draft" | "published" }
   | {
@@ -226,12 +229,14 @@ export type QueryRunTarget =
       text: string;
       parameters: readonly QueryParameter[];
     }
-  /** Lo que ya se resolvió y se revisó al pedir una consulta larga: es lo que corre la cola. */
+  /**
+   * What was already resolved and checked on asking for a long query: it is what the queue runs.
+   */
   | { kind: "stored"; stored: StoredTarget }
   /**
-   * Una sentencia que el motor del modelo ya armó sobre datasets publicados (ADR 0237 y 0246), de
-   * una conexión o de sus copias guardadas. La decisión de acceso de quien pide va escrita dentro
-   * (`access`). Solo la arma el servidor: ninguna ruta la toma de una petición.
+   * A statement the model engine already built over published datasets (ADR 0237 and 0246), from a
+   * connection or from its saved copies. The access decision of whoever asks is written inside
+   * (`access`). Only the server builds it: no route takes it from a request.
    */
   | {
       kind: "model";
@@ -243,11 +248,11 @@ export type QueryRunTarget =
     };
 
 /**
- * Lo que corre, ya resuelto. Es también lo que una consulta larga guarda al pedirse, para que la
- * cola corra lo que se revisó y con la misma decisión de acceso que el camino directo.
+ * What runs, already resolved. It is also what a long query saves on being asked for, so that the
+ * queue runs what was checked and with the same access decision as the direct path.
  */
 export interface StoredTarget {
-  /** `null` en un dataset que lee de otros: se lee de las copias (ADR 0275). */
+  /** `null` in a dataset that reads from others: it is read from the copies (ADR 0275). */
   connectionId: string | null;
   text: string;
   parameters: readonly QueryParameter[];
@@ -255,20 +260,20 @@ export interface StoredTarget {
     id: string;
     version: number | null;
     /**
-     * De dónde salió el texto (ADR 0032): la versión publicada corre con la política del
-     * dataset; el borrador es SQL libre, y pide ver toda la conexión.
+     * Where the text came from (ADR 0032): the published version runs with the dataset policy; the
+     * draft is free SQL, and asks to see the whole connection.
      */
     source: "draft" | "published";
-    /** Solo con la versión publicada: lo que esa versión guardó, para avisar si la fuente cambió. */
+    /** Only with the published version: what that version saved, to warn if the source changed. */
     published: { versionId: string; columns: readonly DatasetColumn[] } | null;
-    /** Los datasets de los que lee. Sin ellos, lee de su conexión. */
+    /** The datasets it reads from. Without them, it reads from its connection. */
     references?: readonly DatasetReference[];
   } | null;
 }
 
 /**
- * Lo que el motor le pasa a quien conduce una fuente que lanza trabajos y los recoge después
- * (tarea 11), en vez de ejecutar él mismo.
+ * What the engine passes to whoever drives a source that launches jobs and collects them later
+ * (task 11), instead of running itself.
  */
 export interface DriverInput {
   session: ConnectorSession;
@@ -276,25 +281,27 @@ export interface DriverInput {
   query: PreparedQuery;
   limits: QueryLimits;
   signal: AbortSignal | undefined;
-  /** Lo que ya se gastó del tiempo al abrir la sesión. */
+  /** What was already spent of the time on opening the session. */
   elapsedMs: number;
   /**
-   * El tope de filas que se le pide a la fuente al lanzar el trabajo: el mismo que pediría
-   * `executeQuery` con la decisión de acceso de quien pide (sin tope si hay filtro de filas).
+   * The row cap asked of the source on launching the job: the same `executeQuery` would ask with
+   * the access decision of whoever asks (without a cap if there is a row filter).
    */
   sourceMaxRows: number;
   /**
-   * El umbral de aviso de la conexión (ADR 0090). Quien conduce lo llama con lo que la fuente
-   * estimó (o `null` si no informó bytes), antes de lanzar el trabajo: lanza
-   * `read_confirmation_required` si lo estimado llega al umbral y quien pide no lo aceptó.
+   * The warning threshold of the connection (ADR 0090). The driver calls it with what the source
+   * estimated (or `null` if it did not report bytes), before launching the job: it throws
+   * `read_confirmation_required` if what was estimated reaches the threshold and whoever asks did
+   * not accept it.
    */
   confirmRead: (estimatedBytesRead: number | null) => void;
 }
 
 /**
- * Lo que devuelve quien conduce la fuente: la sesión de la que el motor lee el resultado, no el
- * resultado. Así lo que entrega una fuente con trabajos pasa por `executeQuery` y por la decisión
- * de acceso de quien pide, en el mismo lugar que todo lo demás (ADR 0032, "una sola puerta").
+ * What the source driver returns: the session from which the engine reads the result, not the
+ * result. That way what a source with jobs delivers passes through `executeQuery` and through the
+ * access decision of whoever asks, in the same place as everything else (ADR 0032, "una sola
+ * puerta").
  */
 export interface DrivenSession {
   session: ConnectorSession;
@@ -304,23 +311,24 @@ export interface DrivenSession {
 export type QueryDriver = (input: DriverInput) => Promise<DrivenSession>;
 
 /**
- * Con qué decisión corrió una consulta, para quien guarda su resultado y lo entrega después
- * (ADR 0032, "Para las tareas que siguen", tarea 11: el resultado es de esa llave de acceso, y
- * quien lo recoge pasa por la misma decisión). Si la regla cambia, nadie recibe un resultado
- * guardado que la regla nueva no le daría. No lleva valores: la decisión va como una huella
- * firmada.
+ * With what decision a query ran, for whoever saves its result and delivers it later (ADR 0032,
+ * "Para las tareas que siguen", task 11: the result belongs to that access key, and whoever
+ * collects it goes through the same decision). If the rule changes, nobody receives a saved result
+ * the new rule would not give them. It carries no values: the decision goes as a signed
+ * fingerprint.
  *
- * - `dataset`: la versión publicada, con la huella de la decisión (`null` si no tenía política).
- * - `connection`: SQL libre, que pidió ver toda la conexión.
+ * - `dataset`: the published version, with the fingerprint of the decision (`null` if it had no
+ *   policy).
+ * - `connection`: free SQL, which asked to see the whole connection.
  */
 export type AccessStamp =
   | { kind: "dataset"; datasetId: string; key: string | null }
   | { kind: "connection"; connectionId: string };
 
 /**
- * El precalentado (`cache: "fill"`) no tenía nada que hacer: lo guardado sigue vigente (`fresh`),
- * o la política que rige no guarda nada (`no_cache`). No es una falla ni una ejecución: no deja
- * fila en el historial (ADR 0043).
+ * Prewarming (`cache: "fill"`) had nothing to do: what is saved is still current (`fresh`), or the
+ * ruling policy saves nothing (`no_cache`). It is not a failure or a run: it leaves no row in the
+ * history (ADR 0043).
  */
 export class QueryPrewarmSkipped extends Error {
   constructor(readonly reason: "fresh" | "no_cache") {
@@ -330,8 +338,9 @@ export class QueryPrewarmSkipped extends Error {
 }
 
 /**
- * La ejecución no terminó en esta llamada y sigue en otra: el motor suelta la sesión, no anota
- * nada en el historial y no suelta el lugar de la conexión. Solo la lanza un `QueryDriver`.
+ * The run did not finish in this call and goes on in another: the engine releases the session,
+ * notes nothing in the history and does not release the connection slot. Only a `QueryDriver`
+ * throws it.
  */
 export class QuerySuspended extends Error {
   constructor() {
@@ -342,146 +351,157 @@ export class QuerySuspended extends Error {
 
 export interface QueryRunRequest {
   target: QueryRunTarget;
-  /** Los valores, sin revisar. */
+  /** The values, unchecked. */
   params: unknown;
-  /** Lo que quien pide quiere bajar de los límites. Nunca los sube. */
+  /** What whoever asks wants to lower of the limits. It never raises them. */
   limits?: LowerLimits | undefined;
   origin: QueryOrigin;
   /**
-   * Solo con `origin: "agent"` (ADR 0271): qué le va a entregar quien llama al agente. Si el nivel
-   * de la conexión no lo cubre, no se ejecuta ni se lee la caché. Sin decirlo se toma por filas. Es
-   * una promesa de quien llama, dentro del servidor: con `aggregates` entrega solo cifras que
-   * cumplen la regla que nombra (`agent-data.ts`), y la conexión no puede pedir una más estricta.
+   * Only with `origin: "agent"` (ADR 0271): what the agent caller is going to deliver to it. If the
+   * connection level does not cover it, it neither runs nor reads the cache. Without saying it, it
+   * is taken as by rows. It is a promise of the caller, inside the server: with `aggregates` it
+   * delivers only figures that meet the rule it names (`agent-data.ts`), and the connection cannot
+   * ask for a stricter one.
    */
   agentAnswer?: AgentAnswer | undefined;
   /**
-   * La página publicada desde la que se mira (ADR 0183). Con ella, a quien no tiene `query.edit`
-   * le alcanza `page.view` sobre esa página, siempre que el objetivo sea la versión publicada de un
-   * dataset que la versión publicada de la página declara: el motor lo comprueba aquí, no lo cree
-   * de quien llama. El acceso por fila y columna de la persona vale igual.
+   * The published page it is looked at from (ADR 0183). With it, for whoever does not have
+   * `query.edit`, `page.view` on that page is enough, as long as the target is the published
+   * version of a dataset the published version of the page declares: the engine checks it here, it
+   * does not believe the caller. The row and column access of the person holds the same.
    */
   page?: { pageId: string } | undefined;
   /**
-   * Lo que quien pide aceptó leer, si la conexión tiene umbral de aviso (ADR 0090): los bytes que
-   * le mostró el rechazo `read_confirmation_required`, o `null` si aceptó sin número. Sin esto,
-   * una consulta cuya estimación llega al umbral no se ejecuta. El precalentado no lo trae: no
-   * hay quién confirme, corre igual y queda anotado en el historial y en la auditoría.
+   * What whoever asks accepted to read, if the connection has a warning threshold (ADR 0090): the
+   * bytes the `read_confirmation_required` rejection showed them, or `null` if they accepted
+   * without a number. Without this, a query whose estimate reaches the threshold does not run.
+   * Prewarming does not bring it: there is nobody to confirm, it runs anyway and is noted in the
+   * history and in the audit.
    */
   confirmRead?: { bytesRead: number | null } | undefined;
-  /** Se activa si quien pide deja de esperar. */
+  /** It is activated if whoever asks stops waiting. */
   signal?: AbortSignal | undefined;
-  /** El número de la ejecución, si ya lo tiene (una consulta larga usa el de su trabajo). */
+  /** The number of the run, if it already has it (a long query uses that of its job). */
   runId?: string | undefined;
   /**
-   * Un lugar de la conexión que quien llama ya tomó. Sin él, el motor toma uno y lo suelta.
-   * Con él, quien llama lo suelta: puede seguir ocupado entre una llamada y otra.
+   * A connection slot the caller already took. Without it, the engine takes one and releases it.
+   * With it, the caller releases it: it may stay occupied between one call and another.
    */
   slot?: Slot | undefined;
   /**
-   * Corre por la cola, no dentro de una petición: vale el techo de tiempo de las consultas
-   * largas, y el tiempo propio de la conexión (que es el de las que esperan respuesta) no
-   * se aplica. Su respuesta, además, queda guardada en la fila de la consulta larga: con una
-   * política de por medio, el error que sale no lleva el mensaje de la fuente (ADR 0032).
+   * It runs through the queue, not inside a request: the time ceiling of long queries holds, and
+   * the connection's own time (which is that of those waiting for an answer) is not applied. Its
+   * answer, also, is saved in the row of the long query: with a policy involved, the error that
+   * comes out does not carry the source message (ADR 0032).
    */
   background?: boolean | undefined;
-  /** Lo que ya tardó esta ejecución en llamadas anteriores, para el historial. */
+  /** What this run already took in earlier calls, for the history. */
   priorMs?: number | undefined;
-  /** Quien conduce una fuente que lanza trabajos. Sin él, el motor ejecuta sobre la sesión. */
+  /** Who drives a source that launches jobs. Without it, the engine runs over the session. */
   driver?: QueryDriver | undefined;
-  /** Recibe la decisión con que corre, para quien guarda el resultado (`AccessStamp`). */
+  /** Receives the decision it runs with, for whoever saves the result (`AccessStamp`). */
   onAccess?: ((stamp: AccessStamp) => void) | undefined;
   /**
-   * Recibe el rótulo y el ajuste de forma y de decimales (ADR 0038, 0193) de cada columna del resultado que tiene uno
-   * en la versión publicada del dataset que corrió (ADR 0183): lo pide la entrada de formas para el
-   * formato de los widgets. Solo columnas que están en el resultado (una oculta no se nombra), y
-   * solo al correr la versión publicada. No va en `QueryRunResponse`: esa respuesta la devuelven
-   * tal cual `/queries/run` y el resultado guardado de la cola, con su esquema estricto.
+   * Receives the label and the shape and decimals setting (ADR 0038, 0193) of each result column that has one
+   * in the published version of the dataset that ran (ADR 0183): the shapes input asks for it for the widget
+   * format. Only columns that are in the result (a hidden one is not named), and only on running the
+   * published version. It does not go in `QueryRunResponse`: that response is returned as is by
+   * `/queries/run` and the saved result of the queue, with its strict schema.
    */
   onColumnSettings?: ((settings: readonly ColumnSettings[]) => void) | undefined;
   /**
-   * `"off"`: esta ejecución no pasa por la caché de resultados, ni para leer ni para guardar.
-   * Lo pide la cola para la que ya lanzó su trabajo en la fuente en otra llamada: lo que recoja
-   * no se puede atar a la generación de invalidación de ahora (ADR 0041, "Integración con las
+   * `"off"`: this run does not go through the result cache, neither to read nor to save. The queue
+   * asks for it for the one that already launched its job in the source in another call: what it
+   * collects cannot be tied to the invalidation generation of now (ADR 0041, "Integración con las
    * tareas 11 y 17").
    *
-   * `"fill"`: lo pide el precalentado (ADR 0043). Solo calcula si no hay nada vigente bajo esta
-   * llave, y entonces va por el camino de siempre (la espera compartida incluida). Si ya hay un
-   * resultado vigente, o la política no guarda, lanza `QueryPrewarmSkipped` y no anota nada.
+   * `"fill"`: prewarming asks for it (ADR 0043). It only calculates if there is nothing current
+   * under this key, and then goes by the usual path (the shared wait included). If there is already
+   * a current result, or the policy does not save, it throws `QueryPrewarmSkipped` and notes
+   * nothing.
    */
   cache?: "off" | "fill" | "refresh" | undefined;
   /**
-   * Solo con `cache: "refresh"` (ADR 0111): los límites con que corrió quien recibió lo vencido,
-   * que son los de la llave a refrescar. Lo guardado cae bajo esa llave solo si los límites de
-   * contenido de esta ejecución (filas, bytes del resultado y bytes leídos) son los mismos; si la
-   * instalación los cambió entre medio, no se guarda nada (`QueryRefreshSkipped`). El tiempo no
-   * cuenta: un corte por tiempo es un error, nunca un resultado a medias.
+   * Only with `cache: "refresh"` (ADR 0111): the limits whoever received the expired ran with,
+   * which are those of the key to refresh. What is saved falls under that key only if the content
+   * limits of this run (rows, bytes of the result and bytes read) are the same; if the installation
+   * changed them in between, nothing is saved (`QueryRefreshSkipped`). Time does not count: a cut
+   * by time is an error, never a half result.
    */
   cacheKeyLimits?: QueryLimits | undefined;
   /**
-   * Parámetros cuyo valor tiene que llegar a la fuente. Si alguno no entra al texto compilado (la
-   * consulta no lo nombra, o va en un bloque que quedó fuera), no se ejecuta ni se lee la caché:
-   * `parameter_not_applied`. Es solo para quien llama dentro del servidor (la comparación de
-   * período, ADR 0162): ninguna ruta lo toma de una petición.
+   * Parameters whose value has to reach the source. If some does not enter the compiled text (the
+   * query does not name it, or it goes in a block that was left out), it neither runs nor reads the
+   * cache: `parameter_not_applied`. It is only for whoever calls inside the server (the period
+   * comparison, ADR 0162): no route takes it from a request.
    */
   requireParameters?: readonly string[] | undefined;
   /**
-   * Lo que la fuente hace sobre la consulta antes de entregar: filtrar, agrupar y cortar (ADR
-   * 0226). La decisión de acceso de quien pide va escrita dentro, antes de agrupar, y la llave de
-   * la caché la distingue. Es solo para quien llama dentro del servidor (`runShapedQuery`): ninguna
-   * ruta lo toma de una petición. No vale con `background` ni con `driver`.
+   * What the source does over the query before delivering: filter, group and cut (ADR 0226). The
+   * access decision of whoever asks is written inside, before grouping, and the cache key
+   * distinguishes it. It is only for whoever calls inside the server (`runShapedQuery`): no route
+   * takes it from a request. It does not hold with `background` or with `driver`.
    */
   pushdown?: PushdownQuery | undefined;
   /**
-   * Con un `pushdown` que trae fórmulas (ADR 0274): las columnas con que se revisaron, las que ya entregó
-   * esta misma consulta a quien pide. Las ocultas para él las pone la versión publicada.
+   * With a `pushdown` that brings formulas (ADR 0274): the columns they were checked with, those this
+   * same query already delivered to whoever asks. The hidden ones for them are put by the published
+   * version.
    */
   pushdownColumns?: QueryRunResponse["columns"] | undefined;
-  /** El dialecto de quien contesta: la fuente o, con una copia guardada, el almacén. */
+  /** The dialect of whoever answers: the source or, with a saved copy, the store. */
   onDialect?: ((dialect: SqlDialect) => void) | undefined;
 }
 
 export interface QueryRunResponse {
   runId: string;
-  /** `masked` va solo en las columnas que llegan vacías por su clase (ADR 0032). */
+  /** `masked` goes only on the columns that arrive empty because of their class (ADR 0032). */
   columns: { name: string; type: CommonType; masked?: true }[];
   rows: readonly Row[];
   truncated: boolean;
   truncatedBy: TruncatedBy | null;
   origin: "source" | "cache";
-  /** Edad del resultado guardado. `null` si salió de la fuente. */
+  /** Age of the saved result. `null` if it came from the source. */
   ageSeconds: number | null;
-  /** Hasta cuándo vale lo guardado. `null` si salió de la fuente o si la política no vence. */
+  /**
+   * Until when what was saved holds. `null` if it came from the source or if the policy does not
+   * expire.
+   */
   expiresAt: Date | null;
   durationMs: number;
   /**
-   * El resultado salió de la caché ya vencido, porque el dataset pidió "servir y refrescar" (ADR
-   * 0111): `ageSeconds` dice cuánto tiene y `expiresAt` cuándo venció. Falso en todo lo demás.
+   * The result came out of the cache already expired, because the dataset asked to "serve and
+   * refresh" (ADR 0111): `ageSeconds` says how old it is and `expiresAt` when it expired. False in
+   * everything else.
    */
   stale: boolean;
   /**
-   * Qué pasó con el refresco que sigue a entregar lo vencido: lo lanzó esta petición, ya había uno
-   * pendiente (o se intentó hace menos de un minuto) o no se pudo. `null` si no se entregó vencido.
+   * What happened with the refresh that follows delivering the expired: this request launched it,
+   * there was already one pending (or it was tried less than a minute ago) or it could not be done.
+   * `null` if the expired was not delivered.
    */
   refresh: RefreshState | null;
   /**
-   * Los datos salieron de la copia guardada del dataset y no de su fuente (F4 tarea 3, ADR 0269):
-   * de cuándo son, cada cuánto se espera que estén al día y si ya se pasaron. `null` en vivo.
+   * The data came from the saved copy of the dataset and not from its source (F4 task 3, ADR 0269):
+   * from when they are, how often they are expected to be up to date and whether they are already
+   * past it. `null` live.
    */
   saved: SavedReading | null;
 }
 
 export interface SavedReading {
-  /** Cuándo se empezó a leer la fuente: los datos son, a lo más, de ese momento. */
+  /** When the source started to be read: the data are, at most, from that moment. */
   readonly readAt: Date;
   readonly expectedSeconds: number | null;
   readonly late: boolean;
 }
 
 /**
- * La copia que se iba a leer (o alguna, si eran varias) ya no está en el almacén: un refresco puso
- * otra entre que se eligió y se abrió. No es una falla de quien pide ni deja rastro: se vuelve a
- * empezar con lo que hay ahora. Con un dataset lo hace `runQuery`; con un modelo, quien le
- * preguntó, porque hay que repetir la pregunta entera y no solo una de sus sentencias.
+ * The copy that was going to be read (or some, if they were several) is no longer in the store: a
+ * refresh put another between choosing and opening it. It is not a failure of whoever asks or
+ * leaves a trace: it starts again with what there is now. With a dataset `runQuery` does it; with a
+ * model, whoever asked it, because the whole question has to be repeated and not only one of its
+ * statements.
  */
 export class SavedCopyGone extends Error {
   constructor(readonly copyIds: readonly string[]) {
@@ -490,11 +510,12 @@ export class SavedCopyGone extends Error {
   }
 }
 
-/** Con qué se resuelve la copia guardada al preparar una ejecución. */
+/** With what the saved copy is resolved on preparing a run. */
 interface SavedChoice {
   /**
-   * `live`: esta ejecución va a la fuente aunque el dataset esté guardado. Lo pide el refresco, que
-   * es quien hace la copia, y la que ya lanzó su trabajo en la fuente en otra llamada.
+   * `live`: this run goes to the source even if the dataset is saved. The refresh asks for it,
+   * which is what makes the copy, and the one that already launched its job in the source in
+   * another call.
    */
   readonly mode: "copy" | "live";
   readonly avoid: ReadonlySet<string>;
@@ -502,9 +523,8 @@ interface SavedChoice {
 const ANY_COPY: SavedChoice = { mode: "copy", avoid: new Set() };
 
 /**
- * Lo que una columna del dataset dice de cómo se muestra: su forma y sus decimales (ADR 0038), su
- * moneda o su unidad (ADR 0223) y su rótulo, el nombre que la persona le dio para quien mira (ADR
- * 0193).
+ * What a dataset column says about how it is shown: its shape and decimals (ADR 0038), its currency
+ * or unit (ADR 0223) and its label, the name the person gave it for whoever looks (ADR 0193).
  */
 export interface ColumnSettings {
   readonly name: string;
@@ -516,8 +536,8 @@ export interface ColumnSettings {
 }
 
 /**
- * Los ajustes de las columnas del resultado que los tienen en el dataset publicado. Solo cuando lo
- * que corrió es esa versión publicada: el borrador tiene sus propias columnas.
+ * The settings of the result columns that have them in the published dataset. Only when what ran is
+ * that published version: the draft has its own columns.
  */
 function columnSettingsOf(
   target: QueryRunTarget,
@@ -542,9 +562,9 @@ function columnSettingsOf(
 }
 
 /**
- * Todas las columnas que entrega la consulta de un dataset, para escribir sus fórmulas: las que ya
- * recibió quien pide, con el tipo que dijo la fuente, y las que no ve, como las guardó la versión
- * publicada. Estas solo se usan para aplicar la política: ninguna fórmula las puede nombrar.
+ * All the columns a dataset query delivers, to write its formulas: those whoever asks already
+ * received, with the type the source said, and those they do not see, as the published version
+ * saved them. These are only used to apply the policy: no formula can name them.
  */
 function pushdownColumnsOf(
   { pushdownColumns = [] }: Pick<QueryRunRequest, "pushdownColumns">,
@@ -560,13 +580,13 @@ function pushdownColumnsOf(
   ];
 }
 
-/** Lo que se suma al tiempo de una consulta para decidir cuánto vive su lugar en la conexión. */
+/** What is added to the time of a query to decide how long its slot in the connection lives. */
 export const SLOT_MARGIN_MS = CLOSE_GRACE_MS + 5000;
 
 /**
- * Suelta el lugar que tomó el motor. Si no se puede, quien pregunta recibe lo mismo que habría
- * recibido, pero el lugar sigue ocupado hasta que venza: el registro del servidor lo dice, para
- * que una cola que se llena sin motivo a la vista tenga por dónde mirarse.
+ * Releases the slot the engine took. If it cannot be done, whoever asks receives the same they
+ * would have received, but the slot stays occupied until it expires: the server log says so, so
+ * that a queue that fills without a visible reason has somewhere to be looked at.
  */
 async function releaseOwnSlot(
   logger: Logger,
@@ -581,35 +601,35 @@ async function releaseOwnSlot(
 }
 
 /**
- * Si una ejecución es de segundo plano: nadie espera su respuesta (el precalentado y el refresco de
- * lo vencido, ADR 0111). Es el mismo predicado que decide que corra sin confirmar una lectura
- * grande (`unattended`) y el que usa el reparto de lugares (ADR 0114): lo de segundo plano no cuenta
- * para los topes de la persona y la conexión le da a lo más la mitad de sus lugares.
+ * Whether a run is background: nobody waits for its answer (prewarming and the refresh of what
+ * expired, ADR 0111). It is the same predicate that decides it runs without confirming a large read
+ * (`unattended`) and the one the slot sharing uses (ADR 0114): background does not count for the
+ * person's caps and the connection gives it at most half of its slots.
  */
 export function isBackgroundRun(origin: string, cache?: string): boolean {
   return origin === "prewarm" || cache === "refresh";
 }
 
-/** Lo que la llave de la caché sabe de la copia que se lee. */
+/** What the cache key knows of the copy being read. */
 const copyStampOf = (copy: SavedCopy) => () => Promise.resolve(copy.id);
 
-/** La llave de la huella, derivada del secreto de la instalación. */
+/** The fingerprint key, derived from the installation secret. */
 export function fingerprintKey(authSecret: string): Uint8Array {
   return new Uint8Array(createHash("sha256").update(`mixto/query-run/v1:${authSecret}`).digest());
 }
 
 /**
- * La huella de una ejecución: igual para los mismos valores, el mismo contexto y el mismo
- * acceso; imposible de adivinar sin la llave.
+ * The fingerprint of a run: equal for the same values, the same context and the same access;
+ * impossible to guess without the key.
  *
- * `access` es la decisión de acceso de quien pide, o `null` si la consulta corre sin política.
- * Entra por su forma estable (`accessKey` de `@mixto/core`), que es por alcance y no por
- * persona: dos personas que recibirían lo mismo dan la misma huella, y dos con distinto acceso
- * nunca. Sin política, la huella es la de antes de este contrato.
+ * `access` is the access decision of whoever asks, or `null` if the query runs without a policy. It
+ * enters through its stable form (`accessKey` of `@mixto/core`), which is by scope and not by
+ * person: two people who would receive the same give the same fingerprint, and two with different
+ * access never. Without a policy, the fingerprint is that from before this contract.
  *
- * Para la caché (tarea 10): su llave es esta huella más el dataset y su versión. No arma otra
- * por su cuenta, y guarda solo lo que devuelve `executeQuery` con esta misma decisión, que ya
- * viene filtrado. Así dos personas con distinto acceso nunca comparten un resultado.
+ * For the cache (task 10): its key is this fingerprint plus the dataset and its version. It builds
+ * no other on its own, and saves only what `executeQuery` returns with this same decision, which
+ * already comes filtered. That way two people with different access never share a result.
  */
 export function queryFingerprint(
   key: Uint8Array,
@@ -625,8 +645,8 @@ export function queryFingerprint(
 }
 
 /**
- * La huella de una ejecución más lo que la fuente hace sobre su resultado (ADR 0226). El SQL de una
- * fórmula depende además del tipo de sus columnas.
+ * The fingerprint of a run plus what the source does over its result (ADR 0226). The SQL of a
+ * formula also depends on the type of its columns.
  */
 function pushdownFingerprint(
   key: Uint8Array,
@@ -641,9 +661,9 @@ function pushdownFingerprint(
 }
 
 /**
- * La huella de una decisión de acceso, sola: lo que se guarda con un resultado para entregarlo
- * después solo si la decisión de ese momento es la misma. Firmada con la llave del servidor: no
- * deja leer los valores de nadie. `null` sin política.
+ * The fingerprint of an access decision, alone: what is saved with a result to deliver it later
+ * only if the decision of that moment is the same. Signed with the server key: it does not let
+ * anyone's values be read. `null` without a policy.
  */
 function decisionKey(key: Uint8Array, access: AccessDecision | null): string | null {
   if (access === null) return null;
@@ -651,7 +671,7 @@ function decisionKey(key: Uint8Array, access: AccessDecision | null): string | n
   return createHmac("sha256", key).update(`access/v1:${stable}`, "utf8").digest("hex");
 }
 
-/** Lo que corre, ya resuelto (es lo mismo que guarda una consulta larga). */
+/** What runs, already resolved (it is the same a long query saves). */
 type Resolved = StoredTarget;
 
 async function resolve(
@@ -660,8 +680,8 @@ async function resolve(
   workspaceId: string,
   target: QueryRunTarget,
 ): Promise<Resolved> {
-  // Lo que la cola guardó al pedirse se corre tal cual: la decisión de acceso se toma de nuevo
-  // con quien pidió, igual que para lo demás (`decideRunAccess`).
+  // What the queue saved on being asked is run as is: the access decision is taken again with
+  // whoever asked, the same as for the rest (`decideRunAccess`).
   if (target.kind === "stored") return target.stored;
   if (target.kind === "model") {
     const { place } = target;
@@ -677,8 +697,8 @@ async function resolve(
     return {
       connectionId: found.connectionId,
       text: found.query,
-      // El motor y la consulta larga guardan el parámetro como lo lee el motor: sin la columna
-      // del rango, que es de la definición (ADR 0176) y no cambia lo que se ejecuta.
+      // The engine and the long query save the parameter as the engine reads it: without the range
+      // column, which belongs to the definition (ADR 0176) and does not change what is run.
       parameters: found.definition.parameters.map(queryParameterOf),
       dataset: {
         id: found.datasetId,
@@ -706,7 +726,7 @@ async function resolve(
   };
 }
 
-/** Las columnas de la conexión que bajan los límites. */
+/** The connection columns that lower the limits. */
 interface ConnectionLimitsRow {
   queryMaxRows: number | null;
   queryTimeoutSeconds: number | null;
@@ -714,12 +734,12 @@ interface ConnectionLimitsRow {
   queryMaxReadGb: number | null;
 }
 
-/** Lo que una conexión baja de los límites de la instalación. Nunca los sube. */
+/** What a connection lowers of the installation limits. It never raises them. */
 export function connectionLimits(row: ConnectionLimitsRow, background: boolean): LowerLimits {
   const lower = (value: number | null, unit: number) => (value === null ? undefined : value * unit);
   return {
     maxRows: row.queryMaxRows ?? undefined,
-    // El tiempo de la conexión es el de las consultas que esperan respuesta.
+    // The connection time is that of queries waiting for an answer.
     timeoutMs: background ? undefined : lower(row.queryTimeoutSeconds, 1000),
     maxResultBytes: lower(row.queryMaxResultMb, 1024 * 1024),
     maxBytesRead: lower(row.queryMaxReadGb, 1024 * 1024 * 1024),
@@ -727,15 +747,15 @@ export function connectionLimits(row: ConnectionLimitsRow, background: boolean):
 }
 
 /**
- * Los límites de una ejecución o de una estimación: el techo de la instalación, bajado por la
- * conexión y por lo que pida la petición.
+ * The limits of a run or an estimate: the installation ceiling, lowered by the connection and by
+ * what the request asks.
  *
- * Con un filtro de filas de por medio (o si a la persona no le llega ninguna fila: `rowsHeldBack`),
- * lo que la petición baje del tope de bytes leídos no vale.
- * Ese tope se compara con lo que la fuente estima o lee antes del filtro: quien lo baja a su
- * gusto pregunta "¿pasa de tanto?" tantas veces como quiera, y así recupera cuánto hay de lo que
- * no ve (ADR 0090, revisión). Los demás límites sí los baja: cuentan lo que la persona recibe.
- * Lo pedido se valida igual.
+ * With a row filter involved (or if no row reaches the person: `rowsHeldBack`), what the request
+ * lowers of the read bytes cap does not count. That cap is compared with what the source estimates
+ * or reads before the filter: whoever lowers it at will asks "does it go past so much?" as many
+ * times as they want, and thus recovers how much there is of what they do not see (ADR 0090,
+ * revision). The other limits they do lower: they count what the person receives. What was asked is
+ * validated all the same.
  */
 function runLimits(
   deps: Pick<QueryRunDeps, "limits">,
@@ -750,7 +770,7 @@ function runLimits(
   return { ...limits, maxBytesRead: narrowLimits(deps.limits, connection).maxBytesRead };
 }
 
-/** Los límites de varias conexiones juntas: de cada uno, el más bajo. */
+/** The limits of several connections together: of each one, the lowest. */
 function lowestLimits(rows: readonly ConnectionLimitsRow[]): ConnectionLimitsRow {
   const lowest = (name: keyof ConnectionLimitsRow): number | null =>
     rows.reduce<number | null>((found, { [name]: value }) => {
@@ -765,20 +785,22 @@ function lowestLimits(rows: readonly ConnectionLimitsRow[]): ConnectionLimitsRow
   };
 }
 
-/** El umbral de aviso de una conexión, en bytes; `null` si no pide confirmar (ADR 0090). */
+/**
+ * The warning threshold of a connection, in bytes; `null` if it does not ask to confirm (ADR 0090).
+ */
 function confirmReadBytesOf(row: { queryConfirmReadMb: number | null }): number | null {
   return row.queryConfirmReadMb === null ? null : row.queryConfirmReadMb * 1024 * 1024;
 }
 
 /**
- * ¿Es el rechazo por falta de confirmación de la lectura (ADR 0090)? No es una falla ni una
- * ejecución: nada salió hacia la fuente más que la estimación.
+ * Is it the rejection for lack of read confirmation (ADR 0090)? It is not a failure or a run:
+ * nothing went out to the source other than the estimate.
  */
 export function isReadConfirmationRequired(error: unknown): boolean {
   return isAppError(error) && error.details.reason === "read_confirmation_required";
 }
 
-/** De dónde salen las filas de una conexión: de su fuente, o del almacén de materialización. */
+/** Where the rows of a connection come from: from its source, or from the materialization store. */
 type QuerySource =
   | { kind: "connector"; connector: AnyConnector; dialect: SqlDialect }
   | {
@@ -786,21 +808,21 @@ type QuerySource =
       store: MaterializationStore;
       dialect: SqlDialect;
       /**
-       * Con qué se lee el almacén: el lugar de la conexión, el de los datasets del espacio, o las
-       * copias que lee un dataset encadenado.
+       * With what the store is read: the slot of the connection, that of the workspace datasets, or
+       * the copies a chained dataset reads.
        */
       owner: SessionOwner;
     };
 
 /**
- * La fuente de una conexión del espacio, sin abrirla, y lo que la conexión baja de los límites.
- * Una conexión de la familia SQL ejecuta la consulta en su fuente. Las demás (archivos, API)
- * copiaron sus filas al almacén de materialización, y la consulta corre ahí, con el mismo motor,
- * los mismos límites y la misma decisión de acceso.
+ * The source of a workspace connection, without opening it, and what the connection lowers of the
+ * limits. A connection of the SQL family runs the query in its source. The rest (files, API) copied
+ * their rows to the materialization store, and the query runs there, with the same engine, the same
+ * limits and the same access decision.
  */
 /**
- * Lo que se sabe de la fuente de un dataset que lee de otros antes de saber qué copias: es el
- * almacén, sin límites de conexión. Con qué se abre lo dice `chainReading`.
+ * What is known of the source of a dataset that reads from others before knowing which copies: it
+ * is the store, without connection limits. With what it is opened `chainReading` says.
  */
 function chainSourceOf(deps: QueryRunDeps, workspaceId: string) {
   const { store } = deps;
@@ -822,7 +844,7 @@ function chainSourceOf(deps: QueryRunDeps, workspaceId: string) {
     queryMaxReadGb: null,
     queryMaxConcurrent: null,
     queryConfirmReadMb: null,
-    // Cerrado mientras no se diga otra cosa: lo que vale sale de las conexiones de origen.
+    // Closed while nothing else is said: what holds comes from the origin connections.
     agentOutput: "structure" as const,
     agentMinRows: AGENT_SUMMARY_INITIAL.minRows,
     agentExtremes: AGENT_SUMMARY_INITIAL.extremes,
@@ -851,7 +873,7 @@ async function sourceOf(deps: QueryRunDeps, workspaceId: string, connectionId: s
       and(
         eq(connection.id, connectionId),
         eq(connection.workspaceId, workspaceId),
-        // Una conexión que se está quitando (ADR 0056) ya no se consulta.
+        // A connection being removed (ADR 0056) is no longer queried.
         isNull(connection.deletingAt),
       ),
     );
@@ -867,8 +889,8 @@ async function sourceOf(deps: QueryRunDeps, workspaceId: string, connectionId: s
   if (manifest.family === "sql") {
     querySource = { kind: "connector", connector, dialect: manifest.dialect };
   } else if (deps.store !== undefined) {
-    // Toda fuente que no ejecuta consultas (archivos, una API, lo que venga) copió sus filas al
-    // almacén: la consulta corre ahí, sin que el motor sepa de qué familia es.
+    // Every source that does not run queries (files, an API, whatever comes) copied its rows to the
+    // store: the query runs there, without the engine knowing which family it is.
     querySource = {
       kind: "store",
       store: deps.store,
@@ -884,8 +906,9 @@ async function sourceOf(deps: QueryRunDeps, workspaceId: string, connectionId: s
 }
 
 /**
- * Abre la fuente de una consulta. Abrir cuenta en su tiempo: un conector que no responde al abrir
- * no retiene el pedido, y si abre tarde se cierra sin esperar. Quien llama cierra la sesión.
+ * Opens the source of a query. Opening counts towards its time: a connector that does not respond
+ * on opening does not hold the request, and if it opens late it is closed without waiting. The
+ * caller closes the session.
  */
 async function openSource(
   deps: QueryRunDeps,
@@ -915,9 +938,9 @@ async function openSource(
 }
 
 /**
- * El almacén abre una sesión que solo lee las tablas de ese lugar (o las copias que se le nombran,
- * ADR 0275), con su propia credencial de base (ADR 0033 y 0064): ni con una consulta armada a propósito llega a otra cosa, tampoco a las
- * tablas de otra conexión de archivos del espacio.
+ * The store opens a session that only reads the tables of that slot (or the copies named to it, ADR 0275),
+ * with its own database credential (ADR 0033 and 0064): not even with a query built on purpose does it reach
+ * anything else, nor the tables of another file connection of the workspace.
  */
 async function openStore(
   store: MaterializationStore,
@@ -936,28 +959,34 @@ async function openStore(
   return { session, capabilities: store.capabilities };
 }
 
-/** Cómo termina una ejecución, para el historial. */
+/** How a run ends, for the history. */
 interface Outcome {
   result?: QueryResult;
-  /** El resultado se guardó en el almacén, sin entregárselo a nadie: solo sus cuentas (ADR 0269). */
+  /** The result was saved in the store, without handing it to anyone: only its counts (ADR 0269). */
   copied?: StreamStats;
-  /** El resultado salió de la caché (o lo dejó otra petición que lo calculaba), no de la fuente. */
+  /**
+   * The result came out of the cache (or another request that was calculating it left it), not from
+   * the source.
+   */
   cached?: { ageSeconds: number; expiresAt: Date | null };
-  /** Lo que salió de la caché estaba vencido (ADR 0111) y qué pasó con su refresco. */
+  /** What came out of the cache was expired (ADR 0111) and what happened with its refresh. */
   stale?: { refresh: RefreshState };
   error?: unknown;
   hash: string | null;
-  /** Lo estimado llegó al umbral de aviso y la consulta siguió: confirmada o sin quién confirme. */
+  /**
+   * What was estimated reached the warning threshold and the query went on: confirmed or without
+   * anyone to confirm.
+   */
   readPassed?: ReadConfirmationPassed & { thresholdBytes: number };
 }
 
 /**
- * El error como se guarda: el de la fuente, o el código y el motivo de la app.
+ * The error as it is saved: that of the source, or the app's code and reason.
  *
- * `governed` dice que hay una política de acceso de por medio. Entonces el mensaje original de
- * la fuente no se guarda: puede repetir un valor de una fila o de una columna que no todos
- * reciben, y el historial y el registro los lee después otra gente. Queda la clase del error y
- * el mensaje fijo del conector, que no trae nombres ni valores de la fuente.
+ * `governed` says there is an access policy involved. Then the original message of the source is
+ * not saved: it may repeat a value of a row or of a column not everyone receives, and the history
+ * and the log are read later by other people. The error class and the fixed message of the
+ * connector stay, which bring no names or values of the source.
  */
 function storedError(error: unknown, governed: boolean) {
   const whole = toSourceErrorData(error);
@@ -966,8 +995,8 @@ function storedError(error: unknown, governed: boolean) {
   if (!isAppError(error)) return { code: "internal", error: null, source };
   const reason = typeof error.details.reason === "string" ? error.details.reason : undefined;
   const limit = typeof error.details.limit === "string" ? error.details.limit : undefined;
-  // De una política que no calza con el resultado se guarda qué columnas faltan: son nombres
-  // de la configuración, no datos.
+  // Of a policy that does not fit the result, which columns are missing is saved: they are
+  // configuration names, not data.
   const policy =
     reason === "access_policy_not_applicable"
       ? { problem: error.details.problem, columns: error.details.columns }
@@ -976,7 +1005,7 @@ function storedError(error: unknown, governed: boolean) {
   return { code: error.code, error: source ?? app, source };
 }
 
-/** Un error sin su mensaje: su nombre y por dónde pasó. */
+/** An error without its message: its name and where it passed. */
 function withoutMessage(error: unknown): { name: string; trace: string[] } {
   if (!(error instanceof Error)) return { name: typeof error, trace: [] };
   const trace = (error.stack ?? "").split("\n").filter((line) => /^\s+at\s/.test(line));
@@ -993,7 +1022,7 @@ async function record(
     resolved: Resolved | null;
     connectionId: string | null;
     durationMs: number;
-    /** Hay una política de acceso de por medio: no se guarda el mensaje de la fuente. */
+    /** There is an access policy involved: the source message is not saved. */
     governed: boolean;
   },
   outcome: Outcome,
@@ -1018,12 +1047,13 @@ async function record(
     rowCount: result?.stats.rows ?? copied?.rows ?? null,
     truncatedBy: result?.truncatedBy ?? null,
     resultBytes: result?.stats.resultBytes ?? null,
-    // De la caché no se leyó nada de la fuente.
+    // From the cache nothing was read from the source.
     bytesRead: outcome.cached ? null : (result?.stats.bytesRead ?? copied?.bytesRead ?? null),
     errorCode: failure?.code ?? null,
     errorClass: failure?.source?.errorClass ?? null,
     error: failure?.error ?? null,
-    // Sobre el umbral de aviso y sin confirmación: solo pasa cuando no hay quién confirme.
+    // Over the warning threshold and without confirmation: it only happens when there is nobody to
+    // confirm.
     readUnconfirmed: outcome.readPassed?.outcome === "unattended",
   } as const;
   const line = {
@@ -1045,8 +1075,8 @@ async function record(
       ...line,
       errorCode: failure.code,
       ...(failure.source ? { sourceError: failure.source } : { detail: failure.error }),
-      // Un error que no es de la app es una falla interna. Con una política de por medio se
-      // anota qué fue y dónde, sin su mensaje, que podría repetir un valor.
+      // An error that is not the app's is an internal failure. With a policy involved it is noted
+      // what it was and where, without its message, which could repeat a value.
       ...(isAppError(error) ? {} : { error: run.governed ? withoutMessage(error) : error }),
     });
   } else {
@@ -1055,16 +1085,16 @@ async function record(
   try {
     await deps.db.insert(queryRun).values(row);
   } catch (insertError) {
-    // Que el historial falle no le quita el resultado a quien pidió; queda en el registro.
+    // That the history fails does not take the result away from whoever asked; it stays in the log.
     deps.logger.error("query.run.record_failed", { runId: run.id, error: insertError });
   }
 }
 
 /**
- * Una consulta corrió sobre el umbral de aviso de su conexión sin que nadie la confirmara, porque
- * no había quién (el precalentado, o el refresco de lo vencido): además de la marca en el
- * historial, queda en la auditoría, a nombre de quien encendió el precalentado o de quien recibió
- * lo vencido. Que la auditoría falle no le quita el resultado a nadie; queda en el registro.
+ * A query ran over the warning threshold of its connection without anyone confirming it, because
+ * there was nobody (prewarming, or the refresh of what expired): besides the mark in the history,
+ * it stays in the audit, in the name of whoever turned on prewarming or of whoever received the
+ * expired. That the audit fails does not take the result away from anyone; it stays in the log.
  */
 async function noteUnconfirmedRead(
   deps: QueryRunDeps,
@@ -1075,7 +1105,9 @@ async function noteUnconfirmedRead(
     origin: QueryRunOrigin;
     resolved: Resolved | null;
     connectionId: string | null;
-    /** La página publicada cuya publicación hizo de confirmación (ADR 0183), si fue por ella. */
+    /**
+     * The published page whose publication acted as confirmation (ADR 0183), if it was through it.
+     */
     pageId: string | null;
   },
   passed: ReadConfirmationPassed & { thresholdBytes: number },
@@ -1103,15 +1135,15 @@ async function noteUnconfirmedRead(
 }
 
 /**
- * Compara las columnas de la versión publicada que acaba de correr con las que guardó, y deja el
- * aviso de cambio de esquema al día. Que falle no le quita el resultado a quien pidió.
+ * Compares the columns of the published version that just ran with those it saved, and keeps the
+ * schema change notice up to date. That it fails does not take the result away from whoever asked.
  *
- * Una columna oculta (ADR 0032) no le llega a nadie que lea el dataset, así que el resultado no
- * la trae aunque la fuente la siga entregando: no se compara. Sin esto, cada ejecución de un
- * dataset con una columna oculta dejaba el aviso de que la fuente la había quitado. Si de verdad
- * desaparece de la fuente, la política deja de calzar y la ejecución falla antes de llegar aquí.
- * Se le pasan las columnas ocultas aparte, sin quitarlas de lo que guardó la versión: si se
- * ocultan todas, lo que llegue igual es nuevo.
+ * A hidden column (ADR 0032) does not reach anyone who reads the dataset, so the result does not
+ * bring it even though the source keeps delivering it: it is not compared. Without this, each run
+ * of a dataset with a hidden column left the notice that the source had removed it. If it really
+ * disappears from the source, the policy stops fitting and the run fails before getting here. The
+ * hidden columns are passed apart, without removing them from what the version saved: if all are
+ * hidden, whatever arrives is new all the same.
  */
 async function noteResultSchema(
   deps: QueryRunDeps,
@@ -1128,8 +1160,8 @@ async function noteResultSchema(
     await observeResultSchema(deps, actor, {
       workspaceId,
       datasetId: dataset.id,
-      // La versión entera: qué se oculta lo decide `observeResultSchema`, y una línea base que
-      // queda vacía por ocultar no es una versión sin columnas guardadas.
+      // The whole version: what is hidden is decided by `observeResultSchema`, and a baseline left
+      // empty by hiding is not a version without saved columns.
       version: { id: published.versionId, number: dataset.version, columns: published.columns },
       hidden: access?.hidden ?? [],
       measured: result.columns.map((column) => ({ name: column.name, type: column.type })),
@@ -1140,22 +1172,22 @@ async function noteResultSchema(
 }
 
 /**
- * El error para quien pidió: el mismo, con el número de la ejecución. Un error de la fuente
- * lleva además el mensaje original si quien pide puede verlo (`canSeeSource`). Las columnas que
- * nombra una política que no calza con el resultado van solo a esa misma persona: a las demás
- * les llega el motivo, sin nombres.
+ * The error for whoever asked: the same, with the number of the run. A source error also carries
+ * the original message if whoever asks can see it (`canSeeSource`). The columns a policy that does
+ * not fit the result names go only to that same person: the rest get the reason, without names.
  *
- * Con una política de por medio (`governed`) el error que sale no lleva el original adentro:
- * quien lo reciba y lo anote (la ruta anota entero lo que no es un error de la app, y una
- * superficie nueva puede anotar la causa) no puede escribir sin querer un valor que el mensaje
- * de la fuente o el de una falla interna repitan. Una falla interna sale como un error interno
- * sin texto propio, con el número de la ejecución, que la une con su línea del registro.
+ * With a policy involved (`governed`) the error that comes out does not carry the original inside:
+ * whoever receives and notes it (the route notes whole what is not an app error, and a new surface
+ * may note the cause) cannot unintentionally write a value the source message or that of an
+ * internal failure repeat. An internal failure comes out as an internal error without text of its
+ * own, with the number of the run, which joins it with its log line.
  *
- * Si la fuente no entendió la consulta y alguno de sus parámetros viajó con su tipo escrito en la
- * marca (`typed`), el error lo dice (`typedParameters`), con el nombre de cada parámetro y el
- * tipo con que viajó, nunca su valor: una consulta que comparaba un número con una columna de
- * texto, o que lo usaba donde la fuente pide un entero, deja de correr, y la persona tiene que
- * saber qué declarar. Va a quien puede ver el mensaje de la fuente, que es quien edita la consulta.
+ * If the source did not understand the query and some of its parameters travelled with its type
+ * written in the placeholder (`typed`), the error says so (`typedParameters`), with the name of
+ * each parameter and the type it travelled with, never its value: a query that compared a number
+ * with a text column, or used it where the source asks for an integer, stops running, and the
+ * person has to know what to declare. It goes to whoever can see the source message, which is
+ * whoever edits the query.
  */
 function answerError(
   error: unknown,
@@ -1177,13 +1209,13 @@ function answerError(
     const { columns: _names, ...unnamed } = details;
     details = unnamed;
   }
-  // La consulta sobre el almacén nombra una tabla que su conexión no tiene: cada conexión de
-  // archivos tiene sus propias tablas (ADR 0064), y un dataset que juntaba tablas de dos dejó de
-  // poder correr. El motivo no nombra la tabla: lo sabe quien puede ver el mensaje de la fuente.
+  // The query over the store names a table its connection does not have: each file connection has
+  // its own tables (ADR 0064), and a dataset that joined tables of two stopped being able to run.
+  // The reason does not name the table: whoever can see the source message knows it.
   const missingTable = isStoreMissingTable(error);
   if (missingTable) details = { ...details, reason: "table_not_in_connection" };
-  // El aviso de tipos va cuando la fuente no entendió la consulta y no se sabe por qué. Con una
-  // tabla que falta ya se sabe: no son los tipos.
+  // The type notice goes when the source did not understand the query and it is not known why. With
+  // a missing table it is already known: it is not the types.
   const withTypes = source?.errorClass === "syntax" && typed.length > 0 && !missingTable;
   return new AppError(error.code, error.message, {
     details: {
@@ -1196,63 +1228,68 @@ function answerError(
   });
 }
 
-/** Lo que se sabe de una ejecución aunque falle a mitad de los pasos 1 a 4, para el historial. */
+/** What is known of a run even if it fails halfway through steps 1 to 4, for the history. */
 interface Progress {
   resolved?: Resolved;
-  /** La conexión, una vez que se sabe que es del espacio. `null`: lee de copias. */
+  /** The connection, once it is known to be of the workspace. `null`: it reads from copies. */
   connectionId?: string | null;
-  /** La decisión de acceso, una vez tomada. `null`: la consulta corre sin política. */
+  /** The access decision, once taken. `null`: the query runs without a policy. */
   access?: AccessDecision | null;
   /**
-   * Si hay una política de por medio: la del dataset que corre o, en el SQL libre, alguna de su
-   * conexión. Se sabe antes de tocar la fuente, así que ningún error que venga de ella se
-   * guarda sin haberlo decidido.
+   * Whether there is a policy involved: that of the dataset that runs or, in free SQL, some of its
+   * connection. It is known before touching the source, so no error that comes from it is saved
+   * without having decided it.
    */
   governed?: boolean;
   /**
-   * Los parámetros que viajan a la fuente con el tipo que se declaró escrito en la marca (ADR
-   * 0066). Si la fuente rechaza la consulta, se le dicen a quien la escribe.
+   * The parameters that travel to the source with the declared type written in the placeholder (ADR
+   * 0066). If the source rejects the query, whoever writes it is told.
    */
   typed?: readonly TypedParameter[];
 }
 
-/** Lo que dejan los pasos 1 a 4. */
+/** What steps 1 to 4 leave. */
 export interface Prepared {
   resolved: Resolved;
   row: ConnectionLimitsRow & {
     queryMaxConcurrent: number | null;
-    /** Desde cuántos megabytes estimados el editor pide confirmar (ADR 0090). */
+    /** From how many estimated megabytes the editor asks to confirm (ADR 0090). */
     queryConfirmReadMb: number | null;
-    /** Qué recibe un agente de esta conexión. `null`: lo que fija la instalación (ADR 0271). */
+    /**
+     * What an agent receives from this connection. `null`: what the installation sets (ADR 0271).
+     */
     agentOutput: AgentOutputLevel | null;
-    /** Qué cuenta como cifra resumida, cuando solo recibe esas. */
+    /** What counts as a summarized figure, when it only receives those. */
     agentMinRows: number;
     agentExtremes: AgentExtremes;
   };
   querySource: QuerySource;
   prepared: PreparedQuery;
-  /** La decisión de acceso de quien pide. `null`: la consulta corre sin política. */
+  /** The access decision of whoever asks. `null`: the query runs without a policy. */
   access: AccessDecision | null;
   governed: boolean;
-  /** Con qué decisión corre, para quien guarda el resultado. */
+  /** With what decision it runs, for whoever saves the result. */
   stamp: AccessStamp;
-  /** La huella de los valores, del contexto y del acceso. */
+  /** The fingerprint of the values, the context and the access. */
   hash: string;
-  /** La copia guardada que se lee en vez de la fuente. `null`: se consulta en vivo. */
+  /** The saved copy that is read instead of the source. `null`: it is queried live. */
   copy: SavedCopy | null;
-  /** Las copias que lee un dataset encadenado que se corre ahora; vacío en los demás. */
+  /** The copies a chained dataset being run now reads; empty in the others. */
   sources: readonly ChainSource[];
-  /** La huella de esas copias tal como se eligieron (`ChainReading.stamp`); `null` en los demás. */
+  /**
+   * The fingerprint of those copies as they were chosen (`ChainReading.stamp`); `null` in the
+   * others.
+   */
   sourcesStamp: string | null;
 }
 
 /**
- * El acceso a datos (ADR 0032), dentro del paso 3. Decide por lo ya resuelto, venga de una
- * petición o de lo que guardó la cola, así vale igual para los dos caminos:
+ * Data access (ADR 0032), inside step 3. It decides by what was already resolved, whether it comes
+ * from a request or from what the queue saved, so it holds the same for both paths:
  *
- * - La versión publicada de un dataset corre con su política, para quien sea que pida.
- * - Todo lo demás es SQL libre (una consulta suelta, un borrador): el motor no puede filtrar un
- *   texto que no conoce, así que no lo corre para quien no ve todo lo que hay en la conexión.
+ * - The published version of a dataset runs with its policy, for whoever asks.
+ * - Everything else is free SQL (a loose query, a draft): the engine cannot filter a text it does
+ *   not know, so it does not run it for whoever does not see everything there is in the connection.
  */
 async function decideRunAccess(
   deps: QueryRunDeps,
@@ -1263,7 +1300,7 @@ async function decideRunAccess(
   reader: DataReader,
 ): Promise<{ access: AccessDecision | null; governed: boolean; stamp: AccessStamp }> {
   if (statement !== null) {
-    // El acceso ya va dentro de la sentencia: aquí no se vuelve a aplicar.
+    // The access already goes inside the statement: it is not applied again here.
     return {
       access: null,
       governed: statement.governed,
@@ -1271,9 +1308,9 @@ async function decideRunAccess(
     };
   }
   const target = resolved.dataset;
-  // Un dataset que lee de otros exige ver enteros todos sus orígenes, al leer y no solo al
-  // refrescar (ADR 0275). Sobre su resultado se aplica además su propia política, si es lo
-  // publicado; su borrador no es SQL libre sobre una conexión: solo llega a lo que se ve entero.
+  // A dataset that reads from others demands seeing whole all its origins, on reading and not only
+  // on refreshing (ADR 0275). Over its result its own policy is also applied, if it is what is
+  // published; its draft is not free SQL over a connection: it only reaches what is seen whole.
   const chain =
     resolved.connectionId === null
       ? await assertSeesSources(deps.db, current, workspaceId, target?.references ?? [], reader)
@@ -1285,9 +1322,10 @@ async function decideRunAccess(
       { workspaceId, datasetId: target.id },
       reader,
     );
-    // La política se va con el dataset. Lo que guardó la cola no lo vuelve a buscar: si lo
-    // borraron, la decisión saldría vacía y la consulta correría sin filtro. Se mira después de
-    // decidir: si el dataset sigue, la decisión se tomó con su política.
+    // The policy goes with the dataset. What the queue saved does not look for it again: if it was
+    // deleted, the decision would come out empty and the query would run without a filter. It is
+    // looked at after deciding: if the dataset is still there, the decision was taken with its
+    // policy.
     const [still] = await deps.db
       .select({ id: dataset.id })
       .from(dataset)
@@ -1325,10 +1363,10 @@ async function decideRunAccess(
   };
 }
 
-/** Quién va a leer lo que se ejecuta. */
+/** Who is going to read what is run. */
 const readerOf = (origin: QueryRunOrigin): DataReader => (origin === "agent" ? "agent" : "person");
 
-/** Lo que una conexión eligió para los agentes, con el nivel de la instalación si no eligió. */
+/** What a connection chose for agents, with the installation level if it did not choose. */
 export const agentPolicyOf = (
   deps: Pick<QueryRunDeps, "agentOutput">,
   row: Pick<Prepared["row"], "agentOutput" | "agentMinRows" | "agentExtremes">,
@@ -1339,9 +1377,9 @@ export const agentPolicyOf = (
 });
 
 /**
- * El nivel de salida hacia agentes (ADR 0271). Se mira en la conexión que esta misma ejecución
- * resolvió, no en una leída antes: mover el dataset a otra conexión entre medio no lo esquiva. El
- * refresco de lo vencido no le entrega nada a nadie.
+ * The output level towards agents (ADR 0271). It is looked at on the connection this same run
+ * resolved, not on one read before: moving the dataset to another connection in between does not
+ * get around it. The refresh of what expired delivers nothing to anyone.
  */
 function assertAgentOutput(
   deps: Pick<QueryRunDeps, "agentOutput">,
@@ -1352,8 +1390,8 @@ function assertAgentOutput(
   const policy = agentPolicyOf(deps, row);
   const answer = request.agentAnswer ?? { kind: "rows" };
   if (agentOutputCovers(policy, answer)) return;
-  // Con cifras prometidas y un nivel que las da, lo que no alcanza es la regla: la cambiaron
-  // después de que quien llama la leyó.
+  // With promised figures and a level that gives them, what does not suffice is the rule: it was
+  // changed after the caller read it.
   const changed = policy.level === "aggregates" && answer.kind === "aggregates";
   throw new AppError("forbidden", "This connection does not give agents that kind of data", {
     details: {
@@ -1364,7 +1402,9 @@ function assertAgentOutput(
   });
 }
 
-/** Una sentencia ya armada, con la forma de una consulta preparada: sin variables ni parámetros. */
+/**
+ * An already built statement, with the shape of a prepared query: without variables or parameters.
+ */
 function statementAsPrepared(statement: CompiledQuery, dialect: SqlDialect): PreparedQuery {
   return {
     template: parseTemplate("", dialect),
@@ -1379,9 +1419,9 @@ function statementAsPrepared(statement: CompiledQuery, dialect: SqlDialect): Pre
 }
 
 /**
- * Los pasos 1 a 4: resolver, validar parámetros, el filtro de solo lectura, el acceso a datos y
- * la huella. No ejecuta ni anota nada. Lo usa la ejecución (también la de la cola), y quien
- * pide una consulta larga para que sus errores salgan al pedirla y no cuando le toque a la cola.
+ * Steps 1 to 4: resolve, validate parameters, the read-only filter, data access and the
+ * fingerprint. It neither runs nor notes anything. The run uses it (also the queue's), and whoever
+ * asks for a long query so that its errors come out on asking and not when the queue gets to it.
  */
 async function prepareRun(
   deps: QueryRunDeps,
@@ -1397,7 +1437,7 @@ async function prepareRun(
   progress.resolved = resolved;
   const source = await sourceOf(deps, workspaceId, resolved.connectionId);
   const { querySource, dialect } = source;
-  // Un dataset que lee de otros da a un agente lo que den todas las conexiones de las que viene.
+  // A dataset that reads from others gives an agent what all the connections it comes from give.
   const chained =
     resolved.connectionId === null && request.origin === "agent"
       ? await chainAgentPolicy(
@@ -1444,15 +1484,15 @@ async function prepareRun(
         });
   const missing = (request.requireParameters ?? []).filter((name) => !prepared.applied.has(name));
   if (missing.length > 0) {
-    // Antes de la llave de caché: lo guardado de esta consulta tampoco aplicó ese valor.
+    // Before the cache key: what was saved of this query did not apply that value either.
     throw new AppError("validation_failed", "A parameter does not reach the query", {
       details: { reason: "parameter_not_applied", parameters: missing },
     });
   }
   assertReadOnly(prepared.skeleton, dialect);
-  // La copia guardada, si el dataset tiene una que valga para esta versión (ADR 0269). Va después
-  // de revisar la consulta del dataset y de decidir el acceso: lo que se rechaza en vivo se rechaza
-  // igual, y la decisión se aplica igual sobre las filas de la copia.
+  // The saved copy, if the dataset has one that holds for this version (ADR 0269). It goes after
+  // checking the dataset query and deciding access: what is rejected live is rejected all the same,
+  // and the decision is applied all the same over the rows of the copy.
   const chosen =
     saved.mode === "live"
       ? null
@@ -1486,8 +1526,8 @@ async function prepareRun(
   let sourcesStamp: string | null = null;
   let from: QuerySource = querySource;
   if (resolved.connectionId === null && querySource.kind === "store") {
-    // Se lee de las copias de sus orígenes, con una credencial que solo llega a lo que se deja ver
-    // de ellas (ADR 0275). La consulta va envuelta: cada origen es una tabla con su nombre.
+    // It is read from the copies of its origins, with a credential that only reaches what is let
+    // see of them (ADR 0275). The query goes wrapped: each origin is a table with its name.
     const datasetId = resolved.dataset?.id;
     if (datasetId === undefined) throw new AppError("internal", "A query needs a connection");
     const reading = await chainReading(
@@ -1531,8 +1571,8 @@ async function prepareRun(
 }
 
 /**
- * De cuándo son los datos, si salen de copias: la copia del dataset o, en uno encadenado que corre
- * ahora, las de sus orígenes (la más vieja, y atrasado si alguna lo está).
+ * From when the data are, if they come from copies: the dataset copy or, in a chained one that runs
+ * now, those of its origins (the oldest, and late if any of them is).
  */
 function savedNote(
   copy: SavedCopy | null,
@@ -1553,8 +1593,8 @@ function savedNote(
 }
 
 /**
- * Las copias de origen que ya no están, si eso explica la falla: un refresco puso otra entre que se
- * eligieron y se leyeron.
+ * The origin copies that are no longer there, if that explains the failure: a refresh put another
+ * between choosing and reading them.
  */
 async function goneCopies(
   db: Database,
@@ -1578,9 +1618,9 @@ async function goneCopies(
 }
 
 /**
- * La copia que se lee en vez de la fuente, o `null` si el dataset se consulta en vivo. Solo la
- * versión publicada tiene copias. Si está en modo guardado, no hay copia que valga y su dueño pidió
- * no ir a la fuente, falla: quien mira tiene que saber que falta refrescar.
+ * The copy that is read instead of the source, or `null` if the dataset is queried live. Only the
+ * published version has copies. If it is in saved mode, there is no copy that holds and its owner
+ * asked not to go to the source, it fails: whoever looks has to know a refresh is missing.
  */
 async function savedCopyOf(
   deps: QueryRunDeps,
@@ -1629,11 +1669,11 @@ async function savedCopyOf(
 }
 
 /**
- * Si la versión publicada de la página, en ese espacio, declara el dataset. Es la misma lectura que
- * «dónde se usa un dataset» (`pageVersion.datasetIds`, `pages.ts`), solo sobre la publicada: un
- * borrador no le da a nadie los datos de un dataset.
+ * Whether the published version of the page, in that workspace, declares the dataset. It is the
+ * same reading as «dónde se usa un dataset» (`pageVersion.datasetIds`, `pages.ts`), only over the
+ * published one: a draft gives nobody the data of a dataset.
  */
-/** La versión publicada de la página declara el modelo (ADR 0246). */
+/** The published version of the page declares the model (ADR 0246). */
 export async function pagePublishesModel(
   db: Database,
   workspaceId: string,
@@ -1681,8 +1721,9 @@ async function pagePublishesDataset(
 }
 
 /**
- * El dataset publicado al que apunta lo que corre, si es eso: un dataset por su versión publicada, o
- * lo que la cola guardó de una (el refresco de lo vencido que pidió quien solo ve, ADR 0183).
+ * The published dataset what runs points to, if it is that: a dataset through its published version,
+ * or what the queue saved of one (the refresh of what expired asked for by whoever only sees, ADR
+ * 0183).
  */
 function publishedDatasetOf(target: QueryRunTarget): string | undefined {
   if (target.kind === "dataset")
@@ -1694,14 +1735,14 @@ function publishedDatasetOf(target: QueryRunTarget): string | undefined {
 }
 
 /**
- * Quién es quien pide hoy y si puede ejecutar. Va antes de todo lo demás (paso 3). Con `query.edit`
- * sobre la consulta, o (ADR 0183) con `page.view` sobre la página publicada que declara el dataset,
- * y solo para su versión publicada.
+ * Who is asking today and whether they can run. It goes before everything else (step 3). With
+ * `query.edit` on the query, or (ADR 0183) with `page.view` on the published page that declares the
+ * dataset, and only for its published version.
  *
- * `viaPage` dice que la versión publicada de la página nombrada declara ese dataset y que quien
- * pide la puede ver. Vale también para quien tiene `query.edit`: lo que corre es lo que la página
- * publicó, y la publicación es la confirmación de lectura de quien la publicó (ADR 0183, punto 11).
- * Con una página que no lo declara, `viaPage` es falso y no abre nada.
+ * `viaPage` says that the published version of the named page declares that dataset and that
+ * whoever asks can see it. It also holds for whoever has `query.edit`: what runs is what the page
+ * published, and the publication is the read confirmation of whoever published it (ADR 0183, point
+ * 11). With a page that does not declare it, `viaPage` is false and opens nothing.
  */
 async function authorize(
   deps: QueryRunDeps,
@@ -1738,10 +1779,9 @@ async function authorize(
 }
 
 /**
- * Pide una consulta larga: revisa lo mismo que una ejecución (permiso, acceso a datos,
- * parámetros, solo lectura) y devuelve lo ya resuelto, para guardarlo y que corra la cola tal
- * cual se revisó. Como por el camino directo, un intento rechazado de SQL libre queda en el
- * historial (ADR 0032).
+ * Asks for a long query: it checks the same as a run (permission, data access, parameters, read
+ * only) and returns what was already resolved, to save it and have the queue run it as checked. As
+ * through the direct path, a rejected attempt at free SQL stays in the history (ADR 0032).
  */
 export async function checkRunRequest(
   deps: QueryRunDeps,
@@ -1750,8 +1790,8 @@ export async function checkRunRequest(
   request: Pick<QueryRunRequest, "target" | "params" | "origin" | "page">,
 ): Promise<{ stored: StoredTarget & { connectionId: string } }> {
   if (request.target.kind === "model") {
-    // Lo del modelo se responde al momento: su sentencia ya lleva el acceso de quien pide y no
-    // se guarda para correr después.
+    // What belongs to a model is answered at once: its statement already carries the access of
+    // whoever asks and is not saved to run later.
     throw new AppError("internal", "A model statement cannot be queued");
   }
   const started = performance.now();
@@ -1760,7 +1800,7 @@ export async function checkRunRequest(
   try {
     const { resolved } = await prepareRun(deps, current, workspaceId, request, progress);
     if (resolved.connectionId === null) {
-      // Lee de copias con la credencial de este momento: no se guarda para correr después.
+      // It reads from copies with the credential of this moment: it is not saved to run later.
       throw new AppError("validation_failed", "This dataset cannot run as a long query", {
         details: { reason: "chain_long_query" },
       });
@@ -1787,7 +1827,7 @@ export async function checkRunRequest(
   }
 }
 
-/** Corre una consulta con los permisos de quien pide y deja su rastro en el historial. */
+/** Runs a query with the permissions of whoever asks and leaves its trace in the history. */
 export async function runQuery(
   deps: QueryRunDeps,
   actor: Actor,
@@ -1799,13 +1839,14 @@ export async function runQuery(
   if (target.kind === "model" && target.place.kind === "copies") {
     return runOnCopies(deps, actor, workspaceId, request, target, target.place.copies, started);
   }
-  // Las copias guardadas que se buscaron y ya no estaban (ADR 0269). Cada vuelta suma una y no la
-  // vuelve a elegir: termina con la copia de ahora o, si no hay otra, como un dataset sin copia.
+  // The saved copies that were looked for and were no longer there (ADR 0269). Each turn adds one
+  // and does not choose it again: it ends with the copy of now or, if there is no other, as a
+  // dataset without a copy.
   const gone = new Set<string>();
   for (;;) {
     try {
       return await runOnce(deps, actor, workspaceId, request, {
-        // La que ya lanzó su trabajo en la fuente recoge ese trabajo.
+        // The one that already launched its job in the source collects that job.
         mode: request.driver !== undefined && request.cache === "off" ? "live" : "copy",
         avoid: gone,
         started,
@@ -1820,21 +1861,21 @@ export async function runQuery(
 
 type ExecuteOptions = Parameters<typeof executeQuery>[0];
 
-/** Lo que corre el motor en una sesión ya abierta, y con qué acceso. */
+/** What the engine runs in an already open session, and with what access. */
 interface Execution {
   query: ExecuteOptions["query"];
   access: AccessDecision | null;
   /**
-   * Quién aplica la política: el motor, fila por fila, o la misma sentencia, que ya la lleva
-   * dentro (lo agrupado y lo del modelo). La decisión va siempre: el motor la necesita para saber
-   * qué puede contar de lo que leyó.
+   * Who applies the policy: the engine, row by row, or the statement itself, which already carries
+   * it inside (the grouped and the model's). The decision always goes: the engine needs it to know
+   * what it can count of what it read.
    */
   policy: "engine" | "statement";
 }
 
 /**
- * El único lugar donde el motor ejecuta (ADR 0032, "una sola puerta"), vaya a la fuente, a una
- * copia guardada o a las copias de un modelo.
+ * The only place where the engine runs (ADR 0032, "una sola puerta"), whether it goes to the
+ * source, to a saved copy or to the copies of a model.
  */
 function execute(
   source: DrivenSession & { elapsedMs?: number },
@@ -1854,11 +1895,11 @@ function execute(
 }
 
 /**
- * Corre una sentencia del modelo sobre las copias guardadas de sus datasets (ADR 0272). No toca
- * ninguna fuente: no ocupa un lugar de sus conexiones ni pregunta por el umbral de aviso, y se
- * puede leer aunque una esté llena o caída. Lo demás es igual que en la fuente: quien pide tiene
- * que poder ejecutar, valen los límites de las conexiones de donde salieron las copias (de cada
- * uno, el más bajo) y queda en el historial.
+ * Runs a model statement over the saved copies of its datasets (ADR 0272). It touches no source: it
+ * does not occupy a slot of its connections or ask about the warning threshold, and it can be read
+ * even if one is full or down. The rest is the same as in the source: whoever asks has to be able
+ * to run, the limits of the connections the copies came from hold (of each one, the lowest) and it
+ * stays in the history.
  */
 async function runOnCopies(
   deps: QueryRunDeps,
@@ -1878,15 +1919,15 @@ async function runOnCopies(
   try {
     const { store } = deps;
     if (store === undefined) throw new AppError("internal", "There is no store to read copies");
-    // Una conexión que se está quitando tampoco se consulta por su copia.
+    // A connection being removed is not queried through its copy either.
     const sources = await Promise.all(
       connectionIds.map((connectionId) => sourceOf(deps, workspaceId, connectionId)),
     );
     const prepared = statementAsPrepared(statement, store.dialect);
     assertReadOnly(prepared.skeleton, store.dialect);
     outcome.hash = queryFingerprint(deps.fingerprintKey, prepared, access);
-    // Lo que un agente recibe lo decide cada conexión de donde salió una copia (ADR 0271): basta una
-    // que no lo dé para que la sentencia, que las junta, no corra.
+    // What an agent receives is decided by each connection a copy came from (ADR 0271): one that
+    // does not give it is enough for the statement, which joins them, not to run.
     const { origin, agentAnswer } = request;
     for (const { row } of sources) assertAgentOutput(deps, row, { origin, agentAnswer });
     const lowest = lowestLimits(sources.map((one) => one.row));
@@ -1906,7 +1947,7 @@ async function runOnCopies(
       await closeWithin(session, CLOSE_GRACE_MS);
     }
   } catch (error) {
-    // Sin copias que nombrar, a quien repite la pregunta no le quedaría nada que cambiar.
+    // Without copies to name, whoever repeats the question would have nothing left to change.
     if (copies.length > 0 && isStoreMissingTable(error)) {
       throw new SavedCopyGone(copies.map((copy) => copy.id));
     }
@@ -1922,7 +1963,7 @@ async function runOnCopies(
       workspaceId,
       origin: request.origin,
       resolved: null,
-      // La fila del historial nombra una sola conexión: si las copias son de varias, ninguna.
+      // The history row names a single connection: if the copies are from several, none.
       connectionId: others.length === 0 ? connectionId : null,
       durationMs,
       governed,
@@ -1938,8 +1979,8 @@ async function runOnCopies(
         { workspaceId, connectionId: id },
         readerOf(request.origin),
       ).catch(() => false);
-    // Como en la fuente: con política de por medio, el mensaje va solo a quien ve todo lo que hay en
-    // las conexiones de todas las copias.
+    // As in the source: with a policy involved, the message goes only to whoever sees everything
+    // there is in the connections of all the copies.
     const canSeeSource =
       can(current, "query.edit", resource) &&
       (!governed || (await Promise.all(connectionIds.map(seesWhole))).every(Boolean));
@@ -1957,7 +1998,7 @@ async function runOnCopies(
     durationMs,
     stale: false,
     refresh: null,
-    // De cuándo es cada copia lo sabe quien le preguntó al modelo.
+    // From when each copy is, whoever asked the model knows.
     saved: null,
   };
 }
@@ -1990,7 +2031,7 @@ async function runOnce(
     const { resolved, row, querySource, prepared, access, stamp, hash } = ready;
     copy = ready.copy;
     sources = ready.sources;
-    // Una copia guardada no lanza trabajos en la fuente: se lee como cualquier tabla del almacén.
+    // A saved copy launches no jobs in the source: it is read like any table of the store.
     const driver = copy === null ? request.driver : undefined;
     outcome.hash = hash;
     assertAgentOutput(deps, row, request);
@@ -1999,11 +2040,11 @@ async function runOnce(
     if (pushdown !== undefined && (background || request.driver !== undefined)) {
       throw new AppError("internal", "A grouped query only runs within the request");
     }
-    // Con la decisión de este mismo llamado: una columna que pasó a oculta o vacía no se lee,
-    // aunque quien arma la consulta la haya visto antes.
+    // With the decision of this same call: a column that became hidden or empty is not read, even
+    // if whoever builds the query saw it before.
     const { target } = request;
-    // Lo que arma la fuente en vez de la consulta: lo agrupado (ADR 0226) o una sentencia del
-    // modelo. Las dos ya llevan la política dentro, y `appliedAccess` dice cuál.
+    // What the source builds instead of the query: the grouped (ADR 0226) or a model statement.
+    // Both already carry the policy inside, and `appliedAccess` says which.
     const pushed =
       target.kind === "model"
         ? target.statement
@@ -2020,10 +2061,11 @@ async function runOnce(
     const appliedAccess = target.kind === "model" ? target.access : access;
     const limits = runLimits(deps, row, background, request.limits, access);
     const sourceId = resolved.connectionId;
-    // El umbral de aviso de la conexión (ADR 0090). Se hace cumplir aquí, en el único camino que
-    // va a la fuente, con la estimación de esta misma ejecución: no depende de que quien llama
-    // (la pantalla, el agente, otra ruta) haya estimado antes ni de lo que sabía al abrirse. Lo
-    // que sale de la caché no lee de la fuente y no pasa por aquí.
+    // The warning threshold of the connection (ADR 0090). It is enforced here, on the only path
+    // that goes to the source, with the estimate of this same run: it does not depend on the caller
+    // (the screen, the agent, another route) having estimated before or on what they knew on
+    // opening. What comes out of the cache does not read from the source and does not pass through
+    // here.
     const thresholdBytes = confirmReadBytesOf(row);
     const confirmation: ReadConfirmation | undefined =
       thresholdBytes === null
@@ -2031,19 +2073,20 @@ async function runOnce(
         : {
             thresholdBytes,
             accepted: request.confirmRead,
-            // El precalentado y el refresco de lo vencido corren sin nadie que confirme: siguen, y
-            // quedan anotados (el refresco, por decisión del equipo del 22-nov-2026, ADR 0111). Quien
-            // recibió lo vencido ya tiene su respuesta y no hay a quién preguntarle; sin esto, en
-            // una conexión con umbral lo vencido nunca se refrescaría solo. Lo que pide una página
-            // publicada que declara el dataset tampoco pregunta: publicarla fue la confirmación de
-            // quien la publicó (ADR 0183, punto 11), y quien la mira no tiene cómo confirmar.
+            // Prewarming and the refresh of what expired run without anyone to confirm: they go on,
+            // and are noted (the refresh, by team decision of 22-nov-2026, ADR 0111). Whoever
+            // received the expired already has their answer and there is nobody to ask; without this,
+            // on a connection with a threshold the expired would never refresh on its own. What a
+            // published page that declares the dataset asks does not ask either: publishing it was
+            // the confirmation of whoever published it (ADR 0183, point 11), and whoever looks has no
+            // way to confirm.
             unattended: isBackgroundRun(request.origin, request.cache) || viaPage,
             onPassed: (passed) => {
               outcome.readPassed = { ...passed, thresholdBytes };
             },
           };
 
-    // Abrir, leer y cerrar. `begun` es desde cuándo corre el tiempo de la consulta.
+    // Open, read and close. `begun` is since when the query time runs.
     const readSource = async (begun: number): Promise<QueryResult> => {
       const { session, capabilities } = await openSource(
         deps,
@@ -2053,8 +2096,8 @@ async function runOnce(
       );
       try {
         const elapsedMs = performance.now() - begun;
-        // Una fuente que lanza trabajos la conduce quien llama; lo que entrega igual lo lee el
-        // motor, aquí, con la decisión de acceso de quien pide.
+        // A source that launches jobs is driven by the caller; what it delivers is still read by
+        // the engine, here, with the access decision of whoever asks.
         const source: DrivenSession & { elapsedMs?: number } =
           driver === undefined
             ? { session, capabilities, limits, elapsedMs }
@@ -2075,8 +2118,8 @@ async function runOnce(
             ? { query: prepared, access, policy: "engine" }
             : { query: pushed, access: appliedAccess, policy: "statement" },
           {
-            // Las filas que no le tocan se quedan en la fuente, si ella lo sabe hacer igual. Una
-            // fuente que lanza trabajos entrega lo que corrió quien la conduce.
+            // The rows that do not belong to them stay in the source, if it knows how to do it the
+            // same. A source that launches jobs delivers what whoever drives it ran.
             prefilter:
               pushed === null && access !== null && driver === undefined
                 ? rowPrefilter(prepared, querySource.dialect, access)
@@ -2090,20 +2133,19 @@ async function runOnce(
       }
     };
 
-    // Pasos 6 a 8: ir a la fuente. `since` es desde cuándo corre el tiempo de la consulta: lo que
-    // se esperó a otra petición que calculaba lo mismo también cuenta, así ninguna pasa de su
-    // límite (ADR 0041). Lo que se espera por un lugar en la conexión no cuenta (ADR 0034).
+    // Steps 6 to 8: go to the source. `since` is from when the query time runs: what was waited for
+    // another request that was calculating the same also counts, so none goes past its limit (ADR
+    // 0041). What is waited for a slot in the connection does not count (ADR 0034).
     const fromSource = async (since: number): Promise<QueryResult> => {
-      // Una copia guardada no toca la fuente: no ocupa un lugar de su conexión, y se puede leer
-      // aunque la fuente esté llena o caída. Cuántas se leen a la vez lo cuida el almacén, por
-      // espacio (ADR 0105).
-      // Un dataset encadenado tampoco: lee de las copias.
+      // A saved copy does not touch the source: it occupies no slot of its connection, and it can
+      // be read even if the source is full or down. How many are read at once is taken care of by
+      // the store, per workspace (ADR 0105). A chained dataset neither: it reads from the copies.
       if (copy !== null || resolved.connectionId === null) return readSource(since);
       const { connectionId } = resolved;
-      // Un lugar en la conexión: las que no caben esperan su turno en una cola corta, y si la cola
-      // está llena o el turno no llega a tiempo, la respuesta es "demasiadas peticiones". Va
-      // después de la caché y solo lo toma quien calcula: lo que sale de ella no ocupa lugar, y
-      // veinte peticiones iguales no ocupan veinte lugares (ADR 0041).
+      // A slot in the connection: those that do not fit wait their turn in a short queue, and if
+      // the queue is full or the turn does not arrive in time, the answer is "too many requests".
+      // It goes after the cache and only whoever calculates takes it: what comes out of it occupies
+      // no slot, and twenty equal requests do not occupy twenty slots (ADR 0041).
       const asked = performance.now();
       const ownSlot =
         request.slot ??
@@ -2122,24 +2164,25 @@ async function runOnce(
           },
         ));
       if (ownSlot === null) throw new AppError("internal", "The slot was not taken");
-      // El tiempo corre desde que se tiene lugar: la espera por el lugar se descuenta.
+      // The time runs from when there is a slot: the wait for the slot is discounted.
       const begun = since + (performance.now() - asked);
       try {
         return await readSource(begun);
       } finally {
-        // El lugar que tomó el motor lo suelta el motor; el que trajo quien llama, quien llama.
+        // The slot the engine took, the engine releases; the one the caller brought, the caller.
         if (request.slot === undefined) {
           await releaseOwnSlot(deps.logger, ownSlot, { workspaceId, connectionId });
         }
       }
     };
 
-    // Paso 5: la caché (ADR 0041). Solo la versión publicada de un dataset, con una política que
-    // guarde. La decisión de acceso ya está tomada (`prepareRun`) y entra en la llave por la
-    // huella. Va igual para lo que corre directo y para lo que corre por la cola, que decide de
-    // nuevo al correr.
+    // Step 5: the cache (ADR 0041). Only the published version of a dataset, with a policy that
+    // saves. The access decision is already taken (`prepareRun`) and enters the key through the
+    // fingerprint. It goes the same for what runs directly and for what runs through the queue,
+    // which decides again on running.
     const cacheConnection = resolved.connectionId;
-    // Un dataset encadenado no guarda en la caché: lo que lee cambia con cada copia de sus orígenes.
+    // A chained dataset does not save in the cache: what it reads changes with each copy of its
+    // origins.
     const publishedVersion =
       cacheConnection !== null &&
       resolved.dataset !== null &&
@@ -2157,18 +2200,17 @@ async function runOnce(
         ? null
         : await planCache(deps, workspaceId, {
             ...publishedVersion,
-            // Otra consulta sobre los mismos valores es otra llave.
+            // Another query over the same values is another key.
             fingerprint:
               pushdown === undefined
                 ? hash
                 : pushdownFingerprint(deps.fingerprintKey, hash, pushdown, request.pushdownColumns),
-            // El refresco de lo vencido guarda bajo la llave de quien lo recibió: sus límites.
+            // The refresh of what expired saves under the key of whoever received it: their limits.
             limits: request.cache === "refresh" ? (request.cacheKeyLimits ?? limits) : limits,
-            // La fuente que lanza trabajos y corre en serverless no guarda lo que refresca la
-            // cola (ADR 0041): lo vencido no se entrega ahí.
-            // Lo agrupado no se entrega vencido: el refresco de fondo vuelve a correr la consulta
-            // del dataset, no esta.
-            // Tampoco lo de una copia guardada: volver a leerla no la pone al día.
+            // The source that launches jobs and runs in serverless does not save what the queue
+            // refreshes (ADR 0041): the expired is not delivered there. The grouped is not
+            // delivered expired: the background refresh runs the dataset query again, not this one.
+            // Nor that of a saved copy: reading it again does not bring it up to date.
             staleAllowed:
               pushdown === undefined &&
               copy === null &&
@@ -2182,9 +2224,9 @@ async function runOnce(
                 workspaceId,
                 connectionId: publishedVersion.connectionId,
               }),
-            // Las tablas de una conexión de archivos son solo suyas (ADR 0064): recargar una
-            // cambia lo que ven las consultas de esa conexión, no las de otra.
-            // Una copia guardada no cambia nunca: su número basta.
+            // The tables of a file connection are only its own (ADR 0064): reloading one changes
+            // what the queries of that connection see, not those of another. A saved copy never
+            // changes: its number is enough.
             storeStamp:
               copy !== null
                 ? copyStampOf(copy)
@@ -2201,8 +2243,9 @@ async function runOnce(
       if (request.cache === "refresh") throw new QueryRefreshSkipped("no_cache");
       outcome.result = await fromSource(performance.now());
     } else if (request.cache === "refresh") {
-      // El refresco de lo vencido (ADR 0111): recalcula la llave de quien recibió lo vencido, sin
-      // esperar a nadie. Si lo que se pidió ya no es de esa llave, no guarda nada.
+      // The refresh of what expired (ADR 0111): it recalculates the key of whoever received the
+      // expired, without waiting for anyone. If what was asked is no longer of that key, it saves
+      // nothing.
       const key = request.cacheKeyLimits;
       if (
         key !== undefined &&
@@ -2214,11 +2257,12 @@ async function runOnce(
       }
       outcome.result = await refreshInCache(plan, () => fromSource(performance.now()));
     } else if (background) {
-      // La cola mira la caché antes de ir a la fuente y guarda al terminar, con la misma llave,
-      // pero no se une a la espera compartida (ADR 0041, "Integración con las tareas 11 y 17").
+      // The queue looks at the cache before going to the source and saves on finishing, with the
+      // same key, but does not join the shared wait (ADR 0041, "Integración con las tareas 11 y
+      // 17").
       const hit = await peekCache(plan);
       if (hit === null) {
-        // Lo que guarde vale desde que empezó a correr: una consulta larga lee al empezar.
+        // What it saves holds from when it started to run: a long query reads at the start.
         const startedAt = plan.deps.now();
         outcome.result = await fromSource(performance.now());
         await storeInCache(plan, outcome.result, startedAt);
@@ -2234,13 +2278,14 @@ async function runOnce(
       const served = await serveFromCache(plan, () => fromSource(waiting), {
         limits,
         signal,
-        // El precalentado recalcula lo vencido, no lo recibe (ADR 0043).
+        // Prewarming recalculates the expired, it does not receive it (ADR 0043).
         deliverStale: request.cache !== "fill",
       });
       outcome.result = served.result;
       if (served.cached !== null) outcome.cached = served.cached;
       if (served.stale) {
-        // Lo vencido se entrega ya; refrescarlo es cosa de la cola, y nunca estorba la respuesta.
+        // The expired is delivered now; refreshing it is a matter for the queue, and it never gets
+        // in the way of the answer.
         outcome.stale = {
           refresh: await requestRefresh(deps, current, workspaceId, {
             datasetId: publishedVersion?.datasetId ?? "",
@@ -2248,15 +2293,16 @@ async function runOnce(
             params: request.params,
             limits,
             origin: request.origin,
-            // Quien solo ve recibió lo vencido por la página: el refresco se autoriza igual que su
-            // lectura, por ella, al pedirse y otra vez al correr (ADR 0183, punto 10).
+            // Whoever only sees received the expired through the page: the refresh is authorized
+            // the same as their read, through it, on being asked and again on running (ADR 0183,
+            // point 10).
             ...(viaPage && request.page !== undefined ? { page: request.page } : {}),
           }),
         };
       }
     }
   } catch (error) {
-    // La ejecución sigue en otra llamada: no es un resultado ni una falla, no deja rastro aún.
+    // The run goes on in another call: it is not a result or a failure, it leaves no trace yet.
     if (
       error instanceof QuerySuspended ||
       error instanceof QueryPrewarmSkipped ||
@@ -2267,8 +2313,9 @@ async function runOnce(
     if (copy !== null && isStoreMissingTable(error)) throw new SavedCopyGone([copy.id]);
     const goneSources = await goneCopies(deps.db, sources, error);
     if (goneSources.length > 0) throw new SavedCopyGone(goneSources);
-    // Falta confirmar la lectura (ADR 0090): la fuente solo estimó. No es una ejecución ni una
-    // falla: no deja fila en el historial, y quien pide decide con lo que dice el rechazo.
+    // The read confirmation is missing (ADR 0090): the source only estimated. It is not a run or a
+    // failure: it leaves no row in the history, and whoever asks decides with what the rejection
+    // says.
     if (isReadConfirmationRequired(error)) {
       deps.logger.info("query.run.confirmation_required", {
         workspaceId,
@@ -2314,20 +2361,20 @@ async function runOnce(
   }
   const { result } = outcome;
   if (!result) {
-    // Con una política de por medio, el mensaje de la fuente y los nombres de sus columnas van
-    // solo a quien ve toda la conexión. Sin política, a quien edita la consulta, como siempre.
-    // Lo que responde la cola queda guardado en la fila de la consulta larga: con una política
-    // de por medio, eso no los lleva, tampoco para quien ve todo (ADR 0032, como el historial).
+    // With a policy involved, the source message and the names of its columns go only to whoever
+    // sees the whole connection. Without a policy, to whoever edits the query, as always. What the
+    // queue answers is saved in the row of the long query: with a policy involved, that does not
+    // carry them, not even for whoever sees everything (ADR 0032, like the history).
     const access = progress.access ?? null;
     const connectionId = progress.connectionId ?? null;
     const canSeeSource =
       !(background && governed) &&
       can(current, "query.edit", resource) &&
-      // Lo del modelo lleva el acceso dentro de la sentencia: con política, cuenta como si lo
-      // trajera fuera.
+      // What belongs to a model carries the access inside the statement: with a policy, it counts
+      // as if it brought it outside.
       ((access === null && !(governed && request.target.kind === "model")) ||
         connectionId === null ||
-        // Si no se puede saber, no se muestra.
+        // If it cannot be known, it is not shown.
         (await hasFullConnectionAccess(
           deps.db,
           current,
@@ -2336,8 +2383,8 @@ async function runOnce(
         ).catch(() => false)));
     throw answerError(outcome.error, runId, canSeeSource, governed, progress.typed);
   }
-  // Las columnas de una consulta agrupada no son las del dataset: no dicen nada de su esquema. Las
-  // de una copia guardada se compararon al copiarla.
+  // The columns of a grouped query are not those of the dataset: they say nothing of its schema.
+  // Those of a saved copy were compared on copying it.
   if (request.pushdown === undefined && copy === null) {
     await noteResultSchema(
       deps,
@@ -2369,44 +2416,45 @@ async function runOnce(
   };
 }
 
-/** Lo que se va a copiar, para quien lo guarda. */
+/** What is going to be copied, for whoever saves it. */
 export interface CopySource {
-  /** La conexión que se leyó; `null` en un dataset que lee de otros. */
+  /** The connection that was read; `null` in a dataset that reads from others. */
   readonly connectionId: string | null;
-  /** De qué copias salió, en uno que lee de otros; `null` en los demás. */
+  /** Which copies it came from, in one that reads from others; `null` in the others. */
   readonly inputs: SavedCopyInputs | null;
-  /** El número de la versión publicada que corre. */
+  /** The number of the published version that runs. */
   readonly version: number;
-  /** De qué sale la copia (`copyFingerprint`): vale mientras eso siga igual. */
+  /** What the copy comes from (`copyFingerprint`): it holds while that stays the same. */
   readonly fingerprint: string;
-  /** Cuándo se empezó a leer la fuente; en uno que lee de otros, la más vieja de sus copias. */
+  /**
+   * When the source started to be read; in one that reads from others, the oldest of its copies.
+   */
   readonly readAt: Date;
 }
 
 export interface DatasetCopyRequest {
   datasetId: string;
-  /** Lo que quien pide aceptó leer, si la conexión tiene umbral de aviso (ADR 0090). */
+  /** What whoever asks accepted to read, if the connection has a warning threshold (ADR 0090). */
   confirmRead?: { bytesRead: number | null } | undefined;
-  /** Las filas más que puede tener. Una más y falla: una copia nunca queda a medias. */
+  /** The most rows it can have. One more and it fails: a copy is never left halfway. */
   maxRows: number;
-  /** El plazo de todo: estimar, leer y guardar. */
+  /** The deadline for everything: estimate, read and save. */
   timeoutMs: number;
   signal?: AbortSignal | undefined;
 }
 
 /**
- * Lee entera la versión publicada de un dataset y se la pasa a quien la guarda en el almacén (F4
- * tarea 3, ADR 0269). Es el mismo camino de una ejecución hasta la fuente: permiso, parámetros,
- * solo lectura, lugar en la conexión, confirmación de lectura, historial y registro. Cambia en dos
- * cosas:
+ * Reads whole the published version of a dataset and passes it to whoever saves it in the store (F4
+ * task 3, ADR 0269). It is the same path as a run up to the source: permission, parameters, read
+ * only, slot in the connection, read confirmation, history and log. It changes in two things:
  *
- * - No aplica la política del dataset: la copia tiene todas las filas y todas las columnas, y la
- *   decisión de cada persona se aplica al leerla. Por eso solo la hace quien ve toda la conexión
- *   (`assertFullConnectionAccess`).
- * - No devuelve filas: solo lo que devuelva `consume`, que es quien las escribe.
+ * - It does not apply the dataset policy: the copy has all the rows and all the columns, and each
+ *   person's decision is applied on reading it. That is why only whoever sees the whole connection
+ *   makes it (`assertFullConnectionAccess`).
+ * - It returns no rows: only what `consume` returns, which is what writes them.
  *
- * Corre como trabajo de segundo plano en el reparto de lugares: no le quita más de la mitad de la
- * conexión a quien está mirando páginas.
+ * It runs as a background job in the slot sharing: it does not take more than half of the
+ * connection from whoever is looking at pages.
  */
 export async function copyDataset<T>(
   deps: QueryRunDeps,
@@ -2415,7 +2463,7 @@ export async function copyDataset<T>(
   request: DatasetCopyRequest,
   consume: (stream: ResultStream, source: CopySource) => Promise<T>,
 ): Promise<{ runId: string; value: T }> {
-  // Un origen refrescado justo entre que se eligió su copia y se leyó: se vuelve a empezar.
+  // An origin refreshed just between choosing its copy and reading it: it starts again.
   const gone = new Set<string>();
   for (;;) {
     try {
@@ -2466,8 +2514,8 @@ async function copyOnce<T>(
     outcome.hash = hash;
     const { connectionId } = resolved;
     const connectionTarget = { workspaceId, connectionId };
-    // Copiarlo es llevarse todo lo que entrega la consulta: la conexión entera o, si lee de otros,
-    // sus orígenes enteros (ya lo exigió `prepareRun`).
+    // Copying it is taking everything the query delivers: the whole connection or, if it reads from
+    // others, its whole origins (`prepareRun` already demanded it).
     if (connectionId !== null) {
       await assertFullConnectionAccess(deps.db, current, { workspaceId, connectionId });
     }
@@ -2480,18 +2528,20 @@ async function copyOnce<T>(
     if (blockers.parameters.length > 0 || blockers.variables.length > 0) {
       throw savedBlockedError(blockers);
     }
-    // Lo que baja la conexión vale igual, menos el tope de filas: ese cuida lo que recibe una
-    // persona, y al leer la copia se aplica. Los bytes leídos sí los cuida la conexión.
+    // What the connection lowers holds all the same, except the row cap: that one takes care of
+    // what a person receives, and is applied on reading the copy. The read bytes the connection
+    // does take care of.
     const limits = {
       maxRows: request.maxRows,
       timeoutMs: request.timeoutMs,
       maxBytesRead: runLimits(deps, row, true, undefined, null).maxBytesRead,
     };
     const thresholdBytes = confirmReadBytesOf(row);
-    // La huella se arma antes de abrir la fuente: si la conexión cambia entre medio, la copia queda
-    // con el estado de antes y no vale, en vez de pasar por una del estado nuevo. En un dataset que
-    // lee de otros, las copias ya se eligieron: su huella es la de lo elegido. Averiguarla aquí
-    // anotaría un cambio que esas copias no traen.
+    // The fingerprint is built before opening the source: if the connection changes in between, the
+    // copy is left with the earlier state and does not hold, instead of passing for one of the new
+    // state. In a dataset that reads from others, the copies were already chosen: its fingerprint
+    // is that of what was chosen. Finding it out here would note a change those copies do not
+    // bring.
     const stamp =
       connectionId === null
         ? ready.sourcesStamp
@@ -2505,7 +2555,7 @@ async function copyOnce<T>(
       versionId: published.versionId,
       context: copyContext(prepared.context),
     });
-    // Las copias de los orígenes no ocupan un lugar en ninguna conexión.
+    // The copies of the origins occupy no slot on any connection.
     const slot =
       connectionId === null
         ? null
@@ -2580,7 +2630,7 @@ async function copyOnce<T>(
       }
     }
   } catch (error) {
-    // Falta confirmar la lectura: la fuente solo estimó. No es una falla ni una ejecución.
+    // The read confirmation is missing: the source only estimated. It is not a failure or a run.
     if (isReadConfirmationRequired(error)) throw error;
     const goneSources = await goneCopies(deps.db, sources, error);
     if (goneSources.length > 0) throw new SavedCopyGone(goneSources);
@@ -2615,7 +2665,10 @@ async function copyOnce<T>(
   return { runId, value: value.saved };
 }
 
-/** Pide el refresco de lo vencido que se acaba de entregar. Nunca lanza ni espera a la fuente. */
+/**
+ * Asks for the refresh of the expired that was just delivered. It never throws or waits for the
+ * source.
+ */
 async function requestRefresh(
   deps: QueryRunDeps,
   actor: Actor,
@@ -2632,50 +2685,54 @@ async function requestRefresh(
   }
 }
 
-/** Lo que una fuente sabe decir de lo que costaría una consulta, sin ejecutarla. */
+/** What a source can say about what a query would cost, without running it. */
 export type QueryEstimate =
-  /** La fuente no sabe estimar (no declara `estimate`): no se abrió ninguna sesión. */
+  /** The source cannot estimate (it does not declare `estimate`): no session was opened. */
   | { kind: "unsupported" }
-  /** Sabe estimar, pero esta vez no informó ni bytes ni filas. No se inventa un número. */
+  /** It can estimate, but this time it reported neither bytes nor rows. No number is invented. */
   | { kind: "unknown"; maxBytesRead: number; confirmReadBytes: number | null }
-  /** Lo que informó la fuente. Un dato que no informó va vacío. */
+  /** What the source reported. A piece of data it did not report goes empty. */
   | {
       kind: "estimated";
       bytesRead: number | null;
       rows: number | null;
-      /** El tope de bytes leídos que valdría al ejecutar (instalación, conexión y petición). */
+      /** The read bytes cap that would hold on running (installation, connection and request). */
       maxBytesRead: number;
-      /** Los bytes estimados pasan ese tope: ejecutar no iría a la fuente (ADR 0031, paso 6). */
+      /**
+       * The estimated bytes go past that cap: running would not go to the source (ADR 0031, step
+       * 6).
+       */
       overLimit: boolean;
       /**
-       * Desde cuántos bytes leídos la conexión pide confirmar antes de ejecutar (su umbral, en
-       * bytes), o nada si no pide. No es un límite: con la confirmación, la consulta corre.
+       * From how many bytes read the connection asks to confirm before running (its threshold, in
+       * bytes), or nothing if it does not ask. It is not a limit: with the confirmation, the query
+       * runs.
        */
       confirmReadBytes: number | null;
       /**
-       * Ejecutar pediría confirmación: la conexión tiene umbral y los bytes estimados lo alcanzan,
-       * o la fuente no informó bytes y entonces no se puede saber. Es un adelanto para quien mira
-       * antes de decidir; quien lo hace cumplir es `runQuery`, con su propia estimación.
+       * Running would ask for confirmation: the connection has a threshold and the estimated bytes
+       * reach it, or the source did not report bytes and then it cannot be known. It is a preview
+       * for whoever looks before deciding; what enforces it is `runQuery`, with its own estimate.
        */
       overConfirm: boolean;
       /**
-       * La fuente informó, pero el número no se entrega: quien pide tiene un filtro de filas, y lo
-       * que la fuente estima es de antes de ese filtro. `bytesRead` y `rows` van vacíos; `overLimit`
-       * y `overConfirm` sí se calculan con lo que informó la fuente.
+       * The source reported, but the number is not delivered: whoever asks has a row filter, and
+       * what the source estimates is from before that filter. `bytesRead` and `rows` go empty;
+       * `overLimit` and `overConfirm` are calculated with what the source reported.
        */
       withheld: boolean;
     };
 
 export interface QueryEstimateRequest {
   target: Exclude<QueryRunTarget, { kind: "stored" }>;
-  /** Los valores, sin revisar. */
+  /** The values, unchecked. */
   params: unknown;
-  /** Los límites que quien pide ejecutaría; solo cuenta `maxBytesRead` y el tiempo. */
+  /** The limits whoever asks would run with; only `maxBytesRead` and the time count. */
   limits?: LowerLimits | undefined;
   signal?: AbortSignal | undefined;
 }
 
-/** Un número que la fuente informa: entero desde 0, o nada. */
+/** A number the source reports: an integer from 0, or nothing. */
 function reportedCount(value: number | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
     ? Math.round(value)
@@ -2683,23 +2740,24 @@ function reportedCount(value: number | undefined): number | null {
 }
 
 /**
- * Estima antes de ejecutar (tarea 30 de F1, ADR 0090): lo que la fuente dice que costaría la
- * consulta, sin ejecutarla. Los pasos 1 a 4 son los de `runQuery` (el permiso `query.edit`, el
- * acceso a datos, los parámetros y el filtro de solo lectura), y de ahí sale a la fuente solo por
- * `session.estimate`: nunca por `execute` ni `start`. Una estimación no es una ejecución: no deja
- * fila en el historial y no toca la caché. Deja una línea en el registro, sin valores.
+ * Estimate before running (F1 task 30, ADR 0090): what the source says the query would cost,
+ * without running it. Steps 1 to 4 are those of `runQuery` (the `query.edit` permission, data
+ * access, parameters and the read-only filter), and from there it goes to the source only through
+ * `session.estimate`: never through `execute` or `start`. An estimate is not a run: it leaves no
+ * row in the history and does not touch the cache. It leaves a line in the log, without values.
  *
- * - Una fuente que no declara `estimate` (o cuya sesión no lo trae) responde `unsupported`, sin
- *   abrir la sesión.
- * - Una que lo declara y no informa nada responde `unknown`.
- * - Con una política de por medio no se devuelve `rows`: es el conteo sin el filtro de filas.
- * - Con un filtro de filas de por medio tampoco se devuelven los bytes (`withheld`): en una fuente
- *   que los calcula desde las filas del plan (Postgres: filas por ancho) son ese mismo conteo, y
- *   cambian con los valores. Quien no ve una fila no averigua así cuántas hay. Y el tope contra el
- *   que se dice `overLimit` es el de la instalación y la conexión, sin lo que baje la petición
- *   (`runLimits`, igual que al ejecutar): si no, bajándolo de a poco se recupera el número.
- * - Toma un lugar en la conexión y se corta con el mismo plazo que una ejecución: el tope de
- *   consultas a la vez de la conexión (tarea 11) vale también para quien estima.
+ * - A source that does not declare `estimate` (or whose session does not bring it) answers
+ *   `unsupported`, without opening the session.
+ * - One that declares it and reports nothing answers `unknown`.
+ * - With a policy involved `rows` is not returned: it is the count without the row filter.
+ * - With a row filter involved the bytes are not returned either (`withheld`): in a source that
+ *   calculates them from the plan rows (Postgres: rows times width) they are that same count, and
+ *   they change with the values. Whoever does not see a row does not find out that way how many
+ *   there are. And the cap against which `overLimit` is said is that of the installation and the
+ *   connection, without what the request lowers (`runLimits`, the same as on running): if not, by
+ *   lowering it little by little the number is recovered.
+ * - It takes a slot in the connection and is cut with the same deadline as a run: the cap of
+ *   queries at once of the connection (task 11) holds also for whoever estimates.
  */
 export async function estimateQuery(
   deps: QueryRunDeps,
@@ -2715,7 +2773,7 @@ export async function estimateQuery(
       deps,
       current,
       workspaceId,
-      // Estimar es de la persona que edita: un agente no lo pide.
+      // Estimating belongs to the person who edits: an agent does not ask for it.
       { ...request, origin: "editor" },
       progress,
     );
@@ -2730,7 +2788,7 @@ export async function estimateQuery(
       datasetId: resolved.dataset?.id ?? null,
     };
     const sourceId = resolved.connectionId;
-    // Sobre las copias de un dataset encadenado no hay nada que estimar.
+    // Over the copies of a chained dataset there is nothing to estimate.
     if (!declared.includes("estimate") || sourceId === null) {
       deps.logger.info("query.estimate", { ...line, kind: "unsupported" });
       return { kind: "unsupported" };
@@ -2775,9 +2833,8 @@ export async function estimateQuery(
           () => {},
           performance.now() - started,
         );
-        // Lo que estima la fuente es de antes del filtro de filas: a quien tiene uno no se le
-        // entrega el número, y el tope contra el que se compara no es uno que pueda mover
-        // (`runLimits`).
+        // What the source estimates is from before the row filter: whoever has one is not given the
+        // number, and the cap it is compared against is not one they can move (`runLimits`).
         const withheld = rowsHeldBack(access);
         const reported = reportedCount(told.bytesRead);
         const rows = access === null ? reportedCount(told.rows) : null;
@@ -2814,8 +2871,8 @@ export async function estimateQuery(
     const governed = progress.governed ?? false;
     const access = progress.access ?? null;
     const connectionId = progress.connectionId ?? null;
-    // Como al ejecutar: el mensaje de la fuente va a quien edita la consulta y, con una política
-    // de por medio, además ve toda la conexión. Si no se puede saber, no se muestra.
+    // As on running: the source message goes to whoever edits the query and, with a policy
+    // involved, also sees the whole connection. If it cannot be known, it is not shown.
     const canSeeSource =
       can(current, "query.edit", resource) &&
       (access === null ||
@@ -2835,17 +2892,18 @@ export async function estimateQuery(
 }
 
 /**
- * ¿Recibiría quien pide hoy lo mismo que el resultado guardado con esta huella? Lo pregunta quien
- * entrega un resultado guardado (la cola, y la caché de la tarea 10 si le sirve): si la regla
- * cambió, no se entrega (ADR 0032, "Para las tareas que siguen", tarea 11).
+ * Would whoever asks today receive the same as the result saved with this fingerprint? Whoever
+ * delivers a saved result asks it (the queue, and the task 10 cache if it serves them): if the rule
+ * changed, it is not delivered (ADR 0032, "Para las tareas que siguen", task 11).
  *
- * - Versión publicada: se vuelve a decidir y se compara la huella, también sin política contra
- *   con política, en los dos sentidos. Y el dataset tiene que seguir: borrarlo se lleva su
- *   política, y la decisión de un dataset que ya no existe sale vacía, igual que la de uno que
- *   nunca tuvo política. Hoy no hay regla que le dé ese resultado a nadie.
- * - SQL libre: hoy tiene que seguir viendo toda la conexión.
+ * - Published version: it is decided again and the fingerprint compared, also without a policy
+ *   against with a policy, in both directions. And the dataset has to still be there: deleting it
+ *   takes its policy, and the decision of a dataset that no longer exists comes out empty, the same
+ *   as that of one that never had a policy. Today there is no rule that gives that result to
+ *   anyone.
+ * - Free SQL: today they have to still see the whole connection.
  *
- * `actor` es el de la petición, ya vuelto a leer de la base.
+ * `actor` is that of the request, already read again from the database.
  */
 export async function sameAccessToday(
   deps: Pick<QueryRunDeps, "db" | "fingerprintKey">,
@@ -2863,26 +2921,26 @@ export async function sameAccessToday(
     workspaceId,
     datasetId: stamp.datasetId,
   });
-  // Se mira después de decidir, como al correr: si el dataset sigue, la decisión se tomó con su
-  // política.
+  // It is looked at after deciding, as on running: if the dataset is still there, the decision was
+  // taken with its policy.
   const [still] = await deps.db
     .select({ id: dataset.id, connectionId: dataset.connectionId })
     .from(dataset)
     .where(and(eq(dataset.id, stamp.datasetId), eq(dataset.workspaceId, workspaceId)));
-  // Lo de un dataset que lee de otros no se guarda para entregarlo después.
+  // What belongs to a dataset that reads from others is not saved to deliver later.
   if (!still || still.connectionId === null) return false;
   return decisionKey(deps.fingerprintKey, today) === stamp.key;
 }
 
 /**
- * Detiene en la fuente un trabajo que nadie va a recoger. Lo pide la cola (tarea 11) cuando una
- * consulta que ya lanzó su trabajo se cierra sin llegar a la fuente en esa llamada: quien la
- * pidió perdió el permiso o el acceso, o se borró el dataset. Sin esto el trabajo sigue en la
- * fuente hasta su propio tiempo, y hay fuentes que cobran por lo que leen.
+ * Stops in the source a job nobody is going to collect. The queue asks for it (task 11) when a
+ * query that already launched its job is closed without reaching the source in that call: whoever
+ * asked for it lost the permission or access, or the dataset was deleted. Without this the job goes
+ * on in the source up to its own time, and there are sources that charge for what they read.
  *
- * No lee ni entrega nada, así que no lleva decisión de acceso ni actor: es el servidor
- * deteniendo algo que él mismo lanzó. Lo que falle se anota con la clase del error, sin su
- * mensaje, y no se lanza: la consulta ya está cerrada.
+ * It neither reads nor delivers anything, so it carries no access decision or actor: it is the
+ * server stopping something it launched itself. What fails is noted with the error class, without
+ * its message, and is not thrown: the query is already closed.
  */
 export async function stopSourceJob(
   deps: QueryRunDeps,

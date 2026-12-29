@@ -1,40 +1,46 @@
 /**
- * Aplica formas fuera del hilo del proceso (ADR 0175). Una forma es trabajo sincrónico
- * que, con los topes de fábrica, puede dejar al proceso casi 4 s sin atender a nadie: aquí corre en
- * un grupo fijo de `worker_threads`, con tope de memoria y de tiempo por forma.
+ * Applies shapes outside the process thread (ADR 0175). A shape is synchronous work that, with the
+ * factory caps, can leave the process almost 4 s without serving anyone: here it runs in a fixed group
+ * of `worker_threads`, with a cap on memory and time per shape.
  *
- * Los hilos se reparten por persona (`worker-pool.ts`): un pedido no se queda con su hilo hasta
- * terminar si espera otra persona con menos hilos. Entonces el hilo vuelve después de la forma que
- * está haciendo (cuando el tramo ya lleva `SHAPE_SLICE_MS`), le toca a esa persona, y lo que falta del
- * pedido vuelve a la cola. Entre los pedidos de una misma persona no hay turnos: el primero sigue
- * hasta terminar. Cada pedido tiene un plazo total, `SHAPE_DEADLINE_MS`: pasado, las formas que
- * faltan salen con `shape_too_heavy` y `skipped: true`, y las que ya salieron se quedan.
+ * Threads are shared out per person (`worker-pool.ts`): a request does not keep its thread until
+ * finishing if another person with fewer threads is waiting. Then the thread comes back after the
+ * shape it is doing (when the slice has already taken `SHAPE_SLICE_MS`), it is that person's turn, and
+ * what is left of the request goes back to the queue. Between the requests of one same person there
+ * are no turns: the first goes on until it finishes. Each request has a total deadline,
+ * `SHAPE_DEADLINE_MS`: past it, the shapes that are missing come out with `shape_too_heavy` and
+ * `skipped: true`, and those that already came out stay.
  *
- * Un pedido no guarda sus filas: al llegar las pasa a una tabla por columnas (ADR 0189), y desde ahí
- * vive en la memoria del proceso solo la tabla mientras el pedido está en curso, espere o corra. Al
- * hilo le llega una copia de la tabla recién cuando le toca. Lo que pesa el pedido (lo más entre
- * `resultMemoryBytes` de sus filas y su tabla, `packedWeight`) cuenta para `rowsMb`, el tope de la
- * talla: el pedido que no cabe recibe `rate_limited` (`shape_rows_full`, o `shape_person_rows_full`
- * si su persona ya tiene la mitad) en el acto, y sus filas se liberan. Uno que no cabría ni solo sale
- * con sus formas en `shape_too_heavy` (`limit: "rows"`, `skipped: true`).
+ * A request does not keep its rows: on arriving it passes them to a column table (ADR 0189), and from
+ * there only the table lives in the process memory while the request is in progress, whether waiting
+ * or running. The thread receives a copy of the table only when it is its turn. What the request
+ * weighs (the most between `resultMemoryBytes` of its rows and its table, `packedWeight`) counts for
+ * `rowsMb`, the cap of the size: the request that does not fit receives `rate_limited`
+ * (`shape_rows_full`, or `shape_person_rows_full` if its person already has the half) at once, and its
+ * rows are freed. One that would not fit even alone comes out with its shapes in `shape_too_heavy`
+ * (`limit: "rows"`, `skipped: true`).
  *
- * Las formas que se comparan (ADR 0264) llevan además los resultados de sus otros períodos. La
- * comparación nunca deja sin sus datos actuales a una forma, ni de este pedido ni de otro: lo que
- * pesan los otros períodos va de sobra (`WorkerPool.spare`), así que no rechaza a nadie y es lo
- * primero que se suelta cuando otro pedido necesita el lugar; y una forma que comparando mata al
- * hilo se vuelve a pedir sin comparar. En esos casos la forma dice que su comparación falló.
+ * The shapes that are compared (ADR 0264) also carry the results of their other periods. The
+ * comparison never leaves a shape without its current data, neither of this request nor of another:
+ * what the other periods weigh goes as surplus (`WorkerPool.spare`), so it rejects nobody and is the
+ * first thing released when another request needs the room; and a shape that kills the thread while
+ * comparing is asked for again without comparing. In those cases the shape says its comparison failed.
  *
- * Qué pasa cuando algo falla:
- * - Una forma que pasa el tope de memoria o de tiempo de su hilo termina ese hilo y sale como su
- *   propio resultado con error (`shape_too_heavy`); las demás formas del pedido siguen en un hilo
- *   nuevo. Si en un mismo pedido caen `SHAPE_RESTARTS_MAX` hilos, las formas que faltan salen con
- *   el mismo error sin correr: así un pedido de miles de formas pesadas no arranca miles de hilos.
- * - Quien pide deja de esperar (su señal): el hilo se termina y el pedido falla con `cancelled`.
- * - El motor falla por algo del pedido entero (una zona o un idioma que no existen): el pedido falla
- *   con ese mismo error (`invalid_timezone`, `invalid_locale`), como en el hilo del proceso.
- * - El hilo no arranca, o cae por algo que no es memoria ni tiempo: el pedido falla con `internal`.
- *   En una plataforma sin hilos, ninguna forma se calcula (no se vuelve al hilo del proceso: eso
- *   dejaría de atender a todos). Nunca se entrega un número a medias.
+ * What happens when something fails:
+ * - A shape that goes past the memory or time cap of its thread terminates that thread and comes out
+ *   as its own result with an error (`shape_too_heavy`); the other shapes of the request go on in a
+ *   new thread. If `SHAPE_RESTARTS_MAX` threads fall in one same request, the shapes that are missing
+ *   come out with the same error without running: that way a request of thousands of heavy shapes does
+ *   not start thousands of threads.
+ * - Whoever asks stops waiting (their signal): the thread is terminated and the request fails with
+ *   `cancelled`.
+ * - The engine fails because of something of the whole request (a zone or a language that do not
+ *   exist): the request fails with that same error (`invalid_timezone`, `invalid_locale`), as in the
+ *   process thread.
+ * - The thread does not start, or falls because of something that is neither memory nor time: the
+ *   request fails with `internal`. On a platform without threads, no shape is calculated (it does not
+ *   go back to the process thread: that would stop serving everyone). A half number is never
+ *   delivered.
  */
 import { serialize } from "node:v8";
 import { Worker, type WorkerOptions } from "node:worker_threads";
@@ -69,29 +75,32 @@ import {
 } from "./worker-pool";
 
 /**
- * Pedidos de una persona que esperan un hilo: los datasets de una página entera, así una página no
- * se rechaza a sí misma aunque la ruta en lote pida todos sus datasets a la vez.
+ * Requests of one person waiting for a thread: the datasets of a whole page, so that a page does
+ * not reject itself even though the batch route asks for all its datasets at once.
  */
 export const SHAPE_QUEUE_PER_PERSON = PAGE_MAX_DATASETS;
-/** Pedidos nuevos que esperan un hilo, sumando a todos: una persona no ocupa más de la mitad. */
+/**
+ * New requests waiting for a thread, adding up everyone: one person does not occupy more than half.
+ */
 export const SHAPE_QUEUE_MAX = 2 * SHAPE_QUEUE_PER_PERSON;
-/** Lo más que un pedido nuevo espera su primer turno, en ms. */
+/** The most a new request waits for its first turn, in ms. */
 export const SHAPE_WAIT_MS = 15_000;
-/** Lo más que tarda una forma, en ms. */
+/** The most a shape takes, in ms. */
 export const SHAPE_STEP_MS = 30_000;
 /**
- * Lo menos que un pedido trabaja en su hilo antes de devolverlo a quien espera, en ms. Cada tramo le
- * manda al hilo una copia de la tabla del pedido (ADR 0189), mucho menos que el clon de las filas que
- * se mandaba antes (hasta unos 90 ms con 50 MiB, ADR 0175, «Medido»): con un tramo de 1 s, la copia
- * de más es una parte chica del tramo, y solo cuando alguien espera.
+ * The least a request works in its thread before giving it back to whoever waits, in ms. Each slice
+ * sends the thread a copy of the request table (ADR 0189), much less than the clone of the rows that
+ * was sent before (up to about 90 ms with 50 MiB, ADR 0175, «Medido»): with a 1 s slice, the extra
+ * copy is a small part of the slice, and only when someone is waiting.
  */
 export const SHAPE_SLICE_MS = 1_000;
 /**
- * Lo más que dura un pedido entero, desde que llega, en ms. Pasado, las formas que faltan salen con
- * `shape_too_heavy` (`limit: "time"`, `skipped: true`) y las que ya salieron se quedan.
+ * The most a whole request lasts, from when it arrives, in ms. Past it, the shapes that are missing
+ * come out with `shape_too_heavy` (`limit: "time"`, `skipped: true`) and those that already came
+ * out stay.
  */
 export const SHAPE_DEADLINE_MS = 60_000;
-/** Hilos que un mismo pedido puede perder antes de dar por pesadas las formas que faltan. */
+/** Threads one same request can lose before giving the missing shapes up as heavy. */
 export const SHAPE_RESTARTS_MAX = 3;
 
 export interface ShapeRunnerOptions
@@ -99,21 +108,23 @@ export interface ShapeRunnerOptions
     WorkerPoolOptions,
     "size" | "memoryMb" | "queueMax" | "queuePerOwnerMax" | "waitMs" | "stepMs" | "sliceMs"
   > {
-  /** Lo más que dura un pedido entero, en ms. */
+  /** The most a whole request lasts, in ms. */
   readonly deadlineMs: number;
-  /** Lo más que ocupan, sumadas, las filas de los pedidos en curso, en MiB (`resultMemoryBytes`). */
+  /**
+   * The most the rows of the requests in progress take up, added up, in MiB (`resultMemoryBytes`).
+   */
   readonly rowsMb: number;
-  /** Cómo arranca el hilo: en las pruebas, `execArgv` que le entrega su archivo ya compilado. */
+  /** How the thread starts: in tests, `execArgv` that hands it its already compiled file. */
   readonly workerOptions?: Pick<WorkerOptions, "execArgv"> | undefined;
   readonly restartsMax?: number | undefined;
 }
 
 /**
- * Cuántos hilos, con cuánta memoria cada uno y cuánto pueden ocupar las filas de los pedidos en
- * curso, según la configuración de la instalación: lo que diga `SHAPE_WORKERS`,
- * `SHAPE_WORKER_MEMORY_MB` y `SHAPE_ROWS_MB`, o lo de su talla (`INSTALLATION_SIZE`,
- * `SIZE_MACHINES`). Con lo de la talla, la forma más pesada con la cola llena cabe en la memoria
- * que la talla le deja a la app (ADR 0175, «Tercera ronda» y «Cuarta ronda»).
+ * How many threads, with how much memory each and how much the rows of the requests in progress can
+ * take up, according to the installation configuration: what `SHAPE_WORKERS`,
+ * `SHAPE_WORKER_MEMORY_MB` and `SHAPE_ROWS_MB` say, or that of its size (`INSTALLATION_SIZE`,
+ * `SIZE_MACHINES`). With that of the size, the heaviest shape with the queue full fits in the
+ * memory the size leaves to the app (ADR 0175, «Tercera ronda» and «Cuarta ronda»).
  */
 export function shapePoolOf(
   config: Pick<
@@ -129,7 +140,7 @@ export function shapePoolOf(
   };
 }
 
-/** Lo que sale de la instalación: no tiene valor de fábrica en este archivo. */
+/** What comes from the installation: it has no factory value in this file. */
 export type ShapePool = Pick<ShapeRunnerOptions, "size" | "memoryMb" | "rowsMb">;
 
 const DEFAULTS = {
@@ -161,16 +172,16 @@ function heavyError(limit: keyof typeof HEAVY_MESSAGES, max: number, skipped: bo
 const failureOf = (failure: ShapeFailure): AppError =>
   new AppError(failure.code, failure.message, { details: failure.details });
 
-/** Lo que un pedido guarda para comparar, mientras compara: se puede soltar en cualquier momento. */
+/** What a request keeps to compare, while it compares: it can be released at any moment. */
 class Comparing {
   readonly datasetMeasures: CompareJob["datasetMeasures"];
-  /** Las comparaciones que todavía se piden. */
+  /** The comparisons that are still asked for. */
   readonly tasks: Map<string, NonNullable<ReturnType<CompareJob["tasks"]["get"]>>>;
-  /** Las que ya no se van a pedir, y por qué. */
+  /** Those that are no longer going to be asked for, and why. */
   readonly failed = new Map<string, AppError>();
-  /** Las filas de los otros períodos que faltan pasar a tabla. */
+  /** The rows of the other periods still to be passed to a table. */
   readonly #pending: ShapeJob["input"][];
-  /** Sus tablas ya armadas, en el orden de `others`. */
+  /** Their already built tables, in the order of `others`. */
   readonly tables: PackedRows[] = [];
 
   constructor(compare: CompareJob) {
@@ -179,7 +190,7 @@ class Comparing {
     this.#pending = [...compare.others];
   }
 
-  /** Lo que ocupan las filas que faltan pasar a tabla. */
+  /** What the rows still to be passed to a table take up. */
   rowsBytes(): number {
     return this.#pending.reduce((sum, rows) => sum + resultMemoryBytes(rows), 0);
   }
@@ -187,13 +198,13 @@ class Comparing {
   async pack(signal: AbortSignal): Promise<void> {
     for (let rows = this.#pending.shift(); rows !== undefined; rows = this.#pending.shift()) {
       const table = await packRowsInTurns(rows, { signal });
-      // Mientras se armaba pudo soltarse todo.
+      // While it was being built everything may have been released.
       if (this.tasks.size === 0) releasePacked(table);
       else this.tables.push(table);
     }
   }
 
-  /** No se compara nada más: suelta las filas y las tablas de los otros períodos. */
+  /** Nothing more is compared: releases the rows and tables of the other periods. */
   drop(reason: () => AppError): void {
     for (const name of this.tasks.keys()) this.failed.set(name, reason());
     this.tasks.clear();
@@ -203,8 +214,8 @@ class Comparing {
 }
 
 /**
- * Las mismas formas: la que pidió compararse, ya no se pide y no llegó a compararse dice que su
- * comparación falló. La que alcanzó a salir comparada se queda así.
+ * The same shapes: the one that asked to be compared, is no longer asked for and did not get to be
+ * compared says its comparison failed. The one that managed to come out compared stays that way.
  */
 function uncompared(
   done: Map<string, ShapeOutcome>,
@@ -219,7 +230,7 @@ function uncompared(
   return done;
 }
 
-/** La revisión de una página: cada widget con datos, o el tope que no la dejó terminar. */
+/** The review of a page: each widget with data, or the cap that did not let it finish. */
 export type ReviewOutcome =
   | { readonly ok: true; readonly widgets: ReadonlyMap<number, WidgetDataCheck> }
   | { readonly ok: false; readonly limit: keyof typeof HEAVY_MESSAGES; readonly max: number };
@@ -228,12 +239,15 @@ export class ShapeRunner {
   readonly #options: ShapeRunnerOptions;
   readonly #pool: WorkerPool;
 
-  /** `size`, `memoryMb` y `rowsMb` salen de la instalación (`shapePoolOf`): no hay valor de fábrica aquí. */
+  /**
+   * `size`, `memoryMb` and `rowsMb` come from the installation (`shapePoolOf`): there is no factory value
+   * here.
+   */
   constructor(options: ShapePool & Partial<ShapeRunnerOptions>) {
     this.#options = { ...DEFAULTS, ...options };
     this.#pool = new WorkerPool({
-      // Tal cual, `new Worker(new URL(…, import.meta.url))`: así Next arma el hilo con todo lo que
-      // importa, también en la salida `standalone` (probado en el ADR 0175).
+      // As is, `new Worker(new URL(…, import.meta.url))`: that way Next builds the thread with
+      // everything it imports, also in the `standalone` output (tested in ADR 0175).
       spawn: (resourceLimits) =>
         new Worker(new URL("./shape-worker.ts", import.meta.url), {
           ...this.#options.workerOptions,
@@ -250,7 +264,7 @@ export class ShapeRunner {
     });
   }
 
-  /** Lo que ocupan, sumadas, las filas de los pedidos en curso, en bytes. */
+  /** What the rows of the requests in progress take up, added up, in bytes. */
   reservedBytes(): number {
     return this.#pool.reservedBytes();
   }
@@ -264,17 +278,17 @@ export class ShapeRunner {
   }
 
   /**
-   * Revisa los datos de los widgets de una página (ADR 0177) en los mismos hilos que las formas:
-   * el mismo reparto por persona, el mismo turno entre un widget y otro y el mismo plazo total.
-   * Una revisión a medias no sirve de nada: si pasa un tope, lo dice y no entrega ninguna parte.
-   * Si no cabe o no consigue hilo ahora, falla con `rate_limited`, como un pedido de formas.
+   * Reviews the data of the widgets of a page (ADR 0177) in the same threads as the shapes: the
+   * same per-person sharing, the same turn between one widget and another and the same total
+   * deadline. A half review is of no use: if it goes past a cap, it says so and delivers no part.
+   * If it does not fit or gets no thread now, it fails with `rate_limited`, like a shape request.
    */
   async review(job: ReviewJob, owner: string, signal?: AbortSignal): Promise<ReviewOutcome> {
     if (signal?.aborted) throw cancelledError();
     const { deadlineMs, stepMs, memoryMb, rowsMb } = this.#options;
     let ticket: WorkerJob;
     try {
-      // Lo que ocupa copiarlo al hilo: aquí no hay filas que medir.
+      // What copying it to the thread takes up: there are no rows to measure here.
       ticket = this.#pool.open(owner, serialize(job).byteLength);
     } catch (error) {
       if (!(error instanceof AppError) || error.details.reason !== "shape_rows_too_big")
@@ -311,7 +325,7 @@ export class ShapeRunner {
           if (kind === "crashed") throw failed();
           return { ok: false, limit: kind, max: kind === "memory" ? memoryMb : stepMs };
         }
-        // Cada vuelta entrega al menos un widget; si no, el hilo no cumple.
+        // Each turn delivers at least one widget; if not, the thread does not deliver.
         if (done.size === before) throw failed();
       }
     } finally {
@@ -321,19 +335,21 @@ export class ShapeRunner {
   }
 
   /**
-   * Cada forma del trabajo, en el orden en que se pidió. `owner` es quien pide (la persona): el
-   * grupo reparte los hilos entre dueños. Lo cortan la señal de quien pide (falla con `cancelled`)
-   * y el plazo total del pedido (las formas que faltan salen con `shape_too_heavy`). Si sus filas no
-   * caben ahora entre las de los pedidos en curso, falla con `rate_limited` sin esperar.
+   * Each shape of the job, in the order in which it was asked. `owner` is who asks (the person): the
+   * group shares the threads between owners. It is cut by the signal of whoever asks (it fails with
+   * `cancelled`) and the total deadline of the request (the missing shapes come out with
+   * `shape_too_heavy`). If its rows do not fit now among those of the requests in progress, it fails
+   * with `rate_limited` without waiting.
    *
-   * El pedido se abre con el peso de sus filas antes de devolver la promesa (así `rate_limited` sale
-   * en el acto), y las filas se pasan a una tabla por columnas por tandas que ceden el turno
-   * (`packRowsInTurns`, ADR 0189): el proceso sigue atendiendo mientras tanto. Si la tabla pesa más
-   * que las filas, el pedido crece a lo que pesa (`grow`). Desde ahí el pedido solo guarda la tabla:
-   * quien pide puede soltar las filas en cuanto llama (`runShapedQuery` no las guarda mientras
-   * espera), y nada de aquí las guarda después de armarla. A cada tramo, el hilo recibe una copia de
-   * la tabla que se transfiere sin pasar por el clon estructurado y que él desprende al terminar.
-   * El plazo total corre desde que se abre el pedido: también corta el armado.
+   * The request is opened with the weight of its rows before returning the promise (that way
+   * `rate_limited` comes out at once), and the rows are passed to a column table in batches that
+   * yield the turn (`packRowsInTurns`, ADR 0189): the process keeps serving meanwhile. If the table
+   * weighs more than the rows, the request grows to what it weighs (`grow`). From there the request
+   * only keeps the table: whoever asks can release the rows as soon as they call (`runShapedQuery`
+   * does not keep them while it waits), and nothing here keeps them after building it. On each
+   * slice, the thread receives a copy of the table that is transferred without going through
+   * structured clone and that it detaches on finishing. The total deadline runs from when the
+   * request is opened: it also cuts the building.
    */
   run(
     job: ShapeJob,
@@ -344,14 +360,16 @@ export class ShapeRunner {
       if (signal?.aborted) throw cancelledError();
       const rowsBytes = resultMemoryBytes(job.input);
       const max = this.#options.rowsMb * 1024 * 1024;
-      // Lo que no cabría ni solo no se arma: sale por `shape_rows_too_big` sin pasar a la tabla.
+      // What would not fit even alone is not built: it comes out as `shape_rows_too_big` without
+      // passing to the table.
       if (rowsBytes > max) return Promise.resolve(this.#tooBig(job.shapes));
       const { shapes, context } = job;
       const opened = this.#open(owner, shapes, rowsBytes);
       if (opened instanceof Map) return Promise.resolve(opened);
       const comparing = job.compare === undefined ? undefined : new Comparing(job.compare);
       const full = () => heavyError("rows", this.#options.rowsMb, true);
-      // Los otros períodos van de sobra: si no caben, o cuando otro necesite el lugar, se sueltan.
+      // The other periods go as surplus: if they do not fit, or when another needs the room, they
+      // are released.
       const spare = (bytes: number) => {
         if (comparing === undefined || comparing.tasks.size === 0) return;
         const drop = () => comparing.drop(full);
@@ -366,7 +384,7 @@ export class ShapeRunner {
       const timer = setTimeout(() => deadline.abort(), deadlineMs);
       const cut =
         signal === undefined ? deadline.signal : AbortSignal.any([signal, deadline.signal]);
-      // Ninguna función de aquí en adelante nombra `job`: lo que espera no guarda las filas.
+      // No function from here on names `job`: what waits does not keep the rows.
       const packing = packRowsInTurns(job.input, { signal: cut }).then(async (packed) => {
         await comparing?.pack(cut);
         return packed;
@@ -382,7 +400,7 @@ export class ShapeRunner {
           let grown: Map<string, ShapeOutcome> | undefined;
           try {
             grown = this.#grow(opened, shapes, packedWeight(packed, rowsBytes));
-            // Las tablas pueden pesar más que sus filas.
+            // The tables can weigh more than their rows.
             spare(comparing?.tables.reduce((sum, table) => sum + packedWeight(table, 0), 0) ?? 0);
           } catch (error) {
             release();
@@ -415,8 +433,9 @@ export class ShapeRunner {
   }
 
   /**
-   * Sube el peso del pedido a lo que pesa con su tabla. Si no cabría ni solo, devuelve el mapa en que
-   * cada forma lo dice; si no cabe ahora, lanza `rate_limited`. Si cabe, no devuelve nada.
+   * Raises the weight of the request to what it weighs with its table. If it would not fit even
+   * alone, returns the map in which each shape says so; if it does not fit now, throws
+   * `rate_limited`. If it fits, returns nothing.
    */
   #grow(
     ticket: WorkerJob,
@@ -434,8 +453,8 @@ export class ShapeRunner {
   }
 
   /**
-   * Abre el trabajo con su peso. Si no cabría ni solo, ninguna forma corre y cada una lo dice (es
-   * el mapa que devuelve). Lo demás (no cabe ahora) es `rate_limited` para quien pide.
+   * Opens the job with its weight. If it would not fit even alone, no shape runs and each one says
+   * so (it is the map it returns). The rest (does not fit now) is `rate_limited` for whoever asks.
    */
   #open(
     owner: string,
@@ -451,7 +470,7 @@ export class ShapeRunner {
     }
   }
 
-  /** Un pedido cuyas filas no cabrían ni solas: ninguna forma corre, y cada una lo dice. */
+  /** A request whose rows would not fit even alone: no shape runs, and each one says so. */
   #tooBig(shapes: ShapeJob["shapes"]): Map<string, ShapeOutcome> {
     const done = new Map<string, ShapeOutcome>();
     for (const [name] of shapes) {
@@ -468,7 +487,7 @@ export class ShapeRunner {
       readonly shapes: ShapeJob["shapes"];
       readonly context: ShapeJob["context"];
       readonly signal: AbortSignal | undefined;
-      /** El plazo total, que corre desde que se abrió el pedido, y quien lo corta. */
+      /** The total deadline, which runs from when the request was opened, and who cuts it. */
       readonly deadline: AbortController;
       readonly timer: ReturnType<typeof setTimeout>;
       readonly cut: AbortSignal;
@@ -476,7 +495,7 @@ export class ShapeRunner {
   ): Promise<Map<string, ShapeOutcome>> {
     const { shapes, context, signal, deadline, timer, cut } = turn;
     const done = new Map<string, ShapeOutcome>();
-    // Las comparaciones que iban en el tramo que corre: pueden soltarse mientras corre.
+    // The comparisons that went in the running slice: they can be released while it runs.
     let sent: ReadonlySet<string> = new Set();
     let lostComparing = 0;
     const restartsMax = this.#options.restartsMax ?? SHAPE_RESTARTS_MAX;
@@ -493,11 +512,12 @@ export class ShapeRunner {
         if (remaining.length === 0) break;
         let fatal: AppError | undefined;
         const before = done.size;
-        // La tabla de este tramo: una copia que se transfiere y que el hilo desprende al terminar.
-        // La del proceso queda para el tramo siguiente o para un hilo nuevo si este cae.
+        // The table of this slice: a copy that is transferred and that the thread detaches on
+        // finishing. That of the process stays for the next slice or for a new thread if this one
+        // falls.
         const request = new TurnRequest(() => {
           const turn = copyForTurn(packed);
-          // Los otros períodos viajan solo mientras quede una forma por comparar.
+          // The other periods travel only while there is a shape left to compare.
           const compare = remaining.some(([name]) => comparing?.tasks.has(name))
             ? comparing
             : undefined;
@@ -565,14 +585,14 @@ export class ShapeRunner {
               cause: error,
             });
           }
-          // Una forma pesada: la que iba corriendo es la primera que no entregó.
+          // A heavy shape: the one that was running is the first it did not deliver.
           const culprit = remaining[error.delivered];
           if (culprit === undefined) break;
           const max = failure.kind === "memory" ? this.#options.memoryMb : this.#options.stepMs;
           if (comparing !== undefined && sent.has(culprit[0])) {
-            // Comparando pesa el doble: se vuelve a pedir sin comparar, y la cifra llega igual. Si
-            // cae otra y otra vez, se deja de comparar lo que falta: así los hilos que un pedido
-            // puede perder siguen acotados.
+            // Comparing weighs double: it is asked for again without comparing, and the figure
+            // arrives all the same. If it falls again and again, what is left stops being compared:
+            // that way the threads a request can lose stay bounded.
             lostComparing += 1;
             comparing.tasks.delete(culprit[0]);
             comparing.failed.set(culprit[0], heavyError(failure.kind, max, false));
@@ -590,9 +610,9 @@ export class ShapeRunner {
           continue;
         }
         if (fatal !== undefined) throw fatal;
-        // El hilo devolvió el turno: lo que falta va en otra vuelta, con su lugar de llegada. Cada
-        // vuelta entrega al menos una forma (`shape-worker.ts`); si no, el hilo no cumple y es una
-        // caída, no una vuelta más.
+        // The thread gave back the turn: what is left goes on another turn, with its arrival place.
+        // Each turn delivers at least one shape (`shape-worker.ts`); if not, the thread does not
+        // deliver and it is a crash, not one more turn.
         if (done.size === before) {
           throw new AppError("internal", "The shape worker failed", {
             details: { reason: "shape_worker_failed" },
@@ -617,7 +637,7 @@ export class ShapeRunner {
 
 let shared: ShapeRunner | undefined;
 
-/** El grupo del proceso: se arma la primera vez que se pide una forma. */
+/** The process group: it is built the first time a shape is asked for. */
 export function shapeRunner(): ShapeRunner {
   shared ??= new ShapeRunner(shapePoolOf(getConfig()));
   return shared;

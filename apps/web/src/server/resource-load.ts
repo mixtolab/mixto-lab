@@ -1,31 +1,33 @@
 /**
- * Cargar al almacén un recurso de un conector que no es de SQL ni recibe archivos (la API, tarea 28
- * de F1, ADR 0091), verlo antes de cargarlo y refrescarlo a mano. Del lado de la app, igual que
- * `files.ts` lo hace con un archivo subido: el conector lee las filas, la app las pasa al
- * almacén de materialización (`materialize`, ADR 0033) y lleva la cuenta. Nada de aquí sabe de
- * qué conector es el recurso: qué campos tiene lo dice su manifiesto, y qué se lee, sus opciones.
+ * Loading into the store a resource of a connector that is neither SQL nor receives files (the API,
+ * F1 task 28, ADR 0091), seeing it before loading it and refreshing it by hand. On the app side,
+ * the same as `files.ts` does it with an uploaded file: the connector reads the rows, the app
+ * passes them to the materialization store (`materialize`, ADR 0033) and keeps count. Nothing here
+ * knows which connector the resource is from: what fields it has is said by its manifest, and what
+ * is read, by its options.
  *
- * El camino de un recurso:
- * 1. `previewResource`: las columnas con el tipo que infiere el conector y las primeras filas,
- *    con las opciones que dio la persona.
- * 2. `loadResource`: la persona confirma el nombre de la tabla, las opciones y los tipos, y las
- *    filas pasan de la fuente al almacén. La fila de la cuenta anota cómo se leyó
- *    (`materialization.resource_load`, documento `resource-load`).
- * 3. `refreshResource`: lo mismo con lo anotado, a mano. Una tabla que ya existe se reemplaza de
- *    una vez (quien consulta ve la anterior o la nueva, nunca una a medias) y, si la lectura
- *    falla en cualquier punto, la anterior queda entera, con sus columnas, su hora y su origen.
- * 4. `listResourceTables`: las tablas de la conexión y cómo se leyó cada una.
+ * The path of a resource:
+ * 1. `previewResource`: the columns with the type the connector infers and the first rows, with the
+ *    options the person gave.
+ * 2. `loadResource`: the person confirms the table name, the options and the types, and the rows
+ *    pass from the source to the store. The count row notes how it was read
+ *    (`materialization.resource_load`, `resource-load` document).
+ * 3. `refreshResource`: the same with what was noted, by hand. A table that already exists is
+ *    replaced at once (whoever queries sees the previous or the new one, never a half one) and, if
+ *    the read fails at any point, the previous one stays whole, with its columns, its time and its
+ *    origin.
+ * 4. `listResourceTables`: the tables of the connection and how each one was read.
  *
- * Todo pide `connection.manage` y, además, ver todo lo que hay en el almacén
- * (`assertFullConnectionAccess`, ADR 0032): administrar conexiones no exime de las políticas de
- * acceso. La vista previa devuelve filas; cargar y refrescar las copian a una tabla que un
- * dataset con política puede estar leyendo, y su error dice qué trajo la fuente. Lo que se
- * consulta después pasa por el motor (`runQuery`) y su decisión de acceso, sin nada propio.
+ * Everything asks for `connection.manage` and, also, seeing everything there is in the store
+ * (`assertFullConnectionAccess`, ADR 0032): managing connections does not exempt from access
+ * policies. The preview returns rows; loading and refreshing copy them to a table a dataset with a
+ * policy may be reading, and its error says what the source brought. What is queried later goes
+ * through the engine (`runQuery`) and its access decision, with nothing of its own.
  *
- * Todo lo que va a la fuente tiene plazo propio (`RESOURCE_PREVIEW_TIMEOUT_MS` la vista previa,
- * `MATERIALIZATION_MAX_LOAD_MS` una carga, desde que abre la fuente). El plazo no depende de que
- * alguien corte la petición ni de que el conector haga caso de la cancelación: al cumplirse se
- * deja de esperar, y lo que el conector entregue tarde se cierra (revisión, ADR 0091).
+ * Everything that goes to the source has its own deadline (`RESOURCE_PREVIEW_TIMEOUT_MS` the
+ * preview, `MATERIALIZATION_MAX_LOAD_MS` a load, from when it opens the source). The deadline does
+ * not depend on someone cutting the request or on the connector heeding the cancellation: when it
+ * is up, waiting stops, and whatever the connector delivers late is closed (review, ADR 0091).
  */
 import {
   assertFieldValues,
@@ -85,32 +87,35 @@ export interface ResourceDeps {
   logger: Logger;
   store: MaterializationStore;
   limits: {
-    /** Las filas más que puede tener una tabla cargada (`MATERIALIZATION_MAX_ROWS`). */
+    /** The most rows a loaded table can have (`MATERIALIZATION_MAX_ROWS`). */
     maxRows: number;
     /**
-     * Lo más que una carga lee de la fuente, en bytes. Es el techo de un archivo
-     * (`UPLOAD_MAX_MB`): una fuente que no ejecuta consultas no cobra por lectura, y lo que se
-     * copia al almacén pesa lo mismo que un archivo con las mismas filas (ADR 0091).
+     * The most a load reads from the source, in bytes. It is the ceiling of a file
+     * (`UPLOAD_MAX_MB`): a source that does not run queries does not charge per read, and what is
+     * copied to the store weighs the same as a file with the same rows (ADR 0091).
      */
     maxBytesRead: number;
   };
-  /** Los plazos de lo que va a la fuente. Sin ellos, los de siempre. Para las pruebas. */
+  /** The deadlines of what goes to the source. Without them, the usual ones. For tests. */
   timeouts?: {
-    /** Plazo de la vista previa. Sin él, `RESOURCE_PREVIEW_TIMEOUT_MS`. */
+    /** Deadline of the preview. Without it, `RESOURCE_PREVIEW_TIMEOUT_MS`. */
     previewMs?: number;
-    /** Plazo de una carga entera, desde que abre la fuente. Sin él, `MATERIALIZATION_MAX_LOAD_MS`. */
+    /**
+     * Deadline of a whole load, from when it opens the source. Without it,
+     * `MATERIALIZATION_MAX_LOAD_MS`.
+     */
     loadMs?: number;
     /**
-     * El reloj del plazo: llama a `fire` cuando pasan `ms` y devuelve cómo soltarlo. Sin él, el
-     * del sistema. Una prueba pone el suyo para vencer el plazo en el momento que quiere probar,
-     * sin competir contra milisegundos.
+     * The clock of the deadline: it calls `fire` when `ms` pass and returns how to release it.
+     * Without it, the system one. A test sets its own to expire the deadline at the moment it wants
+     * to test, without competing against milliseconds.
      */
     after?: (ms: number, fire: () => void) => () => void;
   };
   now?: () => Date;
 }
 
-/** Cierra sin esperar lo que el conector entregó cuando ya nadie lo esperaba. */
+/** Closes without waiting what the connector delivered when nobody was waiting for it any more. */
 const closeLate = (target: { close(): Promise<void> }) => {
   void closeWithin(target, CLOSE_GRACE_MS);
 };
@@ -123,7 +128,7 @@ interface Target {
 export interface ResourcePreview {
   columns: { name: string; type: CommonType }[];
   rows: Row[];
-  /** Las opciones con que se leyó, con sus valores por defecto. */
+  /** The options it was read with, with their default values. */
   options: FieldValues;
 }
 
@@ -133,8 +138,8 @@ export interface ResourceOverview {
 }
 
 /**
- * La conexión del espacio, si su conector define sus recursos con opciones (ni SQL, ni archivos,
- * ni catálogo: `readsByOptions`).
+ * The workspace connection, if its connector defines its resources with options (neither SQL, nor
+ * files, nor catalog: `readsByOptions`).
  */
 async function resourceSourceOf(deps: Pick<ResourceDeps, "db" | "registry">, target: Target) {
   const { connectorId, manifest } = await storeSourceOf(deps, target);
@@ -147,8 +152,8 @@ async function resourceSourceOf(deps: Pick<ResourceDeps, "db" | "registry">, tar
 }
 
 /**
- * Abre una sesión del conector de la conexión, sin esperar más allá de la señal de quien llama.
- * Una sesión que llega después del corte se cierra.
+ * Opens a session of the connector of the connection, without waiting beyond the caller's signal. A
+ * session that arrives after the cut is closed.
  */
 function openSource(deps: ResourceDeps, target: Target, signal: AbortSignal) {
   return untilCut(
@@ -163,9 +168,9 @@ function openSource(deps: ResourceDeps, target: Target, signal: AbortSignal) {
 }
 
 /**
- * Lo que el conector lee de un recurso, con las opciones ya revisadas contra sus campos. Abrir la
- * lectura pide la primera página: tampoco se espera más allá de la señal, y un resultado que
- * llega después del corte se cierra.
+ * What the connector reads from a resource, with the options already checked against its fields.
+ * Opening the read asks for the first page: it is not waited for beyond the signal either, and a
+ * result that arrives after the cut is closed.
  */
 async function readOf(
   session: ConnectorSession,
@@ -175,7 +180,7 @@ async function readOf(
     maxRows: number;
     maxBatchRows: number;
     maxBytesRead: number;
-    /** El plazo de la lectura entera, que la señal hace cumplir. */
+    /** The deadline of the whole read, which the signal enforces. */
     timeoutMs: number;
     signal: AbortSignal;
   },
@@ -204,12 +209,12 @@ async function readOf(
   );
 }
 
-// ── Ver antes de cargar ────────────────────────────────────────────────────────────────
+// ── See before loading ────────────────────────────────────────────────────────────────
 
 /**
- * Lo que saldría al cargar el recurso con estas opciones: las columnas con su tipo y las primeras
- * filas, con los valores muy largos recortados. Pide a la fuente una sola vez lo que hace falta
- * para la primera página.
+ * What would come out on loading the resource with these options: the columns with their type and
+ * the first rows, with very long values trimmed. It asks the source only once for what is needed
+ * for the first page.
  */
 export async function previewResource(
   deps: ResourceDeps,
@@ -220,7 +225,7 @@ export async function previewResource(
   await assertFullConnectionAccess(deps.db, current, input);
   const source = await resourceSourceOf(deps, input);
   const options = assertFieldValues(source.fields, input.options ?? {});
-  // Una fuente que no termina de responder no deja la vista previa esperando sin fin.
+  // A source that does not finish responding does not leave the preview waiting without end.
   const timeoutMs = deps.timeouts?.previewMs ?? RESOURCE_PREVIEW_TIMEOUT_MS;
   const { signal, stop } = deadlineOf(input.signal, timeoutMs, deps.timeouts?.after);
   let session: ConnectorSession | undefined;
@@ -249,7 +254,7 @@ export async function previewResource(
       batch !== null && rows.length < PREVIEW_ROWS;
       batch = await nextBatch()
     ) {
-      // Es una muestra: un valor de un mega se recorta, no viaja entero al navegador.
+      // It is a sample: a one-mega value is trimmed, it does not travel whole to the browser.
       for (const values of batch) rows.push(values.map(clipForPreview));
     }
     return {
@@ -264,17 +269,17 @@ export async function previewResource(
   }
 }
 
-// ── Cargar y refrescar ─────────────────────────────────────────────────────────────────
+// ── Load and refresh ─────────────────────────────────────────────────────────────────
 
 export interface LoadResourceRequest extends Target {
   table: unknown;
   options: unknown;
-  /** El tipo que la persona confirmó para cada columna. Las que no se nombran se infieren. */
+  /** The type the person confirmed for each column. Those not named are inferred. */
   typeOverrides: unknown;
   /**
-   * El id de la tabla que esta carga reemplaza ("Cambiar y cargar de nuevo", o lo que la persona
-   * confirmó al chocar el nombre). Sin él la carga es de una tabla nueva, y si el nombre ya es de
-   * una tabla cargada no sigue (`loadTargetOf`).
+   * The id of the table this load replaces ("Cambiar y cargar de nuevo", or what the person
+   * confirmed when the name clashed). Without it the load is of a new table, and if the name is
+   * already of a loaded table it does not go on (`loadTargetOf`).
    */
   replaces?: unknown;
   signal?: AbortSignal;
@@ -288,11 +293,11 @@ export interface RefreshResourceRequest extends Target {
 }
 
 /**
- * Carga el recurso en la tabla que se eligió. Una tabla que ya existía se reemplaza solo si la
- * petición dice cuál (`replaces`); si no, la carga no sigue (`table_exists`) y no se le pide nada
- * a la fuente. Al reemplazarla lo hace de una vez: quien consulta ve la anterior o la nueva, nunca
- * una a medias. Si la carga falla, la anterior queda (también su origen: vuelve a poder
- * refrescarse como estaba). Devuelve la tabla como quedó.
+ * Loads the resource into the chosen table. A table that already existed is replaced only if the
+ * request says which (`replaces`); if not, the load does not go on (`table_exists`) and nothing is
+ * asked of the source. On replacing it it does so at once: whoever queries sees the previous or the
+ * new one, never a half one. If the load fails, the previous one stays (also its origin: it can be
+ * refreshed again as it was). Returns the table as it was left.
  */
 export async function loadResource(
   deps: ResourceDeps,
@@ -300,13 +305,13 @@ export async function loadResource(
   input: LoadResourceRequest,
 ): Promise<LoadedTable> {
   const current = await assertManager(deps.db, actor, input);
-  // Cargar copia filas de la fuente a una tabla que un dataset con política puede estar leyendo.
+  // Loading copies rows from the source to a table a dataset with a policy may be reading.
   await assertFullConnectionAccess(deps.db, current, input);
   const source = await resourceSourceOf(deps, input);
   const table = checkFileTable(input.table);
   const options = assertFieldValues(source.fields, input.options ?? {});
   const typeOverrides = checkOverrides(input.typeOverrides);
-  // Una tabla que ya existe no se reemplaza por coincidir en el nombre: la petición dice cuál.
+  // A table that already exists is not replaced for matching in name: the request says which.
   const claim = await loadTargetOf(
     deps,
     { workspaceId: input.workspaceId, connectionId: input.connectionId },
@@ -326,10 +331,10 @@ export async function loadResource(
 }
 
 /**
- * Vuelve a cargar una tabla con las opciones y los tipos con que se cargó, a mano. No acepta
- * opciones nuevas: cambiarlas es cargar de nuevo (`loadResource`). Si lo anotado ya no se puede
- * leer (una versión del conector que no lo entiende) o la tabla no viene de un recurso, no se
- * pide nada a la fuente.
+ * Loads a table again with the options and types it was loaded with, by hand. It does not accept
+ * new options: changing them is loading again (`loadResource`). If what was noted can no longer be
+ * read (a version of the connector that does not understand it) or the table does not come from a
+ * resource, nothing is asked of the source.
  */
 export async function refreshResource(
   deps: ResourceDeps,
@@ -366,7 +371,8 @@ export async function refreshResource(
   }
   const connector = deps.registry.get(source.connectorId);
   if (!connector) throw new AppError("internal", "The connector of this connection is missing");
-  // Las opciones se convierten a la versión de hoy del conector, o fallan sin tocar nada.
+  // The options are converted to today's version of the connector, or fail without touching
+  // anything.
   const options = readStoredResourceOptions(connector, {
     settingsVersion: stored.settingsVersion,
     values: stored.options,
@@ -377,10 +383,10 @@ export async function refreshResource(
     options,
     typeOverrides: stored.typeOverrides,
     settingsVersion: source.manifest.settingsVersion,
-    // Las opciones salieron de esta fila: la carga solo sigue si, al tomar el nombre, la fila es
-    // la misma y ninguna otra carga la tomó desde que se leyó. Si no, un refresco que tardó en
-    // abrir la fuente pisaría un "Cambiar y cargar de nuevo" que terminó entre medio, o volvería a
-    // crear una tabla recién quitada (revisión).
+    // The options came out of this row: the load only goes on if, on taking the name, the row is
+    // the same and no other load took it since it was read. If not, a refresh that took long to
+    // open the source would overwrite a "Cambiar y cargar de nuevo" that finished in between, or
+    // would create again a table just removed (review).
     claim: { replaces: { id: row.id, loadId: row.loadId } },
     ...(input.signal ? { signal: input.signal } : {}),
     ...(input.onProgress ? { onProgress: input.onProgress } : {}),
@@ -392,11 +398,11 @@ function fail(): never {
 }
 
 /**
- * Lo que `loadResource` y `refreshResource` comparten, una vez que cada una decidió que se puede:
- * abrir la fuente, leer con los topes de la instalación y pasar las filas al almacén, que cambia
- * la tabla de una vez y anota cómo se leyó junto con las columnas.
+ * What `loadResource` and `refreshResource` share, once each one decided it can be done: open the
+ * source, read with the installation caps and pass the rows to the store, which changes the table
+ * at once and notes how it was read together with the columns.
  *
- * Nada de aquí se llama sin haber pasado por `assertFullConnectionAccess`.
+ * Nothing here is called without having gone through `assertFullConnectionAccess`.
  */
 async function copyResource(
   deps: ResourceDeps,
@@ -408,9 +414,9 @@ async function copyResource(
     typeOverrides: Readonly<Record<string, CommonType>>;
     settingsVersion: number;
     /**
-     * Qué se espera de la fila de ese nombre al tomarlo (`MaterializeRequest`): una tabla nueva, o
-     * la que se reemplaza. Un refresco da además la carga que leyó, porque sus opciones salieron
-     * de la fila.
+     * What is expected of the row of that name on taking it (`MaterializeRequest`): a new table, or
+     * the one being replaced. A refresh also gives the load it read, because its options came out
+     * of the row.
      */
     claim: { onlyNew: true } | { replaces: { id: string; loadId?: string | null } };
     signal?: AbortSignal;
@@ -423,12 +429,12 @@ async function copyResource(
     options: { ...input.options },
     typeOverrides: { ...input.typeOverrides },
   };
-  // Lo que se va a anotar tiene que poder guardarse: se sabe antes de pedirle nada a la fuente
-  // (`materialize` lo vuelve a revisar antes de tomar el nombre).
+  // What is going to be noted has to be able to be saved: it is known before asking the source for
+  // anything (`materialize` checks it again before taking the name).
   resourceLoadDocument.serialize(resourceLoad);
-  // El plazo de la carga entera corre desde aquí: abrir la fuente y pedir la primera página pasan
-  // antes de que `materialize` ponga el suyo, y una fuente que no termina de responder los dejaría
-  // esperando sin fin.
+  // The deadline of the whole load runs from here: opening the source and asking for the first page
+  // happen before `materialize` sets its own, and a source that does not finish responding would
+  // leave them waiting without end.
   const timeoutMs = Math.min(
     MATERIALIZATION_MAX_LOAD_MS,
     deps.timeouts?.loadMs ?? MATERIALIZATION_MAX_LOAD_MS,
@@ -445,7 +451,8 @@ async function copyResource(
     cursor = await readOf(session, {
       options: input.options,
       typeOverrides: input.typeOverrides,
-      // Una fila más que el tope: así el almacén sabe que se pasó, no que justo llegó.
+      // One row more than the cap: that way the store knows it went past, not that it just reached
+      // it.
       maxRows: deps.limits.maxRows + 1,
       maxBatchRows: LOAD_BATCH_ROWS,
       maxBytesRead: deps.limits.maxBytesRead,
@@ -477,7 +484,8 @@ async function copyResource(
     return (await tablesOf(deps, target, { id: record.id }))[0] ?? fail();
   } catch (error) {
     await dropEmptyFailure(deps, target, table);
-    // Empezaron a quitar la conexión mientras se leía el recurso (ADR 0056): ya no existe.
+    // Removing the connection started while the resource was being read (ADR 0056): it no longer
+    // exists.
     if (isConnectionDeleting(error)) throw new AppError("not_found", "Connection not found");
     throw error;
   } finally {
@@ -487,9 +495,9 @@ async function copyResource(
   }
 }
 
-// ── Lo que hay cargado ─────────────────────────────────────────────────────────────────
+// ── What is loaded ─────────────────────────────────────────────────────────────────
 
-/** Las tablas cargadas desde la conexión, con cómo se leyó cada una, y los topes de la carga. */
+/** The tables loaded from the connection, with how each one was read, and the load caps. */
 export async function listResourceTables(
   deps: ResourceDeps,
   actor: Actor,

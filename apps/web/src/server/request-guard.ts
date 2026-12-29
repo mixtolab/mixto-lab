@@ -1,31 +1,31 @@
 /**
- * Dos cuidados que corren antes de cualquier ruta: cada petición lleva un identificador para
- * seguirla en el registro, y una petición que cambia algo solo se acepta si viene de la propia
- * app. La sesión viaja en una cookie; sin este cuidado, otra página podría pedir en nombre de
- * quien la visita.
+ * Two cares that run before any route: each request carries an identifier to follow it in the log,
+ * and a request that changes something is only accepted if it comes from the app itself. The
+ * session travels in a cookie; without this care, another page could ask in the name of whoever
+ * visits it.
  */
 import { newRequestId } from "@mixto/core";
 
 export const REQUEST_ID_HEADER = "x-request-id";
 /**
- * Ruta de la petición, para lo que corre sin recibirla (elegir el idioma). La pone siempre el
- * paso previo, pisando lo que traiga la petición: nadie de afuera puede dictarla.
+ * Path of the request, for what runs without receiving it (choosing the language). The previous
+ * step always sets it, overwriting whatever the request brings: nobody from outside can dictate it.
  */
 export const REQUEST_PATH_HEADER = "x-mixto-path";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
 
-/** Conserva el identificador que traiga la petición si tiene forma sana; si no, crea uno. */
+/** Keeps the identifier the request brings if it has a sound shape; if not, it creates one. */
 export function requestIdFrom(headers: Headers): string {
   const incoming = headers.get(REQUEST_ID_HEADER);
   return incoming && SAFE_REQUEST_ID.test(incoming) ? incoming : newRequestId();
 }
 
 /**
- * Dice si una petición que cambia algo viene de otro sitio. Los navegadores mandan `Origin` en
- * esas peticiones; si falta, se mira `Sec-Fetch-Site`. Una petición sin ninguna de las dos no
- * la armó una página en un navegador (es otro programa) y no se rechaza aquí.
+ * Says whether a request that changes something comes from another site. Browsers send `Origin` on
+ * those requests; if it is missing, `Sec-Fetch-Site` is looked at. A request with neither of the
+ * two was not built by a page in a browser (it is another program) and is not rejected here.
  */
 export function isCrossSiteWrite(
   request: { method: string; headers: Headers },
@@ -38,7 +38,9 @@ export function isCrossSiteWrite(
   return site !== null && site !== "same-origin" && site !== "none";
 }
 
-/** Dice si la petición es la carga de una página en el navegador (no un dato ni un archivo). */
+/**
+ * Says whether the request is the load of a page in the browser (not a piece of data or a file).
+ */
 export function isPageLoad(request: { method: string; headers: Headers }): boolean {
   if (request.method.toUpperCase() !== "GET") return false;
   const destination = request.headers.get("sec-fetch-dest");

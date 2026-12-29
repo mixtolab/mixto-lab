@@ -23,12 +23,12 @@ import type { QueryRunResponse } from "../../query-run";
 type Column = QueryRunResponse["columns"][number];
 type Measures = NonNullable<NonNullable<ShapeRequest["shape"]>["measures"]>;
 
-/** Cuántas columnas se describen por llamada: cada una puede costar una consulta a la fuente. */
+/** How many columns are described per call: each one may cost a query to the source. */
 const COLUMNS_MAX = 20;
-/** Los valores que más se repiten de cada columna. Con todas las columnas, no pasan de una llamada. */
+/** The most repeated values of each column. With all the columns, they do not exceed one call. */
 const TOP_VALUES = TOOL_MAX_ROWS / COLUMNS_MAX;
 
-/** Los que no se cuentan por valor: un documento o un archivo. */
+/** Those not counted by value: a document or a file. */
 const OPAQUE: ReadonlySet<Column["type"]> = new Set(["json", "binary"]);
 
 const countable = (column: Column) => column.masked !== true && !OPAQUE.has(column.type);
@@ -36,9 +36,9 @@ const countable = (column: Column) => column.masked !== true && !OPAQUE.has(colu
 const RANGE_SHAPES = ["range", "float range"] as const;
 
 /**
- * Las cifras de todas las columnas salen juntas, y los valores más frecuentes, de una forma por
- * columna. Si una no se puede calcular, las demás igual llegan: el rango de los `float` va aparte
- * porque hay fuentes que no lo resumen.
+ * The figures of all the columns come out together, and the most frequent values, from one shape
+ * per column. If one cannot be calculated, the others still arrive: the range of the `float` ones
+ * goes apart because there are sources that do not summarize it.
  */
 function shapesFor(columns: readonly Column[]): Map<string, ShapeRequest> {
   const counts: Measures = [{ name: "rows", agg: "count_rows" }];
@@ -61,7 +61,7 @@ function shapesFor(columns: readonly Column[]): Map<string, ShapeRequest> {
         { name: `max ${at}`, agg: "max", field },
       );
     }
-    // El nombre del conteo no puede ser el de la columna.
+    // The name of the count cannot be that of the column.
     const times = field === "times" ? "times_seen" : "times";
     shapes.set(`top ${at}`, {
       shape: {
@@ -149,8 +149,8 @@ export const tool = defineTool<AgentToolServices>()({
     const resultOf = (outcome: AgentShapeOutcome | undefined): ShapedResult | null => {
       if (outcome === undefined) return null;
       if (outcome.ok) return outcome.result;
-      // Lo que no se puede calcular sobre estos datos sale en nulo, igual que el rango si la
-      // conexión no lo da; lo demás es un error.
+      // What cannot be calculated over this data comes out as null, the same as the range if the
+      // connection does not give it; the rest is an error.
       if (outcome.error.code === "validation_failed") return null;
       if (outcome.error.details.reason === "agent_output_extremes") return null;
       throw explained(outcome.error);

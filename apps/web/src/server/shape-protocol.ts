@@ -1,6 +1,6 @@
 /**
- * Lo que viaja entre la entrada de formas y su hilo (ADR 0175). Solo datos que se copian bien:
- * ningún error ni función cruza al hilo, y los errores del motor vuelven como `ShapeFailure`.
+ * What travels between the shape entry and its thread (ADR 0175). Only data that copies well: no
+ * error or function crosses to the thread, and the engine errors come back as `ShapeFailure`.
  */
 import type { CommonValue } from "@mixto/connectors";
 import type { ErrorCode, Page } from "@mixto/core";
@@ -18,14 +18,17 @@ import type { PageFacts, WidgetDataCheck, WidgetDataTask } from "./page-referenc
 
 export interface ShapeJob {
   readonly input: Pick<QueryResult, "columns" | "rows" | "truncated">;
-  /** Nombre de quien pide cada forma → la forma, en el orden en que se entregan. */
+  /** Name of whoever asks for each shape → the shape, in the order in which they are delivered. */
   readonly shapes: readonly (readonly [string, ShapeRequest])[];
   readonly context: ShapeContext;
-  /** Las formas que además se comparan (ADR 0264). `input` es su resultado actual. */
+  /** The shapes that are also compared (ADR 0264). `input` is their current result. */
   readonly compare?: CompareJob | undefined;
 }
 
-/** De dónde sale el plan de una comparación: el hilo lo arma, porque una función no cruza. */
+/**
+ * Where the plan of a comparison comes from: the thread builds it, because a function does not
+ * cross.
+ */
 export type ComparePlanSpec =
   | {
       readonly kind: "shift";
@@ -34,43 +37,44 @@ export type ComparePlanSpec =
     }
   | {
       readonly kind: "calendar";
-      /** El calendario de la regla, ya leído con los permisos de quien pide. */
+      /** The calendar of the rule, already read with the permissions of whoever asks. */
       readonly calendar: CalendarAlignment;
       readonly current: DateRange;
     };
 
-/** Cómo se compara una forma. `path` es la ruta de `compare` en el documento. */
+/** How a shape is compared. `path` is the path of `compare` in the document. */
 export type CompareTask =
   | { readonly kind: "measure"; readonly field: string; readonly path: string }
   | {
       readonly kind: "period";
       readonly plan: ComparePlanSpec;
-      /** Cuál de `CompareJob.others` es su otro período; `null` si el plan no pide nada. */
+      /** Which of `CompareJob.others` is its other period; `null` if the plan asks for nothing. */
       readonly other: number | null;
       readonly path: string;
       readonly rangeColumn: string | null;
     };
 
 export interface CompareJob {
-  /** Las columnas del dataset que son medidas. */
+  /** The dataset columns that are measures. */
   readonly datasetMeasures: ReadonlySet<string>;
-  /** Nombre de quien pide la forma → cómo se compara. */
+  /** Name of whoever asks for the shape → how it is compared. */
   readonly tasks: ReadonlyMap<string, CompareTask>;
-  /** El resultado de cada otro período que piden las tareas. */
+  /** The result of each other period the tasks ask for. */
   readonly others: readonly ShapeJob["input"][];
 }
 
-/** Lo alineado de una comparación: el resultado actual viaja aparte, como el de cualquier forma. */
+/** What was aligned of a comparison: the current result travels apart, like that of any shape. */
 export interface AlignedComparison {
-  /** Las columnas que se comparan. */
+  /** The columns that are compared. */
   readonly measures: readonly string[];
-  /** Por cada fila del resultado, en su orden, el valor con que se compara cada una de `measures`. */
+  /** For each row of the result, in its order, the value each of `measures` is compared with. */
   readonly values: readonly (readonly CommonValue[])[];
 }
 
 /**
- * Lo que el hilo recibe en cada tramo de un pedido de formas: las filas en una tabla por columnas
- * (`packRows`, ADR 0189), cuyo búfer llega transferido y el hilo desprende al terminar el tramo.
+ * What the thread receives on each slice of a shape request: the rows in a column table
+ * (`packRows`, ADR 0189), whose buffer arrives transferred and the thread detaches on finishing the
+ * slice.
  */
 export interface PackedShapeJob extends Omit<ShapeJob, "input" | "compare"> {
   readonly kind: "packed";
@@ -80,14 +84,14 @@ export interface PackedShapeJob extends Omit<ShapeJob, "input" | "compare"> {
     | undefined;
 }
 
-/** Un `AppError` del motor, sin su clase: no sobrevive a la copia entre hilos. */
+/** An engine `AppError`, without its class: it does not survive the copy between threads. */
 export interface ShapeFailure {
   readonly code: ErrorCode;
   readonly message: string;
   readonly details: Readonly<Record<string, unknown>>;
 }
 
-/** Cómo le fue a la comparación de una forma que sí salió. */
+/** How the comparison of a shape that did come out went. */
 export type ComparedPart =
   | { readonly ok: true; readonly aligned: AlignedComparison }
   | { readonly ok: false; readonly error: ShapeFailure };
@@ -97,20 +101,24 @@ export type ShapePart =
       readonly name: string;
       readonly ok: true;
       readonly result: ShapedResult;
-      /** Solo en las formas que se comparan. */
+      /** Only in the shapes that are compared. */
       readonly compared?: ComparedPart | undefined;
     }
   | {
       readonly name: string;
       readonly ok: false;
       readonly error: ShapeFailure;
-      /** El error es del pedido entero (no de esta forma): el hilo no sigue con las demás. */
+      /**
+       * The error is of the whole request (not of this shape): the thread does not go on with the
+       * others.
+       */
       readonly fatal?: true;
     };
 
 /**
- * La revisión de los datos de una página antes de publicarla (ADR 0177). No lleva filas: la página,
- * lo que la base sabe de lo que nombra (las columnas de sus datasets) y los widgets que faltan.
+ * The review of the data of a page before publishing it (ADR 0177). It carries no rows: the page,
+ * what the database knows of what it names (the columns of its datasets) and the widgets that are
+ * missing.
  */
 export interface ReviewJob {
   readonly kind: "review";

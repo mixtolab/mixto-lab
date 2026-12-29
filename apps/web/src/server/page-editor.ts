@@ -1,7 +1,7 @@
 /**
- * Lo que la pantalla de edición de páginas necesita además del servicio de páginas (tarea 21 de F2,
- * ADR 0236): los tipos de widget instalados, para la galería y el autocompletado, y los datasets
- * publicados que quien edita puede leer.
+ * What the page editing screen needs besides the page service (F2 task 21, ADR 0236): the installed
+ * widget types, for the gallery and autocomplete, and the published datasets whoever edits can
+ * read.
  */
 import {
   type Actor,
@@ -45,11 +45,13 @@ import {
 } from "./data-models";
 import { type DatasetDeps, listDatasets, MAX_LIST_LIMIT } from "./datasets";
 
-/** La ranura cuyas medidas acompañan las formas adicionales: la primera obligatoria que las acepte. */
+/**
+ * The slot whose measures accompany the additional shapes: the first mandatory one that accepts them.
+ */
 const measureSource = (data: DataDeclaration) =>
   Object.entries(data.slots).find(([, slot]) => slot.min > 0 && slot.roles.includes("measure"));
 
-/** La forma adicional de solo medidas: el total. */
+/** The additional shape of measures only: the total. */
 function totalsOf(data: DataDeclaration): EditorTotals | null {
   const source = measureSource(data);
   if (source === undefined) return null;
@@ -64,7 +66,10 @@ function totalsOf(data: DataDeclaration): EditorTotals | null {
   return null;
 }
 
-/** La forma adicional que sigue una medida en el tiempo: la que solo pide un eje de fechas y valores. */
+/**
+ * The additional shape that follows a measure over time: the one that only asks for an axis of dates and
+ * values.
+ */
 function trendOf(data: DataDeclaration): EditorTrend | null {
   const source = measureSource(data);
   if (source === undefined) return null;
@@ -89,20 +94,20 @@ function trendOf(data: DataDeclaration): EditorTrend | null {
   return null;
 }
 
-/** Las opciones de `askOnAdd`, leídas del esquema y con sus nombres. */
+/** The `askOnAdd` options, read from the schema and with their names. */
 function askedBy(version: WidgetVersion, schema: unknown) {
   const read = (paths: readonly string[] = []): EditorAsked[] =>
     paths.flatMap((path) => {
       const option = askedOption(schema, path);
       const label = version.optionLabels[path];
-      // El registro ya rechazó las que no se pueden preguntar o no tienen nombre.
+      // The registry already rejected those that cannot be asked or have no name.
       if (option === null || label === undefined) return [];
       return [{ ...option, label, valueLabels: version.valueLabels[path] ?? {} }];
     });
   return { compare: read(version.askOnAdd?.compare), trend: read(version.askOnAdd?.trend) };
 }
 
-/** Los tipos de widget instalados, con lo que hace falta para agregarlos. Ninguno se nombra. */
+/** The installed widget types, with what is needed to add them. None is named. */
 export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] {
   return registry.list().flatMap((manifest) => {
     const version = registry.require(manifest.type).versions[manifest.version];
@@ -126,7 +131,7 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
             : {
                 required: data.required,
                 slots: Object.entries(data.slots).map(([name, slot]) => ({ name, ...slot })),
-                // Lo de un modelo es un solo resultado y siempre lleva alguna métrica.
+                // What belongs to a model is a single result and always carries some metric.
                 model:
                   Object.values(data.extra).every((extra) => !extra.required) &&
                   Object.values(data.slots).some((slot) => slot.roles.includes("measure")),
@@ -152,15 +157,15 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
   });
 }
 
-/** El esquema JSON del documento de página, para autocompletar. */
+/** The JSON schema of the page document, for autocomplete. */
 export function pageJsonSchema(): unknown {
   const current = pageDocument.versions[pageDocument.currentVersion];
   return current ? z.toJSONSchema(current, { target: "draft-2020-12", io: "input" }) : {};
 }
 
 /**
- * Los datasets publicados del espacio que la persona puede leer, con las columnas y los parámetros
- * de su versión publicada: lo que una página puede usar. Sin `query.edit` la lista va vacía.
+ * The published datasets of the workspace the person can read, with the columns and parameters of
+ * their published version: what a page can use. Without `query.edit` the list goes empty.
  */
 export async function editorDatasets(
   deps: Pick<DatasetDeps, "db" | "registry">,
@@ -204,15 +209,15 @@ export async function editorDatasets(
   });
 }
 
-/** Los niveles de siempre que el motor sabe cortar: por hora, todavía no. */
+/** The usual levels the engine knows how to cut: by hour, not yet. */
 const PERIOD_LEVELS: readonly EditorModelLevel[] = GRANULARITIES.filter(
   (level) => level !== "hour",
 ).map((name) => ({ name, label: null, type: "date" }));
 
 /**
- * Las métricas y los cortes de un modelo, como los elige quien arma una página: por su nombre visible,
- * con la fecha común antes que los demás cortes. Lo que apunta a una columna que su dataset ya no trae
- * queda fuera: no se podría dibujar.
+ * The metrics and breakdowns of a model, as whoever builds a page chooses them: by their visible name,
+ * with the common date before the other breakdowns. What points to a column its dataset no longer
+ * brings is left out: it could not be drawn.
  */
 export function modelFields(
   model: DataModel,
@@ -227,10 +232,11 @@ export function modelFields(
     const found = datasets.get(datasetId)?.published?.definition.columns;
     return found?.find((one) => one.name === column)?.type ?? null;
   };
-  // Un widget todavía no dice con qué período comparar: las métricas que lo piden no se ofrecen.
+  // A widget does not yet say which period to compare with: the metrics that ask for it are not
+  // offered.
   const offered = Object.entries(model.measures).filter(([name]) => !usesComparison(model, name));
   const measures = offered.map(([name, measure]): EditorModelField => {
-    // Ofrece elegir moneda: un monto de una fórmula, o uno cuya moneda cambia por fila.
+    // Offers to choose a currency: an amount from a formula, or one whose currency changes per row.
     const money = isFormulaMeasure(measure)
       ? measure.format?.kind === "currency" || measure.value.currency?.kind === "column"
       : measure.format?.kind === "currency" && measure.format.currency.kind === "column";
@@ -283,8 +289,8 @@ export function modelFields(
 }
 
 /**
- * Los modelos publicados que la persona puede poner en una página: los que puede editar y cuyos
- * datasets puede leer todos, que es lo que pide guardar la página (ADR 0246).
+ * The published models the person can put in a page: those they can edit and whose datasets they
+ * can all read, which is what saving the page asks for (ADR 0246).
  */
 export async function editorModels(
   deps: Pick<DataModelDeps, "db">,

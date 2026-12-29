@@ -1,6 +1,6 @@
 /**
- * La respuesta por partes de los datos de una página (ADR 0183): la usan la ruta de la página
- * publicada y la de la vista previa del editor (ADR 0236). Solo cambia qué puerta abre los datos.
+ * The response in parts of the data of a page (ADR 0183): the route of the published page and that
+ * of the editor preview use it (ADR 0236). Only which door opens the data changes.
  */
 import { DATA_CONTENT_TYPE, encodePart, type WidgetDataPart } from "@/lib/viewer/protocol";
 import { type ApiContext, NO_STORE, readBody } from "./api";
@@ -12,12 +12,14 @@ import type { DataAsk, PageDataProvider } from "./page-viewer";
 import { getQueryRunDeps } from "./query-run-deps";
 
 /**
- * Cada cuánto sale una línea vacía mientras no hay partes: el visor corta a los 120 s sin ningún
- * byte (`DATA_IDLE_MS`, ADR 0166), y una consulta puede esperar su turno más que eso.
+ * How often an empty line comes out while there are no parts: the viewer cuts at 120 s without any
+ * byte (`DATA_IDLE_MS`, ADR 0166), and a query may wait for its turn longer than that.
  */
 const KEEP_ALIVE_MS = 15_000;
 
-/** Lee el pedido, abre los datos con `open` y responde las partes apenas salen. */
+/**
+ * Reads the request, opens the data with `open` and responds the parts as soon as they come out.
+ */
 export async function pageDataResponse(
   request: Request,
   ctx: ApiContext,
@@ -25,8 +27,8 @@ export async function pageDataResponse(
   open: (ask: DataAsk, provide: PageDataProvider) => Promise<AsyncIterable<WidgetDataPart>>,
 ): Promise<Response> {
   const body = await readBody(request, pageDataRequestSchema);
-  // La señal corta las consultas y los hilos de esta petición: la cierra quien pide (se va de la
-  // página) o el cuerpo que se deja de leer.
+  // The signal cuts the queries and threads of this request: whoever asks closes it (leaves the
+  // page) or the body that stops being read does.
   const stop = new AbortController();
   const onAbort = () => stop.abort();
   request.signal.addEventListener("abort", onAbort, { once: true });
@@ -43,7 +45,7 @@ export async function pageDataResponse(
         workspaceId: ctx.workspaceId,
       }),
   });
-  // Lo que la puerta rechaza (página, versión, widgets) sale como error antes de empezar.
+  // What the door rejects (page, version, widgets) comes out as an error before starting.
   const parts = await open(
     { versionId: body.versionId, widgets: body.widgets, variables: body.variables, strict: true },
     provide,
@@ -64,8 +66,8 @@ export async function pageDataResponse(
           controller.close();
         } catch (error) {
           finish();
-          // Quien pidió se fue: no hay a quién responder. Lo demás corta la respuesta, y los
-          // widgets sin parte quedan en error con «Intentar de nuevo» (ADR 0166).
+          // Whoever asked left: there is nobody to answer. The rest cuts the response, and the
+          // widgets without a part are left in error with «Intentar de nuevo» (ADR 0166).
           if (stop.signal.aborted) return;
           deps.logger.error("page.data.stream_failed", { pageId, error });
           controller.error(error);

@@ -1,7 +1,6 @@
 /**
- * Primer arranque (tarea 6). Mientras la base no tenga usuarios, `/setup` crea a la persona
- * propietaria y su espacio de trabajo. Después responde 404: el registro queda cerrado y solo se
- * entra por invitación.
+ * First run (task 6). While the database has no users, `/setup` creates the owner person and their
+ * workspace. After that it answers 404: registration is closed and one only gets in by invitation.
  */
 import { AppError, OWNER_ROLE } from "@mixto/core";
 import {
@@ -23,7 +22,7 @@ export async function hasAnyUser(db: DatabaseExecutor): Promise<boolean> {
 
 export interface FirstOwnerInput {
   workspace: WorkspaceSettings;
-  /** Crea la cuenta con su contraseña dentro de la transacción (tarea 5). */
+  /** Creates the account with its password inside the transaction (task 5). */
   createOwner: (tx: DatabaseExecutor) => Promise<{ id: string }>;
 }
 
@@ -38,13 +37,12 @@ function setupClosed(): AppError {
 }
 
 /**
- * Crea propietario, espacio, membresía y tema por defecto en una sola transacción. Si ya hay un
- * usuario, lanza `not_found` (motivo `setupClosed`) sin tocar nada.
+ * Creates owner, workspace, membership and default theme in a single transaction. If there is
+ * already a user, it throws `not_found` (reason `setupClosed`) without touching anything.
  *
- * El turno entre dos primeros arranques a la vez es un candado sobre una tabla sin datos que solo
- * la app puede nombrar (`mixto_turns.first_owner_turn`), tomado en la misma transacción que crea al
- * primero (ADR 0067). Con el arranque cerrado no se toma ningún candado: se mira antes, con una
- * lectura suelta.
+ * The turn between two first runs at once is a lock on a table without data that only the app can
+ * name (`mixto_turns.first_owner_turn`), taken in the same transaction that creates the first one
+ * (ADR 0067). With setup closed no lock is taken: it is looked at before, with a separate read.
  */
 export async function createFirstOwner(
   db: DatabaseExecutor,
@@ -52,8 +50,8 @@ export async function createFirstOwner(
 ): Promise<FirstOwnerResult> {
   if (await hasAnyUser(db)) throw setupClosed();
   return db.transaction(async (tx) => {
-    // Solo otro primer arranque toma esta tabla. Quien llega segundo espera aquí, y cuando el
-    // primero confirma, su segunda lectura ve al usuario y responde "cerrado".
+    // Only another first run takes this table. Whoever arrives second waits here, and when the
+    // first commits, their second read sees the user and answers "closed".
     await tx.execute(sql`lock table ${firstOwnerTurn} in exclusive mode`);
     if (await hasAnyUser(tx)) throw setupClosed();
     const owner = await input.createOwner(tx);
@@ -79,7 +77,7 @@ export async function createFirstOwner(
       entityType: "workspace",
       entityId: ws.id,
       before: null,
-      // Campo por campo: lo que llegue de más en el formulario no entra al registro.
+      // Field by field: whatever extra arrives in the form does not enter the log.
       after: {
         name: input.workspace.name,
         slug: input.workspace.slug,

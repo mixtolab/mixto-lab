@@ -1,25 +1,25 @@
 /**
- * Datasets: consultas guardadas con versiones. Es lo que usan las rutas y pantallas del editor
- * de datasets (tarea 13 de F1), y lo que usarán el motor de consultas y el agente.
+ * Datasets: saved queries with versions. It is what the routes and screens of the dataset editor
+ * use (F1 task 13), and what the query engine and the agent will use.
  *
- * Cómo se guarda (ADR 0028):
- * - El **dataset** es la ficha: nombre, carpeta, descripción y conexión. Lo que cambia con el
- *   tiempo vive en sus versiones.
- * - Una **versión** es inmutable (lo exige un disparador de la base) y lleva un número que crece
- *   de uno en uno. Guardar una versión congela el borrador de quien guarda.
- * - Cada persona tiene su **borrador**: su copia de trabajo, que solo ella ve y cambia. Publicar
- *   la versión de otra persona no toca el borrador de nadie.
- * - La **publicada** es la versión que ven las páginas y el agente. Publicar es apuntar a una
- *   versión; volver a una anterior es publicar de nuevo una versión vieja.
+ * How it is saved (ADR 0028):
+ * - The **dataset** is the sheet: name, folder, description and connection. What changes over time
+ *   lives in its versions.
+ * - A **version** is immutable (a database trigger demands it) and carries a number that grows one
+ *   by one. Saving a version freezes the draft of whoever saves.
+ * - Each person has their **draft**: their working copy, which only they see and change. Publishing
+ *   another person's version touches nobody's draft.
+ * - The **published** one is the version pages and the agent see. Publishing is pointing at a
+ *   version; going back to an earlier one is publishing an old version again.
  *
- * Todo pide `query.edit` sobre el dataset. Cada cambio deja su fila de auditoría en la misma
- * transacción. Quien lee un borrador ajeno no existe: un borrador se busca siempre por la
- * persona que pregunta.
+ * Everything asks for `query.edit` on the dataset. Each change leaves its audit row in the same
+ * transaction. Whoever reads someone else's draft does not exist: a draft is always looked up by
+ * the person who asks.
  *
- * Acceso a datos (ADR 0032): publicar una versión, borrar un dataset o moverlo a otra conexión
- * pide además ver todo lo que hay en la conexión. Sin eso, una persona con un alcance limitado
- * podría publicar otra consulta sobre la misma conexión, sin política, y leer por ahí lo que la
- * política le niega; o quitar del medio el dataset que la protege.
+ * Data access (ADR 0032): publishing a version, deleting a dataset or moving it to another
+ * connection also asks to see everything there is in the connection. Without that, a person with a
+ * limited reach could publish another query over the same connection, without a policy, and read
+ * through it what the policy denies them; or take out of the way the dataset that protects it.
  */
 import { type ConnectorRegistry, hasControlCharacters } from "@mixto/connectors";
 import {
@@ -83,9 +83,9 @@ import { isConnectionDeleting, isUniqueViolation } from "./db-errors";
 
 export type { DatasetColumn, DatasetComparison, DatasetDefinition, DatasetParameter };
 
-/** Dónde se usa un dataset. Cada fase que lo consume (páginas, agente) aporta el suyo. */
+/** Where a dataset is used. Each phase that consumes it (pages, agent) brings its own. */
 export interface DatasetUsage {
-  /** Qué tipo de cosa lo usa: `page`, ... */
+  /** What kind of thing uses it: `page`, ... */
   kind: string;
   id: string;
   name: string;
@@ -93,15 +93,15 @@ export interface DatasetUsage {
 
 export type DatasetUsageProvider = (
   db: DatabaseExecutor,
-  /** `actor` es quien pregunta: lo que no puede ver no lleva nombre ni id (ADR 0159). */
+  /** `actor` is whoever asks: what they cannot see carries no name or id (ADR 0159). */
   target: { workspaceId: string; datasetId: string; actor: Actor },
 ) => Promise<DatasetUsage[]>;
 
 export interface DatasetDeps {
   db: Database;
-  /** Para anotar con qué conector se escribió cada versión. Sin él, queda sin anotar. */
+  /** To note with which connector each version was written. Without it, it is left unnoted. */
   registry?: ConnectorRegistry;
-  /** Quién dice dónde se usa un dataset. Sin ninguno, no se usa en ninguna parte. */
+  /** Who says where a dataset is used. Without any, it is not used anywhere. */
   usageProviders?: readonly DatasetUsageProvider[];
 }
 
@@ -116,7 +116,7 @@ export interface VersionSummary {
   note: string | null;
   author: { id: string; name: string } | null;
   createdAt: Date;
-  /** Es la que ven las páginas ahora. */
+  /** It is the one pages see now. */
   published: boolean;
   connectorId: string | null;
   connectorVersion: string | null;
@@ -131,11 +131,13 @@ export interface DraftState {
   query: string;
   definition: DatasetDefinition;
   revision: number;
-  /** La versión de la que partió el borrador, si alguna. */
+  /** The version the draft started from, if any. */
   baseVersion: { id: string; number: number } | null;
-  /** El borrador es distinto de la versión de la que partió (o de vacío, si no partió de una). */
+  /**
+   * The draft differs from the version it started from (or from empty, if it started from none).
+   */
   dirty: boolean;
-  /** Se publicó otra versión después de que este borrador partió. */
+  /** Another version was published after this draft started. */
   publishedChanged: boolean;
   updatedAt: Date;
 }
@@ -145,19 +147,19 @@ export interface DatasetSummary {
   name: string;
   description: string | null;
   folder: string | null;
-  /** `null` en un dataset que lee de otros datasets guardados (ADR 0275). */
+  /** `null` in a dataset that reads from other saved datasets (ADR 0275). */
   connectionId: string | null;
   connectionName: string | null;
   connectorId: string | null;
   published: { id: string; number: number; at: Date } | null;
-  /** El número de la última versión guardada, o nada si no hay. */
+  /** The number of the last saved version, or nothing if there is none. */
   latestNumber: number | null;
-  /** La persona que pregunta tiene un borrador con cambios sin guardar como versión. */
+  /** The person who asks has a draft with changes not saved as a version. */
   hasDraft: boolean;
   /**
-   * La fuente entrega otras columnas que las que guardó la versión publicada. Nombra cada
-   * columna que cambió. `null` si calzan, si nunca se ejecutó la publicada o si el aviso es de
-   * una versión que ya no es la publicada.
+   * The source delivers columns other than those the published version saved. It names each column
+   * that changed. `null` if they fit, if the published one was never run or if the notice is of a
+   * version that is no longer the published one.
    */
   schemaChange: DatasetSchemaChangeDocument | null;
   createdAt: Date;
@@ -165,22 +167,22 @@ export interface DatasetSummary {
 }
 
 export interface DatasetListFilter {
-  /** Texto a buscar en el nombre, la descripción y el texto de la consulta. */
+  /** Text to look for in the name, the description and the text of the query. */
   search?: string;
-  /** Solo esta carpeta y las que están dentro. */
+  /** Only this folder and those inside it. */
   folder?: string;
-  /** Tope de filas. Por defecto, 500. */
+  /** Row cap. By default, 500. */
   limit?: number;
 }
 
 export interface NewDataset {
   workspaceId: string;
-  /** `null`: lee de otros datasets guardados, no de una conexión. */
+  /** `null`: it reads from other saved datasets, not from a connection. */
   connectionId: string | null;
   name: string;
   description?: string | null;
   folder?: string | null;
-  /** Texto con que parte el borrador de quien lo crea. */
+  /** Text the draft of whoever creates it starts with. */
   query?: string;
   definition?: DatasetDefinition;
 }
@@ -189,7 +191,7 @@ export interface DatasetChange extends DatasetTarget {
   name?: string;
   description?: string | null;
   folder?: string | null;
-  /** Mueve el dataset a otra conexión. */
+  /** Moves the dataset to another connection. */
   connectionId?: string;
 }
 
@@ -197,11 +199,11 @@ export interface ConnectionChoice {
   id: string;
   name: string;
   connectorId: string;
-  /** El conector está instalado; si no, los datasets de esta conexión no se pueden ejecutar. */
+  /** The connector is installed; if not, the datasets of this connection cannot be run. */
   installed: boolean;
 }
 
-/** Una de las dos puntas de una comparación. */
+/** One of the two ends of a comparison. */
 export type CompareRef =
   | { kind: "version"; id: string }
   | { kind: "published" }
@@ -222,9 +224,9 @@ function invalid(field: string, problem: string, message: string): AppError {
   });
 }
 
-// ── Permisos y búsqueda ────────────────────────────────────────────────────────────────
+// ── Permissions and search ────────────────────────────────────────────────────────────────
 
-/** Vuelve a leer a quien pide y comprueba que puede editar consultas. Devuelve su actor de hoy. */
+/** Reads again whoever asks and checks that they can edit queries. Returns their actor of today. */
 async function assertEditor(
   db: DatabaseExecutor,
   actor: Actor,
@@ -241,7 +243,7 @@ async function assertEditor(
   return current;
 }
 
-/** El dataset del espacio, opcionalmente con candado hasta el fin de la transacción. */
+/** The workspace dataset, optionally with a lock until the end of the transaction. */
 async function findRow(db: DatabaseExecutor, target: DatasetTarget, lock = false) {
   if (!isUuid(target.datasetId)) throw notFound();
   const where = and(eq(dataset.id, target.datasetId), eq(dataset.workspaceId, target.workspaceId));
@@ -252,7 +254,7 @@ async function findRow(db: DatabaseExecutor, target: DatasetTarget, lock = false
   return row;
 }
 
-// ── Textos que llegan de afuera ────────────────────────────────────────────────────────
+// ── Texts that arrive from outside ────────────────────────────────────────────────────────
 
 function cleanName(name: string): string {
   const trimmed = typeof name === "string" ? name.trim() : "";
@@ -299,20 +301,20 @@ function cleanNote(value: string | null | undefined): string | null {
   return trimmed;
 }
 
-/** El texto de la consulta tal cual: no se recorta ni se cambia nada. */
+/** The query text as is: nothing is trimmed or changed. */
 function cleanQuery(query: string): string {
   if (typeof query !== "string") throw invalid("query", "required", "The query must be text");
   if (query.length > DATASET_QUERY_MAX_LENGTH) {
     throw invalid("query", "too_long", "The query is too long");
   }
-  // Postgres no guarda el carácter nulo en un texto.
+  // Postgres does not save the null character in a text.
   if (query.includes("\u0000")) {
     throw invalid("query", "invalid_characters", "The query has characters that cannot be saved");
   }
   return query;
 }
 
-/** Revisa la forma del documento y lo deja listo para guardar. */
+/** Checks the shape of the document and leaves it ready to save. */
 function serializeDefinition(definition: DatasetDefinition): Record<string, unknown> {
   try {
     return datasetDefinitionDocument.serialize(definition);
@@ -326,7 +328,7 @@ function serializeDefinition(definition: DatasetDefinition): Record<string, unkn
   }
 }
 
-/** Lo que falta para que quede guardada como versión: las revisiones que el esquema no hace. */
+/** What is missing for it to be saved as a version: the checks the schema does not make. */
 function assertSavable(query: string, definition: DatasetDefinition): void {
   const problems: { field: string; problem: string }[] = [];
   if (query.trim() === "") problems.push({ field: "query", problem: "required" });
@@ -340,7 +342,7 @@ function assertSavable(query: string, definition: DatasetDefinition): void {
   }
 }
 
-/** Lee un documento guardado, en la versión de hoy. Una versión más nueva se rechaza. */
+/** Reads a saved document, in today's version. A newer version is rejected. */
 function readDefinition(raw: unknown): DatasetDefinition {
   return datasetDefinitionDocument.parse(raw).value;
 }
@@ -351,7 +353,7 @@ const contentOf = (query: string, raw: unknown): DatasetContent => ({
 });
 
 function nameTaken(error: unknown): unknown {
-  // Alguien empezó a quitar la conexión justo después de que se la eligió (ADR 0056).
+  // Someone started removing the connection just after it was chosen (ADR 0056).
   if (isConnectionDeleting(error)) {
     return invalid("connectionId", "not_found", "Connection not found");
   }
@@ -362,15 +364,16 @@ function nameTaken(error: unknown): unknown {
     : error;
 }
 
-// ── Lecturas ───────────────────────────────────────────────────────────────────────────
+// ── Reads ───────────────────────────────────────────────────────────────────────────
 
 function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
 /**
- * El borrador de una persona. Con `lock`, queda con candado hasta el fin de la transacción: todo
- * lo que lo cambia lo lee así, para que dos cambios a la vez no se pisen sin avisar.
+ * A person's draft. With `lock`, it is left locked until the end of the transaction: everything
+ * that changes it reads it that way, so that two changes at once do not overwrite each other
+ * without warning.
  */
 async function draftOf(db: DatabaseExecutor, datasetId: string, userId: string, lock = false) {
   const where = and(eq(datasetDraft.datasetId, datasetId), eq(datasetDraft.userId, userId));
@@ -432,8 +435,8 @@ function versionSummary(
 }
 
 /**
- * El estado del borrador de una persona respecto de lo publicado y de su versión base. `baseRow`
- * es la versión de la que partió, ya leída; no se usa si partió de vacío.
+ * The state of a person's draft with respect to what is published and to its base version.
+ * `baseRow` is the version it started from, already read; it is not used if it started from empty.
  */
 function draftStateOf(
   row: DatasetRow,
@@ -478,14 +481,14 @@ interface SummaryRow {
   connectorId: string | null;
 }
 
-/** El orden en que se listan los datasets: por carpeta y, dentro, por nombre. */
+/** The order in which datasets are listed: by folder and, inside, by name. */
 const LIST_ORDER = [
   asc(sql`coalesce(lower(${dataset.folder}), '')`),
   asc(sql`lower(${dataset.name})`),
   asc(dataset.id),
 ] as const;
 
-/** Las fichas que cumplen la condición, con su conexión, en el orden de la lista. */
+/** The sheets that meet the condition, with their connection, in the order of the list. */
 function summaryRows(
   db: DatabaseExecutor,
   where: SQL | undefined,
@@ -504,8 +507,8 @@ function summaryRows(
 }
 
 /**
- * Arma el resumen de cada ficha para quien pregunta: lo publicado, la última versión y si tiene
- * cambios sin guardar. Cuatro consultas en total, sin importar cuántas fichas sean.
+ * Builds the summary of each sheet for whoever asks: what is published, the last version and
+ * whether they have unsaved changes. Four queries in total, no matter how many sheets there are.
  */
 async function summarize(
   db: DatabaseExecutor,
@@ -570,7 +573,7 @@ async function summarize(
         const base = draft.baseVersionId === null ? undefined : bases.get(draft.baseVersionId);
         hasDraft = draftStateOf(r.d, draft, base).dirty;
       } catch {
-        // Un borrador que esta versión de la app no sabe leer existe igual: se avisa que está.
+        // A draft this app version cannot read exists all the same: it is warned that it is there.
         hasDraft = true;
       }
     }
@@ -614,8 +617,8 @@ export async function listDatasets(
   const search = filter.search?.trim() ?? "";
   if (search !== "") {
     const pattern = `%${escapeLike(search)}%`;
-    // El texto de la consulta vigente: el de la publicada o, si no hay, el de la última versión;
-    // y el del borrador de quien busca.
+    // The text of the current query: that of the published one or, if there is none, that of the
+    // last version; and that of the draft of whoever searches.
     const current = deps.db
       .select({ one: sql`1` })
       .from(datasetVersion)
@@ -660,10 +663,10 @@ export async function listDatasets(
 }
 
 /**
- * Busca entre todos los datasets del espacio por su nombre, su descripción y su carpeta, sin mirar
- * el texto de las consultas (la búsqueda de `listDatasets` sí lo mira). `matches` decide con esos
- * textos y el tope se aplica después: ninguno queda fuera de su alcance, y `total` cuenta todos los
- * que cumplen.
+ * Searches among all the workspace datasets by their name, their description and their folder,
+ * without looking at the text of the queries (the `listDatasets` search does look at it). `matches`
+ * decides with those texts and the cap is applied afterwards: none is left out of its reach, and
+ * `total` counts all that match.
  */
 export async function findDatasets(
   deps: Pick<DatasetDeps, "db" | "registry">,
@@ -690,9 +693,9 @@ export async function findDatasets(
 }
 
 /**
- * Las carpetas que hay en el espacio, con cuántos datasets tiene cada una. Las carpetas no
- * distinguen mayúsculas (igual que la regla de nombres sin repetir): si quedaron escritas de dos
- * formas, salen como una sola.
+ * The folders there are in the workspace, with how many datasets each one has. The folders do not
+ * distinguish case (the same as the rule of non-repeated names): if they were left written in two
+ * ways, they come out as a single one.
  */
 export async function listDatasetFolders(
   deps: Pick<DatasetDeps, "db">,
@@ -702,7 +705,7 @@ export async function listDatasetFolders(
   await assertEditor(deps.db, actor, workspaceId);
   const rows = await deps.db
     .select({
-      // Con una regla de orden fija, para que la forma elegida no dependa de la instalación.
+      // With a fixed ordering rule, so that the chosen form does not depend on the installation.
       folder: sql<string | null>`min(${dataset.folder} collate "C")`,
       count: sql<number>`count(*)::int`,
     })
@@ -730,7 +733,7 @@ export async function getDataset(
   return summary;
 }
 
-/** Las conexiones entre las que se puede elegir al crear o mover un dataset. */
+/** The connections that can be chosen from on creating or moving a dataset. */
 export async function listConnectionChoices(
   deps: Pick<DatasetDeps, "db" | "registry">,
   actor: Actor,
@@ -761,7 +764,7 @@ async function assertConnection(
       and(
         eq(connection.id, connectionId),
         eq(connection.workspaceId, workspaceId),
-        // Una conexión que se está quitando (ADR 0056) ya no recibe datasets.
+        // A connection being removed (ADR 0056) no longer receives datasets.
         isNull(connection.deletingAt),
       ),
     );
@@ -769,7 +772,7 @@ async function assertConnection(
   return row;
 }
 
-// ── Crear, cambiar y borrar ────────────────────────────────────────────────────────────
+// ── Create, change and delete ────────────────────────────────────────────────────────────
 
 export async function createDataset(
   deps: DatasetDeps,
@@ -838,7 +841,8 @@ export async function updateDataset(
       const current = await assertEditor(tx, actor, change.workspaceId, change.datasetId);
       const row = await findRow(tx, change, true);
       if (change.connectionId !== undefined) {
-        // Uno que lee de otros no pasa a una conexión: su consulta está escrita sobre sus orígenes.
+        // One that reads from others does not move to a connection: its query is written over its
+        // origins.
         if (row.connectionId === null) {
           throw invalid("connectionId", "not_a_connection_dataset", "It reads from other datasets");
         }
@@ -849,7 +853,7 @@ export async function updateDataset(
         row.connectionId !== null &&
         change.connectionId !== row.connectionId
       ) {
-        // Mover un dataset cambia qué protege cada conexión: pide ver las dos enteras.
+        // Moving a dataset changes what each connection protects: it asks to see both whole.
         for (const connectionId of [row.connectionId, change.connectionId]) {
           await assertFullConnectionAccess(tx, current, {
             workspaceId: row.workspaceId,
@@ -890,7 +894,7 @@ export async function updateDataset(
   return getDataset(deps, actor, { workspaceId: change.workspaceId, datasetId: change.datasetId });
 }
 
-/** Dónde se usa el dataset, según todo lo que lo consume. */
+/** Where the dataset is used, according to everything that consumes it. */
 export async function getDatasetUsages(
   deps: Pick<DatasetDeps, "db" | "usageProviders">,
   actor: Actor,
@@ -904,8 +908,8 @@ export async function getDatasetUsages(
 }
 
 /**
- * Borra el dataset con sus versiones y borradores. Si algo lo usa, pide confirmación (`confirm`)
- * y el error dice qué es.
+ * Deletes the dataset with its versions and drafts. If something uses it, it asks for confirmation
+ * (`confirm`) and the error says what it is.
  */
 export async function deleteDataset(
   deps: Pick<DatasetDeps, "db" | "usageProviders">,
@@ -915,7 +919,7 @@ export async function deleteDataset(
   await deps.db.transaction(async (tx) => {
     const current = await assertEditor(tx, actor, target.workspaceId, target.datasetId);
     const row = await findRow(tx, target, true);
-    // Borrar un dataset se lleva su política: no lo hace quien esa política limita.
+    // Deleting a dataset takes its policy with it: whoever that policy limits does not do it.
     await assertSeesDataset(tx, current, row);
     if (target.confirm !== true) {
       const asker = { ...target, actor: current };
@@ -946,9 +950,9 @@ export async function deleteDataset(
   });
 }
 
-// ── Borrador ───────────────────────────────────────────────────────────────────────────
+// ── Draft ───────────────────────────────────────────────────────────────────────────
 
-/** El contenido con que parte un borrador nuevo: lo publicado, o la última versión, o nada. */
+/** The content a new draft starts with: what is published, or the last version, or nothing. */
 async function startingPoint(
   db: DatabaseExecutor,
   row: DatasetRow,
@@ -978,8 +982,8 @@ async function startingPoint(
 }
 
 /**
- * El borrador de quien pregunta. Si todavía no tiene uno, se le arma con lo publicado (o la
- * última versión, o vacío).
+ * The draft of whoever asks. If they do not have one yet, it is built for them from what is
+ * published (or the last version, or empty).
  */
 export async function openDraft(
   deps: Pick<DatasetDeps, "db">,
@@ -1014,11 +1018,11 @@ export async function openDraft(
 export interface DraftChange extends DatasetTarget {
   query: string;
   definition: DatasetDefinition;
-  /** La revisión que quien edita tiene a la vista. Si ya cambió, se rechaza. */
+  /** The revision whoever edits has in sight. If it already changed, it is rejected. */
   expectedRevision: number;
 }
 
-/** Guarda el borrador de quien pregunta. No crea versión: es la copia de trabajo. */
+/** Saves the draft of whoever asks. It does not create a version: it is the working copy. */
 export async function saveDraft(
   deps: Pick<DatasetDeps, "db">,
   actor: Actor,
@@ -1036,7 +1040,7 @@ export async function saveDraft(
         details: { reason: "stale_draft", revision: draft.revision },
       });
     }
-    // Un borrador escrito por una versión más nueva de la app no se guarda encima.
+    // A draft written by a newer version of the app is not saved over.
     readDefinition(draft.definition);
     const [updated] = await tx
       .update(datasetDraft)
@@ -1048,7 +1052,7 @@ export async function saveDraft(
   });
 }
 
-// ── Versiones ──────────────────────────────────────────────────────────────────────────
+// ── Versions ──────────────────────────────────────────────────────────────────────────
 
 export async function listVersions(
   deps: Pick<DatasetDeps, "db">,
@@ -1095,11 +1099,10 @@ export async function getVersion(
 
 export interface SaveVersionInput extends DatasetTarget {
   note?: string | null;
-  /** Publicar la versión recién guardada. */
+  /** Publish the version just saved. */
   publish?: boolean;
   /**
-   * La revisión del borrador que quien guarda tiene a la vista. Sin ella, se guarda lo último que
-   * haya.
+   * The draft revision whoever saves has in sight. Without it, the latest there is is saved.
    */
   expectedRevision?: number;
 }
@@ -1107,16 +1110,16 @@ export interface SaveVersionInput extends DatasetTarget {
 export interface SaveVersionResult {
   version: VersionSummary;
   /**
-   * `false` si el borrador era igual a la versión de la que partió: no se crea otra versión
-   * idéntica, y `version` es esa.
+   * `false` if the draft was the same as the version it started from: another identical version is
+   * not created, and `version` is that one.
    */
   created: boolean;
   published: boolean;
 }
 
 /**
- * Congela el borrador de quien pregunta como una versión nueva. Con `publish`, la publica en la
- * misma transacción. El borrador queda como estaba, ahora con esta versión como base.
+ * Freezes the draft of whoever asks as a new version. With `publish`, it publishes it in the same
+ * transaction. The draft stays as it was, now with this version as its base.
  */
 export async function saveVersion(
   deps: DatasetDeps,
@@ -1127,7 +1130,7 @@ export async function saveVersion(
   return deps.db.transaction(async (tx) => {
     const current = await assertEditor(tx, actor, input.workspaceId, input.datasetId);
     await lockChainPublications(tx, input);
-    // El candado del dataset ordena los números de versión y las publicaciones.
+    // The dataset lock orders the version numbers and the publications.
     const row = await findRow(tx, input, true);
     const draft = await draftOf(tx, row.id, actor.userId, true);
     if (!draft) throw new AppError("not_found", "Draft not found");
@@ -1146,7 +1149,7 @@ export async function saveVersion(
       created = false;
       version = await versionRow(tx, row.id, draft.baseVersionId);
     } else {
-      // Un dataset que lee de otros no tiene conector: corre en el almacén.
+      // A dataset that reads from others has no connector: it runs in the store.
       const connectionRow =
         row.connectionId === null
           ? null
@@ -1208,7 +1211,7 @@ export async function saveVersion(
 const referencesWithConnection = () =>
   invalid("definition", "references_with_connection", "A connection query reads no dataset");
 
-/** Ver todo lo que entrega el dataset: la conexión entera, o sus orígenes y él mismo. */
+/** Seeing everything the dataset delivers: the whole connection, or its origins and itself. */
 async function assertSeesDataset(
   db: DatabaseExecutor,
   actor: Actor,
@@ -1222,7 +1225,7 @@ async function assertSeesDataset(
   if (row.publishedVersionId !== null) {
     const version = await versionRow(db, row.id, row.publishedVersionId);
     const { references } = readDefinition(version.definition);
-    // Con un origen que ya no está, borrar el que quedó roto no puede quedar prohibido.
+    // With an origin that is no longer there, deleting the one left broken cannot be forbidden.
     await assertSeesSources(db, actor, workspaceId, references).catch((error: unknown) => {
       if (!isAppError(error) || error.details.reason !== "source_missing") throw error;
     });
@@ -1231,9 +1234,10 @@ async function assertSeesDataset(
 }
 
 /**
- * Publicar lo que lee de otros ordena las publicaciones del espacio, para que dos a la vez no
- * cierren un ciclo que ninguna ve. Se toma antes que el dataset, en el mismo orden que quien pone
- * una copia: el espacio y después lo suyo. Que un dataset lea de una conexión o de otros no cambia.
+ * Publishing what reads from others orders the publications of the workspace, so that two at once
+ * do not close a cycle neither sees. It is taken before the dataset, in the same order as whoever
+ * puts a copy: the workspace and then its own. Whether a dataset reads from a connection or from
+ * others does not change.
  */
 async function lockChainPublications(db: DatabaseExecutor, target: DatasetTarget): Promise<void> {
   const row = await findRow(db, target);
@@ -1246,8 +1250,8 @@ async function lockChainPublications(db: DatabaseExecutor, target: DatasetTarget
 }
 
 /**
- * Publica una versión. `actor` es el de hoy, ya vuelto a leer. Lo que se publica lo leen todos
- * los que pueden leer el dataset, así que publicar pide ver toda la conexión (ADR 0032).
+ * Publishes a version. `actor` is today's, already read again. What is published is read by all who
+ * can read the dataset, so publishing asks to see the whole connection (ADR 0032).
  */
 async function publishRow(
   tx: DatabaseExecutor,
@@ -1283,16 +1287,16 @@ async function publishRow(
     after: {
       versionId: version.id,
       number: version.number,
-      // Se vuelve a una versión más vieja que la que estaba publicada.
+      // It goes back to a version older than the one that was published.
       rollback: previous !== null && version.number < previous.number,
     },
   });
 }
 
 /**
- * Publica una versión guardada: desde ahora es la que ven las páginas. Publicar una versión más
- * vieja que la actual es volver a ella, y queda anotado así. Los borradores no se tocan.
- * Publicar la que ya está publicada no hace nada.
+ * Publishes a saved version: from now on it is the one pages see. Publishing a version older than
+ * the current one is going back to it, and is noted that way. The drafts are not touched.
+ * Publishing the one already published does nothing.
  */
 export async function publishVersion(
   deps: Pick<DatasetDeps, "db">,
@@ -1311,8 +1315,9 @@ export async function publishVersion(
 }
 
 /**
- * Pone una versión en el borrador de quien pregunta, para verla o seguir desde ahí. No cambia lo
- * publicado. Si el borrador tiene cambios sin guardar como versión, se pide `force` para pisarlos.
+ * Puts a version in the draft of whoever asks, to see it or go on from there. It does not change
+ * what is published. If the draft has changes not saved as a version, `force` is asked for to
+ * overwrite them.
  */
 export async function restoreVersionToDraft(
   deps: Pick<DatasetDeps, "db">,
@@ -1323,11 +1328,11 @@ export async function restoreVersionToDraft(
     await assertEditor(tx, actor, target.workspaceId, target.datasetId);
     const row = await findRow(tx, target);
     const version = await versionRow(tx, row.id, target.versionId);
-    // Con candado: si otra pestaña guarda el borrador a la vez, uno de los dos espera y ve lo
-    // que dejó el otro, en vez de pisarlo con el mismo número de revisión.
+    // With a lock: if another tab saves the draft at the same time, one of the two waits and sees
+    // what the other left, instead of overwriting it with the same revision number.
     const existing = await draftOf(tx, row.id, actor.userId, true);
     if (existing) {
-      // Un borrador escrito por una versión más nueva de la app no se pisa, ni con `force`.
+      // A draft written by a newer version of the app is not overwritten, not even with `force`.
       const state = await draftState(tx, row, existing);
       if (state.dirty && target.force !== true) {
         throw new AppError("conflict", "The draft has changes that were not saved as a version", {
@@ -1357,7 +1362,7 @@ export async function restoreVersionToDraft(
           })
           .onConflictDoNothing()
           .returning();
-    // Sin fila: otra pestaña abrió el borrador en el mismo instante. Se pide de nuevo.
+    // No row: another tab opened the draft at the same instant. It is asked for again.
     if (!saved) {
       throw new AppError("conflict", "The draft changed since it was loaded", {
         details: { reason: "stale_draft" },
@@ -1367,7 +1372,7 @@ export async function restoreVersionToDraft(
   });
 }
 
-// ── Comparar ───────────────────────────────────────────────────────────────────────────
+// ── Compare ───────────────────────────────────────────────────────────────────────────
 
 async function contentOfRef(
   db: DatabaseExecutor,
@@ -1393,7 +1398,7 @@ async function contentOfRef(
   return contentOf(v.queryText, v.definition);
 }
 
-/** Compara dos versiones, o una versión con lo publicado o con el borrador de quien pregunta. */
+/** Compares two versions, or a version with what is published or with the draft of whoever asks. */
 export async function compareVersions(
   deps: Pick<DatasetDeps, "db">,
   actor: Actor,
@@ -1408,13 +1413,13 @@ export async function compareVersions(
   return compareDatasetContents(from, to);
 }
 
-// ── Para el motor de consultas ─────────────────────────────────────────────────────────
+// ── For the query engine ─────────────────────────────────────────────────────────
 
 export interface ResolvedDataset {
   datasetId: string;
-  /** `null` en un dataset que lee de otros. */
+  /** `null` in a dataset that reads from others. */
   connectionId: string | null;
-  /** `null` cuando se resuelve el borrador. */
+  /** `null` when the draft is resolved. */
   versionId: string | null;
   number: number | null;
   query: string;
@@ -1423,12 +1428,14 @@ export interface ResolvedDataset {
 }
 
 /**
- * Identifica qué texto y qué parámetros se ejecutan: la versión publicada o el borrador de la
- * persona. Es el primer paso del motor ("resolver"), y no pregunta por el permiso de ejecutar:
- * quien llama lo pregunta antes con `can`. El borrador solo lo ve su dueña y pide `query.edit`.
+ * Identifies which text and which parameters are run: the published version or the person's draft.
+ * It is the first step of the engine ("resolve"), and it does not ask about the permission to run:
+ * the caller asks that first with `can`. The draft is seen only by its owner and asks for
+ * `query.edit`.
  *
- * Lo publicado se entrega solo a quien hoy es miembro del espacio del dataset: aunque quien
- * llama se equivoque de espacio, el texto de una consulta nunca cruza de un espacio a otro.
+ * What is published is delivered only to whoever is today a member of the dataset's workspace: even
+ * if the caller gets the workspace wrong, the text of a query never crosses from one workspace to
+ * another.
  */
 export async function resolveDataset(
   deps: Pick<DatasetDeps, "db">,

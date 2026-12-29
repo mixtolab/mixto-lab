@@ -1,15 +1,16 @@
 /**
- * Cuánto tarda la revisión de referencias de una página (ADR 0177, «Costo, medido»). No es una
- * prueba: un tiempo depende de la máquina. Se corre a mano, desde la raíz:
+ * How long the check of the references of a page takes (ADR 0177, «Costo, medido»). It is not a
+ * test: a time depends on the machine. It is run by hand, from the root:
  *
- *   pnpm exec tsx apps/web/src/server/measure/page-review-measure.ts
+ * pnpm exec tsx apps/web/src/server/measure/page-review-measure.ts
  *
- * Las páginas son inventadas y quedan dentro de los topes del documento. Las columnas van de 8 al
- * tope de un dataset.
+ * The pages are invented and stay within the document caps. The columns go from 8 to the cap of a
+ * dataset.
  *
- * Da dos cifras: la revisión entera hecha aquí (`total`, lo que en la app se reparte entre un hilo y
- * el proceso) y lo que de ella queda en el hilo del proceso (`en el proceso`): lo que no mira datos,
- * armar el trabajo, pesarlo, las dos copias entre hilos y el cruce final.
+ * It gives two figures: the whole check done here (`total`, what in the app is split between a
+ * thread and the process) and what of it stays in the process thread (`en el proceso`): what does
+ * not look at data, assembling the work, weighing it, the two copies between threads and the final
+ * crossing.
  */
 import { serialize } from "node:v8";
 import {
@@ -31,7 +32,7 @@ import {
 } from "../page-references";
 
 const RUNS = 5;
-/** La revisión pide una moneda y estas páginas no tienen montos: da lo mismo cuál. */
+/** The check asks for a currency and these pages have no amounts: it makes no difference which. */
 const [ANY_CURRENCY = ""] = Intl.supportedValuesOf("currency");
 const ID = uuidv7();
 const names = (n: number) => Array.from({ length: n }, (_, i) => `c${i}`);
@@ -44,12 +45,12 @@ interface Scenario {
   readonly extras: number;
   readonly type: DatasetColumnType;
   readonly result: Record<string, unknown>;
-  /** Las columnas de otro tipo que hacen fallar el caso. */
+  /** The columns of another type that make the case fail. */
   readonly odd?: Record<string, DatasetColumnType>;
   readonly variables?: (columns: number) => Record<string, unknown>;
 }
 
-/** 49 participaciones que sirven; la última divide por la columna de texto. */
+/** 49 shares that serve; the last one divides by the text column. */
 const failsAtTheLastCalculation = [
   ...many(49, (i) => ({ name: `k${i}`, op: "share", field: "c0" })),
   { name: "ultima", op: "ratio", numerator: "c0", denominator: "c1" },

@@ -1,15 +1,15 @@
 /**
- * La comparación de período de una forma, dentro del hilo de formas (ADR 0264). Comparar es trabajo
- * sincrónico como el de la forma, y el doble: aquí corre con su tope de memoria y de tiempo, y no en
- * el hilo del proceso (ADR 0175).
+ * The period comparison of a shape, inside the shape thread (ADR 0264). Comparing is synchronous
+ * work like that of the shape, and double: here it runs with its memory and time cap, and not in the
+ * process thread (ADR 0175).
  *
- * El alineado es el del motor (`comparePeriod` y `compareMeasure`, ADR 0162). Recorre las filas
- * enteras, así que las tablas del pedido se desarman aquí, una sola vez por tramo y solo las que
- * alguna forma pide.
+ * The alignment is that of the engine (`comparePeriod` and `compareMeasure`, ADR 0162). It walks the
+ * whole rows, so the tables of the request are unpacked here, only once per slice and only those
+ * some shape asks for.
  *
- * De lo alineado sale solo el valor con que se compara cada campo: es lo único que se muestra, y lo
- * demás (la variación de cada celda, los puntos que solo están en el otro período) multiplicaba por
- * cuatro lo que viaja al proceso y al navegador.
+ * From what was aligned only the value each field is compared with comes out: it is the only thing
+ * shown, and the rest (the variation of each cell, the points that are only in the other period)
+ * multiplied by four what travels to the process and to the browser.
  */
 import {
   compareMeasure,
@@ -44,8 +44,8 @@ const once = <T>(make: () => T): (() => T) => {
 };
 
 /**
- * La comparación de cada forma del pedido: `null` si esa forma no se compara. Lo que el motor no
- * puede comparar sale como su error.
+ * The comparison of each shape of the request: `null` if that shape is not compared. What the
+ * engine cannot compare comes out as its error.
  */
 export function comparerOf(
   job: ShapeJob | PackedShapeJob,

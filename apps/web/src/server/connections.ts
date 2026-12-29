@@ -1,24 +1,24 @@
 /**
- * Conexiones a fuentes de datos: crear, ver, cambiar, borrar y probar. Es lo que usan las rutas
- * y pantallas de conexiones (tarea 6 de F1).
+ * Connections to data sources: create, see, change, delete and test. It is what the connection routes and
+ * screens use (F1 task 6).
  *
- * Nada de lo que devuelve trae un secreto:
- * - Los datos legibles van en `connection.config`; los secretos, sellados uno por campo en
- *   `connection_secret` (ver `connection-vault.ts`, lo único que los abre).
- * - De un secreto se dice solo que está guardado (`storedSecrets`), nunca su valor.
- * - Al cambiar una conexión, un secreto que no se escribe se conserva: la pantalla no necesita
- *   tenerlo para mostrarlo ni para guardarlo de nuevo. Pero solo mientras no cambie ningún
- *   dato legible: si cambia a dónde o cómo se conecta, hay que escribir de nuevo sus secretos.
- *   Si no, quien administra conexiones podría apuntar una conexión ajena a un servidor suyo y
- *   recibir ahí la contraseña guardada, que la app nunca le muestra.
- * - El conector se llama envuelto (`guardConnector`): su diagnóstico, sus errores y lo que
- *   escribe en el registro salen sin los secretos de la conexión.
+ * Nothing it returns brings a secret:
+ * - The readable data goes in `connection.config`; the secrets, sealed one per field in `connection_secret`
+ *   (see `connection-vault.ts`, the only thing that opens them).
+ * - Of a secret only that it is saved is said (`storedSecrets`), never its value.
+ * - On changing a connection, a secret that is not typed is kept: the screen does not need to have it to show
+ *   it or to save it again. But only while no readable data changes: if where or how it connects changes, its
+ *   secrets have to be typed again. If not, whoever administers connections could point someone else's
+ *   connection at a server of theirs and receive there the saved password, which the app never shows them.
+ * - The connector is called wrapped (`guardConnector`): its diagnosis, its errors and what it writes to the
+ *   log come out without the connection's secrets.
  *
- * Crear una conexión y cambiar su destino o sus secretos cuentan en el límite de pruebas (ADR 0244). Con lo escrito se puede llegar a la fuente por el catálogo, una carga o una
- * consulta, así que el límite se cobra al escribirlo y no en cada camino que la abre.
+ * Creating a connection and changing its target or its secrets count towards the test limit (ADR 0244). With
+ * what was typed the source can be reached through the catalog, a load or a query, so the limit is charged on
+ * typing it and not on each way that opens it.
  *
- * Todo pide `connection.manage`. Cada cambio deja su fila de auditoría en la misma transacción,
- * con los nombres de los campos cifrados y nunca sus valores.
+ * Everything asks for `connection.manage`. Each change leaves its audit row in the same transaction, with the
+ * names of the encrypted fields and never their values.
  */
 
 import {
@@ -79,30 +79,30 @@ import { removeConnectionFiles } from "./files";
 
 export type { ConnectionProblem } from "./connection-vault";
 
-/** Cuánto puede durar una prueba de conexión antes de cortarse. */
+/** How long a connection test may last before being cut. */
 export const CONNECTION_TEST_TIMEOUT_MS = 30_000;
 
 export interface ConnectionDeps {
   db: Database;
-  /** La caja de los secretos guardados (`getSecretBox`). */
+  /** The box of the saved secrets (`getSecretBox`). */
   box: SecretBox;
   registry: ConnectorRegistry;
   network: ConnectorNetwork;
   logger: Logger;
   /**
-   * Dónde viven los archivos subidos y las filas copiadas de fuentes sin SQL. Hacen falta para
-   * borrar una conexión que los tiene: se quitan antes que ella.
+   * Where the uploaded files and the rows copied from sources without SQL live. They are needed to
+   * delete a connection that has them: they are removed before it.
    */
   files?: FileStore;
   store?: MaterializationStore;
-  /** Plazo de una prueba de conexión. Sin él, `CONNECTION_TEST_TIMEOUT_MS`. */
+  /** Deadline of a connection test. Without it, `CONNECTION_TEST_TIMEOUT_MS`. */
   testTimeoutMs?: number;
 }
 
 /**
- * Lo que piden las pruebas de conexión, crear una y cambiarla: lo de siempre y el límite de
- * pruebas (ADR 0125 y 0244). El límite es obligatorio: olvidarlo sería abrir la red hacia la
- * fuente sin tope.
+ * What connection tests, creating one and changing it ask for: the usual and the test limit (ADR
+ * 0125 and 0244). The limit is mandatory: forgetting it would be opening the network to the source
+ * without a cap.
  */
 export interface ConnectionTestDeps extends ConnectionDeps {
   testGuard: ConnectionTestGuard;
@@ -112,9 +112,9 @@ export interface ConnectionSummary {
   id: string;
   name: string;
   connectorId: string;
-  /** El conector está instalado. Si no, la conexión no se puede probar ni usar. */
+  /** The connector is installed. If not, the connection can neither be tested nor used. */
   installed: boolean;
-  /** Los campos que tienen un secreto guardado. Nunca su valor. */
+  /** The fields that have a saved secret. Never their value. */
   storedSecrets: string[];
   lastTest: { at: Date; ok: boolean } | null;
   createdAt: Date;
@@ -122,35 +122,35 @@ export interface ConnectionSummary {
 }
 
 /**
- * Lo que una conexión baja de los límites de la instalación (tarea 11 de F1). Cada uno, vacío,
- * deja el techo de la instalación; nunca lo sube.
+ * What a connection lowers of the installation limits (F1 task 11). Each one, empty, leaves the
+ * installation ceiling; it never raises it.
  */
 export interface ConnectionQueryLimits {
   maxRows: number | null;
-  /** Segundos de una consulta que espera la respuesta. */
+  /** Seconds of a query that waits for the answer. */
   timeoutSeconds: number | null;
   maxResultMb: number | null;
   maxReadGb: number | null;
-  /** Consultas a la vez contra esta conexión, entre todas las instancias. */
+  /** Queries at once against this connection, across all instances. */
   maxConcurrent: number | null;
   /**
-   * Desde cuántos megabytes leídos (estimados) el motor pide confirmar antes de ejecutar. No es
-   * un límite: con la confirmación, la consulta corre. Vacío: no pide (ADR 0090).
+   * From how many megabytes read (estimated) the engine asks to confirm before running. It is not a
+   * limit: with confirmation, the query runs. Empty: it does not ask (ADR 0090).
    */
   confirmReadMb: number | null;
 }
 
 export interface ConnectionDetail extends ConnectionSummary {
-  /** La versión de lo guardado que tiene la conexión. */
+  /** The version of what is saved that the connection has. */
   settingsVersion: number;
   queryLimits: ConnectionQueryLimits;
-  /** Qué recibe un agente de sus datos (ADR 0271). `null`: lo que fija la instalación. */
+  /** What an agent receives of its data (ADR 0271). `null`: what the installation sets. */
   agentOutput: AgentOutputLevel | null;
-  /** Con «solo cifras resumidas», qué cuenta como resumida. */
+  /** With «solo cifras resumidas», what counts as summarized. */
   agentSummary: AgentSummaryRule;
   /**
-   * Los datos legibles, en la versión de hoy del conector. Si no se pudieron leer (`problem`),
-   * los guardados tal cual.
+   * The readable data, in today's version of the connector. If it could not be read (`problem`),
+   * what is saved as is.
    */
   config: FieldValues;
   problem: ConnectionProblem | null;
@@ -165,24 +165,24 @@ export interface NewConnection {
   workspaceId: string;
   name: string;
   connectorId: string;
-  /** Los valores de los campos del conector, secretos incluidos. */
+  /** The values of the connector fields, secrets included. */
   config: Readonly<Record<string, unknown>>;
 }
 
 export interface ConnectionChange extends Target {
   name?: string;
   /**
-   * Los valores de los campos que no son secretos, completos, y los secretos que se cambian. Un
-   * secreto que falta o viene vacío conserva el guardado, mientras los demás datos queden
-   * iguales a los guardados. Si alguno cambia, cada secreto guardado se escribe de nuevo o se
-   * borra con `clearSecrets`; si no, falla con `secrets_required` y nombra los que faltan.
+   * The values of the fields that are not secrets, complete, and the secrets that change. A secret
+   * that is missing or comes empty keeps the saved one, as long as the other data stays the same as
+   * the saved. If any changes, each saved secret is typed again or deleted with `clearSecrets`; if
+   * not, it fails with `secrets_required` and names those missing.
    */
   config?: Readonly<Record<string, unknown>>;
-  /** Secretos optativos que se borran. */
+  /** Optional secrets that are deleted. */
   clearSecrets?: readonly string[];
-  /** Los límites que se cambian; `null` quita el de la conexión. Los que faltan no cambian. */
+  /** The limits that change; `null` removes the connection's. Those missing do not change. */
   queryLimits?: { [K in keyof ConnectionQueryLimits]?: ConnectionQueryLimits[K] | undefined };
-  /** Qué recibe un agente de sus datos; `null` vuelve a lo que fija la instalación. */
+  /** What an agent receives of its data; `null` goes back to what the installation sets. */
   agentOutput?: AgentOutputLevel | null | undefined;
   agentSummary?: AgentSummaryRule | undefined;
 }
@@ -192,13 +192,13 @@ export interface DraftTest {
   connectorId: string;
   config: Readonly<Record<string, unknown>>;
   /**
-   * Al probar una conexión guardada con otro secreto: los demás secretos guardados completan lo
-   * que falte, con la misma regla que al cambiarla (solo si los datos legibles no cambian).
+   * On testing a saved connection with another secret: the other saved secrets complete what is
+   * missing, with the same rule as on changing it (only if the readable data does not change).
    */
   connectionId?: string;
   /**
-   * Con `connectionId`: secretos optativos guardados que la prueba no usa, como si ya se
-   * hubieran borrado. Así se prueba lo mismo que se va a guardar con `clearSecrets`.
+   * With `connectionId`: saved optional secrets the test does not use, as if they had already been
+   * deleted. That way the same thing that is going to be saved with `clearSecrets` is tested.
    */
   clearSecrets?: readonly string[];
   signal?: AbortSignal;
@@ -232,7 +232,7 @@ function nameTaken(error: unknown): unknown {
     : error;
 }
 
-/** Vuelve a leer a quien pide y comprueba que puede administrar conexiones. */
+/** Reads again whoever asks and checks that they can administer connections. */
 export async function assertManager(
   db: DatabaseExecutor,
   actor: Actor,
@@ -248,9 +248,9 @@ export async function assertManager(
 }
 
 /**
- * La conexión del espacio, opcionalmente con candado hasta el fin de la transacción. Una conexión
- * que se está quitando (`deleting_at`, ADR 0056) ya no existe para nadie: da "no encontrada", salvo
- * para quien la termina de quitar (`deleting: "allow"`).
+ * The workspace connection, optionally with a lock until the end of the transaction. A connection
+ * being removed (`deleting_at`, ADR 0056) no longer exists for anyone: it gives "not found", except
+ * to whoever is finishing removing it (`deleting: "allow"`).
  */
 async function findRow(
   db: DatabaseExecutor,
@@ -298,7 +298,7 @@ function queryLimitsOf(row: Row): ConnectionQueryLimits {
   };
 }
 
-/** Las columnas de la tabla que cambia un ajuste de límites. */
+/** The table columns a change of limits setting touches. */
 function queryLimitColumns(change: NonNullable<ConnectionChange["queryLimits"]>) {
   return {
     ...(change.maxRows === undefined ? {} : { queryMaxRows: change.maxRows }),
@@ -310,7 +310,7 @@ function queryLimitColumns(change: NonNullable<ConnectionChange["queryLimits"]>)
   };
 }
 
-/** La conexión como se muestra: datos legibles de hoy, sin un solo secreto. */
+/** The connection as it is shown: today's readable data, without a single secret. */
 async function detailOf(deps: ConnectionDeps, db: DatabaseExecutor, row: Row) {
   const fields = (await storedSecretFields(db, [row.id])).get(row.id) ?? [];
   const installed = deps.registry.get(row.connectorId);
@@ -326,10 +326,10 @@ async function detailOf(deps: ConnectionDeps, db: DatabaseExecutor, row: Row) {
     } satisfies ConnectionDetail;
   }
   const opened = await openStoredConfig(db, deps.box, installed, row);
-  // Lo que ya estaba guardado legible se muestra tal cual, aunque sea igual a un secreto (un
-  // usuario igual a su contraseña): taparlo diría que son iguales y, al guardar de vuelta lo
-  // mostrado, dejaría la marca como dato. Lo que armó una conversión sí pasa por el ocultador,
-  // por si dejó un secreto en un campo legible.
+  // What was already saved readable is shown as is, even if it equals a secret (a user equal to
+  // their password): covering it would say they are equal and, on saving back what was shown, would
+  // leave the placeholder as data. What a conversion built does go through the redactor, in case it
+  // left a secret in a readable field.
   const already = new Set(Object.values(storedPlain(row.config)));
   const config: Record<string, FieldValue> = {};
   // An address without the form its field declares is not shown: nobody knows what it carries. The
@@ -355,7 +355,7 @@ async function detailOf(deps: ConnectionDeps, db: DatabaseExecutor, row: Row) {
   } satisfies ConnectionDetail;
 }
 
-/** Los datos legibles de lo guardado: sin los campos secretos de hoy ni los que se guardaron. */
+/** The readable data of what is saved: without today's secret fields or those that were saved. */
 function legibleOf(connector: AnyConnector, opened: OpenedConfig): FieldValues {
   const hidden = [...secretKeysOf(connector.manifest.config.fields), ...opened.stored];
   return withoutKeys(opened.values, hidden);
@@ -407,11 +407,11 @@ export async function createConnection(
   input: NewConnection,
 ): Promise<ConnectionDetail> {
   const name = cleanName(input.name);
-  // Antes de contar: quien no administra no gasta cupo, ni lo gasta un formulario mal llenado.
+  // Before counting: whoever does not administer spends no quota, nor does a badly filled form.
   await assertManager(deps.db, actor, input.workspaceId);
   const connector = deps.registry.require(input.connectorId);
   const values = assertTypedValues(connector.manifest.config.fields, input.config);
-  // Un conector sin un solo dato de configuración no tiene destino ni clave que probar.
+  // A connector without a single configuration field has no target or password to test.
   if (connector.manifest.config.fields.length > 0) {
     await deps.testGuard.admitCreate(actor, { workspaceId: input.workspaceId });
   }
@@ -466,12 +466,12 @@ function sameValues(a: FieldValues, b: FieldValues): boolean {
 }
 
 /**
- * Los valores nuevos de una conexión: los legibles como vienen, y cada secreto, el que se
- * escribió o, si no se escribió, el guardado (salvo que se pida borrarlo).
+ * The new values of a connection: the readable ones as they come, and each secret, the one typed
+ * or, if not typed, the saved one (unless asked to delete it).
  *
- * Un secreto guardado se vuelve a usar solo si lo guardado se pudo leer entero y los datos
- * legibles quedan iguales. Si no, cada secreto guardado hay que escribirlo de nuevo o pedir
- * que se borre: ninguno se usa contra otro destino ni se pierde sin que nadie lo pida.
+ * A saved secret is used again only if what is saved could be read whole and the readable data
+ * stays the same. If not, each saved secret has to be typed again or asked to be deleted: none is
+ * used against another target or lost without anyone asking.
  */
 function mergeConfig(
   connector: AnyConnector,
@@ -502,7 +502,7 @@ function mergeConfig(
       kept.push(key);
     }
   }
-  // Lo guardado no se leyó entero: antes que nada, que no quede un secreto sin decidir.
+  // What is saved was not read whole: first of all, let no secret be left undecided.
   if (unwritten.length > 0) throw secretsRequired(unwritten);
   const values = assertTypedValues(fields, merged, opened.values);
   const reused = kept.filter((key) => Object.hasOwn(values, key));
@@ -540,9 +540,10 @@ function assertClearable(connector: AnyConnector, clear: readonly string[]): Set
 }
 
 /**
- * Si el cambio escribe el destino o algún secreto. Se decide por lo que viene escrito y por los
- * datos legibles guardados, nunca comparando un secreto con el guardado: si escribir la clave
- * correcta no contara, con el cupo agotado se sabría cuál es por qué escritura pasa.
+ * Whether the change writes the target or some secret. It is decided by what comes typed and by the
+ * saved readable data, never by comparing a secret with the saved one: if typing the correct
+ * password did not count, with the quota exhausted it would be known which it is by which write
+ * passes.
  */
 function writesAccess(registry: ConnectorRegistry, row: Row, change: ConnectionChange): boolean {
   if ((change.clearSecrets ?? []).length > 0) return true;
@@ -566,9 +567,9 @@ export async function updateConnection(
   change: ConnectionChange,
 ): Promise<ConnectionDetail> {
   const name = change.name === undefined ? undefined : cleanName(change.name);
-  // Se decide con la fila tomada, y se cuenta sin transacción abierta: la primera vuelta que ve
-  // que hay que contar no escribe nada, cuenta y vuelve a empezar. Lo que se escribe es siempre
-  // lo que se contó, aunque otra persona cambie la conexión entre medio.
+  // It is decided with the row taken, and counted without an open transaction: the first turn that
+  // sees it has to count writes nothing, counts and starts over. What is written is always what was
+  // counted, even if another person changes the connection in between.
   let admitted = false;
   for (;;) {
     const changed = await applyChange(deps, actor, change, name, admitted);
@@ -581,7 +582,7 @@ export async function updateConnection(
   }
 }
 
-/** Una vuelta de `updateConnection`. `null`: hay que contar antes, y no se escribió nada. */
+/** One turn of `updateConnection`. `null`: it has to be counted first, and nothing was written. */
 async function applyChange(
   deps: ConnectionDeps,
   actor: Actor,
@@ -603,12 +604,12 @@ async function applyChange(
         const clear = assertClearable(connector, change.clearSecrets ?? []);
         const opened = await openStoredConfig(tx, deps.box, connector, row);
         if (opened.problem === "newer_version") {
-          // Lo escribió una versión más nueva del conector: no se guarda encima (ADR 0022).
+          // A newer version of the connector wrote it: it is not saved over (ADR 0022).
           throw new AppError("validation_failed", "The stored connection settings are newer", {
             details: { reason: "newer_version" },
           });
         }
-        // Sin datos nuevos se parte de los guardados de verdad, no de los que se muestran.
+        // Without new data it starts from the truly saved ones, not from those shown.
         const input = change.config ?? legibleOf(connector, opened);
         const merged = mergeConfig(connector, opened, input, clear);
         encryptedChanged = merged.changed;
@@ -692,18 +693,19 @@ async function applyChange(
 }
 
 /**
- * Comprueba que la conexión se puede empezar a borrar: ningún dataset la usa y ninguna de sus
- * tablas se está cargando. Corre con la fila de la conexión tomada (`for update`): un dataset que
- * se esté creando sobre ella espera, y uno que ya entró se cuenta aquí.
+ * Checks that the connection can start being deleted: no dataset uses it and none of its tables is
+ * loading. It runs with the connection row taken (`for update`): a dataset being created on it
+ * waits, and one that already got in is counted here.
  */
 async function assertDeletable(tx: DatabaseExecutor, row: Row, now: Date): Promise<void> {
-  // Una conexión con datasets no se borra: primero se mueven a otra o se borran (ADR 0028).
+  // A connection with datasets is not deleted: first they are moved to another or deleted (ADR
+  // 0028).
   const [used] = await tx
     .select({ datasets: sql<number>`count(*)::int` })
     .from(dataset)
     .where(eq(dataset.connectionId, row.id));
   if (used && used.datasets > 0) throw connectionInUse(used.datasets);
-  // Una carga en curso escribiría en una tabla que ya no tendría dueña.
+  // A load in course would write to a table that would no longer have an owner.
   const [loading] = await tx
     .select({ tables: sql<number>`count(*)::int` })
     .from(materialization)
@@ -721,7 +723,7 @@ async function assertDeletable(tx: DatabaseExecutor, row: Row, now: Date): Promi
   }
 }
 
-/** Cuánto le queda a una conexión en el almacén: sus tablas y sus archivos subidos. */
+/** How much a connection has left in the store: its tables and its uploaded files. */
 async function leftovers(db: DatabaseExecutor, connectionId: string): Promise<number> {
   const [tables] = await db
     .select({ n: sql<number>`count(*)::int` })
@@ -738,10 +740,10 @@ type DeletionDeps = Pick<ConnectionDeps, "db" | "registry"> &
   Partial<Pick<ConnectionDeps, "files" | "store" | "logger">>;
 
 /**
- * Si la conexión puede tener su lugar en el almacén de materialización (su esquema y su rol, ADR
- * 0064): la de un conector que no es de la familia SQL, o la de uno que ya no está instalado, del
- * que no se sabe. Ese lugar se quita al borrarla aunque no le quede ninguna tabla: abrir una sesión
- * lo prepara sin cargar nada.
+ * Whether the connection may have its slot in the materialization store (its schema and its role,
+ * ADR 0064): that of a connector that is not of the SQL family, or that of one no longer installed,
+ * of which it is not known. That slot is removed on deleting it even if no table is left: opening a
+ * session prepares it without loading anything.
  */
 function mayLiveInStore(registry: ConnectorRegistry, connectorId: string): boolean {
   const connector = registry.get(connectorId);
@@ -753,31 +755,32 @@ function cannotRemoveHere(): AppError {
 }
 
 /**
- * El aislamiento de las dos transacciones del borrado (la marca y la fila). Se fija aquí y no se
- * deja al valor por defecto de la sesión: revisar con la fila tomada solo sirve si lo que se cuenta
- * después de esperar el candado es lo que hay en ese momento. Con una foto anterior (REPEATABLE READ
- * o SERIALIZABLE, si la instalación los pone por defecto en su base o en su rol), un dataset
- * confirmado mientras se esperaba no se vería, y la conexión se marcaría con el dataset ya creado.
+ * The isolation of the two transactions of the deletion (the mark and the row). It is set here and
+ * not left to the session default: checking with the row taken only serves if what is counted after
+ * waiting for the lock is what there is at that moment. With an earlier snapshot (REPEATABLE READ or
+ * SERIALIZABLE, if the installation sets them by default in its database or its role), a dataset
+ * committed while waiting would not be seen, and the connection would be marked with the dataset
+ * already created.
  */
 const DELETION_TX = { isolationLevel: "read committed" } as const;
 
 /**
- * Borra una conexión sin dejar nunca una conexión o un dataset sin sus datos (ADR
- * 0056). En tres tiempos, y ninguno habla con el almacén dentro de una transacción:
+ * Deletes a connection without ever leaving a connection or a dataset without its data (ADR 0056).
+ * In three stages, and none talks to the store inside a transaction:
  *
- * 1. **Marca** (transacción corta, con la fila de la conexión tomada): revisa que ningún dataset
- *    la usa ni se está cargando una tabla, y la marca "en borrado". Desde que esa transacción
- *    termina, la base rechaza un dataset, una subida o una tabla nuevos sobre ella; y la conexión
- *    deja de verse y de usarse. Revisar y marcar son una sola cosa: un dataset que se cuele entre
- *    medio no existe.
- * 2. **Datos** (sin transacción): quita sus tablas y sus archivos y, si puede tener uno, su lugar
- *    en el almacén: su esquema y su rol (ADR 0064). Se puede repetir.
- * 3. **Fila** (transacción corta): comprueba que no queda nada y borra la conexión con su
- *    auditoría.
+ * 1. **Mark** (short transaction, with the connection row taken): checks that no dataset uses it
+ *    and no table is loading, and marks it "being deleted". From the moment that transaction ends,
+ *    the database rejects a new dataset, upload or table on it; and the connection stops being seen
+ *    and used. Checking and marking are a single thing: a dataset that slips in between does not
+ *    exist.
+ * 2. **Data** (without a transaction): removes its tables and its files and, if it can have one,
+ *    its slot in the store: its schema and its role (ADR 0064). It can be repeated.
+ * 3. **Row** (short transaction): checks that nothing is left and deletes the connection with its
+ *    audit.
  *
- * Si el proceso se cae en el tiempo 2, la conexión queda marcada y la cola la termina
- * (`sweepDeletingConnections`); pedir el borrado otra vez también. Borrar una conexión que ya se
- * terminó de borrar da "no encontrada", como cualquier conexión que no existe.
+ * If the process crashes in stage 2, the connection stays marked and the queue finishes it
+ * (`sweepDeletingConnections`); asking for the deletion again does too. Deleting a connection that
+ * already finished being deleted gives "not found", like any connection that does not exist.
  */
 export async function deleteConnection(
   deps: DeletionDeps,
@@ -788,11 +791,11 @@ export async function deleteConnection(
   const marked = await deps.db.transaction(async (tx) => {
     await assertManager(tx, actor, target.workspaceId, target.connectionId);
     const row = await findRow(tx, target, true, "allow");
-    // Una pasada anterior ya la marcó (y se cortó): no hay nada que revisar, solo terminar.
+    // An earlier pass already marked it (and was cut): there is nothing to check, only to finish.
     if (row.deletingAt !== null) return row;
     await assertDeletable(tx, row, now);
-    // Lo que se quita del almacén se quita después, sin transacción: sin con qué quitarlo, ni
-    // siquiera se marca.
+    // What is removed from the store is removed afterwards, without a transaction: without
+    // something to remove it with, it is not even marked.
     if (mayLiveInStore(deps.registry, row.connectorId) && !deps.store) throw cannotRemoveHere();
     if ((await leftovers(tx, row.id)) > 0 && (!deps.files || !deps.store || !deps.logger)) {
       throw cannotRemoveHere();
@@ -802,7 +805,7 @@ export async function deleteConnection(
       .set({ deletingAt: now, deletingBy: actor.userId })
       .where(eq(connection.id, row.id))
       .returning();
-    // Sus subidas dejan de aceptar trozos, vistas previas y cargas: están en descarte.
+    // Its uploads stop accepting chunks, previews and loads: they are being discarded.
     await tx
       .update(fileUpload)
       .set({ discardingAt: now })
@@ -813,8 +816,8 @@ export async function deleteConnection(
 }
 
 /**
- * Los tiempos 2 y 3 del borrado, para una conexión ya marcada. Quien la llama puede ser la
- * persona que pidió el borrado o la cola. Repetirlo no es un error.
+ * Stages 2 and 3 of the deletion, for an already marked connection. The caller may be the person
+ * who asked for the deletion or the queue. Repeating it is not an error.
  */
 async function finishDeletion(deps: DeletionDeps, row: Row): Promise<void> {
   if ((await leftovers(deps.db, row.id)) > 0) {
@@ -826,9 +829,9 @@ async function finishDeletion(deps: DeletionDeps, row: Row): Promise<void> {
   }
   if (mayLiveInStore(deps.registry, row.connectorId)) {
     if (!deps.store) throw cannotRemoveHere();
-    // Su esquema y su rol, con lo que todavía quede adentro (ADR 0064). Se puede repetir, y
-    // desde aquí nada los vuelve a crear: si el proceso se cae antes de borrar la fila, la cola
-    // pasa de nuevo por aquí.
+    // Its schema and its role, with whatever is still inside (ADR 0064). It can be repeated, and
+    // from here on nothing creates them again: if the process crashes before deleting the row, the
+    // queue goes through here again.
     await deps.store.dropConnection({ workspaceId: row.workspaceId, connectionId: row.id });
   }
   await deps.db.transaction(async (tx) => {
@@ -837,13 +840,13 @@ async function finishDeletion(deps: DeletionDeps, row: Row): Promise<void> {
       .from(connection)
       .where(and(eq(connection.id, row.id), eq(connection.workspaceId, row.workspaceId)))
       .for("update");
-    // Otra pasada ya la terminó.
+    // Another pass already finished it.
     if (!current || current.deletingAt === null) return;
-    // Nada nuevo puede haberse colgado de ella (lo impide la base), pero otra pasada puede estar
-    // quitando todavía una subida o una tabla: no se borra una conexión con datos que nadie
-    // volvería a quitar. La otra pasada, o la cola, termina el trabajo.
+    // Nothing new can have been hung on it (the database prevents it), but another pass may still
+    // be removing an upload or a table: a connection with data nobody would remove again is not
+    // deleted. The other pass, or the queue, finishes the work.
     if ((await leftovers(tx, current.id)) > 0) throw inProgress();
-    // Sus secretos se van con ella (borrado en cascada).
+    // Its secrets go with it (cascade delete).
     await tx.delete(connection).where(eq(connection.id, current.id));
     await recordAudit(tx, {
       workspaceId: current.workspaceId,
@@ -857,30 +860,33 @@ async function finishDeletion(deps: DeletionDeps, row: Row): Promise<void> {
   }, DELETION_TX);
 }
 
-/** Otra pasada del borrado sigue quitando datos de la conexión: no es una falla, se termina sola. */
+/**
+ * Another pass of the deletion is still removing data of the connection: it is not a failure, it
+ * finishes on its own.
+ */
 function inProgress(): AppError {
   return new AppError("conflict", "The connection is still being removed", {
     details: { reason: "in_progress" },
   });
 }
 
-/** Cuántas conexiones en borrado termina la cola en cada vuelta. */
+/** How many connections being deleted the queue finishes on each turn. */
 export const CONNECTION_DELETE_BATCH = 20;
 
 export interface DeletionSweep {
-  /** Las que quedaron borradas del todo. */
+  /** Those left deleted for good. */
   finished: number;
-  /** Las que otra pasada estaba quitando a la vez: la vuelta siguiente las mira de nuevo. */
+  /** Those another pass was removing at the same time: the next turn looks at them again. */
   busy: number;
-  /** Las que fallaron: siguen marcadas y la vuelta siguiente las intenta otra vez. */
+  /** Those that failed: they stay marked and the next turn tries them again. */
   failed: number;
 }
 
 /**
- * La cola termina el borrado de las conexiones que quedaron "en borrado" (el proceso se cayó, o el
- * almacén falló). Va por turnos: la que lleva más sin intentarse pasa primero, y se anota el
- * intento antes de empezar, así una que siempre falla no tapa a las demás. Cada una se termina
- * sola: la falla de una no corta el recorrido.
+ * The queue finishes the deletion of the connections left "being deleted" (the process crashed, or
+ * the store failed). It goes by turns: the one that has gone longest without being tried passes
+ * first, and the attempt is noted before starting, so one that always fails does not cover the
+ * others. Each one finishes on its own: the failure of one does not cut the walk.
  */
 export async function sweepDeletingConnections(
   deps: DeletionDeps & { logger: Logger },
@@ -923,7 +929,7 @@ export async function sweepDeletingConnections(
   return result;
 }
 
-/** `datasets` es cuántos la usan, o `null` si no se alcanzó a contar. */
+/** `datasets` is how many use it, or `null` if it did not get to be counted. */
 function connectionInUse(datasets: number | null): AppError {
   return new AppError("conflict", "The connection is used by datasets", {
     details: { reason: "in_use", datasets },
@@ -931,8 +937,9 @@ function connectionInUse(datasets: number | null): AppError {
 }
 
 /**
- * Corre la prueba con su plazo. El plazo se cumple aunque el conector no mire la señal: al
- * vencer, o si quien pidió la prueba la cancela, se deja de esperar al conector.
+ * Runs the test with its deadline. The deadline holds even if the connector does not look at the
+ * signal: on expiring, or if whoever asked for the test cancels it, the connector is no longer
+ * waited for.
  */
 async function runTest(
   deps: ConnectionDeps,
@@ -940,13 +947,13 @@ async function runTest(
   values: FieldValues,
   bindings: Record<string, string>,
   given: AbortSignal | undefined,
-  /** Los secretos guardados que se abrieron para esta prueba (`OpenedConfig.secrets`). */
+  /** The saved secrets that were opened for this test (`OpenedConfig.secrets`). */
   known: readonly string[] = [],
 ): Promise<ConnectionTestReport> {
   const timeout = AbortSignal.timeout(deps.testTimeoutMs ?? CONNECTION_TEST_TIMEOUT_MS);
   const signal = given === undefined ? timeout : AbortSignal.any([given, timeout]);
-  // Si venció el plazo, es un error de la fuente de clase `timeout`. Si canceló quien pidió la
-  // prueba, sale su propio motivo.
+  // If the deadline expired, it is a source error of class `timeout`. If whoever asked for the test
+  // cancelled, their own reason comes out.
   const stopped = (): unknown =>
     timeout.aborted
       ? new SourceError("timeout", "The connection test took too long")
@@ -969,14 +976,15 @@ async function runTest(
       : report;
   } finally {
     signal.removeEventListener("abort", onAbort);
-    // Si se dejó de esperar, lo que el conector diga después ya no le importa a nadie.
+    // If it stopped being waited for, what the connector says afterwards no longer matters to
+    // anyone.
     test.catch(() => {});
   }
 }
 
 /**
- * Prueba una conexión guardada y anota el resultado. El diagnóstico trae el mensaje original de
- * la fuente en cada paso que falló: es para quien administra la conexión.
+ * Tests a saved connection and notes the result. The diagnosis brings the original message of the
+ * source in each step that failed: it is for whoever administers the connection.
  */
 export async function testConnection(
   deps: ConnectionTestDeps,
@@ -984,11 +992,12 @@ export async function testConnection(
   target: Target & { signal?: AbortSignal },
 ): Promise<ConnectionTestReport> {
   await assertManager(deps.db, actor, target.workspaceId, target.connectionId);
-  // Primero que la conexión sea de este espacio: sus llaves del límite llevan su número, y una
-  // persona de otro espacio no puede gastar el cupo de una conexión ajena escribiendo su número.
+  // First that the connection belongs to this workspace: its limit keys carry its number, and a
+  // person from another workspace cannot spend the quota of someone else's connection by typing its
+  // number.
   const row = await findRow(deps.db, target);
-  // Antes de abrir sus secretos o tocar la fuente (ADR 0125). Un rechazo no deja fila
-  // `connection.tested` ni cambia la fecha de la última prueba: no se probó nada.
+  // Before opening its secrets or touching the source (ADR 0125). A rejection leaves no
+  // `connection.tested` row or changes the date of the last test: nothing was tested.
   await deps.testGuard.admitSaved(actor, { workspaceId: row.workspaceId, connectionId: row.id });
   const installed = deps.registry.require(row.connectorId);
   const opened = await openStoredConfig(deps.db, deps.box, installed, row);
@@ -997,8 +1006,8 @@ export async function testConnection(
       details: { reason: opened.problem },
     });
   }
-  // Probar no es cambiar: la hora del último cambio queda como estaba.
-  // Cada prueba deja su fila en la auditoría, con el resultado y nada más (ADR 0043).
+  // Testing is not changing: the time of the last change stays as it was. Each test leaves its
+  // audit row, with the result and nothing else (ADR 0043).
   const record = (ok: boolean) =>
     deps.db.transaction(async (tx) => {
       await tx
@@ -1028,15 +1037,16 @@ export async function testConnection(
     await record(false);
     throw error;
   }
-  // Llegar a la fuente no basta: si con esa credencial no se va a consultar, no funcionó.
+  // Reaching the source is not enough: if it is not going to be queried with that credential, it
+  // did not work.
   await record(report.ok && report.queriesRefused !== true);
   return report;
 }
 
 /**
- * Prueba datos que todavía no se guardan: los de una conexión nueva, o una guardada con otro
- * secreto (los demás guardados completan lo que no se escribió). No anota nada: por eso un
- * secreto guardado nunca se prueba aquí contra datos legibles distintos de los guardados.
+ * Tests data that is not saved yet: that of a new connection, or a saved one with another secret
+ * (the other saved ones complete what was not typed). It notes nothing: that is why a saved secret
+ * is never tested here against readable data different from the saved.
  */
 export async function testConnectionDraft(
   deps: ConnectionTestDeps,
@@ -1044,7 +1054,7 @@ export async function testConnectionDraft(
   draft: DraftTest,
 ): Promise<ConnectionTestReport> {
   await assertManager(deps.db, actor, draft.workspaceId, draft.connectionId);
-  // Antes de resolver nada ni abrir la red: es el camino de sondeo (ADR 0125).
+  // Before resolving anything or opening the network: it is the probing way (ADR 0125).
   await deps.testGuard.admitDraft(actor, draft);
   const installed = deps.registry.require(draft.connectorId);
   let values: FieldValues;

@@ -1,7 +1,7 @@
 /**
- * La dirección de red de quien pide, para lo que corre fuera de la librería de autenticación
- * (pedir la recuperación de la contraseña, anotar la auditoría). Sigue la misma regla que el
- * límite de intentos de entrada: solo vale la cabecera que la instalación configuró.
+ * The network address of whoever asks, for what runs outside the authentication library (asking for
+ * password recovery, noting the audit). It follows the same rule as the sign-in attempt limit: only
+ * the header the installation configured holds.
  */
 import type { AppConfig } from "@mixto/core";
 import { getIP } from "better-auth/api";
@@ -9,11 +9,14 @@ import { addressSettings } from "./auth";
 
 export type AddressConfig = Pick<AppConfig, "CLIENT_IP_HEADER" | "TRUSTED_PROXIES">;
 
-/** La dirección de quien pide, o nulo si la instalación no dijo de dónde sale o no viene. */
+/**
+ * The address of whoever asks, or null if the installation did not say where it comes from or it
+ * does not come.
+ */
 export function clientAddress(requestHeaders: Headers, config: AddressConfig): string | null {
   if (!config.CLIENT_IP_HEADER) return null;
-  // Se lee la cabecera a mano antes de preguntarle a la librería: en desarrollo y en pruebas
-  // ella inventa una dirección local cuando falta, y aquí "no viene" tiene que ser "no viene".
+  // The header is read by hand before asking the library: in development and in tests it invents a
+  // local address when it is missing, and here "it does not come" has to be "it does not come".
   if (requestHeaders.get(config.CLIENT_IP_HEADER) === null) return null;
   return getIP(requestHeaders, { advanced: { ipAddress: addressSettings(config) } });
 }

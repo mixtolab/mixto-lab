@@ -1,7 +1,7 @@
 /**
- * Lo que necesitan el servicio de archivos subidos (`files.ts`) y la carga de recursos
- * (`resource-load.ts`): lo de las conexiones, el almacén de archivos y el de materialización, y los
- * topes de la instalación (`UPLOAD_MAX_MB` y `MATERIALIZATION_MAX_ROWS`).
+ * What the uploaded files service (`files.ts`) and the resource load (`resource-load.ts`) need:
+ * that of the connections, the file store and the materialization store, and the installation caps
+ * (`UPLOAD_MAX_MB` and `MATERIALIZATION_MAX_ROWS`).
  */
 import { getConfig } from "./config";
 import { getConnectionDeps } from "./connectors";
@@ -30,9 +30,9 @@ export function getFileDeps(requestId?: string): FileDeps {
 }
 
 /**
- * Lo que necesita la carga de un recurso (`resource-load.ts`, ADR 0091): lo de las conexiones, el
- * almacén de materialización y los topes de la instalación. Lo más que lee de la fuente es el
- * techo de un archivo (`UPLOAD_MAX_MB`).
+ * What the load of a resource needs (`resource-load.ts`, ADR 0091): that of the connections, the
+ * materialization store and the installation caps. The most it reads from the source is the ceiling
+ * of a file (`UPLOAD_MAX_MB`).
  */
 export function getResourceDeps(requestId?: string): ResourceDeps {
   const config = getConfig();

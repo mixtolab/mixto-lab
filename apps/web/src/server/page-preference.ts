@@ -1,10 +1,10 @@
 /**
- * La preferencia de cada persona en cada página (ADR 0178): el último valor que eligió en las
- * variables con `remember`, en `user_page_state`. Cada quien lee y escribe solo la suya: la
- * persona sale de la sesión, nunca de la petición.
+ * Each person's preference on each page (ADR 0178): the last value they chose in the variables with
+ * `remember`, in `user_page_state`. Each one reads and writes only their own: the person comes from
+ * the session, never from the request.
  *
- * Se guarda cuando la persona cambia una variable en la página, nunca al dibujarla: al dibujar no
- * se distingue un cambio propio de un enlace que mandó otra persona.
+ * It is saved when the person changes a variable on the page, never on drawing it: on drawing there
+ * is no telling a change of their own from a link another person sent.
  */
 import {
   type Actor,
@@ -30,10 +30,10 @@ const rowOf = (actor: Actor, { workspaceId, pageId }: PageTarget) =>
   );
 
 /**
- * Lo que esta persona recuerda de la página, sin revisar contra ella (eso lo hace
- * `resolveVariables`), o `null` si no hay nada. Un documento que esta versión de la app no sabe
- * leer (de una más nueva, o dañado) vale `null`: la página abre igual, y la fila no se toca.
- * No dice si la persona puede ver la página: eso lo decide quien la dibuja.
+ * What this person remembers of the page, without checking against it (`resolveVariables` does
+ * that), or `null` if there is nothing. A document this app version cannot read (from a newer one,
+ * or damaged) counts as `null`: the page opens all the same, and the row is not touched. It does
+ * not say whether the person can see the page: whoever draws it decides that.
  */
 export async function readPagePreference(
   db: Database,
@@ -55,15 +55,16 @@ export async function readPagePreference(
 
 export interface PreferenceChange {
   readonly versionId: string;
-  /** Lo que la persona eligió: nombre → valor. */
+  /** What the person chose: name → value. */
   readonly changes: Readonly<Record<string, unknown>>;
-  /** Lo que vuelve al valor de la página: deja de recordarse. */
+  /** What goes back to the page value: it stops being remembered. */
   readonly forget: readonly string[];
 }
 
 /**
- * La versión publicada que ve la persona. Falla como `getPage` para quien no puede verla
- * (`forbidden` si no es del espacio), y con `not_found` si no hay versión publicada que ver.
+ * The published version the person sees. It fails like `getPage` for whoever cannot see it
+ * (`forbidden` if not of the workspace), and with `not_found` if there is no published version to
+ * see.
  */
 async function publishedPage(
   deps: PageDeps,
@@ -88,14 +89,14 @@ async function publishedPage(
 }
 
 /**
- * Guarda lo que la persona eligió. Solo entran las variables que la versión publicada declara con
- * `remember`, cada una revisada contra su tipo: una que no calza rechaza el pedido entero, sin
- * escribir. De paso salen las que la página ya no recuerda, así lo guardado no pasa de sus
- * variables.
+ * Saves what the person chose. Only the variables the published version declares with `remember`
+ * get in, each one checked against its type: one that does not fit rejects the whole request,
+ * without writing. In passing, those the page no longer remembers come out, so what is saved does
+ * not go past its variables.
  *
- * Dos pedidos a la vez de la misma persona se ponen en fila: la fila se crea si falta y se
- * bloquea antes de leerla, así el segundo parte de lo que dejó el primero. Si lo guardado no se
- * puede leer (lo escribió una versión más nueva de la app), falla y no se escribe encima.
+ * Two requests at once from the same person queue up: the row is created if missing and locked
+ * before reading it, so the second starts from what the first left. If what is saved cannot be read
+ * (a newer version of the app wrote it), it fails and is not written over.
  */
 export async function rememberPageVariables(
   deps: PageDeps,

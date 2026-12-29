@@ -1,11 +1,11 @@
 /**
- * Lo que comparten las herramientas de borrador de página (F2b tarea 7): cómo se llega a los
- * servicios de páginas, la forma de lo que falta para publicar y cómo se le cuenta a un agente lo
- * que salió mal. Una herramienta no importa a otra, así que lo común vive aquí.
+ * What the page draft tools share (F2b task 7): how the page services are reached, the shape of
+ * what is missing to publish and how an agent is told what went wrong. A tool does not import
+ * another, so what is common lives here.
  *
- * Guardar un borrador es guardar una versión de la página sin publicarla: ninguna de estas
- * herramientas publica, borra ni renombra, y todas pasan por los mismos servicios que las rutas de
- * la app, con sus permisos y sus revisiones.
+ * Saving a draft is saving a version of the page without publishing it: none of these tools
+ * publishes, deletes or renames, and all go through the same services as the app routes, with their
+ * permissions and their checks.
  */
 import { type DocumentProblem, isAppError, type PageChangeProblem } from "@mixto/core";
 import { openValue, type ToolLimits, toolError } from "@mixto/tools";
@@ -15,8 +15,8 @@ import type { PageCheck, PageDeps } from "../pages";
 import type { AgentToolServices } from "./services";
 
 /**
- * Lo que dura una escritura: la revisión espera un hilo (ADR 0177) y guardar toma un candado. Cabe
- * un documento de página entero (`PAGE_MAX_BYTES`) y algo más, que es lo que acepta la entrada.
+ * How long a write lasts: the check waits for a thread (ADR 0177) and saving takes a lock. A whole
+ * page document fits (`PAGE_MAX_BYTES`) and something more, which is what the input accepts.
  */
 export const DRAFT_LIMITS: ToolLimits = {
   timeoutMs: 60_000,
@@ -26,17 +26,17 @@ export const DRAFT_LIMITS: ToolLimits = {
   maxItems: null,
 };
 
-/** Los servicios de páginas con lo que la puerta ya tiene. */
+/** The page services with what the door already has. */
 export const pageDeps = (services: AgentToolServices): PageDeps => pageDepsFor(services);
 
-/** Un problema con su ruta, como lo lee un agente. Los parámetros son datos del documento. */
+/** A problem with its path, as an agent reads it. The parameters are document data. */
 export const problemOutput = z.strictObject({
   path: z.string().describe("Where the problem is, as a JSON Pointer (RFC 6901)."),
   reason: z.string().describe("A code that says what is wrong."),
   params: openValue("Details of the problem. They depend on the reason."),
 });
 
-/** Lo que dice la revisión de una página, igual en las tres herramientas. */
+/** What the check of a page says, the same in the three tools. */
 export const checkOutput = z.strictObject({
   publishable: z
     .boolean()
@@ -51,7 +51,7 @@ export const checkOutput = z.strictObject({
 
 type Problem = Pick<DocumentProblem<string>, "path" | "reason" | "params">;
 
-/** Lo que la revisión de una página dice, con lo que cabe en una respuesta. */
+/** What the check of a page says, with what fits in an answer. */
 export function checkReply(check: PageCheck) {
   const take = (problems: readonly Problem[]) =>
     problems.map(({ path, reason, params }) => ({ path, reason, params }));
@@ -63,9 +63,9 @@ export function checkReply(check: PageCheck) {
 }
 
 /**
- * Los problemas de un cambio, con una sola forma de ruta. Los de una operación llevan la ruta
- * dentro de la operación, así que se les antepone su lugar en la lista; los de la página llevan la
- * del documento que resultaría, y el `id` del widget si cae dentro de uno.
+ * The problems of a change, with a single path shape. Those of an operation carry the path inside
+ * the operation, so their place in the list is put before them; those of the page carry that of the
+ * document that would result, and the widget `id` if it falls inside one.
  */
 export function changeProblems(problems: readonly PageChangeProblem[]): Problem[] {
   return problems.map((problem) => {
@@ -78,7 +78,7 @@ export function changeProblems(problems: readonly PageChangeProblem[]): Problem[
   });
 }
 
-/** La razón que un servicio puso en un error, si puso alguna. */
+/** The reason a service put in an error, if it put any. */
 export function reasonOf(error: unknown): string | null {
   if (!isAppError(error)) return null;
   const { reason } = error.details;
@@ -86,8 +86,8 @@ export function reasonOf(error: unknown): string | null {
 }
 
 /**
- * Un documento que no se puede guardar, dicho para que el agente lo corrija: el servicio da los
- * problemas con su ruta, y aquí se les suma qué hacer. Lo que no es eso sigue su camino.
+ * A document that cannot be saved, said so that the agent corrects it: the service gives the
+ * problems with their path, and here what to do is added to them. What is not that goes its way.
  */
 export function explainInvalidPage(error: unknown): unknown {
   if (!isAppError(error) || reasonOf(error) !== "invalid_page") return error;
@@ -99,7 +99,7 @@ export function explainInvalidPage(error: unknown): unknown {
   });
 }
 
-/** Que la página cambió desde lo que el agente leyó: no se guardó nada. */
+/** That the page changed from what the agent read: nothing was saved. */
 export function staleError(latest: number | null) {
   return toolError("conflict", "The page changed since the version you read", {
     reason: "stale_page",
@@ -110,8 +110,9 @@ export function staleError(latest: number | null) {
 const LETTERS = /[^a-z0-9]+/g;
 
 /**
- * Una dirección corta para una página, sacada de su nombre: sin tildes ni mayúsculas, con guiones.
- * Sin letras ni cifras que aprovechar, `page`. Nunca es única: quien la usa prueba con un número.
+ * A short address for a page, taken from its name: without accents or capitals, with hyphens.
+ * Without letters or digits to use, `page`. It is never unique: whoever uses it tries with a
+ * number.
  */
 export function slugFrom(name: string, maxLength: number): string {
   const folded = name

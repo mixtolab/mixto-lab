@@ -1,12 +1,13 @@
 /**
- * Arma `./common-passwords.ts`, la lista de contraseñas comunes que viaja con la app (ADR 0096).
- * Corre a mano, con la fuente bajada aparte, y deja el archivo listo para el repo:
+ * Builds `./common-passwords.ts`, the list of common passwords that travels with the app (ADR
+ * 0096). It is run by hand, with the source downloaded apart, and leaves the file ready for the
+ * repo:
  *
- *   curl -sSL -o fuente.txt <SOURCE.url>
- *   pnpm --filter @mixto/web exec tsx src/server/auth/generate-common-passwords.ts fuente.txt
+ * curl -sSL -o fuente.txt <SOURCE.url>
+ * pnpm --filter @mixto/web exec tsx src/server/auth/generate-common-passwords.ts fuente.txt
  *
- * La fuente va fijada por su commit y su SHA-256: si el archivo bajado no es ese, no escribe nada.
- * Con la misma fuente, el resultado es el mismo byte por byte.
+ * The source is pinned by its commit and its SHA-256: if the downloaded file is not that one, it
+ * writes nothing. With the same source, the result is the same byte for byte.
  */
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -22,9 +23,9 @@ export const SOURCE = {
   sha256: "424a3e03a17df0a2bc2b3ca749d81b04e79d59cb7aeec8876a5a3f308d0caf51",
 } as const;
 
-/** Las más frecuentes que cumplen el largo de la contraseña: se rechazan tal cual. */
+/** The most frequent ones that meet the password length: they are rejected as is. */
 export const WHOLE_COUNT = 10_000;
-/** Las más frecuentes de cualquier largo que empiezan y terminan en letra: el centro común. */
+/** The most frequent ones of any length that start and end with a letter: the common core. */
 export const CORE_COUNT = 10_000;
 
 const MIT_NOTICE = `MIT License
@@ -49,7 +50,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`;
 
-/** De la fuente, en su orden (de la más usada a la menos), las dos listas de huellas. */
+/** From the source, in its order (from most used to least), the two lists of fingerprints. */
 export function selectLists(source: string): { whole: string[]; core: string[] } {
   const whole = new Set<string>();
   const core = new Set<string>();
@@ -115,8 +116,8 @@ ${block(lists.core)}
 `;
 }
 
-// La ruta va resuelta: llamado por un enlace, sin resolverla no haría nada y saldría con 0.
-// Es la misma pregunta que `deploy/llamado-directo.mjs`, que un paquete no puede importar.
+// The path goes resolved: called through a link, without resolving it it would do nothing and exit
+// with 0. It is the same question as `deploy/llamado-directo.mjs`, which a package cannot import.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const file = process.argv[2];
   if (!file) {
