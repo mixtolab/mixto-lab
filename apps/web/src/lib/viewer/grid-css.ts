@@ -6,7 +6,7 @@
  * la escala de espacio del tema.
  */
 import { breakpointScale, PAGE_GRID_COLUMNS, PAGE_NAME_PATTERN } from "@mixto/core";
-import type { ViewBox, ViewWidget } from "./model";
+import type { ViewBox, ViewFrame, ViewWidget } from "./model";
 
 /**
  * El alto mínimo de una fila de la grilla, en pasos de la escala de espacio: 100 px con la unidad
@@ -30,8 +30,18 @@ const steps = (n: number) => `calc(var(--spacing) * ${n})`;
  */
 const minHeight = (h: number) => steps(h * GRID_ROW_STEPS + (h - 1) * GRID_GAP_STEPS);
 
-function place(id: string, box: ViewBox): string {
-  return `[data-mx-cell="${id}"]{grid-column:${box.x + 1}/span ${box.w};grid-row:${box.y + 1}/span ${box.h};min-height:${minHeight(box.h)}}`;
+/**
+ * Una celda sin tarjeta (un control, ADR 0292) no toma el alto mínimo de su fila: mide lo que mide
+ * su ficha, y una fila de filtros queda del alto de un campo.
+ */
+function place(id: string, box: ViewBox, frame: ViewFrame, inside: boolean): string {
+  const height = frame === "bare" ? "" : `;min-height:${minHeight(box.h)}`;
+  const rule = `[data-mx-cell="${id}"]{grid-column:${box.x + 1}/span ${box.w};grid-row:${box.y + 1}/span ${box.h}${height}}`;
+  // An area may run its cells as a line (the filter bar), where the position in the grid means
+  // nothing: the same reading order, rows first, is what places them there.
+  return inside
+    ? `${rule}[data-mx-cell="${id}"]{order:${box.y * PAGE_GRID_COLUMNS + box.x}}`
+    : rule;
 }
 
 const isBox = (box: ViewBox): boolean => Object.values(box).every((n) => Number.isInteger(n));
@@ -41,7 +51,10 @@ const isBox = (box: ViewBox): boolean => Object.values(box).every((n) => Number.
  * (el documento ya los valida): nada de lo que se interpola puede salirse de la regla.
  */
 export function gridCss(
-  widgets: readonly Pick<ViewWidget, "id" | "layout">[],
+  widgets: readonly (Pick<ViewWidget, "id" | "layout"> & {
+    readonly frame?: ViewFrame;
+    readonly parent?: ViewWidget["parent"];
+  })[],
   /**
    * Con un nombre, los puntos de quiebre miran el ancho de ese contenedor y no el de la ventana: la
    * vista previa del editor se ve como la página en un espacio de ese ancho (ADR 0236).
@@ -58,7 +71,9 @@ export function gridCss(
     (w) => PAGE_NAME_PATTERN.test(w.id) && Object.values(w.layout).every(isBox),
   );
   const rules = (breakpoint: "phone" | "tablet" | "desktop") =>
-    safe.map((w) => place(w.id, w.layout[breakpoint])).join("");
+    safe
+      .map((w) => place(w.id, w.layout[breakpoint], w.frame ?? "card", w.parent != null))
+      .join("");
   return [
     `[data-mx-grid]{display:grid;grid-template-columns:repeat(${PAGE_GRID_COLUMNS},minmax(0,1fr));grid-auto-rows:minmax(0,auto);gap:${steps(GRID_GAP_STEPS)}}`,
     rules("phone"),

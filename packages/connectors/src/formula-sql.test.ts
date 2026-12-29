@@ -37,6 +37,7 @@ const TYPES: Readonly<Record<string, FormulaType>> = {
   instante: "datetime",
   reloj: "datetime",
   rara: "datetime",
+  activa: "boolean",
 };
 const DATETIMES: Readonly<Record<string, FormulaDatetime>> = {
   instante: "instant",
@@ -124,6 +125,26 @@ describe("el tamaño", () => {
   it("una cadena de textos se arma de una vez", () => {
     const { text } = written(fragmentOf(Array(40).fill("[nombre]").join(" & ")));
     expect(text.match(/formula_text_too_long/g)).toHaveLength(1);
+  });
+});
+
+describe("un IF en el «si no» de otro", () => {
+  it("no queda uno dentro de otro: son más casos del mismo", () => {
+    let text = "0";
+    for (let i = 0; i < 40; i += 1) text = `IF([precio] = ${i}, ${i}, ${text})`;
+    const found = written(fragmentOf(text)).text;
+    expect(found.match(/CASE/g)).toHaveLength(1);
+    expect(found.match(/WHEN/g)).toHaveLength(40);
+  });
+
+  it("si las ramas son de otro número, cada una se escribe como el de afuera", () => {
+    const text = written(
+      fragmentOf("IF([activa], [peso], IF([activa], [cantidad], [precio]))"),
+    ).text;
+    expect(text.match(/CASE/g)).toHaveLength(1);
+    expect(text).toMatch(
+      /THEN f."peso" WHEN .* THEN .*cantidad.*double precision.* ELSE .*precio.*double precision/,
+    );
   });
 });
 
@@ -260,6 +281,81 @@ describe("una fuente que nombra un valor diciendo su tipo (ADR 0270)", () => {
     } as SqlDialect;
     const { text } = written(fragmentOf("ROUND(IFEMPTY([peso], 1), 2)", { dialect: twice }));
     expect(text).toMatch(/FROM T\(CAST\(COALESCE\(.*\) AS double precision\), APROX\) AS q1/);
+  });
+});
+
+describe("una fuente donde una condición no es un valor (ADR 0291)", () => {
+  const flags: SqlDialect = {
+    ...dialect,
+    grouping: { exactText: "{x}", distinctText: "same({x})" },
+    formulas: {
+      ...POSTGRES_FORMULAS,
+      text: "{0}",
+      condition: "({0} is 1)",
+      flag: "flag({0})",
+      trim: "strip({0})",
+    },
+  };
+  const sqlOf = (text: string) => written(fragmentOf(text, { dialect: flags })).text;
+
+  it.each([
+    // Una columna es un valor; una comparación, una condición.
+    ["[activa]", 'f."activa"'],
+    ["ISEMPTY([alta])", 'flag((f."alta" IS NULL))'],
+    ["NOT([activa])", 'flag((NOT (f."activa" is 1)))'],
+    ["AND([activa], ISEMPTY([alta]))", 'flag(((f."activa" is 1) AND (f."alta" IS NULL)))'],
+    ["IF([activa], [alta], [alta])", 'CASE WHEN (f."activa" is 1) THEN f."alta" ELSE f."alta" END'],
+    [
+      "IF([alta] = [alta], [activa], TRUE)",
+      'CASE WHEN (f."alta" = f."alta") THEN f."activa" ELSE ? END',
+    ],
+    // Dos lógicos se comparan como valores, y un `IF` que da uno, también.
+    ["[activa] = ISEMPTY([alta])", 'flag((f."activa" = flag((f."alta" IS NULL))))'],
+    [
+      "NOT(IF([activa], [activa], FALSE))",
+      'flag((NOT (CASE WHEN (f."activa" is 1) THEN f."activa" ELSE ? END is 1)))',
+    ],
+    ["TRIM([nombre])", 'strip(f."nombre")'],
+  ])("%s", (text, expected) => {
+    expect(sqlOf(text)).toBe(expected);
+  });
+
+  it("los textos se comparan con lo que los distingue, y salen sin eso", () => {
+    expect(sqlOf('[nombre] = "a"')).toBe('flag((same(f."nombre") = same(?)))');
+    expect(sqlOf('IN([nombre], "a", "b")')).toBe('flag((same(f."nombre") IN (same(?), same(?))))');
+    expect(sqlOf("IFEMPTY([nombre], [nombre])")).not.toContain("same");
+  });
+
+  it("una condición de la fuente que nombra sus partes no sale de un SELECT", () => {
+    const text = sqlOf('CONTAINS([nombre] & "a", [nombre] & "b")');
+    expect(text).toMatch(/^\(SELECT /);
+    expect(text).toContain("SELECT flag((POSITION(");
+    // Donde va una condición, el valor se vuelve a preguntar.
+    expect(sqlOf('IF(CONTAINS([nombre] & "a", "b"), 1, 0)')).toMatch(
+      /^CASE WHEN \(\(SELECT flag\(.* is 1\) THEN/s,
+    );
+  });
+
+  it("si repetir una condición hace crecer la consulta sin fin, no se manda", () => {
+    const doubled = {
+      ...flags,
+      formulas: { ...POSTGRES_FORMULAS, ...flags.formulas, flag: "f({0}, {0})" },
+    };
+    const nested = (depth: number) => {
+      let text = "[activa]";
+      for (let i = 0; i < depth; i += 1) text = `([activa] = ${text})`;
+      return reasonOf(() => fragmentOf(text, { dialect: doubled }));
+    };
+    expect(nested(5)).toBe("no falló");
+    expect(nested(30)).toBe("size");
+  });
+
+  it("la condición de un resumen va como condición", () => {
+    const { formula, options } = prepare("SUM([precio], [activa])", { dialect: flags });
+    expect(formula.kind).toBe("call");
+    if (formula.kind !== "call") return;
+    const { value } = formulaSummarySql(formula, options);
+    expect(written(value ?? []).text).toContain('CASE WHEN (f."activa" is 1) THEN');
   });
 });
 

@@ -63,6 +63,7 @@ export function TableHeader({
   numeric,
   sort,
   onSort,
+  quiet = false,
   lead,
   className,
   children,
@@ -71,6 +72,8 @@ export function TableHeader({
   numeric?: boolean;
   sort?: SortDirection;
   onSort?: () => void;
+  /** Show the «unsorted» arrows only when the column is reached (hover, focus or touch). */
+  quiet?: boolean;
   /** Un control antes del nombre, fuera del botón de ordenar (la casilla de «todas»). */
   lead?: ReactNode;
 }) {
@@ -83,6 +86,12 @@ export function TableHeader({
       {children}
       <Icon
         name={sort === "ascending" ? "arrowUp" : sort === "descending" ? "arrowDown" : "unsorted"}
+        className={cn(
+          "size-4",
+          quiet &&
+            (sort ?? "none") === "none" &&
+            "opacity-0 group-focus-within/header:opacity-100 group-hover/header:opacity-100 pointer-coarse:opacity-100",
+        )}
       />
     </button>
   ) : (
@@ -94,7 +103,7 @@ export function TableHeader({
       {...props}
       aria-sort={onSort ? (sort ?? "none") : undefined}
       className={cn(
-        "whitespace-nowrap px-cell-x text-caption font-emphasis",
+        "group/header whitespace-nowrap px-cell-x text-caption font-emphasis",
         numeric ? "text-right" : "text-left",
         className,
       )}

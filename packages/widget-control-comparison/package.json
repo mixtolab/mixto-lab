@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@mixto/core": "workspace:*",
+    "@mixto/ui": "workspace:*",
     "@mixto/widgets": "workspace:*",
     "@mixto/widgets-kit": "workspace:*",
     "next-intl": "4.15.1",

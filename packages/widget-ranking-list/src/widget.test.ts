@@ -4,9 +4,30 @@ import { checkWidgetContract } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
 import { widget } from "./index";
 
-const frozen = JSON.parse(
-  readFileSync(new URL("../schemas/ranking-list.v1.json", import.meta.url), "utf8"),
-);
+const frozenOf = (version: number): unknown =>
+  JSON.parse(
+    readFileSync(new URL(`../schemas/ranking-list.v${version}.json`, import.meta.url), "utf8"),
+  );
+const frozen = { 1: frozenOf(1), 2: frozenOf(2) };
+
+type Examples = Parameters<typeof checkWidgetContract>[1]["examples"];
+
+/** Version 2 takes every example of 1 as converted: one made before says no share and no total. */
+const upgraded = (examples: Examples): Examples => ({
+  ...examples,
+  2: Object.fromEntries(
+    Object.entries(examples[1] ?? {}).map(([name, example]) => [
+      name,
+      {
+        ...example,
+        parts: {
+          ...example.parts,
+          options: { showShare: false, showTotal: false, ...example.parts.options },
+        },
+      },
+    ]),
+  ),
+});
 
 type Data = NonNullable<PageWidget["data"]>;
 
@@ -26,8 +47,8 @@ const data: Data = {
 describe("ranking-list", () => {
   it("pasa la suite del contrato de widget", async () => {
     const report = await checkWidgetContract(widget, {
-      frozen: { 1: frozen },
-      examples: {
+      frozen,
+      examples: upgraded({
         1: {
           basic: { parts: { options: {}, data } },
           complete: {
@@ -51,15 +72,15 @@ describe("ranking-list", () => {
             },
           },
         },
-      },
+      }),
     });
     expect(report).toEqual([]);
   });
 
   it("pide una sola medida de valor: con dos, el ejemplo no pasa", async () => {
     const report = await checkWidgetContract(widget, {
-      frozen: { 1: frozen },
-      examples: {
+      frozen,
+      examples: upgraded({
         1: {
           basic: {
             parts: {
@@ -72,10 +93,11 @@ describe("ranking-list", () => {
             },
           },
         },
-      },
+      }),
     });
     expect(report.map((problem) => problem.path)).toEqual([
       "/examples/1/basic/parts/data/slots/value",
+      "/examples/2/basic/parts/data/slots/value",
     ]);
   });
 });

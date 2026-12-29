@@ -4,16 +4,21 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Forbidden } from "@/components/forbidden";
-import { buttonSecondary, StatePanel } from "@/components/state-panel";
+import { buttonPrimary, StatePanel } from "@/components/state-panel";
+import { AnalystPanel, AskButton } from "@/components/viewer/analyst-panel";
+import { FavoritePage } from "@/components/viewer/favorite-page";
 import { GridStyle } from "@/components/viewer/grid-style";
 import { PageViewer } from "@/components/viewer/page-viewer";
+import { SharePage } from "@/components/viewer/share-page";
 import { dataLocale } from "@/lib/format";
 import { workspaceHref } from "@/lib/nav";
 import { gridCss } from "@/lib/viewer/grid-css";
 import { queryFrom, resolveVariables } from "@/lib/viewer/variables-resolve";
 import { getWorkspaceContext } from "@/server/access";
+import { getAnalystSettings } from "@/server/analyst-settings";
 import { getConfig } from "@/server/config";
 import { getPageDeps } from "@/server/page-api";
+import { favoritePageIds } from "@/server/page-favorites";
 import { readPagePreference } from "@/server/page-preference";
 import { findPageIdBySlug, loadViewerPage, type ViewerResult } from "@/server/page-viewer";
 import { NONCE_HEADER } from "@/server/security-headers";
@@ -47,7 +52,7 @@ export default async function ViewerRoute({
   }
   const t = await getTranslations("viewer");
   const edit = ctx.allowed("page.edit") ? (
-    <Link className={buttonSecondary} href={workspaceHref(ctx.workspace.slug, `/pages/${pageId}`)}>
+    <Link className={buttonPrimary} href={workspaceHref(ctx.workspace.slug, `/pages/${pageId}`)}>
       {t("edit")}
     </Link>
   ) : null;
@@ -68,12 +73,36 @@ export default async function ViewerRoute({
     }
   }
   const nonce = (await headers()).get(NONCE_HEADER) ?? undefined;
+  // The analyst is shown only when the workspace set its model up and the page has data to read.
+  const read = result.view.widgets.filter((w) => w.hasData).map((w) => w.id);
+  const analyst =
+    read.length > 0 &&
+    ctx.allowed("agent.use") &&
+    (await getAnalystSettings(deps.db, ctx.workspace.id)) !== null
+      ? {
+          url: `/api/w/${ctx.workspace.slug}/pages/${pageId}/analyst`,
+          versionId: result.view.versionId,
+          widgets: read,
+          variables: Object.fromEntries(result.view.variables.map((v) => [v.name, v.value])),
+        }
+      : null;
   return (
     <>
       <GridStyle css={gridCss(result.view.widgets)} nonce={nonce} />
       <PageViewer
         key={result.view.versionId}
-        actions={edit}
+        actions={
+          <>
+            <FavoritePage
+              key={pageId}
+              url={`/api/w/${ctx.workspace.slug}/pages/${pageId}/favorite`}
+              favorite={(await favoritePageIds(deps.db, ctx.actor, ctx.workspace.id)).has(pageId)}
+            />
+            <SharePage />
+            {analyst ? <AskButton /> : null}
+            {edit}
+          </>
+        }
         fallbackLocale={ctx.workspace.locale}
         page={result.view}
         environment={{
@@ -86,6 +115,13 @@ export default async function ViewerRoute({
         imagesUrl={`/api/w/${ctx.workspace.slug}/pages/${pageId}/images`}
         stateUrl={`/api/w/${ctx.workspace.slug}/pages/${pageId}/state`}
       />
+      {/* Other filters are another view: what was said about the last one does not stay. */}
+      {analyst ? (
+        <AnalystPanel
+          key={`${analyst.versionId}${JSON.stringify(analyst.variables)}`}
+          {...analyst}
+        />
+      ) : null}
     </>
   );
 }

@@ -106,6 +106,7 @@ describe("clases de Tailwind y variables del tema", () => {
       ...Object.keys(fontWeightScale).map((n) => [`font-${n}`, `--mx-weight-${n}`]),
       ...Object.keys(componentColors).map((n) => [`bg-${kebab(n)}`, `--mx-${kebab(n)}`]),
       ["h-control", "--mx-control-height"],
+      ["h-control-small", "--mx-control-small-height"],
       ["px-control-x", "--mx-control-padding-x"],
       ["h-touch", "--mx-touch-height"],
       ["h-table-row", "--mx-table-row-height"],

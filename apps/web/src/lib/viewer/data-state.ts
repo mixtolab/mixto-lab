@@ -30,6 +30,8 @@ export type WidgetDataState =
       readonly kind: "ready";
       readonly data: WidgetData;
       readonly stale: boolean;
+      /** When its data were read from their source; absent if unknown (ADR 0296). */
+      readonly asOf?: string;
     } & DataRemarks)
   | {
       readonly kind: "error";
@@ -54,6 +56,7 @@ function fromPart(part: WidgetDataPart): WidgetDataState {
       kind: "ready",
       data: part.data,
       stale: part.stale === true,
+      ...(part.asOf === undefined ? {} : { asOf: part.asOf }),
       ...remarksOf(part),
     };
   }

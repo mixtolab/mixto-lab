@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { widget } from "./index";
 import { DEFAULT_OPTIONS, MAX_LIMIT, MIN_LIMIT, readOptions } from "./options";
 
-const schema = widget.versions[1]?.options;
+const schema = widget.versions[2]?.options;
 
 describe("las opciones de la lista de ranking", () => {
   it("la lectura del navegador da lo mismo que el esquema, con sus valores de fábrica", () => {

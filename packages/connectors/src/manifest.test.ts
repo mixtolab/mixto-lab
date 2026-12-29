@@ -321,6 +321,18 @@ describe("reglas de cada familia", () => {
     });
   });
 
+  it("cuántos valores admite una consulta es optativo, y solo con marcas de parámetro (ADR 0287)", () => {
+    const withMax = (maxParameters: unknown, parameters: object = SQL.dialect.parameters) => ({
+      ...SQL,
+      dialect: { ...SQL.dialect, parameters, maxParameters },
+    });
+    expect(parseManifest(withMax(2098))).toEqual(withMax(2098));
+    for (const wrong of [0, 1.5, "2098"]) {
+      expect(pathsOf(withMax(wrong))).toEqual(["dialect.maxParameters"]);
+    }
+    expect(pathsOf(withMax(2098, { style: "inline" }))).toEqual(["dialect.maxParameters"]);
+  });
+
   it("pedir una credencial que no escriba es optativo, y solo se declara con `true` (ADR 0286)", () => {
     for (const manifest of [SQL, ROWS]) {
       expect(parseManifest(manifest)).not.toHaveProperty("requiresReadOnlyCredential");

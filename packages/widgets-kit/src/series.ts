@@ -104,6 +104,10 @@ export function readMarks(options: unknown): Marks {
   return { references, valueBands, periodBands, annotations };
 }
 
+/** How a line is told apart from the ones that carry the data itself (ADR 0296). */
+export const SERIES_TONES = ["solid", "muted", "target"] as const;
+export type SeriesTone = Exclude<(typeof SERIES_TONES)[number], "solid">;
+
 /** Una serie que el widget pide dibujar. */
 export interface SeriesPart {
   readonly type: "line" | "bar";
@@ -120,6 +124,8 @@ export interface SeriesPart {
   readonly stack: string | null;
   /** Rellenar bajo la línea. */
   readonly area: boolean;
+  /** On a line: a quiet gray to compare against, or a dashed goal. Absent, its theme color. */
+  readonly tone?: SeriesTone | undefined;
   /** En una línea, el nombre con que se dibuja su período de comparación, si el resultado lo trae. */
   readonly compared?: string | undefined;
 }
@@ -138,6 +144,10 @@ export interface SeriesPlan {
   /** Barras de lado: las categorías van de arriba abajo. */
   readonly horizontal: boolean;
   readonly marks: Marks;
+  /** Write each line's last value at its end (ADR 0296). */
+  readonly endValues?: boolean | undefined;
+  /** `false`: the value axis fits the data instead of starting at zero. Only for lines. */
+  readonly fromZero?: boolean | undefined;
 }
 
 /** El lugar de una columna en el resultado, o `-1` si la ranura no la tiene. */
@@ -327,7 +337,11 @@ export function seriesOption(
         ? { [plan.horizontal ? "xAxisIndex" : "yAxisIndex"]: part.valueAxis }
         : {}),
       ...(part.stack === null ? {} : { stack: part.stack }),
-      ...(part.area ? { areaStyle: {} } : {}),
+      // Only the data itself is filled under.
+      ...(part.area && part.tone === undefined ? { areaStyle: {} } : {}),
+      ...(part.tone === "muted" ? { muted: true } : {}),
+      ...(part.tone === "target" ? { goalLine: true } : {}),
+      ...(plan.endValues && part.tone !== "target" ? { lastValue: true } : {}),
       ...(valueFormat ? { valueFormat } : {}),
     };
     const drawn: DrawnSeries = { ...base, data: pair(real) };
@@ -406,6 +420,7 @@ export function seriesOption(
     // a cuál mirar (ADR 0215).
     return {
       type: "value",
+      ...(plan.fromZero === false ? { scale: true } : {}),
       ...(shown ? { valueFormat: shown } : {}),
       ...(i > 0 ? { splitLine: { show: false } } : {}),
     };

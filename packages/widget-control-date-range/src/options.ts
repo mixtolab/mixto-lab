@@ -2,6 +2,7 @@
  * Las opciones del rango de fechas, leídas en el navegador sin Zod. `options.test.ts` comprueba
  * que dan lo mismo que el esquema de `index.ts`.
  */
+import { zoneClock } from "@mixto/core";
 import { flag, option } from "@mixto/widgets-kit/choices";
 import { RANGE_SHORTCUTS, type RangeShortcut } from "@mixto/widgets-kit/control-text";
 
@@ -54,4 +55,19 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export function fixedRange(from: string, to: string) {
   if (!DAY.test(from) || !DAY.test(to) || from > to) return null;
   return { kind: "fixed", from, to } as const;
+}
+
+/**
+ * Hoy en la zona del espacio (ADR 0187), como `aaaa-mm-dd`, para marcarlo en la hoja del mes. Si
+ * la zona no es una que el navegador conozca, no se marca ningún día: mejor eso que marcar el de
+ * otra zona.
+ */
+export function todayIn(timeZone: string | undefined, now: Date = new Date()): string | undefined {
+  if (timeZone === undefined || Number.isNaN(now.getTime())) return undefined;
+  try {
+    const day = zoneClock(timeZone).dateAt(now.getTime());
+    return DAY.test(day) ? day : undefined;
+  } catch {
+    return undefined;
+  }
 }

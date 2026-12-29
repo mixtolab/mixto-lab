@@ -50,6 +50,8 @@ export interface RowOptions {
   readonly showChange: boolean;
   /** Una línea entre un indicador y el siguiente. */
   readonly dividers: boolean;
+  /** The first indicator leads the row, larger (version 4). */
+  readonly highlightFirst: boolean;
   /** Dibujar cómo viene cada valor, si la página trae su forma `trend`. */
   readonly showTrend: boolean;
   /** Decir con qué fechas se compara, y juzgar el cambio con el período sin terminar. */
@@ -64,6 +66,7 @@ export const DEFAULT_OPTIONS: RowOptions = {
   abbreviate: DEFAULT_FORM.abbreviate,
   showChange: true,
   dividers: true,
+  highlightFirst: true,
   showTrend: true,
   showPeriods: true,
   judgeOpenPeriod: false,
@@ -91,6 +94,7 @@ export function readOptions(options: unknown): RowOptions {
     abbreviate: choice(ABBREVIATE, option(options, "abbreviate"), DEFAULT_OPTIONS.abbreviate),
     showChange: flag(option(options, "showChange"), DEFAULT_OPTIONS.showChange),
     dividers: flag(option(options, "dividers"), DEFAULT_OPTIONS.dividers),
+    highlightFirst: flag(option(options, "highlightFirst"), DEFAULT_OPTIONS.highlightFirst),
     showTrend: flag(option(options, "showTrend"), DEFAULT_OPTIONS.showTrend),
     showPeriods: flag(option(options, "showPeriods"), DEFAULT_OPTIONS.showPeriods),
     judgeOpenPeriod: flag(option(options, "judgeOpenPeriod"), DEFAULT_OPTIONS.judgeOpenPeriod),

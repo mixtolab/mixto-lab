@@ -56,7 +56,7 @@ export type AgentShapeOutcome =
   | Extract<ShapeOutcome, { ok: false }>;
 
 export interface AgentShapesRequest
-  extends Omit<ShapedQueryRequest, "agent" | "page" | "limits" | "results"> {
+  extends Omit<ShapedQueryRequest, "agent" | "limits" | "results"> {
   /** Qué son las formas pedidas: `aggregates` solo si todas juntan filas (`isSummary`). */
   answer: AgentAnswer["kind"];
   results: ShapedQueryRequest["results"];

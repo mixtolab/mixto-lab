@@ -7,11 +7,13 @@
  */
 import type { ChartSurface } from "@mixto/core";
 import type { DataModelNoticeCode } from "@mixto/core/data-model";
+import { Skeleton } from "@mixto/ui";
 import type {
   WidgetEventDetail,
   WidgetFormat,
   WidgetImages,
   WidgetInteractions,
+  WidgetPeriod,
   WidgetResult,
   WidgetViewProps,
 } from "@mixto/widgets";
@@ -111,6 +113,8 @@ export interface WidgetCellProps {
   readonly orphans: ReactNode;
   /** La dirección del propio origen de una imagen de un widget (ADR 0212). */
   readonly imageSource?: ((widget: string, image: string, row?: number) => string) | undefined;
+  /** The dates the page is showing (ADR 0297). */
+  readonly period?: WidgetPeriod | null | undefined;
 }
 
 /**
@@ -123,24 +127,46 @@ export const CELL_SURFACE = "card" satisfies ChartSurface;
 export const CELL_CLASS =
   "flex min-w-0 flex-col gap-3 break-words rounded-theme-large border bg-card p-card text-card-foreground";
 
+/**
+ * La celda sin tarjeta (ADR 0292): la de un control, que va en la fila de filtros bajo el título,
+ * del alto de lo que tiene y sobre la hoja. Su título sigue nombrando la región para el lector de
+ * pantalla; a la vista lo dice la ficha del control.
+ */
+export const BARE_CELL_CLASS = "flex min-w-0 flex-col gap-1 break-words";
+export const BARE_CELL_SURFACE = "page" satisfies ChartSurface;
+
+/** A container's cell (ADR 0296): no card, its title still in sight, over the page. */
+export const PLAIN_CELL_CLASS = "flex min-w-0 flex-col gap-3 break-words";
+export const PLAIN_CELL_SURFACE = "page" satisfies ChartSurface;
+
+const FRAMES = {
+  card: { className: CELL_CLASS, surface: CELL_SURFACE },
+  plain: { className: PLAIN_CELL_CLASS, surface: PLAIN_CELL_SURFACE },
+  bare: { className: BARE_CELL_CLASS, surface: BARE_CELL_SURFACE },
+} as const;
+
 export function WidgetCell(props: WidgetCellProps) {
   const { widget } = props;
   const ref = useRef<HTMLElement>(null);
   const heading = useId();
   const near = useNearViewport(ref);
+  const bare = widget.frame === "bare";
+  // Anything that does not say otherwise is a card.
+  const frame = bare ? FRAMES.bare : widget.frame === "plain" ? FRAMES.plain : FRAMES.card;
   return (
     <section
       ref={ref}
       data-mx-cell={widget.id}
+      data-mx-frame={widget.frame}
       aria-labelledby={widget.title === null ? undefined : heading}
-      className={CELL_CLASS}
+      className={frame.className}
     >
       {widget.title === null ? null : (
-        <h2 id={heading} className="text-body font-strong">
+        <h2 id={heading} className={bare ? "sr-only" : "text-body font-strong"}>
           {widget.title}
         </h2>
       )}
-      <ChartSurfaceProvider surface={CELL_SURFACE}>
+      <ChartSurfaceProvider surface={frame.surface}>
         <WidgetBody {...props} near={near} />
       </ChartSurfaceProvider>
     </section>
@@ -158,9 +184,11 @@ function WidgetBody({
   areas,
   orphans,
   imageSource,
+  period,
   near,
 }: WidgetCellProps & { near: boolean }) {
   const t = useTranslations("viewer");
+  const states = useTranslations("dataStates");
   const locale = useLocale();
   const available = widget.status === "ready";
   const view = widget.hasData ? dataView(data) : null;
@@ -183,7 +211,37 @@ function WidgetBody({
   );
   // El estado ocupa la celda que la grilla le da, no su propio alto (ADR 0182). Con los hijos de un
   // contenedor roto debajo, la celda crece con ellos y el estado vuelve a pedir su alto.
-  const fill = orphans === null;
+  // En una celda sin tarjeta (un control, ADR 0292) la grilla no le da alto: un estado que no es
+  // «cargando» pide el suyo y va en tarjeta, con el nombre del control a la vista, para que se lea
+  // de qué filtro es y su botón se pueda tocar.
+  const bare = widget.frame === "bare";
+  const fill = orphans === null && !bare;
+  // Mientras carga, un control ocupa el alto de su ficha: la página no baja para volver a subir
+  // cuando llegan los datos (ADR 0182).
+  // A narrow filter cannot show the sentence: its shape, and the words for screen readers. The
+  // shape takes a width of its own: in the filter bar a cell is as wide as what it holds.
+  const loading = bare ? (
+    <div role="status" aria-busy className="flex h-control min-w-24">
+      <span className="sr-only">{states("loading.title")}</span>
+      <Skeleton shape="chip" />
+    </div>
+  ) : (
+    <AppDataState kind="loading" fill={fill} />
+  );
+  const framed = (state: ReactNode) =>
+    bare ? (
+      <div className={CELL_CLASS}>
+        {widget.title === null ? null : (
+          // El título ya lo lee el lector de pantalla en la cabecera de la región.
+          <p aria-hidden="true" className="m-0 text-body font-strong">
+            {widget.title}
+          </p>
+        )}
+        {state}
+      </div>
+    ) : (
+      state
+    );
 
   // Lo que falla del widget mismo no es una falla de sus datos: no lleva ese título.
   const broken = (body: string, onRetry?: () => void) => (
@@ -221,7 +279,7 @@ function WidgetBody({
   // Un contenedor que no se puede dibujar no se lleva a sus hijos.
   const withOrphans = (state: ReactNode) => (
     <>
-      {state}
+      {framed(state)}
       {orphans}
     </>
   );
@@ -258,6 +316,16 @@ function WidgetBody({
       />,
     );
   }
+  if (view?.instead === "loading" && bare) {
+    // Los datos todavía no llegan: el control ocupa el alto de su ficha, como al cargar su código.
+    return (
+      <>
+        {beside}
+        {loading}
+        {orphans}
+      </>
+    );
+  }
   if (view?.instead && view.instead !== "error") {
     return withOrphans(
       <>
@@ -270,7 +338,7 @@ function WidgetBody({
     return withOrphans(broken(t("loadFailed"), retry));
   }
   if (!drawable || loaded.kind === "loading") {
-    return <AppDataState kind="loading" fill />;
+    return loading;
   }
   const Drawn = loaded.component;
   return (
@@ -282,7 +350,7 @@ function WidgetBody({
       >
         {/* Un componente que se suspende (una carga suya, un dato que espera) queda cargando en su
             celda: sin este límite, React busca el de la ruta y la página entera vuelve a cargando. */}
-        <Suspense fallback={<AppDataState kind="loading" fill />}>
+        <Suspense fallback={loading}>
           <Drawn
             id={widget.id}
             type={widget.type}
@@ -293,6 +361,7 @@ function WidgetBody({
             areas={areas}
             interactions={interactions}
             images={images}
+            period={period}
           />
         </Suspense>
       </WidgetBoundary>

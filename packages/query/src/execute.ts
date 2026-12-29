@@ -378,6 +378,8 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
     }
 
     const { prefilter } = options;
+    /** La consulta sin filtrar, si lo que se va a pedir es la filtrada. */
+    let entire: CompiledQuery | undefined;
     if (prefilter) {
       // Primero las columnas, sin filas: con ellas se sabe si el filtro se puede escribir igual.
       // La consulta del autor va dentro de otra, y no toda lo admite (un `show`, o dos columnas
@@ -403,6 +405,7 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
         await closeWithin(cursor, CLOSE_GRACE_MS);
         if (narrowed !== null) {
           assertParams(narrowed.params);
+          entire = query;
           query = narrowed;
         }
       } catch (error) {
@@ -412,22 +415,32 @@ export async function executeQuery(options: ExecuteOptions): Promise<QueryResult
       opening = undefined;
     }
 
-    const remaining = Math.max(1, Math.ceil(budget - (now() - started)));
-    opening = execute.call(
-      session,
-      {
-        sql: query.sql,
-        params: query.params,
-        limits: {
-          maxRows: sourceRows,
-          maxBatchRows: Math.min(BATCH_ROWS, sourceRows),
-          timeoutMs: remaining,
-          maxBytesRead: limits.maxBytesRead,
+    const open = ({ sql, params }: CompiledQuery): Promise<ResultCursor> => {
+      const timeoutMs = Math.max(1, Math.ceil(budget - (now() - started)));
+      opening = execute.call(
+        session,
+        {
+          sql,
+          params,
+          limits: {
+            maxRows: sourceRows,
+            maxBatchRows: Math.min(BATCH_ROWS, sourceRows),
+            timeoutMs,
+            maxBytesRead: limits.maxBytesRead,
+          },
         },
-      },
-      call,
-    );
-    cursor = await untilAborted(opening, signal);
+        call,
+      );
+      return untilAborted(opening, signal);
+    };
+    try {
+      cursor = await open(query);
+    } catch (error) {
+      // Una columna de un tipo que la fuente no sabe comparar así: se lee entera y filtra la puerta.
+      if (entire === undefined || signal.aborted || sourceErrorClass(error) !== "syntax")
+        throw error;
+      cursor = await open(entire);
+    }
 
     const types = checkColumns(cursor.columns);
     // La puerta se arma con las columnas de la fuente. Si la política no calza con ellas, corta

@@ -35,7 +35,9 @@ export const DEFAULT_PAGE_SIZE = 25;
  */
 export const DISPLAYS_V1 = ["auto", "bar", "change", "link", "trend"] as const;
 /** Desde la versión 3 (ADR 0243): `status`, el valor como estado, y `progress`, cuánto se avanzó. */
-export const DISPLAYS = [...DISPLAYS_V1, "status", "progress"] as const;
+export const DISPLAYS_V3 = [...DISPLAYS_V1, "status", "progress"] as const;
+/** Since version 5 (ADR 0296): `tile` and `avatar`, a name with its mark. */
+export const DISPLAYS = [...DISPLAYS_V3, "tile", "avatar"] as const;
 export type Display = (typeof DISPLAYS)[number];
 
 /** El tono de un estado: los de estado del tema, o ninguno. */
@@ -153,6 +155,8 @@ export interface TableOptions {
   readonly sortable: boolean;
   /** La fila de totales, si la página trae la forma adicional `totals`. */
   readonly showTotals: boolean;
+  /** Each column's name carries the icon of what it holds. */
+  readonly headerIcons: boolean;
   /** Quien mira puede esconder y mostrar columnas. */
   readonly chooseColumns: boolean;
   /** Los grupos parten abiertos. */
@@ -183,6 +187,7 @@ export const DEFAULT_OPTIONS: TableOptions = {
   pinFirst: true,
   sortable: true,
   showTotals: true,
+  headerIcons: true,
   chooseColumns: true,
   expanded: false,
   search: true,
@@ -262,6 +267,7 @@ export function readOptions(options: unknown): TableOptions {
     pinFirst: flag(option(options, "pinFirst"), DEFAULT_OPTIONS.pinFirst),
     sortable: flag(option(options, "sortable"), DEFAULT_OPTIONS.sortable),
     showTotals: flag(option(options, "showTotals"), DEFAULT_OPTIONS.showTotals),
+    headerIcons: flag(option(options, "headerIcons"), DEFAULT_OPTIONS.headerIcons),
     chooseColumns: flag(option(options, "chooseColumns"), DEFAULT_OPTIONS.chooseColumns),
     expanded: flag(option(options, "expanded"), DEFAULT_OPTIONS.expanded),
     search: flag(option(options, "search"), DEFAULT_OPTIONS.search),

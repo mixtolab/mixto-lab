@@ -15,6 +15,7 @@
     "name": "Mixto Lab"
   },
   "shell": {
+    "more": "More",
     "mainNav": "Main navigation",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
@@ -29,7 +30,8 @@
     "breadcrumb": "Where you are",
     "groups": {
       "data": "Data",
-      "pages": "Published"
+      "pages": "Published",
+      "favorites": "Favorites"
     },
     "create": {
       "label": "New",
@@ -182,7 +184,7 @@
       "notANumber": "Enter a whole number.",
       "invalidCharacters": "It has characters that are not accepted.",
       "notAServer": "Enter only the server name or its IP. Anything else (port, user, password) goes in its own field.",
-      "notAServerList": "Enter only the servers, separated by commas, with their port if needed. The user and the password go in their own fields.",
+      "notAServerList": "Enter only the servers, separated by commas, with their port if needed. If your address has +srv:// in it, leave only its start and the server name. The user, the password and the rest go in their own fields.",
       "notAWebAddress": "Enter an address that starts with https:// or http://, without a user, password, parameters (?) or #.",
       "addressRequired": "What was stored does not have the form this field asks for. Enter it again.",
       "wrongPassword": "The current password is not correct.",
@@ -725,7 +727,8 @@
         "dataset_saved_changed": "Dataset saved mode changed",
         "dataset_saved_refreshed": "Dataset saved copy refreshed",
         "theme_factory_accepted": "New default theme accepted",
-        "agent_settings_changed": "Agent switch or limit changed"
+        "agent_settings_changed": "Agent switch or limit changed",
+        "analyst_settings_changed": "Analyst model or key changed"
       }
     },
     "agents": {
@@ -784,7 +787,23 @@
       "limitedPanel": "Blocked calls",
       "activityPanel": "Call activity",
       "chipOn": "Door open",
-      "chipOff": "Door closed"
+      "chipOff": "Door closed",
+      "analyst": {
+        "title": "Analyst on the pages",
+        "intro": "It tells what it notices on a page and answers questions about it, with the permissions of whoever is looking. It uses the model of the provider you choose, with your key, and the provider bills you.",
+        "stateOn": "Published pages show the analyst.",
+        "stateOff": "With no key stored, pages do not show the analyst.",
+        "provider": "Model provider",
+        "model": "Model",
+        "choose": "Choose an option",
+        "apiKey": "Key",
+        "apiKeyHint": "It is stored encrypted and is never shown again.",
+        "apiKeyKept": "A key is already stored. Write another only to change it.",
+        "sends": "Every time someone uses it, what that person sees on the page is sent to the model provider. Sensitive columns are not sent.",
+        "questionsPerDay": "Questions per person and day",
+        "questionsPerDayHint": "Empty: {count}.",
+        "remove": "Remove the key"
+      }
     }
   },
   "invite": {
@@ -2076,6 +2095,7 @@
       "button": "Button",
       "textField": "Text field",
       "select": "Select",
+      "dateInput": "Date",
       "checkbox": "Checkbox",
       "switch": "Switch",
       "dialog": "Dialog",
@@ -2117,7 +2137,8 @@
       "raised": "Raised",
       "line": "Line",
       "block": "Block",
-      "circle": "Circle"
+      "circle": "Circle",
+      "chip": "Chip"
     },
     "states": {
       "rest": "Rest",
@@ -2157,6 +2178,10 @@
       "north": "North",
       "south": "South",
       "center": "Central",
+      "date": "Due date",
+      "previousMonth": "Previous month",
+      "nextMonth": "Next month",
+      "clearDate": "Clear the date",
       "include": "Include closed ones",
       "notify": "Send email alerts",
       "accept": "I confirm the data",
@@ -2281,7 +2306,38 @@
       "timeout": "The source took longer than allowed. Try a shorter period or try again.",
       "unavailable": "The data source isn't responding. Try again in a moment."
     },
-    "edit": "Edit"
+    "updatedToday": "updated today at {time}",
+    "updatedOn": "updated on {date} at {time}",
+    "edit": "Edit page",
+    "share": {
+      "button": "Share",
+      "copied": "Link copied",
+      "manual": "Link to this page"
+    },
+    "favorite": {
+      "label": "Favorite",
+      "failed": "Could not save"
+    },
+    "analyst": {
+      "title": "What the analyst noticed",
+      "checked": "Checked against your permissions",
+      "findings": "See findings",
+      "question": "Ask about this page",
+      "ask": "Ask",
+      "nothing": "Nothing can be said with these data.",
+      "removed": "What could not be checked in the data was left out.",
+      "unread": "There are data on this page the analyst cannot read.",
+      "cut": "It did not read all the rows.",
+      "shortened": "The answer was longer: this is its beginning.",
+      "failures": {
+        "analyst_daily_limit": "You reached today's limit of questions.",
+        "analyst_key_rejected": "The model rejected the key. Tell whoever runs the workspace.",
+        "analyst_rate_limited": "The model is busy. Try again in a while.",
+        "analyst_off": "The analyst was turned off in this workspace.",
+        "stale_page_version": "The page changed. Reload it.",
+        "failed": "Could not ask. Try again."
+      }
+    }
   },
   "widgets": {
     "shared": {
@@ -2296,6 +2352,8 @@
       "compareFailed": "Couldn’t compare.",
       "comparedPeriod": "Compared with {from} to {to}",
       "comparedInProgress": "Period still in progress: compared with all of {from} to {to}",
+      "goal": "Goal",
+      "goalOf": "{percent} of {goal}",
       "goalProgress": "{percent} of the {goal} goal",
       "goalOtherUnit": "The goal, {goal}, is in another currency or unit.",
       "tone": {
@@ -2361,6 +2419,7 @@
       }
     },
     "rankingList": {
+      "total": "Total",
       "label": "Ranking",
       "empty": "This list has nothing to rank.",
       "more": "{count, plural, one {And {text} more not shown.} other {And {text} more not shown.}}"
@@ -2446,12 +2505,16 @@
         "lastMonth": "Last month",
         "lastYear": "Last year",
         "previousDays": "The previous {days} days",
+        "week": "Week {week}",
         "custom": "Other dates",
         "from": "From",
         "to": "To",
         "apply": "Apply",
         "fixed": "{from} to {to}",
-        "badOrder": "The start date goes before the end date."
+        "previousMonth": "Previous month",
+        "nextMonth": "Next month",
+        "pickFrom": "Pick the first day and the last.",
+        "pickTo": "From {from}. Pick the last day."
       },
       "grain": {
         "hour": "Hour",
@@ -2472,7 +2535,10 @@
           "week": "{amount, plural, one {week} other {weeks}}",
           "month": "{amount, plural, one {month} other {months}}",
           "year": "{amount, plural, one {year} other {years}}"
-        }
+        },
+        "withYear": "Compare with {year}",
+        "withPreviousYear": "Compare with the previous year",
+        "withPreviousPeriod": "Compare with the previous period"
       },
       "active": {
         "label": "Active filters",
@@ -2556,7 +2622,8 @@
       "delete": "Delete",
       "deletedTitle": "Deleted",
       "restore": "Restore",
-      "restoreName": "Restore {name}"
+      "restoreName": "Restore {name}",
+      "favorite": "Favorite"
     },
     "new": {
       "title": "New page",

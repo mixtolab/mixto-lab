@@ -7,7 +7,7 @@ import { MAX_INDICATORS } from "./options";
 
 const frozenOf = (version: number): unknown =>
   JSON.parse(readFileSync(new URL(`../schemas/kpi-row.v${version}.json`, import.meta.url), "utf8"));
-const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3) };
+const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3), 4: frozenOf(4) };
 
 type Data = NonNullable<PageWidget["data"]>;
 type Examples = Parameters<typeof checkWidgetContract>[1]["examples"];
@@ -22,26 +22,56 @@ const data: Data = {
 };
 
 /** La versión 3 (ADR 0264): los mismos ejemplos de la 2, y uno que compara con otro período. */
-const withComparison = (examples: Examples): Examples => ({
-  ...examples,
-  3: {
-    ...examples[2],
-    compared: {
-      parts: {
-        options: {},
-        data: { ...data, compare: { against: { kind: "previous_period" } } },
+const withComparison = (examples: Examples): Examples => {
+  const three = comparing(examples);
+  return {
+    ...examples,
+    3: three,
+    4: {
+      // The contract wants every example of 3, converted, among those of 4.
+      ...upgraded(three),
+      withGoals: {
+        parts: {
+          options: { highlightFirst: false },
+          data: {
+            ...data,
+            shape: { measures: [sum("ventas"), sum("tickets"), sum("meta")] },
+            slots: { values: ["ventas", "tickets"], goal: ["meta"] },
+          },
+        },
       },
     },
-    trended: {
-      parts: {
-        options: { showTrend: true },
-        data: {
-          ...data,
-          extra: {
-            trend: {
-              shape: { groupBy: ["dia"], measures: [sum("ventas"), sum("tickets")] },
-              slots: { axis: ["dia"], values: ["ventas", "tickets"] },
-            },
+  };
+};
+
+const upgraded = (examples: NonNullable<Examples[3]>): NonNullable<Examples[4]> =>
+  Object.fromEntries(
+    Object.entries(examples).map(([name, example]) => [
+      name,
+      {
+        ...example,
+        parts: { ...example.parts, options: { highlightFirst: false, ...example.parts.options } },
+      },
+    ]),
+  );
+
+const comparing = (examples: Examples): NonNullable<Examples[3]> => ({
+  ...examples[2],
+  compared: {
+    parts: {
+      options: {},
+      data: { ...data, compare: { against: { kind: "previous_period" } } },
+    },
+  },
+  trended: {
+    parts: {
+      options: { showTrend: true },
+      data: {
+        ...data,
+        extra: {
+          trend: {
+            shape: { groupBy: ["dia"], measures: [sum("ventas"), sum("tickets")] },
+            slots: { axis: ["dia"], values: ["ventas", "tickets"] },
           },
         },
       },
@@ -165,6 +195,7 @@ describe("kpi-row", () => {
           1: { basic: example(count) },
           2: { basic: example(count) },
           3: { basic: example(count) },
+          4: { basic: upgraded({ basic: example(count) }).basic as ReturnType<typeof example> },
         },
       });
     expect(await run(MAX_INDICATORS)).toEqual([]);
@@ -173,6 +204,14 @@ describe("kpi-row", () => {
       "/examples/1/basic/parts/data/slots/values",
       "/examples/2/basic/parts/data/slots/values",
       "/examples/3/basic/parts/data/slots/values",
+      "/examples/4/basic/parts/data/slots/values",
     ]);
+  });
+});
+
+describe("kpi-row, version 4", () => {
+  it("keeps a row made before at one size: nothing leads it on its own", () => {
+    const upgraded = widget.upgrades[3]?.({ options: { dividers: false } } as never);
+    expect(upgraded?.options).toEqual({ highlightFirst: false, dividers: false });
   });
 });

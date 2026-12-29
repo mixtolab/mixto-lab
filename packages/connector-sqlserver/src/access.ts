@@ -108,9 +108,7 @@ SELECT TOP (${NAMED}) N'${HIDDEN}', p.permission_name, p.class_desc, t.name
 /**
  * The session's identities whose record the server does not show, asked in separate steps on purpose.
  *
- * Looking for the missing ones in a single statement (`sys.login_token` without its match in
- * `sys.server_principals`) is not safe while someone creates or drops server roles. Inside a database
- * the same question is fine, and so are the statements that only look for matches.
+ * Keep it in steps: do not join both lists in one statement to look for the missing ones.
  *
  * Between steps the account may lose a role. That is why the last one keeps only the identities the
  * session still has: a role that is gone hides nothing.

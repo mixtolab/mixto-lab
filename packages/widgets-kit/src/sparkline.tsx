@@ -3,7 +3,7 @@
  * y la tabla de sus puntos. Los textos llegan ya escritos y en el idioma de la persona.
  */
 import type { ReactNode } from "react";
-import { SPARK_HEIGHT, SPARK_WIDTH, sparkDot, sparkPath, type Trend } from "./spark";
+import { SPARK_HEIGHT, SPARK_WIDTH, sparkDot, sparkPath, sparkTail, type Trend } from "./spark";
 
 export interface SparklineProps {
   readonly trend: Trend;
@@ -13,7 +13,7 @@ export interface SparklineProps {
   readonly caption: string;
   readonly writeAxis: (value: unknown) => ReactNode;
   readonly writeValue: (value: unknown) => ReactNode;
-  /** La clase del color de la línea y de su último punto. */
+  /** The color class of the last step and its point; the rest of the line is muted. */
   readonly accent: string;
   /** El tamaño de la caja: el dibujo la llena. */
   readonly className: string;
@@ -46,8 +46,16 @@ export function Sparkline({
             strokeLinecap="round"
             strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
-            className={`stroke-(length:--mx-stroke-spark) ${accent}`}
+            className="stroke-(length:--mx-stroke-spark) stroke-chart-muted"
           />
+          {levels.length < 2 ? null : (
+            <path
+              d={sparkTail(levels)}
+              strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
+              className={`stroke-(length:--mx-stroke-spark) ${accent}`}
+            />
+          )}
           <path
             d={sparkDot(levels)}
             strokeLinecap="round"

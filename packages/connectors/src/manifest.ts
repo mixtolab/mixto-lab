@@ -208,6 +208,12 @@ export interface SqlDialect {
   readonly parameterTypes?: ParameterTypes;
   readonly rowLimit: RowLimitStyle;
   /**
+   * Cuántos valores admite la fuente en una consulta (ADR 0287). Opcional: sin él, los del motor. Va el
+   * número que de verdad se puede usar, descontando los que gaste el protocolo. Con uno de más, una
+   * consulta grande la rechaza la fuente en vez de avisarse antes. Solo con marcas de parámetro.
+   */
+  readonly maxParameters?: number;
+  /**
    * Cómo agrupa la fuente una consulta del autor envuelta en otra (ADR 0226). Opcional: un
    * dialecto que no lo declara no agrupa en la fuente, y un resultado que pasa el tope de filas
    * no se puede resumir. Declararlo promete que la fuente acepta esa consulta como subconsulta,
@@ -286,6 +292,43 @@ export interface SourceGrouping {
    * Pide `losesQueryOrder`.
    */
   readonly filteringLosesOrder?: boolean;
+
+  // ── Lo que una fuente hace distinto de las demás (ADR 0288). Sin ellos, hace lo de siempre. ──
+
+  /**
+   * Dentro de otra consulta la fuente no acepta `with`, un `option (…)` final ni un `order by` que no
+   * corte filas. El motor sube el `with`, baja el `option` y quita el orden o le pone `offset 0 rows`.
+   * Pide marcas con número o nombre: con `?`, mover el texto cambiaría a qué valor le toca cada una.
+   */
+  readonly plainSubqueries?: true;
+  /**
+   * Al comparar, la fuente junta textos distintos aunque `exactText` diga cómo compararlos (ignora los
+   * espacios del final). Una expresión de `{x}`, el texto ya exacto, que solo es igual para textos
+   * iguales, y nula para un nulo. Con ella se comparan, y se agrupa además por ella.
+   */
+  readonly distinctText?: string;
+  /**
+   * Lo mismo para los bytes, si la fuente ignora los ceros del final. Pruébala agrupando muchas filas
+   * desordenadas: si la fuente cree que respeta el orden de los bytes, parte los grupos.
+   */
+  readonly distinctBinary?: string;
+  /**
+   * La fuente no guarda nada que el conector entregue como nulo (`NaN`, infinitos, fechas fuera de los
+   * años 0001 a 9999), y todo lo que entrega como número se compara con un número. Entonces esas
+   * columnas se leen tal cual.
+   */
+  readonly plainValues?: true;
+  /**
+   * Hay columnas de fecha y hora cuya fracción de segundo la fuente compara con otra precisión que la
+   * que entrega. Entonces no se filtra en la fuente por una hora con fracción de segundo.
+   */
+  readonly roundsClock?: true;
+  /** Lo que va en el `order by` de `ROW_NUMBER() OVER (…)` si la fuente exige uno y no se pide ninguno. */
+  readonly rowNumberOrder?: string;
+  /** La función que cuenta sin desbordarse, si `COUNT` se desborda. */
+  readonly countFunction?: string;
+  /** El tipo en que se suman los enteros, si la fuente suma en el de la columna y se desborda. */
+  readonly integerTotals?: string;
 }
 
 /**
@@ -339,6 +382,11 @@ export const FORMULA_OPERATIONS = {
    * resultado puede llegar como 1 y 0.
    */
   condition: 1,
+  /**
+   * Una condición, al valor lógico que se puede entregar, guardar y comparar: verdadero, falso o vacío.
+   * Solo si en la fuente una condición no es un valor (ADR 0291). Pide `condition`, que es la vuelta.
+   */
+  flag: 1,
 
   // ── Número. Los de aquí son exactos; `{1}` de `round` es un entero escrito, con signo. ──
   /** La mitad se aleja del cero. */
@@ -352,6 +400,8 @@ export const FORMULA_OPERATIONS = {
 
   // ── Texto. Se cuenta en letras (puntos de código) y se compara letra por letra. ──
   concat: 2,
+  /** Sin los espacios de los dos lados, y solo los espacios. Sin ella, `TRIM(BOTH ' ' FROM {0})`. */
+  trim: 1,
   length: 1,
   /** `{1}` es cero o más. */
   left: 2,
@@ -565,6 +615,10 @@ const storedTypeSchema = z
 
 /** Una expresión con `{x}`, sin nada que abra otra sentencia o un comentario. */
 const EXACT_TEXT_TEMPLATE = /^(?!.*(?:;|--|\/\*)).*\{x\}.*$/;
+const exactTemplateSchema = z
+  .string()
+  .max(200)
+  .regex(EXACT_TEXT_TEMPLATE, { error: "must use {x} and hold a single expression" });
 
 /** Una plantilla de fórmula: todos sus huecos, ninguno de más, y una sola expresión. */
 const formulaTemplate = (slots: number, optional = 0) =>
@@ -622,15 +676,28 @@ const dialectSchema = z.strictObject({
     })
     .optional(),
   rowLimit: z.enum(ROW_LIMIT_STYLES),
+  maxParameters: z.int().min(1).max(1_000_000).optional(),
   grouping: z
     .strictObject({
-      exactText: z
-        .string()
-        .max(200)
-        .regex(EXACT_TEXT_TEMPLATE, { error: "must use {x} and hold a single expression" }),
+      exactText: exactTemplateSchema,
       textRoundsFloats: z.boolean().optional(),
       losesQueryOrder: z.boolean().optional(),
       filteringLosesOrder: z.boolean().optional(),
+      plainSubqueries: z.literal(true).optional(),
+      distinctText: exactTemplateSchema.optional(),
+      distinctBinary: exactTemplateSchema.optional(),
+      plainValues: z.literal(true).optional(),
+      roundsClock: z.literal(true).optional(),
+      rowNumberOrder: z
+        .string()
+        .max(60)
+        .regex(/^(?!.*(?:;|--|\/\*)).+$/)
+        .optional(),
+      countFunction: z
+        .string()
+        .regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/)
+        .optional(),
+      integerTotals: sourceTypeNameSchema.optional(),
     })
     .optional(),
   formulas: formulasSchema.optional(),
@@ -711,16 +778,32 @@ function coherenceProblems(manifest: ConnectorManifest): ManifestProblem[] {
     );
   }
   if (manifest.family === "sql") {
-    const { parameters, parameterTypes, grouping, formulas, exactNumbers, valueTypes } =
-      manifest.dialect;
+    const {
+      parameters,
+      parameterTypes,
+      maxParameters,
+      grouping,
+      formulas,
+      exactNumbers,
+      valueTypes,
+    } = manifest.dialect;
     if (parameters.style === "inline" && parameterTypes !== undefined) {
       add("dialect.parameterTypes", "only applies to a dialect with parameter markers");
+    }
+    if (parameters.style === "inline" && maxParameters !== undefined) {
+      add("dialect.maxParameters", "only applies to a dialect with parameter markers");
     }
     if (parameters.style === "inline" && grouping !== undefined) {
       add("dialect.grouping", "only applies to a dialect with parameter markers");
     }
     if (grouping?.filteringLosesOrder === true && grouping.losesQueryOrder !== true) {
       add("dialect.grouping", "filteringLosesOrder needs losesQueryOrder");
+    }
+    if (grouping?.plainSubqueries === true && parameters.style === "positional") {
+      add("dialect.grouping", "plainSubqueries needs numbered or named parameter markers");
+    }
+    if (formulas?.flag !== undefined && formulas.condition === undefined) {
+      add("dialect.formulas", "flag needs condition, its way back");
     }
     if (formulas !== undefined && grouping === undefined) {
       add("dialect.formulas", "needs grouping: a formula compares text letter by letter");

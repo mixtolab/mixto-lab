@@ -275,7 +275,17 @@ cerrado después: manda el código.
 | 0284 | El editor de fórmulas                                     | F3 · 27             |
 | 0285 | La cuenta de SQL Server tiene que ver sus permisos        | F1b · 3             |
 | 0286 | Avisos de conexión sin cifrar y de que no se consulta     | F1b · 3             |
+| 0287 | How many values each source accepts                       | F1b · 3             |
+| 0288 | SQL Server summarizes in the source                       | F1b · 3             |
 | 0289 | El modelo elige solo la tabla resumen                     | F5a · 7             |
 | 0290 | Public text is written in English                         | Publicar            |
+| 0291 | Formulas are computed in SQL Server                       | F1b · 3             |
+| 0292 | Los controles y los filtros de la página, como la muestra | El equipo, 28-dic   |
+| 0293 | The gateway asks which servers a name has                 | F1b · 5             |
 | 0294 | An icon with `currentColor` is painted by the theme       | F1 · 6              |
 | 0295 | An address field says what it accepts                     | Conectores          |
+| 0296 | The published page looks like the approved sample         | El equipo, 28-dic   |
+| 0297 | Comparing is one switch that names the year               | El equipo, 28-dic   |
+| 0298 | Sharing a page copies its address                         | El equipo, 28-dic   |
+| 0299 | Favorite pages are marks of each person                   | El equipo, 28-dic   |
+| 0300 | The analyst on the screen: a first slice                  | El equipo, 28-dic   |

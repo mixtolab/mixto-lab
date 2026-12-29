@@ -26,7 +26,7 @@ export type SheetSide = (typeof SHEET_SIDES)[number];
 export const CARD_VARIANTS = ["flat", "raised"] as const;
 export type CardVariant = (typeof CARD_VARIANTS)[number];
 
-export const SKELETON_SHAPES = ["line", "block", "circle"] as const;
+export const SKELETON_SHAPES = ["line", "block", "circle", "chip"] as const;
 export type SkeletonShape = (typeof SKELETON_SHAPES)[number];
 
 /**
@@ -67,7 +67,16 @@ export const UI_CATALOG = {
   },
   icon: { exports: ["Icon"], variants: [], states: ["rest"] },
   searchField: { exports: ["SearchField"], variants: [], states: ["rest", "disabled"] },
-  select: { exports: ["Select"], variants: [], states: ["rest", "disabled", "error", "loading"] },
+  select: {
+    exports: ["Select", "SelectInput"],
+    variants: [],
+    states: ["rest", "disabled", "error", "loading"],
+  },
+  dateInput: {
+    exports: ["DateInput", "Calendar"],
+    variants: [],
+    states: ["rest", "selected", "disabled"],
+  },
   checkbox: {
     exports: ["Checkbox"],
     variants: [],

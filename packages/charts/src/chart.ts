@@ -2,12 +2,13 @@
 import type { ChartTheme } from "@mixto/core";
 import { roundStackEnds } from "./bar-shape";
 import { categoryLabels } from "./category-labels";
+import { endLabels } from "./end-labels";
 import { chartAfterFonts, type FontFaceLike } from "./fonts";
 import { init, textWidth } from "./lib";
 import { type ChartOption, drawableOption } from "./option";
 import { type ChartPick, listenPicks } from "./pick";
 import { sameOption, snapshot } from "./same-option";
-import { chartStyle } from "./style";
+import { chartStyle, declaredTones } from "./style";
 import type { ChartValues } from "./value-format";
 
 export type ChartLanguage = "es" | "en";
@@ -41,8 +42,10 @@ export interface ChartHandle {
 }
 
 /** La opción tal como se entrega a la librería, con la punta de cada pila de barras. */
-function finished(settings: ChartSettings, option: ChartOption) {
-  return roundStackEnds(drawableOption(option, settings.motion, settings.values));
+function finished(settings: ChartSettings, option: ChartOption, theme: ChartTheme) {
+  return roundStackEnds(
+    drawableOption(option, settings.motion, settings.values, declaredTones(theme)),
+  );
 }
 
 /**
@@ -56,20 +59,29 @@ export function openChart(
 ) {
   const locale = settings.language === "es" ? "ES" : "EN";
   // Primero se revisa la opción: una que no se dibuja no deja un gráfico a medias en la página.
-  const option = finished(settings, settings.option);
+  const option = finished(settings, settings.option, settings.theme);
   const chart = init(element, chartStyle(settings.theme), { ...surface, locale });
   chart.setOption(option);
   let drawn = settings.option;
   let shown = option;
   let { font } = settings.theme;
+  let theme = settings.theme;
+  const measured = (text: string) => textWidth(text, `${font.size}px ${font.family}`);
   /**
    * Cuántos nombres caben en el eje depende del ancho y de la letra: se ajusta al dibujar, al
    * volver a medir y al cambiar de tema (que es también cuando llega la letra).
    */
   const fitLabels = () => {
+    // The room for the values at the end of the lines comes first: it narrows the plot.
+    const ends = endLabels(shown, {
+      width: chart.getWidth(),
+      margin: theme.space,
+      widthOf: measured,
+    });
+    if (ends) chart.setOption(ends);
     const labels = categoryLabels(shown, {
       positionOf: (index) => chart.convertToPixel({ xAxisIndex: 0 }, index),
-      widthOf: (text) => textWidth(text, `${font.size}px ${font.family}`),
+      widthOf: measured,
     });
     if (labels) chart.setOption(labels);
   };
@@ -79,14 +91,18 @@ export function openChart(
   const handle: ChartHandle = {
     setOption(next) {
       if (sameOption(current, next)) return;
-      shown = finished(settings, next);
+      shown = finished(settings, next, theme);
       chart.setOption(shown, { notMerge: true });
       current = snapshot(next);
       drawn = next;
       fitLabels();
     },
-    setTheme(theme) {
+    setTheme(next) {
+      theme = next;
       chart.setTheme(chartStyle(theme));
+      // The grays of a muted line and a target are part of the option, not of the library's theme.
+      shown = finished(settings, drawn, theme);
+      chart.setOption(shown, { notMerge: true });
       font = theme.font;
       fitLabels();
     },

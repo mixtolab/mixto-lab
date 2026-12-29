@@ -48,6 +48,7 @@ import {
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { loadComparisonRules } from "./comparison-rules";
 import { type DataReader, datasetAccessDecision, datasetAccessFacts } from "./data-access";
+import { older, runAsOf } from "./data-as-of";
 import {
   connectionsOf,
   type DataModelDeps,
@@ -149,6 +150,8 @@ export interface ModelQuestionResult {
   readonly model: DataModel;
   /** `null`: no se leyó ninguna copia. */
   readonly saved: ModelSavedReading | null;
+  /** The oldest moment any of what was read comes from (ADR 0296). */
+  readonly asOf: Date | null;
   /** Los resúmenes que se leyeron en lugar de su detalle, sin repetir. */
   readonly summaries: readonly ModelSummaryUse[];
 }
@@ -259,6 +262,7 @@ async function askOnce(
   const read = new Map<string, ModelCopy>();
   /** Las que leyó un calendario de comparación, que se consulta como cualquier dataset. */
   const calendars: ModelSavedReading[] = [];
+  let asOf: Date | null = null;
 
   /** Dónde corre una sentencia, y si es sobre copias, cuáles lee. */
   const placeOf = ({ location, datasets: ids }: ModelStatement): ModelPlaceTarget => {
@@ -302,6 +306,7 @@ async function askOnce(
             ...(signal === undefined ? {} : { signal }),
           });
           if (result.saved !== null) calendars.push(result.saved);
+          asOf = older(asOf, runAsOf(result, input.now));
           return { columns: result.columns, rows: result.rows, truncated: result.truncated };
         },
         () => datasetAccessDecision(deps.db, actor, { workspaceId, datasetId }, reader),
@@ -324,6 +329,7 @@ async function askOnce(
         ...(request.confirmRead === undefined ? {} : { confirmRead: request.confirmRead }),
         ...(signal === undefined ? {} : { signal }),
       });
+      asOf = older(asOf, runAsOf(result, input.now));
       return { rows: result.rows, truncated: result.truncated };
     },
   });
@@ -355,7 +361,13 @@ async function askOnce(
       { id: visible ? id : "", name: visible ? summary.name : "", tables: tablesOf(summary.of) },
     ];
   });
-  return { answer, saved, summaries: used };
+  // A statement over copies runs in the store, so its own age says nothing: the copies do. So does
+  // the date a source states for its own table.
+  for (const { readAt } of readings) asOf = older(asOf, readAt);
+  for (const notice of answer.notices) {
+    if (notice.code === "source_freshness") asOf = older(asOf, new Date(notice.at));
+  }
+  return { answer, saved, asOf, summaries: used };
 }
 
 /**

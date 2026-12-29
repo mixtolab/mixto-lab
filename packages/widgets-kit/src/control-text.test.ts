@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CONTROL_KEYS } from "./control-text";
+import { CONTROL_KEYS, type ControlWords, periodSummary } from "./control-text";
 
 /** Los textos de la app, los mismos que ve una persona. */
 const controls = (language: "es" | "en"): unknown =>
@@ -25,5 +25,58 @@ describe("las claves de los textos de los controles", () => {
       const missing = CONTROL_KEYS.filter((key) => typeof at(controls(language), key) !== "string");
       expect(missing, language).toEqual([]);
     }
+  });
+});
+
+describe("el nombre de un período en la ficha", () => {
+  const t: ControlWords = (key, values) => (key === "range.week" ? `S${values?.week}` : key);
+  const write = () => (value: unknown) => String(value);
+  const monday = { locale: "en", weekStart: 1, today: "2026-12-28" };
+  const of = (from: string, to: string, calendar = monday) =>
+    periodSummary({ kind: "fixed", from, to }, t, write, calendar);
+
+  it("una semana entera se llama por su número, con sus fechas al lado", () => {
+    const week = of("2026-12-14", "2026-12-20");
+    expect(week.title).toBe("S51");
+    expect(week.detail).toContain("Dec");
+    expect(week.detail).toContain("14");
+    expect(week.detail).toContain("20");
+    expect(week.detail).not.toContain("2026");
+  });
+
+  it("la semana es la del espacio: la que empieza el domingo, también", () => {
+    const sunday = { ...monday, weekStart: 7 };
+    expect(of("2026-12-13", "2026-12-19", sunday).title).toBe("S50");
+    // Con semanas de domingo, de lunes a domingo no es una semana: se dice por sus fechas.
+    expect(of("2026-12-14", "2026-12-20", sunday).detail).toBeNull();
+  });
+
+  it("un mes y un año enteros se llaman por su nombre", () => {
+    expect(of("2026-12-01", "2026-12-31")).toEqual({ title: "December 2026", detail: null });
+    expect(of("2026-02-01", "2026-02-28").title).toBe("February 2026");
+    expect(of("2026-01-01", "2026-12-31")).toEqual({ title: "2026", detail: null });
+  });
+
+  it("lo demás va con sus fechas, y con el año si no es el de hoy", () => {
+    const short = of("2026-12-03", "2026-12-09");
+    expect(short.title).toContain("Dec");
+    expect(short.title).not.toContain("2026");
+    expect(of("2025-12-03", "2025-12-09").title).toContain("2025");
+    expect(of("2026-12-28", "2027-01-05").title).toContain("2027");
+  });
+
+  it("un atajo relativo, o lo que no es un rango de días, se lee como antes", () => {
+    const relative = {
+      kind: "relative",
+      preset: "this_month",
+      days: null,
+      previous: false,
+    } as const;
+    expect(periodSummary(relative, t, write, monday)).toEqual({
+      title: "range.thisMonth",
+      detail: null,
+    });
+    // Un rango al revés no se inventa un nombre.
+    expect(of("2026-12-20", "2026-12-14").title).toBe("range.fixed");
   });
 });

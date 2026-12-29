@@ -219,3 +219,27 @@ describe("las marcas de la línea (ADR 0194, punto 4)", () => {
     expect(() => checkChartOption(option)).not.toThrow();
   });
 });
+
+describe("how each line is told apart (version 3, ADR 0296)", () => {
+  const options = { styles: ["solid", "muted"] };
+  const drawn = (given: unknown) => {
+    const data = main(false);
+    return seriesOption(data, linePlan(data, readOptions(given)), "EUR") as unknown as {
+      series: readonly Record<string, unknown>[];
+      yAxis: { scale?: boolean };
+    };
+  };
+
+  it("grays the one compared against, without filling under it, and writes last values", () => {
+    const [first, second] = drawn(options).series;
+    expect(first).toMatchObject({ lastValue: true, areaStyle: {} });
+    expect(second).toMatchObject({ muted: true, lastValue: true });
+    expect(second).not.toHaveProperty("areaStyle");
+  });
+
+  it("fits the axis to the data unless it is asked to start at zero, or stacked", () => {
+    expect(drawn({}).yAxis.scale).toBe(true);
+    expect(drawn({ fromZero: true }).yAxis.scale).toBeUndefined();
+    expect(drawn({ area: "stacked" }).yAxis.scale).toBeUndefined();
+  });
+});

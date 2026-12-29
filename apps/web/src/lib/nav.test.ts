@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildNav,
   isActive,
+  isPhoneActive,
+  phoneNav,
   SETTINGS_PERMISSIONS,
   settingsTabs,
   workspaceHref,
@@ -87,5 +89,38 @@ describe("pestaña de auditoría", () => {
       settingsTabs("huerto", allowed).map((x) => x.id);
     expect(ids((p) => p === "audit.view")).toEqual(["audit"]);
     expect(ids((p) => p === "member.manage")).toEqual(["members"]);
+  });
+});
+
+describe("the phone's bottom bar", () => {
+  const places = (allowed: (permission: string) => boolean) =>
+    phoneNav(buildNav("acme", allowed)).map((entry) =>
+      entry.kind === "link" ? entry.item.id : [entry.id, ...entry.items.map((item) => item.id)],
+    );
+
+  it("puts the data sections together and the rest under more", () => {
+    expect(places(() => true)).toEqual([
+      "home",
+      "pages",
+      ["data", "connections", "datasets", "models"],
+      ["more", "settings"],
+    ]);
+  });
+
+  it("links a lone data section and leaves no empty place", () => {
+    expect(places((permission) => permission === "connection.manage")).toEqual([
+      "home",
+      "connections",
+    ]);
+    expect(places(() => false)).toEqual(["home"]);
+  });
+
+  it("marks «Pages» while looking at a published page", () => {
+    const pages = buildNav("acme", () => true).find((item) => item.id === "pages");
+    if (!pages) throw new Error("no pages section");
+    expect(isPhoneActive(pages, "/w/acme/p/weekly")).toBe(true);
+    expect(isPhoneActive(pages, "/w/acme/pages")).toBe(true);
+    expect(isPhoneActive(pages, "/w/acme/datasets")).toBe(false);
+    expect(isActive(pages, "/w/acme/p/weekly")).toBe(false);
   });
 });

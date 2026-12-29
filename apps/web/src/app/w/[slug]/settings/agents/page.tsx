@@ -1,8 +1,10 @@
+import { engineCatalog } from "@mixto/agent/pi";
 import {
   AGENT_CALL_OUTCOMES,
   AGENT_CALL_RETENTION_DAYS_DEFAULT,
   AGENT_CALLS_PER_DAY_DEFAULT,
   type AgentCallOutcome,
+  ANALYST_QUESTIONS_PER_DAY_DEFAULT,
 } from "@mixto/core";
 import { getTranslations } from "next-intl/server";
 import { Forbidden } from "@/components/forbidden";
@@ -14,10 +16,12 @@ import { workspaceHref } from "@/lib/nav";
 import { getAppFormat } from "@/lib/server-format";
 import { getWorkspaceContext } from "@/server/access";
 import { readAgentActivity } from "@/server/agent-activity";
+import { getAnalystSettings } from "@/server/analyst-settings";
 import { getDb } from "@/server/db";
-import { updateAgentSettingsAction } from "../actions";
+import { removeAnalystAction, saveAnalystAction, updateAgentSettingsAction } from "../actions";
 import { ActivityFilters } from "./activity-filters";
 import { AgentsForm } from "./agents-form";
+import { AnalystForm } from "./analyst-form";
 
 /**
  * Agentes: el interruptor general, el tope de llamadas y lo que hizo cada autorización (F2b
@@ -50,6 +54,7 @@ export default async function AgentsSettings({
     ...(query.after ? { after: query.after } : {}),
   });
   const base = workspaceHref(ctx.workspace.slug, "/settings/agents");
+  const analyst = await getAnalystSettings(db, workspaceId);
   const outcomeLabel = (outcome: AgentCallOutcome | null) =>
     outcome === null ? t("outcomes.unfinished") : t(`outcomes.${outcome}`);
 
@@ -105,6 +110,27 @@ export default async function AgentsSettings({
           initial={settings}
           defaultCap={format.number(AGENT_CALLS_PER_DAY_DEFAULT)}
           defaultRetention={format.number(AGENT_CALL_RETENTION_DAYS_DEFAULT)}
+        />
+      </FormPanel>
+
+      <FormPanel title={t("analyst.title")} titleId="agents-analyst" intro={t("analyst.intro")}>
+        <div
+          role="status"
+          data-testid="analyst-state"
+          className="flex flex-col items-start gap-1.5"
+        >
+          <StatusChip tone={analyst ? "success" : "neutral"}>
+            {analyst ? t("chipOn") : t("chipOff")}
+          </StatusChip>
+          <p className="text-body">{analyst ? t("analyst.stateOn") : t("analyst.stateOff")}</p>
+        </div>
+        <AnalystForm
+          key={analyst?.provider ?? "off"}
+          action={saveAnalystAction.bind(null, ctx.workspace.slug)}
+          remove={removeAnalystAction.bind(null, ctx.workspace.slug)}
+          providers={engineCatalog()}
+          initial={analyst}
+          defaultPerDay={format.number(ANALYST_QUESTIONS_PER_DAY_DEFAULT)}
         />
       </FormPanel>
 

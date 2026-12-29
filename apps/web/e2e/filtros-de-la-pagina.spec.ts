@@ -1,0 +1,243 @@
+/**
+ * Los filtros de una página publicada como fichas (ADR 0292), en lo que se usa con el teclado, con
+ * el dedo y cuando fallan los datos: la lista de una opción se recorre sin elegir en cada flecha, el
+ * error de un filtro se lee y se reintenta, y en un teléfono «Aplicar» del rango siempre se
+ * alcanza. Las tiendas y las ventas son inventadas.
+ */
+import { plainColumn } from "@mixto/core";
+import es from "../messages/es.json" with { type: "json" };
+import { resetInstallation } from "./db";
+import { expect, type Page, test } from "./fixtures";
+import { borrarFuente, conectarFuente, crearFuente, type Fuente } from "./fuente";
+import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { crearPagina, rutaDe } from "./visor";
+
+const API = `/api/w/${ESPACIO.direccion}`;
+const FUENTE: Fuente = { nombre: "fichas_prueba", clave: "clave-inventada-de-fichas-1" };
+const PAGINA = "fichas";
+const TIENDAS = ["Arce", "Bahía", "Cerro", "Delta", "Estero"] as const;
+const DATOS = /\/pages\/[^/]+\/data$/;
+
+type Caja = { x: number; y: number; w: number; h: number };
+const caja = (x: number, y: number, w: number, h: number): Caja => ({ x, y, w, h });
+const lugar = (escritorio: Caja, filaTelefono: number, alto: number) => ({
+  phone: caja(0, filaTelefono, 12, alto),
+  tablet: escritorio,
+  desktop: escritorio,
+});
+const escribe = (variable: string) => [{ on: "change", action: "set_variable", variable }];
+
+async function armar(page: Page): Promise<void> {
+  await completarPrimerArranque(page);
+  const filas = TIENDAS.map((t, i) => `('${t}', date '2026-12-01' + ${i}, ${i + 1})`).join(", ");
+  await crearFuente(FUENTE, { ventas: `select * from (values ${filas}) as v(tienda, dia, venta)` });
+  const conexion = await conectarFuente(page.request, FUENTE, "Ventas");
+  const creado = await page.request.post(`${API}/datasets`, {
+    data: { connectionId: conexion, name: "Ventas" },
+  });
+  expect(creado.status()).toBe(201);
+  const { id } = (await creado.json()) as { id: string };
+  const borrador = await page.request.put(`${API}/datasets/${id}/draft`, {
+    data: {
+      query: "select tienda, dia, venta from ventas",
+      definition: {
+        parameters: [],
+        columns: [
+          plainColumn("tienda", "text"),
+          plainColumn("dia", "date"),
+          plainColumn("venta", "integer"),
+        ],
+        references: [],
+        summaryOf: null,
+      },
+      expectedRevision: 1,
+    },
+  });
+  expect(borrador.status(), await borrador.text()).toBe(200);
+  const version = await page.request.post(`${API}/datasets/${id}/versions`, {
+    data: { publish: true },
+  });
+  expect(version.status()).toBe(201);
+  await crearPagina(
+    page,
+    id,
+    PAGINA,
+    [
+      {
+        id: "periodo",
+        type: "control-date-range",
+        typeVersion: 1,
+        title: "Período",
+        layout: lugar(caja(0, 0, 4, 1), 0, 1),
+        options: {},
+        interactions: escribe("periodo"),
+      },
+      {
+        id: "tienda",
+        type: "control-select",
+        typeVersion: 1,
+        title: "Tienda",
+        layout: lugar(caja(4, 0, 4, 1), 1, 1),
+        options: {},
+        interactions: escribe("tienda"),
+        data: {
+          dataset: "ventas",
+          params: {},
+          shape: { groupBy: ["tienda"], sort: [{ field: "tienda", direction: "asc" }] },
+          slots: { value: ["tienda"] },
+        },
+      },
+      {
+        id: "cifra",
+        type: "kpi-card",
+        typeVersion: 2,
+        title: "Venta",
+        layout: lugar(caja(0, 1, 4, 2), 2, 2),
+        options: { showChange: false, showGoal: false, showTrend: false },
+        data: {
+          dataset: "ventas",
+          params: {},
+          shape: {
+            filters: [
+              { field: "dia", op: "between", value: { kind: "variable", name: "periodo" } },
+              { field: "tienda", op: "eq", value: { kind: "variable", name: "tienda" } },
+            ],
+            measures: [{ name: "venta", agg: "sum", field: "venta" }],
+          },
+          slots: { value: ["venta"] },
+        },
+      },
+    ],
+    true,
+    {
+      periodo: { type: "date_range", label: "Período", default: null },
+      tienda: { type: "choice", label: "Tienda", default: null },
+    },
+  );
+}
+
+const fichaTienda = (page: Page) => page.getByRole("button", { name: /^Tienda: / });
+
+test.afterAll(async () => {
+  await borrarFuente(FUENTE);
+});
+
+test.beforeEach(async ({ page }) => {
+  await resetInstallation();
+  await armar(page);
+});
+
+test("con teclado, las flechas recorren la lista de una tienda sin elegir; Enter elige y cierra", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(rutaDe(PAGINA));
+  const ficha = fichaTienda(page);
+  await expect(ficha).toHaveAccessibleName(`Tienda: ${es.widgets.controls.all}`);
+  const pedidos: string[] = [];
+  page.on("request", (pedido) => {
+    if (DATOS.test(new URL(pedido.url()).pathname)) pedidos.push(pedido.url());
+  });
+  await ficha.focus();
+  await page.keyboard.press("Enter");
+  const cuadro = page.getByRole("dialog");
+  await expect(cuadro).toBeVisible();
+  const todas = cuadro.getByRole("button", { name: es.widgets.controls.all, exact: true });
+  await todas.focus();
+  // De «Todas» a «Cerro» son tres pasos: el cuadro sigue abierto y no se pidió nada.
+  for (let paso = 0; paso < 3; paso++) await page.keyboard.press("ArrowDown");
+  await expect(cuadro.getByRole("button", { name: "Cerro", exact: true })).toBeFocused();
+  await expect(cuadro).toBeVisible();
+  expect(pedidos).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(cuadro).toBeHidden();
+  await expect(ficha).toHaveAccessibleName("Tienda: Cerro");
+  await expect.poll(() => pedidos.length).toBeGreaterThan(0);
+  // Al volver a abrir, el foco llega a la elegida, y la lista es una sola parada de Tab.
+  await ficha.focus();
+  await page.keyboard.press("Enter");
+  await expect(cuadro.getByRole("button", { name: "Cerro", exact: true })).toBeFocused();
+  // Tab no pasa a la opción siguiente: la lista es una sola parada.
+  await page.keyboard.press("Tab");
+  await expect(cuadro.getByRole("button", { name: "Delta", exact: true })).not.toBeFocused();
+});
+
+test("mientras cargan los datos, un filtro ocupa el alto de su ficha: la página no salta", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  let soltar: () => void = () => undefined;
+  const espera = new Promise<void>((listo) => {
+    soltar = listo;
+  });
+  await page.route(DATOS, async (ruta) => {
+    await espera;
+    await ruta.continue();
+  });
+  await page.goto(rutaDe(PAGINA));
+  const celda = page.locator('[data-mx-cell="tienda"]');
+  const cifra = page.locator('[data-mx-cell="cifra"]');
+  await expect(celda.getByRole("status")).toBeVisible();
+  const cargando = { celda: await celda.boundingBox(), cifra: await cifra.boundingBox() };
+  soltar();
+  await expect(fichaTienda(page)).toBeVisible();
+  const conDatos = { celda: await celda.boundingBox(), cifra: await cifra.boundingBox() };
+  expect(cargando.celda?.height).toBeCloseTo(conDatos.celda?.height ?? 0, 0);
+  expect(cargando.cifra?.y).toBeCloseTo(conDatos.cifra?.y ?? 0, 0);
+  await page.unroute(DATOS);
+});
+
+test("si fallan los datos, el filtro dice cuál es y su «Intentar de nuevo» se puede tocar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.route(DATOS, (ruta) => ruta.fulfill({ status: 500, body: "{}" }));
+  await page.goto(rutaDe(PAGINA));
+  const celda = page.locator('[data-mx-cell="tienda"]');
+  const reintentar = celda.getByRole("button", { name: es.viewer.retry });
+  await expect(reintentar).toBeVisible();
+  // El nombre del filtro se ve junto a su error.
+  await expect(celda.getByText("Tienda", { exact: true }).last()).toBeVisible();
+  // `trial` comprueba que el botón recibe el clic: que nada lo tapa y que no queda cortado.
+  await reintentar.click({ trial: true });
+  await page.unroute(DATOS);
+  await reintentar.click();
+  await expect(fichaTienda(page)).toBeVisible();
+});
+
+test("en un teléfono, el cuadro del período cabe en la pantalla y «Aplicar» se alcanza", async ({
+  page,
+  browser,
+}) => {
+  await page.goto(rutaDe(PAGINA));
+  const sesion = await page.context().storageState();
+  for (const pantalla of [
+    { width: 390, height: 664 },
+    { width: 320, height: 568 },
+  ]) {
+    const contexto = await browser.newContext({
+      locale: "es-ES",
+      viewport: pantalla,
+      hasTouch: true,
+      isMobile: true,
+      storageState: sesion,
+    });
+    const telefono = await contexto.newPage();
+    await telefono.goto(rutaDe(PAGINA));
+    await telefono.getByRole("button", { name: /^Período: / }).tap();
+    const cuadro = telefono.getByRole("dialog");
+    await expect(cuadro).toBeVisible();
+    const borde = await cuadro.boundingBox();
+    expect(borde, "el cuadro del período").not.toBeNull();
+    if (borde) expect(borde.y + borde.height).toBeLessThanOrEqual(pantalla.height);
+    const dias = cuadro.locator("button[data-day]:not([disabled])");
+    await dias.nth(8).tap();
+    await dias.nth(10).tap();
+    const aplicar = cuadro.getByRole("button", { name: es.widgets.controls.range.apply });
+    await aplicar.scrollIntoViewIfNeeded();
+    await expect(aplicar).toBeInViewport();
+    await aplicar.tap();
+    await expect(cuadro).toBeHidden();
+    await contexto.close();
+  }
+});

@@ -15,6 +15,7 @@
     "name": "Mixto Lab"
   },
   "shell": {
+    "more": "Más",
     "mainNav": "Navegación principal",
     "collapse": "Plegar la barra lateral",
     "expand": "Desplegar la barra lateral",
@@ -29,7 +30,8 @@
     "breadcrumb": "Dónde estás",
     "groups": {
       "data": "Datos",
-      "pages": "Publicadas"
+      "pages": "Publicadas",
+      "favorites": "Favoritas"
     },
     "create": {
       "label": "Nuevo",
@@ -182,7 +184,7 @@
       "notANumber": "Escribe un número entero.",
       "invalidCharacters": "Tiene caracteres que no se aceptan.",
       "notAServer": "Escribe solo el nombre del servidor o su IP. Lo demás (puerto, usuario, contraseña) va en su propio campo.",
-      "notAServerList": "Escribe solo los servidores, separados por comas, con su puerto si hace falta. El usuario y la contraseña van en sus propios campos.",
+      "notAServerList": "Escribe solo los servidores, separados por comas, con su puerto si hace falta. Si tu dirección trae +srv://, deja solo su comienzo y el nombre del servidor. El usuario, la contraseña y lo demás van en sus propios campos.",
       "notAWebAddress": "Escribe una dirección que empiece con https:// o http://, sin usuario, contraseña, parámetros (?) ni #.",
       "addressRequired": "Lo que estaba guardado no tiene la forma que pide este campo. Escríbelo de nuevo.",
       "wrongPassword": "La contraseña actual no es correcta.",
@@ -725,7 +727,8 @@
         "dataset_saved_changed": "Modo guardado de un dataset cambiado",
         "dataset_saved_refreshed": "Copia guardada de un dataset refrescada",
         "theme_factory_accepted": "Tema de fábrica nuevo aceptado",
-        "agent_settings_changed": "Interruptor o tope de los agentes cambiado"
+        "agent_settings_changed": "Interruptor o tope de los agentes cambiado",
+        "analyst_settings_changed": "Modelo o clave del analista cambiados"
       }
     },
     "agents": {
@@ -784,7 +787,23 @@
       "limitedPanel": "Llamadas frenadas",
       "activityPanel": "Actividad de las llamadas",
       "chipOn": "Puerta abierta",
-      "chipOff": "Puerta cerrada"
+      "chipOff": "Puerta cerrada",
+      "analyst": {
+        "title": "Analista en las páginas",
+        "intro": "Cuenta lo que nota en una página y responde preguntas sobre ella, con los permisos de quien la mira. Usa el modelo de la empresa que elijas, con tu clave, y ella te lo cobra.",
+        "stateOn": "Las páginas publicadas muestran el analista.",
+        "stateOff": "Sin una clave guardada, las páginas no muestran el analista.",
+        "provider": "Empresa del modelo",
+        "model": "Modelo",
+        "choose": "Elige una opción",
+        "apiKey": "Clave",
+        "apiKeyHint": "Se guarda cifrada y no vuelve a mostrarse.",
+        "apiKeyKept": "Ya hay una clave guardada. Escribe otra solo para cambiarla.",
+        "sends": "Cada vez que alguien lo usa, lo que esa persona ve en la página se envía a la empresa del modelo. Las columnas sensibles no se envían.",
+        "questionsPerDay": "Consultas por persona al día",
+        "questionsPerDayHint": "Vacío: {count}.",
+        "remove": "Quitar la clave"
+      }
     }
   },
   "invite": {
@@ -2076,6 +2095,7 @@
       "button": "Botón",
       "textField": "Campo de texto",
       "select": "Selector",
+      "dateInput": "Fecha",
       "checkbox": "Casilla",
       "switch": "Interruptor",
       "dialog": "Diálogo",
@@ -2117,7 +2137,8 @@
       "raised": "Elevada",
       "line": "Línea",
       "block": "Bloque",
-      "circle": "Círculo"
+      "circle": "Círculo",
+      "chip": "Ficha"
     },
     "states": {
       "rest": "Reposo",
@@ -2157,6 +2178,10 @@
       "north": "Norte",
       "south": "Sur",
       "center": "Centro",
+      "date": "Fecha de entrega",
+      "previousMonth": "Mes anterior",
+      "nextMonth": "Mes siguiente",
+      "clearDate": "Quitar la fecha",
       "include": "Incluir cerradas",
       "notify": "Avisar por correo",
       "accept": "Confirmo los datos",
@@ -2281,7 +2306,38 @@
       "timeout": "La fuente tardó más de lo permitido. Prueba con un período más corto o vuelve a intentarlo.",
       "unavailable": "La fuente de datos no responde. Vuelve a intentarlo en un momento."
     },
-    "edit": "Editar"
+    "updatedToday": "actualizado hoy a las {time}",
+    "updatedOn": "actualizado el {date} a las {time}",
+    "edit": "Editar página",
+    "share": {
+      "button": "Compartir",
+      "copied": "Enlace copiado",
+      "manual": "Enlace de esta página"
+    },
+    "favorite": {
+      "label": "Favorita",
+      "failed": "No se pudo guardar"
+    },
+    "analyst": {
+      "title": "Lo que notó el analista",
+      "checked": "Se revisa contra tus permisos",
+      "findings": "Ver hallazgos",
+      "question": "Pregunta sobre esta página",
+      "ask": "Preguntar",
+      "nothing": "No hay nada que se pueda afirmar con estos datos.",
+      "removed": "Se quitó lo que no se pudo comprobar en los datos.",
+      "unread": "Hay datos de esta página que el analista no puede leer.",
+      "cut": "No leyó todas las filas.",
+      "shortened": "La respuesta era más larga: este es el comienzo.",
+      "failures": {
+        "analyst_daily_limit": "Llegaste al tope de consultas de hoy.",
+        "analyst_key_rejected": "El modelo rechazó la clave. Avisa a quien administra el espacio.",
+        "analyst_rate_limited": "El modelo está ocupado. Intenta en un rato.",
+        "analyst_off": "El analista se apagó en este espacio.",
+        "stale_page_version": "La página cambió. Vuelve a cargarla.",
+        "failed": "No se pudo preguntar. Intenta de nuevo."
+      }
+    }
   },
   "widgets": {
     "shared": {
@@ -2296,6 +2352,8 @@
       "compareFailed": "No se pudo comparar.",
       "comparedPeriod": "Comparado con {from} a {to}",
       "comparedInProgress": "Período en curso: se compara con {from} a {to} completo",
+      "goal": "Meta",
+      "goalOf": "{percent} de {goal}",
       "goalProgress": "{percent} de la meta de {goal}",
       "goalOtherUnit": "La meta, {goal}, está en otra moneda o unidad.",
       "tone": {
@@ -2361,6 +2419,7 @@
       }
     },
     "rankingList": {
+      "total": "Total",
       "label": "Ranking",
       "empty": "Esta lista no tiene qué ordenar.",
       "more": "{count, plural, one {Y {text} más que no se muestra.} other {Y {text} más que no se muestran.}}"
@@ -2446,12 +2505,16 @@
         "lastMonth": "Mes pasado",
         "lastYear": "Año pasado",
         "previousDays": "Los {days} días anteriores",
+        "week": "Semana {week}",
         "custom": "Otras fechas",
         "from": "Desde",
         "to": "Hasta",
         "apply": "Aplicar",
         "fixed": "{from} a {to}",
-        "badOrder": "La fecha de inicio va antes de la de término."
+        "previousMonth": "Mes anterior",
+        "nextMonth": "Mes siguiente",
+        "pickFrom": "Elige el primer día y el último.",
+        "pickTo": "Desde el {from}. Elige el último día."
       },
       "grain": {
         "hour": "Hora",
@@ -2472,7 +2535,10 @@
           "week": "{amount, plural, one {semana} other {semanas}}",
           "month": "{amount, plural, one {mes} other {meses}}",
           "year": "{amount, plural, one {año} other {años}}"
-        }
+        },
+        "withYear": "Comparar con {year}",
+        "withPreviousYear": "Comparar con el año anterior",
+        "withPreviousPeriod": "Comparar con el período anterior"
       },
       "active": {
         "label": "Filtros activos",
@@ -2556,7 +2622,8 @@
       "delete": "Borrar",
       "deletedTitle": "Borradas",
       "restore": "Restaurar",
-      "restoreName": "Restaurar {name}"
+      "restoreName": "Restaurar {name}",
+      "favorite": "Favorita"
     },
     "new": {
       "title": "Nueva página",

@@ -4,7 +4,7 @@
  * El controlador sabe descubrir solo los servidores de un conjunto de réplicas y conectarse a cada
  * uno con el nombre que ellos anuncian. Aquí no se le deja: esos nombres los dice la fuente, y
  * seguirlos se saltaría la revisión de destinos (una fuente podría anunciar un servicio interno).
- * Por eso cada servidor, lo haya escrito la persona o lo anuncie otro, se pide a
+ * Por eso cada servidor, lo haya escrito la persona, lo anuncie otro o lo diga el DNS, se pide a
  * `context.network.endpoint`, y el controlador recibe una sola dirección, ya revisada, con
  * `directConnection`. Una sesión lee de un servidor y no cambia: si deja de atender, la lectura
  * falla y se vuelve a pedir, porque un cursor tampoco sobrevive a ese cambio.
@@ -18,7 +18,7 @@ import {
 } from "@mixto/connectors";
 import { type Document, MongoClient, type MongoClientOptions } from "mongodb";
 import { serverCodeOf, toSourceError, wasCut } from "./errors";
-import { MAX_SERVERS, type MongodbSettings, serverOf } from "./settings";
+import { belongsTo, MAX_SERVERS, type MongodbSettings, serverOf } from "./settings";
 
 /** Cuánto se espera a que un servidor conteste al conectar. */
 export const CONNECT_TIMEOUT_MS = 15_000;
@@ -217,8 +217,42 @@ function noPrimary(hello: Document, failure: ReachError | undefined): SourceErro
 }
 
 /**
- * Busca el servidor del que leer, partiendo por los que escribió la persona y siguiendo por los que
- * anuncia el conjunto. Con «una copia, si hay» y ninguna a mano, sirve el principal.
+ * The servers to start from: the typed ones, or those the DNS lists behind the name. It asks on every
+ * connection, so a change in the DNS counts from the next one. Being of the same domain does not make
+ * a server good: it still has to go through the network gateway.
+ */
+async function startingServers(
+  { servers, clusterName }: MongodbSettings,
+  context: ConnectorContext,
+  signal: AbortSignal,
+): Promise<readonly NetworkTarget[]> {
+  if (clusterName === null) return servers;
+  const { network } = context;
+  try {
+    if (network.discover === undefined) {
+      throw new SourceError("configuration", "This network cannot look up the servers of a name");
+    }
+    const found = await untilAborted(
+      network.discover({ host: clusterName, service: "mongodb" }),
+      signal,
+    );
+    const stranger = found.find((target) => !belongsTo(target.host, clusterName));
+    if (stranger !== undefined) {
+      throw new SourceError("configuration", "The name leads to a server of another domain", {
+        sourceMessage: `${clusterName} leads to ${stranger.host}, which is not of its domain`,
+      });
+    }
+    return found;
+  } catch (error) {
+    if (signal.aborted || !(error instanceof SourceError)) throw error;
+    throw new ReachError("resolve", error);
+  }
+}
+
+/**
+ * Busca el servidor del que leer, partiendo por los que escribió la persona (o los que hay detrás del
+ * nombre que escribió) y siguiendo por los que anuncia el conjunto. Con «una copia, si hay» y ninguna
+ * a mano, sirve el principal.
  *
  * Lanza `ReachError`, salvo que se cancele.
  */
@@ -229,7 +263,6 @@ export async function openLink(
   context.signal.throwIfAborted();
   const deadline = AbortSignal.timeout(FIND_SERVER_TIMEOUT_MS);
   const signal = AbortSignal.any([context.signal, deadline]);
-  const queue = [...settings.servers];
   const seen = new Set<string>();
   const failures = new Map<string, ReachError>();
   let spare: Link | undefined;
@@ -237,6 +270,7 @@ export async function openLink(
   const keyOf = (target: NetworkTarget) => `${target.host.toLowerCase()} ${target.port}`;
 
   try {
+    const queue = [...(await startingServers(settings, context, signal))];
     for (let target = queue.shift(); target !== undefined; target = queue.shift()) {
       const key = keyOf(target);
       if (seen.has(key)) continue;

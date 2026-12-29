@@ -20,6 +20,7 @@
     "medir:f1": "tsx e2e/medir-motor.ts && tsx e2e/medir-vara-f1.ts"
   },
   "dependencies": {
+    "@mixto/agent": "workspace:*",
     "@mixto/charts": "workspace:*",
     "@codemirror/autocomplete": "6.20.4",
     "@codemirror/commands": "6.11.1",

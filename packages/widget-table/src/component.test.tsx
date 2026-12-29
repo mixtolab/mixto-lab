@@ -404,3 +404,30 @@ describe("la tabla", () => {
     expect(plain(render("en", result({ slots: {} })))).toContain("This table has no columns.");
   });
 });
+
+describe("names with a mark and column icons (version 5, ADR 0296)", () => {
+  const icons = (html: string) =>
+    [...html.matchAll(/<th[^>]*>.*?<\/th>/g)].map((m) => /data-icon="([a-z]+)"/i.exec(m[0])?.[1]);
+
+  it("puts a square or initials next to the value, the same color for the same name", () => {
+    const html = render("es", result(), {
+      columns: [{ display: "tile" }, { display: "avatar" }],
+    });
+    expect(html).toMatch(/data-mark="tile"[^>]*>N</);
+    expect(html).toMatch(/data-mark="avatar"[^>]*>A</);
+    const north = [...html.matchAll(/data-mark="tile" class="([^"]*)"[^>]*>N</g)];
+    expect(new Set(north.map((m) => m[1])).size).toBe(1);
+  });
+
+  it("says with an icon what each column holds, unless turned off", () => {
+    const html = render("es", result(), {
+      columns: [{}, { display: "avatar" }],
+      sortable: false,
+      selectable: false,
+    });
+    expect(icons(html)).toEqual(["text", "user", "coins", "text"]);
+    expect(
+      icons(render("es", result(), { headerIcons: false, sortable: false, selectable: false })),
+    ).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});

@@ -11,6 +11,7 @@ import type {
 } from "@mixto/widgets";
 import { PERIOD_OPTION_LABELS, PERIOD_OPTIONS } from "@mixto/widgets-kit/comparison-schema";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
+import { MAX_SERIES, SERIES_TONES } from "@mixto/widgets-kit/series";
 import {
   ABBREVIATE_VALUE_LABELS,
   AXIS_SLOT,
@@ -98,11 +99,41 @@ const v2: WidgetVersion = {
   askOnAdd: { compare: ["showCompared", "showPeriods"] },
 };
 
+/**
+ * Version 3 (ADR 0296): a series may be a quiet gray to compare against or a dashed goal, lines
+ * say their last value, and the axis fits the data.
+ */
+const v3: WidgetVersion = {
+  ...v2,
+  options: OPTIONS_V2.extend({
+    styles: z.array(z.enum(SERIES_TONES)).max(MAX_SERIES).default([]),
+    endValues: z.boolean().default(true),
+    fromZero: z.boolean().default(false),
+  }),
+  optionLabels: {
+    ...v2.optionLabels,
+    styles: t(
+      "Cómo se dibuja cada serie, en el orden de los valores",
+      "How each series is drawn, in the order of the values",
+    ),
+    endValues: t("Escribir el último valor de cada línea", "Write the last value of each line"),
+    fromZero: t("El eje empieza en cero", "The axis starts at zero"),
+  },
+  valueLabels: {
+    ...v2.valueLabels,
+    "styles.*": {
+      solid: t("Con su color", "In its color"),
+      muted: t("Gris, para comparar", "Gray, to compare against"),
+      target: t("Punteada, como meta", "Dashed, as a goal"),
+    },
+  },
+};
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "line-chart",
-    version: 2,
+    version: 3,
     name: t("Línea y área", "Line and area"),
     description: t(
       "Una o más medidas a lo largo de un eje de fechas o de categorías, con proyección, referencias, bandas y anotaciones.",
@@ -112,12 +143,17 @@ export const widget: WidgetDefinition = {
     category: "series",
     exports: [],
   },
-  versions: { 1: v1, 2: v2 },
+  versions: { 1: v1, 2: v2, 3: v3 },
   // Una línea de la versión 1 sin relleno elegido lo sigue sin: en la 2 se rellena por defecto.
   upgrades: {
     1: (previous) => ({
       ...previous,
       options: { area: "none", ...previous.options },
+    }),
+    // A chart made before keeps its axis from zero and no values at the ends.
+    2: (previous) => ({
+      ...previous,
+      options: { endValues: false, fromZero: true, ...previous.options },
     }),
   },
   load,

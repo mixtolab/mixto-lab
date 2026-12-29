@@ -10,7 +10,7 @@ import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import ControlDateRange from "./component";
+import ControlDateRange, { RangePanel } from "./component";
 
 type Language = "es" | "en";
 const LANGUAGES = ["es", "en"] as const;
@@ -48,7 +48,20 @@ const bound = (...shown: WidgetVariable[]): WidgetInteractions => ({
   emit: () => undefined,
 });
 
-function render(
+type RenderArgs = [
+  language: Language,
+  interactions: WidgetInteractions | undefined,
+  options?: unknown,
+  data?: WidgetResult | null,
+  problems?: string[],
+];
+/** La ficha, como se ve en la página. */
+const renderChip = (...args: RenderArgs) => renderWith(ControlDateRange, ...args);
+/** Lo que tiene el cuadro que abre la ficha. */
+const render = (...args: RenderArgs) => renderWith(RangePanel, ...args);
+
+function renderWith(
+  Component: (props: WidgetViewProps<ReactNode>) => ReactNode,
   language: Language,
   interactions: WidgetInteractions | undefined,
   options: unknown = {},
@@ -76,7 +89,7 @@ function render(
       timeZone="UTC"
       onError={(error) => problems.push(error.message)}
     >
-      <ControlDateRange {...props} />
+      <Component {...props} />
     </NextIntlClientProvider>,
   );
 }
@@ -87,65 +100,95 @@ const plain = (html: string) =>
     .replace(/\s+/g, " ")
     .replaceAll("&#x27;", "'")
     .trim();
-/** El texto de las opciones marcadas. */
+/** El texto de los atajos marcados. */
 const checked = (html: string) =>
-  [
-    ...html.matchAll(/<span[^>]*>([^<]*)<\/span><input type="(?:radio|checkbox)"[^>]*checked=""/g),
-  ].map((m) => m[1]);
+  [...html.matchAll(/<button type="button" aria-pressed="true"[^>]*>(.*?)<\/button>/g)].map((m) =>
+    plain(m[1] ?? ""),
+  );
+/** Los días marcados en la hoja. */
+const days = (html: string) =>
+  [...html.matchAll(/data-day="([0-9-]+)"[^>]*aria-pressed="true"/g)].map((m) => m[1]);
 
 describe("el rango de fechas", () => {
-  it("ofrece sus atajos y «Otras fechas», y marca el elegido", () => {
+  it("en la página es una ficha con el período elegido, sin los atajos a la vista", () => {
+    for (const language of LANGUAGES) {
+      const range = words(language).range;
+      const html = renderChip(language, bound(variable({ value: SHORTCUT_VALUE.thisMonth })));
+      expect(plain(html)).toBe(`Período ${range?.thisMonth}`);
+      expect(html).toContain(`aria-label="Período: ${range?.thisMonth}"`);
+      expect(html).not.toContain(range?.lastMonth);
+      // Un rango que no es de los ofrecidos se lee igual en la ficha.
+      const other = renderChip(language, bound(variable({ value: SHORTCUT_VALUE.last90 })), {
+        custom: false,
+      });
+      expect(plain(other)).toBe(`Período ${range?.lastDays?.replace("{days}", "90")}`);
+    }
+  });
+
+  it("con una semana entera elegida, la ficha dice su número y sus fechas", () => {
+    const week = { kind: "fixed", from: "2026-12-14", to: "2026-12-20" } as const;
+    const html = renderChip("es", bound(variable({ value: week })), { showLabel: false });
+    expect(plain(html)).toMatch(/^Semana 51 14.+20 /);
+    expect(html).toContain('aria-label="Período: Semana 51, 14');
+  });
+
+  it("el cuadro ofrece sus atajos y la hoja del mes, y marca el elegido", () => {
     for (const language of LANGUAGES) {
       const problems: string[] = [];
       const range = words(language).range;
       const shown = variable({ value: SHORTCUT_VALUE.thisMonth });
       const html = render(language, bound(shown), {}, null, problems);
-      expect(plain(html)).toBe(
-        [
-          "Período",
-          range?.today,
-          range?.lastDays?.replace("{days}", "7"),
-          range?.lastDays?.replace("{days}", "30"),
-          range?.thisMonth,
-          range?.thisYear,
-          range?.lastMonth,
-          range?.custom,
-        ].join(" "),
-      );
+      for (const text of [
+        range?.today,
+        range?.lastDays?.replace("{days}", "7"),
+        range?.lastDays?.replace("{days}", "30"),
+        range?.thisMonth,
+        range?.thisYear,
+        range?.lastMonth,
+        range?.pickFrom,
+        range?.apply,
+      ]) {
+        expect(plain(html)).toContain(text);
+      }
       expect(checked(html)).toEqual([range?.thisMonth]);
-      // Las fechas solo se piden al elegir «Otras fechas».
+      // Con un atajo elegido, cada opción guarda el lugar del visto bueno: quedan alineadas.
+      expect(html.match(/<span class="inline-flex size-4/g)).toHaveLength(6);
+      // La hoja es propia: ningún campo de fecha del navegador.
       expect(html).not.toContain('type="date"');
-      expect(problems).toEqual([]);
-    }
-  });
-
-  it("con dos fechas elegidas, las deja a la vista para cambiarlas", () => {
-    const shown = variable({ value: { kind: "fixed", from: "2026-03-01", to: "2026-03-31" } });
-    for (const language of LANGUAGES) {
-      const problems: string[] = [];
-      const html = render(language, bound(shown), {}, null, problems);
-      expect(checked(html)).toHaveLength(1);
-      expect(html).toMatch(/type="date"[^>]*value="2026-03-01"/);
-      expect(html).toMatch(/type="date"[^>]*value="2026-03-31"/);
-      // Lo que ya está aplicado no se vuelve a aplicar.
+      expect(html).toContain(`aria-label="${range?.previousMonth}"`);
+      expect(html).toContain(`aria-label="${range?.nextMonth}"`);
+      // Sin dos fechas elegidas no hay nada que aplicar.
       expect(html).toMatch(/<button type="submit"[^>]*disabled=""/);
       expect(problems).toEqual([]);
     }
   });
 
-  it("un rango que no ofrece se muestra también, elegido", () => {
-    const shown = variable({ value: SHORTCUT_VALUE.last90 });
+  it("con dos fechas elegidas, la hoja parte en ellas, y lo aplicado no se vuelve a aplicar", () => {
+    const shown = variable({ value: { kind: "fixed", from: "2026-03-01", to: "2026-03-04" } });
     for (const language of LANGUAGES) {
-      const html = render(language, bound(shown), { custom: false });
-      expect(checked(html)).toEqual([words(language).range?.lastDays?.replace("{days}", "90")]);
-      expect(plain(html)).not.toContain(words(language).range?.custom);
+      const problems: string[] = [];
+      const html = render(language, bound(shown), {}, null, problems);
+      expect(checked(html)).toEqual([]);
+      // Sin atajo elegido no se guarda el lugar del visto bueno: las opciones no quedan corridas.
+      expect(html).not.toMatch(/<span class="inline-flex size-4/);
+      expect(days(html)).toEqual(["2026-03-01", "2026-03-02", "2026-03-03", "2026-03-04"]);
+      expect(html).toMatch(/<button type="submit"[^>]*disabled=""/);
+      expect(problems).toEqual([]);
+    }
+  });
+
+  it("sin «Otras fechas» no hay hoja", () => {
+    for (const language of LANGUAGES) {
+      const html = render(language, bound(variable({ value: null })), { custom: false });
+      expect(html).not.toContain("data-day=");
+      expect(html).not.toContain('type="submit"');
     }
   });
 
   it("sin una variable de rango lo dice en vez de dibujar opciones", () => {
     for (const language of LANGUAGES) {
       for (const interactions of [undefined, bound(variable({ type: "comparison" }))]) {
-        expect(plain(render(language, interactions))).toBe(words(language).unbound);
+        expect(plain(renderChip(language, interactions))).toBe(words(language).unbound);
       }
     }
   });

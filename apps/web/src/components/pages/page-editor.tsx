@@ -379,7 +379,7 @@ export function PageEditor({
   // Agregar desde la galería guarda: la vista previa dibuja lo guardado, y el widget se ve al tiro.
   const add = (type: EditorWidgetType, choice: WidgetChoice) => {
     if (document === null) return;
-    const next = addWidget(document, type, choice);
+    const next = addWidget(document, type, choice, sources.widgets);
     const written = writeDocument(next);
     edit(written);
     const name = choice.title.trim() === "" ? choice.typeName : choice.title.trim();

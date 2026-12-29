@@ -10,7 +10,7 @@ import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
 import { borrarFuente } from "./fuente";
-import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { completarPrimerArranque, ESPACIO, elegirOpcion } from "./helpers";
 import { armarModelo, publicarVentas } from "./modelos";
 
 const FUENTE = { nombre: "recorrido_editor_formulas", clave: "clave-inventada-editor-formulas-4" };
@@ -85,9 +85,7 @@ test("una métrica y un campo calculado se escriben con el editor de fórmulas",
   await page.getByRole("button", { name: es.models.measures.add }).click();
   const dialogo = page.getByRole("dialog");
   await dialogo.getByLabel(es.models.measures.label).fill(METRICA);
-  await dialogo
-    .getByLabel(es.models.measures.how)
-    .selectOption({ label: es.models.measures.formula });
+  await elegirOpcion(dialogo.getByLabel(es.models.measures.how), es.models.measures.formula);
   const sugerencias = page.locator(".cm-tooltip-autocomplete");
   await dialogo
     .getByRole("textbox", { name: es.models.measures.formulaLabel, exact: true })

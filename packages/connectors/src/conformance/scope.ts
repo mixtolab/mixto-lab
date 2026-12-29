@@ -141,7 +141,16 @@ export class CheckScope {
   context(signal: AbortSignal = new AbortController().signal): ConnectorContext {
     const { record } = this;
     const base = this.source.network;
+    const discover = base.discover?.bind(base);
     const network: ConnectorNetwork = {
+      ...(discover === undefined
+        ? {}
+        : {
+            discover(service) {
+              record.networkUses += 1;
+              return discover(service);
+            },
+          }),
       endpoint(target) {
         record.networkUses += 1;
         return base.endpoint(target);

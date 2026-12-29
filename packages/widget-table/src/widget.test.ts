@@ -7,7 +7,7 @@ import { MAX_COLUMNS } from "./options";
 
 const frozenOf = (version: number): unknown =>
   JSON.parse(readFileSync(new URL(`../schemas/table.v${version}.json`, import.meta.url), "utf8"));
-const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3), 4: frozenOf(4) };
+const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3), 4: frozenOf(4), 5: frozenOf(5) };
 
 type Data = NonNullable<PageWidget["data"]>;
 
@@ -104,11 +104,30 @@ function withoutBars(all: Readonly<Record<string, WidgetExample>>) {
   );
 }
 
+/** Version 5 takes the examples of 4 as converted: no icons on the names of a table made before. */
+function withoutIcons(all: Record<string, WidgetExample>) {
+  return Object.fromEntries(
+    Object.entries(all).map(([name, { parts }]) => [
+      name,
+      { parts: { ...parts, options: { headerIcons: false, ...(parts.options as object) } } },
+    ]),
+  );
+}
+
 describe("table", () => {
   it("pasa la suite del contrato de widget", async () => {
     // Lo de la versión 2 con sus tres opciones apagadas: vale igual en la 3.
     const fixed = {
       parts: { options: { search: false, columnFilters: false, selectable: false }, data },
+    };
+    const version4 = {
+      ...withoutBars({ ...examples, fixed, states }),
+      compared: {
+        parts: {
+          options: {},
+          data: { ...data, compare: { against: { kind: "previous_period" as const } } },
+        },
+      },
     };
     const report = await checkWidgetContract(widget, {
       frozen,
@@ -120,12 +139,13 @@ describe("table", () => {
         // La 3 suma estados y avance por columna.
         3: { ...examples, fixed, states },
         // La conversión a la 4 apaga la barra: sus ejemplos la traen apagada.
-        4: {
-          ...withoutBars({ ...examples, fixed, states }),
-          compared: {
+        4: version4,
+        5: {
+          ...withoutIcons(version4),
+          marked: {
             parts: {
-              options: {},
-              data: { ...data, compare: { against: { kind: "previous_period" } } },
+              options: { columns: [{ display: "tile" }, { display: "avatar" }] },
+              data: { ...data, slots: { columns: ["tienda", "venta"] } },
             },
           },
         },
@@ -154,6 +174,7 @@ describe("table", () => {
           2: { basic: example(count) },
           3: { basic: example(count) },
           4: withoutBars({ basic: example(count) }),
+          5: withoutIcons(withoutBars({ basic: example(count) })),
         },
       });
     expect(await run(MAX_COLUMNS)).toEqual([]);
@@ -163,6 +184,7 @@ describe("table", () => {
       "/examples/2/basic/parts/data/slots/columns",
       "/examples/3/basic/parts/data/slots/columns",
       "/examples/4/basic/parts/data/slots/columns",
+      "/examples/5/basic/parts/data/slots/columns",
     ]);
   });
 });

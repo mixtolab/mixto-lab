@@ -11,8 +11,8 @@
  * y la capa de gráficos recibe números.
  *
  * Los valores son los del sistema de diseño aprobado el 26-dic-2026 (ADR 0222): colores crudos,
- * letra, pesos y esquinas. Las alturas de control y las medidas de los gráficos siguen siendo las
- * del ADR 0214.
+ * letra, pesos y esquinas. Las alturas de control son las del ADR 0292 y las medidas de los
+ * gráficos siguen siendo las del ADR 0214.
  */
 
 export const colorPrimitives = {
@@ -224,6 +224,10 @@ export const chartScale = {
   valueTicks: 4,
   /** El alto de una barra de avance y de su carril. */
   trackHeight: px[8],
+  /** Between the end of a line and the value written there. */
+  endLabelGap: px[8],
+  /** The most of a chart's width that value may take; a longer one is not written. */
+  endLabelShare: 0.3,
 } as const;
 
 /**
@@ -259,14 +263,21 @@ export const layerScale = { base: 0, sticky: 10, nav: 20, overlay: 30, popover: 
 export const DENSITIES = ["comfortable", "compact"] as const;
 export type Density = (typeof DENSITIES)[number];
 
-/** Medidas de componente en píxeles, por densidad. */
+/**
+ * Medidas de componente en píxeles, por densidad. Los controles toman las alturas de la muestra
+ * aprobada (ADR 0292): 32 el de un formulario, una acción o un filtro y 28 el chico de una barra
+ * («Nuevo», «Columnas»). Con la densidad compacta, cada uno baja un paso de 4 (28 y 24).
+ */
 export const componentSizes = {
-  controlHeight: { comfortable: px[36], compact: px[32] },
+  controlHeight: { comfortable: px[32], compact: px[28] },
+  /** El control chico: botones de una barra de herramientas. */
+  controlSmallHeight: { comfortable: px[28], compact: px[24] },
   controlPaddingX: { comfortable: px[12], compact: px[8] },
   /** Lo que se toca con el dedo en el armazón: menús, selector de espacio, navegación. */
   touchHeight: { comfortable: px[44], compact: px[36] },
   navBarHeight: { comfortable: px[64], compact: px[64] },
-  tabHeight: { comfortable: px[40], compact: px[32] },
+  /** Una pestaña de una barra en escritorio; en teléfono, lo que se toca con el dedo. */
+  tabHeight: { comfortable: px[36], compact: px[32] },
   tableRowHeight: { comfortable: px[44], compact: px[40] },
   tableCellPaddingX: { comfortable: px[12], compact: px[8] },
   cardPadding: { comfortable: px[20], compact: px[16] },
@@ -288,3 +299,17 @@ export const componentColors = {
 } as const;
 
 export type ComponentColorToken = keyof typeof componentColors;
+
+/**
+ * Colores de componente que no son ninguno del tema, sino uno corrido hacia otro: salen de los dos
+ * y cambian con ellos, sin que un tema guardado tenga que nombrarlos. `percent` es cuánto se corre.
+ *
+ * `borderStrong` es el borde de un botón secundario o de la ficha de un filtro: algo más marcado
+ * que el filo de una tarjeta (ADR 0292).
+ */
+export const mixedColors = {
+  borderStrong: { from: "border", toward: "foreground", percent: 8 },
+  // What a chart compares against (the earlier period, a sparkline's past): a quiet gray. Charts
+  // drawn on canvas mix the same two colors by the same share.
+  chartMuted: { from: "chartAxis", toward: "foreground", percent: 9 },
+} as const;

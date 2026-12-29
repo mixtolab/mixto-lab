@@ -24,6 +24,7 @@ import {
   fontWeightScale,
   layerScale,
   layoutScale,
+  mixedColors,
   NUMERIC_VARIANT,
   RADIUS_PANEL,
   RADIUS_PILL,
@@ -177,6 +178,13 @@ export function sharedDeclarations(tokens: ThemeTokens): Declaration[] {
     ...entries(componentColors).map(([name, follows]) =>
       declare(`componentColor.${name}`, kebab(name), `var(${cssVar(follows)})`),
     ),
+    ...entries(mixedColors).map(([name, { from, toward, percent }]) =>
+      declare(
+        `componentColor.${name}`,
+        kebab(name),
+        `color-mix(in srgb,var(${cssVar(from)}),var(${cssVar(toward)}) ${percent}%)`,
+      ),
+    ),
   ];
 }
 
@@ -188,11 +196,14 @@ export function reducedMotionDeclarations(): Declaration[] {
 }
 
 /**
- * En teléfono un control mide lo que se toca con el dedo: 36 de alto en escritorio y 44 en teléfono
- * (ADR 0214). Vale por debajo del quiebre de tableta.
+ * En teléfono un control mide lo que se toca con el dedo, también el chico: 30 y 26 de alto en
+ * escritorio y 44 en teléfono (ADR 0214 y 0292). Vale por debajo del quiebre de tableta.
  */
 export function phoneDeclarations(): Declaration[] {
-  return [declare("component.controlHeight", "control-height", "var(--mx-touch-height)")];
+  return [
+    declare("component.controlHeight", "control-height", "var(--mx-touch-height)"),
+    declare("component.controlSmallHeight", "control-small-height", "var(--mx-touch-height)"),
+  ];
 }
 
 /**

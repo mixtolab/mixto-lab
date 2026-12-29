@@ -548,6 +548,21 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
       showsNothing: "Responde que el widget no está en la página: no trae nada del espacio.",
     },
   },
+  "api/w/[slug]/pages/[pageId]/analyst": {
+    POST: {
+      call: (ids) => ({
+        params: { pageId: ids.pageId },
+        body: { protocol: 1, versionId: ids.pageVersionId, variables: {}, widgets: [] },
+      }),
+      ok: 409,
+      done: (text) => text.includes("analyst_off"),
+      showsNothing: "Sin modelo configurado dice que el analista está apagado: no lee la página.",
+    },
+  },
+  "api/w/[slug]/pages/[pageId]/favorite": {
+    POST: { call: (ids) => ({ params: { pageId: ids.pageId } }), ok: 204 },
+    DELETE: { call: (ids) => ({ params: { pageId: ids.pageId } }), ok: 204 },
+  },
   "api/w/[slug]/pages/[pageId]/state": {
     PATCH: {
       call: (ids) => ({

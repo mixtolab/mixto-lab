@@ -4,7 +4,7 @@
  * lo que la librería traería por defecto se pisa con un token. `drawn.test.ts` mira el dibujo y
  * da rojo si algo pintado no sale del tema (ADR 0142).
  */
-import { type ChartTheme, chartScale } from "@mixto/core";
+import { type ChartTheme, chartScale, mixedColors } from "@mixto/core";
 import { toHex } from "./color";
 
 /** El trazo de una figura de radar resaltada: uno más que en reposo. */
@@ -25,6 +25,24 @@ const HALO_WIDTH = 3;
  * pisaban, sobre todo en una celda angosta (ADR 0215).
  */
 export const MARK_LINE_LABEL_POSITION = "insideStartTop";
+
+/** `color` moved toward `other` by `percent`, both already in hexadecimal. */
+function mix(color: string, other: string, percent: number): string {
+  const channel = (hex: string, at: number) => Number.parseInt(hex.slice(at, at + 2), 16);
+  const mixed = [1, 3, 5].map((at) => {
+    const value = channel(color, at) * (1 - percent / 100) + channel(other, at) * (percent / 100);
+    return Math.round(value).toString(16).padStart(2, "0");
+  });
+  return `#${mixed.join("")}`;
+}
+
+/** The grays for a muted line and for a target (ADR 0296), from the same colors as the page's. */
+export function declaredTones(theme: ChartTheme) {
+  return {
+    muted: mix(toHex(theme.axis), toHex(theme.text), mixedColors.chartMuted.percent),
+    guide: toHex(theme.axisLabel),
+  };
+}
 
 export function chartStyle(theme: ChartTheme) {
   const categorical = theme.categorical.map(toHex);

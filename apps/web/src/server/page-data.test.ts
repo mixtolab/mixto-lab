@@ -14,6 +14,8 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EngineError, type ScriptedEngine, scriptedEngine } from "@mixto/agent";
+import { engineCatalog } from "@mixto/agent/pi";
 import { createConnectorRegistry } from "@mixto/connectors";
 import {
   createMemorySqlConnector,
@@ -39,7 +41,11 @@ import {
 } from "@mixto/core";
 import { parseFormula } from "@mixto/core/formula";
 import {
+  analystSettings,
+  analystTurn,
+  auditLog,
   closeDatabase,
+  connection,
   createDatabase,
   type Database,
   dataset,
@@ -60,6 +66,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { encodePart, parsePart, type WidgetDataPart } from "@/lib/viewer/protocol";
+import { askAnalyst } from "./analyst";
+import { getAnalystSettings, removeAnalystSettings, saveAnalystSettings } from "./analyst-settings";
 import { readBody } from "./api";
 import { setDatasetCachePolicy } from "./cache-settings";
 import { createConnection, updateConnection } from "./connections";
@@ -1405,6 +1413,293 @@ describe("el acceso por columna vale por la ruta (connection-boundary, SHAPED_CA
     for (const amount of ["120.00", "80.50", "15.00", "215.50", "monto"]) {
       expect(everything).not.toContain(amount);
     }
+  });
+});
+
+describe("what the analyst reads of a page (ADR 0300)", () => {
+  const rows = (id: string) => ({
+    id,
+    type: "text",
+    typeVersion: 1,
+    layout: layoutAt(0),
+    options: { text: "Sales" },
+    data: { dataset: "ventas", params: {}, slots: { values: ["region", "monto"] } },
+  });
+  const main = (part: WidgetDataPart | undefined) =>
+    part?.status === "ok" ? part.data.main : part?.status;
+
+  async function scene(level: "rows" | "aggregates" | "structure" | null) {
+    const ventas = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', false);
+    await db
+      .update(connection)
+      .set({ agentOutput: level })
+      .where(eq(connection.workspaceId, workspaceId));
+    const beto = await addMember(
+      db,
+      workspaceId,
+      (await insertUser(db, `beto-${uuidv7()}@ejemplo.test`)).id,
+      "viewer",
+    );
+    const byRegion = {
+      dataset: "ventas",
+      params: {},
+      shape: { groupBy: ["region"], measures: [{ name: "venta", agg: "sum", field: "monto" }] },
+      slots: { values: ["region", "venta"] },
+    };
+    const widgets = [
+      rows("rows"),
+      card("total", "ventas", sum("ventas")),
+      { ...rows("groups"), data: byRegion },
+    ];
+    const read = async (actor: Actor, reader?: "agent") => {
+      const open = await openPage({ ventas }, widgets, actor);
+      const parts = await collect(
+        pageDataProvider({ ...instance(db), agentOutput: "rows" }, actor, workspaceId, {
+          parallel: 6,
+          registerDenied: ignore,
+          runner,
+          reader,
+        })(open),
+      );
+      return new Map(parts.map((p) => [p.widget, p]));
+    };
+    return { ventas, beto, read };
+  }
+
+  it("is empty where a column is sensitive, also for who sees it on screen", async () => {
+    const { ventas, read } = await scene("rows");
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId: ventas,
+      rows: [],
+      columns: [{ column: "monto", class: "sensitive" }],
+    });
+    expect(main((await read(ana)).get("total"))).toMatchObject({ rows: [["215.50"]] });
+    const asAgent = await read(ana, "agent");
+    expect(main(asAgent.get("total"))).toMatchObject({ rows: [[null]] });
+    const everything = JSON.stringify([...asAgent.values()]);
+    for (const amount of ["120.00", "80.50", "15.00", "215.50"]) {
+      expect(everything).not.toContain(amount);
+    }
+  });
+
+  it("gets totals and no rows from a connection that only gives summaries", async () => {
+    const { read } = await scene("aggregates");
+    const parts = await read(ana, "agent");
+    expect(main(parts.get("rows"))).not.toMatchObject({ rows: expect.anything() });
+    expect(main(parts.get("total"))).toMatchObject({ rows: [["215.50"]] });
+    expect(JSON.stringify(parts.get("rows"))).not.toContain("norte");
+  });
+
+  it("is told how many groups a connection keeps back, and the person's page is not", async () => {
+    const { read } = await scene("aggregates");
+    await db
+      .update(connection)
+      .set({ agentMinRows: 2 })
+      .where(eq(connection.workspaceId, workspaceId));
+    // The north has two rows behind it and the south, one.
+    const asAgent = (await read(ana, "agent")).get("groups");
+    expect(main(asAgent)).toMatchObject({ rows: [["norte", expect.anything()]] });
+    expect(asAgent).toMatchObject({ withheld: { main: { groups: 1 } } });
+    const seen = (await read(ana)).get("groups");
+    expect(main(seen)).toMatchObject({ rows: [expect.anything(), expect.anything()] });
+    expect(seen).not.toHaveProperty("withheld");
+  });
+
+  it("gets nothing from a connection that gives agents no data", async () => {
+    const { read } = await scene("structure");
+    const parts = await read(ana, "agent");
+    const everything = JSON.stringify([...parts.values()]);
+    for (const value of ["norte", "sur", "120.00", "215.50"]) {
+      expect(everything).not.toContain(value);
+    }
+    expect([...parts.values()].every((p) => p.status !== "ok")).toBe(true);
+  });
+
+  it("keeps the rows of whoever asks", async () => {
+    const { ventas, beto, read } = await scene("rows");
+    const region = await createUserAttribute({ db }, ana, {
+      workspaceId,
+      key: "region",
+      type: "text",
+    });
+    await setAttributeGrant({ db }, ana, {
+      workspaceId,
+      attributeId: region.id,
+      subject: { userId: beto.userId },
+      grant: { all: false, values: ["norte"] },
+    });
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId: ventas,
+      rows: [{ column: "region", attributeId: region.id }],
+      columns: [],
+    });
+    const asAgent = await read(beto, "agent");
+    expect(main(asAgent.get("total"))).toMatchObject({ rows: [["135.00"]] });
+    const everything = JSON.stringify([...asAgent.values()]);
+    expect(everything).toContain('"norte"');
+    expect(everything).not.toContain('"sur"');
+    expect(everything).not.toContain("80.50");
+    expect(main(asAgent.get("rows"))).toEqual(main((await read(beto)).get("rows")));
+  });
+});
+
+describe("what the analyst answers (ADR 0300)", () => {
+  const model = engineCatalog()[0]?.models[0]?.id ?? "";
+  const KEY_TEXT = "sk-test-the-key-of-this-workspace";
+
+  async function setUp(
+    level: "rows" | "aggregates" | "structure" = "rows",
+    questionsPerDay: number | null = null,
+  ) {
+    const ventas = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', false);
+    await db
+      .update(connection)
+      .set({ agentOutput: level })
+      .where(eq(connection.workspaceId, workspaceId));
+    const pageDeps = { db, widgets: mockRegistry(), reviewer: runner };
+    const made = await createPage(pageDeps, ana, {
+      workspaceId,
+      name: "Sales",
+      slug: `sales-${uuidv7().slice(-12)}`,
+      document: {
+        schemaVersion: 1,
+        title: "Sales",
+        datasets: { ventas: { id: ventas } },
+        variables: {},
+        widgets: [card("total", "ventas", sum("ventas"))],
+      },
+    });
+    const target = { workspaceId, pageId: made.page.id };
+    await publishPageVersion(pageDeps, ana, { ...target, versionId: made.version.id });
+    await saveAnalystSettings({ db, box }, ana, workspaceId, {
+      provider: "anthropic",
+      model,
+      apiKey: KEY_TEXT,
+      questionsPerDay,
+    });
+    const ask = (engine: ScriptedEngine, question?: string) =>
+      askAnalyst(
+        {
+          page: pageDeps,
+          query: { ...instance(db), agentOutput: "rows" },
+          box,
+          engineFor: (choice) => {
+            expect(choice.apiKey).toBe(KEY_TEXT);
+            return engine;
+          },
+          parallel: 6,
+          registerDenied: ignore,
+          environment: { locale: "en-US", timeZone: "UTC" },
+          screen: async () => ({ language: "en", reasonText: (reason) => reason }),
+          runner,
+        },
+        ana,
+        target,
+        { data: { versionId: made.version.id, widgets: ["total"] }, question },
+      );
+    return { ventas, ask };
+  }
+
+  const turns = () => db.select().from(analystTurn).where(eq(analystTurn.workspaceId, workspaceId));
+
+  it("keeps the sentences whose figures were sent and leaves the others out, after one retry", async () => {
+    const { ask } = await setUp();
+    const engine = scriptedEngine("- Total sales were 215.50 so far.\n- That is 12 % more.");
+    const answer = await ask(engine);
+    expect(engine.requests[0]?.message).toContain("215.50");
+    expect(engine.requests).toHaveLength(2);
+    expect(engine.requests[1]?.message).toContain("not in the data (12)");
+    expect(answer).toMatchObject({ lines: ["Total sales were 215.50 so far."], removed: 1 });
+    expect(await turns()).toMatchObject([{ outcome: "ok" }]);
+  });
+
+  it("sends nothing of a sensitive column", async () => {
+    const { ventas, ask } = await setUp();
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId: ventas,
+      rows: [],
+      columns: [{ column: "monto", class: "sensitive" }],
+    });
+    const engine = scriptedEngine("The data do not say.");
+    await ask(engine, "How much was sold?");
+    expect(engine.requests[0]?.message).toContain("How much was sold?");
+    expect(engine.requests[0]?.message).not.toContain("215");
+  });
+
+  it("calls no model when a connection gives agents no data", async () => {
+    const { ask } = await setUp("structure");
+    const engine = scriptedEngine("Anything.");
+    expect(await ask(engine)).toMatchObject({ lines: [], unread: 1 });
+    expect(engine.requests).toEqual([]);
+    expect(await turns()).toEqual([]);
+  });
+
+  it("stops at the person's daily limit, before anything is sent", async () => {
+    const { ask } = await setUp("rows", 1);
+    await ask(scriptedEngine("Fine."));
+    const second = scriptedEngine("Fine.");
+    await expect(ask(second)).rejects.toMatchObject({
+      code: "rate_limited",
+      details: { reason: "analyst_daily_limit" },
+    });
+    expect(second.requests).toEqual([]);
+  });
+
+  it("lets only one of two questions asked at once take the last turn", async () => {
+    const { ask } = await setUp("rows", 1);
+    const both = await Promise.allSettled([
+      ask(scriptedEngine("Fine.")),
+      ask(scriptedEngine("Fine.")),
+    ]);
+    expect(both.map((one) => one.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await turns()).toHaveLength(1);
+  });
+
+  it("says why there is no answer without repeating what the provider said", async () => {
+    const { ask } = await setUp();
+    const broken: ScriptedEngine = {
+      requests: [],
+      complete: async () => {
+        throw new EngineError("key_rejected");
+      },
+    };
+    await expect(ask(broken)).rejects.toMatchObject({
+      code: "source_error",
+      details: { reason: "analyst_key_rejected" },
+    });
+    expect(await turns()).toMatchObject([{ outcome: "failed" }]);
+  });
+
+  it("stores the key sealed, audits without it and never sends it to another provider", async () => {
+    await setUp();
+    const stored = JSON.stringify([
+      await db.select().from(analystSettings).where(eq(analystSettings.workspaceId, workspaceId)),
+      await db.select().from(auditLog).where(eq(auditLog.workspaceId, workspaceId)),
+    ]);
+    expect(stored).toContain("analyst_settings.changed");
+    expect(stored).not.toContain(KEY_TEXT);
+    const view = await getAnalystSettings(db, workspaceId);
+    expect(view).toEqual({ provider: "anthropic", model, questionsPerDay: null });
+    await expect(
+      saveAnalystSettings({ db, box }, ana, workspaceId, {
+        provider: "openai",
+        model: engineCatalog()[1]?.models[0]?.id,
+        apiKey: "",
+        questionsPerDay: null,
+      }),
+    ).rejects.toMatchObject({ details: { field: "apiKey" } });
+    const viewer = await addMember(
+      db,
+      workspaceId,
+      (await insertUser(db, `vera-${uuidv7()}@ejemplo.test`)).id,
+      "viewer",
+    );
+    await expect(removeAnalystSettings({ db }, viewer, workspaceId)).rejects.toMatchObject({
+      code: "forbidden",
+    });
   });
 });
 

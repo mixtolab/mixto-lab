@@ -19,6 +19,17 @@ export function dateBoundsSql(
 }
 
 /**
+ * Un valor escrito de forma que la fuente lo compare letra por letra o byte por byte (`distinctText`,
+ * `distinctBinary`). `written` es la columna ya leída (`columnValueSql`) o la marca de un parámetro. El de
+ * los demás tipos, y donde la fuente no junta valores distintos, queda igual.
+ */
+export function comparedSql(dialect: SqlDialect, type: CommonType, written: string): string {
+  const { distinctText, distinctBinary } = dialect.grouping ?? {};
+  const template = type === "text" ? distinctText : type === "binary" ? distinctBinary : undefined;
+  return template === undefined ? written : template.replaceAll("{x}", () => written);
+}
+
+/**
  * El valor de una columna escrito en la fuente como lo entregaría el conector (ADR 0226): un `NaN`,
  * un infinito, un `null` de JSON o una fecha fuera de los años 0001 a 9999 es nulo, y el texto se
  * compara letra por letra. `quoted` es el nombre ya citado. Pide un dialecto con `grouping`.
@@ -29,6 +40,7 @@ export function columnValueSql(dialect: SqlDialect, type: CommonType, quoted: st
     throw new AppError("internal", "The dialect does not say how to compare text exactly");
   }
   const exactText = () => template.replaceAll("{x}", () => quoted);
+  if (dialect.grouping?.plainValues === true && type !== "text" && type !== "json") return quoted;
   switch (type) {
     case "text":
       return exactText();

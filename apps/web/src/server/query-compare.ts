@@ -58,6 +58,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { RequestInfo, SecurityLog } from "./auth/security-log";
 import { loadComparisonRules } from "./comparison-rules";
 import { datasetAccessDecision } from "./data-access";
+import { older, runAsOf } from "./data-as-of";
 import { resolveDataset } from "./datasets";
 import { formulaColumns } from "./formula-context";
 import {
@@ -93,6 +94,11 @@ export interface ComparedQueryRequest {
   limits?: QueryRunRequest["limits"];
   /** La página por la que se lee (ADR 0183): quien solo la ve corre sus datasets por ella. */
   page?: QueryRunRequest["page"];
+  /**
+   * Who reads the rows is an agent (ADR 0271): sensitive columns come empty, and a connection that
+   * does not give agents rows refuses.
+   */
+  agent?: boolean | undefined;
   /** Los ajustes de columna del dataset que se compara, para escribir sus cifras. */
   onColumnSettings?: QueryRunRequest["onColumnSettings"];
   /** Los datos de la petición, para el registro de seguridad. */
@@ -143,6 +149,8 @@ export interface ComparedQueryResponse {
   results: ReadonlyMap<string, ComparedOutcome>;
   /** Algo de lo leído (lo actual, el otro período o un calendario) es una copia atrasada (ADR 0269). */
   late: boolean;
+  /** The oldest moment any of what was read comes from (ADR 0296). */
+  asOf: Date | null;
 }
 
 /** Un error de una comparación o de una forma. Lo demás (cortado por quien pide, falla interna) sube. */
@@ -228,6 +236,7 @@ export async function runComparedQuery(
   const now = deps.now?.() ?? new Date();
   const at: QueryRunDeps = { ...deps, now: () => now };
   let late = false;
+  let asOf: Date | null = null;
   let columnSettings: readonly ColumnSettings[] = [];
   const run = async (
     datasetId: string,
@@ -237,7 +246,7 @@ export async function runComparedQuery(
     const { columns, rows, ...info } = await runQuery(at, actor, workspaceId, {
       target: { kind: "dataset", datasetId, source: "published" },
       params,
-      origin: "page",
+      origin: request.agent === true ? "agent" : "page",
       ...(requireParameters === undefined ? {} : { requireParameters }),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
       ...(request.limits === undefined ? {} : { limits: request.limits }),
@@ -252,6 +261,7 @@ export async function runComparedQuery(
           }),
     });
     if (info.saved?.late === true) late = true;
+    asOf = older(asOf, runAsOf(info, now));
     return { run: info, data: { columns, rows, truncated: info.truncated } };
   };
   const compared = [...request.results.values()].filter((r) => r.compare !== undefined);
@@ -587,5 +597,5 @@ export async function runComparedQuery(
       { ...request.requestInfo, via: "api", userId: actor.userId, workspaceId },
     );
   }
-  return { run: started.run, results, late };
+  return { run: started.run, results, late, asOf };
 }

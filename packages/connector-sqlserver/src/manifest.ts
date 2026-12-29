@@ -8,6 +8,7 @@
  * escribir (propuesta, ADR 0253).
  */
 import type { ConnectorField, ConnectorManifest } from "@mixto/connectors";
+import { EXACT_COLLATION, EXACT_NUMBERS, SQLSERVER_FORMULAS } from "./formulas";
 
 export const SQLSERVER_CONNECTOR_ID = "sqlserver";
 
@@ -110,6 +111,12 @@ export const SQLSERVER_CONNECTION_FIELDS = [
 export const MAX_DIGITS = 38;
 export const MAX_FRACTION = 18;
 
+/**
+ * El servidor admite 2.100 parámetros por pedido, y el controlador gasta dos: el texto de la consulta y
+ * la declaración de los demás.
+ */
+export const MAX_PARAMETERS = 2098;
+
 export const SQLSERVER_MANIFEST = {
   contract: 3,
   id: SQLSERVER_CONNECTOR_ID,
@@ -144,6 +151,34 @@ export const SQLSERVER_MANIFEST = {
       time: "time(7)",
     },
     rowLimit: "top",
+    maxParameters: MAX_PARAMETERS,
+    grouping: {
+      // El texto como lo entrega el conector, sin perder letras de otras páginas de códigos, comparado
+      // letra por letra. Con `ISNULL` y no `CAST`, porque así una columna `sql_variant` se rechaza: su
+      // `CAST` a texto juntaría dos horas del mismo minuto.
+      exactText: `ISNULL(CAST(NULL AS nvarchar(max)), {x}) COLLATE ${EXACT_COLLATION}`,
+      // Ni así cuentan los espacios del final: con algo detrás ya no son del final.
+      distinctText: "({x} + N'.')",
+      // Ni los ceros del final de unos bytes. Escritos como texto cuentan. Con un byte detrás no sirve:
+      // el servidor da por ordenado lo que ya ordenó sin él, y parte los grupos.
+      distinctBinary: `(CONVERT(varchar(max), {x}, 2) COLLATE ${EXACT_COLLATION})`,
+      // Un `real` escrito como texto no es el número que entrega el conector.
+      textRoundsFloats: true,
+      losesQueryOrder: true,
+      filteringLosesOrder: true,
+      plainSubqueries: true,
+      plainValues: true,
+      // Un `datetime` guarda tercios de centésima: entrega `.003` y se compara como `.0033333`.
+      roundsClock: true,
+      rowNumberOrder: "(SELECT NULL)",
+      countFunction: "COUNT_BIG",
+      integerTotals: `decimal(${MAX_DIGITS},0)`,
+    },
+    // Medido: 100 subconsultas simples una dentro de otra corren y 104 no (error 191). El servidor cuenta también los
+    // paréntesis que van entre ellas, así que se deja holgura.
+    nestedSelects: 60,
+    exactNumbers: EXACT_NUMBERS,
+    formulas: SQLSERVER_FORMULAS,
   },
   capabilities: ["catalog", "cancel", "streaming"],
   requirements: ["outbound_network"],

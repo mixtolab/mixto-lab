@@ -7,7 +7,9 @@
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
+  CalendarDays,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -16,6 +18,8 @@ import {
   ChevronsUpDown,
   CircleAlert,
   Clock,
+  Coins,
+  Hash,
   Inbox,
   Info,
   ListFilter,
@@ -25,6 +29,12 @@ import {
   Minus,
   Scissors,
   Search,
+  Share2,
+  Sparkles,
+  Star,
+  Target,
+  Type,
+  User,
   X,
 } from "lucide-react";
 
@@ -32,6 +42,7 @@ const ICONS = {
   alert: AlertTriangle,
   arrowDown: ArrowDown,
   arrowUp: ArrowUp,
+  calendar: CalendarDays,
   check: Check,
   success: CheckCircle2,
   previous: ChevronLeft,
@@ -47,8 +58,17 @@ const ICONS = {
   cut: Scissors,
   close: X,
   search: Search,
+  share: Share2,
+  sparkles: Sparkles,
+  star: Star,
   expand: ChevronDown,
   filter: ListFilter,
+  coins: Coins,
+  number: Hash,
+  text: Type,
+  target: Target,
+  compare: ArrowLeftRight,
+  user: User,
 } as const satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

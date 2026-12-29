@@ -309,11 +309,42 @@ function recorridosDeTeclado(donde: string): void {
       const conError = muestra(page, "textField", `[data-state="error"] input`);
       await expect(conError).toHaveAttribute("aria-invalid", "true");
       await expect(conError).toHaveAccessibleDescription("Falta este dato.");
-      const lista = muestra(page, "select", `[data-state="rest"] select`);
-      await lista.focus();
-      await page.keyboard.type("Sur");
-      await expect(lista).toHaveValue("south");
-      await expect(muestra(page, "select", `[data-state="loading"] select`)).toBeDisabled();
+      // El selector es propio (ADR 0292): un botón que abre su lista. Se prueba ese, no el
+      // control del navegador que queda escondido debajo guardando el valor.
+      const selector = muestra(page, "select", `[data-state="rest"] [role="combobox"]`);
+      const guardado = muestra(page, "select", `[data-state="rest"] select`);
+      await selector.focus();
+      await expect(selector).toHaveText("Norte");
+      await page.keyboard.press("ArrowDown");
+      const opciones = page.getByRole("listbox");
+      await expect(opciones).toBeVisible();
+      // La lista se llama como el campo, no como la opción elegida.
+      await expect(opciones).toHaveAccessibleName("Zona");
+      // Las flechas recorren sin elegir ni cerrar; Enter elige, cierra y devuelve el foco.
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await expect(opciones).toBeVisible();
+      await expect(guardado).toHaveValue("north");
+      await page.keyboard.press("Enter");
+      await expect(opciones).toBeHidden();
+      await expect(selector).toBeFocused();
+      await expect(selector).toHaveText("Sur");
+      await expect(guardado).toHaveValue("south");
+      // Escape cierra sin elegir.
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Escape");
+      await expect(opciones).toBeHidden();
+      await expect(selector).toBeFocused();
+      await expect(guardado).toHaveValue("south");
+      // Una letra lleva a la opción que empieza con ella.
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("c");
+      await page.keyboard.press("Enter");
+      await expect(guardado).toHaveValue("center");
+      await expect(
+        muestra(page, "select", `[data-state="loading"] [role="combobox"]`),
+      ).toBeDisabled();
     });
 
     test("casilla e interruptor: Espacio los marca; deshabilitado y guardando no cambian", async ({

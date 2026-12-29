@@ -14,8 +14,11 @@ import type { ViewWidget } from "@/lib/viewer/model";
 import type { DataShapeCause } from "@/lib/viewer/protocol";
 import es from "../../../messages/es.json";
 import {
+  BARE_CELL_CLASS,
+  BARE_CELL_SURFACE,
   CELL_CLASS,
   CELL_SURFACE,
+  PLAIN_CELL_CLASS,
   type ViewComponent,
   WidgetCell,
   WidgetFormulas,
@@ -32,6 +35,7 @@ const widget: ViewWidget = {
   hasData: false,
   // Sin dibujar, la celda muestra igual lo que lleva debajo: ahí va la sonda.
   status: "unavailable",
+  frame: "card",
   options: null,
   uses: [],
   interactions: [],
@@ -75,6 +79,38 @@ describe("el fondo de los gráficos de una celda", () => {
     expect(html).toContain(`class="${CELL_CLASS}"`);
   });
 
+  it("una celda sin tarjeta (un control) va sobre la hoja, sin borde, y su título no se ve", () => {
+    const found: string[] = [];
+    const tokens = resolveTheme({ light: { surface: "#f0f0f0" } });
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
+        <ChartThemeProvider tokens={tokens}>
+          <WidgetCell
+            widget={{ ...widget, frame: "bare" }}
+            data={undefined}
+            loader={loader}
+            format={{
+              environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
+              reasonText: (reason) => reason,
+            }}
+            onRetryData={() => undefined}
+            variables={[]}
+            onEmit={() => undefined}
+            areas={{}}
+            orphans={<Probe into={found} />}
+          />
+        </ChartThemeProvider>
+      </NextIntlClientProvider>,
+    );
+    expect(found).toEqual([chartTheme(tokens, "light", BARE_CELL_SURFACE).background]);
+    expect(html).toContain(`class="${BARE_CELL_CLASS}"`);
+    expect(html).toContain('<h2 id="');
+    expect(html).toContain('class="sr-only">Ventas</h2>');
+    for (const framed of ["border", "p-card", "bg-card"]) {
+      expect(BARE_CELL_CLASS.split(" ")).not.toContain(framed);
+    }
+  });
+
   it("la clase de la celda pinta la superficie que declara", () => {
     const classes = CELL_CLASS.split(" ");
     expect(classes).toContain(`bg-${CELL_SURFACE}`);
@@ -83,11 +119,11 @@ describe("el fondo de los gráficos de una celda", () => {
 });
 
 describe("un widget cuyos datos fallan", () => {
-  const failed = (reason: DataShapeCause | "internal") =>
+  const failed = (reason: DataShapeCause | "internal", frame: ViewWidget["frame"] = "card") =>
     renderToStaticMarkup(
       <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
         <WidgetCell
-          widget={{ ...widget, hasData: true, status: "ready" }}
+          widget={{ ...widget, hasData: true, status: "ready", frame }}
           data={{ kind: "error", reason, sourceClass: null }}
           loader={loader}
           format={{
@@ -102,6 +138,46 @@ describe("un widget cuyos datos fallan", () => {
         />
       </NextIntlClientProvider>,
     );
+
+  it("en un control sin tarjeta, el error pide su alto y va en tarjeta, con el nombre del control", () => {
+    const html = failed("internal", "bare");
+    // Sin alto que le dé la grilla, un estado que llena la celda quedaba cortado y su botón, tapado.
+    expect(html).not.toContain("absolute inset-0");
+    expect(html).toContain(
+      `<div class="${CELL_CLASS}"><p aria-hidden="true" class="m-0 text-body font-strong">Ventas</p>`,
+    );
+    expect(html).toContain(es.viewer.dataErrors.internal);
+    expect(html).toContain(es.viewer.retry);
+    // Con tarjeta, el estado sigue ocupando la celda que da la grilla.
+    expect(failed("internal")).toContain("absolute inset-0");
+  });
+
+  it("en un control sin tarjeta, mientras cargan los datos ocupa el alto de su ficha y no va en tarjeta", () => {
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
+        <WidgetCell
+          widget={{ ...widget, hasData: true, status: "ready", frame: "bare" }}
+          data={undefined}
+          loader={loader}
+          format={{
+            environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
+            reasonText: (text) => text,
+          }}
+          onRetryData={() => undefined}
+          variables={[]}
+          onEmit={() => undefined}
+          areas={{}}
+          orphans={null}
+        />
+      </NextIntlClientProvider>,
+    );
+    // Si al cargar pidiera su propio alto, la página bajaría para volver a subir con los datos.
+    expect(html).toContain('<div role="status" aria-busy="true" class="flex h-control min-w-24">');
+    // A narrow filter has no room for a sentence: a chip-sized shape, and the words for readers.
+    expect(html).toContain(`<span class="sr-only">${es.dataStates.loading.title}</span>`);
+    expect(html).toContain("h-control w-full max-w-48");
+    expect(html).not.toContain(`<div class="${CELL_CLASS}">`);
+  });
 
   it("ofrece reintentar cuando volver a pedir puede servir", () => {
     const html = failed("internal");
@@ -188,5 +264,34 @@ describe("lo que se dice de las fórmulas de un widget", () => {
       />,
     );
     expect(html).toContain("Falta elegir: Meta del mes.");
+  });
+});
+
+describe("the cell of a container", () => {
+  const cell = (frame: ViewWidget["frame"]) =>
+    renderToStaticMarkup(
+      <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
+        <WidgetCell
+          widget={{ ...widget, status: "ready", areas: ["body"], frame }}
+          data={undefined}
+          loader={loader}
+          format={{
+            environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
+            reasonText: (reason) => reason,
+          }}
+          onRetryData={() => undefined}
+          variables={[]}
+          onEmit={() => undefined}
+          areas={{}}
+          orphans={null}
+        />
+      </NextIntlClientProvider>,
+    );
+
+  it("has no card around its cards, and keeps its title in sight", () => {
+    const html = cell("plain");
+    expect(html).toContain(`class="${PLAIN_CELL_CLASS}"`);
+    expect(PLAIN_CELL_CLASS).not.toMatch(/\bborder\b|bg-card|p-card/);
+    expect(html).toMatch(/<h2[^>]*class="text-body font-strong">Ventas<\/h2>/);
   });
 });

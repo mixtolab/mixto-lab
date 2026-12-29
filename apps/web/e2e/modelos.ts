@@ -3,7 +3,7 @@
 import { plainColumn } from "@mixto/core";
 import { expect, type Page } from "./fixtures";
 import { conectarFuente, crearFuente, type Fuente } from "./fuente";
-import { ESPACIO } from "./helpers";
+import { ESPACIO, elegirOpcion } from "./helpers";
 
 const API = `/api/w/${ESPACIO.direccion}`;
 
@@ -55,15 +55,15 @@ export async function armarModelo(page: Page): Promise<void> {
   await page.getByLabel("Nombre", { exact: true }).fill(MODELO);
   await page.getByRole("button", { name: "Crear modelo" }).click();
   await page.waitForURL(/\/models\/[0-9a-f-]+$/);
-  await page.getByLabel("Dataset", { exact: true }).selectOption({ label: "Ventas" });
+  await elegirOpcion(page.getByLabel("Dataset", { exact: true }), "Ventas");
   await page.getByRole("button", { name: "Agregar al modelo" }).click();
   await page.getByRole("tab", { name: "Métricas", exact: true }).click();
   await page.getByRole("button", { name: "Agregar métrica" }).click();
   const dialogo = page.getByRole("dialog");
   await dialogo.getByLabel("Nombre de la métrica").fill("Venta");
   await dialogo.getByLabel("Qué es (opcional)").fill(DESCRIPCION);
-  await dialogo.getByLabel("Operación").selectOption({ label: "Sumar" });
-  await dialogo.getByLabel("Columna", { exact: true }).selectOption({ label: "monto" });
+  await elegirOpcion(dialogo.getByLabel("Operación"), "Sumar");
+  await elegirOpcion(dialogo.getByLabel("Columna", { exact: true }), "monto");
   await dialogo.getByRole("button", { name: "Guardar métrica" }).click();
   await page.getByRole("button", { name: "Publicar", exact: true }).click();
   await expect(page.getByText("Publicado como versión 1.", { exact: false })).toBeVisible();

@@ -15,13 +15,21 @@ import {
   variableValuesFrom,
   widgetDataVariables,
 } from "@mixto/core";
-import { type Database, page } from "@mixto/db";
+import { type Database, page, workspace } from "@mixto/db";
+import { calendarDateIn } from "@mixto/query";
 import { type PreparedWidget, preparePageWidgets } from "@mixto/widgets";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
-import type { ViewInteraction, ViewPage, ViewVariable, ViewWidget } from "@/lib/viewer/model";
+import type {
+  ViewFrame,
+  ViewInteraction,
+  ViewPage,
+  ViewVariable,
+  ViewWidget,
+} from "@/lib/viewer/model";
 import type { WidgetDataPart } from "@/lib/viewer/protocol";
 import { resolveVariables, type VariableResolution } from "@/lib/viewer/variables-resolve";
 import { defaultValues, visibleWidgets } from "@/lib/viewer/visibility";
+import { pagePeriodDates } from "./page-data";
 import { getPage, getPageVersion, type PageDeps, type PageTarget } from "./pages";
 
 const notFound = () => new AppError("not_found", "Page not found");
@@ -116,6 +124,17 @@ async function targetSlugs(
 const hasData = (widget: PageWidget): boolean =>
   widget.data !== undefined || widget.modelData !== undefined;
 
+/**
+ * A cell's frame comes from what its type declares, never from its name. Controls go bare (ADR
+ * 0292) and containers go plain (ADR 0296): a card never sits inside another one. Anything that
+ * cannot be drawn keeps its card, so its error can be read.
+ */
+export function frameOf(prepared: PreparedWidget): ViewFrame {
+  if (prepared.status !== "ready") return "card";
+  if (prepared.category === "controls") return "bare";
+  return prepared.areas ? "plain" : "card";
+}
+
 function viewWidget(prepared: PreparedWidget, slugs: ReadonlyMap<string, string>): ViewWidget {
   const { widget } = prepared;
   const { parent, phone, tablet, desktop } = widget.layout;
@@ -129,10 +148,30 @@ function viewWidget(prepared: PreparedWidget, slugs: ReadonlyMap<string, string>
     areas: ready ? (prepared.areas ? [...prepared.areas] : null) : null,
     hasData: ready && hasData(widget),
     status: prepared.status,
+    frame: frameOf(prepared),
     options: ready ? prepared.options : null,
     uses: ready ? widgetDataVariables(widget) : [],
     interactions: ready ? viewInteractions(widget, slugs) : [],
   };
+}
+
+/** The dates the page is showing today in the workspace's time zone (ADR 0297). */
+async function periodOf(
+  db: Database,
+  workspaceId: string,
+  declared: Page["variables"],
+  values: PageVariableValues,
+) {
+  if (!Object.values(declared).some((v) => v.type === "date_range")) return null;
+  const [space] = await db
+    .select({ timezone: workspace.timezone, weekStart: workspace.weekStart })
+    .from(workspace)
+    .where(eq(workspace.id, workspaceId));
+  if (space === undefined) return null;
+  return pagePeriodDates(declared, values, {
+    today: calendarDateIn(space.timezone, new Date()),
+    weekStart: space.weekStart,
+  });
 }
 
 /** De dónde salen los valores de las variables, según lo que dice la versión publicada. */
@@ -227,6 +266,7 @@ async function drawn(
     target.workspaceId,
     shown.flatMap((w) => (w.status === "ready" ? [w.widget] : [])),
   );
+  const period = await periodOf(deps.db, target.workspaceId, declared, values);
   return {
     kind: "published",
     name,
@@ -243,6 +283,7 @@ async function drawn(
       maxWidth: prepared.page.settings?.maxWidth ?? "full",
       widgets: shown.map((w) => viewWidget(w, slugs)),
       variables: viewVariables(declared, values),
+      period,
       rejected: [...rejected].sort().map((name) => declared[name]?.label ?? name),
       unknownVariables: unknown,
     },

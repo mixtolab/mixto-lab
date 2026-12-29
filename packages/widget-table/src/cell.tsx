@@ -3,13 +3,14 @@
  * la columna, su barra, su variación, su enlace o su minigráfico. El tono de una regla no lo dice
  * solo el color: lleva su palabra para quien no lo ve.
  */
-import { Checkbox, Icon } from "@mixto/ui";
+import { Checkbox, Icon, type IconName } from "@mixto/ui";
 import type { WidgetColumn } from "@mixto/widgets";
 import { Bar, barShare } from "@mixto/widgets-kit/bar";
 import { type Abbreviate, ACCENT_STROKE } from "@mixto/widgets-kit/choices";
 import { Delta } from "@mixto/widgets-kit/delta";
 import { goalProgress, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import { sparkPath } from "@mixto/widgets-kit/spark";
+import { NameMark } from "@mixto/widgets-kit/tint";
 import type { ReactNode } from "react";
 import type { ColumnOptions, MarkTone, RuleTone } from "./options";
 import { type ColumnStats, markOf, ruleTone, safeLink } from "./rows";
@@ -195,6 +196,16 @@ function Drawn({
           />
         </span>
       );
+    case "tile":
+    case "avatar": {
+      if (value === null || value === "") return <Value col={col} value={value} texts={texts} />;
+      return (
+        <span className="inline-flex items-center gap-2 align-middle">
+          <NameMark name={col.write(value)} round={col.own.display === "avatar"} />
+          <Value col={col} value={value} texts={texts} />
+        </span>
+      );
+    }
     case "status":
       return <Status col={col} value={value} texts={texts} />;
     case "progress": {
@@ -326,4 +337,17 @@ export interface Selection {
   readonly all: "all" | "some" | "none";
   readonly onToggleAll: () => void;
   readonly labels: { readonly all: string; readonly row: (name: string) => string };
+}
+
+/** The icon of what a column holds, for its name. */
+export function headerIcon({ own, column }: TableColumn): IconName {
+  if (own.display === "avatar") return "user";
+  if (own.display === "progress") return "target";
+  if (own.display === "change" || own.display === "trend") return "compare";
+  if (column.type === "date" || column.type === "datetime") return "calendar";
+  if (column.type === "integer" || column.type === "decimal" || column.type === "float") {
+    const format = own.format === "auto" ? column.format : own.format;
+    return format === "currency" ? "coins" : "number";
+  }
+  return "text";
 }

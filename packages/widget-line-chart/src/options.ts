@@ -3,7 +3,14 @@
  * esquema de `index.ts`; `options.test.ts` comprueba que los dos dan lo mismo.
  */
 import { choice, flag, formOf, option, type ValueForm } from "@mixto/widgets-kit/choices";
-import { MAX_SERIES, type Marks, readMarks, readNames } from "@mixto/widgets-kit/series";
+import {
+  MAX_SERIES,
+  type Marks,
+  readMarks,
+  readNames,
+  SERIES_TONES,
+  type SeriesTone,
+} from "@mixto/widgets-kit/series";
 
 export { MAX_SERIES };
 
@@ -22,6 +29,20 @@ export interface LineOptions {
   readonly showCompared: boolean;
   readonly form: ValueForm;
   readonly marks: Marks;
+  /** How each series is told apart, in the order of the values; `undefined`, its color. */
+  readonly styles: readonly (SeriesTone | undefined)[];
+  /** Write each line's last value at its end. */
+  readonly endValues: boolean;
+  readonly fromZero: boolean;
+}
+
+function readStyles(options: unknown): (SeriesTone | undefined)[] {
+  const given = option(options, "styles");
+  if (!Array.isArray(given)) return [];
+  return given.slice(0, MAX_SERIES).map((one) => {
+    const tone = choice(SERIES_TONES, one, "solid");
+    return tone === "solid" ? undefined : tone;
+  });
 }
 
 export function readOptions(options: unknown): LineOptions {
@@ -33,5 +54,8 @@ export function readOptions(options: unknown): LineOptions {
     showCompared: flag(option(options, "showCompared"), true),
     form: formOf(options),
     marks: readMarks(options),
+    styles: readStyles(options),
+    endValues: flag(option(options, "endValues"), true),
+    fromZero: flag(option(options, "fromZero"), false),
   };
 }

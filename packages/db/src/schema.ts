@@ -14,6 +14,8 @@ import {
   AGENT_LIMIT_REASONS,
   AGENT_OUTPUT_LEVELS,
   AGENT_SUMMARY_INITIAL,
+  ANALYST_QUESTIONS_PER_DAY_MAX,
+  ANALYST_TURN_OUTCOMES,
   DATASET_DESCRIPTION_MAX_LENGTH,
   DATASET_NAME_MAX_LENGTH,
   DATASET_NOTE_MAX_LENGTH,
@@ -46,6 +48,7 @@ import {
   boolean,
   check,
   date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -412,6 +415,61 @@ export const agentSettings = pgTable(
     check(
       "agent_settings_retention_days_check",
       sql`${t.retentionDays} is null or ${t.retentionDays} between 1 and ${sql.raw(String(AGENT_CALL_RETENTION_DAYS_MAX))}`,
+    ),
+  ],
+);
+
+/**
+ * The model the analyst of a workspace uses (ADR 0300). No row: the analyst is off. The key is
+ * stored sealed and is opened only to call the provider.
+ */
+export const analystSettings = pgTable(
+  "analyst_settings",
+  {
+    workspaceId: uuid("workspace_id")
+      .primaryKey()
+      .references(() => workspace.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    apiKeySealed: text("api_key_sealed").notNull(),
+    /** Questions per person in 24 hours. Null: the factory value (`@mixto/core`). */
+    questionsPerDay: integer("questions_per_day"),
+    updatedAt: updatedAt(),
+    updatedBy: uuid("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    check(
+      "analyst_settings_questions_per_day_check",
+      sql`${t.questionsPerDay} is null or ${t.questionsPerDay} between 1 and ${sql.raw(String(ANALYST_QUESTIONS_PER_DAY_MAX))}`,
+    ),
+  ],
+);
+
+/**
+ * One question to the model: what it cost and how it ended, and the count the daily limit reads.
+ * It never keeps the question, the reply or a value of the data. A turn without outcome is one
+ * that did not finish.
+ */
+export const analystTurn = pgTable(
+  "analyst_turn",
+  {
+    id: uuid("id").primaryKey(),
+    workspaceId: workspaceId(),
+    userId: uuid("user_id").notNull(),
+    pageId: uuid("page_id").notNull(),
+    createdAt: createdAt(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    outcome: text("outcome", { enum: ANALYST_TURN_OUTCOMES }),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    costUsd: doublePrecision("cost_usd"),
+  },
+  (t) => [
+    index("analyst_turn_person_idx").on(t.workspaceId, t.userId, t.createdAt.desc()),
+    check(
+      "analyst_turn_outcome_check",
+      sql`${t.outcome} is null or ${t.outcome} in ('ok', 'failed')`,
     ),
   ],
 );
@@ -1284,6 +1342,33 @@ export const comparisonRule = pgTable(
 );
 
 // ── Estado de cada persona en una página (F2, ADR 0178) ───────────────────────────────
+
+/**
+ * The pages a person marked as favorite (ADR 0299): at most one row per person and page, theirs
+ * alone. It goes with the page and with the person. It grants nothing: who sees the page is
+ * decided apart, every time.
+ */
+export const userPageFavorite = pgTable(
+  "user_page_favorite",
+  {
+    workspaceId: workspaceId(),
+    pageId: uuid("page_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    primaryKey({ name: "user_page_favorite_pk", columns: [t.pageId, t.userId] }),
+    // The page belongs to the same space the row names.
+    foreignKey({
+      name: "user_page_favorite_page_fk",
+      columns: [t.workspaceId, t.pageId],
+      foreignColumns: [page.workspaceId, page.id],
+    }).onDelete("cascade"),
+    index("user_page_favorite_user_idx").on(t.userId),
+  ],
+);
 
 /**
  * Lo que una persona recuerda de una página: a lo más una fila por persona y página. `document` es
@@ -2289,6 +2374,9 @@ export const F1_TABLES = [
 /** Tablas que suma F2. */
 export const F2_TABLES = ["page", "page_version", "comparison_rule", "user_page_state"] as const;
 
+/** Tables added by F3. */
+export const F3_TABLES = ["user_page_favorite"] as const;
+
 /** Tablas que suma F2b. */
 export const F2B_TABLES = [
   "agent_grant",
@@ -2307,4 +2395,6 @@ export const F5A_TABLES = [
   "data_model_version",
   "data_model_draft",
   "data_model_verification",
+  "analyst_settings",
+  "analyst_turn",
 ] as const;

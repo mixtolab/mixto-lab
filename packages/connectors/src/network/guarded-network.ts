@@ -11,6 +11,9 @@
  * (ADR 0121). Cómo se compara está en `installation.ts`. Ningún error de esa regla nombra un
  * servidor ni una dirección de la configuración que la persona no haya escrito.
  *
+ * `discover` only asks: what the DNS answers are unchecked destinations, and each one goes through
+ * `endpoint` before connecting, with the same rules as one typed by hand (ADR 0293).
+ *
  * `fetch` sigue las redirecciones por su cuenta, y revisa el destino de cada salto igual que el
  * primero. Al pasar a otro origen no lleva la credencial ni las cookies del anterior.
  *
@@ -23,7 +26,7 @@
  * ningún error de aquí la escribe entera, ni guarda como causa un error que la traiga: de un
  * destino se nombra solo el servidor.
  */
-import { lookup as dnsLookup } from "node:dns/promises";
+import dns, { lookup as dnsLookup } from "node:dns/promises";
 import {
   Agent as HttpAgent,
   request as httpRequest,
@@ -35,7 +38,12 @@ import type { LookupFunction } from "node:net";
 import { networkInterfaces } from "node:os";
 import { Readable } from "node:stream";
 import { fitsAddressFormat } from "../address-format";
-import type { ConnectorNetwork, NetworkEndpoint, NetworkTarget } from "../connector";
+import type {
+  ConnectorNetwork,
+  NetworkEndpoint,
+  NetworkService,
+  NetworkTarget,
+} from "../connector";
 import { SourceError } from "../errors";
 import { ALWAYS_BLOCKED_KINDS, classifyIp, formatIp, type IpAddress, parseIp } from "./addresses";
 import {
@@ -53,6 +61,17 @@ import { type AddressVerdict, checkIp, type NetworkPolicy } from "./policy";
 
 /** Resuelve un nombre a todas sus direcciones. */
 export type Resolver = (host: string) => Promise<readonly string[]>;
+
+/** A server of a service, as the DNS lists it. */
+export interface ServiceRecord {
+  readonly name: string;
+  readonly port: number;
+  readonly priority: number;
+  readonly weight: number;
+}
+
+/** The SRV records of a name that is already built (`_service._tcp.name`). */
+export type ServiceResolver = (name: string) => Promise<readonly ServiceRecord[]>;
 
 /** Un nombre de la lista de la instalación que no se pudo resolver: para el registro. */
 export interface InstallationUnresolved {
@@ -88,6 +107,8 @@ export interface GuardedNetworkOptions {
   readonly localAddresses?: () => readonly string[];
   /** Para las pruebas. Por defecto, el del sistema. */
   readonly resolve?: Resolver;
+  /** For tests. The system's by default. */
+  readonly resolveService?: ServiceResolver;
   /** Cuánto se espera sin respuesta, al resolver un nombre o en una petición, antes de cortar. */
   readonly timeoutMs?: number;
   /** Cuántas redirecciones sigue `fetch` como máximo. */
@@ -130,6 +151,14 @@ interface Agents {
 
 const systemResolver: Resolver = async (host) =>
   (await dnsLookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
+
+/** Asks the system's name servers; the local hosts file has no SRV records. */
+const systemServiceResolver: ServiceResolver = (name) => dns.resolveSrv(name);
+
+/** A service name as in the names registry (RFC 6335), without its underscore. */
+const SERVICE_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+/** A server name in the DNS: labels made of letters, digits, `-` and `_`. */
+const DNS_NAME = /^(?=.{1,253}$)[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})*$/i;
 
 const DESCRIPTIONS: Readonly<Record<string, string>> = {
   metadata: "a cloud metadata address",
@@ -225,6 +254,31 @@ function translateError(error: unknown, host: string): unknown {
     });
   }
   return error;
+}
+
+function serviceTimeout(name: string): SourceError {
+  return new SourceError("timeout", "The server name took too long to resolve", {
+    sourceMessage: `no answer resolving the servers behind ${name}`,
+  });
+}
+
+/**
+ * A failure to ask for the servers of a name. Separate from `translateError`: here a refused
+ * connection comes from the name server, not from the source.
+ */
+function serviceError(error: unknown, name: string): unknown {
+  if (error instanceof SourceError) return error;
+  const code = codeOf(error);
+  if (code === undefined) return error;
+  if (code === "ETIMEOUT" || code === "ETIMEDOUT") return serviceTimeout(name);
+  if (code === "ENOTFOUND" || code === "ENODATA") {
+    return new SourceError("unavailable", "Could not find any server behind that name", {
+      sourceMessage: `${code} ${name}`,
+    });
+  }
+  return new SourceError("unavailable", "The name server could not answer", {
+    sourceMessage: `${code} resolving the servers behind ${name}`,
+  });
 }
 
 /**
@@ -335,6 +389,7 @@ function toResponse(message: IncomingMessage, url: URL, redirected: boolean): Re
 /** La puerta a la red con la revisión de destinos de esta regla. */
 export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorNetwork {
   const resolve = options.resolve ?? systemResolver;
+  const resolveService = options.resolveService ?? systemServiceResolver;
   const timeoutMs = options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
   const agents: Agents = {
@@ -492,6 +547,40 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
 
   const endpoint = (target: NetworkTarget): Promise<NetworkEndpoint> => checked(target);
 
+  async function discover({ host, service }: NetworkService): Promise<readonly NetworkTarget[]> {
+    const name = hostOf(host).toLowerCase();
+    if (!DNS_NAME.test(name) || parseIp(name) !== null || !SERVICE_NAME.test(service)) {
+      throw new SourceError("configuration", "The server name is not valid");
+    }
+    const query = `_${service.toLowerCase()}._tcp.${name}`;
+    let records: readonly ServiceRecord[];
+    try {
+      records = await within(
+        () => resolveService(query),
+        timeoutMs,
+        undefined,
+        () => serviceTimeout(name),
+      );
+    } catch (error) {
+      throw serviceError(error, name);
+    }
+    // A target that is just a dot says the service is not available there (RFC 2782).
+    const servers = records.filter((record) => hostOf(record.name) !== "");
+    if (servers.length === 0) throw serviceError({ code: "ENODATA" }, name);
+    return [...servers]
+      .sort((a, b) => a.priority - b.priority || b.weight - a.weight)
+      .map((record) => {
+        const target = { host: hostOf(record.name).toLowerCase(), port: record.port };
+        const validPort = Number.isInteger(target.port) && target.port >= 1 && target.port <= 65535;
+        if (!DNS_NAME.test(target.host) || !validPort) {
+          throw new SourceError("unavailable", "The servers behind that name could not be read", {
+            sourceMessage: `the name server answered with an invalid server for ${name}`,
+          });
+        }
+        return target;
+      });
+  }
+
   async function guardedFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
     let url: URL;
     try {
@@ -573,5 +662,5 @@ export function createGuardedNetwork(options: GuardedNetworkOptions): ConnectorN
     }
   }
 
-  return Object.freeze({ endpoint, fetch: guardedFetch });
+  return Object.freeze({ endpoint, discover, fetch: guardedFetch });
 }

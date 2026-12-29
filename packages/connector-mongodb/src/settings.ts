@@ -2,6 +2,7 @@
  * Lee los datos de la conexión y las opciones de una colección. Todo lo que escribió una persona se
  * revisa aquí, antes de pedir nada a la red. Los errores nombran el campo, nunca el valor.
  */
+import { domainToASCII } from "node:url";
 import {
   type ConfigOf,
   type NetworkTarget,
@@ -25,7 +26,10 @@ export type MongodbResourceOptions = ResourceOptionsOf<typeof MONGODB_MANIFEST>;
 
 /** Los datos de la conexión, listos para conectar. */
 export interface MongodbSettings {
+  /** The servers typed one by one. Empty when a `mongodb+srv://` address was typed. */
   readonly servers: readonly NetworkTarget[];
+  /** The name whose servers the DNS knows. */
+  readonly clusterName: string | null;
   readonly database: string;
   readonly credential: {
     readonly user: string;
@@ -43,10 +47,10 @@ function invalid(message: string): SourceError {
   return new SourceError("configuration", message);
 }
 
-const SRV_HELP = {
+const ADDRESS_HELP = {
   text: {
-    en: "An address that starts with mongodb+srv:// hides the names of the servers behind one name, and it cannot be used yet. In the service that gave it to you, ask for the address for older drivers: it starts with mongodb:// and lists the servers. Write here only those servers, separated by commas.",
-    es: "Una dirección que empieza con mongodb+srv:// esconde los nombres de los servidores detrás de uno solo, y todavía no se puede usar. En el servicio que te la dio, pide la dirección para controladores antiguos: empieza con mongodb:// y trae la lista de servidores. Escribe aquí solo esos servidores, separados por comas.",
+    en: "Of the address, leave only mongodb+srv:// and the server name. The user, the password, the database and the rest go in their own fields.",
+    es: "De la dirección, deja solo mongodb+srv:// y el nombre del servidor. El usuario, la contraseña, la base y lo demás van en sus propios campos.",
   },
 };
 
@@ -62,12 +66,36 @@ export function serverOf(text: string): NetworkTarget | undefined {
   return port >= 1 && port <= 65_535 ? { host, port } : undefined;
 }
 
-function serversOf(text: string): NetworkTarget[] {
-  if (/^\s*mongodb\+srv:/i.test(text)) {
-    throw new SourceError("configuration", "An SRV address cannot be used: list the servers", {
-      help: SRV_HELP,
-    });
+const SRV_SCHEME = /^\s*mongodb\+srv:/i;
+/** `mongodb+srv://` and a name, with nothing else: the rest of what a provider gives has its own fields. */
+const SRV_ADDRESS = /^mongodb\+srv:\/\/([^\s/\\@:?#]+)\/?$/i;
+/** At least two labels: any server on the internet would belong to a single one. */
+const CLUSTER_NAME = /^[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})+$/;
+
+/**
+ * The name in a `mongodb+srv://` address. The form of the field already asks for this (ADR 0295), but
+ * a stored value is read without that check, so it is looked at again here. Nothing of the value is
+ * repeated: this field is not stored encrypted.
+ */
+function clusterNameOf(text: string): string {
+  const name = SRV_ADDRESS.exec(text.trim())?.[1] ?? "";
+  const host = domainToASCII(name.endsWith(".") ? name.slice(0, -1) : name).toLowerCase();
+  // An address made of numbers has no servers behind it in the DNS.
+  if (!CLUSTER_NAME.test(host) || /^[\d.]+$/.test(host)) {
+    throw new SourceError("configuration", "The address is not valid", { help: ADDRESS_HELP });
   }
+  return host;
+}
+
+/** Is the server of the same domain as the name? MongoDB requires it of every driver. */
+export function belongsTo(server: string, clusterName: string): boolean {
+  const labels = clusterName.split(".");
+  // With two labels the whole name is the domain; with more, the first one is dropped.
+  const domain = labels.length < 3 ? clusterName : labels.slice(1).join(".");
+  return server.toLowerCase().endsWith(`.${domain}`);
+}
+
+function serversOf(text: string): NetworkTarget[] {
   if (text.includes("://") || text.includes("@")) {
     // Una dirección completa puede traer la contraseña, y este campo no se guarda cifrado.
     throw invalid("Write only the servers, without mongodb://, a user or a password");
@@ -98,13 +126,15 @@ export function settingsOf(config: MongodbConfig): MongodbSettings {
     if (!user || !password) throw invalid("The connection needs a user and a password");
     credential = { user, password, database: config.authDatabase ?? "admin" };
   }
-  return {
-    servers: serversOf(config.servers),
+  const settings = {
     database: databaseOf(config.database),
     credential,
     readFrom: config.readFrom ?? "primary",
     sslMode: config.sslMode ?? "verify-full",
-  };
+  } as const;
+  return SRV_SCHEME.test(config.servers)
+    ? { ...settings, servers: [], clusterName: clusterNameOf(config.servers) }
+    : { ...settings, servers: serversOf(config.servers), clusterName: null };
 }
 
 // ── Opciones de una colección ──────────────────────────────────────────────────────────

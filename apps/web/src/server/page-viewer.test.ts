@@ -308,6 +308,29 @@ describe("lo que la ruta de datos no puede entregar", () => {
 });
 
 describe("lo que recibe el navegador", () => {
+  it("names the dates it is showing, and none without a single date range (ADR 0297)", async () => {
+    const without = await newPage(true);
+    const range = { from: "2027-01-04", to: "2027-01-10" };
+    const slug = "with-a-period";
+    const made = await createPage(pages, editor, {
+      workspaceId,
+      name: slug,
+      slug,
+      document: {
+        ...document(),
+        variables: { dates: { type: "date_range", default: { kind: "fixed", ...range } } },
+      },
+    });
+    const target = { workspaceId, pageId: made.page.id };
+    await publishPageVersion(pages, editor, { ...target, versionId: made.version.id });
+    const periodOf = async (at: typeof target) => {
+      const loaded = await loadViewerPage(pages, viewer, at);
+      return loaded.kind === "published" ? loaded.view.period : "not published";
+    };
+    expect(await periodOf(target)).toEqual(range);
+    expect(await periodOf(without.target)).toBeNull();
+  });
+
   it("no trae el enlace de datos, ni el widget que la persona no ve", async () => {
     const made = await newPage(true);
     const loaded = await loadViewerPage(pages, viewer, made.target);

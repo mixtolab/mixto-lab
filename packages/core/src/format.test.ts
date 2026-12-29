@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { DATASET_COLUMN_FORMATS, type DatasetColumnType } from "./datasets";
 import {
   calendarNames,
+  calendarWriter,
   createFormatter,
   FORMAT_REASONS,
   type FormatEnvironment,
@@ -978,5 +979,23 @@ describe("los nombres del calendario", () => {
     expect([es.weekdays[0], es.weekdays[6]]).toEqual(["lunes", "domingo"]);
     expect([es.months[0], es.months[11]]).toEqual(["enero", "diciembre"]);
     expect(calendarNames("en").weekdays[0]).toBe("Monday");
+  });
+});
+
+describe("la hoja de un mes", () => {
+  it("escribe un día de calendario sin correrlo de día, en el idioma pedido", () => {
+    const es = calendarWriter("es");
+    // El 1 de marzo de 2026 fue domingo: en una zona al oeste de UTC, leído como instante, sería sábado.
+    expect(es.weekdayLong("2026-03-01")).toBe("domingo");
+    expect(es.dayNumber("2026-03-01")).toBe("1");
+    expect(es.month("2026-09-14")).toBe("septiembre de 2026");
+    expect(calendarWriter("en").month("2026-09-14")).toBe("September 2026");
+    expect(es.full("2026-12-14")).toBe("lunes, 14 de diciembre de 2026");
+  });
+
+  it("lo que no es un día queda igual, y un idioma mal escrito no rompe la hoja", () => {
+    expect(calendarWriter("es").date("14/12/2026")).toBe("14/12/2026");
+    expect(calendarWriter("es").date("2026-02-30")).toBe("2026-02-30");
+    expect(calendarWriter("no es un idioma").dayNumber("2026-12-14")).toBe("14");
   });
 });

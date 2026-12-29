@@ -18,13 +18,24 @@ export function splitFigure(text: string): { figure: string; unit: string } | nu
  * `display` es la cifra principal, una sola por página: la pide el widget que la tenga.
  */
 export const FIGURE_ON_PAGE = "text-display-small";
+/** The page's main figure (`display`), from a wide cell; narrower, the common one. */
+export const FIGURE_LEADING = "text-display-small @cell-md:text-display";
 /**
  * La cifra dentro de un dibujo que crece con su celda: sigue al ancho de la celda (los puntos de
  * quiebre de la celda del tema, `cellBreakpointScale`), para caber siempre dentro del dibujo.
  */
 export const FIGURE_IN_DRAWING = "text-heading @cell-sm:text-title @cell-md:text-display-small";
 
-export function Figure({ text, size = FIGURE_ON_PAGE }: { text: string; size?: string }) {
+export function Figure({
+  text,
+  size = FIGURE_ON_PAGE,
+  wholeUnit = false,
+}: {
+  text: string;
+  size?: string | undefined;
+  /** The unit as large as the digits, as in the approved sample (ADR 0296). */
+  wholeUnit?: boolean;
+}) {
   const parts = splitFigure(text);
   return (
     <span className={`numeric block min-w-0 break-words font-figure text-foreground ${size}`}>
@@ -33,8 +44,8 @@ export function Figure({ text, size = FIGURE_ON_PAGE }: { text: string; size?: s
         <span className="text-subtitle font-regular text-muted-foreground">{text}</span>
       ) : (
         <>
-          {parts.figure}
-          {parts.unit === "" ? null : (
+          {wholeUnit ? text : parts.figure}
+          {wholeUnit || parts.unit === "" ? null : (
             <span className="text-subtitle font-regular">{parts.unit}</span>
           )}
         </>

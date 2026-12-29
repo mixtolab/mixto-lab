@@ -9,6 +9,9 @@
  *   de eso, cada serie toma su color por su lugar, aunque se llame como otra.
  * - `series[i].compared: true`, en una línea: es el período con que se compara la serie de antes.
  *   Lleva su color (`FOLLOWS`, `series-colors.ts`), apagada, sin relleno y sin puntos.
+ * - `series[i].muted: true`, on a line: what the others are compared against, in a quiet gray.
+ * - `series[i].goalLine: true`, on a line: a goal to reach, dashed and gray (ADR 0296).
+ * - `series[i].lastValue: true`, on a line: its last value is written at its end.
  * - `series[i].spacer: true`, en unas barras apiladas y sin nombre: solo sostiene a las que van
  *   encima (la base de una cascada). No se pinta, no responde al cursor, no sale en el aviso, en
  *   la leyenda ni en el resumen para lector de pantalla.
@@ -68,11 +71,47 @@ function quietMark(series: Dict, kind: "markLine" | "markArea" | "markPoint"): D
   };
 }
 
+/** The grays the theme gives to a muted line and to a target. */
+export interface DeclaredTones {
+  readonly muted: string;
+  readonly guide: string;
+}
+
+const toneStyle = (color: string, style: Dict) => ({
+  lineStyle: { color, ...style },
+  itemStyle: { color },
+  areaStyle: undefined,
+});
+
 /** La serie como la recibe la librería: sin las declaraciones y con lo que cada una pide. */
-export function drawDeclared(series: Dict): Dict {
-  const { projected, compared, spacer, labelShows: _written, shareStack: _drawn, ...rest } = series;
+export function drawDeclared(series: Dict, tones?: DeclaredTones): Dict {
+  const {
+    projected,
+    compared,
+    muted,
+    goalLine,
+    lastValue,
+    spacer,
+    labelShows: _written,
+    shareStack: _drawn,
+    ...rest
+  } = series;
   return {
     ...rest,
+    ...(muted === true && tones ? toneStyle(tones.muted, {}) : {}),
+    ...(goalLine === true && tones
+      ? {
+          ...toneStyle(tones.guide, { type: "dashed", width: chartScale.comparedLineWidth }),
+          showSymbol: false,
+        }
+      : {}),
+    ...(lastValue === true
+      ? {
+          endLabel: { ...(isDict(rest.endLabel) ? rest.endLabel : {}), show: true },
+          // Lines that end close together push their values apart instead of writing over.
+          labelLayout: { moveOverlap: "shiftY" },
+        }
+      : {}),
     ...quietMark(rest, "markLine"),
     ...quietMark(rest, "markArea"),
     ...quietMark(rest, "markPoint"),

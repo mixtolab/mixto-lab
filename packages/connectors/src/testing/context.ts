@@ -3,7 +3,12 @@
  * solo los nombres que la prueba le da, y el registro guarda lo que el conector escribió para
  * que la prueba lo pueda revisar.
  */
-import type { ConnectorContext, ConnectorNetwork, NetworkEndpoint } from "../connector";
+import type {
+  ConnectorContext,
+  ConnectorNetwork,
+  NetworkEndpoint,
+  NetworkTarget,
+} from "../connector";
 import { SourceError } from "../errors";
 
 export interface LoggedLine {
@@ -15,6 +20,8 @@ export interface LoggedLine {
 export interface TestContextOptions {
   /** Nombres que la red de prueba sabe resolver, con su dirección. */
   readonly hosts?: Readonly<Record<string, string>>;
+  /** The servers behind a name, by `_service._tcp.name`. */
+  readonly services?: Readonly<Record<string, readonly NetworkTarget[]>>;
   /** Direcciones que la red de prueba rechaza, como haría la validación de destinos. */
   readonly blockedAddresses?: readonly string[];
   /** El `fetch` que verá el conector. Sin esto, toda petición falla. */
@@ -51,6 +58,17 @@ export function createTestContext(options: TestContextOptions = {}): TestContext
       const endpoint = { host: address, port: target.port, serverName: target.host };
       endpoints.push(endpoint);
       return endpoint;
+    },
+    async discover({ host, service }) {
+      const name = `_${service}._tcp.${host}`;
+      const services = options.services ?? {};
+      const servers = Object.hasOwn(services, name) ? services[name] : undefined;
+      if (servers === undefined) {
+        throw new SourceError("unavailable", "Could not find any server behind that name", {
+          sourceMessage: `no servers for ${name}`,
+        });
+      }
+      return servers;
     },
     fetch:
       options.fetch ??

@@ -4,6 +4,7 @@ import { type ComponentProps, type ReactNode, useId } from "react";
 import { inputClass, selectClass, textAreaClass } from "./classes";
 import { cn } from "./cn";
 import { Spinner } from "./icons";
+import { SelectInput, type SelectInputProps } from "./select-input";
 
 /** Lo que un control necesita para quedar atado a su etiqueta, su ayuda y su error. */
 export interface ControlProps {
@@ -106,8 +107,9 @@ export function TextArea({
 }
 
 /**
- * El selector es el del navegador: en teléfono abre la rueda o la lista del sistema, y su teclado
- * ya viene resuelto. Mientras carga queda deshabilitado.
+ * El selector es propio (`SelectInput`, ADR 0292): se ve como la app en todos los navegadores, y el
+ * `<select>` del navegador sigue escondido debajo para el formulario. Mientras carga queda
+ * deshabilitado.
  */
 export function Select({
   label,
@@ -118,11 +120,11 @@ export function Select({
   className,
   disabled,
   ...props
-}: Own<"select">) {
+}: FieldProps & Omit<SelectInputProps, "id" | "aria-invalid" | "aria-describedby" | "aria-busy">) {
   return (
     <Field {...{ label, hint, error, loadingText, id }}>
       {(control) => (
-        <select
+        <SelectInput
           {...props}
           {...control}
           disabled={disabled || Boolean(loadingText)}

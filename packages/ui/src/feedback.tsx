@@ -191,6 +191,8 @@ const shapes: Record<SkeletonShape, string> = {
   line: "h-4 w-full rounded-theme-small",
   block: "h-24 w-full rounded-theme",
   circle: "size-10 rounded-pill",
+  // A filter still loading: as tall as the control it stands for (ADR 0296).
+  chip: "h-control w-full max-w-48 rounded-theme",
 };
 
 /** La silueta de lo que viene. No dice nada: quien la usa anuncia la espera con texto. */

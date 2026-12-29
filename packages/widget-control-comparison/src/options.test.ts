@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { widget } from "./index";
 import { DEFAULT_OPTIONS, readOptions } from "./options";
 
-const schema = widget.versions[1]?.options;
+const schema = widget.versions[2]?.options;
 
 describe("las opciones de control-comparison", () => {
   it("la lectura del navegador da lo mismo que el esquema, con sus valores de fábrica", () => {
@@ -11,6 +11,7 @@ describe("las opciones de control-comparison", () => {
       {},
       { choices: ["none"] },
       { choices: ["previous_year", "none"], showLabel: false },
+      { look: "switch", switchTo: "previous_period" },
     ]) {
       expect(readOptions(given)).toEqual(schema?.parse(given));
     }
@@ -18,7 +19,7 @@ describe("las opciones de control-comparison", () => {
   });
 
   it("lo que no es de la lista cae al valor de fábrica y el esquema lo rechaza", () => {
-    const bad = { choices: ["shift"], showLabel: null };
+    const bad = { choices: ["shift"], showLabel: null, look: "dial", switchTo: "none" };
     expect(readOptions(bad)).toEqual(DEFAULT_OPTIONS);
     expect(readOptions(null)).toEqual(DEFAULT_OPTIONS);
     for (const [key, value] of Object.entries(bad)) {

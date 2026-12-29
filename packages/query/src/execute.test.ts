@@ -780,12 +780,12 @@ describe("el permiso por fila puesto en la fuente", () => {
     expect(seen.requests.map((request) => request.sql)).toEqual(["select 0", "select 1"]);
   });
 
-  const failing = (error: unknown) => {
+  const failing = (error: unknown, on = "select 0") => {
     const made = handMade({ batches: [[[1]]] });
     const open = made.session.execute;
     if (open === undefined) throw new Error("the hand made session executes");
     made.session.execute = async (request, context) => {
-      if (request.sql !== "select 0") return open.call(made.session, request, context);
+      if (request.sql !== on) return open.call(made.session, request, context);
       made.seen.requests.push(request);
       throw error;
     };
@@ -804,6 +804,18 @@ describe("el permiso por fila puesto en la fuente", () => {
     const { outcome, seen } = failing(new SourceError("syntax", "no se puede envolver"));
     expect((await outcome).rows).toEqual([[1]]);
     expect(seen.requests.map((request) => request.sql)).toEqual(["select 0", "select 1"]);
+  });
+
+  it("si la fuente no entiende la consulta filtrada, se lee entera y filtra la puerta", async () => {
+    const { outcome, seen } = failing(new SourceError("syntax", "no compara así"), "select 2");
+    expect((await outcome).rows).toEqual([[1]]);
+    expect(seen.requests.map(({ sql }) => sql)).toEqual(["select 0", "select 2", "select 1"]);
+  });
+
+  it("otra falla de la consulta filtrada se informa, sin leer entera", async () => {
+    const { outcome, seen } = failing(new SourceError("timeout", "se pasó"), "select 2");
+    expect((await failure(outcome)).details.errorClass).toBe("timeout");
+    expect(seen.requests.map(({ sql }) => sql)).toEqual(["select 0", "select 2"]);
   });
 
   it("otra falla de la fuente al pedir las columnas se informa", async () => {

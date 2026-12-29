@@ -16,7 +16,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sourceErrorClass, toSourceErrorData } from "../errors";
 import { textsIn } from "../testing/leaks";
 import { pastedAddresses } from "../testing/pasted-addresses";
-import { createGuardedNetwork, type Resolver } from "./guarded-network";
+import { createGuardedNetwork, type Resolver, type ServiceResolver } from "./guarded-network";
 import { DEFAULT_NETWORK_POLICY, networkPolicyFrom } from "./policy";
 
 interface Seen {
@@ -292,6 +292,122 @@ describe("destinos", () => {
     );
     expect(aborted).toMatchObject({ message: "cancelada" });
     expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  describe("the servers behind a name", () => {
+    const record = (name: string, port = 27_017, priority = 0, weight = 0) => ({
+      name,
+      port,
+      priority,
+      weight,
+    });
+    const asking = (resolveService: ServiceResolver, timeoutMs = 5_000) => {
+      const { discover } = createGuardedNetwork({
+        policy: DEFAULT_NETWORK_POLICY,
+        resolve,
+        resolveService,
+        timeoutMs,
+      });
+      if (discover === undefined) throw new Error("the network cannot discover");
+      return (host: string, service = "mongodb") => discover({ host, service });
+    };
+
+    it("asks for the service and returns them in the order the DNS asks for", async () => {
+      const queries: string[] = [];
+      const discover = asking(async (query) => {
+        queries.push(query);
+        return [
+          record("Tres.Ejemplo.Test.", 3, 20),
+          record("dos.ejemplo.test", 2, 10, 5),
+          record("uno.ejemplo.test", 1, 10, 50),
+        ];
+      });
+      expect(await discover("Grupo.Ejemplo.Test.")).toEqual([
+        { host: "uno.ejemplo.test", port: 1 },
+        { host: "dos.ejemplo.test", port: 2 },
+        { host: "tres.ejemplo.test", port: 3 },
+      ]);
+      expect(queries).toEqual(["_mongodb._tcp.grupo.ejemplo.test"]);
+    });
+
+    it("does not store the answer: it asks again every time", async () => {
+      let turn = 0;
+      const discover = asking(async () => {
+        turn += 1;
+        return [record(`turno-${turn}.ejemplo.test`)];
+      });
+      expect(await discover("grupo.ejemplo.test")).toMatchObject([
+        { host: "turno-1.ejemplo.test" },
+      ]);
+      expect(await discover("grupo.ejemplo.test")).toMatchObject([
+        { host: "turno-2.ejemplo.test" },
+      ]);
+    });
+
+    it("does not ask for something that is not a name", async () => {
+      const discover = asking(() => Promise.reject(new Error("should not ask")));
+      for (const host of [
+        "",
+        "10.0.0.5",
+        "::1",
+        "a b.test",
+        "grupo..test",
+        "x/y.test",
+        "a@b.test",
+      ]) {
+        expect(sourceErrorClass(await failure(() => discover(host))), host).toBe("configuration");
+      }
+      for (const service of ["", "_mongodb", "a.b", "a b"]) {
+        const error = await failure(() => discover("grupo.ejemplo.test", service));
+        expect(sourceErrorClass(error), service).toBe("configuration");
+      }
+    });
+
+    it("an answer with an impossible server is not used, not even its good part", async () => {
+      for (const bad of [record("malo.test", 0), record("x y.test"), record("a/b.test")]) {
+        const discover = asking(async () => [record("bueno.test"), bad]);
+        const error = await failure(() => discover("grupo.ejemplo.test"));
+        expect(sourceErrorClass(error)).toBe("unavailable");
+      }
+    });
+
+    it("says why there are no servers, and does not blame the source", async () => {
+      const failing = (code: string) =>
+        asking(() => Promise.reject(Object.assign(new Error(), { code })));
+      const messages: [string, string, string][] = [
+        ["ENOTFOUND", "unavailable", "Could not find any server behind that name"],
+        ["ENODATA", "unavailable", "Could not find any server behind that name"],
+        ["ECONNREFUSED", "unavailable", "The name server could not answer"],
+        ["ESERVFAIL", "unavailable", "The name server could not answer"],
+        ["ETIMEOUT", "timeout", "The server name took too long to resolve"],
+      ];
+      for (const [code, errorClass, message] of messages) {
+        const error = await failure(() => failing(code)("grupo.ejemplo.test"));
+        expect(toSourceErrorData(error), code).toMatchObject({ errorClass, message });
+      }
+      // A single dot as the target: the service is not available there.
+      const none = await failure(() => asking(async () => [record(".")])("grupo.ejemplo.test"));
+      expect(toSourceErrorData(none)?.message).toBe("Could not find any server behind that name");
+    });
+
+    it("does not wait forever for a name server", async () => {
+      const error = await failure(() =>
+        asking(() => new Promise(() => {}), 60)("grupo.ejemplo.test"),
+      );
+      expect(sourceErrorClass(error)).toBe("timeout");
+    });
+
+    it("opens nothing on its own: each server is checked later, like one typed by hand", async () => {
+      const network = createGuardedNetwork({
+        policy: DEFAULT_NETWORK_POLICY,
+        resolve,
+        resolveService: async () => [record("metadatos.ejemplo.test", 80)],
+      });
+      const found = await network.discover?.({ host: "grupo.ejemplo.test", service: "mongodb" });
+      const [target] = found ?? [];
+      if (target === undefined) throw new Error("expected a server");
+      await blocked(() => network.endpoint(target));
+    });
   });
 
   it("las redes privadas siguen el ajuste de la instalación", async () => {

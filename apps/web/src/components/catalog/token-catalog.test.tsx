@@ -92,6 +92,7 @@ const SCALES: Record<string, (value: unknown) => string[]> = {
       `density.compact.${k}`,
     ]),
   componentColors: (v) => Object.keys(v as object).map((k) => `componentColor.${k}`),
+  mixedColors: (v) => Object.keys(v as object).map((k) => `componentColor.${k}`),
 };
 
 describe("catálogo de tokens", () => {

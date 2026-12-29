@@ -32,6 +32,10 @@ const NO_RESOURCE: Classified = {
   errorClass: "limit_exceeded",
   message: "The source ran out of a resource",
 };
+const TOO_BIG: Classified = {
+  errorClass: "limit_exceeded",
+  message: "The query is bigger than the source accepts",
+};
 const BUSY: Classified = {
   errorClass: "unavailable",
   message: "The source could not finish the query",
@@ -74,6 +78,13 @@ const BY_NUMBER: readonly (readonly [number, Classified])[] = [
   [10929, NO_RESOURCE],
   [17809, NO_RESOURCE],
   [9002, NO_RESOURCE],
+  // La consulta es más grande de lo que el servidor admite: demasiado anidada, o con cuentas demasiado largas.
+  [125, TOO_BIG],
+  [191, TOO_BIG],
+  [8621, TOO_BIG],
+  [8623, TOO_BIG],
+  [8631, TOO_BIG],
+  [8632, TOO_BIG],
   // Se acabó lo que se podía esperar un candado: es el plazo de la consulta (`beginStatement`), que el
   // servidor cuenta aparte. Dé la hora quien la dé primero, es la misma falla.
   [1222, { errorClass: "timeout", message: "The source took too long" }],
