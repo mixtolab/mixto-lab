@@ -1,6 +1,6 @@
 /**
- * La migración 0026 crea `file_upload_part` y llena los trozos de las subidas que ya estaban en
- * estado `stored` con sus claves anteriores (`part-NNNNNN.bin`) y sus tamaños exactos.
+ * Migration 0026 creates `file_upload_part` and fills the parts of the uploads already in `stored`
+ * state with their previous keys (`part-NNNNNN.bin`) and their exact sizes.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,15 +16,15 @@ interface Journal {
   entries: { idx: number; tag: string }[];
 }
 
-/** Copia de la carpeta de migraciones con solo las anteriores a la 0026 (hasta 0025_prewarm). */
+/** A copy of the migrations folder with only those before 0026 (up to 0025_prewarm). */
 function migrationsBefore0026(): string {
   const folder = mkdtempSync(join(tmpdir(), "mixto-migrations-"));
   mkdirSync(join(folder, "meta"));
   const journal: Journal = JSON.parse(
     readFileSync(join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8"),
   );
-  // Las migraciones que vinieron después de la 0026 tampoco se aplican: la prueba parte de una base
-  // que todavía no la tiene.
+  // The migrations that came after 0026 are not applied either: the test starts from a database
+  // that does not have it yet.
   const cut = journal.entries.findIndex((entry) => entry.tag === "0026_file_upload_sweep");
   const entries = journal.entries.slice(0, cut);
   for (const entry of entries) {
@@ -67,19 +67,19 @@ describe("migración 0026 sobre una base con subidas guardadas", { timeout: 30_0
       insert into connection (id, workspace_id, name, connector_id, settings_version, config)
       values (${connectionId}, ${workspaceId}, 'Archivos', 'files', 1, '{}'::jsonb)`);
 
-    // 1. Subida `stored` de un solo trozo (15 bytes).
+    // 1. A `stored` upload of a single part (15 bytes).
     await db.execute(sql`
       insert into file_upload (id, workspace_id, connection_id, file_name, size_bytes, part_size, part_count, status, sha256)
       values (${singleId}, ${workspaceId}, ${connectionId}, 'uno.csv', 15, ${partSize}, 1, 'stored', ${hash})`);
-    // 2. Subida `stored` de tres trozos con último trozo menor (2 * partSize + 123).
+    // 2. A `stored` upload of three parts with a smaller last part (2 * partSize + 123).
     await db.execute(sql`
       insert into file_upload (id, workspace_id, connection_id, file_name, size_bytes, part_size, part_count, status, sha256)
       values (${multiId}, ${workspaceId}, ${connectionId}, 'tres.csv', ${2 * partSize + 123}, ${partSize}, 3, 'stored', ${hash})`);
-    // 3. Subida `stored` cuyo tamaño es múltiplo exacto de `part_size`.
+    // 3. A `stored` upload whose size is an exact multiple of `part_size`.
     await db.execute(sql`
       insert into file_upload (id, workspace_id, connection_id, file_name, size_bytes, part_size, part_count, status, sha256)
       values (${exactId}, ${workspaceId}, ${connectionId}, 'exacto.csv', ${2 * partSize}, ${partSize}, 2, 'stored', ${hash})`);
-    // 4. Subida `uploading` sin terminar: no se llena en `file_upload_part`.
+    // 4. An unfinished `uploading` upload: it is not filled into `file_upload_part`.
     await db.execute(sql`
       insert into file_upload (id, workspace_id, connection_id, file_name, size_bytes, part_size, part_count, status)
       values (${uploadingId}, ${workspaceId}, ${connectionId}, 'abierta.csv', 15, ${partSize}, 1, 'uploading')`);

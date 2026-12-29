@@ -26,7 +26,7 @@ function thrown(run: () => void): unknown {
   throw new Error("it did not throw");
 }
 
-/** kpi-card con este esquema de opciones, en su versión 1. */
+/** kpi-card with this options schema, in its version 1. */
 const withOptions = (options: z.ZodObject): WidgetDefinition => {
   const v1 = kpiCard.versions[1];
   if (!v1) throw new Error("kpi-card has version 1");
@@ -34,10 +34,10 @@ const withOptions = (options: z.ZodObject): WidgetDefinition => {
 };
 
 /**
- * Lo que se alcanza desde un valor por sus propiedades, sin entrar en las funciones mismas: las
- * funciones y los objetos. De un getter se anota la función y también lo que entrega: Zod deja la
- * forma de un objeto (`def.shape`) como getter hasta su primer uso, y un recorrido que no lo lee se
- * queda en el nodo de arriba y no ve ninguna opción (tercera revisión).
+ * What is reached from a value through its properties, without entering the functions themselves:
+ * the functions and the objects. From a getter the function is noted and also what it delivers: Zod
+ * leaves the shape of an object (`def.shape`) as a getter until its first use, and a walk that does
+ * not read it stays at the top node and sees no option (third review).
  */
 function reachableFrom(root: unknown): { functions: Set<unknown>; objects: Set<object> } {
   const functions = new Set<unknown>();
@@ -60,7 +60,7 @@ function reachableFrom(root: unknown): { functions: Set<unknown>; objects: Set<o
       try {
         given = Reflect.get(value, key);
       } catch {
-        // Un getter que lanza no entrega nada que recorrer.
+        // A getter that throws delivers nothing to walk.
         continue;
       }
       visit(given);
@@ -70,13 +70,13 @@ function reachableFrom(root: unknown): { functions: Set<unknown>; objects: Set<o
   return { functions, objects };
 }
 
-/** Si el recorrido llegó a una revisión de Zod con ese nombre (`max_length`). */
+/** Whether the walk reached a Zod check with that name (`max_length`). */
 const reachesCheck = (objects: ReadonlySet<object>, name: string): boolean =>
   [...objects].some((o) => "check" in o && o.check === name);
 
 /**
- * Las funciones de la librería: lo que exporta Zod, y el `when` que pone en sus revisiones de largo
- * (una sola función, la misma en todas). Lo demás que comparten dos esquemas es del autor.
+ * The library functions: what Zod exports, and the `when` it puts on its length checks (a single
+ * function, the same in all). Anything else two schemas share belongs to the author.
  */
 const LIBRARY = new Set<unknown>([
   ...Object.values(z),
@@ -95,13 +95,13 @@ describe("registro de tipos de widget", () => {
     expect(registry.list().map((m) => m.type)).toEqual(
       MOCK_WIDGETS.map((d) => d.manifest.type).sort(),
     );
-    // Guarda su propia copia, igual en lo que declara.
+    // It keeps its own copy, equal in what it declares.
     expect(registry.get("kpi-card")).not.toBe(kpiCard);
     expect(registry.get("kpi-card")?.manifest).toEqual(kpiCard.manifest);
     expect(registry.get("mapa")).toBeUndefined();
   });
 
-  /** Una página de un widget kpi-card con esas opciones y un campo en la ranura. */
+  /** A page of a kpi-card widget with those options and a field in the slot. */
   const kpiPage = (options: Record<string, unknown>, value: string[] = ["venta"]) => ({
     schemaVersion: 1,
     title: "Ejemplo",
@@ -133,7 +133,7 @@ describe("registro de tipos de widget", () => {
   };
 
   it("cambiar la definición después de registrarla no cambia lo que se valida", () => {
-    // Observación de la revisión: el registro guardaba la definición por referencia.
+    // Review observation: the registry kept the definition by reference.
     const v1 = kpiCard.versions[1];
     if (!v1?.data) throw new Error("kpi-card has version 1 with data");
     const format = z.enum(["number", "currency", "percent"]);
@@ -149,7 +149,7 @@ describe("registro de tipos de widget", () => {
     };
     const registry = createWidgetRegistry();
     registry.register(definition, "catalog");
-    // Los datos y el esquema, cambiados en el lugar.
+    // The data and the schema, changed in place.
     const slot = definition.versions[1].data.slots.value;
     if (!slot) throw new Error("kpi-card has a value slot");
     (slot as { max: number }).max = 5;
@@ -162,8 +162,9 @@ describe("registro de tipos de widget", () => {
   });
 
   it("un valor por defecto escrito como función corre al registrar, nunca al validar", () => {
-    // Menor 8: no se puede saber si `.default()` recibió una función (Zod la guarda en un cierre).
-    // El registro lee el valor una vez y guarda el dato: la función no vuelve a correr.
+    // Minor 8: it cannot be known whether `.default()` received a function (Zod keeps it in a
+    // closure). The registry reads the value once and keeps the value: the function does not run
+    // again.
     let calls = 0;
     let broken = false;
     const goal = z
@@ -193,8 +194,8 @@ describe("registro de tipos de widget", () => {
   });
 
   it("ninguna función del esquema del autor se alcanza desde lo que valida el registro", () => {
-    // Grave 1 de la segunda revisión: la copia heredaba las funciones del original (el texto de
-    // un error, por ejemplo). El registro arma su esquema desde las reglas congeladas.
+    // Serious 1 of the second review: the copy inherited the original's functions (the text of an
+    // error, for example). The registry builds its schema from the frozen rules.
     const author = z.strictObject({
       t: z
         .string({ error: () => "texto" })
@@ -208,12 +209,12 @@ describe("registro de tipos de widget", () => {
     const registry = createWidgetRegistry();
     registry.register(withOptions(author), "catalog");
     const fromAuthor = [...reachableFrom(author).functions].filter((f) => !LIBRARY.has(f));
-    // La prueba mira algo: el esquema del autor tiene funciones suyas.
+    // The test looks at something: the author's schema has functions of its own.
     expect(fromAuthor.length).toBeGreaterThan(0);
     const registered = reachableFrom(registry.get("kpi-card")?.versions[1]?.options);
-    // Y mira adentro del esquema del registro: llega hasta la revisión de largo de `t`. Sin leer
-    // lo que entregan los getters se quedaba en el nodo de arriba, y daba verde con una función
-    // del autor copiada en una opción.
+    // And it looks inside the registry's schema: it reaches down to the length check of `t`.
+    // Without reading what the getters deliver it stayed at the top node, and went green with an
+    // author function copied into an option.
     expect(reachesCheck(registered.objects, "max_length")).toBe(true);
     expect(fromAuthor.filter((f) => registered.functions.has(f))).toEqual([]);
   });
@@ -259,13 +260,13 @@ describe("registro de tipos de widget", () => {
     const got = registry.get("kpi-card");
     const version = got?.versions[1];
     if (!got || !version?.data) throw new Error("kpi-card has version 1 with data");
-    // El esquema entregado, cambiado: otra entrada en la lista y otra forma de validar.
+    // The delivered schema, changed: another entry in the list and another way of validating.
     const options = version.options;
     const entries = (options as z.ZodObject<{ format: z.ZodDefault<typeof format> }>)._zod.def.shape
       .format._zod.def.innerType._zod.def.entries;
     Object.assign(entries, { euros: "euros" });
     Object.assign(options, { safeParse: () => ({ success: true, data: {} }) });
-    // Los datos, congelados: cambiarlos lanza.
+    // The data, frozen: changing them throws.
     expect(() => Object.assign(version.data ?? {}, { required: false })).toThrow(TypeError);
     expect(() => Object.assign(got.manifest, { version: 9 })).toThrow(TypeError);
     expect(() => Object.assign(got.upgrades, { 1: () => ({ options: {} }) })).toThrow(TypeError);
@@ -273,7 +274,7 @@ describe("registro de tipos de widget", () => {
     expect(reasons(kpiPage({ format: "euros" }), registry)).toEqual([
       ["/widgets/0/options/format", "not_allowed"],
     ]);
-    // Cada lectura da un esquema nuevo: el cambio de arriba no llega al siguiente.
+    // Each read gives a new schema: the change above does not reach the next.
     expect(
       registry.get("kpi-card")?.versions[1]?.options.safeParse({ format: "euros" }).success,
     ).toBe(false);
@@ -323,7 +324,7 @@ describe("registro de tipos de widget", () => {
     ["externo", "un valor que no es de la lista"],
     ["External", "con otra mayúscula"],
   ])("un espacio que no es de la lista no entra (%s): %s", (origin, _what) => {
-    // Menor 3 de la segunda revisión: todo lo que no era "external" entraba como del catálogo.
+    // Minor 3 of the second review: everything that was not "external" got in as from the catalog.
     const registry = createWidgetRegistry();
     const error = thrown(() =>
       registry.register(named("medidor"), origin as unknown as WidgetOrigin),

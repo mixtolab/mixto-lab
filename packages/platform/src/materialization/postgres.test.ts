@@ -1,11 +1,11 @@
 /**
- * El almacén de materialización en Postgres. Además de la suite que cumple toda implementación,
- * lo propio de esta: que el rol de lectura de una conexión no llega a nada fuera de sus tablas
- * (la condición de terminada de la tarea 16), tampoco a las de otra conexión del mismo espacio
- * (la de otro cambio, ADR 0064), que la app lo prepara sola con o sin superusuario, y que se recupera
- * de una restauración o de una clave cambiada.
+ * The materialization store in Postgres. Besides the suite every implementation meets, what is
+ * particular to this one: that a connection's read role reaches nothing outside its tables (the
+ * finished condition of task 16), nor those of another connection of the same workspace (that of
+ * another change, ADR 0064), that the app prepares it by itself with or without superuser, and that
+ * it recovers from a restore or a changed password.
  *
- * Los datos y las claves son inventados.
+ * The data and passwords are made up.
  */
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { connect, createServer, type Socket } from "node:net";
@@ -43,7 +43,7 @@ const silent = createLogger({ sink: () => {} });
 const roleSecret = new Uint8Array(randomBytes(32));
 
 let test: TestDatabase;
-/** Los roles que crean las pruebas: son de todo el servidor y se borran al final. */
+/** The roles the tests create: they belong to the whole server and are deleted at the end. */
 const roles = new Set<string>();
 const stores: PostgresMaterializationStore[] = [];
 const extraDatabases: TestDatabase[] = [];
@@ -51,9 +51,9 @@ let sharedExtra: Promise<TestDatabase> | undefined;
 let sharedOwner: Promise<{ name: string; password: string }> | undefined;
 
 /**
- * La base sin migrar donde las dos pruebas de "preparar el almacén" dan permisos a un dueño de
- * poco alcance. Es una sola para las dos: crear y borrar una base cuesta, con el servidor
- * cargado, entre uno y cinco segundos de los 30 que tiene el gancho final.
+ * The unmigrated database where the two "prepare the store" tests give permissions to an owner of
+ * small reach. It is a single one for both: creating and deleting a database costs, with the server
+ * loaded, between one and five seconds of the 30 the final hook has.
  */
 function extraDatabase(): Promise<TestDatabase> {
   sharedExtra ??= createTestDatabase({ migrate: false }).then((created) => {
@@ -64,12 +64,13 @@ function extraDatabase(): Promise<TestDatabase> {
 }
 
 /**
- * El dueño de poco alcance de esa base, con o sin permiso para crear roles, y la dirección de la
- * base con él. Es el mismo para las dos pruebas, a propósito: las tablas con
- * que el almacén se ordena son de quien las creó, y otro dueño en la misma base recibe "permiso
- * denegado" sobre ellas antes de llegar a crear el rol. Con dos dueños, la prueba de "sin permiso
- * para crear roles" pasaba por ese otro motivo y ya no miraba la creación del rol. Cada prueba
- * deja el permiso como lo necesita, así que no dependen del orden.
+ * The small-reach owner of that database, with or without permission to create roles, and the
+ * database address with it. It is the same for both tests, on purpose: the tables with which the
+ * store orders itself belong to whoever created them, and another owner on the same database
+ * receives "permission denied" on them before getting to create the role. With two owners, the
+ * "without permission to create roles" test passed for that other reason and no longer looked at
+ * the role creation. Each test leaves the permission as it needs it, so they do not depend on the
+ * order.
  */
 async function limitedOwner(createRole: boolean): Promise<{ name: string; url: string }> {
   const extra = await extraDatabase();
@@ -105,7 +106,7 @@ function newStore(
   return store;
 }
 
-/** Una conexión nueva: de ese espacio, o de uno nuevo si no se dice. */
+/** A new connection: of that workspace, or of a new one if none is said. */
 async function newConnectionOf(
   store: PostgresMaterializationStore,
   workspaceId: string = randomUUID(),
@@ -125,16 +126,16 @@ async function admin<T>(work: (client: Client) => Promise<T>): Promise<T> {
   }
 }
 
-/** Una consulta como superusuario en la base de prueba. */
+/** A query as superuser on the test database. */
 const asOwner = (text: string, values: unknown[] = []) => test.db.$client.query(text, values);
 
-/** El código del pedido de corte en el protocolo de Postgres. */
+/** The code of the cut request in the Postgres protocol. */
 const CANCEL_REQUEST_CODE = 80_877_102;
 
 /**
- * Un intermediario TCP delante de la base de prueba que deja pasar todo menos el pedido de corte:
- * lo recibe y cierra sin pasarlo, como una red o un intermediario que lo pierde. Devuelve la
- * dirección de la base a través de él y cuántos pedidos de corte tiró.
+ * A TCP middleman in front of the test database that lets everything through except the cut
+ * request: it receives it and closes without passing it, like a network or a middleman that loses
+ * it. Returns the database address through it and how many cut requests it dropped.
  */
 async function withoutCancelRequests(): Promise<{
   url: string;
@@ -154,7 +155,7 @@ async function withoutCancelRequests(): Promise<{
     let head = Buffer.alloc(0);
     const first = (chunk: Buffer) => {
       head = Buffer.concat([head, chunk]);
-      // El primer paquete dice su largo y su código en los primeros 8 bytes.
+      // The first packet says its length and code in the first 8 bytes.
       if (head.length < 8) return;
       incoming.off("data", first);
       if (head.readInt32BE(4) === CANCEL_REQUEST_CODE) {
@@ -189,10 +190,10 @@ async function withoutCancelRequests(): Promise<{
 }
 
 /**
- * Un intermediario delante de la base de prueba que trata el pedido de corte como lo trata un
- * intermediario de conexiones: lo reconoce por la clave que el cliente recibió al entrar, y lo
- * pasa solo si ese cliente sigue conectado. El de un cliente que ya cerró lo tira sin avisar.
- * Devuelve la dirección de la base a través de él, y cuántos pedidos pasó y cuántos tiró.
+ * A middleman in front of the test database that treats the cut request as a connection pooler
+ * does: it recognizes it by the key the client received on entering, and passes it only if that
+ * client is still connected. That of a client that already closed it drops without warning. Returns
+ * the database address through it, and how many requests it passed and how many it dropped.
  */
 async function asConnectionPooler(): Promise<{
   url: string;
@@ -202,7 +203,7 @@ async function asConnectionPooler(): Promise<{
 }> {
   const target = new URL(test.url);
   const sockets = new Set<Socket>();
-  /** El proceso y la clave de cada cliente que sigue conectado. */
+  /** The process and key of each client still connected. */
   const connected = new Set<string>();
   let passed = 0;
   let refused = 0;
@@ -221,8 +222,8 @@ async function asConnectionPooler(): Promise<{
     let head = Buffer.alloc(0);
     const first = (chunk: Buffer) => {
       head = Buffer.concat([head, chunk]);
-      // El primer paquete dice su largo y su código en los primeros 8 bytes; el de corte trae
-      // además el proceso y la clave.
+      // The first packet says its length and code in the first 8 bytes; the cut one also brings the
+      // process and the key.
       if (head.length < 8) return;
       const cancel = head.readInt32BE(4) === CANCEL_REQUEST_CODE;
       if (cancel && head.length < 16) return;
@@ -235,7 +236,7 @@ async function asConnectionPooler(): Promise<{
         }
         passed += 1;
         const outgoing = toBase();
-        // Cierra de este lado cuando la base ya lo atendió.
+        // Closes on this side once the database has served it.
         outgoing.on("close", () => incoming.destroy());
         incoming.on("close", () => outgoing.destroy());
         outgoing.write(head);
@@ -250,8 +251,8 @@ async function asConnectionPooler(): Promise<{
       outgoing.on("data", (data: Buffer) => {
         incoming.write(data);
         if (key !== undefined) return;
-        // Entre lo que la base contesta al entrar viene la clave de corte (el mensaje `K`): cada
-        // mensaje trae un byte con su clase y cuatro con su largo.
+        // Among what the database answers on entering comes the cut key (the `K` message): each
+        // message brings one byte with its class and four with its length.
         answer = Buffer.concat([answer, data]);
         while (answer.length >= 5) {
           const size = 1 + answer.readInt32BE(1);
@@ -265,7 +266,7 @@ async function asConnectionPooler(): Promise<{
         }
       });
       outgoing.on("close", () => incoming.destroy());
-      // Un cliente que cerró ya no es de nadie: su pedido de corte no se reconoce más.
+      // A client that closed belongs to nobody: its cut request is no longer recognized.
       incoming.on("end", forget);
       incoming.on("close", () => {
         forget();
@@ -293,7 +294,7 @@ async function asConnectionPooler(): Promise<{
   };
 }
 
-/** La dirección de la base de prueba con otro usuario y otra clave. */
+/** The test database address with another user and another password. */
 function urlAs(base: string, user: string, password: string): string {
   const url = new URL(base);
   url.username = user;
@@ -312,11 +313,10 @@ afterAll(async () => {
   await Promise.all(stores.map((each) => each.close()));
   await test.drop();
   for (const extra of extraDatabases) await extra.drop();
-  // Los roles se borran de a uno, cada uno por su cuenta, y todos en una sola ida y vuelta: son
-  // más de cien y, una por una, cada ida y vuelta contaba contra el plazo del gancho cuando el
-  // servidor está cargado. Un rol que no se puede borrar no deja a los demás (en una sola
-  // sentencia `drop role a, b, c` no se borraba ninguno); se dice al final cuál falló y por qué
-  //.
+  // Roles are deleted one at a time, each on its own, and all in a single round trip: there are
+  // more than a hundred and, one by one, each round trip counted against the hook deadline when the
+  // server is loaded. A role that cannot be deleted does not leave the others (in a single
+  // statement `drop role a, b, c` none was deleted); at the end it is said which failed and why.
   await admin(async (client) => {
     if (roles.size === 0) return;
     await client.query(`create function pg_temp.drop_each_role(names text[]) returns text[]
@@ -377,7 +377,7 @@ describe("el rol de lectura de una conexión", () => {
     });
     const { schema, role } = await store.placeOf(ws);
 
-    // Todo lo que hay en la base fuera de su esquema y del catálogo del sistema.
+    // Everything there is in the database outside its schema and the system catalog.
     const relations = await asOwner(
       `select n.nspname as schema, c.relname as name, c.relkind as kind, c.oid::int8 as oid
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -405,7 +405,7 @@ describe("el rol de lectura de una conexión", () => {
 
     const session = await store.openSession(ws);
     try {
-      // Control: lo suyo lo lee, con y sin el nombre del esquema.
+      // Control: it reads its own, with and without the schema name.
       expect((await queryIn(session, 'select dato from "propia"')).rows).toEqual([["visible"]]);
       expect((await queryIn(session, `select dato from "${schema}"."propia"`)).rows).toEqual([
         ["visible"],
@@ -432,7 +432,7 @@ describe("el rol de lectura de una conexión", () => {
   });
 
   it("una consulta por B que nombra una tabla de A falla en la base, también con el esquema de A", async () => {
-    // Dos conexiones de archivos del mismo espacio (la reproducción): A tiene "ventas".
+    // Two file connections of the same workspace (the reproduction): A has "ventas".
     const workspaceId = randomUUID();
     const a = await newConnectionOf(store, workspaceId);
     const b = await newConnectionOf(store, workspaceId);
@@ -456,19 +456,19 @@ describe("el rol de lectura de una conexión", () => {
         (error: unknown) => error,
       );
 
-    // Con el nombre suelto, la tabla de A no está en el esquema de B: la base no la encuentra.
+    // With the bare name, A's table is not in B's schema: the database does not find it.
     const loose = await failure(queryStore(store, b, "select sum(monto) from ventas"));
     expect(sourceErrorClass(loose)).toBe("syntax");
     expect(toSourceErrorData(loose)?.sourceMessage).toContain("does not exist");
     expect(isStoreMissingTable(loose)).toBe(true);
-    // Con el esquema de A, la base la encuentra y le niega el permiso al rol de B.
+    // With A's schema, the database finds it and denies B's role the permission.
     const qualified = await failure(
       queryStore(store, b, `select sum(monto) from "${placeA.schema}"."ventas"`),
     );
     expect(sourceErrorClass(qualified)).toBe("permission");
     expect(toSourceErrorData(qualified)?.sourceMessage).toContain("permission denied");
     expect(isStoreMissingTable(qualified)).toBe(false);
-    // Lo niega la base, no el texto de la consulta: el rol de B no tiene nada sobre lo de A.
+    // The database denies it, not the query text: B's role has nothing on A's things.
     const privileges = await asOwner(
       `select has_schema_privilege($1, $2, 'USAGE') as usage,
               has_table_privilege($1, format('%I.%I', $2::text, 'ventas'), 'SELECT') as reads`,
@@ -476,7 +476,7 @@ describe("el rol de lectura de una conexión", () => {
     );
     expect(privileges.rows[0]).toEqual({ usage: false, reads: false });
 
-    // Cada una sigue leyendo lo suyo.
+    // Each keeps reading its own.
     expect((await queryStore(store, a, "select sum(monto)::int from ventas")).rows).toEqual([[42]]);
     expect((await queryStore(store, b, "select sum(monto)::int from gastos")).rows).toEqual([[4]]);
   });
@@ -506,7 +506,8 @@ describe("el rol de lectura de una conexión", () => {
     });
     const neighborSchema = (await store.placeOf(neighbor)).schema;
     const attempts: [string, string][] = [
-      // Volver al rol de la conexión dentro de la misma sentencia: no hay a qué volver.
+      // Going back to the connection role within the same statement: there is nothing to go back
+      // to.
       [
         "select set_config('role', 'none', true), query_to_xml('select * from public.connection_secret', true, false, '')",
         "permission",
@@ -517,7 +518,7 @@ describe("el rol de lectura de una conexión", () => {
       ["select set_config('session_authorization', 'postgres', false)", "permission"],
       ["select rolpassword from pg_authid", "permission"],
       ["select * from pg_shadow", "permission"],
-      // Los archivos del servidor y los objetos grandes.
+      // The server files and large objects.
       ["select pg_read_file('postgresql.conf')", "permission"],
       ["select pg_read_binary_file('PG_VERSION')", "permission"],
       ["select pg_ls_dir('.')", "permission"],
@@ -525,7 +526,7 @@ describe("el rol de lectura de una conexión", () => {
       ["select lo_export(1, '/tmp/mixto-prueba')", "permission"],
       ["select lo_from_bytea(0, 'dato')", "permission"],
       ["select * from pg_largeobject", "permission"],
-      // Las tablas de configuración, con otras formas de nombrarlas.
+      // The configuration tables, with other ways of naming them.
       ["table public.connection_secret", "permission"],
       ['select * from "public" . "connection_secret" /* ; */ -- ;', "permission"],
       ["select * from PUBLIC.Connection_Secret", "permission"],
@@ -533,7 +534,8 @@ describe("el rol de lectura de una conexión", () => {
       ["select 1 from public.connection_secret limit 0", "permission"],
       ["select nextval('drizzle.__drizzle_migrations_id_seq')", "permission"],
       ["select * from pg_toast.pg_toast_2619", "permission"],
-      // Lo de otra conexión del mismo espacio, lo de otro espacio y las cargas a medias.
+      // That of another connection of the same workspace, that of another workspace and the
+      // half-done loads.
       [`select * from "${neighborSchema}"."vecina"`, "permission"],
       [`table "${neighborSchema}".vecina`, "permission"],
       [
@@ -543,10 +545,10 @@ describe("el rol de lectura de una conexión", () => {
       [`select * from "${otherSchema}"."ajena"`, "permission"],
       [`select pg_relation_size('"${otherSchema}"."ajena"')`, "permission"],
       [`select * from "${LOAD_SCHEMA}"."l_0"`, "permission"],
-      // Escribir, o salir del solo lectura.
+      // Writing, or getting out of read only.
       ["select set_config('transaction_read_only', 'off', true)", "permission"],
       ["select * from propia for update", "permission"],
-      // Lo que no es una lectura no corre: va dentro de un cursor.
+      // What is not a read does not run: it goes inside a cursor.
       ["set session authorization postgres", "syntax"],
       ["set role postgres", "syntax"],
       ["insert into propia values ('escrito')", "syntax"],
@@ -557,7 +559,7 @@ describe("el rol de lectura de una conexión", () => {
       ["copy (select 1) to program 'id'", "syntax"],
       ["create extension dblink", "syntax"],
       ["begin read write", "syntax"],
-      // Dos sentencias en una no se aceptan, tampoco escondidas tras un comentario.
+      // Two statements in one are not accepted, nor hidden after a comment.
       ["reset role; select * from public.connection_secret", "syntax"],
       ["select 1; commit; table public.connection_secret", "syntax"],
       ["select 1 -- \n; table public.connection_secret", "syntax"],
@@ -566,9 +568,9 @@ describe("el rol de lectura de una conexión", () => {
     for (const [sql, expected] of attempts) {
       expect(await sourceFailure(queryStore(store, ws, sql)), sql).toBe(expected);
     }
-    // Después de todo eso, lo demás sigue andando.
+    // After all that, the rest keeps working.
     expect((await queryStore(store, ws, "select dato from propia")).rows).toEqual([["visible"]]);
-    // La clave del rol nunca se ve desde el catálogo.
+    // The role password is never seen from the catalog.
     const visible = await queryStore(
       store,
       ws,
@@ -605,7 +607,8 @@ describe("la entrada del rol de lectura", () => {
     const ws = await newConnectionOf(store);
     await store.openSession(ws).then((session) => session.close());
     const { role } = await store.placeOf(ws);
-    // Control negativo: si la base dejara entrar sin clave, las pruebas no probarían la clave.
+    // Negative control: if the database let in without a password, the tests would not test the
+    // password.
     const wrong = new Client({ connectionString: urlAs(test.url, role, "clave-equivocada") });
     wrong.on("error", () => {});
     const failure = await wrong.connect().then(
@@ -639,7 +642,7 @@ describe("la entrada del rol de lectura", () => {
       columns: [{ name: "dato", type: "text" }],
       rows: [[["visible"]]],
     });
-    // Control: esta es la clave. Con ella se entra por fuera de la app.
+    // Control: this is the password. With it one enters from outside the app.
     const password = createHmac("sha256", roleSecret)
       .update(`password\u0000${role}`)
       .digest("base64url");
@@ -656,17 +659,17 @@ describe("la entrada del rol de lectura", () => {
       if (failure === null) throw new Error("It was expected to fail");
       failures.push(failure.error);
     };
-    // 1. Una consulta que falla.
+    // 1. A query that fails.
     await failing(queryStore(own, ws, "select * from public.connection_secret"));
     await own.close();
-    // 2. El rol deja de estar aislado: el almacén no abre y lo anota.
+    // 2. The role stops being isolated: the store does not open and notes it.
     await asOwner(`alter role "${role}" createdb`);
     try {
       await failing(listening().openSession(ws));
     } finally {
       await asOwner(`alter role "${role}" nocreatedb`);
     }
-    // 3. La clave cambió por fuera y no se puede poner de nuevo: alguien tiene tomado el rol.
+    // 3. The password changed from outside and cannot be set again: someone holds the role.
     await asOwner(
       `alter role "${role}" password '${scramVerifier("otra-clave-inventada", randomBytes(16))}'`,
     );
@@ -698,7 +701,7 @@ describe("la entrada del rol de lectura", () => {
     expect(said).not.toContain(password);
     expect(said).not.toContain("SCRAM-SHA-256");
 
-    // Tampoco está en ninguna tabla de la app: solo la base guarda su verificador.
+    // It is not in any table of the app either: only the database keeps its verifier.
     const stored = await asOwner(
       `select count(*)::int as n from (
          select to_jsonb(m)::text as t from materialization m
@@ -731,8 +734,8 @@ describe("lo que una consulta no puede dejar atrás", () => {
     (await asOwner("select count(*)::int as n from pg_stat_activity where pid = $1", [pid])).rows[0]
       ?.n;
   /**
-   * Cierto si ese proceso está durmiendo dentro de una consulta. Se mira lo que espera y no el
-   * texto: lo que corre es el `fetch` del cursor, no la consulta.
+   * True if that process is sleeping inside a query. What it waits on is looked at and not the
+   * text: what runs is the cursor's `fetch`, not the query.
    */
   const sleeping = async (pid: unknown) =>
     (
@@ -753,7 +756,7 @@ describe("lo que una consulta no puede dejar atrás", () => {
     return ws;
   }
 
-  // La consulta quita su plazo en la primera fila y se queda durmiendo en la segunda tanda.
+  // The query removes its deadline on the first row and stays sleeping in the second batch.
   const SIN_PLAZO =
     "select set_config('statement_timeout', '0', true), pg_backend_pid(), case when g > 1 then pg_sleep(30) end from generate_series(1, 3) g";
 
@@ -780,8 +783,8 @@ describe("lo que una consulta no puede dejar atrás", () => {
     const session = await store.openSession(ws);
     const controller = new AbortController();
     const reason = new Error("Stopped by the test");
-    // Un plazo de un minuto y una tanda que duerme 30 segundos: si el proceso se va en unos
-    // segundos, es porque se cortó, no porque se cumplió algún plazo.
+    // A one-minute deadline and a batch that sleeps 30 seconds: if the process goes away in a few
+    // seconds, it is because it was cut, not because some deadline was met.
     const cursor = await session.execute(
       { sql: SIN_PLAZO, params: [], limits: { maxRows: 10, maxBatchRows: 1, timeoutMs: 60_000 } },
       { signal: controller.signal },
@@ -791,7 +794,7 @@ describe("lo que una consulta no puede dejar atrás", () => {
     const second = cursor.next();
     second.catch(() => {});
     await expect.poll(() => sleeping(pid), { timeout: 5000, interval: 50 }).toBe(true);
-    // Quien llamó deja de esperar: la sesión suelta la conexión y le pide al servidor que corte.
+    // Whoever called stops waiting: the session releases the connection and asks the server to cut.
     controller.abort(reason);
     await expect(second).rejects.toBe(reason);
     await session.close();
@@ -817,18 +820,18 @@ describe("lo que una consulta no puede dejar atrás", () => {
           [pid],
         )
       ).rows[0]?.n;
-    // Quien lee se queda con la primera tanda y no vuelve: la transacción sigue abierta, con
-    // la tabla tomada, hasta que la base la cierra sola al cumplirse el plazo.
+    // Whoever reads stays with the first batch and does not come back: the transaction stays open,
+    // with the table taken, until the database closes it by itself when the deadline is met.
     expect(await open()).toBe(1);
     await expect.poll(open, { timeout: 6000, interval: 200 }).toBe(0);
     await cursor.close();
     await session.close();
-    // Y el almacén sigue andando.
+    // And the store keeps working.
     expect((await queryStore(store, ws, "select dato from propia")).rows).toEqual([["visible"]]);
   }, 40_000);
 
   it("si el pedido de corte no llega, lo que corría termina igual con su plazo y el lugar vuelve", async () => {
-    // Las lecturas pasan por un intermediario que tira el pedido de corte.
+    // The reads go through a middleman that drops the cut request.
     const proxy = await withoutCancelRequests();
     const cutless = createPostgresMaterializationStore({
       pool: test.db.$client,
@@ -860,11 +863,11 @@ describe("lo que una consulta no puede dejar atrás", () => {
       controller.abort(reason);
       await expect(second).rejects.toBe(reason);
       await session.close();
-      // El pedido de corte salió y el intermediario lo tiró.
+      // The cut request went out and the middleman dropped it.
       await expect.poll(() => proxy.dropped(), { timeout: 5000, interval: 50 }).toBe(1);
-      // En el servidor no queda nada corriendo sin plazo.
+      // Nothing is left running in the server without a deadline.
       await expect.poll(() => backends(pid), { timeout: 6000, interval: 200 }).toBe(0);
-      // El lugar vuelve: con tope 1, la lectura siguiente anda.
+      // The slot comes back: with a cap of 1, the next read works.
       expect((await queryStore(cutless, ws, "select dato from propia")).rows).toEqual([
         ["visible"],
       ]);
@@ -875,8 +878,8 @@ describe("lo que una consulta no puede dejar atrás", () => {
   }, 40_000);
 
   it("detrás de un intermediario de conexiones, cancelar corta igual lo que corría: el pedido de corte llega antes de que la conexión se cierre", async () => {
-    // Las lecturas pasan por un intermediario que solo reconoce el pedido de corte de un cliente
-    // que sigue conectado: si la conexión se cierra primero, lo tira y lo que corría sigue.
+    // The reads go through a middleman that only recognizes the cut request of a client still
+    // connected: if the connection closes first, it drops it and what was running goes on.
     const pooler = await asConnectionPooler();
     const behind = createPostgresMaterializationStore({
       pool: test.db.$client,
@@ -896,8 +899,8 @@ describe("lo que una consulta no puede dejar atrás", () => {
       const session = await behind.openSession(ws);
       const controller = new AbortController();
       const reason = new Error("Stopped by the test");
-      // Un plazo de un minuto y una tanda que duerme 30 segundos: si el proceso se va en unos
-      // segundos, es porque el corte llegó.
+      // A one-minute deadline and a batch that sleeps 30 seconds: if the process goes away in a few
+      // seconds, it is because the cut arrived.
       const cursor = await session.execute(
         { sql: SIN_PLAZO, params: [], limits: { maxRows: 10, maxBatchRows: 1, timeoutMs: 60_000 } },
         { signal: controller.signal },
@@ -911,13 +914,13 @@ describe("lo que una consulta no puede dejar atrás", () => {
       await expect(second).rejects.toBe(reason);
       await session.close();
       await expect.poll(() => backends(pid), { timeout: 5000, interval: 100 }).toBe(0);
-      // El intermediario reconoció el pedido y lo pasó: no tiró ninguno.
+      // The middleman recognized the request and passed it: it dropped none.
       expect({ passed: pooler.passed(), refused: pooler.refused() }).toEqual({
         passed: 1,
         refused: 0,
       });
-      // El lugar vuelve, y la lectura siguiente va por otra conexión de la base: la que se cortó
-      // no se usa más.
+      // The slot comes back, and the next read goes through another database connection: the one
+      // that was cut is not used again.
       const next = await queryStore(behind, ws, "select pg_backend_pid(), dato from propia");
       expect(next.rows[0]?.[1]).toBe("visible");
       expect(next.rows[0]?.[0]).not.toBe(pid);
@@ -931,7 +934,7 @@ describe("lo que una consulta no puede dejar atrás", () => {
     const ws = await withTable();
     const session = await store.openSession(ws);
     try {
-      // La primera fila apaga el plazo ocioso; la segunda falla (división por cero).
+      // The first row turns off the idle deadline; the second fails (division by zero).
       const cursor = await session.execute(
         {
           sql: "select set_config('idle_in_transaction_session_timeout', '0', true), pg_backend_pid(), 1 / (2 - g) from generate_series(1, 3) g",
@@ -944,7 +947,7 @@ describe("lo que una consulta no puede dejar atrás", () => {
       expect(await sourceFailure(cursor.next())).not.toBeNull();
       const stateOf = async () =>
         (await asOwner("select state from pg_stat_activity where pid = $1", [pid])).rows[0]?.state;
-      // Sin cerrar el cursor: la transacción ya no está, ni abortada ni abierta.
+      // Without closing the cursor: the transaction is no longer there, neither aborted nor open.
       await expect.poll(stateOf, { timeout: 3000, interval: 100 }).toBe("idle");
       await cursor.close();
     } finally {
@@ -957,7 +960,7 @@ describe("lo que una consulta no puede dejar atrás", () => {
     const session = await store.openSession(ws);
     const cursor = await session.execute(
       {
-        // Apaga el plazo de la transacción ociosa en cada fila que entrega.
+        // Turns off the idle transaction deadline on each row it delivers.
         sql: "select set_config('idle_in_transaction_session_timeout', '0', true), pg_backend_pid(), dato from propia, generate_series(1, 3)",
         params: [],
         limits: { maxRows: 10, maxBatchRows: 1, timeoutMs: 1000 },
@@ -965,7 +968,7 @@ describe("lo que una consulta no puede dejar atrás", () => {
       live(),
     );
     const first = await cursor.next();
-    // La consulta sí corrió y apagó el plazo dentro de su transacción.
+    // The query did run and turned off the deadline inside its transaction.
     expect(first?.[0]?.[0]).toBe("0");
     const pid = first?.[0]?.[1];
     const open = async () =>
@@ -975,8 +978,9 @@ describe("lo que una consulta no puede dejar atrás", () => {
           [pid],
         )
       ).rows[0]?.n;
-    // Quien lee se queda con la primera tanda y no vuelve. El plazo que la sesión promete vale
-    // igual: la base cierra la transacción, y la conexión con ella.
+    // Whoever reads stays with the first batch and does not come back. The deadline the session
+    // promises holds just the same: the database closes the transaction, and the connection with
+    // it.
     expect(await open()).toBe(1);
     await expect.poll(open, { timeout: 6000, interval: 200 }).toBe(0);
     await expect.poll(() => backends(pid), { timeout: 6000, interval: 200 }).toBe(0);
@@ -1008,13 +1012,13 @@ describe("lo que una consulta no puede dejar atrás", () => {
       await next.close();
     }
     await expect(running).rejects.toBeDefined();
-    // Lo que corría se cortó en el servidor: no espera a su plazo de un minuto.
+    // What was running was cut in the server: it does not wait for its one-minute deadline.
     await expect.poll(() => backends(pid), { timeout: 5000, interval: 100 }).toBe(0);
   }, 40_000);
 
   it("no deja nada en la conexión para la sesión que sigue", async () => {
     const ws = await withTable();
-    // Lo que no es una lectura ni siquiera corre: preparar, escuchar, terminar la transacción.
+    // What is not a read does not even run: preparing, listening, ending the transaction.
     for (const sql of [
       "prepare espia as select 42",
       "listen canal",
@@ -1026,7 +1030,7 @@ describe("lo que una consulta no puede dejar atrás", () => {
     ]) {
       expect(await sourceFailure(queryStore(store, ws, sql)), sql).toBe("syntax");
     }
-    // Lo que una lectura cambia en su sesión se deshace con su transacción.
+    // What a read changes in its session is undone with its transaction.
     const first = await store.openSession(ws);
     const pid = (await queryIn(first, "select pg_backend_pid()")).rows[0]?.[0];
     await queryIn(first, "select set_config('search_path', 'public', false)");
@@ -1048,7 +1052,7 @@ describe("lo que una consulta no puede dejar atrás", () => {
     const ws = await withTable();
     const { role } = await store.placeOf(ws);
     const spy = await store.openSession(ws);
-    // Otra instancia se queda a medio preparar la conexión: alguien tiene tomado su rol.
+    // Another instance is left halfway through preparing the connection: someone holds its role.
     const blocker = await test.db.$client.connect();
     const fresh = newStore();
     try {
@@ -1067,7 +1071,7 @@ describe("lo que una consulta no puede dejar atrás", () => {
           { timeout: 5000, interval: 50 },
         )
         .toBe(1);
-      // Con la app detenida en medio de su trabajo, la consulta mira los candados de la base.
+      // With the app stopped in the middle of its work, the query looks at the database locks.
       const seen = await queryIn(
         spy,
         "select classid::int8, objid::int8 from pg_locks where locktype = 'advisory' and database = (select oid from pg_database where datname = current_database())",
@@ -1080,7 +1084,7 @@ describe("lo que una consulta no puede dejar atrás", () => {
       blocker.release();
       await spy.close();
     }
-    // Y la tabla con que la app se ordena no la alcanza.
+    // And it does not reach the table with which the app orders itself.
     expect(
       await sourceFailure(queryStore(store, ws, `select * from "${LOAD_SCHEMA}"."${LOCK_TABLE}"`)),
     ).toBe("permission");
@@ -1088,7 +1092,7 @@ describe("lo que una consulta no puede dejar atrás", () => {
 });
 
 describe("la comprobación del aislamiento", () => {
-  /** Una conexión lista, con una tabla, y lo que hace falta para mirarla. */
+  /** A ready connection, with a table, and what is needed to look at it. */
   async function prepared() {
     const ws = await newConnectionOf(store);
     const other = await newConnectionOf(store);
@@ -1182,7 +1186,7 @@ describe("la comprobación del aislamiento", () => {
       await asOwner(inject(p));
       try {
         expect(await p.problems()).toContain(kind);
-        // Otra instancia (o la misma, al volver a comprobar) no abre nada.
+        // Another instance (or the same, on checking again) opens nothing.
         const fresh = newStore();
         expect(await appFailure(fresh.openSession(p.ws))).toEqual({
           code: "config_invalid",
@@ -1234,9 +1238,9 @@ describe("preparar el almacén", () => {
         reason: "store_unavailable",
         problem: "cannot_create_roles",
       });
-      // El aviso sale de no poder crear el rol, y de nada anterior: las tablas con que el almacén
-      // se ordena son de esta credencial (todo lo que va antes de crear el rol le está permitido)
-      // y el rol de la conexión no existe.
+      // The warning comes from not being able to create the role, and from nothing earlier: the
+      // tables with which the store orders itself belong to this credential (everything before
+      // creating the role is permitted to it) and the connection role does not exist.
       const owned = await pool.query<{ n: number }>(
         "select count(*)::int as n from pg_tables where tableowner = current_user",
       );
@@ -1259,18 +1263,18 @@ describe("preparar el almacén", () => {
       rows: [[[7]]],
     });
     const { schema, role } = await store.placeOf(ws);
-    // Sin ningún permiso suyo, el rol se vería huérfano para la limpieza de bases de prueba de
-    // otro archivo, que podría borrarlo justo antes de que el almacén lo vuelva a preparar
-    // (ADR 0053). Su permiso de conexión no es lo que esta prueba quita y lo mantiene a la vista.
+    // Without any permission of its own, the role would look orphaned to the test database cleanup
+    // of another file, which could delete it right before the store prepares it again (ADR 0053).
+    // Its connect permission is not what this test removes and keeps it in view.
     await asOwner(
       `grant connect on database "${String((await asOwner("select current_database() as name")).rows[0]?.name)}" to "${role}"`,
     );
-    // Lo que deja una copia restaurada sin permisos.
+    // What a copy restored without permissions leaves.
     await asOwner(`revoke select on all tables in schema "${schema}" from "${role}"`);
     await asOwner(`revoke usage on schema "${schema}" from "${role}"`);
-    // Sin permiso sobre su esquema, el rol ni siquiera encuentra la tabla.
+    // Without permission on its schema, the role does not even find the table.
     expect(await sourceFailure(queryStore(store, ws, "select n from inventario"))).not.toBe(null);
-    // La app arranca de nuevo después de restaurar.
+    // The app starts again after restoring.
     const restarted = newStore();
     try {
       expect((await queryStore(restarted, ws, "select n from inventario")).rows).toEqual([[7]]);
@@ -1293,7 +1297,7 @@ describe("preparar el almacén", () => {
       await asOwner(
         `alter role "${role}" password '${scramVerifier("otra-clave-inventada", randomBytes(16))}'`,
       );
-      // Dos sesiones a la vez: al menos una necesita una conexión nueva, que entra con la clave.
+      // Two sessions at once: at least one needs a new connection, which enters with the password.
       const [first, second] = await Promise.all([own.openSession(ws), own.openSession(ws)]);
       try {
         expect((await queryIn(first, "select n from inventario")).rows).toEqual([[1]]);
@@ -1313,7 +1317,8 @@ describe("preparar el almacén", () => {
     try {
       const ws = await newConnectionOf(a);
       const sessions = await Promise.all([a.openSession(ws), b.openSession(ws), a.openSession(ws)]);
-      // Las tres abrieron, y las dos instancias dejaron un solo lugar (esquema y rol) para la conexión.
+      // The three opened, and the two instances left a single place (schema and role) for the
+      // connection.
       expect(sessions).toHaveLength(3);
       expect(await b.placeOf(ws)).toEqual(await a.placeOf(ws));
       await Promise.all(sessions.map((session) => session.close()));
@@ -1338,17 +1343,18 @@ describe("preparar el almacén", () => {
           [schema, role],
         )
       ).rows[0];
-    // Otra instancia ya la tenía preparada, y guarda en su pool una conexión de la base abierta
-    // con ese rol.
+    // Another instance already had it prepared, and keeps in its pool a database connection open
+    // with that role.
     const other = newStore();
     await other.openSession(ws).then((session) => session.close());
     await store.dropConnection(ws);
     expect(await left()).toEqual({ schemas: 0, roles: 0 });
-    // Esa conexión de la base sigue abierta hasta que su pool la cierra, pero ya no lee nada: el
-    // esquema no existe y el rol no tiene permisos. Usarla no vuelve a crear nada.
+    // That database connection stays open until its pool closes it, but it reads nothing any more:
+    // the schema does not exist and the role has no permissions. Using it does not create anything
+    // again.
     expect(await sourceFailure(queryStore(other, ws, "select n from inventario"))).toBe("syntax");
     expect(await left()).toEqual({ schemas: 0, roles: 0 });
-    // Una instancia que tiene que prepararla ve la marca del borrado y no la vuelve a crear.
+    // An instance that has to prepare it sees the deletion mark and does not create it again.
     expect(await appFailure(newStore().openSession(ws))).toMatchObject({
       code: "not_found",
       reason: "connection_removed",
@@ -1377,8 +1383,8 @@ describe("preparar el almacén", () => {
           "select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like '%for update%'",
         )
       ).rows[0]?.n;
-    // Alguien tiene tomado el candado del almacén. El borrado llega primero a la fila, y la
-    // preparación de la sesión (de otra instancia, que no sabe nada) llega después.
+    // Someone holds the store lock. The deletion gets to the row first, and the session preparation
+    // (of another instance, which knows nothing) arrives after.
     const holder = await test.db.$client.connect();
     const fresh = newStore();
     try {
@@ -1397,7 +1403,8 @@ describe("preparar el almacén", () => {
       await expect.poll(waiting, { timeout: 5000, interval: 25 }).toBe(2);
       await holder.query("rollback");
       await dropping;
-      // La preparación ve la marca que dejó el borrado y no crea el rol ni el esquema.
+      // The preparation sees the mark the deletion left and creates neither the role nor the
+      // schema.
       expect(await appFailure(opening)).toMatchObject({
         code: "not_found",
         reason: "connection_removed",
@@ -1442,7 +1449,7 @@ describe("la sesión del almacén con el motor de consultas", () => {
           params: [{ name: "p1", type: "integer", value: 10 }],
         },
         limits: { maxRows: 1, timeoutMs: 10_000, maxResultBytes: 1_000_000, maxBytesRead: 1e9 },
-        // Sin política: el resultado sale entero.
+        // Without a policy: the result comes out whole.
         access: null,
       });
       expect(result.rows).toEqual([["Mate", 12]]);
@@ -1484,7 +1491,7 @@ describe("la sesión del almacén con el motor de consultas", () => {
       );
       expect(await compare(9, 10, true)).toBe(2);
       expect(await compare(10, 9, true)).toBe(0);
-      // Con la marca sola el almacén los compara como textos: "9" no es menor que "10".
+      // With the mark alone the store compares them as texts: "9" is not less than "10".
       expect(await compare(9, 10, false)).toBe(0);
     } finally {
       await session.close();
@@ -1500,9 +1507,9 @@ describe("la sesión del almacén con el motor de consultas", () => {
       rows: [[["c:\\"], ["otra"]]],
     });
     const database = new URL(test.url).pathname.slice(1);
-    // La base entera, con la barra invertida como escape dentro de un texto.
+    // The whole database, with the backslash as escape inside a text.
     await asOwner(`alter database "${database}" set standard_conforming_strings = off`);
-    // Un almacén nuevo: sus conexiones se abren después del cambio.
+    // A new store: its connections are opened after the change.
     const fresh = newStore();
     try {
       const session = await fresh.openSession(ws);
@@ -1510,8 +1517,8 @@ describe("la sesión del almacén con el motor de consultas", () => {
         const result = await executeQuery({
           session,
           capabilities: fresh.capabilities,
-          // El texto termina en una barra invertida. Si la barra escapara, la comilla no lo
-          // cerraría y la consulta sería un error.
+          // The text ends in a backslash. If the slash escaped, the quote would not close it and
+          // the query would be an error.
           query: { sql: "select ruta from rutas where ruta = 'c:\\'", params: [] },
           limits: { maxRows: 10, timeoutMs: 10_000, maxResultBytes: 1_000_000, maxBytesRead: 1e9 },
           access: null,
@@ -1537,12 +1544,12 @@ describe("la sesión del almacén con el motor de consultas", () => {
         access: null,
       });
     try {
-      // Una lectura puede llamar a `set_config`, también "para toda la sesión".
+      // A read may call `set_config`, also "for the whole session".
       const changed = await read(
         "select set_config('standard_conforming_strings', 'off', false) as valor",
       );
       expect(changed.rows).toEqual([["off"]]);
-      // La transacción de la lectura se deshace al terminar, y el cambio se va con ella.
+      // The read transaction is undone on finishing, and the change goes with it.
       const after = await read("select current_setting('standard_conforming_strings') as valor");
       expect(after.rows).toEqual([["on"]]);
       expect((await read("select 'c:\\' as ruta")).rows).toEqual([["c:\\"]]);
@@ -1590,7 +1597,7 @@ describe("la sesión del almacén con el motor de consultas", () => {
     expect(Date.now() - started).toBeLessThan(2000);
     await session.close();
     expect((await queryStore(store, ws, "select 1 as uno")).rows).toEqual([[1]]);
-    // El `pg_sleep` se cortó en el servidor: ninguna conexión del rol sigue corriendo algo.
+    // The `pg_sleep` was cut in the server: no connection of the role is still running something.
     const running = async () =>
       (
         await asOwner(
@@ -1644,8 +1651,8 @@ describe("nombres propios de Postgres", () => {
   });
 
   it("tampoco el detalle del error repite el valor que la base no aceptó", async () => {
-    // El mensaje de la base trae el valor entre comillas. El detalle se guarda en la cuenta de
-    // la tabla y viaja a quien cargó: lleva la clase de la falla, no el valor.
+    // The database message brings the value between quotes. The detail is saved in the table's
+    // account and travels to whoever loaded: it carries the class of the failure, not the value.
     const ws = await newConnectionOf(store);
     const failure = await store
       .replaceTable({
@@ -1683,7 +1690,7 @@ describe("tope compartido de conexiones de lectura", () => {
   it("consultar muchas conexiones seguidas, del mismo espacio y de otros, no pasa del tope del almacén", async () => {
     const bounded = newStore({ readerPoolMax: 3 });
     try {
-      // Cada conexión tiene su rol: cinco de un mismo espacio y cinco de espacios distintos.
+      // Each connection has its role: five of one same workspace and five of different workspaces.
       const shared = randomUUID();
       const owners: StoreOwner[] = [];
       const roleNames: string[] = [];
@@ -1697,7 +1704,8 @@ describe("tope compartido de conexiones de lectura", () => {
       for (const [index, owner] of owners.entries()) {
         const res = await queryStore(bounded, owner, `select ${index + 1} as n`);
         expect(res.rows).toEqual([[index + 1]]);
-        // Sin tope global, cada rol dejaba su pool abierto y a la décima había 10 conexiones.
+        // Without a global cap, each role left its pool open and by the tenth there were 10
+        // connections.
         expect(await readerConnectionsOf(roleNames)).toBeLessThanOrEqual(3);
       }
     } finally {
@@ -1716,7 +1724,7 @@ describe("tope compartido de conexiones de lectura", () => {
       const roleNames = await Promise.all(
         owners.map(async (owner) => (await bounded.placeOf(owner)).role),
       );
-      // Lo que corre es el `fetch` del cursor: se mira lo que espera, no el texto.
+      // What runs is the cursor's `fetch`: what it waits on is looked at, not the text.
       const sleepingOf = async (pid: unknown) =>
         (
           await asOwner(
@@ -1724,8 +1732,8 @@ describe("tope compartido de conexiones de lectura", () => {
             [pid],
           )
         ).rows[0]?.n === 1;
-      // Seis lecturas de dos minutos, con un plazo de cinco, canceladas una tras otra cuando ya
-      // corren en el servidor. Ningún plazo se cumple durante la prueba.
+      // Six two-minute reads, with a cap of five, canceled one after another once they are already
+      // running in the server. No deadline is met during the test.
       for (let round = 0; round < 6; round += 1) {
         const owner = owners[round % owners.length];
         if (owner === undefined) throw new Error("No connection for this round");
@@ -1747,7 +1755,7 @@ describe("tope compartido de conexiones de lectura", () => {
         await expect(running).rejects.toBe(reason);
         await session.close();
       }
-      // Al rato, el servidor no tiene más conexiones de lectura que el tope, y ninguna duerme.
+      // After a while, the server has no more read connections than the cap, and none sleeps.
       await expect
         .poll(() => readerConnectionsOf(roleNames), { timeout: 10_000, interval: 100 })
         .toBeLessThanOrEqual(2);
@@ -1767,7 +1775,7 @@ describe("tope compartido de conexiones de lectura", () => {
   it("cuando el tope está lleno, otra sesión espera su turno y cancelar mientras espera no filtra lugares", async () => {
     const bounded = newStore({ readerPoolMax: 2 });
     try {
-      // Las cuatro conexiones son del mismo espacio: el tope es uno para todos los roles.
+      // The four connections are of the same workspace: the cap is one for all roles.
       const shared = randomUUID();
       const wsA = await newConnectionOf(bounded, shared);
       const wsB = await newConnectionOf(bounded, shared);

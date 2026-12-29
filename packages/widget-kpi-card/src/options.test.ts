@@ -38,7 +38,7 @@ describe("las opciones de la tarjeta", () => {
     for (const [key, value] of Object.entries(bad)) {
       expect(schema?.safeParse({ [key]: value }).success, key).toBe(false);
     }
-    // Un color libre no entra: solo un lugar de la paleta del tema.
+    // A free color does not get in: only a place of the theme palette.
     expect(schema?.safeParse({ accent: "chart7" }).success).toBe(false);
     expect(schema?.safeParse({ decimals: 11 }).success).toBe(false);
   });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { formulaDivides } from "./divides";
 import { parseFormula } from "./text";
 
-/** «cociente» es la única medida que ya sale de una división. */
+/** «cociente» is the only measure that already comes from a division. */
 function divides(text: string): boolean {
   const parsed = parseFormula(text, {
     kind: "dataset",
@@ -27,9 +27,9 @@ describe("la cifra que sale de una división", () => {
   it.each([
     "[suma] * 2",
     "SUM([monto]) - SUM([costo])",
-    // Quien redondea ya eligió los decimales.
+    // Whoever rounds already chose the decimals.
     "ROUND([cociente] / 3, 1)",
-    // Contar o comparar no arrastra los de lo que lee.
+    // Counting or comparing does not drag along those of what it reads.
     "COUNT([monto])",
     "IF([cociente] > 1, [suma], 0)",
   ])("%s no la trae", (text) => {

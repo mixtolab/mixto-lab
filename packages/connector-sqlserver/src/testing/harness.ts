@@ -1,14 +1,14 @@
 /**
- * Cómo se prueba el conector con la suite de conformidad: contra un SQL Server de verdad, por la
- * puerta a la red real y con una base nueva por corrida.
+ * How the connector is tested with the conformance suite: against a real SQL Server, through the
+ * real network gateway and with a new database per run.
  *
  *   TEST_SQLSERVER_URL=sqlserver://sa:clave@localhost:1433 \
  *     pnpm conformance packages/connector-sqlserver/src/testing/harness.ts#sqlServerHarness
  *
- * La URL debe ser de una cuenta que pueda crear bases y entradas. La corrida crea una base con un
- * nombre al azar, la carga con los datos de la suite, crea cuatro cuentas con una contraseña
- * también al azar (una que lee, una que además escribe, una que escribe solo en la última tabla y
- * una que no puede leer ninguna) y al terminar lo borra todo.
+ * The URL must be of an account that can create databases and logins. The run creates a database
+ * with a random name, loads it with the suite data, creates four accounts with a random password
+ * too (one that reads, one that also writes, one that writes only on the last table and one that
+ * cannot read any) and on finishing deletes everything.
  */
 import { randomBytes } from "node:crypto";
 import type {
@@ -24,9 +24,9 @@ import { dispose } from "../connection";
 import { createSqlServerConnector } from "../connector";
 import { adminServer, connectAdmin, ident, run } from "./admin";
 
-/** Una contraseña que la fuente rechaza, larga y reconocible. */
+/** A password the source rejects, long and recognizable. */
 const WRONG_PASSWORD = "Otra-clave-equivocada-91";
-/** Un puerto donde no atiende nadie. */
+/** A port where nobody answers. */
 const NOBODY_PORT = 1;
 
 const COLUMN_TYPES = {
@@ -42,7 +42,7 @@ const COLUMN_TYPES = {
   binary: "varbinary(100)",
 } as const;
 
-/** El tipo de una columna. Un instante (con `Z`) es `datetimeoffset`; una hora, `datetime2`. */
+/** The type of a column. An instant (with `Z`) is `datetimeoffset`; a time, `datetime2`. */
 function sqlTypeOf(table: Omit<FixtureTable, "key">, index: number): string {
   const column = table.columns[index];
   if (!column) return "nvarchar(2000)";
@@ -85,7 +85,7 @@ async function startSource(fixture: ConformanceFixture): Promise<ConformanceSour
     partial: `mxc_parcial_${suffix}`,
     nobody: `mxc_nada_${suffix}`,
   };
-  // Cumple la política de contraseñas del servidor (mayúscula, minúscula, número y signo).
+  // Meets the server's password policy (upper case, lower case, number and sign).
   const password = `Mxs-${randomBytes(12).toString("hex")}`;
 
   const admin = await connectAdmin(server);
@@ -105,9 +105,9 @@ async function startSource(fixture: ConformanceFixture): Promise<ConformanceSour
     dispose(admin);
   };
   try {
-    // Comparar textos byte por byte: sin mayúsculas ni tildes iguales. En UTF-8, un texto escrito
-    // sin `N` conserva todas sus letras: la suite prueba cómo se escapa, no la página de códigos
-    // de la base. Las bases con otra página se prueban aparte (`mssql.test.ts`).
+    // Compare texts byte by byte: without upper and lower case or accents being equal. In UTF-8, a
+    // text written without `N` keeps all its letters: the suite tests how one escapes, not the
+    // database's code page. Databases with another page are tested apart (`mssql.test.ts`).
     await run(admin, `CREATE DATABASE ${ident(database)} COLLATE Latin1_General_100_BIN2_UTF8`);
     for (const user of Object.values(users)) {
       await run(admin, `CREATE LOGIN ${ident(user)} WITH PASSWORD = N'${password}'`);
@@ -123,10 +123,10 @@ async function startSource(fixture: ConformanceFixture): Promise<ConformanceSour
       await run(db, `ALTER ROLE db_datareader ADD MEMBER ${ident(user)}`);
     }
     await run(db, `ALTER ROLE db_datawriter ADD MEMBER ${ident(users.writer)}`);
-    // Escribe solo en la última tabla: quien mire solo la primera no lo ve.
+    // It writes only on the last table: whoever looks only at the first does not see it.
     const last = fixture.tables.at(-1);
     if (last) await run(db, `GRANT INSERT ON ${ident(last.name)} TO ${ident(users.partial)}`);
-    // Ve que hay tablas, pero no puede leer ninguna.
+    // It sees there are tables, but cannot read any.
     await run(db, `GRANT VIEW DEFINITION TO ${ident(users.nobody)}`);
   } catch (error) {
     await cleanup();
@@ -139,9 +139,9 @@ async function startSource(fixture: ConformanceFixture): Promise<ConformanceSour
     database,
     user: users.reader,
     password,
-    // El contenedor de prueba trae un certificado propio.
+    // The test container brings a certificate of its own.
     sslMode: "require",
-    // El servidor de prueba es de todos, y `mssql.test.ts` le crea un enlace mientras corre.
+    // The test server is everybody's, and `mssql.test.ts` creates a link on it while it runs.
     allowLinkedServers: true,
   } as const;
   const pathOf = (key: FixtureTableKey) => {
@@ -159,9 +159,9 @@ async function startSource(fixture: ConformanceFixture): Promise<ConformanceSour
     partialWriter: { ...config, user: users.partial },
     path: pathOf,
     formulasPath: () => ["dbo", fixture.formulas?.name ?? ""],
-    // La espera la hace el servidor: no hay máquina que entregue una fila antes del corte. Sin ella
-    // las filas salen tan rápido que se llega al tope de filas antes de cancelar. El corte a media
-    // entrega lo prueba `mssql.test.ts`.
+    // The server does the waiting: there is no machine that delivers a row before the cut. Without
+    // it the rows come out so fast that the row cap is reached before cancelling. The cut
+    // mid-delivery is tested by `mssql.test.ts`.
     slow: { sql: `WAITFOR DELAY '00:00:30' SELECT id FROM ${long}` },
     async activeWork() {
       const names = Object.values(users)
@@ -179,12 +179,12 @@ async function startSource(fixture: ConformanceFixture): Promise<ConformanceSour
   };
 }
 
-/** Contra un SQL Server de verdad (`TEST_SQLSERVER_URL`), con el tráfico cifrado. */
+/** Against a real SQL Server (`TEST_SQLSERVER_URL`), with encrypted traffic. */
 export function sqlServerHarness(): ConformanceHarness {
   return {
     connector: createSqlServerConnector(),
     start: startSource,
-    // Esta versión de la fuente no tiene tipo JSON: llega como texto.
+    // This version of the source has no JSON type: it arrives as text.
     unsupportedTypes: ["json"],
     abortWithinMs: 2000,
     checkTimeoutMs: 30_000,

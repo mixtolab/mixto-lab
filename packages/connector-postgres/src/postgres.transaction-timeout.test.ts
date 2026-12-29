@@ -1,11 +1,11 @@
 /**
- * Lo que una consulta no puede quitarse con `transaction_timeout`. Ese ajuste existe desde el
- * Postgres 17, así que estas pruebas corren contra un Postgres 17 aparte (`TEST_PG17_URL`) y no
- * contra el de `TEST_DATABASE_URL`, que es el 16: en el 16 no habría nada que comprobar y las
- * pruebas se saltaban sin que nadie lo viera (ADR 0119). Si la corrida exige `pg17`
- * (`MIXTO_TEST_REQUIRE_SERVICES`) y falta la variable, la suite falla diciéndolo.
+ * What a query cannot take away with `transaction_timeout`. That setting exists since Postgres 17,
+ * so these tests run against a separate Postgres 17 (`TEST_PG17_URL`) and not against that of
+ * `TEST_DATABASE_URL`, which is 16: on 16 there would be nothing to check and the tests were
+ * skipped without anyone seeing it (ADR 0119). If the run requires `pg17`
+ * (`MIXTO_TEST_REQUIRE_SERVICES`) and the variable is missing, the suite fails saying so.
  *
- * Las ayudas son una copia mínima de las de `postgres.test.ts`, con otro servidor.
+ * The helpers are a minimal copy of those of `postgres.test.ts`, with another server.
  */
 import {
   type AnyConnector,
@@ -25,15 +25,15 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { postgresHarness } from "./testing";
 
 const LIMITS: ExecutionLimits = { maxRows: 100, maxBatchRows: 1, timeoutMs: 1500 };
-/** Lo que se le da de más al plazo por la carga de la máquina. */
+/** What is given extra to the deadline for the machine's load. */
 const PLAZO_MS = 1500;
 const MARGEN_MS = 3500;
 
 /**
- * Sube `transaction_timeout` al tope y lo baja a 1 ms. Al subirlo, el servidor arma el plazo de la
- * transacción en casi 25 días; al bajarlo, no lo vuelve a armar. Con el valor en 1, el servidor da
- * por hecho que ese plazo corta antes que los otros, y ya no arma el de la sentencia ni el de la
- * transacción ociosa.
+ * Raises `transaction_timeout` to the cap and lowers it to 1 ms. On raising it, the server arms the
+ * transaction deadline in almost 25 days; on lowering it, it does not arm it again. With the value
+ * at 1, the server takes for granted that that deadline cuts before the others, and no longer arms
+ * the statement one or the idle transaction one.
  */
 const juggleTransactionTimeout =
   "set_config('transaction_timeout', '2147483647', true), set_config('transaction_timeout', '1', true)";
@@ -41,7 +41,7 @@ const juggleTransactionTimeout =
 serviceSuite("pg17", PG17_TEST_VARIABLES, "transaction_timeout (Postgres 17)", () => {
   let connector: AnyConnector;
   let source: ConformanceSource;
-  /** Quien administra el servidor de prueba: cuentas y permisos sobre la base. */
+  /** Whoever administers the test server: accounts and permissions on the database. */
   let admin: Client;
 
   beforeAll(async () => {
@@ -50,8 +50,8 @@ serviceSuite("pg17", PG17_TEST_VARIABLES, "transaction_timeout (Postgres 17)", (
     source = await harness.start(conformanceFixture());
     admin = new Client({ connectionString: process.env.TEST_PG17_URL ?? "" });
     await admin.connect();
-    // Esta suite solo vale en un servidor que tenga el ajuste: si no lo tiene, es que `pg17` apunta
-    // a una versión anterior, y eso se dice en vez de pasar sin probar nada.
+    // This suite only holds on a server that has the setting: if it does not, `pg17` points to an
+    // earlier version, and that is said instead of passing without testing anything.
     const { rows } = await admin.query(
       "select 1 from pg_catalog.pg_settings where name = 'transaction_timeout'",
     );
@@ -68,7 +68,7 @@ serviceSuite("pg17", PG17_TEST_VARIABLES, "transaction_timeout (Postgres 17)", (
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const classOf = (error: unknown): SourceErrorClass | null => sourceErrorClass(error);
 
-  /** Corta en el servidor lo que haya dejado corriendo una prueba que soltó su conexión. */
+  /** Cuts in the server what a test left running when it released its connection. */
   async function stopLeftovers(): Promise<void> {
     await admin.query(
       "select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and usename = $2",
@@ -117,7 +117,7 @@ serviceSuite("pg17", PG17_TEST_VARIABLES, "transaction_timeout (Postgres 17)", (
     throw new Error("it was supposed to fail");
   }
 
-  /** Lo que dice el servidor de un proceso: su estado, o `gone` si ya no existe. */
+  /** What the server says of a process: its state, or `gone` if it no longer exists. */
   async function stateOf(pid: unknown): Promise<string> {
     const { rows } = await admin.query<{ state: string | null }>(
       "select state from pg_stat_activity where pid = $1",
@@ -126,13 +126,13 @@ serviceSuite("pg17", PG17_TEST_VARIABLES, "transaction_timeout (Postgres 17)", (
     return rows.length === 0 ? "gone" : (rows[0]?.state ?? "unknown");
   }
 
-  /** ¿Sigue la consulta corriendo, o su transacción abierta, en el servidor? */
+  /** Is the query still running, or its transaction open, in the server? */
   const holding = async (pid: unknown) => {
     const state = await stateOf(pid);
     return state === "active" || state.startsWith("idle in transaction");
   };
 
-  /** Una consulta que cambia algo en su primera fila y, desde la segunda, se queda durmiendo. */
+  /** A query that changes something in its first row and, from the second, stays sleeping. */
   const sleepsAfter = (changes: string) =>
     `select ${changes}, pg_backend_pid() as pid, case when g > 1 then pg_sleep(30) end as pausa
      from generate_series(1, 3) as g`;
@@ -142,7 +142,10 @@ serviceSuite("pg17", PG17_TEST_VARIABLES, "transaction_timeout (Postgres 17)", (
     return Array.isArray(row) ? row.at(-2) : undefined;
   };
 
-  /** La consulta cambia algo en su primera tanda y duerme en la segunda: se corta con el plazo. */
+  /**
+   * The query changes something in its first batch and sleeps in the second: it is cut with the
+   * deadline.
+   */
   async function expectCutInNextBatch(changes: string): Promise<void> {
     const session = await open();
     try {
@@ -152,8 +155,8 @@ serviceSuite("pg17", PG17_TEST_VARIABLES, "transaction_timeout (Postgres 17)", (
       const started = Date.now();
       expect(classOf(await failure(cursor.next()))).toBe("timeout");
       expect(Date.now() - started).toBeLessThan(PLAZO_MS + MARGEN_MS);
-      // El estado del servidor, no solo el reloj: la consulta ya no corre allá, y su transacción
-      // ya se deshizo, sin esperar a que quien lee cierre.
+      // The server state, not only the clock: the query no longer runs there, and its transaction
+      // was already rolled back, without waiting for whoever reads to close.
       expect(await stateOf(pid)).toBe("idle");
       await cursor.close();
       expect(await readAll(await run(session, "select 1 as uno"))).toEqual([[1]]);
@@ -164,8 +167,8 @@ serviceSuite("pg17", PG17_TEST_VARIABLES, "transaction_timeout (Postgres 17)", (
   }
 
   /**
-   * La consulta cambia algo en cada fila y quien lee se queda con dos tandas y no vuelve: el
-   * servidor tiene que cerrar la transacción con el plazo.
+   * The query changes something in each row and whoever reads keeps two batches and does not come
+   * back: the server has to close the transaction with the deadline.
    */
   async function expectClosedWhenNobodyReads(changes: string): Promise<void> {
     const session = await open();
@@ -199,8 +202,9 @@ serviceSuite("pg17", PG17_TEST_VARIABLES, "transaction_timeout (Postgres 17)", (
     await admin.query(`alter role "${reader()}" set transaction_timeout = '700ms'`);
     const session = await open();
     try {
-      // Antes de que corra la consulta, la sesión ya desarmó ese plazo en el servidor: así no
-      // compite con el suyo, que vence casi a la vez y no corta la conexión.
+      // Before the query runs, the session already disarmed that deadline in the server: that way
+      // it does not compete with its own, which expires almost at the same time and does not cut
+      // the connection.
       const inside = await run(session, "select pg_catalog.current_setting('transaction_timeout')");
       expect(await readAll(inside)).toEqual([["0"]]);
       const started = Date.now();
@@ -208,9 +212,9 @@ serviceSuite("pg17", PG17_TEST_VARIABLES, "transaction_timeout (Postgres 17)", (
         run(session, sleepsAfter("1"), { ...LIMITS, timeoutMs: 10_000 }).then(readAll),
       );
       expect(classOf(error)).toBe("timeout");
-      // Lo cortó el plazo de la fuente, no los diez segundos de la sesión.
+      // The source's deadline cut it, not the session's ten seconds.
       expect(Date.now() - started).toBeLessThan(MARGEN_MS);
-      // Fue un plazo y no la conexión: la sesión sigue sirviendo.
+      // It was a deadline and not the connection: the session keeps working.
       expect(await readAll(await run(session, "select 1 as uno"))).toEqual([[1]]);
     } finally {
       await admin.query(`alter role "${reader()}" reset transaction_timeout`);

@@ -8,7 +8,7 @@ import GoalGauge from "./component";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -66,7 +66,7 @@ describe("el medidor de cumplimiento", () => {
     expect(html).toContain('value="75"');
     expect(html).toContain('aria-label="Avance hacia la meta"');
     expect(html).toContain('aria-valuetext="75,0 %"');
-    // Tres cuartos de la media circunferencia, con el color de acento de fábrica.
+    // Three quarters of the half circle, with the factory accent color.
     expect(html).toContain('d="M0 50 A50 50 0 0 1 85.36 14.64"');
     expect(html).toMatch(/stroke-\(length:--spacing\) stroke-chart-1/);
     expect(plain(html)).toContain("75,0 %");
@@ -79,7 +79,7 @@ describe("el medidor de cumplimiento", () => {
     expect(html).toContain('value="100"');
     expect(html).toContain("stroke-success");
     expect(plain(html)).toContain("150,0 %");
-    // Quien no quiere la marca deja el color de acento.
+    // Whoever does not want the mark leaves the accent color.
     const plainArc = render("es", result("1500", "1000"), { highlightReached: false });
     expect(plainArc).not.toContain("stroke-success");
     expect(plainArc).toContain("stroke-chart-1");
@@ -117,7 +117,7 @@ describe("el medidor de cumplimiento", () => {
 
   it("los valores grandes van abreviados y la forma la elige la persona", () => {
     const big = result("35600000", "47500000");
-    // Los decimales de la columna (cero) son los de la unidad: no redondean la cifra abreviada.
+    // The column decimals (zero) are those of the unit: they do not round the abbreviated figure.
     expect(plain(render("es", big))).toContain("35,6 M € de 47,5 M €");
     expect(plain(render("es", big))).not.toContain("48 M €");
     expect(plain(render("es", big, { abbreviate: "never" }))).toContain(
@@ -129,7 +129,7 @@ describe("el medidor de cumplimiento", () => {
   });
 
   it("la meta de la ranura se escribe como llegó, sin pasar por Number", () => {
-    // 2^53 + 1: pasado por `Number` se leería 9.007.199.254.740.992.
+    // 2^53 + 1: passed through `Number` it would read 9.007.199.254.740.992.
     const html = render("es", result("4503599627370496", "9007199254740993"), {
       abbreviate: "never",
     });
@@ -154,7 +154,7 @@ describe("el medidor de cumplimiento", () => {
     ]) {
       const html = render("es", main);
       expect(html).not.toContain("<meter");
-      // Solo el fondo del arco: un trazo, no dos.
+      // Only the arc background: one stroke, not two.
       expect([...html.matchAll(/<path/g)]).toHaveLength(1);
       expect(plain(html)).toContain("750 €");
       expect(plain(html)).toContain("Falta una meta mayor que cero.");
@@ -170,20 +170,20 @@ describe("el medidor de cumplimiento", () => {
   });
 
   it("«100,0 %» solo con la meta cumplida: lo que no llega se lee 99,9 %", () => {
-    // 99.996 de 100.000 es 99,996 %: redondeado se leería «100,0 %» sin la meta cumplida.
+    // 99,996 of 100,000 is 99.996 %: rounded it would read «100,0 %» without the goal met.
     const almost = render("es", result("99996", "100000"));
     expect(plain(almost)).toContain("99,9 %");
     expect(plain(almost)).not.toContain("100,0 %");
     expect(almost).toContain('aria-valuetext="99,9 %"');
     expect(almost).toContain('value="99.9"');
     expect(almost).not.toContain("stroke-success");
-    // 99,95 % también redondearía a 100,0 %.
+    // 99.95 % would also round to 100.0 %.
     expect(plain(render("es", result("99950", "100000")))).toContain("99,9 %");
-    // Justo en la meta: «100,0 %» y marcada.
+    // Exactly at the goal: «100,0 %» and marked.
     const reached = render("es", result("100000", "100000"));
     expect(plain(reached)).toContain("100,0 %");
     expect(reached).toContain("stroke-success");
-    // Por debajo de eso redondea como todo porcentaje: 74,96 % es 75,0 %.
+    // Below that it rounds like any percentage: 74.96 % is 75.0 %.
     expect(plain(render("es", result("74960", "100000")))).toContain("75,0 %");
   });
 });

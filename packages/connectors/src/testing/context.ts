@@ -1,7 +1,6 @@
 /**
- * Un contexto de prueba: lo que un conector recibe de la app, pero de mentira. La red conoce
- * solo los nombres que la prueba le da, y el registro guarda lo que el conector escribió para
- * que la prueba lo pueda revisar.
+ * A test context: what a connector receives from the app, but fake. The network knows only the
+ * names the test gives it, and the log keeps what the connector wrote so the test can check it.
  */
 import type {
   ConnectorContext,
@@ -18,22 +17,22 @@ export interface LoggedLine {
 }
 
 export interface TestContextOptions {
-  /** Nombres que la red de prueba sabe resolver, con su dirección. */
+  /** Names the test network knows how to resolve, with their address. */
   readonly hosts?: Readonly<Record<string, string>>;
   /** The servers behind a name, by `_service._tcp.name`. */
   readonly services?: Readonly<Record<string, readonly NetworkTarget[]>>;
-  /** Direcciones que la red de prueba rechaza, como haría la validación de destinos. */
+  /** Addresses the test network rejects, as destination validation would. */
   readonly blockedAddresses?: readonly string[];
-  /** El `fetch` que verá el conector. Sin esto, toda petición falla. */
+  /** The `fetch` the connector will see. Without this, every request fails. */
   readonly fetch?: ConnectorNetwork["fetch"];
 }
 
 export interface TestContext extends ConnectorContext {
-  /** Lo que el conector escribió en el registro. */
+  /** What the connector wrote in the log. */
   readonly logged: readonly LoggedLine[];
-  /** Los destinos que el conector pidió, en orden. */
+  /** The destinations the connector asked for, in order. */
   readonly endpoints: readonly NetworkEndpoint[];
-  /** Cancela todo lo que esté en curso con este contexto. */
+  /** Cancels everything in progress with this context. */
   cancel(): void;
 }
 

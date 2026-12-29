@@ -1,11 +1,11 @@
 /**
- * Las tablas con que se ordena el almacén se crean al usarlo por primera vez, fuera de todo
- * candado. Si otra instancia las crea a la vez, la base puede contestar con un error que depende
- * del paso en que la alcanzó, y el almacén decide por lo que quedó (ADR 0180). Aquí se provoca el
- * caso que la lista de errores de antes no cubría (42710), sin depender de la carga ni de la caché
- * del catálogo (ADR 0188).
+ * The tables with which the store orders itself are created on first using it, outside any lock. If
+ * another instance creates them at once, the database may answer with an error that depends on the
+ * step at which it caught it, and the store decides by what was left (ADR 0180). Here the case the
+ * earlier list of errors did not cover (42710) is provoked, without depending on load or the
+ * catalog cache (ADR 0188).
  *
- * Los datos son inventados.
+ * The data is made up.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { createLogger } from "@mixto/core";
@@ -27,10 +27,10 @@ const TIMEOUT_MS = 60_000;
 const LOCKS = `"${LOAD_SCHEMA}"."${LOCK_TABLE}"`;
 
 describe("las tablas con que se ordena el almacén", () => {
-  // Una sesión de la prueba crea la tabla de los candados sin confirmar, y la instancia crea las
-  // tablas: `raceInTheGap` la frena entre mirar el nombre de la tabla y escribir su tipo, confirma
-  // la otra creación y la suelta. La base le contesta «type already exists» (42710). El freno no
-  // depende de la caché del catálogo de la instancia (ADR 0188).
+  // A test session creates the locks table without committing, and the instance creates the tables:
+  // `raceInTheGap` brakes it between looking at the table name and writing its type, commits the
+  // other creation and releases it. The database answers «type already exists» (42710). The brake
+  // does not depend on the instance's catalog cache (ADR 0188).
   it(
     "una instancia que crea las tablas mientras otra las confirma entre medio sigue y deja las de la otra",
     async () => {
@@ -61,8 +61,8 @@ describe("las tablas con que se ordena el almacén", () => {
           run: () => store.dropConnection(owner),
         });
 
-        // Chocó en el hueco (`raceInTheGap` lo comprueba) y siguió por lo que quedó: la operación
-        // termina y la tabla de los candados es la de la otra.
+        // It collided in the gap (`raceInTheGap` checks it) and went on with what was left: the
+        // operation finishes and the locks table is the other's.
         expect(race.failures.map((failure) => failure.message)).toContain(
           `type "${LOCK_TABLE}" already exists`,
         );

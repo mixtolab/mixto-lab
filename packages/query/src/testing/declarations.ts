@@ -1,6 +1,6 @@
 /**
- * Ayudas de prueba: declaraciones de parámetros con todo en su valor más simple, para que cada
- * prueba escriba solo lo que le importa. Solo para pruebas.
+ * Test helpers: parameter declarations with everything at its simplest value, so that each test
+ * writes only what matters to it. Only for tests.
  */
 import type { DatasetParameter } from "@mixto/core";
 

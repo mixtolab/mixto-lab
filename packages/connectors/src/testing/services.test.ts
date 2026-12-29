@@ -8,7 +8,10 @@ import {
   requiredServices,
 } from "./services-env";
 
-/** Un registro de mentira: anota qué se registró, sin correr nada ni depender de ningún servicio. */
+/**
+ * A fake registry: it notes what was registered, without running anything or depending on any
+ * service.
+ */
 function fakeRunner() {
   const registered: { kind: "describe" | "skip" | "it"; name: string; body: () => void }[] = [];
   const runner: ServiceSuiteRunner = {
@@ -54,12 +57,12 @@ describe("servicios reales que las pruebas exigen (ADR 0107)", () => {
     );
     expect(checkService("redis", REDIS, {}).outcome).toBe("skip");
     expect(checkService("redis", REDIS, required).outcome).toBe("fail");
-    // En blanco cuenta como faltante.
+    // Blank counts as missing.
     expect(checkService("redis", REDIS, { ...required, TEST_REDIS_URL: "  " })).toMatchObject({
       outcome: "fail",
       missing: ["TEST_REDIS_URL"],
     });
-    // Exigir otro servicio no exige este.
+    // Demanding another service does not demand this one.
     expect(checkService("redis", REDIS, { [REQUIRE_SERVICES_VARIABLE]: "s3" }).outcome).toBe(
       "skip",
     );
@@ -121,7 +124,7 @@ describe("servicios reales que las pruebas exigen (ADR 0107)", () => {
         },
         { env: { [REQUIRE_SERVICES_VARIABLE]: "redis" }, runner },
       );
-      // Ni salta ni corre el cuerpo: deja una prueba cuyo cuerpo lanza.
+      // Neither skips nor runs the body: it leaves a test whose body throws.
       expect(registered.map((r) => r.kind)).toEqual(["describe"]);
       registered[0]?.body();
       const failing = registered.find((r) => r.kind === "it");

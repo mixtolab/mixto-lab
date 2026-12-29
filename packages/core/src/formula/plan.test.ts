@@ -66,7 +66,7 @@ describe("qué se le pide a la fuente", () => {
       ["", ["SUM([costo])"]],
     ]);
     expect(planOf("TOTAL(SUM([venta]), [costo])")).toEqual([["", ["SUM([venta])"]]]);
-    // Con todos los cortes es la misma agrupación.
+    // With all the cutoffs it is the same grouping.
     expect(planOf("SUM([venta]) - TOTAL(SUM([venta]), [canal], [tienda])")).toEqual([
       ["tienda+canal", ["SUM([venta])"]],
     ]);
@@ -146,7 +146,7 @@ describe("las medidas que calcula otro", () => {
   });
 });
 
-// ── Contra la cuenta hecha a mano sobre las filas ──────────────────────────────────────
+// ── Against the sum done by hand over the rows ─────────────────────────────────────────
 
 type Fact = Readonly<Record<string, string | null>>;
 const NOW: readonly Fact[] = [
@@ -211,10 +211,10 @@ describe("la cuenta final", () => {
     ["SUM([venta]) / TOTAL(SUM([venta]), [canal])", ["norte", "local"], 0.6],
     ["AVERAGE([venta])", ["norte", "web"], "75"],
     ["COUNTROWS([costo] > 5) + TOTAL(COUNTROWS())", ["sur", "local"], 6],
-    // El tercio no se redondea por el camino.
+    // The third is not rounded along the way.
     ["ROUND(SUM([venta]) / 3 * 3, 2)", ["sur", "local"], "20.00"],
     ["CHANGE(SUM([venta]))", ["norte", "web"], 0.25],
-    // Con base cero, o sin comparación, no hay variación.
+    // With a zero base, or without comparison, there is no variation.
     ["CHANGE(SUM([venta]))", ["norte", "local"], null],
     ["CHANGE(SUM([venta]))", ["sur", "local"], null],
     ["SUM([venta]) - COMPARED(SUM([venta]))", ["norte", "local"], "30"],
@@ -242,7 +242,8 @@ describe("la cuenta final", () => {
       expect(answer(short, group)).toEqual(answer(long, group));
       expect(answer(flagOf(short), group)).toEqual(answer(flagOf(long), group));
     }
-    // En sur no hubo período anterior: el aviso mira el grupo de comparación, y no solo el propio.
+    // In south there was no previous period: the warning looks at the comparison group, and not
+    // only at its own.
     expect(answer(flagOf(short), ["sur", "local"])).toBe(true);
     expect(answer(flagOf(short), ["norte", "web"])).toBe(false);
   });

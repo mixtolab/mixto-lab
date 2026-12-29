@@ -1,21 +1,22 @@
 /**
- * Arranque de cada archivo de pruebas con la compuerta de conexiones (ADR 0086). Va en `setupFiles`
- * de la configuración de Vitest (`connectionGate`, en `test-gate-config.ts`).
+ * Startup of each test file with the connection gate (ADR 0086). It goes in the Vitest configuration's
+ * `setupFiles` (`connectionGate`, in `test-gate-config.ts`).
  *
- * Antes de que el archivo empiece, toma su reserva (`acquireLease`) y la espera sin plazo de
- * prueba: ni `testTimeout` ni `hookTimeout` corren todavía. Al terminar, la suelta cuando el
- * servidor ya no tiene las conexiones que abrió el archivo.
+ * Before the file starts, it takes its reservation (`acquireLease`) and waits for it without a test
+ * deadline: neither `testTimeout` nor `hookTimeout` is running yet. On finishing, it releases it when
+ * the server no longer has the connections the file opened.
  *
- * Se cambian por variable de entorno: `MIXTO_TEST_CONNECTION_CAP` (el tope), `MIXTO_TEST_GATE_WAIT_MS`
- * (cuánto espera un archivo antes de rendirse) y `MIXTO_TEST_GATE_STALL_MS` (cuánto puede estar
- * callado quien tiene la admisión antes de que la base se la quite, ADR 0098) y
- * `MIXTO_TEST_GATE_NOTICE_MS` (cada cuánto avisa quien espera, ADR 0102).
+ * Changed by environment variable: `MIXTO_TEST_CONNECTION_CAP` (the cap), `MIXTO_TEST_GATE_WAIT_MS`
+ * (how long a file waits before giving up) and `MIXTO_TEST_GATE_STALL_MS` (how long whoever holds
+ * admission can be silent before the database takes it away, ADR 0098) and `MIXTO_TEST_GATE_NOTICE_MS`
+ * (how often whoever waits notifies, ADR 0102).
  *
- * Mientras espera, el archivo avisa por la salida de errores quién tiene los lugares y quién la
- * admisión: uno apenas empieza a esperar y los siguientes cada vez más espaciados.
+ * While it waits, the file reports through the error output who holds the slots and who admission: one
+ * as soon as it starts waiting and the next ones spaced further apart.
  *
- * Con `MIXTO_TEST_GATE_REPORT=<archivo>`, deja al terminar una línea JSON por archivo con su pico
- * de conexiones: es de donde sale "quién pone el pico" y con qué se declara cada reserva.
+ * With `MIXTO_TEST_GATE_REPORT=<file>`, on finishing it leaves one JSON line per file with its
+ * connection peak: it is where "who sets the peak" comes from and what each reservation is declared
+ * with.
  */
 import { appendFileSync } from "node:fs";
 import { relative, sep } from "node:path";
@@ -30,7 +31,7 @@ import {
 } from "./test-gate-count";
 import { acquireLeaseWithNotices } from "./test-gate-notice";
 
-/** Lo que un archivo puede tener abierto si su paquete no dice otra cosa. */
+/** What a file may have open if its package does not say otherwise. */
 const FALLBACK_CONNECTIONS = 8;
 
 interface Settings {
@@ -95,7 +96,7 @@ if (adminUrl) {
   const budget = new ConnectionBudget(file, limit);
   setActiveBudget(budget);
   lease.onLost((error) => {
-    // Los lugares ya no son de este archivo: que no abra más, con el motivo a la vista.
+    // The slots are no longer this file's: let it open no more, with the reason in view.
     setActiveBudget(null, `la reserva de ${file} se perdió (${error.message})`);
     console.error(`[mixto test] ${file}: la reserva de conexiones se perdió: ${error.message}`);
   });
@@ -113,9 +114,9 @@ if (adminUrl) {
     } finally {
       setActiveBudget(null, `la reserva de ${file} ya se soltó`);
     }
-    // Quien pidió de más pudo tragarse el error (un `catch` vacío, un pool que lo convierte en
-    // otro): el archivo falla aquí con el motivo y su nombre, no con un "timed out" o un "no
-    // disponible" de otra capa.
+    // Whoever asked for too many may have swallowed the error (an empty `catch`, a pool that turns
+    // it into another): the file fails here with the reason and its name, not with a "timed out" or
+    // an "unavailable" from another layer.
     const problems = [...budget.violations, ...unreservedConnections()];
     if (problems.length > 0) throw new Error(problems.join("\n"));
   });

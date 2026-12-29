@@ -1,8 +1,8 @@
 /**
- * Las plantillas de las fórmulas en SQL Server (ADR 0228, punto 9, y 0291), contra un servidor de verdad. Que
- * den lo mismo que el servidor de la app lo comprueba la suite de conformidad. Aquí, que esa comprobación sirve
- * (con una plantilla mal escrita, y verosímil, la encuentra) y que en el borde de lo que guarda la base una
- * cuenta da la cifra exacta o falla. Necesita TEST_SQLSERVER_URL.
+ * The formula templates in SQL Server (ADR 0228, point 9, and 0291), against a real server. That they give
+ * the same as the app's server is checked by the conformance suite. Here, that that check works (with a badly
+ * written, and plausible, template it finds it) and that at the edge of what the database stores a sum gives
+ * the exact figure or fails. It needs TEST_SQLSERVER_URL.
  */
 import {
   type AnyConnector,
@@ -67,7 +67,7 @@ async function rowsOf(session: ConnectorSession, sql: string, params: readonly Q
 }
 
 type Broken = Partial<Record<FormulaOperation, string>>;
-/** Una versión rota, y verosímil, de cada operación. */
+/** A broken, and plausible, version of each operation. */
 const WRONG: Broken = {
   exact: "CAST({0} AS decimal(5,0))",
   float: "CAST({0} AS real)",
@@ -113,13 +113,13 @@ const WRONG: Broken = {
   diff_quarters: "(DATEDIFF(month, {0}, {1}) / 3)",
   diff_years: "(DATEDIFF(month, {0}, {1}) / 12)",
 };
-/** Las que no cambian el resultado de una fórmula: qué cuidan. */
+/** Those that do not change the result of a formula: what they look after. */
 const NOT_BY_VALUE: Broken = {
   barrier: "que no se calcule sobre una fila escondida: lo mira su prueba, abajo",
   text: "la intercalación de un texto escrito: la de la columna ya manda",
   once: "sin nombrar la parte el servidor la copiaría, y da lo mismo: lo mide la prueba de abajo",
 };
-/** Los decimales que admite una columna, y desde dónde un aproximado no pasa a exacto. */
+/** The decimals a column admits, and from where an approximate does not become exact. */
 const SCALE = 18;
 const LARGEST = 1e19;
 
@@ -163,7 +163,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
       const real = comparison(FORMULAS);
       expect(await compareFormulas(real, 0)).toEqual([]);
       expect([...real.notInSource].sort()).toEqual(["instant_clock", "size", "upper"]);
-      // Las que piden más cifras que las que guarda, y ninguna otra: cinco por cada zona.
+      // Those that ask for more digits than it stores, and no other: five for each zone.
       expect(real.tooManyDigits).toBe(20);
     }, 180_000);
 
@@ -183,7 +183,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
         .join(".");
       const query = (barrier: string) => {
         const allowed = `SELECT id, peso FROM ${path} WHERE CASE WHEN peso = 0 THEN 1 ELSE 0 END = 1`;
-        // Con la fila de peso más grande, la cuenta se desborda.
+        // With the largest weight row, the sum overflows.
         const shown = "f.peso * 1e300 * 1e300 = 0";
         return `SELECT f.id FROM (${barrier.replace("{0}", allowed)}) AS f WHERE ${shown}`;
       };
@@ -216,7 +216,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
     const random = seededRandom(23);
     const digits = (count: number) =>
       Array.from({ length: count }, () => Math.floor(random() * 10)).join("");
-    /** Con cualquier cantidad de cifras de cada lado, también las que llenan la columna. */
+    /** With any number of digits on each side, also those that fill the column. */
     const decimal = () => {
       const before = digits(Math.floor(random() ** 3 * (whole + 1)));
       const after = digits(Math.floor(random() ** 1.5 * (SCALE + 1)));
@@ -225,13 +225,13 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
     const float = (i: number): number => {
       const sign = random() < 0.5 ? -1 : 1;
       const power = Math.floor(random() * 62) - 28;
-      // Un empate en la cifra 16, una potencia de diez con sus vecinos, o cualquiera.
+      // A tie at digit 16, a power of ten with its neighbors, or any.
       if (i % 3 === 0)
         return sign * Number(`${1 + Math.floor(random() * 9)}.${digits(14)}5e${power}`);
       const near = 10 ** power * (1 + (Math.floor(random() * 5) - 2) * Number.EPSILON);
       return sign * (i % 3 === 1 ? near : (random() * 10) ** 3);
     };
-    /** Las 15 cifras de un aproximado como exacto, y a veces corrido en el último decimal. */
+    /** The 15 digits of an approximate as exact, and sometimes shifted in the last decimal. */
     const beside = (value: number): string | null => {
       const { n, d, scale } = exactOfFloat(value);
       if (scale > SCALE || Math.abs(value) >= LARGEST / 10) return null;
@@ -242,15 +242,16 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
     const some = Array.from({ length: ROWS }, (_, i) => {
       const x = float(i);
       const a = decimal();
-      // Entre los dos, todas las cifras enteras y todos los decimales que caben.
+      // Between both, all the integer digits and all the decimals that fit.
       const wide = i % (whole + 1);
       const c = `${digits(wide) || "0"}.${digits(decimals / 2)}`;
       const d = `${digits(whole - wide) || "0"}.${digits(decimals / 2)}`;
-      // Muchas veces casi el mismo número de los dos lados: ahí se ve si dos vecinos se confunden.
+      // Many times almost the same number on both sides: there one sees whether two neighbors are
+      // confused.
       const b = i % 4 === 0 ? a : i % 4 === 1 ? (beside(x) ?? decimal()) : decimal();
       return { a, b, c, d, x, y: i % 2 === 0 ? x * (1 + 2e-15) : float(i) };
     });
-    // Uno con muchos decimales por otro con muchas cifras enteras: entre los dos llenan lo que cabe.
+    // One with many decimals by another with many integer digits: between both they fill what fits.
     const products = Array.from({ length: ROWS / 4 }, (_, i) => {
       const long = decimals / 2 + 1 + (i % (decimals / 2));
       const [a, b] = [
@@ -259,7 +260,8 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
       ];
       return { a, b, c: "1", d: "1", x: 1, y: 1 };
     });
-    // El que al redondear a 15 cifras ya no cabe, y uno que en los decimales que hay sería cero.
+    // The one that on rounding to 15 digits no longer fits, and one that in the decimals there are
+    // would be zero.
     const floats = [LARGEST * (1 - 2 ** -53), 1e-40].flatMap((x) =>
       [x, -x].map((x) => ({ a: "1", b: "1", c: "1", d: "1", x, y: x })),
     );
@@ -287,7 +289,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
       await db?.drop();
     });
 
-    /** La fórmula escrita para esta base, con sus valores. */
+    /** The formula written for this database, with its values. */
     function writeFormula(text: string) {
       const parsed = parseFormula(text, { kind: "dataset", isMeasure: () => false });
       if (!parsed.ok) throw new Error(JSON.stringify(parsed.problem));
@@ -314,11 +316,11 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
       });
       return { sql, params };
     }
-    /** Lo que da la fórmula en una fila, o `fails`. */
+    /** What the formula gives in a row, or `fails`. */
     async function calculate(text: string) {
       const { sql, params } = writeFormula(text);
       return async (row: number) => {
-        // Por una tabla de paso: ahí es donde la base recorta callada lo que no cabe.
+        // Through a staging table: that is where the database silently trims what does not fit.
         const inner = `SELECT TOP (1) ${sql} AS r FROM bordes AS f WHERE f.id = @p${params.length + 1}`;
         const query = `SELECT t.r FROM (${inner}) AS t`;
         const id: QueryParam = { name: `p${params.length + 1}`, type: "integer", value: row };
@@ -353,7 +355,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
     const inRange = (value: number, largest: number) =>
       value === 0 || (Math.abs(value) >= 1e-29 && Math.abs(value) < largest);
 
-    /** Qué tiene que dar cada fila: el número exacto, o que falla. */
+    /** What each row has to give: the exact number, or that it fails. */
     const NUMBERS: readonly (readonly [string, (row: Edge) => Exact | "fails"])[] = [
       [
         "[a] * [b]",
@@ -365,7 +367,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
       ["[c] * [d]", ({ c, d }) => multiply(exact(c), exact(d))],
       ["[a] + [b]", ({ a, b }) => add(exact(a), exact(b))],
       ["[a] - [b]", ({ a, b }) => add(exact(a), negate(exact(b)))],
-      // Se pasa a la mitad y vuelve: solo importa el total.
+      // It goes to the half and back: only the total matters.
       ["[a] + [c] + [d] - ([c] + [d])", ({ a }) => exact(a)],
       [
         "[a] + [a] + [a] - [b]",
@@ -392,7 +394,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
           const wanted = expected(row);
           const found = await at(i);
           if (wanted !== "fails" && !holds(wanted)) {
-            // Con una cifra entera más que las que se prometen puede caber: entonces es la exacta.
+            // With one more integer digit than promised it may fit: then it is the exact one.
             failed += 1;
             expect(
               found === "fails" || isSame(found, wanted),
@@ -408,7 +410,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
           const same = isSame(found, wanted);
           expect(same, `${text} en ${JSON.stringify(row)} dio ${JSON.stringify(found)}`).toBe(true);
         }
-        // Que no baste con fallar siempre.
+        // That it is not enough to always fail.
         expect(failed).toBeLessThan((values.length * 2) / 3);
       },
       180_000,
@@ -431,7 +433,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
       expect(times).toBeGreaterThan(8);
       expect(times).toBeLessThan(33);
       const c = values[0]?.c ?? "";
-      // `calculate` pone uno más alrededor: solo la más larga puede no caber, y entonces falla.
+      // `calculate` puts one more around: only the longest may not fit, and then it fails.
       for (let length = 1; length < times; length += 1) {
         const found = await (await calculate(inner(length)))(0);
         if (found !== "fails" || length < times - 1) expect(isSame(found, exact(c))).toBe(true);
@@ -498,7 +500,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "las fórmulas en SQL Server",
         const at = await calculate(text);
         for (const [i, row] of values.entries()) {
           const found = await at(i);
-          // Uno así de chico la base no lo compara: falla.
+          // One that small the database does not compare: it fails.
           if (found === "fails" && Math.abs(row.x) < 1e-29) continue;
           expect(found, `${text} en ${JSON.stringify(row)}`).toBe(expected(row));
         }

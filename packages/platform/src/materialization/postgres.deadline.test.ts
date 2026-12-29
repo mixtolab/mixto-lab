@@ -1,7 +1,7 @@
 /**
- * El almacén corre con el plazo de lo largo (ADR 0088): sobre un pool que corta lo corto a los
- * 300 ms, una carga que espera su candado más que eso sigue pasando, venga de una petición (fuera
- * de todo alcance) o de donde sea. El mismo pool corta lo corto que no responde.
+ * The store runs with the deadline of the long (ADR 0088): on a pool that cuts the short at 300 ms,
+ * a load that waits for its lock longer than that still passes, whether it comes from a request
+ * (outside any scope) or from wherever. The same pool cuts the short that does not respond.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { createLogger } from "@mixto/core";
@@ -56,7 +56,7 @@ afterAll(async () => {
 describe("el almacén con el plazo de lo largo (ADR 0088)", () => {
   it("una carga que espera su candado más que el plazo corto sigue pasando", async () => {
     const owner = { workspaceId: randomUUID(), connectionId: randomUUID() };
-    // La primera carga deja creadas las tablas con que se ordenan las instancias.
+    // The first load leaves created the tables with which the instances are ordered.
     await store.replaceTable({
       ...owner,
       table: "antes",
@@ -64,7 +64,7 @@ describe("el almacén con el plazo de lo largo (ADR 0088)", () => {
       rows: [[[1]]],
     });
 
-    // Otra instancia tiene el candado de todo el almacén durante más que el plazo corto.
+    // Another instance holds the lock of the whole store for longer than the short deadline.
     const holder = await test.db.$client.connect();
     let loading: Promise<{ rowCount: number }> | undefined;
     try {
@@ -96,7 +96,7 @@ describe("el almacén con el plazo de lo largo (ADR 0088)", () => {
     }
     expect(await loading).toMatchObject({ rowCount: 2 });
 
-    // Lo corto en el mismo pool sí se corta.
+    // The short in the same pool is cut.
     proxy.stall();
     const cut = await timed.execute(sql`select 1`).then(
       () => undefined,

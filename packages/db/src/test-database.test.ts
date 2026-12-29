@@ -5,8 +5,8 @@ import { closeDatabase, createDatabase } from "./client";
 import { createTestDatabase, leakedConnections, testDatabaseAdminUrl } from "./test-database";
 
 /**
- * Estas pruebas crean su base dentro de la prueba, no en un `beforeAll`: con todo el repo
- * corriendo a la vez, crear una base puede tardar más que el plazo por defecto de una prueba.
+ * These tests create their database inside the test, not in a `beforeAll`: with the whole repo
+ * running at once, creating a database can take longer than a test's default deadline.
  */
 const CREATE_TIMEOUT_MS = 30_000;
 
@@ -31,7 +31,7 @@ describe("base de prueba y detección de conexiones abiertas", () => {
         await leaked.execute(sql`select 1`);
         await expect(t.drop()).rejects.toThrow(/still had 1 open connection/);
 
-        // Aunque drop() falló para avisar de la fuga, la base sí quedó borrada.
+        // Although drop() failed to warn of the leak, the database did get deleted.
         const admin = new Client({ connectionString: testDatabaseAdminUrl() });
         await admin.connect();
         try {
@@ -48,8 +48,8 @@ describe("base de prueba y detección de conexiones abiertas", () => {
   );
 
   it("no cuenta como fuga lo que el servidor hace por su cuenta en la base", () => {
-    // Visto en una corrida completa: la limpieza automática entró a la tabla recién cargada
-    // justo al borrar la base, y el cierre falló sin que nadie hubiera dejado nada abierto.
+    // Seen in a full run: autovacuum got into the freshly loaded table right as the database was
+    // deleted, and the close failed without anyone having left anything open.
     const autovacuum = {
       backend_type: "autovacuum worker",
       usename: null,

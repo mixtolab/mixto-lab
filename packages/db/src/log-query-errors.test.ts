@@ -1,8 +1,8 @@
 /**
- * Errores de consulta de verdad, contra Postgres, por la consola cambiada (ADR 0123). Una
- * contraseña y una llave inventadas viajan en los valores de cada consulta, y un error de la clase
- * 22 repite el valor recibido en su mensaje: nada de eso aparece en lo que se imprime. Lo que se
- * imprime sigue diciendo qué falló: la consulta sin valores y el código de Postgres.
+ * Real query errors, against Postgres, through the changed console (ADR 0123). A made-up password
+ * and key travel in the values of each query, and a class 22 error repeats the received value in
+ * its message: none of that shows in what is printed. What is printed still says what failed: the
+ * query without values and the Postgres code.
  */
 import { Console } from "node:console";
 import { Writable } from "node:stream";
@@ -11,7 +11,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, type TestDatabase } from "./test-database";
 
-// Todo inventado.
+// All made up.
 const PASSWORD = "clave-inventada-de-la-consulta-5521";
 const KEY = "llave-inventada-de-la-consulta-5522";
 
@@ -27,7 +27,7 @@ afterAll(async () => {
   await t?.drop();
 });
 
-/** El error que lanza una consulta que falla. */
+/** The error a failing query throws. */
 async function failure(query: SQL): Promise<unknown> {
   try {
     await t.db.execute(query);
@@ -37,7 +37,7 @@ async function failure(query: SQL): Promise<unknown> {
   throw new Error("la consulta no falló");
 }
 
-/** Lo que imprime una consola de Node cambiada cuando le pasan el error como lo pasa Next. */
+/** What a changed Node console prints when passed the error as Next passes it. */
 function printed(error: unknown): Record<string, unknown> {
   const chunks: string[] = [];
   const stream = new Writable({
@@ -86,7 +86,7 @@ describe("un error de consulta de verdad se imprime sin sus valores", () => {
 
   it("clase 22 (fuera de la lista): la conversión que repite el valor en su mensaje", async () => {
     const error = await failure(sql`select ${KEY}::uuid, ${PASSWORD}::text`);
-    // Postgres repite el valor en el mensaje: sin la lista cerrada, saldría.
+    // Postgres repeats the value in the message: without the closed list, it would come out.
     expect(String(Reflect.get((error as Error).cause as Error, "message"))).toContain(KEY);
     expect(printed(error)).toMatchObject({
       args: [{ cause: { code: "22P02", message: "[redacted]", routine: "string_to_uuid" } }],
@@ -103,7 +103,7 @@ describe("un error de consulta de verdad se imprime sin sus valores", () => {
 
   it("clase 23 (en la lista): el mensaje nombra la restricción; la llave repetida no sale", async () => {
     const error = await failure(sql`insert into prueba_420 values (2, ${KEY})`);
-    // El valor repetido viaja en `detail`, que no se escribe.
+    // The repeated value travels in `detail`, which is not written.
     expect(String(Reflect.get((error as Error).cause as Error, "detail"))).toContain(KEY);
     expect(printed(error)).toMatchObject({
       args: [
@@ -121,7 +121,8 @@ describe("un error de consulta de verdad se imprime sin sus valores", () => {
   });
 
   it("clase 57 (en la lista): el plazo de la sentencia, con la contraseña en la consulta", async () => {
-    // `pg_sleep(30)` no termina antes del plazo de 50 ms: el corte no depende de la máquina.
+    // `pg_sleep(30)` does not finish before the 50 ms deadline: the cut does not depend on the
+    // machine.
     const error = await t.db
       .transaction(async (tx) => {
         await tx.execute(sql`set local statement_timeout = 50`);
@@ -142,11 +143,11 @@ describe("un error de consulta de verdad se imprime sin sus valores", () => {
     });
   });
 
-  // Revisión (ADR 0123, "Cambios de la revisión").
+  // Review (ADR 0123, "Cambios de la revisión").
 
   it("un valor con forma de paso de traza no saca por la traza la contraseña que le sigue", async () => {
-    // El primer valor es un texto libre de varias líneas; el segundo, el secreto. `printed`
-    // comprueba que la contraseña no aparece en nada de lo que se imprime, la traza incluida.
+    // The first value is a free multi-line text; the second, the secret. `printed` checks that the
+    // password does not show in anything printed, the trace included.
     const error = await failure(
       sql`select * from no_existe where a = ${"x\n    at y"} and b = ${PASSWORD}`,
     );

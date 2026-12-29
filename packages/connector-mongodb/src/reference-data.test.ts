@@ -1,7 +1,6 @@
 /**
- * Los datos de referencia leídos desde MongoDB (ADR 0219): las tablas de la venta en el exterior,
- * guardadas como colecciones con los tipos propios de MongoDB, tienen que dar las mismas respuestas
- * que anuncia el generador.
+ * The reference data read from MongoDB (ADR 0219): the tables of the sales abroad, kept as
+ * collections with MongoDB's own types, have to give the same answers the generator announces.
  */
 import type { CommonValue, Row } from "@mixto/connectors";
 import { serviceSuite } from "@mixto/connectors/testing/services";
@@ -19,7 +18,7 @@ const TABLES = ["sucursales_exterior", "tipos_cambio", "productos", "pedidos_ext
 type Name = (typeof TABLES)[number];
 const DAYS: ReadonlySet<string> = new Set(["fecha", "fecha_local"]);
 
-/** Como lo guardaría una aplicación: los días como fechas y los importes como decimales exactos. */
+/** As an application would keep it: days as dates and amounts as exact decimals. */
 function documentOf(record: Readonly<Record<string, unknown>>): Document {
   return Object.fromEntries(
     Object.entries(record).map(([column, value]) => {

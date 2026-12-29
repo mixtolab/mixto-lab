@@ -1,7 +1,7 @@
 /**
- * El almacén S3 no sigue redirecciones: una respuesta que manda a otra dirección, quizás
- * sin cifrar, no se lleva el contenido del archivo. Los servidores son de mentira y locales, y
- * las llaves son inventadas.
+ * The S3 store does not follow redirects: a response that sends to another address, perhaps
+ * unencrypted, does not take the file content with it. The servers are fake and local, and the keys
+ * are made up.
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";

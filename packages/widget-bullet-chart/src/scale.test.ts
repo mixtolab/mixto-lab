@@ -29,7 +29,7 @@ describe("la escala del indicador con viñeta", () => {
       [40, 60],
       [60, 100],
     ]);
-    // Si lo bueno es subir, el peor (el más intenso) es el de abajo.
+    // If going up is good, the worst (the most intense) is the one below.
     expect(bands.map((band) => band.fill)).toEqual([
       "fill-chart-sequential-3",
       "fill-chart-sequential-2",

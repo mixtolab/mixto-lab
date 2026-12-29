@@ -1,4 +1,4 @@
-/** La lectura del navegador (`options.ts`) y el esquema (`index.ts`) dicen lo mismo. */
+/** The browser reading (`options.ts`) and the schema (`index.ts`) say the same. */
 import { MAX_SERIES, MAX_SERIES_NAME } from "@mixto/widgets-kit/series";
 import { describe, expect, it } from "vitest";
 import { widget } from "./index";

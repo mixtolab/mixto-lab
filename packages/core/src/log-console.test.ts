@@ -1,14 +1,14 @@
 /**
- * La consola del proceso pasa por el registro (ADR 0123). Cada prueba usa una consola de Node
- * de verdad (`new Console`) que escribe en dos salidas que la prueba lee: así se ve lo que de
- * verdad se imprime, no solo que el método se cambió.
+ * The process console goes through the log (ADR 0123). Each test uses a real Node console
+ * (`new Console`) that writes to two outputs the test reads: that way what is really printed is
+ * seen, not only that the method was changed.
  */
 import { Console } from "node:console";
 import { Writable } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
 import { redact, routeConsoleThroughLog } from "./log";
 
-// Todo inventado.
+// All made up.
 const TOKEN = "token-de-sesion-inventado-4201";
 const PASSWORD = "clave-inventada-4202";
 const KEY = "llave-inventada-4203";
@@ -16,7 +16,7 @@ const SECRETS = [TOKEN, PASSWORD, KEY];
 
 interface Captured {
   target: Console;
-  /** Las líneas de la salida estándar y de la de error, en el orden en que salieron. */
+  /** The lines of standard output and of error output, in the order they came out. */
   out(): string[];
   err(): string[];
   restore(): void;
@@ -44,7 +44,7 @@ function lines(chunks: string[]): string[] {
     .filter((line) => line !== "");
 }
 
-/** Una consola de Node con sus dos salidas a la vista, ya cambiada (o no, con `route: false`). */
+/** A Node console with its two outputs in view, already changed (or not, with `route: false`). */
 function captured(options: { route?: boolean; before?: (target: Console) => void } = {}): Captured {
   const out: string[] = [];
   const err: string[] = [];
@@ -56,7 +56,7 @@ function captured(options: { route?: boolean; before?: (target: Console) => void
   return result;
 }
 
-/** Cada línea tiene que ser una línea del registro: JSON, sin sangría. */
+/** Each line has to be a log line: JSON, without indentation. */
 function parsed(raw: string[]): Record<string, unknown>[] {
   return raw.map((line) => {
     expect(line.startsWith("{"), line).toBe(true);
@@ -64,7 +64,7 @@ function parsed(raw: string[]): Record<string, unknown>[] {
   });
 }
 
-/** La forma del error de consulta de la capa de datos: los valores en el mensaje y en `params`. */
+/** The shape of the data layer's query error: the values in the message and in `params`. */
 function failedQuery(): Error {
   const query = 'update "account" set "password" = $1 where "user_id" = $2 and "key" = $3';
   const params = [PASSWORD, TOKEN, KEY];
@@ -111,7 +111,7 @@ describe("la consola pasa por el registro", () => {
   it("warn y error: a la salida de error; un error de consulta sale sin sus valores", () => {
     const c = captured();
     c.target.warn("cuidado", `password=${PASSWORD}`);
-    // Así imprime Next un error que nadie atrapó: una marca y el error tal cual.
+    // This is how Next prints an error nobody caught: a mark and the error as is.
     c.target.error("⨯", failedQuery());
     expect(c.out()).toEqual([]);
     const err = parsed(c.err());
@@ -233,7 +233,7 @@ describe("la consola pasa por el registro", () => {
     const delivered: unknown[][] = [];
     const c = captured({
       before: (target) => {
-        // Como Next, que cambia los métodos de la consola antes que la app.
+        // Like Next, which changes the console methods before the app.
         const previous = target.error;
         target.error = (...args: unknown[]) => {
           delivered.push(args);
@@ -252,7 +252,7 @@ describe("la consola pasa por el registro", () => {
   it("si el `log` es heredado y no propio, la línea va al heredado: no se pierde", () => {
     const out: string[] = [];
     const base = new Console({ stdout: sink(out), stderr: sink([]) });
-    // Una consola que tiene `info` propio y hereda `log` de otra.
+    // A console that has its own `info` and inherits `log` from another.
     const target: Console = Object.create(base);
     Object.defineProperty(target, "info", { value: base.info, writable: true, configurable: true });
     const restore = routeConsoleThroughLog(target);
@@ -275,7 +275,7 @@ describe("la consola pasa por el registro", () => {
     again();
     c.target.log("plano");
     expect(c.out().at(-1)).toBe("plano");
-    // Deshacer dos veces no rompe nada.
+    // Undoing twice breaks nothing.
     c.restore();
     c.target.log("sigue plano");
     expect(c.out().at(-1)).toBe("sigue plano");
@@ -306,10 +306,10 @@ describe("la consola pasa por el registro", () => {
 });
 
 /**
- * Revisión (ADR 0123, "Cambios de la revisión"): lo que llega por la consola lo eligió
- * otro y puede ser enorme. La consola de Node lo corta (100 elementos, 10 000 caracteres, los
- * primeros bytes de un binario); la cambiada también, o un `console.log` de un arreglo de bytes
- * deja al proceso sin memoria.
+ * Review (ADR 0123, "Cambios de la revisión"): what arrives through the console was chosen by
+ * someone else and can be huge. Node's console cuts it (100 elements, 10,000 characters, the first
+ * bytes of a binary); the changed one too, or a `console.log` of a byte array leaves the process
+ * out of memory.
  */
 describe("la consola cambiada tiene topes, como la de Node", () => {
   it("un binario sale con su tamaño, no byte por byte", () => {
@@ -361,7 +361,7 @@ describe("la consola cambiada tiene topes, como la de Node", () => {
     expect(map).toMatchObject({ k0: 0, k99: 99, "[truncated]": true });
     expect(Object.keys(object)).toHaveLength(101);
     expect(object).toMatchObject({ k0: 0, k99: 99, "[truncated]": true });
-    // Una colección corta sale entera y sin marca.
+    // A short collection comes out whole and without a mark.
     c.target.log([1, 2, 3], { a: 1 });
     expect(parsed(c.out())[1]).toMatchObject({ args: [[1, 2, 3], { a: 1 }] });
     expect(c.out()[1]).not.toContain("[truncated]");
@@ -380,7 +380,7 @@ describe("la consola cambiada tiene topes, como la de Node", () => {
 
   it("un secreto no se salva por quedar partido en el corte: primero se tapa", () => {
     const c = captured();
-    // La contraseña de la dirección queda a caballo del carácter 10 000.
+    // The address password straddles character 10,000.
     const text = `${"a".repeat(9_990)} postgres://usuario:${PASSWORD}@servidor/base`;
     c.target.log({ text });
     expectNoSecrets(c.out());
@@ -389,7 +389,7 @@ describe("la consola cambiada tiene topes, como la de Node", () => {
 
   it("la línea entera tiene un tope de valores: un grafo denso no la hace crecer sin fin", () => {
     const c = captured();
-    // 30 nodos, cada uno con todos los que le siguen: sin tope son más de 600 000 valores.
+    // 30 nodes, each with all those that follow: without a cap it is more than 600,000 values.
     const nodes: Record<string, unknown>[] = Array.from({ length: 30 }, () => ({}));
     nodes.forEach((node, i) => {
       for (let j = i + 1; j < nodes.length; j += 1) node[`n${j}`] = nodes[j];

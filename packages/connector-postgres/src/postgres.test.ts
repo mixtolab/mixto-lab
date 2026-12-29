@@ -1,7 +1,7 @@
 /**
- * El conector de Postgres contra un servidor de verdad: lo que la suite de conformidad no
- * mira o mira solo de pasada. Cada archivo de pruebas crea su base con la misma ayuda que usa
- * la suite (`postgresHarness`) y la borra al terminar.
+ * The Postgres connector against a real server: what the conformance suite does not look at or
+ * looks at only in passing. Each test file creates its database with the same helper the suite uses
+ * (`postgresHarness`) and deletes it on finishing.
  */
 
 import { createConnection, createServer, type Server, type Socket } from "node:net";
@@ -39,9 +39,9 @@ const TABLE = `"${CONFORMANCE_SCHEMA}"."largo"`;
 
 let connector: AnyConnector;
 let source: ConformanceSource;
-/** Quien administra el servidor de prueba: cuentas y permisos sobre la base. */
+/** Whoever administers the test server: accounts and permissions on the database. */
 let admin: Client;
-/** La misma cuenta, dentro de la base de la prueba: tablas y permisos sobre ellas. */
+/** The same account, inside the test database: tables and permissions on them. */
 let owner: Client;
 
 beforeAll(async () => {
@@ -66,9 +66,9 @@ const reader = () => String(source.config.user);
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Corta en el servidor lo que haya dejado corriendo una prueba que soltó su conexión sin poder
- * cortar la consulta: el servidor no se entera hasta que termina, y las demás pruebas cuentan
- * el trabajo en curso.
+ * Cuts in the server what a test left running when it released its connection without being able to
+ * cut the query: the server does not find out until it finishes, and the other tests count the work
+ * in progress.
  */
 async function stopLeftovers(): Promise<void> {
   await admin.query(
@@ -128,8 +128,8 @@ describe("solo lectura", () => {
       `update ${TABLE} set etiqueta = 'x'`,
       `insert into ${TABLE} values (999, 'x')`,
       `select * from ${TABLE} for update`,
-      // Los candados de filas: la transacción de solo lectura los rechaza todos, también dentro
-      // de una subconsulta o de un `with` (segunda defensa del filtro de solo lectura).
+      // Row locks: the read-only transaction rejects all of them, also inside a subquery or a
+      // `with` (second defense of the read-only filter).
       `select * from ${TABLE} for no key update nowait`,
       `select * from ${TABLE} for share`,
       `select * from ${TABLE} for key share skip locked`,
@@ -164,9 +164,9 @@ describe("solo lectura", () => {
     async ({ salto }) => {
       const writer = source.writer;
       if (!writer) throw new Error("the source has no writer");
-      // Una lectura válida: lo de las líneas siguientes va dentro de un comentario de bloque. Si el
-      // comentario en que viaja la copia con cada tanda terminara en un salto, la segunda línea
-      // serían sentencias que salen del solo lectura y borran la tabla.
+      // A valid read: what is in the following lines goes inside a block comment. If the comment in
+      // which the copy travels with each batch ended at a line break, the second line would be
+      // statements that leave read only and drop the table.
       const sql = [
         "select g from generate_series(1, 3) as g /*",
         `; rollback; set default_transaction_read_only = off; commit; delete from ${TABLE}; commit; --`,
@@ -177,7 +177,7 @@ describe("solo lectura", () => {
         const rows = await run(session, sql, [], { ...LIMITS, maxBatchRows: 1 })
           .then(readAll)
           .catch((error: unknown) => error);
-        // Primero la tabla, mirada por la cuenta dueña: nada se borró.
+        // First the table, looked at by the owner account: nothing was deleted.
         const after = await owner.query<{ n: number }>(`select count(*)::int as n from ${TABLE}`);
         expect(after.rows[0]?.n).toBe(250);
         expect(rows).toEqual([[1], [2], [3]]);
@@ -190,9 +190,10 @@ describe("solo lectura", () => {
 
 describe("la copia de la consulta cuando la consulta cambia la codificación", () => {
   /**
-   * Las siete codificaciones que solo puede usar quien se conecta: en ellas, el segundo byte de
-   * un carácter puede caer en el rango de ASCII. Cada pedido de lote fija UTF-8 antes del `fetch`, así que el servidor lee la copia en UTF-8; la consulta cambió la codificación, y el
-   * lote falla con error. Con la credencial que escribe, lo que la copia dice nunca se ejecuta.
+   * The seven encodings only whoever connects can use: in them, the second byte of a character can fall in
+   * the ASCII range. Each batch request fixes UTF-8 before the `fetch`, so the server reads the copy in
+   * UTF-8; the query changed the encoding, and the batch fails with an error. With the credential that
+   * writes, what the copy says is never executed.
    */
   const ENCODINGS = ["SJIS", "SHIFT_JIS_2004", "BIG5", "GBK", "GB18030", "UHC", "JOHAB"];
   const TEXTS = [
@@ -206,8 +207,8 @@ describe("la copia de la consulta cuando la consulta cambia la codificación", (
     async ({ encoding, text }) => {
       const writer = source.writer;
       if (!writer) throw new Error("the source has no writer");
-      // La primera fila cambia la codificación, y el texto va antes de la línea que saldría del
-      // solo lectura y al final de la copia, que es el final del pedido.
+      // The first row changes the encoding, and the text goes before the line that would leave read
+      // only and at the end of the copy, which is the end of the request.
       const sql = [
         `select g, case when g = 1 then set_config('client_encoding', '${encoding}', true) end`,
         `from generate_series(1, 3) as g /* ${text}`,
@@ -222,12 +223,12 @@ describe("la copia de la consulta cuando la consulta cambia la codificación", (
         );
         const after = await owner.query<{ n: number }>(`select count(*)::int as n from ${TABLE}`);
         expect(after.rows[0]?.n).toBe(250);
-        // Nunca una lectura corta sin error, y nunca un texto mal leído: el lote falla.
+        // Never a short read without error, and never a misread text: the batch fails.
         expect(error).toBeInstanceOf(SourceError);
         expect(classOf(error)).toBe("syntax");
-        // La sesión sigue sirviendo, y en UTF-8. El texto escrito en la consulta es el testigo: el
-        // servidor lo lee al declarar el cursor con la codificación de la sesión, y con otra saldría
-        // distinto.
+        // The session keeps working, and in UTF-8. The text written in the query is the witness: the
+        // server reads it on declaring the cursor with the session's encoding, and with another it
+        // would come out different.
         expect(
           await readAll(
             await run(session, "select current_setting('client_encoding') as c, 'ñ€日本' as t"),
@@ -258,7 +259,7 @@ describe("cancelar y plazos", () => {
     expect(Date.now() - started).toBeLessThan(3000);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toBe("cancelada por la prueba");
-    // El servidor soltó el trabajo y la sesión sigue sirviendo.
+    // The server released the work and the session keeps working.
     expect(await readAll(await run(session, "select 1 as uno"))).toEqual([[1]]);
     expect(await source.activeWork?.()).toBe(0);
     await session.close();
@@ -294,17 +295,17 @@ describe("cancelar y plazos", () => {
 });
 
 /**
- * Cada prueba de este bloque lleva 40 s de plazo (ADR 0042): sin el arreglo, la consulta duerme
- * 30 s en la fuente, y la falla tiene que verse como una comprobación que no se cumple, no como
- * el plazo de la prueba. Con el arreglo, cada una tarda lo que su plazo de 1,5 s.
+ * Each test of this block has a 40 s deadline (ADR 0042): without the fix, the query sleeps 30 s in
+ * the source, and the failure has to show as a check that is not met, not as the test's deadline.
+ * With the fix, each one takes what its 1.5 s deadline does.
  */
 describe("lo que una consulta no puede quitarse", () => {
-  /** El plazo de estas pruebas, y lo que se le da de más por la carga de la máquina. */
+  /** The deadline of these tests, and what is given extra for the machine's load. */
   const PLAZO_MS = 1500;
   const MARGEN_MS = 3500;
   const LIMITES: ExecutionLimits = { maxRows: 10, maxBatchRows: 1, timeoutMs: PLAZO_MS };
 
-  /** Lo que dice el servidor de un proceso: su estado, o `gone` si ya no existe. */
+  /** What the server says of a process: its state, or `gone` if it no longer exists. */
   async function stateOf(pid: unknown): Promise<string> {
     const { rows } = await admin.query<{ state: string | null }>(
       "select state from pg_stat_activity where pid = $1",
@@ -313,8 +314,9 @@ describe("lo que una consulta no puede quitarse", () => {
     return rows.length === 0 ? "gone" : (rows[0]?.state ?? "unknown");
   }
   /**
-   * ¿Está la consulta durmiendo en el servidor, en su `pg_sleep`? Es lo que se espera antes de
-   * cancelar o cerrar: que la tanda ya esté corriendo allá, sin contar con cuánto tarda en llegar.
+   * Is the query sleeping in the server, in its `pg_sleep`? It is what is waited for before
+   * cancelling or closing: that the batch is already running there, without counting on how long it
+   * takes to arrive.
    */
   const sleeping = async (pid: unknown) => {
     const { rows } = await admin.query<{ wait_event: string | null }>(
@@ -325,15 +327,15 @@ describe("lo que una consulta no puede quitarse", () => {
   };
   const untilSleeping = (pid: unknown) =>
     expect.poll(() => sleeping(pid), { timeout: MARGEN_MS, interval: 20 }).toBe(true);
-  /** ¿Sigue la consulta corriendo, o su transacción abierta, en el servidor? */
+  /** Is the query still running, or its transaction open, in the server? */
   const holding = async (pid: unknown) => {
     const state = await stateOf(pid);
     return state === "active" || state.startsWith("idle in transaction");
   };
 
   /**
-   * Una consulta que cambia algo con `set_config(…, true)` en su primera fila y, desde la
-   * segunda, se queda durmiendo. Cada fila es una tanda (`maxBatchRows: 1`).
+   * A query that changes something with `set_config(…, true)` in its first row and, from the
+   * second, stays sleeping. Each row is a batch (`maxBatchRows: 1`).
    */
   const sleepsAfter = (changes: string) =>
     `select ${changes}, pg_backend_pid() as pid, case when g > 1 then pg_sleep(30) end as pausa
@@ -344,10 +346,10 @@ describe("lo que una consulta no puede quitarse", () => {
     return Array.isArray(row) ? row.at(-2) : undefined;
   };
 
-  /** Un rol del que la lectora es miembro, para cambiar de rol desde la consulta. */
+  /** A role the reader is a member of, to change role from the query. */
   const otherRole = () => `${reader()}_otro`;
-  // Las pruebas de `transaction_timeout` (versión 17 o posterior) están en
-  // `postgres.transaction-timeout.test.ts`, contra un Postgres 17.
+  // The `transaction_timeout` tests (version 17 or later) are in
+  // `postgres.transaction-timeout.test.ts`, against a Postgres 17.
   beforeAll(async () => {
     await admin.query(`create role "${otherRole()}" nologin`);
     await admin.query(`grant "${otherRole()}" to "${reader()}"`);
@@ -356,7 +358,10 @@ describe("lo que una consulta no puede quitarse", () => {
     await admin.query(`drop role if exists "${otherRole()}"`);
   });
 
-  /** La consulta cambia algo en su primera tanda y duerme en la segunda: se corta con el plazo. */
+  /**
+   * The query changes something in its first batch and sleeps in the second: it is cut with the
+   * deadline.
+   */
   async function expectCutInNextBatch(changes: string): Promise<void> {
     const session = await open();
     try {
@@ -366,8 +371,8 @@ describe("lo que una consulta no puede quitarse", () => {
       const started = Date.now();
       expect(classOf(await failure(cursor.next()))).toBe("timeout");
       expect(Date.now() - started).toBeLessThan(PLAZO_MS + MARGEN_MS);
-      // El estado del servidor, no solo el reloj: la consulta ya no corre allá, y su
-      // transacción ya se deshizo, sin esperar a que quien lee cierre.
+      // The server state, not only the clock: the query no longer runs there, and its transaction
+      // was already rolled back, without waiting for whoever reads to close.
       expect(await stateOf(pid)).toBe("idle");
       await cursor.close();
       expect(await readAll(await run(session, "select 1 as uno"))).toEqual([[1]]);
@@ -378,8 +383,8 @@ describe("lo que una consulta no puede quitarse", () => {
   }
 
   /**
-   * La consulta cambia algo en cada fila y quien lee se queda con dos tandas y no vuelve: el
-   * servidor tiene que cerrar la transacción con el plazo.
+   * The query changes something in each row and whoever reads keeps two batches and does not come
+   * back: the server has to close the transaction with the deadline.
    */
   async function expectClosedWhenNobodyReads(changes: string): Promise<void> {
     const session = await open();
@@ -440,7 +445,7 @@ describe("lo que una consulta no puede quitarse", () => {
       const started = Date.now();
       expect(classOf(await failure(cursor.next()))).toBe("timeout");
       expect(Date.now() - started).toBeLessThan(PLAZO_MS + MARGEN_MS);
-      // Ya no espera el candado: la transacción se deshizo.
+      // It no longer waits for the lock: the transaction was rolled back.
       expect(await stateOf(pid)).toBe("idle");
       await cursor.close();
     } finally {
@@ -466,7 +471,7 @@ describe("lo que una consulta no puede quitarse", () => {
       await cursor.next();
       const started = Date.now();
       const error = await failure(cursor.next());
-      // El que cortó fue el plazo de candado de la fuente, no el de la sesión (un minuto).
+      // What cut was the source's lock deadline, not the session's (one minute).
       expect(error instanceof SourceError ? error.sourceMessage : "").toContain("lock timeout");
       expect(Date.now() - started).toBeLessThan(MARGEN_MS);
       await cursor.close();
@@ -487,8 +492,8 @@ describe("lo que una consulta no puede quitarse", () => {
   it("un plazo de sesión ociosa que pone la consulta no llega a la sesión", async () => {
     const session = await open();
     try {
-      // `idle_session_timeout` solo cuenta fuera de una transacción, y cada llamado termina
-      // deshaciendo la suya: el servidor descarta el cambio, también el de toda la sesión.
+      // `idle_session_timeout` only counts outside a transaction, and each call ends by rolling
+      // back its own: the server discards the change, the whole-session one too.
       await readAll(
         await run(
           session,
@@ -505,7 +510,7 @@ describe("lo que una consulta no puede quitarse", () => {
 
   it("quien administra la fuente ve la consulta mientras corre una tanda, y deja de verla al cancelar", async () => {
     const marca = "marca_visible_89";
-    /** Lo que la fuente está corriendo ahora con esa marca en el texto. */
+    /** What the source is running now with that mark in the text. */
     const shown = async (): Promise<string[]> => {
       const { rows } = await admin.query<{ query: string }>(
         "select query from pg_stat_activity where state = 'active' and pid <> pg_backend_pid() and query like $1",
@@ -529,7 +534,7 @@ describe("lo que una consulta no puede quitarse", () => {
       const second = cursor.next();
       second.catch(() => {});
       await untilSleeping(pid);
-      // Lo que corre es la segunda tanda, y se ve la consulta desde su comienzo.
+      // What is running is the second batch, and the query is seen from its beginning.
       const [query, ...others] = await shown();
       expect(others).toHaveLength(0);
       expect(query).toContain(sql.split("\n")[0]);
@@ -596,7 +601,8 @@ describe("lo que una consulta no puede quitarse", () => {
       const second = cursor.next();
       second.catch(() => {});
       await untilSleeping(pid);
-      // Con una sola conexión permitida, la que corta no entra: la sesión suelta la suya.
+      // With a single connection allowed, the one that cuts does not get in: the session releases
+      // its own.
       await admin.query(`alter role "${reader()}" connection limit 1`);
       const started = Date.now();
       controller.abort(reason);
@@ -646,7 +652,7 @@ describe("cuando cortar no resulta", () => {
 
   it("si no puede abrir la otra conexión, el llamado igual termina pronto y la sesión se pierde", async () => {
     const session = await open();
-    // Con una sola conexión permitida, la que corta no entra.
+    // With a single connection allowed, the one that cuts does not get in.
     await admin.query(`alter role "${reader()}" connection limit 1`);
     try {
       const controller = new AbortController();
@@ -688,7 +694,7 @@ describe("cuando cortar no resulta", () => {
 });
 
 describe("el plazo que se le pide al servidor", () => {
-  /** Un servidor sin `transaction_timeout` (anterior a la versión 17). */
+  /** A server without `transaction_timeout` (before version 17). */
   const SIN_PLAZO_DE_TRANSACCION = { exists: false, ms: 0 };
 
   it("un plazo más largo que el que el servidor acepta se recorta, y la consulta corre", async () => {
@@ -699,7 +705,8 @@ describe("el plazo que se le pide al servidor", () => {
       "statement_timeout = 2147483647;",
     );
     expect(beginReadOnly(0.4, SIN_PLAZO_DE_TRANSACCION)).toContain("statement_timeout = 1;");
-    // Sin tiempo, o sin un número, el plazo queda en el mínimo: un llamado nunca corre sin él.
+    // Without a time, or without a number, the deadline stays at the minimum: a call never runs
+    // without it.
     for (const timeoutMs of [0, -5, Number.NaN, Number.NEGATIVE_INFINITY]) {
       expect(beginReadOnly(timeoutMs, SIN_PLAZO_DE_TRANSACCION)).toContain(
         "statement_timeout = 1;",
@@ -716,8 +723,8 @@ describe("el plazo que se le pide al servidor", () => {
       await run(session, "select 1 as uno", [], { ...LIMITS, timeoutMs: Number.MAX_SAFE_INTEGER }),
     );
     expect(rows).toEqual([[1]]);
-    // Un plazo infinito no es un límite: el contrato lo rechaza antes de llegar al conector
-    // (ADR 0106). El recorte propio del conector (`beginReadOnly`, arriba) queda igual.
+    // An infinite deadline is not a limit: the contract rejects it before it reaches the connector
+    // (ADR 0106). The connector's own trim (`beginReadOnly`, above) stays just the same.
     await expect(
       run(session, "select 1 as uno", [], { ...LIMITS, timeoutMs: Number.POSITIVE_INFINITY }),
     ).rejects.toMatchObject({
@@ -727,7 +734,7 @@ describe("el plazo que se le pide al servidor", () => {
         problems: [{ limit: "timeoutMs", problem: "infinite" }],
       },
     });
-    // La sesión sigue sirviendo después del rechazo.
+    // The session keeps working after the rejection.
     expect(await readAll(await run(session, "select 2 as dos"))).toEqual([[2]]);
     await session.close();
   });
@@ -736,7 +743,7 @@ describe("el plazo que se le pide al servidor", () => {
     expect(beginReadOnly(1500, SIN_PLAZO_DE_TRANSACCION)).not.toContain("transaction_timeout");
     const begin = beginReadOnly(1500, { exists: true, ms: 700 });
     expect(begin).toContain("set local transaction_timeout = 0;");
-    // Mientras vale más que 0, el servidor puede no armar los otros dos.
+    // While it is worth more than 0, the server may not build the other two.
     expect(begin.indexOf("transaction_timeout = 0")).toBeLessThan(
       begin.indexOf("statement_timeout = 1500"),
     );
@@ -748,21 +755,21 @@ describe("la copia de la consulta que ve quien administra la fuente", () => {
     expect(activityCopy("select 1\nfrom t\r\nwhere x = '\0'", 1024).line).toBe(
       "select 1 from t  where x = ' '",
     );
-    // En 96 bytes caben 48 letras de dos bytes, o una de uno y 23 de cuatro.
+    // 96 bytes hold 48 two-byte letters, or one one-byte and 23 four-byte ones.
     expect(activityCopy("ñ".repeat(100), 96).line).toBe("ñ".repeat(48));
     expect(activityCopy(`a${"😀".repeat(30)}`, 96).line).toBe(`a${"😀".repeat(23)}`);
     expect(activityCopy("select 1", 0).line).toBe("");
   });
 
   it("la copia va al final del fetch, y el fetch con ella cabe en lo que muestra el servidor", () => {
-    // De lo que muestra el servidor se descuenta lo que la sesión escribe antes de la copia y el
-    // final del texto.
+    // From what the server shows is subtracted what the session writes before the copy and the end
+    // of the text.
     const head = 'fetch forward 1000 from "mixto_read" -- ';
     expect(activityCopyRoom(100, 1000)).toBe(100 - 1 - head.length);
     expect(activityCopyRoom(10, 1000)).toBe(0);
     const copy = activityCopy("a".repeat(100), activityCopyRoom(100, 1000));
     const plan = fetchStatements(1000, 1500, { exists: true, ms: 0 }, copy);
-    // La sesión no escribe nada después del texto de la persona, ni en esa sentencia ni en otra.
+    // The session writes nothing after the person's text, neither in that statement nor in another.
     expect(plan.statements).toEqual([
       "set local client_encoding = 'UTF8'",
       "set local extra_float_digits = '3'",
@@ -772,17 +779,17 @@ describe("la copia de la consulta que ve quien administra la fuente", () => {
       "set local transaction_timeout = 0",
       "set local idle_in_transaction_session_timeout = 1500",
     ]);
-    // Los ajustes se fijan antes del fetch y se leen justo después, sin nada más entre medio: ni
-    // entre las fijaciones y el fetch, ni entre el fetch y las lecturas.
+    // The settings are fixed before the fetch and read right after, with nothing else in between:
+    // neither between the fixings and the fetch, nor between the fetch and the reads.
     expect(PINNED_SETTINGS.map((setting) => setting.name)).toEqual([
       "client_encoding",
       "extra_float_digits",
     ]);
     expect(plan.fetch).toBe(2);
     expect(plan.reads).toEqual([plan.fetch + 1, plan.fetch + 2]);
-    // 99 bytes y el final del texto: justo lo que muestra el servidor.
+    // 99 bytes and the end of the text: just what the server shows.
     expect(Buffer.byteLength(plan.statements[plan.fetch] ?? "")).toBe(99);
-    // Un lote más chico que el tope ocupa menos: también cabe.
+    // A batch smaller than the cap takes less: it fits too.
     const smaller = fetchStatements(7, 1500, { exists: false, ms: 0 }, copy);
     expect(Buffer.byteLength(smaller.statements[smaller.fetch] ?? "")).toBeLessThan(99);
   });
@@ -816,7 +823,7 @@ describe("la copia de la consulta que ve quien administra la fuente", () => {
         return rows[0]?.query;
       };
       await expect.poll(running, { timeout: 5000, interval: 20 }).toBeDefined();
-      // El servidor muestra el pedido entero, sin recortarle nada: la copia se cortó justo.
+      // The server shows the whole request, without trimming anything: the copy was cut just right.
       const plan = fetchStatements(
         1,
         1,
@@ -836,15 +843,15 @@ describe("la copia de la consulta que ve quien administra la fuente", () => {
   }, 40_000);
 });
 
-/** Un mensaje que el cliente le mandó al servidor: su letra y su contenido como texto. */
+/** A message the client sent to the server: its letter and its content as text. */
 interface FrontendMessage {
   readonly type: string;
   readonly text: string;
 }
 
 /**
- * Un intermediario entre la sesión y el Postgres de prueba que anota cada mensaje que el cliente
- * manda. No cambia nada: solo mira lo que viaja por el cable.
+ * A middleman between the session and the test Postgres that notes each message the client sends.
+ * It changes nothing: it only looks at what travels on the wire.
  */
 async function listeningProxy(target: { host: string; port: number }) {
   const messages: FrontendMessage[] = [];
@@ -858,7 +865,7 @@ async function listeningProxy(target: { host: string; port: number }) {
     upstream.on("close", () => client.destroy());
     upstream.pipe(client);
     let pending = Buffer.alloc(0);
-    // El primer mensaje (el saludo) no trae letra: solo su largo.
+    // The first message (the greeting) brings no letter: only its length.
     let greeted = false;
     client.on("data", (chunk: Buffer) => {
       upstream.write(chunk);
@@ -904,7 +911,7 @@ describe("el texto de quien escribe la consulta viaja solo en sentencias prepara
       const read = `select g, '${marca}' as marca from generate_series(1, 3) as g`;
       const rows = await readAll(await run(session, read, [], { ...LIMITS, maxBatchRows: 1 }));
       expect(rows).toEqual([1, 2, 3].map((g) => [g, marca]));
-      // Lo que no cabe en un cursor corre una sola vez, también como sentencia preparada.
+      // What does not fit in a cursor runs only once, also as a prepared statement.
       expect(classOf(await failure(run(session, `show search_path -- ${marca}`)))).toBe("syntax");
       const { estimate } = session;
       if (!estimate) throw new Error("the session has no estimate");
@@ -915,26 +922,27 @@ describe("el texto de quien escribe la consulta viaja solo en sentencias prepara
       );
 
       const carrying = proxy.messages.filter((message) => message.text.includes(marca));
-      // Un pedido simple (`Q`) acepta varias sentencias. El texto de la persona solo va en el
-      // mensaje que prepara una sentencia (`P`), donde el servidor no acepta más de una.
+      // A simple request (`Q`) accepts several statements. The person's text only goes in the
+      // message that prepares a statement (`P`), where the server does not accept more than one.
       expect(carrying.filter((message) => message.type === "Q")).toEqual([]);
       expect(new Set(carrying.map((message) => message.type))).toEqual(new Set(["P"]));
-      // La copia sí viaja, y con cada tanda: quien administra la fuente la sigue viendo.
+      // The copy does travel, and with each batch: whoever administers the source keeps seeing it.
       const fetches = carrying.filter((message) => message.text.includes("fetch forward"));
       expect(fetches.length).toBeGreaterThanOrEqual(3);
-      // Cada tanda es un solo pedido: fijar los ajustes, el `fetch` y leerlos van entre un cierre
-      // (`S`) y el siguiente. Así no suman un viaje a la base, y entre el `fetch` y las lecturas
-      // no hay un cierre: lo que leen es lo que había cuando el servidor escribió las filas.
+      // Each batch is a single request: fixing the settings, the `fetch` and reading them go
+      // between one close (`S`) and the next. That way they do not add a trip to the database, and
+      // between the `fetch` and the reads there is no close: what they read is what there was when
+      // the server wrote the rows.
       const requests: string[][] = [[]];
       for (const message of proxy.messages) {
         if (message.type === "S") requests.push([]);
-        // El mensaje que prepara una sentencia trae su nombre (vacío) y después su texto.
+        // The message that prepares a statement brings its name (empty) and then its text.
         else if (message.type === "P") requests.at(-1)?.push(message.text.split("\0")[1] ?? "");
       }
       const batches = requests.filter((texts) => texts.some((text) => text.startsWith("fetch ")));
       expect(batches).toHaveLength(fetches.length);
       for (const texts of batches) {
-        // Sin la copia de la consulta ni el número de cada plazo.
+        // Without the query copy or the number of each deadline.
         const shape = texts.map((text) => text.replace(/ -- .*$/, "").replace(/= \d+$/, "= N"));
         expect(shape.filter((text) => text !== "set local transaction_timeout = N")).toEqual([
           "set local client_encoding = 'UTF8'",
@@ -945,7 +953,7 @@ describe("el texto de quien escribe la consulta viaja solo en sentencias prepara
           "set local idle_in_transaction_session_timeout = N",
         ]);
       }
-      // Y los pedidos simples que quedan son solo de la sesión.
+      // And the simple requests that remain are only the session's.
       const simple = proxy.messages.filter((message) => message.type === "Q");
       expect(simple.length).toBeGreaterThan(0);
       for (const message of simple) {
@@ -975,8 +983,8 @@ describe("el texto de quien escribe la consulta viaja solo en sentencias prepara
     async ({ resto }) => {
       const writer = source.writer;
       if (!writer) throw new Error("the source has no writer");
-      // Una copia que `activityCopy` nunca armaría: con el salto que termina el comentario. Con
-      // la credencial que escribe, en una transacción como la de la sesión.
+      // A copy `activityCopy` would never build: with the line break that ends the comment. With
+      // the credential that writes, in a transaction like the session's.
       const dirty = { line: `x${resto.replace("$T", TABLE)}` };
       const client = new Client({
         host: String(writer.host),
@@ -995,14 +1003,14 @@ describe("el texto de quien escribe la consulta viaja solo en sentencias prepara
           fetchStatements(1, 60_000, { exists: false, ms: 0 }, dirty),
         );
         const error = await failure(client.query(request).answer);
-        // El servidor rechaza la sentencia del fetch como mal escrita, antes de correrla: lo único
-        // que corrió son las que fijan los ajustes.
+        // The server rejects the fetch statement as badly written, before running it: the only
+        // thing that ran are those that fix the settings.
         expect(Reflect.get(Object(error), "code")).toBe("42601");
         const after = await owner.query<{ n: number }>(`select count(*)::int as n from ${TABLE}`);
         expect(after.rows[0]?.n).toBe(250);
-        // La transacción de la sesión sigue ahí, abortada: nada la terminó ni abrió otra. Se
-        // mira esta conexión por su número de proceso, no por su cuenta: la de un caso anterior
-        // puede seguir a la vista un instante después de cerrarse.
+        // The session's transaction is still there, aborted: nothing ended it or opened another.
+        // This connection is looked at by its process number, not by its account: that of a
+        // previous case can stay in view an instant after closing.
         const state = await owner.query<{ state: string }>(
           "select state from pg_stat_activity where pid = $1",
           [Reflect.get(client, "processID")],
@@ -1028,15 +1036,15 @@ describe("el texto de quien escribe la consulta viaja solo en sentencias prepara
       const idle = "set local idle_in_transaction_session_timeout = 1000";
       const fetch = "fetch forward 1 from mixto_read";
       const shows = ["show client_encoding", "show extra_float_digits"];
-      // Una sentencia vacía donde va el `fetch` (solo un comentario): el servidor no contesta uno.
+      // An empty statement where the `fetch` goes (only a comment): the server does not answer one.
       const empty = new BatchRequest(plan(["-- nada", ...shows, idle], 0, [1, 2]));
       expect(await client.query(empty).answer).toBeUndefined();
-      // Una sentencia que no es un `fetch` donde va el `fetch`.
+      // A statement that is not a `fetch` where the `fetch` goes.
       const other = new BatchRequest(plan(["select 1", ...shows, idle], 0, [1, 2]));
       expect(await client.query(other).answer).toBeUndefined();
-      // El `fetch` sin la lectura de sus ajustes: nada dice con qué salieron las filas, así que no
-      // es un lote. Tampoco lo es si falta una sola de las lecturas (la primera o la última), ni
-      // si una lectura no contesta un valor, ni si lo contesta algo que no es un `show`.
+      // The `fetch` without the read of its settings: nothing says with what the rows came out, so
+      // it is not a batch. Nor is it if only one of the reads is missing (the first or the last),
+      // or if a read does not answer a value, or if something that is not a `show` answers it.
       const unread = new BatchRequest(plan([fetch, idle, idle, idle], 0, [1, 2]));
       expect(await client.query(unread).answer).toBeUndefined();
       const firstUnread = new BatchRequest(plan([fetch, idle, shows[1] ?? "", idle], 0, [1, 2]));
@@ -1051,17 +1059,18 @@ describe("el texto de quien escribe la consulta viaja solo en sentencias prepara
         plan([fetch, shows[0] ?? "", "select '3'", idle], 0, [1, 2]),
       );
       expect(await client.query(notShown).answer).toBeUndefined();
-      // Las filas de una lectura no se toman por filas del `fetch`, ni las de una por las de otra.
+      // The rows of a read are not taken for rows of the `fetch`, nor those of one for those of
+      // another.
       await client.query('close "mixto_read"');
       await client.query('declare "mixto_read" no scroll cursor for select 1');
       const apart = await client.query(new BatchRequest(plan([fetch, ...shows, idle], 0, [1, 2])))
         .answer;
       expect(apart?.rows).toEqual([["1"]]);
-      // Esta conexión no fijó nada: lee lo que trae el servidor de la prueba.
+      // This connection fixed nothing: it reads what the test server brings.
       const digits = await client.query<{ extra_float_digits: string }>("show extra_float_digits");
       expect(apart?.settings).toEqual(["UTF8", digits.rows[0]?.extra_float_digits]);
-      // El pedido bien armado sí entrega, con la codificación que leyó, y deja fijado el plazo
-      // ocioso con que termina. Los de arriba ya leyeron la fila del cursor: se abre otro.
+      // The well-built request does deliver, with the encoding it read, and leaves fixed the idle
+      // deadline it ends with. Those above already read the cursor's row: another is opened.
       await client.query('close "mixto_read"');
       await client.query('declare "mixto_read" no scroll cursor for select 1');
       const good = new BatchRequest(
@@ -1069,14 +1078,16 @@ describe("el texto de quien escribe la consulta viaja solo en sentencias prepara
       );
       const fetched = await client.query(good).answer;
       expect(fetched?.rows).toEqual([["1"]]);
-      // Lo que leyó de cada ajuste, en el orden de `PINNED_SETTINGS`: el pedido los fijó antes.
+      // What it read of each setting, in the order of `PINNED_SETTINGS`: the request fixed them
+      // before.
       expect(fetched?.settings).toEqual(["UTF8", "3"]);
       expect(fetched?.fields.map((field) => field.name)).toEqual(["?column?"]);
       const idleNow = await client.query<{ plazo: string }>(
         "select current_setting('idle_in_transaction_session_timeout') as plazo",
       );
       expect(idleNow.rows[0]?.plazo).toBe("1234ms");
-      // Una sentencia que falla corta el pedido: sale su error y las que siguen no corren.
+      // A statement that fails cuts the request: its error comes out and the following ones do not
+      // run.
       const failing = new BatchRequest(
         plan(['fetch forward 1 from "no_existe"', ...shows], 0, [1, 2]),
       );
@@ -1092,8 +1103,9 @@ describe("el texto de quien escribe la consulta viaja solo en sentencias prepara
 });
 
 /**
- * Un servidor que saluda como Postgres (acepta la conexión sin pedir clave) y corta apenas le
- * llega la primera consulta: la que la sesión hace al abrir para leer los ajustes de la fuente.
+ * A server that greets like Postgres (accepts the connection without asking for a password) and
+ * cuts as soon as the first query arrives: the one the session makes on opening to read the source
+ * settings.
  */
 async function serverThatDropsTheFirstQuery() {
   const sockets = new Set<Socket>();
@@ -1126,7 +1138,7 @@ async function serverThatDropsTheFirstQuery() {
 
 describe("cuando la fuente corta mientras se abre la sesión (revisión)", () => {
   it("abrir falla como fuente no disponible, y nada salta fuera del llamado", async () => {
-    // Un error que salta fuera de todo llamado tumba el proceso entero: aquí se anota.
+    // An error thrown outside every call takes down the whole process: here it is noted.
     const outside: unknown[] = [];
     const note = (error: unknown) => outside.push(error);
     process.on("uncaughtException", note);
@@ -1134,7 +1146,7 @@ describe("cuando la fuente corta mientras se abre la sesión (revisión)", () =>
     try {
       const error = await failure(open({ ...source.config, host: "127.0.0.1", port: fake.port }));
       expect(classOf(error)).toBe("unavailable");
-      // El aviso de la conexión caída llega después, por su cuenta.
+      // The notice of the dropped connection arrives later, on its own.
       await pause(100);
       expect(outside).toEqual([]);
     } finally {
@@ -1149,7 +1161,8 @@ describe("lo que no es una lectura de filas", () => {
     const session = await open();
     const error = await failure(run(session, `copy (select * from ${TABLE}) to stdout`));
     expect(classOf(error)).toBe("syntax");
-    // La copia solo se corta soltando la conexión: esta sesión ya no sirve, y otra nueva sí.
+    // The copy is only cut by releasing the connection: this session no longer serves, and a new
+    // one does.
     expect(classOf(await failure(run(session, "select 1")))).toBe("unavailable");
     await session.close();
     const again = await open();
@@ -1173,7 +1186,7 @@ describe("lo que no es una lectura de filas", () => {
     const session = await open();
     const show = "select current_setting('search_path') as search_path";
     const before = await readAll(await run(session, show));
-    // `set` no es una lectura: no cabe en un cursor y se rechaza. Igual no deja nada.
+    // `set` is not a read: it does not fit in a cursor and is rejected. It still leaves nothing.
     expect(classOf(await failure(run(session, `set search_path = "${CONFORMANCE_SCHEMA}"`)))).toBe(
       "syntax",
     );
@@ -1191,12 +1204,12 @@ describe("lo que no es una lectura de filas", () => {
       "do $$ begin perform 1; end $$",
       "listen canal",
       "commit",
-      // Un cursor con el nombre del de la sesión: corre en su propia transacción y se deshace.
+      // A cursor with the name of the session's: it runs in its own transaction and is rolled back.
       'declare "mixto_read" cursor with hold for select 1',
       `select * into "${CONFORMANCE_SCHEMA}"."copia" from ${TABLE}`,
     ]) {
       const error = await failure(run(session, sql));
-      // Un `select … into` crea una tabla: el servidor lo rechaza como escritura.
+      // A `select … into` creates a table: the server rejects it as a write.
       expect(classOf(error), sql).toBe(sql.includes(" into ") ? "permission" : "syntax");
       expect(await readAll(await run(session, "select 7 as siete")), sql).toEqual([[7]]);
     }
@@ -1206,8 +1219,8 @@ describe("lo que no es una lectura de filas", () => {
   it("una sentencia preparada en un llamado no corre por lotes en el siguiente", async () => {
     const session = await open();
     const name = "mixto_prueba_89";
-    // `prepare` no es una lectura, pero corre una vez para que el servidor lo diga, y lo que
-    // prepara queda en la sesión (ADR 0026, "Lo que cuesta").
+    // `prepare` is not a read, but it runs once so the server says so, and what it prepares stays
+    // in the session (ADR 0026, "Lo que cuesta").
     const prepared = await failure(
       run(
         session,
@@ -1220,7 +1233,8 @@ describe("lo que no es una lectura de filas", () => {
     const error = await failure(
       run(session, `execute ${name}`, [], { maxRows: 10, maxBatchRows: 1, timeoutMs: 1500 }),
     );
-    // Corre una sola vez, dentro del plazo que fijó la sesión: la consulta no logra quitárselo.
+    // It runs only once, within the deadline the session fixed: the query does not manage to remove
+    // it.
     expect(classOf(error)).toBe("timeout");
     expect(Date.now() - started).toBeLessThan(5000);
     expect(await source.activeWork?.()).toBe(0);
@@ -1239,7 +1253,7 @@ describe("la sesión", () => {
     );
     expect(await cursor.next()).toHaveLength(5);
     expect(classOf(await failure(cursor.next()))).toBe("syntax");
-    // Quien lee hace otras cosas antes de cerrar: para entonces el servidor ya terminó.
+    // Whoever reads does other things before closing: by then the server has already finished.
     await pause(150);
     const started = Date.now();
     await cursor.close();
@@ -1373,7 +1387,7 @@ describe("catálogo", () => {
       { name: "etiqueta", type: "text", sourceType: "text", nullable: true },
     ]);
     expect(catalog.truncated).toBe(false);
-    // Ni el catálogo del sistema ni el esquema de información.
+    // Neither the system catalog nor the information schema.
     expect(catalog.resources.some((r) => r.path[0] === "pg_catalog")).toBe(false);
     expect(catalog.resources.some((r) => r.path[0] === "information_schema")).toBe(false);
     await session.close();
@@ -1466,7 +1480,7 @@ describe("estimar", () => {
     const session = await open(writer);
     const { estimate } = session;
     if (!estimate) throw new Error("the session has no estimate");
-    // Termina la transacción de la sesión, apaga el solo lectura y borra en una transacción nueva.
+    // It ends the session's transaction, turns off read only and deletes in a new transaction.
     const sql = `select 1; rollback; set default_transaction_read_only = off; commit; delete from ${TABLE}; commit`;
     const error = await failure(
       estimate.call(session, { sql, params: [] }, { signal: new AbortController().signal }),
@@ -1540,8 +1554,8 @@ describe("la prueba de conexión", () => {
   });
 
   it("cifrar y verificar contra un nombre que el certificado no tiene falla en la conexión", async () => {
-    // Con dirección numérica el nombre del certificado no puede calzar; y si el servidor no
-    // sabe cifrar, tampoco. En los dos casos es un problema de configuración, no un salto.
+    // With a numeric address the certificate name cannot match; and if the server does not know how
+    // to encrypt, neither. In both cases it is a configuration problem, not a hop.
     const report = await connector.test(
       { ...source.config, host: "127.0.0.1", sslMode: "verify-full" },
       contextOf(),

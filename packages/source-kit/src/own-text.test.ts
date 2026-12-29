@@ -1,6 +1,6 @@
 /**
- * `ownText` da un texto igual que no retiene el trozo del que salió (ADR 0181). Lo que se mira es
- * memoria, no tiempo. Los datos son inventados.
+ * `ownText` gives an equal text that does not retain the chunk it came from (ADR 0181). What is
+ * looked at is memory, not time. The data is made up.
  */
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
@@ -18,13 +18,13 @@ const gc = (): void => {
 const CHUNKS = 200;
 const CHUNK_CHARS = 64 * 1024;
 
-/** Un trozo plano, distinto de los demás. */
+/** A flat chunk, different from the others. */
 const chunkOf = (index: number): string =>
   Buffer.from(`${index}:${"abcdefghij".repeat(CHUNK_CHARS / 10)}`, "latin1").toString("latin1");
 
 /**
- * Lo que retiene, en el montón, guardar un pedazo de `length` caracteres de cada uno de `CHUNKS`
- * trozos y soltar los trozos. `copy` es lo que se hace con el pedazo antes de guardarlo.
+ * What keeping a piece of `length` characters of each of `CHUNKS` chunks and releasing the chunks
+ * retains in the heap. `copy` is what is done with the piece before keeping it.
  */
 function retainedBy(length: number, copy: (piece: string) => string): number {
   gc();
@@ -44,7 +44,7 @@ const same = (piece: string): string => piece;
 
 describe("ownText", () => {
   it("un pedazo de 13 caracteres o más retiene su trozo, y una copia no", () => {
-    // Si esta cuenta cambiara, V8 movió el largo desde el que corta como vista (`SLICED_MIN_CHARS`).
+    // If this count changed, V8 moved the length from which it cuts as a view (`SLICED_MIN_CHARS`).
     expect(retainedBy(SLICED_MIN_CHARS, same)).toBeGreaterThan(ALL_CHUNKS_BYTES / 2);
     expect(retainedBy(SLICED_MIN_CHARS, ownText)).toBeLessThan(ALL_CHUNKS_BYTES / 20);
   });
@@ -59,7 +59,7 @@ describe("ownText", () => {
       "corto",
       "un texto largo, con acentos: canción, año, pingüino",
       "emoji 😀 de dos mitades, seguido de más texto",
-      // Mitades de pares sueltas: no son texto bien formado y la copia no las cambia.
+      // Lone pair halves: they are not well-formed text and the copy does not change them.
       `mitad suelta \ud83d al medio de un texto largo ${"x".repeat(20)}`,
       `mitad suelta al final de un texto largo ${"x".repeat(20)}\ude00`,
       `con "comillas", barra \\, salto\n y tabulación\t, y un control \u0001 ${"x".repeat(20)}`,
@@ -85,7 +85,7 @@ describe("ownText", () => {
     gc();
     const bytes = process.memoryUsage().heapUsed - before;
     expect(kept).toHaveLength(COPIES);
-    // A un byte por letra son 10 MB; a dos, 20.
+    // At one byte per letter it is 10 MB; at two, 20.
     expect(bytes).toBeLessThan(COPIES * LETTERS * 1.2);
   });
 });

@@ -1,10 +1,10 @@
 /**
- * Las comprobaciones de la suite, en el orden en que corren. Cada una mira una promesa del
- * contrato (ADR 0022) y, si falla, dice qué encontró. Las que no aplican al conector (una
- * capacidad que no declara, una familia distinta) quedan como saltadas, con el motivo.
+ * The checks of the suite, in the order they run. Each one looks at a promise of the contract (ADR
+ * 0022) and, if it fails, says what it found. Those that do not apply to the connector (a
+ * capability it does not declare, a different family) are left as skipped, with the reason.
  *
- * Los textos del informe van en inglés, como los mensajes de error del producto: los lee quien
- * escribe un conector, igual que un error.
+ * The report texts go in English, like the product's error messages: whoever writes a connector
+ * reads them, the same as an error.
  */
 import { isAppError, toPublicError } from "@mixto/core";
 import {
@@ -66,7 +66,7 @@ import {
   withDeadline,
 } from "./scope";
 
-/** Fórmulas al azar por zona. Con más, la corrida se alarga y encuentra lo mismo. */
+/** Random formulas per zone. With more, the run takes longer and finds the same. */
 const RANDOM_FORMULAS = 200;
 
 export const CHECK_IDS = [
@@ -104,19 +104,19 @@ export type CheckId = (typeof CHECK_IDS)[number];
 
 export interface ConformanceCheck {
   readonly id: CheckId;
-  /** Qué promete el contrato, en una línea. */
+  /** What the contract promises, in one line. */
   readonly title: string;
   run(scope: CheckScope): Promise<void>;
 }
 
-// ── Ayudas ─────────────────────────────────────────────────────────────────────────────
+// ── Helpers ────────────────────────────────────────────────────────────────────────────
 
-/** Dice si algo es una lista, sin cambiar lo que el compilador sabe de su tipo. */
+/** Says whether something is a list, without changing what the compiler knows of its type. */
 function isList(value: unknown): boolean {
   return Array.isArray(value);
 }
 
-/** Lo que lanza una llamada, o null si no lanzó nada. */
+/** What a call throws, or null if it threw nothing. */
 async function thrownBy(run: () => Promise<unknown>): Promise<unknown> {
   try {
     await run();
@@ -126,7 +126,7 @@ async function thrownBy(run: () => Promise<unknown>): Promise<unknown> {
   }
 }
 
-/** Exige que el error sea de la fuente y de una de estas clases. */
+/** Demands that the error be from the source and of one of these classes. */
 function expectSourceClass(
   error: unknown,
   allowed: readonly SourceErrorClass[],
@@ -147,7 +147,7 @@ function stepIndex(step: TestStep): number {
   return TEST_STEPS.indexOf(step);
 }
 
-/** Revisa la forma de un diagnóstico, sin mirar si pasó o no. */
+/** Checks the shape of a diagnostic, without looking at whether it passed or not. */
 function assertReportShape(report: TestReport, what: string): void {
   if (report === null || typeof report !== "object" || !Array.isArray(report.steps)) {
     fail(`${what}: test() did not return a report with steps`);
@@ -172,7 +172,7 @@ function assertReportShape(report: TestReport, what: string): void {
   if (report.ok === failed) fail(`${what}: "ok" does not match the steps`);
 }
 
-/** El único paso que falló, revisando que los anteriores hayan pasado. */
+/** The only step that failed, checking that the previous ones passed. */
 function failedStepOf(report: TestReport, what: string) {
   assertReportShape(report, what);
   const failedSteps = report.steps.filter((step) => step.status === "failed");
@@ -186,7 +186,7 @@ function failedStepOf(report: TestReport, what: string) {
   return failed;
 }
 
-/** La consulta a la fuente falla, sea al ejecutar o al leer. */
+/** The query to the source fails, whether on running or on reading. */
 async function queryError(
   scope: CheckScope,
   session: ConnectorSession,
@@ -202,7 +202,7 @@ function columnIndex(result: ReadResult, name: string): number {
   return index;
 }
 
-/** Los números de fila que llegaron, en orden. */
+/** The row numbers that arrived, in order. */
 function idsOf(result: ReadResult): number[] {
   const index = columnIndex(result, "id");
   return result.rows.map((row) => {
@@ -226,7 +226,7 @@ function declares(scope: CheckScope, capability: (typeof scope.manifest.capabili
   return scope.manifest.capabilities.includes(capability);
 }
 
-/** Todos los datos de conexión que entregó la fuente de prueba, con su nombre. */
+/** All the connection data the test source delivered, with its name. */
 function configsOf(scope: CheckScope): [string, FieldValues][] {
   const { source } = scope;
   const all: [string, FieldValues | undefined][] = [
@@ -240,7 +240,7 @@ function configsOf(scope: CheckScope): [string, FieldValues][] {
   return all.filter((entry): entry is [string, FieldValues] => entry[1] !== undefined);
 }
 
-/** Recorre un valor y junta todo el texto que trae, también en errores y sus causas. */
+/** Walks a value and gathers all the text it brings, also in errors and their causes. */
 function textsIn(value: unknown, out: string[] = [], depth = 0, seen = new WeakSet()): string[] {
   if (typeof value === "string") {
     out.push(value);
@@ -267,9 +267,9 @@ function textsIn(value: unknown, out: string[] = [], depth = 0, seen = new WeakS
 
 const MIN_SECRET_LENGTH = 8;
 
-// ── Las comprobaciones ─────────────────────────────────────────────────────────────────
+// ── The checks ─────────────────────────────────────────────────────────────────────────
 
-/** El comienzo de lo subido: lo que mira la plataforma al completar una subida. */
+/** The start of what was uploaded: what the platform looks at on completing an upload. */
 async function headOf(upload: UploadedContent): Promise<Uint8Array> {
   const head = new HeadCollector();
   for await (const chunk of upload.stream()) {
@@ -280,44 +280,45 @@ async function headOf(upload: UploadedContent): Promise<Uint8Array> {
 }
 
 /**
- * Las tablas que la suite lee de un conector `tabular` o `api`: con ellas corre cada comprobación
- * de lectura. La fuente de prueba siempre dice cómo leerlas (`readOf`), tengan o no ruta.
+ * The tables the suite reads from a `tabular` or `api` connector: each read check runs with them.
+ * The test source always says how to read them (`readOf`), whether they have a path or not.
  */
 const READ_TABLE_KEYS = ["types", "long"] as const satisfies readonly FixtureTableKey[];
 
-/** Las dos que una fuente puede no crear (`hostileNamesUnsupported`): su `path` da `undefined`. */
+/** The two a source may not create (`hostileNamesUnsupported`): their `path` gives `undefined`. */
 const HOSTILE_NAME_KEYS: readonly FixtureTableKey[] = ["hostile_column", "hostile_table"];
 
 /**
- * Lo que sube la fuente de prueba calza con lo que el manifiesto declara en `resource.upload`
- * (ADR 0100): solo sube si el conector declara la subida, cada archivo tiene una extensión
- * aceptada y, si esa extensión es texto, su comienzo es texto en alguna de sus codificaciones,
- * con la misma regla de la plataforma. Si no, la plataforma rechazaría el archivo con que se
- * prueba el conector antes de que el conector lo vea.
+ * What the test source uploads matches what the manifest declares in `resource.upload` (ADR 0100):
+ * it only uploads if the connector declares the upload, each file has an accepted extension and, if
+ * that extension is text, its start is text in some of its encodings, with the same rule as the
+ * platform. If not, the platform would reject the file with which the connector is tested before
+ * the connector sees it.
  *
- * Y al revés: un conector que declara la subida la prueba. Alguna de las tablas que la suite lee
- * (`READ_TABLE_KEYS`) tiene que llegar como archivo subido. Si no, la suite no leería ninguna
- * subida y lo declarado pasaría sin que nadie lo mire.
+ * And the other way round: a connector that declares the upload tests it. Some of the tables the
+ * suite reads (`READ_TABLE_KEYS`) has to arrive as an uploaded file. If not, the suite would read
+ * no upload and what was declared would pass without anyone looking at it.
  */
 async function assertUploadsFit(scope: CheckScope): Promise<void> {
   if (scope.manifest.family === "sql") return;
   const declared = scope.manifest.resource.upload;
-  // `sniff`: se lee su comienzo. La lectura lenta no: tarda en entregarlo todo y la cuenta
-  // `activeWork`. De ella basta el nombre.
+  // `sniff`: its start is read. The slow read no: it takes long to deliver everything and
+  // `activeWork` counts it. Of it the name is enough.
   const reads: { what: string; read: FixtureRead; sniff: boolean }[] = [];
   let readsAnUpload = false;
   for (const key of FIXTURE_TABLE_KEYS) {
     const what = `the read of the "${key}" table`;
     if (READ_TABLE_KEYS.some((read) => read === key)) {
-      // Las que la suite lee con el conector se miran siempre. Que la fuente les dé ruta o no es
-      // otra cosa: un conector sin catálogo lee lo subido igual.
+      // Those the suite reads with the connector are always looked at. Whether the source gives
+      // them a path or not is another matter: a connector without a catalog reads what was uploaded
+      // just the same.
       const read = scope.readOf(key);
       if (read.upload !== undefined) readsAnUpload = true;
       reads.push({ what, read, sniff: true });
       continue;
     }
-    // Una tabla de nombres raros que la fuente no pudo crear (`hostileNamesUnsupported`) no se
-    // lee: no hay nada que subir.
+    // A table of odd names the source could not create (`hostileNamesUnsupported`) is not read:
+    // there is nothing to upload.
     if (HOSTILE_NAME_KEYS.includes(key) && scope.source.path(key) === undefined) continue;
     const read = scope.source.read?.(key);
     if (read !== undefined) reads.push({ what, read, sniff: true });
@@ -387,7 +388,7 @@ const manifest: ConformanceCheck = {
   id: "manifest",
   title: "The manifest is valid and the test data fits it: its fields and what it uploads",
   async run(scope) {
-    // El conector ya pasó por `checkConnector` antes de llegar aquí.
+    // The connector already went through `checkConnector` before getting here.
     const { fields } = scope.manifest.config;
     for (const [name, values] of configsOf(scope)) {
       const parsed = parseFieldValues(fields, values);
@@ -433,8 +434,8 @@ const settingsVersions: ConformanceCheck = {
         fail(`what settings version ${version} stored does not read: ${reason}`);
       }
     };
-    // Las opciones de un recurso se guardan con la misma versión. Si algún paso desde esa
-    // versión las convierte, el ejemplo tiene que traerlas: si no, esa conversión no se prueba.
+    // A resource's options are saved with the same version. If some step from that version converts
+    // them, the example has to bring them: if not, that conversion is not tested.
     const { upgrades } = scope.connector;
     const convertsResource = (from: number): number | undefined => {
       if (scope.manifest.family === "sql") return undefined;
@@ -474,7 +475,7 @@ const connectionTest: ConformanceCheck = {
     if (report.sourceVersion !== undefined && typeof report.sourceVersion !== "string") {
       fail("sourceVersion is not text");
     }
-    // `not_detected` es una revisión completa: no lo dice quien miró solo una parte.
+    // `not_detected` is a complete check: whoever looked at only a part does not say it.
     const writers: [string, FieldValues | undefined][] = [
       ["a credential that can write", scope.source.writer],
       ["a credential that can write only in part of the source", scope.source.partialWriter],
@@ -485,7 +486,7 @@ const connectionTest: ConformanceCheck = {
       assertReportShape(writing, `test with ${who}`);
       if (!writing.ok) fail(`test with ${who} did not pass`);
       if (writing.writeAccess === "not_detected") fail(`${who} is reported as "not_detected"`);
-      // Lo que la pantalla dice de esa credencial sale del manifiesto: tiene que ser lo que pasa.
+      // What the screen says of that credential comes from the manifest: it has to be what happens.
       const reading = thrownBy(async () => {
         const session = await scope.open(config);
         await scope.readTable(session, "types");
@@ -588,7 +589,7 @@ const noReadPermission: ConformanceCheck = {
     if (failed.error?.errorClass !== "permission") {
       fail(`the read step failed as "${failed.error?.errorClass}", not "permission"`);
     }
-    // Abrir puede fallar ya, o la lectura después: las dos son una falta de permiso.
+    // Opening may already fail, or the read afterwards: both are a lack of permission.
     const error = await thrownBy(async () => {
       const session = await scope.open(config);
       await scope.readTable(session, "types");
@@ -774,14 +775,16 @@ const rowLimit: ConformanceCheck = {
   },
 };
 
-/** Una tabla de la suite, por su nombre. */
+/** A table of the suite, by its name. */
 function tableOf(scope: CheckScope, key: FixtureTableKey) {
   const table = scope.fixture.tables.find((candidate) => candidate.key === key);
   if (!table) fail(`the fixture has no ${key} table`);
   return table;
 }
 
-/** Lo que no es un límite: no es un número finito y mayor que 0. Con cómo decirlo en el informe. */
+/**
+ * What is not a limit: it is not a finite number greater than 0. With how to say it in the report.
+ */
 const NOT_LIMITS: readonly (readonly [string, unknown])[] = [
   ["NaN", Number.NaN],
   ["Infinity", Number.POSITIVE_INFINITY],
@@ -793,8 +796,8 @@ const NOT_LIMITS: readonly (readonly [string, unknown])[] = [
 ];
 
 /**
- * Límites que el contrato tiene que rechazar: cada límite con cada valor que no lo es, cada
- * obligatorio que falta, y un pedido sin límites.
+ * Limits the contract has to reject: each limit with each value that is not one, each mandatory one
+ * that is missing, and a request without limits.
  */
 function invalidLimitsOf(): [string, unknown][] {
   const out: [string, unknown][] = [];
@@ -811,13 +814,13 @@ function invalidLimitsOf(): [string, unknown][] {
   return out;
 }
 
-/** Que el contrato rechazó el pedido por sus límites, antes de llamar al conector. */
+/** That the contract rejected the request for its limits, before calling the connector. */
 async function expectLimitsRejected(what: string, run: () => Promise<unknown>): Promise<void> {
   let accepted: unknown;
   const error = await thrownBy(async () => {
     accepted = await run();
   });
-  // Lo aceptado se suelta: un resultado abierto deja la sesión ocupada.
+  // What is accepted is released: an open result leaves the session busy.
   if (isCursor(accepted)) await accepted.close();
   if (error === null) fail(`${what} was accepted`);
   const rejected = isAppError(error) && error.details.reason === "invalid_limits";
@@ -830,7 +833,7 @@ const limitsRejected: ConformanceCheck = {
   async run(scope) {
     const session = await scope.open();
     const invalid = invalidLimitsOf();
-    // El pedido de siempre de cada familia, con los límites que se quieran probar.
+    // The usual request of each family, with the limits one wants to try.
     const sql = scope.manifest.family === "sql" ? scope.selectAll(scope.pathOf("types")) : null;
     for (const [what, given] of invalid) {
       const bad = given as ExecutionLimits;
@@ -857,7 +860,7 @@ const limitsRejected: ConformanceCheck = {
           start.call(session, { sql, params: [], limits: bad }, scope.call()),
         );
       }
-      // Recoger se prueba con un trabajo de verdad, terminado: el comprobante es de la fuente.
+      // Collecting is tested with a real, finished job: the receipt belongs to the source.
       const ticket = await runJob(scope, session, sql);
       for (const [what, given] of invalid) {
         const bad = given as ExecutionLimits;
@@ -886,7 +889,8 @@ const limitsRejected: ConformanceCheck = {
         );
       }
     }
-    // Nada de lo rechazado llegó al conector: la misma sesión sigue libre y lee bien.
+    // None of what was rejected reached the connector: the same session is still free and reads
+    // well.
     let after: ReadResult;
     try {
       after = await scope.readTable(session, "types");
@@ -899,7 +903,7 @@ const limitsRejected: ConformanceCheck = {
   },
 };
 
-/** Un valor que el campo no admite, con cómo decirlo en el informe. */
+/** A value the field does not admit, with how to say it in the report. */
 function invalidValuesOf(field: ConnectorField): [string, FieldValue][] {
   switch (field.kind) {
     case "integer": {
@@ -921,9 +925,9 @@ function invalidValuesOf(field: ConnectorField): [string, FieldValue][] {
 }
 
 /**
- * Opciones que no calzan con los campos del recurso: una clave que nadie declaró, y cada campo
- * con un valor que no admite. Quedan solo las que el manifiesto de verdad rechaza (un campo que
- * no se muestra con estas opciones no se valida: su valor se descarta).
+ * Options that do not match the resource fields: a key nobody declared, and each field with a value
+ * it does not admit. Only those the manifest really rejects remain (a field not shown with these
+ * options is not validated: its value is discarded).
  */
 function invalidOptionsOf(
   fields: readonly ConnectorField[],
@@ -965,7 +969,7 @@ const readOptions: ConformanceCheck = {
         fail(`a read with ${what} failed as ${describeError(error)}, not as invalid fields`);
       }
     }
-    // Lo que tiene valor por defecto se puede dejar fuera: la lectura lo recibe completo.
+    // What has a default value can be left out: the read receives it complete.
     const defaults = new Map<string, FieldValue | undefined>(
       fields.map((field) => [field.key, field.default]),
     );
@@ -985,7 +989,7 @@ const readOptions: ConformanceCheck = {
   },
 };
 
-/** Las columnas de la tabla de tipos que se pueden usar como parámetro, con su tipo. */
+/** The columns of the type table that can be used as a parameter, with their type. */
 function paramColumns(scope: CheckScope) {
   const table = scope.table("types");
   return table.columns
@@ -1031,14 +1035,14 @@ const parameters: ConformanceCheck = {
         }
       }
     }
-    // Como en SQL: nada es igual a un valor nulo.
+    // As in SQL: nothing is equal to a null value.
     const { sql, params } = scope.selectWhere(path, "texto", paramOf("text", null));
     const nothing = await scope.query(session, sql, params);
     if (nothing.rows.length > 0) fail("a comparison with a null parameter returned rows");
   },
 };
 
-/** Dos valores de cada tipo numérico que se ordenan distinto como números que como textos. */
+/** Two values of each numeric type that sort differently as numbers than as texts. */
 const ORDERED_PAIRS: readonly (readonly [ParamType, CommonValue, CommonValue])[] = [
   ["integer", 9, 10],
   ["decimal", "9.5", "10.25"],
@@ -1056,7 +1060,8 @@ const parameterTypes: ConformanceCheck = {
     const unsupported = scope.harness.unsupportedTypes ?? [];
     for (const [type, low, high] of ORDERED_PAIRS) {
       if (unsupported.includes(type)) continue;
-      // El menor contra el mayor trae todo; al revés, nada. Comparados como textos sale al revés.
+      // The smaller against the larger brings everything; the other way round, nothing. Compared as
+      // texts it comes out backwards.
       for (const [left, right, expected] of [
         [low, high, all],
         [high, low, 0],
@@ -1132,7 +1137,7 @@ const maliciousValues: ConformanceCheck = {
     }
     const absent = await lookFor("nadie' OR '1'='1");
     if (absent.length > 0) fail(`a value that is not in the table returned rows ${shown(absent)}`);
-    // Nada de lo enviado cambió la tabla.
+    // Nothing of what was sent changed the table.
     const after = await scope.query(session, scope.selectAll(path));
     const at = columnIndex(after, "valor");
     const ids = idsOf(after);
@@ -1145,14 +1150,14 @@ const maliciousValues: ConformanceCheck = {
   },
 };
 
-/** Un texto que cierra una comilla y sigue como consulta. No tiene la forma de ningún tipo. */
+/** A text that closes a quote and goes on as a query. It does not have the shape of any type. */
 const BREAKOUT = "1' OR '1'='1";
 
 /**
- * `literal` recibe valores de ocho tipos, y solo el texto va siempre entre comillas. Un valor
- * que no tiene la forma de su tipo (un entero que no son dígitos) no puede salir escrito tal
- * como llegó: `literal` lo rechaza o lo encierra. Quien llama ya valida cada valor; esto es la
- * segunda barrera.
+ * `literal` receives values of eight types, and only text always goes between quotes. A value that
+ * does not have the shape of its type (an integer that is not digits) cannot come out written as it
+ * arrived: `literal` rejects it or encloses it. Whoever calls already validates each value; this is
+ * the second barrier.
  */
 function assertLiteralKeepsTypes(scope: CheckScope): void {
   const { literal } = scope.connector;
@@ -1173,7 +1178,7 @@ function assertLiteralKeepsTypes(scope: CheckScope): void {
   }
 }
 
-/** Un valor con comillas o barras invertidas, y sin nada que una fuente no deje escribir en una línea. */
+/** A value with quotes or backslashes, and with nothing a source would not let one write on a line. */
 function writableAsText(value: string): boolean {
   return (value.includes("'") || value.includes("\\")) && !/\p{Cc}/u.test(value);
 }
@@ -1284,7 +1289,7 @@ const singleStatement: ConformanceCheck = {
   },
 };
 
-/** Una marca que no existe en la fuente, para reconocerla si un mensaje la repite. */
+/** A mark that does not exist in the source, to recognize it if a message repeats it. */
 function newMarker(): string {
   return `mxm${Math.random().toString(16).slice(2, 12).padEnd(10, "0")}`;
 }
@@ -1292,15 +1297,15 @@ function newMarker(): string {
 interface ProvokedError {
   readonly what: string;
   readonly error: unknown;
-  /** Lo que se le mandó a la fuente y el mensaje fijo no puede repetir. */
+  /** What was sent to the source and the fixed message cannot repeat. */
   readonly sent: readonly string[];
-  /** Las clases que valen para esta falla. */
+  /** The classes that are valid for this failure. */
   readonly expected: readonly SourceErrorClass[];
-  /** Hay fuentes donde esto no es un error. */
+  /** There are sources where this is not an error. */
   readonly maySucceed?: boolean;
 }
 
-/** Errores que la fuente tiene que dar, con lo que se le mandó para provocarlos. */
+/** Errors the source has to give, with what was sent to it to provoke them. */
 async function provokeErrors(scope: CheckScope): Promise<ProvokedError[]> {
   const session = await scope.open();
   const marker = newMarker();
@@ -1336,13 +1341,14 @@ async function provokeErrors(scope: CheckScope): Promise<ProvokedError[]> {
       error: await queryError(scope, session, sql, params),
       sent,
       expected: ["syntax", "configuration"],
-      // Comparar texto con un número puede no ser un error en algunas fuentes.
+      // Comparing text with a number may not be an error in some sources.
       maySucceed: true,
     });
     return provoked;
   }
-  // Con un recurso del catálogo, la suite arma sola la ruta que no existe. Sin él, lo que se
-  // lee lo definen las opciones o lo subido, y solo la fuente de prueba sabe pedir algo que falte.
+  // With a catalog resource, the suite builds the non-existent path on its own. Without it, what is
+  // read is defined by the options or what was uploaded, and only the test source knows how to ask
+  // for something missing.
   const read = scope.readOf("types");
   let missing: FixtureRead;
   if (read.resource !== undefined) {
@@ -1369,8 +1375,8 @@ async function provokeErrors(scope: CheckScope): Promise<ProvokedError[]> {
 }
 
 /**
- * Lanza un trabajo y pregunta por él hasta que termina. Si la fuente lo rechaza, al lanzarlo o
- * al preguntar, lanza ese error.
+ * Launches a job and asks about it until it finishes. If the source rejects it, on launching or on
+ * asking, it throws that error.
  */
 async function runJob(
   scope: CheckScope,
@@ -1389,8 +1395,8 @@ async function runJob(
 }
 
 /**
- * Las mismas fallas por los otros caminos que una consulta tiene para llegar a la fuente: la
- * estimación y los trabajos. Cada camino suele traducir sus errores por su cuenta.
+ * The same failures through the other paths a query has to reach the source: estimation and jobs.
+ * Each path usually translates its errors on its own.
  */
 async function provokeErrorsElsewhere(scope: CheckScope): Promise<ProvokedError[]> {
   const provoked: ProvokedError[] = [];
@@ -1440,9 +1446,9 @@ const errorMessages: ConformanceCheck = {
   async run(scope) {
     const provoked = [...(await provokeErrors(scope)), ...(await provokeErrorsElsewhere(scope))];
     for (const { what, error, sent } of provoked) {
-      // Que sea un error de la fuente, y de qué clase, lo miran otras comprobaciones.
+      // That it is a source error, and of what class, is looked at by other checks.
       if (error === null || sourceErrorClass(error) === null || !isAppError(error)) continue;
-      // Sin mirar mayúsculas: hay fuentes que devuelven los nombres en otra caja.
+      // Ignoring case: there are sources that return the names in another case.
       const exposed = `${error.message}\n${JSON.stringify(toPublicError(error))}`.toLowerCase();
       for (const text of sent) {
         if (exposed.includes(text.toLowerCase())) {
@@ -1453,15 +1459,15 @@ const errorMessages: ConformanceCheck = {
   },
 };
 
-/** Cuánto se espera antes de cancelar un llamado que ya está en curso. */
+/** How long one waits before cancelling a call already in progress. */
 const ABORT_AFTER_MS = 300;
 
 type CancelMoment = "midway" | "before";
 
 /**
- * Cancela el pedido lento y exige que termine a tiempo: desde que se cancela, el conector tiene
- * `abortWithinMs` para dejar de entregar, esté en el llamado que esté. `before` parte con la
- * señal ya cancelada, que es como llega un llamado cuando su tiempo se cumplió justo antes.
+ * Cancels the slow request and demands it finish in time: from the moment it is cancelled, the
+ * connector has `abortWithinMs` to stop delivering, whatever call it is in. `before` starts with
+ * the signal already cancelled, which is how a call arrives when its time ran out just before.
  */
 async function expectCancelled(
   scope: CheckScope,
@@ -1485,7 +1491,7 @@ async function expectCancelled(
       { once: true },
     );
   });
-  // Si nadie llega a esperarla, que no quede como un error sin dueño.
+  // If nobody gets to wait for it, that it does not stay as an error without an owner.
   tooLate.catch(() => undefined);
   const reason =
     moment === "before"
@@ -1624,7 +1630,7 @@ const asyncJobs: ConformanceCheck = {
     const stopped = await thrownBy(() => stop.call(second, stored, scope.call()));
     if (stopped !== null) fail(`stopping a finished job failed: ${describeError(stopped)}`);
 
-    // Un trabajo con una consulta mal escrita falla al lanzarlo o al preguntar por él.
+    // A job with a badly written query fails on launching it or on asking about it.
     const failing = await thrownBy(() => runJob(scope, second, `${newMarker()} SELECT`));
     expectSourceClass(failing, ["syntax"], "a job with a malformed query");
   },
@@ -1698,7 +1704,7 @@ const requirements: ConformanceCheck = {
   },
 };
 
-/** La suite entera, en orden. */
+/** The whole suite, in order. */
 export const CONFORMANCE_CHECKS: readonly ConformanceCheck[] = [
   manifest,
   settingsVersions,
@@ -1730,7 +1736,7 @@ export const CONFORMANCE_CHECKS: readonly ConformanceCheck[] = [
   requirements,
 ];
 
-/** Para mensajes del informe: un texto corto y de una línea. */
+/** For report messages: a short one-line text. */
 export function oneLine(text: string): string {
   return clip(text.replace(/\s+/g, " "), 300);
 }

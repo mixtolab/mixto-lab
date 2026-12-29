@@ -1,6 +1,6 @@
 /**
- * Prueba de la regla automática misma, con documentos inventados en una carpeta temporal:
- * que deje pasar lo correcto y que rechace cada forma de romper el contrato.
+ * Test of the automatic rule itself, with made-up documents in a temporary folder: that it lets the
+ * correct pass and that it rejects each way of breaking the contract.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +15,7 @@ import {
   plainSchemaProblems,
 } from "./documents.contract";
 
-// Una nota inventada: la versión 2 separa "text" en "title" y "body".
+// A made-up note: version 2 splits "text" into "title" and "body".
 const v1 = z.strictObject({ text: z.string() });
 const v2 = z.strictObject({ title: z.string(), body: z.string() });
 const split: Upgrade = (prev) => {
@@ -121,7 +121,7 @@ describe("regla de versiones: lo que rompe el contrato falla", () => {
     expect(checkDocumentContract(noteV2(shout), options)).toEqual([
       expect.stringMatching(/v1-simple\.json: the upgrade to version 2 no longer gives/),
     ]);
-    // Con la opción de escribir tampoco pisa el par.
+    // With the write option it does not overwrite the pair either.
     expect(checkDocumentContract(noteV2(shout), update())).toHaveLength(1);
     expect(read(fixture("v2-simple.json"))).toMatchObject({ title: "Hola" });
   });

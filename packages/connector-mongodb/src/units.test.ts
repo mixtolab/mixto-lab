@@ -1,4 +1,4 @@
-/** Las piezas que no necesitan un servidor: qué se acepta, y en qué se convierte cada valor. */
+/** The pieces that do not need a server: what is accepted, and what each value becomes. */
 import { SourceError } from "@mixto/connectors";
 import { BSON } from "mongodb";
 import { describe, expect, it } from "vitest";
@@ -201,7 +201,9 @@ describe("la condición", () => {
   });
 });
 
-/** Los documentos como llegan de la red: la conversión depende de cómo se decodifican. */
+/**
+ * The documents as they arrive from the network: the conversion depends on how they are decoded.
+ */
 const wire = (document: PlainDocument) => decodeDocument(BSON.serialize(document));
 
 function planOf(documents: readonly PlainDocument[], overrides: TypeOverrides = {}, depth = 3) {

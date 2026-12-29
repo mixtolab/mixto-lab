@@ -20,7 +20,7 @@ const data: Data = {
   slots: { value: ["total"] },
 };
 
-/** La versión 3 (ADR 0264): los mismos ejemplos de la 2, y uno que compara con otro período. */
+/** Version 3 (ADR 0264): the same examples of 2, and one that compares with another period. */
 const withComparison = (examples: Examples): Examples => ({
   ...examples,
   3: {
@@ -112,7 +112,7 @@ describe("kpi-card", () => {
               },
             },
           },
-          // Solo en la versión 2: el toque en el indicador escribe el selector de métrica.
+          // Only in version 2: tapping the indicator writes the metric selector.
           selects: {
             parts: {
               options: {},

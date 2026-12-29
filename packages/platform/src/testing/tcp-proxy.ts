@@ -1,31 +1,31 @@
 /**
- * Un intermediario TCP de prueba entre un cliente y un servicio, en la misma máquina, que puede
- * dejar de pasar bytes sin cerrar nada: como una red que se cortó sin aviso, o un servicio
- * detenido que el sistema todavía deja conectar. Sirve a las pruebas de plazos de los adaptadores
- * (ADR 0097); no sabe nada del protocolo.
+ * A test TCP middleman between a client and a service, on the same machine, that can stop passing
+ * bytes without closing anything: like a network cut without notice, or a stopped service the
+ * system still lets connect to. It serves the adapter deadline tests (ADR 0097); it knows nothing
+ * of the protocol.
  *
- * Modo de paso (`mode`):
- * - `pass`: todo pasa.
- * - `hold-replies`: lo que va hacia el servicio llega, y lo que vuelve se guarda. El servicio
- *   ejecuta y el cliente no se entera: la respuesta se perdió.
- * - `hold-all`: no pasa nada en ningún sentido: el servicio acepta y no contesta, o está detenido.
+ * Pass mode (`mode`):
+ * - `pass`: everything passes.
+ * - `hold-replies`: what goes to the service arrives, and what returns is kept. The service
+ *   runs it and the client does not find out: the response was lost.
+ * - `hold-all`: nothing passes in either direction: the service accepts and does not answer, or is
+ *   stopped.
  *
- * Lo guardado se entrega al volver a `pass`, solo en las conexiones que siguen abiertas. El modo
- * vale también para las conexiones que se abren después.
- * `down()` cierra todo y deja de aceptar (el servicio se cayó); `up()` vuelve a aceptar en el
- * mismo puerto.
+ * What was kept is delivered on returning to `pass`, only on the connections still open. The mode
+ * also applies to connections opened afterwards. `down()` closes everything and stops accepting
+ * (the service went down); `up()` accepts again on the same port.
  */
 import { connect, createServer, type Server, type Socket } from "node:net";
 
 export type TcpProxyMode = "pass" | "hold-replies" | "hold-all";
 
 export interface TcpProxy {
-  /** El puerto, en 127.0.0.1, al que se conecta el cliente en vez de al servicio. */
+  /** The port, on 127.0.0.1, the client connects to instead of the service. */
   readonly port: number;
   mode(mode: TcpProxyMode): void;
   down(): Promise<void>;
   up(): Promise<void>;
-  /** Cuántas conexiones tiene abiertas, y cuántas cerró el lado del cliente desde que partió. */
+  /** How many connections it has open, and how many the client side closed since it started. */
   counts(): { open: number; closedByClient: number; accepted: number };
   close(): Promise<void>;
 }

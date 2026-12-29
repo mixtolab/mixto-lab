@@ -1,4 +1,4 @@
-/** La venta en el exterior: lo que trae a propósito, y que sus respuestas salgan de las filas. */
+/** Sales abroad: what it brings on purpose, and that its answers come from the rows. */
 import { beforeAll, describe, expect, it } from "vitest";
 import { BASE_CURRENCY, CURRENCIES, SITES, UNKNOWN_SITE_CODE } from "./international";
 import { scaled } from "./international-totals";
@@ -66,15 +66,15 @@ describe("venta en el exterior", () => {
     expect(orders.filter((o) => o.sucursal_codigo === UNKNOWN_SITE_CODE)).toHaveLength(
       international.unknownSite,
     );
-    // Sin moneda anotada siempre hay sucursal que la diga.
+    // Without a noted currency there is always a branch that says it.
     expect(orders.filter((o) => o.moneda === null).every((o) => siteOf(o) !== undefined)).toBe(
       true,
     );
     expect(orders.some((o) => Number(o.unidades) < 0)).toBe(true);
   });
 
-  // Las pruebas que siguen no usan las reglas del generador: miran lo que las tablas entregadas
-  // dicen de sí mismas y exigen que los pedidos calcen.
+  // The tests that follow do not use the generator rules: they look at what the delivered tables
+  // say about themselves and demand that the orders match.
   const declared = (table: "sucursales_exterior" | "productos" | "monedas", code: unknown) =>
     run.records(table).find((row) => row.codigo === code);
   const declaredSite = (order: TableRecord) =>
@@ -87,8 +87,8 @@ describe("venta en el exterior", () => {
       const month = Number(String(order.fecha_local).slice(5, 7));
       const standard = Number(site.desfase_minutos);
       const summer = site.desfase_verano_minutos;
-      // La única con horario de verano lo tiene de septiembre a abril; en los dos meses en que
-      // cambia vale cualquiera de los dos.
+      // The only one with daylight saving has it from September to April; in the two months in
+      // which it changes either of the two is valid.
       let offsets = [standard];
       if (summer !== null) {
         if (month === 4 || month === 9) offsets = [standard, Number(summer)];
@@ -123,8 +123,8 @@ describe("venta en el exterior", () => {
       if (site !== undefined && order.moneda !== null) expect(order.moneda).toBe(site.moneda);
       expect(Math.sign(Number(order.importe))).toBe(Math.sign(Number(order.unidades)));
     }
-    // El precio por unidad, pasado a la moneda base, ronda el precio de lista: un error de
-    // decimales o de moneda lo aleja diez veces o más.
+    // The unit price, converted to the base currency, hovers around the list price: a decimals or
+    // currency error moves it away ten times or more.
     const priced = orders.filter((order) => declared("productos", order.producto_codigo));
     for (const order of priced.filter((_, i) => i % 50 === 0)) {
       const currency = order.moneda ?? declaredSite(order)?.moneda;
@@ -145,14 +145,14 @@ describe("venta en el exterior", () => {
       (o) => o.moneda !== null && !withRate.has(`${o.moneda} ${o.fecha_local}`),
     );
     expect(orphan.filter((o) => o.moneda !== BASE_CURRENCY).length).toBeGreaterThan(0);
-    // Y cambian en el tiempo.
+    // And they change over time.
     expect(
       new Set(rates.filter((r) => r.moneda === "XCC").map((r) => r.por_unidad)).size,
     ).toBeGreaterThan(100);
   });
 
   it("ninguna moneda inventada usa un código de la serie X que ya esté asignado", () => {
-    // ISO 4217, mirado el 26-dic-2026: monedas compartidas, unidades de cuenta, metales y pruebas.
+    // ISO 4217, looked at on 26-Dec-2026: shared currencies, units of account, metals and tests.
     const assigned =
       "XAD XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XEU XFO XFU XOF XPD XPF XPT XRE XSU XTS XUA XXX";
     for (const { code } of CURRENCIES) {

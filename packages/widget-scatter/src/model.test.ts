@@ -117,7 +117,7 @@ describe("lo que dibuja la dispersión", () => {
     expect(model.drawn).toBe(10);
     expect(model.hidden).toBe(15);
     expect(model.groups.flatMap((g) => g.points)).toHaveLength(10);
-    // Las líneas salen de lo que se dibuja: el promedio de 0 a 9.
+    // The lines come from what is drawn: the average from 0 to 9.
     expect(model.xLine).toBe(4.5);
   });
 

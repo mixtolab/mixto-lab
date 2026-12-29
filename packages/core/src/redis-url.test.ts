@@ -19,10 +19,10 @@ describe("la dirección de Redis", () => {
       db: 3,
       tls: true,
     });
-    // Solo clave, sin usuario: es la forma corriente.
+    // Password only, without a user: it is the common form.
     expect(readRedisUrl("redis://:solo-clave@cache.example.test/")?.username).toBeUndefined();
     expect(readRedisUrl("redis://:solo-clave@cache.example.test/")?.password).toBe("solo-clave");
-    // Un IPv6 se conecta sin los corchetes de la dirección.
+    // An IPv6 connects without the brackets of the address.
     expect(readRedisUrl("redis://[::1]:6379")?.host).toBe("::1");
   });
 

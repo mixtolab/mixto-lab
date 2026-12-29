@@ -9,7 +9,7 @@ import {
   type SizeTarget,
 } from "./size-targets";
 
-/** Fila de la tabla del documento para cada medida. */
+/** Row of the document's table for each measure. */
 const ROWS: Record<keyof SizeTarget, string> = {
   concurrentUsers: "Concurrent users",
   pages: "Pages",
@@ -20,7 +20,7 @@ const ROWS: Record<keyof SizeTarget, string> = {
 
 const DOC = new URL("../../../docs/size-targets.md", import.meta.url);
 
-/** Lee una tabla de tres tallas del documento, por su título: medida → [chica, mediana, grande]. */
+/** Reads a three-size table of the document, by its title: measure → [small, medium, large]. */
 function documentTable(text: string, title = "## The three sizes"): Map<string, number[]> {
   const section = text.split(title)[1]?.split("\n## ")[0] ?? "";
   const table = new Map<string, number[]>();
@@ -74,7 +74,7 @@ describe("metas de tamaño", () => {
   });
 });
 
-/** Fila de la tabla «An instance's memory» para cada número de `SIZE_MACHINES`. */
+/** Row of the «An instance's memory» table for each number of `SIZE_MACHINES`. */
 const MACHINE_ROWS: Record<keyof SizeMachine, string> = {
   appMemoryMb: "App memory (MiB)",
   shapeWorkers: "Shape threads",

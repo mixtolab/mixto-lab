@@ -1,10 +1,10 @@
 /**
- * La migración "catalog_snapshot_revision" (ADR 0078) le agrega a la foto del catálogo la
- * columna `revision`, un valor al azar que la base cambia en cada escritura de la fila. Se aplica
- * sobre una base vacía y sobre una con fotos, dos veces seguidas: cada foto que ya existía recibe
- * su valor y nada más cambia. Después, toda escritura de la fila deja un valor nuevo, también dos
- * escrituras de la misma transacción con la misma hora, que es lo que el número de transacción
- * (`xmin`) no separaba.
+ * The migration "catalog_snapshot_revision" (ADR 0078) adds to the catalog snapshot the `revision`
+ * column, a random value the database changes on each write of the row. It is applied on an empty
+ * database and on one with snapshots, twice in a row: each snapshot that already existed receives
+ * its value and nothing else changes. Afterwards, every write of the row leaves a new value, also
+ * two writes of the same transaction with the same time, which is what the transaction number
+ * (`xmin`) did not separate.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,7 +23,7 @@ interface Journal {
   entries: { idx: number; tag: string; when: number }[];
 }
 
-/** Copia de la carpeta de migraciones con solo las anteriores a esta, buscada por su nombre. */
+/** A copy of the migrations folder with only those before this one, searched by its name. */
 function migrationsBefore(): string {
   const folder = mkdtempSync(join(tmpdir(), "mixto-migrations-"));
   mkdirSync(join(folder, "meta"));
@@ -60,7 +60,7 @@ const withoutRevision = (rows: Row[]): Row[] =>
   rows.map(({ revision: _revision, ...rest }) => rest);
 const revisions = (rows: Row[]): string[] => rows.map((row) => String(row.revision));
 
-/** Un espacio con `count` conexiones, cada una con su foto, escritas todas en una sentencia. */
+/** A workspace with `count` connections, each with its snapshot, all written in one statement. */
 async function seed(db: Database, slug: string, count: number) {
   const workspaceId = uuidv7();
   await db.execute(sql`
@@ -115,7 +115,8 @@ describe("migración de la versión de la foto del catálogo", { timeout: 30_000
     const db = t.db;
     await runMigrations(db, folder);
     const { workspaceId, connectionIds } = await seed(db, "conv-0030", 6);
-    // Todas en una sentencia y con la misma hora: quedan con el mismo `xmin` y el mismo `read_at`.
+    // All in one statement and with the same time: they are left with the same `xmin` and the same
+    // `read_at`.
     await db.execute(sql`
       insert into catalog_snapshot (connection_id, workspace_id, content, resource_count, truncated, connector_id, read_at)
       select c.id, c.workspace_id, ${content(2)}::jsonb, 2, false, 'files', '2026-03-01 10:00:00+00'
@@ -130,9 +131,9 @@ describe("migración de la versión de la foto del catálogo", { timeout: 30_000
 
     expect(withoutRevision(first)).toEqual(before);
     for (const revision of revisions(first)) expect(revision).toMatch(UUID);
-    // Una por foto: ninguna comparte su valor con otra.
+    // One per snapshot: none shares its value with another.
     expect(new Set(revisions(first)).size).toBe(connectionIds.length);
-    // Aplicarla otra vez no toca nada: ni las filas ni sus valores.
+    // Applying it again touches nothing: neither the rows nor their values.
     expect(second).toEqual(first);
   });
 
@@ -148,7 +149,7 @@ describe("migración de la versión de la foto del catálogo", { timeout: 30_000
       seen.push(revision);
       return revision;
     };
-    // Lo mismo que hace el refresco: insertar, o reemplazar si ya había.
+    // The same as the refresh does: insert, or replace if there was one.
     const refresh = (n: number) => sql`
       insert into catalog_snapshot (connection_id, workspace_id, content, resource_count, truncated, connector_id, read_at)
       values (${connectionId}, ${workspaceId}, ${content(n)}::jsonb, ${n}, false, 'files', '2026-03-01 10:00:00+00')
@@ -157,17 +158,18 @@ describe("migración de la versión de la foto del catálogo", { timeout: 30_000
 
     await db.execute(refresh(2));
     expect(await read()).toMatch(UUID);
-    // Reemplazar con otro contenido, y con el mismo contenido y la misma hora.
+    // Replace with other content, and with the same content and the same time.
     await db.execute(refresh(3));
     await read();
     await db.execute(refresh(3));
     await read();
-    // Una sentencia que no cambia nada también cuenta como escritura.
+    // A statement that changes nothing also counts as a write.
     await db.execute(
       sql`update catalog_snapshot set truncated = truncated where connection_id = ${connectionId}`,
     );
     await read();
-    // Quien escribe no puede fijar el valor: la base lo pisa, al insertar y al actualizar.
+    // Whoever writes cannot fix the value: the database overwrites it, on inserting and on
+    // updating.
     const fixed = "00000000-0000-4000-8000-000000000000";
     await db.execute(
       sql`update catalog_snapshot set revision = ${fixed} where connection_id = ${connectionId}`,
@@ -179,8 +181,8 @@ describe("migración de la versión de la foto del catálogo", { timeout: 30_000
       values (${connectionId}, ${workspaceId}, ${content(1)}::jsonb, 1, false, 'files', ${fixed})`);
     expect(await read()).not.toBe(fixed);
 
-    // Dos escrituras de la misma transacción, con la misma hora: mismo `xmin` y mismo `read_at`,
-    // que es lo que deja una restauración de la base, y aun así dos valores distintos.
+    // Two writes of the same transaction, with the same time: same `xmin` and same `read_at`, which
+    // is what a database restore leaves, and even so two different values.
     const marks: { xmin: string; readAt: string }[] = [];
     await db.transaction(async (tx) => {
       for (const n of [4, 5]) {
@@ -195,7 +197,7 @@ describe("migración de la versión de la foto del catálogo", { timeout: 30_000
         seen.push(row.revision);
       }
     });
-    // Sin esto la prueba no mostraría nada: las dos escrituras tienen que coincidir en lo viejo.
+    // Without this the test would show nothing: the two writes have to match in the old.
     expect(marks[1]).toEqual(marks[0]);
 
     expect(seen).toHaveLength(8);

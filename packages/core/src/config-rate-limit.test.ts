@@ -1,7 +1,7 @@
 /**
- * Los topes del límite de peticiones (ADR 0125): sus valores de fábrica, que se pueden
- * cambiar y que un valor raro no deja arrancar. Cada tope compartido tiene que superar lo que
- * una sola persona gasta de él.
+ * The caps of the request limit (ADR 0125): their factory values, that they can be changed and that
+ * an odd value does not let it start. Each shared cap has to exceed what a single person spends of
+ * it.
  */
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./config";
@@ -51,7 +51,7 @@ describe("los topes del límite de peticiones", () => {
   });
 
   it("los valores de fábrica cumplen lo que la configuración exige entre ellos", () => {
-    // Si alguien cambia un valor de fábrica y rompe la regla, la app de fábrica no arranca.
+    // If someone changes a factory value and breaks the rule, the factory app does not start.
     expect(() => loadConfig(valid)).not.toThrow();
   });
 
@@ -97,10 +97,10 @@ describe("los topes del límite de peticiones", () => {
   ])(
     "%s tiene que ser mayor que %s: una persona no deja sin salida a las demás",
     (shared, personal) => {
-      // Igual no sirve: una sola persona podría gastarlo entero.
+      // Equal does not serve: a single person could spend it all.
       const equal = problemsOf({ ...valid, [shared]: "10", [personal]: "10" });
       expect(equal).toEqual([{ variable: shared, problem: `must be greater than ${personal}` }]);
-      // Menor, tampoco; y subir lo compartido por encima sí arranca.
+      // Smaller, neither; and raising the shared one above does start.
       expect(
         problemsOf({ ...valid, [shared]: "5", [personal]: "10" }).map((p) => p.variable),
       ).toEqual([shared]);
@@ -112,7 +112,7 @@ describe("los topes del límite de peticiones", () => {
     expect(() =>
       loadConfig({ ...valid, OIDC_CALLBACK_MAX_FAILURES_PER_ADDRESS: "5" }),
     ).not.toThrow();
-    // Y subir lo personal por encima de lo compartido de fábrica, no: el error nombra lo compartido.
+    // And raising the personal one above the factory shared one, no: the error names the shared one.
     expect(
       problemsOf({ ...valid, OIDC_CALLBACK_MAX_FAILURES_PER_ADDRESS: "300" }).map(
         (p) => p.variable,

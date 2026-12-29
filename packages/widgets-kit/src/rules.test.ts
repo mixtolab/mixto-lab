@@ -1,13 +1,13 @@
 /**
- * Lo que ningún widget ni la pieza que comparten escriben en su código (ADR 0173 y 0184): un color,
- * un texto visible o un atributo `style` (la política de contenido lo bloquea, ADR 0058). Tampoco
- * el grosor o el tamaño de un dibujo como atributo (ADR 0186). Que las clases no traigan una medida
- * propia lo mira `apps/web/src/lib/theme-tailwind.test.ts` sobre el CSS que compila Tailwind, que es
- * de la app: una lista de nombres de clase se quedaba corta.
+ * What no widget nor the piece they share writes in its code (ADR 0173 and 0184): a color, a visible
+ * text or a `style` attribute (the content policy blocks it, ADR 0058). Nor the thickness or size of
+ * a drawing as an attribute (ADR 0186). That classes do not bring a size of their own is looked at
+ * by `apps/web/src/lib/theme-tailwind.test.ts` over the CSS Tailwind compiles, which belongs to the
+ * app: a list of class names fell short.
  *
- * Las reglas viven solo aquí y se aplican a todo `packages/widget-*\/src` y a esta pieza, con sus
- * subcarpetas: un widget nuevo queda cubierto sin copiar nada. Antes cada widget
- * llevaba una copia de este archivo y la pieza comparaba las copias, que es avisar, no evitar.
+ * The rules live only here and apply to all `packages/widget-*\/src` and to this piece, with their
+ * subfolders: a new widget is covered without copying anything. Before, each widget carried a copy
+ * of this file and the piece compared the copies, which is warning, not preventing.
  */
 import {
   existsSync,
@@ -40,12 +40,13 @@ const JSX_TEXT = /(?<!=)>\s*[\p{L}][^<>{}]*</u;
 const TEXT_ATTRIBUTE = /\b(aria-label|title|placeholder|alt)="[^"]*\p{L}[^"]*"/u;
 const STYLE_ATTRIBUTE = /\bstyle=/;
 /**
- * El grosor o el tamaño de un dibujo escrito como atributo: no pasa por ninguna clase, así que el
- * CSS compilado no lo ve. Un dibujo va en `viewBox` y toma su tamaño y su trazo de clases del tema.
+ * The thickness or size of a drawing written as an attribute: it does not go through any class, so
+ * the compiled CSS does not see it. A drawing goes in `viewBox` and takes its size and stroke from
+ * theme classes.
  */
 const MEASURE_ATTRIBUTE = /\b(strokeWidth|stroke-width|width|height)=/;
 
-/** Las reglas, y a qué archivos se aplica cada una. */
+/** The rules, and to which files each applies. */
 const RULES: readonly (readonly [RegExp, RegExp])[] = [
   [LITERAL_COLOR, /\.tsx?$/],
   [PALETTE_CLASS, /\.tsx?$/],
@@ -54,10 +55,10 @@ const RULES: readonly (readonly [RegExp, RegExp])[] = [
   [STYLE_ATTRIBUTE, /\.tsx?$/],
 ];
 
-/** La regla de las medidas que no son clases (ADR 0186), en los componentes. */
+/** The rule of sizes that are not classes (ADR 0186), in the components. */
 const MEASURE_RULES: readonly (readonly [RegExp, RegExp])[] = [[MEASURE_ATTRIBUTE, /\.tsx$/]];
 
-/** Los archivos de `dir` y de sus subcarpetas cuyo nombre calza con `keep`. */
+/** The files of `dir` and its subfolders whose name matches `keep`. */
 function filesIn(dir: string, keep: RegExp, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
@@ -67,13 +68,13 @@ function filesIn(dir: string, keep: RegExp, out: string[] = []): string[] {
   return out;
 }
 
-/** Los archivos de código de `dir` y sus subcarpetas, sin los de prueba. */
+/** The code files of `dir` and its subfolders, without the test ones. */
 const sourceFiles = (dir: string) =>
   filesIn(dir, /\.tsx?$/).filter((file) => !/\.test\.tsx?$/.test(file));
 
 /**
- * Los archivos de código de `dir`, leídos por el compilador, con su nombre relativo a `base`. Lo
- * mismo se lee una sola vez: el árbol sirve para quitar los comentarios y para la regla.
+ * The code files of `dir`, read by the compiler, with their name relative to `base`. The same is
+ * read only once: the tree serves to remove comments and for the rule.
  */
 const parsedCache = new Map<string, Map<string, Parsed>>();
 function parsedIn(dir: string, base: string): Map<string, Parsed> {
@@ -89,8 +90,8 @@ function parsedIn(dir: string, base: string): Map<string, Parsed> {
 }
 
 /**
- * Cada línea de `dir` que rompe una regla, como `archivo:línea: texto`. Los comentarios se quitan
- * con el árbol: un `"/*"` o un `"a//b"` dentro de un texto ya no esconden lo que sigue.
+ * Each line of `dir` that breaks a rule, as `file:line: text`. Comments are removed with the tree:
+ * a `"/*"` or an `"a//b"` inside a text no longer hide what follows.
  */
 function offendersIn(dir: string, base = dir, rules = RULES): string[] {
   return [...parsedIn(dir, base)].flatMap(([name, parsed]) =>
@@ -104,21 +105,21 @@ function offendersIn(dir: string, base = dir, rules = RULES): string[] {
   );
 }
 
-/** Cada forma de HTML crudo, código o dirección armada en `dir`, como `archivo:línea: forma`. */
+/** Each form of raw HTML, code or built address in `dir`, as `file:line: form`. */
 function shapesIn(dir: string, base = dir, options: ShapeOptions = {}): string[] {
   return [...parsedIn(dir, base)].flatMap(([name, parsed]) =>
     findShapes(parsed, options).map(({ line, shape }) => `${name}:${line}: ${shape}`),
   );
 }
 
-/** Las formas que halla la regla en un solo archivo escrito aquí. */
+/** The forms the rule finds in a single file written here. */
 function shapesOf(code: string, options: ShapeOptions = {}): string[] {
   const parsed = parseAll({ "probe.tsx": code }).get("probe.tsx");
   if (parsed === undefined) throw new Error("no se leyó el archivo de prueba");
   return findShapes(parsed, options).map(({ line, shape }) => `${line}: ${shape}`);
 }
 
-/** Las carpetas `src` de cada widget del repo (también los de prueba) y la de esta pieza. */
+/** The `src` folders of each widget of the repo (also the test ones) and that of this piece. */
 const WIDGET_SOURCES = readdirSync(PACKAGES)
   .filter((name) => name.startsWith("widget-"))
   .map((name) => join(PACKAGES, name, "src"))
@@ -169,8 +170,8 @@ describe("el código de los widgets y de la pieza que comparten", () => {
   });
 
   /**
-   * Las 18 formas del sondeo de la revisión (`sondeo-regla.mjs`), y otras de la misma
-   * familia. Con la regla de antes, sobre el texto, pasaban 14 de las 18.
+   * The 18 forms of the review probe (`sondeo-regla.mjs`), and others of the same family. With the
+   * previous rule, over the text, 14 of the 18 passed.
    */
   it("la regla ve cada forma por lo que es, no por cómo se escribió", () => {
     const shapes: readonly [string, string][] = [
@@ -204,7 +205,7 @@ describe("el código de los widgets y de la pieza que comparten", () => {
         "dangerouslySetInnerHTML con un comentario que calla al lint",
         "// biome-ignore lint/security/noDangerouslySetInnerHtml: x\n<p dangerouslySetInnerHTML={{ __html: t }} />",
       ],
-      // De la misma familia.
+      // Of the same family.
       ["new Function", "const f = new Function(text);"],
       ["setTimeout con un texto", 'setTimeout("alerta()", 0);'],
       ["setInterval con una variable", "setInterval(tick, 100);"],
@@ -218,7 +219,7 @@ describe("el código de los widgets y de la pieza que comparten", () => {
       ["setAttribute de un nombre armado", "el.setAttribute(name, text);"],
       ["src armado en JSX", "<img src={url} />"],
       ["src de un objeto que no es el del visor", "<img src={fotos.src(url)} />"],
-      // `images` con el nombre de la prop, pero que no llega por las props.
+      // `images` with the prop's name, but not arriving through the props.
       [
         "images local que tapa el nombre",
         "const images = { src: (u: string) => u };\nconst a = <img src={images.src(url)} />;",
@@ -262,7 +263,7 @@ describe("el código de los widgets y de la pieza que comparten", () => {
       'const href = safeLink(value);\nconst a = <a href={href} target="_blank">x</a>;',
       "<a href={safeLink(value)}>x</a>",
       '<a href="https://ejemplo.test">x</a>',
-      // `images` que llega por las props (ADR 0212), en cada forma de recibirla.
+      // `images` that arrives through the props (ADR 0212), in each way of receiving it.
       'export default function C({ images }: P) {\n  return <img src={images.src("photo", row)} alt="" />;\n}',
       'function C(props: P) {\n  return <img src={props.images.src("photo", row)} alt="" />;\n}',
       'const C = (props: P) => {\n  const { images } = props;\n  const src = images.src("logo");\n  return <img src={src} alt="" />;\n};',

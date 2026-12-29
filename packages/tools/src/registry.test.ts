@@ -43,7 +43,7 @@ describe("el registro de herramientas", () => {
     expect(offered("editor", "drafts")).toEqual(["draft_note", "list_notebooks", "read_notebook"]);
     expect(offered("editor", "data")).toEqual(["list_notebooks", "read_notebook"]);
     expect(offered("editor", "structure")).toEqual(["list_notebooks"]);
-    // Entregar el ámbito más ancho no le da a nadie lo que no tiene.
+    // Delivering the widest scope gives nobody what they do not have.
     expect(offered("viewer", "drafts")).toEqual(["list_notebooks", "read_notebook"]);
     expect(offered("desconocido", "drafts")).toEqual([]);
   });

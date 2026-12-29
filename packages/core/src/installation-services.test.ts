@@ -1,5 +1,6 @@
 /**
- * Cómo se escribe un servicio de la instalación en `CONNECTOR_INSTALLATION_SERVICES` (ADR 0121). Los nombres y las direcciones son inventados.
+ * How an installation service is written in `CONNECTOR_INSTALLATION_SERVICES` (ADR 0121). The names and
+ * addresses are made up.
  */
 import { describe, expect, it } from "vitest";
 import { readInstallationService } from "./installation-services";

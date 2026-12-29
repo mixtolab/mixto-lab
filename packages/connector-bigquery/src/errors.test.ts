@@ -46,7 +46,7 @@ describe("clases de error", () => {
     expect(classify(failure(404, "notFound", "Not found: Dataset p:d"), "catalog")).toBe(
       "configuration",
     );
-    // Una tabla o un conjunto de datos que se llama `Project` sigue siendo de la consulta.
+    // A table or a dataset named `Project` still belongs to the query.
     expect(
       classify(failure(404, "notFound", "Not found: Table p:d.Project was not found"), "query"),
     ).toBe("syntax");

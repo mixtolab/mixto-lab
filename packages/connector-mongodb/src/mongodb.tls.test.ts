@@ -1,13 +1,13 @@
 /**
- * El cifrado: que el certificado se compruebe contra el nombre que escribió la persona y antes de
- * mandar la credencial.
+ * The encryption: that the certificate is checked against the name the person typed and before
+ * sending the credential.
  *
- * El MongoDB de las pruebas no cifra, así que aquí se le pone delante un servidor que cifra con un
- * certificado de prueba y le pasa lo demás tal cual. El certificado y su llave se hicieron para este
- * archivo, con un nombre inventado (`base.ejemplo.test`) y la dirección de la propia máquina. No
- * protegen nada.
+ * The tests' MongoDB does not encrypt, so here a server that encrypts with a test certificate is put
+ * in front of it and passes the rest to it as is. The certificate and its key were made for this
+ * file, with a made-up name (`base.ejemplo.test`) and the address of the machine itself. They
+ * protect nothing.
  *
- * Va en un archivo aparte porque cambia, mientras dura, las autoridades en que confía el proceso.
+ * It goes in a separate file because it changes, while it lasts, the authorities the process trusts.
  */
 import { type AddressInfo, connect, type Socket } from "node:net";
 import tls from "node:tls";
@@ -42,24 +42,24 @@ aeGtBlI3IXQs1OU+fmlVoa1ivcqhRANCAAQlEakTAt0fI9MovgECdAnvM8As0TjL
 PBsErCUN7GXn/e5y8GvXu6Aq5ILr43GrYkaNM+jJNZEtEhppvx0c+xM3
 -----END PRIVATE KEY-----`;
 
-/** El nombre del certificado. */
+/** The certificate name. */
 const NAME = "base.ejemplo.test";
-/** Otro nombre que lleva al mismo servidor, y que el certificado no tiene. */
+/** Another name that leads to the same server, and that the certificate does not have. */
 const OTHER_NAME = "otra.ejemplo.test";
-/** Una dirección de documentación: nadie la tiene, y el certificado tampoco. */
+/** A documentation address: nobody has it, and neither does the certificate. */
 const OTHER_ADDRESS = "192.0.2.10";
 const LOCAL = "127.0.0.1";
 
 serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "cifrado de la conexión", () => {
   const sockets = new Set<Socket>();
   let serverNames: (string | false | null)[];
-  /** Cuánto llegó ya descifrado: con un certificado rechazado no puede llegar nada. */
+  /** How much arrived already decrypted: with a rejected certificate nothing can arrive. */
   let received: number;
   let db: TestDatabase;
   let server: tls.Server;
   let trusted: string[];
 
-  /** Lleva cualquier nombre escrito al servidor que cifra, como haría su resolución. */
+  /** Takes any typed name to the server that encrypts, as its resolution would. */
   const context = (): ConnectorContext => ({
     ...testContext(),
     network: {
@@ -82,7 +82,7 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "cifrado de la conexión", () =>
   function track(socket: Socket): void {
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
-    // Un corte del otro lado no es un error de la prueba.
+    // A cut from the other side is not an error of the test.
     socket.on("error", () => {});
   }
 
@@ -101,7 +101,7 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "cifrado de la conexión", () =>
       client.on("close", () => backend.destroy());
       backend.on("close", () => client.destroy());
     });
-    // Un cliente que rechaza el certificado corta a medio saludo.
+    // A client that rejects the certificate cuts halfway through the handshake.
     server.on("tlsClientError", () => {});
     await new Promise<void>((done) => server.listen(0, LOCAL, done));
     trusted = tls.getCACertificates("default");
@@ -109,7 +109,7 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "cifrado de la conexión", () =>
   });
 
   beforeEach(async () => {
-    // Lo que la prueba anterior alcanzó a mandar al despedirse no es de esta.
+    // What the previous test managed to send on saying goodbye does not belong to this one.
     await Promise.all(
       [...sockets].map((socket) => new Promise((closed) => socket.once("close", closed))),
     );

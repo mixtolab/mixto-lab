@@ -13,7 +13,7 @@ import ControlSelect, { SelectChoices } from "./component";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -21,7 +21,7 @@ const messages = (language: Language): Record<string, unknown> =>
 const words = (language: Language) =>
   (messages(language) as { widgets: { controls: Record<string, string> } }).widgets.controls;
 
-/** Regiones inventadas; la segunda viene repetida y la última es la fila del «resto». */
+/** Made-up regions; the second comes repeated and the last is the «rest» row. */
 const regions: WidgetResult = {
   columns: [
     { name: "region", type: "text", role: "dimension" },
@@ -64,9 +64,9 @@ type RenderArgs = [
   options?: unknown,
   problems?: string[],
 ];
-/** La ficha, como se ve en la página. */
+/** The chip, as it looks on the page. */
 const renderChip = (...args: RenderArgs) => renderWith(ControlSelect, ...args);
-/** Lo que tiene el cuadro que abre la ficha. */
+/** What the box the chip opens has. */
 const render = (...args: RenderArgs) =>
   renderWith((view: WidgetViewProps<ReactNode>) => <SelectChoices view={view} />, ...args);
 
@@ -109,7 +109,7 @@ const plain = (html: string) =>
     .replace(/\s+/g, " ")
     .trim();
 const checked = (html: string) => [...html.matchAll(/<input[^>]*checked=""[^>]*>/g)].length;
-/** Las opciones de una sola: botones que dicen si están elegidos. */
+/** The single-choice options: buttons that say whether they are chosen. */
 const pressed = (html: string) =>
   [...html.matchAll(/<button[^>]*aria-pressed="true"[^>]*>/g)].length;
 
@@ -127,7 +127,7 @@ describe("el selector", () => {
       bound(variable({ type: "list", itemType: "text", value: ["N", "E"] })),
     );
     expect(plain(two)).toBe("Región 2 elegidas");
-    // Sin la etiqueta a la vista, el botón la sigue diciendo.
+    // Without the label in view, the button still says it.
     const bare = renderChip("es", bound(variable({ value: "N" })), regions, { showLabel: false });
     expect(plain(bare)).toBe("Norte");
     expect(bare).toContain('aria-label="Región: Norte"');
@@ -138,8 +138,8 @@ describe("el selector", () => {
       const problems: string[] = [];
       const html = render(language, bound(variable({ value: "S" })), regions, {}, problems);
       expect(plain(html)).toBe(`Región ${words(language).all} Norte Sur Este`);
-      // Botones y no botones de opción: con el teclado, la flecha recorre y Enter elige. Un botón
-      // de opción elige con cada flecha, y elegir cierra el cuadro y pide datos.
+      // Buttons and not radio buttons: with the keyboard, the arrow moves and Enter chooses. A
+      // radio button chooses with each arrow, and choosing closes the box and asks for data.
       expect(html).not.toContain('type="radio"');
       expect(html.match(/<button[^>]*data-choice=""/g)).toHaveLength(4);
       expect(pressed(html)).toBe(1);

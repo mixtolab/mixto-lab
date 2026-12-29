@@ -1,9 +1,8 @@
 /**
- * Dónde cae el dibujo dentro del lienzo (revisión, lo que vio la tarea 14 en sus
- * capturas): con los márgenes de fábrica de la librería quedaba un hueco bajo el dibujo y otro a
- * la izquierda, y la etiqueta de una línea de referencia iba después del final de la línea, donde
- * el borde del lienzo la cortaba («Meta 2…»). Se mide con las cajas que la librería calcula para
- * cada pieza, texto incluido.
+ * Where the drawing falls inside the canvas (review, what task 14 saw in its captures): with the
+ * library's factory margins there was a gap under the drawing and another on the left, and the
+ * label of a reference line went after the end of the line, where the canvas edge cut it («Meta
+ * 2…»). It is measured with the boxes the library calculates for each piece, text included.
  */
 import { type ChartTheme, chartTheme, factoryTheme } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -21,7 +20,7 @@ interface Extent {
   bottom: number;
 }
 
-/** La caja que ocupa todo lo pintado, y la de cada texto. */
+/** The box that all that is painted takes, and that of each text. */
 function drawn(theme: ChartTheme, option: ChartOption) {
   const settings = { theme, option, values: MARKED, language: "es", motion: false } as const;
   const { chart } = openChart(null, settings, SVG_SURFACE);
@@ -52,9 +51,9 @@ function drawn(theme: ChartTheme, option: ChartOption) {
 
 const theme = chartTheme(factoryTheme, "light");
 /**
- * Lo que se acepta de más al medir un texto. Para los lados del dibujo se acepta hasta dos unidades
- * de espacio: la librería suma a la caja de un trazo su margen para el cursor, y deja 3 px de más
- * junto a los rótulos de un eje. Con los márgenes de fábrica, abajo quedaban 80 px.
+ * What is accepted extra on measuring a text. For the sides of the drawing up to two space units
+ * are accepted: the library adds to a stroke's box its margin for the cursor, and leaves 3 px extra
+ * next to the labels of an axis. With the factory margins, 80 px were left below.
  */
 const SLACK = 2;
 

@@ -1,9 +1,10 @@
 /**
- * De qué servidor se lee cuando hay un conjunto de réplicas, y que ninguno se alcance sin pasar por
- * la puerta a la red; y qué pasa con un servidor sin control de acceso o que deja de contestar.
+ * Which server is read from when there is a replica set, and that none is reached without going
+ * through the network gateway; and what happens with a server without access control or that stops
+ * answering.
  *
- * Contra servidores de mentira, porque los nombres que anuncian los elige la prueba. Un conjunto de
- * verdad se probó a mano (ADR 0278).
+ * Against fake servers, because the test chooses the names they announce. A real set was tested by
+ * hand (ADR 0278).
  */
 import { type ConnectorContext, SourceError } from "@mixto/connectors";
 import { createGuardedNetwork, DEFAULT_NETWORK_POLICY } from "@mixto/connectors/network";
@@ -29,7 +30,7 @@ afterEach(async () => {
 
 const addressOf = (one: SimulatedServer) => `127.0.0.1:${one.port}`;
 
-/** Deja al primero como principal y a los demás como copias, y que todos se anuncien. */
+/** Leaves the first as primary and the others as copies, and all of them announced. */
 function joinSet(primary: SimulatedServer, ...copies: SimulatedServer[]): void {
   const hosts = [primary, ...copies].map(addressOf);
   const common = { setName: "conjunto", hosts, primary: addressOf(primary) };
@@ -48,7 +49,7 @@ function configOf(servers: string, more: Partial<MongodbConfig> = {}): MongodbCo
   };
 }
 
-/** Lee la única colección y dice qué servidor contestó. */
+/** Reads the only collection and says which server answered. */
 async function whoAnswers(config: MongodbConfig, context?: ConnectorContext): Promise<unknown> {
   const { rows } = await readAll(config, { options: { collection: "servidor" } }, context);
   return rows[0]?.[0];
@@ -116,7 +117,7 @@ describe("de qué servidor se lee", () => {
 });
 
 describe("los nombres que anuncia el conjunto", () => {
-  /** La puerta real, anotando qué se le pide. */
+  /** The real gateway, noting what it is asked. */
   function watched(denied: ReadonlySet<string>) {
     const asked: string[] = [];
     const base = testContext();

@@ -1,6 +1,6 @@
 /**
- * Lo que se puede probar sin un servidor: qué texto se ejecuta, los permisos, los valores y las
- * clases de error.
+ * What can be tested without a server: what text runs, the permissions, the values and the error
+ * classes.
  */
 
 import { shortestFloat32 } from "@mixto/connectors";
@@ -18,7 +18,7 @@ describe("los dos tipos de conexión", () => {
   it("MariaDB no se presenta como MySQL a quien escribe la consulta", () => {
     expect(MYSQL_MANIFEST.dialect.name).toBe("mysql");
     expect(MYSQL_MANIFEST.dialect.grouping.textRoundsFloats).toBe(true);
-    // Las dos resumen y calculan fórmulas, cada una a su modo (ADR 0266, 0267 y 0270).
+    // Both summarize and calculate formulas, each in its own way (ADR 0266, 0267 and 0270).
     const { grouping, formulas, ...shared } = MYSQL_MANIFEST.dialect;
     const { valueTypes, formulas: own, ...mariadb } = MARIADB_MANIFEST.dialect;
     expect(mariadb).toEqual({
@@ -32,7 +32,7 @@ describe("los dos tipos de conexión", () => {
       exactNumbers: { whole: 27, decimals: 30 },
     });
     expect(Object.keys(own).sort()).toEqual(Object.keys(formulas).sort());
-    // Solo MariaDB tiene que decir de qué tipo es lo que nombra.
+    // Only MariaDB has to say what type what it names is.
     expect(own.once).toContain("{3}");
     expect(valueTypes.text).toContain("nopad_bin");
     expect("valueTypes" in MYSQL_MANIFEST.dialect).toBe(false);
@@ -54,7 +54,8 @@ describe("si el servidor calcula bien las fórmulas (ADR 0270)", () => {
       Object.assign(new Error("no"), { errno: 1305, sqlState: "42000" }),
     );
     expect(await calculatesFormulas(() => Promise.reject(missing))).toBe(false);
-    // A una cuenta que solo lee le dice que no puede correrla, aunque lo que pasa es que no existe.
+    // To an account that only reads it says it cannot run it, though what happens is that it does
+    // not exist.
     const denied = toSourceError(
       Object.assign(new Error("no"), { errno: 1370, sqlState: "42000" }),
     );
@@ -106,7 +107,7 @@ describe("la primera palabra de una consulta", () => {
   });
 
   it("un texto lleno de indicaciones sin cerrar se mira de un solo recorrido", () => {
-    // Con un recorrido por indicación, este texto pasaría con mucho el tope de la prueba.
+    // With a hint-driven walk, this text would far exceed the test's cap.
     expect(changesSettingsByHint("/*+".repeat(500_000))).toBe(false);
   });
 

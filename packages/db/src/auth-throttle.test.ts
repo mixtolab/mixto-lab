@@ -112,8 +112,8 @@ describe("intentos fallidos seguidos", () => {
     let crossed: Promise<unknown> | undefined;
     await db.transaction(async (tx) => {
       await clearAttempts(tx, key);
-      // El otro intento llega cuando la fila ya se borró pero el borrado aún no se confirma:
-      // la encuentra, espera, y al confirmarse el borrado ya no está.
+      // The other attempt arrives when the row was already deleted but the delete is not yet
+      // committed: it finds it, waits, and on committing the delete it is no longer there.
       crossed = countAttempt(db, key, POLICY, at(5000));
       await tx.execute("select pg_sleep(0.1)");
     });
@@ -128,7 +128,7 @@ describe("intentos fallidos seguidos", () => {
     await releaseAttempt(db, key, POLICY);
     const [row] = await db.select().from(authThrottle).where(eq(authThrottle.key, key));
     expect(row).toMatchObject({ failures: 2, blockedUntil: null });
-    // Nunca baja de cero, y descontar una clave que no existe no hace nada.
+    // It never goes below zero, and subtracting a key that does not exist does nothing.
     for (let i = 0; i < 5; i += 1) await releaseAttempt(db, key, POLICY);
     const [emptied] = await db.select().from(authThrottle).where(eq(authThrottle.key, key));
     expect(emptied?.failures).toBe(0);
@@ -141,7 +141,7 @@ describe("intentos fallidos seguidos", () => {
     expect((await throttleState(db, key, at(10_000))).blocked).toBe(true);
     await releaseAttempt(db, key, POLICY);
     expect(await throttleState(db, key, at(10_000))).toEqual({ blocked: false });
-    // Quedaron nueve fallos de verdad: uno más vuelve a bloquear.
+    // Nine real failures were left: one more blocks again.
     expect(await countAttempt(db, key, POLICY, at(11_000))).toEqual({ blocked: false });
     expect((await countAttempt(db, key, POLICY, at(12_000))).blocked).toBe(true);
   });
@@ -153,7 +153,7 @@ describe("intentos fallidos seguidos", () => {
     await fail(old, 3);
     await fail(locked, 10);
     await fail(recent, 1, 30 * MINUTE);
-    // A los 5 minutos, con corte en "ahora": el bloqueo de `locked` sigue vigente.
+    // At 5 minutes, with the cutoff at "now": the block of `locked` is still in force.
     await pruneThrottle(db, at(5 * MINUTE), at(5 * MINUTE));
     const left = async (key: string) =>
       (await db.select().from(authThrottle).where(eq(authThrottle.key, key))).length;
@@ -187,7 +187,7 @@ describe("ventana fija: a lo más N por ventana", () => {
   it("deja pasar `max` y rechaza la siguiente hasta que cierra la ventana", async () => {
     const key = newWindowKey();
     for (let i = 0; i < 3; i += 1) expect((await count(key, i * 1000)).blocked).toBe(false);
-    // Cuánto falta lo dice la base, con la misma hora con que contó.
+    // How long is left is said by the database, with the same time it counted with.
     expect(await count(key, 3000)).toEqual({
       blocked: true,
       until: at(60 * MINUTE),
@@ -198,7 +198,7 @@ describe("ventana fija: a lo más N por ventana", () => {
       until: at(60 * MINUTE),
       retryAfterMs: 1,
     });
-    // Al cerrar la ventana, el cupo vuelve entero.
+    // When the window closes, the quota comes back whole.
     expect(await count(key, 60 * MINUTE)).toEqual({
       blocked: false,
       windowStartedAt: at(60 * MINUTE),
@@ -207,7 +207,7 @@ describe("ventana fija: a lo más N por ventana", () => {
 
   it("espaciar las peticiones no reinicia la cuenta (a diferencia de la serie de fallos)", async () => {
     const key = newWindowKey();
-    // Una cada 14 minutos: con la regla de la serie de fallos cada una reiniciaría la espera.
+    // One every 14 minutes: with the streak of failures rule each one would restart the wait.
     for (let i = 0; i < 3; i += 1) expect((await count(key, i * 14 * MINUTE)).blocked).toBe(false);
     expect((await count(key, 42 * MINUTE)).blocked).toBe(true);
   });
@@ -217,7 +217,7 @@ describe("ventana fija: a lo más N por ventana", () => {
     for (let i = 0; i < 3; i += 1) await count(key, i);
     for (let i = 0; i < 20; i += 1) expect((await count(key, 10_000 + i)).blocked).toBe(true);
     expect((await rowOf(key))?.failures).toBe(4);
-    // Termina cuando cierra la ventana que abrió la primera, no cuando llegó el último rechazo.
+    // It ends when the window the first opened closes, not when the last rejection arrived.
     expect((await count(key, 60 * MINUTE)).blocked).toBe(false);
   });
 
@@ -245,7 +245,7 @@ describe("ventana fija: a lo más N por ventana", () => {
     await count(key, 2);
     expect((await count(key, 3)).blocked).toBe(true);
     await releaseInWindow(db, key, WINDOW, opened.windowStartedAt);
-    // Quedaron dos contadas: cabe una más, y después vuelve a estar lleno.
+    // Two were left counted: one more fits, and after that it is full again.
     expect((await count(key, 4)).blocked).toBe(false);
     expect((await count(key, 5)).blocked).toBe(true);
   });
@@ -283,11 +283,11 @@ describe("ventana fija: a lo más N por ventana", () => {
     const closed = newWindowKey();
     await count(live, 0);
     await count(closed, -2 * MINUTE);
-    // A los 58 minutos las dos siguen abiertas. La limpieza corta a una ventana de distancia.
+    // At 58 minutes both are still open. The cleanup cuts at a window's distance.
     await pruneWindows(db, WINDOW.windowMs, at(58 * MINUTE));
     expect(await rowOf(live)).toBeDefined();
     expect(await rowOf(closed)).toBeDefined();
-    // A los 59, la de `closed` cerró hace un minuto y la de `live` sigue abierta.
+    // At 59, that of `closed` closed a minute ago and that of `live` is still open.
     expect(await pruneWindows(db, WINDOW.windowMs, at(59 * MINUTE))).toBeGreaterThanOrEqual(1);
     expect(await rowOf(live)).toBeDefined();
     expect(await rowOf(closed)).toBeUndefined();
@@ -302,8 +302,8 @@ describe("ventana fija: a lo más N por ventana", () => {
     );
   });
 
-  // Lo que sigue corre como en la app: sin `now`, las ventanas se miden con la hora de la base.
-  // La hora que trae quien limpia (la de su proceso) puede estar corrida: no decide nada.
+  // What follows runs as in the app: without `now`, the windows are measured with the database
+  // time. The time whoever cleans brings (its process's) may be skewed: it decides nothing.
   describe("la hora de quien limpia no decide qué ventana sigue vigente", () => {
     const DAY = 24 * 60 * MINUTE;
     const live = async () => {
@@ -322,7 +322,7 @@ describe("ventana fija: a lo más N por ventana", () => {
       async (_name, shift) => {
         const key = await live();
         const processNow = new Date(Date.now() + shift);
-        // Como la llaman la entrada con contraseña y las tareas: cortando a la ventana más larga.
+        // As password sign-in and the tasks call it: cutting at the longest window.
         await pruneThrottle(db, new Date(processNow.getTime() - WINDOW.windowMs), processNow);
         expect((await rowOf(key))?.failures).toBe(1);
       },
@@ -335,7 +335,7 @@ describe("ventana fija: a lo más N por ventana", () => {
         .update(authThrottle)
         .set({ lastAttemptAt: new Date(Date.now() - 61 * MINUTE) })
         .where(eq(authThrottle.key, `w:${closed}`));
-      // La hora de quien llama está un día atrás: la distancia (una hora) es la que cuenta.
+      // The caller's time is a day behind: the distance (one hour) is what counts.
       const processNow = new Date(Date.now() - DAY);
       const removed = await pruneThrottle(
         db,

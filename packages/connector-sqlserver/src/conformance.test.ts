@@ -1,5 +1,5 @@
 /**
- * La condición de la tarea: el conector pasa la suite de conformidad contra un SQL Server de verdad
+ * The task condition: the connector passes the conformance suite against a real SQL Server
  * (`TEST_SQLSERVER_URL`).
  */
 import { failedChecks, formatReport, runConformance } from "@mixto/connectors/conformance";

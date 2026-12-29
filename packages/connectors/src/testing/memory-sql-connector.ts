@@ -1,22 +1,22 @@
 /**
- * Un conector de mentira de la familia `sql`, sobre la fuente en memoria. Declara todas las
- * capacidades y cumple cada una, para que el contrato quede ejercitado entero.
+ * A fake connector of the `sql` family, on the in-memory source. It declares all the capabilities
+ * and meets each one, so the contract is exercised whole.
  *
- * Entiende las pocas formas de consulta que arma la suite de conformidad, suficientes para
- * probar que los parámetros viajan aparte del texto y con su tipo:
+ * It understands the few query forms the conformance suite builds, enough to test that parameters
+ * travel apart from the text and with their type:
  *
  *   select * from "tienda"."pedidos" where "cliente" = $1
  *   select * from "tienda"."pedidos" where "total" = CAST($1 AS numeric)
  *   select * from "tienda"."pedidos" where CAST($1 AS bigint) < CAST($2 AS bigint)
  *   select * from "tienda"."pedidos" where "cliente" = 'O''Brien'
  *
- * Su fuente recibe los valores como texto, como una base de verdad: una marca sola toma el tipo
- * de la columna con que se compara y, si no tiene columna al lado, es un texto. Por eso su
- * dialecto declara el nombre de cada tipo (`parameterTypes`) y la marca va con él. En un texto
- * entre comillas simples se repite la comilla, y la barra invertida es un carácter más.
+ * Its source receives values as text, like a real database: a bare placeholder takes the type of
+ * the column it is compared with and, if it has no column beside, it is a text. That is why its
+ * dialect declares the name of each type (`parameterTypes`) and the placeholder goes with it. In a
+ * single-quoted text the quote is repeated, and the backslash is just another character.
  *
- * Su `settingsVersion` es 2: en la versión 1 el servidor se guardaba como `server`, y la
- * conversión lo pasa a `host`.
+ * Its `settingsVersion` is 2: in version 1 the server was saved as `server`, and the conversion
+ * turns it into `host`.
  */
 import { AppError, isAppError } from "@mixto/core";
 import {
@@ -49,7 +49,7 @@ import {
   sourceAt,
 } from "./memory-source";
 
-/** Los datos de conexión de la fuente en memoria. Los comparten los dos conectores de mentira. */
+/** The connection data of the in-memory source. The two fake connectors share it. */
 export const MEMORY_CONNECTION_FIELDS = [
   {
     key: "host",
@@ -93,7 +93,8 @@ export const MEMORY_SQL_MANIFEST = {
     stringEscape: "doubled",
     statementSeparator: "semicolon",
     parameters: { style: "numbered", prefix: "$" },
-    // Los valores le llegan como texto: sin su tipo en la marca, compararía 9 con 10 como textos.
+    // Values reach it as text: without their type on the placeholder, it would compare 9 with 10 as
+    // texts.
     parameterTypes: {
       integer: "bigint",
       decimal: "numeric",
@@ -107,7 +108,7 @@ export const MEMORY_SQL_MANIFEST = {
     rowLimit: "none",
   },
   capabilities: ["catalog", "estimate", "cancel", "streaming", "read_only_session", "async_jobs"],
-  // Llega a la fuente por la red, aunque sea una red de mentira.
+  // Reaches the source through the network, even if it is a fake network.
   requirements: ["outbound_network"],
 } as const satisfies ConnectorManifest;
 
@@ -123,7 +124,7 @@ interface Reached {
   readonly account: MemoryAccount;
 }
 
-/** Llega hasta la fuente y presenta la credencial. Cada paso que falla lanza su error. */
+/** Gets to the source and presents the credential. Each step that fails throws its error. */
 export async function reachMemorySource(
   sources: readonly MemorySource[],
   config: Connection,
@@ -134,7 +135,7 @@ export async function reachMemorySource(
   return { source, account: source.signIn(config.user, config.password) };
 }
 
-/** La prueba de conexión por pasos, igual para los dos conectores de mentira. */
+/** The step-by-step connection test, the same for the two fake connectors. */
 export async function testMemorySource(
   sources: readonly MemorySource[],
   config: Connection,
@@ -165,7 +166,7 @@ export async function testMemorySource(
   if (!canRead) return testReport(steps);
   steps.push({ step: "write_check", status: "passed" });
   return testReport(steps, {
-    // Mira todo lo que la cuenta puede escribir, no solo la primera tabla.
+    // Look at everything the account can write, not only the first table.
     writeAccess: canWriteSomewhere(account) ? "detected" : "not_detected",
     ...(source.options.version === undefined ? {} : { sourceVersion: source.options.version }),
   });
@@ -179,7 +180,7 @@ function assertCanRead(account: MemoryAccount): void {
   }
 }
 
-// ── La consulta ────────────────────────────────────────────────────────────────────────
+// ── The query ──────────────────────────────────────────────────────────────────────────
 
 const WRITE = /^\s*(?:insert|update|delete|drop|create|alter|truncate|merge|grant)\b/i;
 
@@ -190,7 +191,7 @@ function syntax(message: string, sourceMessage: string): SourceError {
 const notUnderstood = (sourceMessage: string) =>
   syntax("The source could not understand the query", sourceMessage);
 
-/** Algo que se compara: una columna, un parámetro (solo o con su tipo) o un texto escrito. */
+/** Something that is compared: a column, a parameter (alone or with its type) or a written text. */
 type Operand =
   | { readonly kind: "column"; readonly name: string }
   | { readonly kind: "param"; readonly position: number; readonly cast?: ParameterTypeKey }
@@ -207,7 +208,7 @@ interface ParsedQuery {
   readonly where?: Comparison;
 }
 
-/** El tipo de la fuente que nombra un `CAST`, por el nombre que declara el manifiesto. */
+/** The source type a `CAST` names, by the name the manifest declares. */
 function castKeyOf(typeName: string): ParameterTypeKey {
   const wanted = typeName.trim().replace(/\s+/g, " ").toLowerCase();
   const declared: ParameterTypes = MEMORY_SQL_MANIFEST.dialect.parameterTypes;
@@ -216,7 +217,7 @@ function castKeyOf(typeName: string): ParameterTypeKey {
   return key;
 }
 
-/** Un lector de la consulta, carácter por carácter, como el de una fuente de verdad. */
+/** A reader of the query, character by character, like that of a real source. */
 class QueryReader {
   private at = 0;
   constructor(private readonly text: string) {}
@@ -225,7 +226,7 @@ class QueryReader {
     while (this.at < this.text.length && /\s/.test(this.text[this.at] ?? "")) this.at += 1;
   }
 
-  /** Termina la consulta, con un punto y coma al final si quiere. Dos sentencias no pasan. */
+  /** Ends the query, with a semicolon at the end if it wants. Two statements do not pass. */
   done(): boolean {
     this.skipSpaces();
     if (this.text[this.at] === ";") this.at += 1;
@@ -256,7 +257,7 @@ class QueryReader {
     return found;
   }
 
-  /** Un nombre: entre comillas dobles, con la comilla repetida, o sin comillas. */
+  /** A name: between double quotes, with the quote repeated, or without quotes. */
   name(): string {
     this.skipSpaces();
     if (this.text[this.at] !== '"') {
@@ -269,7 +270,10 @@ class QueryReader {
     return out;
   }
 
-  /** Lo que va entre dos comillas. La comilla repetida es la comilla; la barra, un carácter más. */
+  /**
+   * What goes between two quotes. The repeated quote is the quote; the slash, just another
+   * character.
+   */
   private quoted(quote: string): string {
     this.at += 1;
     let out = "";
@@ -335,18 +339,18 @@ function parse(sql: string): ParsedQuery {
   return { path, ...(where ? { where } : {}) };
 }
 
-/** El tipo común de lo que nombra un `CAST`: las dos formas de `datetime` son `datetime`. */
+/** The common type of what a `CAST` names: both forms of `datetime` are `datetime`. */
 function commonTypeOfCast(key: ParameterTypeKey): CommonType {
   return key === "instant" ? "datetime" : key;
 }
 
-/** Un valor ya leído: su texto, como lo recibe la fuente, y el tipo que le dio un `CAST`. */
+/** A value already read: its text, as the source receives it, and the type a `CAST` gave it. */
 interface SourceValue {
   readonly text: string | null;
   readonly cast?: ParameterTypeKey;
 }
 
-/** El valor de un parámetro como texto, que es como esta fuente lo recibe. */
+/** A parameter's value as text, which is how this source receives it. */
 function textOf(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   return typeof value === "boolean" ? (value ? "true" : "false") : String(value);
@@ -368,7 +372,7 @@ function sourceValueOf(
   return operand.cast === undefined ? { text } : { text, cast: operand.cast };
 }
 
-/** Lee un texto como valor de un tipo. Lo que no se puede leer es un error de la consulta. */
+/** Reads a text as a value of a type. What cannot be read is a query error. */
 function readAs(type: CommonType, text: string): unknown {
   try {
     if (type === "boolean" && (text === "true" || text === "false")) return text === "true";
@@ -376,7 +380,7 @@ function readAs(type: CommonType, text: string): unknown {
     return toCommonValue(type, text);
   } catch (error) {
     if (!isAppError(error)) throw error;
-    // El mensaje no repite el valor: es de quien pregunta.
+    // The message does not repeat the value: it belongs to whoever asks.
     throw syntax(
       "A value does not match the type of its column",
       `invalid input syntax for type ${type}`,
@@ -384,7 +388,7 @@ function readAs(type: CommonType, text: string): unknown {
   }
 }
 
-/** Las filas donde la columna es igual al valor. Una marca sola toma el tipo de la columna. */
+/** The rows where the column equals the value. A bare placeholder takes the column's type. */
 function rowsWhereColumn(table: MemoryTable, columnName: string, value: SourceValue) {
   const index = table.columns.findIndex((column) => column.name === columnName);
   const column = table.columns[index];
@@ -400,7 +404,7 @@ function rowsWhereColumn(table: MemoryTable, columnName: string, value: SourceVa
       `operator does not exist: ${column.type} = ${value.cast}`,
     );
   }
-  // Como en SQL: nada es igual a un valor nulo.
+  // As in SQL: nothing is equal to a null value.
   if (value.text === null) return [];
   const wanted = JSON.stringify(readAs(column.type, value.text));
   return table.rows.filter(
@@ -411,9 +415,9 @@ function rowsWhereColumn(table: MemoryTable, columnName: string, value: SourceVa
 const NUMERIC: readonly CommonType[] = ["integer", "decimal", "float"];
 
 /**
- * Compara dos valores sin ninguna columna al lado. Sin `CAST`, esta fuente no tiene de dónde
- * sacar su tipo y los compara como textos: es lo que hace una base que recibe los parámetros
- * como texto, y por eso el dialecto declara `parameterTypes`.
+ * Compares two values without any column beside. Without `CAST`, this source has nowhere to take
+ * their type from and compares them as texts: it is what a database that receives parameters as
+ * text does, and that is why the dialect declares `parameterTypes`.
  */
 function compareValues(left: SourceValue, operator: "=" | "<", right: SourceValue): boolean {
   const leftType = left.cast === undefined ? "text" : commonTypeOfCast(left.cast);
@@ -440,13 +444,13 @@ export interface MemoryQueryPlan {
 }
 
 /**
- * Lee una consulta de las que arma la suite de conformidad y elige las filas: entiende justo
- * esas formas, con nombres entre comillas dobles, marcas `$n` y los nombres de tipo de este
- * dialecto. Lo que no entiende es un error de sintaxis.
+ * Reads a query of those the conformance suite builds and picks the rows: it understands just those
+ * forms, with double-quoted names, `$n` placeholders and this dialect's type names. What it does
+ * not understand is a syntax error.
  *
- * Sirve a cualquier fuente de mentira en memoria con ese mismo dialecto: quien escribe el arnés
- * de un conector `sql` sin una base de verdad no tiene que escribir su propio lector. `tableAt`
- * dice qué tabla hay en una ruta.
+ * It serves any fake in-memory source with that same dialect: whoever writes the harness of a `sql`
+ * connector without a real database does not have to write their own reader. `tableAt` says what
+ * table there is at a path.
  */
 export function planMemoryQuery(
   tableAt: (path: readonly string[]) => MemoryTable | undefined,
@@ -477,7 +481,9 @@ export function planMemoryQuery(
   throw notUnderstood("syntax error: expected <column> = <value> or <value> < <value>");
 }
 
-/** Entiende la consulta y elige las filas, con el permiso de la cuenta y la sesión de solo lectura. */
+/**
+ * Understands the query and picks the rows, with the account's permission and the read-only session.
+ */
 function plan(
   source: MemorySource,
   account: MemoryAccount,
@@ -498,7 +504,7 @@ function sizeOf(rows: readonly (readonly unknown[])[], table: MemoryTable): numb
   return rows.reduce((total, row) => total + JSON.stringify(encode(row)).length, 0);
 }
 
-/** Entrega las filas por lotes, con la pausa de la fuente, y se detiene si se cancela. */
+/** Delivers the rows by batches, with the source's pause, and stops if cancelled. */
 export function memoryCursor(
   source: MemorySource,
   table: MemoryTable,
@@ -524,7 +530,7 @@ export function memoryCursor(
       }
     } finally {
       source.activity.running -= 1;
-      // Con la capacidad `cancel`, cancelar detiene el trabajo en la fuente.
+      // With the `cancel` capability, cancelling stops the work in the source.
       if (call.signal.aborted) source.activity.cancelled += 1;
     }
   }
@@ -532,14 +538,14 @@ export function memoryCursor(
   return cursorFromBatches(table.columns, batches(), { stats: () => ({ bytesRead }) });
 }
 
-// ── El conector ────────────────────────────────────────────────────────────────────────
+// ── The connector ──────────────────────────────────────────────────────────────────────
 
 export function createMemorySqlConnector(sources: readonly MemorySource[]) {
   return defineConnector({
     manifest: MEMORY_SQL_MANIFEST,
 
     upgrades: {
-      // De la versión 1 a la 2: `server` pasó a llamarse `host`.
+      // From version 1 to 2: `server` became called `host`.
       1: {
         config: ({ server, ...rest }) => ({ ...rest, host: server }),
       },
@@ -589,7 +595,7 @@ export function createMemorySqlConnector(sources: readonly MemorySource[]) {
           assertOpen();
           const limits = { maxRows: 0, maxBatchRows: 1, timeoutMs: 0 };
           const { table } = plan(source, account, { ...request, limits });
-          // Esta fuente lee la tabla entera para filtrar: eso es lo que cuesta.
+          // This source reads the whole table to filter: that is what it costs.
           return { rows: table.rows.length, bytesRead: sizeOf(table.rows, table) };
         },
 
@@ -640,7 +646,7 @@ export function createMemorySqlConnector(sources: readonly MemorySource[]) {
   });
 }
 
-/** El trabajo de un comprobante. Solo lo ve la cuenta que lo lanzó. */
+/** The job of a receipt. Only the account that launched it sees it. */
 function jobOf(source: MemorySource, account: MemoryAccount, ticket: unknown) {
   const id =
     ticket !== null && typeof ticket === "object" && !Array.isArray(ticket)

@@ -1,7 +1,7 @@
 /**
- * La migración "workspace_zone_names" (ADR 0232): un desfase de horas enteras guardado como zona de
- * un espacio pasa al nombre `Etc/GMT` que dice la misma hora. Los demás desfases y los nombres
- * quedan como están. Se aplica sobre una base escrita como la escribe main.
+ * The migration "workspace_zone_names" (ADR 0232): a whole-hour offset saved as a workspace's zone
+ * becomes the `Etc/GMT` name that says the same time. The other offsets and the names stay as they
+ * are. It is applied on a database written as main writes it.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +18,7 @@ interface Journal {
   entries: { idx: number; tag: string; when: number }[];
 }
 
-/** Copia de la carpeta de migraciones con solo las anteriores a esta, buscada por su nombre. */
+/** A copy of the migrations folder with only those before this one, searched by its name. */
 function migrationsBefore(): string {
   const folder = mkdtempSync(join(tmpdir(), "mixto-migrations-"));
   mkdirSync(join(folder, "meta"));
@@ -35,7 +35,7 @@ function migrationsBefore(): string {
   return folder;
 }
 
-/** Lo guardado y lo que queda después de migrar. */
+/** What was saved and what is left after migrating. */
 const CASES: [string, string][] = [
   ["+00:00", "Etc/UTC"],
   ["-00", "Etc/UTC"],
@@ -44,7 +44,7 @@ const CASES: [string, string][] = [
   ["+14:00", "Etc/GMT-14"],
   ["-03:00", "Etc/GMT+3"],
   ["−12:00", "Etc/GMT+12"],
-  // Sin nombre que diga lo mismo: quedan.
+  // Without a name that says the same: they stay.
   ["+05:30", "+05:30"],
   ["-13:00", "-13:00"],
   ["+15:00", "+15:00"],
@@ -85,9 +85,9 @@ describe("migración de las zonas escritas como desfase", { timeout: 30_000 }, (
     for (const [index, [stored, expected]] of CASES.entries()) {
       const zone = after.get(`espacio-${index}`);
       expect([stored, zone]).toEqual([stored, expected]);
-      // La hora que lee la app no cambia.
+      // The time the app reads does not change.
       expect(zoneClock(expected).at(now).offset).toBe(zoneClock(stored).at(now).offset);
-      // Postgres lee el nombre igual que la app.
+      // Postgres reads the name the same as the app.
       if (zone !== stored) {
         const read = await db.execute(
           sql`select extract(epoch from (timestamptz '2031-06-01T12:00:00Z' at time zone ${zone}) - (timestamptz '2031-06-01T12:00:00Z' at time zone 'UTC'))::int as seconds`,

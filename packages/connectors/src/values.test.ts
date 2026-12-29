@@ -13,7 +13,7 @@ import {
   toCommonValue,
 } from "./values";
 
-/** Lo que entra de la fuente y la forma única en que debe salir. */
+/** What comes in from the source and the single form in which it must come out. */
 const CONVERSIONS: Record<CommonType, readonly (readonly [unknown, unknown])[]> = {
   text: [
     ["hola", "hola"],
@@ -31,7 +31,7 @@ const CONVERSIONS: Record<CommonType, readonly (readonly [unknown, unknown])[]> 
     ["00012", 12],
     [9007199254740991n, 9007199254740991],
     ["9007199254740991", 9007199254740991],
-    // Lo que no cabe exacto en un número viaja como texto, con todos sus dígitos.
+    // What does not fit exactly in a number travels as text, with all its digits.
     [9007199254740992n, "9007199254740992"],
     ["9007199254740993", "9007199254740993"],
     ["-9223372036854775808", "-9223372036854775808"],
@@ -74,11 +74,11 @@ const CONVERSIONS: Record<CommonType, readonly (readonly [unknown, unknown])[]> 
     ["9999-12-31", "9999-12-31"],
   ],
   datetime: [
-    // Sin zona es una hora de reloj: sale tal cual.
+    // Without a zone it is a clock time: it comes out as is.
     ["2031-03-04T10:15:30", "2031-03-04T10:15:30"],
     ["2031-03-04 10:15:30.250000", "2031-03-04T10:15:30.25"],
     ["2031-03-04T10:15", "2031-03-04T10:15:00"],
-    // Con zona es un instante: sale en UTC.
+    // With a zone it is an instant: it comes out in UTC.
     ["2031-03-04T10:15:30Z", "2031-03-04T10:15:30Z"],
     ["2031-03-04 10:15:30.250+02", "2031-03-04T08:15:30.25Z"],
     ["2031-03-04T10:15:30-04:30", "2031-03-04T14:45:30Z"],
@@ -87,7 +87,7 @@ const CONVERSIONS: Record<CommonType, readonly (readonly [unknown, unknown])[]> 
     ["2031-01-01T00:30:00+01:00", "2030-12-31T23:30:00Z"],
     ["2031-03-04T10:15:30.123456789Z", "2031-03-04T10:15:30.123456789Z"],
     ["2031-03-04T10:15:30.000Z", "2031-03-04T10:15:30Z"],
-    // El fin del día es el comienzo del siguiente, y el segundo intercalar pasa al minuto siguiente.
+    // The end of the day is the start of the next, and the leap second passes to the next minute.
     ["2031-03-04T24:00:00", "2031-03-05T00:00:00"],
     ["2031-03-04 24:00", "2031-03-05T00:00:00"],
     ["2031-12-31T24:00:00", "2032-01-01T00:00:00"],
@@ -100,7 +100,7 @@ const CONVERSIONS: Record<CommonType, readonly (readonly [unknown, unknown])[]> 
     ["2016-12-31 23:59:60.000+02:30", "2016-12-31T21:30:00Z"],
     ["9999-12-31T24:00:00+01:00", "9999-12-31T23:00:00Z"],
     ["0001-01-01T24:00:00", "0001-01-02T00:00:00"],
-    // Una zona antigua con segundos, como las que guardan algunas fuentes.
+    // An old zone with seconds, like those some sources keep.
     ["1890-01-01 00:00:00-04:42:46", "1890-01-01T04:42:46Z"],
     ["0099-06-01T00:00:00Z", "0099-06-01T00:00:00Z"],
     [new Date("2032-02-29T23:59:59.000Z"), "2032-02-29T23:59:59Z"],
@@ -111,7 +111,7 @@ const CONVERSIONS: Record<CommonType, readonly (readonly [unknown, unknown])[]> 
     ["10:15", "10:15:00"],
     ["23:59:59.500", "23:59:59.5"],
     ["00:00:00.000000001", "00:00:00.000000001"],
-    // El fin del día, como Postgres; y el segundo 60 pasa al minuto siguiente.
+    // The end of the day, like Postgres; and second 60 passes to the next minute.
     ["24:00:00", "24:00:00"],
     ["24:00", "24:00:00"],
     ["24:00:00.000", "24:00:00"],
@@ -132,7 +132,7 @@ const CONVERSIONS: Record<CommonType, readonly (readonly [unknown, unknown])[]> 
     ["un texto", "un texto"],
     [12, 12],
     [false, false],
-    // Queda como lo guardaría JSON: lo indefinido se pierde y una fecha queda como texto.
+    // It stays as JSON would keep it: the undefined is lost and a date stays as text.
     [{ a: undefined, b: new Date("2031-03-04T00:00:00.000Z") }, { b: "2031-03-04T00:00:00.000Z" }],
     [{ n: Number.NaN }, { n: null }],
   ],
@@ -144,7 +144,7 @@ const CONVERSIONS: Record<CommonType, readonly (readonly [unknown, unknown])[]> 
   ],
 };
 
-/** Lo que el tipo no puede representar: llega como nulo. */
+/** What the type cannot represent: it arrives as null. */
 const NOT_REPRESENTABLE: Record<CommonType, readonly unknown[]> = {
   text: [],
   integer: [Number.NaN, Number.POSITIVE_INFINITY, "NaN", "-Infinity", "1".repeat(1001)],
@@ -156,7 +156,7 @@ const NOT_REPRESENTABLE: Record<CommonType, readonly unknown[]> = {
     "infinity",
     "0000-01-01T00:00:00",
     "2031-13-01T00:00:00",
-    // El fin del último día del calendario es el año 10000, que no cabe.
+    // The end of the last day of the calendar is year 10000, which does not fit.
     "9999-12-31T24:00:00",
     "0044-03-15 10:00:00 BC",
     "9999-12-31T23:59:59-01:00",
@@ -168,7 +168,7 @@ const NOT_REPRESENTABLE: Record<CommonType, readonly unknown[]> = {
   binary: [],
 };
 
-/** Una hora escrita que Postgres rechaza: pasa de `24:00:00` o no es una hora. Es un error. */
+/** A written time that Postgres rejects: it passes `24:00:00` or is not a time. It is an error. */
 const NOT_A_CLOCK = [
   "24:00:01",
   "24:01:00",
@@ -182,7 +182,7 @@ const NOT_A_CLOCK = [
   "10:15:61",
 ] as const;
 
-/** Lo que no corresponde al tipo: es una falla del conector. */
+/** What does not correspond to the type: it is a failure of the connector. */
 const INVALID: Record<CommonType, readonly unknown[]> = {
   text: [12, true, {}, new Date(0)],
   integer: [1.5, 2 ** 53, "1.5", "12abc", "", " 12", true, {}],
@@ -205,8 +205,8 @@ const INVALID: Record<CommonType, readonly unknown[]> = {
 
 describe("los diez tipos comunes", () => {
   it("solo estos tipos no tienen un valor que no puedan representar", () => {
-    // Si a uno de estos le aparece una lista, su prueba de "llega como nulo" se suma sola; si otro
-    // la pierde, esta prueba lo dice en vez de dejarlo pasar sin comprobar nada.
+    // If a list appears on one of these, its "arrives as null" test is added by itself; if another
+    // loses it, this test says so instead of letting it pass without checking anything.
     const sinLista = COMMON_TYPES.filter((type) => NOT_REPRESENTABLE[type].length === 0);
     expect(sinLista).toEqual(["text", "boolean", "time", "json", "binary"]);
   });
@@ -224,7 +224,7 @@ describe("los diez tipos comunes", () => {
           const value = toCommonValue(type, raw);
           expect(value, `desde ${String(raw)}`).toEqual(expected);
           expect(isCommonValue(type, value), `forma de ${String(raw)}`).toBe(true);
-          // La forma única no cambia si se vuelve a convertir.
+          // The single form does not change if converted again.
           if (type !== "json") expect(toCommonValue(type, value)).toEqual(value);
         }
       });
@@ -235,8 +235,8 @@ describe("los diez tipos comunes", () => {
         expect(isCommonValue(type, null)).toBe(true);
       });
 
-      // Un tipo sin valores que no pueda representar no tiene esta prueba (sin lista no habría nada
-      // que comprobar); cuáles son esos tipos lo fija la prueba de abajo.
+      // A type without values it cannot represent has no such test (without a list there would be
+      // nothing to check); which types those are is fixed by the test below.
       if (NOT_REPRESENTABLE[type].length > 0) {
         it("lo que el tipo no puede representar llega como nulo", () => {
           for (const raw of NOT_REPRESENTABLE[type]) {
@@ -270,7 +270,7 @@ describe("los diez tipos comunes", () => {
   }
 
   it("un json indefinido no es un valor: es una falla del conector", () => {
-    // `undefined` como valor de la fuente es nulo; dentro de `json` no hay cómo escribirlo.
+    // `undefined` as a source value is null; inside `json` there is no way to write it.
     expect(toCommonValue("json", undefined)).toBeNull();
     expect(() => toCommonValue("json", () => 1)).toThrow(/not a valid json/);
   });
@@ -283,9 +283,9 @@ describe("los diez tipos comunes", () => {
     };
     expect(toCommonValue("json", nested(64))).toEqual(nested(64));
     expect(toCommonValue("json", nested(66))).toBeNull();
-    // Tan anidado que ni siquiera se puede recorrer.
+    // So nested that it cannot even be walked.
     expect(toCommonValue("json", nested(200_000))).toBeNull();
-    // Lo que JSON no sabe guardar sigue siendo una falla del conector.
+    // What JSON cannot keep is still a failure of the connector.
     expect(() => toCommonValue("json", { a: 10n })).toThrow(/not a valid json/);
   });
 
@@ -295,7 +295,7 @@ describe("los diez tipos comunes", () => {
 
     for (const type of ["integer", "decimal"] as const) {
       it(`un bigint de más de 1.000 dígitos llega como nulo en ${type}`, () => {
-        // `10n ** 1000n` es un 1 seguido de mil ceros: 1.001 dígitos.
+        // `10n ** 1000n` is a 1 followed by a thousand zeros: 1,001 digits.
         expect(toCommonValue(type, limit)).toBeNull();
         expect(toCommonValue(type, -limit)).toBeNull();
         expect(toCommonValue(type, 10n ** 1100n)).toBeNull();
@@ -359,7 +359,8 @@ describe("los diez tipos comunes", () => {
     expect(isCommonValue("datetime", "2031-03-04T10:15:30.250Z")).toBe(false);
     expect(isCommonValue("datetime", "2031-03-04T10:15:30.25Z")).toBe(true);
     expect(isCommonValue("time", "10:15")).toBe(false);
-    // El fin del día solo es de `time`, y solo sin fracción; el `datetime` nunca lo trae.
+    // The end of the day belongs only to `time`, and only without a fraction; `datetime` never
+    // brings it.
     expect(isCommonValue("time", "24:00:00")).toBe(true);
     expect(isCommonValue("time", "24:00:00.5")).toBe(false);
     expect(isCommonValue("time", "23:59:60")).toBe(false);
@@ -426,7 +427,7 @@ describe("leer los valores", () => {
 });
 
 describe("un instante en el borde del calendario", () => {
-  /** Instantes a menos de un día del comienzo del año 0001 y del final del 9999. */
+  /** Instants less than a day from the start of year 0001 and the end of 9999. */
   const EDGES = [
     ["0001-01-01T00:00:00Z", "0001-01-01T00:00:00Z"],
     ["0001-01-01T00:00:00.5Z", "0001-01-01T00:00:00.5Z"],
@@ -438,7 +439,7 @@ describe("un instante en el borde del calendario", () => {
     ["9999-12-31T23:59:59.999999999Z", "9999-12-31T23:59:59.999999999Z"],
   ] as const;
 
-  /** Desfases en horas, minutos y segundos, a un lado y otro de UTC. */
+  /** Offsets in hours, minutes and seconds, on both sides of UTC. */
   const OFFSETS = [
     ["+09", 9 * 3600],
     ["+09:00", 9 * 3600],
@@ -452,13 +453,13 @@ describe("un instante en el borde del calendario", () => {
     ["-12", -12 * 3600],
   ] as const;
 
-  /** La hora de reloj de ese instante en esa zona, escrita como la escribe una fuente. */
+  /** The clock time of that instant in that zone, written as a source writes it. */
   function localText(utc: string, offsetSeconds: number, separator: "T" | " "): string {
     const [wholeText = "", fraction = ""] = utc.replace("Z", "").split(".");
     const local = new Date(new Date(`${wholeText}Z`).getTime() + offsetSeconds * 1000);
     const year = local.getUTCFullYear();
     const pad2 = (n: number) => String(n).padStart(2, "0");
-    // Antes del año 1 se escribe el año a. C. (el 0 es el 1 a. C.) y el sufijo va al final.
+    // Before year 1 the year BC is written (0 is 1 BC) and the suffix goes at the end.
     const yearText = String(year >= 1 ? year : 1 - year).padStart(4, "0");
     const date = `${yearText}-${pad2(local.getUTCMonth() + 1)}-${pad2(local.getUTCDate())}`;
     const time = `${pad2(local.getUTCHours())}:${pad2(local.getUTCMinutes())}:${pad2(local.getUTCSeconds())}`;
@@ -487,7 +488,7 @@ describe("un instante en el borde del calendario", () => {
       }
     }
     expect(checked).toBe(EDGES.length * OFFSETS.length * 2);
-    // La prueba de verdad toca los dos bordes: años de cinco cifras y años a. C.
+    // The test really touches both edges: five-digit years and years BC.
     expect(fiveDigits).toBeGreaterThan(0);
     expect(beforeCommonEra).toBeGreaterThan(0);
   });
@@ -505,8 +506,8 @@ describe("un instante en el borde del calendario", () => {
   });
 
   it("el año 0000 con zona es el 1 a. C. de ISO 8601 y se lleva a UTC igual", () => {
-    // Una fuente que sigue ISO 8601 (una API, un archivo) no escribe `BC`: el año anterior al 0001
-    // es el 0000. Es el mismo instante que Postgres escribe con `0001 … BC`.
+    // A source that follows ISO 8601 (an API, a file) does not write `BC`: the year before 0001 is
+    // 0000. It is the same instant Postgres writes as `0001 … BC`.
     expect(toCommonValue("datetime", "0000-12-31T19:00:00-05:00")).toBe("0001-01-01T00:00:00Z");
     expect(toCommonValue("datetime", "0000-12-31T23:30:00-01:00")).toBe("0001-01-01T00:30:00Z");
     expect(toCommonValue("datetime", "0000-12-31 19:17:14.5-04:42:46")).toBe(
@@ -514,7 +515,7 @@ describe("un instante en el borde del calendario", () => {
     );
     expect(toCommonValue("datetime", "0000-12-31T00:00:01-23:59:59")).toBe("0001-01-01T00:00:00Z");
 
-    // Los mismos bordes de arriba, con el año escrito a la manera de ISO 8601.
+    // The same edges as above, with the year written the ISO 8601 way.
     let checked = 0;
     for (const [utc, expected] of EDGES) {
       for (const [zone, seconds] of OFFSETS) {
@@ -530,8 +531,8 @@ describe("un instante en el borde del calendario", () => {
     }
     expect(checked).toBeGreaterThan(0);
 
-    // Lo que cae en el año 0000 después de llevarlo a UTC no cabe, y sin zona no hay a dónde
-    // llevarlo. No existe el año 0 a. C.
+    // What falls in year 0000 after taking it to UTC does not fit, and without a zone there is
+    // nowhere to take it. There is no year 0 BC.
     for (const raw of [
       "0000-12-31T23:59:59Z",
       "0000-12-31T23:59:59.999999999+00:00",
@@ -547,9 +548,10 @@ describe("un instante en el borde del calendario", () => {
     ]) {
       expect(toCommonValue("datetime", raw), raw).toBeNull();
     }
-    // El fin del día de ese año 0 es el comienzo del año 1, y a UTC cae dentro del rango.
+    // The end of the day of that year 0 is the start of year 1, and in UTC it falls inside the
+    // range.
     expect(toCommonValue("datetime", "0000-12-31T24:00:00-01:00")).toBe("0001-01-01T01:00:00Z");
-    // Y una zona ilegible sigue siendo una falla de quien entrega, no un nulo.
+    // And an unreadable zone is still a failure of whoever delivers, not a null.
     expect(() => toCommonValue("datetime", "0000-12-31T23:30:00-25:00")).toThrow();
   });
 
@@ -577,7 +579,7 @@ describe("un instante en el borde del calendario", () => {
     expect(toCommonValue("datetime", "0001-12-31 23:00:00 BC")).toBeNull();
     expect(() => toCommonValue("datetime", "10000-01-01 08:00:00+25:00")).toThrow();
     expect(() => toCommonValue("datetime", "10000-01-01 08:00:00+09 XX")).toThrow();
-    // Una fecha que no existe sigue siendo nula, también con zona y con cinco cifras.
+    // A date that does not exist is still null, also with a zone and with five digits.
     expect(toCommonValue("datetime", "10000-02-30 08:00:00+09")).toBeNull();
     expect(toCommonValue("datetime", "9999-02-29 08:00:00+09")).toBeNull();
   });
@@ -597,7 +599,7 @@ describe("la hora escrita no pasa de 24:00:00, como Postgres", () => {
       expect(isCommonValue("time", value), raw).toBe(true);
     }
     for (const [raw, expected] of [
-      // Un segundo intercalar de verdad, escrito con la hora de un lugar: en UTC fue a las 23:59:60.
+      // A real leap second, written with the time of a place: in UTC it was at 23:59:60.
       ["2017-01-01T08:59:60.5+09:00", "2017-01-01T00:00:00.5Z"],
       ["2016-12-31 18:59:60.123-05", "2017-01-01T00:00:00.123Z"],
       ["2016-06-30T12:00:60.5Z", "2016-06-30T12:01:00.5Z"],
@@ -612,7 +614,7 @@ describe("la hora escrita no pasa de 24:00:00, como Postgres", () => {
   });
 
   it("una hora que Postgres rechaza es un error que no muestra el valor, nunca un nulo", () => {
-    // Decisión del equipo del 21-nov-2026: lo que pasa de `24:00:00` o no es una hora da error.
+    // Decision of the team on 21-Nov-2026: what passes `24:00:00` or is not a time gives an error.
     const failure = (type: "time" | "datetime", raw: string): unknown => {
       try {
         return toCommonValue(type, raw);
@@ -631,7 +633,7 @@ describe("la hora escrita no pasa de 24:00:00, como Postgres", () => {
         `2016-12-31T${clock}`,
         `2016-12-31T${clock}Z`,
         `2016-12-31 ${clock}+09:00`,
-        // La hora se mira antes que la fecha y que el año: Postgres rechaza igual.
+        // The time is looked at before the date and the year: Postgres rejects just the same.
         `2031-02-30T${clock}`,
         `10000-01-01T${clock}`,
         `10000-01-01T${clock}Z`,
@@ -642,12 +644,12 @@ describe("la hora escrita no pasa de 24:00:00, como Postgres", () => {
         expect(failure("datetime", raw), raw).toEqual(rejected("datetime"));
       }
     }
-    // El segundo intercalar de verdad, en UTC y con fracción: Postgres lo rechaza.
+    // The real leap second, in UTC and with a fraction: Postgres rejects it.
     expect(() => toCommonValue("datetime", "2016-12-31T23:59:60.5Z")).toThrow();
   });
 
   it("con la hora bien escrita, lo que no cabe en el calendario sigue llegando nulo", () => {
-    // Los años fuera de 0001 a 9999 y las fechas que no existen no cambian (ADR 0022).
+    // Years outside 0001 to 9999 and dates that do not exist do not change (ADR 0022).
     for (const raw of [
       "10000-01-01T10:00:00",
       "10000-01-01T24:00:00",
@@ -665,7 +667,7 @@ describe("la hora escrita no pasa de 24:00:00, como Postgres", () => {
   });
 
   it("sin zona, el fin del último día antes del año 0001 es el comienzo del año 0001", () => {
-    // Postgres entiende así el `BC`; el `0000` es el mismo año escrito como ISO 8601.
+    // Postgres understands `BC` this way; `0000` is the same year written as ISO 8601.
     for (const raw of [
       "0001-12-31 24:00:00 BC",
       "0001-12-31 23:59:60 BC",
@@ -675,7 +677,7 @@ describe("la hora escrita no pasa de 24:00:00, como Postgres", () => {
     ]) {
       expect(toCommonValue("datetime", raw), raw).toBe("0001-01-01T00:00:00");
     }
-    // Lo que sigue cayendo fuera del rango sigue siendo nulo.
+    // What keeps falling outside the range is still null.
     for (const raw of [
       "0000-12-30T24:00:00",
       "0000-06-15T23:59:60",
@@ -691,8 +693,8 @@ describe("la hora escrita no pasa de 24:00:00, como Postgres", () => {
 });
 
 describe("un texto largo que no es un número", () => {
-  // Con `\d+\.?\d*` el tiempo crecía con el cuadrado del largo: estas cifras tardaban más de diez
-  // segundos, y no se atendía nada más mientras tanto. Ahora son unos milisegundos (ADR 0231).
+  // With `\d+\.?\d*` the time grew with the square of the length: these digits took more than ten
+  // seconds, and nothing else was served meanwhile. Now it is a few milliseconds (ADR 0231).
   it("se rechaza de inmediato", () => {
     const text = `${"1".repeat(200_000)}x`;
     const start = performance.now();

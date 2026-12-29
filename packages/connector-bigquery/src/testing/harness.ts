@@ -1,7 +1,7 @@
 /**
- * Cómo se prueba el conector de la bodega con la suite de conformidad: contra una fuente de
- * mentira que habla el mismo protocolo, dentro del proceso y con datos inventados. No hay
- * credencial real; las llaves se generan en cada corrida.
+ * How the warehouse connector is tested with the conformance suite: against a fake source that
+ * speaks the same protocol, inside the process and with made-up data. There is no real credential;
+ * the keys are generated on each run.
  *
  *   pnpm conformance packages/connector-bigquery/src/testing/harness.ts#bigQueryHarness
  */
@@ -28,9 +28,9 @@ export function bigQueryHarness(options: SimulationOptions = {}): ConformanceHar
         partialWriter: simulation.partialWriter,
         path: (key) => simulation.pathOf(key),
         hostileNamesUnsupported: HOSTILE_NAMES_REASON,
-        // Un trabajo que sigue corriendo diez segundos: se corta a los 300 ms.
+        // A job that keeps running ten seconds: it is cut at 300 ms.
         slow: { sql: simulation.slowSql },
-        // Cuántos trabajos siguen corriendo en la fuente de mentira.
+        // How many jobs are still running in the fake source.
         activeWork: async () => simulation.source.running(),
         stop: () => simulation.stop(),
       };

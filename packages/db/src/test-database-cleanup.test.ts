@@ -16,18 +16,18 @@ import {
 import { claimTestDatabaseName, ownerClient, releaseName } from "./test-database-owner";
 
 /**
- * Estas pruebas dejan cosas huérfanas a propósito y comprueban que la limpieza las borra y que
- * respeta lo que está en uso. Corren contra el mismo servidor que todo el repo: otra limpieza, de
- * otro archivo de pruebas, puede borrar un huérfano antes que la de aquí. Por eso las pruebas de
- * lo huérfano solo miran que al final no quede nada, y lo que no se debe borrar se comprueba con
- * un dueño vivo de verdad.
+ * These tests leave orphan things on purpose and check that the cleanup deletes them and that it
+ * respects what is in use. They run against the same server as the whole repo: another cleanup, of
+ * another test file, may delete an orphan before the one here. That is why the orphan tests only
+ * look that in the end nothing is left, and what must not be deleted is checked with a really live
+ * owner.
  */
 const FIXTURE = fileURLToPath(new URL("./test-database-fixture.ts", import.meta.url));
 const TIMEOUT_MS = 60_000;
 
 let admin: Client;
 const children: ChildProcess[] = [];
-/** Lo que cada prueba crea con nombre propio, para borrarlo al final pase lo que pase. */
+/** What each test creates with its own name, to delete it at the end come what may. */
 const extraDatabases = new Set<string>();
 const extraRoles = new Set<string>();
 
@@ -58,7 +58,7 @@ interface Fixture {
   exited(): Promise<void>;
 }
 
-/** Un proceso de verdad, con el `createTestDatabase` real y la misma URL de administración. */
+/** A real process, with the real `createTestDatabase` and the same administration URL. */
 async function startFixture(mode: "orphan" | "alive"): Promise<Fixture> {
   const role = uniqueRole("mixto_reader_fixture_");
   extraRoles.add(role);
@@ -84,8 +84,8 @@ async function startFixture(mode: "orphan" | "alive"): Promise<Fixture> {
 }
 
 /**
- * La corrida siguiente: un proceso nuevo que solo crea su base de prueba y la borra, como hace
- * cualquier archivo de pruebas. No llama a la limpieza: la corre `createTestDatabase`.
+ * The next run: a new process that only creates its test database and deletes it, as any test file
+ * does. It does not call the cleanup: `createTestDatabase` runs it.
  */
 async function nextRun(): Promise<void> {
   const child = spawn(process.execPath, ["--import", "tsx", FIXTURE, "next"], {
@@ -96,7 +96,10 @@ async function nextRun(): Promise<void> {
   expect(code).toBe(0);
 }
 
-/** Corre la limpieza hasta que `done` se cumple: Postgres tarda un poco en soltar lo del muerto. */
+/**
+ * Runs the cleanup until `done` holds: Postgres takes a bit to release what belonged to the dead
+ * one.
+ */
 async function cleanUntil(done: () => Promise<void>): Promise<void> {
   await vi.waitFor(
     async () => {
@@ -124,12 +127,12 @@ describe("limpieza de bases y roles huérfanos", () => {
   it(
     "la corrida siguiente borra lo que dejó la anterior, sin que nadie más llame a la limpieza",
     async () => {
-      // La condición de terminada, de punta a punta: aquí nadie llama a
-      // `cleanOrphanTestResources`. Si `createTestDatabase` dejara de correr la limpieza, lo que
-      // dejó el primer proceso se quedaría para siempre y esta prueba fallaría.
+      // The finished condition, end to end: here nobody calls `cleanOrphanTestResources`. If
+      // `createTestDatabase` stopped running the cleanup, what the first process left would stay
+      // forever and this test would fail.
       const orphan = await startFixture("orphan");
       await orphan.exited();
-      // Se repite porque Postgres tarda un poco en soltar el candado del proceso que salió.
+      // It is repeated because Postgres takes a bit to release the lock of the process that left.
       await vi.waitFor(
         async () => {
           await nextRun();
@@ -196,7 +199,7 @@ describe("limpieza de bases y roles huérfanos", () => {
       } finally {
         await test.drop();
       }
-      // El rol era de esa base: al borrarla, drop() lo borra también.
+      // The role belonged to that database: on deleting it, drop() deletes it too.
       expect(await roleExists(role)).toBe(false);
     },
     TIMEOUT_MS,
@@ -230,7 +233,8 @@ describe("limpieza de bases y roles huérfanos", () => {
     extraRoles.add(other);
     await admin.query(`create role "${orphan}" login`);
     await admin.query(`create role "${other}" login`);
-    // Otra limpieza, de otro archivo, puede tener el rol en ese momento: se espera a que termine.
+    // Another cleanup, of another file, may have the role at that moment: it is waited for to
+    // finish.
     await cleanUntil(async () => {
       expect(await roleExists(orphan)).toBe(false);
     });
@@ -240,8 +244,9 @@ describe("limpieza de bases y roles huérfanos", () => {
   it(
     "el servidor rechaza borrar un rol con permisos: la red de la limpieza si uno los gana a mitad",
     async () => {
-      // La limpieza lee el rol y sus filas en una sola foto. Si entre esa lectura y el borrado el
-      // rol gana permisos, `drop role` falla con 2BP01 y la limpieza lo deja en paz.
+      // The cleanup reads the role and its rows in a single snapshot. If between that read and the
+      // deletion the role gains permissions, `drop role` fails with 2BP01 and the cleanup leaves it
+      // alone.
       const role = uniqueRole("mixto_reader_late_");
       extraRoles.add(role);
       const test = await createTestDatabase({ migrate: false });
@@ -260,9 +265,9 @@ describe("limpieza de bases y roles huérfanos", () => {
   it(
     "no se queda esperando por un rol que otra sesión tiene tomado: lo salta y termina",
     async () => {
-      // La limpieza corre dentro de `createTestDatabase`. Sin un tope de espera, la transacción
-      // abierta de otro sobre un rol sin permisos la dejaba colgada, y con ella al archivo de
-      // pruebas que la llamó, hasta que esa transacción terminara.
+      // The cleanup runs inside `createTestDatabase`. Without a waiting cap, another's open
+      // transaction on a role without permissions left it hung, and with it the test file that
+      // called it, until that transaction ended.
       const role = uniqueRole("mixto_reader_tomado_");
       extraRoles.add(role);
       const holder = new Client({ connectionString: testDatabaseAdminUrl() });
@@ -271,8 +276,7 @@ describe("limpieza de bases y roles huérfanos", () => {
       await blocker.connect();
       let cleaning: Promise<unknown> = Promise.resolve();
       try {
-        // Con el candado del rol tomado, ninguna limpieza ajena lo borra antes de que la otra
-        // sesión lo tenga.
+        // With the role lock taken, no foreign cleanup deletes it before the other session has it.
         expect(await tryLock(holder, "role", role)).toBe(true);
         await admin.query(`create role "${role}" login`);
         await blocker.query("begin");
@@ -281,8 +285,8 @@ describe("limpieza de bases y roles huérfanos", () => {
 
         const run = cleanOrphanTestResources(testDatabaseAdminUrl());
         cleaning = run.catch(() => {});
-        // El plazo de aquí es solo para que la prueba falle en vez de colgarse: la limpieza
-        // espera a lo más `LOCK_WAIT_MS` por el rol.
+        // The deadline here is only for the test to fail instead of hanging: the cleanup waits at
+        // most `LOCK_WAIT_MS` for the role.
         const outcome = await Promise.race([
           run.then(() => "terminó"),
           new Promise<string>((resolve) =>
@@ -294,7 +298,7 @@ describe("limpieza de bases y roles huérfanos", () => {
         expect(report.roles).not.toContain(role);
         expect(report.skipped).toContain(role);
         expect(report.failures.filter((failure) => failure.includes(role))).toEqual([]);
-        // La otra sesión sigue con su transacción y el rol sigue ahí.
+        // The other session goes on with its transaction and the role is still there.
         expect(await roleExists(role)).toBe(true);
       } finally {
         await blocker.query("rollback").catch(() => {});
@@ -362,16 +366,16 @@ describe("limpieza de bases y roles huérfanos", () => {
     it(
       "si otra sesión tiene la llave del nombre, la limpieza se salta la base y la borra al soltarse",
       async () => {
-        // Sirve igual para un dueño vivo y para dos nombres que caen en la misma llave: la limpieza
-        // solo sabe que no logra tomarla.
+        // It serves the same for a live owner and for two names that fall on the same key: the
+        // cleanup only knows that it cannot take it.
         const name = newDatabaseName();
         extraDatabases.add(name);
         const holder = new Client({ connectionString: testDatabaseAdminUrl() });
         await holder.connect();
         try {
-          // El candado va antes de crear la base, como hace el dueño de verdad. Al revés, una
-          // base con la marca y todavía sin candado es huérfana para la limpieza de cualquier
-          // otro archivo de pruebas que parta en ese instante, y la borra.
+          // The lock goes before creating the database, as the real owner does. The other way
+          // round, a database with the mark and still without a lock is an orphan for the cleanup
+          // of any other test file that starts at that instant, and it deletes it.
           expect(await tryLock(holder, "database", name)).toBe(true);
           await admin.query(`create database "${name}"`);
           const report = await cleanOrphanTestResources(testDatabaseAdminUrl());
@@ -442,8 +446,8 @@ describe("limpieza de bases y roles huérfanos", () => {
     it(
       "si la conexión del dueño se cae, la nueva vuelve a tomar sus candados",
       async () => {
-        // Sin base: entre la caída y la reconexión no hay nada que una limpieza ajena pueda borrar,
-        // y el nombre solo existe como candado.
+        // Without a database: between the drop and the reconnection there is nothing a foreign
+        // cleanup can delete, and the name only exists as a lock.
         const adminUrl = testDatabaseAdminUrl();
         const name = await claimTestDatabaseName(adminUrl);
         const observer = new Client({ connectionString: adminUrl });
@@ -457,17 +461,17 @@ describe("limpieza de bases y roles huérfanos", () => {
           const before = await pidOf();
           expect(await tryLock(observer, "database", name)).toBe(false);
           await admin.query("select pg_terminate_backend($1)", [before]);
-          // La conexión nueva abre cuando el cliente nota que la anterior se cayó.
+          // The new connection opens when the client notices the previous one dropped.
           await vi.waitFor(async () => expect(await pidOf()).not.toBe(before), {
             timeout: 10_000,
             interval: 50,
           });
-          // Con los candados otra vez en la sesión nueva, nadie más puede tomar el nombre.
+          // With the locks again in the new session, nobody else can take the name.
           expect(await tryLock(observer, "database", name)).toBe(false);
         } finally {
           await releaseName(adminUrl, name);
         }
-        // Soltado el candado, otro sí puede tomarlo.
+        // The lock released, another can take it.
         try {
           expect(await tryLock(observer, "database", name)).toBe(true);
         } finally {

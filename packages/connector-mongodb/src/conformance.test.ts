@@ -1,5 +1,5 @@
 /**
- * La condición de un conector nuevo: pasa la suite de conformidad contra un MongoDB de verdad
+ * The condition of a new connector: it passes the conformance suite against a real MongoDB
  * (`TEST_MONGODB_URL`).
  */
 import { failedChecks, formatReport, runConformance } from "@mixto/connectors/conformance";
@@ -12,8 +12,8 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "suite de conformidad", () => {
   it("pasa todas las comprobaciones que le tocan", { timeout: 120_000 }, async () => {
     const report = await runConformance(mongodbHarness());
     expect(failedChecks(report), formatReport(report)).toEqual([]);
-    // Solo se salta lo que no le toca: no recibe consultas, y no declara catálogo, estimar, trabajos
-    // que se recogen después ni una sesión de solo lectura propia de la fuente.
+    // Only what does not apply to it is skipped: it receives no queries, and declares no catalog,
+    // estimating, jobs collected later or a read-only session of the source's own.
     const skipped = report.checks.filter((check) => check.status === "skipped");
     expect(skipped.map((check) => check.id)).toEqual([
       "catalog",

@@ -1,14 +1,14 @@
 /**
- * La firma contra los ejemplos publicados, no contra la fuente simulada (que firma con este mismo
- * código y no probaría nada si los dos se equivocaran igual).
+ * The signature against the published examples, not against the simulated source (which signs with
+ * this same code and would prove nothing if both were wrong the same way).
  *
- * Dos fuentes, copiadas como datos (las llaves son las de ejemplo que publican, no sirven para
- * nada):
- * - Los ejemplos de la documentación pública del almacén de objetos para la firma en la cabecera
- *   con el cuerpo en un solo trozo: un `GET` con `range`, un `PUT` y un listado.
- * - El juego de pruebas público de la firma versión 4 (el de la biblioteca `aws-c-auth`, carpeta
- *   `tests/aws-signing-test-suite/v4`), los casos de firma en la cabecera que aplican a un `GET`.
- *   Los casos "unnormalized" son los de un almacén de objetos: la ruta no se normaliza.
+ * Two sources, copied as data (the keys are the example ones they publish, they are good for
+ * nothing):
+ * - The examples in the object store's public documentation for the header signature
+ *   with the body in a single chunk: a `GET` with `range`, a `PUT` and a listing.
+ * - The public test set of signature version 4 (that of the `aws-c-auth` library, folder
+ *   `tests/aws-signing-test-suite/v4`), the header signature cases that apply to a `GET`.
+ *   The "unnormalized" cases are those of an object store: the path is not normalized.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -138,12 +138,12 @@ describe("el juego de pruebas público de la firma", () => {
 
   interface Case {
     readonly name: string;
-    /** La ruta como va en la petición, sin codificar. */
+    /** The path as it goes in the request, without encoding. */
     readonly path: string;
     readonly query?: readonly (readonly [string, string])[];
     readonly headers?: Readonly<Record<string, string>>;
     readonly sessionToken?: string;
-    /** La ruta y los parámetros como los firma el caso. */
+    /** The path and parameters as the case signs them. */
     readonly canonicalUri: string;
     readonly canonicalQuery: string;
     readonly stringToSignHash?: string;

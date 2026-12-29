@@ -1,7 +1,7 @@
 /**
- * Lo que reciben los que esperan un cálculo (ADR 0130), con dos instancias de la caché de
- * resultados sobre la caché en memoria y sobre la de Postgres. Con Redis corre en
- * `result-cache-delivery-redis.test.ts`, que necesita el servicio.
+ * What those waiting for a computation receive (ADR 0130), with two instances of the result cache
+ * on the in-memory cache and on the Postgres one. With Redis it runs in
+ * `result-cache-delivery-redis.test.ts`, which needs the service.
  */
 import { readFile } from "node:fs/promises";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
@@ -25,8 +25,8 @@ beforeEach(async () => {
   await test.db.execute(sql`truncate cache_entry`);
 });
 
-// La caché en memoria es de un proceso: las dos instancias la comparten, que es lo más que se
-// puede en un proceso. Lo que separa a las instancias de verdad lo prueban Postgres y Redis.
+// The in-memory cache belongs to one process: both instances share it, which is the most possible
+// in one process. What really separates the instances is tested by Postgres and Redis.
 describeResultCacheDelivery("en memoria", async () => {
   const clock = createManualClock();
   const cache = createMemoryCache({ now: clock.now });
@@ -42,7 +42,7 @@ describeResultCacheDelivery("en Postgres", async () => {
   };
 });
 
-/** El mismo adaptador, con cada operación `turns` vueltas del ciclo de eventos más tarde. */
+/** The same adapter, with each operation `turns` event loop turns later. */
 function lagging(cache: Cache, turns: number): Cache {
   const late = async <T>(work: () => Promise<T>): Promise<T> => {
     for (let turn = 0; turn < turns; turn += 1) {
@@ -61,15 +61,15 @@ function lagging(cache: Cache, turns: number): Cache {
   };
 }
 
-// La suite no puede depender de cuánto tarda el servicio ni la máquina. Aquí
-// la segunda instancia va siempre atrás: cada operación suya deja pasar 50 vueltas del ciclo de
-// eventos, y las de la primera, ninguna. Así las respuestas de las dos llegan en otro orden sin
-// sumar tiempo propio. Antes eran 30 ms de verdad por operación, y la prueba de la entrega que
-// vive poco gastaba en esas pausas 3,2 de sus 5 s (ADR 0168). Lo que esperan las pruebas lo
-// dicen los hechos (`crowd`), no una pausa. Con las vueltas, una pausa nueva ya no fallaría aquí
-// por lenta: eso lo mira la prueba de abajo, que no depende de la máquina.
-// La lista es cerrada: una línea con reloj nueva en la suite pone esta prueba en rojo, y quien la
-// agrega tiene que decir aquí por qué no puede esperar un hecho.
+// The suite cannot depend on how long the service or the machine takes. Here the second instance
+// always runs behind: each of its operations lets 50 event loop turns pass, and those of the first,
+// none. That way the responses of both arrive in another order without adding time of their own.
+// Before, it was a real 30 ms per operation, and the test of the delivery that lives briefly spent
+// 3.2 of its 5 s on those pauses (ADR 0168). What the tests wait for is said by facts (`crowd`),
+// not a pause. With turns, a new pause would no longer fail here for being slow: the test below
+// looks at that, which does not depend on the machine. The list is closed: a new line with a clock
+// in the suite turns this test red, and whoever adds it has to say here why it cannot wait for a
+// fact.
 it("las esperas con reloj de la suite de entrega son solo las declaradas", async () => {
   const suite = await readFile(
     new URL("../testing/result-cache-delivery.ts", import.meta.url),
@@ -80,13 +80,14 @@ it("las esperas con reloj de la suite de entrega son solo las declaradas", async
     .map((line) => line.trim())
     .filter((line) => /\b(sleep|setTimeout|setInterval)\s*[(=]/.test(line));
   expect(timed).toEqual([
-    // La función con que espera la de abajo. El plazo de cinco cálculos ya no duerme: lo
-    // cuenta un reloj que mueve la prueba (ADR 0168).
+    // The function the one below waits with. The five-computation deadline no longer sleeps: it is
+    // counted by a clock the test moves (ADR 0168).
     "const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));",
-    // Una ventana para que pase lo que no debe pasar: si la máquina va lenta detecta menos, no falla.
+    // A window for what must not happen to happen: if the machine is slow it detects less, it does
+    // not fail.
     "await sleep(60);",
-    // La entrega tardía ya no espera con vueltas de 10 ms a que se borre: afirma que se pidió el
-    // borrado y espera esa operación (ADR 0168).
+    // The late delivery no longer waits with 10 ms turns for it to be deleted: it asserts that the
+    // deletion was requested and waits for that operation (ADR 0168).
   ]);
 });
 describeResultCacheDelivery("en memoria, con la segunda instancia lenta", async () => {

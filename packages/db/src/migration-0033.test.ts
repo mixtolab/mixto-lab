@@ -1,9 +1,9 @@
 /**
- * La migración "cache_stale_and_refresh" (tarea 31, ADR 0111) le agrega al dataset la opción de
- * servir lo vencido (`cache_stale_seconds`) y a la consulta larga la llave de su refresco
- * (`refresh_key`) con su índice único. Se aplica sobre una base vacía y sobre una con datasets y
- * consultas largas, dos veces seguidas: lo que había no cambia, queda sin opción y sin llave (el
- * refresco de lo vencido es opt-in), y desde entonces valen sus restricciones.
+ * The migration "cache_stale_and_refresh" (task 31, ADR 0111) adds to the dataset the option of
+ * serving the expired (`cache_stale_seconds`) and to the long query the key of its refresh
+ * (`refresh_key`) with its unique index. It is applied on an empty database and on one with
+ * datasets and long queries, twice in a row: what there was does not change, it is left without
+ * option and without key (refreshing the expired is opt-in), and from then on its constraints hold.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ interface Journal {
   entries: { idx: number; tag: string; when: number }[];
 }
 
-/** Copia de la carpeta de migraciones con solo las anteriores a esta, buscada por su nombre. */
+/** A copy of the migrations folder with only those before this one, searched by its name. */
 function migrationsBefore(): string {
   const folder = mkdtempSync(join(tmpdir(), "mixto-migrations-"));
   mkdirSync(join(folder, "meta"));
@@ -45,7 +45,7 @@ async function columnsOf(db: Database, table: string): Promise<string[]> {
   return (result.rows as { column_name: string }[]).map((r) => r.column_name);
 }
 
-/** Un espacio con una conexión, un dataset y una consulta larga, escritos antes de la migración. */
+/** A workspace with a connection, a dataset and a long query, written before the migration. */
 async function seed(db: Database, slug: string) {
   const workspaceId = uuidv7();
   const userId = uuidv7();
@@ -116,7 +116,7 @@ describe("migración de servir lo vencido y del refresco", { timeout: 30_000 }, 
     expect(jobAfter.rows).toEqual([
       { refresh_key: null, status: "queued", request: "sellado", request_version: 3 },
     ]);
-    // Lo demás de cada fila queda como estaba.
+    // The rest of each row stays as it was.
     const strip = (rows: unknown[], drop: string[]) =>
       (rows as Record<string, unknown>[]).map((row) =>
         Object.fromEntries(Object.entries(row).filter(([key]) => !drop.includes(key))),
@@ -126,9 +126,9 @@ describe("migración de servir lo vencido y del refresco", { timeout: 30_000 }, 
         "cache_stale_seconds",
       ]),
     ).toEqual(datasetBefore.rows);
-    // `runMigrations` aplica también las migraciones que vinieron después de esta. La 0034 le suma
-    // a `query_job` la columna `claimed_at` (ADR 0114): se saca de la comparación, y se comprueba
-    // aparte que quedó vacía en una fila que ya estaba.
+    // `runMigrations` also applies the migrations that came after this one. 0034 adds to
+    // `query_job` the `claimed_at` column (ADR 0114): it is taken out of the comparison, and it is
+    // checked apart that it was left empty in a row that was already there.
     const jobNow = (await db.execute(sql`select * from query_job where id = ${jobId}`)).rows;
     expect((jobNow as Record<string, unknown>[]).map((row) => row.claimed_at)).toEqual([null]);
     expect(strip(jobNow, ["refresh_key", "claimed_at"])).toEqual(jobBefore.rows);

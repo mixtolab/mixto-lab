@@ -71,10 +71,13 @@ const plan = (over: Partial<SeriesPlan> = {}, series: Partial<SeriesPlan["series
   }) satisfies SeriesPlan;
 
 type Dict = Record<string, unknown>;
-/** Los datos de una serie como los escribe el widget: cada valor con su fila (ADR 0205). */
+/** The data of a series as the widget writes them: each value with its row (ADR 0205). */
 const rowed = (values: readonly unknown[]) => values.map((value, row) => ({ value, row }));
 const seriesOf = (option: Dict) => option.series as Dict[];
-/** Lo que lleva una clave de una serie, o vacío si la serie no está: la aserción falla igual. */
+/**
+ * What a key of a series carries, or empty if the series is not there: the assertion fails just the
+ * same.
+ */
 const inner = (owner: Dict | undefined, key: string) => (owner?.[key] ?? {}) as Dict;
 
 describe("el gráfico de un widget de series", () => {
@@ -121,7 +124,7 @@ describe("el gráfico de un widget de series", () => {
     const option = seriesOption(sales, plan({}, { projection: "projection" }));
     const [real, projected] = seriesOf(option);
     expect(real).toMatchObject({ name: "venta", data: rowed([10, 20, null, null]) });
-    // La proyección lleva la fila de cada punto, como la real: una categoría tiene una sola fila.
+    // The projection carries the row of each point, like the real one: a category has a single row.
     expect(projected).toMatchObject({
       name: "venta",
       projected: true,
@@ -151,7 +154,7 @@ describe("el gráfico de un widget de series", () => {
     const axes = option.yAxis as Dict[];
     expect(axes.map((axis) => (axis.valueFormat as Dict).kind)).toEqual(["number", "percent"]);
     expect(seriesOf(option).map((series) => series.yAxisIndex)).toEqual([0, 1]);
-    // La grilla es la del primer eje: el segundo no dibuja la suya.
+    // The grid is that of the first axis: the second does not draw its own.
     expect(axes[0]).not.toHaveProperty("splitLine");
     expect(axes[1]?.splitLine).toEqual({ show: false });
     expect(() => checkChartOption(option)).not.toThrow();
@@ -445,7 +448,7 @@ describe("el clic en un widget de series (ADR 0205)", () => {
     pick?.({ row: 2, series: 2 });
     pick?.({ row: 1, series: 1 });
     pick?.({ row: 3, series: null });
-    // Una serie que no está no elige nada: no se escribe un campo que no se sabe.
+    // A series that is not there chooses nothing: a field that is not known is not written.
     pick?.({ row: 0, series: 7 });
     expect(emitted).toEqual([{ row: 2, value: "tasa" }, { row: 1, value: "venta" }, { row: 3 }]);
   });

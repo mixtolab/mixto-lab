@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { tick } from "../jobs/builtin";
 import { ensureKeyCheck, KEY_CHECK_CONTEXT, KEY_CHECK_SETTING, readKeyCheck } from "./key-check";
 
-// Llaves inventadas para la prueba, distintas en cada corrida.
+// Keys made up for the test, different on each run.
 const key = (id: string) => `${id}:${randomBytes(32).toString("base64")}`;
 const ORIGINAL = key("k1");
 const OTHER = key("k1");
@@ -40,7 +40,7 @@ describe("comprobación de la llave maestra", () => {
     expect(await readKeyCheck(db, box(ORIGINAL))).toBe("missing");
     expect(await ensureKeyCheck(db, box(ORIGINAL))).toBe("ok");
     expect(await readKeyCheck(db, box(ORIGINAL))).toBe("ok");
-    // Lo guardado es un texto sellado, no el texto conocido.
+    // What is saved is a sealed text, not the known text.
     const value = await stored();
     expect(typeof value).toBe("string");
     expect(String(value)).toMatch(/^mxs1\.k1\./);
@@ -52,16 +52,16 @@ describe("comprobación de la llave maestra", () => {
     expect(await readKeyCheck(db, box(OTHER))).toBe("mismatch");
     expect(await ensureKeyCheck(db, box(OTHER))).toBe("mismatch");
     expect(await stored()).toEqual(before);
-    // Con la llave de vuelta, abre otra vez.
+    // With the key back, it opens again.
     expect(await readKeyCheck(db, box(ORIGINAL))).toBe("ok");
   });
 
   it("al rotar la llave, se vuelve a sellar con la nueva y sigue abriendo sin la vieja", async () => {
     await ensureKeyCheck(db, box(ORIGINAL));
-    // La nueva sella y la vieja solo abre.
+    // The new one seals and the old one only opens.
     expect(await ensureKeyCheck(db, box(NEXT, ORIGINAL))).toBe("ok");
     expect(String(await stored())).toMatch(/^mxs1\.k2\./);
-    // Ya se puede retirar la vieja.
+    // The old one can now be removed.
     expect(await readKeyCheck(db, box(NEXT))).toBe("ok");
   });
 
@@ -97,10 +97,10 @@ describe("comprobación de la llave maestra", () => {
     expect(lines.some((line) => line.includes("secrets.key_mismatch"))).toBe(false);
 
     const result = await tick(db, { secretBox: box(OTHER), logger });
-    // Las tareas siguen: el aviso no las detiene.
+    // The tasks go on: the warning does not stop them.
     expect(result.failed).toBe(0);
     expect(lines.some((line) => line.includes("secrets.key_mismatch"))).toBe(true);
-    // El aviso no lleva la llave ni lo sellado.
+    // The warning does not carry the key or what was sealed.
     const sealed = String(await stored());
     for (const secret of [ORIGINAL, OTHER, sealed]) {
       expect(lines.join("\n")).not.toContain(secret.slice(secret.indexOf(":") + 1));

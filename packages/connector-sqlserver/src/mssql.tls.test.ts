@@ -1,10 +1,10 @@
 /**
- * El cifrado: que con `verify-full` el certificado se compruebe contra el nombre que escribió la
- * persona y antes de mandar la credencial.
+ * The encryption: that with `verify-full` the certificate is checked against the name the person
+ * typed and before sending the credential.
  *
- * El SQL Server de las pruebas se firma un certificado al arrancar, con el nombre
- * `SSL_Self_Signed_Fallback`. La prueba lo lee de una conexión y lo suma a las autoridades en que
- * confía el proceso, así que va en un archivo aparte.
+ * The tests' SQL Server signs itself a certificate on startup, with the name
+ * `SSL_Self_Signed_Fallback`. The test reads it from a connection and adds it to the authorities
+ * the process trusts, so it goes in a separate file.
  */
 import tls from "node:tls";
 import { type ConnectorContext, type ConnectorSession, sourceErrorClass } from "@mixto/connectors";
@@ -15,16 +15,17 @@ import { createSqlServerConnector } from "./connector";
 import { adminServer, connectAdmin, testContext } from "./testing/admin";
 import { createTestDatabase, type TestConfig, type TestDatabase } from "./testing/database";
 
-/** El nombre que trae el certificado del servidor de prueba. */
+/** The name the test server's certificate brings. */
 const NAME = "SSL_Self_Signed_Fallback";
-/** Otro nombre que lleva al mismo servidor, y que el certificado no tiene. */
+/** Another name that leads to the same server, and that the certificate does not have. */
 const OTHER_NAME = "otra.ejemplo.test";
 
-/** El certificado con que el servidor cifra, en el formato que entiende Node. */
+/** The certificate with which the server encrypts, in the format Node understands. */
 async function serverCertificate(): Promise<string> {
   const connection = await connectAdmin(adminServer("TEST_SQLSERVER_URL"));
   try {
-    // El controlador no lo ofrece: se lee de su capa de cifrado. Si cambia, esto falla a la vista.
+    // The driver does not offer it: it is read from its encryption layer. If it changes, this fails
+    // in plain sight.
     const socket = connection.messageIo.securePair?.cleartext;
     if (!socket) throw new Error("the connection is not encrypted");
     const { raw } = socket.getPeerCertificate();
@@ -42,7 +43,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "cifrado de la conexión", () 
   const trusted = tls.getCACertificates("default");
   const open: ConnectorSession[] = [];
 
-  /** Lleva cualquier nombre escrito al servidor de prueba, como haría su resolución. */
+  /** Takes any typed name to the test server, as its resolution would. */
   const context = (): ConnectorContext => ({
     ...testContext(),
     network: {
@@ -63,7 +64,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "cifrado de la conexión", () 
   const failureOf = (changes: Partial<TestConfig>) =>
     connect(changes).then(() => "no error", sourceErrorClass);
 
-  /** Lo que el servidor dice de las conexiones abiertas de la cuenta de prueba. */
+  /** What the server says of the test account's open connections. */
   const encryption = async () =>
     (
       await db.server(
@@ -90,7 +91,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "cifrado de la conexión", () 
   });
 
   it("rechaza un certificado en que no se confía, antes de mandar la credencial", async () => {
-    // Con la contraseña mala: si la hubiera mandado, el error sería de la credencial.
+    // With the wrong password: if it had sent it, the error would be a credential one.
     const config = { host: NAME, sslMode: "verify-full", password: "Otra-clave-91" } as const;
     expect(await failureOf(config)).toBe("configuration");
   });

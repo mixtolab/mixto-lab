@@ -1,7 +1,7 @@
 /**
- * La condición de la tarea: el conector de la bodega pasa la suite de conformidad contra una
- * fuente de mentira que habla su mismo protocolo. No hay credencial real: las llaves se generan
- * en cada corrida y los datos son inventados.
+ * The task condition: the warehouse connector passes the conformance suite against a fake source
+ * that speaks its same protocol. There is no real credential: the keys are generated on each run
+ * and the data is made up.
  */
 import { failedChecks, formatReport, runConformance } from "@mixto/connectors/conformance";
 import { describe, expect, it } from "vitest";
@@ -12,11 +12,11 @@ describe("suite de conformidad", () => {
     const report = await runConformance(bigQueryHarness());
     expect(failedChecks(report), formatReport(report)).toEqual([]);
     const skipped = report.checks.filter((check) => check.status === "skipped");
-    // No declara fórmulas: sus plantillas hay que probarlas contra una bodega de verdad (ADR 0228).
-    // Se saltan las opciones de lectura, que un conector sql no tiene, y los nombres raros, que
-    // la fuente no admite (con su razón a la vista). La sesión de solo lectura ya no: desde el
-    // ADR 0066 la capacidad admite que la fuente clasifique cada sentencia, y el conector la
-    // declara.
+    // It does not declare formulas: its templates have to be tested against a real warehouse (ADR
+    // 0228). The read options, which a sql connector does not have, and the odd names, which the
+    // source does not admit (with its reason in view), are skipped. The read-only session no
+    // longer: since ADR 0066 the capability admits that the source classifies each statement, and
+    // the connector declares it.
     expect(
       skipped.map((check) => check.id),
       formatReport(report),

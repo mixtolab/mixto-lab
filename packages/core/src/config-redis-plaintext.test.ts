@@ -1,8 +1,8 @@
 /**
- * `REDIS_URL` con `redis://` y `PLAINTEXT_NETWORKS` (ADR 0131 sobre el 0120): la caché en Redis
- * solo habla sin cifrar con la propia máquina o con lo que la instalación declara, igual que el
- * almacén S3. Se decide por el texto de la dirección, sin resolver nombres, y el mensaje nunca trae
- * la clave.
+ * `REDIS_URL` with `redis://` and `PLAINTEXT_NETWORKS` (ADR 0131 over 0120): the Redis cache only
+ * talks unencrypted with the machine itself or with what the installation declares, just like the
+ * S3 store. It is decided by the text of the address, without resolving names, and the message
+ * never brings the password.
  */
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./config";
@@ -28,7 +28,7 @@ const serverless = {
   TICK_SECRET: "b".repeat(32),
   MASTER_KEY: "k1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
   RUN_MODE: "serverless",
-  // Sin la cabecera de la dirección, serverless no arranca (ADR 0133). Un nombre inventado.
+  // Without the address header, serverless does not start (ADR 0133). A made-up name.
   CLIENT_IP_HEADER: "x-direccion-inventada",
   FILES_DRIVER: "s3",
   S3_ENDPOINT: "https://archivos.example.test",
@@ -44,7 +44,7 @@ const MODES = [
   ["modo serverless", serverless],
 ] as const;
 
-/** Lo que lanza `loadConfig`, o `undefined` si arranca. */
+/** What `loadConfig` throws, or `undefined` if it starts. */
 function failureOf(env: Record<string, string>): AppError | undefined {
   try {
     loadConfig(env);

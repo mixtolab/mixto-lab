@@ -28,7 +28,7 @@ describe("la variación", () => {
     expect(plain(draw(0.01, "down"))).toBe("Sube +1,0 % peor vs 10");
     expect(draw(0.01, "down")).toContain("text-trend-down");
     expect(plain(draw(-0.01, "down"))).toBe("Baja +1,0 % mejor vs 10");
-    // La palabra no está oculta: la ve quien no distingue los colores.
+    // The word is not hidden: whoever does not tell colors apart sees it.
     expect(draw(0.01, "down")).toMatch(/<span class="text-caption font-regular"> peor<\/span>/);
   });
 

@@ -81,7 +81,7 @@ describe("validar valores contra una lista de campos", () => {
   });
 
   it("un campo condicional solo existe cuando se cumple su condición", () => {
-    // Con llave: la contraseña no se pide, y si viene se descarta.
+    // With a key: the password is not asked, and if it comes it is discarded.
     const withKey = parseFieldValues(FIELDS, {
       host: "h",
       auth: "key",
@@ -135,7 +135,7 @@ describe("validar valores contra una lista de campos", () => {
     expect(problemsOf({ host: "h", password: "a\u0000b" })).toEqual([
       { field: "password", problem: "invalid_characters" },
     ]);
-    // Tampoco los del segundo bloque de control ni los separadores de línea y de párrafo.
+    // Nor those of the second control block or the line and paragraph separators.
     for (const odd of ["a\u0085b", "a\u009fb", "a\u2028b", "a\u2029b", "a\u007fb"]) {
       expect(problemsOf({ host: odd, password: "abc" })).toEqual([
         { field: "host", problem: "invalid_characters" },
@@ -144,9 +144,9 @@ describe("validar valores contra una lista de campos", () => {
         { field: "privateKey", problem: "invalid_characters" },
       ]);
     }
-    // Las letras con tilde y los demás alfabetos no son caracteres de control.
+    // Accented letters and the other alphabets are not control characters.
     expect(problemsOf({ host: "año-東京.ejemplo.test", password: "abc" })).toEqual([]);
-    // En uno de varias líneas, el salto sí; el resto de los caracteres de control, no.
+    // In a multi-line one, the line break yes; the rest of the control characters, no.
     expect(problemsOf({ host: "h", auth: "key", privateKey: "a\n\tb\r\n" })).toEqual([]);
     expect(problemsOf({ host: "h", auth: "key", privateKey: "a\u0007b" })).toEqual([
       { field: "privateKey", problem: "invalid_characters" },
@@ -160,7 +160,7 @@ describe("validar valores contra una lista de campos", () => {
   });
 
   it("no se confunde con las claves que todo objeto ya trae", () => {
-    // `constructor` existe en cualquier objeto: no es un valor que alguien haya escrito.
+    // `constructor` exists on any object: it is not a value someone wrote.
     const fields: ConnectorField[] = [{ key: "name", kind: "text", label, required: false }];
     expect(parseFieldValues(fields, {})).toEqual({ ok: true, values: {} });
     expect(parseFieldValues(fields, JSON.parse('{"__proto__": {"name": "x"}}'))).toEqual({

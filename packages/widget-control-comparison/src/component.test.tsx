@@ -14,7 +14,7 @@ import ControlComparison from "./component";
 type Language = "es" | "en";
 const LANGUAGES = ["es", "en"] as const;
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -60,7 +60,7 @@ function render(
     options,
     data: data ? { main: data, extra: {} } : null,
     locale: language,
-    // El espacio escribe en `es`, sea cual sea el idioma de la pantalla.
+    // The workspace writes in `es`, whatever the screen language.
     format: {
       environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
       reasonText: (reason) => `(${reason})`,
@@ -86,7 +86,7 @@ const plain = (html: string) =>
     .replace(/\s+/g, " ")
     .replaceAll("&#x27;", "'")
     .trim();
-/** El texto de las opciones marcadas. */
+/** The text of the checked options. */
 const checked = (html: string) =>
   [
     ...html.matchAll(/<span[^>]*>([^<]*)<\/span><input type="(?:radio|checkbox)"[^>]*checked=""/g),

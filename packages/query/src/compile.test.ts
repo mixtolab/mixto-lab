@@ -1,6 +1,6 @@
 /**
- * El armado de la consulta para la fuente: marcas, valores, bloques, nulos y listas en cada
- * dialecto. Los datos son inventados; la zona horaria es un dato de la prueba.
+ * Building the query for the source: placeholders, values, blocks, nulls and lists in each dialect.
+ * The data is made up; the time zone is test data.
  */
 import type { SqlDialect } from "@mixto/connectors";
 import { memoryInlineLiteral } from "@mixto/connectors/testing";
@@ -213,7 +213,7 @@ describe("valores sin valor, listas y contexto", () => {
     const query = prepare("select {{periodo.from}}, {{periodo.to}}", {
       periodo: { kind: "relative", preset: "today", days: null, previous: false },
     });
-    // 20:00 UTC del 4 es el 5 en la zona de prueba.
+    // 20:00 UTC on the 4th is the 5th in the test zone.
     expect(query.params.map((param) => param.value)).toEqual(["2031-06-05", "2031-06-05"]);
   });
 
@@ -322,7 +322,8 @@ describe("la marca con su tipo", () => {
       region: "norte",
       minimo: 5,
     });
-    // El texto va con la marca sola: así se sigue comparando con una columna de otro tipo.
+    // Text goes with the bare placeholder: that way it can still be compared with a column of
+    // another type.
     expect(query.sql).toBe("select * from t where region = $1 and n > CAST($2 AS bigint)");
     expect(query.params).toEqual([
       { name: "p1", type: "text", value: "norte" },
@@ -333,7 +334,7 @@ describe("la marca con su tipo", () => {
   it("dos parámetros sin columna al lado se comparan con su tipo", () => {
     const declarations = [declare.number("a"), declare.number("b")];
     const query = typed("select * from t where {{a}} < {{b}}", { a: 9, b: 10 }, declarations);
-    // Un número que no se declaró entero viaja como decimal.
+    // A number that was not declared integer travels as decimal.
     expect(query.sql).toBe("select * from t where CAST($1 AS numeric) < CAST($2 AS numeric)");
     expect(query.params.map((param) => [param.type, param.value])).toEqual([
       ["decimal", "9"],
@@ -369,18 +370,18 @@ describe("la marca con su tipo", () => {
 
   it("un parámetro sin valor va como nulo de su tipo, con su tipo", () => {
     const query = typed("select {{region}}, {{minimo}}, {{ids}}, {{periodo.from}}, {{estado}}", {});
-    // El nulo de una lista va sin tipo, como la lista.
+    // The null of a list goes without type, like the list.
     expect(query.sql).toBe("select $1, CAST($2 AS bigint), $3, CAST($4 AS date), $5");
     expect(query.params.every((param) => param.value === null)).toBe(true);
   });
 
   it("una lista va sin tipo: la columna que tiene al lado se lo da", () => {
-    // Decisión del equipo (2026-11-20). Con tipo, una lista de números viajaría como decimal: la
-    // declaración de una lista no tiene "entero". Contra una columna entera la base no usaría su
-    // índice, y contra una de texto fallaría.
+    // Decision of the team (2026-11-20). With a type, a list of numbers would travel as decimal:
+    // the declaration of a list has no "integer". Against an integer column the database would not
+    // use its index, and against a text one it would fail.
     const numbers = typed("select * from t where id in ({{ids}})", { ids: [3, "4.50"] });
     expect(numbers.sql).toBe("select * from t where id in ($1, $2)");
-    // Los valores siguen viajando aparte, con su tipo común: lo que cambia es la marca.
+    // The values keep travelling apart, with their common type: what changes is the placeholder.
     expect(numbers.params).toEqual([
       { name: "p1", type: "decimal", value: "3" },
       { name: "p2", type: "decimal", value: "4.5" },
@@ -392,7 +393,7 @@ describe("la marca con su tipo", () => {
       context: CONTEXT,
       dialect: TYPED,
     });
-    // El número suelto sí lleva su tipo, y se numera después de la lista.
+    // The lone number does carry its type, and is numbered after the list.
     expect(texts.sql).toBe("select * from t where region in ($1, $2) and n > CAST($3 AS bigint)");
   });
 
@@ -435,17 +436,17 @@ describe("la marca con su tipo", () => {
       ids: [1, 2],
       periodo: { kind: "fixed", from: "2031-01-01", to: "2031-01-31" },
     };
-    // La lista no está: va sin tipo.
+    // The list is not there: it goes without type.
     expect(typedParameters(typed(text, input), DECLARATIONS, TYPED)).toEqual([
       { parameter: "minimo", type: "integer" },
       { parameter: "periodo", type: "date" },
     ]);
-    // Donde la fuente no declara el nombre de sus tipos, ninguno viaja con tipo.
+    // Where the source does not declare the name of its types, none travels with a type.
     expect(typedParameters(prepare(text, input), DECLARATIONS, NUMBERED)).toEqual([]);
-    // Solo los que la consulta usa: uno declarado y sin usar no cuenta.
+    // Only those the query uses: one declared and unused does not count.
     const short = typed("select * from t where region = {{region}}", input);
     expect(typedParameters(short, DECLARATIONS, TYPED)).toEqual([]);
-    // Sin valor fuera de un bloque viaja igual, como nulo de su tipo.
+    // Without a value outside a block it travels just the same, as a null of its type.
     const empty = typed("select * from t where n > {{minimo}}", {});
     expect(typedParameters(empty, DECLARATIONS, TYPED)).toEqual([
       { parameter: "minimo", type: "integer" },
@@ -459,14 +460,14 @@ describe("la marca con su tipo", () => {
     expect(typedParameters(typed(text, { periodo }), DECLARATIONS, TYPED)).toEqual([
       { parameter: "periodo", type: "date" },
     ]);
-    // Un bloque con dos parámetros necesita los dos: con uno solo no entra ninguno.
+    // A block with two parameters needs both: with only one none gets in.
     const both = "select * from t [[where n > {{minimo}} and d >= {{periodo.from}}]]";
     expect(typedParameters(typed(both, { minimo: 5 }), DECLARATIONS, TYPED)).toEqual([]);
     expect(typedParameters(typed(both, { minimo: 5, periodo }), DECLARATIONS, TYPED)).toEqual([
       { parameter: "minimo", type: "integer" },
       { parameter: "periodo", type: "date" },
     ]);
-    // Usado dos veces, se nombra una.
+    // Used twice, it is named once.
     const twice = "select * from t where n > {{minimo}} or m > {{minimo}}";
     expect(typedParameters(typed(twice, { minimo: 5 }), DECLARATIONS, TYPED)).toEqual([
       { parameter: "minimo", type: "integer" },

@@ -11,7 +11,7 @@ import { heatmapOption, scaleRoom } from "./chart";
 import Heatmap from "./component";
 import { readHeatmap } from "./model";
 
-/** Una unidad de espacio y una letra cualquiera: el lugar de la escala sale de ellas. */
+/** Some unit of spacing and some font: the place of the scale comes from them. */
 const ROOM = { space: 8, letter: 14 } as const;
 
 type Language = "es" | "en";
@@ -77,7 +77,7 @@ function render(
   return { html, text: html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "), problems };
 }
 
-/** Lo que el widget le pasa al gráfico, para mirar qué nombres le da (ADR 0193). */
+/** What the widget passes to the chart, to look at which names it gives (ADR 0193). */
 const drawn = vi.hoisted(() => [] as unknown[]);
 vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mixto/widgets-kit/chart")>();
@@ -90,7 +90,7 @@ vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
   };
 });
 
-/** La columna `from` con el nombre técnico `ventas_netas` y, si se da, un rótulo. */
+/** The `from` column with the technical name `ventas_netas` and, if given, a label. */
 function technical(main: WidgetResult, from: string, label?: string): WidgetResult {
   const rename = (name: string) => (name === from ? "ventas_netas" : name);
   return {
@@ -106,7 +106,7 @@ function technical(main: WidgetResult, from: string, label?: string): WidgetResu
   };
 }
 
-/** Lo que el widget dibuja: su HTML y la opción que le pasó al gráfico, como texto. */
+/** What the widget draws: its HTML and the option it passed to the chart, as text. */
 function seen(language: Language, main: WidgetResult, options: unknown = {}): string {
   drawn.length = 0;
   const { html, problems } = render(language, main, options);
@@ -152,8 +152,8 @@ describe("el mapa de calor", () => {
     }
     const option = heatmapOption(model, texts, false, true, null, ROOM);
     expect(option.visualMap).toMatchObject({ min: 7, max: 30, show: true });
-    // El lugar de la escala sale del tema: con otra unidad o con otra letra, cambia. Va arriba,
-    // donde no hay rótulos de columna, y la grilla le deja su lugar.
+    // The place of the scale comes from the theme: with another unit or another font, it changes.
+    // It goes on top, where there are no column labels, and the grid leaves it its place.
     expect(option.visualMap).toMatchObject({ top: 8, itemWidth: 14, textGap: 8, padding: 0 });
     expect(option.visualMap).not.toHaveProperty("bottom");
     expect(option.grid).toEqual({ top: scaleRoom(ROOM) });
@@ -161,8 +161,8 @@ describe("el mapa de calor", () => {
     const big = heatmapOption(model, texts, false, true, null, { space: 12, letter: 21 });
     expect(big.grid).toEqual({ top: 45 });
     expect(heatmapOption(model, texts, false, false, null, ROOM).grid).toBeUndefined();
-    // Cada celda declara la fila que la dibuja (ADR 0205): la de Martes·Tarde no tiene valor y no
-    // está, y el segundo Lunes·Mañana (fila 4) no cuenta.
+    // Each cell declares the row that draws it (ADR 0205): that of Martes·Tarde has no value and is
+    // not there, and the second Lunes·Mañana (row 4) does not count.
     expect(option.series[0]?.data).toEqual([
       { value: [0, 0, 12], row: 0 },
       { value: [0, 1, 30], row: 1 },

@@ -1,25 +1,25 @@
 /**
- * Suite de lo que reciben los que esperan un cálculo en la caché de resultados (ADR 0130).
- * Cada adaptador de la caché la corre con `describeResultCacheDelivery`, con DOS instancias de la
- * caché de resultados sobre el mismo servicio (cada una con su propio cliente del adaptador) y
- * sobre el mismo almacén de archivos, como en una instalación con dos procesos. Todo el tiempo de
- * la caché lo mueve el reloj de la prueba (ADR 0042) y las esperas se arman con compuertas, no
- * con tiempo: en una ráfaga cada petición corre en su propia instancia (repartidas entre los dos
- * clientes) y el cálculo termina cuando las demás ya lo esperan (`crowd`, revisión), no
- * después de una pausa. Con un código que no entrega nada, esas pruebas dan rojo por lo que
- * afirman, no por colgarse. Tampoco el plazo de espera es de verdad: en la prueba del plazo de cinco
- * cálculos lo cuenta un reloj que mueve la prueba (`waitClock`; cálculo de 200 ms, plazo de 1 s).
- * Sin la entrega falla siempre (veinte cálculos en fila), y con ella sobran cuatro cálculos de
- * margen, tarde lo que tarde la máquina (ADR 0168).
+ * Suite of what those waiting for a computation receive in the result cache (ADR 0130). Each cache
+ * adapter runs it with `describeResultCacheDelivery`, with TWO instances of the result cache on the
+ * same service (each with its own adapter client) and on the same file store, as in an installation
+ * with two processes. All the cache time is moved by the test clock (ADR 0042) and the waits are
+ * built with gates, not with time: in a burst each request runs in its own instance (spread between
+ * the two clients) and the computation finishes when the others are already waiting for it (`crowd`,
+ * review), not after a pause. With code that delivers nothing, those tests go red for what they
+ * assert, not for hanging. Nor is the waiting deadline real: in the test of the five-computation
+ * deadline it is counted by a clock the test moves (`waitClock`; a 200 ms computation, a 1 s
+ * deadline). Without the delivery it always fails (twenty computations in a row), and with it there
+ * are four computations of margin to spare, however long the machine takes (ADR 0168).
  *
- * Lo que afirma:
- * - Los que esperan reciben ese cálculo, aunque haya durado más que la política y no se haya
- *   guardado: una consulta, y ninguno falla por tiempo.
- * - A la caché no entra nada vencido: quien llega después de que el cálculo terminó calcula de
- *   nuevo, también si soltar el reclamo falló y quedó puesto.
- * - Cada espera recibe lo de SU cálculo, nunca lo de otro, y lo que se pierde (la entrega, su
- *   archivo, su plazo) termina en calcular: una consulta de más, nunca un resultado ajeno.
- * - Si el que calcula falla o se cancela, los que esperaban no reciben su error.
+ * What it asserts:
+ * - Those waiting receive that computation, even if it lasted longer than the policy and was not
+ *   saved: one query, and none fails for time.
+ * - Nothing expired enters the cache: whoever arrives after the computation finished computes
+ *   again, also if releasing the claim failed and it was left set.
+ * - Each wait receives what comes from ITS computation, never from another, and what is lost (the
+ *   delivery, its
+ *   file, its deadline) ends in computing: one query too many, never someone else's result.
+ * - If whoever computes fails or is canceled, those waiting do not receive its error.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -46,9 +46,9 @@ import {
 import type { ManualClock } from "./clock";
 
 export interface ResultCacheDeliveryTarget {
-  /** El adaptador de la primera instancia, armado con `clock` como reloj. */
+  /** The first instance's adapter, built with `clock` as its clock. */
   cache: Cache;
-  /** El de la segunda: otro cliente del mismo servicio, con el mismo reloj. */
+  /** The second one's: another client of the same service, with the same clock. */
   peer: Cache;
   clock: ManualClock;
   cleanup?: () => Promise<void>;
@@ -78,8 +78,9 @@ export function describeResultCacheDelivery(
 ): void {
   describe(`caché de resultados ${name}: lo que reciben los que esperan`, () => {
     const cleanups: (() => Promise<void>)[] = [];
-    // Lo que se escribe si la prueba falla, también por plazo. Se mira ANTES de limpiar: después,
-    // lo que estaba esperando ya pudo terminar o cortarse, y no se sabría en qué estaba.
+    // What is written if the test fails, also by deadline. It is looked at BEFORE cleaning:
+    // afterwards, what was waiting may already have finished or been cut, and it would not be known
+    // what state it was in.
     const reports: (() => string)[] = [];
     afterEach(async ({ task }) => {
       const said = reports.splice(0);
@@ -91,10 +92,10 @@ export function describeResultCacheDelivery(
       const target = await create();
       const dir = await mkdtemp(join(tmpdir(), "mixto-qres-delivery-"));
       const files: FileStore = createDiskFileStore(dir);
-      // Lo que la caché de resultados anota por `onError` no corta nada (sigue sin coordinar, o
-      // calcula de nuevo): se junta. Aparte, las operaciones de la caché que no han contestado:
-      // la caché las espera 5 s (`operationMs`), lo mismo que dura una prueba, así que una que no
-      // vuelve corta la prueba antes de que la caché alcance a anotarla.
+      // What the result cache notes through `onError` cuts nothing (it goes on without
+      // coordinating, or computes again): it is gathered. Apart from that, the cache operations
+      // that have not answered: the cache waits 5 s for them (`operationMs`), the same as a test
+      // lasts, so one that does not come back cuts the test before the cache gets to note it.
       const errors: string[] = [];
       const unanswered = new Map<symbol, { what: string; since: number }>();
       reports.push(() => {
@@ -141,16 +142,16 @@ export function describeResultCacheDelivery(
           maxAgeMs: 24 * 3600 * SECOND,
           now: target.clock.now,
           pollMs: { min: 5, max: 20 },
-          // El reloj de la prueba salta más que cualquier reclamo mientras "calcula": en una
-          // instalación de verdad quien calcula lo renueva; aquí no hay latidos que lo hagan, y un
-          // reclamo vencido por el salto dejaría entrar a otro a calcular a la par.
+          // The test clock jumps more than any claim while it "computes": in a real installation
+          // whoever computes renews it; here there are no beats to do it, and a claim expired by
+          // the jump would let another in to compute alongside.
           leaseMs: 1000 * 3600 * SECOND,
           onError: (event, error) => errors.push(`${event}: ${inspect(error)}`),
           ...options,
           ...rest,
         });
       };
-      // Las dos instancias: cada una con su cliente del servicio.
+      // The two instances: each with its client of the service.
       const a = build();
       const b = build({ on: peer });
       return { ...target, cache, peer, files, build, a, b, instances: [a, b] };
@@ -174,24 +175,24 @@ export function describeResultCacheDelivery(
     };
 
     /**
-     * Un grupo de peticiones iguales que se pueden contar. Cada una corre en
-     * su propia instancia de la caché de resultados, repartidas entre los dos clientes del
-     * servicio, sobre un cliente que cuenta los reclamos que pierde. Con eso un cálculo espera,
-     * sin medir tiempo, a que todas las demás peticiones pendientes lo estén esperando a él
-     * (`allWaiting`): "los que esperaban" son exactamente esas, tarde lo que tarde el servicio o
-     * la máquina. Antes el cálculo dormía de 20 a 100 ms y la prueba pasaba solo si todas
-     * alcanzaban a mirar en ese rato.
+     * A group of equal requests that can be counted. Each runs in its own instance of the result
+     * cache, spread between the two clients of the service, on a client that counts the claims it
+     * loses. With that a computation waits, without measuring time, for all the other pending
+     * requests to be waiting for it (`allWaiting`): "those waiting" are exactly those, however long
+     * the service or the machine takes. Before, the computation slept from 20 to 100 ms and the
+     * test passed only if all managed to look in that while.
      *
-     * "Lo está esperando" es haber perdido el reclamo dos veces desde que empezó este cálculo: una
-     * vuelta entera de espera contra este dueño. Entre un reclamo perdido y el siguiente, la
-     * petición mira al dueño y su entrega (todavía sin publicar), así que a la segunda ya lo
-     * sigue. No se mira ninguna lectura de la entrega a propósito: lo cumple también un código que
-     * no entrega nada, como el de antes, y ahí estas pruebas dan rojo por lo que afirman
-     * (veinte consultas, o los que fallan por tiempo), no porque el cálculo no termine.
+     * "Waiting for it" is having lost the claim twice since this computation started: a whole
+     * waiting turn against this owner. Between one lost claim and the next, the request looks at
+     * the owner and its delivery (not yet published), so by the second it already follows it. No
+     * read of the delivery is looked at on purpose: code that delivers nothing, like the previous
+     * one, also meets that, and there these tests go red for what they assert (twenty queries, or
+     * those that fail for time), not because the computation does not finish.
      *
-     * Quien está calculando lo suyo tampoco cuenta como pendiente: no va a volver a reclamar. Pasa
-     * si le falla el reclamo (calcula sin coordinar): sin esto, el dueño lo esperaba a él y él al
-     * dueño, y la prueba se cortaba por plazo sin decir por qué.
+     * Whoever is computing their own does not count as pending either: they are not going to claim
+     * again. It happens if their claim fails (they compute without coordinating): without this, the
+     * owner waited for them and they for the owner, and the test was cut by deadline without saying
+     * why.
      */
     function crowd(
       opened: Awaited<ReturnType<typeof open>>,
@@ -208,7 +209,7 @@ export function describeResultCacheDelivery(
         changed.resolve();
         changed = deferred();
       };
-      // Si la prueba falla: en qué estaba cada petición.
+      // If the test fails: what state each request was in.
       reports.push(() => {
         const state = lost.map((count, i) => {
           const what = settled.has(i) ? "terminó" : computing.has(i) ? "calcula" : "espera";
@@ -235,7 +236,7 @@ export function describeResultCacheDelivery(
         });
       });
       return {
-        /** Lanza la petición número `i` del grupo. */
+        /** Launches request number `i` of the group. */
         serve<T extends JsonValue>(i: number, request: ServeRequest<T>) {
           const work = (instances[i] as ResultCache).serve({
             ...request,
@@ -253,8 +254,8 @@ export function describeResultCacheDelivery(
           return work;
         },
         /**
-         * Desde el cálculo de la petición `i`: espera a que cada una de las demás, si sigue
-         * pendiente y no está calculando, haya perdido el reclamo dos veces desde este momento.
+         * From the computation of request `i`: waits until each of the others, if still pending and
+         * not computing, has lost the claim twice from this moment.
          */
         async allWaiting(i: number): Promise<void> {
           const from = [...lost];
@@ -272,10 +273,10 @@ export function describeResultCacheDelivery(
     }
 
     /**
-     * Una ráfaga de peticiones iguales repartidas entre las dos instancias, sobre un cálculo que
-     * tarda `computeMs` del reloj de la caché y termina cuando todas las demás ya lo esperan
-     * (`whileComputing` corre en ese momento, para la prueba que mueve otro reloj). Cada cálculo
-     * devuelve su número: quien recibe `{ n: 1 }` recibió el primer cálculo.
+     * A burst of equal requests spread between the two instances, over a computation that takes
+     * `computeMs` of the cache clock and finishes when all the others are already waiting for it
+     * (`whileComputing` runs at that moment, for the test that moves another clock). Each
+     * computation returns its number: whoever receives `{ n: 1 }` received the first computation.
      */
     async function herd(
       opened: Awaited<ReturnType<typeof open>>,
@@ -311,7 +312,8 @@ export function describeResultCacheDelivery(
           ),
         ),
       );
-      // El cálculo de quien llega después, cuando ya nadie espera: no aguarda a nadie.
+      // The computation of whoever arrives afterwards, when nobody is waiting any more: it waits
+      // for nobody.
       const compute = async (): Promise<JsonValue> => {
         computes += 1;
         opened.clock.advance(input.computeMs);
@@ -333,26 +335,26 @@ export function describeResultCacheDelivery(
       expect(run.computes()).toBe(1);
       const served = run.settled.map((s) => (s.status === "fulfilled" ? s.value : undefined));
       expect(served.every((s) => s !== undefined)).toBe(true);
-      // Todas reciben el mismo cálculo, el que empezó a leer la fuente.
+      // All receive the same computation, the one that started reading the source.
       expect(new Set(served.map((s) => JSON.stringify(s?.value)))).toEqual(
         new Set([JSON.stringify({ n: 1 })]),
       );
       expect(served.filter((s) => s?.origin === "computed")).toHaveLength(1);
       expect(served.filter((s) => s?.origin === "cache")).toHaveLength(19);
-      // Fechado al empezar, como el primero (decisión del equipo del 22-nov-2026).
+      // Dated at the start, like the first (decision of the team on 22-Nov-2026).
       expect(new Set(served.map((s) => s?.storedAt.getTime())).size).toBe(1);
-      // Y nada vencido entró a la caché.
+      // And nothing expired entered the cache.
       expect(await opened.a.read(key)).toBeUndefined();
       expect(await opened.cache.get(resultNames(key).entry)).toBeUndefined();
     });
 
     it("con un plazo de espera de cinco cálculos, ninguna falla por tiempo", async () => {
-      // El plazo de espera lo cuenta un reloj que mueve la prueba, y cada cálculo lo adelanta
-      // 200 ms: en el plazo de 1000 caben cinco. Sin la entrega cada petición calcula de nuevo, en
-      // fila, y después del quinto cálculo las que quedan se cortan por tiempo. Antes el cálculo
-      // dormía 200 ms de verdad contra un plazo de 1000 ms de verdad, y lo que tarda la ráfaga en
-      // estar esperando contaba dentro de ese plazo: con la máquina cargada, se cortaban casi
-      // todas (ADR 0168).
+      // The waiting deadline is counted by a clock the test moves, and each computation moves it
+      // forward 200 ms: five fit within the 1000 deadline. Without the delivery each request
+      // computes again, in line, and after the fifth computation those left are cut for time.
+      // Before, the computation slept a real 200 ms against a real 1000 ms deadline, and what the
+      // burst took to be waiting counted within that deadline: with the machine loaded, almost all
+      // were cut (ADR 0168).
       let waited = 0;
       const opened = await open({ waitClock: () => waited });
       const run = await herd(opened, {
@@ -384,7 +386,8 @@ export function describeResultCacheDelivery(
         const late = await instance.serve(
           requestOf(key, run.compute, { expiresOf: after(60 * SECOND) }),
         );
-        // Calculó ella misma: no recibió la entrega del cálculo que ya había terminado.
+        // It computed by itself: it did not receive the delivery of the computation that had
+        // already finished.
         expect([late.origin, late.value]).toEqual(["computed", { n: i + 2 }]);
       }
       expect(run.computes()).toBe(3);
@@ -392,11 +395,11 @@ export function describeResultCacheDelivery(
     });
 
     it("un cálculo que termina con menos vida que una vuelta de espera: una sola consulta", async () => {
-      // El resultado entra a la caché con 5 ms de vida y vence antes de que el que espera vuelva
-      // a mirar: sin entrega, cada uno calcularía de nuevo. La prueba mueve el reloj apenas la
-      // entrada queda guardada, así que no depende de cuánto tarde ninguna vuelta ni de quién
-      // alcanzó a leerla en esos 5 ms (antes lo movía en la lectura siguiente, y con un servicio
-      // lento esa lectura podía no llegar nunca: revisión).
+      // The result enters the cache with 5 ms of life and expires before the one waiting looks
+      // again: without delivery, each would compute again. The test moves the clock as soon as the
+      // entry is saved, so it does not depend on how long any turn takes or on who managed to read
+      // it in those 5 ms (before it moved it on the next read, and with a slow service that read
+      // might never arrive: review).
       const opened = await open();
       const key = keyOf("poca-vida");
       let stored = false;
@@ -424,7 +427,7 @@ export function describeResultCacheDelivery(
         ),
       );
       expect(stored).toBe(true);
-      // Entró y ya venció: lo que recibieron los que esperaban no salió de ahí.
+      // It entered and already expired: what those waiting received did not come from there.
       expect(await opened.cache.get(resultNames(key).entry)).toBeUndefined();
       expect(settled.filter((s) => s.status === "rejected")).toHaveLength(0);
       expect(computes).toBe(1);
@@ -443,7 +446,7 @@ export function describeResultCacheDelivery(
       });
       expect(run.computes()).toBe(1);
       expect(run.settled.filter((s) => s.status === "rejected")).toHaveLength(0);
-      // `keep` dijo que no se guardara: no entró nada.
+      // `keep` said not to save it: nothing entered.
       expect(await opened.a.read(key)).toBeUndefined();
     });
 
@@ -451,7 +454,8 @@ export function describeResultCacheDelivery(
       const opened = await open();
       const key = keyOf("reclamo-fallido");
       const flight = resultNames(key).flight;
-      // El segundo reclamo que se pide falla sin llegar a la caché: el primero ya va en camino.
+      // The second claim requested fails without reaching the cache: the first is already on the
+      // way.
       let claims = 0;
       const failing = (cache: Cache): Cache => ({
         ...cache,
@@ -473,21 +477,21 @@ export function describeResultCacheDelivery(
                 await group.allWaiting(i);
                 return { n: mine };
               },
-              // Nada se guarda: lo que llega a las demás es solo la entrega de quien ganó. Con lo
-              // guardado, quién recibe qué dependería de cuál de los dos termina primero.
+              // Nothing is saved: what reaches the others is only the delivery of whoever won. With
+              // what was saved, who receives what would depend on which of the two finishes first.
               { keep: async () => false },
             ),
           ),
         ),
       );
-      // El que no pudo coordinar y el que ganó el reclamo: dos cálculos, y los otros ocho reciben
-      // el del segundo.
+      // The one that could not coordinate and the one that won the claim: two computations, and the
+      // other eight receive that of the second.
       expect(computes).toBe(2);
       const received = [1, 2].map((n) => settled.filter((s) => s.value.n === n).length);
       expect(received.sort()).toEqual([1, 9]);
     });
 
-    /** Una caché que no deja pasar la segunda lectura de la entrada hasta que la prueba lo diga. */
+    /** A cache that does not let the second read of the entry through until the test says so. */
     function gatedReads(cache: Cache, key: ResultKey) {
       const reached = deferred();
       const open = deferred();
@@ -497,8 +501,8 @@ export function describeResultCacheDelivery(
         async get(name) {
           if (name === resultNames(key).entry) {
             reads += 1;
-            // La primera lectura es la de antes de reclamar; la segunda, la de la primera vuelta
-            // de espera, que llega después de haber visto de quién es el reclamo.
+            // The first read is the one before claiming; the second, that of the first waiting
+            // turn, which arrives after having seen whose the claim is.
             if (reads === 2) {
               reached.resolve();
               await open.promise;
@@ -523,7 +527,7 @@ export function describeResultCacheDelivery(
       const finishB = deferred();
       const born = after(0);
 
-      // A calcula y su reclamo se pierde a medias (el servicio lo borró): otro toma el reclamo.
+      // A computes and its claim is lost halfway (the service deleted it): another takes the claim.
       const servedA = opened.a.serve(
         requestOf(
           key,
@@ -555,14 +559,15 @@ export function describeResultCacheDelivery(
       const asksB = waitB.serve(requestOf(key, neverComputed, { expiresOf: born }));
       await forB.reached;
 
-      // A termina primero y deja su entrega. Quien esperaba a A la recibe aunque el reclamo ya
-      // sea de B; quien espera a B no recibe la de A.
+      // A finishes first and leaves its delivery. Whoever was waiting for A receives it even though
+      // the claim is already B's; whoever waits for B does not receive A's.
       finishA.resolve();
       expect(await servedA).toMatchObject({ value: "de A", origin: "computed" });
       forA.release();
       expect(await asksA).toMatchObject({ value: "de A", origin: "cache" });
 
-      // Quien espera a B mira con A ya entregado y B sin terminar: no recibe lo de A.
+      // Whoever waits for B looks with A already delivered and B unfinished: it does not receive
+      // A's.
       forB.release();
       await sleep(60);
       finishB.resolve();
@@ -571,8 +576,8 @@ export function describeResultCacheDelivery(
     });
 
     it("la entrega ya está publicada cuando se suelta el reclamo", async () => {
-      // Quien reclama apenas se suelta el reclamo no puede quedarse sin la entrega del cálculo
-      // anterior: se publica antes de soltar, nunca después.
+      // Whoever claims as soon as the claim is released cannot be left without the delivery of the
+      // previous computation: it is published before releasing, never after.
       const opened = await open();
       const key = keyOf("antes-de-soltar");
       const seen: boolean[] = [];
@@ -595,8 +600,9 @@ export function describeResultCacheDelivery(
     });
 
     it("quien esperaba y gana el reclamo apenas termina el cálculo recibe su entrega en vez de calcular", async () => {
-      // Miró, el cálculo todavía no terminaba; terminó (entrega y reclamo suelto) y recién entonces
-      // reclamó: ganaría, pero antes de calcular mira la entrega del cálculo que esperaba.
+      // It looked, the computation had not finished yet; it finished (delivery and claim released)
+      // and only then did it claim: it would win, but before computing it looks at the delivery of
+      // the computation it was waiting for.
       const opened = await open();
       const key = keyOf("gana-tarde");
       const reached = deferred();
@@ -608,7 +614,7 @@ export function describeResultCacheDelivery(
           async setIfAbsent(name, value, options) {
             if (name === resultNames(key).flight) {
               claims += 1;
-              // El primer intento pierde; el segundo espera a que la prueba termine el cálculo.
+              // The first attempt loses; the second waits for the test to finish the computation.
               if (claims === 2) {
                 reached.resolve();
                 await open2.promise;
@@ -642,9 +648,9 @@ export function describeResultCacheDelivery(
     });
 
     it("quien gana el reclamo y recibe la entrega de otro no la vuelve a publicar: una petición que llega entonces calcula", async () => {
-      // W esperaba a X, X terminó, W ganó el reclamo y recibió la entrega de X. Mientras W lo
-      // tiene, nadie calcula: una petición R que llega entonces no puede recibir lo de X, que
-      // terminó antes de que R llegara.
+      // W was waiting for X, X finished, W won the claim and received X's delivery. While W has it,
+      // nobody computes: a request R arriving then cannot receive X's, which finished before R
+      // arrived.
       const opened = await open();
       const key = keyOf("relevo");
       const flight = resultNames(key).flight;
@@ -698,7 +704,7 @@ export function describeResultCacheDelivery(
       await leader;
       proceed.resolve();
       await atDecide.promise;
-      // W tiene el reclamo y todavía no decide. R llega ahora y mira a su dueño.
+      // W has the claim and has not decided yet. R arrives now and looks at its owner.
       const relayOwner = await opened.cache.get(flight);
       expect(relayOwner).toEqual(expect.any(String));
       const firstLook = deferred();
@@ -724,13 +730,13 @@ export function describeResultCacheDelivery(
     it("una entrega que tarda más que su plazo en escribirse y llega después se borra al llegar", async () => {
       const opened = await open();
       const key = keyOf("entrega-tardia");
-      // El plazo de 50 ms vale para todas las operaciones de esta instancia, y solo la escritura
-      // de la entrega tiene que pasarlo. Al adaptador de verdad va solo la entrega (escribirla,
-      // borrarla y mirarla); el reclamo, las lecturas y la suelta van a una caché en memoria de la
-      // prueba, que responde sin pasar por el ciclo de eventos: ningún plazo les gana, cargue lo
-      // que cargue la máquina. Antes todo iba al adaptador, y con la máquina cargada un reclamo de
-      // más de 50 ms dejaba a la petición calculando sin entrega: la prueba se colgaba hasta el
-      // corte de vitest, sin decir por qué (ADR 0168).
+      // The 50 ms deadline applies to all operations of this instance, and only the delivery write
+      // has to pass it. To the real adapter goes only the delivery (writing it, deleting it and
+      // looking at it); the claim, the reads and the release go to an in-memory cache of the test,
+      // which responds without going through the event loop: no deadline beats them, however loaded
+      // the machine is. Before, everything went to the adapter, and with the machine loaded a claim
+      // of more than 50 ms left the request computing without delivery: the test hung until the
+      // vitest cut, without saying why (ADR 0168).
       const coordination = createMemoryCache({ now: opened.clock.now });
       const isDelivery = (name: string) => name.startsWith(`${DELIVERY_FOLDER}/`);
       const hold = deferred();
@@ -764,14 +770,14 @@ export function describeResultCacheDelivery(
         requestOf(key, async () => "listo", { expiresOf: after(0) }),
       );
       expect(served).toMatchObject({ value: "listo", origin: "computed" });
-      // Lo único que no respondió a tiempo fue la escritura de la entrega: el escenario ocurrió.
+      // The only thing that did not respond in time was the delivery write: the scenario happened.
       expect(events).toEqual(["result_cache.delivery_failed"]);
       expect(deletes).toEqual([]);
-      // La escritura llega después de soltar el reclamo: ya no corresponde a nadie.
+      // The write arrives after releasing the claim: it no longer belongs to anyone.
       hold.resolve();
       const name = await landed.promise;
-      // Quien la lanzó la borra apenas contesta, en la misma vuelta del ciclo de eventos: antes
-      // de la siguiente ya la pidió. Es un hecho, no un plazo.
+      // Whoever launched it deletes it as soon as it answers, in the same event loop turn: before
+      // the next it has already asked. It is a fact, not a deadline.
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(deletes.map((d) => d.name)).toEqual([name]);
       await Promise.all(deletes.map((d) => d.done));
@@ -798,19 +804,20 @@ export function describeResultCacheDelivery(
       };
       const first = await stuck.serve(requestOf(key, compute, { expiresOf: after(60 * SECOND) }));
       expect([first.origin, first.value]).toEqual(["computed", { n: 1 }]);
-      // El reclamo del primero sigue puesto, y su entrega también.
+      // The first one's claim is still set, and its delivery too.
       expect(await opened.cache.get(resultNames(key).flight)).toEqual(expect.any(String));
-      // Una petición nueva (de la otra instancia) no la recibe: suelta ese reclamo y calcula.
+      // A new request (from the other instance) does not receive it: it releases that claim and
+      // computes.
       const next = await opened.b.serve(requestOf(key, compute, { expiresOf: after(60 * SECOND) }));
       expect([next.origin, next.value]).toEqual(["computed", { n: 2 }]);
       expect(computes).toBe(2);
     });
 
     describe("la primera mirada de quien llega después, con el reclamo de un cálculo terminado todavía puesto", () => {
-      // Revisión. Un reclamo puede seguir puesto (o volver a ponerse) a nombre de un
-      // cálculo que ya terminó: soltarlo falló, o una renovación aterrizó después del cierre. Lo
-      // único que separa a quien llega entonces de quien esperaba es la primera mirada a la
-      // entrega, así que no saber no puede contar como "no estaba".
+      // Review. A claim may stay set (or be set again) in the name of a computation that already
+      // finished: releasing it failed, or a renewal landed after the close. The only thing that
+      // separates whoever arrives then from whoever was waiting is the first look at the delivery,
+      // so not knowing cannot count as "it was not there".
       const stuckOn = (cache: Cache, key: ResultKey): Cache => ({
         ...cache,
         async releaseIfOwner(name, owner) {
@@ -855,7 +862,8 @@ export function describeResultCacheDelivery(
       });
 
       it("si esa mirada no se puede hacer nunca, espera a que el reclamo venza y calcula: ni la entrega ni un error", async () => {
-        // El reclamo vive 15 s y la entrega 30: cuando el reclamo vence, la entrega sigue ahí.
+        // The claim lives 15 s and the delivery 30: when the claim expires, the delivery is still
+        // there.
         const opened = await open({ leaseMs: 15 * SECOND });
         const key = keyOf("primera-mirada-nunca");
         const stuck = opened.build({ on: stuckOn(opened.cache, key) });
@@ -884,7 +892,7 @@ export function describeResultCacheDelivery(
           },
         });
         const arriving = late.serve(requestOf(key, compute, { expiresOf: after(0) }));
-        // Tres miradas fallidas, cada una en su vuelta: sigue sin adoptar a nadie.
+        // Three failed looks, each on its turn: it still adopts nobody.
         await looked.promise;
         expect(computes).toBe(1);
         opened.clock.advance(16 * SECOND);
@@ -915,7 +923,7 @@ export function describeResultCacheDelivery(
           expect(await opened.cache.get(resultNames(key).flight)).toEqual(expect.any(String));
           expect(await opened.files.list(`${DELIVERY_FOLDER}/${key.workspaceId}/`)).toHaveLength(1);
 
-          // El almacén de quien llega: su primera lectura del archivo de la entrega no lo trae.
+          // The store of whoever arrives: its first read of the delivery file does not bring it.
           let spoiled = false;
           const flaky: FileStore = {
             ...opened.files,
@@ -937,14 +945,15 @@ export function describeResultCacheDelivery(
     });
 
     it("si el reclamo pasa a otro que solo releva, quien esperaba al primero recibe su entrega y no se queda esperando al relevo", async () => {
-      // W1 y W2 esperaban a X. X terminó. W1 ganó el reclamo y releva la entrega de X sin
-      // publicar nada bajo su dueño. W2 ve el reclamo a nombre de W1: antes de pasar a esperarlo
-      // mira la entrega de X, que es el cálculo que esperaba. Si no la mirara, esperaría a un
-      // dueño que no va a entregar nada y después calcularía.
+      // W1 and W2 were waiting for X. X finished. W1 won the claim and relays X's delivery without
+      // publishing anything under its owner. W2 sees the claim in W1's name: before going on to
+      // wait for it, it looks at X's delivery, which is the computation it was waiting for. If it
+      // did not look, it would wait for an owner that is not going to deliver anything and
+      // afterwards compute.
       const opened = await open();
       const key = keyOf("relevo-y-otro-que-esperaba");
       const flight = resultNames(key).flight;
-      /** Una instancia cuyo segundo intento de reclamo espera a que la prueba lo suelte. */
+      /** An instance whose second claim attempt waits for the test to release it. */
       const heldAtSecondClaim = (cache: Cache) => {
         const reached = deferred();
         const proceed = deferred();
@@ -966,7 +975,7 @@ export function describeResultCacheDelivery(
       };
       const one = heldAtSecondClaim(opened.peer);
       const two = heldAtSecondClaim(opened.peer);
-      // W1, además, se detiene al mirar la entrega de X ya con el reclamo ganado.
+      // W1 also stops on looking at X's delivery with the claim already won.
       const atDecide = deferred();
       const hold = deferred();
       let won = false;
@@ -1004,14 +1013,14 @@ export function describeResultCacheDelivery(
       await started.promise;
       const first = relay.serve(requestOf(key, neverComputed, { expiresOf: after(0) }));
       const second = other.serve(requestOf(key, neverComputed, { expiresOf: after(0) }));
-      // Los dos vieron a X calcular y están por reclamar otra vez.
+      // Both saw X computing and are about to claim again.
       await one.reached;
       await two.reached;
       finish.resolve();
       await leader;
       one.proceed();
       await atDecide.promise;
-      // W1 tiene el reclamo y todavía no entrega nada. W2 pierde el suyo y mira.
+      // W1 has the claim and delivers nothing yet. W2 loses its own and looks.
       expect(await opened.cache.get(flight)).toEqual(expect.any(String));
       two.proceed();
       expect(await second).toMatchObject({ value: "de X", origin: "cache" });
@@ -1026,7 +1035,7 @@ export function describeResultCacheDelivery(
       const losing = (cache: Cache): Cache => ({
         ...cache,
         async set(name, value, options) {
-          // El servicio expulsa la primera entrega antes de que nadie la lea.
+          // The service evicts the first delivery before anyone reads it.
           if (!dropped && name.startsWith(`${DELIVERY_FOLDER}/`)) {
             dropped = true;
             return;
@@ -1050,7 +1059,7 @@ export function describeResultCacheDelivery(
       );
       expect(dropped).toBe(true);
       expect(settled.filter((s) => s.status === "rejected")).toHaveLength(0);
-      // Una consulta de más en total: la del primero que no encontró la entrega.
+      // One query too many in total: that of the first that did not find the delivery.
       expect(computes).toBe(2);
       const values = settled.map((s) => (s.status === "fulfilled" ? s.value.value : null));
       expect(values.filter((v) => JSON.stringify(v) === JSON.stringify({ n: 1 }))).toHaveLength(1);
@@ -1060,10 +1069,11 @@ export function describeResultCacheDelivery(
     it("con una entrega que vive menos que una vuelta de espera salen consultas de más, nunca un dato ajeno ni un error", async () => {
       const opened = await open({ deliveryMs: 1 });
       const key = keyOf("entrega-corta");
-      // Pasa más que su vida justo antes de que alguien la mire. Una lectura que se cruza con una
-      // publicación (salió antes y llegó al servicio después, por otra conexión) llevaría la hora
-      // de antes de publicar y la vería viva: no dice nada de una entrega que ya pasó su vida, así
-      // que se repite cuando la publicación terminó. Sin esto la prueba dependía de ese cruce.
+      // More than its life passes right before someone looks at it. A read that crosses with a
+      // publication (it went out earlier and reached the service later, through another connection)
+      // would carry the time from before publishing and would see it alive: it says nothing about a
+      // delivery that already passed its life, so it is repeated when the publication finished.
+      // Without this the test depended on that crossing.
       let writing = 0;
       let written = 0;
       let idle = deferred();
@@ -1108,7 +1118,7 @@ export function describeResultCacheDelivery(
       );
       expect(settled.filter((s) => s.status === "rejected")).toHaveLength(0);
       const served = settled.map((s) => (s.status === "fulfilled" ? s.value : undefined));
-      // Ninguna entrega sobrevivió: cada una calculó lo suyo y recibió su propio cálculo.
+      // No delivery survived: each computed its own and received its own computation.
       expect(served.every((s) => s?.origin === "computed")).toBe(true);
       expect(new Set(served.map((s) => JSON.stringify(s?.value))).size).toBe(8);
       expect(computes).toBe(8);
@@ -1122,14 +1132,15 @@ export function describeResultCacheDelivery(
         const opened = await open();
         const key = keyOf(`falla-${label}`);
         const started = deferred();
-        // La petición 0 calcula primero y falla; las otras seis la esperan.
+        // Request 0 computes first and fails; the other six wait for it.
         const group = crowd(opened, key, 7);
         let calls = 0;
         const computeOf = (i: number) => async (): Promise<JsonValue> => {
           calls += 1;
           const mine = calls;
           if (mine === 1) started.resolve();
-          // Cada cálculo termina (el primero, fallando) cuando las demás ya lo esperan.
+          // Each computation finishes (the first, failing) when the others are already waiting for
+          // it.
           await group.allWaiting(i);
           if (mine === 1) throw failure;
           return { n: mine };
@@ -1149,7 +1160,7 @@ export function describeResultCacheDelivery(
         expect(
           settled.map((s) => (s.status === "fulfilled" ? JSON.stringify(s.value.value) : "")),
         ).toEqual(Array.from({ length: 6 }, () => JSON.stringify({ n: 2 })));
-        // El del error y uno solo de los que esperaban.
+        // The error one and only one of those waiting.
         expect(calls).toBe(2);
       });
     }
@@ -1222,13 +1233,13 @@ export function describeResultCacheDelivery(
         );
         expect(computes).toBe(1);
         expect(settled.map((s) => s.value)).toEqual(Array.from({ length: 6 }, () => value));
-        // Nada vencido en `qres/`; la entrega, en su carpeta, mientras vive.
+        // Nothing expired in `qres/`; the delivery, in its folder, while it lives.
         expect(await opened.files.list(`qres/${key.workspaceId}/`)).toEqual([]);
         const listed = await opened.files.list(`${DELIVERY_FOLDER}/${key.workspaceId}/`);
         expect(listed).toHaveLength(1);
         expect(await pruneResultFiles(opened.cache, opened.files)).toBe(0);
         expect(await opened.files.list(`${DELIVERY_FOLDER}/`)).toHaveLength(1);
-        // Pasado su plazo, la entrega ya no está y la limpieza borra su archivo.
+        // Past its deadline, the delivery is no longer there and the cleanup deletes its file.
         opened.clock.advance(31 * SECOND);
         expect(await opened.cache.get(deliveryNames(key, owner(listed[0]?.key)).entry)).toBe(
           undefined,
@@ -1249,7 +1260,7 @@ export function describeResultCacheDelivery(
       for (const [label, spoil] of [
         ["no está", (files: FileStore, file: string) => files.delete(file)],
         [
-          // Otro contenido, también comprimido y del mismo tamaño: solo la huella lo distingue.
+          // Other content, also compressed and of the same size: only the hash tells it apart.
           "no calza",
           async (files: FileStore, file: string) => {
             const bytes = await files.get(file);
@@ -1299,7 +1310,7 @@ export function describeResultCacheDelivery(
           expect(spoiled).toBe(true);
           expect(settled.filter((s) => s.status === "rejected")).toHaveLength(0);
           const served = settled.map((s) => (s.status === "fulfilled" ? s.value : undefined));
-          // Cada uno recibió exactamente lo que calculó alguno, entero: nada alterado ni ajeno.
+          // Each received exactly what one of them computed, whole: nothing altered or foreign.
           for (const s of served) {
             const value = s?.value as { n: number; filas: unknown[] } | undefined;
             expect(value?.filas).toHaveLength(400);
@@ -1312,7 +1323,7 @@ export function describeResultCacheDelivery(
   });
 }
 
-/** El dueño que va en el nombre de un archivo de entrega. */
+/** The owner that goes in the name of a delivery file. */
 function owner(file: string | undefined): string {
   const match = /\/([0-9a-f-]{36})\.json\.gz$/.exec(file ?? "");
   return match?.[1] ?? "";

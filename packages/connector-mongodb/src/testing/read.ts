@@ -1,4 +1,4 @@
-/** Leer una colección entera en una prueba, con las opciones que no se digan en su valor por defecto. */
+/** Read a whole collection in a test, with the options that are not said at their default value. */
 import type {
   AnyConnector,
   ColumnInfo,
@@ -22,9 +22,9 @@ export interface TestRead {
 export interface ReadResult {
   readonly columns: readonly ColumnInfo[];
   readonly rows: readonly Row[];
-  /** Las filas como objetos, por el nombre de su columna. */
+  /** The rows as objects, by the name of their column. */
   readonly records: readonly Record<string, Row[number]>[];
-  /** El tipo de cada columna. */
+  /** The type of each column. */
   readonly types: Readonly<Record<string, CommonType>>;
   readonly bytesRead: number | undefined;
 }

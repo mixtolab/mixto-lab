@@ -1,12 +1,13 @@
 /**
- * Dos cosas que la segunda ronda del contrato cerró en la plantilla (ADR 0066). Esta
- * carpeta (`verificacion/`) no se copia a un conector nuevo: aquí se prueba la plantilla misma.
+ * Two things the second round of the contract closed in the template (ADR 0066). This folder
+ * (`verificacion/`) is not copied into a new connector: here the template itself is tested.
  *
- * - Las opciones de `read` se validan contra el manifiesto antes de llamar al conector. La
- *   plantilla aceptaba `firstRows: 0` (entregaba una fila) y `1.5` (podía entregar dos), aunque
- *   su manifiesto pide un entero de 1 o más.
- * - Una fuente local, sin red ni credencial, no tiene que inventar un destino de red: su driver
- *   entrega `open` y la prueba de conexión informa solo los pasos que le aplican.
+ * - The `read` options are validated against the manifest before calling the connector. The
+ *   template accepted `firstRows: 0` (it delivered a row) and `1.5` (it could deliver two), although
+ *   its manifest asks for an integer of 1 or more.
+ * - A local source, without network or credential, does not have to invent a network destination:
+ *   its driver
+ *   delivers `open` and the connection test reports only the steps that apply to it.
  */
 import type { AnyConnector, ConnectorNetwork, ResultCursor, Row } from "@mixto/connectors";
 import { conformanceFixture, runConformance } from "@mixto/connectors/conformance";
@@ -32,7 +33,7 @@ async function readAll(cursor: ResultCursor): Promise<Row[]> {
 }
 
 describe("las opciones de una lectura", () => {
-  /** La plantilla sobre su fuente de mentira, con los datos de la suite cargados. */
+  /** The template on its fake source, with the suite data loaded. */
   async function open() {
     const harness = plantillaHarness();
     const source = await harness.start(conformanceFixture());
@@ -43,7 +44,7 @@ describe("las opciones de una lectura", () => {
     const long = source.read?.("long");
     if (!long) throw new Error("el arnés no dice cómo leer la tabla larga");
     const reading = (options: Record<string, unknown>) =>
-      // Lo que llega de afuera puede no tener la forma que el tipo promete.
+      // What arrives from outside may not have the shape the type promises.
       read.call(session, { ...long, options: options as never, limits: LIMITS }, call());
     return { session, source, reading };
   }
@@ -80,13 +81,13 @@ describe("las opciones de una lectura", () => {
 });
 
 describe("una fuente local, sin red ni credencial", () => {
-  /** Un driver local de mentira: un "archivo" con una tabla, que existe o no según la ruta. */
+  /** A fake local driver: a "file" with a table, which exists or not according to the path. */
   function localDriver(calls: string[]): LocalDriver {
     return {
       async open(config) {
         calls.push(`open:${config.host}`);
         const link: SourceLink = {
-          // Sin `authenticate`: esta fuente no tiene credencial.
+          // Without `authenticate`: this source has no credential.
           checkRead: async () => {},
           detectWrite: async () => "not_detected",
           version: () => "archivo 1.0",
@@ -110,7 +111,7 @@ describe("una fuente local, sin red ni credencial", () => {
     };
   }
 
-  /** Una red que falla si alguien la pide: una fuente local no sale a ninguna parte. */
+  /** A network that fails if someone asks for it: a local source goes out nowhere. */
   const noNetwork: ConnectorNetwork = {
     endpoint: async () => {
       throw new Error("una fuente local no pide un destino de red");

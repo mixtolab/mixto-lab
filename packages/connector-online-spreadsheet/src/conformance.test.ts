@@ -1,14 +1,15 @@
 /**
- * La condición de un conector nuevo: pasa la suite de conformidad. Si esta prueba falla, el
- * informe dice cuál comprobación y por qué.
+ * The condition of a new connector: it passes the conformance suite. If this test fails, the report
+ * says which check and why.
  *
- * Pasar no basta si casi todo se saltó, así que además se exige que pasen las comprobaciones que
- * tu manifiesto hace obligatorias (`testing/required-checks.ts`). La lista sale del manifiesto y no
- * se escribe a mano: sirve igual a una fuente `sql`, `tabular` o `api`, con o sin credencial y con
- * o sin red, y no hay que tocarla al cambiar de familia. Solo se acepta que se salten tres, cada
- * una con su razón: `no_read_permission` (la fuente no tiene permisos), `identifier_names` (no
- * admite nombres con comillas, `hostileNamesUnsupported`) y `single_statement` (el dialecto
- * declara que dos sentencias se separan sin punto y coma).
+ * Passing is not enough if almost everything was skipped, so it is also required that the checks
+ * your manifest makes mandatory pass (`testing/required-checks.ts`). The list comes from the
+ * manifest and is not written by hand: it serves equally a `sql`, `tabular` or `api` source, with
+ * or without a credential and with or without network, and there is no need to touch it on changing
+ * family. Only three are accepted as skipped, each with its reason: `no_read_permission` (the
+ * source has no permissions), `identifier_names` (it does not admit names with quotes,
+ * `hostileNamesUnsupported`) and `single_statement` (the dialect declares that two statements are
+ * separated without a semicolon).
  */
 import { failedChecks, formatReport, runConformance } from "@mixto/connectors/conformance";
 import { describe, expect, it } from "vitest";

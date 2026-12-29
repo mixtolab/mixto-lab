@@ -1,12 +1,12 @@
 /**
- * Proceso hijo de las pruebas de la limpieza (`test-database-cleanup.test.ts`): crea una base de
- * prueba con el `createTestDatabase` de verdad y se comporta según el modo:
- * - `orphan`: crea además un rol de lectura con permisos en la base, escribe los dos nombres en
- *   la salida y sale sin borrar nada, como una corrida cortada a la mitad.
- * - `alive`: lo mismo, pero se queda vivo, con su conexión y sus candados, hasta que el padre lo
- *   mate.
- * - `next`: la corrida siguiente. Solo crea su base y la borra, como cualquier archivo de pruebas;
- *   no llama a la limpieza por su cuenta.
+ * Child process of the cleanup tests (`test-database-cleanup.test.ts`): it creates a test database
+ * with the real `createTestDatabase` and behaves according to the mode:
+ * - `orphan`: it also creates a read role with permissions on the database, writes both names to
+ *   the output and exits without deleting anything, like a run cut halfway.
+ * - `alive`: the same, but it stays alive, with its connection and its locks, until the parent
+ *   kills it.
+ * - `next`: the next run. It only creates its database and deletes it, like any test file;
+ *   it does not call the cleanup on its own.
  */
 import { createTestDatabase } from "./test-database";
 
@@ -23,7 +23,7 @@ if ((mode !== "orphan" && mode !== "alive") || !role) {
 }
 
 const test = await createTestDatabase({ migrate: false });
-// Rol y permisos en una sola sentencia múltiple: una transacción, como en el almacén.
+// Role and permissions in a single multiple statement: one transaction, as in the store.
 await test.db.$client.query(
   `create role "${role}" login; create schema fixture_data; grant usage on schema fixture_data to "${role}"`,
 );

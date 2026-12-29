@@ -1,8 +1,9 @@
 /**
- * Cómo se prueban los conectores de mentira con la suite de conformidad: una fuente en memoria
- * que carga los datos de la suite, con cuentas de cada clase y una tabla lenta para cancelar.
+ * How the fake connectors are tested with the conformance suite: an in-memory source that loads the
+ * suite data, with accounts of each class and a slow table to cancel.
  *
- * Sirve de ejemplo para quien escriba el arnés de un conector de verdad, y se corre igual:
+ * It serves as an example for whoever writes the harness of a real connector, and is run the same
+ * way:
  *
  *   pnpm conformance packages/connectors/src/testing/memory-harness.ts#memorySqlHarness
  */
@@ -30,36 +31,36 @@ import {
 } from "./memory-source";
 import { createMemorySqlConnector } from "./memory-sql-connector";
 
-/** Dónde quedan las tablas de la suite en la fuente en memoria. */
+/** Where the suite tables end up in the in-memory source. */
 export const CONFORMANCE_NAMESPACE = "conformidad";
-/** Un servidor que se resuelve pero donde no atiende ninguna fuente. */
+/** A server that resolves but where no source answers. */
 const NOBODY_HOST = "nadie.ejemplo.test";
 const NOBODY_ADDRESS = "10.20.30.99";
-/** Una contraseña que la fuente rechaza, también larga y reconocible. */
+/** A password the source rejects, also long and recognizable. */
 export const WRONG_PASSWORD = "otra-clave-equivocada-91";
 const SLOW_TABLE = "lento";
 
 export interface MemoryHarnessOptions {
-  /** Arma el conector sobre las fuentes. Las pruebas lo cambian por una versión rota. */
+  /** Builds the connector on the sources. The tests change it for a broken version. */
   readonly connector: (sources: readonly MemorySource[]) => AnyConnector;
   readonly storedExamples?: Readonly<Record<number, StoredExample>>;
-  /** Sin la tabla lenta, la suite no puede probar que cancelar corta. */
+  /** Without the slow table, the suite cannot test that cancelling cuts. */
   readonly withoutSlowTable?: boolean;
-  /** Sin nombres raros, como haría una fuente que no los admite. */
+  /** Without odd names, as a source that does not admit them would. */
   readonly hostileNamesUnsupported?: string;
-  /** La contraseña de las cuentas de la fuente. Por defecto, la de ejemplo. */
+  /** The password of the source accounts. By default, the example one. */
   readonly password?: string;
 }
 
 /**
- * La tabla de la suite que llega como archivo subido cuando el conector declara `resource.upload`
- * (`memory-rows`). Un conector que declara subidas las prueba: la suite exige que alguna de las
- * tablas que lee llegue subida (ADR 0100). Es `long` porque sus valores no traen comas ni saltos
- * de línea, que es todo lo que sabe leer el conector de mentira.
+ * The table of the suite that arrives as an uploaded file when the connector declares
+ * `resource.upload` (`memory-rows`). A connector that declares uploads tests them: the suite
+ * demands that some of the tables it reads arrive uploaded (ADR 0100). It is `long` because its
+ * values bring no commas or line breaks, which is all the fake connector knows how to read.
  */
 const UPLOADED_TABLE: FixtureTableKey = "long";
 
-/** Una tabla de la suite como archivo CSV en UTF-8, con el tipo de cada columna que no es texto. */
+/** A table of the suite as a CSV file in UTF-8, with the type of each column that is not text. */
 function uploadedRead(table: FixtureTable): FixtureRead {
   const lines = [table.columns.map((column) => column.name), ...table.rows];
   const bytes = new TextEncoder().encode(`${lines.map((line) => line.join(",")).join("\n")}\n`);
@@ -80,7 +81,7 @@ function uploadedRead(table: FixtureTable): FixtureRead {
   };
 }
 
-/** Una tabla que entrega una fila cada 50 ms: tarda cinco segundos en entregarlo todo. */
+/** A table that delivers a row every 50 ms: it takes five seconds to deliver everything. */
 function slowTable(): MemoryTable {
   return {
     path: [CONFORMANCE_NAMESPACE, SLOW_TABLE],
@@ -122,7 +123,7 @@ export function memoryHarness(options: MemoryHarnessOptions): ConformanceHarness
           { user: "lectora", password, canRead: true, canWrite: false },
           { user: "editora", password, canRead: true, canWrite: true },
           { user: "sin-permiso", password, canRead: false, canWrite: false },
-          // Escribe solo en la última tabla: quien mire solo la primera no lo ve.
+          // It writes only on the last table: whoever looks only at the first does not see it.
           {
             user: "editora-parcial",
             password,
@@ -184,7 +185,7 @@ export function memoryHarness(options: MemoryHarnessOptions): ConformanceHarness
   };
 }
 
-/** Lo que guardaba la versión 1 de `memory-sql`: el servidor se llamaba `server`. */
+/** What version 1 of `memory-sql` saved: the server was called `server`. */
 export const MEMORY_SQL_STORED_V1: StoredExample = {
   config: { server: SAMPLE_HOST, port: SAMPLE_PORT, user: "lectora", password: SAMPLE_PASSWORD },
 };

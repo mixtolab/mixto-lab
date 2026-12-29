@@ -7,7 +7,7 @@ const categories = (count: number) => ({
   yAxis: { type: "value" },
 });
 
-/** Categorías repartidas cada `band` píxeles, y 7 px por letra. */
+/** Categories spread every `band` pixels, and 7 px per letter. */
 const measures = (band: number) => ({
   positionOf: (index: number) => 40 + band * (index + 0.5),
   widthOf: (text: string) => text.length * 7,
@@ -24,7 +24,8 @@ describe("los nombres del eje de categorías", () => {
   it("si enteros no se pisan, se escriben todos sin cortar", () => {
     const whole = { interval: 0, overflow: "none", width: null };
     expect(labelsOf(axisOf(["ene", "feb", "mar"]), 30)).toEqual(whole);
-    // Uno largo al lado de cortos no se pisa: se mide cada par, no cada nombre contra su tramo.
+    // A long one next to short ones does not overlap: each pair is measured, not each name against
+    // its stretch.
     expect(labelsOf(axisOf(["ene 2026", "feb", "mar"]), 50)).toEqual(whole);
   });
 

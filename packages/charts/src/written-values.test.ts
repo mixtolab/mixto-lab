@@ -1,7 +1,7 @@
 /**
- * Todo número y toda fecha de un gráfico los escribe la función de formato (ADR 0164). Se mira lo
- * dibujado, en reposo, resaltado, con el aviso y con el cursor encima, más el resumen para lector
- * de pantalla: lo que la librería escribiera por su cuenta aparece sin la marca del formateador.
+ * Every number and date of a chart is written by the format function (ADR 0164). It looks at what
+ * is drawn, at rest, highlighted, with the tooltip and with the cursor over it, plus the screen
+ * reader summary: what the library wrote on its own shows without the formatter's mark.
  */
 import { chartTheme, factoryTheme } from "@mixto/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -22,7 +22,7 @@ const theme = chartTheme(factoryTheme, "light");
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
 
-/** Los textos de un dibujo vectorial, uno por pieza. */
+/** The texts of a vector drawing, one per piece. */
 function texts(svg: string): string[] {
   return [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(([, inner = ""]) =>
     inner.replace(/<[^>]*>/g, "").replace(/&(#?\w+);/g, (all, name) => ENTITIES[name] ?? all),
@@ -41,7 +41,7 @@ function drawnTexts(option: ChartOption): Set<string> {
   return new Set(all.flatMap(texts));
 }
 
-/** El resumen que la librería pone en la caja. En Node no hay caja: se le da una de mentira. */
+/** The summary the library puts in the box. In Node there is no box: it is given a fake one. */
 function spoken(option: ChartOption): string {
   const settings = { theme, option, values: MARKED, language: "es", motion: false } as const;
   const { chart } = openChart(null, settings, SVG_SURFACE);
@@ -63,7 +63,7 @@ const NAMES = new Set(["Norte", "Sur", "Este", "Oeste", "Centro", "Costa", "Sier
 const shown = { show: true };
 const MONEY = { kind: "currency", decimals: null, compact: false } as const;
 
-/** Cifras grandes y con decimales en cada lugar donde un gráfico puede escribirlas. */
+/** Large figures with decimals in each place where a chart can write them. */
 const NUMBERS: ReadonlyArray<readonly [string, ChartOption]> = [
   ...CHART_SERIES_TYPES.map((type) => [`la muestra de ${type}`, FIXTURES[type]] as const),
   ...VARIANTS,
@@ -147,7 +147,7 @@ describe.each(NUMBERS)("%s", (_, option) => {
   it("tampoco la dice en el resumen para lector de pantalla", () => {
     const label = spoken(option);
     expect(label).not.toBe("");
-    // El resumen de fábrica cuenta las series y numera las que no tienen nombre.
+    // The factory summary counts the series and numbers those without a name.
     const values = withoutMarked(label).replace(/\d+ (series|elementos)|serie \d+/g, "");
     expect(values.split(/[.:]/).slice(1).join(" ")).not.toMatch(/\d/);
   });
@@ -187,7 +187,7 @@ describe("dónde llega la forma declarada", () => {
   });
 
   it("al resumen, también el nombre de la categoría", () => {
-    // Entre dato y dato va un punto y coma: la coma es el decimal de muchos idiomas.
+    // Between datum and datum goes a semicolon: the comma is the decimal of many languages.
     expect(spoken(option)).toMatch(/‹currency 1234.5›; /);
     expect(spoken(option)).toContain("‹date 2026-03-05›");
     expect(spoken(option)).toContain("‹currency 1234.5›");

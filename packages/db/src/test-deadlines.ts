@@ -1,58 +1,62 @@
 /**
- * Los plazos del pool en las pruebas, sin reloj (punto 3; ADR 0115).
+ * The pool deadlines in the tests, without a clock (point 3; ADR 0115).
  *
- * Una prueba del plazo de una sentencia o de una conexión necesita que algo no responda, y que el
- * plazo lo corte. Con un plazo corto de verdad (300 ms), todo lo sano que la prueba hace por el
- * mismo pool (abrir la conexión, `begin`, un `insert`, `select 1`) corre contra ese plazo, y un
- * proceso ocupado un rato lo corta: al volver Node atiende primero el reloj y después la red, así
- * que una sentencia que ya había respondido se da por vencida. Dos sentencias de una misma
- * transacción comparten además el plazo de la conexión, así que lo sano no se puede apartar de lo
- * que se traba con un alcance distinto.
+ * A test of the deadline of a statement or of a connection needs something not to respond, and the
+ * deadline to cut it. With a real short deadline (300 ms), all the healthy work the test does
+ * through the same pool (opening the connection, `begin`, an `insert`, `select 1`) runs against that
+ * deadline, and a process busy for a while cuts it: on coming back Node serves the clock first and
+ * then the network, so a statement that had already answered is given up as expired. Two statements
+ * of the same transaction also share the connection's deadline, so the healthy cannot be set apart
+ * from what gets stuck with a different scope.
  *
- * Esto separa las dos cosas. Quien lo usa le da al pool plazos que ningún reloj real alcanza (horas)
- * y le dice al reloj de aquí cuáles son: los relojes que el pool arma con esos plazos no corren,
- * quedan guardados. Lo sano nunca los dispara, por lenta que esté la máquina. Lo que no responde
- * (el intermediario trabado, `startStallingProxy`) espera a que la prueba suelte su plazo
- * (`fire`), después de ver (`armed`) que el pool lo armó con el plazo que la regla manda. Así la
- * prueba mira la regla (qué plazo lleva cada sentencia) y no cuánto tarda.
+ * This separates the two things. Whoever uses it gives the pool deadlines no real clock reaches
+ * (hours) and tells the clock here which they are: the clocks the pool sets with those deadlines do
+ * not run, they are kept. The healthy never fires them, however slow the machine is. What does not
+ * respond (the stuck middleman, `startStallingProxy`) waits for the test to release its deadline
+ * (`fire`), after seeing (`armed`) that the pool set it with the deadline the rule dictates. That
+ * way the test looks at the rule (which deadline each statement carries) and not at how long it
+ * takes.
  *
- * Solo toma los relojes cuyo plazo es uno de los que se le dieron: el resto de los relojes del
- * proceso (los de Vitest, los del pool que no son de estos plazos) pasa tal cual. Cada plazo tiene
- * que ser un número que ningún otro reloj de la prueba use.
+ * It only takes the clocks whose deadline is one of those given to it: the rest of the process
+ * clocks (Vitest's, those of the pool that are not of these deadlines) go through as is. Each
+ * deadline has to be a number no other test clock uses.
  *
- * Este archivo solo lo usa el código de pruebas.
+ * This file is only used by test code.
  */
 
-/** Un reloj armado con uno de los plazos controlados, que todavía no corrió ni se canceló. */
+/** A clock set with one of the controlled deadlines, which has not yet run or been canceled. */
 interface Armed {
   readonly ms: number;
   readonly run: () => void;
 }
 
 export interface DeadlineClock {
-  /** Los plazos de los relojes armados ahora, del más viejo al más nuevo. */
+  /** The deadlines of the clocks set now, from the oldest to the newest. */
   pending(): number[];
-  /** Todos los plazos que se armaron desde el último `forget`, también los que ya se cancelaron. */
+  /** All the deadlines set since the last `forget`, also those already canceled. */
   history(): number[];
-  /** Olvida lo armado hasta ahora (la historia y los relojes pendientes). */
+  /** Forgets what was set so far (the history and the pending clocks). */
   forget(): void;
   /**
-   * Espera el hecho de que haya algún reloj armado y devuelve sus plazos. Sin límite de tiempo: lo
-   * corta el plazo de la prueba, que se acaba si lo que la prueba espera nunca ocurre.
+   * Waits for the fact that there is some clock set and returns their deadlines. Without a time
+   * limit: the test deadline cuts it, which runs out if what the test waits for never happens.
    */
   armed(): Promise<number[]>;
   /**
-   * Lo mismo, hasta que los plazos armados cumplan `fact`. Para cuando el pool arma otros relojes
-   * antes del de la sentencia (pedir una conexión arma el suyo y lo cancela al obtenerla).
+   * The same, until the set deadlines meet `fact`. For when the pool sets other clocks before the
+   * statement's (requesting a connection sets its own and cancels it on getting it).
    */
   until(fact: (pending: number[]) => boolean): Promise<number[]>;
-  /** Suelta el plazo de todos los relojes armados con `ms`, como si hubiera pasado. */
+  /** Releases the deadline of all the clocks set with `ms`, as if it had passed. */
   fire(ms: number): number;
-  /** Devuelve los relojes de verdad. */
+  /** Gives back the real clocks. */
   restore(): void;
 }
 
-/** Algo que `clearTimeout` y los que miran el reloj (`unref`) aceptan como si fuera de Node. */
+/**
+ * Something that `clearTimeout` and those that look at the clock (`unref`) accept as if it were
+ * Node's.
+ */
 class HeldTimer {
   unref(): this {
     return this;

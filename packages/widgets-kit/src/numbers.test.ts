@@ -8,7 +8,7 @@ const format = {
   reasonText: (reason: string) => `(${reason})`,
 };
 const write = writers(format);
-/** Los números llevan espacios duros (`0,0 %`): aquí se comparan como espacios simples. */
+/** The numbers carry hard spaces (`0,0 %`): here they are compared as plain spaces. */
 const flat = (text: string) => text.replace(/\s/g, " ");
 const progressOf = (value: number) => {
   const { shown, reached, text } = write.progress(value);
@@ -23,7 +23,10 @@ const rate: WidgetColumn = {
   decimals: 1,
 };
 
-/** Valores en el borde de cada redondeo, en un idioma y en otro: los que más fácil se separan. */
+/**
+ * Values at the edge of each rounding, in one language and another: those that separate most
+ * easily.
+ */
 const EDGES = [
   0, 0.0004, 0.00049, 0.0005, 0.00051, -0.0004, -0.0005, 0.00045, 0.00055, 0.00125, 0.00135, 0.29,
   0.749473, 0.9995, 0.99949, 0.99996, 1, 1.014736, -0.1, 1e-12, -1e-12, 12.3456,
@@ -37,10 +40,10 @@ describe("los números como quedan escritos", () => {
     const down = write.change(amount, DEFAULT_FORM, "999999", "1000000");
     expect(flat(down.text)).toBe("0,0 %");
     expect(down.change).toBe(0);
-    // Entre dos porcentajes, en puntos.
+    // Between two percentages, in points.
     const points = write.change(rate, DEFAULT_FORM, "0.2440001", "0.244");
     expect(points).toEqual({ change: 0, text: "0,0", points: true });
-    // Lo que sí se escribe distinto de cero conserva su signo.
+    // What is written differently from zero keeps its sign.
     expect(write.change(amount, DEFAULT_FORM, "1000500", "1000000").change).toBeGreaterThan(0);
     expect(write.change(amount, DEFAULT_FORM, "999500", "1000000").change).toBeLessThan(0);
     expect(write.change(amount, DEFAULT_FORM, "1", "0").change).toBeNull();
@@ -61,7 +64,7 @@ describe("los números como quedan escritos", () => {
     expect(progressOf(0.749473).text).toBe("74,9 %");
     expect(progressOf(0.7496).text).toBe("75,0 %");
     expect(progressOf(-0.1).text).toBe("-10,0 %");
-    // La regla, valor por valor: «100,0 %» o más si y solo si la meta se cumplió.
+    // The rule, value by value: «100,0 %» or more if and only if the goal was met.
     for (const value of EDGES) {
       const { shown, reached } = shownProgress(value);
       expect(shown >= 1, `${value}`).toBe(reached);
@@ -71,7 +74,7 @@ describe("los números como quedan escritos", () => {
 });
 
 describe("leer un número escrito como texto", () => {
-  // Con `\d+\.?\d*` un texto largo que no es un número trababa la página (ADR 0231).
+  // With `\d+\.?\d*` a long text that is not a number jammed the page (ADR 0231).
   it("rechaza de inmediato uno largo que no lo es, y sigue leyendo las formas de siempre", () => {
     const start = performance.now();
     expect(toNumber(`${"1".repeat(200_000)}x`)).toBeNull();

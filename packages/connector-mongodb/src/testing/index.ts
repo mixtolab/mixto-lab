@@ -1,5 +1,5 @@
-/** Ayudas de prueba del conector. Solo para pruebas: nada de aquí se instala en una app de verdad. */
-/** Los tipos propios de MongoDB, para quien arma documentos en una prueba. */
+/** Test helpers of the connector. Only for tests: nothing from here is installed in a real app. */
+/** MongoDB's own types, for whoever builds documents in a test. */
 export { BSON } from "mongodb";
 export * from "./database";
 export * from "./harness";

@@ -1,11 +1,10 @@
 /**
- * Un instante en el borde del calendario con otra zona de la sesión: contra un Postgres de
- * verdad.
+ * An instant at the edge of the calendar with another session zone: against a real Postgres.
  *
- * Con otra `timezone` el servidor escribe el mismo instante con la hora de ese lugar: el
- * `9999-12-31 23:00:00+00` sale como `10000-01-01 08:00:00+09`, y el `0001-01-01 00:00:00+00`
- * como un año a. C. Antes del arreglo el conversor miraba el año antes de llevarlo a UTC y
- * entregaba `null` sin aviso. Todas estas pruebas fallan con el código anterior.
+ * With another `timezone` the server writes the same instant with the time of that place:
+ * `9999-12-31 23:00:00+00` comes out as `10000-01-01 08:00:00+09`, and `0001-01-01 00:00:00+00` as
+ * a year BC. Before the fix the converter looked at the year before taking it to UTC and delivered
+ * `null` without notice. All these tests fail with the previous code.
  */
 import type {
   AnyConnector,

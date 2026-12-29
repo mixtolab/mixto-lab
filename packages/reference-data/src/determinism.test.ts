@@ -1,4 +1,4 @@
-/** Con la misma semilla sale lo mismo, byte a byte, también en dos procesos distintos. */
+/** With the same seed the same comes out, byte by byte, also in two different processes. */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -19,7 +19,7 @@ import { dayNumber, parseDate } from "./time";
 
 const run = promisify(execFile);
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
-/** Lo que se espera a la línea de comandos antes de cortarla. */
+/** How long the command line is waited for before cutting it. */
 const CLI_TIMEOUT_MS = 60_000;
 
 let work: string;
@@ -30,7 +30,7 @@ afterAll(async () => {
   await rm(work, { recursive: true, force: true });
 });
 
-/** Corre la línea de comandos en un proceso propio y devuelve la suma de cada archivo escrito. */
+/** Runs the command line in a process of its own and returns the hash of each written file. */
 async function generateInProcess(seed: string, folder: string): Promise<Record<string, string>> {
   const config = join(work, `${folder}.json`);
   await writeFile(config, JSON.stringify({ schemaVersion: SCHEMA_VERSION, ...SHORT_CONFIG, seed }));
@@ -56,7 +56,7 @@ describe("determinismo", () => {
       generateInProcess("semilla-uno", "b"),
       generateInProcess("semilla-dos", "c"),
     ]);
-    // Un archivo por tabla y el manifiesto.
+    // One file per table and the manifest.
     expect(Object.keys(one)).toHaveLength(TABLE_NAMES.length + 1);
     expect(two).toEqual(one);
     expect(other["ventas.csv"]).not.toBe(one["ventas.csv"]);
@@ -74,7 +74,7 @@ describe("determinismo", () => {
 
   it("una parte sale igual sola que después de muchas otras: el orden no cambia ningún valor", () => {
     const alone = runPartitions(createContext(SHORT_CONFIG), [parseDate("2026-08-03")]);
-    // Más días que los que caben en la memoria de horas, y después otra vez el primero.
+    // More days than fit in the hours memory, and then the first one again.
     const context = createContext(SHORT_CONFIG);
     runPartitions(
       context,
@@ -85,7 +85,7 @@ describe("determinismo", () => {
   });
 
   it("la huella de una configuración conocida no cambia sin que se note", async () => {
-    // Si un cambio del generador es a propósito, esta suma se actualiza en el mismo cambio.
+    // If a change in the generator is on purpose, this hash is updated in the same change.
     const { manifest } = await runInMemory(SHORT_CONFIG);
     expect(manifest.checksum).toBe(
       "6e178caac3d621aa4b06ca82e0e29603c921a2fe31a9653550db0856d4310de8",
@@ -93,8 +93,8 @@ describe("determinismo", () => {
   });
 
   it("un manifiesto de la versión 1 se lee en la 2, con la venta en el exterior en cero", async () => {
-    // Con `SHORT_CONFIG` y la forma que escribía el generador antes del ADR 0219. Las sumas son
-    // las de los datos de hoy: si cambian las tablas que ya existían a propósito, se rehace.
+    // With `SHORT_CONFIG` and the shape the generator wrote before ADR 0219. The hashes are those
+    // of today's data: if the tables that already existed change on purpose, it is redone.
     const text = await readFile(new URL("testing/manifiesto-v1.json", import.meta.url), "utf8");
     const old = JSON.parse(text) as Manifest;
     const converted = parseManifest(text);
@@ -109,7 +109,8 @@ describe("determinismo", () => {
       baseAmount: "0.00",
       byCurrency: {},
     });
-    // Lo que ya existía no cambió ni una fila: cada tabla de la versión 1 sale igual hoy.
+    // What already existed did not change a single row: each version 1 table comes out the same
+    // today.
     for (const [name, summary] of Object.entries(old.tables)) {
       expect(current.tables[name as TableName], name).toEqual(summary);
     }

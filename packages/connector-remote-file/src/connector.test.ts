@@ -1,9 +1,8 @@
 /**
- * El conector de archivo remoto contra sus fuentes simuladas, por la puerta a la red de verdad.
- * Cada punto de la tarea 22 que es del conector tiene aquí su prueba: solo lectura y solo dentro
- * del lugar elegido, los destinos internos rechazados también después de una redirección, los
- * secretos que no salen, la misma revisión de texto que un archivo subido y la huella entre las dos
- * descargas de una lectura.
+ * The remote file connector against its simulated sources, through the real network gateway. Each
+ * point of task 22 that belongs to the connector has its test here: read only and only inside the
+ * chosen place, internal destinations rejected also after a redirect, secrets that do not come out,
+ * the same text check as an uploaded file and the fingerprint between the two downloads of a read.
  */
 import { createServer, type Server } from "node:http";
 import {
@@ -52,7 +51,7 @@ const WIDE: ExecutionLimits = { maxRows: 100_000, maxBatchRows: 1000, timeoutMs:
 const connector: AnyConnector = createRemoteFileConnector();
 
 const CSV = "id,nombre,monto\n1,Ana,10.5\n2,Beto,20\n3,Carla,\n";
-// Un decimal escrito en un archivo se lee exacto, como texto: el tipo `decimal`.
+// A decimal written in a file is read exact, as text: the `decimal` type.
 const CSV_ROWS: Row[] = [
   [1, "Ana", "10.5"],
   [2, "Beto", "20"],
@@ -132,7 +131,7 @@ async function rejection(run: () => Promise<unknown>): Promise<unknown> {
   throw new Error("it did not fail");
 }
 
-/** La clase del error y todo lo que se ve de él, para buscar secretos. */
+/** The error class and everything seen of it, to look for secrets. */
 function seen(error: unknown): { errorClass: string | undefined; text: string } {
   const data = toSourceErrorData(error);
   return {
@@ -142,8 +141,9 @@ function seen(error: unknown): { errorClass: string | undefined; text: string } 
 }
 
 /**
- * Un nombre que no sirve se rechaza antes de tocar la red: como `configuration` del conector, o
- * antes, como `validation_failed` del contrato (un carácter de control en un campo de una línea).
+ * A name that does not serve is rejected before touching the network: as the connector's
+ * `configuration`, or before, as the contract's `validation_failed` (a control character in a
+ * single-line field).
  */
 function rejectedEarly(error: unknown): boolean {
   return (
@@ -156,7 +156,7 @@ function stepsOf(report: TestReport): string[] {
   return report.steps.map((step) => `${step.step}:${step.status}`);
 }
 
-// ── Enlace ───────────────────────────────────────────────────────────────────────────────────
+// ── Link ─────────────────────────────────────────────────────────────────────────────────────
 
 async function links(): Promise<SimulatedLinks> {
   const sim = await startSimulatedLinks();
@@ -227,14 +227,14 @@ describe("enlace a un archivo", () => {
     expect(
       seen(await rejection(() => readAll(session, { file: "comprimido.csv" }))).errorClass,
     ).toBe("configuration");
-    // Anunciado más grande que el tope: no se lee nada.
+    // Announced larger than the cap: nothing is read.
     const over = seen(
       await rejection(() =>
         readAll(session, { file: "ventas.csv" }, { limits: { maxBytesRead: 10 } }),
       ),
     );
     expect(over.errorClass).toBe("limit_exceeded");
-    // Sin largo anunciado, se corta al pasar el tope.
+    // Without an announced length, it is cut on passing the cap.
     const unsized = seen(
       await rejection(() =>
         readAll(session, { file: "sin-largo.csv" }, { limits: { maxBytesRead: 10 } }),
@@ -285,7 +285,7 @@ describe("enlace a una carpeta", () => {
       rejectedEarly(await rejection(() => readAll(session, { file: "..%2fsecreto.csv" }))),
     ).toBe(true);
     expect(sim.stats.requests.length).toBe(before);
-    // Sin puntos que suban, el nombre se pide como un solo archivo, codificado una vez.
+    // Without dots that go up, the name is asked as a single file, encoded once.
     expect((await readAll(session, { file: "a%2fventas.csv" })).rows).toEqual(CSV_ROWS);
     expect(sim.stats.requests.at(-1)?.path).toBe("/compartido/***/a%252fventas.csv");
   });
@@ -329,7 +329,8 @@ describe("enlace a una carpeta", () => {
 });
 
 describe("redirecciones y destinos internos (tarea 4)", () => {
-  // Solo esta máquina en 127.0.0.1: la regla de una instalación que no deja llegar a su red.
+  // Only this machine at 127.0.0.1: the rule of an installation that does not let one reach its
+  // network.
   const onlyThisHost = () => policyOf("127.0.0.1/32");
 
   it("sigue una redirección por la puerta, hasta cinco", async () => {
@@ -337,9 +338,9 @@ describe("redirecciones y destinos internos (tarea 4)", () => {
     let link = sim.fileLink("ventas.csv");
     for (let hop = 0; hop < MAX_REDIRECTS; hop += 1) link = sim.redirect(link, hop % 2 ? 301 : 307);
     const session = await openWith(linkTo(link), contextWith(guarded(onlyThisHost())));
-    // El nombre del enlace (`/salto/4`) no dice el formato: se elige.
+    // The link name (`/salto/4`) does not say the format: it is chosen.
     expect((await readAll(session, { format: "text" })).rows).toEqual(CSV_ROWS);
-    // Una más es demasiado.
+    // One more is too many.
     const tooMany = sim.redirect(link);
     const error = seen(await rejection(() => openWith(linkTo(tooMany), contextWith(guarded()))));
     expect(error.errorClass).toBe("configuration");
@@ -362,7 +363,7 @@ describe("redirecciones y destinos internos (tarea 4)", () => {
       expect(JSON.stringify(report)).not.toContain(sim.key);
       expect(JSON.stringify(report)).not.toContain("/compartido/");
     }
-    // La puerta no dejó llegar ninguna: el servidor solo vio los saltos.
+    // The gateway let none arrive: the server only saw the hops.
     expect(sim.stats.requests.every((request) => request.path.startsWith("/salto/"))).toBe(true);
   });
 
@@ -385,7 +386,7 @@ describe("redirecciones y destinos internos (tarea 4)", () => {
   it("rechaza un nombre que lleva a una red interna, directo o en una redirección", async () => {
     const sim = await links();
     const port = new URL(sim.origin).port;
-    // Solo esta máquina en 127.0.0.1, y un nombre que lleva a la red interna.
+    // Only this machine at 127.0.0.1, and a name that leads to the internal network.
     const network = createGuardedNetwork({
       policy: onlyThisHost(),
       resolve: async (host) => (host === "interno.ejemplo.test" ? ["10.1.2.3"] : ["203.0.113.9"]),
@@ -399,7 +400,7 @@ describe("redirecciones y destinos internos (tarea 4)", () => {
     expect(failed?.status).toBe("failed");
     expect(failed?.error?.message).toBe("That destination is not allowed");
     for (const report of [direct, jumped]) {
-      // La puerta nombra el servidor que rechazó; nunca la ruta, donde va la clave.
+      // The gateway names the server it rejected; never the path, where the key goes.
       const text = JSON.stringify(report);
       expect(text).not.toContain(sim.key);
       expect(text).not.toContain("/compartido/");
@@ -417,7 +418,7 @@ describe("redirecciones y destinos internos (tarea 4)", () => {
   });
 
   it("un salto a http no pasa si la conexión no permite direcciones sin cifrado", async () => {
-    // Lo que se mira es la dirección, antes de llegar a la red: la puerta no se consulta.
+    // What is looked at is the address, before reaching the network: the gateway is not consulted.
     const fetches: string[] = [];
     const network: ConnectorNetwork = {
       endpoint: async (target) => ({
@@ -475,7 +476,7 @@ describe("el enlace es un secreto", () => {
   });
 });
 
-// ── Lo que se lee como un archivo subido ─────────────────────────────────────────────────────
+// ── What is read like an uploaded file ───────────────────────────────────────────────────────
 
 describe("la misma lectura que un archivo subido", () => {
   it("rechaza un archivo que no es texto, con la revisión de las subidas", async () => {
@@ -524,7 +525,7 @@ describe("la misma lectura que un archivo subido", () => {
       [1, "norte", "10.5"],
       [2, "sur", "20"],
     ]);
-    // Los tipos se infieren sobre el libro en memoria: no se baja dos veces.
+    // The types are inferred on the in-memory workbook: it is not downloaded twice.
     expect(sim.stats.downloads.get("ventas.xlsx")).toBe(1);
     expect((await readAll(session, { file: "ventas.xlsx", sheet: "Abril" })).rows).toEqual([[7]]);
     expect((await readAll(session, { file: "sin-extension", format: "excel" })).rows).toHaveLength(
@@ -649,13 +650,13 @@ describe("la misma lectura que un archivo subido", () => {
     expect(sim.stats.downloads.get("ventas.csv")).toBe(2);
     await readAll(session, { file: "ventas.csv", decimalSeparator: "point" }, { typeOverrides });
     expect(sim.stats.downloads.get("ventas.csv")).toBe(3);
-    // En automático hay que mirar los valores para saber cómo se escriben los números.
+    // On automatic one has to look at the values to know how the numbers are written.
     await readAll(session, { file: "ventas.csv" }, { typeOverrides });
     expect(sim.stats.downloads.get("ventas.csv")).toBe(5);
   });
 });
 
-// ── Almacén de objetos ───────────────────────────────────────────────────────────────────────
+// ── Object store ─────────────────────────────────────────────────────────────────────────────
 
 interface StoreRig {
   readonly store: SimulatedStore;
@@ -678,7 +679,7 @@ async function storeRig(options: { host?: string } = {}): Promise<StoreRig> {
   const reader = store.addKey({
     accessKeyId: "LLAVELECTORA0001",
     secretAccessKey: "secreto-inventado-lectora-0123456789",
-    // Puede leer todo el contenedor: lo que lo deja en la carpeta es el conector.
+    // It can read the whole container: what leaves it in the folder is the connector.
     read: [""],
     list: [""],
   });
@@ -715,7 +716,7 @@ describe("almacén de objetos", () => {
       expect(request.key?.startsWith(`${STORE_PREFIX}/`), request.key ?? "").toBe(true);
       expect(request.code).not.toBe("SignatureDoesNotMatch");
     }
-    // Identificarse pide a lo más el primer byte del archivo de comprobación.
+    // Identifying oneself asks at most for the first byte of the check file.
     const probe = store.stats.requests.find((request) => request.key?.endsWith(PROBE_NAME));
     expect(probe?.range).toBe("bytes=0-0");
   });
@@ -758,7 +759,7 @@ describe("almacén de objetos", () => {
       const report = await connector.test({ ...base, ...changes }, contextWith(guarded()));
       expect(stepsOf(report), JSON.stringify(changes)).toEqual(["resolve:failed"]);
     }
-    // Un carácter de control ni llega al conector: lo rechaza el contrato.
+    // A control character does not even reach the connector: the contract rejects it.
     const control = await rejection(() =>
       connector.test({ ...base, prefix: "suite/\u0000" }, contextWith(guarded())),
     );
@@ -901,9 +902,9 @@ describe("almacén de objetos", () => {
     expect(stepsOf(report)).toEqual(["resolve:failed"]);
   });
 
-  // Revisión de la tarea 22. La puerta a la red rechaza una dirección con usuario, pero al almacén
-  // no le llega: el adaptador arma la suya desde el origen, que ya no lo trae. Sin la revisión del
-  // conector, la dirección se aceptaba y salía una petición firmada.
+  // Review of task 22. The network gateway rejects an address with a user, but it does not reach
+  // the store: the adapter builds its own from the origin, which no longer brings it. Without the
+  // connector's check, the address was accepted and a signed request went out.
   it("una dirección con usuario y contraseña no pasa de resolve, por el enlace ni por el almacén", async () => {
     const { store, reader } = await storeRig();
     const sim = await links();

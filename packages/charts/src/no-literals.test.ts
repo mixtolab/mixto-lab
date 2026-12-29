@@ -1,4 +1,4 @@
-/** El código de la capa no escribe ningún color: todos llegan en el tema. */
+/** The layer code writes no color: all arrive in the theme. */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,8 @@ const LITERAL_COLOR = /#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab|lab|lch|hw
 const NAMED_COLOR = /["'`](white|black|red|green|blue|gray|grey|orange|yellow|purple|pink)["'`]/i;
 
 const files = readdirSync(SRC, { withFileTypes: true })
-  // Las pruebas y sus ayudas arman colores como entrada. `color.ts` los lee: su forma va escrita.
+  // The tests and their helpers build colors as input. `color.ts` reads them: its shape goes
+  // written.
   .filter((e) => e.isFile() && /\.ts$/.test(e.name) && !e.name.endsWith(".test.ts"))
   .map((e) => e.name)
   .filter((name) => name !== "color.ts");

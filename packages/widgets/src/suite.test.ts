@@ -34,7 +34,7 @@ import {
   valueLabelsFor,
 } from "./testing";
 
-/** La versión `v` de un tipo con cambios. */
+/** Version `v` of a type with changes. */
 function patchVersion(
   definition: WidgetDefinition,
   v: number,
@@ -64,11 +64,11 @@ interface Case {
   readonly name: string;
   readonly definition: () => WidgetDefinition;
   readonly harness?: (definition: WidgetDefinition) => WidgetHarness;
-  /** La lista completa de problemas. Cada caso rompe una sola cosa: es uno solo. */
+  /** The complete list of problems. Each case breaks a single thing: there is just one. */
   readonly problems: readonly [{ path: string; reason: string; params?: object }];
 }
 
-/** Un caso de `options_not_plain`: kpi-card con esa opción, y el problema en su camino. */
+/** An `options_not_plain` case: kpi-card with that option, and the problem in its path. */
 const notPlain = (
   name: string,
   option: string,
@@ -89,7 +89,7 @@ const notPlain = (
   ],
 });
 
-/** Un caso de un tipo que no pasa por su esquema de opciones: kpi-card con ese esquema. */
+/** A case of a type that does not pass through its options schema: kpi-card with that schema. */
 const withOptions = (
   rule: string,
   name: string,
@@ -102,21 +102,21 @@ const withOptions = (
   problems: [problem],
 });
 
-/** Un nodo aprobado cuyo tipo cambió, como haría una versión nueva de Zod. */
+/** An approved node whose type changed, as a new version of Zod would. */
 function plantedType(): z.ZodType {
   const node = z.string().default("a");
   Object.assign(node._zod.def.innerType._zod.def, { type: "nuevo" });
   return node;
 }
 
-/** Un nodo aprobado con un campo que la lista no tiene, como haría una versión nueva de Zod. */
+/** An approved node with a field the list does not have, as a new version of Zod would. */
 function plantedField(): z.ZodType {
   const node = z.boolean().default(false);
   Object.assign(node._zod.def.innerType._zod.def, { nuevo: true });
   return node;
 }
 
-/** Una revisión de largo con un `when` del autor, escrito con el mismo texto que el de Zod. */
+/** A length check with a `when` of the author, written with the same text as Zod's. */
 function plantedWhen(): z.ZodType {
   const node = z.string().max(5);
   const [check] = node._zod.def.checks ?? [];
@@ -126,14 +126,14 @@ function plantedWhen(): z.ZodType {
   return node.default("a");
 }
 
-/** El patrón que Zod arma para `z.iso.date()`. */
+/** The pattern Zod builds for `z.iso.date()`. */
 function isoDatePattern(): RegExp {
   const pattern = z.iso.date()._zod.def.pattern;
   if (!pattern) throw new Error("iso date has a pattern");
   return pattern;
 }
 
-/** Un objeto que se nombra a sí mismo con un getter: la forma de Zod 4 de la recursión. */
+/** An object that names itself with a getter: the Zod 4 form of recursion. */
 function recursiveByGetter(): z.ZodType {
   const node: z.ZodType = z.strictObject({
     get child(): z.ZodType {
@@ -272,7 +272,7 @@ const CASES: readonly Case[] = [
       },
     ],
   },
-  // Detalles de `options_not_plain` que no tenían caso (observación de la revisión).
+  // Details of `options_not_plain` that had no case (review observation).
   notPlain(
     "una opción que convierte el valor (coerce)",
     "goal",
@@ -295,7 +295,7 @@ const CASES: readonly Case[] = [
     z.map(z.string(), z.number()).default(new Map()),
     "not_json",
   ),
-  // Grave 2: solo patrones y formatos aprobados (ADR 0157, «Cambios después de la revisión»).
+  // Serious 2: only approved patterns and formats (ADR 0157, «Cambios después de la revisión»).
   notPlain(
     "un patrón que no está aprobado, que tarda el doble con cada carácter",
     "t",
@@ -333,7 +333,7 @@ const CASES: readonly Case[] = [
   notPlain(
     "un formato de Zod con su patrón cambiado",
     "day",
-    // Los tipos de Zod no lo ofrecen, pero la librería lo acepta: el contrato mira lo que corre.
+    // Zod's types do not offer it, but the library accepts it: the contract looks at what runs.
     z.iso.date({ pattern: /^(\d+)+$/ } as Parameters<typeof z.iso.date>[0]).default("2026-01-01"),
     "pattern",
   ),
@@ -362,8 +362,8 @@ const CASES: readonly Case[] = [
     z.string().startsWith("a").default("a"),
     "format",
   ),
-  // Segunda revisión: todo con lista de lo permitido. Un nodo o un campo que no está en la lista
-  // no pasa, aunque nadie lo haya nombrado como prohibido.
+  // Second review: everything with an allow list. A node or a field not in the list does not pass,
+  // even if nobody named it as forbidden.
   {
     ...notPlain(
       "una transformación que no es transform (z.success)",
@@ -380,7 +380,7 @@ const CASES: readonly Case[] = [
     ],
   },
   {
-    // Menor 1 de la segunda revisión: la página daba `unknown_field` a un valor válido.
+    // Minor 1 of the second review: the page gave `unknown_field` to a valid value.
     ...notPlain(
       "una intersección",
       "sort",
@@ -452,8 +452,8 @@ const CASES: readonly Case[] = [
     ],
   },
   {
-    // Grave 1: un `when` del autor, aunque tenga el mismo texto que el de Zod. Se compara la
-    // función misma, no su texto.
+    // Serious 1: a `when` of the author, even with the same text as Zod's. The function itself is
+    // compared, not its text.
     ...notPlain("un when del autor con el texto del de Zod", "t", plantedWhen(), "value"),
     problems: [
       {
@@ -464,8 +464,8 @@ const CASES: readonly Case[] = [
     ],
   },
   notPlain(
-    // Grave 1: un formato hecho con `z.stringFormat` es otro constructor, aunque se llame `date` y
-    // lleve el patrón aprobado: valida con una función.
+    // Serious 1: a format made with `z.stringFormat` is another constructor, even if it is called
+    // `date` and carries the approved pattern: it validates with a function.
     "un formato propio con el nombre y el patrón de uno aprobado",
     "day",
     z.stringFormat("date", isoDatePattern()).nullable().default(null),
@@ -526,7 +526,7 @@ const CASES: readonly Case[] = [
       patchVersion(kpiCard, 1, { options: z.strictObject({ goal: z.number().min(5).default(1) }) }),
     problems: [{ path: "/versions/1/options/goal", reason: "bad_default" }],
   },
-  // Menor 1: la clave puede faltar aunque el nodo de afuera no sea `optional`.
+  // Minor 1: the key may be missing even though the outer node is not `optional`.
   withOptions(
     "option_without_default",
     "una opción optativa y nula sin valor por defecto",
@@ -545,14 +545,14 @@ const CASES: readonly Case[] = [
     z.strictObject({ goal: z.number().optional().readonly() }),
     { path: "/versions/1/options/goal", reason: "option_without_default" },
   ),
-  // Menor 2: un valor por defecto en cualquier nivel.
+  // Minor 2: a default value at any level.
   withOptions(
     "bad_default",
     "un valor por defecto anidado que no pasa su esquema",
     z.strictObject({ cols: z.array(sixDefaults).default([]) }),
     { path: "/versions/1/options/cols/*/w", reason: "bad_default" },
   ),
-  // Menor 5: las formas que la página lee como referencia.
+  // Minor 5: the forms the page reads as a reference.
   withOptions(
     "reserved_shape",
     "un objeto con kind y field que no es una referencia",
@@ -581,7 +581,7 @@ const CASES: readonly Case[] = [
     z.strictObject({ names: z.record(z.string(), z.string()).default({}) }),
     { path: "/versions/1/options/names", reason: "reserved_shape", params: { shape: "field" } },
   ),
-  // `z.unknown()` y `z.any()` aceptan cualquier valor, también una referencia: no están en la lista.
+  // `z.unknown()` and `z.any()` accept any value, also a reference: they are not in the list.
   withOptions(
     "options_not_plain",
     "una opción que acepta cualquier valor",
@@ -614,10 +614,10 @@ const CASES: readonly Case[] = [
     }),
     { path: "/versions/1/options/field", reason: "reserved_shape", params: { shape: "field" } },
   ),
-  // Etiquetas de los valores de una lista cerrada (observación de la revisión, decidida).
+  // Labels of the values of a closed list (review observation, decided).
   {
-    // Menor 4 de la segunda revisión: las claves de un mapa de lista cerrada también son valores
-    // que el panel de F3 muestra.
+    // Minor 4 of the second review: the keys of a closed-list map are also values the F3 panel
+    // shows.
     rule: "missing_label",
     name: "una clave de un mapa de lista cerrada sin etiqueta",
     definition: () =>
@@ -949,7 +949,7 @@ const CASES: readonly Case[] = [
         },
       },
     }),
-    // Menor 4: un solo problema. El paso 3 valida el ejemplo en su versión, sin convertir.
+    // Minor 4: a single problem. Step 3 validates the example in its version, without converting.
     problems: [{ path: "/upgrades/1", reason: "upgrade_failed", params: { example: "basic" } }],
   },
   {
@@ -1037,9 +1037,9 @@ describe("suite de contrato de widget", () => {
   });
 
   /**
-   * Un esquema con cada nodo de la lista cerrada y cada campo que puede tener, con lo aprobado y
-   * nada más. Si una versión de Zod suma un campo a uno de estos nodos, le cambia el nombre o deja
-   * de ponerlo, la prueba de abajo falla sola: no depende de enumerar lo que Zod ofrece.
+   * A schema with each node of the closed list and each field it may have, with what is approved
+   * and nothing else. If a Zod version adds a field to one of these nodes, renames it or stops
+   * putting it, the test below fails by itself: it does not depend on enumerating what Zod offers.
    */
   const msg = { error: "no" } as const;
   const cut = { error: "no", abort: true } as const;
@@ -1094,7 +1094,7 @@ describe("suite de contrato de widget", () => {
       titled: z.string().meta({ title: "Título", description: "Un texto" }).default(""),
     });
 
-  /** Cada nodo de un esquema de Zod, con los campos que trae su definición. */
+  /** Each node of a Zod schema, with the fields its definition brings. */
   const nodesUsed = (schema: z.ZodType): Record<string, string[]> => {
     const used = new Map<string, Set<string>>();
     const seen = new Set<object>();
@@ -1162,8 +1162,8 @@ describe("suite de contrato de widget", () => {
   });
 
   it("un campo planta en un nodo aprobado, aunque sea una expresión, no pasa", () => {
-    // Una expresión regular solo puede ir en un campo `pattern` de la lista: en otro lugar es un
-    // campo que la lista no tiene.
+    // A regular expression can only go in a `pattern` field of the list: elsewhere it is a field
+    // the list does not have.
     const level = z.number().default(1);
     Object.assign(level._zod.def.innerType._zod.def, { pattern: /^(a+)+$/ });
     const options = z.strictObject({ level });
@@ -1177,8 +1177,9 @@ describe("suite de contrato de widget", () => {
   });
 
   it("si el esquema armado no da las mismas reglas, la definición no pasa (cannot_copy)", () => {
-    // Con Zod 4.6.7 armar un nodo desde su definición la deja igual. Una versión que la cambie al
-    // armar (aquí, simulada) haría validar otra cosa que la copia congelada: no entra.
+    // With Zod 4.6.7 building a node from its definition leaves it the same. A version that changes
+    // it on building (here, simulated) would make something other than the frozen copy validate: it
+    // does not get in.
     const construct = Reflect.construct;
     const spy = vi.spyOn(Reflect, "construct").mockImplementation((target, args, newTarget) => {
       const node: unknown = construct(target, args, newTarget ?? target);
@@ -1202,8 +1203,8 @@ describe("suite de contrato de widget", () => {
   });
 
   it("un nodo aprobado con otro constructor no pasa la definición (cannot_copy)", () => {
-    // La misma definición con otro constructor valida otra cosa, y ni las reglas ni el JSON Schema
-    // lo dicen: el constructor tiene que ser el de la lista.
+    // The same definition with another constructor validates something else, and neither the rules
+    // nor the JSON Schema say so: the constructor has to be that of the list.
     const flag = z.boolean().default(false);
     Object.defineProperty(flag._zod.def.innerType._zod, "constr", { value: z.ZodNumber });
     const options = z.strictObject({ flag });
@@ -1216,7 +1217,7 @@ describe("suite de contrato de widget", () => {
     ]);
   });
 
-  /** Un esquema de cada patrón y formato aprobado, con un valor que lo pasa. */
+  /** A schema of each approved pattern and format, with a value that passes it. */
   const APPROVED: readonly (readonly [string, z.ZodType, string])[] = [
     ...Object.entries(WIDGET_OPTION_PATTERNS).map(
       ([name, pattern]) => [`patrón ${name}`, z.string().regex(pattern), "resumen"] as const,
@@ -1235,8 +1236,8 @@ describe("suite de contrato de widget", () => {
   ];
 
   it("el comentario de los patrones de core no nombra formatos: apunta a la lista", () => {
-    // Menor 5 de la segunda revisión: decía que el contrato acepta una dirección web, y no la
-    // acepta. Ninguna comprobación mira los comentarios del código, así que esta mira ese.
+    // Minor 5 of the second review: it said the contract accepts a web address, and it does not. No
+    // check looks at code comments, so this one looks at that one.
     const text = readFileSync(
       new URL("../../core/src/widget-option-patterns.ts", import.meta.url),
       "utf8",
@@ -1267,8 +1268,8 @@ describe("suite de contrato de widget", () => {
     const on = JSON.stringify(frozen(true));
     const off = JSON.stringify(frozen(false));
     expect(on).not.toEqual(off);
-    // La única diferencia es la bandera: con ella cambiada, las dos copias son el mismo texto, y
-    // el JSON Schema es el mismo en las dos.
+    // The only difference is the flag: with it changed, the two copies are the same text, and the
+    // JSON Schema is the same in both.
     expect(on.split('"abort":true').length).toBe(2);
     expect(on.replace('"abort":true', '"abort":false')).toEqual(off);
     expect((frozen(true) as { options: unknown }).options).toEqual(
@@ -1277,7 +1278,7 @@ describe("suite de contrato de widget", () => {
   });
 
   it("con UPDATE_SCHEMAS=1 el arnés escribe las copias que faltan, y nunca pisa una", () => {
-    // Menor 7: el comentario decía que se escribían así, y nada leía la variable.
+    // Minor 7: the comment said they were written that way, and nothing read the variable.
     const dir = mkdtempSync(join(tmpdir(), "mixto-widgets-"));
     try {
       expect(mockHarness(bar, { env: {}, dir }).frozen).toEqual({});
@@ -1285,7 +1286,7 @@ describe("suite de contrato de widget", () => {
       const harness = mockHarness(bar, { env: { UPDATE_SCHEMAS: "1" }, dir });
       expect(readdirSync(dir).sort()).toEqual(["bar.v1.json", "bar.v2.json"]);
       expect(harness.frozen).toEqual(mockHarness(bar).frozen);
-      // Una segunda vez no escribe nada: la copia que ya está queda como estaba.
+      // A second time writes nothing: the copy already there stays as it was.
       const changed = patchVersion(bar, 2, { ...labelled(z.strictObject({})) });
       expect(mockHarness(changed, { env: { UPDATE_SCHEMAS: "1" }, dir }).frozen).toEqual(
         mockHarness(bar).frozen,
@@ -1311,12 +1312,12 @@ describe("suite de contrato de widget", () => {
     ]);
   });
 
-  // Tercera revisión: leer el esquema del autor es una frontera. Nada de lo que el autor ponga en
-  // un nodo hace lanzar a la revisión, y lo que la lista no puede ver no pasa.
+  // Third review: reading the author's schema is a boundary. Nothing the author puts in a node
+  // makes the check throw, and what the list cannot see does not pass.
   const boom = (): never => {
     throw new Error("del autor");
   };
-  /** Los problemas de un esquema de opciones, sin los de etiquetas. */
+  /** The problems of an options schema, without the label ones. */
   const optionProblemsOf = (options: unknown) =>
     checkWidgetDefinition({
       ...kpiCard,
@@ -1330,14 +1331,15 @@ describe("suite de contrato de widget", () => {
 
   const TRAPS = ["get", "has", "ownKeys", "getOwnPropertyDescriptor", "getPrototypeOf"] as const;
   type Trap = (typeof TRAPS)[number];
-  /** El mismo objeto, con una trampa de Proxy que lanza. */
+  /** The same object, with a Proxy trap that throws. */
   const trapped = <T extends object>(target: T, trap: Trap): T =>
     new Proxy(target, { [trap]: boom });
-  /** Un esquema con la trampa en ese lugar de la opción `a`. */
+  /** A schema with the trap in that place of option `a`. */
   const TRAP_PLACES: Readonly<Record<string, (trap: Trap) => unknown>> = {
     root: (trap) => trapped(z.strictObject({ a: z.string().default("") }), trap),
     option: (trap) => z.strictObject({ a: trapped(z.string().default(""), trap) }),
-    // Un nodo no deja cambiar su `_zod`: lo lleva un objeto llano, que la lectura trata igual.
+    // A node does not let its `_zod` be changed: a plain object carries it, which the reading
+    // treats the same.
     internals: (trap) => {
       const a = z.string().default("");
       return z.strictObject({ a: { _zod: trapped(a._zod, trap) } });
@@ -1365,8 +1367,8 @@ describe("suite de contrato de widget", () => {
   };
 
   it("una trampa de Proxy que lanza, en cualquier lugar del esquema, no hace lanzar a la revisión", () => {
-    // Cada trampa en cada lugar: o no se llega a usar y el esquema pasa, o es un problema de las
-    // opciones con su camino. La tabla dice cuál; ninguna lanza.
+    // Each trap in each place: either it does not get used and the schema passes, or it is a
+    // problem of the options with its path. The table says which; none throws.
     const seen: Record<string, string> = {};
     for (const [place, make] of Object.entries(TRAP_PLACES)) {
       for (const trap of TRAPS) {
@@ -1374,7 +1376,8 @@ describe("suite de contrato de widget", () => {
         try {
           options = make(trap);
         } catch {
-          // Zod mismo tropieza con la trampa al armar el esquema: el autor no llega a tenerlo.
+          // Zod itself stumbles on the trap on building the schema: the author does not get to have
+          // it.
           seen[`${place} ${trap}`] = "(no se arma)";
           continue;
         }
@@ -1384,7 +1387,7 @@ describe("suite de contrato de widget", () => {
           .join("; ");
       }
     }
-    // Las que la lectura llega a usar. Las demás (35 en total) pasan: la trampa no se toca.
+    // Those the reading does get to use. The rest (35 in total) pass: the trap is not touched.
     const root = "/versions/1/options options_not_plain cannot_freeze";
     const option = "/versions/1/options/a options_not_plain cannot_freeze";
     const expected: Record<string, string> = Object.fromEntries(
@@ -1435,9 +1438,9 @@ describe("suite de contrato de widget", () => {
   });
 
   it("un esquema de 20.000 niveles acaba la pila al leerlo: es un problema, no una caída", () => {
-    // Solo cubre la lectura. Sin un tope de profundidad, entre unos 1.500 y 3.000 niveles el
-    // resultado depende de la pila, y `register` todavía puede lanzar `RangeError` en un paso
-    // posterior (medido con 2.400): queda abierto en el ADR 0157, «Tercera revisión».
+    // It only covers the reading. Without a depth cap, between some 1,500 and 3,000 levels the
+    // result depends on the stack, and `register` can still throw `RangeError` at a later step
+    // (measured with 2,400): it stays open in ADR 0157, «Tercera revisión».
     let deep: z.ZodType = z.string();
     for (let n = 0; n < 20_000; n += 1) deep = deep.optional();
     expect(optionProblemsOf(z.strictObject({ a: deep.default("") }))).toEqual([
@@ -1446,8 +1449,9 @@ describe("suite de contrato de widget", () => {
   });
 
   it("lo que la lista no puede ver en la definición de un nodo no pasa", () => {
-    // Zod lee `coerce` aunque no se enumere o llegue por el prototipo, y las revisiones heredadas:
-    // antes pasaban, y el registro validaba otra cosa que el esquema del autor.
+    // Zod reads `coerce` even if it is not enumerated or arrives through the prototype, and
+    // inherited checks: before they passed, and the registry validated something other than the
+    // author's schema.
     const hidden = z.boolean();
     Object.defineProperty(hidden._zod.def, "coerce", { value: true, enumerable: false });
     expect(optionProblemsOf(z.strictObject({ a: hidden.default(false) }))).toEqual([
@@ -1467,7 +1471,7 @@ describe("suite de contrato de widget", () => {
   });
 
   it("una opción llamada __proto__ no desaparece de las reglas: pide su etiqueta", () => {
-    // Antes cambiaba el prototipo de las reglas y se perdía: la definición pasaba sin ella.
+    // Before, it changed the prototype of the rules and was lost: the definition passed without it.
     const options = z.strictObject({ ["__proto__"]: z.string().default("") });
     const definition = patchVersion(kpiCard, 1, { options, optionLabels: {}, valueLabels: {} });
     expect(checkWidgetDefinition(definition)).toEqual([
@@ -1476,7 +1480,8 @@ describe("suite de contrato de widget", () => {
   });
 
   it("un objeto estricto con kind y sin la otra clave no es una forma reservada", () => {
-    // Menor 2 de la segunda revisión: sin `field`, el objeto estricto no acepta `{ kind, field }`.
+    // Minor 2 of the second review: without `field`, the strict object does not accept
+    // `{ kind, field }`.
     const options = z.strictObject({
       sort: z
         .strictObject({ kind: z.enum(["field", "manual"]) })
@@ -1487,7 +1492,8 @@ describe("suite de contrato de widget", () => {
   });
 
   it("un objeto con kind y field y otra clave obligatoria no es una forma reservada", () => {
-    // La página lee como referencia `{ kind, field }` solo: con `order` obligatorio, no lo es.
+    // The page reads as a reference `{ kind, field }` only: with a mandatory `order`, it is not
+    // one.
     const options = z.strictObject({
       sort: z
         .strictObject({

@@ -41,8 +41,8 @@ describe("AppError", () => {
   });
 
   describe("entre dos copias del módulo", () => {
-    // La app arma por separado las pantallas y las rutas de la API: cada una trae su copia de
-    // este módulo, y los errores cruzan de una a otra por objetos que viven en el proceso.
+    // The app builds the screens and the API routes separately: each brings its copy of this
+    // module, and errors cross from one to the other through objects that live in the process.
     async function otherCopy() {
       vi.resetModules();
       return await import("./errors");
@@ -61,7 +61,7 @@ describe("AppError", () => {
         message: "Missing",
         details: { reason: "unknown_connector" },
       });
-      // Y al revés.
+      // And the other way round.
       expect(other.isAppError(new AppError("forbidden", "No"))).toBe(true);
     });
 

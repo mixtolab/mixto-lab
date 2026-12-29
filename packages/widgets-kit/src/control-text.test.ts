@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CONTROL_KEYS, type ControlWords, periodSummary } from "./control-text";
 
-/** Los textos de la app, los mismos que ve una persona. */
+/** The app texts, the same a person sees. */
 const controls = (language: "es" | "en"): unknown =>
   (
     JSON.parse(
@@ -47,7 +47,7 @@ describe("el nombre de un período en la ficha", () => {
   it("la semana es la del espacio: la que empieza el domingo, también", () => {
     const sunday = { ...monday, weekStart: 7 };
     expect(of("2026-12-13", "2026-12-19", sunday).title).toBe("S50");
-    // Con semanas de domingo, de lunes a domingo no es una semana: se dice por sus fechas.
+    // With Sunday weeks, Monday to Sunday is not a week: it is said by its dates.
     expect(of("2026-12-14", "2026-12-20", sunday).detail).toBeNull();
   });
 
@@ -76,7 +76,7 @@ describe("el nombre de un período en la ficha", () => {
       title: "range.thisMonth",
       detail: null,
     });
-    // Un rango al revés no se inventa un nombre.
+    // A reversed range is not given a made-up name.
     expect(of("2026-12-20", "2026-12-14").title).toBe("range.fixed");
   });
 });

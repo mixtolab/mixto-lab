@@ -1,8 +1,8 @@
 /**
- * Las fechas de una planilla (ADR 0128): una celda es fecha por su formato, no por cómo se
- * muestra, así que llega igual en cualquier idioma. Contra el proveedor simulado, que da números
- * de serie y formatos por celda y muestra las fechas según el idioma de la planilla, como la
- * documentación pública del proveedor.
+ * The dates of a spreadsheet (ADR 0128): a cell is a date because of its format, not because of how
+ * it is shown, so it arrives the same in any language. Against the simulated provider, which gives
+ * serial numbers and formats per cell and shows the dates according to the spreadsheet's language,
+ * like the provider's public documentation.
  */
 import {
   type AnyConnector,
@@ -114,13 +114,13 @@ async function failure(run: () => Promise<unknown>): Promise<unknown> {
   return expect.unreachable("it should have failed");
 }
 
-/** Cuántas lecturas de valores y de formatos hizo el proveedor. */
+/** How many reads of values and of formats the provider made. */
 const asked = (service: SimulatedSheets) => ({
   values: service.stats.reads,
   formats: service.stats.gridReads,
 });
 
-// ── La condición del issue: la fecha sale igual en cualquier idioma ─────────────────────
+// ── The issue's condition: the date comes out the same in any language ──────────────────
 
 describe("una columna de fechas con el formato que el proveedor pone solo", () => {
   it.each(["es_ES", "en_US", "de_DE"] as const)(
@@ -177,7 +177,7 @@ describe("una columna de fechas con el formato que el proveedor pone solo", () =
   });
 });
 
-// ── Fecha, fecha y hora, y hora ────────────────────────────────────────────────────────
+// ── Date, date and time, and time ──────────────────────────────────────────────────────
 
 describe("a qué tipo va cada formato", () => {
   it("fecha con hora es una hora de reloj sin zona, y la zona de la planilla no entra", async () => {
@@ -284,7 +284,7 @@ describe("a qué tipo va cada formato", () => {
   });
 });
 
-// ── Columnas mezcladas ─────────────────────────────────────────────────────────────────
+// ── Mixed columns ──────────────────────────────────────────────────────────────────────
 
 describe("una columna que mezcla fechas con otra cosa es texto", () => {
   it("fechas y texto: texto, y la fecha llega en ISO sin importar el idioma", async () => {
@@ -315,13 +315,13 @@ describe("una columna que mezcla fechas con otra cosa es texto", () => {
     const { open, sheet, opts } = await rig();
     const rows: SimCell[][] = [["dia"]];
     for (let at = 0; at < 5000; at += 1) rows.push([{ serial: 47_911 + at, format: "DATE" }]);
-    // Abajo, un número sin formato de fecha en la misma columna.
+    // Below, a number without date format in the same column.
     rows.push([12]);
     const result = await readAll(await open(), opts(sheet(rows)));
     expect(result.columns).toEqual(["dia:text"]);
     expect(result.rows.at(0)).toEqual(["2031-03-04"]);
     expect(result.rows.at(-1)).toEqual(["12"]);
-    // Y al revés: una fecha abajo en una columna de números la deja como texto.
+    // And the other way round: a date below in a column of numbers leaves it as text.
     const down: SimCell[][] = [["n"]];
     for (let at = 0; at < 5000; at += 1) down.push([at + 1]);
     down.push([{ date: "2031-03-04" }]);
@@ -331,23 +331,23 @@ describe("una columna que mezcla fechas con otra cosa es texto", () => {
   });
 });
 
-// ── Cuántos pedidos ────────────────────────────────────────────────────────────────────
+// ── How many requests ──────────────────────────────────────────────────────────────────
 
 const paramsOf = (request: { target: string }) =>
   new URL(request.target, "http://x.invalid").searchParams;
-/** Un pedido de celdas: el `spreadsheets.get` que pide datos de la cuadrícula. */
+/** A cells request: the `spreadsheets.get` that asks for grid data. */
 const isCells = (request: { target: string }) =>
   request.target.includes("ranges=") && (paramsOf(request).get("fields") ?? "").includes("data(");
-/** Un pedido del tamaño de la cuadrícula: el `spreadsheets.get` que no pide celdas. */
+/** A grid size request: the `spreadsheets.get` that asks for no cells. */
 const isSize = (request: { target: string }) =>
   request.target.includes("ranges=") && !isCells(request);
 
-/** Los rangos que pidió cada pedido de celdas, en orden. */
+/** The ranges each cells request asked for, in order. */
 function cellRanges(service: SimulatedSheets): string[][] {
   return service.log.filter(isCells).map((request) => paramsOf(request).getAll("ranges"));
 }
 
-/** Los pedidos a la API de planillas de una lectura, en orden: `tamaño`, `valores` o `celdas`. */
+/** The requests to the spreadsheets API of one read, in order: `tamaño`, `valores` or `celdas`. */
 function sequence(service: SimulatedSheets): string[] {
   return service.log
     .filter((request) => request.target.startsWith("/v4/"))
@@ -392,7 +392,7 @@ describe("cuántos pedidos hace una lectura", () => {
     ]);
     await readAll(await open(), opts(hoja));
     expect(asked(service)).toEqual({ values: 1, formats: 1 });
-    // El tamaño va antes que los valores: así ata también esa lectura.
+    // The size goes before the values: that way it ties that read too.
     expect(sequence(service)).toEqual(["tamaño", "valores", "celdas"]);
   });
 
@@ -415,7 +415,7 @@ describe("cuántos pedidos hace una lectura", () => {
 
   it("celdas con formato de fecha que no guardan un número (vacías o con texto) no cambian nada", async () => {
     const { open, sheet, opts, service } = await rig();
-    // La columna `fecha` ya tiene formato de fecha, pero no guarda ninguna; `id` trae números.
+    // The `fecha` column already has date format, but holds none; `id` brings numbers.
     const hoja = sheet([
       ["id", "fecha"],
       [1, "pendiente"],
@@ -430,7 +430,7 @@ describe("cuántos pedidos hace una lectura", () => {
       [2, null],
       [3, null],
     ]);
-    // Y la columna sin números ni se pide.
+    // And the column without numbers is not even asked.
     expect(cellRanges(service)).toEqual([["'Pedidos'!A1:A4"]]);
   });
 
@@ -457,7 +457,7 @@ describe("cuántos pedidos hace una lectura", () => {
       [1, "2031-03-04"],
       [2, "2031-03-05"],
     ]);
-    // Tres filas y las dos columnas que llegaron (la fila más ancha), desde C3.
+    // Three rows and the two columns that arrived (the widest row), from C3.
     expect(cellRanges(service)).toEqual([["'Pedidos'!C3:D5"]]);
   });
 
@@ -481,14 +481,14 @@ describe("cuántos pedidos hace una lectura", () => {
       [1, "Ana", "primera", "10.5", "2031-03-04", "norte"],
       [2, "Beto", null, "20", "2031-03-05", "sur"],
     ]);
-    // `id` por un lado, `monto` y `fecha` juntas por otro; las de texto no se piden.
+    // `id` on one side, `monto` and `fecha` together on another; the text ones are not asked.
     expect(cellRanges(service)).toEqual([["'Pedidos'!A1:A3", "'Pedidos'!D1:E3"]]);
     expect(asked(service)).toEqual({ values: 1, formats: 1 });
   });
 
   it("con muchos tramos de columnas se juntan los más cercanos: el pedido no crece sin tope", async () => {
     const { open, sheet, opts, service } = await rig();
-    // Sesenta columnas: número, texto, número, texto…
+    // Sixty columns: number, text, number, text…
     const header: SimCell[] = [];
     const row: SimCell[] = [];
     for (let at = 0; at < 60; at += 1) {
@@ -499,7 +499,7 @@ describe("cuántos pedidos hace una lectura", () => {
     const ranges = cellRanges(service);
     expect(ranges).toHaveLength(1);
     expect(ranges[0]?.length).toBeLessThanOrEqual(12);
-    // Todas las columnas con número quedaron dentro de algún rango: todas llegan como fecha.
+    // All the columns with a number ended up inside some range: they all arrive as date.
     expect(result.columns.filter((column) => column.endsWith(":date"))).toHaveLength(30);
     expect(result.rows[0]?.[0]).toBe("2031-03-04");
     expect(result.rows[0]?.[58]).toBe("2031-05-01");
@@ -522,7 +522,7 @@ describe("cuántos pedidos hace una lectura", () => {
         [1, "2031-03-04"],
         [2, "2031-03-05"],
       ]);
-      // Valores y celdas se piden de las mismas celdas, desde la esquina de arriba a la izquierda.
+      // Values and cells are asked of the same cells, from the top left corner.
       const values = service.log.filter((request) => request.target.includes("/values/"));
       expect(values).toHaveLength(1);
       expect(values[0]?.target).toContain(`/values/${encodeURIComponent("'Pedidos'!C3:D5")}?`);
@@ -569,7 +569,7 @@ describe("cuántos pedidos hace una lectura", () => {
   });
 });
 
-// ── La planilla cambia mientras se lee ─────────────────────────────────────────────────
+// ── The spreadsheet changes while being read ───────────────────────────────────────────
 
 describe("una planilla que cambia entre los pedidos", () => {
   const rowsOf = (): SimCell[][] => [
@@ -590,7 +590,7 @@ describe("una planilla que cambia entre los pedidos", () => {
     service.beforeRead = (kind) => {
       if (kind !== "grid") return;
       grids += 1;
-      // Cambia justo antes de que el primer intento pida las celdas.
+      // It changes just before the first attempt asks for the cells.
       if (grids === 1) target.rows[1] = [10, { date: "2031-03-04" }];
     };
     const result = await readAll(await open(), opts(hoja));
@@ -598,7 +598,7 @@ describe("una planilla que cambia entre los pedidos", () => {
       [10, "2031-03-04"],
       [2, "2031-03-05"],
     ]);
-    // Primer intento: valores y celdas, que no coinciden. Segundo: lo mismo, y coinciden.
+    // First attempt: values and cells, which do not match. Second: the same, and they match.
     expect(asked(service)).toEqual({ values: 2, formats: 2 });
     expect(changed(logs)).toHaveLength(1);
     expect(changed(logs)[0]?.level).toBe("warn");
@@ -613,12 +613,12 @@ describe("una planilla que cambia entre los pedidos", () => {
     service.beforeRead = (kind) => {
       if (kind !== "grid") return;
       grids += 1;
-      // Alguien inserta una fila de números arriba justo antes de que se pidan las celdas.
+      // Someone inserts a row of numbers above just before the cells are asked.
       if (grids === 1) target.rows.splice(1, 0, [99, 47_000]);
     };
     const result = await readAll(await open(), opts(hoja));
     expect(result.columns).toEqual(["id:integer", "fecha:text"]);
-    // El 47000 es un número sin formato de fecha: nunca se vuelve una fecha por correr las filas.
+    // 47000 is a number without date format: it never becomes a date by shifting the rows.
     expect(result.rows).toEqual([
       [99, "47000"],
       [1, "2031-03-04"],
@@ -639,8 +639,8 @@ describe("una planilla que cambia entre los pedidos", () => {
     if (target === undefined) throw new Error("the sheet is missing");
     let removed: SimCell[] | undefined;
     service.beforeRead = (kind) => {
-      // Se borra antes de cada pedido de celdas y se repone antes de cada lectura de valores:
-      // dos lecturas de valores seguidas verían siempre lo mismo.
+      // It is deleted before each cells request and put back before each values read: two values
+      // reads in a row would always see the same.
       if (kind === "grid" && removed === undefined) removed = target.rows.splice(1, 1)[0];
       if (kind === "values" && removed !== undefined) {
         target.rows.splice(1, 0, removed);
@@ -648,11 +648,11 @@ describe("una planilla que cambia entre los pedidos", () => {
       }
     };
     const error = await failure(async () => readAll(await open(), opts(hoja)));
-    // Cada intento ve las celdas corridas: nunca sale el 500 como 1901-05-14, sale un error.
+    // Each attempt sees the cells shifted: 500 never comes out as 1901-05-14, an error comes out.
     expect(sourceErrorClass(error)).toBe("unavailable");
     expect(asked(service)).toEqual({ values: 3, formats: 3 });
     expect(changed(logs)).toHaveLength(3);
-    // Y cuando el cambio deja de pasar, carga lo que la hoja tiene.
+    // And when the change stops happening, it loads what the sheet has.
     service.beforeRead = null;
     if (removed !== undefined) target.rows.splice(1, 0, removed);
     const result = await readAll(await open(), opts(hoja));
@@ -693,8 +693,8 @@ describe("una planilla que cambia entre los pedidos", () => {
         opts(hoja),
         type === undefined ? {} : { typeOverrides: { fecha: type } },
       );
-      // El primer intento se descarta y el segundo lee la hoja con su columna nueva: la fecha
-      // llega como fecha (o como su texto ISO si la columna se guardó como texto), nunca 47911.
+      // The first attempt is discarded and the second reads the sheet with its new column: the date
+      // arrives as a date (or as its ISO text if the column was saved as text), never 47911.
       expect(result.columns).toEqual([
         "nuevo:text",
         "cliente:text",
@@ -754,7 +754,7 @@ describe("una planilla que cambia entre los pedidos", () => {
       () => {
         target.rows[2] = [null, 2];
       },
-      // Una celda vacía que se llena: con un número, un texto, una casilla o un error.
+      // An empty cell that gets filled: with a number, a text, a checkbox or an error.
       () => {
         target.rows[4] = [7, 5];
       },
@@ -792,7 +792,7 @@ describe("una planilla que cambia entre los pedidos", () => {
       target.rows[2] = [{ serial: 47_912, format: "DATE" }];
     };
     const result = await readAll(await open(), opts(hoja));
-    // Ningún valor cambió: no hay nada que repetir, y lo que sale es la hoja de ese momento.
+    // No value changed: there is nothing to repeat, and what comes out is the sheet of that moment.
     expect(result.columns).toEqual(["n:date"]);
     expect(result.rows).toEqual([["2031-03-04"], ["2031-03-05"]]);
     expect(changed(logs)).toHaveLength(0);
@@ -816,15 +816,15 @@ describe("una planilla que cambia entre los pedidos", () => {
     expect(asked(service)).toEqual({ values: 3, formats: 3 });
     const noted = changed(logs);
     expect(noted).toHaveLength(3);
-    // Dice en qué celda se notó (fila y columna de lo leído) y qué clase de valor había de cada
-    // lado: nada más.
+    // It says in which cell it was noticed (row and column of what was read) and what class of
+    // value there was on each side: nothing more.
     const where = { changed: "cell", row: 2, column: 1, read: "number", answered: "number" };
     expect(noted.map((line) => line.fields)).toEqual([
       { attempt: 1, ...where },
       { attempt: 2, ...where },
       { attempt: 3, ...where },
     ]);
-    // El registro dice qué pasó, nunca los valores de la planilla.
+    // The log says what happened, never the spreadsheet values.
     expect(JSON.stringify([logs.logged, toMessage(error)])).not.toMatch(/100\d|2031/);
   });
 
@@ -842,7 +842,7 @@ describe("una planilla que cambia entre los pedidos", () => {
       [2, "#DIV/0! (Function DIVIDE parameter 2 cannot be zero.)"],
     ]);
     expect(changed(logs)).toHaveLength(0);
-    // Pero un error donde la lectura trajo un número, o al revés, sí es un cambio.
+    // But an error where the read brought a number, or the other way round, is a change.
     const target = hoja.created.sheets[0];
     if (target === undefined) throw new Error("the sheet is missing");
     let grids = 0;
@@ -854,7 +854,7 @@ describe("una planilla que cambia entre los pedidos", () => {
     const again = await readAll(await open(), opts(hoja));
     expect(again.rows[0]).toEqual([1, "#N/A (No hay dato.)"]);
     expect(changed(logs)).toHaveLength(1);
-    // El registro dice qué clase de valor había de cada lado, nunca el valor ni el mensaje.
+    // The log says what class of value there was on each side, never the value or the message.
     expect(changed(logs)[0]?.fields).toEqual({
       attempt: 1,
       changed: "cell",
@@ -871,9 +871,9 @@ function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-// ── El presupuesto de bytes y el tope de una respuesta ─────────────────────────────────
+// ── The byte budget and the cap of a response ──────────────────────────────────────────
 
-/** La hoja de pedidos corriente del ADR 0128: 10 columnas, cuatro de ellas fechas o con formato. */
+/** The ordinary orders sheet of ADR 0128: 10 columns, four of them dates or with format. */
 function ordinary(count: number): SimCell[][] {
   const rows: SimCell[][] = [
     ["id", "cliente", "monto", "tasa", "pagado", "fecha", "entrega", "visto", "nota", "codigo"],
@@ -918,7 +918,7 @@ describe("lo que pesa el pedido de celdas", () => {
   it("sin sangría pesa menos de la mitad: el proveedor la pone si no se le pide que no", async () => {
     const { service, sheet, open, opts } = await rig();
     const hoja = sheet(ordinary(200));
-    // La ficha de una lectura del conector sirve para pedir lo mismo a mano, con y sin sangría.
+    // The token of a connector read serves to ask the same by hand, with and without indentation.
     await readAll(await open(), opts(hoja));
     const authorization = String(
       service.log.find((request) => request.target.includes("/values/"))?.headers.authorization,
@@ -939,8 +939,8 @@ describe("lo que pesa el pedido de celdas", () => {
     const result = await readAll(await open(), opts(sheet(ordinary(2000))));
     const sizes = service.responseBytes;
     expect(result.bytesRead).toBe(sizes.sizes + sizes.values + sizes.formats);
-    // Las celdas de las columnas con número pesan varias veces lo que los valores de la hoja: si
-    // se pidiera más que el valor y el tipo de formato, o todas las columnas, esto se dispararía.
+    // The cells of the columns with a number weigh several times what the sheet values do: if more
+    // than the value and the format type were asked, or all the columns, this would shoot up.
     const ratio = sizes.formats / sizes.values;
     expect(ratio).toBeGreaterThan(4);
     expect(ratio).toBeLessThan(10);
@@ -954,11 +954,11 @@ describe("lo que pesa el pedido de celdas", () => {
     expect(result.columns).toContain("fecha:date");
     expect(result.rows.at(-1)?.slice(0, 2)).toEqual([count, `Cliente ${(count - 1) % 97}`]);
     expect(result.rows.at(-1)?.[5]).toBe("2031-07-21");
-    // Las celdas pesan más que el tope de una respuesta: vinieron en más de un pedido.
+    // The cells weigh more than the cap of a response: they came in more than one request.
     expect(service.responseBytes.formats).toBeGreaterThan(16 * 1024 * 1024);
     expect(service.stats.gridReads).toBeGreaterThan(1);
     expect(service.stats.reads).toBe(1);
-    // Los trozos no se pisan ni dejan huecos: cada fila se pidió una vez.
+    // The chunks do not overlap or leave gaps: each row was asked once.
     const spans = cellRanges(service).map((ranges) => {
       const match = /!A(\d+):A(\d+)$/.exec(ranges[0] ?? "");
       return [Number(match?.[1]), Number(match?.[2])] as const;
@@ -968,7 +968,7 @@ describe("lo que pesa el pedido de celdas", () => {
     for (let at = 1; at < spans.length; at += 1) {
       expect(spans[at]?.[0]).toBe((spans[at - 1]?.[1] ?? 0) + 1);
     }
-    // Y todo lo que pesaron cuenta.
+    // And all that they weighed counts.
     expect(result.bytesRead).toBe(
       service.responseBytes.sizes + service.responseBytes.values + service.responseBytes.formats,
     );
@@ -984,8 +984,8 @@ describe("lo que pesa el pedido de celdas", () => {
     service.beforeRead = (kind) => {
       if (kind !== "grid") return;
       grids += 1;
-      // Entre el primer trozo y el segundo alguien inserta una fila arriba: las filas de los
-      // trozos que faltan quedan corridas.
+      // Between the first chunk and the second someone inserts a row above: the rows of the
+      // remaining chunks end up shifted.
       if (grids === 2) target.rows.splice(1, 0, [0, "Nuevo", 1, 1, true, 5, 6, 7, null, "C-x"]);
     };
     const result = await readAll(await open(), opts(hoja));
@@ -994,8 +994,8 @@ describe("lo que pesa el pedido de celdas", () => {
     ).toHaveLength(1);
     expect(service.stats.reads).toBe(2);
     expect(result.rows).toHaveLength(count + 1);
-    // La fila nueva trae números sin formato de fecha en las columnas de fecha: quedan mezcladas,
-    // y cada celda sale como lo que es.
+    // The new row brings numbers without date format in the date columns: they end up mixed, and
+    // each cell comes out as what it is.
     expect(result.rows[0]?.[5]).toBe("5");
     expect(result.rows[1]?.[5]).toBe("2031-03-04");
   }, 120_000);
@@ -1010,8 +1010,7 @@ describe("lo que pesa el pedido de celdas", () => {
     service.beforeRead = (kind) => {
       if (kind !== "grid") return;
       grids += 1;
-      // Después del primer trozo alguien le pone formato de fecha a toda la columna `id`: ningún
-      // valor cambia.
+      // After the first chunk someone gives date format to the whole `id` column: no value changes.
       if (grids !== 2) return;
       for (let at = 1; at < target.rows.length; at += 1) {
         const row = target.rows[at];
@@ -1019,11 +1018,12 @@ describe("lo que pesa el pedido de celdas", () => {
       }
     };
     const result = await readAll(await open(), opts(hoja));
-    // No hay nada que repetir: una sola lectura de valores y ningún aviso de cambio.
+    // There is nothing to repeat: a single values read and no change warning.
     expect(service.stats.reads).toBe(1);
     expect(logs.logged.filter((line) => line.msg.includes("changed"))).toHaveLength(0);
-    // Las filas del primer trozo salen como el número que eran y las demás como la fecha que son:
-    // la columna es texto, y cada celda trae el mismo texto que daría la hoja antes o después.
+    // The rows of the first chunk come out as the number they were and the others as the date they
+    // are: the column is text, and each cell brings the same text the sheet would give before or
+    // after.
     expect(result.columns[0]).toBe("id:text");
     expect(result.rows[0]?.[0]).toBe("1");
     expect(result.rows.at(-1)?.[0]).toBe("2064-04-08");
@@ -1032,8 +1032,8 @@ describe("lo que pesa el pedido de celdas", () => {
 
   it("si un trozo pesa más de lo calculado y no cabe, se parte en dos y carga igual", async () => {
     const { service, open, sheet, opts } = await rig();
-    // Las primeras filas casi no pesan; las de abajo, mucho: el segundo trozo, calculado por lo
-    // que pesaron las primeras, no cabe en el tope de una respuesta.
+    // The first rows weigh almost nothing; those below, a lot: the second chunk, calculated from
+    // what the first ones weighed, does not fit in the cap of a response.
     const rows: SimCell[][] = [["a", "b", "c", "d", "e", "f", "g", "h"]];
     for (let at = 0; at < 30_000; at += 1) rows.push([at]);
     for (let at = 0; at < 30_000; at += 1) {
@@ -1042,11 +1042,11 @@ describe("lo que pesa el pedido de celdas", () => {
     const result = await readAll(await open(), opts(sheet(rows)));
     expect(result.rows).toHaveLength(60_000);
     expect(result.rows.at(-1)?.[7]).toBe("2113-04-22T12:00:00");
-    // Algún trozo se pidió dos veces desde la misma fila: la primera no cupo.
+    // Some chunk was asked twice from the same row: the first did not fit.
     const starts = cellRanges(service).map((ranges) => /!A(\d+):/.exec(ranges[0] ?? "")?.[1]);
     expect(new Set(starts).size).toBeLessThan(starts.length);
-    // Lo que pesó el trozo que no cupo también cuenta en lo leído: hasta el tope, que es donde
-    // se dejó de leer.
+    // What the chunk that did not fit weighed also counts in what was read: up to the cap, which is
+    // where reading stopped.
     const cap = 16 * 1024 * 1024;
     const over = service.responseBytes.cells.filter((bytes) => bytes > cap);
     const within = service.responseBytes.cells.filter((bytes) => bytes <= cap);
@@ -1060,7 +1060,7 @@ describe("lo que pesa el pedido de celdas", () => {
   }, 120_000);
 });
 
-// ── Lo que el proveedor puede contestar mal ────────────────────────────────────────────
+// ── What the provider can answer wrong ─────────────────────────────────────────────────
 
 describe("respuestas de celdas que no son lo que se pidió", () => {
   const dated = (): SimCell[][] => [["fecha"], [{ date: "2031-03-04" }]];
@@ -1073,11 +1073,11 @@ describe("respuestas de celdas que no son lo que se pidió", () => {
       },
     ],
   };
-  /** La hoja de `dated()` mide dos filas por una columna. */
+  /** The sheet of `dated()` measures two rows by one column. */
   const size = { gridProperties: { rowCount: 2, columnCount: 1 } };
-  /** Una respuesta con la hoja pedida, su tamaño y los bloques que se digan. */
+  /** A response with the asked sheet, its size and the blocks said. */
   const answer = (data: unknown) => ({ sheets: [{ properties: size, data }] });
-  /** Fuerza la respuesta del pedido de celdas, y deja el del tamaño como es. */
+  /** Forces the response of the cells request, and leaves the size one as it is. */
   const forceCells = (service: SimulatedSheets, id: string, status: number, body: unknown) => {
     service.intercept = ({ path, query }) =>
       path === `/v4/spreadsheets/${id}` && (query.get("fields") ?? "").includes("data(")
@@ -1131,7 +1131,7 @@ describe("respuestas de celdas que no son lo que se pidió", () => {
     forceCells(service, hoja.id, 200, body);
     const error = await failure(async () => readAll(await open(), opts(hoja)));
     expect(sourceErrorClass(error)).toBe("unavailable");
-    // No es la planilla la que cambió: no se repite ni se anota como cambio.
+    // It is not the spreadsheet that changed: it is not repeated or noted as a change.
     expect(logs.logged.filter((line) => line.msg.includes("changed"))).toHaveLength(0);
     expect(asked(service).values).toBe(1);
   });
@@ -1195,7 +1195,7 @@ describe("respuestas de celdas que no son lo que se pidió", () => {
   it("la respuesta que sí trae el tamaño y el valor de cada celda carga, con el formato que la acompaña", async () => {
     const { open, sheet, opts, service } = await rig();
     const hoja = sheet(dated());
-    // La misma forma, escrita a mano: es lo que las de arriba cambian de a una cosa.
+    // The same shape, written by hand: it is what the ones above change one thing at a time.
     forceCells(service, hoja.id, 200, answer([{ rowData: [header, date] }]));
     const result = await readAll(await open(), opts(hoja));
     expect(result.columns).toEqual(["fecha:date"]);
@@ -1259,13 +1259,13 @@ describe("respuestas de celdas que no son lo que se pidió", () => {
   );
 });
 
-// ── El tamaño de la cuadrícula: filas idénticas que se corren ──────────────────────────
+// ── The grid size: identical rows that shift ───────────────────────────────────────────
 
 describe("filas idénticas en todo lo que se compara, con formatos distintos", () => {
   /**
-   * Un bloque constante: todas las filas traen el mismo número en todas sus columnas, y solo
-   * cambia el formato (las de `dated` son fechas, las demás números). Comparando valores, una fila
-   * no se distingue de su vecina.
+   * A constant block: all rows bring the same number in all their columns, and only the format
+   * changes (those of `dated` are dates, the others numbers). Comparing values, a row cannot be
+   * told from its neighbor.
    */
   const constant = (count: number, width: number, dated: (at: number) => boolean): SimCell[][] =>
     Array.from({ length: count }, (_, at) =>
@@ -1274,7 +1274,7 @@ describe("filas idénticas en todo lo que se compara, con formatos distintos", (
         (): SimCell => (dated(at) ? { serial: 47_911, format: "DATE" } : 47_911),
       ),
     );
-  /** Cómo tiene que salir cada fila de la hoja: su fecha si es de fecha, su número si no. */
+  /** How each row of the sheet has to come out: its date if it is a date one, its number if not. */
   const expected = (rows: readonly SimCell[][]): string[] =>
     rows.map((row) => (typeof row[0] === "number" ? "47911" : "2031-03-04"));
   const changed = <Line extends { readonly msg: string }>(logs: {
@@ -1290,14 +1290,15 @@ describe("filas idénticas en todo lo que se compara, con formatos distintos", (
     service.beforeRead = (kind) => {
       if (kind !== "grid") return;
       grids += 1;
-      // Una fila igual a las demás, arriba: las celdas pedidas traen los mismos valores, corridos,
-      // y la última fila de la lectura queda fuera del rectángulo.
+      // A row equal to the others, above: the asked cells bring the same values, shifted, and the
+      // last row of the read is left outside the rectangle.
       if (grids === 1) target.rows.splice(0, 0, [47_911, 47_911]);
     };
     const result = await readAll(await open(), opts(hoja, { header: false }));
-    // Sin mirar el tamaño, las filas saldrían con el formato de su vecina y nadie lo notaría.
+    // Without looking at the size, the rows would come out with their neighbor's format and nobody
+    // would notice.
     expect(changed(logs)).toHaveLength(1);
-    // El registro dice que fue el tamaño de la cuadrícula lo que cambió.
+    // The log says it was the grid size that changed.
     expect(changed(logs)[0]?.fields).toEqual({ attempt: 1, changed: "size" });
     expect(sequence(service)).toEqual([
       "tamaño",
@@ -1349,7 +1350,7 @@ describe("filas idénticas en todo lo que se compara, con formatos distintos", (
       };
       const result = await readAll(await open(), opts(hoja, { header: false }));
       expect(changed(logs), `cambio ${index + 1}`).toHaveLength(index + 1);
-      // La última columna de cada fila sale como lo que es en la hoja.
+      // The last column of each row comes out as what it is in the sheet.
       expect(result.rows.map((row) => row.at(-1))).toEqual(
         target.rows.map((row) => (typeof row.at(-1) === "number" ? "47911" : "2031-03-04")),
       );
@@ -1358,7 +1359,7 @@ describe("filas idénticas en todo lo que se compara, con formatos distintos", (
 
   it("una fila insertada entre dos trozos, en un bloque constante, se nota por el tamaño de la cuadrícula", async () => {
     const { open, sheet, opts, service, logs } = await rig();
-    // 60.000 filas de ocho columnas: sus celdas no caben en una respuesta y van por trozos.
+    // 60,000 rows of eight columns: their cells do not fit in one response and go in chunks.
     const hoja = sheet(constant(60_000, 8, (at) => at % 2 === 0));
     const target = hoja.created.sheets[0];
     if (target === undefined) throw new Error("the sheet is missing");
@@ -1366,8 +1367,8 @@ describe("filas idénticas en todo lo que se compara, con formatos distintos", (
     service.beforeRead = (kind) => {
       if (kind !== "grid") return;
       grids += 1;
-      // Después del primer trozo: las filas de los trozos que faltan quedan corridas, y son
-      // idénticas a sus vecinas en todo lo que se compara.
+      // After the first chunk: the rows of the remaining chunks end up shifted, and are identical
+      // to their neighbors in all that is compared.
       if (grids === 2)
         target.rows.splice(
           0,
@@ -1379,7 +1380,8 @@ describe("filas idénticas en todo lo que se compara, con formatos distintos", (
     expect(changed(logs)).toHaveLength(1);
     expect(service.stats.reads).toBe(2);
     expect(result.rows).toHaveLength(60_001);
-    // Cada fila sale como lo que es en la hoja: sin el tamaño, las de abajo saldrían al revés.
+    // Each row comes out as what it is in the sheet: without the size, those below would come out
+    // backwards.
     expect(result.rows.map((row) => row[0])).toEqual(expected(target.rows));
   }, 120_000);
 
@@ -1388,7 +1390,7 @@ describe("filas idénticas en todo lo que se compara, con formatos distintos", (
     const count = 60_000;
     const dates = (rows: readonly (readonly unknown[])[]) =>
       rows.filter((row) => row[0] === "2031-03-04").length;
-    // Una sola fila con formato de fecha, arriba; las demás, el mismo número sin formato.
+    // A single row with date format, above; the others, the same number without format.
     const moved = async (from: number, to: number) => {
       const hoja = sheet(constant(count, 8, (at) => at === from));
       const target = hoja.created.sheets[0];
@@ -1397,8 +1399,8 @@ describe("filas idénticas en todo lo que se compara, con formatos distintos", (
       service.beforeRead = (kind) => {
         if (kind !== "grid") return;
         grids += 1;
-        // Después del primer trozo, la fila de fecha se mueve (cortar y pegar, u ordenar por una
-        // columna de texto): la cuadrícula mide lo mismo y todos los valores son iguales.
+        // After the first chunk, the date row moves (cut and paste, or sort by a text column): the
+        // grid measures the same and all the values are equal.
         if (grids !== 2) return;
         const [row] = target.rows.splice(from, 1);
         if (row !== undefined) target.rows.splice(to, 0, row);
@@ -1407,9 +1409,10 @@ describe("filas idénticas en todo lo que se compara, con formatos distintos", (
       expect(grids).toBeGreaterThan(2);
       return dates(result.rows);
     };
-    // La hoja tiene siempre una sola fila de fecha. Hoy, si se mueve de lo ya pedido a lo que
-    // falta, sale dos veces; si se mueve al revés, no sale. Cuando haya cómo saber que la planilla
-    // cambió (un número de versión), las dos tienen que dar 1 y esta prueba cambia.
+    // The sheet always has a single date row. Today, if it moves from what was already asked to
+    // what is missing, it comes out twice; if it moves the other way, it does not come out. When
+    // there is a way to know that the spreadsheet changed (a version number), both have to give 1
+    // and this test changes.
     expect(await moved(5, count - 5)).toBe(2);
     expect(await moved(count - 5, 5)).toBe(0);
     expect(changed(logs)).toHaveLength(0);

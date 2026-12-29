@@ -1,7 +1,7 @@
 /**
- * La puerta de acceso a datos del motor (ADR 0032): lo que `executeQuery` devuelve cuando recibe
- * la decisión de quien pide. Corre contra sesiones hechas a mano, para ver qué se le pide a la
- * fuente y qué se lee de ella. Las ventas, regiones y sueldos son inventados.
+ * The engine's data access door (ADR 0032): what `executeQuery` returns when it receives the
+ * decision for whoever asks. It runs against hand-made sessions, to see what is asked of the source
+ * and what is read from it. The sales, regions and salaries are made up.
  */
 import type {
   ColumnInfo,
@@ -46,13 +46,13 @@ const ROWS: readonly Row[] = [
   [6, "sur", 10, "400.00", "6.5"],
 ];
 
-/** Una sesión que entrega las filas en lotes y anota lo que se le pidió y lo que se leyó. */
+/** A session that delivers the rows in batches and notes what it was asked and what was read. */
 function source(
   options: {
     columns?: readonly ColumnInfo[];
     rows?: readonly Row[];
     batchRows?: number;
-    /** Después de entregar todo, el lote siguiente no llega nunca. */
+    /** After delivering everything, the next batch never arrives. */
     stuckAtEnd?: boolean;
   } = {},
 ) {
@@ -162,10 +162,10 @@ describe("sin decisión de acceso", () => {
       query: { sql: "select 1", params: [] },
       limits: LIMITS,
     };
-    // @ts-expect-error Falta `access`: "sin política" se dice con `null`, no callando.
+    // @ts-expect-error `access` is missing: "no policy" is said with `null`, not by staying silent.
     const error = await failure(executeQuery(forgotten));
     expect(error).toEqual({ code: "internal", details: { reason: "access_decision_missing" } });
-    // No se llegó a pedirle nada a la fuente.
+    // Nothing was ever asked of the source.
     expect(seen.requests).toHaveLength(0);
   });
 });
@@ -229,7 +229,7 @@ describe("política de fila", () => {
   });
 
   it("los límites cuentan solo lo que la persona recibe", async () => {
-    // Veinte filas del sur y, al final, dos del norte.
+    // Twenty rows from the south and, at the end, two from the north.
     const rows = [
       ...Array.from({ length: 20 }, (_, n) => [n + 1, "sur", 10, "1", "1"]),
       [21, "norte", 10, "1", "1"],
@@ -237,26 +237,27 @@ describe("política de fila", () => {
     ];
     const norte = decide(BY_REGION, who({ region: values("norte") }));
 
-    // Con un tope de dos filas llegan las dos del norte, y el resultado no sale cortado: que
-    // haya veinte filas que no ve no cambia nada.
+    // With a cap of two rows the two from the north arrive, and the result does not come out cut:
+    // that there are twenty rows they do not see changes nothing.
     const exact = source({ rows });
     const two = await run(exact.session, norte, { maxRows: 2 });
     expect(ids(two.rows)).toEqual([21, 22]);
     expect(two).toMatchObject({ truncated: false, truncatedBy: null });
 
-    // Con un tope de una, sale cortado porque hay otra fila que sí ve.
+    // With a cap of one, it comes out cut because there is another row they do see.
     const one = await run(source({ rows }).session, norte, { maxRows: 1 });
     expect(ids(one.rows)).toEqual([21]);
     expect(one).toMatchObject({ truncated: true, truncatedBy: "rows" });
 
-    // El tope de filas del conector cuenta antes de filtrar: con un filtro no se le pone.
+    // The connector's row cap counts before filtering: with a filter it is not set.
     expect(exact.seen.requests[0]?.limits.maxRows).toBe(Number.MAX_SAFE_INTEGER);
     expect(exact.seen.requests[0]?.limits.maxBatchRows).toBe(1000);
   });
 
   it("un resultado no sale cortado por filas que la persona no ve", async () => {
-    // Las dos del norte vienen primero y después hay veinte del sur. Con un tope de dos, quien
-    // solo ve el norte ya tiene todo lo suyo: decirle "hay más" sería contarle que existen.
+    // The two from the north come first and then there are twenty from the south. With a cap of
+    // two, whoever only sees the north already has all their own: telling them "there is more"
+    // would be telling them they exist.
     const rows = [
       [1, "norte", 10, "1", "1"],
       [2, "norte", 10, "1", "1"],
@@ -268,10 +269,10 @@ describe("política de fila", () => {
     });
     expect(ids(result.rows)).toEqual([1, 2]);
     expect(result).toMatchObject({ truncated: false, truncatedBy: null });
-    // Para saberlo hubo que leer hasta el final.
+    // To know it one had to read to the end.
     expect(seen.rowsRead).toBe(rows.length);
 
-    // Lo mismo con el tamaño: una fila ajena que no cabría no corta el resultado.
+    // The same with size: a foreign row that would not fit does not cut the result.
     const wide = [
       [1, "norte", 10, "1", "1"],
       [2, "sur", 10, "x".repeat(2000), "1"],
@@ -385,7 +386,7 @@ describe("clase de columna", () => {
     };
     const { session } = source({ columns, rows });
     const result = await run(session, decide(policy, who({ region: values("norte") })));
-    // La segunda fila tiene una región que no es la suya en una de las dos columnas.
+    // The second row has a region that is not theirs in one of the two columns.
     expect(result.rows).toEqual([[1, null, "norte", null, "norte"]]);
     expect(result.columns.filter((column) => column.masked)).toHaveLength(2);
   });
@@ -487,9 +488,9 @@ describe("la puerta, sola", () => {
   });
 
   it("una decisión que usa una columna que el resultado no trae no deja pasar nada, aunque no la exija", () => {
-    // La decisión siempre sale de `decideAccess`, que exige cada columna que nombra. La puerta no
-    // se fía: si alguien arma una decisión a mano y se le olvida, un filtro sobre una columna
-    // que no está no puede quedar sin aplicar.
+    // The decision always comes from `decideAccess`, which demands each column it names. The door
+    // does not trust: if someone builds a decision by hand and forgets, a filter on a column that
+    // is not there cannot be left unapplied.
     const bare = { masked: [], hidden: [], required: [], compared: [] };
     const forgetful: AccessDecision[] = [
       {
@@ -511,7 +512,7 @@ describe("la puerta, sola", () => {
         problem: "column_missing",
       });
     }
-    // Lo mismo con el tipo: un filtro de texto sobre una columna de números.
+    // The same with the type: a text filter on a column of numbers.
     let mistyped: unknown;
     try {
       openAccessGate(

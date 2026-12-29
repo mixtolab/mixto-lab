@@ -1,9 +1,9 @@
 /**
- * Lo que tiene a mano cada comprobación de la suite: el conector ya revisado, la fuente de
- * prueba, contextos que anotan todo lo que el conector escribe, y ayudas para consultar y leer.
+ * What each check of the suite has at hand: the connector already reviewed, the test source,
+ * contexts that note all the connector writes, and helpers to query and read.
  *
- * Todo lo que el conector devuelve o lanza queda anotado (`RunRecord`): al final, la suite
- * busca ahí los secretos y revisa que no haya usado la red sin declararlo.
+ * All that the connector returns or throws is noted (`RunRecord`): at the end, the suite looks for
+ * the secrets there and checks that it has not used the network without declaring it.
  */
 import { AppError, isAppError } from "@mixto/core";
 import {
@@ -31,9 +31,9 @@ import type { ColumnInfo, Row } from "../values";
 import type { ConformanceFixture, FixtureTable, FixtureTableKey } from "./fixture";
 import type { ConformanceHarness, ConformanceSource, FixtureRead } from "./harness";
 
-// ── Cómo termina una comprobación ──────────────────────────────────────────────────────
+// ── How a check ends ───────────────────────────────────────────────────────────────────
 
-/** La comprobación encontró algo que el contrato no permite. */
+/** The check found something the contract does not allow. */
 export class CheckFailure extends Error {
   constructor(message: string) {
     super(message);
@@ -41,7 +41,7 @@ export class CheckFailure extends Error {
   }
 }
 
-/** La comprobación no aplica a este conector. El motivo queda en el informe. */
+/** The check does not apply to this connector. The reason stays in the report. */
 export class CheckSkipped extends Error {
   constructor(reason: string) {
     super(reason);
@@ -57,12 +57,12 @@ export function skip(reason: string): never {
   throw new CheckSkipped(reason);
 }
 
-/** Corta un texto largo para el informe. */
+/** Cuts a long text for the report. */
 export function clip(text: string, max = 200): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
-/** Un error en pocas palabras, para el informe. Los secretos se quitan después, al armarlo. */
+/** An error in a few words, for the report. Secrets are removed later, on building it. */
 export function describeError(error: unknown): string {
   const errorClass = sourceErrorClass(error);
   if (errorClass !== null && isAppError(error)) {
@@ -73,7 +73,7 @@ export function describeError(error: unknown): string {
   return clip(String(error), 160);
 }
 
-// ── Lo anotado durante la corrida ──────────────────────────────────────────────────────
+// ── What is noted during the run ───────────────────────────────────────────────────────
 
 export interface LoggedLine {
   readonly level: string;
@@ -82,12 +82,12 @@ export interface LoggedLine {
 }
 
 export interface RunRecord {
-  /** Lo que el conector devolvió y puede llevar texto: diagnósticos, catálogos, filas. */
+  /** What the connector returned and can carry text: diagnostics, catalogs, rows. */
   readonly outputs: unknown[];
-  /** Lo que el conector lanzó, tal cual. */
+  /** What the connector threw, as is. */
   readonly errors: unknown[];
   readonly logged: LoggedLine[];
-  /** Cuántas veces el conector pidió la red. */
+  /** How many times the connector asked for the network. */
   networkUses: number;
 }
 
@@ -95,7 +95,7 @@ export function newRunRecord(): RunRecord {
   return { outputs: [], errors: [], logged: [], networkUses: 0 };
 }
 
-// ── El alcance de una comprobación ─────────────────────────────────────────────────────
+// ── The scope of a check ───────────────────────────────────────────────────────────────
 
 export interface ReadResult {
   readonly columns: readonly ColumnInfo[];
@@ -103,7 +103,7 @@ export interface ReadResult {
   readonly batchSizes: readonly number[];
 }
 
-/** Límites amplios, para cuando la comprobación no mira los límites. */
+/** Wide limits, for when the check does not look at the limits. */
 export const WIDE_LIMITS: ExecutionLimits = {
   maxRows: 100_000,
   maxBatchRows: 1000,
@@ -118,7 +118,7 @@ export class CheckScope {
   readonly fixture: ConformanceFixture;
   readonly record: RunRecord;
   readonly abortWithinMs: number;
-  /** Las sesiones que abrió esta comprobación y siguen abiertas. Se cierran al terminar. */
+  /** The sessions this check opened and are still open. They are closed on finishing. */
   private readonly sessions = new Set<ConnectorSession>();
 
   constructor(options: {
@@ -137,7 +137,9 @@ export class CheckScope {
     this.abortWithinMs = options.harness.abortWithinMs ?? 5000;
   }
 
-  /** Un contexto nuevo: anota lo que el conector escribe y cuántas veces pide la red. */
+  /**
+   * A new context: it notes what the connector writes and how many times it asks for the network.
+   */
   context(signal: AbortSignal = new AbortController().signal): ConnectorContext {
     const { record } = this;
     const base = this.source.network;
@@ -181,7 +183,7 @@ export class CheckScope {
     return { signal };
   }
 
-  /** Anota lo que lanzó el conector y lo vuelve a lanzar. */
+  /** Notes what the connector threw and throws it again. */
   private async noted<T>(run: () => Promise<T>): Promise<T> {
     try {
       return await run();
@@ -197,7 +199,9 @@ export class CheckScope {
     return report;
   }
 
-  /** Abre una sesión que anota lo que lanza y lo que devuelve. Se cierra sola al terminar. */
+  /**
+   * Opens a session that notes what it throws and what it returns. It closes itself on finishing.
+   */
   async open(config: FieldValues = this.source.config): Promise<ConnectorSession> {
     const raw = await this.noted(() => this.connector.open(config, this.context()));
     const session = this.watch(raw);
@@ -205,7 +209,7 @@ export class CheckScope {
     return session;
   }
 
-  /** La sesión tal cual la entregó el conector, para mirar qué métodos trae. */
+  /** The session just as the connector delivered it, to look at which methods it brings. */
   async openRaw(config: FieldValues = this.source.config): Promise<ConnectorSession> {
     const raw = await this.noted(() => this.connector.open(config, this.context()));
     this.sessions.add(raw);
@@ -217,7 +221,7 @@ export class CheckScope {
     await this.noted(() => session.close());
   }
 
-  /** Cierra lo que haya quedado abierto. No espera más de lo razonable. */
+  /** Closes what is left open. It does not wait more than reasonable. */
   async closeAll(): Promise<void> {
     const open = [...this.sessions];
     this.sessions.clear();
@@ -229,8 +233,8 @@ export class CheckScope {
   }
 
   /**
-   * La misma sesión, con cada método envuelto para anotar lo que lanza y lo que devuelve. Los
-   * métodos se buscan por nombre, así también sirven los que vienen de una clase.
+   * The same session, with each method wrapped to note what it throws and what it returns. Methods
+   * are looked up by name, so those that come from a class serve too.
    */
   private watch(session: ConnectorSession): ConnectorSession {
     const watched: Record<string, unknown> = {};
@@ -248,7 +252,7 @@ export class CheckScope {
   }
 
   private watchCursor(cursor: ResultCursor): ResultCursor {
-    // Las columnas y las filas también son algo que el conector devuelve: quedan anotadas.
+    // Columns and rows are also something the connector returns: they are noted.
     this.record.outputs.push(cursor.columns);
     return {
       columns: cursor.columns,
@@ -262,7 +266,7 @@ export class CheckScope {
     };
   }
 
-  // ── Las tablas de la suite ───────────────────────────────────────────────────────────
+  // ── The suite tables ─────────────────────────────────────────────────────────────────
 
   table(key: FixtureTableKey): FixtureTable {
     const table = this.fixture.tables.find((t) => t.key === key);
@@ -270,7 +274,7 @@ export class CheckScope {
     return table;
   }
 
-  /** La ruta de una tabla de la suite. Falla si la fuente de prueba no la creó. */
+  /** The path of a table of the suite. Fails if the test source did not create it. */
   pathOf(key: FixtureTableKey): readonly string[] {
     const path = this.source.path(key);
     if (path === undefined || path.length === 0) {
@@ -279,16 +283,16 @@ export class CheckScope {
     return path;
   }
 
-  /** Lo que la fuente de prueba dice que hay que pedir para leer una tabla (`tabular`, `api`). */
+  /** What the test source says one has to ask to read a table (`tabular`, `api`). */
   readOf(key: FixtureTableKey): FixtureRead {
     const read = this.source.read?.(key);
     if (!read) fail(`the test source does not say how to read the "${key}" table`);
     return read;
   }
 
-  // ── Consultas (familia sql) ──────────────────────────────────────────────────────────
+  // ── Queries (sql family) ─────────────────────────────────────────────────────────────
 
-  /** El dialecto del conector. Solo lo tiene la familia `sql`. */
+  /** The connector's dialect. Only the `sql` family has it. */
   dialect(): SqlDialect {
     if (this.manifest.family !== "sql") {
       throw new AppError("internal", "Only a sql connector receives queries");
@@ -296,7 +300,7 @@ export class CheckScope {
     return this.manifest.dialect;
   }
 
-  /** Un valor en el texto: la marca del dialecto, o lo que escribe `literal` si no tiene. */
+  /** A value in the text: the dialect's placeholder, or what `literal` writes if it has none. */
   private written(param: QueryParam, position: number): { text: string; params: QueryParam[] } {
     const dialect = this.dialect();
     if (dialect.parameters.style === "inline") {
@@ -312,8 +316,8 @@ export class CheckScope {
   }
 
   /**
-   * `SELECT * FROM <tabla> WHERE <columna> = <valor>`. El valor viaja aparte, con la marca del
-   * dialecto; si el dialecto no tiene parámetros, lo escribe `literal`, del conector.
+   * `SELECT * FROM <table> WHERE <column> = <value>`. The value travels apart, with the dialect's
+   * placeholder; if the dialect has no parameters, the connector's `literal` writes it.
    */
   selectWhere(
     path: readonly string[],
@@ -326,8 +330,8 @@ export class CheckScope {
   }
 
   /**
-   * `SELECT * FROM <tabla> WHERE <valor> < <valor>`: dos parámetros sin ninguna columna al lado
-   * que les dé tipo. Trae todas las filas o ninguna, según cómo los compare la fuente.
+   * `SELECT * FROM <table> WHERE <value> < <value>`: two parameters without any column beside to
+   * give them a type. It brings all the rows or none, according to how the source compares them.
    */
   selectCompare(
     path: readonly string[],
@@ -343,25 +347,25 @@ export class CheckScope {
   }
 
   /**
-   * `SELECT * FROM <tabla> WHERE <columna> = '<texto>'`, con el texto escrito en la consulta
-   * como dice el `stringEscape` del dialecto. Solo lo usa la suite, para comprobar que lo
-   * declarado es lo que lee la fuente: el motor nunca pega un valor en el texto.
+   * `SELECT * FROM <table> WHERE <column> = '<text>'`, with the text written in the query as the
+   * dialect's `stringEscape` says. Only the suite uses it, to check that what is declared is what
+   * the source reads: the engine never pastes a value into the text.
    */
   selectWhereText(path: readonly string[], column: string, text: string): string {
     const dialect = this.dialect();
     const written =
       dialect.stringEscape === "backslash"
-        ? // Primero la barra: si no, la que se antepone a la comilla se escaparía de nuevo.
+        ? // First the slash: if not, the one put before the quote would be escaped again.
           text.replaceAll("\\", "\\\\").replaceAll("'", "\\'")
         : text.replaceAll("'", "''");
     return `${this.selectAll(path)} WHERE ${quoteIdentifier(dialect, column)} = '${written}'`;
   }
 
-  // ── Leer ─────────────────────────────────────────────────────────────────────────────
+  // ── Reading ──────────────────────────────────────────────────────────────────────────
 
   /**
-   * Lee un resultado entero y lo cierra. Es tolerante: los lotes vacíos se saltan. Las reglas
-   * del protocolo de lotes las revisa su propia comprobación.
+   * Reads a whole result and closes it. It is tolerant: empty batches are skipped. The rules of the
+   * batch protocol are checked by its own check.
    */
   async readAll(cursor: ResultCursor): Promise<ReadResult> {
     const rows: Row[] = [];
@@ -378,7 +382,7 @@ export class CheckScope {
     return { columns: cursor.columns, rows, batchSizes };
   }
 
-  /** Ejecuta una consulta (`sql`) y la lee entera. */
+  /** Runs a query (`sql`) and reads it whole. */
   async query(
     session: ConnectorSession,
     sql: string,
@@ -391,7 +395,7 @@ export class CheckScope {
     return this.readAll(cursor);
   }
 
-  /** Lee una tabla de la suite, con la consulta o la lectura que corresponda a la familia. */
+  /** Reads a table of the suite, with the query or the read that corresponds to the family. */
   async readTable(
     session: ConnectorSession,
     key: FixtureTableKey,
@@ -418,7 +422,7 @@ export class CheckScope {
   }
 }
 
-/** Si algo tiene la forma de un resultado que se puede leer y cerrar. */
+/** Whether something has the shape of a result that can be read and closed. */
 export function isCursor(value: unknown): value is ResultCursor {
   return (
     value !== null &&
@@ -428,7 +432,7 @@ export function isCursor(value: unknown): value is ResultCursor {
   );
 }
 
-/** Espera una promesa, pero no más que `ms`. Al pasarse, falla la comprobación. */
+/** Waits for a promise, but no more than `ms`. On passing it, the check fails. */
 export async function withDeadline<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {

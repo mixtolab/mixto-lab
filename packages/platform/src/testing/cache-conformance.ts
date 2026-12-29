@@ -1,6 +1,6 @@
 /**
- * Suite de conformidad de la caché. Toda implementación la corre con `describeCacheConformance`
- * y debe pasarla completa; así un adaptador nuevo se suma sin tocar a quien usa la caché.
+ * Conformance suite of the cache. Every implementation runs it with `describeCacheConformance` and
+ * must pass it completely; that way a new adapter is added without touching whoever uses the cache.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import type { Cache, JsonValue } from "../cache/types";
@@ -8,11 +8,11 @@ import type { ManualClock } from "./clock";
 
 export interface CacheUnderTest {
   cache: Cache;
-  /** El reloj con que se armó la caché. */
+  /** The clock the cache was built with. */
   clock: ManualClock;
   /**
-   * Otra caché sobre el mismo almacén, como la tendría otra instancia de la app. Solo las
-   * implementaciones compartidas la tienen; la de memoria no.
+   * Another cache on the same store, as another instance of the app would have it. Only shared
+   * implementations have it; the in-memory one does not.
    */
   sibling?: () => Cache;
   cleanup?: () => Promise<void>;
@@ -20,10 +20,10 @@ export interface CacheUnderTest {
 
 export interface CacheConformanceOptions {
   /**
-   * Si la caché es compartida entre instancias. Una compartida tiene que entregar `sibling` y se
-   * le prueba que otra instancia ve lo guardado; una que no lo es no lleva esa prueba. Se dice al
-   * registrar la suite, no se decide a mitad de la prueba: una prueba que se sale sola pasaría sin
-   * comprobar nada.
+   * Whether the cache is shared between instances. A shared one has to deliver `sibling` and is
+   * tested that another instance sees what was saved; one that is not does not carry that test. It
+   * is said on registering the suite, not decided in the middle of the test: a test that exits by
+   * itself would pass without checking anything.
    */
   shared: boolean;
 }
@@ -73,7 +73,7 @@ export function describeCacheConformance(
     it("guarda como JSON: una fecha vuelve como texto y lo indefinido se pierde", async () => {
       const { cache } = await open();
       const at = new Date("2030-02-03T04:05:06.000Z");
-      // Se fuerza el tipo a propósito: así guarda quien no revisó el valor antes.
+      // The type is forced on purpose: that is how someone who did not check the value first saves.
       await cache.set("raro", { at, fuera: undefined } as unknown as JsonValue);
       expect(await cache.get("raro")).toEqual({ at: "2030-02-03T04:05:06.000Z" });
     });
@@ -187,7 +187,7 @@ export function describeCacheConformance(
       await cache.delete("k");
       expect(await cache.setIfAbsent("k", "tercero")).toBe(true);
       expect(await cache.get("k")).toBe("tercero");
-      // También lo que se guardó con `set` cuenta como existente.
+      // Also what was saved with `set` counts as existing.
       await cache.set("otra", 1);
       expect(await cache.setIfAbsent("otra", 2)).toBe(false);
       expect(await cache.get("otra")).toBe(1);
@@ -235,7 +235,7 @@ export function describeCacheConformance(
       expect(await cache.setIfAbsent("k", "A", { ttlMs: 1000 })).toBe(true);
       clock.advance(900);
       expect(await cache.renewIfOwner("k", "A", { ttlMs: 1000 })).toBe(true);
-      // El plazo original ya pasó y el reclamo sigue, con su dueño.
+      // The original deadline already passed and the claim goes on, with its owner.
       clock.advance(900);
       expect(await cache.get("k")).toBe("A");
       expect(await cache.renewIfOwner("k", "A", { ttlMs: 1000 })).toBe(true);
@@ -251,11 +251,11 @@ export function describeCacheConformance(
       expect(await cache.get("falta")).toBeUndefined();
       await cache.setIfAbsent("k", "B", { ttlMs: 1000 });
       expect(await cache.renewIfOwner("k", "A", { ttlMs: 60_000 })).toBe(false);
-      // Un valor que no es texto no es de nadie: el número 1 no es el dueño "1".
+      // A value that is not text belongs to nobody: the number 1 is not the owner "1".
       await cache.set("numero", 1, { ttlMs: 1000 });
       expect(await cache.renewIfOwner("numero", "1", { ttlMs: 60_000 })).toBe(false);
       clock.advance(1000);
-      // Ninguna renovación ajena le alargó la vida.
+      // No foreign renewal extended its life.
       expect(await cache.get("k")).toBeUndefined();
       expect(await cache.get("numero")).toBeUndefined();
     });
@@ -266,7 +266,7 @@ export function describeCacheConformance(
       clock.advance(1000);
       expect(await cache.renewIfOwner("k", "A", { ttlMs: 60_000 })).toBe(false);
       expect(await cache.get("k")).toBeUndefined();
-      // Y el turno queda libre para otro.
+      // And the turn is left free for another.
       expect(await cache.setIfAbsent("k", "B", { ttlMs: 1000 })).toBe(true);
       expect(await cache.get("k")).toBe("B");
     });
@@ -278,10 +278,10 @@ export function describeCacheConformance(
       expect(await cache.get("k")).toBe("A");
       expect(await cache.releaseIfOwner("k", "A")).toBe(true);
       expect(await cache.get("k")).toBeUndefined();
-      // Soltar de nuevo, o soltar lo que no existe, no es un error y dice que no hizo nada.
+      // Releasing again, or releasing what does not exist, is not an error and says it did nothing.
       expect(await cache.releaseIfOwner("k", "A")).toBe(false);
       expect(await cache.setIfAbsent("k", "B", { ttlMs: 60_000 })).toBe(true);
-      // Un valor que no es texto no es de nadie.
+      // A value that is not text belongs to nobody.
       await cache.set("numero", 1);
       expect(await cache.releaseIfOwner("numero", "1")).toBe(false);
       expect(await cache.get("numero")).toBe(1);
@@ -304,22 +304,23 @@ export function describeCacheConformance(
 
     it("con dos dueños y un reclamo vencido, quien llega tarde no pierde ni pisa el del otro", async () => {
       const { cache, clock } = await open();
-      // A reclama y se queda sin renovar: su reclamo vence y B lo toma.
+      // A claims and stops renewing: its claim expires and B takes it.
       expect(await cache.setIfAbsent("k", "A", { ttlMs: 1000 })).toBe(true);
       clock.advance(1000);
       expect(await cache.setIfAbsent("k", "B", { ttlMs: 5000 })).toBe(true);
-      // A vuelve tarde: no renueva ni suelta el reclamo de B, y B no cambia de dueño ni de plazo.
+      // A comes back late: it neither renews nor releases B's claim, and B changes neither owner
+      // nor deadline.
       expect(await cache.renewIfOwner("k", "A", { ttlMs: 60_000 })).toBe(false);
       expect(await cache.releaseIfOwner("k", "A")).toBe(false);
       expect(await cache.get("k")).toBe("B");
-      // Un tercero sigue sin poder reclamar mientras el de B vale.
+      // A third one still cannot claim while B's holds.
       expect(await cache.setIfAbsent("k", "C", { ttlMs: 5000 })).toBe(false);
       clock.advance(4999);
       expect(await cache.get("k")).toBe("B");
-      // El plazo de B es el suyo: el intento de A no se lo alargó.
+      // B's deadline is its own: A's attempt did not extend it.
       clock.advance(1);
       expect(await cache.get("k")).toBeUndefined();
-      // B, el dueño, sí renueva y suelta.
+      // B, the owner, does renew and release.
       expect(await cache.setIfAbsent("k", "B", { ttlMs: 5000 })).toBe(true);
       expect(await cache.renewIfOwner("k", "B", { ttlMs: 1000 })).toBe(true);
       expect(await cache.releaseIfOwner("k", "B")).toBe(true);
@@ -328,17 +329,17 @@ export function describeCacheConformance(
 
     it("un reclamo sin plazo: renovarlo le pone plazo, y soltarlo lo borra", async () => {
       const { cache, clock } = await open();
-      // Sin `ttlMs` no vence nunca.
+      // Without `ttlMs` it never expires.
       expect(await cache.setIfAbsent("k", "A")).toBe(true);
       clock.advance(10 * 365 * 24 * 3600_000);
       expect(await cache.get("k")).toBe("A");
-      // Renovarlo le da el plazo de la renovación, contado desde ahora, y el mismo dueño.
+      // Renewing it gives it the renewal's deadline, counted from now, and the same owner.
       expect(await cache.renewIfOwner("k", "A", { ttlMs: 1000 })).toBe(true);
       clock.advance(999);
       expect(await cache.get("k")).toBe("A");
       clock.advance(1);
       expect(await cache.get("k")).toBeUndefined();
-      // Soltarlo, aunque no tenga plazo, lo borra, y solo si es del dueño.
+      // Releasing it, even without a deadline, deletes it, and only if it is the owner's.
       expect(await cache.setIfAbsent("j", "A")).toBe(true);
       expect(await cache.releaseIfOwner("j", "B")).toBe(false);
       expect(await cache.get("j")).toBe("A");
@@ -350,8 +351,8 @@ export function describeCacheConformance(
     it("en el borde del vencimiento: un instante antes gana quien renueva, en el instante gana quien reclama, nunca los dos", async () => {
       const { cache, clock, sibling } = await open();
       const other = sibling ? sibling() : cache;
-      // Un milisegundo antes del vencimiento A sigue siendo el dueño: renueva, y B no reclama. El
-      // orden en que lleguen no cambia nada, porque el reloj no se mueve.
+      // One millisecond before the expiry A is still the owner: it renews, and B does not claim.
+      // The order in which they arrive changes nothing, because the clock does not move.
       for (let round = 0; round < 10; round += 1) {
         const key = `antes-${round}`;
         expect(await cache.setIfAbsent(key, "A", { ttlMs: 1000 })).toBe(true);
@@ -364,8 +365,8 @@ export function describeCacheConformance(
         expect(await cache.get(key)).toBe("A");
         clock.advance(5000);
       }
-      // En el instante del vencimiento el reclamo de A ya no existe: reclama B, y las
-      // renovaciones y sueltas de A no hacen nada, lleguen antes o después del reclamo de B.
+      // At the instant of the expiry A's claim no longer exists: B claims, and A's renewals and
+      // releases do nothing, whether they arrive before or after B's claim.
       for (let round = 0; round < 10; round += 1) {
         const key = `borde-${round}`;
         expect(await cache.setIfAbsent(key, "A", { ttlMs: 1000 })).toBe(true);
@@ -377,7 +378,7 @@ export function describeCacheConformance(
         ]);
         expect([bClaimed, aRenewed, aReleased]).toEqual([true, false, false]);
         expect(await cache.get(key)).toBe("B");
-        // El plazo es el de B: lo de A no se lo alargó.
+        // The deadline is B's: A's things did not extend it.
         clock.advance(4999);
         expect(await cache.get(key)).toBe("B");
         clock.advance(1);
@@ -401,11 +402,11 @@ export function describeCacheConformance(
           code: "validation_failed",
         });
       }
-      // El plazo es obligatorio al renovar.
+      // The deadline is mandatory on renewing.
       await expect(
         cache.renewIfOwner("k", "A", {} as unknown as { ttlMs: number }),
       ).rejects.toMatchObject({ code: "validation_failed" });
-      // El dueño es un texto.
+      // The owner is a text.
       for (const owner of [1, null, { a: 1 }, undefined]) {
         await expect(
           cache.renewIfOwner("k", owner as unknown as string, { ttlMs: 1000 }),
@@ -434,7 +435,8 @@ export function describeCacheConformance(
           (i % 2 === 0 ? one : two).releaseIfOwner("k", owner),
         ),
       );
-      // Un solo "A" borra; los demás ven que ya no hay nada o que no son el dueño.
+      // A single "A" deletes; the others see that there is nothing left or that they are not the
+      // owner.
       expect(releases.filter(Boolean)).toHaveLength(1);
       expect(await cache.get("k")).toBeUndefined();
     });

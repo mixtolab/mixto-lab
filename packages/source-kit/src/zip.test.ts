@@ -1,6 +1,6 @@
 /**
- * El índice y el contenido de un zip: lo que se lee, lo que se rechaza y por qué, y que una parte
- * que descomprime mucho más de lo que dice (o de lo permitido) se corta sin tenerla en memoria.
+ * The index and content of a zip: what is read, what is rejected and why, and that a part that
+ * decompresses much more than it says (or than allowed) is cut without holding it in memory.
  */
 import { describe, expect, it } from "vitest";
 import { zipBytes } from "./testing/workbook";
@@ -37,7 +37,7 @@ function problemOf(run: () => unknown): ZipProblem | "none" {
   }
 }
 
-/** Dónde empieza cada entrada del índice, para cambiarla en una prueba. */
+/** Where each index entry starts, to change it in a test. */
 function directoryOffsets(bytes: Uint8Array): number[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = bytes.byteLength - 22;
@@ -87,7 +87,7 @@ describe("el índice de un zip", () => {
 
   it("el CRC-32 es el del estándar", () => {
     expect(crc32(0, new TextEncoder().encode("123456789"))).toBe(0xcbf43926);
-    // Por partes da lo mismo que de una vez.
+    // By parts it gives the same as at once.
     const all = new TextEncoder().encode("planilla de ventas inventadas");
     expect(crc32(crc32(0, all.subarray(0, 7)), all.subarray(7))).toBe(crc32(0, all));
   });
@@ -137,7 +137,7 @@ describe("el índice de un zip", () => {
 });
 
 describe("una parte que descomprime de más", () => {
-  // Cincuenta megas de ceros: comprimidos son unos cincuenta kilobytes.
+  // Fifty megabytes of zeros: compressed they are some fifty kilobytes.
   const zeros = new Uint8Array(50 * 1024 * 1024);
   const bomb = zipBytes({ "xl/worksheets/sheet1.xml": zeros });
   zeros.fill(0);
@@ -163,7 +163,7 @@ describe("una parte que descomprime de más", () => {
       }
     });
     expect(problem).toBe("damaged");
-    // Lo que se entregó no pasa lo que dijo el índice.
+    // What was delivered does not exceed what the index said.
     expect(delivered).toBeLessThanOrEqual(1000);
     expect(largest).toBeLessThanOrEqual(1000);
   });
@@ -177,7 +177,7 @@ describe("una parte que descomprime de más", () => {
       total += piece.byteLength;
     }
     expect(total).toBe(50 * 1024 * 1024);
-    // Deflate no da más de unas mil veces lo que entra.
+    // Deflate does not give more than some thousand times what goes in.
     expect(largest).toBeLessThanOrEqual(INFLATE_INPUT_BYTES * 1032 + 32 * 1024);
   });
 });

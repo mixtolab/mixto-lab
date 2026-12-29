@@ -1,14 +1,14 @@
 /**
- * Cómo se prueba el conector de archivos con la suite de conformidad. La fuente de prueba son los
- * mismos datos de la suite escritos como archivos CSV, que se entregan como contenido subido:
+ * How the file connector is tested with the conformance suite. The test source is the same suite
+ * data written as CSV files, which are delivered as uploaded content:
  *
  *   pnpm conformance packages/connector-files/src/testing/harness.ts#filesHarness
  *
- * El conector no tiene credencial ni sale a la red, así que no hay una credencial equivocada ni
- * un servidor al que no se llegue: la suite salta esas dos comprobaciones y lo dice en el
- * informe. Los tipos que un archivo no distingue (decimales que son `float`, JSON y binarios) se
- * corrigen con `typeOverrides`, que es lo que haría una persona en la vista previa; los demás
- * los infiere el conector.
+ * The connector has no credential and does not go out to the network, so there is no wrong
+ * credential nor a server one cannot reach: the suite skips those two checks and says so in the
+ * report. The types a file does not distinguish (decimals that are `float`, JSON and binaries) are
+ * corrected with `typeOverrides`, which is what a person would do in the preview; the connector
+ * infers the rest.
  */
 
 import type { CommonType, UploadedContent } from "@mixto/connectors";
@@ -24,18 +24,18 @@ import { createTestContext } from "@mixto/connectors/testing";
 import { csvText, uploadedText } from "@mixto/source-kit/testing/csv-text";
 import { createFilesConnector } from "../connector";
 
-/** Lo que el archivo no dice de sí mismo, en la tabla de tipos. */
+/** What the file does not say of itself, in the type table. */
 const TYPE_OVERRIDES: Readonly<Record<string, CommonType>> = {
   flotante: "float",
   documento: "json",
   binario: "binary",
 };
 
-/** Lo que dura cada trozo del archivo lento. */
+/** How long each chunk of the slow file lasts. */
 const SLOW_CHUNK_MS = 50;
 const SLOW_ROWS = 100;
 
-/** Cómo se escribe cada tabla de la suite: como CSV o como JSON. */
+/** How each table of the suite is written: as CSV or as JSON. */
 type Format = "csv" | "json";
 
 function fileOf(table: FixtureTable, format: Format): UploadedContent {
@@ -44,8 +44,8 @@ function fileOf(table: FixtureTable, format: Format): UploadedContent {
   const rows = table.rows.map((row) => {
     const fields = table.columns.map(({ name, type }, index) => {
       const value = row[index] ?? null;
-      // Un número va como número, con sus cifras, también el que la suite entrega como texto
-      // porque no cabe en un número de JavaScript.
+      // A number goes as a number, with its digits, also the one the suite delivers as text because
+      // it does not fit in a JavaScript number.
       const numeric = type === "integer" || type === "decimal" || type === "float";
       const text = numeric && value !== null ? String(value) : JSON.stringify(value);
       return `${JSON.stringify(name)}:${text}`;
@@ -56,11 +56,11 @@ function fileOf(table: FixtureTable, format: Format): UploadedContent {
 }
 
 export interface FilesHarnessState {
-  /** Cuántas lecturas del archivo siguen en curso. */
+  /** How many reads of the file are still in progress. */
   open: number;
 }
 
-/** Un archivo que entrega una fila cada 50 ms: tarda cinco segundos en entregarlo todo. */
+/** A file that delivers a row every 50 ms: it takes five seconds to deliver everything. */
 function slowFile(state: FilesHarnessState): UploadedContent {
   const encoder = new TextEncoder();
   return {
@@ -91,7 +91,7 @@ async function startSource(
     const table = tables.get(key);
     if (table === undefined) return { options: {} };
     return {
-      // En un JSON, la columna `documento` es un objeto: con 0 niveles queda entera, como JSON.
+      // In a JSON, the `documento` column is an object: with 0 levels it stays whole, as JSON.
       options: format === "json" ? { flattenDepth: 0 } : {},
       upload: fileOf(table, format),
       ...(key === "types" ? { typeOverrides: TYPE_OVERRIDES } : {}),
@@ -100,15 +100,16 @@ async function startSource(
   return {
     network: createTestContext().network,
     config: {},
-    // Sin catálogo, el recurso lo define lo que se sube: aquí el nombre de la tabla es su ruta.
+    // Without a catalog, the resource is defined by what is uploaded: here the table name is its
+    // path.
     path: (key) => {
       const table = tables.get(key);
       return table === undefined ? undefined : [table.name];
     },
     read,
-    // Lo que no existe para este conector: pedirle un recurso por su nombre, sin subir nada. No
-    // tiene catálogo, así que lo rechaza como `configuration`. El nombre lleva la marca de la
-    // suite, para buscarla en el mensaje fijo.
+    // What does not exist for this connector: asking it for a resource by its name, without
+    // uploading anything. It has no catalog, so it rejects it as `configuration`. The name carries
+    // the suite's mark, to look for it in the fixed message.
     missingRead: (marker) => ({ options: {}, resource: [`${marker}.csv`] }),
     slow: { read: { options: {}, upload: slowFile(state), typeOverrides: { id: "integer" } } },
     activeWork: async () => state.open,
@@ -117,8 +118,8 @@ async function startSource(
 }
 
 /**
- * Lo que guardaba la versión 1: una conexión sin datos y las opciones de un recurso sin hoja. La
- * versión 2 las lee tal cual.
+ * What version 1 saved: a connection without data and the options of a resource without a sheet.
+ * Version 2 reads them as they are.
  */
 const STORED_V1 = {
   config: {},
@@ -131,25 +132,25 @@ const STORED_V1 = {
   },
 };
 
-/** Lo que guardaba la versión 2: la hoja, y nada de JSON. La versión 3 lo lee tal cual. */
+/** What version 2 saved: the sheet, and nothing of JSON. Version 3 reads it as it is. */
 const STORED_V2 = {
   config: {},
   resource: { ...STORED_V1.resource, sheet: "Ventas" },
 };
 
-/** Lo que guardaba la versión 3: lo de JSON, con la marca decimal elegida y sin orden de fechas. */
+/** What version 3 saved: the JSON part, with the decimal mark chosen and no date order. */
 const STORED_V3 = {
   config: {},
   resource: { ...STORED_V2.resource, recordsPath: "datos", flattenDepth: 3 },
 };
 
-/** Lo que guardaba la versión 4: la marca y el orden en automático. Vale tal cual. */
+/** What version 4 saved: the mark and the order on automatic. Valid as it is. */
 const STORED_V4 = {
   config: {},
   resource: { ...STORED_V3.resource, decimalSeparator: "auto", dateOrder: "auto" },
 };
 
-/** El arnés del conector de archivos, con las tablas escritas como CSV o como JSON. */
+/** The harness of the file connector, with the tables written as CSV or as JSON. */
 export function filesHarness(format: Format = "csv"): ConformanceHarness {
   const state: FilesHarnessState = { open: 0 };
   return {

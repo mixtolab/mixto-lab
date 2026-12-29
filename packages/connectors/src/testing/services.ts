@@ -1,11 +1,11 @@
 /**
- * Suites que necesitan un servicio real, para vitest (ADR 0107). La regla (cuándo corre, cuándo se
- * salta y cuándo falla) está en `services-env.ts`, que también usan los recorridos de Playwright.
+ * Suites that need a real service, for vitest (ADR 0107). The rule (when it runs, when it is
+ * skipped and when it fails) is in `services-env.ts`, which the Playwright walkthroughs also use.
  */
 import { describe, it } from "vitest";
 import { checkService, missingServiceMessage, type TestService } from "./services-env";
 
-/** Con qué se registra la suite. Vitest por defecto; las pruebas del ayudante pasan uno de mentira. */
+/** With what the suite is registered. Vitest by default; the helper's tests pass a fake one. */
 export interface ServiceSuiteRunner {
   describe(name: string, body: () => void): void;
   describeSkip(name: string, body: () => void): void;
@@ -24,9 +24,9 @@ export interface ServiceSuiteOptions {
 }
 
 /**
- * Registra `body` si las variables del servicio están. Si faltan y la corrida exige el servicio
- * (`MIXTO_TEST_REQUIRE_SERVICES`), registra una prueba que **falla** diciendo cuáles faltan; si no
- * lo exige, la suite se salta, como siempre.
+ * Registers `body` if the service variables are there. If they are missing and the run demands the
+ * service (`MIXTO_TEST_REQUIRE_SERVICES`), it registers a test that **fails** saying which are
+ * missing; if it does not demand it, the suite is skipped, as always.
  */
 export function serviceSuite(
   service: TestService,

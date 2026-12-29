@@ -57,7 +57,7 @@ describe("desplegar una fórmula", () => {
       );
     expect(typeof expand("[m0]", chain(10))).toBe("string");
     expect(expand("[m0]", chain(11))).toEqual(["", "too_large", { what: "measures", maximum: 10 }]);
-    // Aunque la parte de más adentro ya se hubiera desplegado antes.
+    // Even if the innermost part had already been expanded before.
     expect(expand("[m5] + [m0]", chain(11))).toEqual([
       "/args/1",
       "too_large",
@@ -201,7 +201,7 @@ describe("el aviso de los vacíos", () => {
   it.each<[string, Row, boolean]>([
     ["[a] - [b]", { a: "1" }, true],
     ["[a] - [b]", { a: "1", b: "2" }, false],
-    // Faltan las dos: no hay nada que se esté perdiendo.
+    // Both are missing: there is nothing being lost.
     ["[a] - [b]", {}, false],
     ["[a] * 1.19", {}, false],
     ["[a]", {}, false],
@@ -209,16 +209,16 @@ describe("el aviso de los vacíos", () => {
     ["[a] - IFEMPTY([b], 0)", { a: "1" }, false],
     ["IFEMPTY([a] - [b], 0)", { a: "1" }, false],
     ["ISEMPTY([a] - [b])", { a: "1" }, false],
-    // La condición quedó sin saber: se tomó el otro camino.
+    // The condition was left unknown: the other path was taken.
     ["IF([a] - [b] > 0, 1, 2)", { a: "1" }, true],
     ["IF([b] > 0, 1, 2)", { a: "1" }, true],
     ["IF([b] > 0, 1, 2)", { b: "1" }, false],
     ["CASE([a] > 0, 1, [b] > 0, 2)", { a: "1" }, false],
     ["CASE([a] > 0, 1, [b] > 0, 2)", { a: "-1" }, true],
-    // El camino que no se tomó no cuenta.
+    // The path not taken does not count.
     ["IF([a] > 0, 1, [a] - [b])", { a: "1" }, false],
     ["IF([a] > 0, 1, [a] - [b])", { a: "-1" }, true],
-    // Decidieron aunque faltaba una parte.
+    // They decided even if a part was missing.
     ["IF(OR([a] > 0, [b] > 0), 1, 2)", { a: "1" }, false],
     ["IF(OR([a] > 0, [b] > 0), 1, 2)", { a: "-1" }, true],
     ["SUM([a] - [b])", { a: "1" }, true],
@@ -232,7 +232,7 @@ describe("el aviso de los vacíos", () => {
     ["[a] + [b] + [c]", { a: "1", b: "2" }, true],
     ["[a] + [b] + [c]", { a: "1", b: "2", c: "3" }, false],
     ["[a] + [b] + [c]", {}, false],
-    // Dividir por cero: sola no avisa, dentro de otra cuenta sí.
+    // Divide by zero: alone it does not warn, inside another sum it does.
     ["[a] / [b]", { a: "1", b: "0" }, false],
     ["ROUND([a] / [b], 2)", { a: "1", b: "0" }, false],
     ["[a] / [b] + [c]", { a: "1", b: "0", c: "1" }, true],
@@ -242,7 +242,7 @@ describe("el aviso de los vacíos", () => {
     ["[a] / -([b] * [c] / 3) + [c]", { a: "1", b: "0", c: "1" }, true],
     ["[a] / 0 + [b]", { a: "1", b: "1" }, true],
     ["[a] / 0 + [b]", {}, false],
-    // Lo que está escrito en la fórmula no es un dato que falte.
+    // What is written in the formula is not a missing value.
     ["DATE(2026, 2, 30) > DATE([a], 1, 1)", { a: "1" }, false],
   ])("%s con %j: %s", (text, row, expected) => {
     expect(warns(text, row)).toBe(expected);
@@ -259,10 +259,11 @@ describe("el aviso de los vacíos", () => {
         random,
         columns,
         depth: 4,
-        // Vacían con todas sus partes puestas (dividir por cero, una fecha que no existe).
+        // They empty out with all their parts in place (dividing by zero, a date that does not
+        // exist).
         allows: (fn) => !["divide", "date", "dateadd", "if", "case", "ifempty"].includes(fn.id),
       });
-      // Una fecha escrita puede no existir, y entonces falta con la fila completa.
+      // A written date may not exist, and then it is missing with the full row.
       if (printFormula(formula).includes("DATE(")) continue;
       const flag = flagOf(formula);
       if (flag === null) continue;
@@ -276,7 +277,7 @@ describe("el aviso de los vacíos", () => {
       expect(typeof value).toBe("boolean");
       if (value === true) {
         warned += 1;
-        // Sin condiciones de por medio, avisar es que el resultado quedó vacío.
+        // Without conditions in between, warning is that the result was left empty.
         expect([printFormula(formula), row, calculate(formula, row)]).toEqual([
           printFormula(formula),
           row,
@@ -290,7 +291,7 @@ describe("el aviso de los vacíos", () => {
   it("no pierde ningún aviso frente a mirar cada signo por separado, y suma solo los de dividir por cero", {
     timeout: 60_000,
   }, () => {
-    // La misma regla, escrita sin cuidar el tamaño y calculada fila a fila.
+    // The same rule, written without minding the size and calculated row by row.
     const slow = (formula: FormulaNode, row: Row): boolean => {
       const { kinds } = check(formula);
       const isFixed = (node: FormulaNode) => kinds.get(node)?.level === "value";
@@ -346,7 +347,8 @@ describe("el aviso de los vacíos", () => {
         depth: 5,
         allows: (fn) => fn.id !== "case",
       });
-      // Una fecha escrita que no existe deja vacía toda la cuenta sin que falte un dato: no se avisa.
+      // A written date that does not exist leaves the whole sum empty without any value missing: it
+      // does not warn.
       if (fixedAndEmpty(formula)) continue;
       const flag = flagOf(formula);
       const full: Row = { a: "1.5", b: random() < 0.5 ? "0" : "2", c: "-2", s: random() < 0.5 };

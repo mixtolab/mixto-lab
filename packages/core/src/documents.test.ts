@@ -3,8 +3,8 @@ import { z } from "zod";
 import { type DocumentErrorReason, defineDocument, documentErrorReason } from "./documents";
 import { isAppError, toPublicError } from "./errors";
 
-// Un documento inventado con tres versiones: la 2 separa "label" en "title" y "subtitle", y la
-// 3 agrega "tags".
+// A made-up document with three versions: 2 splits "label" into "title" and "subtitle", and 3 adds
+// "tags".
 const v1 = z.object({ label: z.string() }).strict();
 const v2 = z.object({ title: z.string(), subtitle: z.string() }).strict();
 const v3 = z
@@ -28,7 +28,7 @@ const tagged = defineDocument({
   upgrades: { 1: splitLabel, 2: (prev) => ({ ...v2.parse(prev), tags: [] }) },
 });
 
-/** Corre algo que debe fallar y devuelve su error. */
+/** Runs something that must fail and returns its error. */
 const failure = (fn: () => unknown): unknown => {
   try {
     fn();
@@ -95,7 +95,8 @@ describe("documentos con versión: leer", () => {
   it("rechaza un documento de una versión más nueva y dice que es por eso", () => {
     const error = failure(() => card.parse({ schemaVersion: 3, title: "a", subtitle: "b" }));
     expect(documentErrorReason(error)).toBe("newer_version");
-    // Aunque calce con la versión actual, no se adivina: lo escribió otra versión de la app.
+    // Even if it matches the current version, it is not guessed: another version of the app wrote
+    // it.
     expect(toPublicError(error)).toMatchObject({
       code: "validation_failed",
       details: { kind: "card", reason: "newer_version", schemaVersion: 3, currentVersion: 2 },
@@ -103,14 +104,14 @@ describe("documentos con versión: leer", () => {
   });
 
   it("rechaza un documento que no calza con la versión que declara", () => {
-    // Declara la 1 pero trae la forma de la 2; y al revés.
+    // It declares 1 but brings the shape of 2; and the other way round.
     expect(outcome(() => card.parse({ schemaVersion: 1, title: "a", subtitle: "b" }))).toEqual(
       rejectedFor("schema_mismatch"),
     );
     expect(outcome(() => card.parse({ schemaVersion: 2, label: "a" }))).toEqual(
       rejectedFor("schema_mismatch"),
     );
-    // Una clave desconocida no se descarta en silencio.
+    // An unknown key is not silently discarded.
     expect(
       outcome(() => card.parse({ schemaVersion: 2, title: "a", subtitle: "b", x: 1 })),
     ).toEqual(rejectedFor("schema_mismatch"));

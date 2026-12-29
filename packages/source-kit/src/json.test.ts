@@ -1,6 +1,6 @@
 /**
- * Leer un JSON como tabla (ADR 0221): qué formas se leen, cómo se aplana, qué tipo queda en cada
- * columna y qué dice un archivo que no sirve. Todos los datos son inventados.
+ * Reading a JSON as a table (ADR 0221): which shapes are read, how it is flattened, which type each
+ * column gets and what a file that does not serve says. All the data is made up.
  */
 import {
   type ColumnInfo,
@@ -91,7 +91,7 @@ describe("las formas que se leen", () => {
     ).toEqual(table);
     const deep = `{"meta":{"datos":[1,[2]]},"a":{"b":${rows},"c":"x"},"fin":null}`;
     expect(await read(deep, { options: { recordsPath: "a.b" } })).toEqual(table);
-    // Una posición dentro de una lista, como en el conector de API.
+    // A position inside a list, as in the API connector.
     expect(await read(`[{"x":1},${rows}]`, { options: { recordsPath: "1" } })).toEqual(table);
   });
 
@@ -104,7 +104,7 @@ describe("las formas que se leen", () => {
 
   it("con la marca de orden de bytes y en la codificación que se elija", async () => {
     expect(await read(`\ufeff${rows}`)).toEqual(table);
-    // "año" en windows-1252: la eñe es un solo byte.
+    // "año" in windows-1252: the eñe is a single byte.
     const latin = uploadedBytes(
       "datos.json",
       Uint8Array.from(
@@ -242,7 +242,7 @@ describe("tipos", () => {
       ["12.50", "3.5", 4, "1.234", "2.5"],
       ["-0.5", "100", 5, "9.000", "7,25"],
     ]);
-    // Si la persona dice que la mezcla es decimal, cada valor se lee como fue escrito.
+    // If the person says the mixture is decimal, each value is read as it was written.
     const chosen = await read(content, {
       options: { decimalSeparator: "comma" },
       typeOverrides: { mixto: "decimal", entero: "float" },
@@ -260,7 +260,7 @@ describe("tipos", () => {
     const { columns, rows } = await read(content);
     expect(typesOf(columns)).toEqual({
       monto: "decimal",
-      // Dígitos entre comillas sin decimales: sigue siendo texto, como un código.
+      // Quoted digits without decimals: still text, like a code.
       corto: "text",
       dia: "date",
       corta: "date",
@@ -297,7 +297,7 @@ describe("tipos", () => {
     expect(
       await failure('[{"ids":[12345678901234567890]}]', { typeOverrides: { ids: "json" } }),
     ).toBe('column "ids" has a number with more digits than JSON keeps: read it as text');
-    // Los que sí caben exactos, aunque se escriban largos, son JSON.
+    // Those that do fit exact, even if written long, are JSON.
     expect((await read('[{"x":[1.50000000000000000000, 1e2]}]')).columns[0]?.type).toBe("json");
   });
 
@@ -431,15 +431,16 @@ describe("un archivo que no sirve dice dónde", () => {
     expect(await failure(wide)).toContain("more than 1000 columns");
     const long = `[{"a":"${"x".repeat(1_000_001)}"}]`;
     expect(await failure(long)).toContain("a value is longer than");
-    // Fuera de las filas no se guarda, así que un valor enorme ahí no molesta.
+    // Outside the rows nothing is kept, so a huge value there does not bother.
     const skipped = `{"blob":"${"x".repeat(1_000_001)}","d":[{"a":1}]}`;
     expect((await read(skipped, { options: { recordsPath: "d" } })).rows).toEqual([[1]]);
   });
 });
 
 describe("archivos hechos para dañar", () => {
-  // Medio millón de ceros seguidos de otra cifra: con un tiempo que crece al cuadrado del largo
-  // son minutos sin atender a nadie, y la prueba pasa su plazo. Con uno que crece al largo, nada.
+  // Half a million zeros followed by another digit: with a time that grows with the square of the
+  // length that is minutes without serving anyone, and the test passes its deadline. With one that
+  // grows with the length, nothing.
   it("un número con muchísimos ceros se lee sin trabar el proceso, con sus cifras", async () => {
     const number = `0.1${"0".repeat(500_000)}1`;
     const { columns, rows } = await read(`[{"a":[${number}]}]`);
@@ -449,7 +450,7 @@ describe("archivos hechos para dañar", () => {
 
   it("una fila con demasiados valores falla: el tope de texto no acota la memoria", async () => {
     const list = (values: number) => `[{"a":[${"{},".repeat(values - 1)}{}]}]`;
-    // La lista y sus elementos son `MAX_ROW_VALUES` valores: justo en el tope se lee.
+    // The list and its elements are `MAX_ROW_VALUES` values: exactly at the cap it is read.
     expect((await read(list(MAX_ROW_VALUES - 1))).rows).toHaveLength(1);
     expect(await failure(list(MAX_ROW_VALUES))).toContain(`more than ${MAX_ROW_VALUES} values`);
     expect(await failure(`{"a":[${"0,".repeat(MAX_ROW_VALUES)}0]}`, { lines: true })).toContain(
@@ -458,7 +459,7 @@ describe("archivos hechos para dañar", () => {
   });
 
   it("los lotes se cortan también por cantidad de valores, los leídos y los entregados", async () => {
-    // 40 filas de 20 000 valores: por filas (2000) y por texto (8 MiB) irían todas juntas.
+    // 40 rows of 20,000 values: by rows (2000) and by text (8 MiB) they would all go together.
     const row = `{"a":[${"1,".repeat(19_998)}1]}`;
     const text = Array.from({ length: 40 }, () => row).join("\n");
     const upload = uploadedText("datos.jsonl", text, { chunk: 16_000 });
@@ -488,7 +489,7 @@ describe("archivos hechos para dañar", () => {
   });
 });
 
-/** Una señal que se da una vez, y la espera de esa señal. */
+/** A signal given once, and the wait for that signal. */
 function signalled(): { given: Promise<void>; give: () => void } {
   let give = (): void => {};
   const given = new Promise<void>((resolve) => {
@@ -499,7 +500,8 @@ function signalled(): { given: Promise<void>; give: () => void } {
 
 describe("cancelar", () => {
   it("corta la lectura que está esperando y suelta el archivo", async () => {
-    // Sin plazos: el archivo avisa que ya espera, y sigue recién cuando la prueba lo deja.
+    // Without deadlines: the file warns that it is already waiting, and goes on only when the test
+    // lets it.
     const waiting = signalled();
     const rest = signalled();
     const released = signalled();

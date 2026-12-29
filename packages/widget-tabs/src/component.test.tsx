@@ -8,7 +8,7 @@ import TabsWidget from "./component";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -106,14 +106,14 @@ describe("las pestañas", () => {
     expect(selected(render(TABS, bound("detalle")))).toHaveLength(1);
     expect(render(TABS, bound("detalle"))).toContain("área detalle");
     expect(render(TABS, bound("detalle", "choice"))).toContain("área detalle");
-    // Un valor que no es una pestaña, o una variable que no es de texto, abre la primera.
+    // A value that is not a tab, or a variable that is not text, opens the first.
     expect(selected(render(TABS, bound("otra")))).toEqual(["Resumen"]);
     expect(render(TABS, bound(null))).toContain("área resumen");
     expect(render(TABS, bound("detalle", "number"))).toContain("área resumen");
   });
 
   it("un valor hostil en la dirección (`?v.vista=`) abre la primera y no se dibuja", () => {
-    // La pestaña abierta llega de la dirección de la página: cualquiera puede escribirla.
+    // The open tab arrives from the page address: anyone can write it.
     const hostile = '"><img src=x onerror=alert(1)>';
     const html = render(TABS, bound(hostile));
     expect(selected(html)).toEqual(["Resumen"]);
@@ -125,7 +125,7 @@ describe("las pestañas", () => {
   it("fijas al desplazarse solo si se pide", () => {
     expect(render(TABS)).not.toContain("sticky");
     expect(render({ ...TABS, sticky: true })).toMatch(
-      // Debajo del encabezado fijo de la app, cuando lo hay.
+      // Below the app's fixed header, when there is one.
       /role="tablist"[^>]*class="[^"]*sticky top-\[var\(--mx-sticky-top,0px\)\]/,
     );
   });

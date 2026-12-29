@@ -1,8 +1,8 @@
 /**
- * La rama de tope agotado de `preparePageWidgets` (ADR 0166). Con datos no se alcanza: cada vuelta
- * que no cierra tiene al menos un problema y `culprits` le da a cada problema al menos un widget
- * convertido, que sale de las conversiones. La única forma de llegar es que `culprits` deje de
- * cumplirlo, y eso es lo que aquí se arma a mano.
+ * The exhausted-cap branch of `preparePageWidgets` (ADR 0166). With data it is not reached: each
+ * round that does not close has at least one problem and `culprits` gives each problem at least one
+ * converted widget, which comes from the conversions. The only way to arrive is for `culprits` to
+ * stop meeting that, and that is what is built by hand here.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
@@ -25,7 +25,7 @@ const raw: unknown = JSON.parse(
 
 describe("si las vueltas de conversión se agotaran", () => {
   it("lo que quedó sin convertir no se dibuja con la versión equivocada", () => {
-    // Una conversión de las barras que deja la página inválida.
+    // A conversion of the bars that leaves the page invalid.
     const bad: WidgetUpgrade = (previous) => ({
       ...previous,
       ...(previous.data ? { data: { ...previous.data, dataset: "no-existe" } } : {}),

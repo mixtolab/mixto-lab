@@ -10,7 +10,7 @@ import {
   upstreamOf,
 } from "./dataset-graph";
 
-/** Azar con semilla: una falla se repite igual. */
+/** Seeded random: a failure repeats the same. */
 function random(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -22,7 +22,7 @@ function random(seed: number): () => number {
   };
 }
 
-/** Un mapa sin ciclos: cada uno lee solo de los anteriores, y los nombres se barajan. */
+/** A map without cycles: each one reads only from the previous ones, and the names are shuffled. */
 function randomMap(rand: () => number): {
   map: Map<string, string[]>;
   ids: string[];
@@ -43,7 +43,7 @@ function randomMap(rand: () => number): {
   return { map, ids: [...names].sort() };
 }
 
-/** La verdad por fuerza bruta: a quién se llega desde `id` siguiendo lo que lee. */
+/** The truth by brute force: whom one reaches from `id` following what it reads. */
 function reaches(map: DependencyMap, id: string): Set<string> {
   const found = new Set<string>();
   const queue = [...(map.get(id) ?? [])];
@@ -56,8 +56,8 @@ function reaches(map: DependencyMap, id: string): Set<string> {
 }
 
 /**
- * Lo que está fuera de lugar en un orden: un repetido, o una fuente que no va antes de quien la lee.
- * Se junta y se compara una vez por orden: una aserción por cada par son cientos de miles.
+ * What is out of place in an order: a repeat, or a source that does not go before whoever reads it.
+ * It is gathered and compared once per order: one assertion per pair is hundreds of thousands.
  */
 function misplaced(
   truth: ReadonlyMap<string, ReadonlySet<string>>,
@@ -126,7 +126,7 @@ describe("mapa de dependencias de los datasets", () => {
       const rand = random(seed);
       const { map, ids } = randomMap(rand);
       const reader = ids[Math.floor(rand() * ids.length)] ?? "d0";
-      // Una arista de vuelta: el leído pasa a leer a quien lo lee, o a sí mismo.
+      // A back edge: the one read starts reading whoever reads it, or itself.
       const candidates = [reader, ...ids.filter((id) => reaches(map, id).has(reader))];
       const source = candidates[Math.floor(rand() * candidates.length)] ?? reader;
       map.set(reader, [...(map.get(reader) ?? []), source]);

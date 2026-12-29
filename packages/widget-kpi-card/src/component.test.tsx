@@ -8,7 +8,7 @@ import KpiCard from "./component";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -32,7 +32,7 @@ const trend: WidgetResult = {
     { name: "dia", type: "date", role: "dimension" },
     { name: "total", type: "decimal", role: "measure" },
   ],
-  // Fuera de orden a propósito: el minigráfico va de lo más antiguo a lo más nuevo.
+  // Out of order on purpose: the sparkline goes from the oldest to the newest.
   rows: [
     ["2026-03-03", "30"],
     ["2026-03-01", "10"],
@@ -44,7 +44,7 @@ const trend: WidgetResult = {
   truncated: false,
 };
 
-/** Lo que el visor le pasa a un widget cuya página le da interacciones a `select`. */
+/** What the viewer passes to a widget whose page gives interactions to `select`. */
 const selecting = (value: string): WidgetInteractions => ({
   events: { select: { writes: ["metrica"], selects: [], clears: [], opens: false } },
   variables: {
@@ -78,7 +78,7 @@ function render(
     options,
     data,
     locale: language,
-    // El espacio escribe en `es` con la moneda EUR, sea cual sea el idioma de la pantalla.
+    // The workspace writes in `es` with the currency EUR, whatever the screen language.
     format: {
       environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
       reasonText: (reason) => `(${reason})`,
@@ -105,9 +105,9 @@ describe("la tarjeta de indicador", () => {
     const problems: string[] = [];
     const html = render("es", { main: main("1200000"), extra: { trend } }, {}, problems);
     const text = plain(html);
-    // De un millón en adelante la cifra va abreviada; su unidad, aparte y más chica.
+    // From a million on the figure goes abbreviated; its unit, apart and smaller.
     expect(html).toMatch(/>1,5<span class="text-subtitle font-regular"> M<\/span>/);
-    // (1.500.000,5 − 1.200.000) / 1.200.000 = 25,0 %
+    // (1,500,000.5 − 1,200,000) / 1,200,000 = 25.0 %
     expect(text).toContain("+25,0 %");
     expect(text).toContain("vs 1,2 M");
     expect(text).toContain("75,0 % de la meta de 2 M €");
@@ -150,7 +150,7 @@ describe("la tarjeta de indicador", () => {
     expect(plain(render("es", data, { format: "currency", abbreviate: "never" }))).toContain(
       "1.500.000,50 €",
     );
-    // Bajo el millón no se abrevia sola, y con «siempre» sí.
+    // Under a million it does not abbreviate by itself, and with «siempre» it does.
     const small = { main: { ...main("400"), rows: [["950.5", "400", "2000"]] }, extra: {} };
     expect(plain(render("es", small))).toContain("950,5 ");
     expect(plain(render("es", small, { abbreviate: "always", showGoal: false }))).toContain(
@@ -162,8 +162,8 @@ describe("la tarjeta de indicador", () => {
   });
 
   it("los decimales de la columna no redondean la cifra abreviada", () => {
-    // Una columna de importes enteros (cero decimales): sus decimales son los de la unidad, no los
-    // del millón. 1.480.000 € es «1,5 M €», no «1 M €»; 1.500.000 es «1,5 M», no «2 M».
+    // A column of whole amounts (zero decimals): its decimals are those of the unit, not of the
+    // million. 1,480,000 € is «1,5 M €», not «1 M €»; 1,500,000 is «1,5 M», not «2 M».
     const whole: WidgetResult = {
       columns: [
         { name: "total", type: "decimal", role: "measure", format: "currency", decimals: 0 },
@@ -182,7 +182,7 @@ describe("la tarjeta de indicador", () => {
     expect(text).toContain("vs 1,5 M");
     expect(text).not.toContain("vs 2 M");
     expect(text).toContain("de la meta de 2,4 M €");
-    // Entera, la cifra sigue con los decimales de la columna; y si la persona los fija, mandan.
+    // Whole, the figure keeps the column decimals; and if the person sets them, they rule.
     expect(plain(render("es", { main: whole, extra: {} }, { abbreviate: "never" }))).toContain(
       "1.480.000 €",
     );
@@ -190,7 +190,7 @@ describe("la tarjeta de indicador", () => {
   });
 
   it("los valores de más de 15 dígitos se escriben como llegaron, también en el minigráfico", () => {
-    // 2^53 + 1: pasado por `Number` se leería 9.007.199.254.740.992.
+    // 2^53 + 1: passed through `Number` it would read 9.007.199.254.740.992.
     const big = "9007199254740993";
     const only: WidgetResult = {
       columns: [{ name: "total", type: "integer", role: "measure" }],
@@ -233,11 +233,11 @@ describe("la tarjeta de indicador", () => {
     };
     const html = render("es", { main: rate, extra: {} });
     expect(plain(html)).toContain("23,8 %");
-    // 23,8 % − 24,4 % = −0,6 puntos
+    // 23.8 % − 24.4 % = −0.6 points
     expect(plain(html)).toContain("-0,6 pp");
     expect(plain(html)).not.toContain("-2,5 %");
     expect(html).toContain('data-direction="down"');
-    // Lo mismo si el porcentaje lo pide la opción y no la columna.
+    // The same if the percentage is asked by the option and not by the column.
     const asked = render("es", { main: main("1200000"), extra: {} }, { format: "percent" });
     expect(plain(asked)).toContain(" pp");
   });
@@ -248,7 +248,7 @@ describe("la tarjeta de indicador", () => {
     expect(html).toContain("Tendencia de 10 a 30, entre 10 y 30.");
     const days = [...html.matchAll(/<th scope="row">([^<]*)<\/th>/g)].map((m) => m[1]);
     expect(days).toEqual(["1 mar 2026", "2 mar 2026", "3 mar 2026"]);
-    // El trazo sube de izquierda a derecha y el punto queda en el último valor.
+    // The stroke rises from left to right and the dot is at the last value.
     expect(html).toContain('d="M0 100 L50 50 L100 0"');
     expect(html).toContain('d="M100 0h0.01"');
     expect(html).toMatch(/stroke-\(length:--spacing\) stroke-chart-1/);
@@ -279,7 +279,7 @@ describe("la tarjeta de indicador", () => {
     expect(zero).toContain('data-direction="missing"');
     expect(plain(zero)).toContain("Sin comparación");
     expect(plain(zero)).not.toContain("vs ");
-    // Un valor que falta se dice con el texto del formato, no con un cero, y no como cifra.
+    // A missing value is said with the format's text, not with a zero, and not as a figure.
     const missing = render("es", {
       main: { ...main("10"), rows: [[null, "10", "2000"]] },
       extra: {},
@@ -330,8 +330,8 @@ describe("la tarjeta de indicador", () => {
   });
 
   it("una variación que se escribe 0,0 % no sube ni baja: ni flecha de subida ni color", () => {
-    // 1.000.001 contra 1.000.000 es +0,0001 %: con un decimal se escribe «0,0 %», y la flecha y el
-    // color tienen que decir lo mismo que el texto.
+    // 1,000,001 against 1,000,000 is +0.0001 %: with one decimal it is written «0,0 %», and the
+    // arrow and color have to say the same as the text.
     const tiny: WidgetResult = {
       ...main("1000000"),
       rows: [["1000001", "1000000", "2000000"]],
@@ -346,7 +346,8 @@ describe("la tarjeta de indicador", () => {
   });
 
   it("si la variación es buena o mala se dice con una palabra, no solo con el color", () => {
-    // Con «bueno al bajar», una subida es mala: roja, y con su palabra a la vista y para el lector.
+    // With «good when going down», a rise is bad: red, and with its word in view and for the
+    // reader.
     const data = { main: main("1200000"), extra: {} };
     const worse = render("es", data, { goodWhen: "down" });
     expect(worse).toContain('data-tone="danger"');
@@ -355,7 +356,7 @@ describe("la tarjeta de indicador", () => {
     const better = render("es", data);
     expect(better).toContain('data-tone="success"');
     expect(plain(better)).toMatch(/Sube \+25,0 % mejor vs 1,2 M/);
-    // Sin bueno ni malo, no hay palabra.
+    // Without good or bad, there is no word.
     const neither = plain(render("es", data, { goodWhen: "neither" }));
     expect(neither).toContain("+25,0 %");
     expect(neither).not.toMatch(/mejor|peor/);
@@ -377,7 +378,7 @@ describe("la tarjeta de indicador", () => {
     }
     const other = render("es", { main: main("1000"), extra: {} }, {}, [], selecting("ventas"));
     expect(other).toContain('aria-pressed="false"');
-    // Sin interacciones (o en la versión 1) no hay nada que tocar.
+    // Without interactions (or in version 1) there is nothing to touch.
     expect(render("es", { main: main("1000"), extra: {} })).not.toContain("<button");
   });
 });

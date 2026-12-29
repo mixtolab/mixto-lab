@@ -92,7 +92,7 @@ describe("el valor de una variable se revisa contra su tipo", () => {
   });
 
   it("dos valores iguales se escriben igual aunque lleguen con las claves en otro orden", () => {
-    // Postgres reordena las claves de un `jsonb`: el valor por defecto guardado no las trae en orden.
+    // Postgres reorders the keys of a `jsonb`: the saved default value does not bring them in order.
     const shuffled = { previous: false, days: null, preset: "this_month", kind: "relative" };
     const ordered = { kind: "relative", preset: "this_month", days: null, previous: false };
     const value = defaultVariableValue({ type: "date_range", default: shuffled as never });
@@ -116,7 +116,7 @@ describe("el valor de una variable se revisa contra su tipo", () => {
   });
 
   it("toda forma de valor que se acepta se puede recordar", () => {
-    // Las formas están en dos esquemas (la variable y lo recordado): aquí se comparan.
+    // The shapes are in two schemas (the variable and what is remembered): they are compared here.
     for (const [, value] of GOOD) {
       const saved = pageStateDocument.serialize({ variables: { x: value as never } });
       expect(pageStateDocument.parse(saved).value.variables.x).toEqual(value);
@@ -148,7 +148,7 @@ describe("el valor de una variable se revisa contra su tipo", () => {
 describe("de qué variables dependen los datos de un widget", () => {
   it("son las mismas que `checkPage` dice que su enlace nombra", () => {
     const page = allParts();
-    // Sin ninguna declarada, la revisión de la página nombra cada uso con su ruta.
+    // With none declared, the page check names each use with its path.
     const result = validatePage({
       ...(fixture("page/v1-all-parts.json") as object),
       variables: {},

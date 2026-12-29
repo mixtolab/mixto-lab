@@ -1,4 +1,4 @@
-/** Reloj que solo avanza cuando la prueba lo pide. */
+/** A clock that only advances when the test asks for it. */
 export interface ManualClock {
   now: () => Date;
   advance(ms: number): void;

@@ -1,7 +1,7 @@
 /**
- * Caché de resultados (tarea 10 de F1, ADR 0041): guardar comprimido, mandar lo grande al
- * almacén de archivos, y que veinte peticiones iguales dejen una sola cuenta. Contra la caché de
- * Postgres y los archivos de verdad (disco, y un servicio S3 si hay variables `TEST_S3_*`).
+ * Result cache (task 10 of F1, ADR 0041): saving compressed, sending the large to the file store,
+ * and that twenty equal requests leave a single account. Against the real Postgres cache and files
+ * (disk, and an S3 service if there are `TEST_S3_*` variables).
  */
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -76,7 +76,7 @@ const never = (): never => {
 const timeout = () => new Error("tiempo");
 const aborted = () => new Error("cancelada");
 
-/** Un resultado con filas repetitivas: comprime muy bien. */
+/** A result with repetitive rows: it compresses very well. */
 function rowsOf(count: number): JsonValue {
   return {
     columns: ["id", "region", "monto"],
@@ -105,9 +105,9 @@ function request<T extends JsonValue>(
 }
 
 /**
- * Anota lo que pasa con el reclamo, sin el aviso de renovaciones sin respuesta. Ese aviso sale cuando
- * Postgres tarda más que unos latidos: depende de la máquina, no de lo que se prueba, y tiene su propia
- * prueba. Cualquier otro aviso de más se anota y se ve.
+ * Notes what happens with the claim, without the warning of unanswered renewals. That warning comes out
+ * when Postgres takes longer than a few beats: it depends on the machine, not on what is tested, and
+ * has its own test. Any other extra warning is noted and seen.
  */
 function noteWithoutStalls(events: string[]): (event: string) => void {
   return (event) => {
@@ -115,7 +115,7 @@ function noteWithoutStalls(events: string[]): (event: string) => void {
   };
 }
 
-/** Espera una condición que cambia por el trabajo de otros, mirando cada 10 ms. */
+/** Waits for a condition that changes through the work of others, looking every 10 ms. */
 async function until(condition: () => boolean | Promise<boolean>, what: string): Promise<void> {
   for (let attempt = 0; attempt < 500; attempt += 1) {
     if (await condition()) return;
@@ -124,7 +124,7 @@ async function until(condition: () => boolean | Promise<boolean>, what: string):
   throw new Error(`Nunca ocurrió: ${what}`);
 }
 
-/** Se rinde con un texto en vez de colgarse: así una espera sin fin se ve como fallo de la prueba. */
+/** Gives up with a text instead of hanging: that way an endless wait shows as a test failure. */
 async function settlesBefore<T>(work: Promise<T>, giveUpMs: number): Promise<T | "colgada"> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const gaveUp = new Promise<"colgada">((resolve) => {
@@ -147,7 +147,7 @@ describe("guardar y leer", () => {
     const stored = await results.read(key);
     expect(stored?.value).toEqual(value);
 
-    // Lo guardado en la base de la caché pesa mucho menos que el JSON (con base64 incluido) del resultado.
+    // What is saved in the cache database weighs much less than the result's JSON (base64 included).
     const names = resultNames(key);
     const raw = await test.db.execute<{ size: number }>(
       sql`select length(value) as size from cache_entry where key = ${names.entry}`,
@@ -155,12 +155,12 @@ describe("guardar y leer", () => {
     const stored_bytes = Number(raw.rows[0]?.size);
     expect(stored_bytes).toBeGreaterThan(0);
     expect(stored_bytes).toBeLessThan(JSON.stringify(value).length / 5);
-    // Un resultado chico no toca el almacén de archivos.
+    // A small result does not touch the file store.
     expect(await files.list()).toEqual([]);
   });
 
   it("un resultado grande va al almacén de archivos y la caché guarda solo la referencia", async () => {
-    // Datos que no comprimen: bytes al azar escritos en hexadecimal.
+    // Data that does not compress: random bytes written in hexadecimal.
     const noise = Array.from({ length: 400 }, () => randomUUID() + randomUUID());
     const value: JsonValue = { filas: noise };
     const results = build({ inlineMaxBytes: 2048 });
@@ -173,7 +173,7 @@ describe("guardar y leer", () => {
     const envelope = await cache.get<{ body: Record<string, JsonValue> }>(names.entry);
     expect(envelope?.body).toMatchObject({ file: names.file });
     expect(envelope?.body).not.toHaveProperty("inline");
-    // Lo que queda en la caché es una referencia chica, no los datos.
+    // What stays in the cache is a small reference, not the data.
     expect(JSON.stringify(envelope).length).toBeLessThan(500);
 
     expect((await results.read(key))?.value).toEqual(value);
@@ -194,15 +194,15 @@ describe("guardar y leer", () => {
     expect(await results.read(key)).toBeUndefined();
     expect(errors).toContain("result_cache.file_mismatch");
 
-    // Y la siguiente petición lo vuelve a calcular y lo repara.
+    // And the next request computes it again and repairs it.
     const again = await results.serve(request(key, async () => value));
     expect(again.origin).toBe("computed");
     expect((await results.read(key))?.value).toEqual(value);
   });
 
   it("un archivo cambiado que conserva su largo y se descomprime bien tampoco se entrega (revisión)", async () => {
-    // Lo que de verdad lo detecta es el SHA-256: el largo es el mismo, el gzip es válido y el
-    // JSON tiene el mismo tamaño, pero dice otra cosa.
+    // What really detects it is the SHA-256: the length is the same, the gzip is valid and the JSON
+    // has the same size, but says something else.
     const errors: string[] = [];
     const results = build({ inlineMaxBytes: 512, onError: (event) => errors.push(event) });
     const key = keyOf("mismo-largo");
@@ -228,7 +228,7 @@ describe("guardar y leer", () => {
   });
 
   it("la referencia de una entrada tiene que ser el archivo de su propia llave (revisión)", async () => {
-    // Un resultado grande de un espacio, guardado como corresponde.
+    // A large result of a workspace, saved as it should be.
     const results = build({ inlineMaxBytes: 512 });
     const theirs = keyOf("ajeno");
     await results.serve(
@@ -236,8 +236,8 @@ describe("guardar y leer", () => {
     );
     const envelope = await cache.get(resultNames(theirs).entry);
     if (envelope === undefined) throw new Error("se esperaba la entrada");
-    // Una entrada de otro espacio que apunta a ese archivo, con su tamaño y su huella exactos,
-    // no lo entrega: cada llave solo lee su propio archivo.
+    // An entry of another workspace pointing to that file, with its exact size and hash, does not
+    // deliver it: each key only reads its own file.
     const mine = keyOf("propio");
     await cache.set(resultNames(mine).entry, envelope);
     expect(await results.read(mine)).toBeUndefined();
@@ -259,7 +259,7 @@ describe("guardar y leer", () => {
   });
 });
 
-// Contra un servicio S3 real; la corrida puede exigirlo (`MIXTO_TEST_REQUIRE_SERVICES=s3`, ADR 0107).
+// Against a real S3 service; the run can demand it (`MIXTO_TEST_REQUIRE_SERVICES=s3`, ADR 0107).
 serviceSuite("s3", S3_TEST_VARIABLES, "guardar y leer contra un servicio S3 real", () => {
   it("un resultado grande va al servicio y sale de él, y evict lo borra", async () => {
     const s3 = createS3FileStore({
@@ -340,8 +340,8 @@ describe("vigencia", () => {
   });
 
   it("bajar el tope de vida vence lo que se guardó con el tope anterior (revisión)", async () => {
-    // La entrada sigue en el almacén (vive lo que decía el tope de cuando se guardó), pero con
-    // el tope de hoy ya es vieja: no se entrega.
+    // The entry is still in the store (it lives what the cap said when it was saved), but with
+    // today's cap it is already old: it is not delivered.
     const clock = createManualClock();
     const memory = createMemoryCache({ now: clock.now });
     const before = build({ cache: memory, now: clock.now, maxAgeMs: 24 * 3600_000 });
@@ -369,7 +369,7 @@ describe("vigencia", () => {
     await results.serve(
       request(key, async () => ({ filas: Array.from({ length: 200 }, () => randomUUID()) })),
     );
-    // Solo los resultados: la entrega a los que esperaban (`qdeliver/`, ADR 0130) vive aparte.
+    // Only the results: the delivery to those who were waiting (`qdeliver/`, ADR 0130) lives apart.
     expect(await files.list("qres/")).toHaveLength(1);
     await results.evict(key);
     expect(await results.read(key)).toBeUndefined();
@@ -387,7 +387,7 @@ describe("una sola cuenta", () => {
     };
 
   it("veinte peticiones iguales a la vez, de dos instancias, calculan una vez", async () => {
-    // Dos "instancias": cada una con su propia caché y su propio resultado, sobre la misma base.
+    // Two "instances": each with its own cache and its own result, on the same database.
     const one = build({ cache: createPostgresCache(test.db) });
     const other = build({ cache: createPostgresCache(test.db) });
     const key = keyOf("veinte");
@@ -402,7 +402,7 @@ describe("una sola cuenta", () => {
     expect(served.map((s) => s.value)).toEqual(Array(20).fill(value));
     expect(served.filter((s) => s.origin === "computed")).toHaveLength(1);
     expect(served.filter((s) => s.origin === "cache")).toHaveLength(19);
-    // Y nadie deja el reclamo puesto.
+    // And nobody leaves the claim set.
     expect(await cache.get(resultNames(key).flight)).toBeUndefined();
   });
 
@@ -430,7 +430,7 @@ describe("una sola cuenta", () => {
     );
     const rejected = outcomes.filter((o) => o.status === "rejected");
     const fulfilled = outcomes.filter((o) => o.status === "fulfilled");
-    // El error es solo de quien calculaba; los demás siguen con su resultado.
+    // The error belongs only to whoever was computing; the others go on with their result.
     expect(rejected).toHaveLength(1);
     expect(fulfilled).toHaveLength(4);
     expect(calls).toBe(2);
@@ -440,7 +440,7 @@ describe("una sola cuenta", () => {
   it("si quien calculaba murió, su reclamo vence y otro calcula", async () => {
     const results = build({ leaseMs: 300 });
     const key = keyOf("muerto");
-    // Alguien reclamó y nunca volvió: queda un reclamo sin renovarse.
+    // Someone claimed and never came back: a claim is left without being renewed.
     await cache.setIfAbsent(resultNames(key).flight, "proceso-muerto", { ttlMs: 300 });
     const counter = { calls: 0 };
     const started = Date.now();
@@ -451,9 +451,9 @@ describe("una sola cuenta", () => {
   });
 
   it("si quien calcula deja de renovar su reclamo (su proceso murió), otra instancia lo toma (revisión)", async () => {
-    // El reclamo lo pone `serve` mismo, no la prueba: así se ve que vence solo. La primera
-    // instancia ya no puede escribir en la caché, que es lo que ven las demás cuando un proceso
-    // se cae a mitad de un cálculo: el reclamo deja de renovarse.
+    // The claim is set by `serve` itself, not by the test: that way it is seen that it expires by
+    // itself. The first instance can no longer write to the cache, which is what the others see
+    // when a process crashes halfway through a computation: the claim stops being renewed.
     const mute: Cache = {
       ...cache,
       renewIfOwner: async () => {
@@ -485,8 +485,9 @@ describe("una sola cuenta", () => {
   });
 
   it("quien gana el reclamo mira de nuevo antes de calcular: otro pudo terminar justo antes (revisión)", async () => {
-    // Entre la primera mirada y el reclamo, otra instancia calcula, guarda y suelta. Se arma sin
-    // depender del reloj: la otra termina justo cuando esta va a reclamar.
+    // Between the first look and the claim, another instance computes, saves and releases. It is
+    // set up without depending on the clock: the other finishes right when this one is about to
+    // claim.
     const key = keyOf("segunda-mirada");
     const first = build();
     const racing: Cache = {
@@ -504,8 +505,8 @@ describe("una sola cuenta", () => {
   });
 
   it("quien calcula renueva su reclamo: uno lento no es tomado por otro", async () => {
-    // El vencimiento lo marca un reloj que mueve la prueba: el reclamo vence si nadie lo renueva,
-    // tarde lo que tarde Postgres.
+    // The expiry is marked by a clock the test moves: the claim expires if nobody renews it,
+    // however long Postgres takes.
     const clock = createManualClock();
     const timed = createPostgresCache(test.db, { now: clock.now });
     const key = keyOf("lento");
@@ -525,7 +526,7 @@ describe("una sola cuenta", () => {
       counter.calls += 1;
       return finished;
     };
-    // De a una: una renovación demorada no puede llegar después de otra más nueva y acortarla.
+    // One at a time: a delayed renewal cannot arrive after a newer one and shorten it.
     let last: Promise<unknown> = Promise.resolve();
     const a = build({
       leaseMs: 300,
@@ -556,7 +557,8 @@ describe("una sola cuenta", () => {
     expect(typeof owner).toBe("string");
     const servedB = b.serve(request(key, compute, { waitMs: 60_000 }));
 
-    // El cálculo dura más que el reclamo (dos veces 250 contra 300); sin renovar, B habría entrado.
+    // The computation lasts longer than the claim (twice 250 against 300); without renewing, B
+    // would have gotten in.
     for (const round of [1, 2]) {
       const before = await expiry();
       clock.advance(250);
@@ -575,15 +577,15 @@ describe("una sola cuenta", () => {
   });
 
   it("quien vuelve tarde no renueva ni suelta el reclamo de otro: un tercero no calcula de más", async () => {
-    // El vencimiento lo marca un reloj que mueve la prueba, no el tiempo real: el reclamo de A
-    // vence cuando la prueba lo dice y el de B no vence mientras la prueba no lo mueva. Con
-    // tiempo real, unos latidos de B atrasados más que el plazo dejarían a un tercero reclamar.
+    // The expiry is marked by a clock the test moves, not real time: A's claim expires when the
+    // test says so and B's does not expire while the test does not move it. With real time, a few
+    // of B's beats delayed more than the deadline would let a third one claim.
     const clock = createManualClock();
     const timed = createPostgresCache(test.db, { now: clock.now });
     const key = keyOf("dos-dueños");
     const flight = resultNames(key).flight;
     const events: string[] = [];
-    // Quién puso cada reclamo, y cuántas veces lo intentó, mirado desde fuera.
+    // Who set each claim, and how many times it tried, looked at from outside.
     const claimed = new Map<string, string[]>();
     const attempts = new Map<string, number>();
     const spy = (name: string, over: Partial<Cache> = {}): Cache => {
@@ -603,7 +605,7 @@ describe("una sola cuenta", () => {
       };
     };
 
-    // A se detiene: sus renovaciones quedan retenidas hasta que la prueba las suelte.
+    // A stops: its renewals are held until the test releases them.
     let openRenewals: () => void = () => {};
     const renewalsHeld = new Promise<void>((resolve) => {
       openRenewals = resolve;
@@ -619,7 +621,7 @@ describe("una sola cuenta", () => {
       }),
     });
     let finishA: (value: JsonValue) => void = () => {};
-    // `keep` dice que no: lo de A no se guarda, así lo que vea un tercero depende solo del reclamo.
+    // `keep` says no: A's things are not saved, so what a third one sees depends only on the claim.
     const servedA = a.serve({
       ...request(
         key,
@@ -632,7 +634,7 @@ describe("una sola cuenta", () => {
     });
     await until(() => (claimed.get("A") ?? []).length === 1, "A tomó el reclamo");
 
-    // B espera, el reclamo de A vence sin renovarse (la prueba mueve el reloj), y B lo toma.
+    // B waits, A's claim expires without being renewed (the test moves the clock), and B takes it.
     clock.advance(1000);
     const b = build({ leaseMs: 300, cache: spy("B") });
     let finishB: (value: JsonValue) => void = () => {};
@@ -656,17 +658,18 @@ describe("una sola cuenta", () => {
     expect(ownerB).not.toBe(ownerA);
     expect(await timed.get(flight)).toBe(ownerB);
 
-    // A vuelve y su renovación llega tarde: no es suyo, así que no renueva ni cambia el dueño.
+    // A comes back and its renewal arrives late: it is not its own, so it neither renews nor
+    // changes the owner.
     openRenewals();
     await until(() => events.includes("result_cache.lease_lost"), "A supo que perdió el reclamo");
     expect(await timed.get(flight)).toBe(ownerB);
 
-    // A termina y suelta tarde: tampoco borra el reclamo de B.
+    // A finishes and releases late: it does not delete B's claim either.
     finishA("de A");
     expect((await servedA).value).toBe("de A");
     expect(await timed.get(flight)).toBe(ownerB);
 
-    // Un tercero que llega ahora no calcula: sigue esperando a B.
+    // A third one arriving now does not compute: it keeps waiting for B.
     const c = build({ leaseMs: 300, cache: spy("C") });
     const thirdCounter = { calls: 0 };
     const servedC = c.serve(
@@ -679,7 +682,7 @@ describe("una sola cuenta", () => {
         { waitMs: 10_000 },
       ),
     );
-    // C intenta reclamar varias veces (sondea cada pocos milisegundos) y no gana ninguna.
+    // C tries to claim several times (it polls every few milliseconds) and wins none.
     await until(() => (attempts.get("C") ?? 0) >= 3, "C intentó reclamar tres veces");
     expect(claimed.get("C")).toEqual([]);
     expect(thirdCounter.calls).toBe(0);
@@ -694,8 +697,8 @@ describe("una sola cuenta", () => {
   });
 
   it("si el reclamo venció y nadie lo tomó, quien calcula lo vuelve a tomar: quien llega después no calcula de más", async () => {
-    // El vencimiento lo marca un reloj que mueve la prueba, no el tiempo real: el reclamo vence
-    // cuando la prueba lo dice y no antes.
+    // The expiry is marked by a clock the test moves, not real time: the claim expires when the
+    // test says so and not before.
     const clock = createManualClock();
     const timed = createPostgresCache(test.db, { now: clock.now });
     const key = keyOf("vencido-y-libre");
@@ -708,9 +711,9 @@ describe("una sola cuenta", () => {
     };
     const events: string[] = [];
 
-    // A se detiene: sus renovaciones quedan retenidas hasta que la prueba las suelte. Al
-    // soltarlas vuelven todas juntas: cada una pregunta si el reclamo es suyo y espera a que las
-    // demás también hayan preguntado, así que todas lo ven vencido antes de que alguna lo retome.
+    // A stops: its renewals are held until the test releases them. On releasing them they all
+    // return together: each asks whether the claim is its own and waits for the others to have
+    // asked too, so all see it expired before any takes it back.
     let opened = false;
     let openRenewals: () => void = () => {};
     const renewalsHeld = new Promise<void>((resolve) => {
@@ -756,12 +759,12 @@ describe("una sola cuenta", () => {
     const ownerA = await timed.get(flight);
     expect(typeof ownerA).toBe("string");
 
-    // El reclamo de A vence y nadie lo toma.
+    // A's claim expires and nobody takes it.
     clock.advance(1000);
     expect(await timed.get(flight)).toBeUndefined();
 
-    // A vuelve. Sus renovaciones llegan tarde y a la vez, pero el reclamo está libre: una lo
-    // retoma, con su dueño, y las otras, que lo ven ocupado, no lo dan por perdido.
+    // A comes back. Its renewals arrive late and at once, but the claim is free: one takes it back,
+    // with its owner, and the others, which see it taken, do not give it up as lost.
     openRenewals();
     await until(
       () =>
@@ -771,13 +774,13 @@ describe("una sola cuenta", () => {
     expect(events).toEqual(["result_cache.lease_retaken"]);
     expect(await timed.get(flight)).toBe(ownerA);
 
-    // Y lo sigue renovando: el plazo se mueve con el reloj.
+    // And it keeps renewing it: the deadline moves with the clock.
     const before = await expiry();
     clock.advance(200);
     await until(async () => (await expiry()) !== before, "A renovó el reclamo que retomó");
     expect(await timed.get(flight)).toBe(ownerA);
 
-    // Quien llega ahora no gana el reclamo ni calcula: espera lo de A.
+    // Whoever arrives now does not win the claim or compute: it waits for A's.
     let attempts = 0;
     const counter = { calls: 0 };
     const d = build({
@@ -852,11 +855,12 @@ describe("una sola cuenta", () => {
     await until(() => calls >= 2, "A tiene dos renovaciones en curso");
     const ownerA = await timed.get(flight);
 
-    // El reclamo de A vence y otro lo toma, sin vencimiento: es suyo hasta que lo suelte.
+    // A's claim expires and another takes it, without expiry: it is theirs until they release it.
     clock.advance(1000);
     expect(await timed.setIfAbsent(flight, "otro")).toBe(true);
 
-    // A vuelve: no lo toca, y lo anota una sola vez aunque siga mirando en cada latido.
+    // A comes back: it does not touch it, and notes it only once even if it keeps looking on each
+    // beat.
     openRenewals();
     await until(() => events.includes("result_cache.lease_lost"), "A supo que perdió el reclamo");
     const seen = calls;
@@ -864,7 +868,8 @@ describe("una sola cuenta", () => {
     expect(events).toEqual(["result_cache.lease_lost"]);
     expect(await timed.get(flight)).toBe("otro");
 
-    // El otro suelta (terminó, o falló sin guardar nada). A lo retoma con su dueño y sigue.
+    // The other releases (it finished, or failed without saving anything). A takes it back with its
+    // owner and goes on.
     expect(await timed.releaseIfOwner(flight, "otro")).toBe(true);
     await until(async () => (await timed.get(flight)) === ownerA, "A retomó el reclamo libre");
     expect(events).toEqual(["result_cache.lease_lost", "result_cache.lease_retaken"]);
@@ -886,7 +891,7 @@ describe("una sola cuenta", () => {
       return rows.rows[0]?.expires_at;
     };
     const events: string[] = [];
-    // La primera renovación se queda colgada; las demás pasan.
+    // The first renewal stays hung; the others pass.
     let calls = 0;
     let openFirst: () => void = () => {};
     const firstHeld = new Promise<void>((resolve) => {
@@ -917,8 +922,8 @@ describe("una sola cuenta", () => {
     await until(() => calls >= 1, "la primera renovación quedó en curso");
     const owner = await timed.get(flight);
     expect(typeof owner).toBe("string");
-    // Pasa más que el plazo del reclamo (dos veces 200 contra 300), de a poco: las renovaciones
-    // que siguen lo mantienen.
+    // More than the claim deadline passes (twice 200 against 300), little by little: the renewals
+    // that follow keep it.
     for (const round of [1, 2]) {
       const before = await expiry();
       clock.advance(200);
@@ -934,9 +939,9 @@ describe("una sola cuenta", () => {
   });
 
   it("una renovación que nunca responde no cuelga a quien ya tiene su resultado, y no deja el reclamo puesto (punto 10)", async () => {
-    // Antes, quien calcula esperaba sus renovaciones en curso antes de soltar: una que no
-    // responde dejaba a `serve` sin volver nunca, con el resultado ya calculado. El plazo de
-    // abajo es de la prueba, no del código: si `serve` vuelve, no se usa.
+    // Before, whoever computed waited for its renewals in progress before releasing: one that does
+    // not respond left `serve` never returning, with the result already computed. The deadline
+    // below is the test's, not the code's: if `serve` returns, it is not used.
     const key = keyOf("renovación-que-nunca-responde");
     const flight = resultNames(key).flight;
     let started = 0;
@@ -965,16 +970,16 @@ describe("una sola cuenta", () => {
     const outcome = await settlesBefore(served, 3000);
     expect(outcome).not.toBe("colgada");
     expect(outcome).toMatchObject({ value: "listo", origin: "computed" });
-    // Y quien pide después lo encuentra guardado, con el reclamo libre.
+    // And whoever asks afterwards finds it saved, with the claim free.
     expect(await cache.get(flight)).toBeUndefined();
     const again = await results.serve(request(key, never));
     expect([again.origin, again.value]).toEqual(["cache", "listo"]);
   });
 
   it("una renovación que llega después de soltar no retoma el reclamo: nadie quedaría calculando (punto 10)", async () => {
-    // La renovación quedó en vuelo cuando terminó el cálculo y el reclamo ya estaba vencido.
-    // Al volver, mira que la petición cerró y no lo retoma; si lo retomara, quedaría puesto sin
-    // nadie que lo renueve ni lo suelte.
+    // The renewal was left in flight when the computation finished and the claim was already
+    // expired. On coming back, it looks that the request closed and does not take it back; if it
+    // did, it would be left set with nobody to renew or release it.
     const clock = createManualClock();
     const timed = createPostgresCache(test.db, { now: clock.now });
     const key = keyOf("renovación-tardía");
@@ -1023,7 +1028,7 @@ describe("una sola cuenta", () => {
 
     openRenewals();
     await until(() => settled === started, "terminó la renovación");
-    // Sin retoma: ningún reclamo nuevo después del cierre, y la caché sin reclamo.
+    // Without taking back: no new claim after the close, and the cache without a claim.
     expect(claims).toBe(1);
     expect(await timed.get(flight)).toBeUndefined();
   });
@@ -1047,7 +1052,7 @@ describe("una sola cuenta", () => {
         async setIfAbsent(k, value, options) {
           if (k !== flight) return timed.setIfAbsent(k, value, options);
           claims += 1;
-          // El primero es el reclamo de la petición; los demás son retomas del latido.
+          // The first is the request's claim; the others are take-backs by the heartbeat.
           if (claims === 1) return timed.setIfAbsent(k, value, options);
           await claimHeld;
           const won = await timed.setIfAbsent(k, value, options);
@@ -1070,21 +1075,22 @@ describe("una sola cuenta", () => {
             finish = resolve;
           }),
       ),
-      // Lo de A no se guarda: lo que se ve en la caché depende solo del reclamo.
+      // A's things are not saved: what is seen in the cache depends only on the claim.
       keep: async () => false,
     });
     await until(() => claims >= 1, "la petición tomó el reclamo");
-    // El reclamo vence; el latido siguiente intenta retomarlo y su `setIfAbsent` queda en vuelo.
+    // The claim expires; the next beat tries to take it back and its `setIfAbsent` is left in
+    // flight.
     clock.advance(1000);
     await until(() => claims >= 2, "la retoma quedó en vuelo");
     finish("listo");
     expect(await settlesBefore(served, 3000)).toMatchObject({ value: "listo" });
-    // La petición ya cerró y soltó (no había nada que soltar: venció).
+    // The request already closed and released (there was nothing to release: it expired).
     expect(released).toEqual([false]);
     expect(await timed.get(flight)).toBeUndefined();
 
-    // La retoma llega y gana el reclamo vacío: queda a nombre de la petición que ya cerró.
-    // Lo suelta ella misma, con su dueño.
+    // The take-back arrives and wins the empty claim: it is left in the name of the request that
+    // already closed. It releases it itself, with its owner.
     openClaim();
     await until(() => landed >= 1, "la retoma llegó");
     await until(() => released.length >= 2, "la retoma soltó lo que tomó");
@@ -1144,20 +1150,21 @@ describe("una sola cuenta", () => {
     expect(await settlesBefore(served, 3000)).toMatchObject({ value: "listo" });
     expect(released).toEqual([false]);
 
-    // La retoma llega a la caché y gana, y su respuesta vuelve como error. Lo suelta igual.
+    // The take-back reaches the cache and wins, and its response returns as an error. It releases
+    // it just the same.
     openClaim();
     await until(() => landed >= 1, "la retoma llegó a la caché");
     await until(() => released.length >= 2, "soltó lo que tomó");
     expect(released).toEqual([false, true]);
     expect(await timed.get(flight)).toBeUndefined();
-    // No se anota como fallo de una renovación: la petición ya había terminado.
+    // It is not noted as a renewal failure: the request had already ended.
     expect(events).not.toContain("result_cache.renew_failed");
   });
 
   it("si la retoma llegó a la caché y su respuesta nunca vuelve, el reclamo vence solo y otro calcula (punto 10)", async () => {
-    // Lo que el arreglo supone raro: la operación se ejecutó en la caché y nadie se entera. El
-    // reclamo queda a nombre de quien ya cerró, sin nadie que lo renueve: vence en `leaseMs`, no
-    // se queda para siempre, y quien llega después calcula.
+    // What the fix assumes rare: the operation ran in the cache and nobody finds out. The claim is
+    // left in the name of whoever already closed, with nobody to renew it: it expires in `leaseMs`,
+    // it does not stay forever, and whoever arrives later computes.
     const clock = createManualClock();
     const timed = createPostgresCache(test.db, { now: clock.now });
     const key = keyOf("retoma-sin-respuesta");
@@ -1199,12 +1206,13 @@ describe("una sola cuenta", () => {
     await until(() => claims >= 2, "la retoma quedó en vuelo");
     finish("listo");
     expect(await settlesBefore(served, 3000)).toMatchObject({ value: "listo" });
-    // La petición ya volvió. Ahora la retoma llega a la caché, y su respuesta no vuelve.
+    // The request already returned. Now the take-back reaches the cache, and its response does not
+    // return.
     openClaim();
     await until(() => landed >= 1, "la retoma llegó a la caché");
-    // El reclamo quedó puesto, a nombre de nadie que lo vaya a renovar...
+    // The claim was left set, in the name of nobody who is going to renew it...
     expect(typeof (await timed.get(flight))).toBe("string");
-    // ...y vence solo.
+    // ...and it expires by itself.
     clock.advance(300);
     expect(await timed.get(flight)).toBeUndefined();
     const other = build({ cache: timed, leaseMs: 300 });
@@ -1301,9 +1309,9 @@ describe("una sola cuenta", () => {
   });
 
   it("el plazo de quien espera lo cuenta `waitClock`: se rinde cuando ese reloj llega, no la máquina", async () => {
-    // Se cuentan vueltas de espera (reclamos perdidos), no milisegundos: con el reloj antes del
-    // plazo sigue esperando por muchas vueltas que dé, y con el reloj en el plazo se rinde en las
-    // vueltas que siguen, aunque de verdad no haya pasado casi nada (ADR 0168).
+    // Waiting turns (lost claims) are counted, not milliseconds: with the clock before the deadline
+    // it keeps waiting however many turns it takes, and with the clock at the deadline it gives up
+    // in the following turns, even if really almost nothing has passed (ADR 0168).
     let waited = 0;
     let lost = 0;
     const key = keyOf("plazo-con-su-reloj");
@@ -1320,7 +1328,7 @@ describe("una sola cuenta", () => {
         return "listo";
       }),
     );
-    // No en un `finally`: a una prueba cortada por plazo no le corre.
+    // Not in a `finally`: it does not run for a test cut by deadline.
     onTestFinished(async () => {
       finish();
       await leader;
@@ -1347,7 +1355,8 @@ describe("una sola cuenta", () => {
         outcome = error instanceof Error ? error.message : "otro error";
       },
     );
-    // Desde el primer reclamo perdido ya anotó cuándo empezó a esperar: recién ahí se mueve el reloj.
+    // From the first lost claim it already noted when it started waiting: only then is the clock
+    // moved.
     await until(() => lost >= 1, "que empiece a esperar");
     waited = 59_999;
     let from = lost;
@@ -1391,7 +1400,7 @@ describe("guardar solo si lo calculado sigue siendo de la llave (keep)", () => {
     expect([served.origin, served.value]).toEqual(["computed", "valor"]);
     expect(asked).toBe(1);
     expect(await results.read(key)).toBeUndefined();
-    // Y el reclamo se soltó: el siguiente calcula sin esperar.
+    // And the claim was released: the next one computes without waiting.
     expect(await cache.get(resultNames(key).flight)).toBeUndefined();
   });
 
@@ -1475,12 +1484,12 @@ describe("el almacenamiento no tumba la consulta", () => {
 });
 
 describe("el almacenamiento que no responde no cuelga la consulta", () => {
-  // Las operaciones de estas pruebas no dan error: no responden nunca. Los plazos por operación
-  // son cortos para que la prueba sea rápida; el de rendirse (3 s) es de la prueba, y si `serve`
-  // vuelve no se usa.
-  // La caché de base es la de memoria: sus operaciones responden antes que cualquier reloj, así
-  // que lo único que puede vencer un plazo es la operación que la prueba deja sin respuesta, por
-  // cargada que esté la máquina. Las de Postgres van aparte, al final, con plazos de segundos.
+  // The operations of these tests give no error: they never respond. The per-operation deadlines
+  // are short so that the test is fast; the give-up one (3 s) is the test's, and if `serve` returns
+  // it is not used. The base cache is the in-memory one: its operations respond before any clock,
+  // so the only thing that can expire a deadline is the operation the test leaves without a
+  // response, however loaded the machine is. The Postgres ones go apart, at the end, with deadlines
+  // of seconds.
   const OPERATION_MS = 150;
   const FILE_OPERATION_MS = 200;
   const silent = <T>(): Promise<T> => new Promise<T>(() => {});
@@ -1582,8 +1591,8 @@ describe("el almacenamiento que no responde no cuelga la consulta", () => {
   });
 
   it("quien espera a otro no pasa de su plazo aunque la caché no responda al mirar", async () => {
-    // Otro tiene el reclamo, y la mirada a la caché no responde nunca. La espera termina con el
-    // error de plazo de quien pide, no colgada.
+    // Another has the claim, and the look at the cache never responds. The wait ends with the
+    // deadline error of whoever asks, not hung.
     const events: string[] = [];
     const key = keyOf("espera-sin-respuesta");
     await base.setIfAbsent(resultNames(key).flight, "otro", { ttlMs: 60_000 });
@@ -1620,15 +1629,17 @@ describe("el almacenamiento que no responde no cuelga la consulta", () => {
       3000,
     );
     expect(evicted).toBe("The storage did not answer in time");
-    // Y si lo que no responde al borrar es el almacén de archivos, se anota y borrar termina.
+    // And if what does not respond on deleting is the file store, it is noted and deleting
+    // finishes.
     const withoutFiles = quiet(events, { files: { ...files, delete: () => silent() } });
     expect(await settlesBefore(withoutFiles.evict(key), 3000)).toBeUndefined();
     expect(events).toContain("result_cache.evict_failed");
   });
 
-  // El reclamo que llega tarde, con los dos adaptadores. En Postgres una operación sana podría
-  // pasar el plazo corto con la máquina cargada: no cambia lo que estas pruebas afirman, porque
-  // la petición calcula igual y lo que se mira es qué pasa con el reclamo cuando por fin llega.
+  // The claim that arrives late, with both adapters. In Postgres a healthy operation could pass the
+  // short deadline with the machine loaded: it does not change what these tests assert, because the
+  // request computes just the same and what is looked at is what happens to the claim when it
+  // finally arrives.
   describe.each([
     ["en memoria", (): Cache => createMemoryCache()],
     ["en Postgres", (): Cache => cache],
@@ -1638,9 +1649,10 @@ describe("el almacenamiento que no responde no cuelga la consulta", () => {
     });
 
     it("un reclamo que responde después de su plazo y gana se suelta solo: nadie lo iba a renovar", async () => {
-      // El reclamo no respondió a tiempo y la petición calculó sin coordinar. Después la operación
-      // llega a la caché y gana: el reclamo queda a nombre de un dueño que no existe. Lo suelta
-      // quien lo lanzó, cuando por fin responde, y con su dueño.
+      // The claim did not respond in time and the request computed without coordinating. Afterwards
+      // the operation reaches the cache and wins: the claim is left in the name of an owner that
+      // does not exist. Whoever launched it releases it, when it finally responds, and with its
+      // owner.
       const events: string[] = [];
       const key = keyOf("reclamo-tardío");
       const flight = resultNames(key).flight;
@@ -1667,7 +1679,7 @@ describe("el almacenamiento que no responde no cuelga la consulta", () => {
         }),
       });
       const outcome = await settlesBefore(
-        // Lo calculado no se guarda: lo que se ve en la caché depende solo del reclamo.
+        // What was computed is not saved: what is seen in the cache depends only on the claim.
         results.serve({ ...request(key, async () => "listo"), keep: async () => false }),
         3000,
       );
@@ -1742,11 +1754,11 @@ describe("el almacenamiento que no responde no cuelga la consulta", () => {
         3000,
       );
       expect(outcome).toMatchObject({ value: "listo", origin: "computed" });
-      // Otro toma el reclamo antes de que llegue el tardío.
+      // Another takes the claim before the late one arrives.
       expect(await base.setIfAbsent(flight, "otro", { ttlMs: 60_000 })).toBe(true);
       openClaim();
       await until(() => landed, "el reclamo tardío llegó y perdió");
-      // Un rato de sobra para una suelta que no debe ocurrir.
+      // A generous while for a release that must not happen.
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(releases).toBe(0);
       expect(await base.get(flight)).toBe("otro");
@@ -1777,17 +1789,18 @@ describe("el almacenamiento que no responde no cuelga la consulta", () => {
           }),
       ),
     );
-    // El aviso sale en el primer latido que no lanza renovación: ahí ya hay tres sin respuesta.
+    // The warning comes out on the first beat that launches no renewal: there are already three
+    // unanswered there.
     await until(() => events.includes("result_cache.renew_stalled"), "el latido dejó de renovar");
     expect(answers).toHaveLength(3);
-    // Pasan más latidos (cada 100 ms): sigue habiendo tres, y el aviso no se repite.
+    // More beats pass (every 100 ms): there are still three, and the warning is not repeated.
     await new Promise((resolve) => setTimeout(resolve, 450));
     expect(answers).toHaveLength(3);
     expect(events).toEqual(["result_cache.renew_stalled"]);
-    // Una responde: el latido siguiente vuelve a renovar. El tope cuenta respuestas, no tiempo.
+    // One responds: the next beat renews again. The cap counts responses, not time.
     answers[0]?.(true);
     await until(() => answers.length === 4, "volvió a renovar");
-    // Otra vez hay tres sin respuesta: el latido vuelve a detenerse y lo avisa de nuevo.
+    // Again there are three unanswered: the heartbeat stops again and warns of it again.
     await until(
       () => events.filter((event) => event === "result_cache.renew_stalled").length === 2,
       "el latido se detuvo otra vez",
@@ -1798,12 +1811,12 @@ describe("el almacenamiento que no responde no cuelga la consulta", () => {
   });
 
   it("con conexiones de verdad: las renovaciones que esperan la fila del reclamo no agotan el pool, y serve vuelve con lo calculado guardado", async () => {
-    // Un pool de cuatro conexiones solo para esta caché. Otra conexión toma la fila del reclamo
-    // y no la suelta: cada renovación queda esperando esa fila, con su conexión tomada. Sin tope
-    // se juntaría una por latido hasta ocupar las cuatro, y guardar el resultado no tendría con
-    // qué. Con tope quedan tres esperando y una libre.
-    // El plazo por operación es de segundos: aquí solo tiene que vencer la suelta final, que
-    // espera la fila; guardar el resultado tiene todo ese rato para terminar.
+    // A four-connection pool only for this cache. Another connection takes the claim row and does
+    // not release it: each renewal stays waiting for that row, with its connection taken. Without a
+    // cap one per beat would pile up until all four are taken, and saving the result would have
+    // nothing to use. With a cap three stay waiting and one free. The per-operation deadline is of
+    // seconds: here only the final release, which waits for the row, has to expire; saving the
+    // result has all that while to finish.
     const clock = createManualClock();
     const small = createDatabase(test.url, { poolMax: 4 });
     const holder = await test.db.$client.connect();
@@ -1838,12 +1851,13 @@ describe("el almacenamiento que no responde no cuelga la consulta", () => {
       finish("listo");
       const outcome = await settlesBefore(served, 10_000);
       expect(outcome).toMatchObject({ value: "listo", origin: "computed" });
-      // Guardar consiguió conexión; la suelta final quedó esperando la fila y venció su plazo.
+      // Saving got a connection; the final release stayed waiting for the row and its deadline
+      // expired.
       expect(events).not.toContain("result_cache.write_failed");
       expect(events).toContain("result_cache.release_failed");
       expect((await build({ cache: probe }).read(key))?.value).toBe("listo");
 
-      // Cuando la fila queda libre, lo que esperaba llega y el reclamo termina suelto.
+      // When the row is free, what was waiting arrives and the claim ends released.
       await holder.query("rollback");
       await until(async () => (await probe.get(flight)) === undefined, "el reclamo quedó libre");
     } finally {
@@ -1919,7 +1933,7 @@ describe("guardar sin reclamar (put)", () => {
   });
 
   it("lo guardado vale desde que empezó el cálculo, no desde que terminó", async () => {
-    // Una consulta larga lee al empezar: lo que entrega tiene la edad de ese momento.
+    // A long query reads at the start: what it delivers has the age of that moment.
     const clock = createManualClock(new Date("2031-01-01T00:00:00.000Z"));
     const results = build({ now: clock.now, maxAgeMs: 3600_000 });
     const key = keyOf("put-desde-que-empezo");
@@ -1936,8 +1950,8 @@ describe("guardar sin reclamar (put)", () => {
   });
 
   it("lo que empezó antes de su vencimiento y terminó después no se guarda", async () => {
-    // Como "hasta una hora del día": lo que empezó a las 05:55 vale hasta las 06:00, aunque
-    // termine a las 06:05. Fechado al terminar, valdría hasta la vez siguiente.
+    // Like "up to one time of day": what started at 05:55 is valid until 06:00, even if it finishes
+    // at 06:05. Dated on finishing, it would be valid until the following time.
     const clock = createManualClock(new Date("2031-01-01T05:55:00.000Z"));
     const results = build({ now: clock.now });
     const key = keyOf("put-cruza-la-hora");
@@ -1949,7 +1963,7 @@ describe("guardar sin reclamar (put)", () => {
   });
 
   it("lo que empezó hace más que el tope de vida no se guarda", async () => {
-    // La caché con el mismo reloj: la fila no vence por su cuenta entre guardar y leer.
+    // The cache with the same clock: the row does not expire on its own between saving and reading.
     const clock = createManualClock(new Date("2031-01-01T00:00:00.000Z"));
     const memory = createMemoryCache({ now: clock.now });
     const results = build({ cache: memory, now: clock.now, maxAgeMs: 3600_000 });
@@ -1961,8 +1975,8 @@ describe("guardar sin reclamar (put)", () => {
   });
 });
 
-// La fecha de lo guardado: la misma suite contra cada adaptador. Con Redis corre en
-// `result-cache-redis.test.ts`, que necesita el servicio.
+// The date of what was saved: the same suite against each adapter. With Redis it runs in
+// `result-cache-redis.test.ts`, which needs the service.
 describeResultCacheDating("en memoria", async () => {
   const clock = createManualClock();
   return { cache: createMemoryCache({ now: clock.now }), clock };
@@ -1972,7 +1986,7 @@ describeResultCacheDating("en Postgres", async () => {
   return { cache: createPostgresCache(test.db, { now: clock.now }), clock };
 });
 
-// Lo vencido (tarea 31): la misma suite contra cada adaptador. Con Redis corre en
+// The expired (task 31): the same suite against each adapter. With Redis it runs in
 // `result-cache-redis.test.ts`.
 describeResultCacheStale("en memoria", async () => {
   const clock = createManualClock();
@@ -1985,10 +1999,10 @@ describeResultCacheStale("en Postgres", async () => {
 
 describe("limpieza de archivos", () => {
   it("en una instalación que nunca guardó un resultado grande no hace nada ni falla", async () => {
-    // Un almacén recién creado, sin la carpeta de resultados siquiera.
+    // A newly created store, without even the results folder.
     const fresh = createDiskFileStore(join(dir, "nunca-usado"));
     expect(await pruneResultFiles(cache, fresh)).toBe(0);
-    // Y la tarea de limpieza completa, con la caché y ese almacén, tampoco falla.
+    // And the whole cleanup task, with the cache and that store, does not fail either.
     const { housekeeping } = await import("../jobs/builtin");
     const removed = await housekeeping(test.db, cache, new Date(), fresh);
     expect(removed.resultFiles).toBe(0);
@@ -2004,9 +2018,9 @@ describe("limpieza de archivos", () => {
     });
     await results.serve(request(live, big("viva")));
     await results.serve(request(dead, big("muerta")));
-    // La entrada de una venció (o se invalidó): su archivo quedó huérfano.
+    // The entry of one expired (or was invalidated): its file was left orphaned.
     await cache.delete(resultNames(dead).entry);
-    // Un archivo ajeno a los resultados no se toca.
+    // A file unrelated to the results is not touched.
     await files.put("otras/cosas.txt", new Uint8Array([1]));
 
     expect(await pruneResultFiles(cache, files)).toBe(1);

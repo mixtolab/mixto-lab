@@ -94,7 +94,7 @@ const states = {
   },
 };
 
-/** Lo que hace la conversión a la 4 con un ejemplo: la barra, apagada si no dijo otra cosa. */
+/** What the conversion to 4 does with an example: the bar, off if it did not say otherwise. */
 function withoutBars(all: Readonly<Record<string, WidgetExample>>) {
   return Object.fromEntries(
     Object.entries(all).map(([name, { parts }]) => [
@@ -116,7 +116,7 @@ function withoutIcons(all: Record<string, WidgetExample>) {
 
 describe("table", () => {
   it("pasa la suite del contrato de widget", async () => {
-    // Lo de la versión 2 con sus tres opciones apagadas: vale igual en la 3.
+    // That of version 2 with its three options off: it is valid the same in 3.
     const fixed = {
       parts: { options: { search: false, columnFilters: false, selectable: false }, data },
     };
@@ -131,14 +131,14 @@ describe("table", () => {
     };
     const report = await checkWidgetContract(widget, {
       frozen,
-      // Las opciones nuevas de la versión 2 tienen valor de fábrica: los ejemplos de la 1 valen
-      // igual en la 2, y uno más las apaga.
+      // The new options of version 2 have a factory value: the examples of 1 are valid the same in
+      // 2, and one more turns them off.
       examples: {
         1: examples,
         2: { ...examples, fixed },
-        // La 3 suma estados y avance por columna.
+        // 3 adds states and progress per column.
         3: { ...examples, fixed, states },
-        // La conversión a la 4 apaga la barra: sus ejemplos la traen apagada.
+        // The conversion to 4 turns off the bar: its examples bring it off.
         4: version4,
         5: {
           ...withoutIcons(version4),

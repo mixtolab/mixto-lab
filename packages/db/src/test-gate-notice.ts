@@ -1,44 +1,44 @@
 /**
- * El aviso de quien espera en la compuerta (ADR 0102). Sin esto, en una corrida real solo se ve el
- * error final, a los 15 minutos: quien mira la terminal no sabe si el archivo espera, quién lo
- * hace esperar ni desde cuándo.
+ * The notice of whoever waits at the gate (ADR 0102). Without this, in a real run only the final
+ * error is seen, after 15 minutes: whoever looks at the terminal does not know whether the file is
+ * waiting, who makes it wait or since when.
  *
- * Es un aviso, no un registro: el primero sale en cuanto el archivo empieza a esperar y los
- * siguientes se espacian el doble cada vez, hasta un tope. Cada aviso nombra a quien tiene los
- * lugares y a quien tiene la admisión (con cuánto lleva sin hablar), así que un proceso detenido
- * se ve aunque la compuerta no lo corte. El reloj y la salida entran por parámetro: la prueba no
- * depende de cuánto tarda la máquina.
+ * It is a notice, not a log: the first comes out as soon as the file starts waiting and the next
+ * ones are spaced double each time, up to a cap. Each notice names who holds the slots and who
+ * holds admission (with how long they have been silent), so a stopped process is seen even if the
+ * gate does not cut it. The clock and the output come in as parameters: the test does not depend on
+ * how long the machine takes.
  */
 
 import { acquireLease, describeGateHolders, type GateOptions, type Lease } from "./test-gate";
 
-/** Cuánto pasa entre el primer aviso y el segundo (después se duplica). */
+/** How long passes between the first notice and the second (then it doubles). */
 export const DEFAULT_NOTICE_MS = 30_000;
-/** Lo más que se espacian los avisos de quien sigue esperando. */
+/** The most the notices of whoever keeps waiting are spaced. */
 export const MAX_NOTICE_MS = 5 * 60_000;
 
 export interface WaitNoticeOptions {
-  /** Quién espera (el archivo de pruebas). */
+  /** Who waits (the test file). */
   readonly label: string;
-  /** Cuántos lugares pide. */
+  /** How many slots it asks for. */
   readonly size: number;
-  /** Quién tiene hoy los lugares y la admisión, dicho en una frase. */
+  /** Who has the slots and admission today, said in one sentence. */
   readonly describe: () => Promise<string>;
-  /** Dónde sale la línea. */
+  /** Where the line comes out. */
   readonly write: (line: string) => void;
-  /** Entre el primer aviso y el segundo. Los siguientes se duplican hasta `maxGapMs`. */
+  /** Between the first notice and the second. The following ones double up to `maxGapMs`. */
   readonly firstGapMs?: number;
   readonly maxGapMs?: number;
-  /** El reloj (milisegundos). */
+  /** The clock (milliseconds). */
   readonly now?: () => number;
 }
 
 export interface WaitNotifier {
-  /** Se pasa a `acquireLease` como `onWait`: recibe por qué no entró el intento. */
+  /** It is passed to `acquireLease` as `onWait`: it receives why the attempt did not get in. */
   readonly onWait: (reason: string) => void;
-  /** Termina cuando los avisos que ya salieron terminaron de escribirse. */
+  /** It finishes when the notices already sent have finished being written. */
   idle(): Promise<void>;
-  /** Cuántos avisos salieron. */
+  /** How many notices came out. */
   readonly count: number;
 }
 
@@ -83,9 +83,9 @@ export function waitNotifier(options: WaitNoticeOptions): WaitNotifier {
 }
 
 /**
- * Pide la reserva con el aviso puesto: es lo que hace cada archivo de pruebas (`test-gate-setup.ts`)
- * y el proceso hijo de las pruebas de la compuerta, así que lo que ven las pruebas es lo que ve una
- * corrida real. `onWait` de `gate` sigue llamándose en cada intento que no entra.
+ * Asks for the reservation with the notice set: it is what each test file does
+ * (`test-gate-setup.ts`) and the child process of the gate tests, so what the tests see is what a
+ * real run sees. `gate`'s `onWait` keeps being called on each attempt that does not get in.
  */
 export async function acquireLeaseWithNotices(
   size: number,
@@ -110,7 +110,7 @@ export async function acquireLeaseWithNotices(
       notifier.onWait(reason);
     },
   });
-  // Que un aviso en camino no salga después de que el archivo ya empezó.
+  // So that a notice on the way does not come out after the file has already started.
   await notifier.idle();
   return lease;
 }

@@ -13,7 +13,7 @@ import { readOptions } from "./options";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -97,7 +97,7 @@ describe("la línea", () => {
     );
     const english = render("en", { main: main(true), extra: {} }, {}, problems, interactions);
     expect(/aria-label="([^"]*)"/.exec(english)?.[1]).toMatch(/not with the keyboard yet\.$/);
-    // Sin interacciones no dice nada de elegir.
+    // Without interactions it says nothing about choosing.
     expect(render("es", { main: main(true), extra: {} })).not.toContain("Se elige");
   });
 
@@ -170,7 +170,7 @@ describe("la línea", () => {
       { value: 15, row: 1 },
       { value: 9, row: 2 },
     ]);
-    // Un clic en la anterior elige la misma medida que su serie.
+    // A click on the previous one chooses the same measure as its series.
     expect(seriesFields(compared, named)).toEqual(["venta", "venta", "tickets", "tickets"]);
     expect(plain(render("es", { main: compared, extra: {} }))).toContain("Período en curso");
     const html = plain(
@@ -212,7 +212,8 @@ describe("las marcas de la línea (ADR 0194, punto 4)", () => {
       { name: "Meta", yAxis: 1.234567, valueIs: "entered" },
       { name: "Promedio", type: "average" },
     ]);
-    // La banda solo dice su nombre y la anotación va sobre un dato: no declaran de dónde sale.
+    // The band only says its name and the annotation goes over a value: they do not declare where
+    // it comes from.
     const said = JSON.stringify([first?.markArea, first?.markPoint]);
     expect(said).not.toContain("valueIs");
     expect(said).toContain("Pico");

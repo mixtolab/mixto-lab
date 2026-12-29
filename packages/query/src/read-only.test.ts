@@ -1,5 +1,5 @@
 /**
- * El filtro de solo lectura. Las consultas son inventadas.
+ * The read-only filter. The queries are made up.
  */
 import { isAppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -49,7 +49,7 @@ describe("lo que pasa", () => {
     "select actualizado, borrado, insertado from t",
     "select * from t where nota = 'a;b'",
     "select 'it''s' from t",
-    // Las palabras de los candados de filas, fuera de su cláusula o donde no son código.
+    // The words of row locks, outside their clause or where they are not code.
     "select share, key, nowait from t",
     "select t.share, s.for share from t, s",
     "select sum(share) as share from t group by share order by share",
@@ -125,7 +125,7 @@ describe("lo que se rechaza", () => {
             const sql = `select * from pedidos, clientes c ${clause}${suffix}`;
             expect(codes(sql, dialect), sql).toEqual([problem]);
           }
-          // Dentro de una subconsulta y de un `with`.
+          // Inside a subquery and a `with`.
           for (const sql of [
             `select * from (select * from pedidos ${clause}) p`,
             `select * from pedidos where id in (select id from clientes ${clause} skip locked)`,
@@ -146,7 +146,8 @@ describe("lo que se rechaza", () => {
       expect(codes("select * from pedidos for -- uno\n key -- otro\n share")).toEqual([
         "write_word:share",
       ]);
-      // Un carácter de control al medio cuenta como espacio: hay fuentes que lo leen así.
+      // A control character in the middle counts as a space: there are sources that read it that
+      // way.
       expect(codes("select * from pedidos for\x01share")).toEqual(["write_word:share"]);
       expect(codes("select * from pedidos for\x1fkey\x0bshare")).toEqual(["write_word:share"]);
     });
@@ -169,29 +170,29 @@ describe("lo que se rechaza", () => {
   });
 
   it("un número pegado a una palabra que escribe", () => {
-    // Hay fuentes que leen el número y después la palabra: `1into` es `1 into`.
+    // There are sources that read the number and then the word: `1into` is `1 into`.
     expect(codes("select 1into copia")).toEqual(["write_word:1into"]);
     expect(codes("select 1e5into copia")).toEqual(["write_word:1e5into"]);
     expect(codes("select 1.into copia")).toEqual(["write_word:into"]);
     expect(codes("select 1.5into copia")).toEqual(["write_word:5into"]);
     expect(codes("select * from t where a = 1.for update")).toEqual(["write_word:update"]);
     expect(codes("with x as (select 1)select 2INTO copia")).toEqual(["write_word:2INTO"]);
-    // Un nombre que termina en dígito sigue siendo un nombre.
+    // A name that ends in a digit is still a name.
     expect(codes("select t1.into, t1.update from t1")).toEqual([]);
     expect(codes('select "t".into, a.b.lock from t')).toEqual([]);
     expect(codes("select 10, 1.5, 2e3, x1into from t")).toEqual([]);
   });
 
   it("lo que una fuente lee como comentario y otra como consulta", () => {
-    // Para unas fuentes es un comentario; para otras, consulta.
+    // For some sources it is a comment; for others, a query.
     expect(codes("select 1 /*! ; drop table t */")).toContain("multiple_statements");
     expect(codes("select 1 /*!50000 into outfile 'x' */")).toEqual(["write_word:into"]);
     expect(codes("select 1 # \n; delete from t")).toContain("multiple_statements");
     expect(codes("select 1 --x\n into t")).toEqual(["write_word:into"]);
-    // `--` pegado no es comentario en todas las fuentes: se rechaza, y con espacio pasa.
+    // An attached `--` is not a comment on all sources: it is rejected, and with a space it passes.
     expect(codes("select 1 --delete\n")).toEqual(["write_word:delete"]);
     expect(codes("select 1 -- delete\n")).toEqual([]);
-    // Un texto que cierra distinto según las barras invertidas.
+    // A text that closes differently depending on the backslashes.
     expect(codes("select 'a\\' ; delete from t; --'")).toContain("multiple_statements");
   });
 
@@ -206,7 +207,7 @@ describe("lo que se rechaza", () => {
     const long = `a${"x".repeat(200)}`;
     const [problem] = readOnlyProblems(long, NUMBERED);
     expect(problem?.word).toHaveLength(64);
-    // Cada variante dobla las lecturas: con todas, un texto largo no se lee entero.
+    // Each variant doubles the readings: with all of them, a long text is not read whole.
     const triggers = "\\ # -- \r /*! $ ''' q' ` ";
     const huge = `select ${triggers}${" ".repeat(LEX_WORK_LIMIT / 512)}`;
     expect(codes(huge)).toEqual(["too_complex"]);
@@ -247,7 +248,7 @@ describe("el error", () => {
       context: CONTEXT,
       dialect: NUMBERED,
     });
-    // El motor deja un espacio después de cada marca; `$1 ::int` sigue siendo la conversión.
+    // The engine leaves a space after each placeholder; `$1 ::int` is still the conversion.
     expect(prepared.sql).toBe("select * from t where $1 ::int < $2 ::int");
     expect(() => assertReadOnly(prepared.skeleton, NUMBERED)).not.toThrow();
   });
@@ -263,7 +264,7 @@ describe("el error", () => {
     expect(prepared.sql).toBe("select * from t where CAST($1 AS numeric) < CAST($2 AS numeric)");
     expect(prepared.skeleton).toBe(prepared.sql);
     expect(() => assertReadOnly(prepared.skeleton, TYPED)).not.toThrow();
-    // Quien ya la había escrito a mano sigue pasando: convierte lo que ya tiene tipo.
+    // Whoever had already written it by hand keeps passing: it converts what already has a type.
     const byHand = prepareQuery({
       text: "select * from t where {{desde}}::int < {{hasta}}::int",
       declarations: [declare.number("desde"), declare.number("hasta")],
@@ -293,12 +294,12 @@ describe("el error", () => {
 
 describe("el filtro lee los textos con el escape que declara el dialecto", () => {
   it("lo que la fuente lee como consulta no pasa por texto", () => {
-    // La barra escapa en los textos y no en los nombres. La fuente lee: el texto `x'`, el nombre
-    // `a\` y, después, `delete from t`. Con cualquier otro reparto de escapes, el `delete` queda
-    // dentro de un texto o de un nombre sin cerrar.
+    // The slash escapes in texts and not in names. The source reads: the text `x'`, the name `a\`
+    // and, then, `delete from t`. With any other distribution of escapes, the `delete` is left
+    // inside a text or an unclosed name.
     const sql = `select 'x\\'' , "a\\" delete from t`;
     expect(codes(sql, TEXT_BACKSLASH)).toContain("write_word:delete");
-    // Y al revés: barra en los nombres, comilla repetida en los textos.
+    // And the other way round: slash in names, repeated quote in texts.
     const reversed = "select 'x\\' , `a\\`` delete from t";
     expect(codes(reversed, NAME_BACKSLASH)).toContain("write_word:delete");
   });
@@ -311,7 +312,7 @@ describe("el filtro lee los textos con el escape que declara el dialecto", () =>
   });
 
   it("con una barra antes de la comilla, basta que una lectura vea la palabra para rechazar", () => {
-    // El costo de siempre del filtro: si alguna fuente pudiera leerlo como consulta, no pasa.
+    // The usual cost of the filter: if some source could read it as a query, it does not pass.
     expect(codes("select 'no\\' delete' as nota from t", TEXT_BACKSLASH)).toEqual([
       "write_word:delete",
     ]);
@@ -319,10 +320,10 @@ describe("el filtro lee los textos con el escape que declara el dialecto", () =>
 });
 
 describe("un texto con escapes que sigue en la línea siguiente", () => {
-  // Hay fuentes en que un texto sigue en el trozo entre comillas de la línea siguiente, y ese
-  // trozo se lee igual que el primero: detrás de `E'x'`, en `'\''` la barra escapa la comilla,
-  // aunque en un texto suelto no lo haga. Leído trozo por trozo, lo que la fuente ve como
-  // consulta quedaba dentro de un texto en todas las lecturas.
+  // There are sources in which a text goes on in the quoted piece of the next line, and that piece
+  // is read the same as the first: behind `E'x'`, in `'\''` the slash escapes the quote, even
+  // though in a lone text it does not. Read piece by piece, what the source sees as a query was
+  // left inside a text in all readings.
   it("lo que la fuente lee como consulta no pasa por texto", () => {
     const head = "select E'x'\n'\\'' as a, 'a\\' as b";
     expect(codes(`${head}; delete from t --'`)).toEqual(
@@ -358,7 +359,7 @@ describe("un texto con escapes que sigue en la línea siguiente", () => {
 
 describe("una fuente que separa sentencias sin punto y coma", () => {
   it("rechaza una segunda sentencia escrita detrás de una lectura", () => {
-    // Lo que dejó anotado el ADR 0031: en una fuente así esto son dos sentencias.
+    // What ADR 0031 left noted: on such a source this is two statements.
     expect(codes("select 1 drop table t", NO_SEMICOLON)).toEqual(["multiple_statements:drop"]);
     expect(codes("select 1\ndrop table t", NO_SEMICOLON)).toEqual(["multiple_statements:drop"]);
     expect(codes("select 1 exec sp_borrar", NO_SEMICOLON)).toEqual(["multiple_statements:exec"]);
@@ -375,7 +376,7 @@ describe("una fuente que separa sentencias sin punto y coma", () => {
       "multiple_statements:grant",
     ]);
     expect(codes("select 1 use otra", NO_SEMICOLON)).toEqual(["multiple_statements:use"]);
-    // Las palabras que escriben siguen siendo palabras que escriben.
+    // The words that write are still words that write.
     expect(codes("select 1 delete from t", NO_SEMICOLON)).toEqual(["write_word:delete"]);
   });
 
@@ -384,7 +385,8 @@ describe("una fuente que separa sentencias sin punto y coma", () => {
       expect(codes(`select 1 ${word} algo`, NO_SEMICOLON), word).toEqual([
         `multiple_statements:${word}`,
       ]);
-      // Pegada a un número cuenta igual: hay fuentes que leen el número y después la palabra.
+      // Attached to a number it counts the same: there are sources that read the number and then
+      // the word.
       expect(codes(`select 1${word} algo`, NO_SEMICOLON), word).toEqual([
         `multiple_statements:1${word}`,
       ]);
@@ -422,7 +424,7 @@ describe("una fuente que separa sentencias sin punto y coma", () => {
       expect(codes("select set, use, open, close from t", dialect)).toEqual([]);
       expect(codes("select 1 drop table t", dialect)).toEqual([]);
     }
-    // Ahí la segunda sentencia necesita su punto y coma, y eso ya se rechaza.
+    // There the second statement needs its semicolon, and that is already rejected.
     expect(codes("select 1; drop table t", NUMBERED)).toEqual(["multiple_statements"]);
   });
 
@@ -466,7 +468,7 @@ describe("las funciones que llegan al servidor (ADR 0234)", () => {
       "server_access:query_to_xml",
     ],
     ["select * from ts_stat('select 1')", "server_access:ts_stat"],
-    // Dentro de un texto o un comentario tampoco: no hace falta distinguirlos.
+    // Inside a text or a comment neither: there is no need to tell them apart.
     ["select 'pg_read_file' as nombre", "server_access:pg_read_file"],
     ["select 1 -- lo_export", "server_access:lo_export"],
   ];

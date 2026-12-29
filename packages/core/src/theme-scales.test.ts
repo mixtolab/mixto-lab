@@ -1,7 +1,8 @@
 /**
- * Las escalas son las de la base (ADR 0198 y 0214). Aquí se comprueba lo que la base promete como
- * relación entre valores, no cada número suelto: que el radio de fábrica dé las tres esquinas, que
- * el espacio vaya en múltiplos de 4 y que la letra forme una escala con una sola cifra principal.
+ * The scales are the base ones (ADR 0198 and 0214). Here what the base promises is checked as a
+ * relation between values, not each number on its own: that the factory radius gives the three
+ * corners, that spacing goes in multiples of 4 and that the font forms a scale with a single main
+ * figure.
  */
 import { describe, expect, it } from "vitest";
 import { factoryTheme } from "./theme";
@@ -21,7 +22,7 @@ describe("las escalas de la base", () => {
     expect([radiusScale.small, radiusScale.base, radiusScale.large].map((n) => n * radius)).toEqual(
       [3, 6, 9],
     );
-    // La punta de una barra no pasa de la esquina de un control.
+    // The tip of a bar does not exceed the corner of a control.
     expect(chartScale.barRadius).toBeLessThanOrEqual(radius);
   });
 
@@ -35,7 +36,7 @@ describe("las escalas de la base", () => {
   });
 
   it("un control mide 32 de alto, el chico 28 y lo que se toca con el dedo, 44", () => {
-    // Las de la muestra aprobada (ADR 0292).
+    // Those of the approved sample (ADR 0292).
     expect(componentSizes.controlHeight.comfortable).toBe(32);
     expect(componentSizes.controlSmallHeight.comfortable).toBe(28);
     for (const density of DENSITIES) {

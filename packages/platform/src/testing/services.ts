@@ -1,6 +1,6 @@
 /**
- * `serviceSuite` para vitest (ADR 0107). La regla y la función viven en `@mixto/connectors/testing/services`
- * (ADR 0119); aquí se reexportan para las pruebas de la plataforma.
+ * `serviceSuite` for vitest (ADR 0107). The rule and the function live in
+ * `@mixto/connectors/testing/services` (ADR 0119); they are re-exported here for the platform tests.
  */
 export {
   type ServiceSuiteOptions,

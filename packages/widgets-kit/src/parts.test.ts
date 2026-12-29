@@ -47,7 +47,7 @@ describe("las partes de un gráfico", () => {
   });
 
   it("dos valores son la misma parte solo con el mismo tipo y el mismo texto", () => {
-    // El mismo texto, uno leído de un resultado y otro escrito: son la misma parte.
+    // The same text, one read from a result and another written: they are the same part.
     const leido: unknown = JSON.parse('["Tienda", 1]')[0];
     expect(partKey(leido)).toBe(partKey("Tienda"));
     expect(partKey("Tienda")).not.toBe(partKey("tienda"));
@@ -63,7 +63,7 @@ describe("las partes de un gráfico", () => {
     expect(capParts([1, 2], 1)).toEqual({ kept: [], over: [1, 2] });
     expect(capParts([1, 2], 0)).toEqual({ kept: [], over: [1, 2] });
     expect(capParts([], 5)).toEqual({ kept: [], over: [] });
-    // Con la parte que junta ya ocupando su lugar, lo propio se corta uno antes.
+    // With the part that gathers already taking its place, the own is cut one earlier.
     expect(capParts([1, 2, 3], 3, true)).toEqual({ kept: [1, 2], over: [3] });
     expect(capParts([1, 2], 3, true)).toEqual({ kept: [1, 2], over: [] });
   });

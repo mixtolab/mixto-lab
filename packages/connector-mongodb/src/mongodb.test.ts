@@ -1,7 +1,7 @@
 /**
- * El conector contra un MongoDB de verdad (`TEST_MONGODB_URL`): qué columnas salen de documentos que
- * no son todos iguales, qué se hace con lo que no calza, y que cortar una lectura corta también el
- * trabajo en el servidor.
+ * The connector against a real MongoDB (`TEST_MONGODB_URL`): which columns come out of documents
+ * that are not all alike, what is done with what does not fit, and that cutting a read cuts the work
+ * in the server too.
  */
 import {
   type AnyConnector,
@@ -45,7 +45,7 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "MongoDB de verdad", () => {
   });
   afterAll(() => db?.drop());
 
-  /** Una colección nueva con estos documentos; devuelve su nombre. */
+  /** A new collection with these documents; returns its name. */
   async function collectionOf(documents: readonly Document[]): Promise<string> {
     next += 1;
     const name = `prueba_${next}`;
@@ -53,7 +53,7 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "MongoDB de verdad", () => {
     else await db.admin.collection(name).insertMany([...documents]);
     return name;
   }
-  /** Una vista de tres mil documentos que tarda veinte milésimas en cada uno: un minuto entero. */
+  /** A view of three thousand documents that takes twenty milliseconds on each: a whole minute. */
   async function slowViewOf(): Promise<string> {
     const base = await collectionOf(Array.from({ length: 3000 }, (_, i) => ({ n: i })));
     await createSlowView(db.admin, `${base}_lenta`, base, 20);
@@ -123,7 +123,7 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "MongoDB de verdad", () => {
       const name = await collectionOf(Array.from({ length: 2500 }, (_, i) => ({ n: i })));
       const session = await connector.open(db.reader, testContext());
       const { signal } = new AbortController();
-      // Al abrir la lectura ya se miraron los documentos, y todavía no se entrega ninguno.
+      // On opening the read the documents were already looked at, and none is delivered yet.
       const requests = (maxBatchRows: number) =>
         db.requestsDuring(name, async () => {
           const request = { options: { collection: name }, limits: { ...LIMITS, maxBatchRows } };
@@ -147,7 +147,7 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "MongoDB de verdad", () => {
     });
 
     it("con las columnas de la vista previa fijadas, lee lo mismo", async () => {
-      // La pantalla de cargas guarda el tipo de todas las columnas que mostró.
+      // The loads screen keeps the type of all the columns it showed.
       const name = await collectionOf([
         { detalle: { talla: "M" } },
         { detalle: ["suelto"] },
@@ -162,7 +162,7 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "MongoDB de verdad", () => {
   });
 
   describe("lo que no estaba en los documentos que se miraron", () => {
-    // El campo raro va al medio: no está ni al comienzo ni entre los más recientes.
+    // The rare field goes in the middle: it is neither at the start nor among the most recent.
     const middle = () =>
       collectionOf(
         Array.from({ length: 101 }, (_, i) => (i === 50 ? { n: i, raro: true } : { n: i })),
@@ -209,7 +209,7 @@ serviceSuite("mongodb", [MONGODB_URL_VARIABLE], "MongoDB de verdad", () => {
       const error = await failureOf(read(name, { options: { sampleDocuments: 4 } }));
       expect(error.errorClass).toBe("configuration");
       expect(error.sourceMessage).toContain('column "v"');
-      // Mirándolos todos, la columna es decimal y el valor llega entero.
+      // Looking at all of them, the column is decimal and the value arrives whole.
       const all = await read(name, { options: { sampleDocuments: 0 } });
       expect(all.types.v).toBe("decimal");
       expect(all.records.map((record) => record.v)).toContain(value.toString());

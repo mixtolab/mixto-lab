@@ -1,13 +1,14 @@
 /**
- * El comando de la suite de conformidad:
+ * The conformance suite command:
  *
- *   pnpm conformance <archivo>[#nombre] [--only id,id]
+ *   pnpm conformance <file>[#name] [--only id,id]
  *
- * `<archivo>` es un módulo que exporta lo que prueba un conector (`ConformanceHarness`), o una
- * función que lo arma. Sin `#nombre` se usa lo que exporta por defecto, o su única exportación.
- * La ruta se lee desde la carpeta donde se escribió el comando.
+ * `<file>` is a module that exports what tests a connector (`ConformanceHarness`), or a function
+ * that builds it. Without `#name` what it exports by default is used, or its only export. The path
+ * is read from the folder where the command was typed.
  *
- * Sale con 0 si pasa todo, con 1 si algo falla y con 2 si el comando está mal escrito.
+ * It exits with 0 if everything passes, with 1 if something fails and with 2 if the command is
+ * badly written.
  */
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -21,7 +22,7 @@ export const USAGE = "conformance <module>[#export] [--only check,check]";
 export interface CommandIo {
   out: (line: string) => void;
   err: (line: string) => void;
-  /** Carga un módulo. Las pruebas lo cambian para no tocar el disco. */
+  /** Loads a module. The tests change it so as not to touch the disk. */
   load?: (specifier: string) => Promise<Record<string, unknown>>;
 }
 
@@ -34,7 +35,7 @@ function isHarness(value: unknown): value is ConformanceHarness {
   );
 }
 
-/** Lo exportado, o lo que devuelve si es una función que arma el arnés. */
+/** What was exported, or what it returns if it is a function that builds the harness. */
 async function harnessFrom(exported: unknown): Promise<ConformanceHarness | null> {
   const value: unknown = typeof exported === "function" ? await exported() : exported;
   return isHarness(value) ? value : null;
@@ -75,7 +76,7 @@ export async function runConformanceCommand(
     return 2;
   }
   const [file = "", exportName] = parsed.target.split("#");
-  // pnpm corre el comando en la carpeta del paquete; la ruta se escribió en otra.
+  // pnpm runs the command in the package folder; the path was typed in another.
   const base = env.INIT_CWD ?? process.cwd();
   const path = isAbsolute(file) ? file : resolve(base, file);
   const load = io.load ?? ((specifier: string) => import(specifier));

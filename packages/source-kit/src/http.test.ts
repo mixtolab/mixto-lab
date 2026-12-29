@@ -15,7 +15,7 @@ import {
 const URL_ = new URL("https://fuente.ejemplo.test/datos.csv");
 const INIT = { method: "GET", headers: {}, userAgent: "mixto-prueba/1.0" } as const;
 
-/** Una red de prueba que responde lo que diga `answer`, y anota cada petición. */
+/** A test network that answers whatever `answer` says, and notes each request. */
 function networkOf(answer: (attempt: number) => Response | Promise<Response>) {
   const seen: { url: string; init: RequestInit | undefined }[] = [];
   const network: ConnectorNetwork = {

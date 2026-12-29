@@ -22,7 +22,7 @@ function read(text: string, naming: FormulaNaming = ROW): FormulaNode {
   if (!parsed.ok) throw new Error(`${text}: ${JSON.stringify(parsed.problem)}`);
   return parsed.formula;
 }
-/** El texto con todos sus paréntesis: muestra cómo se leyó. */
+/** The text with all its parentheses: it shows how it was read. */
 function shape(node: FormulaNode): string {
   if (node.kind !== "call") return printFormula(node);
   return `${node.fn}(${node.args.map(shape).join(" ")})`;
@@ -168,7 +168,7 @@ describe("los topes de una fórmula", () => {
   it("el largo es el de la fórmula escrita, llegue como texto o como estructura", () => {
     const many = (count: number) =>
       `OR(${Array.from({ length: count }, () => "[abcdefg]").join()})`;
-    // 3.903 letras sin espacios, que se escriben con 4.292.
+    // 3,903 letters without spaces, which are written with 4,292.
     expect(many(390).length).toBeLessThan(FORMULA_MAX_TEXT);
     expect(problem(many(390))).toEqual([0, "too_large", undefined]);
     const column: FormulaNode = { kind: "column", name: "abcdefg" };
@@ -176,7 +176,7 @@ describe("los topes de una fórmula", () => {
     expect(formulaSchema.safeParse(or(390)).success).toBe(false);
     expect(formulaSchema.safeParse(or(363)).success).toBe(true);
     expect(problem(many(363))).toBe("se leyó");
-    // Se cuentan letras: un emoji es una.
+    // Letters are counted: an emoji is one.
     const emojis = (count: number) => `"${"😀".repeat(count)}"`;
     expect(problem(emojis(FORMULA_MAX_TEXT - 2))).toBe("se leyó");
     expect(problem(emojis(FORMULA_MAX_TEXT - 1))[1]).toBe("too_large");
@@ -205,7 +205,7 @@ describe("los topes de una fórmula", () => {
     { kind: "sql", text: "select 1" },
     { kind: "call", fn: "SUM", args: [] },
     { kind: "call", fn: "abs" },
-    // Un signo no tiene dónde escribir un lado de más ni uno de menos.
+    // A sign has nowhere to write one side too many or one too few.
     { kind: "call", fn: "add", args: [ONE, ONE, ONE] },
     { kind: "call", fn: "divide", args: [ONE] },
     { kind: "call", fn: "negate", args: [] },
@@ -217,7 +217,7 @@ describe("los topes de una fórmula", () => {
   });
 });
 
-/** Con la máquina ocupada tardan más que el plazo común; no miden velocidad. */
+/** With the machine busy they take longer than the common deadline; they do not measure speed. */
 const SLOW = { timeout: 60_000 };
 
 describe("escribir una fórmula", () => {
@@ -254,7 +254,7 @@ describe("escribir una fórmula", () => {
           ];
           return leaves[below(leaves.length)] ?? ONE;
         }
-        // Casi siempre los argumentos que lleva; a veces otros. Uno solo sigue creciendo.
+        // Almost always the arguments it takes; sometimes others. One alone keeps growing.
         const count = random() < 0.98 ? fn.args.length : below(4);
         const deep = below(count);
         const args = Array.from({ length: count }, (_, i) => build(i === deep ? height - 1 : 1));
@@ -286,7 +286,7 @@ describe("escribir una fórmula", () => {
       { name: "día", type: "date" },
       { name: "hora", type: "datetime" },
     ] as const;
-    // Se juntan las que fallan: un `expect` por fórmula tarda más que leerlas todas.
+    // The failing ones are gathered: one `expect` per formula takes longer than reading them all.
     const wrong: string[] = [];
     for (let i = 0; i < 3_000; i += 1) {
       const formula = randomRowFormula(

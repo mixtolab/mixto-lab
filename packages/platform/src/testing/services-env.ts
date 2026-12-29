@@ -1,7 +1,7 @@
 /**
- * Los servicios reales que las pruebas exigen (ADR 0107). La regla vive en
- * `@mixto/connectors/testing/services-env`, que no importa vitest ni Playwright, para que también la
- * usen los conectores sin depender de este paquete (ADR 0119). Aquí se reexporta, porque las
- * pruebas de la plataforma y los recorridos la importan desde `@mixto/platform/testing/services`.
+ * The real services the tests demand (ADR 0107). The rule lives in
+ * `@mixto/connectors/testing/services-env`, which imports neither vitest nor Playwright, so that
+ * connectors also use it without depending on this package (ADR 0119). It is re-exported here,
+ * because the platform tests and the walkthroughs import it from `@mixto/platform/testing/services`.
  */
 export * from "@mixto/connectors/testing/services-env";

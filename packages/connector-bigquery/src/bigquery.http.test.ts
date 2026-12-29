@@ -1,8 +1,8 @@
 /**
- * El mismo conector contra la misma fuente de mentira, pero por la puerta a la red de verdad
- * (`createGuardedNetwork`) y sockets de verdad: la fuente va detrás de un servidor local. Así se
- * recorre lo que la red del arnés no ve: la revisión del destino, las cabeceras que salen, las
- * redirecciones que no se siguen y la lectura del cuerpo.
+ * The same connector against the same fake source, but through the real network gateway
+ * (`createGuardedNetwork`) and real sockets: the source sits behind a local server. That way it
+ * covers what the harness network does not see: the destination check, the headers that go out, the
+ * redirects that are not followed and the reading of the body.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -32,7 +32,7 @@ async function bodyOf(request: IncomingMessage): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-/** Pone la fuente de mentira detrás de un servidor local, y la alcanza por la puerta de red. */
+/** Puts the fake source behind a local server, and reaches it through the network gateway. */
 function overHttp(policy: NetworkPolicy = DEFAULT_NETWORK_POLICY): TransportFactory {
   return async (source: SimulatedSource): Promise<SimulatedTransport> => {
     const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -66,7 +66,7 @@ function overHttp(policy: NetworkPolicy = DEFAULT_NETWORK_POLICY): TransportFact
       network: createGuardedNetwork({ policy }),
       apiUrl: origin,
       tokenUrl: `${origin}/token`,
-      // El puerto 1 no atiende nadie.
+      // Nobody answers on port 1.
       unreachableApiUrl: "http://127.0.0.1:1",
       unreachableTokenUrl: "http://127.0.0.1:1/token",
       stop: () =>
@@ -78,7 +78,7 @@ function overHttp(policy: NetworkPolicy = DEFAULT_NETWORK_POLICY): TransportFact
   };
 }
 
-/** Un servidor que anota todo lo que le llega, con sus cabeceras y su cuerpo. */
+/** A server that notes all that reaches it, with its headers and body. */
 async function recordingServer(): Promise<{ origin: string; received: string[] }> {
   const received: string[] = [];
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -94,7 +94,7 @@ async function recordingServer(): Promise<{ origin: string; received: string[] }
   return { origin: `http://127.0.0.1:${port}`, received };
 }
 
-/** Un servidor que contesta todo con una redirección que repite el pedido en `target`. */
+/** A server that answers everything with a redirect that repeats the request at `target`. */
 async function redirectingServer(target: string): Promise<string> {
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     void bodyOf(req).then(() => {
@@ -137,7 +137,7 @@ describe("por la puerta a la red de verdad", () => {
   }, 180_000);
 
   it("una dirección de metadatos no se alcanza, ni para la ficha ni para la API", async () => {
-    // Con la regla por defecto (redes privadas abiertas): los metadatos se bloquean siempre.
+    // With the default rule (private networks open): the metadata is always blocked.
     const harness = bigQueryHarness({ transport: overHttp() });
     const source = await harness.start(conformanceFixture());
     const connector: AnyConnector = createBigQueryConnector();
@@ -155,7 +155,7 @@ describe("por la puerta a la red de verdad", () => {
           const report = await connector.test(config, context());
           expect(report.steps[0]).toMatchObject({ step: "resolve", status: "failed" });
           expect(report.steps[0]?.error?.errorClass).toBe("configuration");
-          // Se rechaza por ser de metadatos, no por un nombre que no se pudo resolver.
+          // It is rejected for being metadata, not for a name that could not be resolved.
           expect(report.steps[0]?.error?.sourceMessage).toContain("cloud metadata address");
         }
         const viaToken = await thrown(() =>
@@ -165,7 +165,7 @@ describe("por la puerta a la red de verdad", () => {
         expect(viaToken).toMatchObject({
           sourceMessage: expect.stringContaining("cloud metadata address"),
         });
-        // La ficha sale de la dirección buena; la API apunta a los metadatos y no se alcanza.
+        // The token comes from the good address; the API points to the metadata and is not reached.
         const session = await connector.open({ ...source.config, apiUrl: metadata }, context());
         const viaApi = await thrown(async () =>
           session.estimate?.(
@@ -196,14 +196,15 @@ describe("por la puerta a la red de verdad", () => {
       log: { debug() {}, info() {}, warn() {}, error() {} },
     });
     try {
-      // La ficha se pide a un servidor que redirige: falla al conectar, sin seguirlo.
+      // The token is asked of a server that redirects: it fails on connecting, without following
+      // it.
       const report = await connector.test(
         { ...source.config, tokenUrl: `${redirector}/token` },
         context(),
       );
       expect(report.ok).toBe(false);
       expect(report.steps.find((step) => step.status === "failed")?.step).toBe("connect");
-      // La API redirige: la consulta falla sin seguirla.
+      // The API redirects: the query fails without following it.
       const session = await connector.open({ ...source.config, apiUrl: redirector }, context());
       const error = await thrown(async () =>
         session.estimate?.(

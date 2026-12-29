@@ -1,8 +1,7 @@
 /**
- * Nombres que suben de carpeta para un servidor que los decodifica, o les quita algo, antes de
- * resolver los puntos. Todo conector que arme una dirección con lo que escribió una persona los
- * rechaza: su prueba recorre esta lista. Un nombre nuevo se suma aquí y vale para
- * todos.
+ * Names that climb folders for a server that decodes them, or removes something from them, before
+ * resolving the dots. Every connector that builds an address with what a person wrote rejects them:
+ * its test walks this list. A new name is added here and applies to all.
  */
 export const CLIMBING_NAMES: readonly string[] = [
   "..%2Fsecreto.csv",

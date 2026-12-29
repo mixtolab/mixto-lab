@@ -8,7 +8,7 @@ const valid = {
   APP_URL: "https://bi.example.test",
   AUTH_SECRET: "a".repeat(32),
   TICK_SECRET: "b".repeat(32),
-  // Llave inventada para las pruebas: los bytes 0 a 31.
+  // A made-up key for the tests: bytes 0 to 31.
   MASTER_KEY: "k1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
   FILES_DIR: "/var/lib/app/files",
 };
@@ -93,7 +93,7 @@ describe("loadConfig", () => {
     const config = loadConfig(env);
     expect(config.CACHE_DRIVER).toBe("redis");
     expect(config.REDIS_URL).toBe("redis://cache.example.test:6379");
-    // Sin ajustes propios, los plazos del cliente son los de fábrica.
+    // Without settings of its own, the client deadlines are the factory ones.
     expect([
       config.REDIS_CONNECT_TIMEOUT_SECONDS,
       config.REDIS_COMMAND_TIMEOUT_SECONDS,
@@ -103,7 +103,7 @@ describe("loadConfig", () => {
     const serverless = {
       ...rest,
       RUN_MODE: "serverless",
-      // Sin la cabecera de la dirección, serverless no arranca (ADR 0133). Un nombre inventado.
+      // Without the address header, serverless does not start (ADR 0133). A made-up name.
       CLIENT_IP_HEADER: "x-direccion-inventada",
       FILES_DRIVER: "s3",
       S3_ENDPOINT: "https://files.example.test",
@@ -211,7 +211,7 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...serverless, CLIENT_IP_HEADER: "X-Real-IP" }).CLIENT_IP_HEADER).toBe(
       "x-real-ip",
     );
-    // En modo servidor sigue siendo opcional: el compose la pone, y sin ella la app arranca.
+    // In server mode it is still optional: the compose sets it, and without it the app starts.
     expect(valid).not.toHaveProperty("CLIENT_IP_HEADER");
     expect(loadConfig(valid).CLIENT_IP_HEADER).toBeUndefined();
   });
@@ -261,7 +261,7 @@ describe("loadConfig", () => {
       expect(problems, REDIS_URL).toHaveLength(1);
       expect(problems[0]?.variable).toBe("REDIS_URL");
       expect(problems[0]?.problem).toContain(wrong);
-      // El error nombra la variable, nunca la dirección ni la clave que traía.
+      // The error names the variable, never the address or the password it carried.
       expect(JSON.stringify(problems)).not.toContain("clave-inventada-7731");
       let message = "";
       try {
@@ -423,7 +423,7 @@ describe("loadConfig", () => {
         problem: "must be at least DATABASE_QUERY_TIMEOUT_SECONDS",
       },
     ]);
-    // Contra el corto por defecto (30 s) y el largo por defecto (900 s).
+    // Against the default short (30 s) and default long (900 s).
     expect(
       problemsOf({ ...valid, DATABASE_LONG_QUERY_TIMEOUT_SECONDS: "29" }).map((p) => p.variable),
     ).toEqual(["DATABASE_LONG_QUERY_TIMEOUT_SECONDS"]);
@@ -593,7 +593,7 @@ describe("loadConfig", () => {
   });
 
   it("ni la misma llave escrita de otra forma: sin relleno o en base64 para direcciones", () => {
-    // Una llave con los dos caracteres que cambian entre las dos formas de escribir base64.
+    // A key with the two characters that change between the two ways of writing base64.
     const plain = "+/+/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxw=";
     const urlSafe = plain.replace(/\+/g, "-").replace(/\//g, "_");
     const same = [

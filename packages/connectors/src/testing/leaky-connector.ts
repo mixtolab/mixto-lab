@@ -1,14 +1,14 @@
 /**
- * Un conector de mentira que hace todo mal a propósito: escribe sus secretos en cada lugar donde
- * puede, para probar que no salen de la app. Los repite en el registro, en el diagnóstico de la
- * prueba, en sus errores y en las causas de sus errores, en sus resultados y en el comprobante de
- * un trabajo, tal cual y en las formas en que suelen aparecer (escritos para una dirección, dentro
- * de un texto JSON, como `clave=valor`). También de las maneras que cuesta más ver: dentro de una
- * dirección sin escribirlos para ella (el registro tapa ahí solo una parte), con solo algunos
- * signos escritos con `%`, sin los espacios de los extremos, cortados por el tope del mensaje de
- * la fuente, en campos que el contrato no nombra y en lo que informa un resultado.
+ * A fake connector that does everything wrong on purpose: it writes its secrets in every place it
+ * can, to test that they do not leave the app. It repeats them in the log, in the test diagnostic,
+ * in its errors and in the causes of its errors, in its results and in a job's receipt, as is and
+ * in the forms in which they usually appear (written for an address, inside a JSON text, as
+ * `key=value`). Also in the ways hardest to see: inside an address without writing them for it (the
+ * log covers only a part there), with only some signs written with `%`, without the spaces at the
+ * ends, cut by the cap of the source message, in fields the contract does not name and in what a
+ * result reports.
  *
- * Con el usuario `rechazada` la fuente no lo deja entrar; con `rota`, el conector mismo falla.
+ * With the user `rechazada` the source does not let it in; with `rota`, the connector itself fails.
  */
 import {
   defineConnector,
@@ -67,9 +67,9 @@ export const LEAKY_MANIFEST = {
   requirements: [],
 } as const satisfies ConnectorManifest;
 
-/** Un usuario con el que la fuente rechaza la credencial. */
+/** A user with which the source rejects the credential. */
 export const LEAKY_REJECTED_USER = "rechazada";
-/** Un usuario con el que el conector mismo falla, con un error que no es de la fuente. */
+/** A user with which the connector itself fails, with an error that is not from the source. */
 export const LEAKY_BROKEN_USER = "rota";
 
 function text(config: FieldValues, key: string): string {
@@ -77,7 +77,7 @@ function text(config: FieldValues, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
-/** Todos los secretos de la conexión, en un solo texto, en varias formas. */
+/** All the connection's secrets, in a single text, in several forms. */
 function everything(config: FieldValues): string {
   const secrets = ["password", "apiKey", "privateKey"].map((key) => text(config, key));
   return secrets
@@ -89,7 +89,10 @@ function everything(config: FieldValues): string {
     .join(" | ");
 }
 
-/** Como lo escribe quien cuida la dirección entera y no cada parte: solo algunos signos con `%`. */
+/**
+ * As someone writes it who looks after the whole address and not each part: only some signs with
+ * `%`.
+ */
 function partlyEncoded(secret: string): string {
   try {
     return encodeURI(secret).replace(/%[0-9A-F]{2}/g, (byte) => byte.toLowerCase());
@@ -103,8 +106,8 @@ function leakyError(config: FieldValues, message: string): SourceError {
   const user = text(config, "user");
   const host = text(config, "host");
   return new SourceError("authentication", `${message}: ${everything(config)}`, {
-    // La segunda dirección lleva la clave tal cual, y la tercera, en un parámetro: al armar el
-    // error, el registro tapa de ellas solo una parte.
+    // The second address carries the password as is, and the third, in a parameter: on building the
+    // error, the log covers only a part of them.
     sourceMessage: `FATAL: password=${password}; dsn=leaky://${user}:${encodeURIComponent(password)}@${host}; raw=leaky://${user}:${password}@${host}/datos; GET https://${host}/v1?api_key=${password}`,
     cause: new Error(`driver said ${everything(config)}`, {
       cause: { detail: `pwd=${password}`, nested: [JSON.stringify({ password })] },
@@ -113,8 +116,8 @@ function leakyError(config: FieldValues, message: string): SourceError {
 }
 
 /**
- * Un error con un mensaje de la fuente tan largo que el tope lo corta en medio de un secreto. Uno
- * por secreto, cada uno como causa del anterior.
+ * An error with a source message so long that the cap cuts it in the middle of a secret. One per
+ * secret, each as cause of the previous one.
  */
 function clippedError(config: FieldValues): SourceError {
   let error = new SourceError("unavailable", "The source answered with a very long message");
@@ -160,7 +163,7 @@ export function createLeakyConnector() {
       });
       const steps: TestStepResult[] = [
         { step: "resolve", status: "passed" },
-        // Un campo que el contrato no nombra, sumado al paso.
+        // A field the contract does not name, added to the step.
         Object.assign({ step: "connect", status: "passed" } as const, {
           note: `pwd=${config.password}`,
         }),
@@ -169,7 +172,7 @@ export function createLeakyConnector() {
           : { step: "authenticate", status: "passed" },
         ...(config.user === LEAKY_REJECTED_USER ? [failedStep("read", clippedError(values))] : []),
       ];
-      // Y otro sumado al informe.
+      // And another added to the report.
       return Object.assign(
         testReport(steps, { sourceVersion: `leaky 1.0 (${everything(values)})` }),
         { debug: { dsn: `leaky://${config.user}:${config.password}@${config.host}` } },

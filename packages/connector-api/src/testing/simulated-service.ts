@@ -1,26 +1,26 @@
 /**
- * Un servicio web de mentira, con datos inventados, para probar el conector de API sin salir de
- * esta máquina: un servidor HTTP en un puerto que pide el sistema (nunca uno fijo), con una
- * credencial en una cabecera, listas paginadas de cuatro maneras y un límite de peticiones.
+ * A fake web service, with made-up data, to test the API connector without leaving this machine: an
+ * HTTP server on a port asked from the system (never a fixed one), with a credential in a header,
+ * lists paginated four ways and a request limit.
  *
- * Es una ayuda de prueba: vive en `src/testing/`, que la regla 5 de `scripts/check-deps.mjs`
- * deja abrir un servidor en la propia máquina, y que el código del conector no puede importar.
+ * It is a test helper: it lives in `src/testing/`, which rule 5 of `scripts/check-deps.mjs` lets
+ * open a server on the machine itself, and which the connector code cannot import.
  *
- * Todo cuelga de `/api/v1`, para probar que la dirección del servicio puede traer una ruta:
+ * Everything hangs from `/api/v1`, to test that the service address can bring a path:
  *
- * - `GET /`: pide la credencial y responde `{ "ok": true }`. Es la ruta de prueba.
- * - `OPTIONS` (cualquier ruta): anuncia en `Allow` lo que la credencial puede hacer.
- * - `GET /tipos`: la tabla de tipos, entera, bajo `datos`.
- * - `GET /largo`: por cursor (`limite`, `cursor`), con páginas de 60 como mucho, bajo `datos`; el
- *   cursor de la siguiente va en `siguiente`. Cada `throttleEvery` peticiones responde 429.
- * - `GET /hostil`: por número de página (`tamano`, `pagina`, desde 1), bajo `datos`.
- * - `GET /columna_rara`: por desplazamiento (`tamano`, `desde`), bajo `datos`.
- * - `GET /tabla_rara`: por enlace: una fila por página, el enlace va en `enlaces.siguiente`, bajo
+ * - `GET /`: asks for the credential and answers `{ "ok": true }`. It is the test path.
+ * - `OPTIONS` (any path): announces in `Allow` what the credential can do.
+ * - `GET /tipos`: the type table, whole, under `datos`.
+ * - `GET /largo`: by cursor (`limite`, `cursor`), with pages of 60 at most, under `datos`; the next
+ *   cursor goes in `siguiente`. Every `throttleEvery` requests it answers 429.
+ * - `GET /hostil`: by page number (`tamano`, `pagina`, from 1), under `datos`.
+ * - `GET /columna_rara`: by offset (`tamano`, `desde`), under `datos`.
+ * - `GET /tabla_rara`: by link: one row per page, the link goes in `enlaces.siguiente`, under
  *   `items`.
- * - `GET /lento`: cien filas por cursor, diez por página, y cada página tarda `pageDelayMs`.
+ * - `GET /lento`: a hundred rows by cursor, ten per page, and each page takes `pageDelayMs`.
  *
- * Cualquier otro método que no sea `GET`, `HEAD` u `OPTIONS` se rechaza con 405 y se cuenta como
- * una escritura: el conector nunca debería provocar ninguna.
+ * Any other method that is not `GET`, `HEAD` or `OPTIONS` is rejected with 405 and counted as a
+ * write: the connector should never cause any.
  */
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -28,7 +28,7 @@ import type { FixtureTable, FixtureTableKey } from "@mixto/connectors/conformanc
 
 export const SERVICE_PREFIX = "/api/v1";
 
-/** Dónde queda cada tabla de la suite en el servicio. */
+/** Where each table of the suite ends up in the service. */
 export const TABLE_ROUTES: Readonly<Record<FixtureTableKey, string>> = {
   types: "/tipos",
   long: "/largo",
@@ -40,26 +40,26 @@ export const TABLE_ROUTES: Readonly<Record<FixtureTableKey, string>> = {
 export const SLOW_ROUTE = "/lento";
 const SLOW_ROWS = 100;
 const SLOW_PAGE = 10;
-/** Lo más que da `/largo` por página, pida lo que pida quien lee. */
+/** The most `/largo` gives per page, whatever whoever reads asks for. */
 const LONG_PAGE_MAX = 60;
 
 export interface LoggedRequest {
   readonly method: string;
-  /** La ruta con sus parámetros, sin el prefijo. */
+  /** The path with its parameters, without the prefix. */
   readonly target: string;
   readonly headers: Readonly<Record<string, string>>;
 }
 
 export interface ServiceStats {
-  /** Todas las peticiones recibidas. */
+  /** All the requests received. */
   requests: number;
-  /** Páginas de datos entregadas. */
+  /** Data pages delivered. */
   pages: number;
-  /** Peticiones rechazadas con 429. */
+  /** Requests rejected with 429. */
   throttled: number;
-  /** Peticiones de escritura recibidas (siempre se rechazan). */
+  /** Write requests received (they are always rejected). */
   writes: number;
-  /** Peticiones que el servicio sigue atendiendo, sin que quien pidió haya cortado. */
+  /** Requests the service is still serving, without whoever asked having cut. */
   inFlight: number;
 }
 
@@ -71,24 +71,24 @@ export type Handler = (
 
 export interface SimulatedServiceOptions {
   readonly tables: readonly FixtureTable[];
-  /** Con `header`, la clave viaja en esa cabecera y no en `Authorization: Bearer`. */
+  /** With `header`, the key travels in that header and not in `Authorization: Bearer`. */
   readonly header?: string;
-  /** Cada cuántas peticiones a `/largo` responde 429. Sin esto, nunca. */
+  /** Every how many requests to `/largo` it answers 429. Without this, never. */
   readonly throttleEvery?: number;
-  /** Lo que tarda cada página de `/lento`. */
+  /** How long each page of `/lento` takes. */
   readonly pageDelayMs?: number;
 }
 
 export interface SimulatedService {
-  /** `http://127.0.0.1:<puerto>`. */
+  /** `http://127.0.0.1:<port>`. */
   readonly origin: string;
   readonly port: number;
-  /** La dirección del servicio, con su ruta. */
+  /** The service address, with its path. */
   readonly baseUrl: string;
   readonly tokens: { readonly reader: string; readonly writer: string; readonly nobody: string };
   readonly stats: ServiceStats;
   readonly log: LoggedRequest[];
-  /** Suma una ruta, bajo `/api/v1`, antes que las demás. No pide credencial. */
+  /** Adds a path, under `/api/v1`, before the others. It asks for no credential. */
   route(path: string, handler: Handler): void;
   close(): Promise<void>;
 }
@@ -116,7 +116,9 @@ function numberParam(url: URL, name: string, fallback: number): number {
   return Number.isInteger(value) && value >= 0 && url.searchParams.has(name) ? value : fallback;
 }
 
-/** Espera `ms` o hasta que quien pidió corte la conexión. Devuelve si la espera se cumplió. */
+/**
+ * Waits `ms` or until whoever asked cuts the connection. Returns whether the wait was completed.
+ */
 function waitFor(ms: number, response: ServerResponse): Promise<boolean> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(true), ms);
@@ -264,7 +266,8 @@ export async function startSimulatedService(
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    // Puerto 0: lo elige el sistema, y no choca con los puertos fijos de otros recorridos.
+    // Port 0: the system picks it, and it does not clash with the fixed ports of other
+    // walkthroughs.
     server.listen(0, "127.0.0.1", () => resolve());
   });
   const address = server.address();
@@ -286,7 +289,7 @@ export async function startSimulatedService(
     },
     close() {
       return new Promise<void>((resolve) => {
-        // Las conexiones que el conector deja abiertas (keep-alive) no dejan cerrar solas.
+        // The connections the connector leaves open (keep-alive) do not let it close on its own.
         server.closeAllConnections();
         server.close(() => resolve());
       });

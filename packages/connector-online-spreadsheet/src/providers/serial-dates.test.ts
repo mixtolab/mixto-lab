@@ -1,7 +1,7 @@
 /**
- * De número de serie a texto, y el rectángulo A1 de una lectura (ADR 0128). Los números de serie
- * de los ejemplos salen de la documentación pública del proveedor: el 1 de enero de 1900 a
- * mediodía es 2,5 y el 1 de febrero de 1900 a las 15:00 es 33,625.
+ * From serial number to text, and the A1 rectangle of a read (ADR 0128). The serial numbers of the
+ * examples come from the provider's public documentation: January 1, 1900 at noon is 2.5 and
+ * February 1, 1900 at 15:00 is 33.625.
  */
 import { describe, expect, it } from "vitest";
 import { canonicalRange, columnLetters, cornerOf, rectangleOf, textOfSerial } from "./serial-dates";
@@ -17,7 +17,7 @@ describe("textOfSerial", () => {
   });
 
   it("una fecha de hoy", () => {
-    // 2031-03-04 son 47.911 días después de la época.
+    // 2031-03-04 is 47,911 days after the epoch.
     expect(textOfSerial(47_911, "DATE")).toBe("2031-03-04");
     expect(textOfSerial(47_911 + 8 / 24 + 15 / 1440 + 30 / 86_400, "DATE_TIME")).toBe(
       "2031-03-04T08:15:30",
@@ -41,7 +41,7 @@ describe("textOfSerial", () => {
   it("la fracción se redondea al milisegundo y no lleva ceros al final", () => {
     expect(textOfSerial(0.5 + 0.5 / 86_400, "TIME")).toBe("12:00:00.5");
     expect(textOfSerial(0.5 + 0.123 / 86_400, "TIME")).toBe("12:00:00.123");
-    // 08:15:30 no es exacto en un número de punto flotante, y sale exacto.
+    // 08:15:30 is not exact in a floating point number, and comes out exact.
     const eight = 8 / 24 + 15 / 1440 + 30 / 86_400;
     expect(textOfSerial(eight, "TIME")).toBe("08:15:30");
   });
@@ -49,7 +49,7 @@ describe("textOfSerial", () => {
   it("a menos de medio milisegundo de la medianoche pasa, a propósito, al día siguiente", () => {
     expect(textOfSerial(47_911 + 1 - 1e-9, "DATE_TIME")).toBe("2031-03-05T00:00:00");
     expect(textOfSerial(47_911 + 1 - 1e-9, "DATE")).toBe("2031-03-05");
-    // Pero un milisegundo entero antes, no.
+    // But a whole millisecond before, no.
     expect(textOfSerial(47_911 + 1 - 1 / 86_400_000, "DATE_TIME")).toBe("2031-03-04T23:59:59.999");
     expect(textOfSerial(0.99999, "TIME")).toBe("23:59:59.136");
   });
@@ -106,11 +106,11 @@ describe("el rectángulo de una lectura", () => {
     expect(canonicalRange("D5:B")).toBe("B5:D");
     expect(canonicalRange("b2")).toBe("B2");
     expect(canonicalRange("A01:B02")).toBe("A1:B2");
-    // El que ya está ordenado no cambia.
+    // The one already ordered does not change.
     for (const same of ["A1:D500", "A:D", "3:20", "B2", "C5:F", "AA10:AB11"]) {
       expect(canonicalRange(same), same).toBe(same);
     }
-    // La esquina de un rango al revés es la de arriba a la izquierda, no su primer lado.
+    // The corner of a reversed range is the top left one, not its first side.
     expect(cornerOf(canonicalRange("D10:B3"))).toEqual({ row: 2, column: 1 });
     expect(cornerOf(canonicalRange("20:3"))).toEqual({ row: 2, column: 0 });
     expect(cornerOf(canonicalRange("F:C"))).toEqual({ row: 0, column: 2 });

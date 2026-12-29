@@ -1,10 +1,10 @@
 /**
- * Corre la suite de conformidad sobre un conector y devuelve el informe. No depende de ningún
- * marco de pruebas: la usan el comando (`command.ts`), las pruebas del repo y, más adelante,
- * cualquier conector de un tercero.
+ * Runs the conformance suite on a connector and returns the report. It does not depend on any test
+ * framework: the command (`command.ts`), the repo's tests and, later, any third party's connector
+ * use it.
  *
- * Cada comprobación corre por su cuenta, con un tiempo máximo, y cierra lo que haya abierto.
- * Que una falle no detiene a las demás: el informe dice cada punto que falló.
+ * Each check runs on its own, with a maximum time, and closes what it has opened. One failing does
+ * not stop the others: the report says each point that failed.
  */
 import { checkConnector } from "../connector";
 import { secretKeysOf } from "../fields";
@@ -26,36 +26,36 @@ export interface ConformanceCheckResult {
   readonly id: CheckId;
   readonly title: string;
   readonly status: CheckStatus;
-  /** Qué falló, o por qué se saltó. */
+  /** What failed, or why it was skipped. */
   readonly detail?: string;
   readonly durationMs: number;
 }
 
 export interface ConformanceReport {
-  /** El conector probado, si su manifiesto se pudo leer. */
+  /** The connector tested, if its manifest could be read. */
   readonly connector: { readonly id: string; readonly version: string } | null;
-  /** Ninguna comprobación falló. */
+  /** No check failed. */
   readonly ok: boolean;
   readonly checks: readonly ConformanceCheckResult[];
 }
 
 export interface ConformanceOptions {
-  /** Correr solo estas comprobaciones. Las demás quedan saltadas. */
+  /** Run only these checks. The others are left skipped. */
   readonly only?: readonly CheckId[];
 }
 
-/** Las comprobaciones que fallaron, por su nombre. */
+/** The checks that failed, by their name. */
 export function failedChecks(report: ConformanceReport): CheckId[] {
   return report.checks.filter((check) => check.status === "failed").map((check) => check.id);
 }
 
-/** Lo mínimo de un secreto cortado que todavía se reconoce como suyo. */
+/** The minimum of a cut secret that is still recognized as its own. */
 const MIN_SECRET_PIECE = 4;
 
 /**
- * Quita del informe los secretos de prueba: el informe se imprime y queda en la integración.
- * También el comienzo de un secreto que quedó a medias porque el texto se cortó justo ahí, y el
- * secreto escrito como en una dirección.
+ * Removes the test secrets from the report: the report is printed and stays in the integration.
+ * Also the start of a secret left half because the text was cut right there, and the secret written
+ * as in an address.
  */
 function secretHider(source: ConformanceSource | undefined, harness: ConformanceHarness) {
   const values: string[] = [];
@@ -84,12 +84,12 @@ function secretHider(source: ConformanceSource | undefined, harness: Conformance
       }
     }
   }
-  // Los más largos primero: uno puede contener a otro.
+  // The longest first: one can contain another.
   values.sort((a, b) => b.length - a.length);
   return (text: string) => {
     let out = text;
     for (const secret of values) out = out.replaceAll(secret, "[secret]");
-    // Un texto cortado termina en "…": lo que quede de un secreto justo antes también se quita.
+    // A cut text ends in "…": what is left of a secret just before is removed too.
     for (const secret of values) {
       for (let length = secret.length - 1; length >= MIN_SECRET_PIECE; length -= 1) {
         out = out.replaceAll(`${secret.slice(0, length)}…`, "[secret]…");
@@ -186,7 +186,8 @@ export async function runConformance(
       }
     }
   } finally {
-    // Lo que ya se comprobó vale aunque la fuente de prueba no se apague: el informe no se pierde.
+    // What was already checked holds even if the test source does not shut down: the report is not
+    // lost.
     const stopped = Promise.resolve().then(() => source.stop());
     await withDeadline(stopped, timeoutMs, "stopping the test source").catch(() => undefined);
   }
@@ -194,12 +195,12 @@ export async function runConformance(
   return { connector: identity, ok, checks: results };
 }
 
-/** Las comprobaciones que existen, para validar lo que pide el comando. */
+/** The checks that exist, to validate what the command asks. */
 export function isCheckId(value: string): value is CheckId {
   return (CHECK_IDS as readonly string[]).includes(value);
 }
 
-/** El informe como texto, una comprobación por línea. */
+/** The report as text, one check per line. */
 export function formatReport(report: ConformanceReport): string {
   const name = report.connector
     ? `${report.connector.id} ${report.connector.version}`

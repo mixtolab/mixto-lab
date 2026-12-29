@@ -1,15 +1,15 @@
 /**
- * Cómo se prueba el conector con la suite de conformidad: contra un MySQL y un MariaDB de verdad
- * (contenedores en la integración continua), por la puerta a la red real y con una base nueva por
- * corrida.
+ * How the connector is tested with the conformance suite: against a real MySQL and MariaDB
+ * (containers in continuous integration), through the real network gateway and with a new database
+ * per run.
  *
  *   TEST_MYSQL_URL=mysql://root:clave@localhost:3306 \
  *     pnpm conformance packages/connector-mysql/src/testing/harness.ts#mysqlHarness
  *
- * La URL debe ser de una cuenta que pueda crear bases y cuentas de usuario. La corrida crea una
- * base con un nombre al azar, la carga con los datos de la suite, crea cuatro cuentas con una
- * contraseña también al azar (una que lee, una que además escribe, una que escribe solo en la
- * última tabla y una que no puede leer ninguna) y al terminar lo borra todo.
+ * The URL must be of an account that can create databases and user accounts. The run creates a
+ * database with a random name, loads it with the suite data, creates four accounts with a random
+ * password too (one that reads, one that also writes, one that writes only on the last table and
+ * one that cannot read any) and on finishing deletes everything.
  */
 import { randomBytes } from "node:crypto";
 import type {
@@ -24,9 +24,9 @@ import mysql, { type Connection } from "mysql2/promise";
 import { createMariadbConnector, createMysqlConnector } from "../connector";
 import type { SslMode } from "../manifest";
 
-/** Una contraseña que la fuente rechaza, larga y reconocible. */
+/** A password the source rejects, long and recognizable. */
 const WRONG_PASSWORD = "otra-clave-equivocada-91";
-/** Un puerto donde no atiende nadie. */
+/** A port where nobody answers. */
 const NOBODY_PORT = 1;
 
 export interface AdminServer {
@@ -36,7 +36,7 @@ export interface AdminServer {
   readonly password: string;
 }
 
-/** La cuenta que administra, leída de la variable con su URL. */
+/** The account that administers, read from the variable with its URL. */
 export function adminServer(urlVariable: string): AdminServer {
   const url = process.env[urlVariable];
   if (!url) {
@@ -78,7 +78,7 @@ const COLUMN_TYPES = {
   binary: "VARBINARY(100)",
 } as const;
 
-/** El tipo de una columna. Un instante (con `Z`) es `TIMESTAMP`; una hora de reloj, `DATETIME`. */
+/** The type of a column. An instant (with `Z`) is `TIMESTAMP`; a clock time, `DATETIME`. */
 function sqlTypeOf(table: Omit<FixtureTable, "key">, index: number): string {
   const column = table.columns[index];
   if (!column) return "TEXT";
@@ -134,7 +134,8 @@ async function startSource(
   };
   try {
     const [[found]] = await admin.query<mysql.RowDataPacket[]>("SELECT VERSION() AS version");
-    // Comparar textos byte por byte: sin mayúsculas iguales ni espacios finales que no cuenten.
+    // Compare texts byte by byte: without upper and lower case being equal or trailing spaces that
+    // do not count.
     const collation = /mariadb/i.test(String(found?.version))
       ? "utf8mb4_nopad_bin"
       : "utf8mb4_0900_bin";
@@ -145,7 +146,7 @@ async function startSource(
       await admin.query(`CREATE USER '${user}'@'%' IDENTIFIED BY '${password}'`);
     }
     await admin.query(`USE ${ident(database)}`);
-    // Los instantes de los datos están en UTC.
+    // The instants of the data are in UTC.
     await admin.query("SET time_zone = '+00:00'");
     for (const table of fixture.tables) await createTable(admin, table);
     if (fixture.formulas) await createTable(admin, fixture.formulas);
@@ -153,13 +154,13 @@ async function startSource(
     await admin.query(`GRANT SELECT ON ${all} TO '${users.reader}'@'%'`);
     await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${all} TO '${users.writer}'@'%'`);
     await admin.query(`GRANT SELECT ON ${all} TO '${users.partial}'@'%'`);
-    // Escribe solo en la última tabla: quien mire solo la primera no lo ve.
+    // It writes only on the last table: whoever looks only at the first does not see it.
     const last = fixture.tables.at(-1);
     if (last) {
       const table = `${ident(database)}.${ident(last.name)}`;
       await admin.query(`GRANT INSERT ON ${table} TO '${users.partial}'@'%'`);
     }
-    // Entra a la base y ve que hay tablas, pero no puede leer ninguna.
+    // It signs in to the database and sees there are tables, but cannot read any.
     await admin.query(`GRANT SHOW VIEW ON ${all} TO '${users.nobody}'@'%'`);
   } catch (error) {
     await cleanup();
@@ -188,7 +189,7 @@ async function startSource(
     partialWriter: { ...config, user: users.partial },
     path: pathOf,
     formulasPath: () => [database, fixture.formulas?.name ?? ""],
-    // Una fila cada 50 ms: tarda más de diez segundos en entregarlo todo.
+    // A row every 50 ms: it takes more than ten seconds to deliver everything.
     slow: { sql: `SELECT id, SLEEP(0.05) AS pausa FROM ${ident("largo")}` },
     async activeWork() {
       const [rows] = await admin.query<mysql.RowDataPacket[]>(
@@ -209,21 +210,21 @@ function harnessFor(
   return {
     connector,
     start: (fixture) => startSource(fixture, urlVariable, sslMode),
-    // `TIME` llega como texto: es una duración de hasta ±838 horas.
+    // `TIME` arrives as text: it is a duration of up to ±838 hours.
     unsupportedTypes: ["time"],
-    // Lo que cabe en un `TIMESTAMP`.
+    // What fits in a `TIMESTAMP`.
     instantRange: ["1970-01-01T00:00:01Z", "2038-01-19T03:14:07Z"],
     abortWithinMs: 2000,
     checkTimeoutMs: 30_000,
   };
 }
 
-/** Contra un MySQL de verdad (`TEST_MYSQL_URL`), con el tráfico cifrado. */
+/** Against a real MySQL (`TEST_MYSQL_URL`), with encrypted traffic. */
 export function mysqlHarness(): ConformanceHarness {
   return harnessFor(createMysqlConnector(), "TEST_MYSQL_URL", "require");
 }
 
-/** Contra un MariaDB de verdad (`TEST_MARIADB_URL`), sin cifrar. */
+/** Against a real MariaDB (`TEST_MARIADB_URL`), without encryption. */
 export function mariadbHarness(): ConformanceHarness {
   return harnessFor(createMariadbConnector(), "TEST_MARIADB_URL", "disable");
 }

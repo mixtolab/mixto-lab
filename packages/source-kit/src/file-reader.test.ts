@@ -13,7 +13,7 @@ import { uploadedText } from "./testing/csv-text";
 
 const OPTIONS = fileOptionsOf({});
 
-/** Los lotes de filas de texto de un archivo que llega en trozos de `chunk` bytes. */
+/** The batches of text rows of a file that arrives in chunks of `chunk` bytes. */
 async function groups(text: string, chunk: number): Promise<TextRow[][]> {
   const out: TextRow[][] = [];
   const upload = uploadedText("a.csv", text, { chunk });
@@ -27,26 +27,26 @@ const rowsOf = (all: TextRow[][]) => all.reduce((sum, group) => sum + group.leng
 const charsOf = (group: TextRow[]) => group.reduce((sum, row) => sum + row.chars, 0);
 
 describe("lo que espera sin convertir no depende del tamaño de los trozos", () => {
-  // Un millón de filas de un carácter: dos megas de archivo.
+  // A million rows of one character: two megabytes of file.
   const SHORT_ROWS = 1_000_000;
   const short = `n\n${"7\n".repeat(SHORT_ROWS)}`;
-  // Lo más que puede traer un pedazo: filas de dos caracteres.
+  // The most a piece can bring: rows of two characters.
   const PIECE_ROWS = PUSH_CHARS / 2;
 
   it("un archivo de filas cortas que llega en un solo trozo sale en lotes de pocas filas", async () => {
     const all = await groups(short, short.length);
     expect(rowsOf(all)).toBe(SHORT_ROWS + 1);
-    // Sin cortar el trozo, el primer lote traía el millón de filas entero.
+    // Without cutting the chunk, the first batch brought the whole million rows.
     expect(Math.max(...all.map((group) => group.length))).toBeLessThanOrEqual(
       PARSED_BATCH_ROWS + PIECE_ROWS,
     );
-    // El primero sale apenas hay filas: a lo más las de un pedazo.
+    // The first comes out as soon as there are rows: at most those of a piece.
     expect(all[0]?.length).toBeLessThanOrEqual(PIECE_ROWS);
     expect(all[0]?.[0]?.cells).toEqual(["n"]);
   }, 60_000);
 
   it("da las mismas filas llegue en un solo trozo, en trozos de 64 KB o de 1000 bytes", async () => {
-    // Cien mil filas alcanzan para pasar por muchos pedazos y muchos lotes.
+    // A hundred thousand rows are enough to go through many pieces and many batches.
     const text = short.slice(0, 200_002);
     const whole = (await groups(text, text.length)).flat();
     expect(whole).toHaveLength(100_001);
@@ -60,7 +60,7 @@ describe("lo que espera sin convertir no depende del tamaño de los trozos", () 
   }, 60_000);
 
   it("con filas largas el lote se corta por el texto leído, no por las filas", async () => {
-    // Filas de 100 000 caracteres: 2000 filas serían 200 MB esperando.
+    // Rows of 100,000 characters: 2000 rows would be 200 MB waiting.
     const line = `${"x".repeat(99_999)}\n`;
     const text = `c\n${line.repeat(300)}`;
     const all = await groups(text, text.length);
@@ -101,7 +101,7 @@ describe("la revisión de que un archivo sea texto", () => {
   });
 
   it("rechaza lo que no es texto antes de entregar nada", async () => {
-    // El comienzo de un libro comprimido: un archivo que no es texto aunque se llame .csv.
+    // The start of a compressed workbook: a file that is not text even if it is called .csv.
     const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00]);
     const upload: UploadedContent = {
       name: "libro.csv",

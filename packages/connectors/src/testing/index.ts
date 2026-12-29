@@ -1,6 +1,5 @@
 /**
- * Conectores de mentira y ayudas de prueba. Solo para pruebas: nada de aquí se instala en una
- * app de verdad.
+ * Fake connectors and test helpers. Only for tests: nothing from here is installed in a real app.
  */
 export * from "./context";
 export * from "./leaks";

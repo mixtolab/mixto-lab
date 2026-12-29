@@ -68,9 +68,8 @@ describe("caché en Postgres", () => {
 
 describe("caché en Postgres: renovar y soltar con conexiones de verdad", () => {
   /**
-   * Cuántas conexiones de la base de prueba están esperando un candado de fila. Es lo que se
-   * observa para saber que la operación ya está dentro de la base, esperando a la otra: no un
-   * plazo.
+   * How many connections of the test database are waiting for a row lock. It is what is observed to
+   * know that the operation is already inside the database, waiting for the other: not a deadline.
    */
   async function waitingOnRowLock(): Promise<number> {
     const rows = await test.db.execute<{ waiting: number }>(
@@ -90,10 +89,10 @@ describe("caché en Postgres: renovar y soltar con conexiones de verdad", () => 
   }
 
   /**
-   * A tiene el reclamo y vigente. Otra conexión lo cambia a B dentro de una transacción sin
-   * confirmar (así B "lo toma" justo mientras A actúa). A lanza `act` desde otra conexión, que
-   * se queda esperando la fila. Al confirmar B, la base vuelve a evaluar la condición de A sobre
-   * la fila ya cambiada: si la operación hubiera leído antes y escrito después, pisaría a B.
+   * A has the claim and it is current. Another connection changes it to B inside an uncommitted
+   * transaction (so B "takes it" right while A acts). A launches `act` from another connection,
+   * which stays waiting for the row. When B commits, the database re-evaluates A's condition on the
+   * already changed row: if the operation had read first and written later, it would overwrite B.
    */
   async function aTardeContraB(act: (cache: Cache) => Promise<boolean>) {
     await test.db.execute(sql`truncate cache_entry`);
@@ -132,7 +131,7 @@ describe("caché en Postgres: renovar y soltar con conexiones de verdad", () => 
     );
     expect(result).toBe(false);
     expect(row?.value).toBe('"B"');
-    // El plazo no se alargó una hora.
+    // The deadline did not get an hour longer.
     expect(row?.expires_at).toBe(expiresBefore);
   });
 
@@ -151,7 +150,7 @@ describe("caché en Postgres: renovar y soltar con conexiones de verdad", () => 
     let pending: Promise<boolean> | undefined;
     try {
       await holder.query("begin");
-      // Otra operación toca la fila pero deja al mismo dueño.
+      // Another operation touches the row but leaves the same owner.
       await holder.query(`update cache_entry set updated_at = now() where key = 'k'`);
       pending = cache.renewIfOwner("k", "A", { ttlMs: 3_600_000 }).finally(() => {
         finished = true;
@@ -172,10 +171,10 @@ describe("caché en Postgres: renovar y soltar con conexiones de verdad", () => 
   });
 
   it("dos dueños que renuevan y sueltan a la vez, cada uno por su conexión, no se pisan", async () => {
-    // B es dueño de verdad antes de la ráfaga: el reclamo de A venció (el reloj es el de la
-    // prueba) y B lo tomó. Así la ráfaga cruza dos dueños: las renovaciones y sueltas de A caen
-    // sobre un reclamo que ya es de B, y las de B sobre el suyo. Con un solo dueño en la fila
-    // no se vería si la comparación decide algo.
+    // B is really the owner before the burst: A's claim expired (the clock is the test's) and B
+    // took it. That way the burst crosses two owners: A's renewals and releases fall on a claim
+    // that is already B's, and B's on its own. With a single owner on the row it would not be seen
+    // whether the comparison decides anything.
     await test.db.execute(sql`truncate cache_entry`);
     const clock = createManualClock();
     const fresh = () => createPostgresCache(test.db, { now: clock.now });
@@ -184,7 +183,7 @@ describe("caché en Postgres: renovar y soltar con conexiones de verdad", () => 
     expect(await fresh().setIfAbsent("k", "B", { ttlMs: 60_000 })).toBe(true);
     const renewals = await Promise.all(
       Array.from({ length: 30 }, (_, i) =>
-        // A pide una hora; B, su plazo de siempre: si A renovara, se vería en el plazo.
+        // A asks for an hour; B, its usual deadline: if A renewed, it would show in the deadline.
         fresh().renewIfOwner("k", i % 2 === 0 ? "A" : "B", {
           ttlMs: i % 2 === 0 ? 3_600_000 : 60_000,
         }),
@@ -195,7 +194,7 @@ describe("caché en Postgres: renovar y soltar con conexiones de verdad", () => 
     const releases = await Promise.all(
       Array.from({ length: 30 }, (_, i) => fresh().releaseIfOwner("k", i % 2 === 0 ? "A" : "B")),
     );
-    // Solo uno de los quince "B" borra; ningún "A" toca el reclamo de B.
+    // Only one of the fifteen "B" deletes; no "A" touches B's claim.
     expect(releases.filter(Boolean)).toHaveLength(1);
     expect(releases.some((done, i) => done && i % 2 === 0)).toBe(false);
     expect(await fresh().get("k")).toBeUndefined();
@@ -208,7 +207,7 @@ describe("caché en Postgres: renovar y soltar con conexiones de verdad", () => 
     await fresh().setIfAbsent("k", "A", { ttlMs: 1000 });
     clock.advance(1000);
     await fresh().setIfAbsent("k", "B", { ttlMs: 60_000 });
-    // Solo renueva A, y todas por conexiones distintas: ninguna es del dueño.
+    // Only A renews, and all through different connections: none is the owner's.
     const renewals = await Promise.all(
       Array.from({ length: 30 }, () => fresh().renewIfOwner("k", "A", { ttlMs: 3_600_000 })),
     );
@@ -220,10 +219,11 @@ describe("caché en Postgres: renovar y soltar con conexiones de verdad", () => 
   });
 
   it("si A suelta justo cuando B reclama, B queda con su reclamo", async () => {
-    // A emitió su suelta cuando su reclamo todavía valía (su reloj es el de su sentencia). Antes
-    // de que la base la evalúe, B reclama lo vencido y todavía no confirma: la suelta de A se
-    // queda esperando la fila. Al confirmar B, la base vuelve a evaluar la condición de A sobre
-    // la fila de B, que está vigente: lo único que impide que la borre es comparar el dueño.
+    // A issued its release when its claim was still valid (its clock is that of its statement).
+    // Before the database evaluates it, B claims what expired and has not committed yet: A's
+    // release stays waiting for the row. When B commits, the database re-evaluates A's condition on
+    // B's row, which is current: the only thing that prevents it from deleting it is comparing the
+    // owner.
     await test.db.execute(sql`truncate cache_entry`);
     const clockA = createManualClock();
     const clockB = createManualClock();

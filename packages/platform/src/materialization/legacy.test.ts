@@ -1,14 +1,14 @@
 /**
- * La conversión del formato anterior del almacén (ADR 0064): las tablas eran del espacio, en un
- * esquema y con un rol por espacio, y pasan cada una al esquema de la conexión que la cargó según
- * la cuenta (`materialization`). Aquí, contra Postgres de verdad: que no pierde filas, que se
- * puede cortar y retomar, que dos instancias a la vez no chocan, que lo que no tiene dueña se
- * queda donde está, que el rol y el esquema anteriores se retiran solo cuando ya no queda nada
- * con dueña ni sin decidir, y que si el código anterior reaparece en un espacio ya retirado la
- * cola lo dice sin tocar ninguna copia.
+ * The conversion of the previous store format (ADR 0064): tables belonged to the workspace, in a
+ * schema and with a role per workspace, and each moves to the schema of the connection that loaded
+ * it according to the account (`materialization`). Here, against a real Postgres: that it loses no
+ * rows, that it can be cut and resumed, that two instances at once do not collide, that what has no
+ * owner stays where it is, that the previous role and schema are removed only when nothing with an
+ * owner or undecided is left, and that if the previous code reappears in an already retired
+ * workspace the queue says so without touching any copy.
  *
- * El formato anterior se arma a mano, con las mismas sentencias con que lo armaba la app. Los
- * datos son inventados.
+ * The previous format is built by hand, with the same statements with which the app built it. The
+ * data is made up.
  */
 import { randomBytes } from "node:crypto";
 import { createLogger, uuidv7 } from "@mixto/core";
@@ -74,7 +74,7 @@ afterAll(async () => {
   }
 });
 
-/** Un espacio con sus conexiones de archivos, guardado en la cuenta. */
+/** A workspace with its file connections, saved in the account. */
 async function workspaceWith(count: number): Promise<{ ws: string; owners: StoreOwner[] }> {
   const ws = uuidv7();
   await test.db.insert(workspace).values({
@@ -102,7 +102,7 @@ async function workspaceWith(count: number): Promise<{ ws: string; owners: Store
   return { ws, owners };
 }
 
-/** El formato anterior de un espacio, con su rol anotado para borrarlo al final. */
+/** The previous format of a workspace, with its role noted to delete it at the end. */
 async function legacyLayout(
   store: PostgresMaterializationStore,
   ws: string,
@@ -111,7 +111,7 @@ async function legacyLayout(
   roles.add(await buildLegacyLayout(test.db, store, ws, tables));
 }
 
-/** Una instancia con el código anterior carga una tabla: queda en el esquema del espacio. */
+/** An instance with the previous code loads a table: it stays in the workspace's schema. */
 async function oldInstanceLoads(
   store: PostgresMaterializationStore,
   owner: StoreOwner,
@@ -121,7 +121,7 @@ async function oldInstanceLoads(
   roles.add(await loadWithLegacyFormat(test.db, store, owner, table, rows));
 }
 
-/** La fila de la cuenta de una tabla del espacio. */
+/** The account row of a table of the workspace. */
 async function rowIdOf(ws: string, table: string): Promise<string> {
   const [row] = await test.db
     .select({ id: materialization.id })
@@ -131,7 +131,7 @@ async function rowIdOf(ws: string, table: string): Promise<string> {
   return row.id;
 }
 
-/** El esquema donde está hoy una tabla del almacén con ese nombre en ese esquema u otro. */
+/** The schema where a store table with that name is today, in that schema or another. */
 async function schemasOf(table: string, schemas: readonly string[]): Promise<string[]> {
   const found = await asOwner(
     `select n.nspname::text as schema from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -141,7 +141,7 @@ async function schemasOf(table: string, schemas: readonly string[]): Promise<str
   return found.rows.map((row) => String(row.schema));
 }
 
-/** Cuántas filas tiene una tabla y un resumen de todas, para ver que no cambió ninguna. */
+/** How many rows a table has and a digest of all of them, to see that none changed. */
 async function contentOf(schema: string, table: string): Promise<{ n: number; sum: string }> {
   const found = await asOwner(
     `select count(*)::int as n, md5(coalesce(string_agg(n::text || ':' || etiqueta, ',' order by n), '')) as sum from "${schema}"."${table}"`,
@@ -154,7 +154,9 @@ const hasRole = async (role: string) =>
 const hasSchema = async (schema: string) =>
   ((await asOwner("select 1 from pg_namespace where nspname = $1", [schema])).rowCount ?? 0) > 0;
 
-/** Una carga de la instancia anterior que falla: toma el nombre y deja la fila con su número. */
+/**
+ * A load by the previous instance that fails: it takes the name and leaves the row with its number.
+ */
 async function oldLoadFails(ws: string, table: string): Promise<void> {
   await asOwner(
     `update materialization set status = 'failed', load_id = gen_random_uuid(),
@@ -164,12 +166,15 @@ async function oldLoadFails(ws: string, table: string): Promise<void> {
   );
 }
 
-/** Lo que hace quien opera, ya detenidas las instancias anteriores: borra la marca de la retirada. */
+/**
+ * What whoever operates does, with the previous instances already stopped: deletes the retirement
+ * mark.
+ */
 async function clearRetirement(ws: string): Promise<void> {
   await asOwner(`delete from "${LOAD_SCHEMA}"."${RETIRED_TABLE}" where workspace_id = $1`, [ws]);
 }
 
-/** Quita a mano el rol del espacio que el código anterior volvió a crear, con sus permisos. */
+/** Removes by hand the workspace role the previous code created again, with its permissions. */
 async function dropRoleByHand(place: { schema: string; role: string }): Promise<void> {
   const database = String((await asOwner("select current_database() as name")).rows[0]?.name);
   await asOwner(`revoke all on all tables in schema "${place.schema}" from "${place.role}"`);
@@ -217,7 +222,8 @@ describe("la conversión del formato anterior", () => {
     expect(await contentOf(placeB.schema, "vacia")).toEqual(before.get("vacia"));
     expect(await contentOf(legacy.schema, "huerfana")).toEqual(before.get("huerfana"));
 
-    // El rol del espacio ya no lee lo que se fue; cada conexión lee lo suyo y nada de la otra.
+    // The workspace role no longer reads what left; each connection reads its own and nothing of
+    // the other.
     const privileges = await asOwner(
       `select has_table_privilege($1, format('%I.%I', $2::text, 'ventas'), 'SELECT') as ventas,
               has_table_privilege($1, format('%I.%I', $3::text, 'gastos'), 'SELECT') as gastos,
@@ -234,7 +240,7 @@ describe("la conversión del formato anterior", () => {
       "syntax",
     );
 
-    // Se puede repetir: no queda nada que pasar.
+    // It can be repeated: there is nothing left to move.
     expect(await store.legacy.convert(ws)).toEqual({ moved: 0, replaced: 0, unsettled: 0 });
     expect(await newStore().legacy.convert(ws)).toEqual({ moved: 0, replaced: 0, unsettled: 0 });
   }, 60_000);
@@ -264,23 +270,24 @@ describe("la conversión del formato anterior", () => {
     roles.add(placeA.role).add(placeB.role).add(placeC.role);
     const all = [legacy.schema, placeA.schema, placeB.schema, placeC.schema];
 
-    // Una consulta por A: pasa la tabla de A, y las demás siguen en el esquema del espacio.
+    // A query for A: A's table moves, and the others stay in the workspace's schema.
     expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[40]]);
     expect(await schemasOf("ventas", all)).toEqual([placeA.schema]);
     expect(await schemasOf("gastos", all)).toEqual([legacy.schema]);
 
-    // Quitar una tabla de B que sigue en el esquema del espacio: pasa y se quita. No queda allá.
+    // Removing a table of B that is still in the workspace's schema: it moves and is removed. It
+    // does not stay there.
     await store.dropTable(b, "gastos");
     expect(await schemasOf("gastos", all)).toEqual([]);
 
-    // Borrar C, con sus tablas todavía en el esquema del espacio: se van con su lugar.
+    // Deleting C, with its tables still in the workspace's schema: they go with its place.
     await store.dropConnection(c);
     expect(await schemasOf("precios", all)).toEqual([]);
     expect(await schemasOf("stock", all)).toEqual([]);
     expect(await hasSchema(placeC.schema)).toBe(false);
     expect(await hasRole(placeC.role)).toBe(false);
-    // En la cuenta siguen las filas de C, que la app borra después (ADR 0056), pero en el
-    // esquema del espacio ya no queda ninguna tabla: el lugar anterior se puede retirar.
+    // In the account C's rows remain, which the app deletes later (ADR 0056), but in the
+    // workspace's schema there is no table left: the previous place can be retired.
     expect(await store.legacy.retire(ws)).toEqual({ retired: true, orphans: 0, removed: true });
     expect(await hasSchema(legacy.schema)).toBe(false);
     expect(await hasRole(legacy.role)).toBe(false);
@@ -305,8 +312,8 @@ describe("la conversión del formato anterior", () => {
     const clientes = await contentOf(legacy.schema, "clientes");
     const ventas = await contentOf(legacy.schema, "ventas");
 
-    // Alguien lee "ventas" con el rol anterior y no suelta la tabla: la conversión pasa
-    // "clientes" (va primero) y se corta en "ventas", que no puede mover.
+    // Someone reads "ventas" with the previous role and does not release the table: the conversion
+    // moves "clientes" (it goes first) and is cut at "ventas", which it cannot move.
     const reader = await test.db.$client.connect();
     try {
       await reader.query("begin");
@@ -319,7 +326,7 @@ describe("la conversión del formato anterior", () => {
       expect(await schemasOf("clientes", all)).toEqual([place.schema]);
       expect(await schemasOf("ventas", all)).toEqual([legacy.schema]);
       expect(await contentOf(legacy.schema, "ventas")).toEqual(ventas);
-      // Mientras no termina, la conexión no corre nada: ni con la tabla a medio camino.
+      // While it does not finish, the connection runs nothing: not even with the table halfway.
       expect(await appFailure(store.openSession(a))).toMatchObject({
         problem: "cannot_convert",
       });
@@ -328,7 +335,7 @@ describe("la conversión del formato anterior", () => {
       reader.release();
     }
 
-    // Otra vez, ya sin nadie en medio: termina.
+    // Again, now with nobody in the middle: it finishes.
     expect(await store.legacy.convert(ws)).toEqual({ moved: 1, replaced: 0, unsettled: 0 });
     expect(await schemasOf("ventas", all)).toEqual([place.schema]);
     expect(await contentOf(place.schema, "clientes")).toEqual(clientes);
@@ -364,7 +371,8 @@ describe("la conversión del formato anterior", () => {
       queryStore(first, owner0, "select count(*)::int from t1"),
       queryStore(second, owner1, "select count(*)::int from t2"),
       second.dropTable(owner2, "t6"),
-      // La retirada que llega antes de terminar no toca nada: todavía hay tablas con dueña.
+      // The retirement that arrives before finishing touches nothing: there are still tables with
+      // an owner.
       first.legacy.retire(ws),
     ]);
     expect(results[2].rows).toEqual([[1000]]);
@@ -383,10 +391,11 @@ describe("la conversión del formato anterior", () => {
       expect(await contentOf(place.schema, name)).toEqual(before.get(name));
     }
 
-    // Las dos retiran a la vez: una lo hace, la otra no encuentra nada, y ninguna falla.
+    // Both retire at once: one does it, the other finds nothing, and neither fails.
     const retired = await Promise.all([first.legacy.retire(ws), second.legacy.retire(ws)]);
     for (const each of retired) expect(each).toMatchObject({ retired: true, orphans: 0 });
-    // Entre todas, una sola quitó el rol y el esquema: lo que se informa al retirar sale una vez.
+    // Among all of them, only one removed the role and the schema: what is reported on retiring
+    // comes out once.
     const removals = [early, ...retired].filter((each) => each.retired && each.removed);
     expect(removals).toHaveLength(1);
     expect(await hasSchema(legacy.schema)).toBe(false);
@@ -405,24 +414,24 @@ describe("la conversión del formato anterior", () => {
     await legacyLayout(store, ws, [{ name: "ventas", owner: a, rows: 10 }]);
     const legacy = await store.legacyPlaceOf(ws);
     const both = [legacy.schema, place.schema];
-    // La instancia nueva consulta: la tabla pasa al lugar de la conexión.
+    // The new instance queries: the table moves to the connection's place.
     expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[10]]);
     expect(await schemasOf("ventas", both)).toEqual([place.schema]);
 
-    // Una instancia con el código anterior recarga "ventas": su tabla queda en el esquema del
-    // espacio y la cuenta dice "lista, 20 filas".
+    // An instance with the previous code reloads "ventas": its table stays in the workspace's
+    // schema and the account says "ready, 20 rows".
     await oldInstanceLoads(store, a, "ventas", 20);
     const reloaded = await contentOf(legacy.schema, "ventas");
     expect(reloaded.n).toBe(20);
 
-    // La conversión se queda con la carga que describe la cuenta: no deja dos copias ni le
-    // pregunta a nadie, y lo que lee la conexión es lo que dice su fila.
+    // The conversion keeps the load the account describes: it does not leave two copies or ask
+    // anyone, and what the connection reads is what its row says.
     const converted = await store.legacy.convert(ws);
     expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[20]]);
     expect(await schemasOf("ventas", both)).toEqual([place.schema]);
     expect(await contentOf(place.schema, "ventas")).toEqual(reloaded);
     expect(converted).toEqual({ moved: 1, replaced: 1, unsettled: 0 });
-    // Nada con dueña queda allá: el lugar anterior se retira.
+    // Nothing with an owner stays there: the previous place is retired.
     expect(await store.legacy.retire(ws)).toEqual({ retired: true, orphans: 0, removed: true });
     expect(await hasSchema(legacy.schema)).toBe(false);
     expect(await store.legacy.workspaces()).not.toContain(ws);
@@ -439,16 +448,16 @@ describe("la conversión del formato anterior", () => {
     roles.add(place.role);
     await legacyLayout(store, ws, [{ name: "ventas", owner: a, rows: 10 }]);
     const legacy = await store.legacyPlaceOf(ws);
-    // La instancia nueva ya convirtió y preparó esta conexión, y tiene una sesión abierta.
+    // The new instance already converted and prepared this connection, and has an open session.
     expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[10]]);
     const open = await store.openSession(a);
     try {
-      // Una instancia con el código anterior recarga "ventas" y carga "nueva": la cuenta ya
-      // dice 20 y 3 filas.
+      // An instance with the previous code reloads "ventas" and loads "nueva": the account already
+      // says 20 and 3 rows.
       await oldInstanceLoads(store, a, "ventas", 20);
       await oldInstanceLoads(store, a, "nueva", 3);
-      // La lectura siguiente, también por la sesión que ya estaba abierta, lee lo que dice la
-      // cuenta: ni la carga de antes ni una tabla que falta.
+      // The next read, also through the session that was already open, reads what the account says:
+      // neither the earlier load nor a missing table.
       expect((await queryIn(open, "select count(*)::int from ventas")).rows).toEqual([[20]]);
       expect((await queryIn(open, "select count(*)::int from nueva")).rows).toEqual([[3]]);
       const catalog = await open.introspect(
@@ -482,7 +491,7 @@ describe("la conversión del formato anterior", () => {
     expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[10]]);
     const before = await contentOf(place.schema, "ventas");
 
-    // Una lectura larga de A tiene tomada su tabla, con el resultado a medio leer.
+    // A long read of A holds its table, with the result half read.
     const reader = await store.openSession(a);
     const live = { signal: new AbortController().signal };
     const cursor = await reader.execute(
@@ -494,24 +503,24 @@ describe("la conversión del formato anterior", () => {
       live,
     );
     try {
-      // Una instancia con el código anterior recarga "ventas" mientras tanto.
+      // An instance with the previous code reloads "ventas" meanwhile.
       await oldInstanceLoads(store, a, "ventas", 20);
       const reloaded = await contentOf(legacy.schema, "ventas");
-      // Otra lectura no puede poner la carga nueva en su lugar todavía. No lee la de antes como
-      // si fuera la de ahora: falla, y las dos copias siguen enteras.
+      // Another read cannot put the new load in its place yet. It does not read the earlier one as
+      // if it were the current one: it fails, and both copies stay whole.
       expect(
         await appFailure(queryStore(store, a, "select count(*)::int from ventas")),
       ).toMatchObject({ reason: "store_unavailable", problem: "cannot_convert" });
       expect(await schemasOf("ventas", both)).toEqual([legacy.schema, place.schema].sort());
       expect(await contentOf(legacy.schema, "ventas")).toEqual(reloaded);
       expect(await contentOf(place.schema, "ventas")).toEqual(before);
-      // La lectura larga sigue leyendo lo suyo.
+      // The long read keeps reading its own.
       expect((await cursor.next())?.length).toBe(2);
     } finally {
       await cursor.close();
       await reader.close();
     }
-    // Sin nadie en medio, la lectura siguiente lee lo que dice la cuenta.
+    // With nobody in the middle, the next read reads what the account says.
     expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[20]]);
     expect(await schemasOf("ventas", both)).toEqual([place.schema]);
   }, 60_000);
@@ -527,7 +536,7 @@ describe("la conversión del formato anterior", () => {
     await legacyLayout(store, ws, [{ name: "ventas", owner: a, rows: 10 }]);
     const legacy = await store.legacyPlaceOf(ws);
     const session = await store.openSession(a);
-    // Algo tiene tomada la tabla que una instancia anterior recargó: moverla va a esperar.
+    // Something holds the table a previous instance reloaded: moving it is going to wait.
     await oldInstanceLoads(store, a, "ventas", 20);
     const holder = await test.db.$client.connect();
     try {
@@ -542,9 +551,10 @@ describe("la conversión del formato anterior", () => {
           },
           { signal },
         );
-      // Con el plazo de la lectura vencido, deja de esperar y lo dice como un plazo.
+      // With the read deadline expired, it stops waiting and says it as a deadline.
       expect(await sourceFailure(read(300, new AbortController().signal))).toBe("timeout");
-      // Cancelada, sale con el motivo de quien canceló; y ya cancelada, ni empieza.
+      // Canceled, it comes out with the reason of whoever canceled; and already canceled, it does
+      // not even start.
       const cancel = new AbortController();
       const cancelled = read(20_000, cancel.signal);
       cancel.abort(new Error("cancelada"));
@@ -555,7 +565,7 @@ describe("la conversión del formato anterior", () => {
       holder.release();
       await session.close();
     }
-    // Lo que quedó corriendo terminó solo: la tabla pasó entera y se lee.
+    // What was left running finished by itself: the table moved whole and is read.
     await expect
       .poll(async () => (await queryStore(store, a, "select count(*)::int from ventas")).rows, {
         timeout: 30_000,
@@ -575,7 +585,7 @@ describe("la conversión del formato anterior", () => {
     roles.add(place.role);
     const legacy = await store.legacyPlaceOf(ws);
     const both = [legacy.schema, place.schema];
-    // A carga "ventas" con el formato nuevo: su fila queda lista y describe esa tabla.
+    // A loads "ventas" with the new format: its row is left ready and describes that table.
     await materialize(test.db, store, {
       ...a,
       table: "ventas",
@@ -583,12 +593,12 @@ describe("la conversión del formato anterior", () => {
       rows: [[[1], [2], [3]]],
       actorId: null,
     });
-    // Una carga vieja de una instancia anterior, de una conexión que ya se quitó, termina tarde y
-    // deja su tabla en el esquema del espacio con ese nombre, sin tocar la fila (caso B).
+    // An old load by a previous instance, of a connection already removed, finishes late and leaves
+    // its table in the workspace's schema with that name, without touching the row (case B).
     await legacyLayout(store, ws, [{ name: "ventas", owner: null, rows: 7 }]);
     const stray = await contentOf(legacy.schema, "ventas");
 
-    // A sigue leyendo la suya, entera: la ajena no pasa a su lugar ni la reemplaza.
+    // A keeps reading its own, whole: the foreign one does not move to its place or replace it.
     expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[3]]);
     await store.legacy.convert(ws);
     await newStore().legacy.convert(ws);
@@ -597,7 +607,8 @@ describe("la conversión del formato anterior", () => {
     ]);
     expect(await schemasOf("ventas", both)).toEqual([legacy.schema, place.schema].sort());
     expect(await contentOf(legacy.schema, "ventas")).toEqual(stray);
-    // No es de nadie: no frena la retirada del rol del espacio, y queda sin rol que la lea.
+    // It belongs to nobody: it does not hold back the retirement of the workspace role, and is left
+    // without a role to read it.
     expect(await store.legacy.retire(ws)).toEqual({ retired: true, orphans: 1, removed: true });
     expect(await store.legacy.workspaces()).not.toContain(ws);
   }, 60_000);
@@ -612,8 +623,8 @@ describe("la conversión del formato anterior", () => {
     const place = await store.placeOf(a);
     roles.add(place.role);
     const legacy = await store.legacyPlaceOf(ws);
-    // Una instancia anterior cargó "ventas" (su fila lista, con su número de carga) y la
-    // conversión la pasó: la tabla de la conexión lleva anotado ese número.
+    // A previous instance loaded "ventas" (its row ready, with its load number) and the conversion
+    // moved it: the connection's table carries that number noted.
     await oldInstanceLoads(store, a, "ventas", 4);
     expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[4]]);
     const noted = await asOwner(
@@ -625,7 +636,8 @@ describe("la conversión del formato anterior", () => {
     expect(noted.rows[0]?.load).toBe(noted.rows[0]?.row);
     expect(noted.rows[0]?.load).toMatch(/^[0-9a-f-]{36}$/);
 
-    // Una tabla ajena llega tarde al esquema del espacio con ese nombre, sin tocar la fila.
+    // A foreign table arrives late in the workspace's schema with that name, without touching the
+    // row.
     await asOwner(`create table "${legacy.schema}"."ventas" (n integer, etiqueta text)`);
     await asOwner(`insert into "${legacy.schema}"."ventas" values (1, 'ajena')`);
     expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[4]]);
@@ -633,14 +645,16 @@ describe("la conversión del formato anterior", () => {
     expect(
       (await queryStore(newStore(), a, "select etiqueta from ventas order by n limit 1")).rows,
     ).toEqual([["recarga 1"]]);
-    // Y una recarga de verdad de la instancia anterior sí reemplaza: la fila pasa a nombrarla.
+    // And a real reload by the previous instance does replace: the row now names it.
     await oldInstanceLoads(store, a, "ventas", 6);
     expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[6]]);
     expect(await schemasOf("ventas", [legacy.schema, place.schema])).toEqual([place.schema]);
   }, 60_000);
 
   describe("dos copias sin poder saber cuál vale", () => {
-    /** Una recarga de la instancia anterior que nadie leyó, y después otra carga suya que falla. */
+    /**
+     * A reload by the previous instance that nobody read, and then another load of its that fails.
+     */
     async function reloadedThenFailed() {
       const store = newStore();
       const {
@@ -653,9 +667,9 @@ describe("la conversión del formato anterior", () => {
       const legacy = await store.legacyPlaceOf(ws);
       await oldInstanceLoads(store, a, "ventas", 10);
       expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[10]]);
-      // La instancia anterior recarga (20 filas) y, sin que ninguna instancia nueva lea en medio,
-      // vuelve a tomar el nombre para otra carga, que falla: la fila queda con el número de la
-      // que falló, y ya no dice que la última que terminó fue la de 20.
+      // The previous instance reloads (20 rows) and, without any new instance reading in between,
+      // takes the name again for another load, which fails: the row is left with the number of the
+      // one that failed, and no longer says that the last one that finished was that of 20.
       await oldInstanceLoads(store, a, "ventas", 20);
       await oldLoadFails(ws, "ventas");
       return { store, ws, a, place, legacy };
@@ -670,13 +684,13 @@ describe("la conversión del formato anterior", () => {
       expect(await schemasOf("ventas", both)).toEqual([legacy.schema, place.schema].sort());
       expect(await contentOf(legacy.schema, "ventas")).toEqual(before);
       expect((await contentOf(place.schema, "ventas")).n).toBe(10);
-      // No se retira con una copia sin decidir: el lugar del espacio sigue, y la cola sigue
-      // mirándolo y avisando.
+      // It is not retired with a copy undecided: the workspace's place stays, and the queue keeps
+      // looking at it and warning.
       expect(await store.legacy.retire(ws)).toEqual({ retired: false, pending: 1 });
       expect(await hasRole(legacy.role)).toBe(true);
       expect(await store.legacy.workspaces()).toContain(ws);
       expect(await contentOf(legacy.schema, "ventas")).toEqual(before);
-      // Se resuelve desde la app: la carga siguiente que termina deja una sola.
+      // It is resolved from the app: the next load that finishes leaves only one.
       await materialize(test.db, store, {
         ...a,
         table: "ventas",
@@ -690,9 +704,9 @@ describe("la conversión del formato anterior", () => {
       expect(await store.legacy.retire(ws)).toEqual({ retired: true, orphans: 0, removed: true });
     }, 60_000);
 
-    // Lo que promete la versión (ADR 0064, decisión del 20-nov-2026): actualizar exige detener
-    // antes las instancias con el código anterior. Si una sigue y vuelve a escribir en un espacio
-    // ya retirado, la cola lo detecta y lo dice, y no toca ninguna de las dos copias.
+    // What the version promises (ADR 0064, decision of 20-Nov-2026): updating demands stopping the
+    // instances with the previous code first. If one keeps going and writes again to an already
+    // retired workspace, the queue detects and says it, and touches neither of the two copies.
     it("una instancia anterior que reaparece después de retirar: la cola lo dice y no toca ninguna copia", async () => {
       const store = newStore();
       const {
@@ -706,23 +720,24 @@ describe("la conversión del formato anterior", () => {
       const both = [legacy.schema, place.schema];
       await oldInstanceLoads(store, a, "ventas", 10);
       expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[10]]);
-      // La cola convierte y retira: el lugar del espacio ya no existe y no se vuelve a mirar.
+      // The queue converts and retires: the workspace's place no longer exists and is not looked at
+      // again.
       expect(await store.legacy.convert(ws)).toEqual({ moved: 0, replaced: 0, unsettled: 0 });
       expect(await store.legacy.retire(ws)).toEqual({ retired: true, orphans: 0, removed: true });
       expect(await hasRole(legacy.role)).toBe(false);
       expect(await store.legacy.workspaces()).not.toContain(ws);
 
-      // Una instancia con el código anterior que no se detuvo recarga (20 filas): vuelve a crear
-      // el rol y el esquema del espacio. Después otra carga suya falla, y la fila ya no dice cuál
-      // de las dos copias es la última que terminó.
+      // An instance with the previous code that did not stop reloads (20 rows): it creates the
+      // workspace's role and schema again. Then another load of its fails, and the row no longer
+      // says which of the two copies is the last one that finished.
       await oldInstanceLoads(store, a, "ventas", 20);
       await oldLoadFails(ws, "ventas");
       const theirs = await contentOf(legacy.schema, "ventas");
       const ours = await contentOf(place.schema, "ventas");
       expect(theirs.n).toBe(20);
 
-      // La cola lo ve y lo dice: el espacio vuelve a la lista, y convertir y retirar fallan con
-      // el motivo y lo que vieron.
+      // The queue sees it and says it: the workspace returns to the list, and converting and
+      // retiring fail with the reason and what they saw.
       const seen = { reason: "legacy_reappeared", workspaceId: ws, role: true, tables: 1 };
       expect(await store.legacy.workspaces()).toContain(ws);
       expect(await appFailure(store.legacy.convert(ws))).toMatchObject({
@@ -731,20 +746,20 @@ describe("la conversión del formato anterior", () => {
       });
       expect(await appFailure(newStore().legacy.convert(ws))).toMatchObject(seen);
       expect(await appFailure(store.legacy.retire(ws))).toMatchObject(seen);
-      // Ninguna de las dos copias se tocó, ni el rol que volvió.
+      // Neither of the two copies was touched, nor the role that came back.
       expect(await schemasOf("ventas", both)).toEqual([legacy.schema, place.schema].sort());
       expect(await contentOf(legacy.schema, "ventas")).toEqual(theirs);
       expect(await contentOf(place.schema, "ventas")).toEqual(ours);
       expect(await hasRole(legacy.role)).toBe(true);
-      // Leer desde la versión nueva tampoco: la conexión lee la suya, desde esta instancia y desde
-      // una que la mira de cero.
+      // Reading from the new version does not either: the connection reads its own, from this
+      // instance and from one that looks at it from scratch.
       expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[10]]);
       expect((await queryStore(newStore(), a, "select count(*)::int from ventas")).rows).toEqual([
         [10],
       ]);
       expect(await contentOf(legacy.schema, "ventas")).toEqual(theirs);
-      // Cargar desde la versión nueva pone la suya y deja la del espacio como está: esa la decide
-      // quien opera.
+      // Loading from the new version puts its own and leaves the workspace's as it is: whoever
+      // operates decides about that one.
       await materialize(test.db, store, {
         ...a,
         table: "ventas",
@@ -756,9 +771,10 @@ describe("la conversión del formato anterior", () => {
       expect(await contentOf(legacy.schema, "ventas")).toEqual(theirs);
       expect(await appFailure(store.legacy.convert(ws))).toMatchObject(seen);
 
-      // Quien opera detiene la instancia anterior, se queda con la carga que hizo desde la app y
-      // borra la marca: la cola vuelve a las reglas de antes de la retirada. La fila describe la
-      // tabla de la conexión, así que la del espacio no es de nadie: no pasa, y queda sin rol.
+      // Whoever operates stops the previous instance, keeps the load made from the app and deletes
+      // the mark: the queue goes back to the rules from before the retirement. The row describes
+      // the connection's table, so the workspace's one belongs to nobody: it does not move, and is
+      // left without a role.
       await clearRetirement(ws);
       expect(await store.legacy.convert(ws)).toEqual({ moved: 0, replaced: 0, unsettled: 0 });
       expect(await store.legacy.retire(ws)).toEqual({ retired: true, orphans: 1, removed: true });
@@ -784,12 +800,12 @@ describe("la conversión del formato anterior", () => {
       const legacy = await store.legacyPlaceOf(ws);
       await store.legacy.convert(ws);
       expect(await store.legacy.retire(ws)).toEqual({ retired: true, orphans: 1, removed: true });
-      // Lo que quedó sin dueña lleva la nota de la retirada: no es un rastro.
+      // What was left without an owner carries the retirement note: it is not a trace.
       expect(await store.legacy.convert(ws)).toEqual({ moved: 0, replaced: 0, unsettled: 0 });
       expect(await store.legacy.workspaces()).not.toContain(ws);
       const orphan = await contentOf(legacy.schema, "huerfana");
 
-      // Una instancia anterior solo prepara su lugar (para leer, por ejemplo): vuelve el rol.
+      // A previous instance only prepares its place (to read, for example): the role comes back.
       roles.add(await prepareWithLegacyFormat(test.db, store, ws));
       expect(await appFailure(store.legacy.convert(ws))).toMatchObject({
         reason: "legacy_reappeared",
@@ -800,8 +816,8 @@ describe("la conversión del formato anterior", () => {
       await dropRoleByHand(legacy);
       expect(await store.legacy.convert(ws)).toEqual({ moved: 0, replaced: 0, unsettled: 0 });
 
-      // Pone una tabla con el nombre de la que quedó sin dueña. Aunque el rol se quite otra vez a
-      // mano, la tabla sin la nota alcanza.
+      // It puts a table with the name of the one left without an owner. Even if the role is removed
+      // by hand again, the table without the note is enough.
       await oldInstanceLoads(store, a, "huerfana", 5);
       await dropRoleByHand(legacy);
       const seen = { reason: "legacy_reappeared", role: false, tables: 1 };
@@ -826,7 +842,8 @@ describe("la conversión del formato anterior", () => {
       expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[10]]);
       await asOwner(`comment on table "${place.schema}"."ventas" is null`);
       await oldInstanceLoads(store, a, "ventas", 20);
-      // Sin el número no hay con qué probar que la fila describe la del espacio: no se borra nada.
+      // Without the number there is nothing with which to prove that the row describes the
+      // workspace's one: nothing is deleted.
       expect((await queryStore(store, a, "select count(*)::int from ventas")).rows).toEqual([[10]]);
       expect(await store.legacy.convert(ws)).toEqual({ moved: 0, replaced: 0, unsettled: 1 });
       expect((await contentOf(legacy.schema, "ventas")).n).toBe(20);
@@ -845,20 +862,21 @@ describe("la conversión del formato anterior", () => {
     roles.add(place.role);
     const legacy = await store.legacyPlaceOf(ws);
     const both = [legacy.schema, place.schema];
-    // La instancia nueva ya miró esta conexión: durante una hora no vuelve a convertir sola.
+    // The new instance already looked at this connection: for an hour it does not convert on its
+    // own again.
     await (await store.openSession(a)).close();
 
-    // La instancia anterior carga "ventas", y enseguida la nueva la quita.
+    // The previous instance loads "ventas", and right away the new one removes it.
     await oldInstanceLoads(store, a, "ventas", 9);
     await removeMaterialization(test.db, store, {
       workspaceId: ws,
       materializationId: await rowIdOf(ws, "ventas"),
       actorId: null,
     });
-    // No queda en ningún lado: ni una copia sin fila en el esquema del espacio.
+    // It does not stay anywhere: not even a copy without a row in the workspace's schema.
     expect(await schemasOf("ventas", both)).toEqual([]);
 
-    // La instancia anterior carga "stock", y enseguida la nueva la vuelve a cargar.
+    // The previous instance loads "stock", and right away the new one loads it again.
     await oldInstanceLoads(store, a, "stock", 9);
     await materialize(test.db, store, {
       ...a,
@@ -867,7 +885,7 @@ describe("la conversión del formato anterior", () => {
       rows: [[[1], [2], [3]]],
       actorId: null,
     });
-    // Queda una sola, la última carga, y nada que la conversión tenga que resolver después.
+    // A single one remains, the last load, and nothing for the conversion to resolve later.
     expect(await schemasOf("stock", both)).toEqual([place.schema]);
     expect((await queryStore(store, a, "select count(*)::int from stock")).rows).toEqual([[3]]);
     expect(await store.legacy.convert(ws)).toEqual({ moved: 0, replaced: 0, unsettled: 0 });
@@ -884,8 +902,8 @@ describe("la conversión del formato anterior", () => {
     if (a === undefined || b === undefined) throw new Error("Two connections were expected");
     const placeA = await store.placeOf(a);
     roles.add(placeA.role).add((await store.placeOf(b)).role);
-    // "reservada" quedó en el esquema del espacio sin fila en la cuenta: la cargó alguna vez otra
-    // conexión, y nadie la lee.
+    // "reservada" was left in the workspace's schema without a row in the account: another
+    // connection loaded it at some point, and nobody reads it.
     await legacyLayout(store, ws, [
       { name: "reservada", owner: null, rows: 7 },
       { name: "gastos", owner: b, rows: 3 },
@@ -894,8 +912,8 @@ describe("la conversión del formato anterior", () => {
     const both = [legacy.schema, placeA.schema];
     const leftover = await contentOf(legacy.schema, "reservada");
 
-    // A carga un archivo con ese nombre y la carga falla (pasa su tope de filas): su fila lleva
-    // el nombre, pero nunca cargó nada.
+    // A loads a file with that name and the load fails (it passes its row cap): its row carries the
+    // name, but it never loaded anything.
     await expect(
       materialize(test.db, store, {
         ...a,
@@ -906,8 +924,8 @@ describe("la conversión del formato anterior", () => {
         actorId: null,
       }),
     ).rejects.toMatchObject({ errorClass: "limit_exceeded" });
-    // La tabla no pasó a su lugar y A no lee ni una fila de ella, ni en esta instancia ni en otra
-    // que convierta de cero.
+    // The table did not move to its place and A does not read a single row of it, neither in this
+    // instance nor in another that converts from scratch.
     expect(await sourceFailure(queryStore(store, a, "select count(*) from reservada"))).toBe(
       "syntax",
     );
@@ -920,11 +938,11 @@ describe("la conversión del formato anterior", () => {
     expect(await schemasOf("reservada", both)).toEqual([legacy.schema]);
     expect(await contentOf(legacy.schema, "reservada")).toEqual(leftover);
     expect(await schemasOf("gastos", [legacy.schema])).toEqual([]);
-    // Sin dueña, no frena la retirada del rol del espacio.
+    // Without an owner, it does not hold back the retirement of the workspace role.
     expect(await store.legacy.retire(ws)).toEqual({ retired: true, orphans: 1, removed: true });
 
-    // Cuando A sí carga la suya, reemplaza a la que llevaba ese nombre, como hacía el formato
-    // anterior: A lee su carga y no queda una copia que alguien tenga que resolver.
+    // When A does load its own, it replaces the one that carried that name, as the previous format
+    // did: A reads its load and no copy is left for anyone to resolve.
     await materialize(test.db, store, {
       ...a,
       table: "reservada",
@@ -981,7 +999,7 @@ describe("la conversión del formato anterior", () => {
     roles.add((await store.placeOf(a)).role);
     const orphan = await contentOf(legacy.schema, "huerfana");
 
-    // Sin convertir, la tabla con dueña sigue allá: no se retira nada.
+    // Without converting, the table with an owner is still there: nothing is retired.
     expect(await store.legacy.retire(ws)).toEqual({ retired: false, pending: 1 });
     expect(await hasRole(legacy.role)).toBe(true);
 
@@ -989,10 +1007,11 @@ describe("la conversión del formato anterior", () => {
     await store.legacy.convert(ws);
     expect(await store.legacy.retire(ws)).toEqual({ retired: true, orphans: 1, removed: true });
     expect(await hasRole(legacy.role)).toBe(false);
-    // Lo que no tiene dueña no se borra: queda, sin rol que lo lea.
+    // What has no owner is not deleted: it stays, without a role to read it.
     expect(await hasSchema(legacy.schema)).toBe(true);
     expect(await contentOf(legacy.schema, "huerfana")).toEqual(orphan);
-    // Ya no se cuenta entre los que faltan, aunque su esquema siga. Se puede repetir igual.
+    // It is no longer counted among the missing ones, even if its schema remains. It can be
+    // repeated just the same.
     expect(await store.legacy.workspaces()).not.toContain(ws);
     expect(await store.legacy.retire(ws)).toEqual({ retired: true, orphans: 1, removed: false });
     expect(await store.legacy.convert(ws)).toEqual({ moved: 0, replaced: 0, unsettled: 0 });

@@ -1,12 +1,12 @@
 /**
- * Suite de conformidad del almacén de materialización (ADR 0033 y 0064): lo que toda
- * implementación cumple, sea en la base de la app o en un motor analítico embebido. Lo propio de
- * cada una (cómo aísla, qué nombres reserva) va en sus propias pruebas.
+ * Conformance suite of the materialization store (ADR 0033 and 0064): what every implementation
+ * meets, whether in the app database or in an embedded analytics engine. What is particular to each
+ * (how it isolates, which names it reserves) goes in its own tests.
  *
- * Las tablas son de la conexión que las cargó: una sesión de una conexión no ve las de otra,
- * tampoco las de otra conexión del mismo espacio.
+ * Tables belong to the connection that loaded them: a session of one connection does not see
+ * another's, nor those of another connection of the same workspace.
  *
- * Los datos son inventados.
+ * The data is made up.
  */
 import {
   type CommonValue,
@@ -31,11 +31,11 @@ import type {
 export interface MaterializationStoreHarness {
   readonly store: MaterializationStore;
   /**
-   * Una conexión nueva para una prueba: de ese espacio, o de uno nuevo si no se dice. El arnés la
-   * limpia al terminar.
+   * A new connection for a test: of that workspace, or of a new one if none is said. The harness
+   * cleans it on finishing.
    */
   newConnection(workspaceId?: string): Promise<StoreOwner>;
-  /** El lugar de los datasets guardados de un espacio (ADR 0269), también limpiado al terminar. */
+  /** The place of a workspace's saved datasets (ADR 0269), also cleaned on finishing. */
   savedDatasetsOf(workspaceId: string): Promise<SavedDatasetsOwner>;
 }
 
@@ -43,7 +43,7 @@ const LIMITS: ExecutionLimits = { maxRows: 10_000, maxBatchRows: 500, timeoutMs:
 
 const live = () => ({ signal: new AbortController().signal });
 
-/** Corre una consulta en una sesión nueva y devuelve columnas y filas. */
+/** Runs a query in a new session and returns columns and rows. */
 export async function queryStore(
   store: MaterializationStore,
   owner: StorePlaceOwner,
@@ -75,7 +75,7 @@ export async function queryIn(
   return { columns: cursor.columns, rows };
 }
 
-/** El error de la fuente con que falla algo, o `null` si no falla así. */
+/** The source error with which something fails, or `null` if it does not fail that way. */
 export async function sourceFailure(work: Promise<unknown>): Promise<SourceErrorClass | null> {
   try {
     await work;
@@ -85,7 +85,7 @@ export async function sourceFailure(work: Promise<unknown>): Promise<SourceError
   throw new Error("It was expected to fail");
 }
 
-/** El motivo (`details.reason`) de un error de la app. */
+/** The reason (`details.reason`) of an app error. */
 export async function appFailure(work: Promise<unknown>): Promise<unknown> {
   try {
     await work;
@@ -96,7 +96,7 @@ export async function appFailure(work: Promise<unknown>): Promise<unknown> {
   throw new Error("It was expected to fail");
 }
 
-/** Una columna de cada tipo común, con las dos formas de fecha y hora. */
+/** A column of each common type, with the two forms of date and time. */
 export const ALL_TYPES: readonly StoreColumn[] = [
   { name: "nombre", type: "text" },
   { name: "unidades", type: "integer" },
@@ -200,7 +200,7 @@ export function describeMaterializationStoreConformance(
         [3, "00:00:00"],
         [4, null],
       ]);
-      // Filtrar y comparar: el fin del día es mayor que cualquier hora del día.
+      // Filtering and comparing: the end of the day is greater than any time of the day.
       const filtered = await queryStore(
         store,
         ws,
@@ -313,7 +313,7 @@ export function describeMaterializationStoreConformance(
     it("una columna de fechas y horas toma la forma de su primer valor", async () => {
       const { store, newConnection } = await setup();
       const ws = await newConnection();
-      // Vacía en las primeras miles de filas y después con instantes: no se pierde nada.
+      // Empty in the first thousands of rows and then with instants: nothing is lost.
       const empties: CommonValue[][] = Array.from({ length: 6000 }, (_, index) => [index, null]);
       await store.replaceTable({
         ...ws,
@@ -414,7 +414,7 @@ export function describeMaterializationStoreConformance(
       } finally {
         await session.close();
       }
-      // La de al lado sigue viendo lo suyo, y solo lo suyo.
+      // The one next door still sees its own, and only its own.
       expect((await queryStore(store, neighbor, 'select * from "vecina"')).rows).toEqual([
         ["solo de la conexión de al lado"],
       ]);
@@ -441,7 +441,7 @@ export function describeMaterializationStoreConformance(
       expect((await queryStore(store, first, 'select * from "cifras"')).rows).toEqual([
         ["de la primera"],
       ]);
-      // Quitar la de una no toca la de la otra.
+      // Removing one's does not touch the other's.
       await store.dropTable(first, "cifras");
       expect((await queryStore(store, second, 'select * from "cifras"')).rows).toEqual([
         ["de la segunda"],
@@ -473,7 +473,7 @@ export function describeMaterializationStoreConformance(
           }),
         ),
       ).toMatchObject({ code: "not_found" });
-      // Quitar una tabla de un lugar que ya no está no es un error.
+      // Removing a table from a place that is no longer there is not an error.
       await store.dropTable(gone, "cifras");
       expect((await queryStore(store, stays, 'select n from "cifras" order by n')).rows).toEqual([
         [1],
@@ -543,7 +543,7 @@ export function describeMaterializationStoreConformance(
       let steps = 0;
       await store.dropTable(ws, "inventario", {
         account: async (tx) => {
-          // El paso recibe una transacción viva de la base de la cuenta.
+          // The step receives a live transaction of the account database.
           await tx.execute(sql`select 1`);
           steps += 1;
         },
@@ -579,11 +579,12 @@ export function describeMaterializationStoreConformance(
           (error: unknown) => error,
         );
       expect(refused).toBe(failure);
-      // La anterior, entera: sus columnas y sus filas.
+      // The previous one, whole: its columns and its rows.
       const kept = await queryStore(store, ws, 'select * from "inventario"');
       expect(kept.rows).toEqual([[1]]);
 
-      // El paso corre una vez, con una transacción viva y lo que quedó cargado, y la nueva queda.
+      // The step runs once, with a live transaction and what was left loaded, and the new one
+      // stays.
       let seen: ReplaceTableResult | undefined;
       let steps = 0;
       const result = await store.replaceTable({
@@ -605,7 +606,7 @@ export function describeMaterializationStoreConformance(
         ["b"],
       ]);
 
-      // Una carga que falla antes de cambiar la tabla no corre el paso.
+      // A load that fails before changing the table does not run the step.
       let ran = false;
       const tooBig = await store
         .replaceTable({
@@ -642,7 +643,7 @@ export function describeMaterializationStoreConformance(
           { name: "a", type: "integer" },
         ]),
       ).toMatchObject({ reason: "invalid_columns", problem: "duplicate", column: 1 });
-      // Una tabla vacía sí se puede cargar.
+      // An empty table can be loaded.
       const empty = await store.replaceTable({
         ...ws,
         table: "vacía",
@@ -666,7 +667,7 @@ export function describeMaterializationStoreConformance(
         ],
         positionColumn: "orden",
       });
-      // La posición es del almacén: no va entre las columnas de lo cargado.
+      // The position belongs to the store: it is not among the columns of what was loaded.
       expect(result.columns.map((column) => column.name)).toEqual(["nombre"]);
       const read = await queryStore(store, ws, 'select * from "inventario" order by "orden"');
       expect(read.columns).toMatchObject([
@@ -761,7 +762,7 @@ export function describeMaterializationStoreConformance(
         expect(await sourceFailure(hidden), table).toBe("syntax");
       }
 
-      // Una carga que falla deja la copia anterior, y quitarla se la lleva.
+      // A failing load leaves the previous copy, and removing it takes it.
       const broken = (async function* () {
         yield [["a medias"]];
         throw new Error("The source was cut");
@@ -801,7 +802,7 @@ export function describeMaterializationStoreConformance(
 
       const session = await store.openSession(saved);
       try {
-        // Un cursor a medias tiene la tabla tomada hasta que se cierre.
+        // A half-read cursor holds the table until it is closed.
         const cursor = await session.execute(
           { sql: 'select * from "c_leida"', params: [], limits: LIMITS },
           live(),
@@ -814,7 +815,7 @@ export function describeMaterializationStoreConformance(
           reason: "table_busy",
         });
         expect(accounted).toBe(false);
-        // El candado del lugar quedó libre: se puede poner otra copia mientras tanto.
+        // The place lock was left free: another copy can be put meanwhile.
         await store.replaceTable({ ...saved, table: "c_siguiente", columns, rows: [[[3]]] });
         await cursor.close();
       } finally {
@@ -863,10 +864,11 @@ export function describeMaterializationStoreConformance(
       ]) {
         expect(await sourceFailure(run(sql)), sql).toBe("permission");
       }
-      // La tabla de una conexión no está ni a la vista.
+      // A connection's table is not even in sight.
       expect(await sourceFailure(run('select producto from "propia"'))).toBe("syntax");
 
-      // Un refresco pone otra copia y quita la anterior: la nueva se lee, la vieja se dice.
+      // A refresh puts another copy and removes the previous one: the new one is read, the old one
+      // is said.
       await store.replaceTable({ ...saved, table: "c_nueva", columns, rows: [[["Termo", "x"]]] });
       expect(await run('select producto from "c_nueva"', "c_nueva")).toEqual([["Termo"]]);
       await store.dropTable(saved, "c_ventas");
@@ -875,7 +877,7 @@ export function describeMaterializationStoreConformance(
         table: "c_ventas",
       });
 
-      // Quitar las credenciales se puede repetir, y después se arman de nuevo.
+      // Removing the credentials can be repeated, and afterwards they are built again.
       const mine = { workspaceId, datasetId: readingOf };
       expect(await store.listReading()).toContainEqual(mine);
       await store.dropReading(mine);
@@ -883,7 +885,8 @@ export function describeMaterializationStoreConformance(
       expect(await store.listReading()).not.toContainEqual(mine);
       expect(await run('select producto from "c_nueva"', "c_nueva")).toEqual([["Termo"]]);
 
-      // La que ya no lee nada (su copia se borró) se quita sola; la que lee algo se queda.
+      // The one that no longer reads anything (its copy was deleted) removes itself; the one that
+      // reads something stays.
       expect(await store.dropIdleReadings()).toBe(0);
       expect(await store.listReading()).toContainEqual(mine);
       await store.dropTable(saved, "c_nueva");

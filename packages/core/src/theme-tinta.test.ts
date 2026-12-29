@@ -1,16 +1,16 @@
 /**
- * Tinta (ADR 0149) fue el tema de fábrica hasta la versión 2 del tema guardado. Desde la 3 lo es
- * la base nueva (ADR 0198), y Tinta queda como foto fija en `factoryThemeV2`: con ella se completa
- * un tema de la versión 2 para que conserve su aspecto (ADR 0213). La lista de sus valores es la
- * sección «Tinta (chosen)» de `docs/brand/mockup/values.md`; aquí se lee y se compara token por
- * token con la foto, así que si cambia uno de los dos lados esta prueba da rojo.
+ * Tinta (ADR 0149) was the factory theme until version 2 of the saved theme. From 3 on it is the
+ * new base (ADR 0198), and Tinta stays as a frozen snapshot in `factoryThemeV2`: with it a version
+ * 2 theme is completed so it keeps its look (ADR 0213). The list of its values is the «Tinta
+ * (chosen)» section of `docs/brand/mockup/values.md`; here it is read and compared token by token
+ * with the snapshot, so if one of the two sides changes this test goes red.
  *
- * Las medidas (letra, pesos, esquinas) ya no son las de Tinta: son las de la base (ADR 0214), y no
- * forman parte de un tema guardado, así que no hay foto de ellas.
+ * The sizes (font, weights, corners) are no longer Tinta's: they are the base ones (ADR 0214), and
+ * they are not part of a saved theme, so there is no snapshot of them.
  *
- * El lector es estricto: una fila que no entiende es un error, no una fila que se salta. De cada
- * fila toma la columna «Proposal», que dice el valor en una de tres formas: en negrita, `same`
- * (el de la columna «Today») o un valor suelto seguido de «(follows another)».
+ * The reader is strict: a row it does not understand is an error, not a skipped row. From each row
+ * it takes the «Proposal» column, which says the value in one of three ways: in bold, `same` (that
+ * of the «Today» column) or a lone value followed by «(follows another)».
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -24,7 +24,7 @@ const DOCUMENT = readFileSync(
 
 const SETTINGS = ["radius", "spacingUnit", "density", "chartFontSize"] as const;
 
-/** Los colores de un modo de Tinta, con los que en la versión 2 seguían a otro ya resueltos. */
+/** The colors of a Tinta mode, with those that in version 2 followed another already resolved. */
 const tintaColors = (mode: ThemeMode): Record<string, string> => {
   const base = factoryThemeV2[mode];
   return {
@@ -39,7 +39,7 @@ const tintaColors = (mode: ThemeMode): Record<string, string> => {
 };
 const tinta = { ...factoryThemeV2, light: tintaColors("light"), dark: tintaColors("dark") };
 
-/** El texto que va desde el título `heading` hasta el siguiente de su nivel o de uno más alto. */
+/** The text that goes from the `heading` title to the next of its level or a higher one. */
 function section(text: string, heading: string): string {
   const level = heading.indexOf(" ");
   const lines = text.split("\n");
@@ -53,14 +53,14 @@ function section(text: string, heading: string): string {
   return after.slice(0, end < 0 ? after.length : end).join("\n");
 }
 
-/** Las filas de una tabla por su título de primera columna: cada celda, sin los bordes. */
+/** The rows of a table by its first column title: each cell, without the borders. */
 function table(text: string, firstColumn: string): string[][] {
   const lines = text.split("\n");
   // By its first cell, whatever padding the formatter left in the columns.
   const start = lines.findIndex((line) => line.split("|")[1]?.trim() === firstColumn);
   if (start < 0) throw new Error(`no table ${firstColumn}`);
   const rows: string[][] = [];
-  // Después del título viene la línea de guiones.
+  // After the title comes the line of dashes.
   for (const line of lines.slice(start + 2)) {
     if (!line.startsWith("|")) break;
     rows.push(
@@ -82,7 +82,7 @@ function plain(cell: string): string {
   return found;
 }
 
-/** El valor que propone una fila `| token | hoy | propuesta |`. */
+/** The value a row `| token | hoy | propuesta |` proposes. */
 function proposed(row: string[]): [string, string] {
   const [name = "", today = "", proposal = "", ...rest] = row;
   const token = /^`([A-Za-z0-9]+)`$/.exec(name)?.[1];
@@ -104,7 +104,7 @@ function values(text: string, firstColumn: string): Record<string, string> {
   return result;
 }
 
-/** El tema que escribe la sección: sus ajustes y sus colores en claro y en oscuro. */
+/** The theme the section writes: its settings and its colors in light and in dark. */
 function listed(document: string) {
   const tokens = section(section(document, "## Tinta (chosen)"), "### Theme v2 tokens");
   return {
@@ -114,7 +114,7 @@ function listed(document: string) {
   };
 }
 
-/** En qué se distingue el tema del código de lo que dice el documento; vacío si son iguales. */
+/** In what the code's theme differs from what the document says; empty if they are equal. */
 function differences(document: string): string[] {
   const expected = listed(document);
   const found: string[] = [];
@@ -135,9 +135,9 @@ function differences(document: string): string[] {
 }
 
 /**
- * El documento con la primera fila de `token` cambiada, en memoria. La primera es la de claro (o la
- * de los ajustes) de Tinta, que va antes que las demás. No depende de la columna «Today», que cambia
- * cuando la maqueta se vuelve a generar.
+ * The document with the first row of `token` changed, in memory. The first is Tinta's light one (or
+ * that of the settings), which goes before the others. It does not depend on the «Today» column,
+ * which changes when the mockup is generated again.
  */
 function withRow(token: string, change: (row: string) => string): string {
   const row = new RegExp(`^\\| \`${token}\` *\\|.*\n`, "m").exec(DOCUMENT)?.[0];
@@ -145,7 +145,7 @@ function withRow(token: string, change: (row: string) => string): string {
   return DOCUMENT.replace(row, change(row));
 }
 
-/** La fila con otra propuesta. */
+/** The row with another proposal. */
 const proposing = (proposal: string) => (row: string) =>
   row.replace(/[^|]*\|\n$/, ` ${proposal} |\n`);
 

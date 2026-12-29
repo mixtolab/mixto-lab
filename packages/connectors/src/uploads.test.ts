@@ -1,8 +1,7 @@
 /**
- * Lo que sube una persona (ADR 0100): la extensión, lo que el conector declara de ella y la regla
- * con que la plataforma decide que un comienzo es texto (ADR 0079). Las pruebas de la
- * regla vinieron de `apps/web/src/server/files-text.test.ts`, que tenía la regla antes de que
- * pasara al contrato.
+ * What a person uploads (ADR 0100): the extension, what the connector declares of it and the rule
+ * with which the platform decides that a start is text (ADR 0079). The tests of the rule came from
+ * `apps/web/src/server/files-text.test.ts`, which had the rule before it moved to the contract.
  */
 import { describe, expect, it } from "vitest";
 import type { UploadDeclaration } from "./manifest";
@@ -17,7 +16,7 @@ import {
   uploadKindOf,
 } from "./uploads";
 
-/** Las que declara el conector de archivos para sus tres extensiones (y sabe leer). */
+/** Those the file connector declares for its three extensions (and knows how to read). */
 const ENCODINGS = ["utf-8", "windows-1252"] as const;
 const isText = (head: Uint8Array) => looksLikeText(head, ENCODINGS);
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -34,7 +33,7 @@ describe("looksLikeText", () => {
 
   it("un byte nulo, en cualquier lugar del comienzo, no pasa", () => {
     expect(isText(Uint8Array.from([0x61, 0x62, 0x00, 0x63]))).toBe(false);
-    // UTF-16: texto con nulos entre letra y letra.
+    // UTF-16: text with nulls between letter and letter.
     expect(isText(Uint8Array.from([0xff, 0xfe, 0x61, 0x00, 0x62, 0x00]))).toBe(false);
   });
 
@@ -42,7 +41,7 @@ describe("looksLikeText", () => {
     for (const code of [...range(0x01, 0x08), ...range(0x0e, 0x19), ...range(0x1c, 0x1f)]) {
       expect(isText(Uint8Array.from([0x61, code, 0x62])), String(code)).toBe(false);
     }
-    // Cabecera de un PNG.
+    // Header of a PNG.
     expect(isText(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]))).toBe(
       false,
     );
@@ -62,16 +61,16 @@ describe("looksLikeText", () => {
     expect(looksLikeText(latin, ["utf-8"])).toBe(false);
     expect(looksLikeText(latin, ["windows-1252"])).toBe(true);
     expect(looksLikeText(latin, ENCODINGS)).toBe(true);
-    // Sin ninguna, nada es texto.
+    // Without any, nothing is text.
     expect(looksLikeText(utf8("hola"), [])).toBe(false);
-    // Una etiqueta que el sistema no conoce se salta: no tumba la revisión.
+    // A tag the system does not know is skipped: it does not bring down the check.
     expect(looksLikeText(utf8("hola"), ["no-existe", "utf-8"])).toBe(true);
     expect(looksLikeText(utf8("hola"), ["no-existe"])).toBe(false);
   });
 
   it("con solo UTF-8, un carácter cortado al final pasa y uno roto en medio no", () => {
-    // Un conector puede declarar solo UTF-8: sin la lectura en continuo, el corte del final sería
-    // una secuencia inválida (con windows-1252 al lado no se nota, porque lee cualquier byte).
+    // A connector may declare only UTF-8: without streaming read, the cut at the end would be an
+    // invalid sequence (with windows-1252 beside it it is not noticed, because it reads any byte).
     const whole = utf8("ab€");
     for (let cut = 1; cut < 3; cut += 1) {
       expect(looksLikeText(whole.subarray(0, whole.byteLength - cut), ["utf-8"])).toBe(true);
@@ -87,7 +86,7 @@ describe("las codificaciones que la plataforma conoce", () => {
       expect(new TextDecoder(name, { fatal: true }).encoding, name).toBe(name);
       expect(isTextEncoding(name)).toBe(true);
     }
-    // La que no lee nada no está.
+    // The one that reads nothing is not there.
     expect(() => new TextDecoder("replacement")).toThrow();
     expect(isTextEncoding("replacement")).toBe(false);
   });
@@ -138,7 +137,7 @@ describe("qué es un archivo para su conector", () => {
   it("una extensión que el conector no acepta no es de ninguna clase", () => {
     expect(uploadKindOf(upload, "imagen.png")).toBeUndefined();
     expect(uploadKindOf(upload, "sin-extension")).toBeUndefined();
-    // Aunque se llame como algo que tiene todo objeto.
+    // Even if it is called like something every object has.
     expect(uploadKindOf(upload, "x.constructor")).toBeUndefined();
     expect(uploadKindOf({ extensions: ["csv"], text: [] }, "ventas.csv")).toEqual({ text: false });
   });
@@ -148,12 +147,12 @@ describe("HeadCollector", () => {
   it("junta el comienzo repartido entre trozos, con un carácter partido en la juntura", () => {
     const bytes = utf8("año,€\n");
     const collector = new HeadCollector();
-    collector.add(bytes.subarray(0, 5)); // "añ" + primer byte de la coma... corta el euro luego
+    collector.add(bytes.subarray(0, 5)); // "añ" + first byte of the comma... it cuts the euro later
     collector.add(bytes.subarray(5, 7));
     collector.add(bytes.subarray(7));
     expect(collector.head()).toEqual(bytes);
     expect(isText(collector.head())).toBe(true);
-    // Cortado justo en medio del euro (3 bytes) y repartido en dos trozos.
+    // Cut right in the middle of the euro (3 bytes) and spread over two chunks.
     const split = new HeadCollector();
     const at = bytes.indexOf(0xe2) + 1;
     split.add(bytes.subarray(0, at));

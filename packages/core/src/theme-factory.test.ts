@@ -1,10 +1,10 @@
 /**
- * Los temas de fábrica publicados y los temas guardados que se hicieron sobre ellos (ADR 0276): si
- * cambia el de fábrica, un tema con cambios se ve igual hasta que alguien acepta el nuevo.
+ * The published factory themes and the saved themes made on top of them (ADR 0276): if the factory
+ * one changes, a theme with changes looks the same until someone accepts the new one.
  *
- * Para publicar un tema de fábrica: agregar su número a `FACTORY_THEMES`, dejar el anterior escrito
- * con literales, subir `CURRENT_FACTORY_THEME` y congelarlo con
- * `UPDATE_SCHEMAS=1 pnpm --filter @mixto/core test`. Nunca sobrescribe una copia existente.
+ * To publish a factory theme: add its number to `FACTORY_THEMES`, leave the previous one written
+ * with literals, raise `CURRENT_FACTORY_THEME` and freeze it with
+ * `UPDATE_SCHEMAS=1 pnpm --filter @mixto/core test`. It never overwrites an existing copy.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +33,7 @@ import { isReadable, TEXT_BACKGROUND_PAIRS, themeContrast } from "./theme-contra
 const FROZEN = fileURLToPath(new URL("../factory-themes", import.meta.url));
 const numbers = Object.keys(FACTORY_THEMES).map(Number).filter(isFactoryThemeNumber);
 
-/** Todo lo que decide cómo se ve un tema hecho sobre ese: sus valores y quién sigue a quién. */
+/** All that decides how a theme made on that one looks: its values and who follows whom. */
 const published = (number: FactoryThemeNumber): unknown =>
   JSON.parse(
     JSON.stringify({
@@ -49,7 +49,7 @@ describe("los temas de fábrica publicados", () => {
       writeFileSync(path, `${JSON.stringify(published(number), null, 2)}\n`);
     }
     expect(existsSync(path), "has no frozen copy: run UPDATE_SCHEMAS=1 to freeze it").toBe(true);
-    // `toMatchObject`: un color que se agregue después al tema no está en las copias anteriores.
+    // `toMatchObject`: a color added to the theme later is not in the earlier copies.
     expect(
       published(number),
       "a published factory theme never changes: add a new number instead",
@@ -63,17 +63,17 @@ describe("los temas de fábrica publicados", () => {
   });
 });
 
-/** Lo que se guardaba antes de la versión 5, llevado a la de hoy. */
+/** What was saved before version 5, taken to today's. */
 const stored = (schemaVersion: number, overrides: ThemeOverrides = {}) =>
   themeDocument.parse({ schemaVersion, ...overrides }).value;
 
-/** Los pares de un tema que no se leen, como `light primaryForeground/primary`. */
+/** The pairs of a theme that cannot be read, like `light primaryForeground/primary`. */
 const unreadable = (theme: ReturnType<typeof stored>) =>
   themeContrast(resolveStoredTheme(theme))
     .filter((pair) => !isReadable(pair))
     .map((pair) => `${pair.mode} ${pair.text}/${pair.background}`);
 
-/** El tema de fábrica cambió de verdad dos veces: quien guardó con uno anterior abre la app de hoy. */
+/** The factory theme really changed twice: whoever saved with an earlier one opens today's app. */
 describe("al cambiar el tema de fábrica", () => {
   const before = [2, 3] as const;
 
@@ -89,7 +89,7 @@ describe("al cambiar el tema de fábrica", () => {
     expect(resolveStoredTheme(theme)).toEqual(resolveTheme(overrides, base));
     expect(unreadable(theme)).toEqual([]);
 
-    // Al aceptar el nuevo, lo suyo se queda y lo demás es de hoy.
+    // On accepting the new one, what is theirs stays and the rest is today's.
     const accepted = onCurrentFactoryTheme(theme);
     expect(accepted).toEqual(customTheme(overrides));
     expect(accepted && resolveStoredTheme(accepted)).toEqual(resolveTheme(overrides));
@@ -99,13 +99,14 @@ describe("al cambiar el tema de fábrica", () => {
   it.each(before)(
     "uno que sobre el nuevo no se lee, hecho sobre el %i, se sigue leyendo",
     (base) => {
-      // Un texto gris elegido para un botón principal casi negro. El de hoy es índigo.
+      // A grey text chosen for an almost black primary button. Today's is indigo.
       const overrides = { light: { primaryForeground: "#a8a29a" } };
       const theme = stored(base, overrides);
       expect(resolveStoredTheme(theme)).toEqual(resolveTheme(overrides, base));
       expect(unreadable(theme)).toEqual([]);
 
-      // Solo deja de leerse si alguien acepta el nuevo, y antes se puede saber qué pasaría.
+      // It only stops being readable if someone accepts the new one, and before that one can know
+      // what would happen.
       const accepted = onCurrentFactoryTheme(theme);
       expect(accepted && unreadable(accepted)).toEqual(["light primaryForeground/primary"]);
     },
@@ -125,14 +126,14 @@ describe("al cambiar el tema de fábrica", () => {
 });
 
 describe("la conversión de la versión 4 a la 5", () => {
-  /** El mismo documento como lo dejaba la versión 4, que dibujaba todo sobre el de fábrica 4. */
+  /** The same document as version 4 left it, which drew everything on top of factory 4. */
   const asV4 = (version: number, overrides: ThemeOverrides): ThemeOverrides => {
     let data: unknown = overrides;
     for (let n = version; n < 4; n += 1) data = themeDocument.upgrades[n]?.(data);
     return data as ThemeOverrides;
   };
 
-  /** Una secuencia fija de números: los casos son muchos y siempre los mismos. */
+  /** A fixed sequence of numbers: the cases are many and always the same. */
   const sequence = (seed: number) => {
     let state = seed;
     return (limit: number) => {
@@ -155,7 +156,8 @@ describe("la conversión de la versión 4 a la 5", () => {
           const colors: NonNullable<ThemeOverrides["light"]> = {};
           for (let n = next(8); n > 0; n -= 1) {
             const token = known[next(known.length)];
-            // A veces el valor de otro tema de fábrica: el que podría confundir a la conversión.
+            // Sometimes the value of another factory theme: the one that could confuse the
+            // conversion.
             const other = resolveTheme({}, numbers[next(numbers.length)])[mode];
             const random = `#${next(0x1000000).toString(16).padStart(6, "0")}`;
             if (token) colors[token] = next(2) === 0 ? other[token] : random;
@@ -173,7 +175,7 @@ describe("la conversión de la versión 4 a la 5", () => {
   );
 
   it("un tema tocado que quedó igual a uno de fábrica anterior no pasa al de hoy", () => {
-    // Alguien escribió el radio que Tinta ya tenía: es un cambio, y su aspecto era el de Tinta.
+    // Someone wrote the radius Tinta already had: it is a change, and its look was Tinta's.
     const theme = stored(2, { radius: FACTORY_THEMES[2].radius });
     expect(theme).toEqual({ custom: { base: 2 } });
     expect(resolveStoredTheme(theme)).toEqual(resolveTheme({}, 2));

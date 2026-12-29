@@ -1,10 +1,10 @@
 /**
- * La carpeta en la nube contra su fuente simulada, con datos inventados. Lo que se prueba son los
- * dos límites que fijó el equipo (22-nov-2026, ADR 0108), con el permiso más chico:
- * - La cuenta de servicio ve solo lo que se le comparte.
- * - La conexión fija la carpeta y lee solo lo que está directamente en ella.
- * Además: que nunca se escribe ni se pide otro permiso que el de lectura, que la llave y la ficha no
- * salen, y qué dice la prueba de conexión de cada cuenta.
+ * The cloud folder against its simulated source, with made-up data. What is tested are the two
+ * limits the team fixed (22-Nov-2026, ADR 0108), with the smallest permission:
+ * - The service account sees only what is shared with it.
+ * - The connection fixes the folder and reads only what is directly in it. Also: that it is never
+ *   written
+ *   or another permission than read is asked, that the key and the token do not come out, and what the connection test says of each account.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import {
@@ -63,7 +63,7 @@ function context(
   return { signal: logs.signal, network, log: logs.log };
 }
 
-/** Un servidor de esta máquina en un puerto que pide el sistema, que se cierra con la prueba. */
+/** A server on this machine on a port asked from the system, closed with the test. */
 async function listening(
   handle: (request: IncomingMessage, response: ServerResponse) => void,
 ): Promise<string> {
@@ -82,8 +82,9 @@ async function listening(
 }
 
 /**
- * Un destino que cuenta lo que le llega (y respondería como un proveedor, con una ficha), y un
- * servidor que redirige todo ahí: si el conector siguiera la redirección, el destino lo vería.
+ * A destination that counts what reaches it (and would answer like a provider, with a token), and a
+ * server that redirects everything there: if the connector followed the redirect, the destination
+ * would see it.
  */
 async function trapAndJump() {
   const trap = { hits: 0 };
@@ -154,7 +155,7 @@ interface Rig {
   readonly config: FieldValues;
 }
 
-/** Una carpeta compartida con una cuenta lectora, con un archivo de ventas. */
+/** A folder shared with a reader account, with a sales file. */
 async function rig(): Promise<Rig> {
   const drive = await startSimulatedDrive();
   closers.push(() => drive.close());
@@ -246,7 +247,7 @@ describe("primer límite: la cuenta ve solo lo que se le comparte", () => {
     const { drive, reader, config } = await rig();
     const other = drive.addFolder("Privada");
     const secret = drive.addFile(other.id, "secreto.csv", "id\n99\n");
-    // Ni compartido directamente con la cuenta: no está en la carpeta de la conexión.
+    // Not even shared directly with the account: it is not in the connection's folder.
     drive.share(secret, reader, "reader");
     const twin = drive.addFile(other.id, "ventas.csv", "id\n98\n");
     drive.share(twin, reader, "reader");
@@ -272,7 +273,7 @@ describe("primer límite: la cuenta ve solo lo que se le comparte", () => {
   });
 });
 
-// Revisión de la tarea 22: lo que la conexión acepta como carpeta.
+// Review of task 22: what the connection accepts as a folder.
 describe("la carpeta de la conexión", () => {
   it("un identificador que no lo es no llega al proveedor", async () => {
     const { drive, config } = await rig();
@@ -328,7 +329,7 @@ describe("segundo límite: solo lo que está directamente en la carpeta", () => 
     const error = await rejection(() => readAll(session, { file: "solo-abajo.csv" }));
     expect(seen(error).message).toBe("The file is not in the folder");
     expect(downloadsOf(drive, deep)).toBe(0);
-    // Ni nombrando la subcarpeta como si fuera un archivo.
+    // Not even naming the subfolder as if it were a file.
     const folderError = await rejection(() => readAll(session, { file: "2031", format: "text" }));
     expect(seen(folderError).message).toBe("That name is of a folder, not a file");
   });
@@ -369,7 +370,7 @@ describe("las listas del proveedor, en páginas", () => {
     const { drive, folder, config } = await rig();
     drive.addFile(folder.id, "doble.csv", "id\n1\n");
     drive.addFile(folder.id, "doble.csv", "id\n2\n");
-    // La primera página llega vacía: el archivo está en la segunda, y el repetido en la cuarta.
+    // The first page arrives empty: the file is on the second, and the repeated one on the fourth.
     drive.listing = { shortPages: true };
     const report = await connector.test(config, context());
     expect(report.ok).toBe(true);
@@ -532,9 +533,9 @@ describe("solo lectura, con el permiso más chico", () => {
   });
 });
 
-// Revisión de la tarea 22: lo que la advertencia de escritura no llegó a mirar no es un "no puede".
+// Review of task 22: what the write warning did not get to look at is not a "cannot".
 describe("la advertencia de escritura no dice que no puede escribir sin haberlo mirado todo", () => {
-  /** El paso `write_check` de la prueba, sin archivo de prueba: así la prueba llega hasta él. */
+  /** The `write_check` step of the test, without a test file: that way the test reaches it. */
   async function writeCheckOf(config: FieldValues) {
     const { testFile: _testFile, ...withoutTestFile } = config;
     const report = await connector.test(withoutTestFile, context());
@@ -544,7 +545,7 @@ describe("la advertencia de escritura no dice que no puede escribir sin haberlo 
 
   it("si el proveedor no da la lista por completa, queda en unknown", async () => {
     const { drive, config } = await rig();
-    // Con la lista completa, se sabe.
+    // With the complete list, it is known.
     expect((await writeCheckOf(config)).report.writeAccess).toBe("not_detected");
     drive.listing = { incomplete: true };
     const { report, step } = await writeCheckOf(config);
@@ -557,7 +558,8 @@ describe("la advertencia de escritura no dice que no puede escribir sin haberlo 
 
   it("si la cuenta ve más archivos que el tope, queda en unknown aunque no edite ninguno de los que miró", async () => {
     const { drive, folder, config } = await rig();
-    // La carpeta y `ventas.csv` ya son dos: con estos, la cuenta ve uno más que el tope.
+    // The folder and `ventas.csv` are already two: with these, the account sees one more than the
+    // cap.
     for (let index = 0; index < MAX_WRITE_CHECK_FILES - 1; index += 1) {
       drive.addFile(folder.id, `archivo-${index}.csv`, "id\n1\n");
     }
@@ -605,7 +607,8 @@ describe("la llave y la ficha no salen", () => {
     for (const file of ["no-esta.csv", "2031/ventas.csv", "../ventas.csv"]) {
       outputs.push(seen(await rejection(() => readAll(session, { file }))).text);
     }
-    // Una ficha que el proveedor ya no acepta: se pide otra, y el rechazo tampoco la repite.
+    // A token the provider no longer accepts: another is asked, and the rejection does not repeat
+    // it either.
     const issued = drive.stats.tokens.length;
     drive.revokeTokens();
     outputs.push(await readAll(session, { file: "ventas.csv" }));
@@ -617,7 +620,8 @@ describe("la llave y la ficha no salen", () => {
     for (const token of drive.stats.tokens) expect(text).not.toContain(token);
     expect(drive.stats.assertions.length).toBeGreaterThan(1);
     for (const assertion of drive.stats.assertions) {
-      // La firma es lo secreto del pedido; las otras dos partes son datos que la persona ve.
+      // The signature is the secret part of the request; the other two parts are data the person
+      // sees.
       expect(text).not.toContain(assertion.split(".")[2] ?? assertion);
     }
   });

@@ -106,7 +106,7 @@ describe("cerrado por defecto", () => {
   it("un permiso que no existe se niega, también al propietario", () => {
     const unknown = "data.export" as Permission;
     expect(decide(actorWith("owner"), unknown, home)).toEqual(NO("unknown_permission"));
-    // Claves heredadas de Object no cuentan como permisos.
+    // Keys inherited from Object do not count as permissions.
     for (const inherited of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
       expect(isPermission(inherited)).toBe(false);
       expect(decide(actorWith("owner"), inherited as Permission, home)).toEqual(
@@ -117,9 +117,9 @@ describe("cerrado por defecto", () => {
 
   it("un recurso de otro tipo se niega aunque el rol traiga el permiso", () => {
     const owner = actorWith("owner");
-    // @ts-expect-error: editar páginas se pregunta sobre una página, no sobre el espacio.
+    // @ts-expect-error: editing pages is asked about a page, not about the workspace.
     expect(decide(owner, "page.edit", home)).toEqual(NO("wrong_resource"));
-    // @ts-expect-error: administrar miembros se pregunta sobre el espacio.
+    // @ts-expect-error: administering members is asked about the workspace.
     expect(decide(owner, "member.manage", { type: "page", workspaceId: HOME })).toEqual(
       NO("wrong_resource"),
     );
@@ -152,7 +152,7 @@ describe("cerrado por defecto", () => {
     for (const actor of broken) expect(decide(actor, "agent.use", home)).toEqual(NO("not_member"));
     const noList = { ...owner, permissions: undefined } as unknown as Actor;
     expect(decide(noList, "agent.use", home)).toEqual(NO("missing_permission"));
-    // El rol escrito en el actor no da nada por sí solo: manda la lista de permisos.
+    // The role written in the actor gives nothing by itself: the permission list rules.
     const lying: Actor = { ...actorWith("viewer"), role: "owner" };
     expect(can(lying, "workspace.own", home)).toBe(false);
   });
@@ -375,8 +375,8 @@ describe("cambios de miembros", () => {
   });
 
   it("sin saber quién es la persona o qué rol tiene hoy, no se cambia ni se quita", () => {
-    // Si el rol de hoy no viniera, un administrador podría quitar a un propietario sin que
-    // ninguna regla lo notara. Dato que falta, respuesta no.
+    // If today's role did not come, an administrator could remove an owner without any rule
+    // noticing. Missing value, answer no.
     const owner = member("owner");
     for (const target of [
       { userId: owner.userId, workspaceId: HOME },

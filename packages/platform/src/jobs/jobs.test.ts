@@ -90,7 +90,7 @@ describe("programación", () => {
 
 describe("tarea de latido", () => {
   it("deja una corrida por minuto aunque la llamen más seguido", async () => {
-    // Diez minutos, con una llamada cada 15 segundos: 40 llamadas.
+    // Ten minutes, with a call every 15 seconds: 40 calls.
     for (let ms = 0; ms < 10 * MINUTE; ms += 15_000) {
       await tick(db, { now: at(ms), logger: quiet });
     }
@@ -111,7 +111,7 @@ describe("tarea de latido", () => {
   });
 
   it("diez instancias llamando a la vez dejan una sola corrida", async () => {
-    // Cada instancia con su propio pool, como procesos distintos.
+    // Each instance with its own pool, like different processes.
     const instances = await Promise.all(
       Array.from({ length: 10 }, async () => createDatabase(test.url, { poolMax: 2 })),
     );
@@ -119,7 +119,7 @@ describe("tarea de latido", () => {
       const results = await Promise.all(
         instances.map((instance) => tick(instance, { now: T0, logger: quiet })),
       );
-      expect(results.reduce((n, r) => n + r.started, 0)).toBe(2); // latido y limpieza, una vez
+      expect(results.reduce((n, r) => n + r.started, 0)).toBe(2); // heartbeat and cleanup, once
       expect(await runsOf(HEARTBEAT)).toHaveLength(1);
       expect(await runsOf(HOUSEKEEPING)).toHaveLength(1);
       const rows = await db.select({ kind: job.kind }).from(job);
@@ -151,7 +151,7 @@ describe("corridas que fallan", () => {
     const [run] = await runsOf("falla");
     expect(run).toMatchObject({ status: "failed", error: "Error: la fuente no respondió" });
     expect(run?.finishedAt).not.toBeNull();
-    // Falla, pero sigue programada: el turno siguiente vuelve a correr.
+    // It fails, but it is still scheduled: the next turn runs it again.
     await runDueJobs(db, [failing], { now: at(MINUTE), logger: quiet });
     expect(await runsOf("falla")).toHaveLength(2);
   });
@@ -166,7 +166,7 @@ describe("corridas que fallan", () => {
         new Promise((resolve) => {
           signal.addEventListener("abort", () => {
             aborted = true;
-            // Termina bien después del aviso: igual no puede quedar como exitosa.
+            // It finishes well after the notice: it still cannot be left as successful.
             setTimeout(resolve, 20);
           });
         }),
@@ -181,7 +181,7 @@ describe("corridas que fallan", () => {
 
   it("una corrida abierta de un proceso caído se cierra como fallida y no frena a la tarea", async () => {
     const id = await addJob("caida");
-    // Un proceso tomó la corrida hace 10 minutos y nunca la cerró.
+    // A process took the run 10 minutes ago and never closed it.
     await db.insert(jobRun).values({ jobId: id, startedAt: at(-10 * MINUTE), status: "running" });
     let ran = 0;
     const definition: JobDefinition = {
@@ -316,7 +316,7 @@ describe("tarea de limpieza", () => {
         expiresAt: new Date(now.getTime() + MINUTE),
       },
     ]);
-    // Llaves de agentes: cuenta desde lo que pasó primero, vencer o revocarse.
+    // Agent keys: it counts from what happened first, expiring or being revoked.
     await db.insert(member).values({ workspaceId, userId, role: "viewer" });
     const grant = (name: string, expires: number, revoked: number | null) => ({
       workspaceId,
@@ -338,8 +338,8 @@ describe("tarea de limpieza", () => {
         grant("revocada hace poco", 60, -29),
         grant("vigente", 60, null),
       ]);
-    // Cuentas de intentos: se va la que quedó sin uso y la que tiene el bloqueo ya vencido; se
-    // quedan la reciente y la que sigue bloqueada, por vieja que sea.
+    // Attempt counters: the one left unused and the one with an already expired block go; the
+    // recent one and the one still blocked stay, however old.
     const hour = 60 * MINUTE;
     await db.delete(authThrottle);
     await db.insert(authThrottle).values([
@@ -457,18 +457,18 @@ describe("tarea de limpieza", () => {
 });
 
 describe("plazos de la base (ADR 0088)", () => {
-  // Plazos de horas: ningún reloj los alcanza, y los relojes que el pool arma con ellos no corren
-  // (`controlDeadlines`). Lo sano que la corredora le pide al pool (tomar la tarea, cerrar su
-  // corrida) no corre contra un plazo corto (punto 3, ADR 0115); la prueba mira qué
-  // plazo arma el pool para lo que la tarea pide, y suelta el de lo que no responde.
+  // Deadlines of hours: no clock reaches them, and the clocks the pool sets with them do not run
+  // (`controlDeadlines`). The healthy things the runner asks of the pool (taking the task, closing
+  // its run) do not run against a short deadline (point 3, ADR 0115); the test looks at which
+  // deadline the pool sets for what the task asks, and releases that of what does not respond.
   const SHORT_MS = 3_000_001;
   const LONG_MS = 6_000_002;
 
   it("lo que una tarea pide a la base lleva el plazo de lo largo, no el de una petición", async () => {
     const clock = controlDeadlines([SHORT_MS, LONG_MS]);
     const proxy = await startStallingProxy(test.url);
-    // Una sola conexión: la que se traba dentro de la tarea es la única abierta, y la corredora
-    // cierra su corrida por una nueva (las que se abren después de trabar pasan).
+    // A single connection: the one that gets stuck inside the task is the only open one, and the
+    // runner closes its run through a new one (those opened after getting stuck pass).
     const timed = createDatabase(proxy.url, {
       poolMax: 1,
       queryTimeoutMs: SHORT_MS,
@@ -482,7 +482,7 @@ describe("plazos de la base (ADR 0088)", () => {
       const long: JobDefinition = {
         kind: "prueba.larga",
         async run(context) {
-          // Lo que la tarea le pide a la base no responde: solo su plazo puede terminarlo.
+          // What the task asks of the database does not respond: only its deadline can end it.
           proxy.stall();
           const asked = context.db.execute(sql`select 1`).then(
             () => undefined,
@@ -494,13 +494,13 @@ describe("plazos de la base (ADR 0088)", () => {
         },
       };
       const result = await runDueJobs(timed, [long], { now: at(0), logger: quiet });
-      // El plazo que el pool armó para la sentencia de la tarea es el de lo largo, no el corto.
+      // The deadline the pool set for the task's statement is that of the long, not the short.
       expect(armedInTask).toEqual([LONG_MS]);
       expect(isStatementTimeout(cutInTask)).toBe(true);
       expect(cutInTask).toMatchObject({ cause: { details: { limitMs: LONG_MS } } });
       expect(result).toMatchObject({ started: 1, succeeded: 1, failed: 0 });
       expect((await runsOf("prueba.larga")).map((run) => run.status)).toEqual(["succeeded"]);
-      // Fuera de la tarea, el mismo pool corta lo que no responde con el plazo corto.
+      // Outside the task, the same pool cuts what does not respond with the short deadline.
       clock.forget();
       proxy.stall();
       const cut = timed.execute(sql`select 1`).then(

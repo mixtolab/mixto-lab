@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type LineAreaModels, type LineEndModels, showLineEnds, softenLineAreas } from "./line-end";
 import { chartStyle } from "./style";
 
-/** Una serie de línea de mentira: sus valores y el estilo que la etapa le deja a cada punto. */
+/** A fake line series: its values and the style the stage leaves on each point. */
 function lineOf(values: readonly (number | null)[], baseAxis: "x" | "y" = "x") {
   const styles = values.map(
     () => ({}) as { opacity?: number; stroke?: unknown; lineWidth?: number },
@@ -45,7 +45,7 @@ describe("el punto final de una línea", () => {
       stroke: "#fondo",
       lineWidth: chartScale.endPointRing,
     });
-    // Los demás no reciben anillo: transparentes, siguen estando para poder elegirlos.
+    // The others get no ring: transparent, they are still there to be able to choose them.
     expect(line.styles[0]).toEqual({ opacity: 0 });
   });
 

@@ -29,7 +29,7 @@ describe("las opciones de control-date-range", () => {
 
 describe("hoy en la zona del espacio", () => {
   it("es el día de esa zona, no el del navegador", () => {
-    // Las 02:00 del 28 en UTC todavía son el 27 en Santiago y en Nueva York.
+    // 02:00 on the 28th in UTC is still the 27th in Santiago and in New York.
     const now = new Date("2026-12-28T02:00:00Z");
     expect(todayIn("UTC", now)).toBe("2026-12-28");
     expect(todayIn("America/New_York", now)).toBe("2026-12-27");

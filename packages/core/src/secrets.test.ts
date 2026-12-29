@@ -1,6 +1,6 @@
 /**
- * Pruebas del cifrado de secretos. Demuestran la condición de la tarea: cifrar, descifrar,
- * rechazar un texto alterado y rotar a una llave nueva. Las llaves y los secretos son inventados.
+ * Tests of the secret encryption. They show the task condition: encrypting, decrypting, rejecting
+ * an altered text and rotating to a new key. The keys and secrets are made up.
  */
 import { createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -17,7 +17,7 @@ import {
   secretKeyringFrom,
 } from "./secrets";
 
-/** Llave fija para las pruebas: los bytes 0 a 31. */
+/** A fixed key for the tests: bytes 0 to 31. */
 const KEY_1_BASE64 = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 const KEY_1 = `k1:${KEY_1_BASE64}`;
 const newKey = (id: string) => `${id}:${randomBytes(32).toString("base64")}`;
@@ -100,7 +100,7 @@ describe("cifrar y descifrar", () => {
         details: { field: "secret", problem: "malformed_text" },
       });
     }
-    // Un carácter de dos piezas completo sí se sella.
+    // A complete two-piece character can be sealed.
     expect(await box.open(await box.seal("🔑", CONTEXT), CONTEXT)).toBe("🔑");
   });
 
@@ -140,7 +140,7 @@ describe("cifrar y descifrar", () => {
   });
 
   it("abre un texto sellado guardado: el formato no cambia sin que esta prueba falle", async () => {
-    // Sellado una vez, fuera de este código, con la llave de prueba y un número fijo.
+    // Sealed once, outside this code, with the test key and a fixed number.
     const stored =
       "mxs1.k1.AAECAwQFBgcICQoL.zVISE75Q3nmSK0-1ifBoOTLPV6u56fgLlBb8IfcKHjOljcldYzwTUDVslWFx";
     expect(await box.open(stored, CONTEXT)).toBe(SECRET);
@@ -242,8 +242,8 @@ describe("rechazar un texto alterado", () => {
   });
 
   it("cada valor tiene una sola forma de escribirse en base64", async () => {
-    // Los bits sobrantes del último carácter no pueden variar: si no, habría varios textos
-    // distintos para el mismo sellado.
+    // The leftover bits of the last character cannot vary: if they could, there would be several
+    // different texts for the same sealing.
     const sealed = await box.seal("a", CONTEXT);
     const { format, keyId, nonce, data } = partsOf(sealed);
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -283,8 +283,8 @@ describe("rotar a una llave nueva", () => {
     const fresh = await rotating.seal("otro secreto", CONTEXT);
     expect(rotating.keyIdOf(fresh)).toBe("k2");
     expect(rotating.isCurrent(fresh)).toBe(true);
-    // La caja dice qué llaves sabe abrir, la de hoy primero: así la pasada que vuelve a
-    // sellar busca solo lo que puede abrir.
+    // The box says which keys it knows how to open, today's first: that way the re-sealing pass
+    // looks only for what it can open.
     expect(rotating.keyIds).toEqual(["k2", "k1"]);
     expect(box.keyIds).toEqual(["k1"]);
   });
@@ -296,11 +296,12 @@ describe("rotar a una llave nueva", () => {
     expect(rotating.keyIdOf(moved)).toBe("k2");
     expect(await rotating.open(moved, CONTEXT)).toBe(SECRET);
 
-    // Retirada la llave vieja: lo rotado abre, lo que quedó sin rotar dice qué llave falta.
+    // The old key removed: what was rotated opens, what was left unrotated says which key is
+    // missing.
     const after = boxWith(KEY_2);
     expect(await after.open(moved, CONTEXT)).toBe(SECRET);
     expect(await reasonOf(after.open(old, CONTEXT))).toBe("unknown_key");
-    // Y la llave vieja sola ya no abre lo rotado.
+    // And the old key alone no longer opens what was rotated.
     expect(await reasonOf(box.open(moved, CONTEXT))).toBe("unknown_key");
   });
 

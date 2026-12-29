@@ -1,7 +1,8 @@
 /**
- * La puerta del agente (ADR 0210): cada forma peligrosa o inválida de una especificación se rechaza
- * al guardar, con su ruta y su razón. Se prueba contra el esquema que arma el registro desde la
- * copia congelada, que es el que valida la página, y con la traducción de problemas del documento.
+ * The agent's door (ADR 0210): each dangerous or invalid form of a specification is rejected on
+ * saving, with its path and its reason. It is tested against the schema the registry builds from
+ * the frozen copy, which is the one that validates the page, and with the translation of the
+ * document problems.
  */
 import { problemsFromZod } from "@mixto/core";
 import { createWidgetRegistry } from "@mixto/widgets";
@@ -55,7 +56,7 @@ describe("la especificación que se acepta", () => {
   });
 });
 
-/** Cada forma peligrosa, con la ruta y la razón que tiene que dar. */
+/** Each dangerous form, with the path and reason it has to give. */
 const DANGEROUS: ReadonlyArray<readonly [string, unknown, string, string]> = [
   ["un formateador", { ...BASE, formatter: "{b}: {c}" }, "/formatter", "unknown_key"],
   [
@@ -216,8 +217,8 @@ describe("cada forma peligrosa o inválida se rechaza con su ruta y su razón", 
 });
 
 /**
- * La guarda de fondo: si alguien afloja el esquema (un objeto que deja pasar claves, un texto o una
- * lista sin tope, un mapa libre), esto da rojo aunque ninguna forma de arriba lo note.
+ * The background guard: if someone loosens the schema (an object that lets keys through, an
+ * uncapped text or list, a free map), this goes red even if no form above notices.
  */
 describe("el esquema no tiene ningún lugar abierto", () => {
   const schema = z.toJSONSchema(widget.versions[1]?.options ?? z.never(), { io: "input" });

@@ -1,8 +1,8 @@
 /**
- * El mismo gráfico con el tema de fábrica y con uno absurdo, en claro y en oscuro: todo color,
- * letra y tamaño de lo dibujado sale del tema activo, en reposo, resaltado, con el aviso abierto
- * y con el cursor encima. Se mira el dibujo, no el estilo que arma la capa: lo que la librería
- * ponga por su cuenta también se ve.
+ * The same chart with the factory theme and with an absurd one, in light and in dark: every color,
+ * font and size of what is drawn comes from the active theme, at rest, highlighted, with the
+ * tooltip open and with the cursor over it. It looks at the drawing, not the style the layer
+ * builds: what the library puts on its own is also seen.
  */
 import { type ChartTheme, chartTheme, factoryTheme, THEME_MODES } from "@mixto/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -47,7 +47,9 @@ function themeColors(theme: ChartTheme): Set<string> {
   );
 }
 
-/** Una mezcla de dos pasos seguidos de la escala secuencial, que es como la librería la recorre. */
+/**
+ * A mix of two consecutive steps of the sequential scale, which is how the library goes through it.
+ */
 function betweenSequential(theme: ChartTheme, color: string): boolean {
   const stops = theme.sequential.map((c) => rgb(c).split(",").map(Number));
   const target = color.split(",").map(Number);
@@ -62,7 +64,7 @@ function betweenSequential(theme: ChartTheme, color: string): boolean {
   });
 }
 
-/** Lo pintado que no sale del tema, dicho con el cuadro donde se vio. */
+/** What was painted that does not come from the theme, said with the frame where it was seen. */
 function outsiders(theme: ChartTheme, frames: Frames, scale = false): string[] {
   const allowed = themeColors(theme);
   const found = new Set<string>();
@@ -70,7 +72,7 @@ function outsiders(theme: ChartTheme, frames: Frames, scale = false): string[] {
     for (const svg of list) {
       const seen = painted(svg);
       for (const color of seen.colors) {
-        // Con escala continua, el color de un valor (el indicador bajo el cursor) es una mezcla.
+        // With a continuous scale, the color of a value (the indicator under the cursor) is a mix.
         if (!allowed.has(color) && !(scale && betweenSequential(theme, color))) {
           found.add(`${kind}: color ${color}`);
         }
@@ -106,20 +108,20 @@ describe.each(CASES)("tema $name, $mode, $type", ({ type, theme }) => {
     const frames = drawFrames(theme, FIXTURES[type]);
     expect(outsiders(theme, frames, FIXTURES[type].visualMap !== undefined)).toEqual([]);
 
-    // Un dibujo vacío, sin resaltado o sin aviso pasaría la comprobación de arriba.
+    // An empty drawing, without highlighting or without a tooltip would pass the check above.
     const rest = painted(frames.rest);
     const paletteDrawn = type === "heatmap" ? theme.sequential : theme.categorical.slice(0, 1);
     for (const color of paletteDrawn) expect(rest.colors).toContain(rgb(color));
     expect([...rest.families]).toEqual([theme.font.family]);
     expect([...rest.sizes]).toEqual([`${theme.font.size}px`]);
-    // Resaltar cambia el dibujo: cada serie por separado, no solo alguna.
+    // Highlighting changes the drawing: each series separately, not just some.
     const rested = picture(frames.rest);
     for (const lit of frames.highlighted) expect(picture(lit)).not.toBe(rested);
     expect(frames.hovered.some((svg) => picture(svg) !== rested)).toBe(true);
     const noticed = (svg: string) => painted(svg).colors.has(rgb(theme.tooltip.background));
     if (type === "tree") {
-      // La librería no abre por índice el aviso de un nodo del árbol (su sistema de coordenadas
-      // no ubica un dato): se abre con el cursor encima, que es como lo abre una persona.
+      // The library does not open by index the tooltip of a tree node (its coordinate system does
+      // not locate a datum): it is opened with the cursor over it, which is how a person opens it.
       expect(frames.hovered.filter(noticed).length).toBeGreaterThan(0);
     } else {
       expect(frames.tooltip.filter(noticed)).toHaveLength(frames.tooltip.length);
@@ -133,10 +135,10 @@ describe.each(CASES)("tema $name, $mode, $type", ({ type, theme }) => {
 });
 
 /**
- * Una etiqueta se lee sobre lo que tiene detrás (su contorno o el rectángulo que la contiene), en
- * reposo, resaltada y elegida, y su fondo no tapa la marca que nombra (revisión: el fondo
- * de una etiqueta del árbol de rectángulos lo tapaba entero). La capa no puede leerse mejor que el
- * texto del tema sobre su fondo: el tema absurdo, a propósito, no llega al mínimo.
+ * A label is read over what is behind it (its outline or the rectangle that contains it), at rest,
+ * highlighted and chosen, and its background does not cover the mark it names (review: the
+ * background of a treemap label covered it whole). The layer cannot read better than the theme text
+ * on its background: the absurd theme, on purpose, does not reach the minimum.
  */
 function expectLabelsRead(theme: ChartTheme, option: ChartOption): void {
   const floor = Math.min(MIN_CONTRAST, contrast(toHex(theme.text), toHex(theme.background)));
@@ -147,7 +149,7 @@ function expectLabelsRead(theme: ChartTheme, option: ChartOption): void {
   }
 }
 
-/** El mínimo de contraste de una letra de cuerpo (WCAG 2.2, 1.4.3). */
+/** The minimum contrast of a body letter (WCAG 2.2, 1.4.3). */
 const MIN_CONTRAST = 4.5;
 
 function luminance(hex: string): number {
@@ -173,9 +175,9 @@ type Box = {
 };
 
 /**
- * Los rectángulos del dibujo, en el orden en que se pintan. La librería escribe cada rectángulo
- * como `M x y l ancho 0 l 0 alto l -ancho 0 Z` movido con `translate`; una marca de dato lleva
- * además `ecmeta_series_index`. Las demás figuras no se leen aquí.
+ * The rectangles of the drawing, in the order they are painted. The library writes each rectangle
+ * as `M x y l width 0 l 0 height l -width 0 Z` moved with `translate`; a data mark also carries
+ * `ecmeta_series_index`. The other figures are not read here.
  */
 function drawnPieces(svg: string) {
   const pieces: Array<
@@ -209,7 +211,7 @@ function drawnPieces(svg: string) {
   return pieces;
 }
 
-/** Las etiquetas que no llegan a `floor` de contraste con su contorno o con el rectángulo de detrás. */
+/** The labels that do not reach `floor` contrast against their outline or the rectangle behind. */
 function unreadable(svg: string, floor: number): string[] {
   const boxes: Box[] = [];
   const found: string[] = [];
@@ -228,7 +230,7 @@ function unreadable(svg: string, floor: number): string[] {
   return found;
 }
 
-/** Los fondos de etiqueta (rectángulos del color de la página, sin dato) que tapan una marca entera. */
+/** The label backgrounds (rectangles of the page color, without a datum) that cover a whole mark. */
 function covered(svg: string, theme: ChartTheme): string[] {
   const background = toHex(theme.background).toLowerCase();
   const marks: Box[] = [];
@@ -276,7 +278,7 @@ describe.each(THEME_MODES)("lo que encienden los interruptores, en %s", (mode) =
 
 describe("cambiar de tema con el gráfico dibujado", () => {
   const absurd = absurdTheme();
-  /** Sin los identificadores que la librería numera por instancia y por cuadro. */
+  /** Without the identifiers the library numbers per instance and per frame. */
   const shapes = (svg: string) => painted(svg);
 
   it.each(CHART_SERIES_TYPES)("%s queda igual que uno nuevo con ese tema", (type) => {

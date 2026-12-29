@@ -27,12 +27,12 @@ const plain = (html: string) =>
 
 describe("la insignia de variación", () => {
   it("dice con una palabra a la vista si la variación es buena o mala, no solo con el color", () => {
-    // Con «bueno al bajar», una subida es mala: roja y, además, «peor» escrito en la píldora.
+    // With «good when going down», a rise is bad: red and, also, «peor» written in the pill.
     expect(plain(draw(0.01, "down"))).toBe("Sube +1,0 % peor");
     expect(draw(0.01, "down")).toContain("text-danger");
     expect(plain(draw(0.01, "up"))).toBe("Sube +1,0 % mejor");
     expect(plain(draw(-0.01, "down"))).toBe("Baja +1,0 % mejor");
-    // La palabra no está oculta: la ve quien no distingue los colores.
+    // The word is not hidden: whoever does not tell colors apart sees it.
     expect(draw(0.01, "down")).toMatch(/<span class="font-regular"> peor<\/span>/);
   });
 
@@ -43,16 +43,16 @@ describe("la insignia de variación", () => {
   });
 
   it("decide con el porcentaje como se escribe: 0,04 % con un decimal es «sin cambio»", () => {
-    // 0,0004 de fracción se escribe «0,0 %» con un decimal de porcentaje: ni flecha ni palabra.
+    // 0.0004 of fraction is written «0,0 %» with one percentage decimal: no arrow or word.
     const html = draw(0.0004, "up", 1);
     expect(plain(html)).toBe("Sin cambio +1,0 %");
     expect(html).toContain('data-direction="flat"');
     expect(html).toContain('data-tone="neutral"');
     expect(draw(-0.0004, "down", 1)).toContain('data-direction="flat"');
-    // Lo que sí se escribe distinto de cero conserva su dirección y su palabra.
+    // What is written differently from zero keeps its direction and its word.
     expect(plain(draw(0.0005, "up", 1))).toBe("Sube +1,0 % mejor");
     expect(plain(draw(-0.0005, "up", 1))).toBe("Baja +1,0 % peor");
-    // Sin decimales fijos (el texto trae todos los suyos), no se redondea nada.
+    // Without fixed decimals (the text brings all its own), nothing is rounded.
     expect(draw(0.0004, "up", null)).toContain('data-direction="up"');
   });
 

@@ -1,8 +1,8 @@
 /**
- * Lo de `hostile-text.test.ts`, en Chromium y en lienzo (ADR 0218): el dibujo vectorial de
- * Node mide los textos con una cuenta propia, y en un navegador los mide el lienzo. La capa se
- * empaqueta con la librería parcheada, como la carga la app, y dibuja cada caso en una página en
- * blanco, sin la app ni sus servidores.
+ * That of `hostile-text.test.ts`, in Chromium and on canvas (ADR 0218): Node's vector drawing
+ * measures texts with its own sum, and in a browser the canvas measures them. The layer is bundled
+ * with the patched library, as the app loads it, and draws each case on a blank page, without the
+ * app or its servers.
  */
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -11,7 +11,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import type { HostileReport } from "./testing/hostile-page";
 import { HOSTILE_TEXTS } from "./testing/hostile-text";
 
-/** Empaquetar y abrir un navegador es el trabajo que esta prueba necesita (ADR 0207). */
+/** Bundling and opening a browser is the work this test needs (ADR 0207). */
 const BROWSER_MS = 60_000;
 
 let browser: Browser;
@@ -50,7 +50,7 @@ it(
     expect(errors).toEqual([]);
     expect(report.problems).toEqual([]);
     expect(report.cases).toBeGreaterThan(100);
-    // El texto llega a dibujarse: cada clave se pintó en el lienzo.
+    // The text gets drawn: each key was painted on the canvas.
     expect(HOSTILE_TEXTS.filter((text) => !report.painted.includes(text))).toEqual([]);
   },
   BROWSER_MS,

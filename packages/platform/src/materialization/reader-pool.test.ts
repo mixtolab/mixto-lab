@@ -1,9 +1,9 @@
 /**
- * El pool compartido de conexiones de lectura del almacén (ADR 0045), contra Postgres de verdad:
- * que el tope no cruce conexiones (cada una con su rol, ADR 0064), que nadie quede colgado y que
- * nada quede abierto.
+ * The shared pool of read connections of the store (ADR 0045), against a real Postgres: that the
+ * cap does not cross connections (each with its role, ADR 0064), that nobody is left hung and that
+ * nothing is left open.
  *
- * Los datos y las claves son inventados.
+ * The data and passwords are made up.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, connect as netConnect, type Socket } from "node:net";
@@ -27,16 +27,16 @@ const silent = createLogger({ sink: () => {} });
 const roleSecret = new Uint8Array(randomBytes(32));
 const live = () => ({ signal: new AbortController().signal });
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-/** Lo que se le espera a la base para ver un cambio, con margen para una máquina cargada. */
+/** How long the database is waited for to see a change, with margin for a loaded machine. */
 const POLL = { timeout: 10_000, interval: 50 };
 /**
- * Lo que se llama "no quedarse colgado". Lo que estas pruebas cuidan no terminaba nunca, así que
- * un margen ancho lo distingue igual y no falla porque la máquina esté cargada.
+ * What is called "not staying hung". What these tests look after never finished, so a wide margin
+ * tells it apart just the same and does not fail because the machine is loaded.
  */
 const HANG_MS = 5000;
 
 let test: TestDatabase;
-/** Los roles que crean las pruebas: son de todo el servidor y se borran al final. */
+/** The roles the tests create: they belong to the whole server and are deleted at the end. */
 const roles = new Set<string>();
 const stores: PostgresMaterializationStore[] = [];
 const pools: ReaderPool[] = [];
@@ -54,12 +54,12 @@ function newStore(readerPoolMax: number): PostgresMaterializationStore {
   return store;
 }
 
-/** El espacio de las conexiones de estas pruebas. */
+/** The workspace of the connections of these tests. */
 const SHARED_WORKSPACE = randomUUID();
 
 /**
- * Una conexión con una tabla `datos` de una fila. Todas usan el mismo nombre de tabla y, si no
- * se dice otro, el mismo espacio: cada una tiene su rol aunque sean vecinas.
+ * A connection with a `datos` table of one row. All use the same table name and, if no other is
+ * said, the same workspace: each has its role even if they are neighbors.
  */
 async function connectionWith(
   store: PostgresMaterializationStore,
@@ -79,14 +79,15 @@ async function connectionWith(
 
 const asOwner = (text: string, values: unknown[] = []) => test.db.$client.query(text, values);
 
-/** Un rol que entra con su clave, para probar el pool sin el almacén. */
+/** A role that enters with its password, to test the pool without the store. */
 async function newRole(): Promise<string> {
   const role = `mixto_reader_prueba_${randomBytes(6).toString("hex")}`;
   const password = randomBytes(16).toString("hex");
   roles.add(role);
-  // El rol y su permiso de conexión van en una sola sentencia múltiple (una transacción), como en
-  // el almacén: un rol `mixto_reader_*` sin nada suyo lo toma por huérfano la limpieza de bases de
-  // prueba de otro archivo que corra a la vez, y lo borra en plena prueba (ADR 0053).
+  // The role and its connect permission go in a single multiple statement (one transaction), as in
+  // the store: a `mixto_reader_*` role without anything of its own is taken as an orphan by the
+  // test database cleanup of another file running at once, and it deletes it in the middle of the
+  // test (ADR 0053).
   const database = String((await asOwner("select current_database() as name")).rows[0]?.name);
   await asOwner(
     `create role "${role}" login password '${password}'; grant connect on database "${database}" to "${role}"`,
@@ -127,19 +128,20 @@ async function currentUserOf(client: Client): Promise<unknown> {
 }
 
 /**
- * Un paso intermedio hacia la base que se puede congelar: deja de pasar datos y cierres en los dos
- * sentidos sin cortar nada, como una red que dejó de contestar. También puede atrasar solo las
- * conexiones que ya están abiertas, como una red lenta, dejando pasar al tiro las nuevas.
+ * An intermediate step towards the database that can be frozen: it stops passing data and closes in
+ * both directions without cutting anything, like a network that stopped answering. It can also
+ * delay only the connections already open, like a slow network, letting the new ones through right
+ * away.
  */
 async function startProxy(): Promise<{
   port: number;
   freeze(): void;
   thaw(): void;
-  /** Atrasa lo que pase, en los dos sentidos, por las conexiones abiertas en este momento. */
+  /** Delays whatever passes, in both directions, through the connections open at this moment. */
   lagOpen(ms: number): void;
-  /** Lo mismo para las conexiones que se abran desde ahora. Con 0 vuelven a pasar al tiro. */
+  /** The same for the connections opened from now on. With 0 they go through right away again. */
   lagNew(ms: number): void;
-  /** Lo mismo, solo para la próxima conexión que se abra: las que sigan pasan al tiro. */
+  /** The same, only for the next connection opened: those that follow go through right away. */
   lagNext(ms: number): void;
   close(): Promise<void>;
 }> {
@@ -158,7 +160,7 @@ async function startProxy(): Promise<{
     const link = { lagMs: nextLagMs ?? newLagMs };
     nextLagMs = undefined;
     links.add(link);
-    // Con atraso, cada paso sale en el mismo orden en que llegó, pero más tarde.
+    // With delay, each step comes out in the same order it arrived, but later.
     const pass = (work: () => void): void => {
       if (link.lagMs > 0) setTimeout(work, link.lagMs).unref();
       else work();
@@ -267,7 +269,7 @@ describe("el tope compartido no cruza conexiones", () => {
 
     const first = await store.openSession(a);
     const pid = (await queryIn(first, "select pg_backend_pid()")).rows[0]?.[0];
-    // Algo que queda en la conexión más allá de la transacción, si nadie lo limpia.
+    // Something that stays on the connection beyond the transaction, if nobody cleans it.
     await queryIn(first, "select set_config('mixto.marca', 'sucia', false)");
 
     const sameSpace = store.openSession(a);
@@ -289,7 +291,7 @@ describe("el tope compartido no cruza conexiones", () => {
       ).rows[0];
       expect(row?.[0]).not.toBe(pid);
       expect(row?.slice(1)).toEqual([roleB, "de-b"]);
-      // La conexión del primer rol se cerró: no quedó guardada para nadie.
+      // The first role's connection closed: it was not kept for anyone.
       await expect.poll(() => isAlive(pid), POLL).toBe(false);
     } finally {
       await third.close();
@@ -354,7 +356,7 @@ describe("el tope compartido no cruza conexiones", () => {
     const reason = new Error("Stopped by the test");
     const cursor = await reading.execute(
       {
-        // La primera fila sale de inmediato; cada una de las que siguen tarda dos segundos.
+        // The first row comes out immediately; each of the following takes two seconds.
         sql: "select pg_backend_pid(), valor, case when n > 1 then pg_sleep(2) end from datos, generate_series(1, 20) as n",
         params: [],
         limits: { maxRows: 20, maxBatchRows: 1, timeoutMs: 20_000 },
@@ -382,7 +384,7 @@ describe("el tope compartido no cruza conexiones", () => {
       await reading.close();
       await store.close();
     }
-    // Lo que corría en el servidor se corta solo al no tener a quién entregarle la tanda.
+    // What was running in the server cuts itself on having nobody to deliver the batch to.
     await expect.poll(() => isAlive(pid), { timeout: 15_000, interval: 50 }).toBe(false);
   }, 30_000);
 
@@ -397,8 +399,8 @@ describe("el tope compartido no cruza conexiones", () => {
     await session.close();
     await expect.poll(() => isAlive(pid), POLL).toBe(false);
 
-    // La conexión borrada no se prepara de nuevo, y la vecina entra por una conexión de su rol,
-    // no por la que quedó del rol borrado.
+    // The deleted connection is not prepared again, and the neighbor gets in through a connection
+    // of its role, not through the one left from the deleted role.
     await expect(store.openSession(owner)).rejects.toMatchObject({ code: "not_found" });
     const again = (await queryStore(store, neighbor, "select pg_backend_pid(), valor from datos"))
       .rows[0];
@@ -456,14 +458,14 @@ describe("el tope lleno: esperar, repartir y fallar a tiempo", () => {
       (error: unknown) => error,
     );
     const elapsed = performance.now() - started;
-    // La clase que a la persona le dice "inténtalo más tarde", con un mensaje que no es el de una
-    // base caída.
+    // The class that tells the person "try later", with a message that is not that of a database
+    // that is down.
     expect(sourceErrorClass(failure)).toBe("unavailable");
     expect(failure).toMatchObject({ message: "The store has no free connections" });
     expect(elapsed).toBeGreaterThanOrEqual(250);
     expect(elapsed).toBeLessThan(8000);
 
-    // El lugar no se perdió: al soltarse, el siguiente entra.
+    // The slot was not lost: on releasing it, the next gets in.
     held.release();
     const next = await pool.acquire(other);
     expect(await currentUserOf(next.client)).toBe(other);
@@ -507,7 +509,7 @@ describe("cerrar de verdad", () => {
       expect(await currentUserOf(warm.client)).toBe(first);
       warm.release();
 
-      // La red deja de contestar con la conexión del primer rol guardada en reposo.
+      // The network stops answering with the first role's connection kept idle.
       proxy.freeze();
       const controller = new AbortController();
       const reason = new Error("Stopped by the test");
@@ -516,12 +518,13 @@ describe("cerrar de verdad", () => {
       await expect(pool.acquire(second, controller.signal)).rejects.toBe(reason);
       expect(performance.now() - started).toBeLessThan(HANG_MS);
 
-      // Sin cancelar tampoco se cuelga: falla al cumplirse los plazos de cerrar y de conectar.
+      // Without canceling it does not hang either: it fails when the close and connect deadlines
+      // are met.
       started = performance.now();
       await expect(pool.acquire(second)).rejects.toBeDefined();
       expect(performance.now() - started).toBeLessThan(HANG_MS);
 
-      // La red vuelve y el único lugar del pool sigue ahí.
+      // The network comes back and the pool's only slot is still there.
       proxy.thaw();
       const back = await pool.acquire(second);
       expect(await currentUserOf(back.client)).toBe(second);
@@ -542,7 +545,7 @@ describe("cerrar de verdad", () => {
         maxConnections: 1,
         closeTimeoutMs: 200,
       });
-      // La red no contesta: la conexión nueva se queda a medio abrir.
+      // The network does not answer: the new connection is left half open.
       proxy.freeze();
       const controller = new AbortController();
       const reason = new Error("Stopped by the test");
@@ -554,7 +557,7 @@ describe("cerrar de verdad", () => {
       proxy.thaw();
       const back = await pool.acquire(role);
       expect(await currentUserOf(back.client)).toBe(role);
-      // La que quedó a medio abrir no llega a ser una conexión del rol: solo queda la nueva.
+      // The one left half open never gets to be a connection of the role: only the new one remains.
       await expect.poll(() => connectionsOf([role]), POLL).toBe(1);
       back.release();
       await pool.close();
@@ -565,9 +568,9 @@ describe("cerrar de verdad", () => {
   }, 30_000);
 
   /**
-   * Las cuatro formas en que una conexión se cierra sin que nadie la haya soltado con error. En
-   * todas, su lugar sigue tomado hasta que termina de cerrar: si no, el pedido que sigue abre otra
-   * mientras la vieja todavía existe, y por un rato hay más conexiones que el tope.
+   * The four ways a connection closes without anyone having released it with an error. In all of
+   * them, its slot stays taken until it finishes closing: if not, the next request opens another
+   * while the old one still exists, and for a while there are more connections than the cap.
    */
   const closings: {
     name: string;
@@ -585,7 +588,7 @@ describe("cerrar de verdad", () => {
       async start(_pool, held, _role, lag) {
         held.release();
         lag();
-        // El plazo de reposo se cumple y la conexión empieza a cerrar.
+        // The idle deadline is met and the connection starts closing.
         await wait(400);
       },
     },
@@ -625,19 +628,20 @@ describe("cerrar de verdad", () => {
         const pool = newPool({
           baseConfig: { ...parseIntoClientConfig(test.url), host: "127.0.0.1", port: proxy.port },
           maxConnections: 1,
-          // El cierre es lento, no eterno: el plazo de cerrar no llega a cumplirse.
+          // The close is slow, not eternal: the close deadline does not get met.
           closeTimeoutMs: 20_000,
           ...(idleTimeoutMs === undefined ? {} : { idleTimeoutMs }),
         });
         const held = await pool.acquire(leaving);
         const pid = (await held.client.query<{ pid: number }>("select pg_backend_pid() as pid"))
           .rows[0]?.pid;
-        // El aviso de cierre tarda en llegar a la base: mientras tanto la conexión vieja existe.
+        // The close notice takes time to reach the database: meanwhile the old connection exists.
         await start(pool, held, leaving, () => proxy.lagOpen(500));
 
         const next = await pool.acquire(arriving);
         try {
-          // Recién abierta la nueva, la vieja ya no está: nunca hubo dos con tope 1.
+          // With the new one just opened, the old one is no longer there: there were never two with
+          // a cap of 1.
           expect(await isAlive(pid)).toBe(false);
           expect(await currentUserOf(next.client)).toBe(arriving);
           expect(await connectionsOf([leaving, arriving])).toBe(1);
@@ -662,7 +666,8 @@ describe("cerrar de verdad", () => {
         maxConnections: 1,
         closeTimeoutMs: 20_000,
       });
-      // La red está lenta para la conexión que se abre: ni su entrada ni su cierre llegan al tiro.
+      // The network is slow for the connection being opened: neither its sign-in nor its close
+      // arrive right away.
       proxy.lagNew(500);
       const controller = new AbortController();
       const reason = new Error("Stopped by the test");
@@ -672,7 +677,8 @@ describe("cerrar de verdad", () => {
       controller.abort(reason);
       await expect(opening).rejects.toBe(reason);
 
-      // La siguiente pasa al tiro por la red, pero espera a que la cancelada termine de cerrar.
+      // The next one goes through the network right away, but waits for the canceled one to finish
+      // closing.
       proxy.lagNew(0);
       const started = performance.now();
       const next = await pool.acquire(role);
@@ -704,7 +710,7 @@ describe("cerrar de verdad", () => {
       });
       const held = await pool.acquire(leaving);
       held.release();
-      // Para la conexión vieja la red dejó de contestar; las nuevas pasan.
+      // For the old connection the network stopped answering; the new ones pass.
       proxy.lagOpen(120_000);
       await wait(400);
 
@@ -712,7 +718,7 @@ describe("cerrar de verdad", () => {
       const next = await pool.acquire(arriving);
       try {
         const elapsed = performance.now() - started;
-        // Esperó al plazo de cerrar (600 ms desde que venció el reposo), y no más.
+        // It waited for the close deadline (600 ms since the idle one expired), and no more.
         expect(elapsed).toBeGreaterThanOrEqual(100);
         expect(elapsed).toBeLessThan(HANG_MS);
         expect(await currentUserOf(next.client)).toBe(arriving);
@@ -744,7 +750,7 @@ describe("cerrar de verdad", () => {
       const held = await pool.acquire(role);
       const pid = (await held.client.query<{ pid: number }>("select pg_backend_pid() as pid"))
         .rows[0]?.pid;
-      // Una lectura de cuatro segundos, que nadie corta: termina sola antes de que cierre la prueba.
+      // A four-second read, which nobody cuts: it ends by itself before the test closes.
       const running = held.client.query("select pg_sleep(4)");
       running.catch(() => {});
       const sleeping = async () =>
@@ -756,20 +762,20 @@ describe("cerrar de verdad", () => {
         ).rows[0]?.n === 1;
       await expect.poll(sleeping, POLL).toBe(true);
 
-      // La próxima conexión que se abra es la del pedido de corte, y no llega a la base: el
-      // pedido queda en camino. Las que se abran después pasan.
+      // The next connection to be opened is that of the cut request, and it does not reach the
+      // database: the request stays on the way. Those opened afterwards pass.
       proxy.lagNext(120_000);
       const started = performance.now();
       held.release(new Error("Stopped by the test"));
-      // Quien pide una conexión espera: la que se cortó sigue con su lugar mientras el pedido
-      // puede llegar todavía, y no se le pasa a nadie.
+      // Whoever asks for a connection waits: the one that was cut keeps its slot while the request
+      // may still arrive, and it is not passed to anyone.
       const taken = await pool.acquire(role);
       try {
         const elapsed = performance.now() - started;
-        // Esperó el plazo del pedido de corte (1,5 s), y no se quedó colgado.
+        // It waited for the cut request deadline (1.5 s), and did not stay hung.
         expect(elapsed).toBeGreaterThanOrEqual(1400);
         expect(elapsed).toBeLessThan(HANG_MS + 1500);
-        // Es otra conexión de la base: un pedido de corte atrasado no puede caerle.
+        // It is another database connection: a delayed cut request cannot land on it.
         const fresh = (await taken.client.query<{ pid: number }>("select pg_backend_pid() as pid"))
           .rows[0]?.pid;
         expect(fresh).not.toBe(pid);

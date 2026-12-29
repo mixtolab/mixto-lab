@@ -12,7 +12,7 @@ import { MAX_CELL_CHARS, MAX_ROW_CHARS } from "./limits";
 
 const POINT: CellOptions = { decimalSeparator: "point", nullText: null };
 
-/** Convierte una sola celda de una columna de ese tipo. */
+/** Converts a single cell of a column of that type. */
 function convertOne(type: CommonType, cell: string, options: CellOptions = POINT) {
   const convert = createRowConverter([{ name: "v", type }], options);
   return convert([cell], 2);
@@ -34,8 +34,8 @@ describe("el fin del día y el segundo intercalar en un archivo", () => {
       "2016-06-30T12:01:00.25",
     ]);
     expect(convertOne("time", "12:00:60.5").values).toEqual(["12:01:00.5"]);
-    // Lo que pasa del fin del día no es un valor, como en Postgres: en un archivo es un error
-    // que se ve, no un nulo.
+    // What passes the end of the day is not a value, as in Postgres: in a file it is an error that
+    // is seen, not a null.
     for (const [type, cell] of [
       ["time", "23:59:60.5"],
       ["time", "24:00:00.5"],
@@ -53,7 +53,7 @@ describe("cuánto pesa un valor convertido", () => {
     expect(valueChars(42)).toBe(NUMBER_CHARS);
     expect(valueChars(true)).toBe(BOOLEAN_CHARS);
     expect(valueChars(false)).toBe(BOOLEAN_CHARS);
-    // Un número escrito nunca pasa de ese peso.
+    // A written number never exceeds that weight.
     expect(String(-Number.MAX_VALUE).length).toBeLessThanOrEqual(NUMBER_CHARS);
     expect(String(-Number.MIN_VALUE).length).toBeLessThanOrEqual(NUMBER_CHARS);
     expect(String(Number.MIN_SAFE_INTEGER).length).toBeLessThanOrEqual(NUMBER_CHARS);
@@ -66,9 +66,9 @@ describe("cuánto pesa un valor convertido", () => {
 });
 
 describe("ninguna conversión da un valor sin tope", () => {
-  // Cada caso es el peor que cabe en el tipo: lo más corto de escribir que más pesa convertido.
+  // Each case is the worst that fits in the type: the shortest to write that weighs most converted.
   const worst: readonly (readonly [CommonType, string, number])[] = [
-    // Mil dígitos, el punto y el signo.
+    // A thousand digits, the point and the sign.
     ["decimal", "1e999", 1000],
     ["decimal", "-1e-999", 1002],
     ["decimal", "-9e-999", 1002],
@@ -115,7 +115,7 @@ describe("ninguna conversión da un valor sin tope", () => {
   });
 
   it("un JSON que convertido pesa más que el tope de una celda no se lee", () => {
-    // `1e20` son cuatro caracteres y se guarda con veintiuno: la lista crece más de cuatro veces.
+    // `1e20` is four characters and is saved with twenty-one: the list grows more than four times.
     const cell = `[${Array.from({ length: 100_000 }, () => "1e20").join(",")}]`;
     expect(cell.length).toBeLessThan(MAX_CELL_CHARS);
     let failure: unknown;
@@ -126,7 +126,7 @@ describe("ninguna conversión da un valor sin tope", () => {
     }
     expect(failure).toBeInstanceOf(SourceError);
     expect((failure as SourceError).errorClass).toBe("configuration");
-    // El error nombra la fila y la columna, nunca el valor.
+    // The error names the row and the column, never the value.
     expect((failure as SourceError).sourceMessage).toBe('row 2, column "v" cannot be read as json');
   });
 
@@ -170,8 +170,8 @@ describe("una fila ya convertida tampoco pasa del tope de una fila", () => {
   }, 60_000);
 
   it("una fila que crece al convertirse y pasa del tope es un error de configuración", () => {
-    // Cada lista de `1e20` ocupa 200 000 caracteres en el archivo y 880 000 ya convertida: las
-    // diez juntas son 2 millones crudas, que el lector deja pasar, y 8,8 millones convertidas.
+    // Each list of `1e20` takes 200,000 characters in the file and 880,000 once converted: the ten
+    // together are 2 million raw, which the reader lets through, and 8.8 million converted.
     const cell = `[${Array.from({ length: 40_000 }, () => "1e20").join(",")}]`;
     const cells = Array.from({ length: 10 }, () => cell);
     expect(cells.length * cell.length).toBeLessThan(MAX_ROW_CHARS);
@@ -184,11 +184,11 @@ describe("una fila ya convertida tampoco pasa del tope de una fila", () => {
     }
     expect(failure).toBeInstanceOf(SourceError);
     expect((failure as SourceError).errorClass).toBe("configuration");
-    // El error nombra la fila, nunca el valor.
+    // The error names the row, never the value.
     expect((failure as SourceError).sourceMessage).toBe(
       `row 7 is longer than ${MAX_ROW_CHARS} characters once its values are read`,
     );
-    // Nueve de esas listas sí caben.
+    // Nine of those lists do fit.
     expect(createRowConverter(columns(9, "json"), POINT)(cells.slice(0, 9), 7).chars).toBe(
       9 * 880_001,
     );
@@ -198,7 +198,7 @@ describe("una fila ya convertida tampoco pasa del tope de una fila", () => {
 describe("la marca decimal y el orden de las fechas en automático (ADR 0224)", () => {
   const AUTO: CellOptions = { decimalSeparator: "auto", dateOrder: "auto", nullText: null };
 
-  /** El tipo y los valores de cada columna de una tabla de textos. */
+  /** The type and values of each column of a table of texts. */
   function read(rows: readonly (readonly (string | null)[])[], options: CellOptions = AUTO) {
     const inferrer = createTypeInferrer(rows[0]?.length ?? 0, options);
     for (const row of rows) inferrer.observe(row);
@@ -223,14 +223,14 @@ describe("la marca decimal y el orden de las fechas en automático (ADR 0224)", 
   });
 
   it("agrupar de a tres no dice nada de las otras columnas: también se escriben así los códigos", () => {
-    // Una cuenta o una dirección se lee como número (ADR 0224), pero un 1.125 de otra columna no
-    // pasa por eso a ser mil ciento veinticinco.
+    // An account or an address is read as a number (ADR 0224), but a 1.125 of another column does
+    // not for that become one thousand one hundred twenty-five.
     for (const code of ["1.101.001", "192.168.100.200", "1,101,001"]) {
       const mark = code.includes(",") ? "1,125" : "1.125";
       const { types, rows } = read([[code, mark]]);
       expect([code, types[1], rows[0]?.[1]]).toEqual([code, "text", mark]);
     }
-    // Con los dos separadores sí se ve cuál es el decimal.
+    // With both separators it is seen which is the decimal one.
     expect(read([["1.101,5", "1.125"]]).rows).toEqual([["1101.5", 1125]]);
   });
 

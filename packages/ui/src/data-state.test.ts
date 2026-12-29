@@ -15,7 +15,8 @@ describe("DataState con fill: el panel ocupa el hueco de su celda (ADR 0182)", (
   it("cada panel va en un hueco que no tiene contenido en el flujo", () => {
     for (const kind of ["loading", "empty", "error", "forbidden"] as const) {
       const html = draw(kind, true);
-      // El hueco abre antes que el panel y el panel va dentro, en posición absoluta.
+      // The placeholder slot opens before the panel and the panel goes inside, in absolute
+      // position.
       expect(html.startsWith(`<div ${SLOT}`), kind).toBe(true);
       expect(html, kind).toContain("flex-1");
       expect(html, kind).toContain("basis-0");

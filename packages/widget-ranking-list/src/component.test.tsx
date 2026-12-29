@@ -8,13 +8,13 @@ import RankingList from "./component";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
   );
 
-/** Tiendas inventadas, ya en orden: así las entrega la forma de datos. */
+/** Made-up stores, already in order: that is how the data shape delivers them. */
 const result = (overrides: Partial<WidgetResult> = {}): WidgetResult => ({
   columns: [
     { name: "tienda", type: "text", role: "dimension" },
@@ -89,7 +89,7 @@ describe("la lista de ranking", () => {
 
   it("la barra mide cada valor contra el mayor de los que se muestran, sin signo", () => {
     expect(shares(render("es", result()))).toEqual(["100", "75", "25", "12.5"]);
-    // Con solo tres a la vista, el mayor sigue siendo el primero.
+    // With only three in view, the largest is still the first.
     expect(shares(render("es", result(), { limit: 3 }))).toEqual(["100", "75", "25"]);
   });
 
@@ -100,7 +100,7 @@ describe("la lista de ranking", () => {
     expect(plain(es)).toContain("Y 1 más que no se muestra.");
     const en = render("en", result(), { limit: 3 }, problems);
     expect(plain(en)).toContain("And 1 more not shown.");
-    // Los números siguen con el idioma del espacio.
+    // Numbers keep the workspace language.
     expect(plain(en)).toContain("2000 €");
     expect(plain(render("es", result(), {}, problems))).not.toContain("más que no se");
     expect(problems).toEqual([]);

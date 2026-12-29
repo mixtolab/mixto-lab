@@ -93,10 +93,10 @@ describe("leer CSV", () => {
   });
 
   it("falla con una fila de más valores que el tope, sin juntarla entera en memoria", () => {
-    // Justo el tope se lee; uno más, no.
+    // Exactly the cap is read; one more, no.
     expect(parse(`${",".repeat(MAX_ROW_CELLS - 1)}x\n`)[0]).toHaveLength(MAX_ROW_CELLS);
     expect(() => parse(`${",".repeat(MAX_ROW_CELLS)}x\n`)).toThrow(SourceError);
-    // Una línea de puros separadores, de varios megas: se corta en el tope, no al final.
+    // A line of pure separators, of several megabytes: it is cut at the cap, not at the end.
     const rows: Cell[][] = [];
     const parser = createCsvParser(",", (cells) => rows.push(cells));
     let pushed = 0;
@@ -115,7 +115,7 @@ describe("leer CSV", () => {
 });
 
 describe("cuánto ocupa una fila en el archivo", () => {
-  /** Lo que el lector dice que ocupó cada fila, leyendo el texto en trozos de `chunk`. */
+  /** What the reader says each row took, reading the text in chunks of `chunk`. */
   function spans(text: string, chunk = text.length || 1): number[] {
     const chars: number[] = [];
     const parser = createCsvParser(",", (_cells, span) => chars.push(span));
@@ -126,7 +126,7 @@ describe("cuánto ocupa una fila en el archivo", () => {
     return chars;
   }
 
-  /** Una fila de valores de un millón de caracteres y un último valor de `last`, con su salto. */
+  /** A row of values of a million characters and a last value of `last`, with its line break. */
   const rowOf = (millions: number, last: number) =>
     `${`${"x".repeat(MAX_CELL_CHARS)},`.repeat(millions)}${"y".repeat(last)}\n`;
 
@@ -139,15 +139,15 @@ describe("cuánto ocupa una fila en el archivo", () => {
     expect(spans(text)).toEqual([5, 3 + 14, 2 + 7]);
     for (const chunk of [1, 2, 3, 5, 7, text.length]) {
       const total = spans(text, chunk).reduce((sum, chars) => sum + chars, 0);
-      // La línea en blanco del final no es de ninguna fila. Y si el trozo parte el `\r\n` de
-      // la última fila, su `\n` tampoco: se le habría contado a la fila siguiente.
+      // The blank line at the end belongs to no row. And if the chunk splits the `\r\n` of the last
+      // row, its `\n` neither: it would have been counted to the next row.
       expect(total).toBeLessThanOrEqual(text.length - 2);
       expect(total).toBeGreaterThanOrEqual(text.length - 3);
     }
   });
 
   it("una fila que ocupa justo el tope se lee, y con un carácter más no", () => {
-    // Ocho valores de un millón, sus comas, un noveno valor y el salto.
+    // Eight values of a million, their commas, a ninth value and the line break.
     const fits = rowOf(8, MAX_ROW_CHARS - 8 * (MAX_CELL_CHARS + 1) - 1);
     expect(fits.length).toBe(MAX_ROW_CHARS);
     expect(spans(fits, 64 * 1024)).toEqual([MAX_ROW_CHARS]);
@@ -167,7 +167,7 @@ describe("cuánto ocupa una fila en el archivo", () => {
   }, 60_000);
 
   it("falla con una fila más larga que el tope sin esperar a que termine", () => {
-    // Nueve valores de un millón: la fila nunca termina, y el lector no la sigue juntando.
+    // Nine values of a million: the row never ends, and the reader does not keep gathering it.
     const parser = createCsvParser(",", () => undefined);
     const value = `${"x".repeat(MAX_CELL_CHARS)},`;
     expect(() => {
@@ -200,7 +200,7 @@ describe("el separador de un archivo", () => {
   });
 
   it("cuenta la última fila aunque no termine en salto de línea", () => {
-    // Un archivo de una sola fila, o cuya última fila no lleva salto, también dice su separador.
+    // A file with a single row, or whose last row has no line break, also tells its separator.
     expect(detectDelimiter("a\tb\tc")).toBe("\t");
     expect(detectDelimiter("a;b;c")).toBe(";");
     expect(detectDelimiter("a|b|c")).toBe("|");
@@ -208,14 +208,14 @@ describe("el separador de un archivo", () => {
   });
 
   it("una muestra cortada, o con comillas sin cerrar al final, no cambia el separador", () => {
-    // Entera pero con comillas que no se cierran: las filas de antes dicen el separador.
+    // Whole but with quotes that do not close: the earlier rows tell the separator.
     expect(detectDelimiter('a;b\n"1,5";2\n"2,5";3\n"3,')).toBe(";");
-    // Cortada: su última fila está a medias y no cuenta.
+    // Cut: its last row is halfway and does not count.
     expect(detectDelimiter('a;b\n"1,5";2\n"2', false)).toBe(";");
-    // Cortada y con filas enteras antes, no cuenta la que quedó a medias.
+    // Cut and with whole rows before, the one left halfway does not count.
     expect(detectDelimiter("a\tb\n1\t2\n3", false)).toBe("\t");
     expect(detectDelimiter("a;b\n1;2\n3;4;5;6;7;8", false)).toBe(";");
-    // Cortada y sin ninguna fila entera: la que hay a medias es lo único con que decidir.
+    // Cut and without any whole row: the halfway one is the only thing to decide with.
     expect(detectDelimiter("a\tb\tc", false)).toBe("\t");
   });
 

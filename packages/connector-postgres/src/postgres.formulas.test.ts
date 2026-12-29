@@ -1,7 +1,7 @@
 /**
- * Las plantillas de las fórmulas en Postgres (ADR 0228, punto 9), contra un Postgres de verdad. Que den
- * lo mismo que el servidor lo comprueba la suite de conformidad; aquí, que esa comprobación sirve: con
- * una plantilla mal escrita, y verosímil, la lista de casos la encuentra. Necesita TEST_DATABASE_URL.
+ * The formula templates in Postgres (ADR 0228, point 9), against a real Postgres. That they give the
+ * same as the server is checked by the conformance suite; here, that that check works: with a badly
+ * written, and plausible, template the case list finds it. It needs TEST_DATABASE_URL.
  */
 import {
   type AnyConnector,
@@ -69,7 +69,9 @@ function comparison(formulas: SourceFormulas): FormulaComparison {
   );
 }
 
-/** Las que no cambian el resultado de una fórmula: qué cuidan y dónde se prueba. */
+/**
+ * Those that do not change the result of a formula: what they look after and where it is tested.
+ */
 const NOT_BY_VALUE: Partial<Record<FormulaOperation, string>> = {
   text: "la intercalación de un texto escrito: la de la columna ya manda",
   once: "sin `OFFSET 0` la consulta crece y da lo mismo: lo mide la prueba de abajo",
@@ -146,7 +148,7 @@ describe("la lista de casos encuentra una plantilla rota", () => {
 
 describe("lo que cuesta prepararla", () => {
   it("una fórmula muy anidada no multiplica la consulta", async () => {
-    // Cada `DATEADD` escribe su argumento seis veces: sin `once`, 6^30.
+    // Each `DATEADD` writes its argument six times: without `once`, 6^30.
     let text = "[alta]";
     for (let i = 0; i < 30; i += 1) text = `DATEADD(${text}, [piso], "month")`;
     const deep = comparison(POSTGRES_FORMULAS);

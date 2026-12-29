@@ -1,6 +1,5 @@
 /**
- * Variables de contexto: lo que pone el servidor y cómo se revisa. La zona horaria es un dato
- * de la prueba.
+ * Context variables: what the server sets and how it is checked. The time zone is test data.
  */
 import { AppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";

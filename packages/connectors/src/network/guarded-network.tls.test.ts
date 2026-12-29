@@ -1,11 +1,11 @@
 /**
- * La puerta a la red por una conexión segura: se conecta a la dirección revisada y comprueba el
- * certificado contra el nombre que se escribió.
+ * The network gateway over a secure connection: it connects to the checked address and verifies the
+ * certificate against the typed name.
  *
- * El certificado y su llave son de prueba, hechos para este archivo con un nombre inventado
- * (`seguro.ejemplo.test`). No protegen nada: solo sirven para levantar un servidor en la propia
- * máquina. Va en un archivo aparte porque cambia, mientras dura, las autoridades en que confía el
- * proceso.
+ * The certificate and its key are test ones, made for this file with a made-up name
+ * (`seguro.ejemplo.test`). They protect nothing: they only serve to raise a server on the machine
+ * itself. It goes in a separate file because it changes, while it lasts, the authorities the
+ * process trusts.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, type Server } from "node:https";
@@ -105,7 +105,7 @@ describe("conexión segura", () => {
   });
 
   it("el certificado se comprueba contra el nombre escrito, no contra la dirección", async () => {
-    // Otro nombre, y la dirección sola, llegan al mismo servidor: su certificado no es de ellos.
+    // Another name, and the address alone, reach the same server: its certificate is not theirs.
     for (const origin of [`https://otro.ejemplo.test:${port}`, `https://127.0.0.1:${port}`]) {
       const error = await failure(() => network().fetch(`${origin}/ruta-privada?token=${SECRET}`));
       expect(toSourceErrorData(error), origin).toMatchObject({

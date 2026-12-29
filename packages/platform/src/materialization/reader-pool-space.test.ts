@@ -1,8 +1,8 @@
 /**
- * El tope por espacio del pool de lectura del almacén (tarea 24 de F1, ADR 0114), contra Postgres de
- * verdad: ningún espacio ocupa todas las conexiones de lectura de la instancia, aunque haya lugares
- * libres. Las pruebas esperan hechos (qué conexión del servidor tiene cada rol, quién recibió una
- * conexión), no relojes.
+ * The per-workspace cap of the store's read pool (task 24 of F1, ADR 0114), against a real Postgres:
+ * no workspace takes all the read connections of the instance, even if there are free slots. The
+ * tests wait for facts (which server connection each role has, who received a connection), not
+ * clocks.
  */
 import { randomBytes } from "node:crypto";
 import { createLogger } from "@mixto/core";
@@ -25,7 +25,10 @@ const pools: ReaderPool[] = [];
 
 const asOwner = (text: string, values: unknown[] = []) => test.db.$client.query(text, values);
 
-/** Varios roles, de uno en uno: la base no deja crear dos a la vez ("tuple concurrently updated"). */
+/**
+ * Several roles, one at a time: the database does not let two be created at once ("tuple concurrently
+ * updated").
+ */
 async function newRoles(count: 3): Promise<[string, string, string]>;
 async function newRoles(count: 4): Promise<[string, string, string, string]>;
 async function newRoles(count: 5): Promise<[string, string, string, string, string]>;
@@ -71,7 +74,7 @@ async function connectionsOf(names: readonly string[]): Promise<number> {
 
 const pidOf = (held: AcquiredReaderClient): unknown => Reflect.get(held.client, "processID");
 
-/** Cuando la promesa termina, lo anota: así se mira sin esperarla. */
+/** When the promise ends, it notes it: that way it is looked at without awaiting it. */
 function watch<T>(promise: Promise<T>) {
   const state: { done: boolean; value?: T; error?: unknown } = { done: false };
   promise.then(
@@ -87,7 +90,7 @@ function watch<T>(promise: Promise<T>) {
   return state;
 }
 
-/** Espera un hecho de la prueba, hasta que se acabe el plazo de la prueba. */
+/** Waits for a fact of the test, until the test deadline runs out. */
 async function until(fact: () => boolean | Promise<boolean>, signal: AbortSignal) {
   for (;;) {
     signal.throwIfAborted();
@@ -99,7 +102,9 @@ async function until(fact: () => boolean | Promise<boolean>, signal: AbortSignal
 beforeAll(async () => {
   test = await createTestDatabase();
 });
-/** Cada prueba cierra su pool: las conexiones en reposo de uno no cuentan contra la reserva del siguiente. */
+/**
+ * Each test closes its pool: the idle connections of one do not count against the reservation of the next.
+ */
 afterEach(async () => {
   await Promise.all(pools.splice(0).map((each) => each.close()));
 });
@@ -122,13 +127,13 @@ describe("el tope por espacio", () => {
     const [a1, a2, a3, b1] = await newRoles(4);
     const first = await pool.acquire(a1, signal, "A");
     const second = await pool.acquire(a2, signal, "A");
-    // Quedan dos lugares libres en el pool, pero el espacio A ya tiene sus dos.
+    // There are two free slots left in the pool, but workspace A already has its two.
     const third = watch(pool.acquire(a3, signal, "A"));
-    // Otro espacio entra en seguida: el pedido de A no se quedó con los lugares.
+    // Another workspace gets in right away: A's request did not keep the slots.
     const other = await pool.acquire(b1, signal, "B");
     expect(third.done).toBe(false);
     expect(await connectionsOf([a1, a2, a3])).toBe(2);
-    // Al soltar una de A, el pedido de A recibe la suya.
+    // On releasing one of A's, A's request receives its own.
     first.release();
     await until(() => third.done, signal);
     expect(third.error).toBeUndefined();
@@ -139,7 +144,8 @@ describe("el tope por espacio", () => {
   });
 
   it("no pasa de su tope entre muchos pedidos del mismo espacio", async ({ signal }) => {
-    // Tres lugares para un tope de dos: el tercero queda para otro espacio, o para verse de más.
+    // Three slots for a cap of two: the third is left for another workspace, or to be seen as
+    // extra.
     const pool = newPool({ maxConnections: 3, maxPerSpace: 2 });
     const spaceRoles = await newRoles(3);
     const otherRole = await newRole();
@@ -155,20 +161,20 @@ describe("el tope por espacio", () => {
       peak = Math.max(peak, active);
       try {
         await held.client.query("select 1");
-        // El servidor ve lo mismo que la cuenta del pool.
+        // The server sees the same as the pool's account.
         expect(await connectionsOf(spaceRoles)).toBeLessThanOrEqual(2 + 1);
-        // Los dos primeros no sueltan hasta estar los dos dentro y el otro espacio atendido. Así
-        // se juntan de seguro, tarde lo que tarde cada conexión en abrir. Y si al espacio
-        // le dieran una tercera, el otro no tendría lugar hasta que ella entre y suelte.
+        // The first two do not release until both are inside and the other workspace served. That
+        // way they surely come together, however long each connection takes to open. And if the
+        // workspace were given a third, the other would have no slot until it gets in and releases.
         if (turn <= 2) await until(() => entered >= 2 && served, signal);
       } finally {
         active -= 1;
         held.release();
       }
     });
-    // Pedido después de los 24: el pool ya repartió lo que le tocaba al espacio. El otro devuelve
-    // su lugar en seguida, así queda libre el resto de la corrida: un tope que se rompa más tarde
-    // también se ve.
+    // Requested after the 24: the pool already handed out what was due to the workspace. The other
+    // returns its slot right away, so it stays free for the rest of the run: a cap that breaks
+    // later is also seen.
     const other = pool.acquire(otherRole, signal, "B").then(async (held) => {
       held.release();
       await pool.evictRole(otherRole);
@@ -188,10 +194,10 @@ describe("el tope por espacio", () => {
     idleB.release();
     const first = await pool.acquire(a1, signal, "A");
     const second = await pool.acquire(a2, signal, "A");
-    // El pool está lleno (dos de A y una en reposo de B). A pide una tercera: sin tope por espacio,
-    // sacaría la de B; con él, espera.
+    // The pool is full (two of A and one idle of B). A asks for a third: without a per-workspace
+    // cap, it would take B's; with it, it waits.
     const third = watch(pool.acquire(a3, signal, "A"));
-    // El hecho: la de B sigue siendo la misma conexión del servidor, y se reutiliza.
+    // The fact: B's is still the same server connection, and it is reused.
     const again = await pool.acquire(b1, signal, "B");
     expect(pidOf(again)).toBe(pidB);
     expect(third.done).toBe(false);
@@ -209,12 +215,12 @@ describe("el tope por espacio", () => {
     const [a1, a2, b1] = await newRoles(3);
     const heldA = await pool.acquire(a1, signal, "A");
     const heldB = await pool.acquire(b1, signal, "B");
-    // A pide otra: el pool está lleno y A está en su tope.
+    // A asks for another: the pool is full and A is at its cap.
     const waitingA = watch(pool.acquire(a2, signal, "A"));
     const pidB = pidOf(heldB);
     heldB.release();
-    // La conexión de B no pasó al pedido de A: quedó en reposo, y B la reutiliza (el mismo
-    // proceso del servidor). Si se la hubieran dado a A, se habría cerrado.
+    // B's connection did not pass to A's request: it stayed idle, and B reuses it (the same server
+    // process). Had it been given to A, it would have been closed.
     const again = await pool.acquire(b1, signal, "B");
     expect(pidOf(again)).toBe(pidB);
     expect(waitingA.done).toBe(false);
@@ -235,7 +241,7 @@ describe("el tope por espacio", () => {
     const heldB = await pool.acquire(b1, signal, "B");
     const waitingA = watch(pool.acquire(a3, signal, "A"));
     const waitingB = watch(pool.acquire(b2, signal, "B"));
-    // Sale la de B: el pedido de A llegó primero, pero A está en su tope. Le toca a B.
+    // B's comes out: A's request arrived first, but A is at its cap. It is B's turn.
     heldB.release();
     await until(() => waitingB.done, signal);
     expect(waitingB.error).toBeUndefined();

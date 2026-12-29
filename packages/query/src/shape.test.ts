@@ -1,18 +1,18 @@
 /**
- * El motor de forma (tarea 6 de F2, ADR 0160): cada operación contra resultados calculados a
- * mano. Las ventas son inventadas y chicas, para poder sumarlas con el dedo:
+ * The shape engine (task 6 of F2, ADR 0160): each operation against results calculated by hand. The
+ * sales are made up and small, to be able to add them with a finger:
  *
- * | fila | región | tienda | fecha      | momento                 | monto  | unidades | cliente | peso |
- * | ---- | ------ | ------ | ---------- | ----------------------- | ------ | -------- | ------- | ---- |
- * | 1    | norte  | A      | 2026-01-31 | 2026-02-01T02:30:00Z    | 100.50 | 2        | ana     | 0.1  |
- * | 2    | sur    | B      | 2026-02-28 | 2026-02-28T12:00:00Z    | 200.25 | 3        | beto    | 0.2  |
- * | 3    | norte  | A      | 2024-02-29 | 2026-02-01T03:00:00Z    | nulo   | 1        | ana     | nulo |
- * | 4    | norte  | C      | 2026-03-01 | 2026-02-01T03:00:00.5Z  | 0.05   | nulo     | caro    | 0.3  |
- * | 5    | nulo   | D      | nulo       | nulo                    | 300.00 | 4        | nulo    | -0.5 |
- * | 6    | sur    | B      | 2025-12-31 | 2026-03-01T00:00:00Z    | -0.80  | 0        | ana     | 0.4  |
+ *  fila | región | tienda | fecha      | momento                 | monto  | unidades | cliente | peso |
+ *  ---- | ------ | ------ | ---------- | ----------------------- | ------ | -------- | ------- | ---- |
+ *  1    | norte  | A      | 2026-01-31 | 2026-02-01T02:30:00Z    | 100.50 | 2        | ana     | 0.1  |
+ *  2    | sur    | B      | 2026-02-28 | 2026-02-28T12:00:00Z    | 200.25 | 3        | beto    | 0.2  |
+ *  3    | norte  | A      | 2024-02-29 | 2026-02-01T03:00:00Z    | nulo   | 1        | ana     | nulo |
+ *  4    | norte  | C      | 2026-03-01 | 2026-02-01T03:00:00.5Z  | 0.05   | nulo     | caro    | 0.3  |
+ *  5    | nulo   | D      | nulo       | nulo                    | 300.00 | 4        | nulo    | -0.5 |
+ *  6    | sur    | B      | 2025-12-31 | 2026-03-01T00:00:00Z    | -0.80  | 0        | ana     | 0.4  |
  *
- * Totales a mano: monto 100.50 + 200.25 + 0.05 + 300.00 - 0.80 = 600.00 (5 con valor);
- * unidades 10 (5 con valor); clientes distintos: ana, beto y caro = 3.
+ * Totals by hand: amount 100.50 + 200.25 + 0.05 + 300.00 - 0.80 = 600.00 (5 with value); units 10 (5
+ * with value); distinct clients: ana, beto and caro = 3.
  */
 import type { CommonType, CommonValue, Row } from "@mixto/connectors";
 import {
@@ -57,13 +57,13 @@ const ROWS: readonly Row[] = [
   ["sur", "B", "2025-12-31", "2026-03-01T00:00:00Z", "-0.80", 0, "ana", 0.4],
 ];
 
-/** Congelado entero: el motor no puede cambiar lo que recibe, que la caché reparte a varios. */
+/** Frozen whole: the engine cannot change what it receives, which the cache hands to several. */
 const frozen = (rows: readonly Row[]): readonly Row[] =>
   Object.freeze(rows.map((row) => Object.freeze([...row])));
 
 const SALES = { columns: Object.freeze([...COLUMNS]), rows: frozen(ROWS), truncated: false };
 
-/** Una zona tres horas detrás de UTC, sin horario de verano. */
+/** A zone three hours behind UTC, without daylight saving. */
 const CONTEXT: ShapeContext = { timezone: "Etc/GMT+3", locale: "es", variables: {} };
 
 interface Options {
@@ -72,7 +72,7 @@ interface Options {
   request?: Partial<ShapeRequest>;
 }
 
-/** Aplica una forma pidiendo los campos `fields`, en una ranura. */
+/** Applies a shape asking for the fields `fields`, in a slot. */
 function run(
   shape: PageShape | undefined,
   fields: readonly ShapeFieldRef[],
@@ -98,11 +98,11 @@ function problemOf(action: () => unknown): ShapeProblem | string {
   return "no error";
 }
 
-// ── Filtros ──────────────────────────────────────────────────────────────────────────
+// ── Filters ──────────────────────────────────────────────────────────────────────────
 
 type Filter = NonNullable<PageShape["filters"]>[number];
 
-/** Qué filas (por su número en la tabla) pasan un filtro. */
+/** Which rows (by their number in the table) pass a filter. */
 function passing(filter: Filter, context: Partial<ShapeContext> = {}): number[] {
   const input = {
     columns: [...COLUMNS, column("fila", "integer")],
@@ -118,7 +118,7 @@ const variable = (name: string) => ({ kind: "variable" as const, name });
 describe("filtros", () => {
   const CASES: [string, Filter, number[]][] = [
     ["eq de texto", { field: "region", op: "eq", value: value("norte") }, [1, 3, 4]],
-    // Como en SQL: la fila con región nula no entra ni en `eq` ni en `ne`.
+    // As in SQL: the row with a null region gets into neither `eq` nor `ne`.
     ["ne no trae el nulo", { field: "region", op: "ne", value: value("norte") }, [2, 6]],
     ["gt de decimal", { field: "monto", op: "gt", value: value(100.5) }, [2, 5]],
     ["gte incluye el borde", { field: "monto", op: "gte", value: value("100.50") }, [1, 2, 5]],
@@ -180,8 +180,8 @@ describe("filtros", () => {
   });
 
   describe("fechas sobre una columna de instantes, en la zona del espacio", () => {
-    // En UTC-3, la fila 1 (02:30Z del 1 de febrero) es el 31 de enero a las 23:30, y las filas
-    // 3 y 4 son el 1 de febrero desde la medianoche.
+    // In UTC-3, row 1 (02:30Z of February 1) is January 31 at 23:30, and rows 3 and 4 are February
+    // 1 from midnight.
     it("hasta el 31 incluye todo el 31 de la zona", () => {
       expect(passing({ field: "momento", op: "lte", value: value("2026-01-31") })).toEqual([1]);
     });
@@ -199,8 +199,8 @@ describe("filtros", () => {
       expect(passing({ field: "momento", op: "eq", value: value("2026-02-01") })).toEqual([3, 4]);
     });
 
-    // Una zona con horario de verano: pasa de UTC+1 a UTC+2 el 29 de marzo de 2026 y vuelve el
-    // 25 de octubre. Con un desfase fijo, una de cada dos medianoches caería en otro día.
+    // A zone with daylight saving: it moves from UTC+1 to UTC+2 on March 29, 2026 and returns on
+    // October 25. With a fixed offset, one of every two midnights would fall on another day.
     it("con un cambio de hora, la medianoche de la zona se corre con ella", () => {
       const input = {
         columns: [column("cuando", "datetime")],
@@ -220,7 +220,7 @@ describe("filtros", () => {
           input,
           context: { timezone: "Europe/Madrid" },
         }).map((row) => row[0]);
-      // El 29 de marzo dura 23 horas; el 25 de octubre, 25.
+      // March 29 lasts 23 hours; October 25, 25.
       expect(on("2026-03-29")).toEqual(["2026-03-28T23:00:00Z", "2026-03-29T21:59:59Z"]);
       expect(on("2026-10-25")).toEqual(["2026-10-24T22:00:00Z", "2026-10-25T22:59:59Z"]);
     });
@@ -232,7 +232,7 @@ describe("filtros", () => {
     });
 
     it("un instante entero se compara por el tiempo, no por su texto", () => {
-      // Como texto, «03:00:00.5Z» queda antes que «03:00:00Z».
+      // As text, «03:00:00.5Z» sorts before «03:00:00Z».
       expect(passing({ field: "momento", op: "gt", value: value("2026-02-01T03:00:00Z") })).toEqual(
         [2, 4, 6],
       );
@@ -273,7 +273,7 @@ describe("filtros", () => {
         rows: [["0001-01-01T00:00:00Z"], ["9999-12-31T23:00:00Z"]],
         truncated: false,
       };
-      // En UTC-3 el primero cae antes del año 1; en UTC+3 el último, después del 9999.
+      // In UTC-3 the first falls before year 1; in UTC+3 the last, after 9999.
       const since = (day: string, timezone: string) =>
         rowsOf({ filters: [{ field: "cuando", op: "gte", value: value(day) }] }, ["cuando"], {
           input,
@@ -339,7 +339,7 @@ describe("filtros", () => {
       );
     });
 
-    // El valor puede venir de la dirección web.
+    // The value can come from the web address.
     const BAD: [string, Filter, unknown][] = [
       ["un número en un texto", { field: "region", op: "eq", value: variable("v") }, 3],
       ["una lista en eq", { field: "region", op: "eq", value: variable("v") }, ["norte"]],
@@ -388,7 +388,7 @@ describe("filtros", () => {
   });
 });
 
-// ── Agrupar y agregar ────────────────────────────────────────────────────────────────
+// ── Group and aggregate ──────────────────────────────────────────────────────────────
 
 const BY_REGION: PageShape = {
   groupBy: ["region"],
@@ -416,9 +416,9 @@ const REGION_FIELDS = [
 describe("agrupar y agregar", () => {
   it("cada agregación por región, con el nulo como un grupo más, en el orden en que aparecen", () => {
     expect(rowsOf(BY_REGION, REGION_FIELDS)).toEqual([
-      // norte: 100.50 + 0.05; promedio entre los 2 que traen monto; ana y caro.
+      // north: 100.50 + 0.05; average between the 2 that bring an amount; ana and caro.
       ["norte", "100.55", "50.275", 2, 2, "0.05", "100.50", 3],
-      // sur: 200.25 - 0.80 = 199.45; promedio 99.725; beto y ana.
+      // south: 200.25 - 0.80 = 199.45; average 99.725; beto and ana.
       ["sur", "199.45", "99.725", 2, 2, "-0.80", "200.25", 2],
       [null, "300.00", "300.00", 1, 0, "300.00", "300.00", 1],
     ]);
@@ -431,8 +431,8 @@ describe("agrupar y agregar", () => {
 
   it("sin groupBy, el total no es la suma ni el promedio de las filas por región", () => {
     const total: PageShape = { measures: BY_REGION.measures };
-    // venta 600.00; promedio 600 / 5 = 120 (el promedio de los promedios sería 150); clientes
-    // distintos 3 (sumando por región darían 4).
+    // sales 600.00; average 600 / 5 = 120 (the average of averages would be 150); distinct clients
+    // 3 (adding by region would give 4).
     expect(rowsOf(total, REGION_FIELDS.slice(1))).toEqual([
       ["600.00", "120.00", 5, 3, "-0.80", "300.00", 6],
     ]);
@@ -573,7 +573,7 @@ describe("agrupar y agregar", () => {
       expect(both("integer", [1, 2, 2])?.[1]).toBe("1.666666666667");
       expect(both("integer", [-1, -2, -2])?.[1]).toBe("-1.666666666667");
       expect(both("integer", [1, 0, 0])?.[1]).toBe("0.333333333333");
-      // 1 / 8192 = 0,0001220703125: el decimal trece es justo la mitad del doce.
+      // 1 / 8192 = 0.0001220703125: the thirteenth decimal is exactly half of the twelfth.
       const eighth = (one: number) => [one, ...Array<number>(8191).fill(0)];
       expect(both("integer", eighth(1))?.[1]).toBe("0.000122070313");
       expect(both("integer", eighth(-1))?.[1]).toBe("-0.000122070313");
@@ -642,7 +642,7 @@ describe("agrupar y agregar", () => {
   });
 });
 
-// ── Calculados ───────────────────────────────────────────────────────────────────────
+// ── Calculated ───────────────────────────────────────────────────────────────────────
 
 describe("campos calculados", () => {
   const base: PageShape = {
@@ -660,7 +660,7 @@ describe("campos calculados", () => {
       calculated: [{ name: "precio", op: "ratio", numerator: "venta", denominator: "unidades" }],
     };
     expect(rowsOf(shape, ["region", "precio"])).toEqual([
-      // 100.55 / 3, 199.45 / 3 y 300 / 4.
+      // 100.55 / 3, 199.45 / 3 and 300 / 4.
       ["norte", 33.516666666666666],
       ["sur", 66.48333333333333],
       [null, 75],
@@ -708,7 +708,7 @@ describe("campos calculados", () => {
       ],
     };
     expect(rowsOf(shape, ["region", "peso_venta", "peso_clientes"])).toEqual([
-      // venta sobre 600; clientes sobre 3 distintos (y las partes suman 4/3).
+      // sales over 600; clients over 3 distinct (and the parts add to 4/3).
       ["norte", 0.16758333333333333, 0.6666666666666666],
       ["sur", 0.3324166666666667, 0.6666666666666666],
       [null, 0.5, 0],
@@ -723,7 +723,7 @@ describe("campos calculados", () => {
         { name: "indice", op: "share", field: "precio" },
       ],
     };
-    // Precio total 600 / 10 = 60; el de la fila sin región, 75: 75 / 60 = 1.25.
+    // Total price 600 / 10 = 60; that of the row without region, 75: 75 / 60 = 1.25.
     expect(rowsOf(shape, ["indice"])[2]).toEqual([1.25]);
   });
 
@@ -734,7 +734,7 @@ describe("campos calculados", () => {
       calculated: [{ name: "peso", op: "share", field: "venta" }],
       limit: { count: 1, rest: false },
     };
-    // Filtrado: 100.55 + 199.45 = 300; norte es la primera.
+    // Filtered: 100.55 + 199.45 = 300; north is first.
     expect(rowsOf(shape, ["region", "peso"])).toEqual([["norte", 0.33516666666666667]]);
   });
 
@@ -766,11 +766,11 @@ describe("campos calculados", () => {
     expect(
       rowsOf(shape, ["fecha", "venta_acumulada", "unidades_acumuladas", "peso_acumulado"]),
     ).toEqual([
-      // El primer día no trae monto ni peso: su acumulado es nulo, no cero.
+      // The first day brings no amount or weight: its running total is null, not zero.
       ["2024-02-29", null, 1, null],
       ["2025-12-31", "-0.80", 1, 0.4],
       ["2026-01-31", "99.70", 3, 0.5],
-      // La suma exacta de los tres números guardados, redondeada una vez (no es 0,7 justo).
+      // The exact sum of the three saved numbers, rounded once (it is not exactly 0.7).
       ["2026-02-28", "299.95", 6, 0.7000000000000001],
       ["2026-03-01", "300.00", 6, 1],
       [null, "600.00", 10, 0.5],
@@ -827,7 +827,7 @@ describe("campos calculados", () => {
   });
 });
 
-// ── Orden ────────────────────────────────────────────────────────────────────────────
+// ── Order ────────────────────────────────────────────────────────────────────────────
 
 describe("ordenar", () => {
   const stores = (sort: NonNullable<PageShape["sort"]>) =>
@@ -917,7 +917,7 @@ describe("ordenar", () => {
   });
 });
 
-// ── Límite y resto ───────────────────────────────────────────────────────────────────
+// ── Limit and rest ───────────────────────────────────────────────────────────────────
 
 describe("limitar con resto", () => {
   const shape: PageShape = {
@@ -951,9 +951,9 @@ describe("limitar con resto", () => {
     const result = run(shape, FIELDS);
     expect(result.rows).toEqual([
       ["D", "300.00", "300.00", 0, 4, 75, 0.5, "300.00"],
-      // Fuera quedan B, A y C (filas 1, 2, 3, 4 y 6): venta 300.00; promedio 300 / 4 = 75 (no
-      // el promedio de 99.725, 100.50 y 0.05); clientes ana, beto y caro = 3 (sumando los
-      // grupos darían 4); unidades 6; precio 300 / 6 = 50.
+      // Left out are B, A and C (rows 1, 2, 3, 4 and 6): sales 300.00; average 300 / 4 = 75 (not
+      // the average of 99.725, 100.50 and 0.05); clients ana, beto and caro = 3 (adding the groups
+      // would give 4); units 6; price 300 / 6 = 50.
       [null, "300.00", "75.00", 3, 6, 50, 0.5, "600.00"],
     ]);
     expect(result.restRow).toBe(1);
@@ -1009,7 +1009,7 @@ describe("limitar con resto", () => {
   });
 });
 
-// ── Lo que viaja ─────────────────────────────────────────────────────────────────────
+// ── What travels ─────────────────────────────────────────────────────────────────────
 
 describe("las columnas que se entregan", () => {
   it("solo las que usan las ranuras, la comparación y keep, en el orden de la forma", () => {
@@ -1076,7 +1076,7 @@ describe("las columnas que se entregan", () => {
         }),
       );
     expect(pick("monto")).toBe("no error");
-    // Una columna que existe, pero que la página no ofrece.
+    // A column that exists, but that the page does not offer.
     expect(pick("cliente")).toBe("invalid_value");
     expect(pick(3)).toBe("invalid_value");
     expect(problemOf(() => run(undefined, [variable("metrica")]))).toBe("unknown_variable");
@@ -1090,7 +1090,7 @@ describe("las columnas que se entregan", () => {
       [{ measures: [{ name: "m", agg: "sum", field: "oculta" }] }, []],
       [{ sort: [{ field: "oculta", direction: "asc" }] }, ["monto"]],
       [{ calculated: [{ name: "c", op: "share", field: "oculta" }] }, []],
-      // Con grupos, lo que no está en la forma no sale, aunque esté en el resultado.
+      // With groups, what is not in the shape does not come out, even if it is in the result.
       [BY_REGION, ["tienda"]],
     ];
     for (const [shape, fields] of cases) {
@@ -1121,7 +1121,7 @@ describe("las columnas que se entregan", () => {
   });
 });
 
-// ── Columnas vacías por permisos y resultados cortados ───────────────────────────────
+// ── Columns emptied by permissions and cut results ───────────────────────────────────
 
 describe("una columna que llega vacía por permisos", () => {
   const input = {
@@ -1214,7 +1214,7 @@ describe("un resultado cortado", () => {
 });
 
 describe("un mínimo de filas detrás de lo que se entrega (ADR 0271)", () => {
-  // Por tienda: A tiene dos filas y un monto, B dos y dos, C y D una sola.
+  // By store: A has two rows and one amount, B two and two, C and D a single one.
   const minimum = (rows: number, whole = false) => ({
     rows,
     groupRows: "filas",
@@ -1235,7 +1235,7 @@ describe("un mínimo de filas detrás de lo que se entrega (ADR 0271)", () => {
     });
 
   it("saca los grupos y las cifras antes de ordenar y de cortar", () => {
-    // C (0.05) sería la primera y A (100.50) la segunda.
+    // C (0.05) would be first and A (100.50) second.
     const asc: PageShape = { sort: [{ field: "venta", direction: "asc" }] };
     expect(ask(asc)).toMatchObject({
       rows: [
@@ -1257,7 +1257,7 @@ describe("un mínimo de filas detrás de lo que se entrega (ADR 0271)", () => {
       ["B", "199.45"],
     ]);
     expect(ask({}, 1).rows.map(([store]) => store)).toEqual(["A", "B", "C", "D"]);
-    // Las filas llegan al revés: el orden de la consulta no cambia el de la respuesta.
+    // The rows arrive backwards: the query order does not change the response order.
     const reversed = { ...SALES, rows: frozen([...ROWS].reverse()) };
     const turned = (shape: PageShape, rows = 1) =>
       run({ ...byStore, ...shape }, ["tienda", "venta"], {
@@ -1265,7 +1265,7 @@ describe("un mínimo de filas detrás de lo que se entrega (ADR 0271)", () => {
         request: { minimum: minimum(rows) },
       });
     expect(turned({}).rows.map(([store]) => store)).toEqual(["A", "B", "C", "D"]);
-    // Con el tope, los primeros son los de menor clave, no los primeros en llegar.
+    // With the cap, the first are those with the smallest key, not the first to arrive.
     expect(turned({ limit: { count: 2, rest: false } }).rows.map(([store]) => store)).toEqual([
       "A",
       "B",
@@ -1273,8 +1273,8 @@ describe("un mínimo de filas detrás de lo que se entrega (ADR 0271)", () => {
   });
 
   it("sin orden pedido, la consulta ordenada por lo que no se entrega no se nota", () => {
-    // Un grupo por zona y una sola fila de cada zona con valor: como cifra, ninguno se entrega.
-    // La consulta ordena por ese valor. Tres espacios iguales salvo por dónde cae el de «Este».
+    // One group per zone and a single row of each zone with value: as a figure, none is delivered.
+    // The query orders by that value. Three equal workspaces except for where that of «Este» falls.
     const input = (este: number) => {
       const values: [string, number][] = [
         ["Norte", 10],

@@ -1,7 +1,7 @@
 /**
- * Las fórmulas de la conformidad (ADR 0228, punto 9): la fuente y el servidor calculan lo mismo, fila
- * por fila. Un conector que declara `dialect.formulas` pasa por una lista escrita, armada con las
- * orillas que rompen plantillas, y por fórmulas al azar, que encuentran las que nadie pensó.
+ * The formulas of conformance (ADR 0228, point 9): the source and the server calculate the same, row
+ * by row. A connector that declares `dialect.formulas` goes through a written list, built with the
+ * edges that break templates, and through random formulas, which find the ones nobody thought of.
  */
 
 import { isAppError, zoneClock } from "@mixto/core";
@@ -41,20 +41,20 @@ interface Place {
 const FIRST_PLACE: Place = { timezone: "UTC", weekStart: 1 };
 
 const HOUR = 3_600_000;
-/** Lo que tiene de raro una zona, mirando cuánto se adelanta a UTC en un instante. */
+/** What is odd about a zone, looking at how much it is ahead of UTC at an instant. */
 type Oddity = (offset: (instant: string) => number) => boolean;
 const ODDITIES: readonly Oddity[] = [
-  // Cambia de hora justo después de uno de los instantes de la tabla.
+  // It changes clocks right after one of the instants of the table.
   (offset) => offset("2026-11-01T05:59:59Z") !== offset("2026-11-01T06:00:00Z"),
-  // No va en horas enteras.
+  // It is not in whole hours.
   (offset) => offset("2024-01-01T02:30:00Z") % HOUR !== 0,
-  // Alguna vez se saltó un día entero.
+  // At some time it skipped a whole day.
   (offset) => offset("2012-01-01T00:00:00Z") - offset("2011-12-29T00:00:00Z") > 20 * HOUR,
 ];
 
 /**
- * Dónde se prueba: UTC y una zona por cada rareza, la primera que la tenga entre las que puede elegir una
- * persona. Se buscan por lo que hacen y no por su nombre; las semanas parten en días distintos.
+ * Where it is tested: UTC and one zone for each oddity, the first that has it among those a person can
+ * choose. They are looked for by what they do and not by their name; weeks start on different days.
  */
 function placesToTry(): readonly Place[] {
   const zones = Intl.supportedValuesOf("timeZone");
@@ -63,22 +63,22 @@ function placesToTry(): readonly Place[] {
       const clock = zoneClock(zone);
       return has((instant) => clock.at(Date.parse(instant)).offset);
     });
-    // Sin ella, la suite diría que probó algo que no probó.
+    // Without it, the suite would say it tested something it did not test.
     if (timezone === undefined) throw new Error(`no time zone has the oddity ${i + 1}`);
     return { timezone, weekStart: [7, 6, 3][i] ?? 1 };
   });
   return [FIRST_PLACE, ...odd];
 }
 
-/** Un texto que crece tres veces: con 50 letras pasa el tope de un texto; con 40, cabe. */
+/** A text that grows three times: with 50 letters it passes the cap of a text; with 40, it fits. */
 const grown = (letters: number) => {
   const many = `"${"a".repeat(letters)}"`;
   return `REPLACE(REPLACE(REPLACE([nombre] & "a", "a", ${many}), "a", ${many}), "a", ${many})`;
 };
 
-/** Lo que suele fallar. Los nombres son los de la tabla `formulas`. */
+/** What tends to fail. The names are those of the `formulas` table. */
 export const FORMULA_CASES: readonly string[] = [
-  // Cuentas: el vacío, el cero, y los tipos que se juntan.
+  // Sums: the empty, zero, and the types that are joined.
   "[precio] / [cantidad]",
   "[cantidad] / [piso]",
   "[peso] / [tasa]",
@@ -102,26 +102,26 @@ export const FORMULA_CASES: readonly string[] = [
   "ROUND([tasa] / 3, 12)",
   "[tasa] = 0.123456789012345",
   "[tasa] < 0.123456789012346",
-  // Restos de una cuenta aproximada: casi cero, y no cero.
+  // Remainders of an approximate sum: almost zero, and not zero.
   "[tasa] * 3 - [peso] = 0",
   "0.1 / 3 - [tasa] / 10 > 0",
   "CEILING([tasa] / 9999999999999999999)",
   "FLOOR([peso] / 9999999999999999999)",
   "[peso] / 9999999999999999999 = [tasa] / 9999999999999999999",
   "[peso] / 9999999999999999999 < [costo]",
-  // Más cifras que las que guardan algunas fuentes.
+  // More digits than some sources store.
   "[costo] * [costo] * [costo] * [costo] * [costo] * [costo]",
   "([precio] * [costo]) * ([precio] * [costo]) * [costo]",
   "[cantidad] * 9999999999999999999 * 9999999999999999999 + [precio]",
   "FLOOR([costo]) - CEILING([costo])",
   "FLOOR([peso]) + CEILING([tasa])",
-  // Largas: una suma de muchas partes, y cuentas dentro de cuentas.
+  // Long ones: a sum of many parts, and sums inside sums.
   Array.from({ length: 60 }, (_, i) => (i % 2 === 0 ? "[precio]" : "[costo]")).join(" + "),
   Array.from({ length: 30 }).reduce<string>(
     (inner) => `((${inner} + [costo]) * 1 - [costo])`,
     "[precio]",
   ),
-  // Condiciones: lo que decide gana aunque falte otro dato.
+  // Conditions: what decides wins even if another value is missing.
   "AND([activa], [cantidad] > 0)",
   "OR([activa], [cantidad] > 0)",
   "NOT(AND([activa], ISEMPTY([nombre])))",
@@ -130,7 +130,7 @@ export const FORMULA_CASES: readonly string[] = [
   "OR(ISEMPTY([documento]), ISEMPTY([instante]))",
   "[activa] = ([cantidad] > 0)",
   "[activa] <> TRUE",
-  // Texto: letras fuera del plano básico, vacíos sin letras, comodines y barras.
+  // Text: letters outside the basic plane, empties without letters, wildcards and slashes.
   "LEN([nombre])",
   'LEFT([nombre], 2) & "|" & RIGHT([nombre], 2)',
   "LEFT([nombre], [cantidad])",
@@ -157,12 +157,12 @@ export const FORMULA_CASES: readonly string[] = [
   'REPLACE([nombre], "", [nota])',
   'REPLACE("aaa", "aa", [nombre])',
   '[nombre] & [nota] & "\'; --" & [nombre]',
-  // Un texto demasiado largo falla en los dos lados, y solo si se llega a armar.
+  // A text too long fails on both sides, and only if it gets built.
   grown(50),
   `LEN(${grown(40)})`,
   `IF(LEN([nombre]) > 1000, ${grown(50)}, "corto")`,
   `LEN(${grown(40)} & ${grown(40)})`,
-  // Fechas: bordes del calendario, semanas, fines de mes y zonas.
+  // Dates: calendar edges, weeks, month ends and zones.
   "YEAR([alta]) * 10000 + MONTH([alta]) * 100 + DAY([alta])",
   "QUARTER([alta]) + WEEKDAY([alta])",
   "YEAR([baja])",
@@ -202,7 +202,7 @@ export const FORMULA_CASES: readonly string[] = [
   "[instante] < IFEMPTY([instante], [instante])",
   "IF([activa], [reloj], [reloj])",
   "IF([activa], [instante], [instante])",
-  // Una condición sale como condición, venga de una columna o de una cuenta.
+  // A condition comes out as a condition, whether it comes from a column or from a sum.
   "IFEMPTY([activa], [cantidad] > 3)",
   "IF([cantidad] > 3, [activa], NOT([activa]))",
 ];
@@ -211,7 +211,7 @@ export interface FormulaQuery {
   readonly sql: string;
   readonly params: QueryParam[];
 }
-/** Algo que no cuadra: la fórmula y lo que pasó. */
+/** Something that does not add up: the formula and what happened. */
 export type FormulaMismatch = string;
 
 export interface ComparableFormula {
@@ -221,7 +221,7 @@ export interface ComparableFormula {
   readonly kinds: ReadonlyMap<FormulaNode, FormulaKind>;
 }
 
-/** Cuántas fórmulas van en una consulta. */
+/** How many formulas go in a query. */
 const TOGETHER = 20;
 const TODAY = "2024-02-29";
 
@@ -229,7 +229,7 @@ function settingsOf({ timezone, weekStart }: Place): FormulaSettings {
   return { zone: zoneClock(timezone, { series: true }), weekStart, today: TODAY };
 }
 
-/** Lo que dio un lado: el valor, o por qué no hay. */
+/** What one side gave: the value, or why there is none. */
 type Outcome = { readonly value: FormulaValue } | { readonly failed: string };
 
 const reasonOf = (error: unknown): string => {
@@ -237,14 +237,14 @@ const reasonOf = (error: unknown): string => {
   return String(error.details.reason ?? error.code);
 };
 
-/** Todas las partes de una fórmula, ella incluida. */
+/** All the parts of a formula, itself included. */
 const partsOf = (node: FormulaNode): readonly FormulaNode[] =>
   node.kind === "call" ? [node, ...node.args.flatMap(partsOf)] : [node];
 
-/** Los decimales de un exacto, sin los ceros del final. */
+/** The decimals of an exact one, without the trailing zeros. */
 function decimalsOf({ n, d, scale }: Exact): number {
   let decimals = scale;
-  // Por fila no hay divisiones exactas: `d` es siempre una potencia de diez.
+  // Per row there are no exact divisions: `d` is always a power of ten.
   let left = (n * 10n ** BigInt(scale)) / d;
   while (decimals > 0 && left % 10n === 0n) {
     left /= 10n;
@@ -253,21 +253,26 @@ function decimalsOf({ n, d, scale }: Exact): number {
   return decimals;
 }
 
-/** Iguales, con lo que cada uno viaja. Un entero y un decimal que valen lo mismo son iguales. */
+/**
+ * Equal, with what each one travels. An integer and a decimal that are worth the same are equal.
+ */
 function same(expected: FormulaValue, found: FormulaValue): boolean {
   if (expected === null || found === null) return expected === found;
   if (typeof expected === "object" && typeof found === "object") {
     return expected.n * found.d === found.n * expected.d;
   }
-  // `0` y `-0` son el mismo número.
+  // `0` and `-0` are the same number.
   return expected === found;
 }
 
 export class FormulaComparison {
-  /** Lo que la fuente no declara, y por eso no se comparó. */
+  /** What the source does not declare, and so was not compared. */
   readonly notInSource = new Set<string>();
   compared = 0;
-  /** Las que la fuente no contestó porque piden más cifras que las que guarda (`exactNumbers`). */
+  /**
+   * Those the source did not answer because they ask for more digits than it stores
+   * (`exactNumbers`).
+   */
   tooManyDigits = 0;
   private readonly types: ReadonlyMap<string, FormulaType>;
 
@@ -294,7 +299,7 @@ export class FormulaComparison {
     return { formula, text, type: checked.type, kinds: checked.kinds };
   }
 
-  /** Las escritas. Una que usa un tipo que la fuente no tiene queda fuera. */
+  /** The written ones. One that uses a type the source does not have is left out. */
   written(texts: readonly string[]): ComparableFormula[] {
     return texts.flatMap((text) => {
       const parsed = parseFormula(text, { kind: "dataset", isMeasure: () => false });
@@ -326,7 +331,7 @@ export class FormulaComparison {
     });
   }
 
-  /** Compara fila por fila. Devuelve las que no cuadran. */
+  /** Compares row by row. Returns those that do not add up. */
   async compare(formulas: readonly ComparableFormula[], place: Place): Promise<FormulaMismatch[]> {
     const problems: FormulaMismatch[] = [];
     const ready = formulas.flatMap((one) => {
@@ -344,10 +349,10 @@ export class FormulaComparison {
         return [];
       }
     });
-    // Las que el servidor no puede calcular en alguna fila van solas: la fuente tiene que fallar.
+    // Those the server cannot calculate in some row go alone: the source has to fail.
     const failing = ready.filter(({ outcomes }) => outcomes.some((one) => "failed" in one));
     const possible = ready.filter(({ outcomes }) => !outcomes.some((one) => "failed" in one));
-    // Las que piden más cifras que las que guarda la fuente, también: puede fallar o dar lo mismo.
+    // Those that ask for more digits than the source stores, too: it can fail or give the same.
     const tight = possible.filter(({ one }) => this.passesLimits(one, place));
     const fine = possible.filter((one) => !tight.includes(one));
     for (const { one, outcomes, fragment } of tight) {
@@ -371,7 +376,7 @@ export class FormulaComparison {
         rows = await this.run(this.query(group.map(({ fragment }) => fragment)));
       } catch (error) {
         if (group.length === 1) throw error;
-        // Una de ellas falla: de a una se sabe cuál.
+        // One of them fails: one by one it is known which.
         for (const { one, fragment } of group) {
           await this.run(this.query([fragment])).catch((cause: unknown) => {
             const why = cause instanceof Error ? cause.message : String(cause);
@@ -387,8 +392,8 @@ export class FormulaComparison {
   }
 
   /**
-   * Solo las de la lista que con `other` se escriben de otra manera, hasta la primera diferencia: lo que
-   * hace falta para saber si una plantilla rota se nota.
+   * Only those of the list that with `other` are written another way, until the first difference: what
+   * is needed to know whether a broken template is noticed.
    */
   async compareChanged(other: FormulaComparison): Promise<FormulaMismatch[]> {
     for (const place of placesToTry()) {
@@ -431,7 +436,7 @@ export class FormulaComparison {
     });
   }
 
-  /** ¿Alguna de sus cuentas, en alguna fila, pide más cifras que las que guarda la fuente? */
+  /** Does any of its sums, in any row, ask for more digits than the source stores? */
   private passesLimits(one: ComparableFormula, place: Place): boolean {
     const { exactNumbers } = this.dialect;
     if (exactNumbers === undefined) return false;
@@ -445,7 +450,7 @@ export class FormulaComparison {
       const outcome = values.get(node)?.[row];
       return outcome && "value" in outcome ? outcome.value : null;
     };
-    /** Los decimales que ocupa: los de un producto son los de sus dos números. */
+    /** The decimals it takes: those of a product are those of its two numbers. */
     const decimalsAt = (node: FormulaNode, value: Exact, row: number): number => {
       if (node.kind !== "call" || node.fn !== "multiply") return decimalsOf(value);
       return node.args.reduce((sum, arg) => {
@@ -468,13 +473,13 @@ export class FormulaComparison {
   }
 
   /**
-   * La barrera (ADR 0228, punto 10.3): lo que pregunta una persona no se calcula sobre una fila que la
-   * política esconde. Se arma a propósito lo que un motor querría dar vuelta: una política que cuesta más
-   * que el filtro de la persona, y un filtro que no se puede calcular en las filas escondidas.
+   * The barrier (ADR 0228, point 10.3): what a person asks is not calculated on a row the policy hides.
+   * What an engine would want to turn around is built on purpose: a policy that costs more than the
+   * person's filter, and a filter that cannot be calculated on the hidden rows.
    */
   async compareBarrier(): Promise<FormulaMismatch[]> {
     const place = FIRST_PLACE;
-    // Un aproximado que no cabe hace fallar la consulta. El número escrito sí tiene que caber.
+    // An approximate that does not fit makes the query fail. The written number does have to fit.
     const zeros = Math.min(90, (this.dialect.exactNumbers?.whole ?? 91) - 1);
     const huge = `1${"0".repeat(zeros)}`;
     const times = Array(Math.ceil(330 / zeros)).fill(huge);
@@ -484,14 +489,14 @@ export class FormulaComparison {
     if (one === undefined || visible.length === 0) return [];
     const { params, write } = this.writer();
     const id = `d.${quoteIdentifier(this.dialect, "id")}`;
-    // Cada fila visible, varias veces: así la política cuesta más.
+    // Each visible row, several times: that way the policy costs more.
     const policy = Array.from({ length: 10 }, () => visible)
       .flat()
       .map((value) => `${id} = ${write({ type: "integer", value })}`);
     const rows = `SELECT ${this.columns()}\nFROM ${this.source()}\nWHERE ${policy.join(" OR ")}`;
     const inner = this.dialect.formulas?.barrier.replaceAll("{0}", () => rows) ?? rows;
     const value = writeFragment(this.write(one, place), write);
-    // Donde una condición no es un valor, la fórmula da el valor.
+    // Where a condition is not a value, the formula gives the value.
     const { flag, condition } = this.dialect.formulas ?? {};
     const filter = flag === undefined ? value : (condition ?? "{0}").replaceAll("{0}", () => value);
     try {
@@ -547,7 +552,7 @@ export class FormulaComparison {
     });
   }
 
-  /** Escribe cada valor como parámetro, en el orden en que se le pide. */
+  /** Writes each value as a parameter, in the order it is asked. */
   private writer() {
     const params: QueryParam[] = [];
     const write = ({ type, value }: FormulaParameter): string => {
@@ -560,7 +565,7 @@ export class FormulaComparison {
     };
     return { params, write };
   }
-  /** Las columnas de la tabla como las entregaría el conector: `c0`, `c1`… */
+  /** The table columns as the connector would deliver them: `c0`, `c1`… */
   private columns(): string {
     const read = this.table.columns.map(({ name, type }, at) => {
       const quoted = `d.${quoteIdentifier(this.dialect, name)}`;
@@ -584,9 +589,9 @@ export class FormulaComparison {
   }
 }
 
-/** Lo que entregó la fuente, con el tipo de la fórmula: un entero llega como decimal. */
+/** What the source delivered, with the formula's type: an integer arrives as decimal. */
 function found(cell: CommonValue, type: FormulaType): FormulaValue {
-  // Hay fuentes sin un tipo para una condición: la entregan como 1 o 0.
+  // There are sources without a type for a condition: they deliver it as 1 or 0.
   if (type === "boolean" && typeof cell === "number") return cell !== 0;
   if (type !== "integer") return readValue(cell, type);
   const exact = exactOf(cell);
@@ -594,7 +599,7 @@ function found(cell: CommonValue, type: FormulaType): FormulaValue {
   return exact;
 }
 
-/** La barrera y, con cada zona, la lista escrita y `perPlace` fórmulas al azar. */
+/** The barrier and, with each zone, the written list and `perPlace` random formulas. */
 export async function compareFormulas(
   comparison: FormulaComparison,
   perPlace: number,

@@ -1,17 +1,18 @@
 /**
- * Los textos que se llaman como una clave de `Object.prototype` (ADR 0218). Un nombre de
- * serie, una pila, una categoría de los datos o una etiqueta los puede traer, y la librería los
- * usaba como clave de un objeto común: `__proto__` contaminaba `Object.prototype`,
- * `hasOwnProperty` hacía caer el dibujo y `constructor` dejaba barras sin dibujar.
+ * The texts named like a key of `Object.prototype` (ADR 0218). A series name, a stack, a data
+ * category or a label can bring them, and the library used them as the key of a common object:
+ * `__proto__` contaminated `Object.prototype`, `hasOwnProperty` made the drawing fail and
+ * `constructor` left bars undrawn.
  *
- * Lo comparten la prueba en Node (`hostile-text.test.ts`) y la de un navegador de verdad
- * (`hostile-text-browser.test.ts`). No importa nada de la librería: en el navegador va empaquetado.
+ * The Node test (`hostile-text.test.ts`) and that of a real browser
+ * (`hostile-text-browser.test.ts`) share it. It imports nothing from the library: in the browser it
+ * goes bundled.
  */
 import type { ChartOption } from "../option";
 import { FIXTURES } from "./fixtures";
 import { DECLARED } from "./variants";
 
-/** Cada clave propia de `Object.prototype`, con `__proto__` primero. */
+/** Each own key of `Object.prototype`, with `__proto__` first. */
 export const HOSTILE_TEXTS: readonly string[] = [
   "__proto__",
   ...Object.getOwnPropertyNames(Object.prototype)
@@ -19,16 +20,16 @@ export const HOSTILE_TEXTS: readonly string[] = [
     .sort(),
 ];
 
-/** Las claves que son textos que vienen de una persona o de los datos. */
+/** The keys that are texts coming from a person or from the data. */
 const TEXT_KEYS = new Set(["name", "stack", "source", "target"]);
-/** Las listas de textos: las categorías de un eje y los nombres de los valores de una caja. */
+/** The lists of texts: the categories of an axis and the names of the values of a box. */
 const TEXT_LISTS = new Set(["data", "dimensions"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Los textos distintos de una opción, en el orden en que aparecen. */
+/** The distinct texts of an option, in the order they appear. */
 export function textsOf(option: ChartOption): string[] {
   const found = new Set<string>();
   const visit = (value: unknown, key: string, path: string): void => {
@@ -45,7 +46,7 @@ export function textsOf(option: ChartOption): string[] {
     }
     if (!isRecord(value)) return;
     for (const [inner, child] of Object.entries(value)) {
-      // Las claves de la selección de la leyenda son nombres de series.
+      // The keys of the legend selection are series names.
       if (/(^|\.)legend\.selected$/.test(path)) found.add(inner);
       visit(child, inner, path === "" ? inner : `${path}.${inner}`);
     }
@@ -55,9 +56,9 @@ export function textsOf(option: ChartOption): string[] {
 }
 
 /**
- * La misma opción con cada texto cambiado por otro, donde sea que esté: como valor y como clave.
- * Una clave nueva se define, no se asigna: `__proto__` queda como clave propia, como la deja
- * `JSON.parse` con lo que llega de un documento guardado.
+ * The same option with each text changed for another, wherever it is: as value and as key. A new
+ * key is defined, not assigned: `__proto__` stays as an own key, as `JSON.parse` leaves it with
+ * what arrives from a saved document.
  */
 export function renamed(value: unknown, names: ReadonlyMap<string, string>): unknown {
   if (typeof value === "string") return names.get(value) ?? value;
@@ -78,34 +79,34 @@ export function renamed(value: unknown, names: ReadonlyMap<string, string>): unk
 export interface HostileCase {
   readonly label: string;
   /**
-   * Con cada texto hostil al revés (`__otorp__`): las mismas letras, del mismo ancho, que no son
-   * clave de nada. Es lo que se tiene que dibujar igual.
+   * With each hostile text reversed (`__otorp__`): the same letters, of the same width, which are
+   * no key of anything. It is what has to be drawn the same.
    */
   readonly control: ChartOption;
   readonly hostile: ChartOption;
-  /** Cada texto del caso con el que tiene en el control: `[control, hostil]`. */
+  /** Each text of the case with the one it has in the control: `[control, hostile]`. */
   readonly pairs: ReadonlyArray<readonly [string, string]>;
 }
 
 const reversed = (text: string) => [...text].reverse().join("");
 
-/** Cada gráfico de muestra de la capa: los de cada tipo de serie y los de sus declaraciones. */
+/** Each sample chart of the layer: those of each series type and those of its declarations. */
 export const SAMPLE_CHARTS: ReadonlyArray<readonly [string, ChartOption]> = [
   ...Object.entries(FIXTURES),
   ...Object.entries(DECLARED),
 ];
 
 /**
- * Por cada gráfico de muestra, una vuelta por cada texto hostil: en la vuelta `r`, el texto `i`
- * del gráfico pasa a ser `HOSTILE_TEXTS[(i + r) % n]`. Al final de las vueltas cada texto del
- * gráfico fue cada una de las claves, en todo lugar donde está. Un gráfico con más textos que
- * claves va por tandas: en un mismo dibujo dos textos distintos no quedan iguales.
+ * For each sample chart, one round per each hostile text: in round `r`, text `i` of the chart
+ * becomes `HOSTILE_TEXTS[(i + r) % n]`. At the end of the rounds each text of the chart was each of
+ * the keys, in every place it is. A chart with more texts than keys goes in batches: in one same
+ * drawing two different texts do not end up equal.
  */
 export function hostileCases(): HostileCase[] {
   return SAMPLE_CHARTS.flatMap(([label, option]) => casesOf(label, option));
 }
 
-/** Los casos de un gráfico de muestra. */
+/** The cases of a sample chart. */
 export function casesOf(label: string, option: ChartOption): HostileCase[] {
   const cases: HostileCase[] = [];
   const size = HOSTILE_TEXTS.length;
@@ -131,8 +132,8 @@ export function casesOf(label: string, option: ChartOption): HostileCase[] {
 }
 
 /**
- * Lo que un dibujo no puede cambiar: las claves propias de los prototipos comunes, de la función
- * `Object` y de cada método de `Object.prototype`, y lo que hereda un objeto vacío.
+ * What a drawing cannot change: the own keys of the common prototypes, of the `Object` function and
+ * of each method of `Object.prototype`, and what an empty object inherits.
  */
 export function globalsSnapshot(): string {
   const methods = Object.getOwnPropertyNames(Object.prototype).flatMap((key) => {
@@ -158,16 +159,16 @@ export function globalsSnapshot(): string {
   return [...own, `heredadas:${inherited.join(",")}`].join("|");
 }
 
-/** Las piezas que no son texto: un texto más largo mueve cosas, pero no quita ni pone piezas. */
+/** The pieces that are not text: a longer text moves things, but does not remove or add pieces. */
 export function shapesOf(svg: string): number {
   return (svg.match(/<(?:path|rect|circle|ellipse|polyline|polygon|line|image)\b/g) ?? []).length;
 }
 
 /**
- * Dónde queda cada pieza y con qué estilo, también los textos, pero no lo que dicen. Se compara con
- * el control, que tiene los mismos anchos: una banda corrida a otra categoría no quita ni pone
- * piezas, y contarlas no lo ve. Los números van redondeados: el ancho de un texto es una suma, y al
- * revés puede cambiar su último decimal.
+ * Where each piece ends up and with what style, texts too, but not what they say. It is compared
+ * with the control, which has the same widths: a band shifted to another category does not remove
+ * or add pieces, and counting them does not see it. Numbers are rounded: the width of a text is a
+ * sum, and reversed its last decimal can change.
  */
 export function placesOf(svg: string): string {
   return svg

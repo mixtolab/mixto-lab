@@ -1,6 +1,6 @@
 /**
- * Valores de los parámetros: tipos, valores por defecto, validación y la forma estable. Los
- * datos son inventados; la zona horaria es un dato de la prueba.
+ * Parameter values: types, default values, validation and the stable form. The data is made up; the
+ * time zone is test data.
  */
 import { AppError, type DatasetParameter, isAppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -17,7 +17,7 @@ import { declare } from "./testing/declarations";
 const CONTEXT: QueryContext = {
   user: { email: "ana@ejemplo.test", groups: ["ventas"] },
   workspace: { timezone: "America/Bogota", weekStart: 1 },
-  // 2031-06-04 a las 03:00 UTC: en la zona de prueba todavía es el día 3.
+  // 2031-06-04 at 03:00 UTC: in the test zone it is still the 3rd.
   now: new Date("2031-06-04T03:00:00Z"),
 };
 

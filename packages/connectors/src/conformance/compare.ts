@@ -1,11 +1,11 @@
 /**
- * Comparar valores de tipos comunes con lo esperado. Casi todos se comparan tal cual, porque
- * cada tipo tiene una sola forma de viajar. El decimal no: conserva los decimales de la fuente
- * (`1.50` y `1.5` son el mismo número), así que se compara por su valor.
+ * Comparing values of common types with what is expected. Almost all are compared as they are,
+ * because each type has only one way of travelling. Decimal does not: it keeps the source's
+ * decimals (`1.50` and `1.5` are the same number), so it is compared by its value.
  */
 import type { CommonType, CommonValue } from "../values";
 
-/** Un decimal sin ceros que no dicen nada: `-001.500` queda `-1.5`, y `-0.0` queda `0`. */
+/** A decimal without zeros that say nothing: `-001.500` becomes `-1.5`, and `-0.0` becomes `0`. */
 function normalDecimal(text: string): string {
   const negative = text.startsWith("-");
   const digits = negative || text.startsWith("+") ? text.slice(1) : text;
@@ -16,7 +16,7 @@ function normalDecimal(text: string): string {
   return negative && body !== "0" ? `-${body}` : body;
 }
 
-/** Un JSON escrito siempre igual: las claves de cada objeto en orden. */
+/** A JSON always written the same: the keys of each object in order. */
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value !== null && typeof value === "object") {
@@ -42,7 +42,7 @@ export function sameCommonValue(type: CommonType, actual: unknown, expected: Com
   }
 }
 
-/** Un valor para mostrar en el informe, corto y sin saltos de línea. */
+/** A value to show in the report, short and without line breaks. */
 export function shown(value: unknown): string {
   let text: string;
   try {
@@ -53,7 +53,7 @@ export function shown(value: unknown): string {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
-/** El número de una fila, venga como venga: la suite lo usa para saber qué filas llegaron. */
+/** The number of a row, however it comes: the suite uses it to know which rows arrived. */
 export function idOf(value: unknown): number | null {
   if (typeof value === "number" && Number.isSafeInteger(value)) return value;
   if (typeof value === "bigint") return Number(value);

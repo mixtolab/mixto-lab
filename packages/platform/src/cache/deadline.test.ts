@@ -1,7 +1,7 @@
 /**
- * Plazo por operación de la caché (ADR 0083, "Cambios de la revisión"): una operación que no
- * responde nunca no deja esperando para siempre a quien la pidió. El plazo de rendirse (3 s) es
- * de la prueba: si la operación termina o falla, no se usa.
+ * Per-operation deadline of the cache (ADR 0083, "Cambios de la revisión"): an operation that never
+ * responds does not leave whoever asked waiting forever. The give-up deadline (3 s) is the test's:
+ * if the operation finishes or fails, it is not used.
  */
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { sql } from "drizzle-orm";
@@ -17,7 +17,7 @@ const OPERATION_MS = 150;
 const TIMED_OUT = "The storage did not answer in time";
 const silent = <T>(): Promise<T> => new Promise<T>(() => {});
 
-/** Cómo terminó: el valor, el mensaje del error, o "colgada" si la prueba se rindió. */
+/** How it ended: the value, the error message, or "colgada" if the test gave up. */
 async function outcomeOf(work: Promise<unknown>, giveUpMs = 3000): Promise<unknown> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const gaveUp = new Promise<string>((resolve) => {
@@ -36,7 +36,7 @@ async function outcomeOf(work: Promise<unknown>, giveUpMs = 3000): Promise<unkno
   }
 }
 
-// Con plazo sigue siendo la misma caché: pasa la suite entera.
+// With a deadline it is still the same cache: the whole suite passes.
 describeCacheConformance(
   "en memoria, con plazo por operación",
   async () => {
@@ -112,11 +112,12 @@ describe("plazo por operación con conexiones de verdad", () => {
   });
 
   it("en Postgres, una escritura que espera una fila tomada por otro falla al plazo y no deja esperando", async () => {
-    // Otra conexión toma la fila y no la suelta: la escritura queda esperando en la base. Quien
-    // la pidió deja de esperar al cumplirse el plazo. Cuando la fila queda libre, la escritura
-    // llega igual: dejó de esperarse, no se canceló.
+    // Another connection takes the row and does not release it: the write stays waiting in the
+    // database. Whoever asked stops waiting when the deadline is reached. When the row is free, the
+    // write arrives just the same: it stopped being waited for, it was not canceled.
     await test.db.execute(sql`truncate cache_entry`);
-    // El plazo va solo en la escritura que espera la fila: es la única que tiene que vencerlo.
+    // The deadline goes only on the write that waits for the row: it is the only one that has to
+    // expire.
     const cache = createPostgresCache(test.db);
     const timed = createDeadlineCache(cache, 300);
     await cache.set("k", "antes");
@@ -125,7 +126,7 @@ describe("plazo por operación con conexiones de verdad", () => {
       await holder.query("begin");
       await holder.query("select 1 from cache_entry where key = 'k' for update");
       expect(await outcomeOf(timed.set("k", "después"))).toBe(TIMED_OUT);
-      // Leer no espera la fila: sigue respondiendo, con el valor de antes.
+      // Reading does not wait for the row: it keeps answering, with the previous value.
       expect(await cache.get("k")).toBe("antes");
       await holder.query("rollback");
       for (let attempt = 0; attempt < 300 && (await cache.get("k")) !== "después"; attempt += 1) {

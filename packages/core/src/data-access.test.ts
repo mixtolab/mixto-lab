@@ -1,6 +1,6 @@
 /**
- * El contrato de acceso a datos (ADR 0032), sin base ni fuente: los atributos, la decisión, la
- * llave para la caché y el acceso completo. Las personas, regiones y columnas son inventadas.
+ * The data access contract (ADR 0032), without database or source: the attributes, the decision,
+ * the key for the cache and full access. The people, regions and columns are made up.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -154,7 +154,7 @@ describe("la decisión", () => {
     const rule = policy({ rows: [byRegion] });
     expect(decideAccess(rule, subject())?.rows).toEqual({ kind: "none" });
     expect(decideAccess(rule, subject({ region: values() }))?.rows).toEqual({ kind: "none" });
-    // Tener otro atributo no sirve.
+    // Having another attribute does not serve.
     expect(decideAccess(rule, subject({ sucursales: ALL }))?.rows).toEqual({ kind: "none" });
   });
 
@@ -179,12 +179,12 @@ describe("la decisión", () => {
         { column: "sucursal", type: "number", values: ["12", "3"] },
       ],
     });
-    // El comodín en una deja la otra.
+    // The wildcard on one leaves the other.
     expect(decideAccess(both, subject({ region: ALL, sucursales: values("3") }))?.rows).toEqual({
       kind: "filtered",
       filters: [{ column: "sucursal", type: "number", values: ["3"] }],
     });
-    // Falta una: ninguna fila, aunque la otra tenga el comodín.
+    // One is missing: no row, even if the other has the wildcard.
     expect(decideAccess(both, subject({ region: ALL }))?.rows).toEqual({ kind: "none" });
   });
 
@@ -230,8 +230,8 @@ describe("la decisión", () => {
         { column: "sucursal", type: "number" },
       ],
     };
-    // Quien tiene el comodín y el permiso no recibe ningún filtro, pero la política sigue
-    // exigiendo sus columnas y sus tipos.
+    // Whoever has the wildcard and the permission receives no filter, but the policy still demands
+    // its columns and their types.
     expect(decideAccess(rule, subject({ region: ALL, sucursales: ALL }, true))).toEqual({
       rows: { kind: "all" },
       masked: [],
@@ -296,7 +296,7 @@ describe("la llave para la caché", () => {
       subject({ region: values("norte") }),
       subject(),
     ].map((who) => keyOf(who));
-    // Los dos últimos no reciben filas: comparten la llave entre sí, y con nadie más.
+    // The last two receive no rows: they share the key between them, and with nobody else.
     expect(keys[5]).toBe(keys[6]);
     expect(new Set(keys).size).toBe(6);
   });
@@ -318,9 +318,9 @@ describe("la llave para la caché", () => {
   });
 
   it("cambia cuando la política pasa a exigir otra columna u otro tipo, también para quien lo ve todo", () => {
-    // Con el comodín en todo y el permiso, la decisión entrega lo mismo antes y después del
-    // cambio. Pero si el resultado no trae la columna nueva, la consulta de verdad no entrega
-    // nada: un resultado guardado con la llave vieja no puede seguir sirviendo.
+    // With the wildcard on everything and the permission, the decision delivers the same before and
+    // after the change. But if the result does not bring the new column, the real query delivers
+    // nothing: a result saved with the old key cannot keep serving.
     const everything = subject({ region: ALL, sucursales: ALL, zona: ALL }, true);
     const before = keyOf(everything);
     const anotherColumn = policy({

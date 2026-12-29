@@ -10,7 +10,7 @@ import DeclarativeChart from "./component";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -69,7 +69,7 @@ describe("declarative-chart: la celda", () => {
       const html = render(language, GOOD, problems);
       expect(problems).toEqual([]);
       expect(html).toContain("data-chart");
-      // La leyenda, con las dos capas: la que tiene nombre y la que toma el de su columna.
+      // The legend, with both layers: the one that has a name and the one that takes its column's.
       expect(html).toMatch(/<li[^>]*>.*Venta.*<\/li>.*<li[^>]*>.*tasa.*<\/li>/);
       expect(html).not.toContain('role="alert"');
     });
@@ -80,7 +80,7 @@ describe("declarative-chart: la celda", () => {
       expect(problems).toEqual([]);
       expect(html).toContain('role="alert"');
       expect(html).toContain("/layers");
-      // El estado de error del catálogo (D5), no uno propio.
+      // The catalog's error state (D5), not one of its own.
       expect(html).toContain("data-mx-state-slot");
       expect(html).toContain(language === "es" ? "3 capas" : "3 layers");
       expect(html).toContain(language === "es" ? "2 columnas" : "2 columns");

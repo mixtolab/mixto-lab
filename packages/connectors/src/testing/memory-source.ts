@@ -1,9 +1,9 @@
 /**
- * Una fuente de datos de mentira que vive en memoria. Tiene lo mínimo de una fuente real:
- * una dirección, cuentas con permisos distintos, tablas con columnas y filas, y trabajos que
- * se lanzan y se recogen después. Los conectores de mentira hablan con ella.
+ * A fake data source that lives in memory. It has the minimum of a real source: an address,
+ * accounts with different permissions, tables with columns and rows, and jobs that are launched and
+ * collected later. The fake connectors talk to it.
  *
- * Los datos de ejemplo son inventados.
+ * The sample data is made up.
  */
 import { SourceError } from "../errors";
 import type { ColumnInfo } from "../values";
@@ -12,13 +12,13 @@ export interface MemoryAccount {
   readonly user: string;
   readonly password: string;
   readonly canRead: boolean;
-  /** Puede escribir en todo. */
+  /** It can write everything. */
   readonly canWrite: boolean;
-  /** Las tablas en que puede escribir aunque no pueda escribir en todo, por su ruta. */
+  /** The tables it can write on even if it cannot write everything, by their path. */
   readonly writableTables?: readonly (readonly string[])[];
 }
 
-/** Dice si la cuenta puede escribir en algo: en todo, o en alguna tabla. */
+/** Says whether the account can write on something: everything, or some table. */
 export function canWriteSomewhere(account: MemoryAccount): boolean {
   return account.canWrite || (account.writableTables?.length ?? 0) > 0;
 }
@@ -28,21 +28,21 @@ export interface MemoryTable {
   readonly kind?: "table" | "view";
   readonly description?: string;
   readonly columns: readonly ColumnInfo[];
-  /** Las filas como las entregaría la librería de una fuente: todavía sin convertir. */
+  /** The rows as the library of a source would deliver them: not yet converted. */
   readonly rows: readonly (readonly unknown[])[];
-  /** Pausa antes de cada lote de esta tabla. Sin ella, vale la de la fuente. */
+  /** Pause before each batch of this table. Without it, the source's applies. */
   readonly batchDelayMs?: number;
 }
 
 export interface MemorySourceOptions {
-  /** La dirección en que la fuente atiende. */
+  /** The address where the source answers. */
   readonly address: string;
   readonly port: number;
   readonly accounts: readonly MemoryAccount[];
   readonly tables: readonly MemoryTable[];
-  /** Pausa antes de cada lote, para probar la cancelación y el tiempo máximo. */
+  /** Pause before each batch, to test cancellation and the maximum time. */
   readonly batchDelayMs?: number;
-  /** Cuántas veces hay que preguntar por un trabajo antes de que termine. */
+  /** How many times a job has to be asked about before it finishes. */
   readonly checksUntilDone?: number;
   readonly version?: string;
 }
@@ -56,21 +56,21 @@ export interface MemoryJob {
   stopped: boolean;
 }
 
-/** Lo que la fuente hizo, para que una prueba lo pueda mirar. */
+/** What the source did, so a test can look at it. */
 export interface MemoryActivity {
   openSessions: number;
   queries: number;
   cancelled: number;
-  /** Lecturas que la fuente está entregando en este momento. */
+  /** Reads the source is delivering right now. */
   running: number;
 }
 
 export interface MemorySource {
   readonly options: MemorySourceOptions;
   readonly activity: MemoryActivity;
-  /** La cuenta con ese usuario y contraseña. Lanza `authentication` si no existe. */
+  /** The account with that user and password. Throws `authentication` if it does not exist. */
   signIn(user: string, password: string): MemoryAccount;
-  /** La tabla con esa ruta exacta, o `undefined`. */
+  /** The table with that exact path, or `undefined`. */
   table(path: readonly string[]): MemoryTable | undefined;
   createJob(job: Omit<MemoryJob, "id" | "checksLeft" | "stopped">): MemoryJob;
   job(id: unknown): MemoryJob;
@@ -121,7 +121,7 @@ export function createMemorySource(options: MemorySourceOptions): MemorySource {
   };
 }
 
-/** La fuente que atiende en esa dirección. Si no hay ninguna, la conexión se rechaza. */
+/** The source that answers at that address. If there is none, the connection is rejected. */
 export function sourceAt(
   sources: readonly MemorySource[],
   address: string,
@@ -137,8 +137,8 @@ export function sourceAt(
 }
 
 /**
- * Espera, y deja de esperar apenas se cancela el llamado. Al cancelar falla con el motivo de la
- * señal: no es un error de la fuente, y quien canceló ya sabe por qué.
+ * Waits, and stops waiting as soon as the call is cancelled. On cancelling it fails with the
+ * signal's reason: it is not a source error, and whoever cancelled already knows why.
  */
 export function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -158,16 +158,16 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-// ── Datos de ejemplo ───────────────────────────────────────────────────────────────────
+// ── Sample data ────────────────────────────────────────────────────────────────────────
 
 export const SAMPLE_ADDRESS = "10.20.30.40";
 export const SAMPLE_HOST = "datos.ejemplo.test";
 export const SAMPLE_PORT = 7000;
 
-/** Una contraseña de prueba reconocible, para comprobar que no aparece donde no debe. */
+/** A recognizable test password, to check that it does not appear where it must not. */
 export const SAMPLE_PASSWORD = "clave-de-prueba-7f3a";
 
-/** Una tabla con una columna de cada tipo común y los casos que suelen fallar. */
+/** A table with a column of each common type and the cases that tend to fail. */
 export const SAMPLE_ORDERS: MemoryTable = {
   path: ["tienda", "pedidos"],
   kind: "table",
@@ -198,7 +198,7 @@ export const SAMPLE_ORDERS: MemoryTable = {
       new Uint8Array([1, 2, 3]),
     ],
     [
-      // Un número que no cabe exacto en un número de máquina.
+      // A number that does not fit exactly in a machine number.
       9007199254740993n,
       "Íñigo Ñandú 東京 🧪",
       "-0.0000000001",
@@ -231,7 +231,7 @@ export const SAMPLE_CUSTOMERS: MemoryTable = {
   ],
 };
 
-/** Una fuente lista para probar: dos tablas y tres cuentas con permisos distintos. */
+/** A source ready to test: two tables and three accounts with different permissions. */
 export function createSampleSource(overrides: Partial<MemorySourceOptions> = {}): MemorySource {
   return createMemorySource({
     address: SAMPLE_ADDRESS,

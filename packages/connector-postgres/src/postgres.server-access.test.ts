@@ -1,7 +1,7 @@
 /**
- * Las cuentas que llegan a los archivos o a los programas del servidor no consultan (ADR 0234).
- * Contra el Postgres de TEST_DATABASE_URL, como las demás pruebas con base. Las cuentas y los
- * datos son inventados.
+ * Accounts that reach the server's files or programs do not query (ADR 0234). Against the Postgres
+ * of TEST_DATABASE_URL, like the other tests with a database. The accounts and the data are made
+ * up.
  */
 import {
   type AnyConnector,
@@ -20,12 +20,12 @@ import { readerAccountCommands } from "./server-access";
 import { CONFORMANCE_SCHEMA, postgresHarness } from "./testing";
 
 const LIMITS: ExecutionLimits = { maxRows: 100, maxBatchRows: 100, timeoutMs: 30_000 };
-/** Lo que la consulta arma mientras corre, para no nombrar la función. */
+/** What the query builds while running, so as not to name the function. */
 const HIDDEN = "select query_to_xml('select pg_' || 'read_file(''PG_VERSION'')', true, true, '')";
 
 let connector: AnyConnector;
 let source: ConformanceSource;
-/** Quien administra el servidor de prueba, dentro de la base de la prueba. */
+/** Whoever administers the test server, inside the test database. */
 let admin: Client;
 let version = 0;
 const created: string[] = [];
@@ -57,7 +57,7 @@ afterAll(async () => {
 const database = () => String(source.config.database);
 const password = () => String(source.config.password);
 
-/** Un rol de la prueba, que se borra al terminarla. */
+/** A role of the test, which is deleted on finishing it. */
 async function role(options = `login password '${password()}'`): Promise<string> {
   count += 1;
   const name = `${database()}_c${count}`;
@@ -98,7 +98,7 @@ async function errorOf(work: Promise<unknown>) {
   throw new Error("it was supposed to fail");
 }
 
-/** La cuenta no prueba la conexión, ni ejecuta, ni estima: el error dice qué hacer. */
+/** The account does not test the connection, or run, or estimate: the error says what to do. */
 async function expectRejected(config: FieldValues): Promise<void> {
   const report = await connector.test(config, context());
   expect(report.ok).toBe(false);
@@ -124,7 +124,7 @@ async function expectRejected(config: FieldValues): Promise<void> {
       ),
     );
     expect(estimate?.help?.code).toBe(readerAccountCommands(database()));
-    // Después del rechazo la sesión sigue libre: el llamado siguiente vuelve a decir lo mismo.
+    // After the rejection the session is still free: the next call says the same again.
     expect((await errorOf(query(session, "select 1")))?.errorClass).toBe("permission");
   } finally {
     await session.close();
@@ -137,7 +137,7 @@ async function expectAccepted(config: FieldValues): Promise<void> {
   const session = await connector.open(config, context());
   try {
     expect(await query(session, "select 1 as uno")).toHaveLength(1);
-    // Lo que cierra el paso es el servidor, también con el nombre escondido.
+    // What closes the way is the server, also with the name hidden.
     for (const sql of ["select pg_read_file('PG_VERSION')", HIDDEN]) {
       const error = await errorOf(query(session, sql));
       expect(error?.errorClass, sql).toBe("permission");
@@ -183,11 +183,11 @@ describe("cuentas que llegan al servidor", () => {
   }
 
   it("una que puede abrir conexiones sin contraseña con dblink no consulta", async () => {
-    // La extensión en un esquema propio: se la reconoce donde esté.
+    // The extension in a schema of its own: it is recognized wherever it is.
     await admin.query("create schema enlaces");
     await admin.query("create extension dblink schema enlaces");
     try {
-      // Instalada y sin ese permiso, una cuenta de siempre sigue consultando.
+      // Installed and without that permission, an ordinary account keeps querying.
       await expectAccepted(source.config);
       const user = await role();
       await admin.query(`grant execute on function enlaces.dblink_connect_u(text) to "${user}"`);
@@ -201,7 +201,7 @@ describe("cuentas que llegan al servidor", () => {
     const found = await admin.query(
       "select 1 from pg_catalog.pg_available_extensions where name = 'adminpack'",
     );
-    // La 17 sacó `adminpack`: ahí no queda nada que dar.
+    // 17 removed `adminpack`: there is nothing left to give there.
     if (found.rowCount === 0) return;
     await admin.query("create extension adminpack");
     try {
@@ -238,8 +238,8 @@ describe("cuentas que sí consultan", () => {
   });
 
   it("una administradora de un servicio gestionado, que no es superusuaria", async () => {
-    // Como la cuenta principal de RDS o de Cloud SQL: crea cuentas y bases y tiene los roles de
-    // administración y monitoreo de la base, ninguno de los que llegan a los archivos.
+    // Like the main account of RDS or Cloud SQL: it creates accounts and databases and has the
+    // administration and monitoring roles of the database, none of those that reach the files.
     const group = await role("nologin createrole createdb");
     const user = await role(`login createrole createdb password '${password()}'`);
     for (const builtin of [
@@ -251,7 +251,7 @@ describe("cuentas que sí consultan", () => {
       await admin.query(`grant ${builtin} to "${group}" with admin option`);
     }
     await admin.query(`grant "${group}" to "${user}"`);
-    // Desde la 16, un rol se puede dar solo para repartirlo, sin poder usarlo ni asumirlo.
+    // Since 16, a role can be given only to hand it out, without being able to use or assume it.
     if (version >= 160000) {
       await admin.query(
         `grant pg_read_server_files to "${group}" with admin true, inherit false, set false`,
@@ -263,7 +263,7 @@ describe("cuentas que sí consultan", () => {
   it("una función propia que se llama como una del servidor no rechaza a nadie", async () => {
     await admin.query("create schema propias");
     try {
-      // Cualquiera la puede ejecutar, como toda función recién creada.
+      // Anyone can execute it, like every newly created function.
       await admin.query(
         "create function propias.lo_export(int) returns int language sql as 'select $1'",
       );
@@ -274,8 +274,8 @@ describe("cuentas que sí consultan", () => {
   });
 
   it("las órdenes de la ayuda crean una cuenta que sirve", async () => {
-    // Se corren tal cual, con un nombre propio de la prueba (los roles son del servidor) y el
-    // esquema donde la prueba tiene sus tablas, como dice la ayuda que se repita.
+    // They are run as is, with a name of the test's own (roles belong to the server) and the schema
+    // where the test has its tables, as the help says to repeat.
     const name = `${database()}_lectora`;
     const commands = readerAccountCommands(database())
       .replaceAll("mixto_reader", `"${name}"`)
@@ -285,7 +285,7 @@ describe("cuentas que sí consultan", () => {
     created.push(name);
     const report = await connector.test(accountOf(name), context());
     expect(report.ok).toBe(true);
-    // Antes de la 15 cualquiera puede crear en `public`: eso no lo dan estas órdenes.
+    // Before 15 anyone can create in `public`: these commands do not give that.
     expect(report.writeAccess).toBe(version >= 150000 ? "not_detected" : "detected");
   });
 

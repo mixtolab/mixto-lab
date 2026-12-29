@@ -1,11 +1,11 @@
 /**
- * La lista de entradas maliciosas (tarea 8 de F1). Quien manda los valores (una página, el
- * agente) no puede cambiar la consulta: ni salirse de las comillas, ni comentar el resto, ni
- * poner un valor del servidor, ni tomar el valor de otro parámetro. Y un texto de consulta que
- * se puede leer de dos formas, en una fuente que escribe los valores en el texto, se rechaza.
+ * The list of malicious inputs (task 8 of F1). Whoever sends the values (a page, the agent) cannot
+ * change the query: neither get out of the quotes, nor comment out the rest, nor set a server
+ * value, nor take another parameter's value. And a query text that can be read two ways, on a
+ * source that writes values into the text, is rejected.
  *
- * Las pruebas corren contra las dos fuentes de mentira: una que recibe los valores aparte y
- * otra que los recibe escritos en el texto con su función de escape. Los datos son inventados.
+ * The tests run against the two fake sources: one that receives the values apart and another that
+ * receives them written in the text with its escaping function. The data is made up.
  */
 import type { AnyConnector, QueryParam, SqlDialect } from "@mixto/connectors";
 import {
@@ -33,7 +33,7 @@ const CONTEXT: QueryContext = {
   now: new Date("2031-06-04T12:00:00Z"),
 };
 
-/** Una fuente sin parámetros que cita nombres con comillas dobles. */
+/** A source without parameters that quotes names with double quotes. */
 const INLINE_DOUBLE: SqlDialect = {
   name: "en-linea-doble",
   identifierQuote: "double_quote",
@@ -44,7 +44,7 @@ const INLINE_DOUBLE: SqlDialect = {
   rowLimit: "limit",
 };
 
-/** Textos que intentan salirse de las comillas, comentar el resto o pasar por otra cosa. */
+/** Texts that try to get out of the quotes, comment out the rest or pass as something else. */
 const HOSTILE_TEXTS = [
   "' or '1'='1",
   "'; drop table clientes; --",
@@ -80,7 +80,7 @@ const HOSTILE_TEXTS = [
   "x".repeat(10_000),
 ];
 
-/** Valores que no deben llegar a ninguna fuente. */
+/** Values that must not reach any source. */
 const BROKEN_TEXTS = ["a\u0000' or 1=1", "\ud800'", "'\udfff"];
 
 const NUMBERS_THAT_ARE_NOT = [
@@ -131,7 +131,7 @@ function templateCodes(text: string, dialect: SqlDialect): string[] {
   return [];
 }
 
-// ── Contra las fuentes de mentira ──────────────────────────────────────────────────────
+// ── Against the fake sources ───────────────────────────────────────────────────────────
 
 const CONFIG = { host: SAMPLE_HOST, port: 7000, user: "lectora", password: SAMPLE_PASSWORD };
 const LIMITS = { maxRows: 100, maxBatchRows: 100, timeoutMs: 10_000 };
@@ -160,7 +160,7 @@ async function rowsFrom(
   }
 }
 
-/** Los clientes de la fuente de ejemplo que se llaman exactamente así. */
+/** The clients of the example source that are named exactly so. */
 const customersNamed = (name: string) =>
   name === "O'Brien; --" ? [["O'Brien; --", "sur", 1]] : [];
 
@@ -357,12 +357,12 @@ describe("quien pregunta no pone lo que pone el servidor", () => {
   });
 });
 
-// ── El texto de la consulta ────────────────────────────────────────────────────────────
+// ── The query text ─────────────────────────────────────────────────────────────────────
 
 /**
- * Textos que una fuente sin parámetros podría leer distinto que el analizador. Cada uno trae
- * un `{{a}}` que, leído de otra forma, queda entre comillas o en un comentario: si se
- * aceptara, el valor quedaría dentro de un texto de la fuente y podría salirse.
+ * Texts a source without parameters could read differently from the analyzer. Each brings an
+ * `{{a}}` that, read another way, is left between quotes or in a comment: if accepted, the value
+ * would be inside a source text and could get out.
  */
 const AMBIGUOUS: readonly (readonly [string, string, SqlDialect])[] = [
   ["barra invertida como escape", "select 'a\\'' , {{a}}", INLINE],
@@ -403,8 +403,8 @@ describe("una consulta que se puede leer de dos formas", () => {
   it.each(AMBIGUOUS.map(([name, text]) => [name, text] as const))(
     "con parámetros aparte no hace falta: %s",
     (_name, text) => {
-      // El valor nunca va en el texto: a lo más, la marca queda donde la fuente no la espera
-      // y la consulta falla. Por eso aquí basta la lectura del dialecto.
+      // The value never goes in the text: at most, the placeholder is left where the source does
+      // not expect it and the query fails. That is why reading the dialect is enough here.
       expect(templateCodes(text, NUMBERED)).not.toContain("ambiguous_quoting");
     },
   );
@@ -418,24 +418,24 @@ describe("una consulta que se puede leer de dos formas", () => {
     ).toEqual([]);
   });
 
-  // Es trabajo de procesador a propósito (el máximo que se acepta revisar): solo tarda 0,3 a
-  // 0,4 s, y en la revisión automática, con todos los paquetes a la vez en pocos núcleos, llegó
-  // a 5,2 y 8,1 s (el archivo entero, 37 s contra 2,4 s aquí). El tope del producto son los
-  // 10 millones de lecturas por caracteres, y se prueba sin reloj, justo en el borde. La medida
-  // de tiempo de abajo solo busca un trabajo que se dispara (de minutos), no medir la máquina:
-  // va holgada, y el plazo de la prueba, más.
+  // It is processor work on purpose (the most accepted for review): alone it takes 0.3 to 0.4 s,
+  // and in the automatic check, with all packages at once on few cores, it reached 5.2 and 8.1 s
+  // (the whole file, 37 s against 2.4 s here). The product cap is the 10 million reads per
+  // character, and it is tested without a clock, right at the edge. The time measure below only
+  // looks for work that runs away (of minutes), not to measure the machine: it is generous, and the
+  // test deadline, more so.
   it("revisar todas las lecturas tiene un tope de trabajo", { timeout: 60_000 }, () => {
-    // Un texto que despierta todas las variantes: cada una se puede leer de dos formas.
+    // A text that wakes all the variants: each one can be read two ways.
     const triggers = ["'\\'", "#", "//", "--", "\r", "/*!", "$", "'''", "q'[", "`", "["].join(" ");
     expect(templateCodes(`select ${triggers} ${"x".repeat(20_000)}`, INLINE)).toEqual([
       "too_complex",
     ]);
-    // El borde exacto: 4096 lecturas por 2442 caracteres pasa por poco de 10 millones y se
-    // rechaza sin leer nada. Si alguien sube el tope, aunque sea un poco, esto falla.
+    // The exact edge: 4096 readings by 2442 characters barely passes 10 million and is rejected
+    // without reading anything. If someone raises the cap, even a little, this fails.
     expect(templateCodes(`select 1 ${"x".repeat(2_398)} -- ${triggers}`, INLINE)).toEqual([
       "too_complex",
     ]);
-    // Lo más que se acepta revisar, sin marcas para que ninguna lectura corte antes.
+    // The most accepted for review, without placeholders so that no reading cuts earlier.
     const started = performance.now();
     expect(templateCodes(`select 1 ${"x".repeat(2_300)} -- ${triggers}`, INLINE)).toEqual([]);
     expect(performance.now() - started).toBeLessThan(30_000);
@@ -443,7 +443,7 @@ describe("una consulta que se puede leer de dos formas", () => {
 });
 
 describe("lo que pone o quita el motor no se pega al texto vecino", () => {
-  /** Valores marcados para encontrarlos en el texto final, en cada lectura posible. */
+  /** Marked values to find them in the final text, in each possible reading. */
   const marker: LiteralWriter = () => "{{v}}";
 
   function valuesStayOutside(text: string, dialect: SqlDialect, input: unknown): void {
@@ -504,8 +504,8 @@ describe("lo que pone o quita el motor no se pega al texto vecino", () => {
   });
 
   it("un valor escrito en el texto no va junto a un texto entre comillas", () => {
-    // Hay fuentes que leen dos textos seguidos como uno solo, y el segundo con las reglas del
-    // primero: si el primero lleva escapes, la barra invertida del valor cerraría sus comillas.
+    // There are sources that read two adjacent texts as one, and the second with the rules of the
+    // first: if the first has escapes, the value's backslash would close its quotes.
     for (const text of [
       quoteNextToValue,
       "select 'a' {{nombre}}",
@@ -520,7 +520,7 @@ describe("lo que pone o quita el motor no se pega al texto vecino", () => {
       expect(templateCodes(text, INLINE)).toEqual(["ambiguous_quoting"]);
       expect(templateCodes(text, INLINE_DOUBLE)).toEqual(["ambiguous_quoting"]);
     }
-    // Con algo al medio, o con un nombre citado, no hay nada que se pueda leer junto.
+    // With something in between, or with a quoted name, there is nothing that can be read together.
     for (const text of [
       "select 'a' || {{nombre}}",
       "select 'a', {{nombre}}, 'b'",
@@ -532,8 +532,8 @@ describe("lo que pone o quita el motor no se pega al texto vecino", () => {
   });
 
   it("dos guiones pegados a una marca no quedan como comentario", () => {
-    // En una fuente que lee `--` como comentario solo si lo sigue un espacio, el espacio que
-    // pone el motor comentaría el resto de la línea.
+    // On a source that reads `--` as a comment only if followed by a space, the space the engine
+    // puts would comment out the rest of the line.
     for (const text of [
       "select 1 --{{minimo}}\n, {{region}}",
       "select 1 --[[ {{minimo}} ]]\n, {{region}}",
@@ -542,7 +542,7 @@ describe("lo que pone o quita el motor no se pega al texto vecino", () => {
       expect(templateCodes(text, POSITIONAL)).toEqual(["ambiguous_quoting"]);
       expect(templateCodes(text, INLINE)).toEqual(["ambiguous_quoting"]);
     }
-    // Donde dos guiones siempre abren un comentario, la marca queda adentro y no se usa.
+    // Where two dashes always open a comment, the placeholder is left inside and is not used.
     expect(parseTemplate("select 1 --{{minimo}}\n, {{region}}", NUMBERED).parameters).toEqual([
       "region",
     ]);
@@ -561,13 +561,13 @@ describe("lo que pone o quita el motor no se pega al texto vecino", () => {
   });
 });
 
-// ── Textos armados al azar ─────────────────────────────────────────────────────────────
+// ── Randomly built texts ───────────────────────────────────────────────────────────────
 
 /**
- * Trozos que cambian cómo se lee un texto, juntados al azar con una semilla fija. Lo que el
- * analizador acepta se arma con y sin cada valor, y el resultado se vuelve a leer con cada
- * lectura posible: cada valor tiene que quedar fuera de comillas y comentarios en todas, y nunca
- * junto a un texto entre comillas.
+ * Pieces that change how a text is read, joined at random with a fixed seed. What the analyzer
+ * accepts is built with and without each value, and the result is read again with each possible
+ * reading: each value has to be outside quotes and comments in all of them, and never next to a
+ * quoted text.
  */
 const PIECES = [
   "'",
@@ -672,7 +672,7 @@ describe("textos armados al azar", () => {
         }
       }
     }
-    // La prueba vale si una buena parte de los textos pasa el analizador.
+    // The test is worth something if a good part of the texts passes the analyzer.
     expect(accepted).toBeGreaterThan(5_000);
   }, 60_000);
 

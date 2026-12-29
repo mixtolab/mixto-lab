@@ -1,9 +1,9 @@
 /**
- * Lo propio del conector de planilla en línea, más allá de la suite de conformidad: cómo se leen
- * y se tipan las hojas (encabezados, filas desparejas, fechas, celdas vacías), que el permiso que
- * pide es solo el de lectura y nunca escribe, cada falla del proveedor con su clase de error, y que
- * ni la llave ni lo que se deriva de ella salen en un mensaje. Todo contra el proveedor simulado,
- * con datos inventados, por la puerta a la red de verdad.
+ * What is particular to the online spreadsheet connector, beyond the conformance suite: how sheets
+ * are read and typed (headers, uneven rows, dates, empty cells), that the permission it asks for is
+ * only the read one and it never writes, each provider failure with its error class, and that
+ * neither the key nor what is derived from it comes out in a message. All against the simulated
+ * provider, with made-up data, through the real network gateway.
  */
 import {
   type AnyConnector,
@@ -55,7 +55,7 @@ afterEach(async () => {
   await Promise.all(services.splice(0).map((service) => service.close()));
 });
 
-/** Un proveedor simulado, la puerta a la red de verdad y todo lo que hace falta para usarlos. */
+/** A simulated provider, the real network gateway and all that is needed to use them. */
 async function rig() {
   const service = await startSimulatedSheets();
   services.push(service);
@@ -71,7 +71,7 @@ async function rig() {
     sessions.push(session);
     return session;
   };
-  /** Una planilla nueva, compartida con la cuenta lectora, con una hoja `Datos`. */
+  /** A new spreadsheet, shared with the reader account, with a `Datos` sheet. */
   const sheet = (rows: SimCell[][], name = "Datos") => {
     const created = service.addSpreadsheet([{ name, rows }], [service.accounts.reader]);
     return { id: created.id, name, created };
@@ -137,7 +137,7 @@ async function rejection(run: () => Promise<unknown>): Promise<unknown> {
 const columnsOf = (result: { columns: ResultCursor["columns"] }) =>
   result.columns.map((column) => `${column.name}:${column.type}`);
 
-// ── Encabezados, tipos y filas desparejas ──────────────────────────────────────────────
+// ── Headers, types and uneven rows ─────────────────────────────────────────────────────
 
 describe("una hoja como tabla", () => {
   it("la primera fila da los nombres y los tipos se infieren como en una tabla de texto", async () => {
@@ -155,7 +155,7 @@ describe("una hoja como tabla", () => {
       "pagado:boolean",
       "fecha:date",
       "visto:datetime",
-      // Un código con ceros a la izquierda es texto, no un entero.
+      // A code with leading zeros is text, not an integer.
       "codigo:text",
     ]);
     expect(result.rows).toEqual([
@@ -197,7 +197,7 @@ describe("una hoja como tabla", () => {
     const { open, sheet, opts, service } = await rig();
     const hoja = sheet([["id", "nota"], [1, "uno", "sobra"], [2], [3, null, "más"], [4, "cuatro"]]);
     const result = await readAll(await open(), opts(hoja));
-    // El ancho es el de la fila más ancha: la tercera columna no trae encabezado.
+    // The width is that of the widest row: the third column has no header.
     expect(result.columns.map((column) => column.name)).toEqual(["id", "nota", "column_3"]);
     expect(result.rows).toEqual([
       [1, "uno", "sobra"],
@@ -205,7 +205,7 @@ describe("una hoja como tabla", () => {
       [3, null, "más"],
       [4, "cuatro", null],
     ]);
-    // La respuesta del proveedor trajo las filas cortas, tal como lo hace el de verdad.
+    // The provider's response brought the short rows, just as the real one does.
     expect(service.stats.reads).toBe(1);
   });
 
@@ -291,7 +291,8 @@ describe("una hoja como tabla", () => {
     });
     expect(columnsOf(result)).toEqual(["id:text", "bytes:binary", "doc:json"]);
     expect(result.rows).toEqual([["1", "AQID", { canal: "web" }]]);
-    // Un valor que no cabe en el tipo elegido falla, y nombra la fila y la columna, no el valor.
+    // A value that does not fit in the chosen type fails, and names the row and the column, not the
+    // value.
     const bad = sheet([["monto"], [1], ["no es un número"]]);
     const failure = await rejection(() =>
       readAll(session, opts(bad), { typeOverrides: { monto: "integer" } }),
@@ -372,9 +373,9 @@ describe("una hoja como tabla", () => {
   });
 
   it("un lote se corta también por lo que pesan sus valores ya convertidos, no solo por sus filas", async () => {
-    // `1e999` son cinco caracteres en la hoja y mil cifras como decimal: una respuesta que cabe
-    // en el tope de bytes daba un solo lote de miles de millones de caracteres (revisión de la
-    // tarea 23). Aquí, 40 filas de 1.000 columnas: 320 KB leídos y 40 millones ya convertidos.
+    // `1e999` is five characters in the sheet and a thousand digits as a decimal: a response that
+    // fits in the byte cap gave a single batch of billions of characters (review of task 23). Here,
+    // 40 rows of 1,000 columns: 320 KB read and 40 million already converted.
     const { open, sheet, opts } = await rig();
     const columns = 1000;
     const count = 40;
@@ -400,22 +401,23 @@ describe("una hoja como tabla", () => {
       await cursor.close();
     }
     expect(rows).toBe(count);
-    // Cada fila pesa un millón: el lote se cierra con la fila que lo hace llegar al tope.
+    // Each row weighs a million: the batch closes with the row that makes it reach the cap.
     const rowChars = columns * 1000;
     expect(Math.max(...weights)).toBeLessThan(MAX_BATCH_CHARS + rowChars);
-    // Nueve filas llegan al tope de 8 MiB: cuatro lotes de nueve y uno con las cuatro que quedan.
+    // Nine rows reach the cap of 8 MiB: four batches of nine and one with the four left.
     expect(weights.map((chars) => chars / rowChars)).toEqual([9, 9, 9, 9, 4]);
   });
 });
 
-// ── Solo lectura ───────────────────────────────────────────────────────────────────────
+// ── Read only ──────────────────────────────────────────────────────────────────────────
 
 describe("solo lectura", () => {
   it("la carga, la vista previa y el refresco piden solo el permiso de lectura de planillas, y nunca llaman a la API de archivos", async () => {
     const { service, open, sheet, opts } = await rig();
     const hoja = sheet([["id"], [1]]);
     const session = await open();
-    // La carga y la vista previa leen; el refresco es leer otra vez con la misma sesión y con una nueva.
+    // The load and the preview read; the refresh is reading again with the same session and with a new
+    // one.
     await readAll(session, opts(hoja));
     await readAll(session, opts(hoja), { limits: { maxRows: 5 } });
     await readAll(await open(), opts(hoja));
@@ -425,7 +427,7 @@ describe("solo lectura", () => {
     expect(ACCESS_SCOPE).toBe(SIM_READ_ONLY_SCOPE);
     expect(service.log.filter((request) => request.target.startsWith("/drive/"))).toEqual([]);
     expect(service.stats.writes).toBe(0);
-    // Lo único que no es un GET es el cambio de la firma por la ficha.
+    // The only thing that is not a GET is the exchange of the signature for the token.
     const notGets = service.log.filter((request) => request.method !== "GET");
     expect(notGets.map((request) => `${request.method} ${request.target}`)).toEqual(
       notGets.map(() => "POST /oauth2/token"),
@@ -436,11 +438,11 @@ describe("solo lectura", () => {
     const { service, open, sheet, opts, context, config } = await rig();
     const hoja = sheet([["id"], [1]]);
     await connector.test(config(), context);
-    // Una ficha por permiso, en este orden: leer planillas y después ver los archivos.
+    // One token per permission, in this order: read spreadsheets and then see the files.
     expect(service.stats.scopes).toEqual([ACCESS_SCOPE, FILES_SCOPE]);
     expect(FILES_SCOPE.endsWith(".readonly")).toBe(true);
     expect(FILES_SCOPE).toBe(SIM_FILES_READ_ONLY_SCOPE);
-    // Lo que pasa después de la prueba, con la misma conexión, vuelve a pedir solo el de lectura.
+    // What happens after the test, with the same connection, asks for only the read one again.
     const before = service.stats.scopes.length;
     await readAll(await open(), opts(hoja));
     expect(service.stats.scopes.slice(before)).toEqual([ACCESS_SCOPE]);
@@ -456,14 +458,14 @@ describe("solo lectura", () => {
     const hoja = sheet([["id"], [1]]);
     await readAll(await open(), opts(hoja));
     const reads = service.log.filter((request) => request.target.includes("/values/"));
-    // Una sola lectura por carga: lo que se infiere y lo que se entrega salen de la misma respuesta.
+    // A single read per load: what is inferred and what is delivered come from the same response.
     expect(reads).toHaveLength(1);
     const params = new URL(reads[0]?.target ?? "", "http://x.invalid").searchParams;
     expect(Object.fromEntries(params)).toEqual({
       majorDimension: "ROWS",
       valueRenderOption: "UNFORMATTED_VALUE",
       dateTimeRenderOption: "SERIAL_NUMBER",
-      // Sin sangría: el tope de una respuesta cuenta bytes (ADR 0128).
+      // Without indentation: the cap of a response counts bytes (ADR 0128).
       prettyPrint: "false",
     });
   });
@@ -488,7 +490,7 @@ describe("solo lectura", () => {
   });
 });
 
-// ── write_check: advertir si la cuenta puede editar ────────────────────────────────────
+// ── write_check: warn if the account can edit ──────────────────────────────────────────
 
 describe("write_check: la prueba de conexión advierte si la cuenta puede editar", () => {
   const stepsOf = (report: TestReport) => report.steps.map((step) => `${step.step}:${step.status}`);
@@ -501,13 +503,13 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
     "read:passed",
     "write_check:passed",
   ];
-  /** Una planilla nueva con una hoja, compartida con las cuentas que se digan. */
+  /** A new spreadsheet with a sheet, shared with the accounts said. */
   const shared = (
     service: SimulatedSheets,
     readers: readonly SimulatedSheets["accounts"][keyof SimulatedSheets["accounts"]][],
     editors: readonly SimulatedSheets["accounts"][keyof SimulatedSheets["accounts"]][] = [],
   ) => service.addSpreadsheet([{ name: "Datos", rows: [["id"], [1]] }], readers, editors);
-  /** La conexión de una cuenta, sin planilla de prueba salvo que se diga. */
+  /** The connection of an account, without a test spreadsheet unless said. */
   const as = (
     rigged: Awaited<ReturnType<typeof rig>>,
     account: SimulatedSheets["accounts"]["reader"],
@@ -595,7 +597,7 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
     const report = await connector.test(as(rigged, rigged.service.accounts.nobody), rigged.context);
     expect(report.ok).toBe(true);
     expect(report.writeAccess).toBe("unknown");
-    // No es un fallo que mostrar: se miró y no había nada que decir.
+    // It is not a failure to show: it was looked and there was nothing to say.
     expect(writeCheckOf(report)?.status).toBe("skipped");
     expect(writeCheckOf(report)?.error).toBeUndefined();
   });
@@ -606,11 +608,12 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
     shared(service, [service.accounts.nobody]);
     const binned = shared(service, [], [service.accounts.nobody]);
     binned.trashed = true;
-    // En la papelera sigue compartida como editora: la cuenta todavía puede escribir en ella.
+    // In the trash it is still shared as editor: the account can still write in it.
     const report = await connector.test(as(rigged, service.accounts.nobody), context);
     expect(report.writeAccess).toBe("detected");
     expect(stepsOf(report)).toContain("write_check:passed");
-    // Y si la de la papelera es de solo lectura, se miró todo y no hay nada que advertir.
+    // And if the one in the trash is read only, everything was looked at and there is nothing to
+    // warn about.
     binned.editors.clear();
     const reader = await connector.test(as(rigged, service.accounts.nobody), context);
     expect(reader.writeAccess).toBe("not_detected");
@@ -683,7 +686,7 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
   });
 
   describe("si no se averigua, unknown con su motivo y la conexión se puede usar igual", () => {
-    /** Lo que se tiene que cumplir cuando la revisión no pudo hacerse. */
+    /** What has to hold when the check could not be done. */
     async function expectUnknown(
       rigged: Awaited<ReturnType<typeof rig>>,
       reason: string,
@@ -696,7 +699,8 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
       const read = changes.testSpreadsheet === "" ? "read:skipped" : "read:passed";
       expect(stepsOf(report)).toEqual([...ALL_PASSED.slice(0, 3), read, "write_check:skipped"]);
       expect(writeCheckOf(report)?.error?.errorClass).toBe(reason);
-      // La conexión se puede usar igual: se abre y se lee con el permiso de lectura de planillas.
+      // The connection can be used just the same: it is opened and read with the spreadsheet read
+      // permission.
       const hoja = sheet([["id"], [1]]);
       const result = await readAll(await open(changes), opts(hoja));
       expect(result.rows).toEqual([[1]]);
@@ -708,7 +712,7 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
       const rigged = await rig();
       rigged.service.deniedScopes.add(SIM_FILES_READ_ONLY_SCOPE);
       await expectUnknown(rigged, "permission");
-      // El permiso de lectura de planillas sí se concedió y es el único con el que se leyó.
+      // The spreadsheet read permission was granted and it is the only one it read with.
       expect(new Set(rigged.service.stats.scopes)).toEqual(new Set([ACCESS_SCOPE]));
     });
 
@@ -740,7 +744,7 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
       await expectUnknown(rigged, "limit_exceeded");
     });
 
-    /** Una planilla que la cuenta solo lee, como la entrega la lista. */
+    /** A spreadsheet the account only reads, as the list delivers it. */
     const READ_ONLY = { capabilities: { canEdit: false } };
 
     it.each([
@@ -751,7 +755,8 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
         { files: [{ capabilities: { canEdit: "sí" } }], incompleteSearch: false },
       ],
       ["una búsqueda que dice ser incompleta", { files: [READ_ONLY], incompleteSearch: true }],
-      // Sin el dato, o con uno que no es `false`, no se sabe si se vio todo: nunca `not_detected`.
+      // Without the value, or with one that is not `false`, it is not known whether everything was
+      // seen: never `not_detected`.
       ["una lista que no dice si la búsqueda fue completa", { files: [READ_ONLY] }],
       [
         "un dato de búsqueda completa que no es sí o no",
@@ -797,7 +802,7 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
 
     describe("el nombre del servidor de archivos no se resuelve nunca", () => {
       const FILES_HOST = "archivos.ejemplo.test";
-      /** La puerta de verdad, con un resolvedor que no contesta hasta que la prueba lo suelta. */
+      /** The real gateway, with a resolver that does not answer until the test releases it. */
       async function unresolved() {
         const rigged = await rig();
         let asked = () => {};
@@ -808,7 +813,7 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
         const never = new Promise<readonly string[]>((resolve) => {
           release = () => resolve([]);
         });
-        // Sin `timeoutMs`: el plazo de la puerta (30 s) no es el que corta.
+        // Without `timeoutMs`: the gateway's deadline (30 s) is not the one that cuts.
         const network = createGuardedNetwork({
           policy: DEFAULT_NETWORK_POLICY,
           resolve: (host) => {
@@ -846,7 +851,7 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
         const { context, network, config, askedFor, release } = await unresolved();
         const controller = new AbortController();
         try {
-          // Con el plazo más largo de la revisión: lo que corta es la cancelación.
+          // With the longest deadline of the check: what cuts is the cancellation.
           const running = connector.test(config(WRITE_CHECK_SECONDS_CEILING), {
             ...context,
             network,
@@ -870,7 +875,7 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
     it("la dirección de la API de archivos es de una red que la instalación no permite: no se le manda la credencial", async () => {
       const rigged = await rig();
       await expectUnknown(rigged, "configuration", { driveUrl: "http://169.254.169.254" });
-      // Ni siquiera se pidió la ficha del segundo permiso: la puerta a la red rechazó antes.
+      // The token of the second permission was not even asked: the network gateway rejected before.
       expect(rigged.service.stats.scopes.every((scope) => scope === ACCESS_SCOPE)).toBe(true);
     });
 
@@ -944,7 +949,7 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
   });
 
   describe("la dirección de la API de archivos, sin red", () => {
-    /** Una red que dice a dónde se llamó y nunca contesta. */
+    /** A network that says where it was called and never answers. */
     function recording() {
       const calls: string[] = [];
       const network: ConnectorNetwork = {
@@ -983,7 +988,7 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
       const failure = await rejection(() => check(session));
       expect(sourceErrorClass(failure)).toBe("unavailable");
       expect(calls[0]).toBe("endpoint www.googleapis.com:443");
-      // Lo único que sale es el cambio del pedido firmado, a la dirección de la ficha.
+      // The only thing that goes out is the exchange of the signed request, to the token address.
       expect(calls.filter((call) => call.startsWith("fetch"))).toEqual([
         "fetch acceso.ejemplo.test",
       ]);
@@ -1029,14 +1034,14 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
         testSpreadsheet: "1PlanillaInventada0123456789",
         allowPlainHttp: false,
       };
-      // Se lee tal cual, con los valores por defecto de lo que la versión 2 sumó (y sin inventar
-      // la dirección de la API de archivos: sin ella se usa la pública).
+      // It is read as is, with the default values of what version 2 added (and without inventing
+      // the address of the files API: without it the public one is used).
       expect(readStoredConfig(connector, { settingsVersion: 1, values: stored })).toEqual({
         ...stored,
         writeCheckMaxFiles: WRITE_CHECK_MAX_FILES,
         writeCheckMaxSeconds: WRITE_CHECK_MAX_SECONDS,
       });
-      // Y la versión 2 lo acepta con la dirección nueva.
+      // And version 2 accepts it with the new address.
       const withDrive = { ...stored, driveUrl: "https://archivos.ejemplo.test" };
       expect(readStoredConfig(connector, { settingsVersion: 2, values: withDrive })).toMatchObject(
         withDrive,
@@ -1045,7 +1050,7 @@ describe("write_check: la prueba de conexión advierte si la cuenta puede editar
   });
 });
 
-// ── Fallas del proveedor ───────────────────────────────────────────────────────────────
+// ── Provider failures ──────────────────────────────────────────────────────────────────
 
 describe("fallas del proveedor", () => {
   const reply = (service: SimulatedSheets, on: (path: string) => Intercepted | undefined) => {
@@ -1066,7 +1071,7 @@ describe("fallas del proveedor", () => {
     });
     expect((await readAll(session, opts(hoja))).rows).toEqual([[1]]);
     expect(service.stats.tokens).toBe(before + 1);
-    // Si el proveedor la sigue rechazando, es la credencial.
+    // If the provider keeps rejecting it, it is the credential.
     reply(service, (path) =>
       readsOnly(path) ? { status: 401, body: { error: { status: "UNAUTHENTICATED" } } } : undefined,
     );
@@ -1096,7 +1101,7 @@ describe("fallas del proveedor", () => {
       const failure = await rejection(() => readAll(session, opts(hoja)));
       expect(sourceErrorClass(failure)).toBe(errorClass);
       const data = toSourceErrorData(failure);
-      // Ni el mensaje fijo ni el de la fuente repiten lo que dijo el proveedor.
+      // Neither the fixed message nor the source's repeats what the provider said.
       expect(JSON.stringify(data)).not.toContain("secreto-xyz");
       expect(data?.sourceMessage).toContain(`HTTP ${status}`);
     },
@@ -1213,8 +1218,8 @@ describe("fallas del proveedor", () => {
       const failure = await rejection(() => readAll(session, { ...opts(hoja), ...bad }));
       expect(sourceErrorClass(failure), JSON.stringify(bad)).toBe("configuration");
     }
-    // Una hoja sin nombre, o con un salto de línea, ni siquiera llega al conector: el contrato
-    // revisa las opciones antes.
+    // A sheet without a name, or with a line break, does not even reach the connector: the contract
+    // checks the options before.
     for (const sheet of ["", "con\ncontrol"]) {
       await expect(readAll(session, { ...opts(hoja), sheet })).rejects.toBeDefined();
     }
@@ -1264,7 +1269,7 @@ describe("fallas del proveedor", () => {
   });
 });
 
-// ── La credencial ──────────────────────────────────────────────────────────────────────
+// ── The credential ─────────────────────────────────────────────────────────────────────
 
 describe("la credencial", () => {
   it("una llave que el proveedor no reconoce falla al abrir, como autenticación", async () => {
@@ -1320,7 +1325,7 @@ describe("la credencial", () => {
     const note = (error: unknown) =>
       seen.push(JSON.stringify(toSourceErrorData(error) ?? String(error)));
     const session = await open();
-    // Fallas en cada punto donde pasa la ficha o la firma.
+    // Failures at each point where the token or the signature passes.
     for (const status of [400, 401, 403, 404, 429, 500, 503]) {
       service.intercept = ({ path }) =>
         path === "/oauth2/token" || path.startsWith("/v4/") || path.startsWith("/drive/")
@@ -1346,7 +1351,7 @@ describe("la credencial", () => {
   });
 });
 
-// ── Lo propio del adaptador ────────────────────────────────────────────────────────────
+// ── What is particular to the adapter ──────────────────────────────────────────────────
 
 describe("el adaptador de Google Sheets", () => {
   it("de lo que escribe la persona saca el identificador, y nada más", () => {

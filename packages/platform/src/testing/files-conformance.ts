@@ -1,20 +1,20 @@
 /**
- * Suite de conformidad del almacén de archivos. Toda implementación la corre con
- * `describeFileStoreConformance` y debe pasarla completa.
+ * Conformance suite of the file store. Every implementation runs it with
+ * `describeFileStoreConformance` and must pass it completely.
  */
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FileStore } from "../files/types";
 
 export interface FileStoreUnderTest {
-  /** Un almacén vacío. */
+  /** An empty store. */
   store: FileStore;
-  /** Otro almacén sobre el mismo lugar, como lo vería otra instancia de la app. */
+  /** Another store on the same place, as another instance of the app would see it. */
   sibling?: () => FileStore;
   cleanup?: () => Promise<void>;
 }
 
-/** Una carpeta de 100 caracteres con su `/`. */
+/** A folder of 100 characters with its `/`. */
 const FOLDER_100 = `${"a".repeat(100)}/`;
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -39,8 +39,8 @@ export function describeFileStoreConformance(
       expect(await store.get("carpeta/nada.txt")).toBeUndefined();
     });
 
-    // Guarda, lee y compara un archivo de 3 MB (por disco o por red): con el equipo cargado pasa
-    // de los 5 s de las demás pruebas, sin que haya nada colgado.
+    // Saves, reads and compares a 3 MB file (on disk or over the network): with the machine loaded
+    // it passes the 5 s of the other tests, without anything being hung.
     it("devuelve los mismos bytes que se guardaron", { timeout: 30_000 }, async () => {
       const { store } = await open();
       const all = Uint8Array.from({ length: 256 }, (_, i) => i);
@@ -50,8 +50,8 @@ export function describeFileStoreConformance(
       await store.put("grande/archivo.bin", big);
       expect(await store.get("binario.bin")).toEqual(all);
       expect(await store.get("vacio.txt")).toEqual(new Uint8Array());
-      // Con `toEqual`, comparar 3 millones de bytes de a uno costaba unos 250 ms de procesador
-      // aquí, y varios segundos en la revisión automática; con `equals` es inmediato.
+      // With `toEqual`, comparing 3 million bytes one by one cost some 250 ms of processor here,
+      // and several seconds in the automatic check; with `equals` it is immediate.
       const got = await store.get("grande/archivo.bin");
       expect(got !== undefined && Buffer.from(got).equals(big)).toBe(true);
     });

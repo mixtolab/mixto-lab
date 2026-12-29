@@ -19,16 +19,16 @@ it("no repite y tiene tope", () => {
 });
 
 it("cuenta bien los cambios, y el orden sale de esa cuenta", () => {
-  // Uno, dos y tres cambios: cambiar una letra, quitar dos, poner tres.
+  // One, two and three changes: change a letter, remove two, add three.
   const names = ["abcdefghixyz", "abcdefg", "abcdefghx"];
   expect(closestNames("abcdefghi", names)).toEqual(["abcdefghx", "abcdefg", "abcdefghixyz"]);
   expect(closestNames("bcdefghij", ["abcdefghi", "zzzdefghij"])).toEqual([
     "abcdefghi",
     "zzzdefghij",
   ]);
-  // Sobra la primera letra y otra cambió: dos.
+  // The first letter is extra and another changed: two.
   expect(closestNames("xabcdezg", ["abcdefg"])).toEqual(["abcdefg"]);
-  // Nueve cambios son demasiados, por largo que sea el nombre.
+  // Nine changes are too many, however long the name.
   const long = "abcdefghij".repeat(6);
   expect(closestNames(`${"x".repeat(8)}${long.slice(8)}`, [long])).toEqual([long]);
   expect(closestNames(`${"x".repeat(9)}${long.slice(9)}`, [long])).toEqual([]);
@@ -39,7 +39,7 @@ it("el trabajo de comparar tiene tope, también con miles de nombres largos y pa
   const names = Array.from({ length: 5_000 }, (_, i) => `${"x".repeat(92)}${10_000_000 + i}`);
   const close: NameWork = { steps: 0 };
   expect(closestNames(wanted, names, close)).toHaveLength(5);
-  // Una franja de 17 casillas por cada una de las 100 letras de 2.000 nombres.
+  // A band of 17 squares for each of the 100 letters of 2,000 names.
   expect(close.steps).toBeLessThanOrEqual(2_000 * 100 * 17);
   const apart: NameWork = { steps: 0 };
   closestNames("y".repeat(100), names, apart);

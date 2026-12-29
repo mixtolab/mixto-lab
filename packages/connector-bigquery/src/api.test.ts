@@ -1,6 +1,6 @@
 /**
- * La ficha de acceso compartida: varios llamados a la vez piden una sola, y si el que la pidió
- * se cancela, los demás no se quedan con su cancelación.
+ * The shared access token: several calls at once ask for only one, and if the one that asked is
+ * cancelled, the others do not keep its cancellation.
  */
 import { generateKeyPairSync } from "node:crypto";
 import type { ConnectorNetwork } from "@mixto/connectors";
@@ -19,7 +19,7 @@ function keyFile(): string {
   });
 }
 
-/** Una red que contesta la ficha solo cuando se le pide, y respeta la cancelación. */
+/** A network that answers the token only when told to, and respects cancellation. */
 function slowTokenNetwork() {
   const waiting: (() => void)[] = [];
   let issued = 0;
@@ -92,7 +92,7 @@ describe("la ficha de acceso", () => {
     leaving.abort(new Error("quien pidió se fue"));
     expect(String(await first)).toContain("quien pidió se fue");
     await settle();
-    // El segundo llamado no recibe la cancelación del primero: hizo su propio pedido.
+    // The second call does not receive the first one's cancellation: it made its own request.
     expect(fake.pending()).toBe(1);
     fake.answer();
     expect(await second).toBe("ficha-1");
@@ -100,8 +100,8 @@ describe("la ficha de acceso", () => {
 });
 
 describe("leer la respuesta", () => {
-  // Sumar el texto trozo a trozo guarda un pedazo de texto por trozo, y el tamaño de los trozos lo
-  // elige quien contesta (ADR 0231): se juntan los bytes y se decodifica una sola vez.
+  // Adding up the text chunk by chunk keeps a piece of text per chunk, and whoever answers chooses
+  // the size of the chunks (ADR 0231): the bytes are gathered and decoded only once.
   it("junta los bytes y decodifica una sola vez", async () => {
     const answer = JSON.stringify({ access_token: "ficha-niño", expires_in: 3600 });
     const tokens = createTokens({

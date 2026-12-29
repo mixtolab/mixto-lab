@@ -76,7 +76,7 @@ describe("el tipo y el nivel de una fórmula", () => {
     ["TOTAL([venta], [canal])", "decimal result"],
     ["RUNNING(SUM([entero]))", "integer result"],
     ["CHANGE([venta])", "float result"],
-    // El acumulado de una participación y el de un acumulado: hoy se pueden guardar en una página.
+    // The accumulated of a share and that of an accumulated: today they can be saved on a page.
     ["RUNNING([venta] / TOTAL([venta]))", "float result"],
     ["RUNNING(RUNNING([venta]))", "decimal result"],
     ["[corrida] + [venta]", "decimal result"],
@@ -108,7 +108,7 @@ describe("lo que se rechaza, con su lugar", () => {
     ["[canal] + 1", ["/args/0 wrong_type"]],
     ["[canal] = 1", ["/args/1 wrong_type"]],
     ["[día] = [hora]", ["/args/1 wrong_type"]],
-    // El orden de un texto depende del idioma: no hay uno solo.
+    // The order of a text depends on the language: there is not just one.
     ['[canal] < "m"', ["/args/0 wrong_type", "/args/1 wrong_type"]],
     ["MAX([canal])", ["/args/0 wrong_type"]],
     ["SUM([canal])", ["/args/0 wrong_type"]],
@@ -124,7 +124,7 @@ describe("lo que se rechaza, con su lugar", () => {
     ["ABS()", [" wrong_arguments"]],
     ["ABS(1, 2)", [" wrong_arguments"]],
     ["COUNTROWS([activo], [activo])", [" wrong_arguments"]],
-    // Todos los problemas de una vez, y ninguno de rebote.
+    // All the problems at once, and none as a knock-on.
     ["ABS([nada]) + LEN([entero])", ["/args/0/args/0 unknown_name", "/args/1/args/0 wrong_type"]],
   ])("%s", (text, expected) => {
     expect(problems(text)).toEqual(expected);
@@ -139,7 +139,7 @@ describe("lo que se rechaza, con su lugar", () => {
     expect(loose.ok ? [] : loose.problems.map((problem) => problem.reason)).toEqual([
       "ambiguous_field",
     ]);
-    // Por fila no hay medidas: ahí sí es la columna.
+    // Per row there are no measures: there it is the column.
     const byRow: FormulaScope = { ...SCOPE, measure: () => null };
     expect(checkFormula({ kind: "column", name: "venta" }, byRow).ok).toBe(true);
   });
@@ -244,11 +244,11 @@ describe("monedas y unidades (ADR 0223 y 0228, punto 7.4)", () => {
     expect(mixed(text)).toEqual([[path, "mixed_units", params]]);
   });
 
-  // `USD/cajas` es dólares por caja; `/USD`, algo por dólar sin decir qué.
+  // `USD/cajas` is dollars per box; `/USD`, something per dollar without saying what.
   it.each([
-    // Un precio sigue en su moneda.
+    // A price stays in its currency.
     ["[dólares] / [cajas] + [euros]", "/args/1", "USD/cajas", "EUR"],
-    // Lo que va abajo cuenta igual, aunque nadie diga en qué está lo de arriba.
+    // What goes below counts just the same, even if nobody says what the top is in.
     ["[monto] / [dólares] + [monto] / [euros]", "/args/1", "/USD", "/EUR"],
     ["1 / [dólares] + 1 / [euros]", "/args/1", "/USD", "/EUR"],
     ["[monto] / [dólares] > [monto] / [euros]", "/args/1", "/USD", "/EUR"],
@@ -264,7 +264,7 @@ describe("monedas y unidades (ADR 0223 y 0228, punto 7.4)", () => {
     ["[cajas] / [dólares] + [cajas]", "/args/1", "cajas/USD", "cajas"],
     ["[dólares] / [kilos] - [costo] / [cajas]", "/args/1", "USD/kg", "USD/cajas"],
     ["[monto] / [kilos] - [monto] / [cajas]", "/args/1", "/kg", "/cajas"],
-    // Lo que calla uno del medio no borra lo que dijo el primero.
+    // What one in the middle keeps quiet does not erase what the first said.
     ["[monto] / [dólares] + [monto] + 1 / [euros]", "/args/1", "/USD", "/EUR"],
     ["[dólares] + [monto] / [kilos] - [monto] / [cajas]", "/args/1", "USD/kg", "/cajas"],
   ])("%s se rechaza por lo de abajo", (text, path, expected, actual) => {
@@ -282,7 +282,7 @@ describe("monedas y unidades (ADR 0223 y 0228, punto 7.4)", () => {
     ["[dólares] * 1.19", "USD"],
     ["2 * [kilos]", "kg"],
     ["[dólares] - @meta", "USD"],
-    // Lo que no dice en qué está no contradice a nadie.
+    // What does not say what it is in contradicts nobody.
     ["[dólares] + [monto]", "USD"],
     ["IFEMPTY([dólares], 0)", "USD"],
     ["SUM([dólares] * [cajas])", "USD"],
@@ -301,7 +301,7 @@ describe("monedas y unidades (ADR 0223 y 0228, punto 7.4)", () => {
     ["IF([dólares] > 0, [euros], 0)", "EUR"],
     ["[dólares] / [costo] - [euros] / [euros]", null],
     ["[monto] + 1", null],
-    // Lo que está en los dos lados se va.
+    // What is on both sides goes away.
     ["[monto] / [dólares] * [costo]", null],
     ["([monto] / [dólares]) / ([monto] / [costo])", null],
     ["[monto] / [dólares] * [costo] + [euros]", "EUR"],
@@ -309,11 +309,12 @@ describe("monedas y unidades (ADR 0223 y 0228, punto 7.4)", () => {
     ["[kilos] / [cajas] * [cajas] + [kilos]", "kg"],
     ["[dólares] / (1 / [cajas])", "USD"],
     ["1 / (1 / [dólares])", "USD"],
-    // Lo de abajo no se muestra como la cifra, y no choca con lo que calla.
+    // What is below is not shown as the figure, and does not clash with what keeps quiet.
     ["[monto] / [dólares] + 1 / [costo]", null],
     ["[monto] / [dólares] + [monto] + 1", null],
     ["[kilos] / [cajas] + 1", null],
-    // Un precio declarado solo en su moneda se compara con uno calculado, y una cantidad se resta.
+    // A price declared only in its currency is compared with a calculated one, and a quantity is
+    // subtracted.
     ["[dólares] / [cajas] - [costo]", "USD"],
     ["SUM([dólares] * [cajas]) / SUM([cajas]) - AVERAGE([costo])", "USD"],
     ["SUM([dólares] * [cajas]) - SUM([costo])", "USD"],
@@ -322,7 +323,7 @@ describe("monedas y unidades (ADR 0223 y 0228, punto 7.4)", () => {
   });
 
   it("al azar: rechaza justo lo que juntaría dos monedas, contando arriba y abajo", () => {
-    // Otra manera de llevar la cuenta: a cuánto está elevada cada moneda. `null`, no se puede.
+    // Another way of keeping count: to what power each currency is raised. `null`, not possible.
     type Powers = readonly [usd: number, eur: number];
     const leaves: readonly (readonly [string, Powers])[] = [
       ["dólares", [1, 0]],
@@ -365,13 +366,13 @@ describe("monedas y unidades (ADR 0223 y 0228, punto 7.4)", () => {
       if (!right) wrong.push(text);
     }
     expect(wrong).toEqual([]);
-    // Que no haya aceptado todo ni nada.
+    // That it has not accepted everything or nothing.
     expect(accepted).toBeGreaterThan(500);
     expect(accepted).toBeLessThan(4_500);
   });
 
   it("toda función que entrega una cifra dice qué hace con la moneda", () => {
-    // Las que cuentan, dan una parte de una fecha o una variación no llevan ninguna.
+    // Those that count, give a part of a date or a variation carry none.
     const without = ["change", "count", "countrows", "countunique", "datediff", "day", "hour"];
     const parts = ["len", "month", "quarter", "weekday", "year"];
     const numeric = [...FORMULA_FUNCTIONS.values()].filter(({ result }) =>

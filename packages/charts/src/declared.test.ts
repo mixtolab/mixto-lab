@@ -1,7 +1,7 @@
 /**
- * Lo que una opción declara y la capa dibuja (ADR 0194): la proyección punteada, la base de una
- * cascada, la banda sin relleno y las etiquetas de las marcas. Se mira el dibujo y el resumen para
- * lector de pantalla, no la opción que arma la capa.
+ * What an option declares and the layer draws (ADR 0194): the dotted projection, the base of a
+ * waterfall, the band without fill and the labels of the marks. It looks at the drawing and the
+ * screen reader summary, not the option the layer builds.
  */
 import { chartTheme } from "@mixto/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -35,7 +35,7 @@ function draw(option: ChartOption): { svg: string; spoken: string } {
       if (name === "aria-label") spoken = value;
     },
   };
-  // El resumen se escribe al dibujar con una caja puesta: se dibuja otra vez, ya con ella.
+  // The summary is written on drawing with a box set: it is drawn again, now with it.
   chart.setTheme({});
   svgOf(chart);
   surface.dom = undefined;
@@ -43,13 +43,13 @@ function draw(option: ChartOption): { svg: string; spoken: string } {
   return { svg, spoken };
 }
 
-/** Los textos dibujados, sin las etiquetas de marcado. */
+/** The drawn texts, without the markup tags. */
 const texts = (svg: string) =>
   [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(([, inner = ""]) =>
     inner.replace(/<[^>]*>/g, ""),
   );
 
-/** Los trazos punteados del dibujo, con su color. */
+/** The dotted strokes of the drawing, with their color. */
 const dashed = (svg: string) =>
   [...svg.matchAll(/<path\b[^>]*stroke-dasharray="[^"]+"[^>]*>/g)].map(
     ([tag]) => rgbOf(/ stroke="([^"]*)"/.exec(tag)?.[1] ?? "") ?? "",
@@ -75,7 +75,8 @@ const line = (extra: Record<string, unknown>): ChartOption => ({
 describe("una proyección", () => {
   it("va punteada y con el color de la serie que continúa", () => {
     const { svg } = draw(DECLARED.projection);
-    // Norte es la primera serie: su proyección lleva el primer color de la paleta, no el segundo.
+    // Norte is the first series: its projection carries the first color of the palette, not the
+    // second.
     expect(dashed(svg)).toEqual([rgb(theme.categorical[0] ?? "")]);
   });
 
@@ -147,7 +148,7 @@ describe("la base de una cascada", () => {
   });
 
   it("levanta a la serie que sostiene: la segunda barra no empieza en el piso", () => {
-    // La punta redondeada cambia por dónde parte el trazo: el pie de cada barra es su y más baja.
+    // The rounded tip changes where the stroke starts: the foot of each bar is its lowest y.
     const bottoms = [...svg.matchAll(/<path d="([^"]*)"[^>]*ecmeta_series_index="1"/g)].map(
       ([, path]) =>
         Math.max(...[...(path ?? "").matchAll(/L\S+ ([\d.]+)/g)].map(([, y]) => Number(y))),
@@ -223,9 +224,9 @@ describe("las marcas sobre una serie", () => {
 
   it("van en los colores de los ejes, no en el de la serie", () => {
     const { svg } = draw(DECLARED.marks);
-    // Cuatro líneas de referencia, punteadas y en el color de las etiquetas de los ejes.
+    // Four reference lines, dotted and in the color of the axis labels.
     expect(dashed(svg)).toEqual(Array.from({ length: 4 }, () => rgb(theme.axisLabel)));
-    // Dos anotaciones: un punto del color del texto, con borde del fondo.
+    // Two annotations: a point of the text color, with a background border.
     const points = [...svg.matchAll(/<path\b[^>]*>/g)].filter(
       ([tag]) =>
         rgbOf(/ fill="([^"]*)"/.exec(tag)?.[1] ?? "none") === rgb(theme.text) &&
@@ -249,7 +250,7 @@ describe("las marcas sobre una serie", () => {
         },
       })),
     };
-    // Con nombre: la cifra sola también está en las marcas de los ejes.
+    // With a name: the figure alone is also in the axis marks.
     const drawn = texts(draw(option).svg);
     expect(drawn).toContain("Centro ‹currency 2›");
     expect(drawn).toContain("Medio ‹number 20›");
@@ -266,7 +267,7 @@ describe("las marcas sobre una serie", () => {
       })),
     };
     const band = rgb(theme.grid);
-    // La grilla también va en ese color, pero como trazo: se mira el relleno.
+    // The grid also goes in that color, but as a stroke: the fill is looked at.
     const fills = (drawing: string) =>
       [...drawing.matchAll(/<(?:path|polygon)\b[^>]*>/g)].filter(
         ([tag]) =>
@@ -304,7 +305,7 @@ describe("las marcas sobre una serie", () => {
         line({ [kind]: { data: [{ type: "max" }, { xAxis: "Dos" }] } }),
         `series[0].${kind}.data[1].valueIs`,
       );
-      // Lo que calcula la librería ya es una cuenta: no dice otra cosa.
+      // What the library calculates is already a sum: it says nothing else.
       rejects(
         line({ [kind]: { data: [{ type: "average", valueIs: "entered" }] } }),
         `series[0].${kind}.data[0].valueIs`,
@@ -313,7 +314,7 @@ describe("las marcas sobre una serie", () => {
         line({ [kind]: { data: [{ yAxis: 7, valueIs: "typed" }] } }),
         `series[0].${kind}.data[0].valueIs`,
       );
-      // Un punto sobre un dato no escribe un valor: tampoco hay qué declarar.
+      // A point on a datum writes no value: there is nothing to declare either.
       rejects(
         line({ [kind]: { data: [{ coord: ["Uno", 4], valueIs: "computed" }] } }),
         `series[0].${kind}.data[0].valueIs`,
@@ -353,10 +354,10 @@ describe("los módulos de las tareas 14 y 15", () => {
       ...FIXTURES.radar,
       series: [{ ...radar, ...extra }],
     });
-    // Revisión: el radar no admitía símbolos, y sin símbolo la librería no dibuja la
-    // etiqueta de ningún valor. Sus valores solo se leían con el cursor encima.
+    // Review: the radar did not admit symbols, and without a symbol the library draws no value
+    // label. Its values could only be read with the cursor over them.
     const shown = texts(draw(labeled({ symbol: "circle", label: { show: true } })).svg);
-    // Cada valor, escrito con la forma de la serie como toda etiqueta de la capa.
+    // Each value, written with the series format like every label of the layer.
     for (const value of [3, 5, 2, 8, 6]) expect(shown).toContain(`‹number ${value}›`);
     expect(shown.filter((text) => /^\d+$/.test(text))).toEqual([]);
     rejects(labeled({ label: { show: true } }), "series[0].label");
@@ -364,7 +365,7 @@ describe("los módulos de las tareas 14 y 15", () => {
       labeled({ symbol: "none", emphasis: { label: { show: true } } }),
       "series[0].emphasis.label",
     );
-    // Una figura hueca trae su relleno fijo, también en un radar.
+    // A hollow figure brings its fill fixed, also in a radar.
     rejects(labeled({ symbol: "emptyCircle" }), "series[0].symbol");
   });
 
@@ -411,8 +412,9 @@ describe("los módulos de las tareas 14 y 15", () => {
       SVG_SURFACE,
     );
     const rest = texts(svgOf(chart));
-    // Todas contra la raíz, que suma 200: Costa es 0,3 aunque en su grupo sea 0,6. Las de 0,2
-    // no caben enteras en su rectángulo (la librería las corta), pero tampoco dicen 0,4.
+    // All against the root, which adds up to 200: Costa is 0.3 even if in its group it is 0.6.
+    // Those of 0.2 do not fit whole in their rectangle (the library cuts them), but they do not say
+    // 0.4 either.
     const parts = rest.filter((text) => text.includes("‹percent"));
     expect(parts).toHaveLength(4);
     expect(parts.filter((text) => text === "‹percent 0.3›")).toHaveLength(2);
@@ -430,7 +432,8 @@ describe("los módulos de las tareas 14 y 15", () => {
       { ...settings, option: DECLARED.shareStack },
       SVG_SURFACE,
     );
-    // Enero suma 120 y febrero 50: cada tramo es parte de su barra, no de su serie ni del todo.
+    // January adds up to 120 and February 50: each segment is part of its bar, not of its series or
+    // of the whole.
     const parts = texts(svgOf(chart))
       .filter((text) => text.includes("‹percent 0."))
       .sort();
@@ -440,7 +443,7 @@ describe("los módulos de las tareas 14 y 15", () => {
     expect(tip).toContain("‹number 10›");
     expect(tip).toContain("‹number 40›");
     handle.dispose();
-    // Lo dibujado es la parte: cada barra llega al 100 %.
+    // What is drawn is the share: each bar reaches 100 %.
     const drawn = drawableOption(DECLARED.shareStack, false, MARKED).series as Dict[];
     expect(drawn.map((s) => s.data)).toEqual([
       [0.25, 0.2],
@@ -503,13 +506,14 @@ describe("los módulos de las tareas 14 y 15", () => {
     rejects(tiles(true), "series[0].labelShows");
     rejects({ series: [{ type: "pie", labelShows: "share", data: [1] }] }, "series[0].labelShows");
     rejects({ ...FIXTURES.treemap, labelShows: "share" }, "labelShows");
-    // Una barra es parte de su pila: sin pila no hay de qué. Y no dice solo su nombre.
+    // A bar is part of its stack: without a stack there is nothing to be part of. And it does not
+    // say only its name.
     rejects({ series: [{ type: "bar", labelShows: "share", data: [1] }] }, "series[0].labelShows");
     rejects(
       { series: [{ type: "bar", stack: "s", labelShows: "name", data: [1] }] },
       "series[0].labelShows",
     );
-    // Un texto o un negativo no es parte de un todo.
+    // A text or a negative is not part of a whole.
     rejects(
       {
         series: [
@@ -572,10 +576,10 @@ describe("las pilas que dicen partes (revisión del contrato, segunda vuelta)", 
     const other = { type: "bar", stack: "s", name: "Otra" } as const;
     rejects(stacked(one, { ...other, data: [["Uno", 30]] }), "series[1].data[0]");
     rejects(stacked(one, { ...other, data: ["30", 30] }), "series[1].data[0]");
-    // Lo negativo no compone el todo: no se acepta en una pila que dice partes.
+    // The negative does not make up the whole: it is not accepted in a stack that says shares.
     rejects(stacked(one, { ...other, data: [-30, 30] }), "series[1].data[0]");
     expect(() => checkChartOption(stacked(one, { ...other, data: [30, 30] }))).not.toThrow();
-    // Sin nadie que diga partes, la pila acepta lo que la librería dibuja.
+    // With nobody saying shares, the stack accepts what the library draws.
     expect(() => checkChartOption(stacked({ ...other, data: [-30, "4"] }))).not.toThrow();
   });
 
@@ -594,7 +598,7 @@ describe("las pilas que dicen partes (revisión del contrato, segunda vuelta)", 
   });
 
   it("con el todo en cero la etiqueta no dice el valor donde va la parte", () => {
-    // Sin las cifras del eje, que también dicen «0».
+    // Without the axis figures, which also say «0».
     const zero = texts(
       draw({
         ...stacked({ ...share, name: "A", data: [0, 10] }, { ...share, name: "B", data: [0, 30] }),
@@ -603,7 +607,7 @@ describe("las pilas que dicen partes (revisión del contrato, segunda vuelta)", 
     );
     expect(zero).toContain("‹percent 0.25›");
     expect(zero).not.toContain("‹number 0›");
-    // En un árbol un todo en cero no deja ningún rectángulo que dibujar: ahí no hay qué probar.
+    // In a tree a whole at zero leaves no rectangle to draw: there is nothing to test there.
   });
 
   it("una pila en partes escribe el valor con la forma de su serie o como número, nunca con la del eje", () => {
@@ -622,14 +626,14 @@ describe("las pilas que dicen partes (revisión del contrato, segunda vuelta)", 
     };
     const { svg, spoken } = draw(valued);
     const drawn = texts(svg);
-    // La etiqueta «valor» dice el valor, no la parte dibujada, y no con la forma del eje.
+    // The «valor» label says the value, not the drawn share, and not with the axis format.
     expect(drawn).toContain("‹number 30›");
     expect(drawn).toContain("‹number 90›");
     expect(drawn.join("|")).not.toMatch(/‹percent (30|90)›|‹number 0\.25›/);
-    // El resumen para lector de pantalla dice el valor, no la parte.
+    // The screen reader summary says the value, not the share.
     expect(spoken).toContain("‹number 30›");
     expect(spoken).not.toMatch(/‹percent|‹number 0\.\d/);
-    // Una marca que calcula la librería saldría de las partes: no se acepta.
+    // A mark the library calculates would come from the shares: it is not accepted.
     const [web, shop] = DECLARED.shareStack.series;
     const { labelShows: _web, ...webAlone } = web;
     const { labelShows: _shop, ...shopAlone } = shop;
@@ -640,7 +644,7 @@ describe("las pilas que dicen partes (revisión del contrato, segunda vuelta)", 
       },
       "series[0].markLine.data[0].type",
     );
-    // `shareStack` revisa su pila sin que nadie diga `labelShows`.
+    // `shareStack` checks its stack without anyone saying `labelShows`.
     rejects(
       {
         ...DECLARED.shareStack,

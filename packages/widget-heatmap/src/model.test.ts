@@ -94,7 +94,7 @@ describe("lo que dibuja el mapa de calor", () => {
       31,
       24,
     );
-    // La celda es la de la primera fila: con ella se elige (ADR 0205).
+    // The cell belongs to the first row: it is chosen with it (ADR 0205).
     expect(model.cells).toEqual([{ x: 0, y: 0, value: 5, row: 0 }]);
     expect(model.repeated).toBe(1);
     expect(model.max).toBe(5);
@@ -111,7 +111,7 @@ describe("lo que dibuja el mapa de calor", () => {
   });
 
   it("una fila que solo cruza columnas ocultas no toma lugar, ni una columna de filas ocultas", () => {
-    // «2» solo cruza «C», que pasa del tope de columnas: no deja una fila vacía.
+    // «2» only crosses «C», which passes the column cap: it does not leave an empty row.
     const rows = readHeatmap(
       result([
         ["A", 1, 5],
@@ -127,7 +127,7 @@ describe("lo que dibuja el mapa de calor", () => {
     expect(rows.ys).toEqual([1, 3]);
     expect(rows.cells).toHaveLength(3);
     expect([rows.hiddenColumns, rows.hiddenRows]).toEqual([1, 0]);
-    // «B» solo cruza «5», que pasa del tope de filas: no deja una columna vacía.
+    // «B» only crosses «5», which passes the row cap: it does not leave an empty column.
     const columns = readHeatmap(
       result([
         ["A", 1, 5],

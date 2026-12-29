@@ -1,18 +1,18 @@
 /**
- * El poco de SQL que entiende la fuente de mentira: lo que arma la suite de conformidad y lo que
- * el conector manda por su cuenta. Nada más.
+ * The little SQL the fake source understands: what the conformance suite builds and what the
+ * connector sends on its own. Nothing more.
  *
- *   SELECT * | <número> [FROM <ruta>] [WHERE <columna> = <valor>] [LIMIT <n>] [;]
- *   SELECT * FROM <ruta> WHERE <valor> < <valor>
- *   DELETE FROM <ruta> WHERE <columna> = <valor>
- *   <sentencia> ; <sentencia> ...   (un guion: `SCRIPT`, sin ejecutar lo que trae)
+ *   SELECT * | <number> [FROM <path>] [WHERE <column> = <value>] [LIMIT <n>] [;]
+ *   SELECT * FROM <path> WHERE <value> < <value>
+ *   DELETE FROM <path> WHERE <column> = <value>
+ *   <statement> ; <statement> ...   (a script: `SCRIPT`, without running what it brings)
  *
- * Una ruta son de dos a tres nombres (`conjunto.tabla` o `proyecto.conjunto.tabla`). Un nombre
- * va entre comillas invertidas, con la barra invertida como escape, como lo dice la fuente de
- * verdad, o sin comillas. Un valor es una marca `?`, un texto entre comillas o un número.
- * Todo lo demás es un error de sintaxis, que repite parte de la consulta en su mensaje: así las
- * pruebas ven si el conector deja pasar lo que le mandó a la fuente. Dos sentencias seguidas sin
- * punto y coma también lo son: en la fuente de verdad hace falta.
+ * A path is two to three names (`dataset.table` or `project.dataset.table`). A name goes between
+ * backticks, with the backslash as escape, as the real source says it, or without quotes. A value
+ * is a `?` placeholder, a quoted text or a number. Everything else is a syntax error, which repeats
+ * part of the query in its message: that way the tests see whether the connector lets through what
+ * it sent the source. Two statements in a row without a semicolon are one too: in the real source
+ * it is needed.
  */
 
 export class SimSqlError extends Error {
@@ -40,7 +40,7 @@ const ESCAPES: Readonly<Record<string, string>> = {
   "?": "?",
 };
 
-/** Lee un texto o un nombre entre comillas, con la barra invertida como escape. */
+/** Reads a text or a quoted name, with the backslash as escape. */
 function readQuoted(sql: string, start: number, close: string): { text: string; end: number } {
   let text = "";
   let index = start + 1;
@@ -100,20 +100,20 @@ export type Operand =
   | { readonly kind: "text"; readonly value: string }
   | { readonly kind: "number"; readonly value: string };
 
-/** Lo que va después de `WHERE`: una columna igual a un valor, o un valor menor que otro. */
+/** What goes after `WHERE`: a column equal to a value, or a value less than another. */
 export type SimWhere =
   | { readonly kind: "column"; readonly column: string; readonly value: Operand }
   | { readonly kind: "values"; readonly left: Operand; readonly right: Operand };
 
 export interface SimStatement {
-  /** Lo que la fuente diría que es: `SELECT`, `DELETE`... */
+  /** What the source would say it is: `SELECT`, `DELETE`... */
   readonly statementType: string;
   readonly select?: { readonly constant: string | undefined };
-  /** Ruta de la tabla: nombres de proyecto (si lo trae), conjunto y tabla. */
+  /** Table path: names of project (if it brings it), dataset and table. */
   readonly table?: readonly string[];
   readonly where?: SimWhere;
   readonly limit?: number;
-  /** Cuántas marcas `?` trae. */
+  /** How many `?` placeholders it brings. */
   readonly paramCount: number;
 }
 
@@ -209,8 +209,8 @@ class Reader {
 
 export function parseSimSql(sql: string): SimStatement {
   const tokens = tokenize(sql);
-  // Más de una sentencia es un guion: la fuente de verdad lo dice así en el ensayo (`SCRIPT`),
-  // sea lo que sea que traiga adentro. Esta no lo ejecuta; solo cuenta el trabajo.
+  // More than one statement is a script: the real source says so in the dry run (`SCRIPT`),
+  // whatever it brings inside. This one does not run it; it only counts the job.
   const end = tokens.findIndex((token) => token.kind === "symbol" && token.text === ";");
   if (end !== -1 && end < tokens.length - 1) {
     const marks = tokens.filter((token) => token.kind === "symbol" && token.text === "?");

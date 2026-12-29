@@ -1,13 +1,13 @@
 /**
- * El pool de la base con plazos (ADR 0088), contra Postgres de verdad y con un intermediario que
- * deja de pasar bytes sin cerrar nada (`test-proxy.ts`).
+ * The database pool with deadlines (ADR 0088), against a real Postgres and with a middleman that
+ * stops passing bytes without closing anything (`test-proxy.ts`).
  *
- * Ninguna operación sana corre contra un plazo que un reloj pueda alcanzar (punto 3,
- * ADR 0115). Los plazos de estas pruebas son de horas y los relojes que el pool arma con ellos no
- * corren (`controlDeadlines`): lo sano (abrir una conexión, `begin`, un `insert`, `select 1`) no se
- * corta nunca, por ocupada que esté la máquina. Lo que el intermediario trabó no responde, así que
- * solo el plazo puede terminarlo: la prueba mira que el pool lo armó con el plazo que manda la
- * regla, lo suelta, y mira cómo termina.
+ * No healthy operation runs against a deadline a clock can reach (point 3, ADR 0115). The deadlines
+ * of these tests are hours long and the clocks the pool sets with them do not run
+ * (`controlDeadlines`): the healthy (opening a connection, `begin`, an `insert`, `select 1`) is
+ * never cut, however busy the machine is. What the middleman got stuck does not respond, so only
+ * the deadline can end it: the test looks that the pool set it with the deadline the rule dictates,
+ * releases it, and looks at how it ends.
  */
 import { once } from "node:events";
 import { createServer, Socket } from "node:net";
@@ -32,10 +32,12 @@ import {
   type TestDatabase,
 } from "./test-database";
 
-/** Plazos de horas, distintos entre sí y de cualquier reloj de la prueba: ninguno corre solo. */
+/** Deadlines of hours, different from each other and from any test clock: none runs by itself. */
 const SHORT_MS = 3_000_001;
 const LONG_MS = 6_000_002;
-/** El plazo del cierre de una conexión vencida (ADR 0134), donde la prueba lo suelta a mano. */
+/**
+ * The deadline for closing an expired connection (ADR 0134), where the test releases it by hand.
+ */
 const CLOSE_MS = 9_000_003;
 const TEST_MS = 30_000;
 
@@ -54,7 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  // Si una prueba falló antes de soltarlo, el cierre de una conexión vencida no queda esperando.
+  // If a test failed before releasing it, the close of an expired connection does not stay waiting.
   clock.fire(CLOSE_MS);
   clock.restore();
   for (const db of pools.splice(0)) await closeDatabase(db).catch(() => {});
@@ -67,20 +69,21 @@ afterAll(async () => {
 });
 
 /**
- * Lo que no responde, cortado por su plazo: espera el hecho de que el pool armó el plazo de la
- * sentencia, comprueba que es el que manda la regla, y lo suelta. Devuelve cómo terminó la sentencia.
+ * What does not respond, cut by its deadline: waits for the fact that the pool set the statement
+ * deadline, checks that it is the one the rule dictates, and releases it. Returns how the statement
+ * ended.
  */
 async function cutBy(limitMs: number, statement: Promise<unknown>): Promise<unknown> {
   const outcome = failure(statement);
   const armed = await clock.armed();
   expect(armed.every((ms) => ms === limitMs)).toBe(true);
-  // Abrir una conexión nueva arma dos relojes con el mismo plazo (el del pool y el del cliente).
+  // Opening a new connection sets two clocks with the same deadline (the pool's and the client's).
   expect(clock.fire(limitMs)).toBeGreaterThanOrEqual(armed.length);
   return outcome;
 }
 
 function open(url: string, options: Parameters<typeof createDatabase>[1]): Database {
-  // Los avisos del pool no van a la salida de las pruebas; la que los mira pasa su función.
+  // The pool warnings do not go to the test output; the one that looks at them passes its function.
   const db = createDatabase(url, { onPoolError: () => {}, onCancelFailed: () => {}, ...options });
   pools.push(db);
   return db;
@@ -101,7 +104,7 @@ function failure(work: Promise<unknown>): Promise<unknown> {
   );
 }
 
-/** Los mensajes de un error y de sus causas: drizzle envuelve el del controlador. */
+/** The messages of an error and of its causes: drizzle wraps the driver's. */
 function messagesOf(error: unknown): string[] {
   const out: string[] = [];
   let current: unknown = error;
@@ -128,7 +131,8 @@ describe("una sentencia que no responde (ADR 0088)", () => {
       p.stall();
       const error = await cutBy(SHORT_MS, db.execute(sql`select 1`));
       expect(isStatementTimeout(error)).toBe(true);
-      // La conexión trabada no queda tomada: el pool la cerró, y la siguiente consulta abre otra.
+      // The stuck connection does not stay taken: the pool closed it, and the next query opens
+      // another.
       await vi.waitFor(() => expect(p.counts().closedByClient).toBe(1), { timeout: TEST_MS });
       const again = await db.execute<{ n: number }>(sql`select 2 as n`);
       expect(again.rows[0]?.n).toBe(2);
@@ -148,14 +152,17 @@ describe("una sentencia que no responde (ADR 0088)", () => {
       const second = await failure(client.query("rollback"));
       expect(second).toBe(first);
       expect(isStatementTimeout(first)).toBe(true);
-      // Soltada sin error, como la suelta drizzle: igual no vuelve al pool. Su lugar sigue tomado
-      // mientras se retira (ADR 0134): el pool no abre otra en su lugar, y quien pide espera.
+      // Released without error, as drizzle releases it: it still does not return to the pool. Its
+      // slot stays taken while it is retired (ADR 0134): the pool does not open another in its
+      // place, and whoever asks waits.
       client.release();
       expect(db.$client.totalCount).toBe(1);
-      // `Promise.resolve` la pide ya: drizzle no corre una consulta hasta que alguien la espera.
+      // `Promise.resolve` asks for it right away: drizzle does not run a query until someone awaits
+      // it.
       const next = Promise.resolve(db.execute<{ n: number }>(sql`select 3 as n`));
       await vi.waitFor(() => expect(db.$client.waitingCount).toBe(1), { timeout: TEST_MS });
-      // La red trabada no deja que la base la suelte: el lugar vuelve al plazo del cierre.
+      // The stuck network does not let the database release it: the slot comes back at the close
+      // deadline.
       await clock.until((armed) => armed.includes(CLOSE_MS));
       clock.fire(CLOSE_MS);
       expect((await next).rows[0]?.n).toBe(3);
@@ -170,23 +177,25 @@ describe("una sentencia que no responde (ADR 0088)", () => {
       const db = open(p.url, { poolMax: 1, queryTimeoutMs: SHORT_MS });
       await db.execute(sql`select 1`);
 
-      // El `begin` y el primer `insert` son sanos y comparten conexión, y plazo, con el que se traba.
+      // The `begin` and the first `insert` are healthy and share connection, and deadline, with the
+      // one that gets stuck.
       const error = await failure(
         db.transaction(async (tx) => {
           await tx.execute(sql`insert into plazo_prueba values (1)`);
           p.stall();
-          // Queda en camino: la base la recibiría si la red volviera con la conexión abierta.
+          // It stays on the way: the database would receive it if the network came back with the
+          // connection open.
           const cut = await cutBy(SHORT_MS, tx.execute(sql`insert into plazo_prueba values (2)`));
           throw cut;
         }),
       );
       expect(isStatementTimeout(error)).toBe(true);
 
-      // La red vuelve: lo que estaba en camino por una conexión abierta llega tarde.
+      // The network comes back: what was on the way through an open connection arrives late.
       p.deliver();
-      // Otra parte de la app toma la única conexión del pool y confirma lo suyo. Si la cortada
-      // hubiera vuelto al pool con su transacción abierta, este `commit` confirmaría también la
-      // escritura que se dio por fallida (lo que hace el `query_timeout` de `pg`).
+      // Another part of the app takes the pool's only connection and commits its own. If the cut
+      // one had gone back to the pool with its transaction open, this `commit` would also commit
+      // the write that was taken as failed (what `pg`'s `query_timeout` does).
       await db.transaction(async (tx) => {
         await tx.execute(sql`insert into plazo_prueba values (3)`);
       });
@@ -207,7 +216,7 @@ describe("una sentencia que no responde (ADR 0088)", () => {
         db.transaction(async (tx) => {
           await tx.execute(sql`insert into plazo_prueba values (1)`);
           p.cut();
-          // El aviso de la caída llega a una conexión prestada, que el pool no escucha.
+          // The notice of the drop reaches a lent connection, which the pool does not listen to.
           await vi.waitFor(() => expect(p.counts().open).toBe(0), { timeout: TEST_MS });
           await new Promise((resolve) => setTimeout(resolve, 50));
           await tx.execute(sql`insert into plazo_prueba values (2)`);
@@ -241,8 +250,9 @@ describe("pedir una conexión (ADR 0088)", () => {
       const db = open(t.url, { poolMax: 1, connectTimeoutMs: SHORT_MS });
       const held = await db.$client.connect();
       try {
-        // Lo sano (abrir la conexión que llena el pool) no tiene plazo que lo alcance; lo que espera
-        // una conexión que nadie suelta, sí lo tiene, y se corta cuando la prueba lo suelta.
+        // The healthy (opening the connection that fills the pool) has no deadline that reaches it;
+        // what waits for a connection nobody releases does have it, and is cut when the test
+        // releases it.
         const viaQuery = await cutBy(SHORT_MS, db.execute(sql`select 1`));
         expect(messagesOf(viaQuery).join(" | ")).toMatch(/timeout exceeded when trying to connect/);
         const viaTransaction = await cutBy(
@@ -324,7 +334,8 @@ describe("lo corto y lo largo (ADR 0088)", () => {
     async () => {
       const p = await proxy();
       const db = open(p.url, { poolMax: 2, queryTimeoutMs: SHORT_MS, longQueryTimeoutMs: LONG_MS });
-      // Lo largo lleva el plazo de lo largo, no el de lo corto; lo que corre sin plazo no arma ninguno.
+      // The long carries the deadline of the long, not that of the short; what runs without a deadline
+      // sets none.
       await withQueryDeadline("long", () => db.execute(sql`select 1`));
       expect(clock.history()).toEqual([LONG_MS]);
       clock.forget();
@@ -344,7 +355,8 @@ describe("lo corto y lo largo (ADR 0088)", () => {
       const held = await db.$client.connect();
       const long = withQueryDeadline("long", () => db.execute(sql`select 1`));
       await vi.waitFor(() => expect(db.$client.waitingCount).toBe(1), { timeout: TEST_MS });
-      // Se suelta desde lo corto: quien espera es largo y su sentencia lleva el plazo de lo largo.
+      // Released from the short: the one waiting is long and its statement carries the long
+      // deadline.
       held.release();
       await long;
       expect(clock.history()).toEqual([LONG_MS]);
@@ -358,11 +370,11 @@ describe("lo corto y lo largo (ADR 0088)", () => {
       const p = await proxy();
       const db = open(p.url, { poolMax: 1, queryTimeoutMs: SHORT_MS, longQueryTimeoutMs: LONG_MS });
       const held = await withQueryDeadline("long", () => db.$client.connect());
-      // Se corta con el plazo de lo corto (`cutBy` lo comprueba al verlo armado).
+      // It is cut with the short deadline (`cutBy` checks it on seeing it set).
       const short = cutBy(SHORT_MS, db.execute(sql`select 1`));
       await vi.waitFor(() => expect(db.$client.waitingCount).toBe(1), { timeout: TEST_MS });
       p.stall();
-      // Se suelta desde lo largo: quien espera es corto, y su sentencia trabada se corta.
+      // Released from the long: the one waiting is short, and its stuck statement is cut.
       await withQueryDeadline("long", async () => held.release());
       expect(isStatementTimeout(await short)).toBe(true);
     },
@@ -386,7 +398,8 @@ describe("lo corto y lo largo (ADR 0088)", () => {
         await turn.query("begin");
         await turn.query('lock table "drizzle"."__drizzle_migrations" in exclusive mode');
         const migrating = runMigrations(db, folder.folder);
-        // Espera el turno de verdad: la migración está esperando el candado de la otra conexión.
+        // It really waits for the turn: the migration is waiting for the lock of the other
+        // connection.
         await vi.waitFor(
           async () => {
             const waiting = await t.db.execute<{ n: number }>(
@@ -407,7 +420,8 @@ describe("lo corto y lo largo (ADR 0088)", () => {
         sql`select to_regclass('plazo_migracion') is not null as present`,
       );
       expect(made.rows[0]?.present).toBe(true);
-      // Ninguna sentencia de la migración, ni la que esperó el turno, armó un plazo: corre sin ellos.
+      // No statement of the migration, not even the one that waited for the turn, set a deadline: it
+      // runs without them.
       expect(clock.history()).toEqual([]);
       p.stall();
       expect(isStatementTimeout(await cutBy(SHORT_MS, db.execute(sql`select 1`)))).toBe(true);
@@ -417,27 +431,27 @@ describe("lo corto y lo largo (ADR 0088)", () => {
 });
 
 describe("un proceso ocupado no corta lo sano (punto 3)", () => {
-  /** Deja el hilo de Node ocupado `ms`: no atiende relojes ni red hasta que pasan. */
+  /** Keeps the Node thread busy `ms`: it serves no clocks or network until they pass. */
   const busy = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
   it(
     "una sentencia, una transacción y una conexión sanas pasan con el proceso ocupado mientras están en curso",
     async () => {
       const db = open(t.url, { poolMax: 1, queryTimeoutMs: SHORT_MS, connectTimeoutMs: SHORT_MS });
-      // La conexión se abre con el proceso ocupado: su plazo para pedirla ya está armado.
+      // The connection opens with the process busy: its deadline for requesting it is already set.
       const opening = Promise.resolve(db.execute<{ n: number }>(sql`select 1 as n`));
       await clock.armed();
       busy(500);
       expect((await opening).rows[0]?.n).toBe(1);
 
-      // Una sentencia en curso, con su plazo armado, mientras el proceso queda ocupado más de lo que
-      // aguanta un plazo corto de verdad: al volver, Node atiende el reloj antes que la red.
+      // A statement in progress, with its deadline set, while the process stays busy longer than a
+      // real short deadline withstands: on coming back, Node serves the clock before the network.
       const running = Promise.resolve(db.execute<{ n: number }>(sql`select 2 as n`));
       await clock.until((armed) => armed.includes(SHORT_MS));
       busy(500);
       expect((await running).rows[0]?.n).toBe(2);
 
-      // Y las de una transacción entera, que comparten el plazo de su conexión.
+      // And those of a whole transaction, which share their connection's deadline.
       await db.transaction(async (tx) => {
         const inserting = Promise.resolve(tx.execute(sql`insert into plazo_prueba values (7)`));
         await clock.until((armed) => armed.includes(SHORT_MS));
@@ -445,7 +459,7 @@ describe("un proceso ocupado no corta lo sano (punto 3)", () => {
         await inserting;
       });
       expect(await rows()).toEqual([7]);
-      // Lo sano respondió y cada reloj se canceló: ninguno quedó pendiente ni corrió.
+      // The healthy answered and each clock was canceled: none was left pending or ran.
       expect(clock.pending()).toEqual([]);
     },
     TEST_MS,

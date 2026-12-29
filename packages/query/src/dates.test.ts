@@ -1,6 +1,5 @@
 /**
- * Fechas de calendario y rangos relativos. Las zonas horarias son datos de la prueba: el
- * producto nunca fija una.
+ * Calendar dates and relative ranges. The time zones are test data: the product never fixes one.
  */
 import { isAppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -84,7 +83,7 @@ describe("qué día es hoy en una zona horaria", () => {
   });
 
   it("no se corre en los cambios de hora", () => {
-    // En la zona de prueba la hora cambia en la madrugada del último domingo de marzo.
+    // In the test zone the time changes in the early hours of the last Sunday of March.
     const zone = "Europe/Berlin";
     expect(calendarDateIn(zone, new Date("2031-03-29T22:59:59Z"))).toBe("2031-03-29");
     expect(calendarDateIn(zone, new Date("2031-03-29T23:00:00Z"))).toBe("2031-03-30");
@@ -104,7 +103,7 @@ describe("qué día es hoy en una zona horaria", () => {
   });
 
   it("un instante que Date no puede contar no tiene fecha, como los de fuera del calendario", () => {
-    // Antes salía el RangeError de `Intl`, sin razón.
+    // Before, `Intl`'s RangeError came out, without reason.
     expect(reason(() => calendarDateIn("UTC", new Date(Number.NaN)))).toBe("date_out_of_range");
     expect(reason(() => calendarDateIn("Asia/Kolkata", new Date(Number.NaN)))).toBe(
       "date_out_of_range",
@@ -113,7 +112,7 @@ describe("qué día es hoy en una zona horaria", () => {
 });
 
 describe("rangos relativos", () => {
-  // Miércoles.
+  // Wednesday.
   const calendar = { today: "2031-06-04", weekStart: 1 };
 
   it("hoy y ayer", () => {

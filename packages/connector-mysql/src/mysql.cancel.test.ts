@@ -1,9 +1,9 @@
 /**
- * Cancelar no espera a que el servidor conteste el pedido de corte (ADR 0233).
+ * Cancelling does not wait for the server to answer the cut request (ADR 0233).
  *
- * El pedido va por otra conexión y la respuesta puede tardar: MariaDB demora hasta 2 s en
- * contestar un `KILL` de una consulta en `SLEEP` cuando otras sesiones también duermen. Aquí un
- * repetidor retiene esa otra conexión, así que el orden no depende de cuánto tarde nada.
+ * The request goes through another connection and the response can take long: MariaDB takes up to 2
+ * s to answer a `KILL` of a query in `SLEEP` when other sessions are sleeping too. Here a relay
+ * holds back that other connection, so the order does not depend on how long anything takes.
  */
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { type ConnectorSession, type ExecutionLimits, sourceErrorClass } from "@mixto/connectors";
@@ -19,7 +19,9 @@ const SERVERS = [
 
 const LIMITS: ExecutionLimits = { maxRows: 1000, maxBatchRows: 100, timeoutMs: 30_000 };
 
-/** Pasa los bytes al servidor. Mientras retiene, las conexiones nuevas esperan sin llegar a él. */
+/**
+ * Passes the bytes to the server. While it holds back, new connections wait without reaching it.
+ */
 async function startRepeater(host: string, port: number) {
   const sockets = new Set<Socket>();
   const held: { readonly client: Socket; readonly pass: () => void }[] = [];
@@ -39,7 +41,7 @@ async function startRepeater(host: string, port: number) {
     if (!holding) return forward(client);
     const waiting = { client, pass: () => forward(client) };
     held.push(waiting);
-    // Se cierra estando retenida: quien la abrió dejó de esperar.
+    // It is closed while held back: whoever opened it stopped waiting.
     client.on("close", () => {
       if (held.includes(waiting)) abandoned += 1;
     });
@@ -49,9 +51,9 @@ async function startRepeater(host: string, port: number) {
   if (address === null || typeof address === "string") throw new Error("the repeater has no port");
   return {
     port: address.port,
-    /** Cuántas conexiones están retenidas. */
+    /** How many connections are held back. */
     held: () => held.length,
-    /** Cuántas cerró su dueño mientras estaban retenidas. */
+    /** How many their owner closed while they were held back. */
     abandoned: () => abandoned,
     hold() {
       holding = true;
@@ -89,8 +91,8 @@ for (const [service, variable] of SERVERS) {
     });
 
     /**
-     * Cuántas consultas están ejecutando su `SLEEP`. Mirar solo el texto no basta: también se ve
-     * mientras la sentencia se prepara, antes de empezar a correr.
+     * How many queries are running their `SLEEP`. Looking only at the text is not enough: it is
+     * also seen while the statement is being prepared, before it starts to run.
      */
     const running = async () => {
       const row = await db.one(
@@ -124,18 +126,19 @@ for (const [service, variable] of SERVERS) {
     const pause = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
     /**
-     * El llamado ya terminó y el corte sigue pendiente: nadie dejó de esperarlo. Si el llamado lo
-     * hubiera esperado, para cuando termina el conector ya habría cerrado esa conexión.
+     * The call already finished and the cut is still pending: nobody stopped waiting for it. If the
+     * call had waited for it, by the time it ends the connector would have already closed that
+     * connection.
      */
     const expectCutStillPending = async () => {
       while (repeater.held() === 0) await pause();
-      // Una ida y vuelta al servidor: un cierre ya hecho alcanza a llegar al repetidor.
+      // A round trip to the server: a close already made has time to reach the relay.
       await db.one("SELECT 1");
       expect(repeater.held()).toBe(1);
       expect(repeater.abandoned()).toBe(0);
     };
 
-    /** Deja una consulta lenta corriendo y la cancela, con el pedido de corte retenido. */
+    /** Leaves a slow query running and cancels it, with the cut request held back. */
     const cancelWithTheCutHeld = async () => {
       await openThroughRepeater();
       const controller = new AbortController();
@@ -144,10 +147,10 @@ for (const [service, variable] of SERVERS) {
       while ((await running()) !== 1);
       repeater.hold();
       controller.abort(new Error("basta"));
-      // Termina sin que el pedido de corte haya llegado al servidor.
+      // It ends without the cut request having reached the server.
       await cancelled;
       await expectCutStillPending();
-      // Sigue corriendo. Se espera a verla: el servidor puede ocultar una fila por un instante.
+      // It keeps running. One waits to see it: the server can hide a row for an instant.
       while ((await running()) !== 1);
     };
 
@@ -155,7 +158,7 @@ for (const [service, variable] of SERVERS) {
       await cancelWithTheCutHeld();
       const next = query("SELECT 1");
       await pause(200);
-      // Solo está la conexión del corte: el llamado siguiente no abrió la suya.
+      // Only the cut's connection is there: the next call did not open its own.
       expect(repeater.held()).toBe(1);
       repeater.release();
       expect(await next).toEqual([[1]]);
@@ -191,7 +194,7 @@ for (const [service, variable] of SERVERS) {
       await openThroughRepeater();
       if (!on.execute) throw new Error("no execute");
       const controller = new AbortController();
-      // Mil millones de filas: al llegar al tope la fuente sigue mandando.
+      // A billion rows: on reaching the cap the source keeps sending.
       const request = {
         sql: "SELECT a.i FROM many a, many b, many c",
         params: [],
@@ -203,13 +206,13 @@ for (const [service, variable] of SERVERS) {
       while (repeater.held() === 0) await pause();
       controller.abort(new Error("basta"));
       await cancelled;
-      // El corte de la consulta, que sigue pendiente, y el de la conexión que se abandona.
+      // The cut of the query, which is still pending, and that of the connection being abandoned.
       while (repeater.held() < 2) await pause();
       await db.one("SELECT 1");
       expect(repeater.abandoned()).toBe(0);
       const next = query("SELECT 1");
       await pause(200);
-      // El llamado siguiente espera los dos: no abrió la suya.
+      // The next call waits for both: it did not open its own.
       expect(repeater.held()).toBe(2);
       repeater.release();
       expect(await next).toEqual([[1]]);

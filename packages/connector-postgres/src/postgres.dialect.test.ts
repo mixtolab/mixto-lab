@@ -1,7 +1,7 @@
 /**
- * Lo que el dialecto de Postgres declara desde la segunda ronda del contrato (ADR 0066), contra
- * un Postgres de verdad: el nombre de cada tipo de parámetro y cómo se leen los textos. Necesita
- * TEST_DATABASE_URL, como las demás pruebas con base. Los datos son inventados.
+ * What the Postgres dialect declares since the second round of the contract (ADR 0066), against a
+ * real Postgres: the name of each parameter type and how texts are read. It needs
+ * TEST_DATABASE_URL, like the other tests with a database. The data is made up.
  */
 import {
   type AnyConnector,
@@ -25,7 +25,7 @@ const LIMITS = { maxRows: 1000, maxBatchRows: 100, timeoutMs: 30_000 };
 const TYPES = `"${CONFORMANCE_SCHEMA}"."tipos"`;
 const INDEXED = `"${CONFORMANCE_SCHEMA}"."con_indice"`;
 
-/** El conector como lo ve la app: con los datos de la conexión sin su tipo. */
+/** The connector as the app sees it: with the connection data without its type. */
 const connector: AnyConnector = createPostgresConnector();
 
 let source: ConformanceSource;
@@ -56,7 +56,7 @@ async function run(sql: string, params: readonly QueryParam[] = [], on = session
   return readAll(await on.execute({ sql, params, limits: LIMITS }, call));
 }
 
-/** La clase de error con que la fuente rechaza la consulta, o "no falló". */
+/** The class of error with which the source rejects the query, or "did not fail". */
 async function classOf(sql: string, params: readonly QueryParam[] = []): Promise<string> {
   try {
     await run(sql, params);
@@ -73,7 +73,9 @@ const integer = (name: string, value: number | null): QueryParam => ({
 });
 const decimal = (name: string, value: string): QueryParam => ({ name, type: "decimal", value });
 
-/** Cada marca como la escribe el motor: con el nombre de su tipo, si el dialecto lo declara. */
+/**
+ * Each placeholder as the engine writes it: with the name of its type, if the dialect declares it.
+ */
 const marks = (params: readonly QueryParam[]) =>
   params.map((param, index) => placeholder(dialect, index + 1, param));
 
@@ -121,7 +123,8 @@ describe("la marca con su tipo", () => {
     expect(await run(`select * from ${TYPES} where ${a} < ${b}`, low)).toHaveLength(3);
     const high = [integer("p1", 10), integer("p2", 9)];
     expect(await run(`select * from ${TYPES} where ${a} < ${b}`, high)).toHaveLength(0);
-    // Lo que pasaba con la marca sola: el servidor los toma por textos, y "9" no es menor que "10".
+    // What happened with the bare placeholder: the server takes them as texts, and "9" is not less
+    // than "10".
     expect(await run(`select * from ${TYPES} where $1 < $2`, low)).toHaveLength(0);
   });
 
@@ -142,8 +145,8 @@ describe("la marca con su tipo", () => {
     const [mark] = marks(one);
     expect(await run(`select ${mark} as n`, one)).toEqual([[7]]);
     expect(await run(`select ${mark} is null as vacio`, [integer("p1", null)])).toEqual([[true]]);
-    // Con la marca sola el servidor no sabe de qué tipo es: el número vuelve como texto, y
-    // preguntar si es nulo ni siquiera corre.
+    // With the bare placeholder the server does not know what type it is: the number comes back as
+    // text, and asking if it is null does not even run.
     expect(await run("select $1 as n", one)).toEqual([["7"]]);
     expect(await classOf("select $1 is null as vacio", [integer("p1", null)])).toBe("syntax");
   });
@@ -175,7 +178,7 @@ describe("la marca con su tipo", () => {
   });
 
   describe("lo que cuesta, medido", () => {
-    /** El plan del servidor para una consulta con sus parámetros. */
+    /** The server's plan for a query with its parameters. */
     const plan = async (sql: string, values: readonly unknown[]): Promise<string> => {
       const { rows } = await admin.query<{ "QUERY PLAN": string }>(`explain ${sql}`, [...values]);
       return rows.map((row) => row["QUERY PLAN"]).join("\n");
@@ -196,7 +199,7 @@ describe("la marca con su tipo", () => {
       const read = await plan(`select * from ${INDEXED} where id = ${mark}`, ["7"]);
       expect(read).toContain("Seq Scan");
       expect(read).not.toContain("Index Scan");
-      // A cambio, un valor con decimales ya no hace fallar la consulta: no encuentra nada.
+      // In exchange, a value with decimals no longer makes the query fail: it finds nothing.
       const half = [decimal("p1", "7.5")];
       expect(await run(`select * from ${INDEXED} where id = ${mark}`, half)).toEqual([]);
       expect(await classOf(`select * from ${INDEXED} where id = $1`, half)).toBe("syntax");
@@ -205,7 +208,7 @@ describe("la marca con su tipo", () => {
     it("un número contra una columna de texto es un error que dice qué pasa", async () => {
       const seven = [integer("p1", 7)];
       const [mark] = marks(seven);
-      // Con la marca sola el servidor tomaba el valor por texto.
+      // With the bare placeholder the server took the value for text.
       expect(await run(`select id from ${INDEXED} where codigo = $1`, seven)).toEqual([[7]]);
       expect(await classOf(`select id from ${INDEXED} where codigo = ${mark}`, seven)).toBe(
         "syntax",
@@ -217,7 +220,7 @@ describe("la marca con su tipo", () => {
       const yes: QueryParam = { name: "p1", type: "boolean", value: true };
       for (const param of [day, yes]) {
         const mark = placeholder(dialect, 1, param);
-        // Con la marca sola corría: el servidor comparaba el valor como un texto más.
+        // With the bare placeholder it ran: the server compared the value as one more text.
         expect(await run(`select id from ${INDEXED} where codigo = $1`, [param])).toEqual([]);
         expect(await classOf(`select id from ${INDEXED} where codigo = ${mark}`, [param])).toBe(
           "syntax",
@@ -232,12 +235,12 @@ describe("la marca con su tipo", () => {
         `select left(codigo, ${value}) from ${INDEXED} where id = 1234`;
       expect(await classOf(left(mark ?? ""), three)).toBe("syntax");
       expect(await run(left(`${mark}::int`), three)).toEqual([["123"]]);
-      // Lo mismo con `round`, que pide cuántos decimales como entero chico.
+      // The same with `round`, which asks how many decimals as a small integer.
       const one = [integer("p1", 1)];
       const round = (value: string) => `select round(1.567, ${value}) as redondeado`;
       expect(await classOf(round(mark ?? ""), one)).toBe("syntax");
       expect(await run(round(`${mark}::int`), one)).toEqual([["1.6"]]);
-      // Con la marca sola, las dos corrían sin escribir nada.
+      // With the bare placeholder, both ran without writing anything.
       expect(await run(left("$1"), three)).toEqual([["123"]]);
       expect(await run(round("$1"), one)).toEqual([["1.6"]]);
     });
@@ -252,8 +255,8 @@ describe("la marca con su tipo", () => {
         await cursor.close();
         return cursor.columns.map((column) => column.type);
       };
-      // Un dataset publicado guarda el tipo de cada columna de su resultado: este cambio es el
-      // que su aviso de cambio de esquema va a ver.
+      // A published dataset keeps the type of each column of its result: this change is what its
+      // schema change warning is going to see.
       expect(await typeOf("select $1 as n")).toEqual(["text"]);
       expect(await typeOf(`select ${mark} as n`)).toEqual(["integer"]);
     });
@@ -270,8 +273,8 @@ describe("los textos entre comillas simples", () => {
     const role = String(source.config.user);
     await admin.query(`alter role "${role}" set standard_conforming_strings = off`);
     try {
-      // Sin lo que la sesión pide al abrirse, esta cuenta lee la barra como escape: el texto no
-      // termina donde el dialecto dice.
+      // Without what the session asks on opening, this account reads the backslash as escape: the
+      // text does not end where the dialect says.
       const plain = new Client({
         host: String(source.config.host),
         port: Number(source.config.port),
@@ -287,7 +290,7 @@ describe("los textos entre comillas simples", () => {
       } finally {
         await plain.end();
       }
-      // Con el conector se lee igual que siempre.
+      // With the connector it is read the same as always.
       const fresh = await connector.open(source.config, context());
       try {
         expect(await run("select 'a\\' as ruta", [], fresh)).toEqual([["a\\"]]);
@@ -306,15 +309,15 @@ describe("la consulta no deja cambiado cómo se leen los textos", () => {
   it("lo que una lectura cambia con `set_config` no llega a la lectura siguiente", async () => {
     const fresh = await connector.open(source.config, context());
     try {
-      // Una lectura puede llamar a `set_config`, también "para toda la sesión".
+      // A read can call `set_config`, also "for the whole session".
       const changed = await run(
         "select set_config('standard_conforming_strings', 'off', false) as valor",
         [],
         fresh,
       );
       expect(changed).toEqual([["off"]]);
-      // Cada lectura corre en su transacción, que se deshace al terminar: el cambio se va con
-      // ella, y la lectura que sigue en la misma sesión lee los textos como declara el dialecto.
+      // Each read runs in its transaction, which is rolled back on finishing: the change goes with
+      // it, and the next read in the same session reads texts as the dialect declares.
       const setting = "select current_setting('standard_conforming_strings') as valor";
       expect(await run(setting, [], fresh)).toEqual([["on"]]);
       expect(await run("select 'a\\' as ruta", [], fresh)).toEqual([["a\\"]]);

@@ -1,29 +1,28 @@
 /**
- * Una bodega de mentira, en memoria, que habla el mismo protocolo REST que la de verdad (lo
- * justo para el conector): pedir una ficha de acceso con una llave firmada, ensayar una consulta
- * sin ejecutarla, lanzar un trabajo con un nombre elegido, esperar su resultado por páginas,
- * cortarlo, listar el catálogo y preguntar qué permisos se tienen sobre una tabla.
+ * A fake warehouse, in memory, that speaks the same REST protocol as the real one (just enough for
+ * the connector): asking for an access token with a signed key, dry-running a query without running
+ * it, launching a job with a chosen name, waiting for its result by pages, cutting it, listing the
+ * catalog and asking what permissions one has on a table.
  *
- * Es una función `(Request) => Response`, sin sockets: así el arnés la usa dentro del proceso
- * (los archivos de ayuda de prueba no pueden importar `node:http`, regla 5 de `check-deps`) y
- * una prueba la pone detrás de un servidor local para recorrer también la puerta a la red.
+ * It is a `(Request) => Response` function, without sockets: that way the harness uses it inside
+ * the process (test helper files cannot import `node:http`, rule 5 of `check-deps`) and a test puts
+ * it behind a local server to cover the network gateway too.
  *
- * Rechaza lo que la fuente de verdad rechaza: una firma que no es de la cuenta, una ficha que no
- * existe o venció, una cuenta sin permiso, un proyecto que no existe, un nombre de tabla que
- * ninguna fuente admite en un conjunto de datos, un tope de bytes que se pasa. Los datos son
- * inventados.
+ * It rejects what the real source rejects: a signature that is not the account's, a token that does
+ * not exist or expired, an account without permission, a project that does not exist, a table name
+ * no source admits in a dataset, a byte cap that is exceeded. The data is made up.
  *
- * Cuenta lo que pasa (`stats`) para que las pruebas puedan afirmar, por ejemplo, que una consulta
- * rechazada por su costo nunca llegó a ejecutarse.
+ * It counts what happens (`stats`) so the tests can assert, for example, that a query rejected for
+ * its cost never got to run.
  */
 import { createVerify, type KeyObject } from "node:crypto";
 import type { CommonValue } from "@mixto/connectors";
 import { type Operand, parseSimSql, SimSqlError, type SimStatement } from "./sim-sql";
 
-/** Los tipos de un parámetro que se comparan como números. */
+/** The parameter types that are compared as numbers. */
 const NUMERIC_TYPES = new Set(["INT64", "NUMERIC", "BIGNUMERIC", "FLOAT64"]);
 
-/** Qué puede hacer una cuenta de la fuente de mentira. */
+/** What an account of the fake source can do. */
 export type SimAccess = "none" | "read" | "write";
 
 export interface SimAccount {
@@ -31,15 +30,15 @@ export interface SimAccount {
   readonly publicKey: KeyObject;
   readonly access: SimAccess;
   /**
-   * Tablas en que la cuenta puede escribir aunque su acceso sea de lectura, por nombre. En la
-   * fuente de verdad un permiso se puede dar tabla por tabla.
+   * Tables the account can write to even though its access is read, by name. In the real source a
+   * permission can be given table by table.
    */
   readonly writableTables?: readonly string[];
 }
 
 export interface SimColumn {
   readonly name: string;
-  /** Tipo como lo escribe la API: `STRING`, `INTEGER`, `NUMERIC`, `TIMESTAMP`... */
+  /** Type as the API writes it: `STRING`, `INTEGER`, `NUMERIC`, `TIMESTAMP`... */
   readonly type: string;
 }
 
@@ -47,16 +46,16 @@ export interface SimTable {
   readonly dataset: string;
   readonly name: string;
   readonly columns: readonly SimColumn[];
-  /** Cada valor en la forma única de su tipo común. */
+  /** Each value in the single form of its common type. */
   readonly rows: readonly (readonly CommonValue[])[];
-  /** Cuántos bytes diría la fuente que lee una consulta sobre ella. Por defecto, su tamaño. */
+  /** How many bytes the source would say a query on it reads. By default, its size. */
   readonly scanBytes?: number;
   /**
-   * Cuántos bytes dice el ensayo, si no es lo mismo que se lee al ejecutar. En la fuente de
-   * verdad pasa con las tablas externas, cuyo ensayo puede decir cero.
+   * How many bytes the dry run says, if it is not the same as what is read on running. In the real
+   * source it happens with external tables, whose dry run can say zero.
    */
   readonly dryRunBytes?: number;
-  /** Cuánto tarda en terminar un trabajo que la lee. */
+  /** How long a job that reads it takes to finish. */
   readonly runMs?: number;
 }
 
@@ -64,60 +63,59 @@ export interface SimOptions {
   readonly projectId: string;
   readonly accounts: readonly SimAccount[];
   readonly tables: readonly SimTable[];
-  /** Cuánto dura una ficha de acceso, en segundos. */
+  /** How long an access token lasts, in seconds. */
   readonly tokenSeconds?: number;
-  /** El reloj, en milisegundos. */
+  /** The clock, in milliseconds. */
   readonly now?: () => number;
   /**
-   * Dónde corren los trabajos. Por defecto `US`. Fuera de las dos ubicaciones de varias
-   * regiones (`US` y `EU`), la documentación de la fuente de verdad pide la ubicación para
-   * preguntar por un trabajo, leer su resultado o cortarlo. Sin ella, esta contesta que el
-   * trabajo no existe.
+   * Where the jobs run. By default `US`. Outside the two multi-region locations (`US` and `EU`),
+   * the real source's documentation asks for the location to ask about a job, read its result or
+   * cut it. Without it, this one answers that the job does not exist.
    */
   readonly location?: string;
-  /** Tablas por las que la fuente no deja preguntar los permisos (responde 403), por nombre. */
+  /** Tables the source does not let one ask permissions about (it answers 403), by name. */
   readonly permissionCheckDenied?: readonly string[];
   /**
-   * Lo que el ensayo y el trabajo dicen que es una consulta, en vez de lo que dice el analizador
-   * de mentira: `null` lo deja fuera de la respuesta. Para probar que el conector no deja pasar
-   * nada que no sea un `SELECT`, diga lo que diga la fuente.
+   * What the dry run and the job say a query is, instead of what the fake parser says: `null`
+   * leaves it out of the response. To test that the connector lets through nothing that is not a
+   * `SELECT`, whatever the source says.
    */
   readonly statementTypeOf?: (sql: string) => string | null | undefined;
 }
 
 export interface SimStats {
-  /** Ensayos (`dryRun`): no ejecutan nada. */
+  /** Dry runs (`dryRun`): they run nothing. */
   dryRuns: number;
-  /** Trabajos que se lanzaron de verdad. */
+  /** Jobs that were really launched. */
   jobsStarted: number;
-  /** Trabajos que se cortaron antes de terminar. */
+  /** Jobs that were cut before finishing. */
   jobsCancelled: number;
-  /** Filas que un trabajo borró. */
+  /** Rows a job deleted. */
   rowsDeleted: number;
-  /** Fichas de acceso entregadas. */
+  /** Access tokens delivered. */
   tokensIssued: number;
-  /** Peticiones a la API que traían una ficha que no vale. */
+  /** Requests to the API that brought a token that is not valid. */
   rejectedTokens: number;
-  /** Pedidos de ficha rechazados por la firma. */
+  /** Token requests rejected for the signature. */
   rejectedAssertions: number;
-  /** Veces que se preguntó qué permisos tiene la cuenta sobre una tabla. */
+  /** Times it was asked what permissions the account has on a table. */
   permissionChecks: number;
 }
 
 export interface SimulatedSource {
   handle(request: Request): Promise<Response>;
   readonly stats: Readonly<SimStats>;
-  /** Cuántos trabajos siguen corriendo. */
+  /** How many jobs are still running. */
   running(): number;
-  /** Las filas de una tabla tal como están ahora. */
+  /** The rows of a table as they are now. */
   rowsOf(dataset: string, table: string): readonly (readonly CommonValue[])[] | undefined;
-  /** Invalida todas las fichas entregadas, como si la fuente las revocara. */
+  /** Invalidates all the delivered tokens, as if the source revoked them. */
   revokeTokens(): void;
-  /** Las peticiones que llegaron, en orden, sin cuerpo ni cabeceras. */
+  /** The requests that arrived, in order, without body or headers. */
   readonly requests: readonly string[];
 }
 
-// ── Respuestas ─────────────────────────────────────────────────────────────────────────
+// ── Responses ──────────────────────────────────────────────────────────────────────────
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -140,9 +138,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-// ── Valores en el formato de la API ────────────────────────────────────────────────────
+// ── Values in the API format ───────────────────────────────────────────────────────────
 
-/** Microsegundos desde 1970 de un instante `AAAA-MM-DDTHH:mm:ss[.fracción]Z`. */
+/** Microseconds since 1970 of an instant `YYYY-MM-DDTHH:mm:ss[.fraction]Z`. */
 function microsOf(instant: string): bigint {
   const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?Z$/.exec(instant);
   const base = match?.[1];
@@ -169,12 +167,12 @@ function wire(type: string, value: CommonValue, int64Timestamps: boolean): unkno
   }
 }
 
-/** Cuánto pesa una fila, más o menos, para decir cuántos bytes leería una consulta. */
+/** About how much a row weighs, to say how many bytes a query would read. */
 function sizeOf(table: SimTable): number {
   return Buffer.byteLength(JSON.stringify(table.rows));
 }
 
-// ── Comparar un valor de la tabla con un parámetro ─────────────────────────────────────
+// ── Comparing a table value with a parameter ───────────────────────────────────────────
 
 interface Bound {
   readonly type: string;
@@ -197,7 +195,7 @@ const TEXT_FAMILY: Readonly<Record<string, string>> = {
   TIME: "time",
 };
 
-/** Un decimal como entero escalado, para compararlo sin perder cifras. */
+/** A decimal as a scaled integer, to compare it without losing digits. */
 function scaled(value: string): bigint {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value.trim());
   if (!match) throw new SimSqlError("Invalid numeric value");
@@ -222,14 +220,14 @@ function same(column: SimColumn, cell: CommonValue, bound: Bound): boolean {
   }
 }
 
-/** Dice si un parámetro puede compararse con una columna. Comparar peras con manzanas falla. */
+/** Says whether a parameter can be compared with a column. Comparing apples with oranges fails. */
 function comparable(column: SimColumn, bound: Bound): boolean {
   const left = TEXT_FAMILY[column.type] ?? "text";
   const right = TEXT_FAMILY[bound.type.toUpperCase()] ?? "text";
   return left === right;
 }
 
-// ── La fuente ──────────────────────────────────────────────────────────────────────────
+// ── The source ─────────────────────────────────────────────────────────────────────────
 
 interface Job {
   readonly id: string;
@@ -249,16 +247,15 @@ interface Session {
   readonly expiresAt: number;
 }
 
-/** Las ubicaciones de varias regiones: con ellas no hace falta decir dónde está un trabajo. */
+/** The multi-region locations: with them there is no need to say where a job is. */
 const MULTI_REGIONS = new Set(["US", "EU"]);
 
 /**
- * Los nombres que la fuente admite. Una tabla: letras, marcas, números, conectores, guiones y
- * espacios. Una columna: la documentación de la fuente (nombres flexibles) admite lo mismo y
- * además algunos signos (`&`, `%`, `=`, `+`, `:`, `'`, `<`, `>`, `#`, `|`), y no admite comillas
- * dobles, comillas invertidas, corchetes ni barras invertidas. Aquí se aplica la regla de la
- * tabla a las dos: es más estricta con la columna y deja fuera los mismos nombres raros de la
- * suite, que es lo que importa.
+ * The names the source admits. A table: letters, marks, numbers, connectors, hyphens and spaces. A
+ * column: the source's documentation (flexible names) admits the same and also some signs (`&`,
+ * `%`, `=`, `+`, `:`, `'`, `<`, `>`, `#`, `|`), and does not admit double quotes, backticks,
+ * brackets or backslashes. Here the table rule is applied to both: it is stricter with the column
+ * and leaves out the same odd names of the suite, which is what matters.
  */
 const NAME = /^[\p{L}\p{M}\p{N}\p{Pc}\p{Pd} ]{1,1024}$/u;
 
@@ -295,7 +292,7 @@ export function createSimulatedSource(options: SimOptions): SimulatedSource {
   const isRunning = (job: Job) => !job.cancelled && now() < job.finishAt;
   const running = () => [...jobs.values()].filter(isRunning).length;
 
-  // ── La ficha de acceso ───────────────────────────────────────────────────────────────
+  // ── The access token ─────────────────────────────────────────────────────────────────
 
   async function token(request: Request): Promise<Response> {
     const form = new URLSearchParams(await request.text());
@@ -324,7 +321,7 @@ export function createSimulatedSource(options: SimOptions): SimulatedSource {
     const valid = createVerify("RSA-SHA256")
       .update(`${header}.${claims}`)
       .verify(account.publicKey, Buffer.from(signature, "base64url"));
-    // La firma, el destinatario y el vencimiento tienen que calzar.
+    // The signature, the recipient and the expiry have to match.
     if (!valid || body.aud !== request.url) return reject();
     if (typeof body.exp !== "number" || body.exp * 1000 <= now()) return reject();
     stats.tokensIssued += 1;
@@ -334,7 +331,7 @@ export function createSimulatedSource(options: SimOptions): SimulatedSource {
     return json(200, { access_token: value, expires_in: tokenSeconds, token_type: "Bearer" });
   }
 
-  // ── La API ───────────────────────────────────────────────────────────────────────────
+  // ── The API ──────────────────────────────────────────────────────────────────────────
 
   function accountOf(request: Request): SimAccount | undefined {
     const header = request.headers.get("authorization") ?? "";
@@ -386,7 +383,9 @@ export function createSimulatedSource(options: SimOptions): SimulatedSource {
     };
   }
 
-  /** Planea una consulta: a qué tabla va, qué filas trae y cuántos bytes leería. */
+  /**
+   * Plans a query: which table it goes to, which rows it brings and how many bytes it would read.
+   */
   function plan(
     statement: SimStatement,
     bounds: readonly Bound[],
@@ -432,7 +431,8 @@ export function createSimulatedSource(options: SimOptions): SimulatedSource {
       return { type: "INT64", value: value.value };
     };
     if (statement.where?.kind === "values") {
-      // Dos valores sin columna al lado: cada parámetro llega con el tipo que manda el protocolo.
+      // Two values without a column beside: each parameter arrives with the type the protocol
+      // sends.
       const left = boundOf(statement.where.left);
       const right = boundOf(statement.where.right);
       const numeric = NUMERIC_TYPES.has(left.type) && NUMERIC_TYPES.has(right.type);
@@ -559,7 +559,7 @@ export function createSimulatedSource(options: SimOptions): SimulatedSource {
       return json(200, { ...jobResource(job, true), schema: { fields: planned.fields } });
     }
     if (jobs.has(id)) return failure(409, "duplicate", "Already Exists: Job");
-    // Una escritura de verdad solo la hace una cuenta que puede escribir.
+    // A real write is only made by an account that can write.
     if (statementType !== "SELECT" && account.access !== "write") {
       return failure(403, "accessDenied", "Access Denied: the account cannot modify data");
     }
@@ -677,7 +677,7 @@ export function createSimulatedSource(options: SimOptions): SimulatedSource {
       return failure(404, "notFound", `Not found: Project ${project}`);
     }
     const method = request.method;
-    /** Un trabajo por su nombre, con la ubicación que pide la fuente de verdad. */
+    /** A job by its name, with the location the real source asks for. */
     const jobOf = (name: string): Job | undefined => {
       const job = jobs.get(name);
       if (job === undefined || MULTI_REGIONS.has(job.location)) return job;
@@ -735,7 +735,7 @@ export function createSimulatedSource(options: SimOptions): SimulatedSource {
     dataset: string,
     rest: readonly string[],
   ): Response {
-    // rest: ["tables", "<tabla>"] o ["tables", "<tabla>:testIamPermissions"]
+    // rest: ["tables", "<table>"] or ["tables", "<table>:testIamPermissions"]
     const [, last] = rest;
     if (last === undefined) return failure(404, "notFound", "Not found");
     const [name, verb] = last.split(":");

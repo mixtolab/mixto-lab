@@ -1,7 +1,7 @@
 /**
- * La suite de conformidad sobre los conectores de mentira: los tres la pasan, también uno sin
- * catálogo y una fuente local, y cada versión rota a propósito falla en la comprobación que
- * corresponde, y solo en esa.
+ * The conformance suite on the fake connectors: all three pass it, also one without a catalog and a
+ * local source, and each version broken on purpose fails in the corresponding check, and only in
+ * that one.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -67,7 +67,7 @@ function statusOf(report: Awaited<ReturnType<typeof runConformance>>, id: CheckI
   return report.checks.find((check) => check.id === id)?.status;
 }
 
-// ── Cómo romper un conector ────────────────────────────────────────────────────────────
+// ── How to break a connector ───────────────────────────────────────────────────────────
 
 type SessionChange = (
   session: ConnectorSession,
@@ -75,7 +75,7 @@ type SessionChange = (
   context: ConnectorContext,
 ) => ConnectorSession;
 
-/** El mismo conector, con algunas piezas cambiadas. */
+/** The same connector, with some pieces changed. */
 function changed(base: AnyConnector, change: Partial<AnyConnector>): AnyConnector {
   return {
     manifest: base.manifest,
@@ -87,14 +87,14 @@ function changed(base: AnyConnector, change: Partial<AnyConnector>): AnyConnecto
   };
 }
 
-/** El mismo conector, con su sesión cambiada. */
+/** The same connector, with its session changed. */
 function withSession(base: AnyConnector, change: SessionChange): AnyConnector {
   return changed(base, {
     open: async (config, context) => change(await base.open(config, context), config, context),
   });
 }
 
-/** El mismo conector, con `execute` cambiado. */
+/** The same connector, with `execute` changed. */
 function withExecute(
   base: AnyConnector,
   execute: (
@@ -118,7 +118,7 @@ function withExecute(
   }));
 }
 
-/** Un resultado con sus filas cambiadas. */
+/** A result with its rows changed. */
 function mapRows(cursor: ResultCursor, change: (value: unknown) => unknown): ResultCursor {
   return {
     ...cursor,
@@ -132,7 +132,7 @@ function mapRows(cursor: ResultCursor, change: (value: unknown) => unknown): Res
   };
 }
 
-/** Un diagnóstico con la clase de error de sus pasos cambiada. */
+/** A diagnostic with the error class of its steps changed. */
 function reclassReport(
   report: TestReport,
   from: SourceErrorClass,
@@ -154,7 +154,7 @@ function reclass(error: unknown, from: SourceErrorClass, to: SourceErrorClass): 
     : error;
 }
 
-/** El mismo error de la fuente, con otro mensaje fijo. Lo demás sigue igual. */
+/** The same source error, with another fixed message. The rest stays the same. */
 function reworded(
   error: unknown,
   message: (fixed: string, sourceMessage: string) => string,
@@ -179,7 +179,7 @@ const sqlHarnessWith = (change: (base: AnyConnector) => AnyConnector) =>
     storedExamples: { 1: MEMORY_SQL_STORED_V1 },
   });
 
-/** El conector de memoria, que no abre con las cuentas que se le digan porque pueden escribir. */
+/** The memory connector, which does not open with the accounts said because they can write. */
 const refusing = (base: AnyConnector, users: readonly string[]): AnyConnector =>
   changed(base, {
     open: async (config, context) => {
@@ -190,7 +190,9 @@ const refusing = (base: AnyConnector, users: readonly string[]): AnyConnector =>
     },
   });
 
-/** El mismo conector, que declara que pide una credencial que no escriba (ADR 0286). */
+/**
+ * The same connector, which declares that it asks for a credential that does not write (ADR 0286).
+ */
 const requiringReadOnly = (base: AnyConnector): AnyConnector =>
   changed(base, {
     manifest: {
@@ -200,11 +202,13 @@ const requiringReadOnly = (base: AnyConnector): AnyConnector =>
     },
   });
 
-// ── Un conector sin catálogo: qué se lee lo dice una opción ────────────────────────────
+// ── A connector without a catalog: an option says what is read ─────────────────────────
 
 const label = { en: "Label", es: "Etiqueta" };
 
-/** `memory-rows` sin catálogo: la tabla va en una opción, como la ruta en un conector de API. */
+/**
+ * `memory-rows` without a catalog: the table goes in an option, like the path in an API connector.
+ */
 const BY_OPTION_MANIFEST = {
   ...MEMORY_ROWS_MANIFEST,
   id: "memory-by-option",
@@ -230,7 +234,10 @@ function byOptionConnector(sources: readonly MemorySource[]): AnyConnector {
   });
 }
 
-/** Su arnés: cada lectura va por la opción, y la que no existe lleva la marca de la suite. */
+/**
+ * Its harness: each read goes through the option, and the non-existent one carries the suite's
+ * mark.
+ */
 function byOptionHarness(
   options: {
     readonly change?: (base: AnyConnector) => AnyConnector;
@@ -256,7 +263,7 @@ function byOptionHarness(
   };
 }
 
-// ── Una fuente local: sin red ni credencial ────────────────────────────────────────────
+// ── A local source: without network or credential ──────────────────────────────────────
 
 const LOCAL_FOLDER = "datos-inventados";
 
@@ -270,11 +277,14 @@ const LOCAL_MANIFEST = {
   config: { fields: [{ key: "folder", kind: "text", label, required: true }] },
   resource: { fields: [] },
   capabilities: ["catalog"],
-  // Lee del servidor donde corre la instalación: no sale a la red.
+  // It reads from the server where the installation runs: it does not go out to the network.
   requirements: ["local_files"],
 } as const satisfies ConnectorManifest;
 
-/** Un conector que lee de su propia máquina. `usesNetwork` lo rompe: pide la red sin declararla. */
+/**
+ * A connector that reads from its own machine. `usesNetwork` breaks it: it asks for the network
+ * without declaring it.
+ */
 function localHarness(options: { readonly usesNetwork?: boolean } = {}): ConformanceHarness {
   const source = createMemorySource({ address: "local", port: 0, accounts: [], tables: [] });
   const tables: MemoryTable[] = [];
@@ -282,8 +292,8 @@ function localHarness(options: { readonly usesNetwork?: boolean } = {}): Conform
   const connector: AnyConnector = {
     manifest: LOCAL_MANIFEST,
     upgrades: {},
-    // Informa solo los pasos que le aplican: sin red no hay `resolve`, y sin credencial no hay
-    // `authenticate`.
+    // It reports only the steps that apply to it: without network there is no `resolve`, and
+    // without credential there is no `authenticate`.
     test: async (config) => {
       if (config.folder !== LOCAL_FOLDER) return testReport([failedStep("connect", missing())]);
       return testReport(
@@ -343,7 +353,7 @@ function localHarness(options: { readonly usesNetwork?: boolean } = {}): Conform
   };
 }
 
-// ── Los datos de la suite ──────────────────────────────────────────────────────────────
+// ── The suite data ─────────────────────────────────────────────────────────────────────
 
 describe("los datos de la suite", () => {
   it("cada valor tiene la forma única de su tipo", () => {
@@ -375,7 +385,7 @@ describe("los datos de la suite", () => {
   });
 });
 
-// ── Los conectores de mentira pasan ────────────────────────────────────────────────────
+// ── The fake connectors pass ───────────────────────────────────────────────────────────
 
 describe("los conectores de mentira pasan la suite", () => {
   it("la suite tiene 28 comprobaciones", () => {
@@ -387,8 +397,8 @@ describe("los conectores de mentira pasan la suite", () => {
     const report = await runConformance(memorySqlHarness());
     expect(failedChecks(report), formatReport(report)).toEqual([]);
     expect(report.ok).toBe(true);
-    // Lo único que no le aplica: no lee recursos, así que no tiene opciones de lectura, y una
-    // fuente de mentira no sabe calcular, así que no declara fórmulas.
+    // The only thing that does not apply to it: it reads no resources, so it has no read options,
+    // and a fake source does not know how to calculate, so it declares no formulas.
     expect(report.checks.map((check) => [check.id, check.status])).toEqual(
       CONFORMANCE_CHECKS.map((check) => [
         check.id,
@@ -423,7 +433,8 @@ describe("los conectores de mentira pasan la suite", () => {
     expect(failedChecks(report), formatReport(report)).toEqual([]);
     expect(statusOf(report, "malicious_values")).toBe("passed");
     expect(statusOf(report, "identifier_names")).toBe("passed");
-    // Sin parámetros, `literal` escribe cada valor con su tipo, y los textos con barra invertida.
+    // Without parameters, `literal` writes each value with its type, and the texts with
+    // backslashes.
     expect(statusOf(report, "parameter_types")).toBe("passed");
     expect(statusOf(report, "string_escape")).toBe("passed");
     expect(statusOf(report, "single_statement")).toBe("passed");
@@ -519,7 +530,7 @@ describe("los conectores de mentira pasan la suite", () => {
           },
         }),
       );
-    // El texto de un error se corta a los 160 caracteres: el secreto queda a medias.
+    // The text of an error is cut at 160 characters: the secret is left half.
     const cut = await runConformance(
       leaky((password) => `${"x".repeat(150)}${password}`),
       { only: ["connection_test"] },
@@ -576,7 +587,7 @@ describe("las opciones de una lectura", () => {
   it("la suite pide lecturas con cada opción que el manifiesto no admite", {
     timeout: SLOW,
   }, async () => {
-    // `memory-rows` no revisa sus opciones: quien las rechaza es el contrato.
+    // `memory-rows` does not check its options: the contract rejects them.
     const seen: FieldValues[] = [];
     const harness = harnessWith((sources) =>
       withSession(createMemoryRowsConnector(sources), (session) => ({
@@ -591,14 +602,14 @@ describe("las opciones de una lectura", () => {
     );
     const report = await runConformance(harness, { only: ["read_options"] });
     expect(failedChecks(report), formatReport(report)).toEqual([]);
-    // Al conector solo le llegan opciones que calzan, y completas.
+    // Only options that match, and complete, reach the connector.
     expect(seen.length).toBeGreaterThan(0);
     for (const options of seen) expect(options).toEqual({ separator: "comma" });
   });
 });
 
 describe("los límites de cada llamado", () => {
-  /** Que un límite recibido sea un número finito y mayor que 0, como promete el contrato. */
+  /** That a received limit is a finite number greater than 0, as the contract promises. */
   const isLimit = (value: unknown) =>
     typeof value === "number" && Number.isFinite(value) && value > 0;
   const validLimits = (limits: ExecutionLimits) =>
@@ -610,7 +621,7 @@ describe("los límites de cada llamado", () => {
   it("la suite pide cada método con límites que no valen, y al conector no le llega ninguno", {
     timeout: SLOW,
   }, async () => {
-    // Los conectores de mentira no revisan sus límites: quien los rechaza es el contrato.
+    // The fake connectors do not check their limits: the contract rejects them.
     const seen: { method: string; valid: boolean }[] = [];
     const note = (method: string, valid: boolean) => seen.push({ method, valid });
     const sql = sqlHarnessWith((base) =>
@@ -655,8 +666,9 @@ describe("los límites de cada llamado", () => {
       expect(failedChecks(report), formatReport(report)).toEqual([]);
       expect(statusOf(report, "limits")).toBe("passed");
     }
-    // Llegó al conector solo lo que valía: lanzar y recoger el trabajo de verdad, y la lectura
-    // del final. Ningún pedido de catálogo llegó: la suite solo los manda con un tope que no vale.
+    // Only what was valid reached the connector: launching and collecting the real job, and the
+    // read at the end. No catalog request arrived: the suite only sends them with a cap that is not
+    // valid.
     expect(new Set(seen.map((entry) => entry.method))).toEqual(
       new Set(["execute", "start", "collect", "read"]),
     );
@@ -666,7 +678,8 @@ describe("los límites de cada llamado", () => {
   it("sobre una sesión que el contrato no revisó, la comprobación falla", {
     timeout: SLOW,
   }, async () => {
-    // Lo que pasaría sin la revisión del contrato: la sesión recibe el límite raro y lee igual.
+    // What would happen without the contract's check: the session receives the odd limit and reads
+    // just the same.
     const harness = memoryRowsHarness();
     const fixture = conformanceFixture(harness.unsupportedTypes);
     const source = await harness.start(fixture);
@@ -703,7 +716,9 @@ describe("los límites de cada llamado", () => {
 });
 
 describe("lo que una fuente de prueba puede no tener", () => {
-  /** La misma fuente de prueba, sin la credencial equivocada o sin el servidor que no responde. */
+  /**
+   * The same test source, without the wrong credential or without the server that does not answer.
+   */
   function without(missing: "wrongCredential" | "unreachable") {
     const base = memorySqlHarness();
     return {
@@ -752,9 +767,9 @@ describe("lo que una fuente de prueba puede no tener", () => {
   });
 });
 
-// ── Lo que sube la fuente de prueba (ADR 0100) ─────────────────────────────────────────
+// ── What the test source uploads (ADR 0100) ────────────────────────────────────────────
 
-/** Un contenido subido hecho con bytes en memoria. */
+/** An uploaded content made of bytes in memory. */
 function uploaded(name: string, bytes: Uint8Array): UploadedContent {
   return {
     name,
@@ -766,21 +781,21 @@ function uploaded(name: string, bytes: Uint8Array): UploadedContent {
 }
 
 const CSV = new TextEncoder().encode("id\n1\n");
-/** El comienzo de un zip, como el de un libro de cálculo: trae nulos y controles. */
+/** The start of a zip, like a spreadsheet workbook's: it brings nulls and control characters. */
 const ZIP = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0x00]);
 
-/** `memory-rows`, con lo que sube su fuente de prueba y, si se pide, otro manifiesto. */
+/** `memory-rows`, with what its test source uploads and, if asked, another manifest. */
 function uploadingHarness(options: {
   readonly upload?: (key: FixtureTableKey) => UploadedContent | undefined;
   readonly slow?: UploadedContent;
   readonly manifest?: ConnectorManifest;
-  /** Tablas que la fuente no pudo crear: no tienen ruta, y pedir su lectura falla. */
+  /** Tables the source could not create: they have no path, and asking to read them fails. */
   readonly notCreated?: readonly FixtureTableKey[];
-  /** Tablas a las que la fuente no les da ruta, aunque sí se pueden leer. */
+  /** Tables the source gives no path, although they can be read. */
   readonly withoutPath?: readonly FixtureTableKey[];
-  /** Todas las lecturas van por el catálogo: la fuente de prueba no sube nada. */
+  /** All the reads go through the catalog: the test source uploads nothing. */
   readonly byResource?: boolean;
-  /** Solo estas tablas se suben; las demás van por el catálogo. */
+  /** Only these tables are uploaded; the others go through the catalog. */
   readonly only?: readonly FixtureTableKey[];
 }): ConformanceHarness {
   const base = memoryRowsHarness();
@@ -812,7 +827,7 @@ function uploadingHarness(options: {
   };
 }
 
-/** `memory-rows` que acepta además libros de cálculo, y no los declara texto. */
+/** `memory-rows` that also accepts spreadsheet workbooks, and does not declare them text. */
 const WITH_BOOKS_MANIFEST = {
   ...MEMORY_ROWS_MANIFEST,
   resource: {
@@ -853,7 +868,7 @@ describe("lo que sube la fuente de prueba calza con lo declarado (manifest)", ()
     expect(result.detail).toContain(
       'uploads "types.csv", declared text in utf-8, and its start is not text in any of them',
     );
-    // Texto, pero en una codificación que el conector no declara (solo declara UTF-8).
+    // Text, but in an encoding the connector does not declare (it only declares UTF-8).
     const latin = Uint8Array.from([0x69, 0x64, 0x0a, 0x4d, 0xe9, 0x78, 0x69, 0x63, 0x6f, 0x0a]);
     const other = await manifestCheck(
       uploadingHarness({ upload: (key) => uploaded(`${key}.csv`, latin) }),
@@ -915,19 +930,19 @@ describe("lo que sube la fuente de prueba calza con lo declarado (manifest)", ()
   });
 
   it("un conector que declara subidas y cuya fuente de prueba no sube nada no pasa", async () => {
-    // `memory-rows` declara `upload` y además lee de su catálogo. Con todas las lecturas por el
-    // catálogo, la suite no lee ninguna subida y lo declarado quedaría sin probar.
+    // `memory-rows` declares `upload` and also reads from its catalog. With all the reads through
+    // the catalog, the suite reads no upload and what was declared would be left untested.
     const result = await manifestCheck(uploadingHarness({ byResource: true }));
     expect(result.status).toBe("failed");
     expect(result.detail).toContain(
       'the manifest declares resource.upload, and the test source uploads neither the "types" nor the "long" table',
     );
-    // La lectura lenta no cuenta: de ella no se lee el contenido.
+    // The slow read does not count: its content is not read.
     const onlySlow = await manifestCheck(
       uploadingHarness({ byResource: true, slow: uploaded("lento.csv", CSV) }),
     );
     expect(onlySlow.status).toBe("failed");
-    // Tampoco una tabla que la suite no lee de un conector `tabular`.
+    // Neither is a table the suite does not read from a `tabular` connector.
     const onlyHostile = await manifestCheck(
       uploadingHarness({ upload: (key) => uploaded(`${key}.csv`, CSV), only: ["hostile"] }),
     );
@@ -935,7 +950,7 @@ describe("lo que sube la fuente de prueba calza con lo declarado (manifest)", ()
     for (const failed of [onlySlow, onlyHostile]) {
       expect(failed.detail).toContain("the suite would read no upload");
     }
-    // Con una sola de las dos que la suite lee, pasa.
+    // With only one of the two the suite reads, it passes.
     for (const key of ["types", "long"] as const) {
       const one = await manifestCheck(
         uploadingHarness({ upload: (k) => uploaded(`${k}.csv`, CSV), only: [key] }),
@@ -945,8 +960,8 @@ describe("lo que sube la fuente de prueba calza con lo declarado (manifest)", ()
   });
 
   it("lo que se sube para una tabla que la suite lee se mira aunque no tenga ruta", async () => {
-    // Un conector sin catálogo puede no darle ruta a una tabla. Lo que sube para ella lo lee el
-    // conector igual, así que se mira igual.
+    // A connector without a catalog may not give a table a path. What it uploads for it the
+    // connector reads just the same, so it is looked at the same.
     for (const key of ["types", "long"] as const) {
       const result = await manifestCheck(
         uploadingHarness({
@@ -975,12 +990,12 @@ describe("lo que sube la fuente de prueba calza con lo declarado (manifest)", ()
     };
     const result = await manifestCheck(uploadingHarness({ upload: () => endless }));
     expect(result).toEqual({ status: "passed", detail: "" });
-    // Cinco tablas, 8 KiB de cada una.
+    // Five tables, 8 KiB of each.
     expect(chunks).toBe(5 * 8);
   });
 });
 
-// ── Cada versión rota falla donde corresponde ──────────────────────────────────────────
+// ── Each broken version fails where it should ──────────────────────────────────────────
 
 interface BrokenCase {
   readonly what: string;
@@ -1013,7 +1028,7 @@ const BROKEN: readonly BrokenCase[] = [
     harness: () =>
       sqlHarnessWith((base) =>
         changed(base, {
-          // Como quien mira solo la primera tabla: ahí esta cuenta no puede escribir.
+          // Like whoever looks only at the first table: there this account cannot write.
           test: async (config, context) => {
             const report = await base.test(config, context);
             return config.user === "editora-parcial"
@@ -1275,7 +1290,7 @@ const BROKEN: readonly BrokenCase[] = [
     harness: () =>
       sqlHarnessWith((base) =>
         withExecute(base, (original, request, signal) => {
-          // Como una fuente donde basta un espacio: corre la primera sentencia y sigue.
+          // Like a source where a space is enough: it runs the first statement and goes on.
           const first = /^(SELECT \* FROM \S+)\s+SELECT \* FROM \S+$/.exec(request.sql)?.[1];
           return original(first === undefined ? request : { ...request, sql: first }, signal);
         }),
@@ -1290,7 +1305,7 @@ const BROKEN: readonly BrokenCase[] = [
           try {
             return await original(request, signal);
           } catch (error) {
-            // Solo esa falla: una consulta mal escrita sigue saliendo con su clase.
+            // Only that fails: a badly written query still comes out with its class.
             const missing =
               error instanceof SourceError && error.sourceMessage?.startsWith("relation ");
             if (missing) throw new Error("the source failed");
@@ -1561,16 +1576,15 @@ describe("cada versión rota a propósito falla en el punto esperado, y solo ah�
   it("hay una versión rota por cada comprobación que se puede romper", () => {
     const covered = new Set(BROKEN.map((broken) => broken.expected));
     const notCovered = CONFORMANCE_CHECKS.map((c) => c.id).filter((id) => !covered.has(id));
-    // `manifest`: un conector inválido ni siquiera se registra (prueba aparte, más abajo), y lo
-    // que sube la fuente de prueba tiene sus versiones rotas en "lo que sube la fuente de prueba
-    // calza con lo declarado", con solo esa comprobación.
-    // `read_options`: las opciones las valida el contrato antes de llamar al conector, así que
-    // ningún conector puede romperlo. Lo prueba `connector.test.ts`, que falla sin esa
-    // validación, y aquí "las opciones de una lectura".
-    // `limits`: lo mismo con los límites. Lo prueba `connector.test.ts` y aquí "los
-    // límites de cada llamado", que además corre la comprobación sobre una sesión sin revisar.
-    // `formulas`: pide una fuente que calcule de verdad. Sus versiones rotas, una por operación, van
-    // en `connector-postgres`, `postgres.formulas.test.ts`.
+    // `manifest`: an invalid connector does not even get registered (separate test, below), and what
+    // the test source uploads has its broken versions in "lo que sube la fuente de prueba calza con
+    // lo declarado", with only that check. `read_options`: the contract validates the options before
+    // calling the connector, so no connector can break it. `connector.test.ts` tests it, which fails
+    // without that validation, and here "las opciones de una lectura". `limits`: the same with the
+    // limits. `connector.test.ts` tests it and here "los límites de cada llamado", which also runs
+    // the check on an unchecked session. `formulas`: it asks for a source that really calculates.
+    // Its broken versions, one per operation, go in `connector-postgres`,
+    // `postgres.formulas.test.ts`.
     expect(notCovered).toEqual(["manifest", "limits", "read_options", "parameters", "formulas"]);
   });
 
@@ -1583,7 +1597,7 @@ describe("cada versión rota a propósito falla en el punto esperado, y solo ah�
   }
 
   it("un parámetro que llega con otro valor falla en parameters", { timeout: SLOW }, async () => {
-    // Una fuente que recorta las fracciones de segundo: el valor no llega exacto.
+    // A source that trims the fractions of a second: the value does not arrive exact.
     const harness = sqlHarnessWith((base) =>
       withExecute(base, (original, request, signal) =>
         original(
@@ -1604,7 +1618,7 @@ describe("cada versión rota a propósito falla en el punto esperado, y solo ah�
   });
 
   it("un ejemplo guardado sin las opciones de recurso que una conversión cambia no pasa", async () => {
-    // Una versión 2 de `memory-rows`: en la 1, `firstRows` se guardaba como `rows`.
+    // A version 2 of `memory-rows`: in 1, `firstRows` was saved as `rows`.
     const run = (resource?: Record<string, unknown>) =>
       runConformance(
         harnessWith(

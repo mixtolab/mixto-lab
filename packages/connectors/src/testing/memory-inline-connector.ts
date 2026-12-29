@@ -1,17 +1,16 @@
 /**
- * Un conector de mentira de la familia `sql` cuya fuente no tiene parámetros: los valores van
- * escritos en el texto de la consulta, con `literal`, la función de escape del conector. Su
- * fuente lee la barra invertida como escape, dentro de un valor entre comillas simples y dentro
- * de un nombre entre comillas invertidas, como hacen algunas fuentes reales. Por eso es el
- * banco de prueba de `literal` y de `identifierEscape: "backslash"`.
+ * A fake connector of the `sql` family whose source has no parameters: values go written in the
+ * query text, with `literal`, the connector's escaping function. Its source reads the backslash as
+ * escape, inside a single-quoted value and inside a backtick name, as some real sources do. That is
+ * why it is the test bench of `literal` and of `identifierEscape: "backslash"`.
  *
- * Entiende las pocas formas de consulta que arma la suite de conformidad:
+ * It understands the few query forms the conformance suite builds:
  *
  *   select * from `tienda`.`pedidos` [where `cliente` = 'Ana'] [limit 10]
  *   select * from `tienda`.`pedidos` where 9 < 10
  *
- * Los valores pueden ser texto entre comillas simples, números, `true`, `false` o `null`. Dos
- * valores sin columna al lado se comparan cada uno con su tipo: dos números, como números.
+ * The values can be single-quoted text, numbers, `true`, `false` or `null`. Two values without a
+ * column beside are compared each with its type: two numbers, as numbers.
  */
 import { AppError, isAppError } from "@mixto/core";
 import { type CallOptions, defineConnector, type QueryParam } from "../connector";
@@ -47,17 +46,20 @@ export const MEMORY_INLINE_MANIFEST = {
   requirements: ["outbound_network"],
 } as const satisfies ConnectorManifest;
 
-// ── Escribir un valor ─────────────────────────────────────────────────────────────────
+// ── Writing a value ───────────────────────────────────────────────────────────────────
 
 const DIGITS = /^-?\d+$/;
 const PLAIN_DECIMAL = /^-?\d+(?:\.\d+)?$/;
 
-/** Texto entre comillas simples: la barra invertida y la comilla van con su barra delante. */
+/** Single-quoted text: the backslash and the quote go with their slash in front. */
 export function memoryInlineQuote(text: string): string {
   return `'${text.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 }
 
-/** La función de escape de esta fuente. Un valor que no tiene la forma de su tipo no se escribe. */
+/**
+ * The escaping function of this source. A value that does not have the shape of its type is not
+ * written.
+ */
 export function memoryInlineLiteral(param: QueryParam): string {
   const { value } = param;
   if (value === null) return "null";
@@ -81,7 +83,7 @@ export function memoryInlineLiteral(param: QueryParam): string {
   }
 }
 
-// ── Leer la consulta ──────────────────────────────────────────────────────────────────
+// ── Reading the query ─────────────────────────────────────────────────────────────────
 
 type Literal =
   | { readonly kind: "text"; readonly value: string }
@@ -89,7 +91,7 @@ type Literal =
   | { readonly kind: "boolean"; readonly value: boolean }
   | { readonly kind: "null" };
 
-/** Lo que va después de `where`: una columna igual a un valor, o dos valores comparados. */
+/** What goes after `where`: a column equal to a value, or two compared values. */
 type Where =
   | { readonly kind: "column"; readonly column: string; readonly value: Literal }
   | {
@@ -109,7 +111,7 @@ function syntax(sourceMessage: string): SourceError {
   return new SourceError("syntax", "The source could not understand the query", { sourceMessage });
 }
 
-/** Un lector de la consulta, carácter por carácter, como el de una fuente de verdad. */
+/** A reader of the query, character by character, like that of a real source. */
 class Reader {
   private at = 0;
   constructor(private readonly text: string) {}
@@ -141,7 +143,7 @@ class Reader {
     return true;
   }
 
-  /** Un nombre: entre comillas invertidas, con barra invertida como escape, o sin comillas. */
+  /** A name: between backticks, with backslash as escape, or without quotes. */
   name(): string {
     this.skipSpaces();
     if (this.text[this.at] === "`") {
@@ -169,7 +171,7 @@ class Reader {
     return bare[0];
   }
 
-  /** Un valor: texto entre comillas simples (con barra invertida como escape), número o palabra. */
+  /** A value: single-quoted text (with backslash as escape), number or word. */
   literal(): Literal {
     this.skipSpaces();
     if (this.text[this.at] === "'") {
@@ -204,7 +206,7 @@ class Reader {
     throw syntax(`expected a value at position ${this.at}`);
   }
 
-  /** Dice si lo que sigue es un nombre, sin leerlo: lo demás es un valor. */
+  /** Says whether what follows is a name, without reading it: the rest is a value. */
   nameAhead(): boolean {
     this.skipSpaces();
     const rest = this.text.slice(this.at);
@@ -246,7 +248,7 @@ function parse(sql: string): Parsed {
   return { path, ...(where ? { where } : {}), ...(limit === undefined ? {} : { limit }) };
 }
 
-/** El valor escrito, en la forma del tipo de su columna. Si no se puede, es un error de sintaxis. */
+/** The written value, in the form of its column's type. If it cannot, it is a syntax error. */
 function valueFor(table: MemoryTable, index: number, literal: Literal): unknown {
   const column = table.columns[index];
   if (!column || literal.kind === "null") return null;
@@ -264,7 +266,7 @@ function valueFor(table: MemoryTable, index: number, literal: Literal): unknown 
   }
 }
 
-/** Compara dos valores escritos, cada uno con su tipo. Nada es igual ni menor que un nulo. */
+/** Compares two written values, each with its type. Nothing is equal to or less than a null. */
 function holds(left: Literal, operator: "=" | "<", right: Literal): boolean {
   if (left.kind === "null" || right.kind === "null") return false;
   if (left.kind !== right.kind) {
@@ -308,7 +310,7 @@ function rowsOf(source: MemorySource, parsed: Parsed) {
   };
 }
 
-// ── El conector ───────────────────────────────────────────────────────────────────────
+// ── The connector ─────────────────────────────────────────────────────────────────────
 
 export function createMemoryInlineConnector(sources: readonly MemorySource[]) {
   return defineConnector({

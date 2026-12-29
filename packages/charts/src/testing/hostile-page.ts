@@ -1,7 +1,7 @@
 /**
- * La página de `hostile-text-browser.test.ts`: en un navegador de verdad, la capa dibuja en lienzo
- * cada caso de `hostile-text.ts` y anota lo que pasó en `window.__hostile`. El lienzo mide cada
- * texto con el navegador, que es donde la librería guardaba el ancho bajo el texto como clave.
+ * The page of `hostile-text-browser.test.ts`: in a real browser, the layer draws on canvas each
+ * case of `hostile-text.ts` and notes what happened in `window.__hostile`. The canvas measures each
+ * text with the browser, which is where the library kept the width under the text as key.
  */
 import { chartTheme, factoryTheme } from "@mixto/core";
 import { openChart } from "../chart";
@@ -12,7 +12,7 @@ import { MARKED } from "./marked-values";
 export interface HostileReport {
   cases: number;
   problems: string[];
-  /** Los textos que el lienzo pintó, de todos los casos. */
+  /** The texts the canvas painted, from all cases. */
   painted: string[];
 }
 

@@ -1,18 +1,18 @@
 /**
- * Nada nuevo cuelga de una conexión "en borrado" (ADR 0056). Lo cuida el disparador
- * `connection_assert_live`, y esta prueba cuida que nadie se lo salte por olvido: no confía en una
- * lista de tablas cubiertas, recorre el catálogo de la base. Cada clave foránea hacia `connection`
- * tiene que estar en uno de dos lados:
+ * Nothing new hangs from a connection "being deleted" (ADR 0056). The trigger
+ * `connection_assert_live` looks after it, and this test makes sure nobody skips it by oversight:
+ * it does not trust a list of covered tables, it walks the database catalog. Each foreign key
+ * towards `connection` has to be on one of two sides:
  *
- * - **cubierta**: su tabla rechaza, por el disparador, tanto una fila nueva como una fila que
- *   cambia de conexión; o
- * - **exenta**, aquí abajo, con su razón escrita: una fila suya sobre una conexión en borrado no
- *   la mantiene viva ni deja nada suelto fuera de la base.
+ * - **covered**: its table rejects, through the trigger, both a new row and a row that
+ *   changes connection; or
+ * - **exempt**, below, with its written reason: a row of it on a connection being deleted does not
+ *   keep it alive or leave anything loose outside the database.
  *
- * Quien agregue una tabla que cuelgue de `connection` ve fallar esta prueba hasta que decide en
- * cuál de los dos lados va. Sin el disparador, una fila creada sobre una conexión en borrado la
- * dejaría marcada para siempre con sus datos ya quitados (clave sin cascada), o se iría con ella
- * dejando sus objetos sueltos en el almacén de archivos (clave con cascada, como `file_upload`).
+ * Whoever adds a table that hangs from `connection` sees this test fail until they decide which of
+ * the two sides it goes on. Without the trigger, a row created on a connection being deleted would
+ * leave it marked forever with its data already removed (key without cascade), or would go away
+ * with it leaving its objects loose in the file store (key with cascade, like `file_upload`).
  */
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -32,7 +32,7 @@ interface ForeignKey {
   table_name: string;
   constraint_name: string;
   on_delete: string;
-  /** La columna de la tabla que apunta a `connection.id`. */
+  /** The column of the table that points to `connection.id`. */
   connection_column: string;
   connection_attnum: number;
   has_workspace_id: boolean;
@@ -42,14 +42,14 @@ interface LiveTrigger {
   table_name: string;
   trigger_name: string;
   tgtype: number;
-  /** Las columnas de `UPDATE OF`; vacío si corre con cualquier cambio. */
+  /** The `UPDATE OF` columns; empty if it runs on any change. */
   columns: number[];
 }
 
 /**
- * Las claves hacia `connection` que no pasan por el disparador, y por qué no hace falta. Todas se
- * van con la conexión (cascada) o se sueltan de ella (`set null`), y ninguna guarda nada fuera de
- * la base que solo su fila sepa encontrar.
+ * The keys towards `connection` that do not go through the trigger, and why it is not needed. All
+ * go away with the connection (cascade) or detach from it (`set null`), and none keeps anything
+ * outside the database that only its row knows how to find.
  */
 const EXEMPT: Record<string, string> = {
   connection_secret_connection_fk: "los secretos viven enteros en la base y se van con ella",
@@ -60,7 +60,7 @@ const EXEMPT: Record<string, string> = {
   query_run_connection_id_connection_id_fk: "el historial se suelta de ella (set null)",
 };
 
-// Los bits de `pg_trigger.tgtype`.
+// The bits of `pg_trigger.tgtype`.
 const ROW = 1;
 const BEFORE = 2;
 const INSERT = 4;
@@ -103,7 +103,7 @@ describe("el disparador que cuida a una conexión en borrado", () => {
     ).rows as unknown as LiveTrigger[];
 
     const holding = keys.filter((key) => !(key.constraint_name in EXEMPT));
-    // La consulta del catálogo ve lo que tiene que ver: las que hoy se conocen están todas.
+    // The catalog query sees what it has to see: those known today are all there.
     expect(keys.map((key) => key.constraint_name).sort()).toEqual(
       expect.arrayContaining([
         ...Object.keys(EXEMPT),
@@ -112,7 +112,7 @@ describe("el disparador que cuida a una conexión en borrado", () => {
         "materialization_connection_fk",
       ]),
     );
-    // Una exención es solo para lo que se va con la conexión o se suelta de ella.
+    // An exemption is only for what goes away with the connection or detaches from it.
     for (const key of keys.filter((entry) => entry.constraint_name in EXEMPT)) {
       expect(["c", "n"], key.constraint_name).toContain(key.on_delete);
     }
@@ -131,7 +131,7 @@ describe("el disparador que cuida a una conexión en borrado", () => {
           (trigger.tgtype & UPDATE) !== 0 &&
           (trigger.columns.length === 0 || trigger.columns.includes(key.connection_attnum)),
       );
-      // La función lee `NEW.workspace_id` y `NEW.connection_id`: la tabla tiene que tenerlas.
+      // The function reads `NEW.workspace_id` and `NEW.connection_id`: the table has to have them.
       const readable = key.connection_column === "connection_id" && key.has_workspace_id;
       if (!onInsert) uncovered.push(`${key.table_name} (${key.constraint_name}): insert`);
       if (!onMove)

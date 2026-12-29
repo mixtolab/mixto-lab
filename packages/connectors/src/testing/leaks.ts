@@ -1,19 +1,21 @@
 /**
- * Para las pruebas que buscan un secreto filtrado: junta todo el texto que trae un valor y dice
- * en cuáles aparece un secreto.
+ * For tests that look for a leaked secret: it gathers all the text a value brings and says in which
+ * ones a secret appears.
  *
- * Mira de dos maneras, a propósito distintas:
- * - con las formas que busca `secretRedactor` (escrito para una dirección, dentro de un JSON);
- * - y por su cuenta, buscando cualquier trozo corrido del secreto tal cual. Así una forma que
- *   el ocultador no conoce (un secreto tapado a medias, cortado, recortado) igual se nota: si
- *   la prueba mirara solo con el ocultador, no vería lo mismo que al ocultador se le escapa.
+ * It looks in two ways, different on purpose:
+ * - with the forms `secretRedactor` searches for (written for an address, inside a JSON);
+ * - and on its own, looking for any contiguous piece of the secret as is. That way a form the
+ *   redactor does not know (a secret half covered, cut, trimmed) is still noticed: if
+ *   the test looked only with the redactor, it would not see the same that escapes the redactor.
  */
 import { secretRedactor } from "../redaction";
 
-/** Largo de los trozos de un secreto que se buscan sueltos. Uno más corto se busca entero. */
+/**
+ * Length of the pieces of a secret searched for on their own. A shorter one is searched for whole.
+ */
 export const LEAK_FRAGMENT_LENGTH = 8;
 
-/** Si el texto trae un trozo corrido de alguno de los secretos. */
+/** Whether the text brings a contiguous piece of any of the secrets. */
 function hasFragment(text: string, secrets: readonly string[]): boolean {
   for (const secret of secrets) {
     if (secret === "") continue;
@@ -26,8 +28,8 @@ function hasFragment(text: string, secrets: readonly string[]): boolean {
 }
 
 /**
- * Todo el texto de un valor, a cualquier profundidad: textos, claves, y de un error su nombre,
- * mensaje, traza, causa y propiedades propias (el mensaje de la fuente, los detalles).
+ * All the text of a value, at any depth: texts, keys, and of an error its name, message, trace,
+ * cause and own properties (the source message, the details).
  */
 export function textsIn(
   value: unknown,
@@ -59,8 +61,8 @@ export function textsIn(
 }
 
 /**
- * Los textos de un valor que traen alguno de los secretos, entero en cualquiera de sus formas o
- * un trozo suyo. Vacío si no se filtró nada.
+ * The texts of a value that bring any of the secrets, whole in any of its forms or a piece of it.
+ * Empty if nothing leaked.
  */
 export function leaksIn(value: unknown, secrets: readonly string[]): string[] {
   const redactor = secretRedactor(secrets);

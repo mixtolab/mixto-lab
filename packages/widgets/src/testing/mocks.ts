@@ -1,7 +1,7 @@
 /**
- * Tipos de widget de mentira, para la suite de contrato y para validar los ejemplos de página
- * de `packages/core/fixtures/page/` (ADR 0157). No dibujan nada: su componente es un texto. Sus
- * nombres son los de los ejemplos; los widgets de verdad llegan con las tareas 12 a 18.
+ * Fake widget types, for the contract suite and to validate the page examples of
+ * `packages/core/fixtures/page/` (ADR 0157). They draw nothing: their component is a text. Their
+ * names are those of the examples; the real widgets arrive with tasks 12 to 18.
  */
 import { PAGE_NAME_PATTERN } from "@mixto/core";
 import { z } from "zod";
@@ -22,12 +22,14 @@ import {
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 
-/** Una etiqueta por opción, sacada del esquema. Sirve para los de mentira; uno real las escribe. */
+/**
+ * One label per option, taken from the schema. It serves for the fake ones; a real one writes them.
+ */
 export function labelsFor(schema: z.ZodType): Record<string, LocalizedText> {
   return Object.fromEntries(optionPaths(freezeOptions(schema)).map((p) => [p, t(p, p)]));
 }
 
-/** Una etiqueta por cada valor de una lista cerrada, sacada del esquema. Como `labelsFor`. */
+/** One label for each value of a closed list, taken from the schema. Like `labelsFor`. */
 export function valueLabelsFor(schema: z.ZodType): Record<string, Record<string, LocalizedText>> {
   return Object.fromEntries(
     Object.entries(optionValues(freezeOptions(schema))).map(([path, values]) => [
@@ -37,7 +39,7 @@ export function valueLabelsFor(schema: z.ZodType): Record<string, Record<string,
   );
 }
 
-/** El esquema de opciones con sus dos juegos de etiquetas, para armar o cambiar una versión. */
+/** The options schema with its two sets of labels, to build or change a version. */
 export function labelled<S extends z.ZodType>(options: S) {
   return { options, optionLabels: labelsFor(options), valueLabels: valueLabelsFor(options) };
 }
@@ -195,7 +197,7 @@ const barTotals: DataDeclaration["extra"] = {
 };
 const orientation = z.enum(["vertical", "horizontal"]).default("vertical");
 
-/** Dos versiones: la 2 suma barras apiladas, anotaciones y el evento `open`. */
+/** Two versions: 2 adds stacked bars, annotations and the `open` event. */
 export const bar: WidgetDefinition = {
   manifest: manifest("bar", 2, "series", ["csv", "image"]),
   versions: {
@@ -223,7 +225,7 @@ export const bar: WidgetDefinition = {
       }),
     }),
   },
-  // Lo de la 1 vale igual en la 2: lo nuevo tiene valor por defecto.
+  // What is from 1 is valid the same in 2: the new has a default value.
   upgrades: { 1: (previous) => ({ ...previous, options: { ...previous.options } }) },
   load: load("bar"),
 };
@@ -274,7 +276,7 @@ export const dateRangePicker: WidgetDefinition = {
   load: load("date-range-picker"),
 };
 
-/** Un contenedor: sus áreas salen de `options.tabs[].id`. */
+/** A container: its areas come from `options.tabs[].id`. */
 export const tabs: WidgetDefinition = {
   manifest: manifest("tabs", 1, "structure"),
   versions: {
@@ -373,7 +375,7 @@ export const chartSpec: WidgetDefinition = {
   load: load("chart-spec"),
 };
 
-/** Los nueve tipos de mentira: los cuatro del ejemplo de cinco widgets y los de `v1-all-parts`. */
+/** The nine fake types: the four of the five-widget example and those of `v1-all-parts`. */
 export const MOCK_WIDGETS: readonly WidgetDefinition[] = [
   kpiCard,
   table,

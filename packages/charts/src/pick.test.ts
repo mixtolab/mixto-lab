@@ -1,7 +1,7 @@
 /**
- * El clic en un punto (ADR 0205): entrega la fila que la opción declaró en el dato y el lugar de
- * su serie, o la categoría que muestra el aviso por eje. Se toca el dibujo como lo toca una
- * persona: se mueve el cursor y se aprieta y se suelta en el mismo lugar.
+ * A click on a point (ADR 0205): it delivers the row the option declared on the datum and the place
+ * of its series, or the category the axis tooltip shows. The drawing is touched as a person touches
+ * it: the cursor moves, presses and releases at the same place.
  */
 import { chartTheme, factoryTheme } from "@mixto/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -54,7 +54,7 @@ function open(option: ChartOption, listen = true) {
   return { chart, handle, picks };
 }
 
-/** Los oyentes que el gráfico sumó con `on`: los de la capa, no los de la librería. */
+/** The listeners the chart added with `on`: those of the layer, not those of the library. */
 function listened(chart: Chart): string[] {
   const handlers = (chart as unknown as { _$handlers?: Record<string, unknown[]> })._$handlers;
   return Object.entries(handlers ?? {})
@@ -62,15 +62,16 @@ function listened(chart: Chart): string[] {
     .map(([name]) => name);
 }
 
-/** El cursor llega y se va sin apretar. */
+/** The cursor arrives and leaves without pressing. */
 function hover(chart: Chart, [zrX, zrY]: readonly number[]) {
   const pointer = chart.getZr().handler as unknown as Pointer;
   pointer.dispatch("mousemove", { zrX, zrY, preventDefault() {}, stopPropagation() {} });
 }
 
 /**
- * El cursor llega, aprieta y suelta en el mismo punto: un clic, o un toque en el teléfono. Se
- * espera a que termine el clic: la categoría se entrega cuando se sabe que no cayó sobre un punto.
+ * The cursor arrives, presses and releases at the same point: a click, or a tap on a phone. It
+ * waits for the click to finish: the category is delivered when it is known it did not fall on a
+ * point.
  */
 async function tap(chart: Chart, [zrX, zrY]: readonly number[]) {
   const pointer = chart.getZr().handler as unknown as Pointer;
@@ -81,9 +82,9 @@ async function tap(chart: Chart, [zrX, zrY]: readonly number[]) {
   await Promise.resolve();
 }
 
-/** El centro de la barra `at` de la serie `series`, en el lienzo, como la dejó la librería. */
+/** The center of bar `at` of series `series`, on the canvas, as the library left it. */
 function barMiddle(chart: Chart, series: number, at: number) {
-  // La caja de cada barra solo la sabe el modelo de la librería, que no se entrega.
+  // Only the library model knows the box of each bar, which is not delivered.
   const model = (chart as unknown as { getModel(): Model }).getModel();
   const layout = model.getSeriesByIndex(series).getData().getItemLayout(at);
   return [layout.x + layout.width / 2, layout.y + layout.height / 2];
@@ -101,7 +102,7 @@ const BARS: ChartOption = {
       data: [
         { value: 4, row: 7 },
         { value: 6, row: 3 },
-        // Un punto sin fila declarada no se elige.
+        // A point without a declared row is not chosen.
         { value: 8 },
       ],
     },
@@ -124,7 +125,8 @@ describe("el clic sobre un punto", () => {
     const { chart, picks } = open(BARS);
     await tap(chart, barMiddle(chart, 0, 2));
     await tap(chart, [2, 2]);
-    // El mismo gráfico sí entrega el punto que tiene fila: lo de antes no se perdió por sordo.
+    // The same chart does deliver the point that has a row: what came before was not lost by being
+    // deaf.
     await tap(chart, barMiddle(chart, 0, 0));
     expect(picks).toEqual([{ row: 7, series: 0 }]);
     chart.dispose();
@@ -134,7 +136,7 @@ describe("el clic sobre un punto", () => {
     const deaf = open(BARS, false);
     expect(listened(deaf.chart)).toEqual([]);
     deaf.chart.dispose();
-    // Con quien lo escuche, sí: la prueba de arriba no mira una lista que siempre está vacía.
+    // With someone listening, yes: the test above does not look at a list that is always empty.
     const heard = open(BARS);
     expect(listened(heard.chart)).toEqual(expect.arrayContaining(["click", "showtip", "hidetip"]));
     heard.chart.dispose();
@@ -159,8 +161,8 @@ describe("el clic sobre un punto", () => {
       series: [
         {
           type: "pie",
-          // Desde arriba y en el sentido del reloj: «Norte» cubre tres cuartos, de arriba a la
-          // derecha, abajo y la izquierda; «Sur», el cuarto de arriba a la izquierda.
+          // From the top and clockwise: «Norte» covers three quarters, from top right, bottom and
+          // left; «Sur», the top left quarter.
           data: [
             { name: "Norte", value: 3, row: 1 },
             { name: "Sur", value: 1, row: 0 },
@@ -181,7 +183,7 @@ describe("el clic sobre un punto", () => {
 });
 
 describe("el clic sobre un punto de una línea", () => {
-  /** Dos líneas con aviso por eje, como las arma un widget de series: cada punto con su fila. */
+  /** Two lines with an axis tooltip, as a series widget builds them: each point with its row. */
   const LINES: ChartOption = {
     tooltip: { trigger: "axis" },
     xAxis: { type: "category", data: ["a", "b", "c", "d"] },
@@ -209,9 +211,10 @@ describe("el clic sobre un punto de una línea", () => {
 
 describe("lo que no es una serie", () => {
   it("un clic en una marca, un eje o la leyenda no es un punto, aunque traiga su serie", () => {
-    // Las marcas van mudas (ADR 0194) y en el navegador la leyenda no trae dato: hoy ningún clic
-    // así llega, y no se puede tocar en el dibujo. Dibujado en Node, además, la librería le pone a
-    // la leyenda el dato de su serie (`componentType: "series"`), así que tampoco serviría.
+    // The marks go mute (ADR 0194) and in the browser the legend brings no datum: today no such
+    // click arrives, and it cannot be touched in the drawing. Drawn in Node, also, the library puts
+    // on the legend the datum of its series (`componentType: "series"`), so it would not serve
+    // either.
     for (const componentType of ["markPoint", "markLine", "markArea", "xAxis", "legend"]) {
       expect(pointPick({ componentType, seriesIndex: 0, data: { row: 1 } })).toBeUndefined();
     }
@@ -239,7 +242,7 @@ describe("el clic en un árbol", () => {
         },
       ],
     });
-    // «Norte» ocupa casi todo el lienzo; su centro cae en ella.
+    // «Norte» takes almost the whole canvas; its center falls in it.
     const { width, height } = SVG_SURFACE;
     await tap(chart, [width / 3, height / 2]);
     expect(picks).toEqual([{ row: 0, series: 0 }]);
@@ -267,7 +270,7 @@ describe("el clic en un gráfico con aviso por eje", () => {
 
   it("elige la categoría bajo el cursor, sin serie", async () => {
     const { chart, picks } = open(LINES);
-    // Abajo de la línea, en la columna de «Dos»: no cae sobre ningún punto.
+    // Below the line, in the «Dos» column: it falls on no point.
     await tap(chart, chart.convertToPixel({ seriesIndex: 0 }, [1, 10]) as number[]);
     expect(picks).toEqual([{ row: 5, series: null }]);
     chart.dispose();
@@ -283,7 +286,7 @@ describe("el clic en un gráfico con aviso por eje", () => {
         {
           type: "line",
           name: "Ventas",
-          // La fila 1 no tenía instante y el widget la dejó fuera.
+          // Row 1 had no instant and the widget left it out.
           data: [
             { value: [day(1), 90], row: 0 },
             { value: [day(2), 90], row: 2 },
@@ -322,7 +325,7 @@ describe("el clic en un gráfico con aviso por eje", () => {
         },
       ],
     });
-    // Al mover el cursor a otra categoría y volver, el aviso se abre con los datos nuevos.
+    // On moving the cursor to another category and back, the tooltip opens with the new data.
     hover(chart, chart.convertToPixel({ seriesIndex: 0 }, [0, 10]) as number[]);
     await tap(chart, below);
     expect(picks).toEqual([
@@ -335,7 +338,7 @@ describe("el clic en un gráfico con aviso por eje", () => {
   it("fuera de la grilla, después de pasar por una categoría, no elige nada", async () => {
     const { chart, picks } = open(LINES);
     hover(chart, chart.convertToPixel({ seriesIndex: 0 }, [1, 10]) as number[]);
-    // Debajo del eje, entre los rótulos de las categorías: ahí el aviso se cierra.
+    // Below the axis, between the category labels: the tooltip closes there.
     const [x = 0] = chart.convertToPixel({ seriesIndex: 0 }, [1, 0]) as number[];
     await tap(chart, [x, SVG_SURFACE.height - 2]);
     expect(picks).toEqual([]);
@@ -346,7 +349,7 @@ describe("el clic en un gráfico con aviso por eje", () => {
     const twoSeries = (second: readonly (number | null)[]): ChartOption => ({
       ...LINES,
       series: [
-        // La primera serie no tiene fila en «Dos» (un tramo de «Otros»).
+        // The first series has no row in «Dos» (a segment of «Otros»).
         { type: "line", name: "Una", data: [{ value: 90, row: 4 }, { value: 90 }, 90] },
         {
           type: "line",
@@ -357,17 +360,18 @@ describe("el clic en un gráfico con aviso por eje", () => {
     });
     const below = (chart: Chart, at: number) =>
       chart.convertToPixel({ seriesIndex: 0 }, [at, 10]) as number[];
-    // En «Dos» solo la segunda tiene fila: es esa, aunque no sea la primera serie del aviso.
+    // In «Dos» only the second has a row: it is that one, even if it is not the first series of the
+    // tooltip.
     const shared = open(twoSeries([4, 5, null]));
     await tap(shared.chart, below(shared.chart, 1));
-    // En «Uno» las dos tienen la fila 4: es la 4.
+    // In «Uno» both have row 4: it is 4.
     await tap(shared.chart, below(shared.chart, 0));
     expect(shared.picks).toEqual([
       { row: 5, series: null },
       { row: 4, series: null },
     ]);
     shared.chart.dispose();
-    // Una fila por categoría y serie: la categoría no es una fila, y no se elige nada.
+    // One row per category and series: the category is not a row, and nothing is chosen.
     const split = open(twoSeries([9, 5, null]));
     await tap(split.chart, below(split.chart, 0));
     expect(split.picks).toEqual([]);
@@ -408,7 +412,7 @@ describe("el clic en un gráfico con aviso por eje", () => {
   it("sin aviso por eje, un clic fuera de los puntos no elige nada", async () => {
     const { chart, picks } = open({ ...LINES, tooltip: { trigger: "item" } });
     await tap(chart, chart.convertToPixel({ seriesIndex: 0 }, [1, 10]) as number[]);
-    // Sobre el símbolo del mismo punto, sí.
+    // Over the symbol of the same point, yes.
     await tap(chart, chart.convertToPixel({ seriesIndex: 0 }, [1, 90]) as number[]);
     expect(picks).toEqual([{ row: 5, series: 0 }]);
     chart.dispose();
@@ -451,7 +455,7 @@ describe("la fila de un dato", () => {
         ],
       }),
     ).toBeNull();
-    // Los otros nombres de la librería para los nodos y los flujos.
+    // The library's other names for nodes and flows.
     expect(
       rejected({
         series: [
@@ -469,9 +473,9 @@ describe("la fila de un dato", () => {
   });
 
   it("en las filas de un conjunto de datos, `row` es una columna, no una fila declarada", () => {
-    // Las claves de `dataset.source` son los nombres de las columnas que trae el dato: una que se
-    // llame «row» no se puede rechazar. Esos puntos no se eligen: la capa solo lee `series[i].data`
-    // (y hoy ni registra el conjunto de datos de la librería, `lib.ts`).
+    // The keys of `dataset.source` are the names of the columns the datum brings: one called «row»
+    // cannot be rejected. Those points are not chosen: the layer only reads `series[i].data` (and
+    // today it does not even register the library's dataset, `lib.ts`).
     expect(
       rejected({
         dataset: { source: [{ dia: "Uno", row: 3, ventas: 5 }] },
@@ -538,8 +542,8 @@ describe("la fila de un dato", () => {
   });
 
   it("el aviso lo abre la capa, al mover el cursor y al hacer clic", () => {
-    // El clic en una categoría elige la que ubicó el aviso en ese mismo clic: con el aviso solo al
-    // mover el cursor, un clic sin moverlo elegiría la de antes.
+    // A click on a category chooses the one the tooltip located on that same click: with the
+    // tooltip only on moving the cursor, a click without moving it would choose the previous one.
     for (const triggerOn of ["mousemove", "click", "none"]) {
       expect(rejected({ ...BARS, tooltip: { trigger: "axis", triggerOn } })).toBe(
         "tooltip.triggerOn",

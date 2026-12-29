@@ -1,14 +1,14 @@
 /**
- * Cómo se prueba el conector de API con la suite de conformidad: contra un servicio web de
- * mentira (`simulated-service.ts`) que se levanta en un puerto libre, por la puerta a la red
- * de verdad, con la credencial en una cabecera, listas paginadas y un límite de peticiones.
+ * How the API connector is tested with the conformance suite: against a fake web service
+ * (`simulated-service.ts`) raised on a free port, through the real network gateway, with the
+ * credential in a header, paginated lists and a request limit.
  *
  *   pnpm conformance packages/connector-api/src/testing/harness.ts#apiHarness
  *
- * La suite carga sus tablas en el servicio y las lee de vuelta por el conector. Cada tabla se
- * pagina de una manera distinta, para que la suite pase por las cuatro. Los tipos que el JSON no
- * distingue (decimales, enteros enormes, horas, documentos, binarios) se corrigen con
- * `typeOverrides`, que es lo que haría una persona al armar el dataset.
+ * The suite loads its tables into the service and reads them back through the connector. Each table
+ * is paginated in a different way, so the suite goes through all four. The types JSON does not
+ * distinguish (decimals, huge integers, times, documents, binaries) are corrected with
+ * `typeOverrides`, which is what a person would do on building the dataset.
  */
 import type {
   ConformanceFixture,
@@ -27,14 +27,14 @@ import {
   TABLE_ROUTES,
 } from "./simulated-service";
 
-/** Una clave que el servicio rechaza, larga y reconocible. */
+/** A key the service rejects, long and recognizable. */
 const WRONG_TOKEN = "otra-clave-equivocada-91";
-/** Un puerto donde no atiende nadie. */
+/** A port where nobody answers. */
 const NOBODY_PORT = 1;
-/** Cada cuántas peticiones a `/largo` el servicio pide ir más despacio. */
+/** Every how many requests to `/largo` the service asks to go slower. */
 const THROTTLE_EVERY = 4;
 
-/** Lo que el JSON no dice de la tabla de tipos: lo corrige quien arma el dataset. */
+/** What JSON does not say of the type table: whoever builds the dataset corrects it. */
 const TYPE_OVERRIDES = {
   entero: "integer",
   decimal_alto: "decimal",
@@ -43,7 +43,10 @@ const TYPE_OVERRIDES = {
   binario: "binary",
 } as const;
 
-/** Cómo se lee cada tabla de la suite del servicio simulado: la ruta, la paginación y los tipos. */
+/**
+ * How each table of the suite is read from the simulated service: the path, the pagination and the
+ * types.
+ */
 export function apiTableRead(key: FixtureTableKey): FixtureRead {
   const path = TABLE_ROUTES[key];
   switch (key) {
@@ -109,24 +112,24 @@ async function startSource(
     baseUrl: service.baseUrl,
     authType: "bearer",
     token: service.tokens.reader,
-    // El servicio de mentira habla http en esta máquina.
+    // The fake service speaks http on this machine.
     allowPlainHttp: true,
   } as const;
   return {
-    // La puerta de verdad, con la regla por defecto: esta máquina se alcanza, los metadatos no.
+    // The real gateway, with the default rule: this machine is reached, the metadata is not.
     network: createGuardedNetwork({ policy: DEFAULT_NETWORK_POLICY }),
     config,
     wrongCredential: { ...config, token: WRONG_TOKEN },
     unreachable: { ...config, baseUrl: `http://127.0.0.1:${NOBODY_PORT}${SERVICE_PREFIX}` },
     noReadPermission: { ...config, token: service.tokens.nobody },
     writer: { ...config, token: service.tokens.writer },
-    // Sin catálogo, el recurso lo definen las opciones: aquí la ruta cuenta como su nombre.
+    // Without a catalog, the resource is defined by the options: here the path counts as its name.
     path: (key) => [TABLE_ROUTES[key].slice(1)],
     read: apiTableRead,
-    // Una ruta que el servicio no tiene: responde 404, y el conector lo informa como
-    // `configuration`. La marca de la suite va en la ruta, para buscarla en el mensaje fijo.
+    // A path the service does not have: it answers 404, and the connector reports it as
+    // `configuration`. The suite's mark goes in the path, to look for it in the fixed message.
     missingRead: (marker) => ({ options: { path: `/${marker}`, recordsPath: "datos" } }),
-    // Una página cada 150 ms: tarda un segundo y medio en entregarlo todo.
+    // A page every 150 ms: it takes a second and a half to deliver everything.
     slow: {
       read: {
         options: {
@@ -146,8 +149,8 @@ async function startSource(
 }
 
 /**
- * El arnés del conector de API. `observe` recibe el servicio cuando se levanta, para que una
- * prueba mire sus cuentas (páginas entregadas, peticiones rechazadas por el límite).
+ * The harness of the API connector. `observe` receives the service when it is raised, so a test
+ * looks at its counts (pages delivered, requests rejected by the limit).
  */
 export function apiHarness(observe?: (service: SimulatedService) => void): ConformanceHarness {
   return {

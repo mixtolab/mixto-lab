@@ -116,7 +116,7 @@ describe("mergeMeasuredColumns", () => {
     const [out] = mergeMeasuredColumns(before, [plainColumn("ventas", "date")]);
     expect(out?.format).toBeNull();
     expect(out?.decimals).toBeNull();
-    // Lo que sale de medir siempre se puede guardar como versión.
+    // What comes out of measuring can always be saved as a version.
     expect(
       checkDatasetDefinition({
         ...emptyDatasetDefinition(),
@@ -171,7 +171,7 @@ describe("compareResultSchemas", () => {
       base,
       cols(["ventas", "decimal"], ["region", "text"], ["fecha", "date"]),
     );
-    // Dos columnas que cambian de lugar entre sí: basta nombrar una para decir qué se movió.
+    // Two columns that swap places: naming one is enough to say what moved.
     expect(changes).toHaveLength(1);
     expect(changes[0]?.kind).toBe("moved");
   });

@@ -20,8 +20,8 @@ const result = (
 });
 
 /**
- * El widget no tiene textos propios (ADR 0209): no usa claves de idioma. Lo que cambia con el
- * idioma de la pantalla es `locale`; los números siguen el del espacio (`es`).
+ * The widget has no texts of its own (ADR 0209): it uses no language keys. What changes with the
+ * screen language is `locale`; numbers keep the workspace's (`es`).
  */
 function render(language: Language, main: WidgetResult, options: unknown = {}): string {
   const props: WidgetViewProps<ReactNode> = {
@@ -45,7 +45,7 @@ const TEXT = "Clientes que compraron por primera vez.";
 describe("el número destacado con texto", () => {
   it("escribe la cifra con su unidad más chica y, debajo, el texto de la página", () => {
     const html = render("es", result("0.932", "percent", 1), { text: TEXT });
-    // La unidad va del mismo tamaño y peso que los dígitos (la base del ADR 0198).
+    // The unit goes at the same size and weight as the digits (the base of ADR 0198).
     expect(html).toMatch(/font-figure text-foreground text-display">93,2 ?%</);
     expect(plain(html)).toContain(TEXT);
     expect(html).toContain("whitespace-pre-line");

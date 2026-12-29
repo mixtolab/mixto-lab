@@ -1,8 +1,8 @@
 /**
- * `resultMemoryBytes` es un techo: con filas de cada forma, la cuenta no queda por debajo de lo que
- * ocupan en el montón (ADR 0175, «Cambios de la revisión (tercera)»). Lo que se mira es memoria, no
- * tiempo: cada caso limpia el montón antes y después de armar sus filas y compara la diferencia.
- * Los datos son inventados.
+ * `resultMemoryBytes` is a ceiling: with rows of each shape, the count does not fall below what
+ * they take in the heap (ADR 0175, «Cambios de la revisión (tercera)»). What is looked at is
+ * memory, not time: each case cleans the heap before and after building its rows and compares the
+ * difference. The data is made up.
  */
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
@@ -18,7 +18,7 @@ const gc = (): void => {
   collect();
 };
 
-/** Lo que ocupan en el montón `count` filas armadas con `make`, y la cuenta de esas filas. */
+/** What `count` rows built with `make` take in the heap, and the count of those rows. */
 function weigh(count: number, make: (i: number) => Row): { real: number; counted: number } {
   gc();
   const before = process.memoryUsage().heapUsed;
@@ -28,10 +28,12 @@ function weigh(count: number, make: (i: number) => Row): { real: number; counted
   return { real, counted: resultMemoryBytes({ rows }) };
 }
 
-/** Un texto propio, como los que decodifica una fuente o la caché. */
+/** An own text, like those a source or the cache decodes. */
 const own = (text: string): string => Buffer.from(text, "latin1").toString("latin1");
 
-/** Una fila armada con `push`, como la arma un lector que no sabe cuántas columnas vienen. */
+/**
+ * A row built with `push`, as a reader that does not know how many columns are coming builds it.
+ */
 const pushed = (values: readonly Row[number][]): Row => {
   const row: Row[number][] = [];
   for (const value of values) row.push(value);

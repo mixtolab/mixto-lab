@@ -1,6 +1,6 @@
 /**
- * Ayudas de prueba del conector de Postgres. Solo para pruebas: nada de aquí se instala en una
- * app de verdad.
+ * Test helpers of the Postgres connector. Only for tests: nothing from here is installed in a real
+ * app.
  */
 
 export * from "./accounts";

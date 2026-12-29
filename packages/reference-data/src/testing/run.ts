@@ -1,10 +1,10 @@
-/** Para las pruebas: una corrida que junta en memoria las filas, con una escala chica. */
+/** For the tests: a run that gathers the rows in memory, with a small scale. */
 import { type Config, SIZES } from "../config";
 import { generate, type Manifest } from "../generate";
 import { type Row, TABLE_NAMES, TABLES, type TableName, type Value } from "../schema";
 import type { ClockRule } from "../time";
 
-/** Una regla de hora inventada, con cambio de hora: el último domingo de marzo y de octubre. */
+/** A made-up time rule, with a clock change: the last Sunday of March and of October. */
 export const TEST_CLOCK: ClockRule = {
   offsetMinutes: 60,
   daylight: {
@@ -14,7 +14,7 @@ export const TEST_CLOCK: ClockRule = {
   },
 };
 
-/** Cuatro años de historia, con el corte a media hora. */
+/** Four years of history, with the cutoff at half past. */
 export const TEST_CONFIG: Config = {
   seed: "referencia",
   from: "2022-11-01",
@@ -24,7 +24,7 @@ export const TEST_CONFIG: Config = {
   size: SIZES.chico,
 };
 
-/** Dos meses de historia y lo mínimo de todo, para lo que solo prueba un destino. */
+/** Two months of history and the minimum of everything, for what only tests a destination. */
 export const SHORT_CONFIG: Config = {
   ...TEST_CONFIG,
   from: "2026-08-01",
@@ -37,7 +37,7 @@ export type TableRecord = Readonly<Record<string, Value>>;
 
 export interface Run {
   readonly manifest: Manifest;
-  /** Las filas de una tabla, como objetos con el nombre de cada columna. */
+  /** The rows of a table, as objects with the name of each column. */
   records(table: TableName): readonly TableRecord[];
   rows(table: TableName): readonly Row[];
 }
@@ -66,7 +66,7 @@ export async function runInMemory(config: Config): Promise<Run> {
   };
 }
 
-/** Un decimal escrito como texto, en unidades mínimas, sin pasar por coma flotante. */
+/** A decimal written as text, in minimum units, without going through floating point. */
 export function minorUnits(value: Value | undefined): number {
   const match = /^(-?)(\d+)\.(\d{2})$/.exec(String(value));
   if (!match) throw new Error(`No es un importe de dos decimales: ${String(value)}`);

@@ -1,6 +1,6 @@
 /**
- * La dirección exacta que sale de unir la dirección del servicio con una ruta (ADR 0155), y que
- * una ruta codificada no suba de carpeta (ADR 0156). Lo demás que esa unión rechaza se prueba en
+ * The exact address that comes from joining the service address with a path (ADR 0155), and that an
+ * encoded path does not go up a folder (ADR 0156). The rest that join rejects is tested in
  * `connector.test.ts`, "a dónde puede llegar una petición".
  */
 import { posix } from "node:path";
@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { API_MANIFEST } from "./manifest";
 import { type ApiConfig, serviceUrl, settingsOf } from "./settings";
 
-/** La dirección del servicio tal como queda al leer los datos de una conexión. */
+/** The service address as it is left on reading a connection's data. */
 function baseOf(baseUrl: string): URL {
   const config = assertFieldValues(API_MANIFEST.config.fields, {
     baseUrl,
@@ -21,7 +21,7 @@ function baseOf(baseUrl: string): URL {
 
 const HOST = "https://servicio.example.test";
 
-/** [caso, dirección del servicio, ruta, dirección exacta que se pide]. */
+/** [case, service address, path, exact address asked]. */
 const JOINS = [
   ["base sin ruta", HOST, "/items", `${HOST}/items`],
   ["base sin ruta, escrita con barra", `${HOST}/`, "/items", `${HOST}/items`],
@@ -33,14 +33,14 @@ const JOINS = [
   ["ruta / sobre una base con ruta", `${HOST}/api`, "/", `${HOST}/api/`],
   ["ruta / sobre una base con barra final", `${HOST}/api/`, "/", `${HOST}/api/`],
   ["ruta que termina en barra", `${HOST}/api/`, "/items/", `${HOST}/api/items/`],
-  // Lo de adentro no se toca: es lo que escribió quien configuró.
+  // What is inside is not touched: it is what whoever configured typed.
   ["base con // al principio de su ruta", `${HOST}//api/`, "/items", `${HOST}//api/items`],
   ["base con // en medio de su ruta", `${HOST}/api//v2`, "/items", `${HOST}/api//v2/items`],
   ["ruta con // en medio", `${HOST}/api`, "/a//b", `${HOST}/api/a//b`],
 ] as const;
 
 describe("la dirección de una ruta dentro del servicio", () => {
-  // `new URL` deja la dirección sin normalizar: la unión no depende de quién la preparó.
+  // `new URL` leaves the address unnormalized: the join does not depend on who prepared it.
   it.each(JOINS)("%s, con la dirección recién leída", (_name, baseUrl, path, expected) => {
     expect(serviceUrl(new URL(baseUrl), path).href).toBe(expected);
   });
@@ -63,7 +63,9 @@ describe("la dirección de una ruta dentro del servicio", () => {
   });
 });
 
-/** Los blancos de Unicode escritos en UTF-8, byte a byte: NBSP, NEL, BOM y el espacio ideográfico. */
+/**
+ * The Unicode whitespace written in UTF-8, byte by byte: NBSP, NEL, BOM and the ideographic space.
+ */
 const UTF8_BLANKS = [
   [0xc2, 0xa0],
   [0xc2, 0x85],
@@ -71,22 +73,27 @@ const UTF8_BLANKS = [
   [0xe3, 0x80, 0x80],
 ].map((bytes) => String.fromCharCode(...bytes));
 
-/** Los blancos de un carácter: espacios, controles salvo el nulo, `+`, y NBSP y NEL de Latin-1. */
+/**
+ * The one-character whitespace: spaces, controls except the null, `+`, and Latin-1 NBSP and NEL.
+ */
 function isServiceBlank(char: string): boolean {
   const point = char.codePointAt(0) ?? 0;
   return (point >= 0x01 && point <= 0x20) || [0x7f, 0x85, 0xa0].includes(point) || char === "+";
 }
 
-/** La ruta sin los blancos que quita un servicio que recorta (el byte nulo corta, no se quita). */
+/**
+ * The path without the whitespace a service that trims removes (the null byte cuts, it is not
+ * removed).
+ */
 function withoutServiceBlanks(text: string): string {
   const joined = UTF8_BLANKS.reduce((read, blank) => read.replaceAll(blank, ""), text);
   return [...joined].filter((char) => !isServiceBlank(char)).join("");
 }
 
 /**
- * Lo que serviría un servicio que decodifica la ruta `rounds` veces y después resuelve los puntos.
- * Con `trims`, además quita los blancos antes de cada decodificación y después de la última.
- * Está escrito aparte de la regla del conector, a propósito: así no se compara consigo misma.
+ * What a service that decodes the path `rounds` times and then resolves the dots would serve. With
+ * `trims`, it also removes whitespace before each decoding and after the last one. It is written
+ * apart from the connector rule, on purpose: that way it is not compared with itself.
  */
 function servedBy(pathname: string, rounds: number, trims: boolean): string {
   const trim = (text: string) => (trims ? withoutServiceBlanks(text) : text);
@@ -103,7 +110,7 @@ function servedBy(pathname: string, rounds: number, trims: boolean): string {
 
 const MAX_ROUNDS = 6;
 
-/** La dirección que se pediría, o `null` si la ruta se rechaza como error de configuración. */
+/** The address that would be asked, or `null` if the path is rejected as a configuration error. */
 function requested(base: URL, path: string): URL | null {
   try {
     return serviceUrl(base, path);
@@ -113,7 +120,7 @@ function requested(base: URL, path: string): URL | null {
   }
 }
 
-/** Las lecturas de la dirección pedida que quedan fuera de la ruta de la dirección del servicio. */
+/** The readings of the asked address that fall outside the path of the service address. */
 function escapes(url: URL): string[] {
   const readings = Array.from({ length: MAX_ROUNDS + 1 }, (_, rounds) => [
     servedBy(url.pathname, rounds, false),
@@ -130,14 +137,14 @@ const DOTS = [
   "%25252E",
   "%%32E",
   "%25%32%45",
-  // `%2e` partido por un blanco, que un servicio que recorta entre decodificaciones junta.
+  // `%2e` split by a whitespace, which a service that trims between decodings joins.
   "%2%20e",
   "%2+e",
   "%2%C2%A0e",
 ];
 const SLASHES = ["/", "%2f", "%2F", "%5c", "%5C", "%252F", "%252f", "%255C", "%25252F", "%%32F"];
 
-/** Cada forma de escribir `..`, entre cada par de formas de escribir la barra. */
+/** Each way of writing `..`, between each pair of ways of writing the slash. */
 function encodedClimbs(): string[] {
   const paths: string[] = [];
   for (const first of DOTS) {
@@ -153,7 +160,9 @@ function encodedClimbs(): string[] {
   return paths;
 }
 
-/** Rutas que suben para un servicio que además quita algo del segmento antes de resolverlo. */
+/**
+ * Paths that go up for a service that also removes something from the segment before resolving it.
+ */
 const TRIMMED_CLIMBS = [
   "/..;/admin",
   "/..;v=1/admin",
@@ -166,18 +175,18 @@ const TRIMMED_CLIMBS = [
   "/..%00.json",
   "/..%3Fx",
   "/..%23x",
-  // Blancos que se quitan entre una decodificación y otra, `+` como espacio y blancos de Unicode.
+  // Whitespace removed between one decoding and another, `+` as space and Unicode whitespace.
   "/%2%20e%2%20e/admin",
   "/%2%09e%2%09e/admin",
   "/..+/admin",
   "/.%2B./admin",
   "/..%C2%A0/admin",
   "/..%EF%BB%BF/admin",
-  // Un servicio que quita el byte nulo en vez de cortar ahí.
+  // A service that removes the null byte instead of cutting there.
   "/%2%00e%2%00e/admin",
 ];
 
-/** Rutas con partes codificadas que no pueden subir: se piden tal como se escribieron. */
+/** Paths with encoded parts that cannot go up: they are asked just as written. */
 const CONTAINED = [
   "/archivos/a%2Fb",
   "/archivos/a%252Fb",
@@ -205,7 +214,7 @@ const CONTAINED = [
 describe("una ruta codificada no sube de carpeta", () => {
   const base = new URL(`${HOST}/api/v1`);
 
-  // Los dos ejemplos.
+  // Both examples.
   it.each(["/..%2Fadmin", "/%5C..%5Cadmin"])("%s no se pide", (path) => {
     const url = requested(base, path);
     expect(url === null ? [] : escapes(url)).toEqual([]);

@@ -1,17 +1,17 @@
 /**
- * Base de prueba: crea una base nueva por archivo de pruebas, le aplica las migraciones y la
- * borra al final. Necesita TEST_DATABASE_URL apuntando a un Postgres donde se puedan crear bases.
+ * Test database: it creates a new database per test file, applies the migrations to it and deletes
+ * it at the end. It needs TEST_DATABASE_URL pointing to a Postgres where databases can be created.
  *
- * Al borrar, comprueba en `pg_stat_activity` que no hayan quedado otras conexiones abiertas a esa
- * base (un segundo pool, un cliente suelto o el almacén de materialización sin cerrar). Si quedó
- * alguna, borra la base igual para no dejar basura y hace fallar el cierre. También borra los
- * roles `mixto_reader_*` que tenían permisos en ella: son del servidor entero y no se van con la
- * base.
+ * On deleting, it checks in `pg_stat_activity` that no other connections to that database are left
+ * open (a second pool, a loose client or the materialization store not closed). If any remained, it
+ * deletes the database just the same so as not to leave trash and makes the close fail. It also
+ * deletes the `mixto_reader_*` roles that had permissions in it: they belong to the whole server
+ * and do not go away with the database.
  *
- * Cada proceso abre una conexión propia a la base de administración y la mantiene mientras tenga
- * bases: en ella toma un candado de sesión por cada base, antes de crearla, y lo suelta después de
- * borrarla. Con eso, la limpieza de lo que dejó una corrida cortada (una vez por proceso, antes de
- * la primera base) sabe qué está en uso sin mirar números de proceso (ADR 0053).
+ * Each process opens a connection of its own to the administration database and keeps it while it
+ * has databases: in it it takes a session lock for each database, before creating it, and releases
+ * it after deleting it. With that, the cleanup of what a cut run left (once per process, before the
+ * first database) knows what is in use without looking at process numbers (ADR 0053).
  */
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +36,7 @@ export {
 export { controlDeadlines, type DeadlineClock } from "./test-deadlines";
 export { type StallingProxy, startStallingProxy } from "./test-proxy";
 
-/** Espera corta para que Postgres termine de cerrar un proceso cuyo socket ya se soltó. */
+/** A short wait for Postgres to finish closing a process whose socket was already released. */
 const LEAK_POLL_MS = 25;
 const LEAK_POLL_ATTEMPTS = 10;
 
@@ -56,7 +56,7 @@ export function testDatabaseAdminUrl(): string {
   return url;
 }
 
-/** Un proceso del servidor que está en una base, como lo muestra `pg_stat_activity`. */
+/** A server process that is in a database, as `pg_stat_activity` shows it. */
 export interface DatabaseActivity {
   readonly backend_type: string | null;
   readonly usename: string | null;
@@ -66,9 +66,9 @@ export interface DatabaseActivity {
 }
 
 /**
- * De lo que hay en una base, lo que es una conexión que alguien dejó abierta: solo las de
- * clientes. El servidor también entra por su cuenta (la limpieza automática de una tabla recién
- * cargada, por ejemplo), y eso no es una fuga de nadie.
+ * Of what is in a database, what is a connection someone left open: only client ones. The server
+ * also gets in on its own (the autovacuum of a freshly loaded table, for example), and that is
+ * nobody's leak.
  */
 export function leakedConnections(activity: readonly DatabaseActivity[]): DatabaseActivity[] {
   return activity.filter((row) => row.backend_type === "client backend");
@@ -94,7 +94,7 @@ async function dropDatabaseForce(admin: Client, name: string): Promise<void> {
   await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
 }
 
-/** La limpieza corre una vez por proceso y por servidor, antes de crear la primera base. */
+/** The cleanup runs once per process and per server, before creating the first database. */
 const cleaned = new Map<string, Promise<void>>();
 
 function cleanOnce(adminUrl: string): Promise<void> {
@@ -107,8 +107,8 @@ function cleanOnce(adminUrl: string): Promise<void> {
         }
       },
       (error: unknown) => {
-        // La limpieza es higiene: si no puede correr, las pruebas siguen. Crear la base avisará
-        // si el servidor de verdad no está.
+        // The cleanup is hygiene: if it cannot run, the tests go on. Creating the database will
+        // warn if the server really is not there.
         console.warn(
           `[mixto test] limpieza de pruebas omitida: ${error instanceof Error ? error.message : String(error)}`,
         );
@@ -120,8 +120,8 @@ function cleanOnce(adminUrl: string): Promise<void> {
 }
 
 /**
- * Borra la base y sus roles de lectura, y suelta su candado. Devuelve las conexiones de clientes
- * que seguían abiertas a la base.
+ * Deletes the database and its read roles, and releases its lock. Returns the client connections
+ * that were still open to the database.
  */
 async function dropOwned(adminUrl: string, name: string): Promise<DatabaseActivity[]> {
   try {
@@ -191,7 +191,7 @@ export async function createTestDatabase(
   };
 }
 
-/** Una migración inventada para una prueba: su nombre en el diario y su SQL. */
+/** A made-up migration for a test: its name in the journal and its SQL. */
 export interface ExtraMigration {
   readonly tag: string;
   readonly sql: string;
@@ -206,8 +206,8 @@ interface JournalEntry {
 }
 
 /**
- * Copia de la carpeta de migraciones con otras al final del diario, para probar cómo se aplican
- * sin tocar las de verdad. `remove` borra la copia.
+ * A copy of the migrations folder with others at the end of the journal, to test how they are
+ * applied without touching the real ones. `remove` deletes the copy.
  */
 export function migrationsFolderWith(extra: readonly ExtraMigration[]): {
   folder: string;

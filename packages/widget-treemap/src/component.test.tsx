@@ -14,7 +14,7 @@ import { LABELS } from "./options";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -88,7 +88,7 @@ function render(
 
 const MONEY = { kind: "currency", decimals: 0, compact: false } as const;
 
-/** Lo que el widget le pasa al gráfico, para mirar qué nombres le da (ADR 0193). */
+/** What the widget passes to the chart, to look at which names it gives (ADR 0193). */
 const drawn = vi.hoisted(() => [] as unknown[]);
 vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mixto/widgets-kit/chart")>();
@@ -101,7 +101,7 @@ vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
   };
 });
 
-/** La columna `from` con el nombre técnico `ventas_netas` y, si se da, un rótulo. */
+/** The `from` column with the technical name `ventas_netas` and, if given, a label. */
 function technical(main: WidgetResult, from: string, label?: string): WidgetResult {
   const rename = (name: string) => (name === from ? "ventas_netas" : name);
   return {
@@ -117,7 +117,7 @@ function technical(main: WidgetResult, from: string, label?: string): WidgetResu
   };
 }
 
-/** Lo que el widget dibuja: su HTML y la opción que le pasó al gráfico, como texto. */
+/** What the widget draws: its HTML and the option it passed to the chart, as text. */
 function seen(language: Language, main: WidgetResult, options: unknown = {}): string {
   drawn.length = 0;
   const { html, problems } = render(language, main, options);
@@ -161,7 +161,7 @@ describe("el árbol de rectángulos", () => {
       MONEY,
     );
     const series = option.series[0];
-    // Cada hoja de una fila la declara (ADR 0205); «Otros» junta varias y no tiene.
+    // Each single-row leaf declares it (ADR 0205); «Otros» gathers several and has none.
     expect(series?.data).toEqual([
       { name: "Tienda", value: 600, row: 0 },
       { name: "Otros", value: 400 },
@@ -188,7 +188,7 @@ describe("el árbol de rectángulos", () => {
       MONEY,
     );
     const series = option.series[0];
-    // Solo las hojas declaran su fila: un grupo no es una fila, y «Otros» junta dos (ADR 0205).
+    // Only the leaves declare their row: a group is not a row, and «Otros» gathers two (ADR 0205).
     expect(series?.data).toEqual([
       {
         name: "Norte",
@@ -202,7 +202,7 @@ describe("el árbol de rectángulos", () => {
       { name: "Otros", value: 150 },
     ]);
     expect(series?.upperLabel).toEqual({ show: true });
-    // El clic elige, no acerca el grupo.
+    // The click chooses, it does not zoom into the group.
     expect(series?.nodeClick).toBe(false);
   });
 

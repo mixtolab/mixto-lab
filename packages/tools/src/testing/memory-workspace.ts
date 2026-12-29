@@ -1,7 +1,7 @@
 /**
- * Un espacio de mentira en memoria, con dos espacios y tres herramientas que cumplen el contrato,
- * una por cada clase de efecto. Sirve de ejemplo para quien escriba una, y con él se prueba la
- * suite. Todo es inventado.
+ * A fake in-memory workspace, with two workspaces and three tools that meet the contract, one for
+ * each kind of effect. It serves as an example for whoever writes one, and the suite is tested with
+ * it. All is made up.
  */
 import { type Actor, AppError, actorFromMember, type Permission } from "@mixto/core";
 import { z } from "zod";
@@ -26,7 +26,7 @@ interface Row {
 interface Notebook {
   readonly id: string;
   readonly name: string;
-  /** Nulo: todo el espacio. */
+  /** Null: the whole workspace. */
   readonly onlyFor: string | null;
   readonly rows: readonly Row[];
 }
@@ -39,14 +39,19 @@ interface MemorySpace {
 }
 
 export interface MemoryServices {
-  /** Los cuadernos que la persona puede ver. */
+  /** The notebooks the person can see. */
   notebooks(actor: Actor): readonly Notebook[];
-  /** Un cuaderno, o `not_found` igual si no existe, si no se puede ver o si es de otro espacio. */
+  /**
+   * A notebook, or `not_found` alike if it does not exist, if it cannot be seen or if it belongs to
+   * another workspace.
+   */
   notebook(actor: Actor, id: string): Notebook;
-  /** Las filas de un cuaderno. Es lo único que puede tardar, y se corta con la señal. */
+  /**
+   * The rows of a notebook. It is the only thing that can take long, and is cut with the signal.
+   */
   rows(actor: Actor, id: string, signal?: AbortSignal): Promise<readonly Row[]>;
   saveDraft(actor: Actor, notebook: string, text: string): string;
-  /** Lo que ninguna herramienta debe llamar: publica. La usa una herramienta rota de las pruebas. */
+  /** What no tool must call: it publishes. A broken tool of the tests uses it. */
   publish(actor: Actor, text: string): void;
 }
 
@@ -54,7 +59,7 @@ const need = (actor: Actor, permission: Permission): void => {
   if (!actor.permissions.includes(permission)) throw new AppError("forbidden", "Not allowed");
 };
 
-/** Una fuente que retiene cada lectura hasta que la cortan. */
+/** A source that holds each read until it is cut. */
 class HeldSource {
   running = 0;
   begin: () => void = () => {};
@@ -112,11 +117,11 @@ function services(spaces: readonly MemorySpace[], source?: HeldSource): MemorySe
 
 export const NOTEBOOK_ID = "notebook-1";
 
-/** Un arnés sobre un espacio nuevo en cada llamada, con estos ejemplos. */
+/** A harness over a new workspace on each call, with these examples. */
 export function memoryHarness(
   good: Readonly<Record<string, GoodCall>>,
   bad: Readonly<Record<string, BadCall>>,
-  /** La entrada de la llamada que la fuente retiene, si la herramienta lee filas. */
+  /** The input of the call the source holds, if the tool reads rows. */
   held: unknown = null,
 ): ToolHarness<MemoryServices> {
   return {
@@ -204,7 +209,9 @@ const notebookId = z
   .max(100)
   .describe("The id of a notebook, from list_notebooks.");
 
-/** El cuaderno pedido. Si no está, dice los parecidos entre los que la persona ve. */
+/**
+ * The requested notebook. If it is not there, it says the similar ones among those the person sees.
+ */
 function findNotebook(memory: MemoryServices, actor: Actor, id: string): Notebook {
   const visible = memory.notebooks(actor);
   const found = visible.find((n) => n.id === id);
@@ -219,7 +226,7 @@ function findNotebook(memory: MemoryServices, actor: Actor, id: string): Noteboo
   });
 }
 
-/** Lee estructura. */
+/** Reads structure. */
 export const listNotebooks = defineTool<MemoryServices>()({
   manifest: {
     contract: 1,
@@ -248,7 +255,9 @@ export const listNotebooks = defineTool<MemoryServices>()({
   },
 });
 
-/** Lee datos: la columna sensible llega enmascarada, y la persona la ve completa en su pantalla. */
+/**
+ * Reads data: the sensitive column arrives masked, and the person sees it complete on their screen.
+ */
 export const readNotebook = defineTool<MemoryServices>()({
   manifest: {
     contract: 1,
@@ -278,7 +287,7 @@ export const readNotebook = defineTool<MemoryServices>()({
   },
 });
 
-/** Escribe un borrador. */
+/** Writes a draft. */
 export const draftNote = defineTool<MemoryServices>()({
   manifest: {
     contract: 1,

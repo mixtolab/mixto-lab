@@ -1,11 +1,11 @@
 /**
- * La caché de resultados sobre la caché en Redis, con Redis dejando de responder (tarea 29 de F1,
- * ADR 0083 y 0097). Necesita `TEST_REDIS_URL`: sin ella se salta, salvo que la corrida exija Redis
- * (`MIXTO_TEST_REQUIRE_SERVICES=redis`): entonces falla diciendo qué falta (ADR 0107).
+ * The result cache on the Redis cache, with Redis stopping to respond (task 29 of F1, ADR 0083 and
+ * 0097). It needs `TEST_REDIS_URL`: without it it is skipped, unless the run demands Redis
+ * (`MIXTO_TEST_REQUIRE_SERVICES=redis`): then it fails saying what is missing (ADR 0107).
  *
- * El plazo que importa aquí es el del cliente de Redis, no el de la caché de resultados: se le
- * deja a ésta `operationMs` de un minuto, así que solo el cliente puede cortar una operación que
- * no responde y soltar su conexión. Sin el plazo del cliente, la prueba no avanza.
+ * The deadline that matters here is the Redis client's, not the result cache's: the latter is left
+ * a one-minute `operationMs`, so only the client can cut an operation that does not respond and
+ * release its connection. Without the client deadline, the test does not advance.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -80,7 +80,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché de resultados sobre Redis (ser
     return { proxy, cache, direct, dir };
   }
 
-  // La fecha de lo guardado, con el reloj de la prueba también dentro de Redis.
+  // The date of what was saved, with the test clock also inside Redis.
   describeResultCacheDating("sobre Redis", async () => {
     const clock = createManualClock();
     const prefix = `mixto-prueba:${randomUUID()}:`;
@@ -103,7 +103,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché de resultados sobre Redis (ser
     };
   });
 
-  // Lo vencido (tarea 31), con el reloj de la prueba también dentro de Redis.
+  // The expired (task 31), with the test clock also inside Redis.
   describeResultCacheStale("sobre Redis", async () => {
     const clock = createManualClock();
     const prefix = `mixto-prueba:${randomUUID()}:`;
@@ -136,7 +136,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché de resultados sobre Redis (ser
         files: createDiskFileStore(dir),
         inlineMaxBytes: 1024,
         maxAgeMs: 24 * 3600_000,
-        // El reclamo se renueva a menudo; el plazo de la caché de resultados es largo a propósito.
+        // The claim is renewed often; the result cache deadline is long on purpose.
         leaseMs: 600,
         operationMs: 60_000,
       });
@@ -152,24 +152,24 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché de resultados sobre Redis (ser
         onTimeout: () => new Error("tiempo"),
         onAbort: () => new Error("cancelada"),
       });
-      // Ya reclamó: el reclamo está en Redis, a nombre de quien calcula.
+      // It already claimed: the claim is in Redis, in the name of whoever computes.
       await vi.waitFor(async () => expect(await direct.get(flight)).toEqual(expect.any(String)), {
         timeout: 10_000,
         interval: 10,
       });
-      // Redis deja de responder. Las renovaciones que siguen quedan sin respuesta: lo único que
-      // puede cortarlas y soltar su conexión es el plazo del cliente.
+      // Redis stops responding. The renewals that follow are left without a response: the only
+      // thing that can cut them and release their connection is the client deadline.
       proxy.mode("hold-all");
       await vi.waitFor(() => expect(proxy.counts().closedByClient).toBeGreaterThanOrEqual(1), {
         timeout: 10_000,
         interval: 10,
       });
-      // Redis vuelve; quien calcula termina y entrega.
+      // Redis comes back; whoever computes finishes and delivers.
       proxy.mode("pass");
       finish("listo");
       const outcome = await served;
       expect(outcome).toMatchObject({ value: "listo", origin: "computed" });
-      // El reclamo no queda puesto, y lo calculado está guardado para quien lo pida después.
+      // The claim is not left set, and what was computed is saved for whoever asks for it later.
       await vi.waitFor(async () => expect(await direct.get(flight)).toBeUndefined(), {
         timeout: 10_000,
         interval: 10,

@@ -1,7 +1,7 @@
 /**
- * `S3_ENDPOINT` con `http://` y `PLAINTEXT_NETWORKS` (ADR 0120): el almacén de objetos solo
- * habla sin cifrar con la propia máquina o con lo que la instalación declara. Se decide por el
- * texto de la dirección, sin resolver nombres.
+ * `S3_ENDPOINT` with `http://` and `PLAINTEXT_NETWORKS` (ADR 0120): the object store only talks
+ * unencrypted with the machine itself or with what the installation declares. It is decided by the
+ * text of the address, without resolving names.
  */
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./config";
@@ -21,7 +21,7 @@ const valid = {
   S3_SECRET_ACCESS_KEY: "clave-s3-inventada-7731",
 };
 
-/** Los problemas que da `loadConfig`, y el error entero (para mirar lo que escribe). */
+/** The problems `loadConfig` gives, and the whole error (to look at what it writes). */
 function problemsOf(env: Record<string, string>) {
   try {
     loadConfig(env);

@@ -163,7 +163,7 @@ describe("la nota de una llamada", () => {
     const userId = await newUser();
     const ids: string[] = [];
     for (let i = 0; i < 7; i += 1) ids.push(await note(workspaceId, userId));
-    // Todas con la misma hora: solo el `id` las desempata.
+    // All with the same time: only the `id` breaks the tie.
     await db.execute(
       sql`update agent_call set started_at = '2026-01-01T00:00:00Z' where workspace_id = ${workspaceId}`,
     );
@@ -244,7 +244,7 @@ describe("lo frenado", () => {
 
 describe("la limpieza", () => {
   it("borra lo anterior al plazo y las ventanas ya cerradas, y deja lo reciente", async () => {
-    // La base se comparte entre pruebas: las notas de las anteriores no son de esta.
+    // The database is shared between tests: the notes of the earlier ones are not this one's.
     await db.delete(agentCall);
     await db.delete(agentCallLimited);
     await db.delete(agentCallWindow);
@@ -298,7 +298,7 @@ describe("la limpieza", () => {
     expect(await pruneAgentActivity(db, new Date())).toBe(1);
     expect((await listAgentCalls(db, { workspaceId: short })).rows).toEqual([]);
     expect((await listAgentCalls(db, { workspaceId: long })).rows).toHaveLength(1);
-    // Sin fila de ajustes vale el de fábrica (90 días): 50 días se conservan.
+    // Without a settings row the factory one applies (90 days): 50 days are kept.
     expect((await listAgentCalls(db, { workspaceId: factory })).rows).toHaveLength(1);
   });
 

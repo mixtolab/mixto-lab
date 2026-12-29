@@ -1,8 +1,8 @@
 /**
- * Un cuerpo que entrega `bytes` de a uno y reusa el mismo arreglo para todos. Quien copia cada
- * trozo al recibirlo lee lo que se mandó; quien guarda los trozos para juntarlos al final lee el
- * último byte repetido. Así una prueba nota, sin medir memoria, un lector que los guarda (ADR
- * 0222).
+ * A body that delivers `bytes` one at a time and reuses the same array for all. Whoever copies each
+ * chunk on receiving it reads what was sent; whoever keeps the chunks to join them at the end reads
+ * the last byte repeated. That way a test notices, without measuring memory, a reader that keeps
+ * them (ADR 0222).
  */
 export function reusedChunkBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
   const chunks = reusedChunks(bytes);
@@ -14,7 +14,8 @@ export function reusedChunkBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
         else controller.enqueue(next.value);
       },
     },
-    // Sin adelantar nada: un trozo se pide cuando quien lee ya terminó con el anterior.
+    // Without running ahead at all: a chunk is asked when the reader has finished with the previous
+    // one.
     { highWaterMark: 0 },
   );
 }

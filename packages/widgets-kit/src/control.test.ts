@@ -90,15 +90,15 @@ describe("lo común de los controles", () => {
     const many = controlChoices(variable(), result(rows), asText);
     expect(many.options).toHaveLength(CONTROL_OPTIONS_MAX);
     expect(many.truncated).toBe(true);
-    // Justo en el tope no falta ninguna.
+    // Exactly at the cap none is missing.
     const exact = controlChoices(variable(), result(rows.slice(1)), asText);
     expect(exact).toMatchObject({ truncated: false });
     expect(exact.options).toHaveLength(CONTROL_OPTIONS_MAX);
-    // Unos datos cortados por la forma también lo dicen.
+    // Data cut by the shape also say it.
     expect(controlChoices(variable(), result([["N"]], { truncated: true }), asText)).toMatchObject({
       truncated: true,
     });
-    // Sin ranura de valor no hay opciones.
+    // Without a value slot there are no options.
     expect(controlChoices(variable(), result([["N"]], { slots: {} }), asText).options).toEqual([]);
   });
 
@@ -135,7 +135,7 @@ describe("lo común de los controles", () => {
         { field: "tickets", label: "Tickets" },
       ],
     });
-    // Una variable que no es de campo, aunque valga el nombre, no marca nada como elegido.
+    // A variable that is not a field one, even if the name is valid, marks nothing as chosen.
     const text = variable({ name: "texto", type: "text", value: "ventas" });
     const interactions = {
       events: {
@@ -150,14 +150,15 @@ describe("lo común de los controles", () => {
     expect(selection?.isChosen("tickets")).toBe(true);
     expect(selection?.isChosen("ventas")).toBe(false);
     selection?.pick(0, "ventas");
-    // Una categoría entera de un gráfico (ADR 0205) va sin valor: solo la fila, sin `value` vacío.
+    // A whole category of a chart (ADR 0205) goes without a value: only the row, without an empty
+    // `value`.
     selection?.pick(3);
     expect(sent).toEqual([
       ["select", { row: 0, value: "ventas" }],
       ["select", { row: 3 }],
     ]);
     expect(sent[1]?.[1]).not.toHaveProperty("value");
-    // Sin interacciones en el evento no hay nada que tocar.
+    // Without interactions in the event there is nothing to touch.
     expect(pointSelection(interactions, "other")).toBeNull();
     expect(pointSelection(undefined)).toBeNull();
   });
@@ -176,7 +177,7 @@ describe("lo común de los controles", () => {
     onPick?.({ row: 4, series: 1 });
     onPick?.({ row: 2, series: null });
     expect(sent).toEqual([{ row: 4, value: "tickets" }, { row: 2 }]);
-    // Sin interacciones en `select` no hay oyente: el gráfico no escucha clics.
+    // Without interactions in `select` there is no listener: the chart does not listen to clicks.
     expect(chartPicks(pointSelection(undefined), (series) => fields[series])).toBeUndefined();
   });
 });

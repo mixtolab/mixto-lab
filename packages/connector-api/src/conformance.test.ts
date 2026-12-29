@@ -1,7 +1,7 @@
 /**
- * La condición de la tarea: el conector de API pasa la suite de conformidad contra un servicio web
- * simulado, con paginación y límite de peticiones. El servicio es de mentira y escucha en un
- * puerto que pide el sistema.
+ * The task condition: the API connector passes the conformance suite against a simulated web
+ * service, with pagination and a request limit. The service is fake and listens on a port asked
+ * from the system.
  */
 import { failedChecks, formatReport, runConformance } from "@mixto/connectors/conformance";
 import { describe, expect, it } from "vitest";
@@ -17,9 +17,9 @@ describe("suite de conformidad", () => {
     );
     expect(failedChecks(report), formatReport(report)).toEqual([]);
 
-    // Se salta lo que el conector no declara y lo que solo vale para una fuente que ejecuta
-    // consultas. Las dos de errores ya no: sin catálogo, el arnés entrega la lectura que tiene
-    // que fallar (`missingRead`, ADR 0066).
+    // What the connector does not declare and what only holds for a source that runs queries is
+    // skipped. The two of errors no longer: without a catalog, the harness delivers the read that
+    // has to fail (`missingRead`, ADR 0066).
     const skipped = report.checks.filter((check) => check.status === "skipped");
     expect(skipped.map((check) => check.id)).toEqual([
       "catalog",
@@ -40,11 +40,12 @@ describe("suite de conformidad", () => {
       expect.arrayContaining(["limits", "read_options", "error_classes", "error_messages"]),
     );
 
-    // La suite pasó por la paginación y por el límite de peticiones de verdad.
+    // The suite went through pagination and the request limit for real.
     expect(served).toBeDefined();
     expect(served?.stats.pages ?? 0).toBeGreaterThanOrEqual(10);
     expect(served?.stats.throttled ?? 0).toBeGreaterThan(0);
-    // Pidió páginas siguientes con el cursor que dio el servicio, no la misma una y otra vez.
+    // It asked for following pages with the cursor the service gave, not the same one over and
+    // over.
     const cursors = new Set(
       (served?.log ?? []).flatMap((request) => {
         const cursor = new URL(request.target, "http://x.invalid").searchParams.get("cursor");
@@ -52,9 +53,9 @@ describe("suite de conformidad", () => {
       }),
     );
     expect(cursors.size).toBeGreaterThanOrEqual(3);
-    // El conector nunca pidió una escritura, ni siquiera para averiguar si la credencial escribe.
+    // The connector never asked for a write, not even to find out whether the credential writes.
     expect(served?.stats.writes).toBe(0);
-    // Todo lo que se cortó dejó de trabajar en el servicio.
+    // All that was cut stopped working in the service.
     expect(served?.stats.inFlight).toBe(0);
   }, 120_000);
 });
