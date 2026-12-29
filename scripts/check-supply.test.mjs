@@ -629,6 +629,34 @@ describe("comando check-supply.mjs de punta a punta sin red", () => {
 });
 
 describe("evaluateAdvisories y evaluateLicenses (casos borde)", () => {
+  it("an exception lasts no longer than its severity allows", () => {
+    const advisory = (severity) => ({
+      id: 7,
+      github_advisory_id: "GHSA-1111-2222-3333",
+      module_name: "demo",
+      severity,
+      title: "Falla",
+      findings: [],
+    });
+    const run = (severity, expires) =>
+      evaluateAdvisories(
+        [advisory(severity)],
+        {
+          schemaVersion: 1,
+          advisories: [
+            { id: "GHSA-1111-2222-3333", package: "demo", reason: "Sin parche", expires },
+          ],
+          licenses: [],
+        },
+        "2026-12-29",
+      );
+    assert.equal(run("critical", "2027-01-05").failures.length, 0);
+    assert.equal(run("critical", "2027-01-06").failures.length, 1);
+    assert.equal(run("high", "2027-01-12").failures.length, 0);
+    assert.equal(run("high", "2027-01-13").failures.length, 1);
+    assert.equal(run("critical", "2099-12-31").failures.length, 1);
+  });
+
   it("falla cerrado ante una gravedad desconocida y ante excepciones vencidas sin aviso activo", () => {
     const res = evaluateAdvisories(
       [

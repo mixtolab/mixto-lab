@@ -32,6 +32,14 @@ export const REMEDIATION_SLA = {
   info: "informativa",
 };
 
+/** The longest an exception for a blocking vulnerability may last, in days (ADR 0049). */
+export const MAX_EXCEPTION_DAYS = { critical: 7, high: 14 };
+
+/** Days from `today` to `date`, both as `YYYY-MM-DD`. */
+function daysUntil(today, date) {
+  return Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000);
+}
+
 /** Licencias permisivas compatibles con la Apache-2.0 del repo (ADR 0002 y ADR 0049). */
 export const ALLOWED_LICENSES = new Set([
   "MIT",
@@ -924,7 +932,16 @@ export function evaluateAdvisories(advisories, exceptions, today) {
     }
 
     const matching = exceptions.advisories.filter((exc) => matchesAdvisoryException(adv, exc));
-    const active = matching.find((exc) => today <= exc.expires);
+    // An unknown severity is treated as the strictest.
+    const maxDays = MAX_EXCEPTION_DAYS[severity] ?? MAX_EXCEPTION_DAYS.critical;
+    const current = matching.filter((exc) => today <= exc.expires);
+    const active = current.find((exc) => daysUntil(today, exc.expires) <= maxDays);
+    if (!active && current[0]) {
+      failures.push(
+        `Falla ${severity} con una excepción más larga de lo permitido (${maxDays} días; vence el ${current[0].expires}, hoy es ${today}): ${id} en ${where} — ${title}${pathNote}`,
+      );
+      continue;
+    }
     if (active) {
       excepted.push(
         `Excepción vigente hasta ${active.expires}: ${id} (${severity}) en ${where} — ${active.reason}`,
