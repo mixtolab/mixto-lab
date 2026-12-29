@@ -1,7 +1,7 @@
 # 0050. Contrast of the factory theme
 
-Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (finding 1 of the
-internal log). What is marked as a proposal was not asked for by the plan.
+Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (finding 1 of the internal log).
+Anything marked as a proposal was not requested by the plan.
 
 ## What was happening
 
@@ -13,8 +13,8 @@ of 4.5 (WCAG AA for normal text):
 - Dark, `primaryForeground` (`#ffffff`) on `primary` (`#3b82f6`): **3.68**.
 - Dark, `dangerForeground` (`#ffffff`) on `danger` (`#ef4444`): **3.76**.
 
-On reviewing where the app uses each theme color as text in `apps/web/src/`, more pairs
-under 4.5 appeared:
+When reviewing where the app uses each theme color as text in `apps/web/src/`, more pairs under 4.5
+appeared:
 
 - `text-warning` and `text-success` are used as text on `background` and `surface` (for example in
   `connection-form.tsx`, `cache-policy-form.tsx`, `catalog-explorer.tsx`, `loaded-tables.tsx`,
@@ -24,20 +24,20 @@ under 4.5 appeared:
   applies `hover:bg-accent` and contains `text-success`, `text-danger` and `text-muted-foreground`. With
   the original values, `danger` on `accent` was at **4.39** in light and **3.96** in dark
   (and `success` on `accent` at **3.00** in light).
-- On the other hand, `text-primary` is only used on `background` and `surface` (`datasets/page.tsx:128` in
-  the table body and `nav-links.tsx:57` in the phone's bottom bar): on no screen
-  does it go on `bg-muted` or on `bg-accent`.
+- On the other hand, `text-primary` is only used on `background` and `surface` (`datasets/page.tsx:128`
+  in the table body and `nav-links.tsx:57` in the phone's bottom bar): no screen puts it on `bg-muted`
+  or on `bg-accent`.
 
 Besides, there was no automated test measuring the contrast of the factory theme's pairs,
 so a color change could break the threshold again without the check noticing.
 
 ## Decision
 
-1. **Fixing all the text pairs without touching the main color (`primary`).** The main one
-   (`#2563eb` in light, `#3b82f6` in dark) is the brand color and is not changed without a decision of
-   the team. All the pairs the app uses get above 4.5 with margin by adjusting the text of
-   `mutedForeground`, `primaryForeground` and `dangerForeground`, plus the status colors `danger`,
-   `warning` and `success` within the same palette:
+1. **Fix all the text pairs without touching the main color (`primary`).** The main one (`#2563eb` in
+   light, `#3b82f6` in dark) is the brand color and is not changed without a decision from the team. All
+   the pairs the app uses clear 4.5 with room to spare by adjusting the text of `mutedForeground`,
+   `primaryForeground` and `dangerForeground`, plus the status colors `danger`, `warning` and `success`
+   within the same palette:
    - Light, `mutedForeground`: `#71717a` → `#52525b` (7.03 on `muted`/`accent`, 7.41 on
      `surface`, 7.73 on `background`).
    - Light, `danger`: `#dc2626` → `#b91c1c` (6.47 on `background` and with `dangerForeground`, 6.20
@@ -105,39 +105,37 @@ so a color change could break the threshold again without the check noticing.
 
 3. **No schema version change or data migration for saved themes.** The schema of the
    `theme` document (`v1`) does not change; only the default values in code change.
-   - On completing the first start (`apps/web/src/server/setup.ts`), the app calls
+   - When the first start is completed (`apps/web/src/server/setup.ts`), the app calls
      `ensureDefaultTheme` (`packages/db/src/seed.ts`), which saves in the `theme` table a serialized
-     copy of `defaultThemeTokensV1` for the space. On serving screens,
-     `apps/web/src/server/theme.ts` reads that row from the database and only falls back to `defaultThemeTokensV1` if
-     there is no row or it cannot be read.
+     copy of `defaultThemeTokensV1` for the space. When serving screens, `apps/web/src/server/theme.ts`
+     reads that row from the database and only falls back to `defaultThemeTokensV1` if there is no row
+     or it cannot be read.
    - Therefore, **an installation that had already saved the previous factory theme in its database
-     would keep the old colors**, because the app does not yet distinguish whether that row is still equal to the
-     factory theme or whether the administrator customized it, and overwriting it blindly would step on the
-     customer's changes.
+     would keep the old colors**, because the app does not yet distinguish whether that row is still
+     equal to the factory theme or whether the administrator customized it, and overwriting it blindly
+     would overwrite the customer's changes.
    - Today there are no installations outside the tests (each test creates a clean database that seeds the
      new theme), so a data migration is not needed now.
 
 ## For the tasks that follow
 
-- When real installations exist and the definitive brand and design palette arrives (D1/D2), or
-  before changing the factory theme again on already deployed spaces, define how to detect
-  an unmodified factory theme (or offer an action to reset it) so it can be updated
-  without stepping on customized themes.
-- If a new screen puts `text-primary` on `bg-muted` or `bg-accent` in dark mode (where
-  `#3b82f6` on `#27272a` gives 4.05), it must use `bg-surface`/`bg-background` or submit the adjustment
-  of the main color to the team's decision, and add the pair to `TEXT_BACKGROUND_PAIRS` in
-  `packages/core/src/theme.test.ts`.
+- When real installations exist and the definitive brand and design palette arrives (D1/D2), or before
+  changing the factory theme again on already deployed spaces, define how to detect an unmodified
+  factory theme (or offer an action to reset it) so it can be updated without overwriting customized
+  themes.
+- If a new screen puts `text-primary` on `bg-muted` or `bg-accent` in dark mode (where `#3b82f6` on
+  `#27272a` gives 4.05), it must use `bg-surface`/`bg-background` or take the adjustment of the main
+  color to the team, and add the pair to `TEXT_BACKGROUND_PAIRS` in `packages/core/src/theme.test.ts`.
 
 ## Note of 25-Nov-2026
 
-Since version 2 of the theme, a space saves only what changes with respect to the factory one and is
-seeded without differences, so a change of the factory one reaches the themes that did not override it. The
-factory one is now `factoryTheme`; `defaultThemeTokensV1` was left as the fixed snapshot of version 1.
+Since version 2 of the theme, a space saves only what changes relative to the factory one and is seeded
+without differences, so a change of the factory one reaches the themes that did not override it. The
+factory theme is now `factoryTheme`; `defaultThemeTokensV1` was left as the fixed snapshot of version 1.
 The measured pairs include the chart ones. This ADR's colors did not change: ADR 0141.
 
 ## Note of 25-Nov-2026
 
-The factory theme colors of this ADR are no longer the ones in force: they are Tinta's, in which
-`primary` is the text ink. The rule of 4.5 and its test stay the same. The pair that here was
-at 4.05 (`primary` on `muted` in dark) changed with them. See
-[ADR 0149](0149-tinta-factory-theme.md).
+The factory theme colors of this ADR are no longer in force: they are Tinta's, in which `primary` is the
+text ink. The rule of 4.5 and its test stay the same. The pair that here was at 4.05 (`primary` on
+`muted` in dark) changed with them. See [ADR 0149](0149-tinta-factory-theme.md).

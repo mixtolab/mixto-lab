@@ -1,7 +1,7 @@
 # 0051. `esbuild` without the flaw under `drizzle-kit`
 
-Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix. It follows the dependency
-policy of ADR 0049. What is marked as a proposal was not asked for by the plan.
+Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix. It follows the dependency policy of
+ADR 0049. Anything marked as a proposal was not requested by the plan.
 
 ## What was happening
 
@@ -15,15 +15,15 @@ response). It came in only in development, through `drizzle-kit@0.31.11` → `@e
 1. **Upgrading `drizzle-kit`.** `0.31.11` is the last stable version (`latest`) and still depends on
    `@esbuild-kit/esm-loader`. The only newer ones are the `1.0.0-beta.*` and `1.0.0-rc.*`: they are
    prereleases, they are tied to `drizzle-orm` 1.0 (another major version of the query engine) and
-   change the format of the migrations folder, which clashes with ADR 0048 (main's migrations
-   are not touched). A prerelease is not used to remove a moderate development advisory.
-   This path cannot be taken today.
-2. **`pnpm`'s `override`** (the chosen one). The root `package.json` declares
+   change the format of the migrations folder, which clashes with ADR 0048 (main's migrations are not
+   touched). A prerelease is not worth using just to clear a moderate development advisory. This path
+   cannot be taken today.
+2. **`pnpm`'s `override`** (chosen). The root `package.json` declares
    `"pnpm": { "overrides": { "@esbuild-kit/core-utils>esbuild": "0.25.12" } }`. It moves only that
-   package's `esbuild` to `0.25.12`, the same version `@mixto/db` already pins and that is already
-   in the lockfile, without the flaw (fixed since `0.25.0`). The `override` is bounded to that
-   dependency: it does not touch anyone else's `esbuild`. `@esbuild-kit/core-utils` only uses `esbuild`'s
-   transform API, which did not change between those versions.
+   package's `esbuild` to `0.25.12`, the same version `@mixto/db` already pins and that is already in
+   the lockfile, without the flaw (fixed since `0.25.0`). The `override` is bounded to that dependency:
+   it does not touch anyone else's `esbuild`. `@esbuild-kit/core-utils` only uses `esbuild`'s transform
+   API, which did not change between those versions.
 3. The dated exception was not needed.
 
 ## What was checked with the override
@@ -36,9 +36,9 @@ response). It came in only in development, through `drizzle-kit@0.31.11` → `@e
 
 ## What it costs
 
-- While `drizzle-kit` depends on `@esbuild-kit/*`, the `override` is still needed. If a new
-  version of `@esbuild-kit/core-utils` or of `drizzle-kit` changed what it asks of `esbuild`,
-  `pnpm install` would let it show on pinning the lockfile.
+- While `drizzle-kit` depends on `@esbuild-kit/*`, the `override` is still needed. If a new version of
+  `@esbuild-kit/core-utils` or of `drizzle-kit` changed what it asks of `esbuild`, `pnpm install` would
+  reveal it when resolving the lockfile.
 
 ## For the tasks that follow
 

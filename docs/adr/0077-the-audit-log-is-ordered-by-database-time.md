@@ -1,7 +1,7 @@
 # 0077. The audit log is ordered and paginated by database time
 
 Date: 2026-11-20. Status: accepted, reviewed. Fix (N3; a Codex P2 finding
-in another change). What is marked as a proposal was not asked for.
+in another change). Anything marked as a proposal was not requested.
 
 ## What was happening
 
@@ -98,95 +98,92 @@ cut or invented one.
   example) must order by the column the database put and break ties by a unique column, with
   the row comparison and an index that follows that order. And the cursor carries the time **as text
   with microseconds**, not as `Date`. Do not order by an `id` made by a process.
-- The pagination test of `audit.test.ts` (rows at the same microsecond, at the same millisecond and
-  on another day, with pages of 1, 2, 3 and 4) is the mold for that test.
-- The audit screen links from before stop working (it warns and starts
-  from the beginning). There is no need to convert them.
+- The pagination test in `audit.test.ts` (rows in the same microsecond, in the same millisecond and on
+  another day, with pages of 1, 2, 3 and 4) is the template for that test.
+- Old audit screen links stop working (the screen warns and starts from the beginning). There is no need
+  to convert them.
 
 ## Changes from the review
 
-A review of its own (2026-11-20), in another session and from scratch. **No serious findings.**
-The first pass did not change code, tests or the migration; the second (further below, "The
-order of the migration") changed the order of the two statements of 0029 and added a test to it,
-because it was a minor one that could only be fixed before going into main. Codex did not review this PR
-(it failed because of the account's usage limit), so there were no threads to read. The other minor ones
-were left in the review report, for an issue. What was checked, with reproductions of its own
-that are not committed:
+A review of its own (2026-11-20), in another session and from scratch. **No serious findings.** The
+first pass did not change code, tests or the migration; the second (below, "The order of the migration")
+swapped the two statements of 0029 and added a test for it, because it was a minor issue that could only
+be fixed before going into main. Codex did not review this PR (it failed because of the account's usage
+limit), so there were no threads to read. The other minor ones were left in the review report, for an
+issue. What was checked, with its own reproductions, not committed:
 
-- **The done condition.** The PR's tests pass, and fail if the fix is removed: with the
-  order by `id`, with the cursor to milliseconds, with the comparison without the `id` and with `<=` instead
+- **The done condition.** The PR's tests pass, and fail if the fix is removed: with the order by `id`,
+  with the cursor truncated to milliseconds, with the comparison without the `id` and with `<=` instead
   of `<`.
-- **The real screen.** A temporary walk with 130 seeded rows (60 in the same
-  microsecond, 40 in the same millisecond and 30 from other days) plus that of the first start
-  showed them all, each once and in the database's order, following the link "See
-  older". A cursor from before (only the `id`), one with an impossible date, one with another time
-  zone, one with SQL appended, a repeated one and one of 5,000 letters give the list from the beginning
-  with the warning, without error. No walk of the repo covers this (it stays as a minor one).
-- **The cursor against the database.** The extremes the reader accepts (years 1000 and 2999, a 29th of
-  February, the `id` in capitals) give no error in Postgres. A cursor taken from another space only
-  fixes a position: rows always come from the space of whoever asks. The walk does not
-  change with another time zone or another date style in the session (tested with three); no test of the PR
-  covers that: removing `at time zone 'UTC'` leaves them green (minor).
-- **The real query's plan** (the one `listAudit` builds, with its `left join`), over
-  300,000 rows in five spaces and without touching the planner: it walks
-  `audit_log_workspace_at_id_idx` backwards, with the space, the range and the row comparison
-  inside the index condition, without sorting separately. The PR's test looks at a query
-  written by hand and with the sequential scan turned off (minor). With the filter of an infrequent action
-  the planner prefers reading the space's rows and sorting those that match (3 ms
-  over 60,000): it is what decision 4 already says, the action and person filters are not in
+- **The real screen.** A temporary walk with 130 seeded rows (60 in the same microsecond, 40 in the same
+  millisecond and 30 from other days) plus the first start's row showed them all, each once and in the
+  database's order, following the "See older" link. A cursor from before (only the `id`), one with an
+  impossible date, one with another time zone, one with SQL appended, a repeated one and one of 5,000
+  letters give the list from the beginning with the warning, without error. No walk of the repo covers
+  this (left as a minor one).
+- **The cursor against the database.** The extremes the parser accepts (years 1000 and 2999, a 29th of
+  February, an uppercase `id`) give no error in Postgres. A cursor taken from another space only sets a
+  position: rows always come from the space of whoever asks. The traversal does not change with another
+  time zone or date style in the session (tested with three); no test of the PR covers that: removing
+  `at time zone 'UTC'` leaves them green (minor).
+- **The real query's plan** (the one `listAudit` builds, with its `left join`), over 300,000 rows in
+  five spaces and without touching the planner: it scans `audit_log_workspace_at_id_idx` backwards, with
+  the space, the range and the row comparison inside the index condition, without sorting separately.
+  The PR's test looks at a hand-written query and with sequential scans turned off (minor). With the
+  filter of an infrequent action the planner prefers reading the space's rows and sorting those that
+  match (3 ms over 60,000): it is what decision 4 already says, the action and person filters are not in
   the index.
-- **The migration.** All paths that apply migrations go through `runMigrations`, which goes in
-  a single transaction: if creating the new index fails, the old one stays and the journal does not advance
-  (provoked with another relation of that name; on removing it, repeating leaves it well). Main's journal
-  ends at 0028.
+- **The migration.** Every path that applies migrations goes through `runMigrations`, which runs in a
+  single transaction: if creating the new index fails, the old one stays and the journal does not
+  advance (provoked with another relation of that name; once it is removed, running again succeeds).
+  Main's journal ends at 0028.
 
-**The transaction that commits late: it is not serious, and why.** It was provoked with two connections. A
-row whose transaction started earlier and committed after someone read the page where it falls
-does not appear in that walk; on opening the list again it is there, in its place by time (not at the top). If
-its time is older than the cursor, it comes out on the next page. Three reasons not to treat it
+**The transaction that commits late: why it is not serious.** It was provoked with two connections. A
+row whose transaction started earlier and committed after someone read the page where it falls does not
+appear in that traversal; when the list is opened again it is there, in its place by time (not at the
+top). If its time is older than the cursor, it comes out on the next page. Three reasons not to treat it
 as a failure of this fix:
 
-1. This PR does not create it. Before, the `id` was made on inserting and the row was seen only on committing:
-   the same case, with a window from insert to commit. Now the window goes from the
+1. This PR does not create it. Before, the `id` was made on insert and the row only became visible on
+   commit: the same case, with a window from insert to commit. Now the window runs from the
    transaction's start to the commit, somewhat wider.
-2. Only the screen reads the list (`listAudit` has no other use: nothing exports or keeps a progress
-   mark over it), each page is a new query and the row is never missing from the table.
-   It is an assumption said in the PR, and what happens if it fails neither loses nor corrupts data.
-3. The robust way did not fit: ordering by commit asks for a sequence Postgres does not give without putting
-   all transactions that write audit in line, and would show times out of order.
+2. Only the screen reads the list (`listAudit` has no other use: nothing exports it or keeps a progress
+   mark over it), each page is a new query and the row is never missing from the table. It is an
+   assumption stated in the PR, and if it fails no data is lost or corrupted.
+3. The robust way did not fit: ordering by commit needs a sequence Postgres does not provide without
+   serializing every transaction that writes audit rows, and it would show times out of order.
 
-It remains open, as the PR already said, for the day something reads the audit in stretches and needs
-not to skip anything (an export, a send to another system): that must not be done with this cursor.
+It remains open, as the PR already said, for the day something reads the audit in chunks and must not
+skip anything (an export, a feed to another system): that must not be done with this cursor.
 
-**The order of the migration (minor with a date, fixed in the review).** 0029 came out of
-`db:generate` removing the old index first and creating the new one afterwards. Removing an index takes
-the strongest lock on `audit_log` until the migration transaction commits: while the
-new index was built, reads (the audit screen) were also left waiting, not
-only inserts, which was the only thing this ADR said. It was measured with a second session. It was
-a minor one (with old instances stopped on upgrading, as the team decided for this version,
-nobody notices), but with a date: a migration already in main is not edited (ADR 0048). That is why
-it was fixed here, in its place, before 0029 went into main:
+**The order of the migration (a time-bound minor, fixed in the review).** 0029 came out of `db:generate`
+removing the old index first and creating the new one afterwards. Removing an index takes the strongest
+lock on `audit_log` until the migration transaction commits: while the new index was built, reads (the
+audit screen) were also left waiting, not only inserts, which was the only thing this ADR said. It was
+measured with a second session. It was minor (with old instances stopped for the upgrade, as the team
+decided for this version, nobody notices), but time-bound: a migration already in main is not edited
+(ADR 0048). That is why it was fixed here, in place, before 0029 went into main:
 
-- 0029 first creates the new index and then removes the old one. The order is by hand and the file
-  says so, so nobody inverts it on regenerating. The schema and its snapshot do not change:
+- 0029 first creates the new index and then removes the old one. The order was set by hand and the file
+  says so, so nobody reverses it when regenerating. The schema and its snapshot do not change:
   `db:generate` produces nothing new, and `check-migrations` and `check-migrations-fixed` pass.
-- `migration-0029.test.ts` adds a test: it applies the migration's statements in their order,
-  with the migrator's reader and inside a transaction that stays open, and after each
-  one, up to the one that creates the index, another session reads the list with `listAudit`. With the previous
-  order it fails (the read stays waiting, 55P03). The read's deadline only bounds that failure:
-  without a lock against it there is no wait.
-- It does not promise more than it does: inserts still wait while the
-  index is built, and from removing the old one until the transaction commits reads wait
-  too ("Assumptions and what happens if they fail" says it whole).
-- It has a cost, which was left as an assumption: the migration now upgrades its lock halfway.
-  Provoked with two sessions: a transaction that reads `audit_log` and then writes to it, at the same time
-  as the migration, ends in a deadlock the database instantly cuts (40P01) in the one that
-  asked second; the migration was seen to fall (it is undone whole) and, with the other order of
-  arrival, the other transaction. With the previous order the migration only waited. A
-  transaction that only writes is not cut in either of the two orders. Today no transaction
-  of the product reads and then writes the audit.
-- If 0029 is generated again because of a crossing with another migration (ADR 0062), `db:generate`
-  returns drizzle-kit's order and erases the comment: the new test turns red, and it is because of
-  the order, not an intermittent failure. The `CREATE INDEX` has to be put first again.
-- The fingerprint of 0029 changes. A database that applied the previous version of this branch (that of a
-  working copy, never one of main) is rejected by the migrator and has to be recreated.
+- `migration-0029.test.ts` adds a test: it applies the migration's statements in order, with the
+  migrator's reader and inside a transaction that stays open, and after each one, up to the one that
+  creates the index, another session reads the list with `listAudit`. With the previous order it fails
+  (the read is left waiting, 55P03). The read's deadline only bounds that failure: with no conflicting
+  lock there is no wait.
+- It does not overpromise: inserts still wait while the index is built, and from the old one's removal
+  until the transaction commits reads wait too ("Assumptions and what happens if they fail" covers it in
+  full).
+- It has a cost, left as an assumption: the migration now upgrades its lock halfway through. Provoked
+  with two sessions: a transaction that reads `audit_log` and then writes to it, at the same time as the
+  migration, ends in a deadlock that the database breaks immediately (40P01) by failing whichever asked
+  second; the migration was seen to fail (it is rolled back whole) and, with the other arrival order,
+  the other transaction. With the previous order the migration only waited. A transaction that only
+  writes is not killed in either order. Today no transaction of the product reads and then writes the
+  audit.
+- If 0029 is regenerated because it collides with another migration (ADR 0062), `db:generate` restores
+  drizzle-kit's order and erases the comment: the new test turns red, and that is due to the order, not
+  flakiness. The `CREATE INDEX` has to be put first again.
+- The fingerprint of 0029 changes. A database that applied the previous version of this branch (from a
+  working copy, never from main) is rejected by the migrator and has to be recreated.

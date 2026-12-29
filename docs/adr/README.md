@@ -85,16 +85,16 @@ closed afterwards: the code rules.
 | 0076 | The watched `override` in `pnpm-workspace.yaml`                 | F1                    |
 | 0077 | The audit is ordered by the database time                       | F1                    |
 | 0078 | Version of the catalog index and trimming                       | F1                    |
-| 0079 | On completing an upload, the start has to be text               | F1                    |
+| 0079 | When an upload completes, its start has to be text              | F1                    |
 | 0080 | `client_encoding` and `extra_float_digits` in the store         | F1                    |
 | 0081 | The app discovers the installed connectors by itself            | F1                    |
 | 0083 | Whoever computes does not wait for renewals that do not respond | F1                    |
-| 0084 | An instant is taken to UTC before looking at the range          | F1                    |
-| 0085 | The queue cap is measured by the maximum at once                | F1                    |
-| 0086 | A cap of connections for the whole test run                     | F1                    |
+| 0084 | An instant is converted to UTC before checking the range        | F1                    |
+| 0085 | The queue's cap is measured by the peak concurrency             | F1                    |
+| 0086 | A connection cap for the whole test run                         | F1                    |
 | 0087 | The image case travels with the connector                       | F1                    |
-| 0088 | The database pool cuts off what does not respond                | F1                    |
-| 0089 | End of day and the leap second arrive                           | F1                    |
+| 0088 | The database pool cuts off whatever does not respond            | F1                    |
+| 0089 | End of day and leap seconds arrive                              | F1                    |
 | 0090 | Run history and estimate before running                         | F1                    |
 | 0091 | Queryable API connector: load and refresh                       | F1                    |
 | 0092 | Tests that do not depend on how long the machine takes          | F1                    |

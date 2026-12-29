@@ -1,28 +1,27 @@
 # 0052. Upload cleanup: immutable parts, prior analysis and waiting after failures
 
-Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (pending items of ADR 0040,
-of ADR 0043 and of Codex's finding in another change). **It replaces what ADR 0040 proposed** in
-"What it costs" ("it is fixed by taking the upload's row while the part is saved"): that ADR is not
-edited. What is marked as a proposal was not asked for by the plan.
+Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (pending items of ADR 0040, of ADR
+0043 and of Codex's finding in another change). **It replaces what ADR 0040 proposed** in "What it
+costs" ("it is fixed by taking the upload's row while the part is saved"): that ADR is not edited.
+Anything marked as a proposal was not requested by the plan.
 
 ## What was happening
 
 The cleanup of expired uploads (`sweepStaleUploads` in `apps/web/src/server/files.ts`) and the upload
 in parts had four intertwined problems:
 
-1. **Prior analysis of a load (and preview).** The guard of task 19's review only
-   looks whether the connection has a `materialization` row in `loading`. Before creating that row,
-   `loadUpload` walks the whole file to infer types (and so does `previewUpload`). If an
-   upload reached its 24 hours during that read, the cleanup deleted its parts and its row
-   in the middle of the walk.
+1. **Prior analysis of a load (and preview).** The guard of task 19's review only checks whether the
+   connection has a `materialization` row in `loading`. Before creating that row, `loadUpload` walks the
+   whole file to infer types (and so does `previewUpload`). If an upload reached its 24 hours during
+   that read, the cleanup deleted its parts and its row in the middle of the walk.
 2. **Fixed keys that overwrite each other and races in `putPart` / `completeUpload` / cleanup.** Parts
-   were saved in fixed keys (`part-000000.bin`), which `FileStore.put` replaces on writing
-   again (`packages/platform/src/files/types.ts`). A slow or retried `putPart` could reach
-   the store after `completeUpload` left the upload `stored` with its `sha256` fingerprint, and
-   overwrite the bytes of the already saved file (reproduced on `main`: the recomputed fingerprint stopped
-   matching `file_upload.sha256`). Besides, a `putPart` concurrent with `completeUpload`
-   could mix with the fingerprint computation, and one concurrent with the cleanup or the discard could
-   leave orphan parts in the store.
+   were saved under fixed keys (`part-000000.bin`), which `FileStore.put` replaces on writing again
+   (`packages/platform/src/files/types.ts`). A slow or retried `putPart` could reach the store after
+   `completeUpload` left the upload `stored` with its `sha256` fingerprint, and overwrite the bytes of
+   the already saved file (reproduced on `main`: the recomputed fingerprint stopped matching
+   `file_upload.sha256`). Besides, a `putPart` concurrent with `completeUpload` could mix with the
+   fingerprint computation, and one concurrent with the cleanup or the discard could leave orphan parts
+   in the store.
 3. **Postgres locks cannot be held during I/O with the store.** Taking the row with
    `for update` or `for share` while talking to the store (as ADR 0040 suggested) occupies a
    pool connection (10 connections in `packages/db/src/client.ts`) for each part in flight or for
@@ -30,8 +29,8 @@ in parts had four intertwined problems:
    the rest of the app. And a temporary mark with a fixed key does not close problem 2 either: if a
    slow `putPart` lasts longer than the mark, it still overwrites the fixed key after the close.
 4. **A queue that does not advance.** `sweepStaleUploads` always took the 200 oldest expired uploads
-   (`UPLOAD_SWEEP_BATCH`). If those failed over and over on deleting their parts, the following ones
-   were never attempted and all the failures came out the same as `warn`.
+   (`UPLOAD_SWEEP_BATCH`). If those kept failing to delete their parts, the following ones were never
+   attempted and every failure was logged alike, as `warn`.
 
 ## Decision
 
@@ -71,16 +70,16 @@ migration in `main`, ADR 0048):
 
 ### 1. Upload through immutable parts (`putPart`) and atomic close (`completeUpload`)
 
-- **`putPart`:** it validates without locks that the upload is open and the size/index match, notes the
-  new key in `file_upload_gc` (`kind = 'object'`, `run_after = now + UPLOAD_ORPHAN_GRACE_MS`,
-  15 minutes) and writes the object with `deps.files.put(key, body)` **outside a transaction**. Then,
-  in a **short transaction** (`for update` on `file_upload`):
+- **`putPart`:** it validates without locks that the upload is open and the size/index match, records
+  the new key in `file_upload_gc` (`kind = 'object'`, `run_after = now + UPLOAD_ORPHAN_GRACE_MS`, 15
+  minutes) and writes the object with `deps.files.put(key, body)` **outside a transaction**. Then, in a
+  **short transaction** (`for update` on `file_upload`):
   - it checks that the upload still exists, `discarding_at is null` and `status = 'uploading'`;
   - it consumes its reservation in `file_upload_gc` (`delete ... where claim_id is null returning id`): if
     the reservation already expired and the collection could have deleted the key, it rejects with `conflict`
     (`part_expired`) so as never to point at a deleted object;
-  - it notes `(upload_id, part_index) -> key` in `file_upload_part`; if it replaced a previous key of the
-    same index, it leaves the old key in `file_upload_gc` with `run_after = now`.
+  - it records `(upload_id, part_index) -> key` in `file_upload_part`; if it replaced a previous key of
+    the same index, it leaves the old key in `file_upload_gc` with `run_after = now`.
   - Outside the transaction it immediately deletes its own object if it was rejected (and responds
     `not_found` or `conflict`/`upload_complete`), or the replaced object if it confirmed. If the
     immediate deletion fails or the process dies, the entry in `file_upload_gc` collects it later.
@@ -95,36 +94,35 @@ migration in `main`, ADR 0048):
 
 ### 2. Cleanup, discard and orphan collection without listing all of `uploads/`
 
-- **Cleanup and discard (`sweepStaleUploads`, `discardUpload`, `deleteUpload`):** in a
-  **short transaction 1** they mark `discarding_at = coalesce(discarding_at, now)` and a temporary
-  claim `claim_id`/`claim_until` (10 min; the cleanup only on expired rows or ones already marked
+- **Cleanup and discard (`sweepStaleUploads`, `discardUpload`, `deleteUpload`):** in a **short
+  transaction 1** they mark `discarding_at = coalesce(discarding_at, now)` and a temporary claim
+  `claim_id`/`claim_until` (10 min; the cleanup only on expired rows or ones already marked
   `discarding_at`). From that instant `putPart`, `completeUpload`, `previewUpload` and `loadUpload`
-  reject with `not_found`, and `listFiles` hides the row of `pending`. Outside the transaction they delete
-  both the known keys in `file_upload_part` and everything that appears on listing the folder
+  reject with `not_found`, and `listFiles` hides the row of `pending`. Outside the transaction they
+  delete both the known keys in `file_upload_part` and everything that appears on listing the folder
   `uploads/<espacio>/<subida>/`. In a **short transaction 2** they delete the row (cascading to
-  `file_upload_part`), note the audit (`file_upload.expired` or `file_upload.deleted`) and schedule
-  a `folder` entry in `file_upload_gc` for `now + UPLOAD_ORPHAN_GRACE_MS`. If the process dies
-  halfway, `claim_until` expires and the following pass of `sweepStaleUploads` resumes from
-  `discarding_at`.
+  `file_upload_part`), record the audit (`file_upload.expired` or `file_upload.deleted`) and schedule a
+  `folder` entry in `file_upload_gc` for `now + UPLOAD_ORPHAN_GRACE_MS`. If the process dies halfway,
+  `claim_until` expires and the following pass of `sweepStaleUploads` resumes from `discarding_at`.
 - **Bounded collection of ownerless objects (`file_upload_gc`, point 5, proposal):** the whole root
   `uploads/` is never listed (it does not scale with thousands of uploads). On each round of
   `sweepStaleUploads` up to 200 expired entries of `file_upload_gc` are processed:
   - `kind = 'object'`: deletes the exact key if it is not referenced in `file_upload_part`. It collects
-    any `putPart` that died between `files.put` and its noting transaction, or before
-    deleting a replaced/rejected object.
-  - `kind = 'folder'`: lists only the folder `uploads/<espacio>/<subida>/` of that closed or
-    deleted upload and removes any object whose key is not in `file_upload_part` (all,
-    if the upload was deleted). It collects even objects without any row in the database (for example a
-    failure on registering `object` or leftovers of a late `putPart`).
+    any `putPart` that died between `files.put` and the transaction that records it, or before deleting
+    a replaced/rejected object.
+  - `kind = 'folder'`: lists only the folder `uploads/<espacio>/<subida>/` of that closed or deleted
+    upload and removes any object whose key is not in `file_upload_part` (all, if the upload was
+    deleted). It collects even objects without any row in the database (for example a failure when
+    registering `object` or leftovers of a late `putPart`).
   - **What it assumes, and what happens if the assumption fails:** the collection assumes that no single
-    4 MB `putPart` takes longer than `UPLOAD_ORPHAN_GRACE_MS` (15 minutes) to complete its
-    `files.put` call **and at the same time** dies right after writing before running its immediate
-    deletion (`deleteGcObjectNow`). If a `putPart` takes longer than 15 minutes and survives, its
-    short transaction sees that its reservation expired or that the upload already closed/was deleted and deletes its own
-    object immediately (it leaves no orphan or corrupts `file_upload_part`). Only the simultaneous double
-    failure (write > 15 min + process crash in the millisecond after `files.put`)
-    would leave an object without reference in `uploads/<espacio>/<subida>/`, recoverable only with
-    a manual audit of prefixes in the file store.
+    4 MB `putPart` takes longer than `UPLOAD_ORPHAN_GRACE_MS` (15 minutes) to complete its `files.put`
+    call **and at the same time** dies right after writing, before running its immediate deletion
+    (`deleteGcObjectNow`). If a `putPart` takes longer than 15 minutes and survives, its short
+    transaction sees that its reservation expired or that the upload already closed/was deleted and
+    deletes its own object immediately (it leaves no orphan or corrupts `file_upload_part`). Only the
+    simultaneous double failure (write > 15 min + process crash in the millisecond after `files.put`)
+    would leave an object without reference in `uploads/<espacio>/<subida>/`, recoverable only with a
+    manual audit of prefixes in the file store.
 
 ### 3. Protection of preview and load (`previewUpload` and `loadUpload`)
 
@@ -143,12 +141,12 @@ migration in `main`, ADR 0048):
 
 - If the deletion fails in `sweepStaleUploads`, `claim_id`/`claim_until` is released (keeping
   `discarding_at`), `cleanup_attempts` is incremented and `cleanup_next_at = now + espera` is set with
-  an exponential wait from 2h to 24h (`UPLOAD_CLEANUP_BACKOFF_BASE_MS` to `UPLOAD_CLEANUP_BACKOFF_MAX_MS`,
-  proposal), above the hourly cadence (`every 1h`).
+  an exponential wait from 2h to 24h (`UPLOAD_CLEANUP_BACKOFF_BASE_MS` to
+  `UPLOAD_CLEANUP_BACKOFF_MAX_MS`, proposal), longer than the hourly cadence (`every 1h`).
 - The query orders by `cleanup_next_at asc nulls first, created_at asc, id asc`: the uploads that
   never failed always go first, even when the wait of a broken batch expired.
-- From the third consecutive failure (`UPLOAD_CLEANUP_ERROR_THRESHOLD`, proposal), the log rises from
-  `warn` (`file_upload.cleanup_failed`) to `error` (`file_upload.cleanup_failed_repeatedly`).
+- From the third consecutive failure (`UPLOAD_CLEANUP_ERROR_THRESHOLD`, proposal), the log level goes
+  from `warn` (`file_upload.cleanup_failed`) to `error` (`file_upload.cleanup_failed_repeatedly`).
   `file_upload_gc` applies the same exponential wait and the same escalation (`file_upload.gc_failed` /
   `file_upload.gc_failed_repeatedly`).
 - Proposal: `apps/web/src/server/tick.ts` passes the queue's `now` and `signal` to `sweepStaleUploads`.
@@ -158,8 +156,8 @@ migration in `main`, ADR 0048):
 - Two small tables (`file_upload_part` and `file_upload_gc`) and two short transactions per
   operation (`putPart`, `completeUpload`, `discardUpload`, `sweepStaleUploads`) instead of a
   fixed key; each transaction lasts milliseconds and never holds pool connections during I/O.
-- An upload whose parts always fail on being deleted stays marked `discarding_at` in
-  `file_upload`, retrying once a day with level `error` until the store is fixed.
+- An upload whose parts always fail on being deleted stays marked `discarding_at` in `file_upload`,
+  retrying once a day at level `error` until the store is fixed.
 
 ## For the tasks that follow
 
