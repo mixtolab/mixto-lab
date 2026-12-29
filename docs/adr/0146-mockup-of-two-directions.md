@@ -122,7 +122,7 @@ dentro del esquema v2.
   - Esto es propuesta de la revisión y no está dibujado.
 
 **La lista final para el tema de fábrica** es la sección «Tinta (elegida)» de
-[`values.md`](../../packages/core/fixtures/theme/tinta-values.md), generada desde `direcciones.ts`. Esa sección es la
+[`values.md`](../brand/mockup/values.md), generada desde `direcciones.ts`. Esa sección es la
 lista; lo que sigue es solo un resumen y le faltan tokens (por ejemplo `ring`, `shadow` y los de
 oscuro que no se nombran):
 

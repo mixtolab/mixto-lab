@@ -38,7 +38,7 @@ que quedar fijo. El costo es un documento más largo.
 
 Para eso Tinta queda en el código como **foto fija**, `factoryThemeV2`, escrita con literales, igual
 que ya estaba la del tema de la versión 1. La prueba que comparaba el tema de fábrica con
-`packages/core/fixtures/theme/tinta-values.md` ahora compara esa foto.
+`docs/brand/mockup/values.md` ahora compara esa foto.
 
 Lo que la versión 2 no tenía se llena con lo que entonces hacía ese trabajo: sube toma el valor de
 `success`, baja el de `danger`, y el carril el de `muted`.
