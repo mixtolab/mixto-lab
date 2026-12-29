@@ -26,6 +26,7 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addMember, insertWorkspace, openSession, sessionsOf } from "../test-helpers";
 import { createAuth } from "./auth";
+import * as passwordHash from "./password-hash";
 import { hashPassword } from "./password-hash";
 import {
   completePasswordReset,
@@ -493,6 +494,23 @@ describe("usar el enlace", () => {
     const loser = passwords.find((p) => p !== winner) ?? "";
     expect(await signIn(person.email, winner)).toMatchObject({ ok: true });
     expect(await signIn(person.email, loser)).toMatchObject({ ok: false });
+  });
+
+  it("the same link sent many times at once hashes a single password", async () => {
+    const { person } = await workspaceWith();
+    const token = await linkFor(person.email);
+    const hash = vi.spyOn(passwordHash, "hashPassword");
+    try {
+      const results = await Promise.allSettled(
+        Array.from({ length: 5 }, () =>
+          completePasswordReset(db, { token, password: NEW_PASSWORD }, START),
+        ),
+      );
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(hash).toHaveBeenCalledTimes(1);
+    } finally {
+      hash.mockRestore();
+    }
   });
 
   it("abrir el enlace no lo gasta", async () => {

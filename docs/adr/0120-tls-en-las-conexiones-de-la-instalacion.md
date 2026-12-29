@@ -83,7 +83,8 @@ en la propia máquina (un socket de Unix también) o en un servidor de `PLAINTEX
   - **sin TLS** (`ssl` apagado): se rechaza;
   - **cifrado sin verificar** (`rejectUnauthorized: false`: `sslmode=no-verify`, o `require` y
     `prefer` con `uselibpqcompat=true`): se rechaza, porque cualquiera en medio puede hacerse pasar
-    por la base y quedarse con la clave;
+    por la base y quedarse con la clave. También `verify-ca` con `uselibpqcompat=true`: comprueba la
+    cadena, pero no el nombre del servidor;
   - **verificado**: pasa.
 - **Qué basta, con `pg` 8.23.1:** `require`, `prefer`, `verify-ca`, `verify-full`, `ssl=true` y
   `PGSSLMODE=...` dejan `ssl` encendido y Node comprueba la cadena y el nombre. Y `pg` no baja a

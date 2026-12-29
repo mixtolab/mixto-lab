@@ -232,8 +232,9 @@ cambia entre dos lecturas; y la cola revisa al aceptar lo mismo que al correr.
 
 Queda abierto (menores y lo que no es de esta tarea; el orquestador los vuelve issue):
 
-- `request.cross_site_rejected` (el `403` de `proxy.ts`) sale una vez por petición, sin tope, y
-  lleva la cabecera `Origin` tal como llega. No pasa por `authz.denied`. Es de antes de esta tarea.
+- Cerrado después: `request.cross_site_rejected` (el `403` de `proxy.ts`) pasa por `SecurityLog`,
+  con un solo cupo de 20 líneas por ventana para todos los orígenes, y la cabecera `Origin` se corta
+  en 200 caracteres.
 - Con `LOG_LEVEL=warn` las entradas y las salidas (nivel `info`) no se escriben, y el límite las
   cuenta igual como escritas.
 - El resumen lo cierra un reloj que mira la hora de la máquina: si esa hora retrocede dentro de la
