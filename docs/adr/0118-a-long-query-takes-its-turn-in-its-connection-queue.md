@@ -1,174 +1,168 @@
 # 0118. A long query takes its turn in its connection's queue
 
-Date: 2026-11-23. Status: accepted, reviewed (both rounds; the second, in "Second round", at
-the end: it replaces the turn row with the signal). Fix (N3, from boundary F1-4). It carries
-a review of its own: it touches `apps/web/src/server/query-run.ts` (the engine, `docs/templates/sensitive-routes.md`),
-besides `query-slots.ts` and `query-jobs.ts`. It changes "one whole query per call" of
-[ADR 0034](0034-cancellation-queue-and-concurrency.md). What is marked as a proposal was not asked for.
+Date: 2026-11-23. Status: accepted, reviewed (both rounds; the second, under "Second round" at the end,
+replaces the turn row with the signal). Fix (N3, from boundary F1-4). It has its own review: it touches
+`apps/web/src/server/query-run.ts` (the engine, `docs/templates/sensitive-routes.md`), besides
+`query-slots.ts` and `query-jobs.ts`. It changes "one whole query per call" of [ADR
+0034](0034-cancellation-queue-and-concurrency.md). Anything marked as a proposal was not requested.
 
-It comes from the serious design one left by the review of task 24 ([ADR 0114](0114-load-test-queue-and-limit-per-person.md),
-"Serious, of the phase, not fixed"): with a full connection, the long query queue broke two
-sentences of the promise: "a heavy query does not slow down the others" (4) and "it never stays without running
-forever" (8). The three faces came from main (ADR 0034 and ADR 0111).
+It comes from the serious design finding left open by task 24's review ([ADR
+0114](0114-load-test-queue-and-limit-per-person.md), "Serious, phase-level, not fixed"): with a full
+connection, the long query queue broke two promise sentences: "a heavy query does not slow down the
+others" (4) and "it never stays without running forever" (8). All three facets came from main (ADR 0034
+and ADR 0111).
 
-## The three faces and what changes
+## The three facets and what changes
 
-1. **Whoever waits in the direct queue did not see the long query.** The long query asked for its place
-   without waiting and left nothing written; whoever waits looks every 25 to 250 ms and it every 3 s or on each
-   task call, so the place that was freed was always taken by whoever was waiting, even if
-   it had arrived earlier. Now its turn is written in the connection's queue (below).
-2. **A refresh was not taken while there was a long foreground query without a place.** Each
-   call took a single whole query and the foreground one always went first.
-3. **An attempt without a place spent the call.** With K queries without a place, that of another connection waited
-   up to K calls.
+1. **Direct-queue waiters did not see the long query.** It asked for its place without waiting and wrote
+   nothing; waiters look every 25 to 250 ms, it every 3 s or on each task call, so a freed place always
+   went to a waiter, even if the query had arrived earlier. Now its turn is recorded in the connection's
+   queue (below).
+2. **No refresh was taken while a foreground long query lacked a place.** Each call took one whole query
+   and foreground always went first.
+3. **An attempt without a place used up the call.** With K queries without a place, one on another
+   connection waited up to K calls.
 
-The two reproductions of the review are now tests: they asserted what happened, and now they go
-red without the fix and green with it (`query-slots-turns.test.ts`, "la reproducción de la revisión, al
-revés", and `query-jobs.test.ts`, "un refresco de una conexión libre se toma aunque haya una consulta
-larga sin lugar en otra").
+The review's two reproductions are now tests: they asserted what happened, and now go red without the
+fix and green with it (`query-slots-turns.test.ts`, "la reproducción de la revisión, al revés", and
+`query-jobs.test.ts`, "un refresco de una conexión libre se toma aunque haya una consulta larga sin
+lugar en otra").
 
 ## The turn row
 
-> **Second round:** there is no longer a turn row per query, nor `renewTurns`, `wakeTurns`,
-> `JOB_TURN_TTL_MS` or `electedTurns`. The signal replaces them (`query_job_signal`, migration 0037), which
-> holds at most one query per family in the whole installation: see "Second round", "The signal".
+> **Second round:** there is no longer a per-query turn row, nor `renewTurns`, `wakeTurns`,
+> `JOB_TURN_TTL_MS` or `electedTurns`. The signal replaces them (`query_job_signal`, migration 0037),
+> which holds at most one query per family in the whole installation: see "Second round", "The signal".
 > This section remains as the decision of the first round.
 
-- **Where:** a `waiting` row of `query_slot`, the table of the direct queue. There is no new table or column,
-  and there is no migration. It carries the person, `background`, the caps with which it was taken and `created_at`,
-  which is the time the query was asked for.
-- **What identifies it:** its `id` is the query's number (`query_slot.id = query_job.id`), the primary
-  key: it cannot repeat. A second attempt of the same query falls on the same row, and that of
-  the direct queue never collides (its number is another). When the query gets a place, that same row
-  becomes `running`.
-- **When it is written:** on asking for the query, in the same transaction that creates the `query_job`, on the
-  three paths (`submitQueryJob` with a cap per person, without a cap, and the refresh). Whoever reaches the
-  direct queue an instant later already sees it, even if no task call has run (on serverless,
-  up to a minute).
-- **How it is renewed:** each task call, on starting, renews at once the turns of **all** the
-  pending queries (`renewTurns`), without depending on how many it manages to attempt (at most `JOBS_PER_TICK`
-  per call, and the pending ones can be more: a person reaches 20, and with 19 people, 380). A
-  query's attempt also renews its own. The call that starts when a query is asked for in server
-  mode does not renew (`renew: false`).
-- **How it expires on its own:** by its `expires_at` against the database's `now()`, like the rest of `query_slot`.
-  `JOB_TURN_TTL_MS` = 2 minutes. It is only the signal that someone is working the queue: if the calls
-  stop, the turns expire and the direct queue goes on without them. It decides no cap, only the order.
-- **When it counts:** a turn only counts while its query is still pending: queued, or running with its claim
-  current. The share-out ignores that of a query with its cancellation requested or running with an expired claim
-  (its process died), and deletes that of an already closed query. `finish`, cancellation and `failAbandoned`
-  also delete it, in their transaction.
-- **If the process dies with the row written:** the query is still `queued` and another call takes it and
-  renews it. If it was `running`, its claim expires at 60 s (`HEARTBEAT_LEASE_MS`) and from then on it holds
-  nothing; `failAbandoned` closes it and takes the row with it. If nobody works the queue, the row expires at 2
-  minutes. In no case is a place left reserved forever.
-- **The invariant:** a turn row cannot outlive its pending query. `query_job.expires_at`
-  is only set on closing and is born null, so `removeExpired` only deletes closed queries, whose turn has already
-  gone. Deleting the person reaches `query_slot` through `query_person_lock` (cascade); deleting the connection
-  reaches both tables. A test holds both cascades.
+- **Where:** a `waiting` row in `query_slot`, the direct queue's table. No new table or column, no
+  migration. It carries the person, `background`, the caps it was taken with and `created_at`, the time
+  the query was requested.
+- **Identity:** its `id` is the query's id (`query_slot.id = query_job.id`), the primary key: it cannot
+  repeat. A second attempt by the same query hits the same row, and direct-queue rows never collide
+  (different ids). When the query gets a place, that row becomes `running`.
+- **When it is written:** when the query is requested, in the transaction creating the `query_job`, on
+  all three paths (`submitQueryJob` with a cap per person, without a cap, and the refresh). Anyone
+  joining the direct queue an instant later sees it, even if no task call has run (on serverless, up to
+  a minute).
+- **Renewal:** each task call, on start, renews at once the turns of **all** pending queries
+  (`renewTurns`), however many it manages to attempt (at most `JOBS_PER_TICK` per call, while pending
+  ones can be more: a person reaches 20, and 19 people 380). A query's attempt also renews its own. The
+  call triggered by a query request in server mode does not renew (`renew: false`).
+- **Self-expiry:** by its `expires_at` against the database's `now()`, like the rest of `query_slot`.
+  `JOB_TURN_TTL_MS` = 2 minutes. It only signals that someone is working the queue: if calls stop, turns
+  expire and the direct queue proceeds without them. It affects no cap, only order.
+- **When it counts:** a turn counts only while its query is pending: queued, or running with a live
+  claim. Slot allocation ignores it for a query with cancellation requested or running with an expired
+  claim (its process died), and deletes it for a closed query. `finish`, cancellation and
+  `failAbandoned` also delete it, in their transaction.
+- **If the process dies with the row written:** the query stays `queued` and another call takes and
+  renews it. If it was `running`, its claim expires at 60 s (`HEARTBEAT_LEASE_MS`), after which it holds
+  nothing; `failAbandoned` closes it and removes the row. If nobody works the queue, the row expires at
+  2 minutes. No place stays reserved forever.
+- **The invariant:** a turn row cannot outlive its pending query. `query_job.expires_at` is only set on
+  closing and is born null, so `removeExpired` only deletes closed queries, whose turn is already gone.
+  Deleting the person reaches `query_slot` through `query_person_lock` (cascade); deleting the
+  connection reaches both tables. A test covers both cascades.
 
-## How whoever waits sees it, and in what order the place is yielded
+## What waiters see, and in what order places are yielded
 
-> **Second round:** whoever waits no longer sees a seat for each pending long query: they see at most
-> one, that of the signal's active one, and only if it is of their connection and holds (`signalSeats`). The share-out
-> (`planSeats`, P4 (a) and the caps) does not change. What is said of "how many places a turn holds" holds for that
-> single seat.
+> **Second round:** waiters no longer see a seat per pending long query: they see at most one, the
+> signal's active one, and only if it is on their connection and holding (`signalSeats`). Slot
+> allocation (`planSeats`, P4 (a) and the caps) is unchanged. What is said about "how many places a turn
+> holds" applies to that single seat.
 
-The share-out step already read all the `waiting` rows of the connection. The turn rows go into the same
-function (`planSeats`) as one more seat, with the same rules of task 24: of the seats that
-can take a place (the connection has a place; its person is under their cap and under the connection's cap minus 1;
-if it is background, under half), those of whoever holds fewer places of their
-person in the connection go first, and if tied, the one that arrived first. A seat that cannot take it slows down
-nobody. Turn rows do not count for `QUERY_QUEUE_MAX` or for `QUERY_QUEUE_PER_PERSON`: a
-long query does not eat up the direct queue.
+The allocation step already read all the connection's `waiting` rows. Turn rows go into the same
+function (`planSeats`) as additional seats, under task 24's rules: among seats able to take a place (the
+connection has one; its person is under their cap and under the connection cap minus 1; background work
+under half), those whose person holds fewer places on the connection go first, ties by arrival. A seat
+that cannot take one blocks nobody. Turn rows count toward neither `QUERY_QUEUE_MAX` nor
+`QUERY_QUEUE_PER_PERSON`: a long query does not consume the direct queue.
 
-**How many places a turn holds (the rule that rules):** N seats of long queries ahead hold
-at most N places, and whoever waits takes the N+1. The place is taken by whoever has fewer than `free` (cap minus
-what is running) seats with a place ahead. Since the review, a seat only counts if it can still
-take its place when those ahead take theirs (`seated`: see "Changes from the review"). Before, only the first one took it: with two free places and one turn
-ahead, an absent long query left the whole connection empty until its next attempt.
+**How many places a turn holds (the governing rule):** N long-query seats ahead hold at most N places,
+and a waiter takes the N+1th. A place goes to whoever has fewer than `free` (cap minus running) placed
+seats ahead. Since the review, a seat only counts if it can still take its place once those ahead take
+theirs (`seated`: see "Changes from the review"). Before, only the first got one: with two free places
+and one turn ahead, an absent long query left the whole connection empty until its next attempt.
 
-**An order decision the plan did not fix (proposal):** within a tie, the seats of the
-same person that go ahead count as places they already occupy. With the task 24 rule alone ("fewer
-running places of their person"), a person with four pending long queries would have the four
-first seats and the other people would wait behind; now they are interleaved (A1, B1, A2, A3). It is the
-same idea of "turns between people" that `claim` already uses, applied to the share-out of places. It changes the order
-of the direct queue only when a person waits with several queries at once.
+**An ordering decision the plan did not settle (proposal):** on ties, the same person's earlier seats
+count as places they already hold. With task 24's rule alone ("fewer running places for their person"),
+a person with four pending long queries would take the first four seats and others would wait behind;
+now they interleave (A1, B1, A2, A3). It is `claim`'s "turns between people" idea applied to place
+allocation. It only changes direct-queue order when a person waits with several queries at once.
 
 ## The wake-up
 
-> **Second round:** the figure below was the first round's and the review showed it did not hold.
-> What happens now: a single query per family holds, and the next opportunity attempts it
-> first. On serverless, at most one task call (60 s with the platform's scheduler,
-> 20 s with that of `deploy/`); without calls, the signal expires 2 minutes after its last renewal and
-> from then on nothing holds. In server mode, what it takes for a runner to start; with all 8 busy,
-> until the first one finishes (the wake-up stays pending and is not lost). `run_after` is no longer brought
-> forward when a place is freed: the active one is attempted first even if its `run_after` has not arrived.
-> If the call that took it is cut before asking for its place, the place stays held until
-> its claim expires (60 s). If writing the signal for the request of a foreground query fails, a
-> granted refresh can hold one more call (the exception of "The request and the signal"). See
-> "Second round", "The two answers" and "What is assumed".
+> **Second round:** the figure below is from the first round and the review showed it did not hold. Now:
+> one query per family holds, and the next opportunity attempts it first. On serverless, at most one
+> task call (60 s with the platform's scheduler, 20 s with that of `deploy/`); without calls, the signal
+> expires 2 minutes after its last renewal and nothing holds after that. In server mode, the time for a
+> runner to start; with all 8 busy, until the first finishes (the wake-up stays pending, not lost).
+> `run_after` is no longer advanced when a place frees: the active one is attempted first even before
+> its `run_after`. If the call that took it is cut before asking for its place, the place stays held
+> until its claim expires (60 s). If writing the signal for a foreground request fails, a granted
+> refresh can hold one more call (the exception in "The request and the signal"). See "Second round",
+> "The two answers" and "What is assumed".
 
-Whoever waits in the direct queue takes the place as soon as it is yielded, but a turn row does not look: the place
-stays empty until its query looks again. So as not to depend on the 3 s or on the minute:
+A direct-queue waiter takes a place as soon as it is yielded, but a turn row does not look: the place
+stays empty until its query looks again. To avoid depending on the 3 s or the minute:
 
-- **When a place is freed** (`Slot.release`, `finish`, `failAbandoned`, after committing), `run_after` of
-  the queries of that connection that have their turn written is brought forward. It goes through the database: it also
-  wakes another instance.
-- **In server mode**, besides, `kickQueryJobs` is called (the mechanism that already starts a runner
-  of its own when a query is asked for, bounded by `MAX_LOCAL_RUNS`). The runner makes a single claim.
-- **How long a place can stay empty, in numbers** (the review showed that the serverless figure does not
-  hold: see "Changes from the review", serious design one not fixed)**:** in server mode, what it takes for the
-  runner to start (the statement of `release` and one claim: milliseconds, with the machine loaded tens); if the 8
-  local runners (`MAX_LOCAL_RUNS`) are busy, until one finishes. On serverless there is nobody to
-  run after answering: until the next task call, **60 s** with the platform's period
-  and **20 s** with that of `deploy/`. Those 60 s are twice `QUERY_QUEUE_WAIT_SECONDS` (30 s):
-  a person waiting in the direct queue can use up their wait while a place stays held for
-  a long query that nobody attempted. By the rule above it is at most N places, and only while the
-  long query is older and eligible. Since `run_after` was already brought forward, that call takes it without
-  waiting the 3 s.
+- **When a place frees** (`Slot.release`, `finish`, `failAbandoned`, after commit), `run_after` is
+  advanced for that connection's queries with a recorded turn. It goes through the database, so it also
+  wakes other instances.
+- **In server mode**, `kickQueryJobs` is also called (the existing mechanism starting a runner when a
+  query is requested, bounded by `MAX_LOCAL_RUNS`). The runner makes a single claim.
+- **How long a place can stay empty, in numbers** (the review showed the serverless figure does not
+  hold: see "Changes from the review", serious design finding not fixed)**:** in server mode, the time
+  for the runner to start (`release`'s statement and one claim: milliseconds, tens on a loaded machine);
+  with all 8 local runners (`MAX_LOCAL_RUNS`) busy, until one finishes. On serverless nobody runs after
+  responding: until the next task call, **60 s** with the platform's period and **20 s** with
+  `deploy/`'s. Those 60 s are twice `QUERY_QUEUE_WAIT_SECONDS` (30 s): a direct-queue waiter can exhaust
+  their wait while a place is held for a long query nobody attempted. By the rule above it is at most N
+  places, only while the long query is older and eligible. Since `run_after` was already advanced, that
+  call takes it without waiting the 3 s.
 
 ## Which one is attempted first
 
-Today there are two orders: that of the share-out (fewer places per person, then arrival) and that of the claim
-(turns between people and last claim). If the claim is not the query the share-out chose, the attempt
-comes out without a place and the place stays held for a query nobody attempted (with K > 9 queries without
-a place, or with the single claim of the wake-up). The rule: **the queries that have a place waiting for them are
-attempted first, in the order of the share-out.**
+There are two orders today: allocation's (fewer places per person, then arrival) and the claim's (turns
+between people and last claim). If the claim does not take the query allocation chose, the attempt gets
+no place and the place stays held for a query nobody attempted (with K > 9 queries without a place, or
+the wake-up's single claim). The rule: **queries with a place waiting for them are attempted first, in
+allocation order.**
 
-`electedTurns` asks the share-out itself (the same `planSeats` that decides the place: there are no two
-orders that can disagree): for each connection with written turns, the long queries that are
-among the first `free` seats. `claim` takes them first, without changing their order among themselves (turns
-between people and last claim): the single-claim runner runs the chosen one, and with K > 9 the chosen one
-is not left behind those that have no place. **Limits of the hint:** it is read without locks (the real
-decision is taken by each query's step); it looks at at most 25 connections per call, those of the oldest turn;
-and it does not know about other instances that have already changed something at this instant. If the really chosen one is another, the
-attempt comes out `waiting` and the call goes on with the next candidate.
+`electedTurns` asks allocation itself (the same `planSeats` that assigns places, so the two cannot
+disagree): for each connection with recorded turns, the long queries among the first `free` seats.
+`claim` takes them first, preserving their relative order (turns between people, last claim): the
+single-claim runner runs the chosen one, and with K > 9 it is not stuck behind placeless ones. **Limits
+of the hint:** read without locks (each query's step makes the real decision); at most 25 connections
+per call, those with the oldest turns; unaware of instances that changed something at this instant. If
+the real choice is another, the attempt returns `waiting` and the call moves to the next candidate.
 
 ## The task call: "one whole query per call" changes (ADR 0034)
 
-Before: each call took one whole query (`WHOLE_RUNS_PER_TICK`), and if it did not find a place, that was
-the call's run. Now:
+Before: each call took one whole query (`WHOLE_RUNS_PER_TICK`), and if it found no place, that was the
+call's run. Now:
 
-- A call **runs** at most `maxWhole` whole queries (one, from the factory), but an **attempt without
-  a place** in its connection does not count as that run: the call goes on with the next candidate, in the
-  order of the turns, until one runs, there are no more, or the attempts reach `JOBS_PER_TICK`. The
-  attempts also count the sources with jobs. No attempt waits for a place inside the call:
-  it only asks for it and leaves its row ("there is no waiting inside the call" is kept).
-- As many as are left to run are taken at once (the concurrency of `maxWhole` does not change), and those that
-  find no place are replaced with the following ones.
-- **Refreshes have their own attempt:** while none runs, one attempt stays reserved for
-  them (if `JOBS_PER_TICK` allows it). If a foreground one ran, refreshes wait for the next
-  call (ADR 0111). A chosen one, foreground or refresh, goes before everything.
-- Sources with jobs are taken separately and at once, as today; with a single attempt in total (the wake-up
-  runner), the whole ones go first.
-- With more than 9 queries without a place, each call attempts those that have gone longest without being attempted (last
-  claim): all get their attempt in `ceil(K / 9)` calls.
+- A call **runs** at most `maxWhole` whole queries (one by default), but an **attempt without a place**
+  on its connection does not count as a run: the call moves to the next candidate in turn order until
+  one runs, none remain, or attempts reach `JOBS_PER_TICK`. Attempts also count jobs sources. No attempt
+  waits for a place inside the call: it only requests it and leaves its row ("there is no waiting inside
+  the call" holds).
+- As many as remain to run are taken at once (`maxWhole` concurrency unchanged), and ones finding no
+  place are replaced by the next.
+- **Refreshes get their own attempt:** while none runs, one attempt is reserved for them (if
+  `JOBS_PER_TICK` allows). If a foreground query ran, refreshes wait for the next call (ADR 0111). A
+  chosen one, foreground or refresh, goes before everything.
+- Jobs sources are taken separately and at once, as today; with a single attempt in total (the wake-up
+  runner), whole queries go first.
+- With more than 9 placeless queries, each call attempts the least recently attempted (last claim): all
+  are attempted within `ceil(K / 9)` calls.
 
-## The order of the locks (the condition that rules)
+## Lock order (the governing condition)
 
-There are three writes on `query_slot` that did not go through the share-out before: the row on asking, the renewal and
-the closing. The rule: every path takes **person → connection → query → place**, and whoever does not need one
-skips it without changing the order of the others.
+Three writes to `query_slot` did not previously go through allocation: the row written on request,
+renewal and close. The rule: every path takes **person → connection → query → place**, and whoever does
+not need one skips it without reordering the rest.
 
 | Path                                              | What it takes, in order                                                                                                                |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -179,106 +173,100 @@ skips it without changing the order of the others.
 | Write what was missing                            | person → connection → the query with `for share … skip locked` (it looks again that it is still pending) → the new row                 |
 | Close a query (`finish`, cancel, `failAbandoned`) | the query → its place row                                                                                                              |
 
-- **The foreign key does not collide.** The `insert` of a turn row checks the keys towards the person
-  (`query_person_lock`) and towards the connection, which take `for key share`. The person's lock and the
-  connection's are `for no key update`, which does not collide with `key share`. A test shows it with the real lock
-  modes, and another shows that someone else's `for update` (the mode that does collide) slows down the insert:
-  the test is sensitive.
-- **The refresh takes person before connection** (before it took only the connection). With a new person,
-  whose person row another step creates at once, the reverse order was a deadlock (the refresh with the
-  connection waiting for the person's row; the other step with the person waiting for the connection). A test
-  with the database and two transactions provokes it; with the reverse order it goes red.
-- **Query → place:** `finish` takes the query and then deletes the place row (which is the same row
-  as the turn). The step, on taking the place with `turn`, first notes `slot_id` in the query (`onTaken`) and
-  then touches the place row. If it were the other way round, a simultaneous closing and step would wait for
-  each other. A test runs them at once, 30 times, without 40P01. The place row is written with `insert … on
-  conflict do update`: if the closing deleted it between reading it and now, it is written again and the place
-  is really taken, and whoever runs the query releases it on finishing (`finish`, as always).
-- **The step with a turn takes its query before deleting place rows** (review): the cleanup of what has
-  expired deletes place rows, turns too, and without that lock the step deleted them before asking for its
-  query. See "Changes from the review".
-- **No lock waited too long reaches anyone as another error.** The renewal and the writing of
-  what was missing count their waited locks and move on to the next call; the share-out step
-  is retried within the deadline.
-- **`lock_timeout` decides nothing:** no rule above depends on one deadline expiring before
-  another.
+- **The foreign key does not conflict.** A turn row `insert` checks keys to the person
+  (`query_person_lock`) and connection, taking `for key share`. Person and connection locks are
+  `for no key update`, which does not conflict with `key share`. A test shows this with the real lock
+  modes, and another shows someone else's `for update` (the conflicting mode) does stall the insert: the
+  test is sensitive.
+- **The refresh takes person before connection** (previously only the connection). For a new person
+  whose row another step creates concurrently, the reverse order deadlocked (the refresh holding the
+  connection waits for the person row; the other step holding the person waits for the connection). A
+  database test with two transactions provokes it; with the reverse order it goes red.
+- **Query → place:** `finish` takes the query and then deletes the place row (the same row as the turn).
+  The step, when taking the place with `turn`, first records `slot_id` on the query (`onTaken`) and only
+  then touches the place row. Reversed, a concurrent close and step would wait on each other. A test
+  runs them concurrently 30 times without 40P01. The place row is written with
+  `insert … on conflict do update`: if a close deleted it since it was read, it is rewritten, the place
+  really is taken, and whoever runs the query releases it on finishing (`finish`, as always).
+- **The step with a turn locks its query before deleting place rows** (review): expiry cleanup deletes
+  place rows, turns included, and without that lock the step deleted them before requesting its query.
+  See "Changes from the review".
+- **No lock timeout surfaces as another error.** Renewal and backfill count their lock waits and defer
+  to the next call; the allocation step retries within the deadline.
+- **`lock_timeout` decides nothing:** no rule above depends on one timeout expiring before another.
 
 ## What is assumed, and what happens if it fails
 
-- **Whoever works the queue looks at least once a minute** (the scheduler's minimum period). If the
-  task call is slower than the TTL of 2 minutes, the turn expires between two looks and during that time
-  whoever waits in the direct queue can get ahead of it. On returning, `renewTurns` rewrites it with its
-  usual arrival time, so the order is recovered. It only affects the order, never a cap.
-- **The hint of `electedTurns` is a hint.** If it fails, the query is attempted all the same in its turn; the worst
-  is an empty place until the next call (the figure above).
-- **A turn holds a place even if its query is in a connection that another instance governs with another
-  cap.** The strictest cap of the places in use rules (ADR 0114).
-- None of this loses or corrupts data: the turn row only orders; each step checks the
-  caps again with its locks.
+- **Whoever works the queue looks at least once a minute** (the scheduler's minimum period). If the task
+  call takes longer than the 2-minute TTL, the turn expires between looks and direct-queue waiters can
+  get ahead meanwhile. On return, `renewTurns` rewrites it with its original arrival time, restoring the
+  order. Only order is affected, never a cap.
+- **`electedTurns` is only a hint.** If wrong, the query is still attempted in its turn; at worst a
+  place stays empty until the next call (figure above).
+- **A turn holds a place even if another instance governs the connection with a different cap.** The
+  strictest cap among places in use rules (ADR 0114).
+- None of this loses or corrupts data: the turn row only orders; each step rechecks caps under its
+  locks.
 
 ## What changes in main's tests
 
-- `query-jobs.test.ts`: the support `ownerlessSlots` (places no query has noted) also takes a query's
-  turn row, which carries its number, as belonging to the query. No check was loosened: before there
-  were no written turns.
-- `query-load.test.ts`, the limit on the position of the last light query (P4): **it changes, and it is a
-  decision not fixed by the plan**. With main's code the last of the 19 light ones started in
-  position 20, exactly, in 40 of 40 runs, because the start order was the claim order, without looking at
-  places. With this fix, the place that is freed goes first to whoever holds fewer of their places in the
-  connection (the same rule as the direct queue), so the person with the 20 queries always holds 1
-  of the 4 places and the 19 share out the other 3: the last one ends up at 19 + ⌈19 / 3⌉ = 26. Measured in 40
-  runs: 24 (10 times), 25 (23) and 26 (7). The old limit (20 + the 6 workers = 26) was
-  right at the tail of that distribution and gave 27 in one run of 20. The new one follows from the rule
-  (`19 + ⌈19 / (maxConcurrent − 1)⌉ + workers` = 32) and not from what was measured. By order of arrival the
-  position would be 39, and the test goes red (tested: without the turn in either the share-out or the claim, 39 > 32).
-  It is a looser limit than before, and for a reason: before, the claim order was measured and now that of
-  places. If pure turn order is preferred (the person with the 20 only once per round),
-  `planSeats` has to change and not the limit: proposal, not asked for.
-- Main's tests on my code (`query-jobs.test.ts`, `query-load.test.ts` and
-  `query-slots-person.test.ts`, with main's version of each and of `e2e/carga/instance.ts`): 93 of 95
-  pass; **2** fail, both of "closing the query and releasing its place go together" ("si soltar el
-  lugar falla…" and "si acortar el lugar falla…"). Both use `ownerlessSlots`, and the cause is a single one:
-  main's support takes as ownerless every `query_slot` row that no query has in `slot_id`,
-  and since this fix a query's turn row (its `id` is the query's) is its own. It is a
-  support that changes, not a check that is loosened: each test still requires that nothing be left without
-  an owner.
+- `query-jobs.test.ts`: the `ownerlessSlots` helper (places no query has recorded) now also treats a
+  query's turn row, which carries its id, as belonging to the query. No check was loosened: there were
+  no recorded turns before.
+- `query-load.test.ts`, the bound on the last light query's position (P4): **it changes, a decision the
+  plan did not settle**. On main, the last of the 19 light ones started exactly 20th in 40 of 40 runs,
+  because start order was claim order, ignoring places. With this fix a freed place goes first to
+  whoever holds fewer on the connection (the direct queue's rule), so the person with 20 queries always
+  holds 1 of the 4 places and the 19 share the other 3: the last lands at 19 + ⌈19 / 3⌉ = 26. Measured
+  over 40 runs: 24 (10 times), 25 (23), 26 (7). The old bound (20 + 6 workers = 26) sat at the tail of
+  that distribution and gave 27 once in 20 runs. The new one derives from the rule
+  (`19 + ⌈19 / (maxConcurrent − 1)⌉ + workers` = 32), not from measurements. Arrival order would give
+  39, and the test goes red (tested: without turns in both allocation and claim, 39 > 32). The bound is
+  looser than before for a reason: before it measured claim order, now place order. If pure turn order
+  is preferred (the person with 20 only once per round), `planSeats` must change, not the bound: a
+  proposal, not requested.
+- Main's tests on my code (`query-jobs.test.ts`, `query-load.test.ts` and `query-slots-person.test.ts`,
+  main's version of each and of `e2e/carga/instance.ts`): 93 of 95 pass; **2** fail, both under "closing
+  the query and releasing its place go together" ("si soltar el lugar falla…" and "si acortar el lugar
+  falla…"). Both use `ownerlessSlots`, with a single cause: main's helper treats every `query_slot` row
+  with no query in `slot_id` as ownerless, and since this fix a query's turn row (its `id` is the
+  query's) belongs to it. It is a helper change, not a loosened check: each test still requires that
+  nothing be left ownerless.
 
 ## For the tasks that follow
 
 - **The place held on serverless** (up to 60 s) can exceed `QUERY_QUEUE_WAIT_SECONDS`. If an
-  installation feels it, the fix is a scheduler with a shorter period or a wake-up of the
-  platform's own; today the ADR says so and does not close it.
-- **`electedTurns` looks at at most 25 connections per call.** With many full connections at once it would have
-  to be raised or rotated.
-- **The measurements of ADR 0034** (how many long queries fit in the scheduler before starving
-  the heartbeat, and the cost of looking at places with the queue much fuller than 16) are still not
-  done.
-- **The cost of ordering by turns** (`claim`, the "last claim" subquery per candidate) is still not
-  measured with tens of thousands of rows.
+  installation feels it, the fix is a shorter-period scheduler or a platform wake-up; the ADR states
+  this and does not close it.
+- **`electedTurns` looks at at most 25 connections per call.** With many full connections at once it
+  would need raising or rotating.
+- **ADR 0034's measurements** (how many long queries fit in the scheduler before starving the heartbeat,
+  and the cost of checking places with a queue much fuller than 16) are still not done.
+- **The cost of turn ordering** (`claim`'s per-candidate "last claim" subquery) is still unmeasured with
+  tens of thousands of rows.
 
 ## Changes from the review
 
-Reviewed by Fable 5.2, high effort, on 23-Nov-2026, on the tip `8f00b1e`. Review PR:
-another change. **Verdict: it does not pass without serious ones.** Five serious ones: three fixed here, each with a
-test that goes red without its fix, and two that go back to the orchestrator (one of design, another with its
-proposal). Another pending item has no comments: the conditions of the two rounds are those brought by the
-review's assignment.
+Reviewed by Fable 5.2, high effort, on 23-Nov-2026, on the tip `8f00b1e`. Review PR: another change.
+**Verdict: does not pass without serious findings.** Five serious: three fixed here, each with a test
+that goes red without its fix, and two returned to the orchestrator (one design, one with its proposal).
+Another pending item has no comments: the two rounds' conditions are those in the review's assignment.
 
-### Serious, of the phase, of design, not fixed: turns hold places the call is not going to use
+### Serious, phase-level, design, not fixed: turns hold places the call will not use
 
-**Note of 27-Dec-2026:** it was answered in the «Second round», further down. What follows describes how it was then.
+**Note of 27-Dec-2026:** answered in the «Second round», below. What follows describes the state at the
+time.
 
-`planSeats` holds one place for each long query seat that can take it, up to all the free ones
-(`query-slots.ts`, `seated`). But the task call runs a single whole query, in the whole
-installation, and stops there (`query-jobs.ts:1380`, `if (ran > 0) break`); and a refresh only runs if
-no foreground one ran. On serverless nobody runs between one call and another. Result: the direct
-queue of a connection stays closed with the connection empty, and whoever asks receives `connection_busy` on
-using up their wait (`QUERY_QUEUE_WAIT_SECONDS`, 30 s). In main it does not happen (run: with main's code,
-in the first case and in the third of the table the direct queue gets in on every call): there is no turn
-row.
+`planSeats` holds a place for every long-query seat able to take one, up to all free ones
+(`query-slots.ts`, `seated`). But the task call runs one whole query installation-wide and stops
+(`query-jobs.ts:1380`, `if (ran > 0) break`); and a refresh only runs if no foreground one did. On
+serverless nothing runs between calls. Result: a connection's direct queue stays closed with the
+connection empty, and callers get `connection_busy` after exhausting their wait
+(`QUERY_QUEUE_WAIT_SECONDS`, 30 s). This does not happen in main (run: with main's code, the direct
+queue gets in on every call in cases one and three of the table): there is no turn row.
 
-The reproductions count task calls, not time, and are run on the already fixed code
-of this review (the script goes in the review PR; it is not merged):
+The reproductions count task calls, not time, and run on this review's fixed code (the script goes in
+the review PR; it is not merged):
 
 | Case                                                                                                                                                                                                        | What happens                                                                                                                                                  |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -287,335 +275,327 @@ of this review (the script goes in the review PR; it is not merged):
 | Connection X with cap 1 with a pending refresh; to another connection a long foreground query arrives per call                                                                                              | In 10 calls the refresh does not run and nobody gets into X through the direct queue. No bound while they keep arriving                                       |
 | 25 connections with an old turn that cannot take a place (its person is at their cap) and a new query with a place per call; connection 26, with cap 1 and empty, with a long query older than the new ones | In 12 calls that of 26 does not run and nobody gets into 26 through the direct queue. No bound: `electedTurns` looks at 25 connections and 26 is never chosen |
 
-- **What it breaks.** P4 of ADR 0114 ("other connections are never affected"): long queries of one
-  connection close the direct queue of another. P5: what does fit is rejected. P8 ("neither of the two sides
-  stays without running forever"): with sustained arrivals, the direct queue of that connection does not run.
-  It loses no data and opens no access.
-- **The figure of "The wake-up" does not reproduce.** It said "until the next task call, 60 s" and "at
-  most N places". It is N places for as many calls as queries it has ahead in the queue of the whole
-  installation, and without a bound in the last two cases. `docs/installation.md` is corrected.
-- **A refresh not running while a foreground one runs per call already happened in main** (ADR
-  0111). What is new is that that refresh, without running, holds the place.
-- **Why it was not fixed here.** It comes from three conditions approved together: all pending ones have
-  their row renewed, N rows hold N places, and the call goes on only "until one runs". Any
-  way out changes one, and the orchestrator decides that.
-- **The restriction that rules:** the places the turns hold cannot be more than the queries
-  the next call is going to run.
+- **What it breaks.** ADR 0114's P4 ("other connections are never affected"): one connection's long
+  queries close another's direct queue. P5: things that fit are rejected. P8 ("neither side goes without
+  running forever"): under sustained arrivals that connection's direct queue never runs. No data loss,
+  no access opened.
+- **"The wake-up" figure does not reproduce.** It said "until the next task call, 60 s" and "at most N
+  places". It is N places for as many calls as there are queries ahead in the installation-wide queue,
+  unbounded in the last two cases. `docs/installation.md` is corrected.
+- **A refresh not running while a foreground query runs each call already happened in main** (ADR 0111).
+  What is new is that the refresh, without running, holds the place.
+- **Why it was not fixed here.** It stems from three jointly approved conditions: all pending rows are
+  renewed, N rows hold N places, and the call continues only "until one runs". Any fix changes one,
+  which is the orchestrator's decision.
+- **The governing constraint:** turns cannot hold more places than the next call is going to run.
 - **Options (proposal):**
-  - **A. The call runs all those that have a place waiting for them** (up to `JOBS_PER_TICK`), whether
-    foreground or refreshes. It changes "until one runs" (ADR 0034, `WHOLE_RUNS_PER_TICK`) and "refreshes
-    wait if a foreground one ran" (ADR 0111). It leaves this ADR's figure true: an
-    empty place lasts at most one call. Cost: several whole queries inside a serverless
-    call, which is the measurement ADR 0034 left pending. Recommended if that measurement
-    allows it.
-  - **B. Only the queries the next call is going to run hold a place** (as many as `maxWhole`):
-    the call, on finishing, leaves the next ones marked. It changes "N rows hold N places" and asks
-    for a mark on the row (new column, with a migration) or for only the marked ones to have a current row
-    (changes "it is renewed for all"). Empty places: at most `maxWhole` in the whole installation. Care
-    must be taken that a marked one without a place does not slow down those of other connections.
-  - **C. Leave it and write the true figure.** Not recommended: two cases have no bound.
-  - In any: `electedTurns` without the fixed cap of 25 connections (or rotating them), and the local
-    runner that finishes waking again (minor 1).
-- The fix of `planSeats` below does not close this serious one: it bounds it in one case (the background in a
+  - **A. The call runs everything with a waiting place** (up to `JOBS_PER_TICK`), foreground or refresh.
+    It changes "until one runs" (ADR 0034, `WHOLE_RUNS_PER_TICK`) and "refreshes wait if a foreground
+    one ran" (ADR 0111). It makes this ADR's figure true: an empty place lasts at most one call. Cost:
+    several whole queries within a serverless call, the measurement ADR 0034 left pending. Recommended
+    if that measurement allows.
+  - **B. Only queries the next call will run hold places** (`maxWhole` of them): the call, on finishing,
+    marks the next ones. It changes "N rows hold N places" and requires a mark on the row (new column, a
+    migration) or only marked ones keeping a live row (changing "all are renewed"). Empty places: at
+    most `maxWhole` installation-wide. A marked one without a place must not block other connections.
+  - **C. Leave it and state the true figure.** Not recommended: two cases are unbounded.
+  - In any case: `electedTurns` without the fixed 25-connection cap (or rotating), and a finishing local
+    runner waking again (minor 1).
+- The `planSeats` fix below does not close this finding: it bounds it in one case (background work on a
   connection with cap 2 or more).
 
-### Serious, of the phase, fixed: a seat that could not take its place held it
+### Serious, phase-level, fixed: a seat unable to take its place held it
 
-`planSeats` looked at each seat's caps against what was running, and not against the seats ahead.
-Four refreshes of four people held the four places of an empty connection with cap 4, where
-the background runs at most two at once: nobody got in through the direct queue (breaks P8: the background
-kept more than half). The same with the seats of a person over their cap or over the
-cap minus 1.
+`planSeats` checked each seat's caps against what was running, not against the seats ahead. Four
+refreshes from four people held all four places of an empty cap-4 connection, where background work runs
+at most two at once: nobody got in through the direct queue (breaks P8: background kept more than half).
+Likewise a person's seats over their cap or over the cap minus 1.
 
-- Fix: `planSeats` returns `seated`, the seats with a place waiting for them. It goes through the order and
-  each seat that receives a place counts for the caps of those that come behind (the background half,
-  the person's cap, the cap minus 1). One that could not take it holds nothing and does not slow down
-  those behind. The step and `electedTurns` use it.
-- **A change this fix brings, said without beating about the bush:** a person's seats also count
-  for their own direct query. With the PR's code, a person with fewer pending long queries
-  than free places got in through the direct queue; now, if their pending queries fill
-  what they can occupy (the cap minus 1, or their per-person cap), they wait for theirs even if the
-  connection is empty, and if their deadline runs out the reason is `person_busy` (before, `connection_busy`
-  when they had four or more). The place that remains is for another person. On serverless this falls inside
-  the serious design one above: whoever chooses the option has to look at it. It has its test.
-- Tests (`query-slots-turns.test.ts`, "un asiento que no puede tomar su lugar no retiene ninguno"):
-  five with the function alone and two with the database. Without the fix the two with the database go red, for what
-  the code does ("no slot was given"); the five of the function alone go red because `seated` does not exist.
+- Fix: `planSeats` returns `seated`, the seats with a place waiting for them. It walks the order and
+  each placed seat counts toward the caps of those behind (background half, per-person cap, cap minus
+  1). One that could not take a place holds nothing and does not block those behind. The step and
+  `electedTurns` use it.
+- **A change this fix brings, stated plainly:** a person's seats also count against their own direct
+  query. With the PR's code, a person with fewer pending long queries than free places got in via the
+  direct queue; now, if their pending ones fill what they may occupy (cap minus 1, or their per-person
+  cap), they wait for theirs even with the connection empty, and on timeout the reason is `person_busy`
+  (before, `connection_busy` with four or more). The remaining place is for someone else. On serverless
+  this falls under the design finding above: whoever picks an option has to consider it. It has its
+  test.
+- Tests (`query-slots-turns.test.ts`, "un asiento que no puede tomar su lugar no retiene ninguno"): five
+  on the function alone and two with the database. Without the fix the two database ones go red on
+  behavior ("no slot was given"); the five function ones because `seated` does not exist.
 
-### Serious, of maintenance, fixed: the step touched place rows before its query
+### Serious, maintenance-level, fixed: the step touched place rows before its query
 
-The table above says person → connection → query → place on all paths. The step with a turn
-did not comply: it deleted the expired place rows of the connection (its own turn too) and then
-asked for its query in `onTaken`. With the turn expired and another call closing that query
-(`failAbandoned`: query → place), the two waited for each other. `40P01` did not come out only because
-`lock_timeout` (250 ms) cut the step before `deadlock_timeout` (1 s): exactly what the sentence
-"`lock_timeout` decides nothing" denies. Provoked: the closing waited for the step 250 ms.
+The table above says person → connection → query → place on every path. The step with a turn did not
+comply: it deleted the connection's expired place rows (its own turn too) and then requested its query
+in `onTaken`. With the turn expired and another call closing that query (`failAbandoned`: query →
+place), the two waited on each other. `40P01` did not surface only because `lock_timeout` (250 ms) cut
+the step before `deadlock_timeout` (1 s): exactly what "`lock_timeout` decides nothing" denies.
+Provoked: the close waited 250 ms on the step.
 
-- Fix: the step with a turn takes the lock on its query (`for no key update`) as soon as it has that of the
-  connection, before deleting anything. From there on it waits for no query while it holds a place
-  row. What happens with an already closed query does not change.
-- Test: "con su turno vencido, el paso toma la consulta antes de borrar ninguna fila de lugar: quien
-  la cierra no lo espera". Without the fix, red.
+- Fix: the step with a turn locks its query (`for no key update`) as soon as it holds the connection,
+  before deleting anything. After that it never waits on a query while holding a place row. Behavior for
+  an already closed query is unchanged.
+- Test: "con su turno vencido, el paso toma la consulta antes de borrar ninguna fila de lugar: quien la
+  cierra no lo espera". Without the fix, red.
 
-### Serious, of maintenance, fixed: two tests did not see the rule they say they look after
+### Serious, maintenance-level, fixed: two tests did not detect the rule they claim to guard
 
-"Whoever is at their cap does not slow down the others" was broken on purpose (a seat at its cap that still
-counts ahead) and two tests stayed green: `query-slots-person.test.ts`, "quien espera y su
-persona está en su tope no frena a los que esperan detrás", and `query-slots-turns.test.ts`, "la fila de
-una persona en su tope no retiene ningún lugar". Both left places to spare (four and two free),
-and since this PR the place is taken by whoever is among the first free ones, not only the first. The PR claimed that
-that breakage went red "through that test and another": only one of `electedTurns` saw it. Now both use
-a connection with a single place, and go red with the rule broken.
+"Someone at their cap does not block others" was deliberately broken (a capped seat still counting
+ahead) and two tests stayed green: `query-slots-person.test.ts`, "quien espera y su persona está en su
+tope no frena a los que esperan detrás", and `query-slots-turns.test.ts`, "la fila de una persona en su
+tope no retiene ningún lugar". Both left spare places (four and two free), and since this PR a place
+goes to anyone among the first free ones, not only the first. The PR claimed the breakage went red "via
+that test and another": only one `electedTurns` test saw it. Now both use a single-place connection and
+go red when the rule is broken.
 
-### Serious, of maintenance, not fixed: the P4 limit of 32 depends on time
+### Serious, maintenance-level, not fixed: the P4 bound of 32 depends on timing
 
-**Note of 27-Dec-2026:** closed afterwards: see «The P4 watcher», further down.
+**Note of 27-Dec-2026:** closed later: see «The P4 watcher», below.
 
 `query-load.test.ts`, the position of the last light query ≤ 19 + ⌈19/3⌉ + 6 = 32.
 
-- **It is not a bound the rule assures.** The calculation assumes that a query of the person with the 20
-  lasts the same as a light one. In the test they are all the same query, so the difference is
-  set by the clock. With a copy of the rule in a simulation (it is not `planSeats`: it is the same rule
-  written separately), the position is 26 with equal durations, 38 if those of the person with the 20 last a
-  third and 39 if they last a tenth. Measured here with the PR's code: 25, 26 and 25.
-- **It tells the good rule from some bad ones, not from all.** By arrival: red 2 of 2 (39). Without counting
-  the seats ahead: red 2 of 2 (37 and 39). At random: red 1 of 2 (34 and 26). By person without looking at
-  the connection: green 2 of 2 (24 and 25), because in that world the person with the 20 has everything in one
-  connection.
-- **Proposal, the check that does not depend on time:** a watcher in the database, like those of the
-  caps. Each time a place becomes `running`, under the watcher's lock, it notes whether whoever
-  receives it already had k places in that connection while there were waiting, with a possible place, as many seats of
-  people with fewer than k as there were free places. The test asserts that this never happened. It holds with
-  any duration. It should be done together with the serious design one, which is going to change the rule it measures.
-- **Pure turns in `planSeats`?** With the same simulation: the position of the last light one is 20 with
-  any duration (the check would stop depending on time), and the 19 light ones finish earlier
-  (5 against 7 units with equal durations; 15 against 21 if those of the person with the 20 last a
-  third). The person with the 20 finishes a bit later (12 against 11). But P4 (a), approved by the team,
-  says "the one who holds fewer places of their person in that connection": pure turns is another promise. Opinion:
-  it is better for the other people and for the test, and it is a decision of the team, not of a fix.
+- **The rule does not guarantee it.** The calculation assumes a query from the person with 20 lasts as
+  long as a light one. In the test they are all the same query, so differences come from timing. In a
+  simulation with a separate copy of the rule (not `planSeats`), the position is 26 with equal
+  durations, 38 if the 20-person's queries last a third and 39 if a tenth. Measured here with the PR's
+  code: 25, 26 and 25.
+- **It distinguishes the right rule from some wrong ones, not all.** By arrival: red 2 of 2 (39). Not
+  counting seats ahead: red 2 of 2 (37, 39). Random: red 1 of 2 (34, 26). By person ignoring the
+  connection: green 2 of 2 (24, 25), since there the 20-person has everything on one connection.
+- **Proposal, a time-independent check:** a database watcher, like the cap ones. Each time a place
+  becomes `running`, under the watcher's lock, it records whether the recipient already held k places on
+  that connection while at least as many placeable seats of people holding fewer than k were waiting as
+  there were free places. The test asserts this never happens. It holds for any duration. Do it together
+  with the design finding, which will change the rule it measures.
+- **Pure turns in `planSeats`?** In the same simulation the last light query is 20th at any duration
+  (the check would stop depending on timing), and the 19 light ones finish earlier (5 vs 7 units with
+  equal durations; 15 vs 21 if the 20-person's last a third). The 20-person finishes slightly later (12
+  vs 11). But the team-approved P4 (a) says "the one holding fewer places for their person on that
+  connection": pure turns is a different promise. Opinion: better for others and for the test, but a
+  team decision, not a fix's.
 
 ### What the PR left open, classified
 
-- **The place held on serverless exceeds `QUERY_QUEUE_WAIT_SECONDS`.** It is the serious design one
-  above, not "up to 60 s". By the letter it does not break "waits or `rate_limited` with its reason"; in substance it does:
-  what fits is rejected.
-- **`electedTurns` looks at 25 connections.** With 25 full connections and the 26th with a place, that of the 26th runs
-  in call 3 (10 attempts per call) or in the 26th (the one-attempt runner): bounded. With
-  chosen ones arriving nonstop, it never runs (table above): part of the serious design one.
-- **The cost of `claim` and the figures of ADR 0034.** Still not measured; they were not measured here. Of
-  maintenance. If option A is chosen, the measurement of ADR 0034 becomes a condition.
+- **A place held on serverless can exceed `QUERY_QUEUE_WAIT_SECONDS`.** That is the design finding
+  above, not "up to 60 s". By the letter it does not break "waits or `rate_limited` with its reason"; in
+  substance it does: things that fit are rejected.
+- **`electedTurns` looks at 25 connections.** With 25 full connections and a 26th with a place, the
+  26th's runs in call 3 (10 attempts per call) or call 26 (the single-attempt runner): bounded. With
+  chosen ones arriving nonstop it never runs (table above): part of the design finding.
+- **The cost of `claim` and ADR 0034's figures.** Still unmeasured, not measured here either.
+  Maintenance-level. If option A is chosen, ADR 0034's measurement becomes a precondition.
 
 ### Main's tests on the PR's code
 
-With main's version of `query-jobs.test.ts`, `query-load.test.ts`, `query-slots-person.test.ts` and
-`e2e/carga/instance.ts`: 93 of 95, as the PR says. The two of another change it names fail, on the line of
-`ownerlessSlots`, because of the turn row. What they checked is still checked: with `failAbandoned`
-broken so that it does not delete the turn of the query it closes, four tests go red, those two among
-them. The 4 of `query-slots-person.test.ts` that did not assert: three go red with their rule broken; the
-fourth did not (serious one above, fixed).
+With main's `query-jobs.test.ts`, `query-load.test.ts`, `query-slots-person.test.ts` and
+`e2e/carga/instance.ts`: 93 of 95, as the PR says. The two it names fail at the `ownerlessSlots` line,
+because of the turn row. What they checked is still checked: with `failAbandoned` broken not to delete
+its query's turn, four tests go red, those two among them. Of the 4 non-asserting tests in
+`query-slots-person.test.ts`, three go red when their rule is broken; the fourth did not (finding above,
+fixed).
 
-### The finished condition, checked
+### The done condition, checked
 
-- **The two reproductions go red without the fix.** If whoever waits does not see the turns, "la
-  reproducción de la revisión, al revés", "al pedirla, la consulta deja su turno escrito" and
-  "nunca para siempre" go red. If the call does not attempt the chosen ones first, "un refresco de una
-  conexión libre se toma aunque haya una consulta larga sin lugar en otra" goes red, with two others; with that and
-  with the attempt without a place spending the call, five go red. None puts whoever waits to sleep by hand
-  nor compares one deadline with another: they wake whoever waits with a warning from the test and wait for facts
-  (this comes from reading).
-- **"No long query or refresh stays without running forever with a full connection"**
-  is met for the full connection. What is not met is the matter of the serious design one: the direct queue of
-  another connection, or of the same one empty.
-- **The load test 20 of 20:** below, in "What was run".
+- **Both reproductions go red without the fix.** If waiters do not see turns, "la reproducción de la
+  revisión, al revés", "al pedirla, la consulta deja su turno escrito" and "nunca para siempre" go red.
+  If the call does not attempt chosen ones first, "un refresco de una conexión libre se toma aunque haya
+  una consulta larga sin lugar en otra" goes red, plus two more; adding the placeless attempt using up
+  the call, five go red. None puts the waiter to sleep by hand or compares timeouts: they wake waiters
+  with a test signal and wait for facts (from reading).
+- **"No long query or refresh goes without running forever with a full connection"** is met for the full
+  connection. What is not met is the design finding: another connection's direct queue, or the same
+  one's while empty.
+- **The load test 20 of 20:** below, under "What was run".
 
 ### Minor ones, for a maintenance issue
 
-1. `query-jobs.ts:1406`, `kickQueryJobs`: with the 8 local runners busy the wake-up is
-   discarded, and the runner that finishes wakes before discounting itself (`finish` runs inside it).
-   The place stays held until the next task call, not "until one finishes". This comes from
-   reading.
-2. `query-jobs.ts:1524`: the `onTaken` of `work` never returns `false`. A query that another call
-   closed between taking it and asking for a place takes the place all the same, as in main; main's test "un trabajo
-   que la fuente lanzó para una consulta ya cerrada se detiene en la fuente" depends on that. The sentence
-   "if the query is no longer pending, the place is not taken" is not what production does. Run.
-3. `query-slots.ts:195` and `query-run-deps.ts:79`: each direct query that finishes now does an
-   `update` of `query_job` (`wakeTurns`) and, in server mode, a whole call of `runQueryJobs`,
-   even if there is no pending long query. Cost not measured. This comes from reading.
-4. `query-slots.ts:170`, `wakeTurns`: it changes several rows of `query_job` in a statement without order; two
-   at once on the same connection could wait for each other, and the error is swallowed. This comes from reading.
+1. `query-jobs.ts:1406`, `kickQueryJobs`: with all 8 local runners busy the wake-up is dropped, and a
+   finishing runner wakes before decrementing itself (`finish` runs inside it). The place stays held
+   until the next task call, not "until one finishes". From reading.
+2. `query-jobs.ts:1524`: `work`'s `onTaken` never returns `false`. A query closed by another call
+   between claim and place request still takes the place, as in main; main's test "un trabajo que la
+   fuente lanzó para una consulta ya cerrada se detiene en la fuente" depends on it. The sentence "if
+   the query is no longer pending, the place is not taken" is not what production does. Run.
+3. `query-slots.ts:195` and `query-run-deps.ts:79`: every finished direct query now does a `query_job`
+   `update` (`wakeTurns`) and, in server mode, a full `runQueryJobs` call, even with no pending long
+   query. Cost unmeasured. From reading.
+4. `query-slots.ts:170`, `wakeTurns`: it updates several `query_job` rows in one unordered statement;
+   two concurrent ones on a connection could deadlock, and the error is swallowed. From reading.
 5. `query-jobs.ts:533`: `enqueue` without `maxJobsPerPerson` takes `lockPerson` without `lock_timeout`.
-   Production always passes the cap; only the tests get there. This comes from reading.
-6. `query-jobs.test.ts:1785`, `ownerlessSlots`: it takes as owned every row whose number is that of a
-   query, even a closed one. The pending ones were enough. Run (the breakage is seen through other
+   Production always passes the cap; only tests reach this. From reading.
+6. `query-jobs.test.ts:1785`, `ownerlessSlots`: it treats any row whose id matches a query, even a
+   closed one, as owned. Pending ones would have sufficed. Run (the breakage shows via other
    assertions).
 7. `query-slots-turns.test.ts`, "con el cierre a medias, tomar el lugar espera a la consulta": if the
-   probe does not see the step waiting before its 250 ms, it spins until the test's deadline. The new test
-   of the review relaunches the attempt. This comes from reading.
-8. `query-slots.ts:629`, `electedTurns`: three reads per connection, up to 75 per call, also on
-   each wake-up of server mode. Cost not measured. This comes from reading.
+   probe misses the step waiting within its 250 ms, it spins until the test timeout. The review's new
+   test relaunches the attempt. From reading.
+8. `query-slots.ts:629`, `electedTurns`: three reads per connection, up to 75 per call, also on every
+   server-mode wake-up. Cost unmeasured. From reading.
 9. `query-jobs.test.ts`, "un intento sin lugar no gasta la llamada: la consulta de otra conexión corre
-   en la misma": it passes even if the attempt without a place does spend the call, because the query of the other
-   connection is chosen and goes first. Another test looks after that rule ("con más consultas sin lugar que
-   intentos por llamada, el refresco tiene su intento propio"). Run.
+   en la misma": it passes even if the placeless attempt does use up the call, because the other
+   connection's query is chosen and goes first. Another test guards that rule ("con más consultas sin
+   lugar que intentos por llamada, el refresco tiene su intento propio"). Run.
 
 ### What was run
 
-All on my database (Postgres 5594), on the final code of this branch except where it says otherwise.
+All on my database (Postgres 5594), on this branch's final code unless stated.
 
-- **The whole load test, 20 times in a row with the machine loaded:** 20 of 20, 9 to 11 s each, in a single claim of the turn, with 8 load processes of my own besides what was running (system load from 12 to 35 on 12 cores). The 8 processes were stopped by their number and none was left.
+- **The whole load test, 20 times in a row with the machine loaded:** 20 of 20, 9 to 11 s each, within a
+  single turn claim, with 8 load processes of my own on top of what was running (system load from 12 to
+  35 on 12 cores). The 8 processes were stopped by PID and none remained.
 - **The whole `@mixto/web` suite, inside the turn:** 114 files, 1805 tests green.
 - **Main's tests on the PR's code** (`8f00b1e`): 93 of 95, the two of another change that the PR declares.
-- **The reproductions of the serious design one** (table above), on the final code; those of the connection with cap 4 and that with cap 1, also on main's code, where the direct queue always gets in.
-- **Defenses broken on purpose:**
-  - the 4 of `query-slots-person.test.ts`: counting the expired place, counting the background for the person's cap and counting it in the queue go red; "whoever is at their cap counts ahead" did not (serious one fixed);
-  - the share-out rule against the load test, two runs each: by arrival, red 2 of 2; without counting the seats ahead, red 2 of 2; at random, red 1 of 2; by person without looking at the connection, green 2 of 2;
-  - the two halves of the task call fix: without the hint of the chosen ones, red 3; with the attempt without a place spending the call, red 1; both at once, red 5;
-  - whoever waits does not see the turns: red 3, reproduction 1 among them;
+- **The design-finding reproductions** (table above), on the final code; the cap-4 and cap-1 connection
+  ones also on main's code, where the direct queue always gets in.
+- **Defenses deliberately broken:**
+  - the 4 in `query-slots-person.test.ts`: counting an expired place, counting background toward the
+    person cap and counting it in the queue go red; "someone at their cap counts ahead" did not
+    (finding, fixed);
+  - the allocation rule against the load test, two runs each: by arrival, red 2 of 2; not counting seats
+    ahead, red 2 of 2; random, red 1 of 2; by person ignoring the connection, green 2 of 2;
+  - the two halves of the task-call fix: without the chosen-ones hint, 3 red; with the placeless attempt
+    using up the call, 1 red; both, 5 red;
+  - waiters not seeing turns: 3 red, reproduction 1 among them;
   - `failAbandoned` without deleting the turn of the query it closes: red 4;
-  - my three fixes, each without its change: red.
-- **`pnpm lint`** (a note of info level in `apps/web/e2e/medir-vara.ts`, which comes from main), **`pnpm typecheck`** and **`pnpm check:agnostic`:** green.
-- **I did not run** `pnpm build` or the walks: the local control runs them. I did not measure the cost of `claim` or the figures of ADR 0034.
-- **Codex** did not review the tip or that of another change (state `failed`, the usage limit) and left no thread, open or closed.
-- **A process stumble:** I launched the first batch of loads with the load processes running while it waited for the turn, and while it ran I touched the code with breakages on purpose. I stopped it by its number and do not count it: the 20 above are from a clean batch, with the tree untouched.
+  - my three fixes, each reverted: red.
+- **`pnpm lint`** (one info-level note in `apps/web/e2e/medir-vara.ts`, from main), **`pnpm typecheck`**
+  and **`pnpm check:agnostic`:** green.
+- **I did not run** `pnpm build` or the walkthroughs: the local control does. I did not measure
+  `claim`'s cost or ADR 0034's figures.
+- **Codex** did not review this head or the other change's (state `failed`, usage limit) and left no
+  threads.
+- **A process slip:** I launched the first load batch with the load processes running while it waited
+  for the turn, and edited code with deliberate breakages while it ran. I stopped it by PID and do not
+  count it: the 20 above are from a clean batch on an untouched tree.
 
 ## Second round
 
 Status: accepted, reviewed (see "Changes from the review of the second round", at the end). Built by
-Opus 5.5, extra high effort, on 23-Nov-2026, on another change. It answers the serious design one of the review ("turns hold places the call is not going to
-use") with option B, in the D3 form; the orchestrator approved both. What is marked as a proposal was not
-asked for.
+Opus 5.5, extra high effort, on 23-Nov-2026, on another change. It answers the review's design finding
+("turns hold places the call will not use") with option B, in form D3; the orchestrator approved both.
+Anything marked as a proposal was not requested.
 
 ### The rule
 
-**The places that long queries hold are never more than those that are going to run before the
-next opportunity.** The next opportunity is the next task call or, in server mode,
-a runner of the process. Both run a single whole query, so at most one
-query per family (`whole`, `async`) holds a place in the whole installation: the signal's active one.
+**Long queries never hold more places than will run before the next opportunity.** The next opportunity
+is the next task call or, in server mode, a process runner. Both run one whole query, so at most one
+query per family (`whole`, `async`) holds a place installation-wide: the signal's active one.
 
 ### The signal
 
 - **Where:** `query_job_signal`, migration 0037, one row per family: `members` (the list), `granted`
-  (the granted refreshes), `last_granted`, `version`, `written_at` and `renewed_at`. It replaces the turn
-  rows per query of the first round.
-- **The list:** the claim order is walked (that of `claim`: turns between people, foreground
-  before refreshes) and one query per connection is left, the first whose person is not at their
-  cap, up to the first one that has a place in its connection. Those ahead had no place when it was written.
-  Since the review of this round, a background one without a place only represents the background of
-  its connection, and the list can also carry the foreground one of that connection ("Changes from the
-  review of the second round").
-  At most `SIGNAL_CANDIDATES` = 1000 pending ones are looked at per write.
-- **The active one:** the first of the list that is still pending and whose connection is not full (since the
-  review of this round: that has a place by its connection, which for a background one also asks
-  that the background half not be taken). Pending is
-  queued, or taken by a call that is still asking for its place (`running`, without a place or a launched
-  job and with a current claim): that one keeps holding until it has it. One that is no longer pending
-  (it runs with its place, it closed, its cancellation was requested) cuts the list; a full one lets the
-  next through (head of line: if the connection of one ahead frees up, it becomes the active one). The
-  last one only counts if `last_granted` (whoever wrote it had its connection taken). Without validity there is no
+  (the granted refreshes), `last_granted`, `version`, `written_at` and `renewed_at`. It replaces the
+  first round's per-query turn rows.
+- **The list:** walking the claim order (`claim`'s: turns between people, foreground before refreshes),
+  one query per connection is kept, the first whose person is under their cap, up to the first one with
+  a place on its connection. Those ahead had no place at write time. Since this round's review, a
+  placeless background query only represents its connection's background, and the list may also carry
+  that connection's foreground one ("Changes from the review of the second round"). At most
+  `SIGNAL_CANDIDATES` = 1000 pending ones are examined per write.
+- **The active one:** the first in the list still pending whose connection is not full (since this
+  round's review: that has a place on its connection, which for background work also requires the
+  background half to be free). Pending means queued, or claimed by a call still requesting its place
+  (`running`, without a place or launched job, with a live claim): it keeps holding until it has one.
+  One no longer pending (running with its place, closed, cancel requested) truncates the list; a full
+  one lets the next through (head of line: if an earlier one's connection frees, it becomes active). The
+  last one only counts if `last_granted` (its writer held its connection). Without validity there is no
   active one.
-- **Who holds:** only the active one, in its connection, and only if it holds (D3, below). Whoever waits in the
-  direct queue sees it as one more seat of `planSeats` (`signalSeats`), with its arrival and its caps.
+- **Who holds:** only the active one, on its connection, and only if it holds (D3, below). Direct-queue
+  waiters see it as one more `planSeats` seat (`signalSeats`), with its arrival and caps.
 - **Who writes it**, always with `writeSignal` and the row lock:
-  - whoever runs (`refreshSignal`): the task call on starting, and the call or the runner as soon as
-    it decided its attempts, with those that found no place in their connection (`attempted`). Only
-    they renew the validity;
-  - whoever asks for a long query, after committing it, in their own transaction and without the lock
-    of their person (`requestSignal`; "The request and the signal", below). It changes the list (a foreground
-    one that arrives goes before a refresh, ADR 0111), not the clock.
-- **Closing or canceling does not write the signal.** A decision the plan did not fix (the proposal said it did):
-  the one that is no longer pending cuts the list on reading it, so it stops holding at that moment without
-  one more lock in the closing, and the next write takes it out.
-- **The share-out step** reads the signal without a lock, in a single statement with what it needs of each
-  query of the list and of its connection, and notes in `mixto.signal_seen` (local to its transaction) the
-  versions it read.
+  - whoever runs (`refreshSignal`): the task call on start, and the call or runner as soon as it has
+    decided its attempts, with those that found no place (`attempted`). Only they renew validity;
+  - whoever requests a long query, after committing it, in its own transaction without the person lock
+    (`requestSignal`; "The request and the signal", below). It changes the list (an arriving foreground
+    query goes before a refresh, ADR 0111), not the clock.
+- **Closing or canceling does not write the signal.** A decision the plan did not settle (the proposal
+  said it did): a non-pending entry truncates the list when read, so it stops holding right then with no
+  extra lock on close, and the next write removes it.
+- **The share-out step** reads the signal without a lock, in one statement with what it needs about each
+  listed query and connection, and records the versions read in `mixto.signal_seen` (transaction-local).
 
 ### D3: when the active one holds
 
-- **Foreground holds and is honored.** If the previous active one is foreground, is still pending and
-  has a place, the new list only looks at those that went ahead of it and at it: whoever arrived later goes
-  behind. If one ahead frees up, it becomes the active one. If the honored one no longer can (it runs, it
-  closed, its connection filled up), the list is calculated again.
-- **A refresh holds only if it is granted:** its connection was seen full while it was still in the
-  list. Whoever writes grants it if they see it without a place, an attempt without a place by whoever runs, or the previous
-  list if it was already granted and is still in it. A foreground query with a place that arrives
-  ahead takes it out of the list, and with that it loses what was granted (if the write of that request fails,
-  only on the next write: "The request and the signal", below). A refresh that goes behind another query
-  of its connection is granted by the call that started that one: the call writes the signal with the
-  connection full.
-- **Why.** With the form approved before D3 (the active one always held), E3 was not met, measured:
-  the call wrote the signal and the refresh became the active one with X free; the next foreground
-  query only displaced it on arriving. If they arrived right before each call, X stayed
-  closed almost all the time for a refresh that no call ran. The same happened to an already
-  served person, put at the head, against new people.
-- **Discarded:** D1 (the active one of any kind runs first and requests do not write) changed
-  ADR 0111, which is the team's. D2 (refreshes never hold) breaks "no refresh stays without running
-  forever with a full connection": with the direct queue always having people, the refresh never takes
-  the place (the test "un refresco con su conexión llena y la cola directa siempre con gente…" goes
-  red with D2).
+- **Foreground holds and is honored.** If the previous active one is foreground, still pending and
+  placeable, the new list only considers those ahead of it and itself: later arrivals go behind. If one
+  ahead frees, it becomes active. If the honored one no longer can (running, closed, connection full),
+  the list is recomputed.
+- **A refresh holds only if granted:** its connection was seen full while it was in the list. A writer
+  grants it on seeing it placeless, on a runner's placeless attempt, or if the previous list had granted
+  it and it is still there. A placeable foreground query arriving ahead removes it from the list, losing
+  the grant (if that request's write fails, only at the next write: "The request and the signal",
+  below). A refresh behind another query of its connection is granted by the call that started that one:
+  the call writes the signal with the connection full.
+- **Why.** With the pre-D3 approved form (the active one always held), E3 failed, measured: the call
+  wrote the signal and the refresh became active with X free; the next foreground query only displaced
+  it on arrival. Arriving right before each call, X stayed closed almost all the time for a refresh no
+  call ran. Same for an already-served person, put at the head, against new people.
+- **Discarded:** D1 (any kind of active one runs first and requests do not write) changed the team's
+  ADR 0111. D2 (refreshes never hold) breaks "no refresh goes without running forever with a full
+  connection": with the direct queue always occupied, the refresh never gets the place (the test "un
+  refresco con su conexión llena y la cola directa siempre con gente…" goes red under D2).
 
-### How the rule is met in each mode
+### How each mode satisfies the rule
 
-- **Serverless:** at most one whole query and one of a source with jobs hold. The next call
-  attempts the active one first (`claim` takes it before the claim order, even if its `run_after` has not
-  arrived). "One whole query per call" (ADR 0034) and ADR 0111 do not change.
-- **The active one goes first once per election.** Whoever runs notes, together with the active one they wrote,
-  its `claimed_at` as they saw it (in microseconds, from the database). `claim` prefers it only if it is still
-  the same. Taking it always changes it: each claim leaves `greatest(now(), claimed_at + 1 µs)`, strictly
-  greater than the previous one, with the row under lock, and `claim` is the only one that writes it. So the
-  equality is exact: it does not depend on two claims starting at different microseconds or on the clock
-  not going back. An active one that was taken and found no place does not go first again in the
-  following batches of the same call or on another instance, until another write chooses it again. The
-  condition lives in the database and not in the call's memory, so it holds across instances.
-- **Only the active one that holds for whoever reads is preferred** (`countedActive`): if the last of the list
-  has no `last_granted`, whoever reads sees no active one and nobody keeps a place for it, so the call follows the
-  turns. Preferring it put it ahead without the reason for the exception to P4.
-- **Server mode:** the call that left an active one, if something ran, wakes another runner
-  (`kickQueryJobs`). With the 8 runners busy (`MAX_LOCAL_RUNS`) a pending wake-up remains that
-  the first one to finish attends, after discounting itself: it is not lost (closes minor 1 of the
-  review). When a place is freed the runner is also woken (`afterSlotRelease`). Test:
-  "con las ocho corredoras ocupadas, la primera que termina atiende el despertar pendiente aunque las
-  otras siete sigan ocupadas". That of E1s with all eight busy did not see it: when all finished at once,
-  each woke another on its own.
+- **Serverless:** at most one whole query and one jobs-source query hold. The next call attempts the
+  active one first (`claim` takes it ahead of claim order, even before its `run_after`). "One whole
+  query per call" (ADR 0034) and ADR 0111 are unchanged.
+- **The active one goes first once per election.** The runner records, with the active one it wrote, its
+  `claimed_at` as seen (microseconds, from the database). `claim` prefers it only if unchanged. Claiming
+  always changes it: each claim writes `greatest(now(), claimed_at + 1 µs)`, strictly greater, with the
+  row locked, and only `claim` writes it. So equality is exact: it does not depend on claims starting at
+  different microseconds or the clock not going backwards. A claimed active one that found no place does
+  not go first again, in later batches of the same call or on another instance, until another write
+  re-elects it. The condition lives in the database, not call memory, so it holds across instances.
+- **Only an active one that holds for readers is preferred** (`countedActive`): if the last in the list
+  has no `last_granted`, readers see no active one and nobody reserves a place for it, so the call
+  follows the turns. Preferring it would put it ahead without the reason for the P4 exception.
+- **Server mode:** a call that left an active one, if something ran, wakes another runner
+  (`kickQueryJobs`). With all 8 runners busy (`MAX_LOCAL_RUNS`), a pending wake-up remains for the first
+  to finish, after decrementing itself: not lost (closes the review's minor 1). A freed place also wakes
+  a runner (`afterSlotRelease`). Test: "con las ocho corredoras ocupadas, la primera que termina atiende
+  el despertar pendiente aunque las otras siete sigan ocupadas". The E1s test with all eight busy missed
+  it: they finished together, each waking another.
 
 ### The two answers
 
-1. **The validity.** Only those that run renew (`SIGNAL_TTL_MS` = 2 minutes since the last
-   renewal). While the calls run, an active one holds at most one call: the next one
-   attempts it first. Without calls, the signal expires at 2 minutes and from then on nothing holds: the direct
-   queue stays as in main. A request changes the list but not the clock: without anyone running the
-   long query before the next opportunity, holding a place for it serves nobody. In server
-   mode, the active one waits for the first free runner; if there is none and the wake-up is left
-   unattended, for the scheduler's call: at most one call of 20 s with that of `deploy/`.
-2. **Cap 1.** In a connection with a single place, the active one holds that place: because of it, whoever waits
-   in the direct queue waits at most one call (then the long query runs and occupies the place
-   like any other). If the period T of the calls exceeds `QUERY_QUEUE_WAIT_SECONDS` (30 s; the
-   platform's scheduler is 60 s), whoever waits receives `connection_busy` with the connection
-   empty before the call arrives. With a smaller T, the held time is added to what they already waited.
-   **It stays open.**
+1. **Validity.** Only runners renew (`SIGNAL_TTL_MS` = 2 minutes from last renewal). While calls run, an
+   active one holds at most one call: the next attempts it first. Without calls, the signal expires at 2
+   minutes and nothing holds afterwards: the direct queue behaves as in main. A request changes the
+   list, not the clock: with nobody to run the long query before the next opportunity, holding a place
+   for it helps no one. In server mode the active one waits for the first free runner; if none and the
+   wake-up goes unattended, for the scheduler call: at most one 20 s call with `deploy/`'s.
+2. **Cap 1.** In a single-place connection, the active one holds that place: because of it, a
+   direct-queue waiter waits at most one call (then the long query runs and occupies it like any other).
+   If the call period T exceeds `QUERY_QUEUE_WAIT_SECONDS` (30 s; the platform scheduler is 60 s), the
+   waiter gets `connection_busy` with the connection empty before the call arrives. With a smaller T,
+   the hold adds to their wait. **Still open.**
 
-### The crossing of two active ones
+### Two active ones crossing
 
-Whoever waits reads the signal and what it needs of the other connections of the list without a lock. If two steps
-read an old state at once they can see two active ones (the one ahead freed up and the step of the one behind
-has not seen it yet). What is read of other connections can only take holding away from one's own, never
-add a wait that does not come from its own queue. Nobody gets in extra: quotas and caps are counted under the
-connection's lock. It is corrected on the next look of whoever waits (test: "dos activas a la vez
-(el cruce, ADR 0118)": it stays in look 1 and gets in on look 2).
+Waiters read the signal and the other listed connections without a lock. Two steps reading stale state
+concurrently can see two active ones (an earlier one freed and a later step has not seen it). Reading
+other connections can only remove holding from one's own, never add a wait beyond one's own queue.
+Nobody extra gets in: quotas and caps are counted under the connection lock. It corrects itself on the
+waiter's next look (test: "dos activas a la vez (el cruce, ADR 0118)": stays on look 1, gets in on look
+2).
 
 ### The exception to P4 of ADR 0114
 
-- **Which sentence changes:** the last of P4, "the long query queue is taken by turns between people,
-  not by arrival". From here on it says: _the long query queue is taken by turns between people, not
-  by arrival, except the signal's active one, which goes first; a foreground one is honored, and whoever arrives
-  later waits at most one call behind it._ P4 (a), P4 (b) and the other Ps do not change.
-- **Why:** the active one is the only one that holds a place. If the next claim does not attempt it first,
-  that place stays held for nothing (the head of line). If it is not honored, an already served person
-  put at the head stays behind each new person who arrives before the call, with their place
-  held (the matter of D3).
-- **The bound:** one call. Test: "lo de primer plano se honra: la activa corre en la llamada
-  siguiente aunque lleguen personas nuevas, que esperan a lo más una llamada": the active one runs in
-  call 2, the direct queue of its connection stays closed at most one call, and each person who arrived
-  finished before the call following theirs.
+- **Which sentence changes:** P4's last, "the long query queue is taken by turns between people, not by
+  arrival". It now reads: _the long query queue is taken by turns between people, not by arrival, except
+  the signal's active one, which goes first; a foreground one is honored, and later arrivals wait at
+  most one call behind it._ P4 (a), P4 (b) and the other Ps do not change.
+- **Why:** the active one is the only holder of a place. If the next claim does not attempt it first,
+  the place is held for nothing (head of line). If not honored, an already-served person put at the head
+  falls behind every newcomer arriving before the call, with their place held (the D3 issue).
+- **Bound:** one call. Test: "lo de primer plano se honra: la activa corre en la llamada siguiente
+  aunque lleguen personas nuevas, que esperan a lo más una llamada": the active one runs in call 2, the
+  direct queue of its connection stays closed at most one call, and each person who arrived finished
+  before the call following theirs.
 - **0114 is not edited:** this ADR, which names it, changes it.
 - **The load test watcher** judges with this P4 and exempts nothing more (below).
 
@@ -666,7 +646,7 @@ cycle, and that is why their `40P01` is not converted:
 "Three exceptions to the order of the locks", below). None explains it.
 
 - **The step's cleanup against `failAbandoned`.** The step deleted the expired place rows of its
-  connection, several, with the connection taken and in the order of the walk. `failAbandoned` writes the
+  connection, several, with the connection taken and in the order of the walkthrough. `failAbandoned` writes the
   places of several lost queries, in its order and without the connection. Now the cleanup skips those that
   another holds (`skip locked`), and the step waits for no place row. An expired one counts for nothing
   (`readState` and `readSignal` look only at the current ones), so only when it is deleted changes.
@@ -779,14 +759,14 @@ Fixed tests, in sessions with `-c default_transaction_isolation=serializable`:
 ### What is assumed, and what happens if it fails
 
 - **Whoever runs the queue calls at least once every 2 minutes.** If not, the signal expires and the direct
-  queue does not wait for the long query: the order is lost for a while, never a cap or a datum. The
+  queue does not wait for the long query: the order is lost for a while, never a cap or a value. The
   long query stays queued and runs when a call comes back.
 - **The validity is measured with the database's clock** (`now()`), like the rest of `query_slot`.
 - **The active one in progress holds while its claim lasts.** If the call that took it dies before asking for
   its place, the place stays held until the claim expires (`HEARTBEAT_LEASE_MS` = 60 s). From then on
   it no longer counts as pending, it cuts the list and nothing holds. The query is taken as interrupted like
   any expired claim without a launched job (`failAbandoned`). The worst is the direct queue of that
-  connection closed for 60 s, never a cap or a datum.
+  connection closed for 60 s, never a cap or a value.
 - **A refresh that does not get a lock in time is not queued** (`busy`): what is expired keeps being
   delivered and the next reader asks for it again. With much contention for the signal, a refresh can
   take longer to be asked for; it is never left halfway nor goes past a cap.
@@ -798,7 +778,7 @@ Fixed tests, in sessions with `-c default_transaction_isolation=serializable`:
   query. The signal includes it in the next write. The worst is a place held for a refresh
   that the next call does not run ("The request and the signal").
 - **What is read without a lock can be old:** the crossing, above. Nobody gets in extra.
-- **The loose statements of the queue take the database's default level.** They are the return to the queue
+- **The standalone statements of the queue take the database's default level.** They are the return to the queue
   without a place, the query's time on getting a place, the renewal of the claim, the mark for canceling
   a running query and releasing a place. The queue's transactions set `read committed`, and these
   do not. In `repeatable read` or `serializable`, one of these statements on a row that another changed
@@ -1278,7 +1258,7 @@ On 3b23ad4 (the fix), with main at de47071 inside. All inside the turn.
 - **With `deadlock_timeout` of 20 ms and with `serializable` by default in all sessions:** in the
   yardstick, points 2 and 3.
 - **The three tests of the fix of `query-signal.test.ts`, against Postgres 17:** green.
-- **The walks `consultas-largas` and `servir-y-refrescar`:** 11 of 11.
+- **The walkthroughs `consultas-largas` and `servir-y-refrescar`:** 11 of 11.
 - **`pnpm lint`, `pnpm typecheck`, `pnpm build` and `pnpm check:agnostic`:** green.
 - **Codex:** it did not review any commit of another change; unclosed findings, 0.
 - **What was not run:** the load 20 times (the review's cap is 10) and the three load cases

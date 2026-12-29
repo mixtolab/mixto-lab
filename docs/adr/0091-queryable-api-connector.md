@@ -4,7 +4,7 @@ Date: 2026-11-21. Status: accepted, reviewed. Task 28 of F1 (N3). It touches sen
 routes (`apps/web/src/server/query-run.ts`, `packages/platform/src/materialization/service.ts` and
 its test, and `packages/core/schemas/`, with the new frozen schema) and carries its own review.
 It also changes a test that watches the secrets (`connection-boundary.test.ts`): see "Secrets".
-It brings a migration (0032). What is marked as a proposal was not asked for. The review changed
+It brings a migration (0032). Anything marked as a proposal was not requested. The review changed
 three things (the origin is checked before changing the table, a refresh does not overwrite what changed
 while it waited, and every read has a deadline): see "Changes from the review".
 
@@ -14,7 +14,7 @@ permissions and row filters, and is refreshed by hand with its route and its but
 leaves the previous load whole. The connection's secrets do not come out. Nothing specific to the API on
 the screen or in the engine: what changes by connector is said by the connector. It is finished
 when a resource of the reference API is loaded, queried with SQL from a dataset and
-refreshed by hand, with tests against the simulated source and an end-to-end walk.
+refreshed by hand, with tests against the simulated source and an end-to-end walkthrough.
 
 ## Decision
 
@@ -187,7 +187,7 @@ written in a component (keys `resources.*` in es and en) and the colors come fro
 shared pieces (`OptionField` and `PreviewTables`) were extracted from `file-preview.tsx`; the
 files screen looks and is tested the same.
 
-## Proposals (they were not asked for)
+## Proposals (not requested)
 
 - Asking for `connection.manage` and seeing all rows also to refresh.
 - Capping the bytes read with `UPLOAD_MAX_MB` and not adding a new variable.
@@ -230,7 +230,7 @@ files screen looks and is tested the same.
 - `packages/platform/src/materialization/service.test.ts`: the origin goes with the data it describes.
 - `packages/core`: the `resource-load` document (frozen schema, example).
 - `connection-boundary.test.ts`, `connector-form.test.ts` and `lib/resource-api.test.ts`.
-- Walk `e2e/recurso-api.spec.ts`: loading with the form, querying from the editor, changing
+- Walkthrough `e2e/recurso-api.spec.ts`: loading with the form, querying from the editor, changing
   the service's data and refreshing, breaking a page and seeing that the table stays, changing the
   load, not seeing the key, phone and removing.
 
@@ -283,93 +283,92 @@ assumption, stayed open then: it is at the end of this section, and it is now cl
    while someone went on waiting for the response; a refresh without a request behind it (the
    scheduled one of F4, which this ADR orders to call `refreshResource`) never finished. Now:
    - The preview has `RESOURCE_PREVIEW_TIMEOUT_MS` (60 s, like reading a catalog).
-   - A load has `MATERIALIZATION_MAX_LOAD_MS` from when it opens the source, not from when it takes the
-     name.
-   - The deadline does not depend on the connector heeding the cancellation: when it is met, waiting
-     stops, and the session or result that arrives late is closed.
-   - It expires with a source error of class `timeout`. If it expires halfway through a load, the row
-     is left `failed` and the previous table whole, as with any other failure.
+   - A load's `MATERIALIZATION_MAX_LOAD_MS` counts from when it opens the source, not from when it takes
+     the name.
+   - The deadline does not depend on the connector heeding the cancellation: when it is reached, waiting
+     stops, and a session or result that arrives late is closed.
+   - It expires with a source error of class `timeout`. If it expires halfway through a load, the row is
+     left `failed` and the previous table intact, as with any other failure.
 
-   The deadlines and their clock can be changed in `ResourceDeps.timeouts`, for the tests: they expire the
-   deadline when the source has already stopped answering, without competing against milliseconds.
+   The deadlines and their clock can be changed in `ResourceDeps.timeouts`, for the tests: they expire
+   the deadline once the source has already stopped answering, instead of racing milliseconds.
 
-4. **A new load replaced without warning a table that already existed (serious).** Loading a resource
-   with the name of an already loaded table replaced it for matching by name: the
-   table and its origin went, and the datasets that read it went on to read something else. The form of a
-   new load did not warn. The review had left it as minor; it is data loss without
-   anyone asking for it. The files load had the same gap (there, besides, the file
-   that fed the table was deleted), and the fix fits on the same path, so it was closed in both:
-   - The server decides, on taking the name. A load is of a new table
-     (`onlyNew`) or says which table it replaces (`replaces`, its id); nothing is ever replaced by matching.
-     If the load is new and the name already belongs to a loaded table of the connection, `materialize`
-     answers `conflict` with reason `table_exists` and which it is (`tableId`), with the row locked:
-     two new loads that cross do not overwrite each other.
-   - `loadTargetOf` (`files.ts`), used by `loadUpload` and `loadResource`, also checks it before
-     reading anything: the source is not asked for a page or the file read only to then say
-     no. With `replaces`, the table has to exist in the connection (`not_found`) and be called
-     like the one being loaded (`other_table`): a load does not rename a table.
-   - A row that never finished a load (a first one that failed or was abandoned) has no
-     table to lose, and a new load takes it as before.
-   - The routes `POST .../resources/load` and `POST .../files/[uploadId]/load` accept `replaces` in
-     the body. Without it, the load is of a new table.
-   - The screen (both) shows the clash and offers "Replace the table" or "Choose another
-     name". "Change and load again" and "Load again" already say which table they replace: the
-     person chose that table. In files, if in "Load again" the name is changed, the load
-     is of a new table.
+4. **A new load silently replaced an existing table (serious).** Loading a resource with the name of an
+   already loaded table replaced it just because the name matched: the table and its origin were gone,
+   and the datasets reading it went on to read something else. The new-load form gave no warning. The
+   review had initially rated it minor; it is data loss that nobody asked for. File loads had the same
+   gap (where, in addition, the file that fed the table was deleted), and the fix fits on the same path,
+   so it was closed in both:
+   - The server decides when taking the name. A load is either for a new table (`onlyNew`) or says which
+     table it replaces (`replaces`, its id); nothing is ever replaced just by matching a name. If the
+     load is new and the name already belongs to a loaded table of the connection, `materialize` answers
+     `conflict` with reason `table_exists` and which one it is (`tableId`), with the row locked: two
+     concurrent new loads do not overwrite each other.
+   - `loadTargetOf` (`files.ts`), used by `loadUpload` and `loadResource`, also checks this before
+     reading anything: the source is not asked for a page, and the file is not read, only to then be
+     refused. With `replaces`, the table has to exist in the connection (`not_found`) and have the same
+     name as the one being loaded (`other_table`): a load does not rename a table.
+   - A row that never finished a load (a first one that failed or was abandoned) has no table to lose,
+     and a new load takes it over as before.
+   - The routes `POST .../resources/load` and `POST .../files/[uploadId]/load` accept `replaces` in the
+     body. Without it, the load is for a new table.
+   - Both screens show the clash and offer "Replace
+     the table" or "Choose another name". "Change and load again" and "Load again" already say which
+     table they replace: the person chose that table. In files, if the name is changed in "Load again",
+     the load is for a new table.
 
-   It changes what point 4 of the decision and ADR 0040 said ("if the table exists, it
-   replaces it"): it replaces it at once, but only if the request says which.
+   It changes what point 4 of the decision and ADR 0040 said ("if the table exists, it replaces it"): it
+   replaces it atomically, but only if the request says which one.
 
-Proposals of the review (nobody asked for them): the preview's 60 seconds; the reason
-`changed` and its text on the screen; that a load with `replaces` answer `not_found` if the
-table was removed, instead of creating it again; and that a row that never finished a load not count
-as a table that already exists.
+Proposals from the review (nobody asked for them): the preview's 60 seconds; the reason `changed` and
+its on-screen text; having a load with `replaces` answer `not_found` if the table was removed, instead
+of creating it again; and not counting a row that never finished a load as an existing table.
 
-**What held up.** It was attacked and could not be broken:
+**What held up.** These were attacked and could not be broken:
 
-- The permissions (who does not administer, who does not see all rows, before asking anything of the
-  source) and the dataset's row filters before and after refreshing. The full access of
-  `refreshResource` and the row beyond the cap were removed by hand, and their tests failed.
-- The estimate and the history (task 30) over an API dataset: the store does not estimate, so
-  nobody receives numbers; in the history, whoever the filter takes rows from is not given the
-  figures of another person's runs. A test remained.
-- Secrets: the connector never copies a response's body into an error, and what it says goes
-  through the vault. No way out was found.
+- The permissions (non-administrators, people who do not see all rows, checked before asking anything of
+  the source) and the dataset's row filters before and after refreshing. The full-access check in
+  `refreshResource` and the one-row-over-the-cap check were removed by hand, and their tests failed.
+- The estimate and the history (task 30) over an API dataset: the store does not estimate, so nobody
+  receives numbers; in the history, someone the filter removes rows from is not given the figures of
+  other people's runs. A test was left in place.
+- Secrets: the connector never copies a response body into an error, and what it says goes through the
+  vault. No way out was found.
 - Migration 0032: it runs on a database with materializations in each state (loading, ready,
   failed with and without data), the schema does not drift from it and the constraint rejects an origin without
   a finished load, one that is not a document and one without a version.
 - The caps (rows, bytes, requests, 16 MiB per response) and pagination that goes round in circles.
 - Nothing names the API in the engine or the screen.
 
-**The window was closed in another change** (ADR 0069, "The accounting step on loading"); what follows is
-what was seen on reviewing task 28.
+**The window was closed in another change** (ADR 0069, "The accounting step on loading"); what follows
+is what the review of task 28 found.
 
-**The window stayed open, and it was serious (one serious open).** It is from before: it happens the same in main
-with files tables, and this task extends it to API ones and adds the origin
-(`resource_load`). It was provoked by making the second transaction of `materialize` not run, after
-a "Change and load again", and this is left:
+**The window stayed open, and it was serious (one serious finding open).** It predates this task: it
+happens the same way in main with file tables, and this task extends it to API ones and adds the origin
+(`resource_load`). It was provoked by preventing `materialize`'s second transaction from running after a
+"Change and load again", which leaves this state:
 
-1. The store's table is the new one, complete (another resource, other columns). Never half done or
-   mixed, and no row is lost.
-2. The row stays `loading` with the columns, the count, the time and the origin of the previous one:
-   it describes another load than the one being queried.
+1. The store holds the new table, complete (another resource, other columns). Never half done or mixed,
+   and no row is lost.
+2. The row stays `loading` with the columns, the count, the time and the origin of the previous one: it
+   describes a different load from the one being queried.
 3. For an hour it cannot be refreshed or removed (`conflict`, `loading`), and the connection's
    cache is not used.
 4. After the hour, the refresh reads again with the noted origin, the previous one: the change the
    person asked for is reverted without warning.
 
 Whoever queries does not receive wrong values: the store's session takes the columns and their types
-from the real table (the database's catalog and the query's result), not from the row. What
-stays wrong is what the accounting says (the connection screen: columns, rows, time and origin) and
-what the following refresh does.
+from the actual table (the database catalog and the query result), not from the row. What stays wrong is
+what the accounting says (the connection screen: columns, rows, time and origin) and what the next
+refresh does.
 
-The robust fix is marking the row `ready` inside the transaction in which `replaceTable` changes
-the table, with an accounting step like the one `dropTable` already has (ADR 0069). It touches `postgres.ts`
-(today another change's, and two threads do not go in the same file), `types.ts` and `service.ts`: it was not done here
-by the orchestrator's decision, and it goes to another pending (fixed afterwards: see the note at the end of this
-paragraph). The reproduction was left in
-`service.test.ts`, skipped (`it.skip`: "si lo que sigue al cambio de tabla no corre, la fila y la
-tabla dicen lo mismo"): today it fails, and the `skip` is removed with the fix.
+The robust fix is to mark the row `ready` inside the transaction in which `replaceTable` changes the
+table, with an accounting step like the one `dropTable` already has (ADR 0069). It touches `postgres.ts`
+(currently owned by another change, and two threads do not edit the same file), `types.ts` and
+`service.ts`: by the orchestrator's decision it was not done here, and it went to another pending item
+(fixed afterwards: see the note at the end of this section). The reproduction was left in
+`service.test.ts`, skipped (`it.skip`: "si lo que sigue al cambio de tabla no corre, la fila y la tabla
+dicen lo mismo"): at the time it failed, and the `skip` is removed with the fix.
 
 **Note of 27-Dec-2026:** it is already fixed: the row is marked ready inside the transaction that changes the
 table, and the `service.test.ts` test is no longer skipped.

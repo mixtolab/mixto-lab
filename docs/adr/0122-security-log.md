@@ -3,27 +3,24 @@
 Date: 2026-11-23. Status: accepted, reviewed. Fix (SR-07 of the
 [control list](../security/checklist.md)). It touches sensitive paths:
 `apps/web/src/server/auth/` (`service.ts`, `throttle.ts`, `auth.ts`, `instance.ts`, `policy.ts`, and
-`security-log.ts` and `denied.ts` new). What is marked as a proposal was not asked for.
+`security-log.ts` and `denied.ts` new). Anything marked as a proposal was not requested.
 
 ## What changes from earlier ADRs
 
-- [ADR 0003](0003-configuration-errors-and-logging.md): the technical log gains four events and a
-  volume limit for the security ones. The format (one JSON line, secrets covered by
-  `redact`) does not change.
-- [ADR 0011](0011-audit-log.md): does not change. Here it is said why none of these events goes to
+- [ADR 0003](0003-configuration-errors-and-logging.md): the technical log gains four events and a volume
+  limit for security ones. The format (one JSON line, secrets masked by `redact`) is unchanged.
+- [ADR 0011](0011-audit-log.md): unchanged. This ADR explains why none of these events goes to
   `audit_log`.
-- [ADR 0007](0007-authentication.md): the block (`auth.sign_in_blocked`) and the unresolved address
-  warning (`auth.address_unresolved`) no longer leave one line per request: they go through the limit
-  of this ADR (the second, since the review). Caps, keys and answers of the attempt limit do not
-  change.
+- [ADR 0007](0007-authentication.md): the block (`auth.sign_in_blocked`) and unresolved-address warning
+  (`auth.address_unresolved`) no longer emit a line per request: they go through this ADR's limit (the
+  latter since the review). The attempt limit's caps, keys and responses are unchanged.
 
 ## Decision
 
 ### The events
 
-Four new events in the technical log. The earlier ones (`auth.sign_in_blocked`,
-`auth.oidc.signed_in`, `auth.oidc.rejected`, `request.cross_site_rejected`,
-`jobs.tick_unauthorized`, …) keep their names.
+Four new technical log events. Existing ones (`auth.sign_in_blocked`, `auth.oidc.signed_in`,
+`auth.oidc.rejected`, `request.cross_site_rejected`, `jobs.tick_unauthorized`, …) keep their names.
 
 | Event                 | Level | When                                                                                                                                                                                                             |
 | --------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -32,226 +29,211 @@ Four new events in the technical log. The earlier ones (`auth.sign_in_blocked`,
 | `auth.sign_in_failed` | warn  | An attempt with a password that did not get in (`invalid_credentials`), or a sign-in the library took as good but that stopped being valid because the password changed at the same time (`session_superseded`). |
 | `authz.denied`        | warn  | A denied permission: a `403` of a route (`via: api`), of a server action (`via: action`) or the "no permission" screen (`via: page`).                                                                            |
 
-Fields: `userId` (the account's id; never the email), `workspaceId` and `slug` (only in
-`authz.denied`: a sign-in or a failure do not belong to a workspace), `action` and `reason` (the permission and the
-reason of the decision), `httpMethod` (that of the request), `route`, `requestId` and `address`. The address comes out only if the
-installation said which header it comes from (`CLIENT_IP_HEADER`), the same as in the audit and the attempt
-limit: without that anyone invents it. In `auth.sign_in_failed`, `known` says whether the email
-typed had an account; if it does, its `userId` goes.
+Fields: `userId` (the account id; never the email), `workspaceId` and `slug` (only in `authz.denied`:
+sign-ins and failures belong to no space), `action` and `reason` (the permission and the decision's
+reason), `httpMethod` (the request's), `route`, `requestId` and `address`. The address is only logged if
+the installation declared which header carries it (`CLIENT_IP_HEADER`), as in audit and attempt
+limiting: otherwise anyone can forge it. In `auth.sign_in_failed`, `known` says whether the typed email
+had an account; if so, its `userId` is included.
 
-**To count all sign-ins look at `auth.signed_in`.** `auth.oidc.signed_in` still exists
-and carries something that one does not (`linked`), but each sign-in with the provider leaves both: one for the
-provider's callback, another because the session was opened. It is not a mistake to count them separately.
+**To count all sign-ins use `auth.signed_in`.** `auth.oidc.signed_in` remains, carrying something the
+former lacks (`linked`), but each provider sign-in emits both: one for the callback, one because a
+session opened. Counting them separately is not an error.
 
-### Never a secret (the rule and its test)
+### Never a secret (rule and test)
 
-- **A closed list of fields.** Each event is built with the fields above and nothing more. The request, the body, the headers or `error.message` are not dumped.
-  `action` and `reason` pass only if
-  they have the shape of a code (letters, numbers and `._:-`, up to 80): a free text in the details of an
-  error does not reach the log.
-- **The email typed by whoever fails is not noted, nor its fingerprint.** An unsalted fingerprint of a secret
-  pasted by mistake in that field is guessed offline. Instead the account is looked up by email
-  (always, whether it exists or not) and only its `userId` is noted if it exists. A failure with an email that does not exist
-  says `known: false` and nothing more.
-- **The route**: without address parameters; the single-use routes (`/invite/…`,
-  `/reset-password/…`) with their token covered (`pathForLog`); and a segment that does not have the shape of
-  an identifier or a name (long or with symbols) is replaced by `[x]`. The rest keeps going through
-  `redact`. What remains: a short segment of letters and numbers that someone types in an address
-  is noted. It is noted only if the person is a member of the workspace (if not, it is a `404` and there is no event).
-- **Tests**: in `security-events.test.ts` a password pasted in the email field, the
-  password, the session token and the email never appear in the log, nor their `sha256`; in
-  `security-denied.test.ts` the body, the cookie, the authorization header and the address
-  parameters neither; in `security-log.test.ts` an error with free-text details.
+- **A closed field list.** Each event is built from the fields above only. Request, body, headers and
+  `error.message` are never dumped. `action` and `reason` pass only if code-shaped (letters, numbers and
+  `._:-`, up to 80): free text in error details never reaches the log.
+- **Neither the failed attempt's typed email nor its hash is logged.** An unsalted hash of a secret
+  mistakenly pasted into that field can be guessed offline. Instead the account is looked up by email
+  (always, existing or not) and only its `userId` is logged if it exists. A failure with an unknown
+  email says just `known: false`.
+- **Route**: no URL parameters; single-use routes (`/invite/…`, `/reset-password/…`) with tokens masked
+  (`pathForLog`); and segments not shaped like an identifier or name (long or with symbols) replaced by
+  `[x]`. The rest still passes through `redact`. Residual: a short alphanumeric segment typed into a URL
+  is logged, only if the person is a space member (otherwise `404`, no event).
+- **Tests**: in `security-events.test.ts`, neither a password pasted into the email field, the password,
+  the session token nor the email (or their `sha256`) appear in the log; in `security-denied.test.ts`,
+  nor the body, cookie, authorization header or URL parameters; `security-log.test.ts` covers an error
+  with free-text details.
 
-### Where they are born: a single point per event
+### Where events originate: one point per event
 
 - `auth.signed_in`, `auth.sign_in_failed`, `auth.signed_out`: in `service.ts`, not in the library's
-  hook. The library sees a good sign-in that `stillValid` can invalidate afterwards; the service
-  sees the final result. The library is not published (there is no `/api/auth`), so every sign-in and every
-  sign-out goes through the service. Signing in with the provider asks for the password through the same
-  `signIn` (`confirmLink`) or opens a session through `startSession`: without duplicating.
-- `auth.sign_in_blocked`: it is still born in the attempt limit (`throttle.ts`), but now it goes
-  through the same log and its cap.
-- `authz.denied`: where the `403` **becomes an answer or a notice**, not where it is thrown (`core` throws
-  `forbidden` from ten places, and some are caught by the service itself, which handles them: they would be
-  false `403`s). Three boundaries, one function: `SecurityLog.registerDenied` marks the error and, if the
-  same error goes through two boundaries, a single line remains.
+  hook. The library sees a successful sign-in that `stillValid` may later invalidate; the service sees
+  the final result. The library is not exposed (no `/api/auth`), so every sign-in and sign-out goes
+  through the service. Provider sign-in asks for the password via the same `signIn` (`confirmLink`) or
+  opens a session via `startSession`: no duplication.
+- `auth.sign_in_blocked`: still originates in the attempt limit (`throttle.ts`), but now passes through
+  the same log and cap.
+- `authz.denied`: where the `403` **becomes a response or notice**, not where thrown (`core` throws
+  `forbidden` from ten places, some caught and handled by the service itself: they would be false
+  `403`s). Three boundaries, one function: `SecurityLog.registerDenied` marks the error, so one crossing
+  two boundaries leaves a single line.
   - The API routes: `handleApi`, in `api.ts`.
-  - The server actions: `registerActionDenied` (`denied.ts`), called from the error mapping
-    of the settings actions and from the action of accepting an invitation.
-  - The screens: the `Forbidden` component is the only place where "no permission" is drawn and
-    it notes before drawing. Each page passes it `ctx` and the `permission` that was missing. It is not noted in
-    `ctx.allowed`, because the menu also uses it to hide entries, and that is not a denied
-    permission. A page drawn twice in the same request notes once.
-> **Note of 2026-11-26 (ADR 0162).** There is a fourth boundary: `runComparedQuery`
-> (`query-compare.ts`) returns a `403` as a notice of a shape inside an answer that does arrive,
-> and that does not go through `handleApi`. It notes it there, with the problem's reason, one line per reason and per
-> request, and with `via: api`.
+  - The server actions: `registerActionDenied` (`denied.ts`), called from the settings actions' error
+    mapping and from the accept-invitation action.
+  - The screens: the `Forbidden` component is the only place "no permission" renders, and it logs before
+    rendering. Each page passes it `ctx` and the missing `permission`. `ctx.allowed` does not log, since the
+    menu also uses it to hide entries, which is not a denial. A page rendered twice in one request logs
+    once.
+> **Note of 2026-11-26 (ADR 0162).** There is a fourth boundary: `runComparedQuery` (`query-compare.ts`)
+> returns a `403` as a per-shape notice inside a response that does arrive, bypassing `handleApi`. It
+> logs there, with the problem's reason, one line per reason per request, `via: api`.
 
-- **The guard test** (`security-log.guard.test.ts`) fails if: an event name is written outside
-  `security-log.ts` and `policy.ts`; a file handles a `"forbidden"` without calling `registerDenied`;
-  an API route of a workspace does not use `handleApi`; `errorResponse` is called from another file;
-  a route outside a workspace's API returns a `403` on its own; the language key of
-  "no permission" is written outside `Forbidden`; or a page uses `<Forbidden />` without `ctx` and
-  `permission`.
+- **The guard test** (`security-log.guard.test.ts`) fails if: an event name appears outside
+  `security-log.ts` and `policy.ts`; a file handles `"forbidden"` without calling `registerDenied`; a
+  space API route does not use `handleApi`; `errorResponse` is called from another file; a route outside
+  a space's API returns its own `403`; the "no permission" translation key appears outside `Forbidden`; or a
+  page uses `<Forbidden />` without `ctx` and `permission`.
 
 ### The volume
 
-Whoever tries thousands of passwords or gropes thousands of routes would generate thousands of lines. The limit is
-**per process and in memory**, without a table or writes to the database on the attacker's hot path
+Trying thousands of passwords or probing thousands of routes would generate thousands of lines. The
+limit is **per process, in memory**, with no table or database writes on the attacker's hot path
 (`SECURITY_LOG_LIMITS` in `policy.ts`, constants, not configuration):
 
-- Per event, in windows of 60 s: each subject (the `userId`; if there is none, the address; if not, a
-  common subject) has a quota of lines with detail (10; for `auth.sign_in_blocked`, 1), and the
-  event has a global cap (200; 1000 for sign-ins and sign-outs; 100 for blocks).
-- Each event has its own: a spray of one does not spend the quota of the others.
-- What goes past the cap is not written: it is counted. The first suppressed line of the window leaves a
-  `security_log.limited` line (which event, by which quota and its value); on closing the window
-  **one** `security_log.summary` line comes out with how many were written and how many suppressed, by
-  subject and by global cap. The summary comes out with the next event of that name or, if none
-  arrives, with a clock that does not keep the process alive.
-- Memory does not grow with whoever probes: up to 10,000 subjects are remembered per window; the others
-  share a common bucket with its own quota.
+- Per event, in 60 s windows: each subject (the `userId`, else the address, else a shared subject) gets
+  a quota of detailed lines (10; 1 for `auth.sign_in_blocked`), and the event a global cap (200; 1000
+  for sign-ins and sign-outs; 100 for blocks).
+- Each event has its own: a flood of one does not consume others' quota.
+- Over the cap, lines are counted, not written. The first suppressed one in a window emits
+  `security_log.limited` (event, which quota and value); when the window closes, **one**
+  `security_log.summary` line reports how many were written and suppressed, per subject and global cap.
+  The summary is emitted with the next event of that name or, failing that, by a timer that does not
+  keep the process alive.
+- Memory does not grow with probing: up to 10,000 subjects per window; the rest share one bucket with
+  its own quota.
 
-**What this does not give, said clearly:**
+**What this does not provide, plainly:**
 
-- **A spray that fills the global cap of an event covers the detail of the other subjects of that
-  event in that window.** They are counted (the summary says how many), not detailed. So as not to lose
-  the trace of a specific account, the attempt block (`auth.sign_in_blocked`) and the sign-ins
-  have their own cap, and the sign-in limit per email and per address (10 and 30 in 15 minutes)
-  bounds the failures per account: the five attempts below an account's block fall within
-  the quota of its subject. But with a spray of thousands of emails from different addresses, another
-  person's attempt in that window is counted and not detailed. That is the choice: bounding the
-  disk above detailing everything.
-- **The cap is per process.** With several processes, the maximum of lines per window is the cap times the
-  number of processes. It is a bound, not an exactness.
-- **The summary of the last window may not be written** if the process dies before it closes.
-  The `security_log.limited` line already said that limiting had started.
+- **A flood filling an event's global cap hides detail for other subjects of that event in that
+  window.** They are counted (the summary says how many), not detailed. So a specific account's trace is
+  not lost, the attempt block (`auth.sign_in_blocked`) and sign-ins have their own caps, and the
+  per-email and per-address sign-in limit (10 and 30 in 15 minutes) bounds failures per account: the
+  five attempts before an account block fit its subject quota. But under a spray of thousands of emails
+  from different addresses, another person's attempt in that window is counted, not detailed. The
+  choice: bounding disk over detailing everything.
+- **The cap is per process.** With several processes, the maximum per window is cap times process count.
+  A bound, not an exact figure.
+- **The last window's summary may be lost** if the process dies before it closes. The
+  `security_log.limited` line already flagged that limiting started.
 
 ### `audit_log`: none
 
-- `audit_log` is one row per **change**, written in the same transaction as the change, with a closed
-  list of actions, per workspace, and whoever has `audit.view` sees it (ADR 0011). A sign-in, a
-  sign-out or a `403` change nothing.
-- A sign-in and a failure with an unknown email belong to no workspace.
-- The table is append-only (triggers prevent deleting and pruning). Thousands of rows from whoever
-  tries passwords would fill a table that cannot be cleaned and that the administrator sees.
-- The security alerts of F4 (S8) will read from the technical log or decide on their own table, with its
-  retention.
+- `audit_log` holds one row per **change**, written in the change's transaction, from a closed action
+  list, per space, visible to `audit.view` holders (ADR 0011). A sign-in, sign-out or `403` changes
+  nothing.
+- A sign-in, or a failure with an unknown email, belongs to no space.
+- The table is append-only (triggers block deletion and pruning). Thousands of rows from password
+  guessing would fill an uncleanable table administrators see.
+- F4's security alerts (S8) will read the technical log or decide on their own table and retention.
 
-### What does not go in
+### Out of scope
 
-- **The `404`s** of whoever is not a member of a workspace: its existence is not confirmed, and it is not noted either.
-- **The proofs of who one is** from an open session (the password when identifying again or
-  when changing it) and the attempts to recover the password are not sign-ins: they stay as they are.
-- **`auth.address_unresolved`** (the installation asked to limit by address and the request does not
-  bring it) was left once per request, without a cap. The review passed it through the same limit (see
-  "Changes from the review", point 3).
+- **`404`s** for non-members of a space: its existence is not confirmed, nor logged.
+- **Identity checks** within an open session (password for reauthentication or change) and password
+  recovery attempts are not sign-ins: unchanged.
+- **`auth.address_unresolved`** (the installation asked to limit by address and the request lacks it)
+  was left once per request, uncapped. The review routed it through the same limit (see "Changes from
+  the review", point 3).
 
-## Main's tests that change by design
+## Main tests changing by design
 
-None. The block (`auth.sign_in_blocked`) no longer writes one line for each blocked request,
-but one per account and window plus the summary; main's test that looks for that line still passes
-(the first one comes out). Main's tests that build `createAuthService(auth, db)` or
-`createAuth({...})` without the log are unchanged: they create one of their own. The 1838 tests of the
-`web` package, with main's untouched, pass.
+None. The block (`auth.sign_in_blocked`) now writes one line per account and window plus the summary
+rather than one per blocked request; main's test looking for that line still passes (the first one is
+emitted). Main tests building `createAuthService(auth, db)` or `createAuth({...})` without a log are
+unchanged: they create their own. The `web` package's 1838 tests, with main's untouched, pass.
 
 ## For the tasks that follow
 
-- **Another change** (attempt limit on the provider's callback and on connection tests) touches
-  `auth/` and probably `throttle.ts`: a new block is noted with
-  `securityLog.signInBlocked` (not with `logger.warn`), with its subject, and adds its cap to
-  `SECURITY_LOG_LIMITS` if it is a new event. A new sign-in failure is noted with
+- **Another change** (attempt limit on the provider callback and connection tests) touches `auth/` and
+  probably `throttle.ts`: log a new block with `securityLog.signInBlocked` (not `logger.warn`), with its
+  subject, and add its cap to `SECURITY_LOG_LIMITS` if a new event. Log a new sign-in failure with
   `signInFailed`.
-- **A new 403** needs nothing if it goes through `handleApi`, through the error mapping of an action
-  that calls `registerActionDenied` or through `<Forbidden ctx permission>`. The guard test warns if
-  a `403` is handled in a file without going through there.
-- **The security alerts of F4 (S8)** start from `auth.signed_in`, `auth.sign_in_failed`,
+- **A new 403** needs nothing if it goes through `handleApi`, an action's error mapping calling
+  `registerActionDenied`, or `<Forbidden ctx permission>`. The guard test flags a `403` handled
+  elsewhere.
+- **F4's security alerts (S8)** start from `auth.signed_in`, `auth.sign_in_failed`,
   `auth.sign_in_blocked` and `authz.denied`, and from `security_log.summary` to know how much was not
   detailed.
-- **A new security event** is added to `SECURITY_LOG_LIMITS` and to `SecurityLog`; nothing is
-  written with a loose `logger.warn`.
+- **A new security event** goes into `SECURITY_LOG_LIMITS` and `SecurityLog`; nothing is written with an
+  ad hoc `logger.warn`.
 
 ## Changes from the review
 
-Reviewed by: Fable 5.2, high effort, on 23-Nov-2026 (review PR on `claude/arreglo-162`). It did not
-pass without serious ones: three, all three fixed, each with a test that fails without the fix. The
-yardstick was the promise of the assignment (six sentences); another pending item has no comments with another.
+Reviewed by: Fable 5.2, high effort, on 23-Nov-2026 (review PR on `claude/arreglo-162`). It did not pass
+clean: three serious findings, all fixed, each with a test that fails without the fix. The benchmark was
+the assignment's promise (six sentences); another pending item has no comments.
 
-1. **A sign-out that did not close the session was noted as a sign-out (of maintenance).** `signOut`
-   read the session, called the library and noted `auth.signed_out` if the reading had
-   found someone. The library catches the error of its delete and goes on as if it had gone
-   well, so with a database that reads but does not delete, the sign-out line remained and the session
-   stayed alive. Reproduced with a trigger that rejects the delete on `session`. Now, after the
-   library, the service looks in the database whether the row of that token is still there: it is noted only if it is
-   no longer there, and if it cannot be known (the database does not answer) it is not noted. **What does not change here:** the
-   answer to the person (they still receive the 303 and the deleted cookie) and its texts belong to another change.
-   (Closed afterwards by [ADR 0245](0245-without-deleting-the-session-there-is-no-sign-out.md): if the delete
-   fails, there is no deleted cookie or sign-out, and the person sees it.)
-   Meanwhile, of a sign-out that did not close what remains is the `auth.library` line with the error of the
-   delete, not an event of its own. Two sign-outs at once with the same cookie can leave two lines:
-   both asked to sign out with a valid session and both ended with the session closed.
-2. **Repeating the `x-request-id` served to hide (of the phase: a 403 that leaves no event).**
-   So as not to note twice a screen drawn twice in the same request, `denied`
-   remembered `requestId|ruta|permiso` and discarded what was repeated **without counting it**. But `proxy.ts`
-   keeps the `x-request-id` sent by whoever asks. With a fixed identifier, whoever probes a
-   screen 25 times left one line and no summary; and the key did not carry the person: another
-   person with the same identifier, route and permission left no line at all. Now the discard
-   lives in `registerPageDenied` (`denied.ts`) and its key is the headers object that the framework
-   delivers, a single one per request and that nobody outside chooses (it is kept in a `WeakMap`: it goes
-   with the request, without memory to bound). `SecurityLog.denied` no longer discards anything: what is not
-   written went past the quota and is counted. **Assumption, in both directions:** the framework
-   delivers one headers object per request, the same throughout it and different between requests
-   (Next 16.4.6: `createRequestStore` builds it once per request and `headers()` always resolves to
-   that one; read in its code). If it stopped being the same within one request, a screen
-   drawn twice would be noted twice, which go through the quota: nothing is lost. If two
-   requests got to share it, the second equal denial of the same person would be discarded
-   without counting, which is the fault of this point: on upgrading the framework's version it has to be
-   looked at again. In the walks, against the real server, the visit of whoever cannot see
-   members left a single line.
-3. **Whoever tries thousands of passwords still left a line per attempt (of maintenance).**
-   The cap of `auth.sign_in_failed` did not bound the log: for each failed attempt the library
-   writes its own line (`auth.library`, "User not found" or "Invalid password", level `warn`),
-   without a cap, and with `CLIENT_IP_HEADER` set and without the header in the request
-   `auth.address_unresolved` also came out. Measured: 305 attempts, 626 lines. Both now go through
-   `SecurityLog`, with their row in `SECURITY_LOG_LIMITS`: `auth.library` with a quota per message
-   (10 per window; 100 in total; the key is the start of the message, up to 120 characters) and
-   `auth.address_unresolved` with a single common quota (10). What is suppressed comes out in
-   `security_log.summary`, like the rest. The same 305 attempts leave 43 lines. `throttle.ts`
-   no longer receives the `logger`: everything it writes goes through `SecurityLog`. Caps, keys and answers
-   of the attempt limit do not change. **Main's test:** none changes. The one of `auth.test.ts` that
-   counts ten address warnings in ten requests still passes because the quota is ten; if
-   someone lowers that quota, that test changes by design and it has to be declared.
+1. **A sign-out that did not close the session was logged as one (maintenance-level).** `signOut` read
+   the session, called the library and logged `auth.signed_out` if the read found someone. The library
+   swallows its delete error and proceeds as if it succeeded, so with a database that reads but cannot
+   delete, a sign-out line remained while the session stayed alive. Reproduced with a trigger rejecting
+   deletes on `session`. Now, after the library call, the service checks whether that token's row still
+   exists: it logs only if gone, and logs nothing if it cannot tell (database not responding).
+   **Unchanged here:** the response to the person (still a 303 and cleared cookie) and its texts belong
+   to another change. (Closed afterwards by [ADR
+0245](0245-without-deleting-the-session-there-is-no-sign-out.md): if the delete fails, the cookie is
+   not cleared, there is no sign-out, and the person sees it.) Meanwhile a failed sign-out leaves only
+   the `auth.library` line with the delete error, not its own event. Two concurrent sign-outs with one
+   cookie can leave two lines: both requested with a valid session and both ended with it closed.
+2. **Repeating `x-request-id` allowed hiding (phase-level: a 403 leaving no event).** To avoid logging a
+   screen rendered twice in one request, `denied` remembered `requestId|ruta|permiso` and discarded
+   repeats **without counting**. But `proxy.ts` keeps the client's `x-request-id`. With a fixed id,
+   probing a screen 25 times left one line and no summary; and the key lacked the person: another person
+   with the same id, route and permission left nothing. Now deduplication lives in `registerPageDenied`
+   (`denied.ts`), keyed on the framework's headers object, one per request and not client-chosen (held
+   in a `WeakMap`: freed with the request, no memory to bound). `SecurityLog.denied` no longer discards
+   anything: unwritten lines exceeded quota and are counted. **Assumption, both ways:** the framework
+   provides one headers object per request, stable within it and distinct across requests (Next 16.4.6:
+   `createRequestStore` builds it once per request and `headers()` always resolves to that one; read in
+   its code). If it stopped being stable within a request, a doubly rendered screen would be logged
+   twice, both under quota: nothing lost. If two requests shared it, the second identical denial for the
+   same person would be dropped uncounted, which is this very flaw: recheck on framework upgrades. In
+   the walkthroughs, against the real server, a visit by someone unable to see members left a single
+   line.
+3. **Guessing thousands of passwords still left a line per attempt (maintenance-level).** The
+   `auth.sign_in_failed` cap did not bound the log: for each failure the library writes its own line
+   (`auth.library`, "User not found" or "Invalid password", level `warn`), uncapped, and with
+   `CLIENT_IP_HEADER` set but the header absent `auth.address_unresolved` also appeared. Measured: 305
+   attempts, 626 lines. Both now go through `SecurityLog`, with rows in `SECURITY_LOG_LIMITS`:
+   `auth.library` with a per-message quota (10 per window; 100 total; keyed on the message's first 120
+   characters) and `auth.address_unresolved` with one shared quota (10). Suppressed lines appear in
+   `security_log.summary` like the rest. The same 305 attempts leave 43 lines. `throttle.ts` no longer
+   receives `logger`: all it writes goes through `SecurityLog`. The attempt limit's caps, keys and
+   responses are unchanged. **Main tests:** none change. The `auth.test.ts` one counting ten address
+   warnings in ten requests still passes since the quota is ten; lowering it changes that test by design
+   and must be declared.
 
-Checked without a finding: looking up the account on failure makes the same query whether the
-email exists or not, and the answer is the same; the address header goes through the library's rule, which
-only lets well-formed addresses through (a built text does not reach the `address` field or the key of the
-quota); `throttle.ts` keeps caps, keys and answers; the connections and datasets pages
-ask again for the same permission they already looked at, so they only reach a `forbidden` if the permission
-changes between two readings; and the queue checks on accepting the same as on running.
+Checked, no findings: the account lookup on failure runs the same query whether or not the email exists,
+and the response is the same; the address header goes through the library's rule, passing only
+well-formed addresses (crafted text reaches neither `address` nor the quota key); `throttle.ts` keeps
+caps, keys and responses; the connections and datasets pages recheck the same permission, reaching
+`forbidden` only if it changes between reads; and the queue checks on accept what it checks on run.
 
-What remains open (minor ones and what is not from this task; the orchestrator turns them into issues):
+What remains open (minor findings and out-of-task items; the orchestrator files issues):
 
 - Closed afterwards: `request.cross_site_rejected` (the `403` of `proxy.ts`) goes through `SecurityLog`,
-  with a single quota of 20 lines per window for all origins, and the `Origin` header is cut
-  at 200 characters.
-- With `LOG_LEVEL=warn` sign-ins and sign-outs (level `info`) are not written, and the limit
-  counts them as written all the same.
-- The summary is closed by a clock that looks at the machine's time: if that time goes back within the
-  window, the clock does not close it and the summary waits for the next security event.
-- A correct sign-in whose session was closed before becoming current is noted as
-  `invalid_credentials`, not as `session_superseded`.
-- If re-reading the password fails after the library opened the session, the sign-in
-  throws and no `auth.signed_in` remains (not reproduced).
-- `auth.previous_session_closed`, `auth.sessions_evicted` and `auth.password_rehashed` come out one per
-  sign-in, without a cap: only whoever has a valid password reaches them.
-- The route of an `authz.denied` of an action is the address the submission was sent to, chosen by
-  whoever calls (within what `routeForLog` allows); what identifies what was denied is `action`.
-- The guard test is dodged with a `"use server"` that is not at the start of the file (after a
-  comment or inside a function), with a `status === 403` written by hand or from
-  `components/` and `lib/`. Today nothing escapes that way.
-- Of the new tests, four of the guard also pass with main's code (the
-  gate says so: 50 new, 46 fail with main): they look after something that was already met.
-- What the PR already left open is still the same: the queue job that fails with `forbidden` when
-  running (`query-jobs.ts`), a `403` thrown by a page without going through `<Forbidden>` and the `404`s
-  of whoever is not a member.
+  with one quota of 20 lines per window across origins, and the `Origin` header truncated at 200
+  characters.
+- With `LOG_LEVEL=warn` sign-ins and sign-outs (level `info`) are not written, yet the limit still
+  counts them as written.
+- The summary timer uses wall-clock time: if it goes backwards within the window, the timer does not
+  close it and the summary waits for the next security event.
+- A correct sign-in whose session was closed before becoming active is logged as `invalid_credentials`,
+  not `session_superseded`.
+- If rereading the password fails after the library opened the session, sign-in throws and no
+  `auth.signed_in` remains (not reproduced).
+- `auth.previous_session_closed`, `auth.sessions_evicted` and `auth.password_rehashed` emit one per
+  sign-in, uncapped: only someone with a valid password reaches them.
+- An action's `authz.denied` route is the URL the submission targeted, chosen by the caller (within what
+  `routeForLog` allows); `action` identifies what was denied.
+- The guard test is evaded by a `"use server"` not at the file start (after a comment or inside a
+  function), a handwritten `status === 403`, or code in `components/` and `lib/`. Nothing escapes that
+  way today.
+- Four of the new guard tests also pass on main (per the gate: 50 new, 46 fail on main): they guard
+  something already met.
+- The PR's open items are unchanged: a queue job failing with `forbidden` at run time (`query-jobs.ts`),
+  a page throwing `403` without `<Forbidden>`, and non-members' `404`s.
