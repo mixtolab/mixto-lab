@@ -1,16 +1,16 @@
 /**
- * Las fechas de una comparación de período (tarea 7 de F2, ADR 0162): con qué fecha se compara
- * cada fecha, y qué rango hay que pedirle a la fuente. Las dos reglas de alineado:
+ * The dates of a period comparison (F2 task 7, ADR 0162): which date each date is compared with,
+ * and which range has to be requested from the source. The two alignment rules:
  *
- * - **Desplazamiento** (`shift`): tantos días, semanas, meses o años atrás.
- * - **Calendario propio** (`calendar`): un dataset del usuario dice qué fecha se compara con cuál.
+ * - **Shift** (`shift`): so many days, weeks, months or years back.
+ * - **Own calendar** (`calendar`): a dataset of the user says which date is compared with which.
  *
- * El producto no trae ninguna regla fija: la elige quien arma la página. Aquí no se lee nada, no
- * se mira el reloj y no hay zona horaria escrita: todo llega de quien llama.
+ * The product brings no fixed rule: whoever builds the page chooses it. Nothing is read here, the
+ * clock is not looked at and there is no written time zone: everything arrives from the caller.
  *
- * Una fecha puede no tener con qué compararse (el 31 de marzo contra febrero, el 29 de febrero
- * contra un año sin él): entonces su pareja es `null`. Nunca se toma "la más parecida", porque la
- * misma fecha anterior quedaría contada dos veces.
+ * A date may have nothing to be compared with (31 March against February, 29 February against a
+ * year without it): then its pair is `null`. The "most similar" one is never taken, because the
+ * same earlier date would be counted twice.
  */
 import { AppError, type DocumentProblem, jsonPointer, MAX_DOCUMENT_PROBLEMS } from "@mixto/core";
 import {
@@ -26,15 +26,15 @@ export type ShiftUnit = "day" | "week" | "month" | "year";
 
 export interface ShiftRule {
   readonly kind: "shift";
-  /** Cuántas unidades atrás: un entero de 1 en adelante. */
+  /** How many units back: an integer from 1 upwards. */
   readonly amount: number;
   readonly unit: ShiftUnit;
 }
 
-/** Tope de días de un rango que se compara con un calendario propio: cien años. */
+/** Cap of days of a range compared with an own calendar: a hundred years. */
 export const CALENDAR_MAX_DAYS = 36_600;
 
-// ── Meses ──────────────────────────────────────────────────────────────────────────────
+// ── Months ──────────────────────────────────────────────────────────────────────────────
 
 interface Month {
   readonly year: number;
@@ -65,7 +65,8 @@ function monthsBack({ year, month }: Month, months: number): Month {
 }
 
 function lastDayOf(month: Month): number {
-  // El largo del mes lo dice `isCalendarDate`: la regla de los bisiestos vive en un solo lugar.
+  // The length of the month is said by `isCalendarDate`: the leap year rule lives in a single
+  // place.
   for (let day = 31; day > 28; day -= 1) {
     if (isCalendarDate(dateText(month, day))) return day;
   }
@@ -76,11 +77,11 @@ const isMonthStart = (date: string): boolean => date.endsWith("-01");
 
 const isMonthEnd = (date: string): boolean => partsOf(date).day === lastDayOf(partsOf(date));
 
-/** Meses enteros: del primer día de un mes al último de otro (o del mismo). */
+/** Whole months: from the first day of one month to the last of another (or of the same). */
 export const isWholeMonths = (range: DateRange): boolean =>
   isMonthStart(range.from) && isMonthEnd(range.to);
 
-// ── Desplazamiento ─────────────────────────────────────────────────────────────────────
+// ── Shift ─────────────────────────────────────────────────────────────────────
 
 function checkShift(rule: ShiftRule): void {
   if (!Number.isSafeInteger(rule.amount) || rule.amount < 1) {
@@ -95,8 +96,9 @@ const monthsOf = (rule: ShiftRule): number => rule.amount * (rule.unit === "year
 const daysOf = (rule: ShiftRule): number => rule.amount * (rule.unit === "week" ? 7 : 1);
 
 /**
- * La fecha con la que se compara `date`, o `null` si no existe. En días y semanas es aritmética de
- * días. En meses y años es el mismo número de día, y `null` si ese mes no lo tiene.
+ * The date `date` is compared with, or `null` if it does not exist. In days and weeks it is day
+ * arithmetic. In months and years it is the same day number, and `null` if that month does not have
+ * it.
  */
 export function shiftDate(date: string, rule: ShiftRule): string | null {
   checkShift(rule);
@@ -107,13 +109,14 @@ export function shiftDate(date: string, rule: ShiftRule): string | null {
 }
 
 /**
- * El rango que se le pide a la fuente para comparar `range`. Toda pareja que dé `shiftDate` para
- * una fecha de `range` cae dentro de él. `null` si ninguna fecha del rango tiene pareja.
+ * The range requested from the source to compare `range`. Every pair `shiftDate` gives for a date of
+ * `range` falls inside it. `null` if no date of the range has a pair.
  *
- * Con meses y años, un extremo que no existe se acerca hacia adentro del rango (el principio al mes
- * siguiente, el final al último día del mes). Si el rango son meses enteros, se compara contra meses
- * enteros: febrero entero contra enero entero, aunque enero tenga tres días más. Esos días no tienen
- * fecha actual y quedan en el total de la comparación, no en la serie.
+ * With months and years, an end that does not exist is moved toward the inside of the range (the
+ * start to the next month, the end to the last day of the month). If the range is whole months, it
+ * is compared against whole months: all of February against all of January, although January has
+ * three more days. Those days have no current date and stay in the comparison total, not in the
+ * series.
  */
 export function shiftRange(range: DateRange, rule: ShiftRule): DateRange | null {
   checkShift(rule);
@@ -137,9 +140,9 @@ export function shiftRange(range: DateRange, rule: ShiftRule): DateRange | null 
 }
 
 /**
- * El período anterior al rango, como regla de desplazamiento. Meses enteros retroceden tantos meses
- * como tiene el rango (el mes anterior, el trimestre anterior, el año anterior); cualquier otro
- * rango retrocede tantos días como dura.
+ * The period before the range, as a shift rule. Whole months go back as many months as the range
+ * has (the previous month, the previous quarter, the previous year); any other range goes back as
+ * many days as it lasts.
  */
 export function previousPeriodRule(range: DateRange): ShiftRule {
   if (isWholeMonths(range)) {
@@ -151,43 +154,43 @@ export function previousPeriodRule(range: DateRange): ShiftRule {
   return { kind: "shift", amount: rangeLength(range), unit: "day" };
 }
 
-// ── Calendario propio ──────────────────────────────────────────────────────────────────
+// ── Own calendar ──────────────────────────────────────────────────────────────────
 
 export type CalendarProblemReason =
-  /** Un valor que no es una fecha `AAAA-MM-DD`. */
+  /** A value that is not an `AAAA-MM-DD` date. */
   | "invalid_date"
-  /** Una fila sin la fecha actual, o sin la fecha con la que se compara. */
+  /** A row without the current date, or without the date it is compared with. */
   | "missing_value"
-  /** Una fecha actual repetida, o dos fechas del rango contra la misma fecha anterior. */
+  /** A repeated current date, or two dates of the range against the same earlier date. */
   | "duplicate_date"
-  /** Una fecha del rango pedido que el calendario no trae. */
+  /** A date of the requested range that the calendar does not bring. */
   | "missing_date"
-  /** La pareja no es anterior a su fecha, o está a más de `CALENDAR_MAX_DAYS` días. */
+  /** The pair is not earlier than its date, or is more than `CALENDAR_MAX_DAYS` days away. */
   | "out_of_range"
   | "too_many_problems";
 
 export type CalendarProblem = DocumentProblem<CalendarProblemReason>;
 
-/** Una fila del calendario: la fecha y la fecha con la que se compara, como llegaron. */
+/** A row of the calendar: the date and the date it is compared with, as they arrived. */
 export interface CalendarRow {
   readonly date: unknown;
   readonly compareTo: unknown;
 }
 
-/** Los nombres de las dos columnas, para que la ruta de un problema diga cuál es. */
+/** The names of the two columns, so that a problem's path says which it is. */
 export interface CalendarColumns {
   readonly date: string;
   readonly compareTo: string;
 }
 
 export interface CalendarAlignment {
-  /** Cada fecha del rango → la fecha con la que se compara. */
+  /** Each date of the range → the date it is compared with. */
   readonly pairs: ReadonlyMap<string, string>;
-  /** De la más antigua a la más nueva de las fechas de comparación: lo que se le pide a la fuente. */
+  /** From the oldest to the newest of the comparison dates: what is requested from the source. */
   readonly range: DateRange;
   /**
-   * Las fechas de comparación llenan `range` sin huecos. Si no, el total de la comparación solo es
-   * correcto filtrando el resultado a estas fechas.
+   * The comparison dates fill `range` without gaps. If not, the comparison total is only correct
+   * filtering the result to these dates.
    */
   readonly contiguous: boolean;
 }
@@ -197,12 +200,12 @@ export type CalendarCheck =
   | { readonly ok: false; readonly problems: readonly CalendarProblem[] };
 
 /**
- * Revisa un calendario propio para un rango. Cada problema lleva su ruta: `/rows/<fila>/<columna>`,
- * o `/dates/<fecha>` para una fecha que falta. Con un solo problema no hay alineado: nunca sale un
- * resultado alineado a medias.
+ * Checks an own calendar for a range. Each problem carries its path: `/rows/<row>/<column>`, or
+ * `/dates/<date>` for a missing date. With a single problem there is no alignment: a half-aligned
+ * result never comes out.
  *
- * Las fechas actuales repetidas y los valores que no son fechas se miran en todo el calendario. Que
- * una pareja esté bien puesta y no se repita, solo en las fechas del rango: lo demás no se usa.
+ * Repeated current dates and values that are not dates are looked at over the whole calendar. That
+ * a pair is well placed and not repeated, only on the dates of the range: the rest is not used.
  */
 export function checkCalendar(
   rows: readonly CalendarRow[],
@@ -277,14 +280,14 @@ export function checkCalendar(
   for (let offset = 0; offset < length; offset += 1) {
     const date = fromDayNumber(start + offset);
     if (!seen.has(date)) report(["dates", date], "missing_date", { date });
-    // Con la lista llena no hace falta seguir contando.
+    // With the list full there is no need to keep counting.
     if (more) break;
   }
 
   if (more) problems.push({ path: "", reason: "too_many_problems", params: {} });
   if (problems.length > 0) return { ok: false, problems };
 
-  // Sin problemas, cada fecha del rango tiene su pareja: hay al menos una.
+  // Without problems, each date of the range has its pair: there is at least one.
   let from = "9999-12-31";
   let to = "0001-01-01";
   for (const compareTo of pairs.values()) {

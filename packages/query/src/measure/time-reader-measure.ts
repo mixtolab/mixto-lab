@@ -1,13 +1,13 @@
 /**
- * Cuánto tarda leer una serie de instantes en la zona del espacio, como lo hace la comparación de
- * período (`timeReader`, ADR 0162 y 0187). No es una prueba: un tiempo depende de la máquina. Se
- * corre a mano:
+ * How long it takes to read a series of instants in the workspace's zone, as the period comparison
+ * does (`timeReader`, ADR 0162 and 0187). It is not a test: a time depends on the machine. It is
+ * run by hand:
  *
- *   pnpm exec tsx packages/query/src/measure/time-reader-measure.ts <zona> [instantes]
+ * pnpm exec tsx packages/query/src/measure/time-reader-measure.ts <zone> [instants]
  *
- * Son los casos de la revisión: en orden, de la última hacia atrás y revueltos (con una
- * semilla fija, como llegan las filas de una consulta sin orden). Cada corrida arma su lector, como
- * una comparación. Por defecto, 100.000 instantes, el tope de filas de fábrica.
+ * They are the cases of the review: in order, from the last backwards and shuffled (with a fixed
+ * seed, like the rows of a query without order arrive). Each run builds its reader, like a
+ * comparison. By default, 100,000 instants, the factory row cap.
  */
 import { timeReader } from "../compare-times";
 
@@ -24,7 +24,7 @@ const instant = (epoch: number) => new Date(epoch).toISOString().replace(".000",
 const series = (step: number, start = START) =>
   Array.from({ length: COUNT }, (_, index) => instant(start + index * step));
 
-/** Revuelve con una semilla fija (Mulberry32 y Fisher-Yates): siempre el mismo orden. */
+/** Shuffles with a fixed seed (Mulberry32 and Fisher-Yates): always the same order. */
 function shuffled(values: string[]): string[] {
   let seed = 647;
   const random = () => {

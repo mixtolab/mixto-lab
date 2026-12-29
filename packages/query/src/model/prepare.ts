@@ -1,6 +1,6 @@
 /**
- * Lo que se revisa antes de escribir ninguna consulta (ADR 0237): la pregunta, el modelo contra
- * sus datasets, y lo que las políticas de acceso dicen de cada tabla para quien pide.
+ * What is checked before writing any query (ADR 0237): the question, the model against its
+ * datasets, and what the access policies say of each table for whoever asks.
  */
 import {
   type AccessDecision,
@@ -27,12 +27,12 @@ import type { ModelDataset, ModelEngineInput } from "./types";
 export interface PreparedTable {
   readonly name: string;
   readonly definition: DataModelTable;
-  /** `null` si el dataset no llegó: nada que dependa de él se entrega. */
+  /** `null` if the dataset did not arrive: nothing that depends on it is delivered. */
   readonly dataset: ModelDataset | null;
   readonly columns: ReadonlyMap<string, DatasetColumn>;
-  /** La decisión de acceso de quien pide sobre su dataset (ADR 0032). */
+  /** The access decision of whoever asks over its dataset (ADR 0032). */
   readonly decision: AccessDecision | null;
-  /** El dataset ya no calza con lo que el modelo usa de esta tabla. */
+  /** The dataset no longer matches what the model uses of this table. */
   readonly broken: boolean;
 }
 
@@ -46,21 +46,21 @@ export interface Prepared {
   readonly brokenDimensions: ReadonlySet<string>;
   readonly brokenCalendar: boolean;
   readonly brokenRates: boolean;
-  /** Los atributos de usuario que usa alguna política de fila del modelo. */
+  /** The user attributes some row policy of the model uses. */
   readonly attributes: readonly string[];
-  /** Algún dataset del modelo tiene política: el mensaje de la fuente no se entrega. */
+  /** Some dataset of the model has a policy: the source message is not delivered. */
   readonly governed: boolean;
-  /** El camino entre dos tablas para esta pregunta. */
+  /** The path between two tables for this question. */
   readonly route: (from: string, to: string) => DataModelPath;
-  /** De cada medida por fórmula sana, qué es cada parte. */
+  /** Of each sound measure by formula, what each part is. */
   readonly formulas: ModelFormulaKinds;
-  /** Cómo declara el modelo una columna `datetime`. */
+  /** How the model declares a `datetime` column. */
   readonly dateKind: (table: string, column: string) => DataModelDateKind | undefined;
-  /** La clase de una columna al cortar o filtrar: la más estricta de las que une una relación. */
+  /** The class of a column on cutting or filtering: the strictest of those a relationship joins. */
   readonly classOf: (table: string, column: string) => ColumnClass;
 }
 
-/** La clase que el dataset de la tabla le da a una columna, para quien pide. */
+/** The class the dataset of the table gives a column, for whoever asks. */
 export function ownClass(table: PreparedTable | undefined, column: string): ColumnClass {
   if (table?.decision?.hidden.includes(column) === true) return "hidden";
   if (table?.decision?.masked.includes(column) === true) return "sensitive";
@@ -70,8 +70,8 @@ export function ownClass(table: PreparedTable | undefined, column: string): Colu
 const STRICTNESS: Readonly<Record<ColumnClass, number>> = { normal: 0, sensitive: 1, hidden: 2 };
 
 /**
- * Las columnas que una relación une son la misma llave: al cortar o filtrar por una, vale la
- * clase más estricta de todas (ADR 0225, permisos 6).
+ * The columns a relationship joins are the same key: on cutting or filtering by one, the strictest
+ * class of all holds (ADR 0225, permissions 6).
  */
 function joinedClasses(model: DataModel, tables: ReadonlyMap<string, PreparedTable>) {
   const parent = new Map<string, string>();
@@ -109,7 +109,7 @@ function joinedClasses(model: DataModel, tables: ReadonlyMap<string, PreparedTab
   };
 }
 
-/** Lo que recibe quien pide de un dataset cerrado para él: ninguna fila. */
+/** What whoever asks receives from a dataset closed to them: no row. */
 const CLOSED: AccessDecision = {
   rows: { kind: "none" },
   masked: [],
@@ -118,7 +118,7 @@ const CLOSED: AccessDecision = {
   compared: [],
 };
 
-/** La pieza del documento a la que apunta la ruta de un problema: `/relations/x/on/0`. */
+/** The piece of the document a problem's path points to: `/relations/x/on/0`. */
 function pieceOf(path: string): [string, string] {
   const [, kind = "", name = ""] = path.split("/");
   return [kind, name.replaceAll("~1", "/").replaceAll("~0", "~")];
@@ -199,7 +199,7 @@ export function prepare(input: ModelEngineInput): Prepared {
   };
 }
 
-/** La política del dataset tiene que poder aplicarse entera, o no se entrega nada (ADR 0032). */
+/** The dataset policy has to be able to be applied whole, or nothing is delivered (ADR 0032). */
 export function checkPolicy(table: PreparedTable): void {
   if (table.decision === null || table.dataset === null) return;
   openAccessGate(table.decision, table.dataset.definition.columns);

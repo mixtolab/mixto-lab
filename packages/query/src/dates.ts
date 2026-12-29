@@ -1,18 +1,18 @@
 /**
- * Fechas de calendario para los parámetros: qué día es hoy en la zona horaria del espacio de
- * trabajo, y los rangos relativos (hoy, ayer, últimos N días, semana, mes y año en curso, y el
- * período anterior de igual largo) resueltos a dos fechas concretas.
+ * Calendar dates for parameters: which day is today in the workspace's time zone, and the relative
+ * ranges (today, yesterday, last N days, current week, month and year, and the previous period of
+ * equal length) resolved to two concrete dates.
  *
- * Una fecha de calendario es un texto `AAAA-MM-DD`, sin hora ni zona. La zona horaria solo
- * cuenta para saber qué día es hoy: desde ahí todo es aritmética de días, así que un cambio de
- * hora no corre ningún rango. La zona no se fija aquí: llega con el contexto de cada consulta.
+ * A calendar date is an `AAAA-MM-DD` text, without time or zone. The time zone only counts to know
+ * which day is today: from there everything is day arithmetic, so a time change does not shift any
+ * range. The zone is not fixed here: it arrives with the context of each query.
  */
 import { AppError, type DATE_PRESETS, type RANGE_PRESETS, zoneClock } from "@mixto/core";
 
 const DAY_MS = 86_400_000;
 const DATE_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** Una fecha que existe, entre los años 0001 y 9999, en la forma `AAAA-MM-DD`. */
+/** A date that exists, between years 0001 and 9999, in the form `AAAA-MM-DD`. */
 export function isCalendarDate(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const match = DATE_TEXT.exec(value);
@@ -29,12 +29,12 @@ function daysInMonth(year: number, month: number): number {
 
 function utcDate(year: number, month: number, day: number): Date {
   const date = new Date(0);
-  // `setUTCFullYear` no lee un año menor a 100 como del siglo veinte.
+  // `setUTCFullYear` does not read a year under 100 as of the twentieth century.
   date.setUTCFullYear(year, month - 1, day);
   return date;
 }
 
-/** Días desde el 1970-01-01 hasta la fecha. Negativo antes de esa fecha. */
+/** Days from 1970-01-01 to the date. Negative before that date. */
 export function dayNumber(date: string): number {
   if (!isCalendarDate(date)) {
     throw new AppError("internal", "A calendar date must be YYYY-MM-DD between 0001 and 9999");
@@ -44,8 +44,8 @@ export function dayNumber(date: string): number {
 }
 
 /**
- * La fecha de un número de día. Una fecha fuera de los años 0001 a 9999 no se puede escribir:
- * es un error de quien pide, no del motor.
+ * The date of a day number. A date outside years 0001 to 9999 cannot be written: it is an error of
+ * whoever asks, not of the engine.
  */
 export function fromDayNumber(days: number): string {
   const date = new Date(days * DAY_MS);
@@ -63,55 +63,55 @@ export function addDays(date: string, days: number): string {
   return fromDayNumber(dayNumber(date) + days);
 }
 
-/** Día de la semana como en ISO 8601: 1 lunes ... 7 domingo. */
+/** Day of the week as in ISO 8601: 1 Monday ... 7 Sunday. */
 export function isoWeekday(date: string): number {
-  // El 1970-01-01 fue jueves (4).
+  // 1970-01-01 was a Thursday (4).
   return ((((dayNumber(date) + 3) % 7) + 7) % 7) + 1;
 }
 
-/** Qué día es en una zona horaria en un instante dado. */
+/** Which day it is in a time zone at a given instant. */
 export function calendarDateIn(timezone: string, instant: Date): string {
   return calendarDayIn(timezone)(instant);
 }
 
 /**
- * Lo mismo, para preguntar muchas veces en la misma zona: armar el lector es lo caro. Lo usa el
- * motor de forma, que mira el día de cada fila (ADR 0160). Lee la zona con el lector de
- * `@mixto/core` (ADR 0187): una zona que no existe es `invalid_timezone`, y un instante fuera de los
- * años 0001 a 9999 en esa zona, o uno que `Date` no puede contar, `date_out_of_range`.
+ * The same, to ask many times in the same zone: building the reader is what is expensive. It is used
+ * by the shape engine, which looks at the day of each row (ADR 0160). It reads the zone with the
+ * reader of `@mixto/core` (ADR 0187): a zone that does not exist is `invalid_timezone`, and an
+ * instant outside years 0001 to 9999 in that zone, or one `Date` cannot count, `date_out_of_range`.
  */
 export function calendarDayIn(timezone: string): (instant: Date) => string {
   const clock = zoneClock(timezone);
   return (instant) => clock.dateAt(instant.getTime());
 }
 
-// ── Fechas y rangos relativos ──────────────────────────────────────────────────────────
+// ── Relative dates and ranges ──────────────────────────────────────────────────────────
 
-/** Fechas relativas a hoy. La lista es la de la declaración, en `@mixto/core`. */
+/** Dates relative to today. The list is that of the declaration, in `@mixto/core`. */
 export type DatePreset = (typeof DATE_PRESETS)[number];
 
 /**
- * Rangos relativos a hoy:
- * - `today`, `yesterday`: un solo día.
- * - `last_days`: los últimos N días, hoy incluido.
- * - `this_week`, `this_month`, `this_year`: el período de calendario en curso, entero.
+ * Ranges relative to today:
+ * - `today`, `yesterday`: a single day.
+ * - `last_days`: the last N days, today included.
+ * - `this_week`, `this_month`, `this_year`: the current calendar period, whole.
  *
- * La lista es la de la declaración, en `@mixto/core`.
+ * The list is that of the declaration, in `@mixto/core`.
  */
 export type RangePreset = (typeof RANGE_PRESETS)[number];
 
 export interface DateRange {
-  /** Primer día, incluido. */
+  /** First day, included. */
   readonly from: string;
-  /** Último día, incluido. */
+  /** Last day, included. */
   readonly to: string;
 }
 
-/** Lo que hace falta para resolver una fecha relativa: qué día es hoy y cómo se cuenta. */
+/** What is needed to resolve a relative date: which day is today and how it is counted. */
 export interface CalendarContext {
-  /** Hoy, en la zona horaria del espacio de trabajo. */
+  /** Today, in the workspace's time zone. */
   readonly today: string;
-  /** Primer día de la semana: 1 lunes ... 7 domingo. */
+  /** First day of the week: 1 Monday ... 7 Sunday. */
   readonly weekStart: number;
 }
 
@@ -121,17 +121,17 @@ export function resolveDatePreset(preset: DatePreset, calendar: CalendarContext)
 
 export interface RangePresetRequest {
   readonly preset: RangePreset;
-  /** Solo con `last_days`: cuántos días, de 1 en adelante. */
+  /** Only with `last_days`: how many days, from 1 upwards. */
   readonly days: number | null;
-  /** El período anterior de igual largo en vez del actual. */
+  /** The previous period of equal length instead of the current one. */
   readonly previous: boolean;
 }
 
 /**
- * Resuelve un rango relativo a dos fechas concretas.
+ * Resolves a relative range to two concrete dates.
  *
- * El período anterior equivalente: para un día, el día antes; para los últimos N días, los N
- * días anteriores a esos; para una semana, mes o año, el de calendario anterior entero.
+ * The equivalent previous period: for a day, the day before; for the last N days, the N days before
+ * those; for a week, month or year, the previous calendar one, whole.
  */
 export function resolveRangePreset(
   request: RangePresetRequest,
@@ -192,7 +192,7 @@ function monthStart(year: number, month: number): string {
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-01`;
 }
 
-/** Cuántos días tiene un rango, contando los dos extremos. */
+/** How many days a range has, counting both ends. */
 export function rangeLength(range: DateRange): number {
   return dayNumber(range.to) - dayNumber(range.from) + 1;
 }

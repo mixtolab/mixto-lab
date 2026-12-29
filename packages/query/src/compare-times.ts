@@ -1,38 +1,40 @@
 /**
- * Dónde cae cada punto de una serie de tiempo, para emparejarlo con el período con que se compara
- * (ADR 0162). Se compara el reloj de la zona del espacio, no cuántas horas pasaron: las 09:00 de
- * un día contra las 09:00 del otro, aunque entre medio haya cambiado la hora.
+ * Where each point of a time series falls, to pair it with the period it is compared with (ADR
+ * 0162). The clock of the workspace's zone is compared, not how many hours passed: 09:00 of one day
+ * against 09:00 of the other, even if the time changed in between.
  *
- * - Una fecha (`AAAA-MM-DD`) es ella misma.
- * - Un `datetime` sin zona es una hora de reloj y se lee tal cual.
- * - Un instante (con `Z`) se lee en la zona del espacio, que llega de quien llama.
+ * - A date (`AAAA-MM-DD`) is itself.
+ * - A `datetime` without zone is a clock time and is read as is.
+ * - An instant (with `Z`) is read in the workspace's zone, which arrives from the caller.
  *
- * La hora que se repite al atrasar el reloj son dos puntos: la primera vuelta se compara con la
- * primera y la segunda con la segunda. La hora que no existe al adelantarlo no tiene pareja.
+ * The time that repeats when the clock is set back is two points: the first pass is compared with
+ * the first and the second with the second. The time that does not exist when setting it forward
+ * has no pair.
  */
 import { type ZoneClock, zoneClock } from "@mixto/core";
 import { isCalendarDate } from "./dates";
 
 export interface TimePoint {
   readonly date: string;
-  /** La hora del reloj, sin ceros de más en la fracción; vacía en una fecha sola. */
+  /** The clock time, without extra zeros in the fraction; empty in a bare date. */
   readonly time: string;
-  /** 0 la primera vez que el reloj marca esa hora ese día; 1 la segunda. */
+  /** 0 the first time the clock shows that time that day; 1 the second. */
   readonly turn: 0 | 1;
-  /** Es el primer instante de su día (la medianoche, o la 01:00 si ese día la medianoche no existe). */
+  /** It is the first instant of its day (midnight, or 01:00 if that day midnight does not exist). */
   readonly dayStart: boolean;
 }
 
 const DATETIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z)?$/;
 
 /**
- * Lee puntos de tiempo en una zona. Armar el lector de la zona es lo caro: se arma una vez, y solo
- * si llega un instante. Devuelve `null` si el texto no es una fecha ni un `datetime`.
+ * Reads time points in a zone. Building the zone reader is what is expensive: it is built once, and
+ * only if an instant arrives. Returns `null` if the text is not a date or a `datetime`.
  *
- * La zona la lee el lector de `@mixto/core` (ADR 0187), en su forma para series: una serie larga
- * pide miles de instantes, y el adelanto se pregunta a `Intl` en los bordes de cada hora y no por
- * cada instante. Un instante fuera de los años 0001 a 9999 en la zona es `date_out_of_range`; los
- * de los bordes de esos años se leen, aunque el día antes o el después ya no tengan fecha.
+ * The zone is read by the reader of `@mixto/core` (ADR 0187), in its form for series: a long series
+ * asks for thousands of instants, and the offset is asked of `Intl` at the edges of each hour and
+ * not for each instant. An instant outside years 0001 to 9999 in the zone is `date_out_of_range`;
+ * those at the edges of those years are read, although the day before or after no longer has a
+ * date.
  */
 export function timeReader(timezone: string): (value: string) => TimePoint | null {
   let clock: ZoneClock | undefined;
@@ -62,8 +64,8 @@ export function timeReader(timezone: string): (value: string) => TimePoint | nul
 }
 
 /**
- * La llave con que se emparejan dos puntos. Con `byDay` solo cuenta la fecha: es para una serie
- * donde todos los puntos, de los dos lados, son el primer instante de su día.
+ * The key two points are paired with. With `byDay` only the date counts: it is for a series where
+ * all the points, on both sides, are the first instant of their day.
  */
 export function timeKey(point: TimePoint, date: string, byDay: boolean): string {
   return byDay ? date : `${date} ${point.time} ${point.turn}`;

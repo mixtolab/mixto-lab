@@ -1,33 +1,35 @@
 /**
- * El motor de forma (tarea 6 de F2, ADR 0160): toma un resultado que el motor de consultas ya
- * entregó y le aplica las operaciones que el documento de página puede nombrar (ADR 0151,
- * «Enlace de datos»). No lee nada: trabaja sobre las columnas y las filas que recibe, que ya
- * pasaron por la decisión de acceso de quien pide (ADR 0032). Tampoco las cambia.
+ * The shape engine (F2 task 6, ADR 0160): it takes a result the query engine already delivered and
+ * applies to it the operations the page document can name (ADR 0151, «Enlace de datos»). It reads
+ * nothing: it works on the columns and rows it receives, which already went through the access
+ * decision of whoever asks (ADR 0032). Nor does it change them.
  *
- * El orden es siempre este:
+ * The order is always this:
  *
- * 1. `filters`, sobre las filas del resultado;
- * 2. `groupBy` y `measures`; con `minimum`, los grupos y las cifras de muy pocas filas se sacan aquí;
- * 3. los calculados que no miran un acumulado (el total de `share` es de todas las filas que
- *    pasaron el filtro, antes del límite);
- * 4. `sort`; con `minimum` y sin `sort`, los grupos van por sus claves, de menor a mayor;
- * 5. `limit`, y con `rest`, la fila del resto, calculada desde las filas del resultado y no desde
- *    los grupos: un promedio, un conteo distinto o una razón no se suman;
- * 6. los acumulados y lo que sale de ellos, sobre las filas como quedaron;
- * 7. se entregan solo las columnas que el widget usa (`slots`, `compare.measure` y `keep`).
+ * 1. `filters`, over the rows of the result;
+ * 2. `groupBy` and `measures`; with `minimum`, the groups and figures of very few rows are taken out
+ *    here;
+ * 3. the calculated ones that do not look at a running total (the total of `share` is of all the rows
+ *    that passed the filter, before the limit);
+ * 4. `sort`; with `minimum` and without `sort`, the groups go by their keys, from smallest to
+ *    largest;
+ * 5. `limit`, and with `rest`, the rest row, calculated from the result rows and not from the groups:
+ *    an average, a distinct count or a ratio are not added;
+ * 6. the running totals and what comes out of them, over the rows as they were left;
+ * 7. only the columns the widget uses are delivered (`slots`, `compare.measure` and `keep`).
  *
- * Por dentro trabaja con una tabla por columnas (ADR 0189): una fila de trabajo por grupo
- * (o por fila que pasó el filtro), sin copiar las filas de origen. Una columna de agrupación o del
- * resultado se lee de su fila de origen; una medida o un calculado se guarda en su columna, con los
- * números en un `Float64Array`. Recién al final se arman las filas que viajan, con las columnas que
- * viajan. El orden en que se calcula cada valor es el de siempre (grupo por grupo, medida por
- * medida), así un resultado con un valor fuera de tipo falla con el mismo error.
+ * Inside it works with a table by columns (ADR 0189): one working row per group (or per row that
+ * passed the filter), without copying the source rows. A grouping column or a result column is read
+ * from its source row; a measure or a calculated one is stored in its column, with the numbers in a
+ * `Float64Array`. Only at the end are the rows that travel built, with the columns that travel. The
+ * order in which each value is calculated is the usual one (group by group, measure by measure), so a
+ * result with a value off its type fails with the same error.
  *
- * Es sincrónico y no espera a nadie. Su trabajo está acotado por las filas del resultado (que el
- * motor corta en sus límites) por las operaciones que el esquema de la página deja nombrar.
+ * It is synchronous and waits for no one. Its work is bounded by the rows of the result (which the
+ * engine cuts at its limits) and by the operations the page schema lets one name.
  *
- * Nada de lo que llega con un problema se ignora: un campo que no está, un tipo que no calza o un
- * valor fuera de tipo (puede venir de la dirección web) es un error con su razón.
+ * Nothing that arrives with a problem is ignored: a field that is not there, a type that does not fit
+ * or a value off its type (it may come from the web address) is an error with its reason.
  */
 import {
   type CommonType,
@@ -87,61 +89,66 @@ type PageMeasure = NonNullable<PageShape["measures"]>[number];
 type PageCalculated = NonNullable<PageShape["calculated"]>[number];
 
 /**
- * Lo más largo que puede ser la lista de `in` y `not_in` cuando llega de una variable. Una fija
- * del documento tiene hasta 100 (ADR 0151); una elegida puede ser más larga, no sin fin.
+ * The longest the list of `in` and `not_in` may be when it comes from a variable. A fixed one of
+ * the document has up to 100 (ADR 0151); a chosen one may be longer, not endless.
  */
 export const SHAPE_LIST_MAX = 10_000;
 
-/** Un campo de salida, o la variable de tipo `field` que dice cuál. */
+/** An output field, or the variable of type `field` that says which. */
 export type ShapeFieldRef = string | { readonly kind: "variable"; readonly name: string };
 
-/** Lo que se pide de un resultado: una forma de la página (la principal o una de `extra`). */
+/** What is asked of a result: a shape of the page (the main one or one of `extra`). */
 export interface ShapeRequest {
   readonly shape?: PageShape | undefined;
-  /** Ranura → campos. Solo viajan los campos que alguna ranura, `compare` o `keep` nombran. */
+  /** Slot → fields. Only the fields some slot, `compare` or `keep` name travel. */
   readonly slots: Readonly<Record<string, readonly ShapeFieldRef[]>>;
-  /** De la comparación aquí solo importa la medida contra la que se compara, que tiene que viajar. */
+  /** Of the comparison, here only the measure compared against matters, which has to travel. */
   readonly compare?: { readonly against: { readonly kind: string; readonly field?: string } };
   /**
-   * Otros campos que tienen que viajar: el punto elegido de una interacción o los que nombran las
-   * opciones del widget (ADR 0157). Quien pide los saca de la página, nunca de la petición.
+   * Other fields that have to travel: the chosen point of an interaction or those the widget
+   * options name (ADR 0157). The caller takes them from the page, never from the request.
    */
   readonly keep?: readonly string[] | undefined;
   /**
-   * Lo que ya calculó la fuente, cuando las filas que se entregan no son todas las del dataset
-   * (ADR 0226). Lo arma `shapeInSource`; nunca sale de la página ni de la petición.
+   * What the source already calculated, when the delivered rows are not all those of the dataset
+   * (ADR 0226). `shapeInSource` builds it; it never comes from the page or the request.
    */
   readonly given?: ShapeGiven | undefined;
   /**
-   * Cuántas filas tiene que haber detrás de lo que se entrega (ADR 0271). Se aplica apenas están las
-   * medidas, antes de ordenar y de cortar: así ni el orden ni el límite dicen nada de lo que falta.
-   * La fila del resto tampoco lo junta: si falta un grupo no sale, y si falta una cifra de algún grupo,
-   * la suya va en nulo. Sin `sort`, los grupos no salen como los entrega la consulta, sino por sus
-   * claves: ese orden podría seguir un valor que no se entrega.
+   * How many rows there have to be behind what is delivered (ADR 0271). It is applied as soon as the
+   * measures are there, before ordering and cutting: that way neither the order nor the limit says
+   * anything of what is missing. The rest row does not gather it either: if a group is missing it does
+   * not come out, and if a figure of some group is missing, its own goes null. Without `sort`, the
+   * groups do not come out as the query delivers them, but by their keys: that order could follow a
+   * value that is not delivered.
    */
   readonly minimum?: ShapeMinimum | undefined;
 }
 
 export interface ShapeMinimum {
   readonly rows: number;
-  /** La medida de la forma que cuenta las filas del grupo. Con menos, el grupo no sale. */
+  /**
+   * The measure of the shape that counts the rows of the group. With fewer, the group does not come
+   * out.
+   */
   readonly groupRows: string;
-  /** Medida → la que cuenta los valores de los que sale. Con menos, va en nulo. */
+  /** Measure → the one that counts the values it comes from. With fewer, it goes null. */
   readonly valueRows: Readonly<Record<string, string>>;
-  /** Con una medida que no se puede dar, no sale el grupo entero. */
+  /** With a measure that cannot be given, the whole group does not come out. */
   readonly whole: boolean;
 }
 
 /**
- * El período con que se compara, para `COMPARED` y `CHANGE` de las fórmulas (ADR 0283). Lo arma
- * `comparePeriod`, que es quien sabe con qué fecha va cada fecha; nunca sale de la página ni de la petición.
+ * The period compared with, for `COMPARED` and `CHANGE` of the formulas (ADR 0283). `comparePeriod` builds
+ * it, which is who knows with which date each date goes; it never comes from the page or the request.
  */
 export interface ShapeComparedPeriod {
-  /** Sus filas, ya solo las de la comparación. La forma les aplica sus mismos filtros. */
+  /** Its rows, already only those of the comparison. The shape applies its same filters to them. */
   readonly input: Pick<QueryResult, "columns" | "rows">;
   /**
-   * La llave de un grupo por los valores de sus cortes `cuts` (posiciones de `groupBy`, en orden). Con
-   * `pair`, la del grupo del otro período con que se compara un grupo de este; `null`: no tiene pareja.
+   * The key of a group by the values of its cuts `cuts` (positions of `groupBy`, in order). With
+   * `pair`, that of the group of the other period a group of this one is compared with; `null`: it has
+   * no pair.
    */
   readonly key: (
     values: readonly CommonValue[],
@@ -151,39 +158,42 @@ export interface ShapeComparedPeriod {
 }
 
 export interface ShapeGiven {
-  /** El total de un campo sobre todas las filas, para `share`. */
+  /** The total of a field over all the rows, for `share`. */
   readonly totals?: Readonly<Record<string, CommonValue>> | undefined;
-  /** Las medidas de la fila del resto, por nombre. Sin filas fuera del límite, no viene. */
+  /** The measures of the rest row, by name. Without rows outside the limit, it does not come. */
   readonly rest?: Readonly<Record<string, CommonValue>> | undefined;
-  /** Cuántas filas había antes de `limit`, si las entregadas son menos. */
+  /** How many rows there were before `limit`, if those delivered are fewer. */
   readonly rowsBeforeLimit?: number | undefined;
-  /** Lo que la fuente dejó fuera por `minimum`: cuántos grupos, y qué medidas le faltan a alguno. */
+  /**
+   * What the source left out because of `minimum`: how many groups, and which measures some of them
+   * lack.
+   */
   readonly withheld?: { readonly groups: number; readonly measures: readonly string[] } | undefined;
-  /** Las filas son las primeras en el orden pedido: ordenarlas y cortarlas no engaña. */
+  /** The rows are the first in the requested order: ordering and cutting them does not mislead. */
   readonly prefix?: boolean | undefined;
-  /** Los totales que piden las fórmulas de una forma que agrupa (ADR 0274). */
+  /** The totals the formulas of a grouping shape ask for (ADR 0274). */
   readonly formulas?: GivenFormulas | undefined;
 }
 
-/** Una variable de tipo `field`: lo elegido y los candidatos que la página declara. */
+/** A variable of type `field`: what is chosen and the candidates the page declares. */
 export interface ShapeFieldChoice {
   readonly value: unknown;
   readonly choices: readonly string[];
 }
 
 export interface ShapeContext {
-  /** La zona del espacio: de ella depende en qué día cae un instante. */
+  /** The workspace's zone: on it depends which day an instant falls on. */
   readonly timezone: string;
-  /** El idioma del espacio: de él depende el orden del texto. */
+  /** The workspace's language: on it depends the order of text. */
   readonly locale: string;
   /**
-   * El valor, ya resuelto, de cada variable que un filtro nombra (un rango de fechas es el par
-   * `[desde, hasta]`). Sin elegir (`null`, texto vacío o lista vacía), el filtro no se aplica.
+   * The already resolved value of each variable a filter names (a date range is the pair
+   * `[from, to]`). Not chosen (`null`, empty text or empty list), the filter is not applied.
    */
   readonly variables: Readonly<Record<string, unknown>>;
-  /** Las variables de tipo `field` que nombran `slots` o `sort`. */
+  /** The variables of type `field` that `slots` or `sort` name. */
   readonly fields?: Readonly<Record<string, ShapeFieldChoice>> | undefined;
-  /** Lo que piden las fórmulas. Obligatorio si la forma tiene alguna: sin él, es un error de quien llama. */
+  /** What the formulas ask for. Required if the shape has any: without it, it is a mistake of the caller. */
   readonly formulas?: ShapeFormulaContext | undefined;
 }
 
@@ -192,86 +202,100 @@ export type { ShapeFormulaContext };
 export interface ShapedColumn {
   readonly name: string;
   readonly type: CommonType;
-  /** `null` para una columna del resultado cuando la forma no agrupa ni agrega. */
+  /** `null` for a column of the result when the shape neither groups nor aggregates. */
   readonly role: PageFieldRole | null;
-  /** Llega vacía por la clase de la columna de la que sale (ADR 0032). */
+  /** It arrives empty because of the class of the column it comes from (ADR 0032). */
   readonly masked?: true;
-  /** La moneda o la unidad de una fórmula, si se sabe: sale de las columnas que usa. */
+  /** The currency or unit of a formula, if known: it comes from the columns it uses. */
   readonly magnitude?: Magnitude;
 }
 
 export interface ShapedResult {
   readonly columns: readonly ShapedColumn[];
   readonly rows: readonly Row[];
-  /** Ranura → los campos que la ocupan, con las variables de campo ya resueltas. */
+  /** Slot → the fields that occupy it, with the field variables already resolved. */
   readonly slots: Readonly<Record<string, readonly string[]>>;
   /**
-   * Qué fila es la del resto, o `null`. Sus columnas de agrupación van en `null`, que un grupo
-   * real también puede tener: por eso se marca aquí, y su nombre lo pone la pantalla.
+   * Which row is the rest one, or `null`. Its grouping columns go as `null`, which a real group may
+   * also have: that is why it is marked here, and the screen gives its name.
    */
   readonly restRow: number | null;
-  /** Cuántas filas había antes de `limit`. */
+  /** How many rows there were before `limit`. */
   readonly rowsBeforeLimit: number;
-  /** Solo con `minimum`: cuántos grupos no salen, y cuántas de estas cifras van en nulo por él. */
+  /**
+   * Only with `minimum`: how many groups do not come out, and how many of these figures go null
+   * because of it.
+   */
   readonly withheld?: { readonly groups: number; readonly values: number };
-  /** El resultado del que sale venía cortado: estas filas no son todas. */
+  /** The result it comes from came cut: these rows are not all. */
   readonly truncated: boolean;
-  /** Lo que hay que decir de las fórmulas que viajan, sobre las filas entregadas. Si no hay nada, no viene. */
+  /**
+   * What there is to say of the formulas that travel, about the delivered rows. If there is nothing, it does
+   * not come.
+   */
   readonly notices?: readonly ShapeNotice[];
 }
 
 export type ShapeProblem =
-  /** El campo no está (o quien pide no lo ve: no se distinguen). */
+  /** The field is not there (or whoever asks does not see it: they are not told apart). */
   | "unknown_field"
-  /** El resultado trae dos columnas con ese nombre: las filas van por posición. */
+  /** The result brings two columns with that name: the rows go by position. */
   | "ambiguous_field"
-  /** La forma entregaría dos campos con el mismo nombre. */
+  /** The shape would deliver two fields with the same name. */
   | "duplicate_field"
-  /** El tipo de la columna no sirve para esa operación. */
+  /** The type of the column does not serve for that operation. */
   | "wrong_type"
-  /** Un filtro sobre una columna que llega vacía: filtraría todo y daría un cero falso. */
+  /**
+   * A filter over a column that arrives empty: it would filter everything and give a false zero.
+   */
   | "field_masked"
   | "unknown_variable"
-  /** Un valor de filtro o de variable que no es del tipo de la columna o de la operación. */
+  /** A filter or variable value that is not of the type of the column or of the operation. */
   | "invalid_value"
-  /** `rest` sin `groupBy` ni `measures`: no se sabe cómo juntar las columnas del resto. */
+  /**
+   * `rest` without `groupBy` or `measures`: it is not known how to join the columns of the rest.
+   */
   | "rest_needs_measures"
-  /** Ordenar por un acumulado, que depende del orden. */
+  /** Sorting by a running total, which depends on the order. */
   | "sort_by_cumulative"
-  /** Una fórmula no calza con las columnas de verdad. `cause` y `path` dicen en qué y dónde. */
+  /** A formula does not fit the real columns. `cause` and `path` say in what and where. */
   | "invalid_formula"
   /**
-   * El resultado venía cortado y la forma necesita todas las filas: un total, un orden o un
-   * límite sobre una parte darían un número o una lista que parecen completos y no lo son.
+   * The result came cut and the shape needs all the rows: a total, an order or a limit over a part
+   * would give a number or a list that look complete and are not.
    */
   | "truncated_input";
 
 /**
- * Por qué un resultado cortado no se pudo calcular en la fuente (ADR 0226). Va en `details.cause`
- * junto a `truncated_input`.
+ * Why a cut result could not be calculated at the source (ADR 0226). It goes in `details.cause`
+ * next to `truncated_input`.
  */
 export type SourceShapeCause =
-  /** La fuente no declara cómo agrupar (`dialect.grouping`). */
+  /** The source does not declare how to group (`dialect.grouping`). */
   | "source_cannot_group"
-  /** El orden pedido es de texto: la fuente no ordena como el idioma del espacio. */
+  /** The requested order is of text: the source does not order like the workspace's language. */
   | "order_not_in_source"
-  /** La consulta pide un orden y la fuente no lo conserva al resumir (`losesQueryOrder`). */
+  /**
+   * The query asks for an order and the source does not keep it on summarizing (`losesQueryOrder`).
+   */
   | "query_order_not_kept"
-  /** El menor o el mayor de un texto, o contar o agrupar un valor JSON. */
+  /** The minimum or maximum of a text, or counting or grouping a JSON value. */
   | "measure_not_in_source"
-  /** Un filtro de texto por rango, o de una fecha y hora sin ningún valor con qué saber su clase. */
+  /** A text filter by range, or of a date and time without any value to know its class with. */
   | "filter_not_in_source"
-  /** La fila del resto con demasiados grupos arriba, o agrupados por un número `float`. */
+  /** The rest row with too many groups above, or grouped by a `float` number. */
   | "rest_not_in_source"
-  /** Más grupos que el tope de filas, y la forma no pide solo los primeros. */
+  /** More groups than the row cap, and the shape does not ask only for the first ones. */
   | "too_many_groups"
-  /** Los primeros empatan en más filas que el tope. */
+  /** The first ones tie in more rows than the cap. */
   | "too_many_ties"
-  /** Una fórmula pide algo que la fuente no sabe hacer igual (`dialect.formulas`). */
+  /**
+   * A formula asks for something the source does not know how to do the same (`dialect.formulas`).
+   */
   | "formula_not_in_source"
-  /** Los datos cambiaron entre una consulta y la siguiente de la misma respuesta. */
+  /** The data changed between one query and the next of the same response. */
   | "source_changed"
-  /** Más `SELECT` uno dentro de otro que los que admite la fuente (`dialect.nestedSelects`). */
+  /** More `SELECT` one inside another than the source admits (`dialect.nestedSelects`). */
   | "too_nested";
 
 export function shapeError(problem: ShapeProblem, details: Record<string, string> = {}): AppError {
@@ -280,22 +304,22 @@ export function shapeError(problem: ShapeProblem, details: Record<string, string
   });
 }
 
-/** Un valor por cada fila del resultado de origen, o de una columna ya calculada. */
+/** A value for each row of the source result, or of an already calculated column. */
 type Cell = CommonValue;
 
-/** Las filas del resultado de origen que entran en una cuenta, por su índice. */
+/** The rows of the source result that go into a calculation, by their index. */
 type RowSet = ArrayLike<number> & Iterable<number>;
 
-/** Una columna de la tabla de trabajo: el valor de cada fila de trabajo. */
+/** A column of the working table: the value of each working row. */
 interface WorkColumn {
   get(row: number): Cell;
 }
 
 /**
- * Una columna de la tabla de trabajo que se lee de su fila de origen: la fila de trabajo `row` es la
- * fila `origin[row]` del resultado. Es una clase, con `get` en el prototipo, y no un objeto con su
- * propio cierre: el motor arma una por columna en cada llamada, y la revisión de una página lo llama
- * miles de veces sobre muchas columnas y casi sin filas (`page-review-pool.test.ts`, ADR 0189).
+ * A column of the working table read from its source row: working row `row` is row `origin[row]` of
+ * the result. It is a class, with `get` on the prototype, and not an object with its own closure:
+ * the engine builds one per column on each call, and the review of a page calls it thousands of
+ * times over many columns and almost no rows (`page-review-pool.test.ts`, ADR 0189).
  */
 class SourceColumn implements WorkColumn {
   readonly #source: Source;
@@ -314,10 +338,10 @@ class SourceColumn implements WorkColumn {
   }
 }
 
-/** Filas por cada número de la marca de presentes: caben en un entero chico de V8 (Smi). */
+/** Rows per each number of the presence mark: they fit in a V8 small integer (Smi). */
 const PRESENT_BITS = 30;
 
-/** Un arreglo de `length` ceros, armado con `push`: V8 lo guarda como arreglo rápido, no como diccionario. */
+/** An array of `length` zeros, built with `push`: V8 keeps it as a fast array, not as a dictionary. */
 function zeros(length: number): number[] {
   const out: number[] = [];
   for (let at = 0; at < length; at += 1) out.push(0);
@@ -325,14 +349,15 @@ function zeros(length: number): number[] {
 }
 
 /**
- * Una columna que calcula el motor: una medida o un calculado. Guarda los números en un
- * arreglo solo de números, que V8 guarda sin una caja por valor, y una marca por fila (un bit) de si
- * la fila ya tiene número; sin marca, la fila es nula. Pasa a una lista de valores la primera vez
- * que recibe otra cosa (el texto de una suma exacta, el valor de un `min` de textos), o un nulo
- * donde ya había un número. Devuelve el mismo valor que recibió. Todo vive en el montón de V8, así
- * el tope de memoria del hilo la cuenta (un `Float64Array` quedaría fuera).
+ * A column the engine calculates: a measure or a calculated one. It keeps the numbers in an array of
+ * numbers only, which V8 keeps without a box per value, and a mark per row (one bit) of whether the
+ * row already has a number; without a mark, the row is null. It moves to a list of values the first
+ * time it receives something else (the text of an exact sum, the value of a `min` of texts), or a null
+ * where there was already a number. It returns the same value it received. Everything lives on V8's
+ * heap, so the thread's memory cap counts it (a `Float64Array` would be outside).
  *
- * Cuando nadie la va a leer más, se suelta (`drop`): leerla después es un error del motor, no un nulo.
+ * When nobody is going to read it any more, it is released (`drop`): reading it afterwards is an
+ * engine error, not a null.
  */
 class StoredColumn implements WorkColumn {
   readonly #length: number;
@@ -399,9 +424,9 @@ const isNumeric = (type: CommonType): boolean =>
 
 const cellAt = (row: Row, index: number): Cell => row[index] ?? null;
 
-// ── Las columnas del resultado ─────────────────────────────────────────────────────────
+// ── The result columns ─────────────────────────────────────────────────────────
 
-/** El índice de cada columna por su nombre exacto; `null` si el nombre se repite. */
+/** The index of each column by its exact name; `null` if the name repeats. */
 function indexByName(columns: readonly ResultColumn[]): ReadonlyMap<string, number | null> {
   const out = new Map<string, number | null>();
   columns.forEach((column, index) => {
@@ -411,9 +436,9 @@ function indexByName(columns: readonly ResultColumn[]): ReadonlyMap<string, numb
 }
 
 /**
- * Lo que el motor lee del resultado: cuántas filas tiene y cada celda, por fila y columna. Las
- * celdas salen de las filas (`rowCells`) o de la tabla por columnas con que viajan al hilo de formas
- * (`packedCells`, ADR 0189): las dos dan lo mismo que `row[index] ?? null`.
+ * What the engine reads of the result: how many rows it has and each cell, by row and column. The
+ * cells come from the rows (`rowCells`) or from the table by columns they travel to the shape thread
+ * with (`packedCells`, ADR 0189): both give the same as `row[index] ?? null`.
  */
 interface Source {
   readonly columns: readonly ResultColumn[];
@@ -445,17 +470,18 @@ function sourceOf(columns: readonly ResultColumn[], cells: PackedCells): Source 
   };
 }
 
-// ── 1. Filtros ─────────────────────────────────────────────────────────────────────────
+// ── 1. Filters ─────────────────────────────────────────────────────────────────────────
 
 type Test = (value: Cell) => boolean;
 
-/** Nada elegido: lo mismo que `variable_empty` en la visibilidad (ADR 0151). */
+/** Nothing chosen: the same as `variable_empty` in visibility (ADR 0151). */
 const isEmptyChoice = (value: unknown): boolean =>
   value === null || value === "" || (Array.isArray(value) && value.length === 0);
 
 /**
- * Compara el valor de una fila con un valor del filtro: devuelve cómo queda la fila respecto de
- * ese valor (menor, igual o mayor). `null` es un valor de filtro que no es de ese tipo.
+ * Compares the value of a row with a value of the filter: it returns how the row stands with
+ * respect to that value (less, equal or greater). `null` is a filter value that is not of that
+ * type.
  */
 type Against = (cell: NonNullable<Cell>) => number;
 
@@ -476,17 +502,20 @@ function exactOperand(raw: unknown): Exact | null {
 
 interface FilterTools {
   readonly collator: Intl.Collator;
-  /** El día en que cae un instante, en la zona del espacio. Se arma solo si hace falta. */
+  /** The day an instant falls on, in the workspace's zone. It is built only if needed. */
   day(instant: string): string;
-  /** Falla ya si la zona del espacio no existe: sin esto, solo fallaría al llegar a un instante cercano. */
+  /**
+   * Fails now if the workspace's zone does not exist: without this, it would only fail on reaching a nearby
+   * instant.
+   */
   checkZone(): void;
-  /** El instante, en milisegundos. La última fila leída se recuerda: varios filtros la miran. */
+  /** The instant, in milliseconds. The last row read is remembered: several filters look at it. */
   epoch(instant: string): number;
 }
 
 const DAY_MS = 86_400_000;
 
-/** Antes de toda fecha y después de toda fecha, como texto. */
+/** Before every date and after every date, as text. */
 const BEFORE_CALENDAR = "0000-00-00";
 const AFTER_CALENDAR = "9999-99-99";
 
@@ -509,7 +538,7 @@ function filterTools(context: ShapeContext, collator: Intl.Collator): FilterTool
       return moment;
     },
     day(instant) {
-      // El día se pregunta una vez por segundo distinto: la fracción no lo cambia.
+      // The day is asked once per distinct second: the fraction does not change it.
       const key = instant.slice(0, 19);
       let day = known.get(key);
       if (day === undefined) {
@@ -520,7 +549,7 @@ function filterTools(context: ShapeContext, collator: Intl.Collator): FilterTool
           day = calendar(moment);
         } catch (error) {
           if (!isAppError(error) || error.details.reason !== "date_out_of_range") throw error;
-          // En la zona del espacio, el instante cae antes del año 1 o después del 9999.
+          // In the workspace's zone, the instant falls before year 1 or after 9999.
           day = moment.getUTCFullYear() < 5000 ? BEFORE_CALENDAR : AFTER_CALENDAR;
         }
         known.set(key, day);
@@ -551,7 +580,7 @@ function operandOf(type: CommonType, raw: unknown, tools: FilterTools): Against 
       if (typeof raw !== "string") return null;
       return (cell) => {
         if (typeof cell !== "string") throw badValue(type);
-        // Igual es igual letra por letra; el idioma solo dice cuál va antes.
+        // Equal is equal letter by letter; the language only says which goes first.
         return cell === raw ? 0 : tools.collator.compare(cell, raw) || compareText(cell, raw);
       };
     case "date":
@@ -567,12 +596,12 @@ function operandOf(type: CommonType, raw: unknown, tools: FilterTools): Against 
         return compareText(cell, raw);
       };
     case "datetime": {
-      // Con una fecha sola se compara el día entero: «hasta el 31» incluye todo el 31. Un
-      // instante cae en el día que sea en la zona del espacio; una hora de reloj, en el suyo.
+      // With a date alone the whole day is compared: "up to the 31st" includes all of the 31st. An
+      // instant falls on whatever day it is in the workspace's zone; a clock time, on its own.
       if (isCalendarDate(raw)) {
-        // Ninguna zona se aparta más de un día del tiempo universal: un instante a más de un día
-        // antes del comienzo de ese día en UTC cae en un día anterior, y a más de dos después, en
-        // uno posterior. Solo los de en medio piden el día exacto en la zona (ADR 0175).
+        // No zone is more than a day apart from universal time: an instant more than a day before
+        // the start of that day in UTC falls on an earlier day, and more than two after, on a later
+        // one. Only those in between ask for the exact day in the zone (ADR 0175).
         const start = Date.parse(`${raw}T00:00:00Z`);
         tools.checkZone();
         return (cell) => {
@@ -588,7 +617,7 @@ function operandOf(type: CommonType, raw: unknown, tools: FilterTools): Against 
       const instant = raw.endsWith("Z");
       return (cell) => {
         if (typeof cell !== "string") throw badValue(type);
-        // Un instante y una hora de reloj sin zona no se comparan.
+        // An instant and a clock time without zone are not compared.
         if (cell.endsWith("Z") !== instant) throw shapeError("invalid_value");
         return compareText(clockOf(cell), clockOf(raw));
       };
@@ -600,9 +629,9 @@ function operandOf(type: CommonType, raw: unknown, tools: FilterTools): Against 
 }
 
 /**
- * Si el valor de una fila es igual a alguno de la lista, sin recorrerla en cada fila. Cada valor
- * se revisa igual que en `eq` (`operand`), y dos valores son iguales si su llave lo es
- * (`valueKey`). En un `datetime`, una fecha sola vale por su día entero.
+ * Whether the value of a row is equal to one of the list, without walking it on each row. Each
+ * value is checked the same as in `eq` (`operand`), and two values are equal if their key is
+ * (`valueKey`). In a `datetime`, a date alone holds for its whole day.
  */
 function membership(
   type: CommonType,
@@ -639,7 +668,7 @@ function membership(
   };
 }
 
-/** La prueba de un filtro sobre su columna, o `null` si no se aplica. */
+/** The test of a filter over its column, or `null` if it is not applied. */
 function filterTest(
   filter: PageFilter,
   type: CommonType,
@@ -667,7 +696,7 @@ function filterTest(
     if (against === null) throw shapeError("invalid_value", { field });
     return against;
   };
-  // Un nulo no cumple ninguna comparación, tampoco `ne` ni `not_in`: como en SQL.
+  // A null meets no comparison, not `ne` or `not_in` either: as in SQL.
   const present =
     (test: (value: NonNullable<Cell>) => boolean): Test =>
     (value) =>
@@ -707,7 +736,7 @@ function filterTest(
   }
 }
 
-/** Los índices de las filas que pasan todos los filtros, en el orden del resultado. */
+/** The indexes of the rows that pass all the filters, in the order of the result. */
 function filterRows(
   source: Source,
   shape: PageShape | undefined,
@@ -730,15 +759,15 @@ function filterRows(
   return kept;
 }
 
-// ── 2. Agrupar y agregar ───────────────────────────────────────────────────────────────
+// ── 2. Group and aggregate ───────────────────────────────────────────────────────────────
 
-/** Una medida sobre un conjunto de filas del resultado. */
+/** A measure over a set of rows of the result. */
 interface Aggregate {
   readonly column: Column;
   of(rows: RowSet): Cell;
 }
 
-/** La suma de `float` con compensación (Neumaier): no depende de sumas parciales grandes. */
+/** The `float` sum with compensation (Neumaier): it does not depend on large partial sums. */
 function sumFloats(values: Iterable<number>): number {
   let sum = 0;
   let lost = 0;
@@ -750,7 +779,7 @@ function sumFloats(values: Iterable<number>): number {
   return Number.isFinite(sum) ? sum + lost : sum;
 }
 
-/** Lee los números de una columna una sola vez, para todas las medidas y grupos que la usen. */
+/** Reads the numbers of a column only once, for all the measures and groups that use it. */
 function numberReader(source: Source) {
   const exact = new Map<number, (Exact | null | undefined)[]>();
   return (index: number, type: CommonType) => {
@@ -774,7 +803,7 @@ function numberReader(source: Source) {
 
 type NumberReader = ReturnType<typeof numberReader>;
 
-/** Los valores no nulos de una columna en esas filas. */
+/** The non-null values of a column in those rows. */
 function* present(source: Source, index: number, rows: RowSet) {
   for (const at of rows) {
     const value = source.cell(at, index);
@@ -782,7 +811,7 @@ function* present(source: Source, index: number, rows: RowSet) {
   }
 }
 
-/** La suma exacta de esas filas y cuántas traían valor. */
+/** The exact sum of those rows and how many brought a value. */
 function exactSum(read: (at: number) => Exact | null, rows: RowSet) {
   let sum: Exact = { coefficient: 0n, scale: 0 };
   let count = 0;
@@ -795,11 +824,11 @@ function exactSum(read: (at: number) => Exact | null, rows: RowSet) {
   return { sum, count };
 }
 
-/** Una suma exacta como viaja en el tipo de su columna. */
+/** An exact sum as it travels in the type of its column. */
 const exactCell = (type: CommonType, value: Exact): Cell =>
   type === "integer" ? integerValue(value.coefficient) : formatExact(value);
 
-/** La suma de una columna numérica en esas filas; `null` si ninguna trae valor, como en SQL. */
+/** The sum of a numeric column in those rows; `null` if none brings a value, as in SQL. */
 function sumOf(
   source: Source,
   numbers: NumberReader,
@@ -815,7 +844,7 @@ function sumOf(
   return count === 0 ? null : exactCell(type, sum);
 }
 
-/** La suma de una columna ya calculada, con la misma cuenta que `sumOf`. */
+/** The sum of an already calculated column, with the same calculation as `sumOf`. */
 function sumCells(type: CommonType, rows: readonly number[], cell: (row: number) => Cell): Cell {
   const values = rows.map(cell).filter((value) => value !== null);
   if (values.length === 0) return null;
@@ -844,7 +873,8 @@ function aggregateOf(
   }
   const { index, type, masked } = source.column(measure.field);
   const wrongType = () => shapeError("wrong_type", { field: measure.field });
-  // Una columna que llega vacía por permisos no da un cero: no hay medida (ADR 0032).
+  // A column that arrives empty because of permissions does not give a zero: there is no measure
+  // (ADR 0032).
   const result = (out: CommonType, of: Aggregate["of"]): Aggregate => ({
     column: column(out, masked),
     of: masked ? () => null : of,
@@ -899,22 +929,22 @@ function aggregateOf(
   }
 }
 
-/** Los grupos, en el orden en que aparece su primera fila. */
+/** The groups, in the order their first row appears. */
 interface Groups {
   readonly count: number;
-  /** La primera fila de origen de cada grupo. */
+  /** The first source row of each group. */
   readonly first: Int32Array;
-  /** El grupo de cada fila que pasó el filtro, por su lugar entre ellas. */
+  /** The group of each row that passed the filter, by its place among them. */
   readonly groupOf: Int32Array;
-  /** Las filas de origen de un grupo, en el orden del resultado. */
+  /** The source rows of a group, in the order of the result. */
   of(group: number): RowSet;
 }
 
 /**
- * Dos filas van al mismo grupo si, y solo si, la llave (`valueKey`) de cada columna de agrupación es
- * la misma. Cada llave se cambia por su número dentro de su columna, y el grupo se busca por esos
- * números: no se guarda un texto por grupo que repita los valores de la fila. Las filas
- * de todos los grupos van en un solo `Int32Array`, cada grupo en su trozo.
+ * Two rows go to the same group if, and only if, the key (`valueKey`) of each grouping column is the
+ * same. Each key is changed for its number inside its column, and the group is looked up by those
+ * numbers: no text per group is kept that repeats the values of the row. The rows of all the groups
+ * go in a single `Int32Array`, each group in its piece.
  */
 function groupRows(
   source: Source,
@@ -937,7 +967,8 @@ function groupRows(
       }
       return id;
     });
-    // Con una sola columna, su número ya es el del grupo: los dos cuentan por orden de aparición.
+    // With a single column, its number already is that of the group: both count by order of
+    // appearance.
     const composite = numbers.length === 1 ? undefined : numbers.join(",");
     let group = composite === undefined ? (numbers[0] ?? 0) : byIds.get(composite);
     if (group === undefined) {
@@ -967,9 +998,9 @@ function groupRows(
   };
 }
 
-// ── 3 y 6. Calculados ──────────────────────────────────────────────────────────────────
+// ── 3 and 6. Calculated ──────────────────────────────────────────────────────────────────
 
-/** El número de un valor ya calculado, para dividirlo. `null` si es nulo. */
+/** The number of an already calculated value, to divide it. `null` if it is null. */
 function numberOf(type: CommonType, value: Cell): Exact | number | null {
   if (value === null) return null;
   return type === "float" ? floatOf(value) : parseExact(type, value);
@@ -978,14 +1009,17 @@ function numberOf(type: CommonType, value: Cell): Exact | number | null {
 const asNumber = (value: Exact | number): number =>
   typeof value === "number" ? value : Number(formatExact(value));
 
-/** `a / b`. `null` si falta alguno o si `b` es cero. */
+/** `a / b`. `null` if either is missing or if `b` is zero. */
 function divide(a: Exact | number | null, b: Exact | number | null): number | null {
   if (a === null || b === null) return null;
   if (typeof a !== "number" && typeof b !== "number") return quotientExact(a, b);
   return finite(asNumber(a) / asNumber(b));
 }
 
-/** El acumulado de una columna, fila por fila. Un nulo no suma, y antes del primer valor es nulo. */
+/**
+ * The running total of a column, row by row. A null adds nothing, and before the first value it is
+ * null.
+ */
 function runningSum(type: CommonType, values: readonly Cell[]): Cell[] {
   if (type === "float") {
     let sum: number | null = null;
@@ -1011,7 +1045,7 @@ function runningSum(type: CommonType, values: readonly Cell[]): Cell[] {
   });
 }
 
-// ── El motor ───────────────────────────────────────────────────────────────────────────
+// ── The engine ───────────────────────────────────────────────────────────────────────────
 
 function collatorOf(locale: string): Intl.Collator {
   try {
@@ -1030,14 +1064,14 @@ export function resolveField(ref: ShapeFieldRef, context: ShapeContext): string 
       ? context.fields[ref.name]
       : undefined;
   if (choice === undefined) throw shapeError("unknown_variable", { variable: ref.name });
-  // El valor puede venir de la dirección web: solo vale un candidato de la página.
+  // The value may come from the web address: only a candidate of the page is good.
   if (typeof choice.value !== "string" || !choice.choices.includes(choice.value)) {
     throw shapeError("invalid_value", { variable: ref.name });
   }
   return choice.value;
 }
 
-/** Todas las filas en un solo grupo, que está aunque no haya ninguna. */
+/** All the rows in a single group, which is there even if there is none. */
 const oneGroup = (rows: readonly number[]): Groups => ({
   count: 1,
   first: Int32Array.of(rows[0] ?? -1),
@@ -1045,7 +1079,7 @@ const oneGroup = (rows: readonly number[]): Groups => ({
   of: () => rows,
 });
 
-/** El problema de una fórmula, con el nombre del campo que la trae. */
+/** The problem of a formula, with the name of the field that brings it. */
 const formulaFieldError: Parameters<typeof prepareFormulas>[0]["problem"] = (field, problem) => {
   switch (problem.kind) {
     case "unknown_field":
@@ -1060,8 +1094,8 @@ const formulaFieldError: Parameters<typeof prepareFormulas>[0]["problem"] = (fie
 };
 
 /**
- * Las fórmulas de una forma, revisadas contra las columnas del dataset. `measures` da el tipo con que sale
- * cada medida de la forma. `null` si no tiene ninguna.
+ * The formulas of a shape, checked against the dataset columns. `measures` gives the type with which each
+ * measure of the shape comes out. `null` if it has none.
  */
 export function formulasOf(
   shape: PageShape | undefined,
@@ -1092,20 +1126,23 @@ export function formulasOf(
   });
 }
 
-/** Los totales de las fórmulas en el otro período, y con qué grupo de él va cada grupo de este. */
+/**
+ * The totals of the formulas in the other period, and with which group of it each group of this one
+ * goes.
+ */
 interface ComparedTotals {
-  /** Los de la pareja de un grupo de este período, por los valores de sus cortes. */
+  /** Those of the pair of a group of this period, by the values of its cuts. */
   readonly group: (values: readonly CommonValue[]) => FormulaSummaryReader;
-  /** Los de todas sus filas. */
+  /** Those of all its rows. */
   readonly all: FormulaSummaryReader;
-  /** Los de las filas que no son de la pareja de ninguno de esos grupos: la fila del resto. */
+  /** Those of the rows that are not of the pair of any of those groups: the rest row. */
   readonly rest: (kept: readonly (readonly CommonValue[])[]) => FormulaSummaryReader;
 }
 
 /**
- * Cuenta las agrupaciones de `COMPARED` y `CHANGE` sobre las filas del otro período, con los mismos
- * filtros, cortes y medidas de la forma (ADR 0283). Cada agrupación se busca por su llave: un `TOTAL`
- * que deja fuera un corte tiene su valor aunque el grupo entero no esté en el otro período.
+ * Counts the groupings of `COMPARED` and `CHANGE` over the rows of the other period, with the same
+ * filters, cuts and measures of the shape (ADR 0283). Each grouping is looked up by its key: a
+ * `TOTAL` that leaves out a cut has its value even if the whole group is not in the other period.
  */
 function comparedTotals(
   period: ShapeComparedPeriod,
@@ -1164,7 +1201,7 @@ function comparedTotals(
       const key = keys[at];
       return key === undefined || row < 0 ? null : source.cell(row, key.index);
     });
-  /** Por cada agrupación del otro período, el grupo de cada llave. */
+  /** For each grouping of the other period, the group of each key. */
   const places = prepared.plan.groupings.map(({ compared, cuts }) => {
     if (!compared) return null;
     const groups = groupsOf(cuts);
@@ -1187,10 +1224,11 @@ function comparedTotals(
         throw new AppError("internal", "That total is not of the compared period");
       }
       const key = period.key(pick(values, place.cuts), place.cuts, true);
-      // Sin pareja (el 29 de febrero contra un año sin él) no hay con qué comparar: vacío.
+      // Without a pair (29 February against a year without it) there is nothing to compare with:
+      // empty.
       if (key === null) return null;
       const group = place.byKey.get(key);
-      // Con pareja y sin filas, cada total es el de ninguna fila: contar da cero.
+      // With a pair and without rows, each total is that of no row: counting gives zero.
       return group === undefined
         ? totals.none(at, summary)
         : totals.inGrouping(at, group)(at, summary);
@@ -1214,7 +1252,7 @@ function comparedTotals(
 }
 
 /**
- * Aplica una forma a un resultado. No lo cambia: lo que entrega es nuevo.
+ * Applies a shape to a result. It does not change it: what it delivers is new.
  */
 export function shapeResult(
   input: Pick<QueryResult, "columns" | "rows" | "truncated">,
@@ -1226,8 +1264,8 @@ export function shapeResult(
 }
 
 /**
- * Lo mismo que `shapeResult`, sobre la tabla por columnas con que las filas viajan al hilo de formas
- * (`packRows`, ADR 0189). Da exactamente lo mismo que sobre las filas de las que salió.
+ * The same as `shapeResult`, over the table by columns with which the rows travel to the shape
+ * thread (`packRows`, ADR 0189). It gives exactly the same as over the rows it came from.
  */
 export function shapePacked(
   packed: PackedRows,
@@ -1277,7 +1315,7 @@ function shapeOf(
   const numbers = numberReader(source);
   const kept = filterRows(source, shape, context, collator);
 
-  // Las columnas de salida de antes de los calculados, y una fila por grupo o por fila.
+  // The output columns from before the calculated ones, and one row per group or per row.
   const keys = groupBy.map((name) => ({ name, ...source.column(name) }));
   const aggregates = measures.map((m) => aggregateOf(m, source, numbers, collator));
   const columns: Column[] = aggregated
@@ -1313,33 +1351,33 @@ function shapeOf(
     return { at, column };
   };
 
-  // La tabla de trabajo: una fila por grupo, o por fila que pasó el filtro, y una más al final para
-  // la del resto. Las columnas de agrupación y las del resultado se leen de su fila de origen; las
-  // medidas y los calculados se guardan en su columna.
+  // The working table: one row per group, or per row that passed the filter, and one more at the
+  // end for the rest one. The grouping columns and those of the result are read from their source
+  // row; the measures and the calculated ones are kept in their column.
   const groups: Groups | null = !aggregated
     ? null
     : keys.length === 0
       ? oneGroup(kept)
       : groupRows(source, keys, kept);
   const count = groups === null ? kept.length : groups.count;
-  // La fila del resto no está en las columnas: cada columna la tiene aparte, en `restCells`, así
-  // una columna se puede soltar sin perder la celda que el resto todavía necesita.
+  // The rest row is not in the columns: each column has it apart, in `restCells`, so a column can
+  // be released without losing the cell the rest still needs.
   const restAt = count;
   const restCells: Cell[] = [];
   const fromSource = (index: number, origin: ArrayLike<number>): WorkColumn =>
     new SourceColumn(source, index, origin, count);
   const stored = aggregates.map(() => new StoredColumn(count));
-  // Sin agrupar, las columnas de la tabla de trabajo empiezan por todas las de origen, cada una leída
-  // de su fila (`kept`). No se arma una columna de trabajo por cada una: la revisión de una página
-  // llama al motor miles de veces sobre muchas columnas y casi sin filas, y ese armado por llamada
-  // la hacía más lenta que el motor de antes (`page-review-pool.test.ts`, ADR 0189). En `cells`
-  // quedan las demás, desde la posición `fromRows`.
+  // Without grouping, the columns of the working table start with all the source ones, each read from
+  // its row (`kept`). No working column is built for each one: the review of a page calls the engine
+  // thousands of times over many columns and almost no rows, and that building per call made it
+  // slower than the previous engine (`page-review-pool.test.ts`, ADR 0189). `cells` keeps the others,
+  // from position `fromRows`.
   const fromRows = groups === null ? source.columns.length : 0;
   const cells: WorkColumn[] =
     groups === null ? [] : [...keys.map((k) => fromSource(k.index, groups.first)), ...stored];
   const workColumn = (at: number): WorkColumn | undefined =>
     at < fromRows ? undefined : cells[at - fromRows];
-  /** El valor de una celda de la tabla de trabajo; la fila `restAt` es la del resto. */
+  /** The value of a cell of the working table; row `restAt` is the rest one. */
   const cellOf = (row: number, at: number): Cell => {
     if (row === restAt) return restCells[at] ?? null;
     if (at >= fromRows) return workColumn(at)?.get(row) ?? null;
@@ -1350,7 +1388,7 @@ function shapeOf(
     if (row === restAt) restCells[at] = value;
     else column?.set(row, value);
   };
-  /** Las medidas de una fila de trabajo, a partir de sus filas del resultado de origen. */
+  /** The measures of a working row, from its rows of the source result. */
   const measureInto = (row: number, members: RowSet) => {
     aggregates.forEach((a, j) => {
       setCell(row, keys.length + j, stored[j], a.of(members));
@@ -1360,16 +1398,16 @@ function shapeOf(
     for (let group = 0; group < groups.count; group += 1) measureInto(group, groups.of(group));
   }
 
-  // Con un mínimo: los grupos que no salen, y los que salen con alguna cifra en nulo.
+  // With a minimum: the groups that do not come out, and those that come out with some figure null.
   const { minimum } = request;
   if (minimum !== undefined && groups === null) {
     throw new AppError("internal", "A shape without groups has no minimum to apply");
   }
   const withheld = new Set<number>();
-  /** Fila de trabajo → las posiciones de sus cifras en nulo. */
+  /** Working row → the positions of its figures that are null. */
   const incomplete = new Map<number, readonly number[]>();
   if (minimum !== undefined) {
-    /** Cero no esconde nada: no hay ningún valor detrás. */
+    /** Zero hides nothing: there is no value behind it. */
     const tooFew = (group: number, name: string) => {
       const behind = Number(cellOf(group, find(name).at) ?? 0);
       return behind !== 0 && !(behind >= minimum.rows);
@@ -1389,10 +1427,10 @@ function shapeOf(
   }
   const withheldGroups = withheld.size + (given?.withheld?.groups ?? 0);
 
-  // Cada calculado: sus columnas de entrada, ya revisadas, en el orden en que se declaran.
+  // Each calculated one: its input columns, already checked, in the order they are declared.
   const late = orderDependentFields(shape);
-  // Las fórmulas se revisan contra las columnas del dataset: las de estas filas, salvo que la fuente ya
-  // haya resumido.
+  // The formulas are checked against the dataset columns: those of these rows, unless the source has
+  // already summarized.
   const prepared = formulasOf(
     given?.formulas === undefined ? shape : { ...shape, measures: [...given.formulas.measures] },
     given?.formulas?.columns ?? source.columns,
@@ -1400,12 +1438,13 @@ function shapeOf(
     context,
     compared !== undefined,
   );
-  // Lo del otro período se cuenta sobre sus filas, que solo llegan con todas las de este.
+  // That of the other period is counted over its rows, which only arrive with all those of this
+  // one.
   const looksBack = prepared?.plan.groupings.some((one) => one.compared) === true;
   if (looksBack && (compared === undefined || given !== undefined || groups === null)) {
     throw new AppError("internal", "The shape compares a period that did not come");
   }
-  // Una fórmula puede resumir un grupo elegido por una condición: ningún conteo dice de cuántas filas sale.
+  // A formula can summarize a group chosen by a condition: no count says from how many rows it comes.
   if (minimum !== undefined && prepared !== null) {
     throw new AppError("internal", "A shape with formulas has no minimum to apply");
   }
@@ -1460,20 +1499,21 @@ function shapeOf(
 
   const all = Array.from({ length: count }, (_, row) => row);
   const rows = withheld.size === 0 ? all : all.filter((row) => !withheld.has(row));
-  // Los totales que piden las fórmulas. Se cuentan recién aquí, y una sola vez.
+  // The totals the formulas ask for. They are only counted here, and only once.
   let leaves:
     | (FormulaTotals & {
         addRest?: (groups: readonly number[], staying: readonly number[]) => void;
       })
     | undefined;
-  /** Los valores de los cortes de un grupo de la respuesta. */
+  /** The values of the cuts of a group of the response. */
   const cutsOf = (group: number): CommonValue[] =>
     keys.map((k) => source.cell(groups?.first[group] ?? -1, k.index));
   const formulaTotals = (fields: FormulaFields) => {
     if (leaves !== undefined) return leaves;
     leaves = ownTotals(fields);
     if (!looksBack || compared === undefined) return leaves;
-    // `COMPARED` y `CHANGE` leen sus agrupaciones del otro período; las demás, de este.
+    // `COMPARED` and `CHANGE` read their groupings from the other period; the others, from this
+    // one.
     const here = leaves;
     const there = comparedTotals(compared, fields, shape, context, collator);
     const isThere = fields.plan.groupings.map((one) => one.compared);
@@ -1536,7 +1576,7 @@ function shapeOf(
         readValue(cellOf(group === "rest" ? restAt : group, find(name).at), typeOf(name)),
     });
   };
-  /** Las filas donde a una fórmula le faltó una parte. */
+  /** The rows where a formula lacked a part. */
   const halfRead = new Map<string, Set<number>>();
   const fillFormula = (
     calculation: Calculation,
@@ -1570,8 +1610,8 @@ function shapeOf(
   };
 
   /**
-   * El total de un campo: lo que vale sobre todas las filas que pasaron el filtro. No es la suma
-   * de las filas de la salida: el total de un promedio es el promedio de todo.
+   * The total of a field: what it is worth over all the rows that passed the filter. It is not the
+   * sum of the output rows: the total of an average is the average of everything.
    */
   const totals = new Map<string, { type: CommonType; value: Cell }>();
   const totalOf = (name: string): { type: CommonType; value: Cell } => {
@@ -1633,7 +1673,7 @@ function shapeOf(
     return total;
   };
 
-  /** Llena la columna de un calculado en esas filas de trabajo. */
+  /** Fills the column of a calculated one in those working rows. */
   const fill = (calculation: Calculation, target: readonly number[]) => {
     const { spec, at, values, inputs } = calculation;
     const formula = formulaOf(spec.name);
@@ -1666,16 +1706,16 @@ function shapeOf(
       setCell(row, at, values, divide(read(row, first), read(row, second)));
     }
   };
-  // Las columnas que viajan (se revisan al final, en el paso 7).
+  // The columns that travel (they are checked at the end, in step 7).
   const against = request.compare?.against;
   const wanted = new Set<string>([
     ...Object.values(slots).flat(),
     ...(against?.kind === "measure" && against.field !== undefined ? [against.field] : []),
     ...(request.keep ?? []),
   ]);
-  // Lo que se lee de una columna después de llenar los calculados de antes del orden: el orden, lo
-  // que viaja y los acumulados. Se busca sin fallar: un nombre que no está falla después, en su
-  // lugar de siempre.
+  // What is read of a column after filling the calculated ones from before the order: the order,
+  // what travels and the running totals. It is looked up without failing: a name that is not there
+  // fails later, in its usual place.
   const atOf = (name: string): number | undefined => position.get(name) ?? undefined;
   const readLater = new Set<number | undefined>([
     ...sort.map(({ field }) => atOf(field)),
@@ -1683,24 +1723,25 @@ function shapeOf(
     ...calculations
       .filter((c) => late.has(c.spec.name))
       .flatMap((c) => [c.at, ...c.inputs.map((input) => input.at)]),
-    // El aviso de una fórmula por fila dice qué columnas venían vacías.
+    // The warning of a formula per row says which columns came empty.
     ...(groups === null ? [...(prepared?.fields.values() ?? [])] : []).flatMap((one) =>
       one.flag === null ? [] : one.inputs.map(atOf),
     ),
   ]);
-  /** El último calculado de antes del orden que lee cada columna. */
+  /** The last calculated one from before the order that reads each column. */
   const lastReader = new Map<number, Calculation>();
   for (const c of calculations) {
     if (late.has(c.spec.name)) continue;
     for (const input of c.inputs) lastReader.set(input.at, c);
   }
-  /** Suelta una columna guardada que nadie más va a leer. */
+  /** Releases a stored column that nobody else is going to read. */
   const release = (at: number) => {
     const column = workColumn(at);
     if (column instanceof StoredColumn && !readLater.has(at)) column.drop();
   };
-  // Las medidas que ningún calculado lee, apenas están todas; cada otra columna, después de su
-  // último lector. Se calcula todo igual, en el mismo orden: solo se suelta lo que ya no se lee.
+  // The measures no calculated one reads, as soon as all are there; each other column, after its
+  // last reader. Everything is calculated the same, in the same order: only what is no longer read
+  // is released.
   stored.forEach((_, j) => {
     if (!lastReader.has(keys.length + j)) release(keys.length + j);
   });
@@ -1711,7 +1752,7 @@ function shapeOf(
     if (!lastReader.has(c.at)) release(c.at);
   }
 
-  // ── 4. Orden ──
+  // ── 4. Order ──
   const sorters = sort.map(({ field, direction }) => {
     if (late.has(field)) throw shapeError("sort_by_cumulative", { field });
     const { at, column } = find(field);
@@ -1720,12 +1761,12 @@ function shapeOf(
     return { at, ordering, sign: direction === "asc" ? 1 : -1 };
   });
   let order: number[] = [...rows];
-  // Con un mínimo (ADR 0271), sin orden pedido los grupos van por sus claves, de menor a mayor. Como
-  // venían, seguirían el orden de la consulta del dataset, y si esa consulta ordena por un valor,
-  // dejarían ver dónde cae una cifra que no se entrega (ADR 0282).
+  // With a minimum (ADR 0271), without a requested order the groups go by their keys, from smallest
+  // to largest. As they came, they would follow the order of the dataset query, and if that query
+  // orders by a value, they would let one see where a figure that is not delivered falls (ADR 0282).
   if (sorters.length > 0 || minimum !== undefined) {
-    // Con grupos, un empate se desempata por las columnas de agrupación, de menor a mayor: así
-    // los N primeros no dependen de en qué orden entregó las filas la fuente.
+    // With groups, a tie is broken by the grouping columns, from smallest to largest: that way the
+    // first N do not depend on the order the source delivered the rows in.
     if (aggregated) {
       keys.forEach((k, at) => {
         const ordering: Ordering = orderingOf(k.type, collator) ?? {
@@ -1741,14 +1782,14 @@ function shapeOf(
         return value === null ? null : ordering.prepare(value);
       }),
     );
-    // Lo que siga empatado queda como venía: `sort` es estable.
+    // What is still tied stays as it came: `sort` is stable.
     order.sort((x, y) => {
       for (let i = 0; i < sorters.length; i += 1) {
         const sorter = sorters[i];
         const a = prepared[i]?.[x] ?? null;
         const b = prepared[i]?.[y] ?? null;
         if (sorter === undefined || (a === null && b === null)) continue;
-        // El nulo va al final en los dos sentidos.
+        // Null goes at the end in both directions.
         if (a === null) return 1;
         if (b === null) return -1;
         const compared = sorter.ordering.compare(a, b);
@@ -1758,7 +1799,7 @@ function shapeOf(
     });
   }
 
-  // ── 5. Límite y resto ──
+  // ── 5. Limit and rest ──
   const rowsBeforeLimit = given?.rowsBeforeLimit ?? order.length;
   const limit = shape?.limit;
   let excluded: number[] = [];
@@ -1768,7 +1809,7 @@ function shapeOf(
   }
   const output: number[] = order;
   let restRow: number | null = null;
-  // Sin medidas ni fórmulas, una fila del resto no diría nada.
+  // Without measures or formulas, a rest row would say nothing.
   const restGiven = given?.rest;
   if (
     limit?.rest === true &&
@@ -1777,7 +1818,7 @@ function shapeOf(
     (aggregates.length > 0 || prepared !== null) &&
     groups !== null
   ) {
-    // Sus columnas de agrupación van en nulo: la fila del resto no tiene fila de origen.
+    // Its grouping columns go null: the rest row has no source row.
     if (restGiven === undefined) {
       const members: number[] = [];
       for (const i of excluded) for (const at of groups.of(i)) members.push(at);
@@ -1800,10 +1841,10 @@ function shapeOf(
     output.push(restAt);
   }
 
-  // ── 6. Acumulados ──
+  // ── 6. Running totals ──
   for (const c of calculations) if (late.has(c.spec.name)) fill(c, output);
 
-  // ── 7. Lo que viaja ──
+  // ── 7. What travels ──
   const chosen = [...wanted].map((name) => find(name)).sort((a, b) => a.at - b.at);
   const notices = chosen.flatMap(({ column }): ShapeNotice[] => {
     const formula = formulaOf(column.name);
@@ -1823,7 +1864,7 @@ function shapeOf(
       const count = missing.length;
       return [...found, { code: "empty_operands", field, of: "rows", count, columns: empty }];
     }
-    // Entre totales se cuentan los grupos; por fila, las filas de los grupos que se entregan.
+    // Between totals the groups are counted; per row, the rows of the delivered groups.
     if (missing.length > 0) {
       found.push({ code: "empty_operands", field, of: "groups", count: missing.length });
     }

@@ -1,11 +1,13 @@
 /**
- * El alineado de una comparación (tarea 7 de F2, ADR 0162): toma el resultado actual y el del
- * período con que se compara, aplica a los dos la misma forma (ADR 0160) y empareja sus filas.
+ * The alignment of a comparison (F2 task 7, ADR 0162): it takes the current result and that of the
+ * period it is compared with, applies the same shape to both (ADR 0160) and pairs their rows.
  *
- * Se empareja por llave, nunca por posición: las dimensiones son iguales y la fecha pasa por la
- * regla. Así un día sin datos en una de las series queda como hueco y no corre a los demás.
+ * Pairing is by key, never by position: the dimensions are equal and the date goes through the
+ * rule. That way a day without data in one of the series stays as a gap and does not shift the
+ * others.
  *
- * No lee nada: los dos resultados llegan de quien llama, que los pidió con el acceso de la persona.
+ * It reads nothing: the two results arrive from the caller, who requested them with the person's
+ * access.
  */
 import type { CommonValue, Row } from "@mixto/connectors";
 import { AppError, calculatedInputs, type PageShape } from "@mixto/core";
@@ -32,18 +34,18 @@ import { badValue, valueKey } from "./shape-values";
 type Raw = Pick<QueryResult, "columns" | "rows" | "truncated">;
 type PageCalculated = NonNullable<PageShape["calculated"]>[number];
 
-// ── El plan: qué se pide y con qué se empareja cada fecha ──────────────────────────────
+// ── The plan: what is requested and what each date is paired with ──────────────────────────────
 
 export interface PeriodPlan {
-  /** El rango actual, ya resuelto. */
+  /** The current range, already resolved. */
   readonly current: DateRange;
-  /** Lo que se le pide a la fuente. `null`: ninguna fecha tiene con qué compararse. */
+  /** What is requested from the source. `null`: no date has anything to be compared with. */
   readonly fetch: DateRange | null;
-  /** La fecha con la que se compara una fecha actual. */
+  /** The date a current date is compared with. */
   readonly pairOf: (date: string) => string | null;
   /**
-   * Las únicas fechas de `fetch` que son la comparación, cuando no son todas (un calendario con
-   * parejas salteadas). `null`: la comparación es `fetch` entero.
+   * The only dates of `fetch` that are the comparison, when not all are (a calendar with scattered
+   * pairs). `null`: the comparison is the whole `fetch`.
    */
   readonly only: ReadonlySet<string> | null;
 }
@@ -70,50 +72,50 @@ export function planCalendar(alignment: CalendarAlignment, current: DateRange): 
   };
 }
 
-// ── Lo que sale ────────────────────────────────────────────────────────────────────────
+// ── What comes out ────────────────────────────────────────────────────────────────────────
 
 export interface ComparedRow {
-  /** La fecha con la que se compara la de esta fila. `null` sin fecha o sin pareja. */
+  /** The date that of this row is compared with. `null` without a date or without a pair. */
   readonly comparedWith: string | null;
-  /** Un valor por cada columna de `measures`, en su orden. */
+  /** One value per column of `measures`, in their order. */
   readonly values: readonly ComparedValue[];
 }
 
-/** Un punto que solo está en el período de comparación: el hueco está en la serie actual. */
+/** A point that is only in the comparison period: the gap is in the current series. */
 export interface ComparisonOnlyRow {
-  /** Los valores de las dimensiones, en el orden de `dimensions`, como vienen de la comparación. */
+  /** The dimension values, in the order of `dimensions`, as they come from the comparison. */
   readonly keys: readonly CommonValue[];
-  /** La fecha actual que se compara con esta, o `null` si ninguna del rango. */
+  /** The current date compared with this one, or `null` if none of the range. */
   readonly currentDate: string | null;
   readonly values: readonly ComparedValue[];
 }
 
 export interface ComparedResult {
-  /** El resultado actual con su forma, igual que sin comparar. */
+  /** The current result with its shape, the same as without comparing. */
   readonly current: ShapedResult;
-  /** Las columnas que se comparan. */
+  /** The columns being compared. */
   readonly measures: readonly string[];
-  /** Las columnas por las que se emparejan las filas. */
+  /** The columns by which the rows are paired. */
   readonly dimensions: readonly string[];
-  /** La dimensión de fecha que pasa por la regla, o `null`. */
+  /** The date dimension that goes through the rule, or `null`. */
   readonly dateDimension: string | null;
-  /** Una por cada fila de `current`, en su orden. */
+  /** One for each row of `current`, in its order. */
   readonly rows: readonly ComparedRow[];
-  /** Vacío si la forma cortó filas con `limit`: ahí no se sabe qué falta. */
+  /** Empty if the shape cut rows with `limit`: there it is not known what is missing. */
   readonly comparisonOnly: readonly ComparisonOnlyRow[];
 }
 
 export interface CompareInput {
   readonly request: ShapeRequest;
   readonly context: ShapeContext;
-  /** Las columnas del dataset que son medidas: lo usa una forma que no agrupa. */
+  /** The dataset columns that are measures: a shape that does not group uses it. */
   readonly datasetMeasures: ReadonlySet<string>;
-  /** La ruta de `compare` en el documento, para los errores. */
+  /** The path of `compare` in the document, for the errors. */
   readonly path: string;
   /**
-   * La columna del resultado que trae la fecha que filtra el rango que se desplaza: la `column`
-   * de su parámetro en la definición (ADR 0176). `null`: el dataset no la dice, y una serie de
-   * fechas no se compara. Solo la mira la comparación contra otro período.
+   * The result column that brings the date that filters the range being shifted: the `column` of
+   * its parameter in the definition (ADR 0176). `null`: the dataset does not say it, and a date
+   * series is not compared. Only the comparison against another period looks at it.
    */
   readonly rangeColumn: string | null;
 }
@@ -123,7 +125,7 @@ const isNumeric = (column: ShapedColumn): boolean =>
 
 const isTime = (type: string): boolean => type === "date" || type === "datetime";
 
-/** El resultado actual, con las columnas por las que se empareja aunque ninguna ranura las use. */
+/** The current result, with the columns it is paired by even if no slot uses them. */
 function shapeCurrent(
   input: CompareInput,
   current: Raw,
@@ -134,8 +136,8 @@ function shapeCurrent(
 }
 
 /**
- * Los calculados que ya miran el período con que se compara (`COMPARED`, `CHANGE`, ADR 0283), también a
- * través de otro: traen solo su columna y no se comparan otra vez.
+ * The calculated ones that already look at the period compared with (`COMPARED`, `CHANGE`, ADR 0283),
+ * also through another: they bring only their column and are not compared again.
  */
 export function comparingFields(shape: PageShape | undefined): ReadonlySet<string> {
   const names = new Set<string>();
@@ -162,7 +164,8 @@ function layoutOf(input: CompareInput, shaped: ShapedResult): Layout {
     if (!isMeasure) dimensions.push(entry);
     else if (isNumeric(column) && !comparing.has(column.name)) measures.push(entry);
   });
-  // Un widget cuya única cifra ya mira el otro período no tiene nada más que comparar, y no es un error.
+  // A widget whose only figure already looks at the other period has nothing else to compare, and it is
+  // not an error.
   if (measures.length === 0 && comparing.size === 0) {
     throw comparisonProblem(input.path, "nothing_to_compare");
   }
@@ -171,11 +174,11 @@ function layoutOf(input: CompareInput, shaped: ShapedResult): Layout {
 
 const cell = (row: Row | undefined, at: number): CommonValue => row?.[at] ?? null;
 
-// ── Otra medida del mismo resultado ────────────────────────────────────────────────────
+// ── Another measure of the same result ────────────────────────────────────────────────────
 
-/** Compara contra una columna que la consulta ya trae: no se desplaza ni se consulta nada. */
+/** Compares against a column the query already brings: nothing is shifted or queried. */
 export function compareMeasure(input: CompareInput, current: Raw, field: string): ComparedResult {
-  // La columna contra la que se compara viaja siempre, la nombre o no la forma que llega.
+  // The column compared against always travels, whether the arriving shape names it or not.
   const keep = [...(input.request.keep ?? []), field];
   const shaped = shapeCurrent({ ...input, request: { ...input.request, keep } }, current);
   const base = shaped.columns.findIndex((column) => column.name === field);
@@ -209,11 +212,11 @@ export function compareMeasure(input: CompareInput, current: Raw, field: string)
   };
 }
 
-// ── Contra otro período ────────────────────────────────────────────────────────────────
+// ── Against another period ────────────────────────────────────────────────────────────────
 
 /**
- * Un filtro de la forma sobre una fecha dejaría fuera, en el otro período, justo lo que se quiere
- * traer: la comparación saldría vacía o recortada y parecería un dato.
+ * A filter of the shape over a date would leave out, in the other period, just what is meant to be
+ * brought: the comparison would come out empty or trimmed and would look like data.
  */
 function assertNoDateFilter(input: CompareInput, current: Raw): void {
   for (const filter of input.request.shape?.filters ?? []) {
@@ -231,7 +234,7 @@ function assertNoDateFilter(input: CompareInput, current: Raw): void {
   }
 }
 
-/** Lee cada texto de fecha una sola vez: leer un instante en una zona es lo caro. */
+/** Reads each date text only once: reading an instant in a zone is what is expensive. */
 function cachedReader(timezone: string): (value: CommonValue) => TimePoint | null {
   const read = timeReader(timezone);
   const known = new Map<string, TimePoint>();
@@ -250,16 +253,16 @@ function cachedReader(timezone: string): (value: CommonValue) => TimePoint | nul
 }
 
 /**
- * Las fechas de la serie tienen que caer en el rango que se pidió. Que la columna sea la del rango
- * ya lo probó `assertRangeColumn`; esto prueba que la consulta filtra de verdad por ella: ningún
- * punto cae después del final del rango, y antes del principio solo puede caer uno, el tramo
- * (semana o mes) ya empezado.
+ * The series dates have to fall in the requested range. That the column is that of the range was
+ * already proven by `assertRangeColumn`; this proves that the query really filters by it: no point
+ * falls after the end of the range, and before the start only one can fall, the stretch (week or
+ * month) already begun.
  *
- * Con instantes además importa en qué zona corta los días la fuente. Si no es la del espacio (la
- * sesión de la fuente en UTC, por ejemplo), entrega horas del día de al lado, y cuando la hora
- * cambia entre los dos períodos las ventanas dejan de calzar: saldría «sin dato» en una hora que la
- * fuente sí tiene. Por eso un instante antes del rango solo vale si es el principio de su día en la
- * zona del espacio, que es lo que da un tramo cortado en ella.
+ * With instants it also matters in which zone the source cuts days. If it is not the workspace's
+ * (the source session in UTC, for example), it delivers hours of the day next to it, and when the
+ * time changes between the two periods the windows stop matching: "no data" would come out in an
+ * hour the source does have. That is why an instant before the range is only good if it is the
+ * beginning of its day in the workspace's zone, which is what a stretch cut in it gives.
  */
 function assertDatesOfRange(
   input: CompareInput,
@@ -285,13 +288,15 @@ function assertDatesOfRange(
 }
 
 /**
- * La dimensión de fecha es la que se desplaza: tiene que ser la fecha que el rango filtra, y eso
- * lo dice el dataset (ADR 0176). Sin dimensión de fecha (un total, o grupos sin fecha) no hay nada
- * que probar: la guarda de `range_param_not_applied` ya prueba que el rango llega a la fuente.
+ * The date dimension is the one that is shifted: it has to be the date the range filters, and that
+ * the dataset says (ADR 0176). Without a date dimension (a total, or groups without a date) there
+ * is nothing to prove: the `range_param_not_applied` guard already proves that the range reaches
+ * the source.
  *
- * Con la dimensión, el nombre tiene que ser el de la columna del rango. Sin columna dicha no se
- * puede probar, y se niega: otra fecha que cabe entera en el rango (el alta de quien compra, con
- * el rango sobre la compra) pasaría `assertDatesOfRange` y emparejaría filas que no corresponden.
+ * With the dimension, the name has to be that of the range column. Without a stated column it
+ * cannot be proven, and it is refused: another date that fits entirely in the range (the buyer's
+ * sign-up, with the range over the purchase) would pass `assertDatesOfRange` and would pair rows
+ * that do not correspond.
  */
 function assertRangeColumn(input: CompareInput, dateDimension: string | undefined): void {
   if (dateDimension === undefined) return;
@@ -307,12 +312,12 @@ function assertRangeColumn(input: CompareInput, dateDimension: string | undefine
   }
 }
 
-/** Si una fórmula mira otras filas de la respuesta: un `TOTAL` o un acumulado. */
+/** Whether a formula looks at other rows of the response: a `TOTAL` or a running one. */
 const looksOutside = (node: FormulaNode): boolean =>
   node.kind === "call" &&
   (FORMULA_FUNCTIONS.get(node.fn)?.use === "context" || node.args.some(looksOutside));
 
-/** Los calculados cuyo valor en la fila del resto no se puede sacar de las filas que quedaron fuera. */
+/** The calculated ones whose value in the rest row cannot be taken from the rows that were left out. */
 function wholeResultCalculations(calculated: readonly PageCalculated[]): ReadonlySet<string> {
   const names = new Set<string>();
   for (const c of calculated) {
@@ -322,13 +327,14 @@ function wholeResultCalculations(calculated: readonly PageCalculated[]): Readonl
   return names;
 }
 
-/** De la fecha de comparación a la fecha actual. Se arma solo si hay puntos sueltos. */
+/** From the comparison date to the current date. It is built only if there are loose points. */
 function inverseOf(plan: PeriodPlan): (date: string) => string | null {
   let inverse: Map<string, string> | undefined;
   return (date) => {
     if (inverse === undefined) {
       inverse = new Map();
-      // Más de cien años de días no se recorren: esos puntos quedan sin su fecha actual.
+      // More than a hundred years of days are not walked: those points are left without their
+      // current date.
       const length = rangeLength(plan.current);
       if (length <= CALENDAR_MAX_DAYS) {
         for (let offset = 0; offset < length; offset += 1) {
@@ -342,21 +348,25 @@ function inverseOf(plan: PeriodPlan): (date: string) => string | null {
   };
 }
 
-/** Lo que se decide antes de dar forma al período actual, si una fórmula lee el otro (ADR 0283). */
+/**
+ * What is decided before shaping the current period, if a formula reads the other one (ADR 0283).
+ */
 interface BeforeShaping {
   readonly period: ShapeComparedPeriod;
-  /** La dimensión de fecha que pasa por la regla, si la forma corta por una. */
+  /** The date dimension that goes through the rule, if the shape cuts by one. */
   readonly date: string | undefined;
-  /** Si la serie es por días: todo punto de los dos períodos, antes de cortar, es el principio de su día. */
+  /**
+   * Whether the series is by days: every point of both periods, before cutting, is the beginning of its day.
+   */
   readonly byDay: boolean;
   readonly source: Raw | null;
 }
 
 /**
- * La fecha por la que se empareja y la llave de cada grupo, para que `COMPARED` y `CHANGE` lean su pareja
- * antes de ordenar y de cortar. Es la misma regla que empareja las filas después (`keyOf`). Que la serie sea
- * por días se mira sobre todos los grupos, no solo los que quedan bajo el límite: lo que da una fórmula no
- * cambia con el límite.
+ * The date it is paired by and the key of each group, so that `COMPARED` and `CHANGE` read their pair before
+ * ordering and cutting. It is the same rule that pairs the rows afterwards (`keyOf`). Whether the series is
+ * by days is looked at over all the groups, not only those left under the limit: what a formula gives does
+ * not change with the limit.
  */
 function beforeShaping(
   input: CompareInput,
@@ -379,7 +389,7 @@ function beforeShaping(
   assertRangeColumn(input, date);
   const source = onlyCompared(date);
 
-  /** Las fechas de los grupos de un período, antes de cortar. */
+  /** The dates of the groups of a period, before cutting. */
   const datesOf = (raw: Raw): readonly CommonValue[] => {
     if (date === undefined) return [];
     const { filters } = input.request.shape ?? {};
@@ -398,7 +408,7 @@ function beforeShaping(
     cuts: readonly number[],
     pair: boolean,
   ): string | null => {
-    // Sin otro período, ninguna fecha tiene pareja.
+    // Without another period, no date has a pair.
     if (pair && source === null) return null;
     const parts: (string | null)[] = [];
     for (const [i, at] of cuts.entries()) {
@@ -430,8 +440,8 @@ function beforeShaping(
 }
 
 /**
- * Alinea el resultado actual con el del otro período. `comparison` es `null` solo si el plan no
- * pide nada (`fetch` nulo).
+ * Aligns the current result with that of the other period. `comparison` is `null` only if the plan
+ * asks for nothing (`fetch` null).
  */
 export function comparePeriod(
   input: CompareInput,
@@ -442,11 +452,11 @@ export function comparePeriod(
   const { context, path } = input;
   assertNoDateFilter(input, current);
   if (current.truncated || comparison?.truncated === true) {
-    // Sobre una parte de las filas, un hueco no se distingue de lo que no llegó.
+    // Over a part of the rows, a gap cannot be told from what did not arrive.
     throw comparisonProblem(path, "comparison_truncated");
   }
   const read = cachedReader(context.timezone);
-  /** La pareja de cada fecha se calcula una vez: una serie repite las suyas. */
+  /** The pair of each date is calculated once: a series repeats its own. */
   const known = new Map<string, string | null>();
   const pairOf = (day: string): string | null => {
     let pair = known.get(day);
@@ -456,8 +466,8 @@ export function comparePeriod(
     }
     return pair;
   };
-  // Con parejas salteadas, solo esas fechas son la comparación: se filtran las filas de origen
-  // antes de la forma, así los totales y las participaciones salen de ellas y de nada más.
+  // With scattered pairs, only those dates are the comparison: the source rows are filtered before
+  // the shape, so the totals and shares come from them and from nothing else.
   const onlyCompared = (dateName: string | undefined): Raw | null => {
     if (comparison === null || plan.only === null) return comparison;
     const only = plan.only;
@@ -478,8 +488,8 @@ export function comparePeriod(
     };
   };
 
-  // Una fórmula con `COMPARED` o `CHANGE` lee el otro período antes de ordenar y de cortar este (ADR 0283):
-  // la fecha por la que se empareja y la regla se deciden antes de la forma.
+  // A formula with `COMPARED` or `CHANGE` reads the other period before ordering and cutting this one (ADR
+  // 0283): the date it is paired by and the rule are decided before the shape.
   const early =
     comparingFields(input.request.shape).size > 0
       ? beforeShaping(input, current, onlyCompared, read, pairOf)
@@ -499,7 +509,8 @@ export function comparePeriod(
 
   const cut = shaped.restRow !== null || shaped.rows.length < shaped.rowsBeforeLimit;
   const { limit: _limit, ...unlimited } = input.request.shape ?? {};
-  // Lo que ya mira el otro período no se calcula en él: no tendría con qué compararse.
+  // What already looks at the other period is not calculated in it: it would have nothing to be
+  // compared with.
   const comparing = comparingFields(input.request.shape);
   const stays = (ref: ShapeFieldRef) => !comparing.has(resolveField(ref, context));
   const { calculated, sort, ...plain } = unlimited;
@@ -514,7 +525,7 @@ export function comparePeriod(
     slots: Object.fromEntries(
       Object.entries(input.request.slots).map(([slot, refs]) => [slot, refs.filter(stays)]),
     ),
-    // Las mismas columnas que salieron en el actual, y en el mismo orden.
+    // The same columns that came out in the current one, and in the same order.
     keep: shaped.columns.flatMap((column) => (stays(column.name) ? [column.name] : [])),
   };
   const other = source === null ? null : shapeResult(source, wide, context);
@@ -528,14 +539,14 @@ export function comparePeriod(
         return { value, point: read(value) };
       });
     assertDatesOfRange(input, date.name, pointsIn(shaped.rows, date.at), plan.current);
-    // Con parejas salteadas, las filas ya quedaron solo en las fechas del calendario.
+    // With scattered pairs, the rows were already left only in the calendar dates.
     if (other !== null && plan.fetch !== null) {
       assertDatesOfRange(input, date.name, pointsIn(other.rows, at(date.name)), plan.fetch);
     }
   }
 
-  // ¿La serie es por días? Solo si todo punto, de los dos lados, es el principio de su día. Con una
-  // fórmula que ya leyó el otro período, lo que se decidió para ella.
+  // Is the series by days? Only if every point, on both sides, is the beginning of its day. With a
+  // formula that already read the other period, what was decided for it.
   const dayStarts = (rows: readonly Row[], column: number): boolean =>
     rows.every((row) => read(cell(row, column))?.dayStart !== false);
   const byDay =
@@ -544,7 +555,7 @@ export function comparePeriod(
       dayStarts(shaped.rows, date.at) &&
       (other === null || dayStarts(other.rows, at(date.name))));
 
-  /** La llave de una fila; con `pair`, la que tiene que tener su pareja. `null`: no tiene. */
+  /** The key of a row; with `pair`, the one its pair has to have. `null`: it has none. */
   const keyOf = (
     values: readonly CommonValue[],
     pair: boolean,
@@ -609,7 +620,7 @@ export function comparePeriod(
         values: layout.measures.map((m) => uncompared(cell(row, m.at), "no_counterpart")),
       };
     }
-    // La regla es uno a uno: dos filas buscan la misma pareja solo si sus dimensiones se repiten.
+    // The rule is one to one: two rows look for the same pair only if their dimensions repeat.
     if (keptKeys.has(wanted.key)) throw comparisonProblem(path, "duplicate_key");
     keptKeys.add(wanted.key);
     const found = comparisonRows.get(wanted.key);
@@ -632,7 +643,7 @@ export function comparePeriod(
     };
   }
 
-  /** El resto del otro período: sus filas que no son de ninguno de los grupos que quedaron. */
+  /** The rest of the other period: its rows that are not in any of the groups that stayed. */
   function restValues(row: Row, from: Raw): ComparedValue[] {
     const sources = layout.dimensions.map((d) => from.columns.findIndex((c) => c.name === d.name));
     const left = from.rows.filter((candidate) => {
@@ -651,8 +662,8 @@ export function comparePeriod(
       {
         shape: {
           ...(shape.filters === undefined ? {} : { filters: shape.filters }),
-          // Un solo grupo con todas. Hay que decirlo: solo con fórmulas, sin medidas, una forma sin
-          // agrupar va fila por fila, y ahí un resumen no vale.
+          // A single group with all. It has to be said: only with formulas, without measures, a
+          // shape without grouping goes row by row, and there a summary is no good.
           groupBy: [],
           ...(shape.measures === undefined ? {} : { measures: shape.measures }),
           ...(calculated.length === 0 ? {} : { calculated }),

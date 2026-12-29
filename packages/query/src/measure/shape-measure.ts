@@ -1,36 +1,36 @@
 /**
- * Cuánto tarda el motor de forma con un resultado grande (ADR 0160, «Costo, medido»). No es una
- * prueba: un tiempo depende de la máquina. Se corre a mano:
+ * How long the shape engine takes with a large result (ADR 0160, «Costo, medido»). It is not a test: a time
+ * depends on the machine. It is run by hand:
  *
- *   pnpm exec tsx packages/query/src/measure/shape-measure.ts <zona> [filas]
+ * pnpm exec tsx packages/query/src/measure/shape-measure.ts <zone> [rows]
  *
- * La zona (IANA) es la del espacio de mentira: de ella depende el filtro por día.
+ * The zone (IANA) is that of the fake workspace: the filter by day depends on it.
  *
- *   pnpm exec tsx packages/query/src/measure/shape-measure.ts <zona> [filas] --hilo
+ * pnpm exec tsx packages/query/src/measure/shape-measure.ts <zone> [rows] --hilo
  *
- * Con `--hilo` corre solo el peor caso en hilos aparte y mide cuánto espera de más un temporizador
- * de 10 ms en el hilo del proceso y cuánta memoria residente llega a tener el proceso entero (sus
- * hilos incluidos) y cuánto le sumaron las formas. `--talla=<small|medium|large>` toma de `SIZE_MACHINES` cuántos hilos corren a
- * la vez, el tope de memoria de cada uno y el presupuesto (sin ella, la chica). Sale con error si un
- * hilo falla, si el temporizador espera más de `TIMER_LATE_MAX_MS` o si el proceso pasa
- * `RSS_BUDGET_MB` con lo que sumaron las formas; la última línea (`medida: {…}`) la lee `shape-measure.test.ts`. `--hilos=<n>` y
- * `--memoria=<MiB>` cambian los de la talla para ver dónde deja de alcanzar, y `--relleno=<letras>`
- * ensancha `producto` para probar con un resultado de más bytes.
+ * With `--hilo` it runs only the worst case in separate threads and measures how much extra a 10 ms timer
+ * waits in the process thread and how much resident memory the whole process gets to have (its threads
+ * included) and how much the shapes added to it. `--talla=<small|medium|large>` takes from `SIZE_MACHINES`
+ * how many threads run at once, the memory cap of each and the budget (without it, the small one). It exits
+ * with an error if a thread fails, if the timer waits more than `TIMER_LATE_MAX_MS` or if the process passes
+ * `RSS_BUDGET_MB` with what the shapes added; the last line (`medida: {…}`) is read by
+ * `shape-measure.test.ts`. `--hilos=<n>` and `--memoria=<MiB>` change those of the size to see where it stops
+ * being enough, and `--relleno=<letters>` widens `producto` to test with a result of more bytes.
  *
- * `--cola` llena además la cola: mientras el peor caso corre, el proceso tiene otras filas que
- * esperan, hasta que las del peor caso y las que esperan pesan, según `resultMemoryBytes`, lo que la
- * talla deja a los pedidos en curso (`shapeRowsMb`). Es lo más que el grupo de hilos deja tener en
- * el proceso (ADR 0175, «Cuarta ronda»). `--cola=<MiB>` pide otro tope, para ver dónde deja de
- * alcanzar. La línea dice cuánto pesan las filas del peor caso según esa cuenta, cuánto ocupan de
- * verdad en el montón y cuánto tarda la cuenta.
+ * `--cola` also fills the queue: while the worst case runs, the process has other rows waiting, until those
+ * of the worst case and those waiting weigh, according to `resultMemoryBytes`, what the size leaves to the
+ * requests in progress (`shapeRowsMb`). It is the most the thread pool lets there be in the process (ADR
+ * 0175, «Cuarta ronda»). `--cola=<MiB>` asks for another cap, to see where it stops being enough. The line
+ * says how much the worst case rows weigh according to that calculation, how much they really take up on the
+ * heap and how long the calculation takes.
  *
- * `--etapas` mide cuánto pesa cada etapa del peor caso por separado (ADR 0189): corre
- * una vez por etapa en un proceso aparte (`--hasta=<filas|hilo|copia|motor|salida>`), tres veces, y
- * la diferencia es la etapa. Después dice lo que queda vivo de cada una, corre las variantes del peor
- * caso (`--variante=<nombre>`) y busca el tope de hilo más chico con el que cabe.
+ * `--etapas` measures how much each stage of the worst case weighs apart (ADR 0189): it runs once per stage
+ * in a separate process (`--hasta=<filas|hilo|copia|motor|salida>`), three times, and the difference is the
+ * stage. Then it says what stays alive of each one, runs the variants of the worst case (`--variante=<name>`)
+ * and looks for the smallest thread cap with which it fits.
  *
- * Los datos son inventados y salen de una cuenta fija. Por defecto, 100.000 filas, el tope de
- * filas de fábrica de un resultado (`QUERY_MAX_ROWS`).
+ * The data is invented and comes from a fixed calculation. By default, 100,000 rows, the factory row cap of a
+ * result (`QUERY_MAX_ROWS`).
  */
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -75,7 +75,10 @@ const VALUED = [
 ];
 const flagText = (flag: string): string | undefined =>
   process.argv.find((arg) => arg.startsWith(flag))?.slice(flag.length);
-/** Un número entero de una bandera; uno que no se entiende detiene la medida, no la cambia. */
+/**
+ * A whole number from a flag; one that is not understood stops the measurement, it does not change
+ * it.
+ */
 const wholeOf = (flag: string, fallback: number, min: number): number => {
   const text = flagText(flag);
   if (text === undefined) return fallback;
@@ -88,17 +91,17 @@ const size = SIZE_NAMES.find((name) => name === sizeText);
 if (sizeText !== undefined && size === undefined) {
   throw new Error(`${SIZE_FLAG}${sizeText}: use ${SIZE_NAMES.join(", ")}`);
 }
-/** La talla de la que salen los hilos, el tope de cada uno y el presupuesto (chica si no se dice). */
+/** The size the threads, the cap of each and the budget come from (small if not said). */
 const MACHINE = SIZE_MACHINES[size ?? "small"];
-/** Cuántos hilos corren el peor caso a la vez: los de la talla, salvo `--hilos`. */
+/** How many threads run the worst case at once: those of the size, unless `--hilos`. */
 const THREADS = wholeOf(THREADS_FLAG, MACHINE.shapeWorkers, 1);
-/** El tope de memoria de cada hilo, en MiB: el de la talla, salvo `--memoria`. */
+/** The memory cap of each thread, in MiB: that of the size, unless `--memoria`. */
 const THREAD_MEMORY_MB = wholeOf(MEMORY_FLAG, MACHINE.shapeWorkerMemoryMb, 1);
-/** Letras de más en `producto`, para ver con un resultado más ancho (el tope es de bytes). */
+/** Extra letters in `producto`, to see with a wider result (the cap is in bytes). */
 const PAD = "x".repeat(wholeOf(PAD_FLAG, 0, 0));
 /**
- * Lo que pesan a lo más las filas en el proceso, en MiB: el de la talla con `--cola`, otro con
- * `--cola=<MiB>`; sin la bandera, solo las del peor caso.
+ * What the rows weigh at most in the process, in MiB: that of the size with `--cola`, another with
+ * `--cola=<MiB>`; without the flag, only those of the worst case.
  */
 const QUEUE_MB = process.argv.includes(QUEUE_FLAG)
   ? MACHINE.shapeRowsMb
@@ -118,11 +121,11 @@ const inThread = process.argv.includes(THREAD_FLAG);
 const byStages = process.argv.includes(STAGES_FLAG);
 
 /**
- * Hasta dónde llega una corrida `--hilo` (`--hasta=<etapa>`), para medir cada etapa por separado
- * (`--etapas`). Cada una suma la anterior: `filas` solo las arma en el proceso; `hilo`
- * arranca además los hilos sin mandarles nada pesado; `copia` les manda las filas y el hilo responde
- * sin aplicar la forma; `motor` la aplica y responde solo cuántas filas salieron; `salida` devuelve
- * además las filas, como en la app (sin la bandera, es esta).
+ * How far a `--hilo` run goes (`--hasta=<stage>`), to measure each stage apart (`--etapas`). Each
+ * one adds to the previous: `filas` only builds them in the process; `hilo` also starts the threads
+ * without sending them anything heavy; `copia` sends them the rows and the thread answers without
+ * applying the shape; `motor` applies it and answers only how many rows came out; `salida` also
+ * returns the rows, as in the app (without the flag, it is this one).
  */
 const STAGES = ["filas", "hilo", "copia", "motor", "salida"] as const;
 type Stage = (typeof STAGES)[number];
@@ -132,13 +135,13 @@ if (untilText !== undefined && until === undefined) {
   throw new Error(`${UNTIL_FLAG}${untilText}: use ${STAGES.join(", ")}`);
 }
 /**
- * Lo que se le quita al peor caso (`--variante=<nombre>`), para ver qué parte del motor pesa: el
- * peor caso entero, sin `producto` (el texto largo) en los grupos ni en el orden, con una sola
- * medida y una sola participación, o con sus 50 medidas y sin participaciones. `sin-forma` y
- * `orden-por-dos-textos` corren en cambio esos dos casos de la lista, los que devuelven las 100.000
- * filas enteras: para ver si la salida pesa más que el motor. `textos-distintos` es el peor caso
- * entero con un `producto` distinto en cada fila: el diccionario de la tabla por columnas no ahorra
- * nada, así que mide lo que pesa la tabla cuando sus textos no se repiten (ADR 0189).
+ * What is taken from the worst case (`--variante=<name>`), to see which part of the engine weighs:
+ * the whole worst case, without `producto` (the long text) in the groups or in the order, with a
+ * single measure and a single share, or with its 50 measures and without shares. `sin-forma` and
+ * `orden-por-dos-textos` run instead those two cases of the list, those that return the whole
+ * 100,000 rows: to see if the output weighs more than the engine. `textos-distintos` is the whole
+ * worst case with a different `producto` in each row: the dictionary of the column table saves
+ * nothing, so it measures what the table weighs when its texts do not repeat (ADR 0189).
  */
 const VARIANTS = [
   "completo",
@@ -157,7 +160,7 @@ if (variantText !== undefined && variant === undefined) {
 }
 const timezone: string | undefined = isMainThread ? args[0] : workerData?.timezone;
 if (timezone === undefined) throw new Error("usage: shape-measure.ts <timezone> [rows] [--hilo]");
-/** La zona, ya revisada. */
+/** The zone, already checked. */
 const ZONE: string = timezone;
 const ROWS = Number(args[1] ?? "100000");
 const RUNS = 5;
@@ -177,17 +180,18 @@ const columns = (
 ).map(([name, type]) => ({ name, type }));
 
 /**
- * Cada texto es suyo, como los que entrega una fuente o la caché (cada uno decodificado aparte): un
- * texto armado con `${PAD}` compartiría el relleno entre todas las filas y el proceso mediría menos
- * de lo que ocupa (lo encontró la cuarta ronda del ADR 0175).
+ * Each text is its own, like those a source or the cache delivers (each decoded apart): a text
+ * built with `${PAD}` would share the padding between all the rows and the process would measure
+ * less than what it takes up (the fourth round of ADR 0175 found it).
  */
 const own = (text: string): string => Buffer.from(text, "latin1").toString("latin1");
 
 /**
- * Cómo se arman las filas (`--generador=<json|guion>`). `json`, el de siempre desde la segunda ronda: las filas se leen con `JSON.parse` de un búfer con su JSON, como las lee la caché
- * de resultados (`result-cache.ts`: el archivo, `toString` y `JSON.parse`). `guion`, el de antes: cada
- * fila armada en el proceso, cada texto largo pasado por un `Buffer` (`own`). El de antes deja en el
- * montón lo que sobra de armarlas y de los `Buffer` chicos: mide más de lo que pesa en la app.
+ * How the rows are built (`--generador=<json|guion>`). `json`, the usual one since the second round: the rows
+ * are read with `JSON.parse` from a buffer with their JSON, as the result cache reads them
+ * (`result-cache.ts`: the file, `toString` and `JSON.parse`). `guion`, the former: each row built in the
+ * process, each long text passed through a `Buffer` (`own`). The former leaves on the heap what is left over
+ * from building them and from the small `Buffer`s: it measures more than what it weighs in the app.
  */
 const GENERATORS = ["json", "guion"] as const;
 const generatorText = flagText(GENERATOR_FLAG);
@@ -197,14 +201,15 @@ if (generatorText !== undefined && generator !== generatorText) {
 }
 
 /**
- * Cómo viajan las filas al hilo (`--viaje=<tabla|filas>`). `tabla`, como en la app desde la segunda
- * ronda: el proceso las pasa a una tabla por columnas (`packRows`), suelta las filas,
- * y cada hilo recibe una copia del búfer transferida, que suelta al terminar. `filas`, como antes:
- * las filas mismas, con el clon estructurado. Los pedidos que esperan (`--cola`) guardan lo mismo.
- * `directo` es lo que no hace la app: la tabla llega ya armada, como si las filas se leyeran del
- * archivo directo a columnas (ADR 0189, «Para las tareas que siguen»). Se arma antes de empezar a
- * medir, y lo que ocupa la tabla se suma a mano a lo que suman las formas (está fuera del montón:
- * son sus bytes). Es lo menos que sumaría ese camino: no cuenta lo que gastara leer el archivo.
+ * How the rows travel to the thread (`--viaje=<tabla|filas>`). `tabla`, as in the app since the
+ * second round: the process turns them into a table by columns (`packRows`), releases the rows, and
+ * each thread receives a transferred copy of the buffer, which it releases on finishing. `filas`,
+ * as before: the rows themselves, with the structured clone. The waiting requests (`--cola`) hold
+ * the same. `directo` is what the app does not do: the table arrives already built, as if the rows
+ * were read from the file straight into columns (ADR 0189, «Para las tareas que siguen»). It is
+ * built before starting to measure, and what the table takes up is added by hand to what the shapes
+ * add (it is outside the heap: they are its bytes). It is the least that path would add: it does
+ * not count what reading the file would spend.
  */
 const TRAVELS = ["tabla", "filas", "directo"] as const;
 const travelText = flagText(TRAVEL_FLAG);
@@ -213,30 +218,33 @@ if (travelText !== undefined && travel !== travelText) {
   throw new Error(`${TRAVEL_FLAG}${travelText}: use ${TRAVELS.join(", ")}`);
 }
 
-/** El último búfer de JSON que se leyó, en bytes: lo que pesan las filas en JSON. */
+/** The last JSON buffer that was read, in bytes: what the rows weigh in JSON. */
 let lastJsonBytes = 0;
 
 /**
- * Las filas de `scriptRows`, leídas como las lee la caché de resultados: su JSON comprimido (el
- * archivo) se descomprime, se pasa a texto y se lee entero con `JSON.parse`. Cada texto sale suyo.
+ * The rows of `scriptRows`, read as the result cache reads them: their compressed JSON (the file)
+ * is decompressed, turned into text and read whole with `JSON.parse`. Each text comes out its own.
  */
 function parsedRows(count: number, first: number): Row[] {
   return rowsOfFile(packedRows(count, first));
 }
 
-/** Las filas de un archivo de la caché (`packedRows`). */
+/** The rows of a cache file (`packedRows`). */
 function rowsOfFile(packed: Buffer): Row[] {
-  // Como `result-cache.ts`: descomprime el archivo, lo pasa a texto y lo lee entero.
+  // Like `result-cache.ts`: it decompresses the file, turns it into text and reads it whole.
   const rows: unknown = JSON.parse(gunzipSync(packed).toString("utf8"));
   if (!Array.isArray(rows)) throw new Error("The rows did not parse as a list");
   return rows;
 }
 
-/** El archivo de la caché con esas filas: su JSON, comprimido. Lo de armarlo no queda vivo. */
+/**
+ * The cache file with those rows: its JSON, compressed. What is used to build it does not stay
+ * alive.
+ */
 function packedRows(count: number, first: number): Buffer {
   const rowText = (at: number) =>
     `${at === 0 ? "" : ","}${JSON.stringify(scriptRow(first + at, false))}`;
-  // Dos pasadas: la primera cuenta los bytes, así el JSON es un solo búfer de su tamaño.
+  // Two passes: the first counts the bytes, that way the JSON is a single buffer of its size.
   let bytes = 2;
   for (let at = 0; at < count; at += 1) bytes += Buffer.byteLength(rowText(at));
   const file = Buffer.allocUnsafe(bytes);
@@ -254,11 +262,11 @@ const buildRows = (count: number = ROWS, first = 0): Row[] =>
 const scriptRows = (count: number, first: number): Row[] =>
   Array.from({ length: count }, (_, at) => scriptRow(first + at, true));
 
-/** El número del producto de la fila `i`: uno de 5.000, o uno por fila con `textos-distintos`. */
+/** The product number of row `i`: one of 5,000, or one per row with `textos-distintos`. */
 const product = (i: number, mixed: number): number =>
   variant === "textos-distintos" ? i : mixed % 5000;
 
-/** La fila `i` de la tabla de mentira. `owned` pasa el texto largo por un `Buffer`, como antes. */
+/** Row `i` of the fake table. `owned` passes the long text through a `Buffer`, as before. */
 function scriptRow(i: number, owned: boolean): Row {
   {
     const mixed = (i * 7919) % 100_003;
@@ -284,9 +292,9 @@ const context = { timezone, locale: "es", variables: {} };
 const sum = (name: string, field: string) => ({ name, agg: "sum" as const, field });
 
 /**
- * Lo más que el esquema deja nombrar en una forma, cerca del peor caso (revisión de la tarea 6): un
- * grupo por fila, y 50 participaciones, cada una una división exacta por fila. Las variantes le
- * quitan una parte, para ver cuánto pesa cada una (`--variante`, `--etapas`).
+ * The most the schema lets be named in a shape, close to the worst case (review of task 6): one
+ * group per row, and 50 shares, each an exact division per row. The variants take a part off, to
+ * see how much each weighs (`--variante`, `--etapas`).
  */
 function worstCase(variant: Variant): [string, PageShape, string[]] {
   const textInGroups = variant !== "sin-producto";
@@ -422,7 +430,7 @@ const CASES: [string, PageShape | undefined, string[]][] = [
   worstCase("completo"),
 ];
 
-/** El caso que corre en el hilo con `--variante`. */
+/** The case that runs in the thread with `--variante`. */
 function caseOf(chosen: Variant): [string, PageShape | undefined, string[]] {
   const named = {
     "sin-forma": "sin forma",
@@ -439,18 +447,19 @@ function caseOf(chosen: Variant): [string, PageShape | undefined, string[]] {
 const write = (line: string) => process.stdout.write(`${line}\n`);
 const slotsOf = (fields: string[]): Record<string, ShapeFieldRef[]> => ({ campos: fields });
 
-/** Lo más que un temporizador de 10 ms puede esperar mientras la forma corre en su hilo. */
+/** The most a 10 ms timer may wait while the shape runs in its thread. */
 const TIMER_LATE_MAX_MS = 150;
 /**
- * La memoria que las formas pueden sumarle al proceso, en MiB: la de la app en la talla
- * (`SIZE_MACHINES`) menos lo que ocupa el servidor de la app sin formas (`APP_SERVER_MEMORY_MB`).
- * Se compara con lo que este proceso sube desde antes de armar las filas: las filas, su copia en
- * cada hilo, el hilo mismo, el motor y la respuesta de vuelta, que es lo que la app suma por las
- * formas. Lo de antes (Node, el cargador, el motor ya importado) ya lo cuenta el servidor.
+ * The memory the shapes may add to the process, in MiB: that of the app at the size
+ * (`SIZE_MACHINES`) minus what the app server takes up without shapes (`APP_SERVER_MEMORY_MB`). It
+ * is compared with what this process goes up since before building the rows: the rows, their copy
+ * in each thread, the thread itself, the engine and the response back, which is what the app adds
+ * because of the shapes. What was before (Node, the loader, the engine already imported) the server
+ * already counts.
  */
 const RSS_BUDGET_MB = MACHINE.appMemoryMb - APP_SERVER_MEMORY_MB;
 
-/** Los bytes de las filas en JSON, fila por fila: un solo texto de 50 MiB subiría la memoria medida. */
+/** The bytes of the rows in JSON, row by row: a single 50 MiB text would raise the measured memory. */
 const jsonMbOf = (rows: Row[]): number =>
   (generator === "json"
     ? lastJsonBytes
@@ -480,51 +489,55 @@ async function inline(): Promise<void> {
   }
 }
 
-/** La línea que lee la prueba de memoria (`shape-measure.test.ts`). */
+/** The line the memory test reads (`shape-measure.test.ts`). */
 const SUMMARY_PREFIX = "medida: ";
 
-/** Lo que el guion deja en su última línea, para la prueba. */
+/** What the script leaves in its last line, for the test. */
 interface ThreadSummary {
   readonly threads: number;
   readonly memoryMb: number;
-  /** Lo que las formas le sumaron al proceso, en MiB (desde antes de armar las filas). */
+  /** What the shapes added to the process, in MiB (since before building the rows). */
   readonly rssMb: number;
-  /** Lo más que llegó a tener el proceso entero, en MiB. */
+  /** The most the whole process got to have, in MiB. */
   readonly peakMb: number;
   readonly budgetMb: number;
-  /** Cuántos hilos terminaron por su tope de memoria (la forma no cupo: error de esa forma). */
+  /**
+   * How many threads ended because of their memory cap (the shape did not fit: error of that
+   * shape).
+   */
   readonly outOfMemory: number;
-  /** Cuántos hilos fallaron por otra cosa. */
+  /** How many threads failed for something else. */
   readonly crashed: number;
   readonly timerLateMs: number;
-  /** Lo que pesan las filas que hay en el proceso, según `resultMemoryBytes`, en MiB. */
+  /** What the rows in the process weigh, according to `resultMemoryBytes`, in MiB. */
   readonly rowsWeightMb: number;
-  /** El tope de esas filas (`--cola`), o `null` si solo están las del peor caso. */
+  /** The cap of those rows (`--cola`), or `null` if only those of the worst case are there. */
   readonly queueMb: number | null;
-  /** Los bytes de las filas del peor caso en JSON, en MiB. */
+  /** The bytes of the worst case rows in JSON, in MiB. */
   readonly jsonMb: number;
-  /** Lo más que reservó el montón del proceso (sin los hilos), en MiB. */
+  /** The most the process heap reserved (without the threads), in MiB. */
   readonly heapMb: number;
-  /** Lo más que tuvo el proceso fuera del montón (búferes, el clon que viaja), en MiB. */
+  /** The most the process had outside the heap (buffers, the clone that travels), in MiB. */
   readonly outsideMb: number;
-  /** Lo que el montón del hilo tenía reservado al terminar, en MiB (el mayor de los hilos). */
+  /** What the thread heap had reserved on finishing, in MiB (the largest of the threads). */
   readonly threadHeapMb: number;
   /**
-   * Lo que ocupa la tabla que le llega a cada hilo, en MiB: está fuera de su montón (un `ArrayBuffer`
-   * transferido) y el tope del hilo no la cuenta. 0 con `--viaje=filas`: su clon está en el montón.
+   * What the table that reaches each thread takes up, in MiB: it is outside its heap (a transferred
+   * `ArrayBuffer`) and the thread cap does not count it. 0 with `--viaje=filas`: its clone is on the
+   * heap.
    */
   readonly tableMb: number;
-  /** Lo que tardó el motor en el hilo, en ms (el mayor de los hilos). */
+  /** How long the engine took in the thread, in ms (the largest of the threads). */
   readonly motorMs: number;
 }
 
 const MIB = 1024 * 1024;
 
 /**
- * Otras filas que esperan, hasta que con `weight` (las del peor caso) pesan `QUEUE_MB`: tandas de mil
- * filas de la misma tabla, cada una con sus propios textos (con `textos-distintos`, también distintos
- * de los de las demás tandas). Devuelve las tandas (quedan en el
- * proceso hasta el final, como las de los pedidos que esperan) y lo que pesan todas.
+ * Other rows waiting, until with `weight` (those of the worst case) they weigh `QUEUE_MB`: batches of
+ * a thousand rows of the same table, each with its own texts (with `textos-distintos`, also different
+ * from those of the other batches). It returns the batches (they stay in the process until the end,
+ * like those of the waiting requests) and what all of them weigh.
  */
 async function fillQueue(weight: number): Promise<{
   readonly waiting: (Row[] | PackedRows)[];
@@ -538,20 +551,21 @@ async function fillQueue(weight: number): Promise<{
   for (let batch = 1; ; batch += 1) {
     const rows = buildRows(1000, batch * ROWS);
     const rowsBytes = resultMemoryBytes({ rows });
-    // Como en el grupo: un pedido que espera guarda su tabla, y pesa lo que dice `packedWeight`.
+    // As in the pool: a waiting request holds its table, and weighs what `packedWeight` says.
     const packed = travel !== "filas" ? packRows({ columns, rows, truncated: false }) : undefined;
     const more = packed === undefined ? rowsBytes : packedWeight(packed, rowsBytes);
     if (total + more > QUEUE_MB * MIB) break;
     waiting.push(packed ?? rows);
     count += rows.length;
     total += more;
-    // Cada tanda cede el turno: el temporizador ya corre y mide lo que bloquea la app, no esto.
+    // Each batch yields the turn: the timer is already running and measures what blocks the app,
+    // not this.
     await new Promise((resolve) => setImmediate(resolve));
   }
   return { waiting, rows: count, weight: total };
 }
 
-/** Las filas del peor caso, leídas como en la app, y lo que dejaron en el montón al leerlas. */
+/** The worst case rows, read as in the app, and what they left on the heap on reading them. */
 function readWorst(packed: Buffer | undefined) {
   const startHeap = process.memoryUsage().heapUsed;
   const rows = packed === undefined ? buildRows() : rowsOfFile(packed);
@@ -560,9 +574,9 @@ function readWorst(packed: Buffer | undefined) {
 }
 
 /**
- * La tabla del peor caso como llegaría si las filas se leyeran directo a columnas
- * (`--viaje=directo`): se arma de las filas leídas, que después se sueltan, y con ella van lo que
- * pesaban sus filas y sus MiB de JSON.
+ * The worst case table as it would arrive if the rows were read straight into columns
+ * (`--viaje=directo`): it is built from the read rows, which are released afterwards, and with it
+ * go what its rows weighed and its MiB of JSON.
  */
 function arrivedTable(packed: Buffer | undefined) {
   const rows = packed === undefined ? buildRows() : rowsOfFile(packed);
@@ -571,10 +585,11 @@ function arrivedTable(packed: Buffer | undefined) {
 }
 
 /**
- * Lo que hace el proceso con las filas del peor caso antes de mandarlas, como `ShapeRunner.run`: las
- * pesa y arma la tabla por tandas que ceden el turno (`packRowsInTurns`), mientras el temporizador ya
- * mide. Devuelve su peso, lo que tardó cada parte y lo que viaja (la tabla, o las filas con
- * `--viaje=filas`). Las filas no salen de aquí cuando viaja la tabla: el proceso las suelta.
+ * What the process does with the worst case rows before sending them, like `ShapeRunner.run`: it
+ * weighs them and builds the table in batches that yield the turn (`packRowsInTurns`), while the
+ * timer is already measuring. It returns their weight, how long each part took and what travels (the
+ * table, or the rows with `--viaje=filas`). The rows do not leave here when the table travels: the
+ * process releases them.
  */
 async function packWorst(rows: Row[]) {
   const input = { columns, rows, truncated: false };
@@ -592,26 +607,27 @@ async function packWorst(rows: Row[]) {
 }
 
 /**
- * El peor caso en un hilo aparte (o en varios a la vez), con el tope de memoria de la talla,
- * mientras un temporizador de 10 ms mide cuánto espera el hilo del proceso (ADR 0175).
- * Cada hilo devuelve su resultado al proceso, como en la app. Sale con error si un hilo falla, si el
- * temporizador espera más de `TIMER_LATE_MAX_MS` o si el proceso pasa `RSS_BUDGET_MB`.
+ * The worst case in a separate thread (or in several at once), with the memory cap of the size,
+ * while a 10 ms timer measures how long the process thread waits (ADR 0175). Each thread returns its
+ * result to the process, as in the app. It exits with an error if a thread fails, if the timer waits
+ * more than `TIMER_LATE_MAX_MS` or if the process passes `RSS_BUDGET_MB`.
  */
 async function inThreadWorst(): Promise<void> {
-  // El archivo de la caché ya está en el proceso antes de leerlo, como en la app.
+  // The cache file is already in the process before reading it, as in the app.
   const packed = generator === "json" ? packedRows(ROWS, 0) : undefined;
-  // Lo que quedó de armar el archivo no es de la app: se limpia antes de empezar a medir.
-  // Con `--viaje=directo`, la tabla llega armada: se arma aquí, con las filas que se sueltan antes de
-  // empezar a medir.
+  // What was left from building the file is not the app's: it is cleaned before starting to measure.
+  // With `--viaje=directo`, the table arrives built: it is built here, with the rows that are
+  // released before starting to measure.
   const arrived = travel === "directo" ? arrivedTable(packed) : undefined;
-  // Lo que ocupa la tabla que llegó: ya está en la memoria de antes de medir, y se suma a mano.
+  // What the table that arrived takes up: it is already in the memory from before measuring, and is
+  // added by hand.
   const arrivedMb = arrived === undefined ? 0 : arrived.table.buffer.byteLength / MIB;
   if (packed !== undefined || arrived !== undefined) collector()();
   const startRss = process.memoryUsage.rss();
   const read = arrived === undefined ? readWorst(packed) : { rows: [], heapMb: 0, ...arrived };
   const { heapMb, jsonMb } = read;
-  // Desde aquí mide el temporizador: lo que bloquea al proceso pesar las filas y armar su tabla
-  // también cuenta. Leer las filas (el `JSON.parse` de la caché) no es de las formas.
+  // From here the timer measures: what blocks the process to weigh the rows and build their table
+  // also counts. Reading the rows (the cache's `JSON.parse`) is not of the shapes.
   let last = performance.now();
   let latest = 0;
   let ticks = 0;
@@ -638,9 +654,9 @@ async function inThreadWorst(): Promise<void> {
           table: arrived.table,
           input: undefined,
         };
-  // Lo que ocupa la tabla que viaja: después de soltarla, su búfer queda vacío.
+  // What the travelling table takes up: after releasing it, its buffer is left empty.
   const tableMb = table === undefined ? 0 : table.buffer.byteLength / MIB;
-  // Las filas, si viaja la tabla, ya no las guarda nadie (como en `ShapeRunner.run`).
+  // The rows, if the table travels, are no longer held by anyone (as in `ShapeRunner.run`).
   read.rows = [];
   write(
     `filas: ${ROWS}; JSON de las filas: ${jsonMb.toFixed(1)} MiB; generador ${generator}; viajan como ${travel}${variant === "textos-distintos" ? "; textos distintos" : ""}`,
@@ -693,8 +709,8 @@ async function inThreadWorst(): Promise<void> {
       }),
   );
   const copyStart = performance.now();
-  // En la etapa `hilo` el hilo recibe algo vacío. La tabla viaja como en el grupo: una copia
-  // transferida por hilo, que el hilo suelta al terminar.
+  // In the `hilo` stage the thread receives something empty. The table travels as in the pool: one
+  // transferred copy per thread, which the thread releases on finishing.
   for (const worker of workers) {
     if (stage === "hilo") worker.postMessage(null);
     else if (table === undefined) worker.postMessage({ input });
@@ -705,14 +721,14 @@ async function inThreadWorst(): Promise<void> {
   }
   const copyMs = performance.now() - copyStart;
   const started = performance.now();
-  // Las respuestas se quedan en el proceso hasta el final, como las tiene la app al responder.
+  // The responses stay in the process until the end, as the app has them when answering.
   const done = await Promise.all(outcomes);
   const total = performance.now() - started;
-  // Las filas que esperan siguen en el proceso hasta acá.
+  // The waiting rows stay in the process until here.
   const waitingRows = queue.waiting.length === 0 ? 0 : queue.rows;
   clearInterval(timer);
   await Promise.all(workers.map((worker) => worker.terminate()));
-  // La tabla del proceso vive hasta que el pedido termina, como la del grupo (`release`).
+  // The process table lives until the request ends, like that of the pool (`release`).
   if (table !== undefined) releasePacked(table);
   for (const outcome of done) {
     write(
@@ -727,7 +743,7 @@ async function inThreadWorst(): Promise<void> {
   write(
     `temporizador de 10 ms: ${ticks} disparos; lo más que esperó de más: ${latest.toFixed(0)} ms (tope ${TIMER_LATE_MAX_MS} ms)`,
   );
-  // `maxRSS` es lo más que llegó a tener el proceso entero, con sus hilos, en KiB.
+  // `maxRSS` is the most the whole process got to have, with its threads, in KiB.
   const peakMb = Math.max(rssMost / 1024 / 1024, process.resourceUsage().maxRSS / 1024);
   const startMb = startRss / 1024 / 1024;
   const rssMb = peakMb - startMb + arrivedMb;
@@ -778,15 +794,15 @@ const isSummary = (value: unknown): value is ThreadSummary =>
   ].every((key) => typeof Reflect.get(value, key) === "number");
 
 /**
- * Una corrida `--hilo` en un proceso aparte, con las mismas banderas que esta más `extra`: la memoria
- * residente máxima es de toda la vida del proceso, así que cada etapa necesita el suyo.
+ * A `--hilo` run in a separate process, with the same flags as this one plus `extra`: the maximum
+ * resident memory is for the whole life of the process, so each stage needs its own.
  */
 function runApart(extra: readonly string[]): ThreadSummary {
   const passed = process.argv.slice(2).filter((arg) => arg !== STAGES_FLAG);
   const run = spawnSync(
     process.execPath,
     [...process.execArgv, fileURLToPath(import.meta.url), ...passed, THREAD_FLAG, ...extra],
-    // Lo corta su propio tope: el peor caso entero tarda unos 3 s.
+    // Its own cap cuts it: the whole worst case takes about 3 s.
     { encoding: "utf8", maxBuffer: 1024 * 1024, timeout: 120_000 },
   );
   const line = run.stdout
@@ -804,8 +820,8 @@ function runApart(extra: readonly string[]): ThreadSummary {
 }
 
 /**
- * El recolector de basura, para medir lo que queda vivo. Una corrida medida solo lo llama antes de
- * empezar a medir, para limpiar lo que dejó armar el archivo de la caché.
+ * The garbage collector, to measure what stays alive. A measured run only calls it before starting
+ * to measure, to clean up what building the cache file left.
  */
 function collector(): () => void {
   setFlagsFromString("--expose-gc");
@@ -817,14 +833,14 @@ function collector(): () => void {
 }
 
 /**
- * Cuánto pesa cada etapa: una corrida aparte por etapa, cada una con la anterior, y la
- * diferencia es lo que suma esa etapa. Después, en este mismo proceso y con el recolector a mano, lo
- * que explica cada una: lo que ocupan vivas las filas, su copia y la salida, y los bytes del clon
- * que viaja. Por último, las variantes del peor caso hasta `motor` y el tope de hilo más chico con
- * el que el peor caso todavía cabe.
+ * How much each stage weighs: a separate run per stage, each with the previous one, and the
+ * difference is what that stage adds. Then, in this same process and with the collector at hand,
+ * what explains each one: what the rows, their copy and the output take up alive, and the bytes of
+ * the clone that travels. Last, the variants of the worst case up to `motor` and the smallest thread
+ * cap with which the worst case still fits.
  */
 async function stagesApart(): Promise<void> {
-  /** Corridas por etapa: la memoria cambia de una a otra según cuándo limpia V8. */
+  /** Runs per stage: the memory changes from one to another according to when V8 cleans. */
   const REPEATS = 3;
   const median = (values: number[]): number =>
     [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
@@ -863,7 +879,7 @@ async function stagesApart(): Promise<void> {
   let output: readonly unknown[];
   let withCopy: number;
   if (travel === "filas") {
-    // Lo que viajaba antes: el clon estructurado de las filas, y su copia en el hilo.
+    // What travelled before: the structured clone of the rows, and its copy in the thread.
     const message = serialize(input);
     const copy: unknown = deserialize(message);
     withCopy = live();
@@ -871,7 +887,7 @@ async function stagesApart(): Promise<void> {
     output = shapeResult(input, request, context).rows;
     if (copy === null) write("la copia salió vacía");
   } else {
-    // Lo que viaja ahora: la tabla (fuera del montón) y, en cada tramo, su copia transferida.
+    // What travels now: the table (outside the heap) and, in each stretch, its transferred copy.
     const table = packRows(input);
     const turn = copyForTurn(table);
     const outsideMb = (process.memoryUsage().arrayBuffers - startOutside) / MIB;
@@ -894,8 +910,8 @@ async function stagesApart(): Promise<void> {
     );
   }
 
-  // El tope más chico del hilo con el que el peor caso cabe, de 8 en 8 MiB: lo que el hilo necesita
-  // vivo, con las filas copiadas, lo que arma el motor y la salida.
+  // The smallest thread cap with which the worst case fits, in steps of 8 MiB: what the thread
+  // needs alive, with the rows copied, what the engine builds and the output.
   let fits = THREAD_MEMORY_MB;
   let fails = 8;
   while (fits - fails > 8) {
@@ -905,26 +921,26 @@ async function stagesApart(): Promise<void> {
     else fits = middle;
   }
   write(`tope de hilo más chico con el que cabe el peor caso: ${fits} MiB (con ${fails}, no cabe)`);
-  // Lo que cuesta un tope justo: el motor limpia más seguido.
+  // What a tight cap costs: the engine cleans more often.
   const tight = runApart([`${UNTIL_FLAG}salida`, `${MEMORY_FLAG}${fits + 64}`]);
   write(
     `con tope ${fits + 64} MiB: el proceso suma ${tight.rssMb} MiB (${(tight.rssMb / jsonMb).toFixed(1)} por byte); motor ${tight.motorMs} ms${tight.outOfMemory > 0 ? " (no cupo)" : ""}`,
   );
 }
 
-/** Lo que el proceso le dice a cada hilo al arrancarlo. */
+/** What the process tells each thread on starting it. */
 interface WorkerSetup {
   readonly timezone: string;
   readonly stage: Stage;
   readonly variant: Variant;
 }
 
-/** Lo que el hilo devuelve: las filas de salida, salvo antes de la etapa `salida`. */
+/** What the thread returns: the output rows, except before the `salida` stage. */
 interface WorkerReply {
   readonly ms: number;
   /**
-   * Lo que el montón del hilo tenía reservado al terminar, en MiB. En la etapa `copia`, solo lo que
-   * creció desde que el hilo cargó su código.
+   * What the thread heap had reserved on finishing, in MiB. In the `copia` stage, only what it grew
+   * since the thread loaded its code.
    */
   readonly heapMb: number;
   readonly count: number;
@@ -948,8 +964,8 @@ const setupOf = (value: unknown): WorkerSetup => {
 
 if (!isMainThread) {
   const setup = setupOf(workerData);
-  // Cargar el código deja el montón en 33 o en 52 MiB: V8 dobla de un salto su parte joven, y un poco
-  // más de código basta para que salte. Eso no es la copia.
+  // Loading the code leaves the heap at 33 or 52 MiB: V8 doubles its young part in one jump, and a
+  // little more code is enough to make it jump. That is not the copy.
   const loaded = getHeapStatistics().total_heap_size;
   parentPort?.once("message", (message: unknown) => {
     const table = Reflect.get(Object(message), "table");

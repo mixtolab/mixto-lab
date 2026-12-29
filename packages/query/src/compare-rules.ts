@@ -1,10 +1,9 @@
 /**
- * Qué comparación pide un resultado de una página, qué parámetro se desplaza y qué dice un
- * calendario propio (ADR 0162). Todo puro: las reglas con nombre llegan por quien llama, y el
- * calendario, ya leído.
+ * Which comparison a page result asks for, which parameter is shifted and what an own calendar says
+ * (ADR 0162). All pure: the named rules arrive through the caller, and the calendar, already read.
  *
- * Nada de lo que falla cambia por otra comparación ni queda sin comparar en silencio: es un error
- * con su ruta y su razón, como los del documento de página (ADR 0151, punto 4).
+ * Nothing that fails changes to another comparison or is silently left uncompared: it is an error
+ * with its path and its reason, like those of the page document (ADR 0151, point 4).
  */
 import {
   AppError,
@@ -28,68 +27,70 @@ import type { DateRange } from "./dates";
 import type { QueryResult } from "./execute";
 
 export type ComparisonProblemReason =
-  /** La regla con nombre no existe en el espacio, o no hay de dónde leer reglas. */
+  /** The named rule does not exist in the workspace, or there is nowhere to read rules from. */
   | "rule_not_found"
-  /** La variable pide una regla que la página no nombra. */
+  /** The variable asks for a rule the page does not name. */
   | "rule_not_in_page"
-  /** La variable que dice la comparación no llegó. */
+  /** The variable that says the comparison did not arrive. */
   | "unknown_variable"
   | "invalid_value"
-  /** El dataset no tiene ningún parámetro de rango de fechas: no hay qué desplazar. */
+  /** The dataset has no date range parameter: there is nothing to shift. */
   | "range_param_missing"
-  /** Tiene más de uno y la página no dice cuál. */
+  /** It has more than one and the page does not say which. */
   | "range_param_ambiguous"
-  /** El que nombra la página no es un parámetro de rango del dataset. */
+  /** The one the page names is not a range parameter of the dataset. */
   | "range_param_unknown"
-  /** El rango quedó sin elegir: no hay contra qué desplazar. */
+  /** The range was left unchosen: there is nothing to shift against. */
   | "range_not_chosen"
   /**
-   * La consulta del dataset no aplica el parámetro de rango (no lo nombra, o va en un bloque que
-   * quedó fuera): las dos consultas serían la misma y la variación, falsa.
+   * The dataset query does not apply the range parameter (it does not name it, or it goes in a
+   * block that was left out): the two queries would be the same and the variation, false.
    */
   | "range_param_not_applied"
-  /** El calendario no existe en este espacio, o no tiene versión publicada. */
+  /** The calendar does not exist in this workspace, or has no published version. */
   | "calendar_not_found"
-  /** Quien mira no tiene permiso para leer el calendario. */
+  /** Whoever looks has no permission to read the calendar. */
   | "calendar_forbidden"
-  /** Su consulta no se pudo correr. `params.code` dice la clase de error. */
+  /** Its query could not be run. `params.code` says the class of error. */
   | "calendar_failed"
   | "calendar_column_missing"
   | "calendar_wrong_type"
-  /** Una de sus columnas llega vacía por los permisos de quien mira. */
+  /** One of its columns arrives empty because of the viewer's permissions. */
   | "calendar_masked"
-  /** Llegó cortado: no se sabe qué falta. */
+  /** It arrived cut: it is not known what is missing. */
   | "calendar_truncated"
-  /** La forma no entrega ninguna medida numérica que comparar. */
+  /** The shape delivers no numeric measure to compare. */
   | "nothing_to_compare"
-  /** La columna contra la que se compara no es un número. */
+  /** The column compared against is not a number. */
   | "against_not_numeric"
-  /** La forma filtra por una fecha, y el filtro recortaría el otro período. */
+  /** The shape filters by a date, and the filter would trim the other period. */
   | "date_filter_not_comparable"
-  /** Hay más de una dimensión de fecha: no se sabe cuál pasa por la regla. */
+  /** There is more than one date dimension: it is not known which goes through the rule. */
   | "date_dimension_ambiguous"
   /**
-   * La forma agrupa por una fecha y el dataset no dice qué columna trae la fecha que filtra el
-   * rango (`column: null`, ADR 0176): no se puede probar que es la que se desplaza.
+   * The shape groups by a date and the dataset does not say which column brings the date that
+   * filters the range (`column: null`, ADR 0176): it cannot be proven that it is the one shifted.
    */
   | "date_dimension_unproven"
-  /** La forma agrupa por una fecha que no es la columna del rango: no es la que se desplaza. */
+  /** The shape groups by a date that is not the range column: it is not the one shifted. */
   | "date_dimension_not_range"
-  /** Las fechas del resultado no son las del rango: no es la fecha que se desplaza. */
+  /** The result dates are not those of the range: it is not the date being shifted. */
   | "date_dimension_outside_range"
-  /** Instantes del día de al lado: la fuente no corta los días en la zona del espacio. */
+  /** Instants of the day next to it: the source does not cut days in the workspace's zone. */
   | "date_dimension_other_zone"
-  /** Dos filas con las mismas dimensiones: no se sabe cuál se compara con cuál. */
+  /** Two rows with the same dimensions: it is not known which is compared with which. */
   | "duplicate_key"
-  /** Uno de los dos resultados llegó cortado. */
+  /** One of the two results arrived cut. */
   | "comparison_truncated"
-  /** El calendario salta fechas y el resultado no trae la fecha para dejar solo las parejas. */
+  /** The calendar skips dates and the result does not bring the date to leave only the pairs. */
   | "calendar_not_contiguous"
-  /** El dataset no admite el rango desplazado. `params.problem` dice por qué. */
+  /** The dataset does not admit the shifted range. `params.problem` says why. */
   | "comparison_range_rejected"
-  /** Entre las dos consultas se publicó otra versión del dataset o cambió su conexión. */
+  /**
+   * Between the two queries another version of the dataset was published or its connection changed.
+   */
   | "dataset_changed"
-  /** El acceso de quien pide cambió entre las dos consultas. */
+  /** The access of whoever asks changed between the two queries. */
   | "access_changed"
   | CalendarProblemReason;
 
@@ -116,15 +117,15 @@ export const comparisonProblem = (
       : "validation_failed",
   );
 
-// ── Qué se compara ─────────────────────────────────────────────────────────────────────
+// ── What is compared ─────────────────────────────────────────────────────────────────────
 
-/** El `compare` de un resultado, como lo escribe el documento de página. */
+/** The `compare` of a result, as the page document writes it. */
 export type PageCompare = NonNullable<NonNullable<PageWidget["data"]>["compare"]>;
 
 /**
- * El valor de una variable de comparación, o `undefined` si no lo es. Llega de la dirección web,
- * que no pasa por la revisión del documento: se revisa con el mismo esquema, como si fuera el valor
- * por defecto de la variable.
+ * The value of a comparison variable, or `undefined` if it is not one. It arrives from the web
+ * address, which does not go through the document check: it is checked with the same schema, as if
+ * it were the variable's default value.
  */
 function comparisonValue(value: unknown) {
   if (value === null || value === undefined) return undefined;
@@ -134,29 +135,29 @@ function comparisonValue(value: unknown) {
     : undefined;
 }
 
-/** Cómo se alinean las fechas de una comparación de período. */
+/** How the dates of a period comparison are aligned. */
 export type PeriodAlignment =
   | { readonly kind: "previous_period" }
   | ShiftRule
   | (CalendarAlignmentRule & { readonly ruleName: string });
 
 export type ResolvedComparison =
-  /** Otra columna del mismo resultado: no se desplaza ni se consulta nada. */
+  /** Another column of the same result: nothing is shifted or queried. */
   | { readonly kind: "measure"; readonly field: string }
   | { readonly kind: "period"; readonly alignment: PeriodAlignment };
 
 export interface ComparisonSources {
-  /** Las variables de la página ya resueltas. */
+  /** The page variables already resolved. */
   readonly variables: Readonly<Record<string, unknown>>;
-  /** Las reglas con nombre que la página nombra (`pageComparisonRuleNames`). */
+  /** The named rules the page names (`pageComparisonRuleNames`). */
   readonly pageRules: ReadonlySet<string>;
-  /** La regla guardada de ese nombre en el espacio, o `undefined`. */
+  /** The stored rule of that name in the workspace, or `undefined`. */
   readonly rule: (name: string) => ComparisonRule | undefined;
 }
 
 /**
- * La comparación de un resultado, o `null` si la variable que la decide está sin elegir. `path`
- * es la ruta de `compare` en el documento.
+ * The comparison of a result, or `null` if the variable that decides it is unchosen. `path` is the
+ * path of `compare` in the document.
  */
 export function resolveComparison(
   compare: PageCompare,
@@ -205,7 +206,7 @@ export function resolveComparison(
   }
 }
 
-/** El desplazamiento de una alineación que no es un calendario. */
+/** The shift of an alignment that is not a calendar. */
 export function shiftOf(
   alignment: Exclude<PeriodAlignment, { kind: "calendar" }>,
   range: DateRange,
@@ -213,12 +214,12 @@ export function shiftOf(
   return alignment.kind === "shift" ? alignment : previousPeriodRule(range);
 }
 
-// ── El parámetro que se desplaza ───────────────────────────────────────────────────────
+// ── The parameter being shifted ───────────────────────────────────────────────────────
 
-/** El parámetro de rango que se desplaza: su nombre y la columna que dice su definición. */
+/** The range parameter being shifted: its name and the column its definition says. */
 export interface RangeParam {
   readonly name: string;
-  /** La columna del resultado que trae la fecha que filtra (ADR 0176), o `null`. */
+  /** The result column that brings the date that filters (ADR 0176), or `null`. */
   readonly column: string | null;
 }
 
@@ -247,11 +248,11 @@ export function pickRangeParam(
   return only;
 }
 
-// ── El calendario propio ───────────────────────────────────────────────────────────────
+// ── The own calendar ───────────────────────────────────────────────────────────────
 
 /**
- * Lee el calendario de un resultado de su dataset y lo revisa para un rango. `path` es la ruta
- * que nombra la regla; cada problema cuelga de `<path>/calendar`.
+ * Reads the calendar of a result of its dataset and checks it for a range. `path` is the path that
+ * names the rule; each problem hangs from `<path>/calendar`.
  */
 export function readCalendar(
   result: Pick<QueryResult, "columns" | "rows" | "truncated">,

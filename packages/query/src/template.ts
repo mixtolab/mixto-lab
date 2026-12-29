@@ -1,48 +1,48 @@
 /**
- * El analizador de la consulta. Lee el texto que escribe una persona (o el agente) y encuentra:
+ * The query parser. It reads the text a person (or the agent) writes and finds:
  *
- * - Parámetros: `{{nombre}}`, y en un rango de fechas `{{nombre.from}}` y `{{nombre.to}}`.
- * - Variables de contexto: `{{user.email}}`, `{{user.groups}}`, `{{workspace.timezone}}` y
- *   `{{now}}`. Las pone el servidor.
- * - Bloques opcionales: `[[ and region = {{region}} ]]` entra a la consulta solo si todos sus
- *   parámetros tienen valor. Un bloque no va dentro de otro y nombra al menos un parámetro.
+ * - Parameters: `{{nombre}}`, and in a date range `{{nombre.from}}` and `{{nombre.to}}`.
+ * - Context variables: `{{user.email}}`, `{{user.groups}}`, `{{workspace.timezone}}` and `{{now}}`.
+ *   The server puts them.
+ * - Optional blocks: `[[ and region = {{region}} ]]` goes into the query only if all its parameters
+ *   have a value. A block does not go inside another and names at least one parameter.
  *
- * Nada de esto se busca dentro de un texto entre comillas, de un nombre citado ni de un
- * comentario: ahí es parte del texto. Un parámetro entre comillas (`'{{nombre}}'`) es un error,
- * porque el valor nunca se pega en el texto: viaja aparte y el motor pone lo que haga falta.
+ * None of this is looked for inside a text in quotes, a quoted name or a comment: there it is part
+ * of the text. A parameter in quotes (`'{{nombre}}'`) is an error, because the value is never
+ * pasted into the text: it travels apart and the engine puts whatever is needed.
  *
- * Para saber qué está entre comillas, el analizador lee el texto con las reglas del dialecto:
- * los textos con su `stringEscape` y los nombres citados con su `identifierEscape`.
- * Cuando la fuente no tiene parámetros y el valor se escribe en el texto (`inline`), un error
- * aquí dejaría escribir un valor dentro de un texto entre comillas de la fuente, y de ahí
- * salirse. Por eso, con `inline` el texto se lee además con todas las variantes conocidas de
- * comillas y comentarios (ver `LexProfile`), y si alguna lo entiende distinto en algún punto
- * que importa, la consulta se rechaza por ambigua. Por lo mismo, ahí un valor no puede ir junto
- * a un texto entre comillas: hay fuentes que leen dos textos seguidos como uno solo.
+ * To know what is in quotes, the parser reads the text with the dialect rules: texts with their
+ * `stringEscape` and quoted names with their `identifierEscape`. When the source has no parameters
+ * and the value is written in the text (`inline`), a mistake here would allow writing a value
+ * inside a quoted text of the source, and escaping from there. That is why, with `inline` the text
+ * is also read with all the known variants of quotes and comments (see `LexProfile`), and if any
+ * understands it differently at a point that matters, the query is rejected as ambiguous. For the
+ * same reason, there a value cannot go next to a quoted text: there are sources that read two texts
+ * in a row as one.
  */
 import type { SqlDialect } from "@mixto/connectors";
 import { AppError } from "@mixto/core";
 import { brokenTextAt, type ContextVariable, isContextVariable, RESERVED_NAMES } from "./context";
 
-/** Largo máximo del texto de una consulta. */
+/** Maximum length of a query text. */
 export const TEMPLATE_MAX_LENGTH = 100_000;
-/** Cuántos `{{...}}` puede tener una consulta. */
+/** How many `{{...}}` a query may have. */
 export const TEMPLATE_MAX_REFERENCES = 1000;
 /**
- * Tope de trabajo de la lectura con todas las variantes: caracteres por lecturas. Una consulta
- * de una fuente `inline` que lo pase se rechaza (`too_complex`).
+ * Work cap of the reading with all the variants: characters times readings. A query of an `inline`
+ * source that goes past it is rejected (`too_complex`).
  */
 export const LEX_WORK_LIMIT = 10_000_000;
 
-// ── Lo que sale del análisis ───────────────────────────────────────────────────────────
+// ── What comes out of the analysis ───────────────────────────────────────────────────────────
 
-/** Dónde está algo en el texto, para el mensaje: línea y columna, desde 1. */
+/** Where something is in the text, for the message: line and column, from 1. */
 export interface TextPosition {
   readonly line: number;
   readonly column: number;
 }
 
-/** Las dos fechas de un rango, las dos incluidas. */
+/** The two dates of a range, both included. */
 export const RANGE_PARTS = ["from", "to"] as const;
 export type RangePart = (typeof RANGE_PARTS)[number];
 
@@ -59,7 +59,7 @@ export type ReferencePart = {
 export type BlockPart = {
   readonly kind: "block";
   readonly parts: readonly (TextPart | ReferencePart)[];
-  /** Los parámetros del bloque: entra a la consulta solo si todos tienen valor. */
+  /** The parameters of the block: it goes into the query only if all have a value. */
   readonly parameters: readonly string[];
   readonly position: TextPosition;
 };
@@ -67,33 +67,33 @@ export type TemplatePart = TextPart | ReferencePart | BlockPart;
 
 export interface ParsedTemplate {
   readonly parts: readonly TemplatePart[];
-  /** Los parámetros que nombra, sin repetir, en el orden en que aparecen. */
+  /** The parameters it names, without repeating, in the order they appear. */
   readonly parameters: readonly string[];
-  /** Las variables de contexto que usa, sin repetir. Entran a la llave de caché. */
+  /** The context variables it uses, without repeating. They go into the cache key. */
   readonly contextVariables: readonly ContextVariable[];
 }
 
 /**
- * Por qué no se pudo usar la consulta. Va en `details.problems`, con línea y columna:
- * - `too_long`, `too_many_references`: se pasa de los topes.
- * - `invalid_text`: trae un carácter nulo o un texto Unicode roto.
- * - `invalid_placeholder`: un `{{` que no es un parámetro ni una variable bien escrita.
- * - `parameter_in_quotes`: un parámetro dentro de un texto entre comillas o un nombre citado.
- * - `placeholder_in_text`: una marca de parámetro de la fuente (`?`, `$1`) escrita a mano. El
- *   motor numera las marcas; una escrita a mano tomaría el valor de otro parámetro.
- * - `unknown_context_variable`: `{{user.algo}}` que no existe.
- * - `invalid_reference`: `{{nombre.algo}}` que no es `from` ni `to`.
- * - `nested_block`, `unclosed_block`, `unmatched_block_end`, `empty_block`: los bloques.
- * - `ambiguous_quoting`: no se puede saber con certeza si un `{{`, `[[` o `]]` queda entre
- *   comillas o en un comentario. Pasa en una fuente que escribe los valores en el texto, cuando
- *   alguna lectura posible lo entiende distinto o cuando un valor va junto a un texto entre
- *   comillas; y en cualquier fuente, con dos guiones pegados a una marca (`--{{a}}`) si la
- *   fuente solo los lee como comentario cuando los sigue un espacio.
- * - `too_complex`: la fuente escribe los valores en el texto y la consulta es demasiado larga
- *   para revisarla con todas las variantes.
- * - `unknown_parameter`: nombra un parámetro que no está declarado.
- * - `range_needs_part`: un rango de fechas se usa sin `.from` ni `.to`.
- * - `part_not_allowed`: `.from` o `.to` en un parámetro que no es un rango.
+ * Why the query could not be used. It goes in `details.problems`, with line and column:
+ * - `too_long`, `too_many_references`: it goes past the caps.
+ * - `invalid_text`: it brings a null character or broken Unicode text.
+ * - `invalid_placeholder`: a `{{` that is not a well written parameter or variable.
+ * - `parameter_in_quotes`: a parameter inside a quoted text or a quoted name.
+ * - `placeholder_in_text`: a parameter placeholder of the source (`?`, `$1`) written by hand. The
+ *   engine numbers the placeholders; one written by hand would take the value of another parameter.
+ * - `unknown_context_variable`: a `{{user.algo}}` that does not exist.
+ * - `invalid_reference`: `{{nombre.algo}}` that is neither `from` nor `to`.
+ * - `nested_block`, `unclosed_block`, `unmatched_block_end`, `empty_block`: the blocks.
+ * - `ambiguous_quoting`: it cannot be known for certain whether a `{{`, `[[` or `]]` falls inside
+ *   quotes or in a comment. It happens in a source that writes the values in the text, when some
+ *   possible reading understands it differently or when a value goes next to a quoted text; and in
+ *   any source, with two hyphens stuck to a placeholder (`--{{a}}`) if the source only reads them
+ *   as a comment when followed by a space.
+ * - `too_complex`: the source writes the values in the text and the query is too long to check it
+ *   with all the variants.
+ * - `unknown_parameter`: it names a parameter that is not declared.
+ * - `range_needs_part`: a date range is used without `.from` or `.to`.
+ * - `part_not_allowed`: `.from` or `.to` on a parameter that is not a range.
  */
 export type TemplateProblemCode =
   | "too_long"
@@ -118,7 +118,7 @@ export interface TemplateProblem extends TextPosition {
   readonly problem: TemplateProblemCode;
 }
 
-/** El error de una consulta que no se puede usar. Nombra cada problema y dónde está. */
+/** The error of a query that cannot be used. It names each problem and where it is. */
 export function templateError(problems: readonly TemplateProblem[]): AppError {
   const shown = [...problems].sort((a, b) => a.line - b.line || a.column - b.column).slice(0, 20);
   const where = shown.map((p) => `${p.problem} at ${p.line}:${p.column}`).join(", ");
@@ -127,63 +127,62 @@ export function templateError(problems: readonly TemplateProblem[]): AppError {
   });
 }
 
-// ── Cómo se lee ────────────────────────────────────────────────────────────────────────
+// ── How it is read ────────────────────────────────────────────────────────────────────────
 
-/** Una forma de leer comillas y comentarios. Las fuentes no se ponen de acuerdo en esto. */
+/** A way of reading quotes and comments. Sources do not agree on this. */
 export interface LexProfile {
   /**
-   * La barra invertida escapa el carácter siguiente dentro de un texto entre comillas. En la
-   * lectura del dialecto es su `stringEscape`.
+   * The backslash escapes the next character inside a text in quotes. In the dialect reading it is
+   * its `stringEscape`.
    */
   readonly backslashEscapes: boolean;
   /**
-   * La barra invertida escapa el carácter siguiente dentro de un nombre citado. En la lectura
-   * del dialecto es su `identifierEscape`. No es una variante que se pruebe por separado: en las
-   * demás lecturas acompaña a la de los textos (ver `profilesFor`).
+   * The backslash escapes the next character inside a quoted name. In the dialect reading it is its
+   * `identifierEscape`. It is not a variant tried on its own: in the other readings it goes along
+   * with that of the texts (see `profilesFor`).
    */
   readonly identifierBackslashEscapes: boolean;
-  /** `E'...'` lleva escapes con barra invertida aunque el resto no los lleve. */
+  /** `E'...'` carries backslash escapes even if the rest do not. */
   readonly prefixedEscapes: boolean;
   /**
-   * Un texto `E'...'` sigue en el trozo entre comillas de la línea siguiente, y ese trozo lleva
-   * los mismos escapes: en `E'x'⏎'\''` la barra escapa la comilla, aunque en un texto suelto no
-   * lo haga. Entre los dos trozos solo caben espacios y comentarios de línea, con al menos un
-   * salto de línea.
+   * An `E'...'` text goes on in the quoted piece of the next line, and that piece carries the same
+   * escapes: in `E'x'⏎'\''` the backslash escapes the quote, although in a loose text it does not.
+   * Between the two pieces only spaces and line comments fit, with at least one line break.
    */
   readonly continuedEscapes: boolean;
-  /** `#` abre un comentario hasta el fin de la línea. */
+  /** `#` opens a comment to the end of the line. */
   readonly hashComments: boolean;
-  /** `//` abre un comentario hasta el fin de la línea. */
+  /** `//` opens a comment to the end of the line. */
   readonly slashComments: boolean;
-  /** `--` abre un comentario solo si lo sigue un espacio, un salto o un carácter de control. */
+  /** `--` opens a comment only if followed by a space, a line break or a control character. */
   readonly strictDashComments: boolean;
-  /** Un comentario de línea termina solo en `\n`; un `\r` suelto no lo cierra. */
+  /** A line comment ends only at `\n`; a loose `\r` does not close it. */
   readonly lfOnlyLineEnds: boolean;
-  /** Un comentario de bloque puede llevar otro adentro, y termina cuando se cierran los dos. */
+  /** A block comment may carry another inside, and ends when both are closed. */
   readonly nestedComments: boolean;
-  /** Lo que va en un comentario que empieza con `/*!` se lee como consulta. */
+  /** What goes in a comment that starts with `/*!` is read as a query. */
   readonly executableComments: boolean;
-  /** `$$...$$` y `$etiqueta$...$etiqueta$` son textos. */
+  /** `$$...$$` and `$etiqueta$...$etiqueta$` are texts. */
   readonly dollarQuotes: boolean;
-  /** `'''...'''` y `"""..."""` son textos que pueden llevar comillas sueltas. */
+  /** `'''...'''` and `"""..."""` are texts that may carry loose quotes. */
   readonly tripleQuotes: boolean;
-  /** `q'[...]'` es un texto que termina en el cierre elegido seguido de comilla. */
+  /** `q'[...]'` is a text that ends at the chosen closing followed by a quote. */
   readonly alternativeQuotes: boolean;
-  /** Las comillas invertidas y los corchetes citan aunque el dialecto no los use. */
+  /** Backticks and square brackets quote even if the dialect does not use them. */
   readonly extraQuotes: boolean;
 }
 
-/** Las variantes que se prueban una por una. La de los nombres citados va con la de los textos. */
+/** The variants that are tried one by one. That of quoted names goes with that of texts. */
 type ProfileKey = Exclude<keyof LexProfile, "identifierBackslashEscapes">;
 
 /**
- * Cuándo una variante puede cambiar la lectura: si el texto no trae nada de esto, leerlo con
- * o sin la variante da lo mismo y no hace falta probarla.
+ * When a variant can change the reading: if the text brings none of this, reading it with or
+ * without the variant is the same and there is no need to try it.
  */
 const PROFILE_TRIGGERS: Readonly<Record<ProfileKey, (text: string) => boolean>> = {
   backslashEscapes: (text) => text.includes("\\"),
   prefixedEscapes: (text) => text.includes("\\"),
-  // Sin una barra, un trozo se lee igual con escapes o sin ellos.
+  // Without a backslash, a piece reads the same with escapes or without them.
   continuedEscapes: (text) => text.includes("\\") && /[eE]'/.test(text) && /[\n\r]/.test(text),
   hashComments: (text) => text.includes("#"),
   slashComments: (text) => text.includes("//"),
@@ -200,9 +199,9 @@ const PROFILE_TRIGGERS: Readonly<Record<ProfileKey, (text: string) => boolean>> 
 const PROFILE_KEYS = Object.keys(PROFILE_TRIGGERS) as ProfileKey[];
 
 /**
- * La lectura que corresponde al dialecto. Cómo se escapan los textos y los nombres lo declara el
- * dialecto, cada uno por su lado (`stringEscape`, `identifierEscape`): no tienen por qué ser
- * iguales. Lo demás sale de cómo cita sus nombres.
+ * The reading that corresponds to the dialect. How texts and names are escaped is declared by the
+ * dialect, each on its side (`stringEscape`, `identifierEscape`): they do not have to be the same.
+ * The rest comes from how it quotes its names.
  */
 export function dialectProfile(dialect: SqlDialect): LexProfile {
   const backtick = dialect.identifierQuote === "backtick";
@@ -226,15 +225,16 @@ export function dialectProfile(dialect: SqlDialect): LexProfile {
 }
 
 /**
- * Las lecturas que hay que comparar para un texto: cada combinación de las variantes que pueden
- * cambiar algo en él. Las demás quedan como en la lectura base.
+ * The readings to compare for a text: each combination of the variants that can change something in
+ * it. The others stay as in the base reading.
  *
- * La barra invertida dentro de un nombre citado no es una variante más (doblaría las lecturas de
- * todo texto con una barra): acompaña a la de los textos. Donde la barra escapa en los textos,
- * se lee también como escape en los nombres; donde no, vale lo que declara el dialecto. Así
- * siempre están la lectura en que la barra escapa en todas partes y la del dialecto. Si el
- * dialecto declara que la barra escapa en los textos y no en los nombres, su lectura exacta no
- * sale de esa regla: se suma aparte, porque es la que con más razón lee la fuente.
+ * The backslash inside a quoted name is not one more variant (it would double the readings of every
+ * text with a backslash): it goes along with that of the texts. Where the backslash escapes in
+ * texts, it is also read as an escape in names; where it does not, what the dialect declares holds.
+ * That way there are always the reading in which the backslash escapes everywhere and that of the
+ * dialect. If the dialect declares that the backslash escapes in texts and not in names, its exact
+ * reading does not come out of that rule: it is added apart, because it is the one the source most
+ * likely reads.
  */
 export function profilesFor(text: string, base: LexProfile): LexProfile[] {
   const relevant = PROFILE_KEYS.filter((key) => PROFILE_TRIGGERS[key](text));
@@ -246,7 +246,8 @@ export function profilesFor(text: string, base: LexProfile): LexProfile[] {
     relevant.forEach((key, index) => {
       toggled[key] = (bits & (1 << index)) !== 0;
     });
-    // Sin una barra en el texto no hay nada que leer distinto: queda lo que dice el dialecto.
+    // Without a backslash in the text there is nothing to read differently: what the dialect says
+    // stays.
     const together = hasBackslash ? exact || toggled.backslashEscapes : exact;
     out.push({ ...toggled, identifierBackslashEscapes: together });
     if (together !== exact && toggled.backslashEscapes === base.backslashEscapes) {
@@ -256,12 +257,12 @@ export function profilesFor(text: string, base: LexProfile): LexProfile[] {
   return out;
 }
 
-/** Algo que importa para armar la consulta, con dónde empieza y dónde termina. */
+/** Something that matters to build the query, with where it starts and where it ends. */
 interface Mark {
   readonly kind: "reference" | "open" | "close";
   readonly start: number;
   readonly end: number;
-  /** Lo que va entre `{{` y `}}`, sin espacios. */
+  /** What goes between `{{` and `}}`, without spaces. */
   readonly name?: string;
 }
 
@@ -269,14 +270,14 @@ export interface Lexed {
   readonly marks: readonly Mark[];
   readonly problems: readonly { problem: TemplateProblemCode; at: number }[];
   /**
-   * Dónde un valor queda junto a un texto entre comillas, sin nada más que espacios y
-   * comentarios entre los dos. Solo importa en una fuente que escribe los valores en el texto.
+   * Where a value is left next to a text in quotes, with nothing but spaces and comments between
+   * the two. It only matters in a source that writes the values in the text.
    */
   readonly glued: readonly number[];
   /**
-   * Lo que no es código, como pares de inicio y fin: textos y nombres citados, comentarios, y
-   * la apertura y el cierre de un comentario que se lee como consulta (su contenido sí es
-   * código). Lo usa el filtro de solo lectura.
+   * What is not code, as start and end pairs: texts and quoted names, comments, and the opening and
+   * closing of a comment that is read as a query (its content is code). The read-only filter uses
+   * it.
    */
   readonly hidden: readonly number[];
 }
@@ -290,7 +291,7 @@ function referenceAt(text: string, at: number): { name: string; end: number } | 
 }
 
 const IDENTIFIER_CHAR = /[A-Za-z0-9_$\u0080-￿]/;
-// La etiqueta sigue las reglas de un nombre sin comillas: también lleva letras fuera de ASCII.
+// The tag follows the rules of an unquoted name: it also carries letters outside ASCII.
 const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
 const EXECUTABLE_OPEN = /\/\*M?!\d*/y;
 const ALTERNATIVE_OPEN = /[nN]?[qQ]'([^\s])/y;
@@ -301,7 +302,7 @@ const ALTERNATIVE_CLOSE: Readonly<Record<string, string>> = {
   "<": ">",
 };
 const DIGITS = /\d+/y;
-// Hay fuentes que no distinguen mayúsculas en el nombre de una marca: `@P1` es `@p1`.
+// There are sources that do not distinguish case in the name of a placeholder: `@P1` is `@p1`.
 const NAMED_PLACEHOLDER = /[pP]\d+(?![A-Za-z0-9_])/y;
 const BLANK = /\s/;
 
@@ -310,11 +311,11 @@ function matchesAt(pattern: RegExp, text: string, at: number): RegExpExecArray |
   return pattern.exec(text);
 }
 
-/** Una marca de parámetro de la fuente escrita a mano, fuera de comillas y comentarios. */
+/** A parameter placeholder of the source written by hand, outside quotes and comments. */
 function rawPlaceholderAt(text: string, at: number, dialect: SqlDialect): boolean {
   const { parameters } = dialect;
   if (parameters.style === "positional") return text[at] === "?";
-  // Pegada a un nombre, la marca es parte del nombre (`precio$1`), no un parámetro.
+  // Stuck to a name, the placeholder is part of the name (`precio$1`), not a parameter.
   if (IDENTIFIER_CHAR.test(text[at - 1] ?? " ")) return false;
   switch (parameters.style) {
     case "numbered":
@@ -332,7 +333,7 @@ function rawPlaceholderAt(text: string, at: number, dialect: SqlDialect): boolea
   }
 }
 
-/** Lee el texto con una forma de leer y devuelve lo que importa, en orden. */
+/** Reads the text with a way of reading and returns what matters, in order. */
 export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lexed {
   const marks: Mark[] = [];
   const problems: { problem: TemplateProblemCode; at: number }[] = [];
@@ -343,10 +344,9 @@ export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lex
     return end;
   };
   const n = text.length;
-  // Lo último que queda escrito antes de este punto, sin contar espacios ni comentarios:
-  // puede ser un texto entre comillas, un valor, o ninguno de los dos. Un bloque opcional puede
-  // entrar o no, así que después de su `]]` valen las dos historias: la que pasa por el bloque
-  // y la que se lo salta.
+  // The last thing written before this point, not counting spaces or comments: it may be a text in
+  // quotes, a value, or neither. An optional block may go in or not, so after its `]]` both stories
+  // hold: the one that goes through the block and the one that skips it.
   let lastText = false;
   let lastValue = false;
   let blockText = false;
@@ -355,7 +355,7 @@ export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lex
     lastText = false;
     lastValue = false;
   };
-  /** Un texto entre comillas simples o dobles empieza en `start`. */
+  /** A text in single or double quotes starts at `start`. */
   const textStarts = (start: number): void => {
     if (lastValue) glued.push(start);
     lastText = true;
@@ -371,14 +371,14 @@ export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lex
   const identifierBackslash = profile.identifierBackslashEscapes;
   const startsWord = (at: number) => !IDENTIFIER_CHAR.test(text[at - 1] ?? " ");
 
-  /** Un parámetro dentro de comillas: se anota y se sigue leyendo el texto citado. */
+  /** A parameter inside quotes: it is noted and the quoted text goes on being read. */
   const quotedReference = (at: number): void => {
     if (text.startsWith("{{", at) && referenceAt(text, at) !== null) {
       problems.push({ problem: "parameter_in_quotes", at });
     }
   };
 
-  /** Recorre un texto citado desde su apertura. Devuelve dónde sigue la lectura. */
+  /** Walks a quoted text from its opening. It returns where the reading goes on. */
   const quoted = (start: number, openLength: number, close: string, backslash: boolean) => {
     let at = start + openLength;
     while (at < n) {
@@ -387,7 +387,7 @@ export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lex
         continue;
       }
       if (text.startsWith(close, at)) {
-        // Una sola comilla repetida es la comilla escrita; una de tres no se repite.
+        // A single repeated quote is the written quote; one of three is not repeated.
         if (close.length === 1 && text.startsWith(close, at + 1)) {
           at += 2;
           continue;
@@ -400,7 +400,7 @@ export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lex
     return n;
   };
 
-  /** Recorre un texto que termina en `close`, sin escapes. */
+  /** Walks a text that ends at `close`, without escapes. */
   const until = (from: number, close: string): number => {
     const found = text.indexOf(close, from);
     const end = found === -1 ? n : found + close.length;
@@ -419,7 +419,7 @@ export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lex
     text.startsWith("]]", at) ||
     (text.startsWith("{{", at) && referenceAt(text, at) !== null);
 
-  /** Dos guiones que, en esta lectura, abren un comentario. No anota nada. */
+  /** Two hyphens that, in this reading, open a comment. It notes nothing. */
   const opensDashComment = (at: number): boolean => {
     if (!text.startsWith("--", at)) return false;
     if (!profile.strictDashComments) return true;
@@ -429,8 +429,8 @@ export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lex
 
   const dashComment = (at: number): boolean => {
     if (opensDashComment(at)) return true;
-    // Lo que el motor pone o quita queda separado por un espacio de lo que tiene al lado: con
-    // una marca pegada a los dos guiones, ese espacio los volvería comentario.
+    // What the engine puts or removes is separated by a space from what is beside it: with a
+    // placeholder stuck to the two hyphens, that space would turn them into a comment.
     if (text.startsWith("--", at) && markAt(at + 2)) {
       problems.push({ problem: "ambiguous_quoting", at: at + 2 });
     }
@@ -438,9 +438,9 @@ export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lex
   };
 
   /**
-   * Dónde sigue un texto que terminó en `from`: la comilla que abre su trozo siguiente, o -1 si
-   * no sigue. Sigue si entre los dos trozos solo hay espacios y comentarios de línea, y al menos
-   * un salto de línea.
+   * Where a text that ended at `from` goes on: the quote that opens its next piece, or -1 if it
+   * does not. It goes on if between the two pieces there are only spaces and line comments, and at
+   * least one line break.
    */
   const continuedAt = (from: number): number => {
     let at = from;
@@ -566,8 +566,8 @@ export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lex
       textStarts(at);
       let end = quoted(at + 1, 1, "'", true);
       if (profile.continuedEscapes) {
-        // Cada trozo que sigue lleva los escapes del primero. Lo que hay entre los trozos son
-        // espacios y comentarios: nada de eso es código.
+        // Each piece that follows carries the escapes of the first. What there is between the
+        // pieces are spaces and comments: none of that is code.
         for (let next = continuedAt(end); next !== -1; next = continuedAt(end)) {
           end = quoted(next, 1, "'", true);
         }
@@ -578,8 +578,8 @@ export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lex
     if (char === "'" || char === '"') {
       textStarts(at);
       const triple = char.repeat(3);
-      // Una comilla doble es un nombre citado en el dialecto que cita con ella, y un texto en
-      // los demás: cada uno se lee con su escape.
+      // A double quote is a quoted name in the dialect that quotes with it, and a text in the
+      // others: each one is read with its escape.
       const backslash = char === identifierClose ? identifierBackslash : profile.backslashEscapes;
       at = hide(
         at,
@@ -606,11 +606,11 @@ export function lex(text: string, dialect: SqlDialect, profile: LexProfile): Lex
   return { marks, problems, glued, hidden };
 }
 
-// ── El análisis ────────────────────────────────────────────────────────────────────────
+// ── The analysis ────────────────────────────────────────────────────────────────────────
 
 /**
- * Devuelve la función que da línea y columna de una posición del texto. Anota una sola vez
- * dónde empieza cada línea: una consulta con miles de problemas no relee el texto por cada uno.
+ * Returns the function that gives line and column of a position in the text. It notes only once
+ * where each line starts: a query with thousands of problems does not reread the text for each one.
  */
 export function positionFinder(text: string): (at: number) => TextPosition {
   let starts: number[] | undefined;
@@ -622,7 +622,7 @@ export function positionFinder(text: string): (at: number) => TextPosition {
         if (char === "\n" || (char === "\r" && text[index + 1] !== "\n")) starts.push(index + 1);
       }
     }
-    // La última línea que empieza en `at` o antes.
+    // The last line that starts at `at` or before.
     let low = 0;
     let high = starts.length - 1;
     while (low < high) {
@@ -634,7 +634,7 @@ export function positionFinder(text: string): (at: number) => TextPosition {
   };
 }
 
-/** Línea y columna de una posición del texto. */
+/** Line and column of a position in the text. */
 export function positionOf(text: string, at: number): TextPosition {
   return positionFinder(text)(at);
 }
@@ -648,7 +648,7 @@ function classify(name: string): Reference | TemplateProblemCode {
   return "invalid_reference";
 }
 
-/** La primera posición donde dos lecturas no encuentran lo mismo, o null si coinciden. */
+/** The first position where two readings do not find the same, or null if they agree. */
 function firstDifference(a: readonly Mark[], b: readonly Mark[]): number | null {
   const length = Math.max(a.length, b.length);
   for (let index = 0; index < length; index += 1) {
@@ -665,8 +665,8 @@ function firstDifference(a: readonly Mark[], b: readonly Mark[]): number | null 
 }
 
 /**
- * Revisa que ninguna otra lectura posible entienda distinto el texto, y que en ninguna un valor
- * quede junto a un texto entre comillas. Devuelve dónde, o null.
+ * Checks that no other possible reading understands the text differently, and that in none a value
+ * is left next to a text in quotes. It returns where, or null.
  */
 function ambiguity(
   text: string,
@@ -686,9 +686,9 @@ function ambiguity(
 }
 
 /**
- * Lee el texto de una consulta con las reglas de su dialecto. Lanza `validation_failed`
- * (motivo `invalid_template`) con cada problema y dónde está. El texto es de quien escribe la
- * consulta: los problemas lo ubican por línea y columna, sin repetirlo.
+ * Reads the text of a query with the rules of its dialect. It throws `validation_failed` (reason
+ * `invalid_template`) with each problem and where it is. The text belongs to whoever writes the
+ * query: the problems place it by line and column, without repeating it.
  */
 export function parseTemplate(text: string, dialect: SqlDialect): ParsedTemplate {
   if (typeof text !== "string") throw new AppError("internal", "A query text must be a string");
@@ -705,7 +705,7 @@ export function parseTemplate(text: string, dialect: SqlDialect): ParsedTemplate
     ...at(p.at),
   }));
 
-  // Sin parámetros propios de la fuente, toda otra lectura posible tiene que coincidir.
+  // Without parameters of its own in the source, every other possible reading has to agree.
   if (problems.length === 0 && dialect.parameters.style === "inline") {
     const ambiguous = ambiguity(text, dialect, base);
     if (ambiguous !== null) problems.push({ problem: ambiguous.problem, ...at(ambiguous.at) });
@@ -713,7 +713,8 @@ export function parseTemplate(text: string, dialect: SqlDialect): ParsedTemplate
 
   const references = base.marks.filter((mark) => mark.kind === "reference").length;
   if (references > TEMPLATE_MAX_REFERENCES) {
-    // Con marcas de más no se sigue: armar las partes de un texto así es trabajo perdido.
+    // With too many placeholders one does not go on: building the parts of such a text is wasted
+    // work.
     throw templateError([...problems, { problem: "too_many_references", line: 1, column: 1 }]);
   }
 

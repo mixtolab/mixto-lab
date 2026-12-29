@@ -1,9 +1,10 @@
 /**
- * Por qué relaciones se llega de una tabla a otra (ADR 0225, reglas 3 de cálculo y de permisos).
+ * Through which relationships one gets from a table to another (ADR 0225, rules 3 of calculation
+ * and of permissions).
  *
- * - Para calcular (`questionRoutes`): el camino por defecto (`dataModelPaths`), o el que pasa por
- *   las relaciones que la pregunta nombra.
- * - Para los permisos (`allSimplePaths`): cuentan todas las relaciones, con marca o sin ella.
+ * - To calculate (`questionRoutes`): the default path (`dataModelPaths`), or the one that goes
+ *   through the relationships the question names.
+ * - For permissions (`allSimplePaths`): all the relationships count, marked or not.
  */
 import {
   type DataModel,
@@ -12,7 +13,7 @@ import {
   dataModelPaths,
 } from "@mixto/core/data-model";
 
-/** Todos los pasos que dan las relaciones; una `one_to_one` se recorre en los dos sentidos. */
+/** All the steps the relationships give; a `one_to_one` is walked in both directions. */
 export function modelSteps(model: DataModel): DataModelStep[] {
   const steps: DataModelStep[] = [];
   for (const [relation, { from, to, cardinality }] of Object.entries(model.relations)) {
@@ -22,7 +23,7 @@ export function modelSteps(model: DataModel): DataModelStep[] {
   return steps;
 }
 
-/** Si un camino no pasa dos veces por la misma tabla. */
+/** Whether a path does not go twice through the same table. */
 function isSimple(from: string, steps: readonly DataModelStep[]): boolean {
   const seen = new Set([from]);
   return steps.every((step) => {
@@ -33,8 +34,8 @@ function isSimple(from: string, steps: readonly DataModelStep[]): boolean {
 }
 
 /**
- * El camino de una tabla a otra para esta pregunta. Una relación nombrada vale para toda tabla a
- * la que se llega pasando por ella; para las demás rige el camino por defecto.
+ * The path from one table to another for this question. A named relationship holds for every table
+ * reached through it; for the others the default path rules.
  */
 export function questionRoutes(
   model: DataModel,
@@ -71,14 +72,14 @@ export function questionRoutes(
   return (from, to) => route(from, to, asked);
 }
 
-/** Cuántos caminos entre dos tablas se exigen a la vez antes de negar. */
+/** How many paths between two tables are demanded at once before refusing. */
 export const MODEL_MAX_PERMISSION_PATHS = 16;
-/** Pasos que se miran buscándolos, para que un modelo enredado no tenga a nadie esperando. */
+/** Steps looked at searching for them, so that a tangled model keeps no one waiting. */
 const MAX_VISITS = 100_000;
 
 /**
- * Todos los caminos de `from` a `to` que no repiten tabla, o `null` si son demasiados para
- * exigirlos todos: entonces no se puede limitar, y quien pregunta por los permisos niega.
+ * All the paths from `from` to `to` that do not repeat a table, or `null` if they are too many to
+ * demand them all: then it cannot be limited, and whoever asks about permissions refuses.
  */
 export function allSimplePaths(
   model: DataModel,
@@ -91,7 +92,7 @@ export function allSimplePaths(
     byOrigin.set(step.from, [...(byOrigin.get(step.from) ?? []), step]);
     byTarget.set(step.to, [...(byTarget.get(step.to) ?? []), step]);
   }
-  // Las tablas desde las que se llega a `to`: no se entra en las demás.
+  // The tables from which `to` is reached: the others are not entered.
   const useful = new Set([to]);
   const queue = [to];
   for (let i = 0; i < queue.length; i += 1) {

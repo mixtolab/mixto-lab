@@ -1,44 +1,48 @@
 /**
- * Cuánta memoria ocupan a lo más las filas de un resultado en el montón de V8, en bytes (ADR 0175,
- * «Cuarta ronda» y «Cambios de la revisión (tercera)»). Es lo que pesa un pedido de formas mientras
- * está en el grupo de hilos: sus filas viven en la memoria del proceso desde que llegan hasta que el
- * pedido termina, espere o corra.
+ * How much memory the rows of a result take up at most on V8's heap, in bytes (ADR 0175, «Cuarta
+ * ronda» and «Cambios de la revisión (tercera)»). It is what a shape request weighs while it is in
+ * the thread pool: its rows live in the process memory from when they arrive until the request ends,
+ * whether it waits or runs.
  *
- * No es la cuenta exacta (V8 no la da) sino un techo con lo que V8 usa en una máquina de 64 bits
- * sin compresión de punteros, que es como corre Node. Cada valor cuenta por lo más que puede ocupar:
- * - Un arreglo (una fila, o un arreglo dentro de un valor `json`) cuenta su cabecera y el lugar que
- *   pudo reservar al crecer: quien lo arma con `push` deja hasta la mitad más 16 lugares vacíos. De
- *   afuera no se ve cuántos reservó, así que se cuentan siempre.
- * - Un texto, su cabecera y una letra por byte si es ASCII, dos si no.
- * - Un número, su caja (un entero chico no la usa).
- * - Un objeto dentro de un valor `json`, su cabecera, sus lugares propios y una clase oculta suya
- *   (si sus claves no se repiten entre filas, cada uno tiene la suya), y por cada clave, su texto y
- *   su entrada en la clase oculta o en el diccionario.
- * Lo compara con el montón de verdad `result-memory.test.ts`, con filas de cada forma, y lo mide
- * `packages/query/src/measure/shape-measure.ts` con el peor caso.
+ * It is not the exact count (V8 does not give it) but a ceiling with what V8 uses on a 64-bit
+ * machine without pointer compression, which is how Node runs. Each value counts for the most it can
+ * take up:
+ * - An array (a row, or an array inside a `json` value) counts its header and the room it may have
+ *   reserved on growing: whoever builds it with `push` leaves up to half plus 16 empty slots. From
+ *   outside it cannot be seen how many were reserved, so they are always counted.
+ * - A text, its header and a letter per byte if it is ASCII, two if not.
+ * - A number, its box (a small integer does not use it).
+ * - An object inside a `json` value, its header, its own slots and a hidden class of its own (if its
+ *   keys do not repeat between rows, each one has its own), and for each key, its text and its entry
+ *   in the hidden class or in the dictionary. `result-memory.test.ts` compares it with the real
+ *   heap, with rows of each shape, and `packages/query/src/measure/shape-measure.ts` measures it
+ *   with the worst case.
  *
- * Mira cada valor una vez, sin recursión (un `json` hondo no agota la pila) y sin copiar nada.
+ * It looks at each value once, without recursion (a deep `json` does not exhaust the stack) and
+ * without copying anything.
  */
 import type { CommonValue, JsonValue, Row } from "@mixto/connectors";
 
-/** La cabecera de un arreglo (32) y la de su lista de lugares (16). */
+/** The header of an array (32) and that of its list of slots (16). */
 const ARRAY_BYTES = 48;
-/** Cada lugar de la lista de un arreglo: un puntero. */
+/** Each slot of an array's list: a pointer. */
 const SLOT_BYTES = 8;
-/** La cabecera de un texto (16) más lo que se pierde al redondear su largo a 8. */
+/** The header of a text (16) plus what is lost on rounding its length to 8. */
 const STRING_BYTES = 24;
-/** Un número en su caja. Un entero chico no la usa: contarla siempre deja la cuenta por encima. */
+/**
+ * A number in its box. A small integer does not use it: counting it always leaves the count above.
+ */
 const NUMBER_BYTES = 16;
-/** Un objeto: su cabecera (24), sus 4 lugares propios (32) y una clase oculta suya (72). */
+/** An object: its header (24), its 4 own slots (32) and a hidden class of its own (72). */
 const OBJECT_BYTES = 128;
-/** Cada clave de un objeto, además de su texto: su lugar y su entrada en la clase o el diccionario. */
+/** Each key of an object, besides its text: its slot and its entry in the class or the dictionary. */
 const PROPERTY_BYTES = 56;
-/** La lista de columnas y el arreglo de afuera, por encima. */
+/** The list of columns and the outer array, above. */
 const BASE_BYTES = 4096;
 
 const NOT_ASCII = /[\u0080-￿]/;
 
-/** Lo más que ocupa la lista de un arreglo de `length` lugares armado con `push`. */
+/** The most the list of an array of `length` slots built with `push` takes up. */
 function arrayBytes(length: number): number {
   return ARRAY_BYTES + SLOT_BYTES * (length + (length >> 1) + 16);
 }
@@ -47,7 +51,7 @@ function stringBytes(value: string): number {
   return STRING_BYTES + (NOT_ASCII.test(value) ? 2 * value.length : value.length);
 }
 
-/** Un valor sin lo que tiene adentro: lo de adentro va a `pending`. */
+/** A value without what it has inside: what is inside goes to `pending`. */
 function ownBytes(value: CommonValue | JsonValue, pending: (CommonValue | JsonValue)[]): number {
   if (typeof value === "string") return stringBytes(value);
   if (typeof value === "number") return NUMBER_BYTES;
