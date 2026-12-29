@@ -6,19 +6,19 @@ one-time contract).
 ## Decision
 
 Every access is decided with a single question, `can(actor, permiso, recurso)`, which lives in
-`@mixto/core` (`permissions.ts`). Routes, the interface, scheduled tasks and
-the agent use it alike. It does not read the database: it receives the facts and answers yes or no.
+`@mixto/core` (`permissions.ts`). Routes, the interface, scheduled tasks and the agent all use it the
+same way. It does not read the database: it is given the facts and answers yes or no.
 
-- **Permission.** A key of the `PERMISSIONS` catalog, with the form `objeto.verbo`. Each permission
-  declares about which type of resource it is asked. F0 brings eleven, one per row of the matrix.
-- **Role.** A key plus a list of loose permissions. Only the key is saved in `member.role`.
-  The four factory ones (`owner`, `admin`, `editor`, `viewer`) are lists written in full, not
-  a ladder, and are not edited.
+- **Permission.** A key in the `PERMISSIONS` catalog, of the form `objeto.verbo`. Each permission
+  declares which type of resource it applies to. F0 brings eleven, one per row of the matrix.
+- **Role.** A key plus a list of individual permissions. Only the key is saved in `member.role`. The
+  four factory ones (`owner`, `admin`, `editor`, `viewer`) are lists written out in full, not a
+  hierarchy, and cannot be edited.
 - **Actor.** A person inside a space, with the permissions of their role. It is built with
   `actorFromMember` (or `findActor` in `@mixto/db`, which reads it from the database on each request).
-  Whoever is not a member has no actor.
-- **Resource.** The whole space, or an object inside a space (page, query,
-  connection). It carries the space of the saved object, never the one the request says.
+  Someone who is not a member has no actor.
+- **Resource.** The whole space, or an object inside a space (page, query, connection). It carries the
+  space of the saved object, never the one the request claims.
 
 ## F0 matrix
 
@@ -41,63 +41,60 @@ written by hand, apart from the code's lists: changing a role without changing t
 
 ## Rules that do not change
 
-1. **Closed by default.** Unknown role, unknown permission, resource of another type, resource
-   without space or incomplete actor: the answer is no.
-2. **Never between spaces.** An actor can only do something on resources of their own space.
-3. **It is asked with `can`, not by the role.** No code compares `role` or reads the actor's
-   permission list. That way a permission's scope can be refined later without touching whoever
-   asks.
-4. **There is no system actor.** A scheduled task or the agent ask with a person's
-   actor (their owner, or whoever asks).
-5. **Nobody gives a permission they do not have.** The role handed over cannot bring more than that of
-   whoever hands it over. That is why only an owner names another owner.
+1. **Closed by default.** Unknown role, unknown permission, resource of the wrong type, resource without
+   a space or incomplete actor: the answer is no.
+2. **Never across spaces.** An actor can only do something on resources of their own space.
+3. **Ask with `can`, never by role.** No code compares `role` or reads the actor's list of permissions.
+   That way the scope of a permission can be refined later without touching the callers.
+4. **There is no system actor.** A scheduled task or the agent asks with a person's actor (its owner, or
+   whoever is asking).
+5. **Nobody grants a permission they do not have.** The role being granted cannot include more than the
+   granter's. That is why only an owner can name another owner.
 6. **There is always an owner left.** Removing or demoting the last one is rejected.
 
-Rules 5 and 6 are in `decideMemberChange`, which decides inviting, changing a role and removing
-someone. `assignableRoles` delivers the roles a person can give, for the selector.
+Rules 5 and 6 are in `decideMemberChange`, which decides on invitations, role changes and removals.
+`assignableRoles` returns the roles a person can grant, for the selector.
 
-Rule 1 also holds for the data of a member change: if the person acted on does not come,
-or their role of today, the change is denied (`unknown_change`). The permission catalog
-and the factory roles are fixed at runtime: no code adds or changes anything in them.
+Rule 1 also applies to the data of a member change: if the affected person or their current role is
+missing, the change is denied (`unknown_change`). The permission catalog and the factory roles are fixed
+at runtime: no code adds or changes anything in them.
 
 ## Proposals (they were not asked for, approved)
 
-- **Nobody changes or removes someone who has more permissions than them.** An administrator cannot remove
-  or demote an owner. Without this, with two owners an administrator could take out
-  one.
-- **The database also looks after the last owner** (migration `0004`). It rejects removing or demoting
-  the last one, also if the person is deleted, and lines up two simultaneous changes. Deleting the
-  whole space is indeed allowed. It follows the line of ADR 0004: what matters is enforced by the
-  database besides the code. It holds with any isolation level: with `REPEATABLE READ` or
-  `SERIALIZABLE`, the second of two simultaneous changes fails with a serialization error instead
-  of passing, and whoever asked can repeat it.
-- **A space can have several owners.** Transferring ownership is naming another
-  owner and, if wanted, lowering one's role afterwards.
-- **A custom role never brings more than the administrator**, even if badly saved: what is extra
-  is discarded on reading it, the same as a permission the installed version does not know.
+- **Nobody changes or removes someone who has more permissions than they do.** An administrator cannot
+  remove or demote an owner. Without this, with two owners an administrator could take one out.
+- **The database also protects the last owner** (migration `0004`). It rejects removing or demoting the
+  last one, including when the person is deleted, and serializes two simultaneous changes. Deleting the
+  whole space is still allowed. This follows ADR 0004: what matters is enforced by the database as well
+  as by the code. It holds at any isolation level: with `REPEATABLE READ` or `SERIALIZABLE`, the second
+  of two simultaneous changes fails with a serialization error instead of going through, and the
+  requester can retry.
+- **A space can have several owners.** Transferring ownership means naming another owner and then, if
+  desired, lowering your own role.
+- **A custom role never includes more than the administrator's**, even if it was saved wrongly: anything
+  extra is discarded when it is read, as is a permission the installed version does not know.
 
 ## How it grows without breaking
 
-- **A new permission** (F1 onwards): it is added to the catalog and to the factory roles that
-  bring it, and its row is added to the matrix. The tests require that the matrix cover the whole catalog.
-- **Access per page, per person and group** (F3): the datum of who gets in is added to the page
-  resource as mandatory, so that the compiler forces each call to deliver it, and the
-  actor adds their groups. The signature of `can` does not change.
-- **Custom roles and permissions bounded to folders or pages** (F4): the saved roles are
-  passed to `actorFromMember`. Once saved roles exist, a permission key is not
-  renamed or reused; until then they can be split (for example, separating inviting from
-  removing).
+- **A new permission** (F1 onwards): it is added to the catalog and to the factory roles that include
+  it, and its row is added to the matrix. The tests require that the matrix cover the whole catalog.
+- **Access per page, per person and group** (F3): who has access is added to the page resource as a
+  required field, so that the compiler forces every call to provide it, and the actor gains its groups.
+  The signature of `can` does not change.
+- **Custom roles and permissions limited to folders or pages** (F4): the saved roles are passed to
+  `actorFromMember`. Once saved roles exist, a permission key is never renamed or reused; until then
+  keys can be split (for example, separating inviting from removing).
 - **Links and keys** (F6b): they are other forms of actor, built in the same place.
 - **Rows and columns** (F4): they do not go through `can`. The query engine applies them.
-- **Installation actions** (creating spaces, F6): they are outside this contract, which is per
-  space. It is decided on getting there.
+- **Installation actions** (creating spaces, F6): they are outside this contract, which is per space.
+  This will be decided when we get there.
 
 ## For the tasks that follow
 
-- Task 9: use `findActor`, `decideMemberChange` and `countOwners`. On transferring ownership,
-  first the new owner is named and then the previous one is lowered. An invitation saves the
-  role checked on creating it; if whoever invited loses the permission before it is accepted,
-  it is advisable to annul it or check again on accepting.
+- Task 9: use `findActor`, `decideMemberChange` and `countOwners`. When transferring ownership, name the
+  new owner first and then demote the previous one. An invitation stores the role checked when it was
+  created; if the inviter loses that permission before it is accepted, it is best to cancel the
+  invitation or check again on acceptance.
 - Routes: `assertCan` throws `forbidden` with the reason in `details.reason`.
 - Interface: the actor is a plain object and can be passed from the server to the browser to show
   or hide sections with `can`. The server always asks again.
