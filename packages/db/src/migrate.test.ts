@@ -461,7 +461,7 @@ describe("el turno de las migraciones", () => {
   // The turn orders those who take it. The previous version does not take it, and the new one does
   // not take that one's number: on a database behind both, both find the same migration pending.
   // What prevents it from being applied twice is the journal, which does not admit the same one
-  // twice (ADR 0054, "Cambios de la revisión").
+  // twice (ADR 0054, "Changes from the review").
   it.each([
     { order: "la nueva primero", newFirst: true },
     { order: "la vieja primero", newFirst: false },
@@ -896,8 +896,7 @@ describe("las huellas de lo ya aplicado", () => {
   // The database may bring another default isolation level (whoever operates it sets it, per
   // database or per role). With `repeatable read` or `serializable`, a transaction looks at the
   // database as it was at its first statement: if the migrating one took that level, the instance
-  // waiting for the turn would read the journal from before the other noted (ADR 0061, "Cambios de
-  // la revisión").
+  // waiting for the turn would read the journal from before the other noted (ADR 0061, "Changes from the review").
   describe.each(["repeatable read", "serializable"])("con la base en %s por defecto", (level) => {
     /** A test database whose new connections start with that isolation level. */
     async function createDatabaseAt(): Promise<TestDatabase> {

@@ -1,41 +1,41 @@
-# 0009. Primer arranque y registro cerrado
+# 0009. First startup and closed sign-up
 
-Fecha: 2026-11-17. Estado: aceptada. Tarea 6 de F0.
+Date: 2026-11-17. Status: accepted. Task 6 of F0.
 
-## Decisión
+## Decision
 
-- **`/setup` existe solo mientras la base no tenga usuarios.** Con al menos una cuenta, la
-  página y su acción responden 404, igual que una dirección que no existe. No hay registro
-  abierto: después del primer arranque, solo se entra por invitación (tarea 9).
-- **Todo en una transacción.** `createFirstOwner` (`apps/web/src/server/setup.ts`) crea la
-  cuenta con su contraseña, el espacio, la membresía de propietario y el tema por defecto. Si
-  algo falla, no queda nada a medias.
-- **Dos primeros arranques a la vez dejan uno.** La transacción toma un candado consultivo de
-  Postgres (`pg_advisory_xact_lock`) antes de mirar si hay usuarios. La segunda espera, ve que
-  ya hay uno y responde 404. Su número es distinto del candado de migraciones. (Desde el
-  [ADR 0054](0054-migrations-take-turns.md) las migraciones ya no usan un número; este
-  candado sigue, y queda abierto que una consulta del almacén lo pueda tomar: ver el ADR 0033.
-  Lo cerró el [ADR 0067](0067-first-start-takes-turns.md): el turno es un candado sobre una
-  tabla que solo la app nombra, no un número.)
-- **El formulario pide lo que el espacio necesita y no inventa nada.** Nombre, dirección
-  (`slug`, que se arma sola desde el nombre y se puede cambiar), zona horaria, idioma, moneda e
-  inicio de semana. La zona horaria y el inicio de semana se proponen desde el navegador; la
-  moneda no tiene valor por defecto. Nada de esto queda escrito en el código, como pide la
-  regla de agnosticismo.
-- **Las mismas reglas en la pantalla y en el servidor.** `workspaceSettingsSchema`
-  (`apps/web/src/lib/workspace-settings.ts`) valida con `Intl`: la zona horaria tiene que
-  existir y la moneda tiene que estar en la lista ISO del motor. Los ajustes generales del
-  espacio (tarea 9) usan el mismo esquema.
+- **`/setup` exists only while the database has no users.** With at least one account, the
+  page and its action answer 404, the same as an address that does not exist. There is no open
+  sign-up: after the first startup, one only gets in by invitation (task 9).
+- **Everything in one transaction.** `createFirstOwner` (`apps/web/src/server/setup.ts`) creates the
+  account with its password, the space, the owner membership and the default theme. If
+  something fails, nothing is left half done.
+- **Two first startups at once leave one.** The transaction takes a Postgres advisory
+  lock (`pg_advisory_xact_lock`) before looking whether there are users. The second waits, sees that
+  there already is one and answers 404. Its number is different from the migrations' lock. (Since
+  [ADR 0054](0054-migrations-take-turns.md) migrations no longer use a number; this
+  lock stays, and it remains open that a query of the store can take it: see ADR 0033.
+  [ADR 0067](0067-first-start-takes-turns.md) closed it: the turn is a lock on a
+  table only the app names, not a number.)
+- **The form asks for what the space needs and invents nothing.** Name, address
+  (`slug`, which is built by itself from the name and can be changed), time zone, language, currency and
+  week start. The time zone and the week start are proposed from the browser; the
+  currency has no default value. None of this is written in the code, as the
+  agnosticism rule asks.
+- **The same rules on the screen and on the server.** `workspaceSettingsSchema`
+  (`apps/web/src/lib/workspace-settings.ts`) validates with `Intl`: the time zone has to
+  exist and the currency has to be in the engine's ISO list. The space's general settings
+  (task 9) use the same schema.
 
-## Propuestas (no pedidas en el plan)
+## Proposals (not asked for in the plan)
 
-- La moneda se elige siempre a mano: no hay una que valga para cualquier instalación.
-- El idioma del espacio es uno de los que tiene la app (`es`, `en`). Es el idioma que ve quien
-  no eligió otro.
-- La raíz `/` lleva a `/setup` sin usuarios, a entrar sin sesión y, con sesión, al primer
-  espacio de la persona. Si la persona no tiene espacios, ve un aviso en vez de un error.
+- The currency is always chosen by hand: there is none that works for any installation.
+- The space's language is one of those the app has (`es`, `en`). It is the language seen by whoever
+  did not choose another.
+- The root `/` leads to `/setup` without users, to sign in without a session and, with a session, to the person's
+  first space. If the person has no spaces, they see a notice instead of an error.
 
-## Ajuste en `@mixto/db`
+## Adjustment in `@mixto/db`
 
-- `ensureDefaultTheme` recibe un `DatabaseExecutor`, para poder sembrar el tema dentro de la
-  transacción del primer arranque.
+- `ensureDefaultTheme` receives a `DatabaseExecutor`, to be able to seed the theme inside the
+  first startup's transaction.

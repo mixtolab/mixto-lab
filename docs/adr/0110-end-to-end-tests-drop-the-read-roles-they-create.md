@@ -1,69 +1,69 @@
-# 0110. Los recorridos borran los roles de lectura que crean
+# 0110. The walks delete the read roles they create
 
-Fecha: 2026-11-22. Estado: en main, sin revisar. Arreglo (viene del "Queda abierto"
-de otro cambio, ADR 0053). Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-22. Status: in main, not reviewed. Fix (it comes from "What remains open"
+of another change, ADR 0053). What is marked as a proposal was not asked for.
 
-## Qué pasaba
+## What was happening
 
-Cada conexión de archivos o de recurso que un recorrido usa hace que el almacén cree un esquema y
-un rol `mixto_reader_*` (ADR 0033, 0064). Los roles son del servidor entero. Lo que hacía el arnés
-no los tocaba: `resetInstallation` vacía las tablas de la app, no el esquema ni el rol, y `serve.ts`
-borra la base `mixto_flows*` al arrancar, y con la base se van los permisos del rol pero no el rol.
-La limpieza del ADR 0053 no los toma mientras la base viva (tienen permisos en ella) ni después
-(solo corre en las pruebas de `pnpm test`). Medido en esta máquina: seis roles más por corrida
-completa de los recorridos, y ninguna corrida los bajaba.
+Each connection of files or of a resource that a walk uses makes the store create a schema and
+a role `mixto_reader_*` (ADR 0033, 0064). Roles belong to the whole server. What the harness did
+did not touch them: `resetInstallation` empties the app's tables, not the schema or the role, and `serve.ts`
+drops the database `mixto_flows*` on startup, and with the database go the role's permissions but not the role.
+The cleanup of ADR 0053 does not take them while the database lives (they have permissions in it) or afterwards
+(it only runs in the `pnpm test` tests). Measured on this machine: six more roles per complete
+run of the walks, and no run removed them.
 
-## Decisión
+## Decision
 
-El arnés borra lo que crea, en tres momentos (`apps/web/e2e/limpieza.ts`):
+The harness deletes what it creates, at three moments (`apps/web/e2e/limpieza.ts`):
 
-1. **Cada recorrido, al empezar** (`resetInstallation`), antes de vaciar las tablas. Ahí se borra
-   lo que dejó el recorrido anterior aunque haya fallado a la mitad.
-2. **`serve.ts`, antes de recrear la base**: lo que dejó una corrida cortada sin cerrar (Ctrl-C
-   duro, proceso muerto), que de otro modo quedaría sin base que lo nombre.
-3. **El cierre de la corrida** (`globalTeardown`), también si un recorrido falló: borra todo y
-   comprueba que los roles no crecieron. Si crecieron, la corrida falla y dice cuáles.
+1. **Each walk, on starting** (`resetInstallation`), before emptying the tables. That deletes
+   what the previous walk left even if it failed halfway.
+2. **`serve.ts`, before recreating the database**: what a run cut without closing left (hard Ctrl-C,
+   dead process), which otherwise would be left without a database that names it.
+3. **The closing of the run** (`globalTeardown`), also if a walk failed: it deletes everything and
+   checks that the roles did not grow. If they grew, the run fails and says which ones.
 
-**Se borra por la vía de la app.** Para cada fila de `connection` que dejó esquema o rol, se llama
-a `dropConnection` del almacén real, el mismo que usa la app al borrar una conexión: quita el
-esquema, los permisos y el rol, y deja la marca de "ya no existe" para que nada lo vuelva a crear.
-Hace falta leer las filas antes de vaciar las tablas: de ahí el orden. Borrar una conexión desde
-la pantalla no existe todavía (es de F6): esto es lo que hace la app por dentro al borrarla, sin
-saltarse nada.
+**It is deleted the app's way.** For each `connection` row that left a schema or role, the real store's
+`dropConnection` is called, the same the app uses on deleting a connection: it removes the
+schema, the permissions and the role, and leaves the "no longer exists" mark so that nothing creates it again.
+The rows have to be read before emptying the tables: hence the order. Deleting a connection from
+the screen does not exist yet (it is F6's): this is what the app does inside on deleting it, without
+skipping anything.
 
-**Lo que el almacén no sabe nombrar** (un rol cuya conexión ya no tiene fila, por ejemplo porque un
-recorrido vació las tablas a mitad) se borra directo (`drop owned by` y `dropRoleIfExists`), y solo
-si tiene algo suyo en la base de esa instalación. El nombre de un rol lleva la base, así que
-limpiar una instalación no toca el rol de otra ni los de las pruebas de `pnpm test`.
+**What the store cannot name** (a role whose connection no longer has a row, for example because a
+walk emptied the tables midway) is deleted directly (`drop owned by` and `dropRoleIfExists`), and only
+if it has something of its own in that installation's database. A role's name carries the database, so
+cleaning an installation does not touch another's role or those of the `pnpm test` tests.
 
-### La comprobación
+### The check
 
-`roles-antes.ts` (preparación global) anota qué roles hay; `roles-despues.ts` (cierre global) borra y
-compara **por nombre**. Falla con un rol que no estaba antes y que solo tiene algo suyo en bases
-de los recorridos. No compara cuántos hay en el servidor entero: un archivo de pruebas de otro
-proceso, usando el mismo servidor, crea y borra sus roles a la vez, y comparar números fallaría
-sin culpa de los recorridos. Con dos corridas seguidas, si cada una termina con lo mismo con que
-empezó, la segunda termina como la primera. Medido con el borrado desconectado (el código de
-antes): la corrida falla con la lista de los seis roles que quedaron.
+`roles-antes.ts` (global setup) notes which roles there are; `roles-despues.ts` (global teardown) deletes and
+compares **by name**. It fails with a role that was not there before and that has something of its own only in the walks'
+databases. It does not compare how many there are on the whole server: a test file of another
+process, using the same server, creates and deletes its roles at the same time, and comparing numbers would fail
+through no fault of the walks. With two runs in a row, if each ends with the same it started
+with, the second ends like the first. Measured with the deletion disconnected (the previous
+code): the run fails with the list of the six roles that were left.
 
-### Lo que se supone, y qué pasa si falla
+### What is assumed, and what happens if it fails
 
-- **Nadie usa la instalación mientras se limpia.** Los recorridos van de a uno y el turno
-  (`e2e-con-turno.sh`) impide dos corridas. Dos limpiezas a la vez sí se aguantan: el almacén toma
-  sus candados y `dropRoleIfExists` aguanta que otro borre el mismo rol. **No era cierto**: `drop owned by` de dos roles de la misma base comparte la fila de la base en el catálogo y
-  fallaba con `tuple concurrently updated`. Desde el [ADR 0115](0115-tests-that-do-not-depend-on-machine-speed-2.md)
-  las limpiezas toman un candado del servidor y no corren a la vez. Si una instalación seguía
-  usándose, lo peor es que la app recibiera un error de permiso al leer un rol borrado y el recorrido
-  fallara con un mensaje claro: no se pierde ningún dato, son bases de prueba.
-- **Una corrida muerta sin cerrar** deja roles hasta el siguiente arranque (punto 2). Hasta
-  entonces, crecen; no se pierde nada.
-- **La limpieza falla** (no puede conectar, un rol con permisos en otra base): el recorrido o
-  el cierre falla con el error, que nombra el rol.
+- **Nobody uses the installation while it is cleaned.** The walks go one at a time and the turn
+  (`e2e-con-turno.sh`) prevents two runs. Two cleanups at once are tolerated: the store takes
+  its locks and `dropRoleIfExists` tolerates another deleting the same role. **It was not true**: `drop owned by` of two roles of the same database shares the database's row in the catalog and
+  failed with `tuple concurrently updated`. Since [ADR 0115](0115-tests-that-do-not-depend-on-machine-speed-2.md)
+  cleanups take a server lock and do not run at once. If an installation was still
+  being used, the worst is that the app receives a permission error on reading a deleted role and the walk
+  fails with a clear message: no data is lost, they are test databases.
+- **A dead run without closing** leaves roles until the next startup (point 2). Until
+  then, they grow; nothing is lost.
+- **The cleanup fails** (it cannot connect, a role with permissions in another database): the walk or
+  the closing fails with the error, which names the role.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un recorrido que cree algo fuera de las tablas de la app (un esquema, un rol, un archivo en el
-  servicio S3) tiene que borrarlo en `limpieza.ts`: lo que el arnés no borra, nadie lo borra.
-- Cuando exista el borrado de una conexión en la app (F6), `limpieza.ts` puede pasar a pedírselo a
-  la app en vez de llamar al almacén.
-- Una instalación nueva de los recorridos se suma a `ALL_INSTALLATIONS` (`limpieza.ts`).
+- A walk that creates something outside the app's tables (a schema, a role, a file in the
+  S3 service) has to delete it in `limpieza.ts`: what the harness does not delete, nobody deletes.
+- When deleting a connection exists in the app (F6), `limpieza.ts` can go to asking
+  the app for it instead of calling the store.
+- A new installation of the walks is added to `ALL_INSTALLATIONS` (`limpieza.ts`).

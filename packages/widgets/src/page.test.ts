@@ -732,7 +732,7 @@ describe("la página contra los tipos de widget", () => {
     (_name, bounded, wrap) => {
       // The type author forgot the caps. The document sets them (lists of up to 500, 1 MiB), and
       // 500 × 500 numbers fit under a single element: 250,000 problems that Zod gathers with
-      // `push(...lista)`, and that throws RangeError (ADR 0151, «Segunda revisión»).
+      // `push(...lista)`, and that throws RangeError (ADR 0151, «Second review»).
       const v1 = kpiCard.versions[1];
       if (!v1) throw new Error("kpi-card has version 1");
       const registry = replaced({

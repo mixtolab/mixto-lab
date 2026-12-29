@@ -1220,7 +1220,7 @@ describe("lo que no es una lectura de filas", () => {
     const session = await open();
     const name = "mixto_prueba_89";
     // `prepare` is not a read, but it runs once so the server says so, and what it prepares stays
-    // in the session (ADR 0026, "Lo que cuesta").
+    // in the session (ADR 0026, "What it costs").
     const prepared = await failure(
       run(
         session,

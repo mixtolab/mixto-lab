@@ -1,5 +1,5 @@
 /**
- * Per-operation deadline of the cache (ADR 0083, "Cambios de la revisión"): an operation that never
+ * Per-operation deadline of the cache (ADR 0083, "Changes from the review"): an operation that never
  * responds does not leave whoever asked waiting forever. The give-up deadline (3 s) is the test's:
  * if the operation finishes or fails, it is not used.
  */

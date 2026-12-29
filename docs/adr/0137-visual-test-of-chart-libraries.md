@@ -1,301 +1,297 @@
-# 0137. Prueba visual de librerías de gráficos: ECharts y Vega-Lite
-
-Fecha: 2026-11-24. Estado: aceptada, revisada (frontera F2-1). Tarea 1 de F2 (N3).
-
-**Decisión de librería: ECharts** para los gráficos del catálogo (el equipo, 24-nov-2026, sobre la propuesta de abajo). La gramática declarativa de los gráficos que escriba el agente sigue abierta (ver "Recomendación").
-
-## Cómo se mira
-
-Desde la raíz del repositorio, después de `pnpm install --frozen-lockfile`:
-
-| Para qué            | Comando                                                | Qué deja                                                                         |
-| ------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| Abrir la galería    | `pnpm --filter @mixto/chart-gallery gallery`           | Arma el sitio, lo sirve en un puerto libre y dice la dirección                   |
-| Solo armar el sitio | `pnpm --filter @mixto/chart-gallery build`             | `apps/chart-gallery/dist/site/` con su `index.html`; abre también con doble clic |
-| Capturas (96)       | `pnpm --filter @mixto/chart-gallery captures`          | `apps/chart-gallery/dist/site/captures/`, con su `index.html`                    |
-| Medidas             | `pnpm --filter @mixto/chart-gallery measure [nombres]` | Las tablas de abajo y sus datos en `apps/chart-gallery/dist/measures/`           |
-
-Las capturas y las medidas usan el Chromium de Playwright 1.63.0
-(`pnpm --filter @mixto/chart-gallery exec playwright install chromium` si falta). Las capturas son
-los doce gráficos de cada candidata en escritorio (1280 × 800) y teléfono (390 × 844, al doble de
-densidad), en claro y en oscuro: 12 × 2 × 2 × 2. El gráfico 12 va oscuro en los dos modos.
-
-En la galería se cambia el modo, el idioma, el dibujo (lienzo o SVG) y el estilo: **tema de
-fábrica** o **por defecto de la librería**. La calidad visual se juzga mirando, y es del equipo.
-
-## Qué se decidió sobre la prueba
-
-1. **La galería es un paquete aparte, `apps/chart-gallery`.** No lo declara ni lo importa ningún
-   paquete del producto (lo comprueba `src/apart.test.ts`). La imagen copia solo la app armada, así
-   que no entra. Va en `apps/` para que la miren los mismos controles que al resto (lint,
-   `check:deps`, `check:supply`, `check:agnostic`, turbo y la compuerta). El sitio armado y las
-   capturas no se suben al repo: salen con un comando.
-2. **Dos candidatas, sin tercera.** Observable Plot no trae acercar ni selección propias; uPlot solo
-   cubre series sobre ejes, no dona, embudo ni mapa de calor; Chart.js no trae embudo ni mapa de
-   calor sin extensiones de terceros. No hay razón escrita para creer que alguna gane. Es lo que se
-   sabe de ellas, no algo medido aquí.
-3. **Los mismos datos** salen de un generador con semilla (`src/data.ts`), y los textos de un
-   diccionario propio en español e inglés.
-4. **El tema sale del tema de fábrica de `@mixto/core`.** La construcción lo lee, lo pasa por su
-   documento con versión y lo mete en el paquete. `src/tokens.ts` arma los tokens de gráficos; el
-   estilo de cada librería (`src/echarts/theme.ts`, `src/vega/config.ts`) solo usa esos tokens, y
-   las opciones de los doce gráficos no llevan colores.
-5. **Lo que el tema de hoy no trae se deriva de otros de sus tokens:** ejes de `mutedForeground`,
-   grilla de `border`, aviso de `surface`, `surfaceForeground` y `border`, escala continua de
-   `muted` a `chart1`, y la letra de la interfaz. No se agregó ningún token: es un documento
-   guardado y es de la tarea 24.
-6. **Cada candidata se mide como podría ir al producto**, bajo la política de contenido de la app
-   (ADR 0058: ni `eval` ni estilos en línea). Vega va con `vega-interpreter`, sin él no dibuja.
-   ECharts va con el aviso dibujado dentro del gráfico (`renderMode: "richText"`), porque su aviso
-   en HTML pierde el formato. La política va copiada en `scripts/csp.ts`: nadie importa la app. Si
-   la de la app cambia, la copia queda vieja y solo se equivoca esta medida.
-
-Son **propuesta**, porque el plan no las pedía: medir cada candidata bajo la política de contenido
-de la app, convertir a hexadecimal los colores en `oklch()`, el estilo "por defecto de la librería"
-como interruptor de la galería, no subir al repo el sitio ni las capturas, y la prueba
-`src/apart.test.ts`.
-
-## Que todo color sale del tema
-
-- `src/theme-only.test.ts`: ningún archivo de la galería escribe un color; el estilo de cada
-  candidata, con el tema de fábrica y con uno de colores absurdos, usa solo colores de ese tema; las
-  especificaciones no llevan colores; cambiar `chart1` cambia el estilo de las dos.
-- En el navegador (`measure theme`): la galería se abre con un tema absurdo puesto antes de cargar,
-  sin tocar su código, y se juntan los colores del dibujo vectorial, quieto y con el aviso abierto.
-
-Lo que se corrió es lo de arriba: el tema absurdo puesto desde afuera y la prueba unitaria que cambia
-`chart1`. Como la construcción lee `defaultThemeTokensV1`, un cambio en
-`packages/core/src/theme.ts` llega a la galería al volver a armarla; eso sigue del código y no se
-corrió editando ese archivo.
-
-## Las medidas
-
-Máquina de las medidas: Apple M4 Pro, 12 núcleos, 24 GB, macOS (darwin 25.5.0 arm64), Chromium
-153.0.8010.12 sin ventana, Node 24.22.3.
-
-Cada tabla sale de `pnpm --filter @mixto/chart-gallery measure <nombre>`; sin nombre, salen todas.
-
-### Peso que agrega al navegador (`measure weight`)
-
-Empaquetado con el mismo esbuild 0.25.12, minificado; en miles de bytes. No cuenta las opciones de
-cada gráfico ni la página.
-
-| Candidata                                                       | Sin comprimir | gzip -9 | brotli |
-| --------------------------------------------------------------- | ------------- | ------- | ------ |
-| ECharts (módulos de los doce gráficos, lienzo y SVG, `aria`)    | 714           | 243     | 204    |
-| Vega-Lite en el navegador (vega, vega-lite, intérprete y aviso) | 804           | 277     | 236    |
-| Solo Vega, si la especificación se compila en el servidor       | 548           | 195     | 166    |
-
-La tercera fila es un peso, no una forma probada: la galería compila en el navegador.
-
-La carga inicial de la app no cambia. Se armó la app dos veces, en `main` sin esta rama y con ella,
-con `pnpm turbo run build --filter=@mixto/web --force`, y se sumaron los archivos de primera carga
-de cada ruta que lista `.next/diagnostics/route-bundle-stats.json`. Sin comprimir son iguales byte
-a byte en las 21 rutas; con gzip -9, 7 son iguales y 14 difieren en 3 bytes o menos. Ningún archivo
-de `.next/static` ni de `.next/standalone/apps` nombra `echarts`, `vega` o `zrender` como palabra, y
-la app armada no lleva esos paquetes.
-
-### Dibujo con 50.000 puntos (`measure draw`)
-
-Mediana de 10 corridas en milisegundos, página nueva en cada una, desde que se pide el dibujo hasta
-dos cuadros después del aviso de término de la librería (incluye armar el estilo y, en Vega-Lite,
-compilar; leer un píxel obliga a terminar el lienzo). Las variantes se alternan. Los dos cuadros
-ponen un piso de unos 17 a 33 ms. Las cifras caen en múltiplos de un cuadro: la resolución es de
-unos 17 ms, y dos variantes a menos de eso (como ECharts con y sin `lttb`) no se distinguen. Dos corridas: con la máquina libre (carga 3,6) y con otros
-trabajos encima (carga de 56 a 49, ya con el código final). La primera es la que vale; la segunda
-muestra que la proporción se sostiene.
-
-| Variante                                                       | Libre: mediana (mínimo y máximo) | Cargada: mediana (mínimo y máximo) |
-| -------------------------------------------------------------- | -------------------------------- | ---------------------------------- |
-| **ECharts, lienzo, sin submuestreo**                           | **67** (64 y 67)                 | 84 (82 y 117)                      |
-| **Vega-Lite, lienzo, intérprete**                              | **283** (282 y 286)              | 334 (332 y 352)                    |
-| ECharts, lienzo, con su submuestreo `lttb`                     | 67 (65 y 69)                     | 86 (68 y 102)                      |
-| Vega-Lite, lienzo, expresiones compiladas (pide `unsafe-eval`) | 100 (98 y 102)                   | 133 (115 y 134)                    |
-| Vega-Lite, lienzo, con la capa que da el aviso en la serie     | 1250 (1233 y 1267)               | 1500 (1468 y 1800)                 |
-| ECharts, SVG                                                   | 76 (65 y 84)                     | 100 (82 y 116)                     |
-| Vega-Lite, SVG, intérprete                                     | 283 (266 y 286)                  | 341 (315 y 367)                    |
-
-La corrida libre se hizo antes de pasar el aviso de ECharts a `richText`, que no entra en el dibujo.
-
-### Interacción y teclado (`measure interaction`)
-
-Con el cursor y el teclado de Playwright; "cambia" compara la imagen del gráfico antes y después.
-
-| Comprobación                                                  | ECharts                      | Vega-Lite                                        |
-| ------------------------------------------------------------- | ---------------------------- | ------------------------------------------------ |
-| Aviso al pasar el cursor, de 12                               | 12                           | 11 (sin él la serie de 50.000, por lo de arriba) |
-| Acercar con la rueda: línea, dispersión y serie larga         | sí                           | sí                                               |
-| Seleccionar un área en la dispersión                          | sí (botón de la herramienta) | sí (arrastrar con Mayús, sin botón a la vista)   |
-| Seleccionar una barra con clic                                | sí                           | sí                                               |
-| Paradas de tabulador dentro de los gráficos                   | 0                            | 0                                                |
-| Gráficos que responden a tabulador, flechas, `+`, `-` y Enter | 0                            | 0                                                |
-
-Ninguna da teclado por su cuenta. La leyenda filtra o resalta con clic en las dos, sin medir.
-
-### Accesibilidad (`measure a11y`)
-
-Con lo que cada una hace sola (en ECharts, con su componente `aria` encendido; en Vega, con la
-descripción de cada gráfico). La última columna sale del árbol que Chromium entrega a las ayudas
-técnicas, sin textos sueltos. No se probó con un lector de pantalla.
-
-| Candidata | Dibujo | Gráficos con descripción | Etiquetas `aria-label` | Nodos con nombre en el árbol |
-| --------- | ------ | ------------------------ | ---------------------- | ---------------------------- |
-| ECharts   | lienzo | 12                       | 12                     | 12                           |
-| Vega-Lite | lienzo | 12                       | 12                     | 12                           |
-| ECharts   | SVG    | 12                       | 12                     | 12                           |
-| Vega-Lite | SVG    | 12                       | 5369                   | 5499                         |
-
-De las 5.369 etiquetas de Vega en SVG, 5.000 son los puntos de la dispersión; las otras 369 se
-reparten entre los doce gráficos, con sus ejes y leyendas.
-
-La descripción de ECharts la arma solo, con los datos: es larga y en español se lee mal ("los datos
-para 1 son 0, 121.3"). La de Vega es el texto que se le dé; en SVG suma cada marca, eje y leyenda.
-
-### Exportar a imagen (`measure export`)
-
-En las dos, con lienzo y con SVG en pantalla, los 12 PNG y los 12 SVG se abren como imagen. Vega lo
-trae con una llamada para cada formato. ECharts entrega el formato del dibujo en pantalla; para el
-otro, la capa dibuja una copia.
-
-### El tema (`measure theme`)
-
-| Candidata | Cambian con otro tema | Quietos, sin colores de fuera | Con el cursor y el aviso |
-| --------- | --------------------- | ----------------------------- | ------------------------ |
-| ECharts   | 12 de 12              | 12 de 12                      | 11 de 12                 |
-| Vega-Lite | 12 de 12              | 12 de 12                      | 12 de 12                 |
-
-Las dos mezclan distinto la escala continua: ECharts en RGB y Vega, de fábrica, en HCL. Por eso el
-mapa de calor de Vega se ve más violáceo con los mismos dos extremos. No es una diferencia de tema, y
-Vega admite pedirle RGB.
-
-"Dentro del tema" es el color de un token (con cualquier transparencia), un punto de la escala
-continua mezclado como lo hace la librería y, en ECharts, el aclarado que calcula sobre un color de
-serie al pasar el cursor: es del tema pero no es un valor suyo. El que falla es el mapa de calor de
-ECharts: la celda bajo el cursor se aclara desde un color intermedio y lleva borde blanco y sombra
-negra, aun con el borde pedido en el tema. La medida mira también la sombra de los filtros.
-
-Para llegar a esto hubo que decirle a cada una, en su tema: en ECharts, el símbolo lleno (el de
-fábrica rellena de blanco), los colores fuera de rango de la escala y el aviso sin sombra (la de
-fábrica es negra y fija; el tema no trae sombras); en Vega, el rectángulo de
-selección (de fábrica, gris oscuro fijo) y los colores del aviso, que no los toma de la
-configuración.
-
-Un color en `oklch()`, mezclado entre rojo y azul:
-
-| Entrada                              | ECharts               | Vega                                         |
-| ------------------------------------ | --------------------- | -------------------------------------------- |
-| Sin convertir                        | falla con `TypeError` | devuelve `oklch(0.54 0.285 146.6)`, un verde |
-| Convertido a hexadecimal por la capa | morado, correcto      | morado, correcto                             |
-
-### Política de contenido de la app (`measure csp`)
-
-| Variante                                                | Dibujados | Con aviso | Violaciones                                                  |
-| ------------------------------------------------------- | --------- | --------- | ------------------------------------------------------------ |
-| ECharts con su aviso en HTML, el de fábrica             | 12        | 12        | 214 (`style-src-attr`): sale sin marcas de color ni columnas |
-| ECharts con `richText`, como la galería                 | 12        | 12        | 0                                                            |
-| Vega-Lite con intérprete y aviso con estilos en archivo | 12        | 11        | 0                                                            |
-| Vega-Lite con expresiones compiladas                    | 0         | 0         | 12 (`script-src eval`): no dibuja                            |
-
-### Salud de cada proyecto (24-nov-2026)
-
-Comandos: `npm view <paquete> version license time --json`,
-`gh api repos/<repo>` y `gh api "repos/<repo>/commits?since=2026-08-26T00:00:00Z&per_page=100"`.
-"Estables en 12 meses" cuenta las versiones sin sufijo publicadas desde el 24-nov-2025; los autores
-son los distintos de esos commits en la rama principal, sin cuentas de robot.
-
-| Paquete          | Última versión      | Licencia     | Estables en 12 meses |
-| ---------------- | ------------------- | ------------ | -------------------- |
-| echarts          | 6.1.0 (19-may-2026) | Apache-2.0   | 1                    |
-| vega             | 6.4.0 (14-ago-2026) | BSD-3-Clause | 4                    |
-| vega-lite        | 6.5.0 (8-oct-2026)  | BSD-3-Clause | 3                    |
-| vega-interpreter | 2.3.2 (14-ago-2026) | BSD-3-Clause | 3                    |
-| vega-tooltip     | 1.1.0 (18-sep-2025) | BSD-3-Clause | 0                    |
-
-| Repositorio    | Último cambio | Commits en 90 días | Autores en 90 días | Issues y PR abiertos | Estrellas |
-| -------------- | ------------- | ------------------ | ------------------ | -------------------- | --------- |
-| apache/echarts | 13-oct-2026   | 13                 | 2                  | 1475                 | 67.789    |
-| vega/vega      | 24-nov-2026   | 36                 | 10                 | 507                  | 12.051    |
-| vega/vega-lite | 24-nov-2026   | 31                 | 5                  | 837                  | 5.563     |
-
-Ninguno está archivado. `pnpm check:supply` queda en verde con las cinco: sin avisos altos ni
-críticos y sin licencias fuera de la lista.
-
-### Lo que costó hacer los doce en cada una
-
-Se ve en `src/echarts/options.ts` y `src/vega/specs.ts`.
-
-- **ECharts:** los doce son tipos o combinaciones que ya trae. A mano: el sitio de la leyenda en
-  pantalla angosta (no lo calcula solo) y pedir el símbolo lleno (el de fábrica es un círculo con
-  relleno blanco fijo).
-- **Vega-Lite:** no tiene embudo: son barras de `x` a `x2`, con el sitio de los rótulos reservado en
-  la escala. El aviso que junta las series pide una capa con `pivot` y una regla. El orden del
-  apilado, el minigráfico (el área nace en el cero) y el doble eje piden indicarlo. Una vez hecho,
-  se ve parejo.
-
-### Qué no se midió
-
-Gestos táctiles (pellizcar para acercar), un lector de pantalla de verdad, la demora del aviso y del
-acercamiento con 50.000 puntos, y otros navegadores. Las medidas son en Chromium.
-
-## Recomendación (propuesta)
-
-**Propuesta: ECharts para los gráficos del catálogo.** La gramática declarativa de los gráficos que
-escriba el agente (la segunda mitad de la hipótesis del plan) es otra decisión: se toma cuando se
-construya, y Vega-Lite sigue siendo la candidata.
-
-Razones:
-
-1. **Dibuja 50.000 puntos unas cuatro veces más rápido** en la configuración que la app admite: 67
-   ms contra 283 ms. Vega baja a 100 ms solo compilando expresiones, que la política prohíbe.
-2. **El aviso con 50.000 puntos viene sin trabajo.** En Vega-Lite, con el patrón probado (una capa
-   de puntos invisibles con selección al más cercano), el dibujo sube a 1,25 s. Es el costo de ese
-   patrón: no se probó otro más barato y no es un límite demostrado de la librería.
-3. **Pesa algo menos** si Vega-Lite compila en el navegador: 243 contra 277 kB con gzip. Si la
-   especificación se compilara en el servidor, Vega quedaría en 195 kB.
-4. Trae el embudo y el aviso de varias series sin armarlos.
-
-Lo que se pierde, y pesa en contra:
-
-- **Accesibilidad en SVG:** Vega etiqueta cada marca, eje y leyenda (5.369 etiquetas en los doce).
-  ECharts da una descripción por gráfico, larga y mal redactada en español ("los datos para 1 son
-  0, 121.3"). En lienzo quedan parejas. Ninguna da teclado.
-- **Mantenimiento:** en 90 días, ECharts tuvo 2 autores y una sola versión estable en 12 meses;
-  Vega, 10 autores y cuatro versiones.
-- **Política de contenido:** el aviso HTML de fábrica de ECharts pierde su formato en la app. Con
-  `richText` se ve bien, pero el aviso deja de ser HTML: un contenido propio se escribe en el
-  formato de texto de la librería. No se probó qué pasa con un aviso HTML sin atributos `style`.
-- **Tema:** con el cursor encima, un gráfico (el mapa de calor) muestra colores que no son del tema.
-
-Si lo que más pesa es que el catálogo se lea por lector de pantalla sin trabajo propio, la elección
-razonable es Vega-Lite, y el precio es el tiempo de dibujo y armar a mano el embudo y los avisos.
-
-## Qué se supone, y qué pasa si falla
-
-- Que los tiempos de esta máquina ordenan igual a las candidatas en las de las personas. Si no, la
-  razón 1 pesa menos; no se pierde ningún dato.
-- La lista de componentes (`scripts/sbom.mjs`) lee todo `pnpm-lock.yaml`, así que las librerías
-  candidatas aparecen en la de la imagen aunque la app no las lleve. La etapa de construcción de la
-  imagen también las descarga. Pasa lo mismo hoy con las herramientas de prueba.
-
-## Para las tareas que siguen
-
-- **Tarea 2 (la capa):** entregar los colores en hexadecimal. El tema admite `oklch()`, y al mezclar
-  sin convertir, ECharts falla con un error y Vega devuelve un verde entre rojo y azul
-  (`src/colors.ts` convierte).
-- Con ECharts: `renderMode: "richText"`, `line.symbol: "circle"` y el aviso sin sombra en el tema, y el aclarado al pasar
-  el cursor sale del color de la marca (en el mapa de calor, además, hay que fijarlo por serie).
-- Con Vega: `vega-interpreter` siempre, `vega-tooltip` sin sus estilos y con los colores puestos
-  desde el tema del gráfico (el aviso cuelga del cuerpo de la página), y la selección con su color
-  en la configuración.
-- Ninguna da teclado: la capa o el widget tienen que ponerlo, junto con la tabla de datos como
-  alternativa y, con ECharts, una descripción propia.
-- **Tarea 24:** faltan en el tema las paletas secuencial y divergente, ejes, grilla, aviso y letra de
-  gráfico. La prueba no tiene ningún gráfico divergente.
-- Cuando se elija, la candidata que pierda sale de `apps/chart-gallery` y del lockfile, o la galería
-  entera si ya cumplió.
-
-## Nota del 25-nov-2026
-
-El tema ya tiene las paletas secuencial y divergente, ejes, grilla, aviso y letra de gráfico, y
-`chartTheme` los entrega resueltos. La galería lee `factoryTheme`; `defaultThemeTokensV1` quedó como
-la foto fija de la versión 1: ADR 0141.
+# 0137. Visual test of chart libraries: ECharts and Vega-Lite
+
+Date: 2026-11-24. Status: accepted, reviewed (boundary F2-1). F2 task 1 (N3).
+
+**Library decision: ECharts** for the catalog charts (the team, 24-Nov-2026, on the proposal below). The
+declarative grammar of the charts the agent writes is still open (see "Recommendation").
+
+## How to look at it
+
+From the repository root, after `pnpm install --frozen-lockfile`:
+
+| What for            | Command                                                | What it leaves                                                                    |
+| ------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Open the gallery    | `pnpm --filter @mixto/chart-gallery gallery`           | Builds the site, serves it on a free port and says the address                    |
+| Only build the site | `pnpm --filter @mixto/chart-gallery build`             | `apps/chart-gallery/dist/site/` with its `index.html`; also opens on double click |
+| Captures (96)       | `pnpm --filter @mixto/chart-gallery captures`          | `apps/chart-gallery/dist/site/captures/`, with its `index.html`                   |
+| Measures            | `pnpm --filter @mixto/chart-gallery measure [nombres]` | The tables below and their data in `apps/chart-gallery/dist/measures/`            |
+
+Captures and measures use the Chromium of Playwright 1.63.0
+(`pnpm --filter @mixto/chart-gallery exec playwright install chromium` if it is missing). The captures are the
+twelve charts of each candidate on desktop (1280 × 800) and phone (390 × 844, at double density), in light and
+in dark: 12 × 2 × 2 × 2. Chart 12 goes dark in both modes.
+
+In the gallery one changes the mode, the language, the drawing (canvas or SVG) and the style: **factory theme**
+or **library default**. Visual quality is judged by looking, and belongs to the team.
+
+## What was decided about the test
+
+1. **The gallery is a separate package, `apps/chart-gallery`.** No product package declares or imports it
+   (`src/apart.test.ts` checks it). The image copies only the built app, so it does not get in. It goes in
+   `apps/` so that the same checks as the rest look at it (lint, `check:deps`, `check:supply`,
+   `check:agnostic`, turbo and the gate). The built site and the captures are not uploaded to the repo: they
+   come out with a command.
+2. **Two candidates, without a third.** Observable Plot does not bring zoom or selection of its own; uPlot only
+   covers series on axes, not donut, funnel or heatmap; Chart.js brings no funnel or heatmap without
+   third-party extensions. There is no written reason to believe one of them wins. It is what is known of them,
+   not something measured here.
+3. **The same data** come out of a seeded generator (`src/data.ts`), and the texts from a dictionary of its own
+   in Spanish and English.
+4. **The theme comes from the factory theme of `@mixto/core`.** The build reads it, passes it through its
+   versioned document and puts it in the bundle. `src/tokens.ts` builds the chart tokens; the style of each
+   library (`src/echarts/theme.ts`, `src/vega/config.ts`) only uses those tokens, and the options of the twelve
+   charts carry no colors.
+5. **What today's theme does not bring is derived from other tokens of it:** axes from `mutedForeground`, grid
+   from `border`, notice from `surface`, `surfaceForeground` and `border`, continuous scale from `muted` to
+   `chart1`, and the interface typeface. No token was added: it is a saved document and belongs to task 24.
+6. **Each candidate is measured as it could go to the product**, under the app's content policy (ADR 0058:
+   neither `eval` nor inline styles). Vega goes with `vega-interpreter`, without it it does not draw. ECharts
+   goes with the notice drawn inside the chart (`renderMode: "richText"`), because its HTML notice loses the
+   format. The policy is copied in `scripts/csp.ts`: nobody imports the app. If that of the app changes, the copy
+   gets old and only this measure is wrong.
+
+These are a **proposal**, because the plan did not ask for them: measuring each candidate under the app's content
+policy, converting to hexadecimal the colors in `oklch()`, the "library default" style as a switch of the
+gallery, not uploading the site or the captures to the repo, and the test `src/apart.test.ts`.
+
+## That every color comes from the theme
+
+- `src/theme-only.test.ts`: no file of the gallery writes a color; the style of each candidate, with the factory
+  theme and with one of absurd colors, uses only colors of that theme; the specifications carry no colors;
+  changing `chart1` changes the style of both.
+- In the browser (`measure theme`): the gallery is opened with an absurd theme put in before loading, without
+  touching its code, and the colors of the vector drawing are gathered, at rest and with the notice open.
+
+What was run is what is above: the absurd theme put in from outside and the unit test that changes `chart1`.
+Since the build reads `defaultThemeTokensV1`, a change in `packages/core/src/theme.ts` reaches the gallery on
+building it again; that follows from the code and was not run by editing that file.
+
+## The measures
+
+Machine of the measures: Apple M4 Pro, 12 cores, 24 GB, macOS (darwin 25.5.0 arm64), headless Chromium
+153.0.8010.12, Node 24.22.3.
+
+Each table comes out of `pnpm --filter @mixto/chart-gallery measure <nombre>`; without a name, all come out.
+
+### Weight it adds to the browser (`measure weight`)
+
+Bundled with the same esbuild 0.25.12, minified; in thousands of bytes. It does not count the options of each
+chart or the page.
+
+| Candidate                                                          | Uncompressed | gzip -9 | brotli |
+| ------------------------------------------------------------------ | ------------ | ------- | ------ |
+| ECharts (modules of the twelve charts, canvas and SVG, `aria`)     | 714          | 243     | 204    |
+| Vega-Lite in the browser (vega, vega-lite, interpreter and notice) | 804          | 277     | 236    |
+| Only Vega, if the specification is compiled on the server          | 548          | 195     | 166    |
+
+The third row is a weight, not a tested way: the gallery compiles in the browser.
+
+The initial load of the app does not change. The app was built twice, on `main` without this branch and with it,
+with `pnpm turbo run build --filter=@mixto/web --force`, and the first-load files of each route that
+`.next/diagnostics/route-bundle-stats.json` lists were added up. Uncompressed they are equal byte for byte in
+the 21 routes; with gzip -9, 7 are equal and 14 differ by 3 bytes or less. No file of `.next/static` or of
+`.next/standalone/apps` names `echarts`, `vega` or `zrender` as a word, and the built app does not carry those
+packages.
+
+### Drawing with 50,000 points (`measure draw`)
+
+Median of 10 runs in milliseconds, a new page in each one, from when the drawing is asked for until two frames
+after the library's finished notice (it includes building the style and, in Vega-Lite, compiling; reading a
+pixel forces the canvas to finish). The variants are alternated. The two frames put a floor of some 17 to 33 ms.
+The figures fall on multiples of a frame: the resolution is some 17 ms, and two variants less than that apart
+(like ECharts with and without `lttb`) cannot be told apart. Two runs: with the machine free (load 3.6) and with
+other jobs on top (load from 56 to 49, already with the final code). The first is the one that holds; the second
+shows that the proportion holds up.
+
+| Variant                                                               | Free: median (minimum and maximum) | Loaded: median (minimum and maximum) |
+| --------------------------------------------------------------------- | ---------------------------------- | ------------------------------------ |
+| **ECharts, canvas, without downsampling**                             | **67** (64 and 67)                 | 84 (82 and 117)                      |
+| **Vega-Lite, canvas, interpreter**                                    | **283** (282 and 286)              | 334 (332 and 352)                    |
+| ECharts, canvas, with its `lttb` downsampling                         | 67 (65 and 69)                     | 86 (68 and 102)                      |
+| Vega-Lite, canvas, compiled expressions (asks for `unsafe-eval`)      | 100 (98 and 102)                   | 133 (115 and 134)                    |
+| Vega-Lite, canvas, with the layer that gives the notice on the series | 1250 (1233 and 1267)               | 1500 (1468 and 1800)                 |
+| ECharts, SVG                                                          | 76 (65 and 84)                     | 100 (82 and 116)                     |
+| Vega-Lite, SVG, interpreter                                           | 283 (266 and 286)                  | 341 (315 and 367)                    |
+
+The free run was made before moving the ECharts notice to `richText`, which does not enter the drawing.
+
+### Interaction and keyboard (`measure interaction`)
+
+With Playwright's cursor and keyboard; "changes" compares the image of the chart before and after.
+
+| Check                                                  | ECharts                    | Vega-Lite                                               |
+| ------------------------------------------------------ | -------------------------- | ------------------------------------------------------- |
+| Notice on hovering, out of 12                          | 12                         | 11 (without it the 50,000 series, because of the above) |
+| Zoom with the wheel: line, scatter and long series     | yes                        | yes                                                     |
+| Select an area in the scatter                          | yes (a button of the tool) | yes (drag with Shift, without a visible button)         |
+| Select a bar with a click                              | yes                        | yes                                                     |
+| Tab stops inside the charts                            | 0                          | 0                                                       |
+| Charts that respond to tab, arrows, `+`, `-` and Enter | 0                          | 0                                                       |
+
+Neither gives keyboard on its own. The legend filters or highlights on click in both, not measured.
+
+### Accessibility (`measure a11y`)
+
+With what each one does on its own (in ECharts, with its `aria` component on; in Vega, with the description of
+each chart). The last column comes from the tree Chromium delivers to assistive technologies, without loose
+texts. It was not tried with a screen reader.
+
+| Candidate | Drawing | Charts with a description | `aria-label` labels | Named nodes in the tree |
+| --------- | ------- | ------------------------- | ------------------- | ----------------------- |
+| ECharts   | canvas  | 12                        | 12                  | 12                      |
+| Vega-Lite | canvas  | 12                        | 12                  | 12                      |
+| ECharts   | SVG     | 12                        | 12                  | 12                      |
+| Vega-Lite | SVG     | 12                        | 5369                | 5499                    |
+
+Of the 5,369 labels of Vega in SVG, 5,000 are the points of the scatter; the other 369 are spread among the
+twelve charts, with their axes and legends.
+
+ECharts builds its description by itself, with the data: it is long and reads badly in Spanish («los datos para
+1 son 0, 121.3»). Vega's is the text it is given; in SVG it adds each mark, axis and legend.
+
+### Export to image (`measure export`)
+
+In both, with canvas and with SVG on screen, the 12 PNGs and the 12 SVGs open as images. Vega brings it with one
+call for each format. ECharts delivers the format of the drawing on screen; for the other one, the layer draws a
+copy.
+
+### The theme (`measure theme`)
+
+| Candidate | Change with another theme | At rest, without outside colors | With the cursor and the notice |
+| --------- | ------------------------- | ------------------------------- | ------------------------------ |
+| ECharts   | 12 of 12                  | 12 of 12                        | 11 of 12                       |
+| Vega-Lite | 12 of 12                  | 12 of 12                        | 12 of 12                       |
+
+The two mix the continuous scale differently: ECharts in RGB and Vega, by default, in HCL. That is why Vega's
+heatmap looks more violet with the same two ends. It is not a theme difference, and Vega admits being asked for
+RGB.
+
+"Inside the theme" is the color of a token (with any transparency), a point of the continuous scale mixed as the
+library does it and, in ECharts, the lightening it computes over a series color on hovering: it belongs to the
+theme but is not one of its values. The one that fails is the ECharts heatmap: the cell under the cursor is
+lightened from an intermediate color and carries a white border and black shadow, even with the border asked for
+in the theme. The measure also looks at the shadow of the filters.
+
+To get to this, each one had to be told, in its theme: in ECharts, the filled symbol (the default one fills with
+white), the out-of-range colors of the scale and the notice without shadow (the default one is black and fixed;
+the theme brings no shadows); in Vega, the selection rectangle (fixed dark gray by default) and the colors of
+the notice, which it does not take from the configuration.
+
+A color in `oklch()`, mixed between red and blue:
+
+| Input                                 | ECharts                | Vega                                       |
+| ------------------------------------- | ---------------------- | ------------------------------------------ |
+| Without converting                    | fails with `TypeError` | returns `oklch(0.54 0.285 146.6)`, a green |
+| Converted to hexadecimal by the layer | purple, correct        | purple, correct                            |
+
+### The app's content policy (`measure csp`)
+
+| Variant                                                | Drawn | With notice | Violations                                                       |
+| ------------------------------------------------------ | ----- | ----------- | ---------------------------------------------------------------- |
+| ECharts with its HTML notice, the default one          | 12    | 12          | 214 (`style-src-attr`): comes out without color marks or columns |
+| ECharts with `richText`, like the gallery              | 12    | 12          | 0                                                                |
+| Vega-Lite with interpreter and notice with file styles | 12    | 11          | 0                                                                |
+| Vega-Lite with compiled expressions                    | 0     | 0           | 12 (`script-src eval`): does not draw                            |
+
+### Health of each project (24-Nov-2026)
+
+Commands: `npm view <paquete> version license time --json`, `gh api repos/<repo>` and
+`gh api "repos/<repo>/commits?since=2026-08-26T00:00:00Z&per_page=100"`. "Stable in 12 months" counts the
+versions without a suffix published since 24-Nov-2025; the authors are the distinct ones of those commits on the
+main branch, without robot accounts.
+
+| Package          | Latest version      | License      | Stable in 12 months |
+| ---------------- | ------------------- | ------------ | ------------------- |
+| echarts          | 6.1.0 (19-May-2026) | Apache-2.0   | 1                   |
+| vega             | 6.4.0 (14-Aug-2026) | BSD-3-Clause | 4                   |
+| vega-lite        | 6.5.0 (8-Oct-2026)  | BSD-3-Clause | 3                   |
+| vega-interpreter | 2.3.2 (14-Aug-2026) | BSD-3-Clause | 3                   |
+| vega-tooltip     | 1.1.0 (18-Sep-2025) | BSD-3-Clause | 0                   |
+
+| Repository     | Last change | Commits in 90 days | Authors in 90 days | Open issues and PRs | Stars  |
+| -------------- | ----------- | ------------------ | ------------------ | ------------------- | ------ |
+| apache/echarts | 13-Oct-2026 | 13                 | 2                  | 1475                | 67,789 |
+| vega/vega      | 24-Nov-2026 | 36                 | 10                 | 507                 | 12,051 |
+| vega/vega-lite | 24-Nov-2026 | 31                 | 5                  | 837                 | 5,563  |
+
+None is archived. `pnpm check:supply` stays green with the five: without high or critical advisories and without
+licenses outside the list.
+
+### What it cost to make the twelve in each one
+
+It can be seen in `src/echarts/options.ts` and `src/vega/specs.ts`.
+
+- **ECharts:** the twelve are types or combinations it already brings. By hand: the place of the legend on a
+  narrow screen (it does not compute it by itself) and asking for the filled symbol (the default one is a circle
+  with a fixed white fill).
+- **Vega-Lite:** it has no funnel: they are bars from `x` to `x2`, with the place of the labels reserved in the
+  scale. The notice that joins the series asks for a layer with `pivot` and a rule. The order of the stacking,
+  the sparkline (the area is born at zero) and the double axis ask to be told. Once done, it looks even.
+
+### What was not measured
+
+Touch gestures (pinch to zoom), a real screen reader, the delay of the notice and of zooming with 50,000 points,
+and other browsers. The measures are in Chromium.
+
+## Recommendation (proposal)
+
+**Proposal: ECharts for the catalog charts.** The declarative grammar of the charts the agent writes (the second
+half of the plan's hypothesis) is another decision: it is taken when it is built, and Vega-Lite is still the
+candidate.
+
+Reasons:
+
+1. **It draws 50,000 points some four times faster** in the configuration the app admits: 67 ms against 283 ms.
+   Vega gets down to 100 ms only by compiling expressions, which the policy forbids.
+2. **The notice with 50,000 points comes without work.** In Vega-Lite, with the tested pattern (a layer of
+   invisible points with selection of the nearest), the drawing goes up to 1.25 s. It is the cost of that
+   pattern: no cheaper one was tried and it is not a proven limit of the library.
+3. **It weighs somewhat less** if Vega-Lite compiles in the browser: 243 against 277 kB with gzip. If the
+   specification were compiled on the server, Vega would be at 195 kB.
+4. It brings the funnel and the multi-series notice without building them.
+
+What is lost, and weighs against:
+
+- **Accessibility in SVG:** Vega labels each mark, axis and legend (5,369 labels in the twelve). ECharts gives
+  one description per chart, long and badly worded in Spanish («los datos para 1 son 0, 121.3»). On canvas they
+  are even. Neither gives keyboard.
+- **Maintenance:** in 90 days, ECharts had 2 authors and a single stable version in 12 months; Vega, 10 authors
+  and four versions.
+- **Content policy:** ECharts' default HTML notice loses its format in the app. With `richText` it looks fine,
+  but the notice stops being HTML: custom content is written in the library's text format. What happens with an
+  HTML notice without `style` attributes was not tested.
+- **Theme:** with the cursor on top, one chart (the heatmap) shows colors that are not of the theme.
+
+If what weighs most is that the catalog can be read by a screen reader without work of one's own, the reasonable
+choice is Vega-Lite, and the price is the drawing time and building the funnel and the notices by hand.
+
+## What is assumed, and what happens if it fails
+
+- That the times of this machine rank the candidates the same on people's machines. If not, reason 1 weighs
+  less; no data is lost.
+- The component list (`scripts/sbom.mjs`) reads the whole `pnpm-lock.yaml`, so the candidate libraries show up
+  in that of the image even though the app does not carry them. The image's build stage downloads them too. The
+  same happens today with the testing tools.
+
+## For the tasks that follow
+
+- **Task 2 (the layer):** deliver the colors in hexadecimal. The theme admits `oklch()`, and on mixing without
+  converting, ECharts fails with an error and Vega returns a green between red and blue (`src/colors.ts`
+  converts).
+- With ECharts: `renderMode: "richText"`, `line.symbol: "circle"` and the notice without shadow in the theme, and
+  the lightening on hovering comes out of the mark's color (in the heatmap, besides, it has to be set per
+  series).
+- With Vega: `vega-interpreter` always, `vega-tooltip` without its styles and with the colors set from the
+  chart's theme (the notice hangs from the page body), and the selection with its color in the configuration.
+- Neither gives keyboard: the layer or the widget have to add it, together with the data table as an alternative
+  and, with ECharts, a description of its own.
+- **Task 24:** the theme is missing the sequential and diverging palettes, axes, grid, notice and chart
+  typeface. The test has no diverging chart.
+- When one is chosen, the candidate that loses leaves `apps/chart-gallery` and the lockfile, or the whole gallery
+  if it has already served.
+
+## Note of 25-Nov-2026
+
+The theme now has the sequential and diverging palettes, axes, grid, notice and chart typeface, and
+`chartTheme` delivers them resolved. The gallery reads `factoryTheme`; `defaultThemeTokensV1` remained as the
+fixed snapshot of version 1: ADR 0141.

@@ -1,89 +1,89 @@
-# 0273. Las clases de columna se marcan en la ficha del dataset
+# 0273. Column classes are marked in the dataset page
 
-Fecha: 2026-12-27. Estado: propuesta. Tarea 38 de F4, que sale de las tareas 17 y 18 y se adelanta. Usa el
-[ADR 0032](0032-data-access-contract.md) (el contrato de acceso a datos, aprobado por el equipo), que no cambia.
+Date: 2026-12-27. Status: proposed. Task 38 of F4, which comes out of tasks 17 and 18 and is brought forward. It uses
+[ADR 0032](0032-data-access-contract.md) (the data access contract, approved by the team), which does not change.
 
-## Contexto
+## Context
 
-Desde F1 una columna puede ser normal, sensible u oculta: la clase se guarda por dataset y el motor la aplica a quien
-lee. Lo que faltaba era por dónde marcarla. No había ruta ni pantalla: solo escribiendo en la base. La tarea 13 de F2b
-le abre la puerta a los agentes externos, y lo que un agente recibe de una columna depende de esa marca. Quien
-administra una instalación tiene que poder marcar sus columnas antes de conectar uno.
+Since F1 a column can be normal, sensitive or hidden: the class is saved per dataset and the engine applies it to whoever
+reads. What was missing was where to mark it. There was no route or screen: only by writing in the database. Task 13 of F2b
+opens the door to external agents, and what an agent receives of a column depends on that mark. Whoever
+administers an installation has to be able to mark its columns before connecting one.
 
-## Decisión
+## Decision
 
-1. **Una ruta, `/api/w/[slug]/datasets/[datasetId]/access`.** Pide `data_access.manage` y nada más: la clase la decide
-   quien administra el acceso, no quien edita la consulta. `GET` devuelve la ficha: las clases guardadas, las columnas
-   que guardó la versión publicada, si la conexión ya tiene alguna política y qué otros datasets publicados de esa
-   conexión siguen sin ninguna. No trae ningún valor de los datos. `PATCH` cambia las clases.
-2. **Dos cambios a la vez no se pisan.** La ficha trae una huella de la política guardada, y el cambio dice cuál vio.
-   Si otra persona guardó entre medio, responde 409 (`stale_access`) y no escribe nada. Con "gana el último", quien
-   guarda con una lista vieja le quitaría la marca a una columna que otro recién marcó, y un dato sensible quedaría a
-   la vista sin que nadie lo decida.
-3. **Las políticas de fila no se tocan.** El cambio de clases las lee dentro de la misma transacción, con el candado
-   del dataset, y las deja como están. La huella las incluye: un cambio de filas también vence una ficha vieja.
-4. **La pantalla es una pestaña de la ficha del dataset, "Acceso".** La ve solo quien tiene `data_access.manage`. Lista
-   las columnas de la versión publicada, que es la que leen las páginas, y cada una tiene su clase. Suma las que solo
-   están en el borrador de quien mira, las que tienen clase guardada y ya no están, y deja agregar una por su nombre.
-5. **Avisa antes de guardar, en dos casos.**
-   - La primera protección de una conexión, como pedía el ADR 0032: desde ahí el SQL libre sobre ella y publicar,
-     mover o borrar sus datasets queda para quien ve todo lo protegido. Dice si quien guarda lo va a seguir pudiendo
-     y nombra los demás datasets publicados de la conexión que siguen sin política. Esa lista va por páginas y se
-     puede leer entera.
-   - Una columna que no se puede confirmar que la versión publicada traiga con ese nombre. Si no la trae, esa versión
-     deja de entregar datos a todos (ADR 0032, regla 6).
-6. **Las tablas del acceso siguen teniendo una sola puerta.** La consulta de los datasets sin política vive en
-   `server/data-access.ts`; el archivo de la ruta (`server/data-access-api.ts`) solo arma la ficha.
-7. **Sin migración.** Las tablas son las de F1.
-8. **Lo elegido sin guardar lo lleva el editor, no la pestaña.** El editor guarda la última ficha leída, lo
-   elegido y si hay un guardado en camino. Cambiar de pestaña, o que ejecutar lleve a Resultados, no lo pierde.
-   Mientras haya algo pendiente lo dicen la pestaña «Acceso», se mire la pestaña que se mire, y la cabecera, al lado
-   del estado del borrador y aparte de él, porque las clases se guardan en su pestaña. Salir de la página pregunta
-   antes, con el mismo aviso que ya usa el borrador. Al volver a la pestaña la ficha se lee de nuevo
-   y lo elegido se muestra encima. Un guardado que sigue en camino al salir de la pestaña termina igual, y mientras
-   tanto no se puede elegir ni guardar otra vez. Una lectura de la ficha que partió antes de que un guardado
-   terminara no pisa la ficha que ese guardado deja: pudo salir del servidor antes de que el guardado entrara.
+1. **One route, `/api/w/[slug]/datasets/[datasetId]/access`.** It asks for `data_access.manage` and nothing else: the class is decided
+   by whoever administers access, not by whoever edits the query. `GET` returns the tab's data: the saved classes, the columns
+   the published version saved, whether the connection already has some policy and which other published datasets of that
+   connection still have none. It brings no value of the data. `PATCH` changes the classes.
+2. **Two changes at once do not step on each other.** The data brings a fingerprint of the saved policy, and the change says which one it saw.
+   If another person saved in between, it answers 409 (`stale_access`) and writes nothing. With "the last one wins", whoever
+   saves with an old list would remove the mark from a column that someone else just marked, and a sensitive piece of data would be left
+   in view without anyone deciding it.
+3. **The row policies are not touched.** The change of classes reads them inside the same transaction, with the lock
+   of the dataset, and leaves them as they are. The fingerprint includes them: a change of rows also expires old data.
+4. **The screen is a tab of the dataset page, "Acceso".** Only whoever has `data_access.manage` sees it. It lists
+   the columns of the published version, which is the one the pages read, and each one has its class. It adds those that are only
+   in the draft of whoever looks, those that have a saved class and are no longer there, and lets one add one by its name.
+5. **It warns before saving, in two cases.**
+   - The first protection of a connection, as ADR 0032 asked: from then on free SQL over it and publishing,
+     moving or deleting its datasets is left to whoever sees all that is protected. It says whether whoever saves will still be able
+     and names the other published datasets of the connection that still have no policy. That list goes by pages and can be
+     read whole.
+   - A column that cannot be confirmed that the published version brings with that name. If it does not bring it, that version
+     stops delivering data to everyone (ADR 0032, rule 6).
+6. **The access tables still have a single door.** The query of the datasets without a policy lives in
+   `server/data-access.ts`; the route file (`server/data-access-api.ts`) only builds the tab's data.
+7. **No migration.** The tables are those of F1.
+8. **What is chosen without saving is carried by the editor, not the tab.** The editor keeps the last data read, what was
+   chosen and whether there is a save on its way. Changing tabs, or running taking one to Results, does not lose it.
+   While something is pending the "Acceso" tab says so, whichever tab is being looked at, and so does the header, next
+   to the state of the draft and apart from it, because the classes are saved in their tab. Leaving the page asks
+   first, with the same warning the draft already uses. On going back to the tab the data is read again
+   and what was chosen is shown on top. A save still on its way on leaving the tab finishes all the same, and in the
+   meantime one cannot choose or save again. A read of the data that left before a save
+   finished does not step on the data that save leaves: it may have left the server before the save got in.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **El aviso de la primera protección se decide con la ficha que la pantalla leyó.** Si entre leer y guardar otra
-  persona puso o quitó la única política de la conexión, el aviso puede sobrar o faltar. El guardado entra igual, porque
-  la huella es del dataset y no de la conexión. No se pierde ni se corrompe nada: la ficha que vuelve trae el estado
-  real de la conexión y la pantalla lo muestra siempre, con o sin aviso previo. Cerrarlo pediría un candado por
-  conexión en todo cambio de política, que se cruza con los candados de publicar y mover un dataset. No se hace para un
-  aviso.
-- **Lo que la pantalla dice de un guardado lo ve quien sigue en la pestaña.** Si la persona salió antes de que
-  terminara y el guardado falló, al volver no encuentra el porqué: encuentra lo elegido todavía sin guardar, con la
-  pestaña avisándolo, y al guardar de nuevo la pantalla se lo dice. Si el guardado nunca responde, la pestaña queda
-  en «Guardando…» hasta recargar la página, y salir pregunta antes. El servidor escribe todo el cambio o nada.
-- **Las columnas "de la versión publicada" son las que esa versión guardó al medirse.** El motor aplica la política en
-  cada ejecución sobre lo que entrega la fuente. Si la fuente cambió, la clase puede no calzar: el motor no entrega
-  nada, nunca la columna sin proteger.
+- **The warning of the first protection is decided with the data the screen read.** If between reading and saving another
+  person put or removed the only policy of the connection, the warning may be superfluous or missing. The save gets in all the same, because
+  the fingerprint belongs to the dataset and not to the connection. Nothing is lost or corrupted: the data that comes back brings the real state
+  of the connection and the screen always shows it, with or without a previous warning. Closing it would ask for a lock per
+  connection on every policy change, which crosses with the locks of publishing and moving a dataset. It is not done for a
+  warning.
+- **What the screen says about a save is seen by whoever stays on the tab.** If the person left before it
+  finished and the save failed, on coming back they do not find the why: they find what was chosen still unsaved, with the
+  tab warning it, and on saving again the screen tells them. If the save never answers, the tab stays
+  in "Guardando…" until the page is reloaded, and leaving asks first. The server writes the whole change or nothing.
+- **The columns "of the published version" are those that version saved on being measured.** The engine applies the policy on
+  each run over what the source delivers. If the source changed, the class may not fit: the engine delivers
+  nothing, never the column unprotected.
 
-## Lo que queda abierto
+## What remains open
 
-- **Una columna que la fuente entrega sin nombre no se puede proteger.** El dataset la guarda con un nombre propio
-  (`column_3`) y la política busca el de la fuente, que está vacío y no se puede nombrar. Pasa igual con un nombre de
-  más de 300 caracteres. La pantalla marca esas filas y avisa antes de guardar; marcarlas falla cerrado (hay prueba).
-  Hoy se arregla con un alias en la consulta. El arreglo de fondo es que el motor nombre las columnas igual que el
-  dataset antes de aplicar la política: cambia el contrato 0032, así que es del equipo.
-- **Quién puede desmarcar.** Basta `data_access.manage`, como en el ADR 0032 ("es el permiso de decidir quién ve
-  qué"). Hoy ese permiso y el de ver datos sensibles van juntos en los dos roles que los tienen. Con roles a medida
-  (F4, tarea 16) pueden separarse: esa tarea decide si desmarcar una columna sensible pide además poder verla.
-- **Lo que no se adelantó.** Atributos de usuario, políticas de fila y "ver como otro usuario" (tarea 17); máscaras
-  parciales y permiso de exportar (tarea 18).
-- **La pantalla no dice qué recibe un agente.** Eso lo fija el ADR 0271 (F2b, tarea 6), que todavía no está en main.
-  El que entre segundo suma esa frase a la explicación de cada clase.
+- **A column that the source delivers without a name cannot be protected.** The dataset saves it with a name of its own
+  (`column_3`) and the policy looks for that of the source, which is empty and cannot be named. The same happens with a name of
+  more than 300 characters. The screen marks those rows and warns before saving; marking them fails closed (there is a test).
+  Today it is fixed with an alias in the query. The underlying fix is for the engine to name the columns the same as the
+  dataset before applying the policy: it changes contract 0032, so it is the team's.
+- **Who can unmark.** `data_access.manage` is enough, as in ADR 0032 ("it is the permission to decide who sees
+  what"). Today that permission and that of seeing sensitive data go together in the two roles that have them. With custom roles
+  (F4, task 16) they can be separated: that task decides whether unmarking a sensitive column also asks to be able to see it.
+- **What was not brought forward.** User attributes, row policies and "view as another user" (task 17); partial
+  masks and the permission to export (task 18).
+- **The screen does not say what an agent receives.** ADR 0271 (F2b, task 6) sets it, which is not in main yet.
+  Whichever gets in second adds that sentence to the explanation of each class.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **F4, tarea 17.** Las políticas de fila van en la misma pestaña. `PATCH` hoy acepta solo `columns` y rechaza
-  cualquier otro campo; la tarea decide si lo amplía o usa otra ruta. `setDatasetAccess` sigue reemplazando la política
-  entera y no pide huella: si la pantalla de filas lo usa, tiene que pedirla. La revisión de este PR dejó una
-  propuesta, sin decidir: hoy desmarcar no pide confirmar y la primera protección sí, y desmarcar es lo que deja un
-  dato a la vista.
-- **F4, tarea 16 (roles a medida).** La pestaña vive en el editor del dataset, que pide poder editarlo. Un rol que
-  administre el acceso sin editar consultas pasa por las rutas, pero no llega a la pestaña por pantalla: la tarea decide
-  por dónde entra. Lo anotó la revisión de este PR.
-- **F2b, tarea 13.** La pantalla que conecta un agente puede enlazar a esta pestaña.
-- **F4, tarea 19 (revisión de accesos).** `listOpenDatasets` ya da, por conexión, los datasets publicados sin política.
+- **F4, task 17.** The row policies go in the same tab. `PATCH` today accepts only `columns` and rejects
+  any other field; the task decides whether to widen it or use another route. `setDatasetAccess` still replaces the whole
+  policy and asks for no fingerprint: if the rows screen uses it, it has to ask for it. The review of this PR left a
+  proposal, undecided: today unmarking does not ask to confirm and the first protection does, and unmarking is what leaves
+  data in view.
+- **F4, task 16 (custom roles).** The tab lives in the dataset editor, which asks to be able to edit it. A role that
+  administers access without editing queries goes through the routes, but does not reach the tab by screen: the task decides
+  where it gets in. The review of this PR noted it.
+- **F2b, task 13.** The screen that connects an agent can link to this tab.
+- **F4, task 19 (access review).** `listOpenDatasets` already gives, per connection, the published datasets without a policy.

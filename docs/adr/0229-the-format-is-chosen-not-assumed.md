@@ -1,46 +1,46 @@
-# 0229. El formato de números y fechas se elige, no se supone
+# 0229. The format of numbers and dates is chosen, not assumed
 
-Fecha: 2026-12-26. Estado: en PR. Pedido del equipo.
+Date: 2026-12-26. Status: in PR. Request of the team.
 
-## Contexto
+## Context
 
-El equipo pidió que Mixto Lab no traiga fijo qué son los valores: el motor interpreta lo que ve y quien
-usa la app decide cómo mostrarlo («yo estoy en Chile, quiero ver en pesos»). La moneda y la zona
-horaria ya eran del espacio (ADR 0164). El país no: números y fechas se escribían con el idioma
-de la interfaz, que solo es `es` o `en`. Con pesos se veía `1.234.568 CLP` y `26/12/26`, y en
-Chile se escribe `$1.234.568` y `26-12-26`.
+The team asked that Mixto Lab not bring fixed what the values are: the engine interprets what it sees and whoever
+uses the app decides how to show it ("I am in Chile, I want to see it in pesos"). Currency and time
+zone already belonged to the workspace (ADR 0164). The country did not: numbers and dates were written with the
+interface language, which is only `es` or `en`. With pesos one saw `1.234.568 CLP` and `26/12/26`, and in
+Chile it is written `$1.234.568` and `26-12-26`.
 
-## Decisión
+## Decision
 
-- El espacio suma `format_locale` (`es-CL`, `de-DE`, `en-IN`), aparte de `locale`, que sigue
-  siendo el idioma de la interfaz. Vacío, se escribe como en `locale`: nada cambia para un
-  espacio que no lo eligió. No se guardó en `locale` porque idioma y país se eligen por separado
-  (interfaz en inglés y formato alemán).
-- La lista de países no está escrita en el código: sale de los datos de `Intl`
-  (`formatLocales` en `@mixto/core`), con el idioma más probable de cada país y los de la
-  interfaz. Solo entra una etiqueta con datos propios (`isFormatLocale`), porque con otra `Intl`
-  usaría un formato distinto sin avisar.
-- El navegador propone su país solo si lo declara, y solo en el primer arranque. La moneda se sigue
-  eligiendo siempre.
-- Lo que nadie eligió no se guarda: en los ajustes la opción es "Como el idioma del espacio", y
-  guardar otra cosa de esa pantalla no deja fijo ningún formato.
-- Los datos de las páginas y gráficos se escriben con el formato del espacio. Las pantallas de la
-  app usan el idioma de la pantalla, con el país del espacio cuando es de ese idioma, para que una
-  frase y su fecha no salgan en idiomas distintos.
-- El orden de los textos sigue usando `locale`, el idioma del espacio, también en las tablas: el
-  entorno de un widget lo lleva aparte (`language`) del formato.
-- `check:agnostic` falla si el producto, fuera de las pruebas, escribe un idioma con país.
+- The workspace adds `format_locale` (`es-CL`, `de-DE`, `en-IN`), apart from `locale`, which is still
+  the interface language. Empty, it is written as in `locale`: nothing changes for a
+  workspace that did not choose it. It was not kept in `locale` because language and country are chosen separately
+  (interface in English and German format).
+- The list of countries is not written in the code: it comes out of the `Intl` data
+  (`formatLocales` in `@mixto/core`), with the most likely language of each country and those of the
+  interface. Only a tag with data of its own goes in (`isFormatLocale`), because with another `Intl`
+  would use a different format without warning.
+- The browser proposes its country only if it declares it, and only on the first start. The currency is still
+  always chosen.
+- What nobody chose is not saved: in the settings the option is "Como el idioma del espacio", and
+  saving something else on that screen leaves no format fixed.
+- The data of pages and charts is written with the workspace format. The app screens
+  use the screen language, with the workspace country when it is of that language, so that a
+  sentence and its date do not come out in different languages.
+- The order of texts still uses `locale`, the workspace language, also in tables: the
+  environment of a widget carries it apart (`language`) from the format.
+- `check:agnostic` fails if the product, outside the tests, writes a language with a country.
 
-## Lo que se supone
+## What is assumed
 
-El navegador puede traer menos datos de idioma que el servidor. Si conoce el idioma del formato
-elegido pero no ese país, escribe con el de ese idioma sin país. Si no conoce el idioma (Chromium no
-trae islandés, georgiano ni maltés, entre otros, y el servidor sí), armar el formateador fallaría y
-se llevaría la pantalla: escribe como en el idioma del espacio (`engineLocale`). En los dos casos
-cambian los separadores, nunca las cifras. La lista que se ofrece es la del navegador, y lo guardado
-aparece aunque él no lo tenga.
+The browser may bring less language data than the server. If it knows the language of the chosen
+format but not that country, it writes with that of that language without a country. If it does not know the language (Chromium does not
+bring Icelandic, Georgian or Maltese, among others, and the server does), building the formatter would fail and
+take the screen with it: it writes as in the workspace language (`engineLocale`). In both cases
+the separators change, never the figures. The list that is offered is the browser's, and what is saved
+appears even if the browser does not have it.
 
-## Lo que falta
+## What is missing
 
-Una moneda o unidad distinta por columna, y leer de un archivo fechas y números escritos de otras
-formas. Van aparte.
+A different currency or unit per column, and reading from a file dates and numbers written in other
+ways. They go apart.

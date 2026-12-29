@@ -1,72 +1,68 @@
-# 0131. Redis sin cifrar solo donde se declara
+# 0131. Unencrypted Redis only where declared
 
-Fecha: 2026-11-24. Estado: en main, sin revisar. Arreglo (N2, de mantenimiento), que
-sale del grave 1 de la frontera F1-5 (el registro interno, sección 2) y cierra el
-punto SC-07 que el [ADR 0120](0120-tls-on-the-installation-connections.md) dejó abierto para
-Redis. No toca ninguna ruta de `docs/templates/sensitive-routes.md`. Lo marcado como propuesta no
-estaba pedido.
+Date: 2026-11-24. Status: in main, not reviewed. Fix (N2, of maintenance), which comes out of serious one 1 of
+boundary F1-5 (the internal log, section 2) and closes point SC-07, which
+[ADR 0120](0120-tls-on-the-installation-connections.md) left open for Redis. It touches no path of
+`docs/templates/sensitive-routes.md`. What is marked as a proposal was not asked for.
 
-## Qué pasaba
+## What was happening
 
-El ADR 0120 dijo que `PLAINTEXT_NETWORKS` es lo único que decide qué viaja sin cifrar, y lo aplicó al
-almacén S3 y a la base serverless. `REDIS_URL` quedó fuera: `config.ts` solo validaba su forma, así que
-una instalación con `CACHE_DRIVER=redis` y `redis://:clave@redis.otra-maquina.ejemplo.test:6379`
-arrancaba sin avisar, en modo servidor y en serverless. La clave de Redis y los resultados guardados
-de las consultas viajaban en claro. Con `S3_ENDPOINT=http://…` en el mismo entorno, en cambio, la app
-se negaba a arrancar.
+ADR 0120 said that `PLAINTEXT_NETWORKS` is the only thing that decides what travels unencrypted, and applied it
+to the S3 store and to the serverless database. `REDIS_URL` was left out: `config.ts` only validated its shape,
+so an installation with `CACHE_DRIVER=redis` and `redis://:clave@redis.otra-maquina.ejemplo.test:6379` started
+without warning, in server mode and in serverless. The Redis password and the saved query results travelled in
+the clear. With `S3_ENDPOINT=http://…` in the same environment, on the other hand, the app refused to start.
 
-## Decisión
+## Decision
 
-1. **`REDIS_URL` pasa por la misma regla que el almacén.** Con `CACHE_DRIVER=redis`, una dirección
-   `redis://` hacia un servidor que no es esta máquina (`localhost`, `127.0.0.1`, `::1`) ni está
-   cubierto por `PLAINTEXT_NETWORKS` detiene el arranque con un `config_invalid`:
-   `REDIS_URL uses redis:// to <servidor>, which is not this machine or a server in PLAINTEXT_NETWORKS:
-   use rediss://, or add the server to PLAINTEXT_NETWORKS`. Vale igual en modo servidor y en modo
-   serverless. `rediss://` no cambia. Se decide por el texto de la dirección con `allowsPlaintext`
-   (`plaintext-hosts.ts`); no se resuelve ningún nombre.
-2. **El mensaje nombra el servidor, nunca la dirección ni la clave ni el usuario.**
-3. **Solo con `CACHE_DRIVER=redis`.** Con otra caché la dirección no se usa y nada viaja; no se
-   detiene un arranque por una variable que nadie lee. (La forma de `REDIS_URL` sí se valida siempre,
-   como antes.)
-4. **El Redis del compose se declara, no se adivina.** El compose pasa `PLAINTEXT_NETWORKS` a la app
-   (`${PLAINTEXT_NETWORKS:-}`, vacío de fábrica) y la guía (`docs/deployment/server.md`) pide
-   escribir `PLAINTEXT_NETWORKS=redis` junto a `REDIS_URL`. Si alguien lo olvida, la app no arranca y
-   el mensaje de arriba dice qué hacer. Se descartó que el compose lo ponga solo: la declaración dejaría
-   de ser de quien instala, y un `REDIS_URL` hacia otra máquina escrito con el nombre `redis` pasaría
-   sin que nadie lo decidiera. No se toca `install.sh` (es de otro cambio).
-5. **Quien ya usa el perfil `redis` y actualiza** suma `PLAINTEXT_NETWORKS=redis` a su `.env` antes de
-   volver a correr `./install.sh`. Sin eso la versión nueva no arranca y lo dice; no se pierde ni se
-   corrompe nada (es una caché).
+1. **`REDIS_URL` goes through the same rule as the store.** With `CACHE_DRIVER=redis`, a `redis://` address to a
+   server that is not this machine (`localhost`, `127.0.0.1`, `::1`) and is not covered by `PLAINTEXT_NETWORKS`
+   stops startup with a `config_invalid`:
+   `REDIS_URL uses redis:// to <servidor>, which is not this machine or a server in PLAINTEXT_NETWORKS: use
+   rediss://, or add the server to PLAINTEXT_NETWORKS`. It holds the same in server mode and in serverless mode.
+   `rediss://` does not change. It is decided by the text of the address with `allowsPlaintext`
+   (`plaintext-hosts.ts`); no name is resolved.
+2. **The message names the server, never the address, the password or the user.**
+3. **Only with `CACHE_DRIVER=redis`.** With another cache the address is not used and nothing travels; a startup
+   is not stopped because of a variable nobody reads. (The shape of `REDIS_URL` is always validated, as before.)
+4. **The compose's Redis is declared, not guessed.** The compose passes `PLAINTEXT_NETWORKS` to the app
+   (`${PLAINTEXT_NETWORKS:-}`, empty by default) and the guide (`docs/deployment/server.md`) asks to write
+   `PLAINTEXT_NETWORKS=redis` next to `REDIS_URL`. If somebody forgets it, the app does not start and the
+   message above says what to do. Having the compose set it by itself was discarded: the declaration would stop
+   belonging to whoever installs, and a `REDIS_URL` to another machine written with the name `redis` would pass
+   without anybody deciding it. `install.sh` is not touched (it belongs to another change).
+5. **Whoever already uses the `redis` profile and updates** adds `PLAINTEXT_NETWORKS=redis` to their `.env`
+   before running `./install.sh` again. Without that the new version does not start and says so; nothing is lost
+   or corrupted (it is a cache).
 
-## Qué se supone
+## What is assumed
 
-- Que `PLAINTEXT_NETWORKS` está bien escrito: es lo que ya se supone del almacén. Una lista mal
-  escrita se nombra en la validación general.
-- Que declarar un nombre (`redis`) declara también sus subdominios, como en el almacén. Si falla la
-  suposición (un nombre declarado que apunta a otra máquina de la red), la conexión viaja en claro
-  hacia donde la instalación dijo que podía: es lo declarado, no un accidente.
-- Que el adaptador de la caché (`packages/platform/src/cache/redis.ts`) recibe una configuración que
-  ya pasó por `loadConfig`. No repite la regla: `core` es la única puerta de la configuración.
+- That `PLAINTEXT_NETWORKS` is well written: it is what is already assumed of the store. A badly written list is
+  named in the general validation.
+- That declaring a name (`redis`) also declares its subdomains, as in the store. If the assumption fails (a
+  declared name that points to another machine of the network), the connection travels in the clear to where the
+  installation said it could: it is what was declared, not an accident.
+- That the cache adapter (`packages/platform/src/cache/redis.ts`) receives a configuration that already went
+  through `loadConfig`. It does not repeat the rule: `core` is the only door of the configuration.
 
-## Qué se probó
+## What was tested
 
-- `packages/core/src/config-redis-plaintext.test.ts`: la reproducción del issue en los dos modos
-  (roja con el código de antes, 8 de 17 pruebas); `redis://` hacia la propia máquina, hacia un nombre
-  y un rango declarados; que declarar una red no abre otra (borde de etiqueta, IP contra nombre);
-  `rediss://` a cualquier lado; que el mensaje no traiga la clave, el usuario ni la dirección; y que
-  con otra caché no detenga.
-- `apps/web/src/instrumentation-node.test.ts`: el arranque real se niega, en los dos modos, y no
-  escribe la clave. `apps/web/src/deploy-config.test.ts`: con lo que dice la guía el Redis del compose
-  arranca, sin eso se detiene con el mensaje, y la guía contiene la línea.
-- Las pruebas que ya fijaban un `redis://` hacia otra máquina ahora lo declaran (`config.test.ts`,
+- `packages/core/src/config-redis-plaintext.test.ts`: the reproduction of the issue in both modes (red with the
+  code from before, 8 of 17 tests); `redis://` to the machine itself, to a declared name and range; that
+  declaring a network does not open another (label edge, IP against name); `rediss://` to anywhere; that the
+  message does not bring the password, the user or the address; and that with another cache it does not stop.
+- `apps/web/src/instrumentation-node.test.ts`: the real startup refuses, in both modes, and does not write the
+  password. `apps/web/src/deploy-config.test.ts`: with what the guide says the compose's Redis starts, without
+  that it stops with the message, and the guide contains the line.
+- The tests that already set a `redis://` to another machine now declare it (`config.test.ts`,
   `connector-installation.test.ts`, `instrumentation-node.test.ts`, `deploy-config.test.ts`).
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Todo `REDIS_URL` nuevo (un ejemplo, un compose, un recorrido) con `redis://` hacia otra máquina
-  lleva su `PLAINTEXT_NETWORKS`, o usa `rediss://`.
-- Si el compose pasa a más de una máquina, el Redis deja de estar en la red interna: pasa a `rediss://`
-  y `PLAINTEXT_NETWORKS` no lo cubre.
-- `docs/installation.md` ([Caching in Redis](../installation.md#caching-in-redis-optional) y
-  [How each connection travels](../installation.md#how-each-connection-travels)) dice lo mismo que esta
-  decisión; su texto va en el PR porque otro cambio lo tenía abierto.
+- Every new `REDIS_URL` (an example, a compose, a walk) with `redis://` to another machine carries its
+  `PLAINTEXT_NETWORKS`, or uses `rediss://`.
+- If the compose moves to more than one machine, Redis stops being on the internal network: it moves to
+  `rediss://` and `PLAINTEXT_NETWORKS` does not cover it.
+- `docs/installation.md` ([Caching in Redis](../installation.md#caching-in-redis-optional) and
+  [How each connection travels](../installation.md#how-each-connection-travels)) says the same as this decision;
+  its text goes in the PR because another change had it open.

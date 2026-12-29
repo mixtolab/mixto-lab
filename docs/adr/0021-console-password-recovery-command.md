@@ -1,118 +1,118 @@
-# 0021. Comando de consola para recuperar una contraseña
+# 0021. Console command to recover a password
 
-Fecha: 2026-11-18. Estado: aceptada. Tarea 21 de F0, pedida por el equipo a partir de lo que dejó
-abierto el ADR 0020. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-18. Status: accepted. Task 21 of F0, asked for by the team starting from what
+ADR 0020 left open. What is marked as a proposal was not asked for.
 
-Lo pedido: un comando para quien opera la instalación, que sirva cuando nadie puede generar el
-enlace desde la pantalla. Reutiliza la lógica de la tarea 20, genera un enlace de un solo uso
-que vale 30 minutos, no muestra ni guarda contraseñas, deja auditoría, funciona en los modos
-servidor y serverless, y queda en la guía de instalación.
+What was asked: a command for whoever operates the installation, to be used when nobody can generate the
+link from the screen. It reuses the logic of task 20, generates a single-use link
+valid for 30 minutes, does not show or store passwords, leaves an audit, works in server
+and serverless modes, and goes into the installation guide.
 
-## Decisión
+## Decision
 
-- **`reset-link <correo>`**. El código vive en `apps/web/src/ops/reset-link.ts` y llama a
-  `createResetLinkAsOperator`, una función nueva de `server/auth/password-reset.ts` al lado de
-  las de los otros dos caminos. Usa lo mismo que ellos: el mismo token de 32 bytes, el mismo
-  hash en la tabla `password_reset`, el mismo vencimiento (`PASSWORD_RESET_TTL_MS`), el mismo
-  reemplazo del enlace anterior y la misma pantalla para usarlo. Usar el enlace no cambia: una
-  transacción que cambia la contraseña, borra el enlace y cierra todas las sesiones.
-- **Origen nuevo, `operator`**, en `password_reset.origin` (migración 0008, que solo cambia la
-  regla de valores permitidos). Un enlace de este origen vale hasta que vence, como uno que
-  llegó por correo: no hay administrador cuyo permiso volver a comprobar. Usarlo no da el correo
-  por comprobado, porque no demostró nada sobre la casilla. El vencimiento se cuenta con el
-  reloj de la base (ver "Revisión").
-- **Salida.** El enlace va solo, en una línea, a la salida estándar: es lo único que lleva el
-  token, y se puede copiar o pasar a otra orden sin limpiar nada. Todo lo demás (de quién es,
-  hasta cuándo vale, en cuántos espacios quedó auditado, o por qué falló) va como registro en
-  JSON a la salida de errores, igual que la migración, y nunca lleva el token ni la clave de la
-  base. Termina con 0 si generó el enlace, 1 si no pudo y 2 si se lo llamó mal.
-- **No toca contraseñas.** No pide ninguna ni cambia la que hay: solo deja el enlace. La
-  persona elige la suya al abrirlo. En la base queda solo el hash del token.
-- **Auditoría.** Acción nueva, `password_reset.operator_link_created`, sin autor (quien opera
-  no es una cuenta de Mixto Lab), en cada espacio de la persona, como el pedido por correo. Al usar
-  el enlace queda la fila de siempre, `password_reset.completed`, con `origin: "operator"`.
-- **Solo lee `DATABASE_URL` y `APP_URL`**, con las mismas reglas que al arrancar la app. No pide
-  los secretos de la instalación: en serverless se corre desde una máquina con el código sin
-  copiar más que esas dos variables. El enlace sale de `APP_URL`.
-- **Cómo se entrega en cada modo.** En la imagen va armado en un solo archivo,
-  `ops/reset-link.mjs`, como la migración (`apps/web/build-ops.mjs`, con esbuild, que ya usaba
-  `@mixto/db`). En modo servidor: `docker compose exec app node ops/reset-link.mjs <correo>`, con
-  las variables que la instalación ya le pasa a la app. En serverless y a mano:
-  `pnpm -s --filter @mixto/web reset-link <correo>` desde el código.
+- **`reset-link <correo>`**. The code lives in `apps/web/src/ops/reset-link.ts` and calls
+  `createResetLinkAsOperator`, a new function of `server/auth/password-reset.ts` next to
+  those of the other two paths. It uses the same as they do: the same 32-byte token, the same
+  hash in the `password_reset` table, the same expiry (`PASSWORD_RESET_TTL_MS`), the same
+  replacement of the previous link and the same screen to use it. Using the link does not change: one
+  transaction that changes the password, deletes the link and closes all sessions.
+- **New origin, `operator`**, in `password_reset.origin` (migration 0008, which only changes the
+  rule of allowed values). A link of this origin holds until it expires, like one that
+  arrived by email: there is no administrator whose permission to check again. Using it does not count the email
+  as verified, because nothing about the mailbox was proven. The expiry is counted with the
+  database's clock (see "Review").
+- **Output.** The link goes alone, on one line, to standard output: it is the only thing that carries the
+  token, and it can be copied or passed to another command without cleaning anything. Everything else (whose it is,
+  until when it holds, in how many spaces it was audited, or why it failed) goes as a JSON
+  log to the error output, the same as migration, and never carries the token or the database's
+  password. It ends with 0 if it generated the link, 1 if it could not and 2 if it was called wrong.
+- **It does not touch passwords.** It does not ask for any or change the one there is: it only leaves the link. The
+  person chooses theirs on opening it. In the database only the token's hash remains.
+- **Audit.** New action, `password_reset.operator_link_created`, without author (whoever operates
+  is not a Mixto Lab account), in each of the person's spaces, like the request by email. On using
+  the link the usual row remains, `password_reset.completed`, with `origin: "operator"`.
+- **It only reads `DATABASE_URL` and `APP_URL`**, with the same rules as on starting the app. It does not ask
+  for the installation's secrets: in serverless it is run from a machine with the code without
+  copying more than those two variables. The link comes from `APP_URL`.
+- **How it is delivered in each mode.** In the image it goes built into a single file,
+  `ops/reset-link.mjs`, like migration (`apps/web/build-ops.mjs`, with esbuild, which `@mixto/db` already
+  used). In server mode: `docker compose exec app node ops/reset-link.mjs <correo>`, with
+  the variables the installation already passes to the app. In serverless and by hand:
+  `pnpm -s --filter @mixto/web reset-link <correo>` from the code.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **El comando no pasa por las reglas de los administradores.** Sirve con o sin correo
-  configurado, para cualquier rol y también para quien entra con el proveedor de identidad.
-  Quien puede correrlo ya tiene la base y sus variables: el comando no le da nada que no
-  tuviera. Las reglas de la tarea 20 existen para que administrar un espacio no sirva para
-  entrar a otro; aquí no hay espacio de por medio.
-- **Busca a la persona por su correo**, sin distinguir mayúsculas ni espacios, y dice si no hay
-  cuenta con ese correo. A quien opera no hay nada que esconderle.
-- **La fila de auditoría no dice quién operó.** El sistema no sabe quién está en la consola de
-  la máquina; lo sabe el registro de la máquina o de la plataforma.
-- **El enlace no se manda por correo aunque haya correo.** Uno de los casos es justamente quien
-  perdió su casilla.
+- **The command does not go through the administrators' rules.** It serves with or without email
+  configured, for any role and also for whoever signs in with the identity provider.
+  Whoever can run it already has the database and its variables: the command gives them nothing they did not
+  have. Task 20's rules exist so that administering a space does not serve to
+  get into another; here there is no space involved.
+- **It searches for the person by their email**, without distinguishing capitals or spaces, and says if there is no
+  account with that email. There is nothing to hide from whoever operates.
+- **The audit row does not say who operated.** The system does not know who is at the machine's
+  console; the machine's or the platform's log knows it.
+- **The link is not sent by email even if there is email.** One of the cases is precisely whoever
+  lost their mailbox.
 
-## Lo que cuesta
+## What it costs
 
-- Una migración chica y una acción de auditoría nueva, con su texto en los dos idiomas.
-- `esbuild` pasa a ser dependencia de desarrollo de `@mixto/web` (la misma versión que ya usaba
-  `@mixto/db`). La imagen pesa 1,2 MB más.
-- Una persona sin ningún espacio no deja fila de auditoría: las filas viven en un espacio. Queda
-  el registro de la salida de errores. Es el mismo hueco que ya tenía el pedido por correo.
+- A small migration and a new audit action, with its text in both languages.
+- `esbuild` becomes a development dependency of `@mixto/web` (the same version `@mixto/db`
+  already used). The image weighs 1.2 MB more.
+- A person without any space leaves no audit row: rows live in a space. The
+  error output log remains. It is the same hole the request by email already had.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Otro comando para quien opera va en `apps/web/src/ops/`, con su entrada en `build-ops.mjs` y
-  su línea `COPY` en el Dockerfile. La prueba de `reset-link` muestra cómo probar que el archivo
-  armado corre solo, lejos del código.
-- Si algún día existe un ajuste para apagar la entrada con contraseña (ADR 0020, queda
-  abierto), este comando tiene que respetarlo.
+- Another command for whoever operates goes in `apps/web/src/ops/`, with its entry in `build-ops.mjs` and
+  its `COPY` line in the Dockerfile. The `reset-link` test shows how to prove that the built
+  file runs on its own, far from the code.
+- If some day there is a setting to switch off password sign-in (ADR 0020, remains
+  open), this command has to respect it.
 
-## Revisión (2026-11-18)
+## Review (2026-11-18)
 
-Otra sesión revisó la tarea con foco en tres cosas: que el enlace de quien opera valga hasta
-que vence, que el comando se salte las reglas de los administradores, y que el token salga
-solo por la salida estándar. Las propuestas de arriba se aceptan. Tres cosas cambiaron:
+Another session reviewed the task focusing on three things: that the operator's link hold until
+it expires, that the command skip the administrators' rules, and that the token come out
+only through standard output. The proposals above are accepted. Three things changed:
 
-- **Los 30 minutos se cuentan con el reloj de la base.** El comando calculaba el vencimiento
-  con el reloj de la máquina donde corre. En el modo servidor es la misma máquina de la app,
-  pero en serverless y a mano es la de quien opera: con ese reloj adelantado el enlace vivía de
-  más, y con el reloj atrasado nacía vencido. Ahora `createResetLinkAsOperator` le pregunta la
-  hora a la base. Los otros dos caminos no cambian: los genera la propia app.
-- **Aviso cuando la persona entra con el proveedor de identidad** (propuesta de la revisión,
-  no estaba pedida). Un administrador no puede generarle enlace a esa persona porque no notaría
-  la contraseña nueva (ADR 0020). El comando sí puede, y está bien que pueda: es la salida si
-  el proveedor deja de responder, y negarlo solo empujaría a quien opera a escribir en la base
-  a mano, sin auditoría. Pero el riesgo es el mismo, así que el comando lo dice: si la cuenta
-  tiene una identidad del proveedor enlazada, deja en la salida de errores el aviso
-  `ops.reset_link.signs_in_with_provider`. Mira la identidad enlazada en la base, no la
-  configuración: el comando sigue leyendo solo `DATABASE_URL` y `APP_URL`.
-- **Cada origen tiene su regla escrita.** La vigencia decía "todo lo que no sea de un
-  administrador vale hasta que vence". Ahora nombra los tres orígenes, y uno que no conozca no
-  vale. Importa al volver a una versión anterior (ADR 0019): una fila que dejó una versión más
-  nueva no pasa por una regla que nadie decidió.
+- **The 30 minutes are counted with the database's clock.** The command computed the expiry
+  with the clock of the machine where it runs. In server mode it is the same machine as the app,
+  but in serverless and by hand it is the operator's: with that clock ahead the link lived too
+  long, and with the clock behind it was born expired. Now `createResetLinkAsOperator` asks the
+  database the time. The other two paths do not change: the app itself generates them.
+- **Notice when the person signs in with the identity provider** (proposal of the review,
+  was not asked for). An administrator cannot generate a link for that person because they would not notice
+  the new password (ADR 0020). The command can, and it is good that it can: it is the way out if
+  the provider stops responding, and denying it would only push whoever operates to write in the database
+  by hand, without audit. But the risk is the same, so the command says it: if the account
+  has a linked identity of the provider, it leaves in the error output the notice
+  `ops.reset_link.signs_in_with_provider`. It looks at the linked identity in the database, not the
+  configuration: the command still reads only `DATABASE_URL` and `APP_URL`.
+- **Each origin has its written rule.** Validity said "everything that is not from an
+  administrator holds until it expires". Now it names the three origins, and one it does not know does not
+  hold. It matters on rolling back to a previous version (ADR 0019): a row a newer
+  version left does not pass by a rule nobody decided.
 
-Lo que se miró y quedó como estaba:
+What was looked at and stayed as it was:
 
-- **Vale hasta que vence, sin revisar permisos.** Es correcto: no lo generó nadie con un
-  permiso que se pueda perder. Usarlo sigue pasando por la misma transacción que los demás.
-- **Saltarse las reglas de los administradores.** Quien corre el comando puede escribir en la
-  base: con eso ya podía poner una contraseña o dejar un enlace a mano. El comando no le da
-  nada nuevo, y a cambio deja auditoría en cada espacio de la persona y cierra sus sesiones al
-  usarse. Con correo configurado, además, el aviso de "tu contraseña cambió" llega a la casilla.
-- **El token.** Sale solo por la salida estándar. No va en los argumentos (queda el correo, no
-  el enlace, en el historial de la consola y en los eventos del contenedor), ni en el registro,
-  ni en la auditoría, ni en los errores de la base (el registro les quita los valores). La app
-  ya cambia el token por una marca cuando registra la ruta de un enlace. En la imagen, lo que
-  escribe una orden corrida con `exec` no va al registro del contenedor.
+- **It holds until it expires, without checking permissions.** It is correct: nobody with a
+  permission that can be lost generated it. Using it still goes through the same transaction as the others.
+- **Skipping the administrators' rules.** Whoever runs the command can write in the
+  database: with that they could already set a password or leave a link by hand. The command gives them
+  nothing new, and in exchange leaves an audit in each of the person's spaces and closes their sessions on
+  being used. With email configured, besides, the "your password changed" notice reaches the mailbox.
+- **The token.** It comes out only through standard output. It does not go in the arguments (the email remains, not
+  the link, in the console history and in the container's events), or in the log,
+  or in the audit, or in the database errors (the log removes their values). The app
+  already replaces the token with a mark when it logs the route of a link. In the image, what an
+  order run with `exec` writes does not go to the container's log.
 
-Queda abierto:
+Left open:
 
-- **Quien perdió su casilla a manos de otra persona.** El comando le devuelve la entrada, pero
-  mientras la cuenta tenga ese correo, quien tenga la casilla puede pedir otro enlace desde la
-  pantalla de entrada. Hace falta poder cambiar el correo de una cuenta, que no existe todavía.
-  Propuesta, sin tarea en el plan.
-- El enlace queda a la vista en la consola de quien opera hasta que se usa o vence. La guía
-  pide no correr el comando donde lo que sale quede guardado.
+- **Whoever lost their mailbox to another person.** The command gives them back the way in, but
+  while the account has that email, whoever has the mailbox can ask for another link from the
+  sign-in screen. Being able to change an account's email is needed, which does not exist yet.
+  Proposal, without a task in the plan.
+- The link stays visible in the operator's console until it is used or expires. The guide
+  asks not to run the command where what comes out is kept saved.

@@ -1,197 +1,197 @@
-# 0104. La cola de lugares recibe su espera desde afuera
+# 0104. The slot queue receives its wait from outside
 
-Fecha: 2026-11-22. Estado: aceptada, revisada (ver "Cambios de la revisión", al final). Arreglo (N2, menores de la revisión). Toca `apps/web/src/server/query-slots.ts`, que no está en
-[la lista de rutas sensibles](../templates/sensitive-routes.md); el mismo arreglo cambia una prueba
-de `packages/platform/src/materialization/`, que sí está, y por eso va con su revisión propia. No
-toca ningún contrato aprobado (`SlotOptions` no es de ellos). Sigue el
-[ADR 0042](0042-test-deadlines.md) y el
-[ADR 0092](0092-tests-that-do-not-depend-on-machine-speed.md) (que suma lo de esta tarea
-en "Cambios de la revisión"). Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-22. Status: accepted, reviewed (see "Changes from the review", at the end). Fix (N2, minor ones of the review). It touches `apps/web/src/server/query-slots.ts`, which is not in
+[the list of sensitive routes](../templates/sensitive-routes.md); the same fix changes a test
+of `packages/platform/src/materialization/`, which is, and that is why it carries its own review. It
+touches no approved contract (`SlotOptions` is not one of them). It follows
+[ADR 0042](0042-test-deadlines.md) and
+[ADR 0092](0092-tests-that-do-not-depend-on-machine-speed.md) (which adds what is of this task
+in "Changes from the review"). What is marked as a proposal was not asked for.
 
-## Qué pasaba
+## What was happening
 
-La cola de `acquireSlot` dormía con una función suya (`pause`) que no se podía cambiar. Dos cosas
-quedaban sin prueba por eso (ADR 0092, "Queda cerrado solo en parte"):
+The queue of `acquireSlot` slept with a function of its own (`pause`) that could not be changed. Two things
+were left untested because of that (ADR 0092, "It is only closed in part"):
 
-- Nadie veía que cancelar despierta en seguida a quien duerme: sin la línea que escucha la señal
-  pasaban las once pruebas, porque después de dormir se mira la señal y se sale igual con
-  `cancelled`, hasta 250 ms más tarde.
-- "Con la cola llena responde sin esperar" lo comprobaba con una señal espía: pasaba si nadie la
-  escuchaba, no si nadie dormía.
-- Las pruebas que veían varios relevos (nueve en "nunca pasan más del tope") esperaban cada uno el
-  sondeo de hasta 250 ms: la más justa del archivo, y con 60 ms más por sentencia se pasaba de plazo.
+- Nobody saw that canceling wakes up at once whoever sleeps: without the line that listens to the signal
+  the eleven tests passed, because after sleeping the signal is looked at and it exits all the same with
+  `cancelled`, up to 250 ms later.
+- "With the queue full it answers without waiting" was checked with a spy signal: it passed if nobody
+  listened to it, not if nobody slept.
+- The tests that saw several handovers (nine in "they never exceed the cap") each waited the
+  poll of up to 250 ms: the tightest in the file, and with 60 ms more per statement it went past the deadline.
 
-## Decisión
+## Decision
 
-1. **`SlotOptions.sleep` (propuesta, no pedida).** Opción nueva y opcional: cómo duerme quien espera
-   entre un sondeo y el siguiente. Por omisión es `pause` (ahora exportada), así que ningún llamador
-   del producto cambia. Toda espera de la cola pasa por ahí. No es una nueva forma de configurar la
-   cola en producción: es la costura que la prueba usa.
-2. **Qué ve la prueba con eso.**
-   - "Cancelar despierta en seguida": `pause` se prueba sola con un reloj de mentira
-     (`setTimeout` y `clearTimeout`): se activa la señal y, en una vuelta del ciclo de eventos, la
-     espera ya volvió y no quedó temporizador vivo. Sin medir tiempo. Sin la línea que escucha la
-     señal, da rojo por su motivo. Y la cola le pasa su señal al `sleep` que recibe: una espera que
-     solo termina con la señal la saca de la prueba de `cancelled`; si la cola no la pasara, la
-     prueba lo dice (no se queda al plazo).
-   - "Sin esperar": quien se rechaza por `queue_full` no llama nunca a su `sleep`. Da rojo con una
-     pausa de 1 ms antes del rechazo.
-   - Relevos sin reloj: la prueba da a cada espera un aviso de "se soltó un lugar" (con cuenta, para
-     que ninguno se pierda) y de todos modos el sondeo del producto como respaldo. El aviso solo
-     apura; ningún resultado depende de él.
-3. **Las pruebas de `query-slots` no corren contra el reloj de la política.** La espera de la
-   política de prueba pasa de 2 s a un minuto; las que cuidan la espera ponen la suya.
-4. **Los bucles de espera terminan con su prueba.** `untilWaiting`, `untilBlocked` y los dos bucles
-   con `setTimeout` salen con la señal del contexto de Vitest o con una propia (`stop`) que la
-   prueba activa al terminar, falle o no. Las colas que la prueba deja esperando reciben esa señal.
+1. **`SlotOptions.sleep` (proposal, not asked for).** A new, optional option: how whoever waits sleeps
+   between one poll and the next. By default it is `pause` (now exported), so no caller
+   of the product changes. Every wait of the queue goes through there. It is not a new way of configuring the
+   queue in production: it is the seam the test uses.
+2. **What the test sees with that.**
+   - "Canceling wakes up at once": `pause` is tested alone with a fake clock
+     (`setTimeout` and `clearTimeout`): the signal is activated and, in one turn of the event loop, the
+     wait has already returned and no live timer is left. Without measuring time. Without the line that listens to the
+     signal, it goes red for its reason. And the queue passes its signal to the `sleep` it receives: a wait that
+     only ends with the signal takes it out of the `cancelled` test; if the queue did not pass it, the
+     test says so (it does not sit until the deadline).
+   - "Without waiting": whoever is rejected for `queue_full` never calls its `sleep`. It goes red with a
+     1 ms pause before the rejection.
+   - Handovers without a clock: the test gives each wait a "a place was released" notice (with a count, so
+     that none is lost) and in any case the product's poll as backup. The notice only
+     hurries; no result depends on it.
+3. **The `query-slots` tests do not run against the policy's clock.** The wait of the test
+   policy goes from 2 s to a minute; those that look after the wait set their own.
+4. **The wait loops end with their test.** `untilWaiting`, `untilBlocked` and the two loops
+   with `setTimeout` exit with the signal of Vitest's context or with one of their own (`stop`) that the
+   test activates on finishing, whether it fails or not. The queues the test leaves waiting receive that signal.
 
-## Lo que no cierra (se dice)
+## What it does not close (it is said)
 
-La prueba de "sin esperar" supone que **toda** espera de la cola pasa por `sleep`. Si alguien pone
-un `setTimeout` a secas antes del rechazo, la prueba pasa aunque la respuesta duerma (lo que pasa
-entonces es una respuesta lenta que ninguna prueba ve; no se pierde ni se corrompe ningún dato).
-La opción chica y robusta cierra la mitad: toda espera _de la cola_ es visible. Cerrar la otra
-mitad pide una regla de lint que prohíba `setTimeout` en `query-slots.ts`, o medir tiempo, que es lo
-que otro cambio quita. Queda para un issue.
+The "without waiting" test assumes that **every** wait of the queue goes through `sleep`. If someone puts
+a plain `setTimeout` before the rejection, the test passes even if the response sleeps (what happens
+then is a slow response that no test sees; no data is lost or corrupted).
+The small, robust option closes half: every wait _of the queue_ is visible. Closing the other
+half asks for a lint rule that forbids `setTimeout` in `query-slots.ts`, or measuring time, which is what
+another change removes. It is left for an issue.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Una cola o un reparto que duerma recibe su espera desde afuera (`sleep`), con la señal como
-  segundo argumento, y la prueba la usa para ver que duerme o no, sin medir. No se agrega otra espera
-  dentro del archivo con un temporizador propio.
-- Un bucle de espera de una prueba lleva `signal.throwIfAborted()` en cada vuelta; el que deja algo
-  esperando (una cola, una conexión tomada) lo suelta en un `finally`.
-- Un hecho que llega por un aviso no se debe perder: la espera guarda la cuenta de avisos que ya vio
-  y sale en seguida si hubo uno desde su última mirada (el ejemplo está en `query-slots.test.ts`,
+- A queue or share-out that sleeps receives its wait from outside (`sleep`), with the signal as
+  second argument, and the test uses it to see whether it sleeps or not, without measuring. No other wait is added
+  inside the file with a timer of its own.
+- A test's wait loop carries `signal.throwIfAborted()` on each turn; one that leaves something
+  waiting (a queue, a connection taken) releases it in a `finally`.
+- A fact that arrives by a notice must not be lost: the wait keeps the count of notices it has already seen
+  and exits at once if there was one since its last look (the example is in `query-slots.test.ts`,
   `releases`).
-- De la revisión: una carrera entre el hecho que se espera y la petición que sigue en la cola
-  (`Promise.race`) tiene que decir quién ganó. Que la petición termine antes, también con un lugar,
-  es una falla y no el hecho (`whileQueued`, en `query-slots.test.ts`).
-- De la revisión: una prueba de tope no suelta los lugares apenas se llena. Espera el hecho de que
-  las que faltan miraron la cola con el tope lleno; si no, ver un lugar de más depende de la suerte.
-- De la revisión: lo que una prueba cuidaba por su plazo se pierde al quitarle el reloj. Antes de
-  hacer que una prueba deje de depender de una espera del producto, hay que ver si su plazo era lo
-  único que miraba esa espera, y dejarle una prueba propia (aquí, cuánto pide dormir la cola).
-- De la revisión: la señal que Vitest le da a cada prueba se activa solo cuando la prueba se acaba
-  por su plazo, no cuando falla una comprobación. Lo que la prueba deja esperando se suelta en un
-  `finally` (la señal propia, `stop`), no solo con esa señal.
+- From the review: a race between the fact being waited for and the request still in the queue
+  (`Promise.race`) has to say who won. That the request finishes first, even with a place,
+  is a failure and not the fact (`whileQueued`, in `query-slots.test.ts`).
+- From the review: a cap test does not release the places as soon as it fills up. It waits for the fact that
+  those missing looked at the queue with the cap full; otherwise, seeing one place too many depends on luck.
+- From the review: what a test looked after by its deadline is lost when the clock is removed. Before
+  making a test stop depending on a wait of the product, one has to see whether its deadline was the
+  only thing that looked at that wait, and leave it a test of its own (here, how long the queue asks to sleep).
+- From the review: the signal Vitest gives each test is only activated when the test ends
+  by its deadline, not when a check fails. What the test leaves waiting is released in a
+  `finally` (its own signal, `stop`), not only with that signal.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (2026-11-22), en otra sesión y desde cero, con el método de la revisión: por cada prueba cambiada se rompió a propósito lo que cuida, con la prueba del PR y con la
-de `main`. Un cambio del producto que la de `main` ve y la del PR no es una comprobación aflojada.
-Salieron cuatro, las cuatro graves y de mantenimiento (son de las pruebas: no pierden datos ni abren
-un acceso), y se arreglaron en `query-slots.test.ts`. El producto no cambió en la revisión. Lo demás
-se sostiene.
+A review of its own (2026-11-22), in another session and from scratch, with the review method: for each changed test, what it looks after was broken on purpose, with the PR's test and with `main`'s.
+A change to the product that `main`'s sees and the PR's does not is a loosened check.
+Four came out, all four serious and of maintenance (they are of the tests: they lose no data and open
+no access), and they were fixed in `query-slots.test.ts`. The product did not change in the review. The rest
+holds.
 
-**1. "Con la cola llena… sin esperar": miraba solo el `sleep` que recibe la cola**
+**1. "With the queue full… without waiting": it looked only at the `sleep` the queue receives**
 
-- La prueba del PR dejó de pasarle una señal a quien va a ser rechazado y pasó a mirar solo que no
-  llamara a su `sleep`. Pero `pause` sigue a mano dentro de `query-slots.ts`: con una pausa de 1 ms
-  hecha con ella a secas antes del rechazo (`await pause(1, signal)` antes de
-  `throw busy("queue_full")`), la prueba del PR pasaba (21 de 21) y la de `main` daba rojo (la
-  señal espía se escuchó una vez). El PR probó esa pausa solo con `sleep`.
-- Ahora la prueba pide las dos cosas: que no llame al `sleep` que recibió y que no escuche su
-  señal. Da rojo con la pausa hecha con `pause` y con la hecha con `sleep`.
-- **Sigue abierto, como ya decía este ADR:** un `setTimeout` a secas antes del rechazo no se ve (ni
-  con la prueba de `main`, ni con la del PR, ni con esta).
+- The PR's test stopped passing a signal to whoever is going to be rejected and moved to looking only that it did not
+  call its `sleep`. But `pause` is still at hand inside `query-slots.ts`: with a 1 ms pause
+  made with it plainly before the rejection (`await pause(1, signal)` before
+  `throw busy("queue_full")`), the PR's test passed (21 of 21) and `main`'s went red (the
+  spy signal was listened to once). The PR tested that pause only with `sleep`.
+- Now the test asks for both things: that it does not call the `sleep` it received and does not listen to its
+  signal. It goes red with the pause made with `pause` and with the one made with `sleep`.
+- **It stays open, as this ADR already said:** a plain `setTimeout` before the rejection is not seen (not
+  with `main`'s test, nor with the PR's, nor with this one).
 
-**2. "Quien perdió su fila…": la carrera daba por bueno que recibiera un lugar**
+**2. "Whoever lost their row…": the race took as good that it received a place**
 
-- Para ver el error de la cola en vez del plazo, el PR cambió
-  `await untilWaiting(…)` por `Promise.race([untilWaiting(…), waiting])`. Esa carrera también se
-  cumple si la petición **recibe un lugar**, y la prueba seguía: soltaba el lugar que corría y al
-  final veía un solo `running`, igual que en el caso bueno. Con el reparto cambiado para que quien
-  trae un turno que ya no está tome lugar sin mirar el tope, la prueba del PR pasaba (2 de 2) y la
-  de `main` daba rojo (2 de 2, por plazo: nunca volvía a la cola).
-- Ahora la carrera pasa por `whileQueued`: si la petición termina antes del hecho, con error o con
-  un lugar, la prueba falla y dice cuál de los dos. Además se comprueba que, antes de soltar, hay
-  uno corriendo y uno esperando. Las otras dos carreras del archivo ("cancelled" y "la espera por
-  omisión") usan la misma ayuda; esas ya daban rojo por lo que comprueban después.
+- To see the queue's error instead of the deadline, the PR changed
+  `await untilWaiting(…)` to `Promise.race([untilWaiting(…), waiting])`. That race is also
+  met if the request **receives a place**, and the test went on: it released the running place and at
+  the end saw a single `running`, the same as in the good case. With the share-out changed so that whoever
+  brings a turn that is no longer there takes a place without looking at the cap, the PR's test passed (2 of 2) and
+  `main`'s went red (2 of 2, by deadline: it never returned to the queue).
+- Now the race goes through `whileQueued`: if the request finishes before the fact, with an error or with
+  a place, the test fails and says which of the two. Besides, it is checked that, before releasing, there is
+  one running and one waiting. The other two races of the file ("cancelled" and "the wait by
+  default") use the same helper; those already went red by what they check afterwards.
 
-**3. "Nunca pasan más que el tope": ver un lugar de más dependía de la suerte**
+**3. "They never exceed the cap": seeing one place too many depended on luck**
 
-- Cada petición soltaba su lugar apenas se llenaba el tope. Para ver un tope de más, alguien tiene
-  que llegar o mirar la cola justo con el tope lleno, y eso lo decidían el sondeo y la cantidad de
-  peticiones. Al pasar de 12 peticiones con sondeo a 8 con avisos (que despiertan a las que esperan
-  cuando un lugar ya se soltó), esa mirada se hizo menos probable. Con el tope subido en uno:
+- Each request released its place as soon as the cap filled. To see one cap too many, someone has
+  to arrive or look at the queue just with the cap full, and that was decided by the poll and the number of
+  requests. Going from 12 requests with a poll to 8 with notices (which wake those waiting
+  once a place has already been released), that look became less likely. With the cap raised by one:
 
-  | Dónde se sube el tope                  | Prueba de `main` | Prueba del PR |
-  | -------------------------------------- | ---------------- | ------------- |
-  | En los dos caminos                     | rojo 10 de 10    | rojo 7 de 10  |
-  | Solo al recibir el lugar desde la cola | rojo 10 de 14    | rojo 5 de 14  |
-  | Solo al llegar                         | rojo 14 de 14    | rojo 12 de 14 |
+  | Where the cap is raised                    | `main`'s test | The PR's test |
+  | ------------------------------------------ | ------------- | ------------- |
+  | On both paths                              | red 10 of 10  | red 7 of 10   |
+  | Only on receiving the place from the queue | red 10 of 14  | red 5 of 14   |
+  | Only on arriving                           | red 14 of 14  | red 12 of 14  |
 
-  El PR decía "4 de 3, 3 de 3 corridas". Sin el candado de la conexión las dos daban rojo siempre
-  (12 de 12).
+  The PR said "4 of 3, 3 of 3 runs". Without the connection's lock both always went red
+  (12 of 12).
 
-- Ahora es un hecho. Cada vez que el tope se llena, nadie suelta su lugar hasta que todas las que
-  faltan están en la cola (llegaron con el tope lleno) y cada una miró la cola otra vez con el tope
-  lleno (renovó su turno; el paso que renueva corre bajo el candado, después del que llenó el
-  tope). Entonces se suelta un solo lugar: la primera de la cola lo recibe, el tope vuelve a
-  llenarse con ese relevo adentro y las que quedan lo miran lleno de nuevo. La prueba comprueba al
-  final que el tope lleno se miró las dos veces. Con los tres mutantes da rojo 10 de 10, por su
-  comprobación ("4 de 3"); sin el candado, 40 de 40 (la de `main`, también 40 de 40).
-- **Decisión: cinco peticiones, no ocho.** Tres toman lugar y dos esperan; bastan porque ninguna
-  mirada se deja a la suerte. Cada mirada es un paso bajo el candado de la conexión, y con la base
-  lenta ese es el costo. Medido con 120 ms más por sentencia, esperando a que todas miraran y
-  soltando los tres lugares a la vez (la primera versión de este arreglo): con ocho peticiones pasó
-  de plazo tres de tres veces; con seis, una de tres; con cinco pasó las tres. La versión final
-  (cinco, y un solo lugar soltado por cada tope lleno) está en las medidas de abajo.
+- Now it is a fact. Each time the cap fills, nobody releases their place until all those
+  missing are in the queue (they arrived with the cap full) and each one looked at the queue again with the cap
+  full (renewed its turn; the step that renews runs under the lock, after the one that filled the
+  cap). Then a single place is released: the first of the queue receives it, the cap fills
+  again with that handover inside and those left look at it full again. The test checks at the
+  end that the full cap was looked at both times. With the three mutants it goes red 10 of 10, by its
+  check ("4 of 3"); without the lock, 40 of 40 (`main`'s, also 40 of 40).
+- **Decision: five requests, not eight.** Three take a place and two wait; they are enough because no
+  look is left to luck. Each look is a step under the connection's lock, and with a slow
+  database that is the cost. Measured with 120 ms more per statement, waiting for all to look and
+  releasing the three places at once (the first version of this fix): with eight requests it went past
+  the deadline three of three times; with six, one of three; with five it passed all three. The final version
+  (five, and a single place released for each full cap) is in the measurements below.
 
-**4. Cada cuánto sondea la cola: lo cuidaba un plazo y dejó de cuidarlo**
+**4. How often the queue polls: a deadline looked after it and stopped looking after it**
 
-- Con el sondeo diez veces más espaciado (hasta 2,5 s entre una mirada y otra, en vez de 250 ms), la
-  prueba de `main` daba rojo 2 de 5 veces: "nunca pasan más del tope" se pasaba de plazo, porque sus
-  relevos esperaban ese sondeo. La del PR pasó 5 de 5: sus relevos salen por avisos, que es justo
-  lo que la hace no depender del sondeo. Es el más débil de los cuatro: lo cuidaba un plazo, sin
-  quererlo y no siempre. Pero de ese sondeo depende cuánto tarda quien espera en recibir el lugar
-  que se soltó y cada cuánto renueva su turno, y después del PR no lo miraba nadie.
-- Ahora hay una prueba que lo mira como hecho, sin reloj, con la misma costura de este ADR: la
-  espera que la cola recibe anota cuánto le pidió dormir y vuelve en seguida, y cada pedido tiene
-  que estar entre 25 y 250 ms (ADR 0034). Da rojo con el sondeo espaciado ("800 no es menor o igual
-  que 250") y también con un sondeo sin pausa, que ni la prueba de `main` ni la del PR veían.
+- With the poll ten times more spaced (up to 2.5 s between one look and the next, instead of 250 ms), `main`'s
+  test went red 2 of 5 times: "they never exceed the cap" went past the deadline, because its
+  handovers waited for that poll. The PR's passed 5 of 5: its handovers leave by notices, which is precisely
+  what makes it not depend on the poll. It is the weakest of the four: a deadline looked after it, without
+  meaning to and not always. But on that poll depends how long whoever waits takes to receive the place
+  that was released and how often they renew their turn, and after the PR nobody looked at it.
+- Now there is a test that looks at it as a fact, without a clock, with the same seam of this ADR: the
+  wait the queue receives notes how long it asked to sleep and returns at once, and each request has
+  to be between 25 and 250 ms (ADR 0034). It goes red with the spaced poll ("800 is not less than or equal
+  to 250") and also with a poll without pause, which neither `main`'s test nor the PR's saw.
 
-**Medidas de la revisión** (en la misma máquina de 12 núcleos)
+**Measurements of the review** (on the same 12-core machine)
 
-- Sola, sobre el estado final: el archivo, 22 de 22; "nunca pasan más del tope" tarda de 0,03 a
-  0,06 s (la del PR, 0,085 s).
-- Con la base lenta (un disparador con `pg_sleep` por sentencia sobre `query_slot`, tres corridas
-  cada vez), sobre el estado final: con 120 ms pasan las 22 y la más lenta es "nunca pasan", de 3,0
-  a 3,6 s de 5 s; con 60 ms, de 1,6 a 1,8 s. La prueba del PR, medida igual, pasa con 120 ms pero
-  tarda de 3,8 a 4,7 s (el PR decía 2,7 s).
-- Con la máquina cargada y dentro del turno del control: 14 procesos de CPU y las tres pruebas
-  cambiadas a la vez, 10 vueltas por tanda, dos tandas, todo en verde.
-  - Primera tanda, commit `48ee634` (sin la prueba del sondeo, que todavía no estaba); la carga
-    del sistema subió de 8 a 30. En `query-slots`, la más lenta 0,65 s de 5 s ("nunca pasan",
-    0,41 s); en `connection-delete`, cada ronda con sus ganchos 4,1 s; en `postgres.test.ts`, la
-    prueba más lenta 2,9 s de 5 s.
-  - Segunda tanda, commit `108b584` más un cronómetro temporal en las rondas de
-    `connection-delete` (no quedó en el código); la carga subió de 3 a 36. `query-slots` 220 de
-    220, la más lenta 0,62 s de 5 s ("nunca pasan", 0,54 s; la del sondeo, 0,47 s);
-    `connection-delete` 300 de 300, el cuerpo de cada ronda 2,6 s de 5 s y su gancho 1,7 s de 30 s
-    (el PR midió 1,14 s de cuerpo, con carga de 21); `postgres.test.ts` 760 de 760, la más lenta
-    2,2 s de 5 s.
+- Alone, on the final state: the file, 22 of 22; "they never exceed the cap" takes 0.03 to
+  0.06 s (the PR's, 0.085 s).
+- With a slow database (a trigger with `pg_sleep` per statement on `query_slot`, three runs
+  each time), on the final state: with 120 ms all 22 pass and the slowest is "never exceed", from 3.0
+  to 3.6 s of 5 s; with 60 ms, from 1.6 to 1.8 s. The PR's test, measured the same, passes with 120 ms but
+  takes from 3.8 to 4.7 s (the PR said 2.7 s).
+- With the machine loaded and inside the turn of the control: 14 CPU processes and the three changed
+  tests at once, 10 rounds per batch, two batches, all green.
+  - First batch, commit `48ee634` (without the poll test, which was not there yet); the system
+    load rose from 8 to 30. In `query-slots`, the slowest 0.65 s of 5 s ("never exceed",
+    0.41 s); in `connection-delete`, each round with its hooks 4.1 s; in `postgres.test.ts`, the
+    slowest test 2.9 s of 5 s.
+  - Second batch, commit `108b584` plus a temporary stopwatch in the rounds of
+    `connection-delete` (it did not stay in the code); the load rose from 3 to 36. `query-slots` 220 of
+    220, the slowest 0.62 s of 5 s ("never exceed", 0.54 s; the poll one, 0.47 s);
+    `connection-delete` 300 of 300, the body of each round 2.6 s of 5 s and its hook 1.7 s of 30 s
+    (the PR measured 1.14 s of body, with load of 21); `postgres.test.ts` 760 of 760, the slowest
+    2.2 s of 5 s.
 
-**Lo que se comprobó y se sostiene**
+**What was checked and holds**
 
-- `SlotOptions.sleep` no llega desde ninguna petición: los tres llamadores del producto
-  (`query-jobs.ts`, y dos en `query-run.ts`) arman las opciones con un objeto escrito ahí mismo, sin
-  `sleep`, y por omisión la espera es `pause`, la de siempre.
-- Dan rojo por su motivo, con la prueba del PR: `pause` sin escuchar la señal, la espera por
-  omisión hecha con `setTimeout` a secas, la cola que no le pasa la señal al `sleep`, la pausa de
-  1 ms hecha con `sleep`, el tercero que se cuela, quien perdió su fila y no vuelve, y quien cancela
-  y no deja su turno. Con la de `main`, los tres primeros pasaban: son comprobaciones nuevas.
-- `postgres.test.ts`: con un rol que no se puede borrar (se le dio un permiso sobre otra base) y
-  otros dos sueltos, la corrida sale en rojo con el PR y con `main`; con el PR quedan borrados los
-  otros dos y el error nombra al que falló, con `main` quedan los tres. Una corrida limpia no deja
-  ningún rol en el servidor. Las pruebas del rol aislado no cambiaron: el PR solo toca el gancho
-  final. De los 108 roles de la lista, al gancho le llega vivo uno solo (el dueño de poco alcance):
-  los de las conexiones ya se fueron al borrar la base de prueba.
-- `connection-delete.test.ts`: el armado de cada ronda pasa del plazo de la prueba (5 s) al del
-  gancho (30 s). Se sostiene: el armado no es lo que la ronda cuida, y otras 20 pruebas del mismo
-  archivo llaman a `populate()` dentro de su cuerpo, con el plazo de 5 s. Lo que la ronda
-  comprueba no cambió.
-- Codex no revisó el PR: falló por cupo en `b47221d`. No dejó hilos.
+- `SlotOptions.sleep` does not arrive from any request: the three callers of the product
+  (`query-jobs.ts`, and two in `query-run.ts`) build the options with an object written right there, without
+  `sleep`, and by default the wait is `pause`, the usual one.
+- They go red for their reason, with the PR's test: `pause` without listening to the signal, the wait by
+  default made with a plain `setTimeout`, the queue that does not pass the signal to `sleep`, the 1 ms
+  pause made with `sleep`, the third that slips in, whoever lost their row and does not come back, and whoever cancels
+  and does not leave their turn. With `main`'s, the first three passed: they are new checks.
+- `postgres.test.ts`: with a role that cannot be deleted (it was given a permission on another database) and
+  another two loose ones, the run comes out red with the PR and with `main`; with the PR the other
+  two are deleted and the error names the one that failed, with `main` the three remain. A clean run leaves
+  no role on the server. The isolated-role tests did not change: the PR only touches the final
+  hook. Of the 108 roles of the list, only one reaches the hook alive (the owner with little reach):
+  those of the connections are already gone when deleting the test database.
+- `connection-delete.test.ts`: the setup of each round moves from the test's deadline (5 s) to the
+  hook's (30 s). It holds: the setup is not what the round looks after, and another 20 tests of the same
+  file call `populate()` inside their body, with the 5 s deadline. What the round
+  checks did not change.
+- Codex did not review the PR: it failed for lack of quota in `b47221d`. It left no threads.
 
-Los menores de la revisión van en el informe y los vuelve issue el orquestador.
+The minor ones of the review go in the report and the orchestrator turns them into issues.

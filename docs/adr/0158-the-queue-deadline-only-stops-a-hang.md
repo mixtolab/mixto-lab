@@ -1,237 +1,230 @@
-# 0158. En la cola con una conexión llena, el plazo solo ataja un cuelgue
+# 0158. In the queue with a full connection, the deadline only catches a hang
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Arreglo (N3).
-Toca una ruta sensible: cambia pruebas de `apps/web/src/server/query-jobs.test.ts`. No cambia el
-producto.
+Date: 2026-11-26. Status: accepted, reviewed. Fix (N3).
+It touches a sensitive path: it changes tests of `apps/web/src/server/query-jobs.test.ts`. It does not
+change the product.
 
-## Qué pasaba
+## What was happening
 
-Con la máquina cargada, pruebas del grupo «la cola con una conexión llena» pasaban los 5 s de
-Vitest: E3, las dos E1s, «una consulta larga más vieja entra antes…» y «lo de primer plano se
-honra…». Otro cambio las dejó declaradas `falla-con-carga`.
+With the machine loaded, tests of the group «la cola con una conexión llena» went past Vitest's 5 s: E3, the
+two E1s, «una consulta larga más vieja entra antes…» and «lo de primer plano se honra…». Another change left
+them declared `falla-con-carga`.
 
-## Primero: lo que se acumula entre pruebas
+## First: what accumulates between tests
 
-La sospecha era que `beforeEach` deja estado (personas, conexiones, filas) que frena cada prueba
-siguiente: E3 tardaba 1,4 s sola y de 1,9 a 4,5 s dentro del archivo. Se midió antes de tocar ningún
-plazo. **No es la causa.**
+The suspicion was that `beforeEach` leaves state (people, connections, rows) that slows down each following
+test: E3 took 1.4 s alone and from 1.9 to 4.5 s inside the file. It was measured before touching any
+deadline. **It is not the cause.**
 
-La medida que lo decide (**el grupo solo contra el archivo entero**, «Cómo repetir», B): en el
-archivo entero, el grupo corre después de 67 pruebas que dejan sus personas, conexiones y filas; solo,
-parte de una base sin nada de eso. Con la carga de la compuerta, 5 pares alternados, con las 15
-pruebas del grupo que duran 500 ms o más (sin el subgrupo de la señal, que espera candados 5 s a
-propósito):
+The measure that decides it (**the group alone against the whole file**, "How to repeat", B): in the whole
+file, the group runs after 67 tests that leave their people, connections and rows; alone, it starts from a
+database with none of that. With the gate's load, 5 alternated pairs, with the 15 tests of the group that
+last 500 ms or more (without the subgroup of the signal, which waits 5 s for locks on purpose):
 
-| Par                                | 1    | 2    | 3    | 4    | 5    |
+| Pair                               | 1    | 2    | 3    | 4    | 5    |
 | ---------------------------------- | ---- | ---- | ---- | ---- | ---- |
-| Suma en el archivo / suma del solo | 1,03 | 1,31 | 1,01 | 1,67 | 0,74 |
+| Sum in the file / sum of the alone | 1.03 | 1.31 | 1.01 | 1.67 | 0.74 |
 
-La mediana es 1,03, y hay pares en los dos sentidos. Prueba por prueba, la mediana en el archivo
-dividida por la del grupo solo va de 0,69 a 1,16 (E3, 1,05). Lo que cambia de un par a otro son los
-tramos lentos, que le tocan a cualquiera de los dos.
+The median is 1.03, and there are pairs in both directions. Test by test, the median in the file divided by
+that of the group alone goes from 0.69 to 1.16 (E3, 1.05). What changes from one pair to another are the
+slow stretches, which fall on either of the two.
 
-Además, con una copia instrumentada del archivo («Cómo repetir», A):
+Also, with an instrumented copy of the file ("How to repeat", A):
 
-- E3 hace las mismas sentencias sola que en el puesto 72 del archivo: 1418 y 1417.
-- Sin carga, E3 tarda **menos** dentro del archivo (274 ms) que sola (354, 360 y 369 ms).
-- Al terminar el archivo quedan 627 personas, 461 conexiones y unas 3300 filas vivas en una base de
-  12 MB. Con carga, el tiempo de cada sentencia por tramos de 10 pruebas sube y baja entre corridas y
-  no crece con el puesto (los puestos 90 a 99 salen altos en todas porque esperan candados a
-  propósito).
+- E3 makes the same statements alone as in position 72 of the file: 1418 and 1417.
+- Without load, E3 takes **less** inside the file (274 ms) than alone (354, 360 and 369 ms).
+- When the file ends there are 627 people, 461 connections and about 3300 live rows in a database of 12 MB.
+  With load, the time of each statement by stretches of 10 tests goes up and down between runs and does not
+  grow with the position (positions 90 to 99 come out high in all of them because they wait for locks on
+  purpose).
 
-**Los 1,9 a 4,5 s sí se vieron:** en las 20 corridas del archivo entero (abajo), E3 tuvo una mediana
-de 1,7 s y llegó a 3,9 s. Lo que no se sostiene es compararlos con una E3 sola medida en otro momento:
-la carga no da dos tandas iguales. También en esas 20, dividiendo cada prueba por lo que tarda sin
-carga, las de los puestos 69 a 85 suben más (mediana 4,2, contra 2,2 a 3,1 en el resto; `cociente.py`).
-Ahí el puesto va mezclado con el tipo de prueba (son las que más sentencias encadenan), y los pares de
-arriba los separan: sin las 67 pruebas anteriores tardan lo mismo. **De dónde salen los tramos lentos
-no se midió:** el procesador, la máquina virtual de Docker o sus 4 GB.
+**The 1.9 to 4.5 s were seen:** in the 20 runs of the whole file (below), E3 had a median of 1.7 s and got to
+3.9 s. What does not hold is comparing them with an E3 alone measured at another time: the load does not give
+two equal batches. Also in those 20, dividing each test by what it takes without load, those in positions 69
+to 85 go up more (median 4.2, against 2.2 to 3.1 in the rest; `cociente.py`). There the position goes mixed
+with the kind of test (they are the ones that chain the most statements), and the pairs above separate them:
+without the 67 previous tests they take the same. **Where the slow stretches come from was not measured:**
+the processor, Docker's virtual machine or its 4 GB.
 
-Lo que explica el tiempo es la cantidad de sentencias, una detrás de otra, por lo que tarda cada una
-en ese momento. Sin carga, estas pruebas encadenan:
+What explains the time is the number of statements, one after another, times what each takes at that moment.
+Without load, these tests chain:
 
-| Prueba                                | Sentencias |
-| ------------------------------------- | ---------- |
-| E5b                                   | 2830       |
-| cabeza de fila (25 conexiones llenas) | 2680       |
-| E1s con las ocho corredoras ocupadas  | 2258       |
-| E1s en modo servidor                  | 1587       |
-| E3                                    | 1417       |
-| una consulta larga más vieja…         | 1071       |
-| lo de primer plano se honra…          | 877        |
+| Test                                   | Statements |
+| -------------------------------------- | ---------- |
+| E5b                                    | 2830       |
+| head of the line (25 connections full) | 2680       |
+| E1s with the eight runners busy        | 2258       |
+| E1s in server mode                     | 1587       |
+| E3                                     | 1417       |
+| an older long query…                   | 1071       |
+| foreground work is honored…            | 877        |
 
-El informe de la revisión hablaba de «unas 60 consultas»: eran las idas y vueltas que se
-veían desde la prueba, no las sentencias.
+The review report spoke of "some 60 queries": they were the round trips seen from the test, not the
+statements.
 
-## Segundo: los relojes que había debajo
+## Second: the clocks underneath
 
-Ninguna de las pruebas del issue **mide** un tiempo: cuentan llamadas de tareas y esperan hechos.
-Así que a ninguna le corresponde un reloj propio. Pero además del plazo de Vitest había dos plazos
-que vencían según la velocidad de la máquina:
+None of the tests of the issue **measures** a time: they count task calls and wait for events. So none of
+them needs a clock of its own. But besides Vitest's deadline there were two deadlines that expired depending
+on the speed of the machine:
 
-1. **`directWaiter`**, quien espera en la cola directa, usaba la espera máxima de las dependencias:
-   `maxWaitMs: 2000`. El producto la cuenta con su reloj desde que llega, y ese que espera solo
-   despierta cuando la prueba lo dice. Si al despertar ya pasaron 2 s y todavía no le toca,
-   `acquireSlot` lo rechaza. **Se vio con carga:** en una de las 5 corridas de la segunda serie,
-   «nunca para siempre» tardó 2,8 s y cayó con `rate_limited` (`connection_busy`). No era una de las
-   del issue, pero ponía el archivo en rojo con cualquier plazo de Vitest.
-2. **`until`** cortaba a los 8 s (20 s en las tres esperas de las E1s). Con los 5 s de Vitest los 8 s
-   nunca llegaban primero. Al subir el plazo de la prueba, pasaban a ser el límite que mide
-   velocidad.
+1. **`directWaiter`**, the one who waits in the direct queue, used the maximum wait of the dependencies:
+   `maxWaitMs: 2000`. The product counts it with its clock from arrival, and that waiter only wakes when the
+   test says so. If on waking 2 s have already passed and it is still not their turn, `acquireSlot` rejects
+   them. **It was seen with load:** in one of the 5 runs of the second series, «nunca para siempre» took
+   2.8 s and fell with `rate_limited` (`connection_busy`). It was not one of the issue's, but it turned the
+   file red with any Vitest deadline.
+2. **`until`** cut off at 8 s (20 s in the three waits of the E1s). With Vitest's 5 s the 8 s never came
+   first. On raising the test's deadline, they became the limit that measures speed.
 
-## Decisión
+## Decision
 
-Una sola constante en el archivo, `HANG_LIMIT_MS = 120_000`: el tope de un cuelgue. La usan tres
-cosas, para que ninguna venza antes que las otras solo porque la máquina va lenta:
+A single constant in the file, `HANG_LIMIT_MS = 120_000`: the cap of a hang. Three things use it, so that
+none expires before the others only because the machine is slow:
 
-- el plazo del grupo «la cola con una conexión llena», puesto en el `describe`;
-- el corte por omisión de `until` (se quitan los tres `20_000`);
-- la espera máxima de `directWaiter`. La señal de la prueba la corta antes si la prueba vence.
+- the deadline of the group «la cola con una conexión llena», set on the `describe`;
+- the default cutoff of `until` (the three `20_000` are removed);
+- the maximum wait of `directWaiter`. The test's signal cuts it earlier if the test expires.
 
-E5b y «cabeza de fila» ya llevaban `120_000` propio: ahora lo reciben del grupo. El plazo global de
-5 s no se toca (ADR 0042). Los tres `15_000` del subgrupo de la señal quedan como estaban.
+E5b and "head of the line" already carried their own `120_000`: now they receive it from the group. The
+global deadline of 5 s is not touched (ADR 0042). The three `15_000` of the signal subgroup stay as they
+were.
 
-El plazo va en el grupo y no solo en las pruebas del issue (**propuesta**: el plan pedía las del
-issue). Las demás del grupo son de la misma clase: encadenan cientos o miles de sentencias y no miden
-tiempo. Arreglar solo las que ya se vieron caer dejaba a E1, la tercera de las corredoras o «un
-refresco sin lugar por la mitad…» (790 a 1300 sentencias) para el próximo equipo lento.
+The deadline goes on the group and not only on the tests of the issue (**proposal**: the plan asked for
+those of the issue). The rest of the group are of the same kind: they chain hundreds or thousands of
+statements and do not measure time. Fixing only those already seen falling left E1, the third of the runners
+or «un refresco sin lugar por la mitad…» (790 to 1300 statements) for the next slow machine.
 
-**Por qué 120 s.** Es el número que ya llevaban las dos más largas del grupo. La más larga medida con
-carga tardó 13 s («cabeza de fila», con la sonda puesta).
+**Why 120 s.** It is the number the two longest of the group already carried. The longest measured with load
+took 13 s ("head of the line", with the probe on).
 
-## Comprobado
+## Checked
 
-Esperar a que la carga trabe la máquina no sirve de prueba: la falla no se repite a pedido. Se
-provocó demorando cada sentencia («Cómo repetir», C). Cada guarda se quitó por separado:
+Waiting for the load to jam the machine is no use as a test: the failure does not repeat on demand. It was
+provoked by delaying each statement ("How to repeat", C). Each guard was removed separately:
 
-| Qué se corre                                      | Demora | Archivo                          | Resultado                                                 |
-| ------------------------------------------------- | ------ | -------------------------------- | --------------------------------------------------------- |
-| E3, las dos E1s, «más vieja…» y «primer plano…»   | 10 ms  | el de antes                      | las 5 en rojo, `Test timed out in 5000ms`                 |
-| las mismas                                        | 10 ms  | el nuevo sin el plazo del grupo  | las 5 en rojo, igual                                      |
-| las mismas                                        | 10 ms  | el nuevo                         | 5 de 5 en verde, de 5,9 a 15,9 s                          |
-| las 5 que usan `directWaiter`                     | 10 ms  | el nuevo con `maxWaitMs: 2000`   | «nunca para siempre» en rojo, `connection_busy`; 4 verdes |
-| las mismas                                        | 10 ms  | el nuevo                         | 5 de 5 en verde                                           |
-| las tres de las ocho corredoras (`E1s` y la otra) | 80 ms  | el nuevo con los cortes de antes | una en rojo, `timed out waiting`                          |
-| las mismas                                        | 80 ms  | el nuevo                         | 3 de 3 en verde, de 38 a 87 s                             |
+| What is run                                          | Delay | File                                   | Result                                               |
+| ---------------------------------------------------- | ----- | -------------------------------------- | ---------------------------------------------------- |
+| E3, the two E1s, "older…" and "foreground…"          | 10 ms | the old one                            | all 5 red, `Test timed out in 5000ms`                |
+| the same                                             | 10 ms | the new one without the group deadline | all 5 red, the same                                  |
+| the same                                             | 10 ms | the new one                            | 5 of 5 green, from 5.9 to 15.9 s                     |
+| the 5 that use `directWaiter`                        | 10 ms | the new one with `maxWaitMs: 2000`     | «nunca para siempre» red, `connection_busy`; 4 green |
+| the same                                             | 10 ms | the new one                            | 5 of 5 green                                         |
+| the three of the eight runners (`E1s` and the other) | 80 ms | the new one with the old cutoffs       | one red, `timed out waiting`                         |
+| the same                                             | 80 ms | the new one                            | 3 of 3 green, from 38 to 87 s                        |
 
-Con el archivo entero y la carga de la compuerta, un turno por corrida, sin sonda ni `--testTimeout`:
-**20 de 20 en verde**, 102 pruebas cada una, de 65 a 86 s por corrida («Cómo repetir», D).
+With the whole file and the gate's load, one turn per run, without probe or `--testTimeout`: **20 of 20
+green**, 102 tests each, from 65 to 86 s per run ("How to repeat", D).
 
-En esas 20 sí hubo tramos lentos. Los tiempos de esas corridas son los que imprime Vitest, que suman
-`beforeEach` y `afterEach`, y el plazo solo corta el cuerpo (en el rojo con 10 ms, pruebas cortadas a
-los 5000 ms figuran con 5,5 a 6,8 s y más). Así que no dicen cuántas habrían caído con el plazo de
-antes. Lo que dicen: en **7 de las 20** alguna prueba sin plazo propio antes de este arreglo tardó más
-de 5 s contando sus hooks (`sobre5.py`): «E1s con las
-ocho corredoras ocupadas…» en 4 (hasta 7,2 s), «lo de primer plano…» en 1 (6,0 s) y dos que no son
-del issue, «un refresco sin lugar por la mitad…» en 2 (hasta 6,5 s) y «un refresco con su conexión
-llena…» en 1 (5,3 s). E3 llegó a 3,9 s. La más larga del grupo fue «cabeza de fila», 10,6 s.
+In those 20 there were slow stretches. The times of those runs are those Vitest prints, which add
+`beforeEach` and `afterEach`, and the deadline only cuts the body (in the red with 10 ms, tests cut at
+5000 ms appear with 5.5 to 6.8 s and more). So they do not say how many would have fallen with the old
+deadline. What they say: in **7 of the 20** some test without its own deadline before this fix took more
+than 5 s counting its hooks (`sobre5.py`): «E1s con las ocho corredoras ocupadas…» in 4 (up to 7.2 s), «lo
+de primer plano…» in 1 (6.0 s) and two that are not the issue's, «un refresco sin lugar por la mitad…» in 2
+(up to 6.5 s) and «un refresco con su conexión llena…» in 1 (5.3 s). E3 got to 3.9 s. The longest of the
+group was "head of the line", 10.6 s.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- Que ninguna prueba del grupo tarda 120 s sana. Si una máquina fuera tan lenta, la prueba da rojo
-  por tiempo. No se pierde ni se corrompe ningún dato: es una prueba con su base propia.
-- Si una prueba del grupo se cuelga, ahora se sabe a los 120 s y no a los 5.
-- `until` lo comparten pruebas de fuera del grupo: de sus 17 llamadas, 13 usan el corte por omisión y
-  4 llevan el suyo. A esas pruebas Vitest las sigue cortando en su plazo; si una falla así, el bucle
-  de su `until` puede seguir consultando hasta 120 s (antes, 8). Solo pasa en una corrida que ya está
-  en rojo.
-- La fila de quien espera en la cola directa vence a los 5 s (`WAITING_TTL_MS`) y solo se renueva
-  cuando la prueba lo despierta. No cambia lo que comprueban las pruebas: lo que cierra la cola
-  directa es la señal, y quien despierta con su fila vencida toma el lugar o vuelve a anotarse.
-  Provocado: las 5 que usan `directWaiter`, con 80 ms de demora, 5 de 5 en verde; el cuerpo dura de
-  21,7 a 75 s, y en «más vieja…» son unos 12 s por ronda, casi todos en la llamada de tareas que va
-  entre dos despertares («Cómo repetir», C).
-- La señal de la cola vence a los `SIGNAL_TTL_MS` (120 s) sin renovarse. Las pruebas del grupo la
-  renuevan con cada llamada de tareas, así que para vencer una sola llamada tendría que tardar lo
-  mismo que el plazo entero.
+- That no test of the group takes 120 s when healthy. If a machine were that slow, the test goes red for
+  time. No data is lost or corrupted: it is a test with its own database.
+- If a test of the group hangs, it is now known at 120 s and not at 5.
+- `until` is shared by tests outside the group: of its 17 calls, 13 use the default cutoff and 4 carry their
+  own. Those tests Vitest still cuts at their deadline; if one fails that way, the loop of its `until` may
+  go on querying up to 120 s (before, 8). It only happens in a run that is already red.
+- The row of whoever waits in the direct queue expires at 5 s (`WAITING_TTL_MS`) and is only renewed when
+  the test wakes them. It does not change what the tests check: what closes the direct queue is the signal,
+  and whoever wakes with their row expired takes the place or signs up again. Provoked: the 5 that use
+  `directWaiter`, with 80 ms of delay, 5 of 5 green; the body lasts from 21.7 to 75 s, and in "older…" it is
+  about 12 s per round, almost all in the task call that goes between two wake-ups ("How to repeat", C).
+- The queue's signal expires at `SIGNAL_TTL_MS` (120 s) without being renewed. The tests of the group renew
+  it with each task call, so for it to expire a single call would have to take as long as the whole
+  deadline.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- En una prueba que no mide tiempo, ningún plazo del producto que corra mientras la prueba trabaja
-  puede ser corto: espera máxima, vigencia o corte de un ayudante. Subir solo el plazo de Vitest deja
-  esos relojes debajo.
-- Fuera de este grupo hay pruebas largas que siguen con 5 s. En las 20 corridas con carga, la más
-  lenta de ellas tardó 2,6 s. Si una llega a caer, se trata como estas (ADR 0042, punto 2).
-- Una sonda que cuente sentencias de `pg` tiene que envolver las dos formas de `client.query`:
-  `pool.query` la llama con callback.
+- In a test that does not measure time, no product deadline that runs while the test works can be short:
+  maximum wait, lifetime or cutoff of a helper. Raising only Vitest's deadline leaves those clocks
+  underneath.
+- Outside this group there are long tests that keep 5 s. In the 20 runs with load, the slowest of them took
+  2.6 s. If one gets to fall, it is treated like these (ADR 0042, point 2).
+- A probe that counts `pg` statements has to wrap both forms of `client.query`: `pool.query` calls it with a
+  callback.
 
-## Cómo repetir
+## How to repeat
 
-Todo desde la raíz del repo, con `export MIXTO_PG_PORT=<puerto> && source ~/.mixto/entorno-base.sh`.
-La sonda y los guiones quedan fuera del repo (`~/.mixto/relevos/612/`).
+All from the repo root, with `export MIXTO_PG_PORT=<puerto> && source ~/.mixto/entorno-base.sh`. The probe
+and the scripts stay outside the repo (`~/.mixto/relevos/612/`).
 
-- **A. Sonda** (`sonda.ts`, `poner-sonda.sh`): copia el archivo de prueba a
-  `apps/web/src/server/zz-sonda612.test.ts` y le agrega al final un `beforeEach` y un `afterEach` que
-  anotan por prueba su duración, las sentencias (envolviendo `client.query` de cada conexión que
-  entrega el grupo de conexiones) y las filas, personas y conexiones de la base. La copia no se sube.
-  Sin carga: `SONDA_LOG=<salida> pnpm --filter @mixto/web exec vitest run src/server/zz-sonda612.test.ts`,
-  y lo mismo con `-t "E3: un refresco"` para E3 sola.
-- **B. Con carga.** Todas las corridas usan `con-carga.mjs` (la carga de
-  `scripts/compuerta/carga.mjs`, 12 procesos), cada una con su `lockf`. El grupo solo contra el
-  archivo entero: `pares.sh 5` (el solo lleva `-t "la cola con una conexión llena"`; sin sonda ni
-  `--testTimeout`), resumen con `pares.py ~/.mixto/relevos/612 5`. Con la sonda de A, E3 sola y el archivo entero:
-  `alternar.sh 5`, con `--testTimeout=180000` solo para medir; resumen con `resumen.py` y `pos2.py`.
-  `cociente.py` divide las 20 corridas de D por una corrida sin carga.
-- **C. Demora** (`demora.sh <ms> <patrón -t> <archivo>`; las copias sin una guarda, con `mutar.py`): la
-  misma sonda con `SONDA_DEMORA_MS`, que hace esperar esos milisegundos antes de mandar cada
-  sentencia.
-- **D. Veinte corridas** (`veinte.sh 20`): `lockf -k ~/.mixto/ci-local.turno node con-carga.mjs bash -c
+- **A. Probe** (`sonda.ts`, `poner-sonda.sh`): it copies the test file to
+  `apps/web/src/server/zz-sonda612.test.ts` and adds at the end a `beforeEach` and an `afterEach` that note
+  per test its duration, the statements (wrapping `client.query` of each connection the pool delivers) and
+  the rows, people and connections of the database. The copy is not uploaded. Without load:
+  `SONDA_LOG=<salida> pnpm --filter @mixto/web exec vitest run src/server/zz-sonda612.test.ts`, and the same
+  with `-t "E3: un refresco"` for E3 alone.
+- **B. With load.** All the runs use `con-carga.mjs` (the load of `scripts/compuerta/carga.mjs`, 12
+  processes), each with its `lockf`. The group alone against the whole file: `pares.sh 5` (the alone one
+  carries `-t "la cola con una conexión llena"`; without probe or `--testTimeout`), summary with
+  `pares.py ~/.mixto/relevos/612 5`. With the probe of A, E3 alone and the whole file: `alternar.sh 5`, with
+  `--testTimeout=180000` only to measure; summary with `resumen.py` and `pos2.py`. `cociente.py` divides the
+  20 runs of D by a run without load.
+- **C. Delay** (`demora.sh <ms> <patrón -t> <archivo>`; the copies without a guard, with `mutar.py`): the
+  same probe with `SONDA_DEMORA_MS`, which makes it wait those milliseconds before sending each statement.
+- **D. Twenty runs** (`veinte.sh 20`): `lockf -k ~/.mixto/ci-local.turno node con-carga.mjs bash -c
   '(cd apps/web && pnpm exec vitest run src/server/query-jobs.test.ts --reporter=verbose
-  --expect.requireAssertions=true --allowOnly=false --retry=0)'`, veinte veces. Los tiempos por
-  prueba de esas corridas se resumen con `sobre5.py`.
+  --expect.requireAssertions=true --allowOnly=false --retry=0)'`, twenty times. The per-test times of those
+  runs are summarized with `sobre5.py`.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Opus 5.5 con esfuerzo alto. La decisión se sostiene: las pruebas del issue no miden tiempo,
-y que su plazo solo ataje un cuelgue es el arreglo, no un plazo subido con otro nombre. Pero el
-plazo del grupo alcanza a las 35 pruebas, también a los dos subgrupos anidados de candados (un
-`timeout` puesto en un `describe` lo heredan sus `describe` de adentro; comprobado con un archivo
-mínimo), y no todas eran «de la misma clase».
+Reviewed by: Opus 5.5 with high effort. The decision holds: the tests of the issue do not measure time, and
+that their deadline only catches a hang is the fix, not a raised deadline under another name. But the group
+deadline reaches all 35 tests, also the two nested lock subgroups (a `timeout` set on a `describe` is
+inherited by its inner `describe`s; checked with a minimal file), and not all were "of the same kind".
 
-**Dos pruebas medían un tiempo sin decirlo, con los 5 s de Vitest.** Dejan un candado tomado de
-punta a punta, y el producto promete no esperarlo más que un tramo corto:
+**Two tests measured a time without saying so, with Vitest's 5 s.** They keep a lock taken from end to end,
+and the product promises not to wait for it more than a short stretch:
 
-- «un refresco que no consigue a tiempo el candado…»: `REFRESH_LOCK_WAIT_MS`, 250 ms («nunca espera
-  más que esto»), seis esperas;
-- «una activa sin `last_granted` no va primero…»: `LOCK_WAIT_MS`, 250 ms, en la escritura de la
-  señal (`tryLockConnection`).
+- «un refresco que no consigue a tiempo el candado…»: `REFRESH_LOCK_WAIT_MS`, 250 ms («nunca espera más que
+  esto»), six waits;
+- «una activa sin `last_granted` no va primero…»: `LOCK_WAIT_MS`, 250 ms, in writing the signal
+  (`tryLockConnection`).
 
-Con el plazo del grupo, una espera de segundos pasaba. Provocado, sin commit:
+With the group deadline, a wait of seconds passed. Provoked, without commit:
 
-| Mutación del producto                                              | main      | el PR         | con la revisión                                                |
-| ------------------------------------------------------------------ | --------- | ------------- | -------------------------------------------------------------- |
-| `REFRESH_LOCK_WAIT_MS = 3000`                                      | rojo, 5 s | verde         | rojo: la cota queda sobre 2,5 s                                |
-| `LOCK_WAIT_MS = 3000`                                              | rojo, 5 s | verde         | rojo: la cota queda sobre 2,5 s                                |
-| el refresco fija `lock_timeout` en `3000ms` en vez de su constante | —         | verde         | rojo: «persona: … expected 2987 to be less than 2000»          |
-| la señal espera la conexión 3000 ms en vez de `LOCK_WAIT_MS`       | —         | verde (6,2 s) | rojo: «… el candado de X … expected 2987 to be less than 2000» |
+| Product mutation                                                      | main     | the PR        | with the review                                               |
+| --------------------------------------------------------------------- | -------- | ------------- | ------------------------------------------------------------- |
+| `REFRESH_LOCK_WAIT_MS = 3000`                                         | red, 5 s | green         | red: the bound stays above 2.5 s                              |
+| `LOCK_WAIT_MS = 3000`                                                 | red, 5 s | green         | red: the bound stays above 2.5 s                              |
+| the refresh sets `lock_timeout` to `3000ms` instead of its constant   | —        | green         | red: «persona: … expected 2987 to be less than 2000»          |
+| the signal waits for the connection 3000 ms instead of `LOCK_WAIT_MS` | —        | green (6.2 s) | red: «… el candado de X … expected 2987 to be less than 2000» |
 
-**El arreglo.** Las dos pruebas miden la espera con su propio reloj, en la base:
-`longestLockWait` mira desde otra sesión `clock_timestamp() - query_start` de la sentencia que espera
-un candado, mientras corre la llamada. Cuenta solo la espera del candado y no las demás sentencias,
-así que no crece porque la máquina vaya lenta. La cota es ocho veces el tramo (2 s), y una aserción
-exige que quede bajo la mitad de `SIGNAL_LOCK_WAIT_MS`: si alguien sube el tramo, la prueba lo dice.
-Con la carga de la compuerta, 10 corridas de las dos: 70 esperas medidas, de 232 a 260 ms. El sondeo
-usa `until` y no agrega ninguna espera nueva al archivo.
+**The fix.** The two tests measure the wait with their own clock, in the database: `longestLockWait` looks
+from another session at `clock_timestamp() - query_start` of the statement waiting for a lock, while the call
+runs. It counts only the wait for the lock and not the other statements, so it does not grow because the
+machine is slow. The bound is eight times the stretch (2 s), and an assertion requires that it stay under
+half of `SIGNAL_LOCK_WAIT_MS`: if someone raises the stretch, the test says so. With the gate's load, 10 runs
+of the two: 70 waits measured, from 232 to 260 ms. The polling uses `until` and adds no new wait to the file.
 
-Se supone que, con la máquina cargada, la base no atrasa en más de 1,7 s el corte de un
-`lock_timeout` de 250 ms. Si lo atrasara, la prueba da rojo; no se pierde ni se corrompe nada.
+It is assumed that, with the machine loaded, the database does not delay by more than 1.7 s the cut of a
+250 ms `lock_timeout`. If it delayed it, the test goes red; nothing is lost or corrupted.
 
-**Lo que se comprobó y queda igual.**
+**What was checked and stays the same.**
 
-- Un cuelgue de verdad (un `until` que nunca se cumple en «nunca para siempre», y quien espera en la
-  cola directa sin despertar en «más vieja…»): con el PR, rojo a los 120 s; con main, a los 5 s. El
-  mensaje es el mismo en los dos, `Test timed out`, y no dice qué espera se colgó. Ninguna prueba
-  siguiente cae en cascada, y la señal de la prueba corta a quien esperaba.
-- Una conducta mala (quien espera en la cola directa no ve a la consulta retenida y le quita el
-  lugar): 7 pruebas en rojo por aserción, en 4 s, con main y con el PR.
-- `maxWaitMs` es del producto (`QUERY_QUEUE_WAIT_SECONDS`) y solo decide cuándo se rinde quien
-  espera: con 120 s, cada vuelta de `acquireSlot` hace lo mismo que con 2 s. La fila de quien espera
-  que vence a los 5 s no cambia lo que se comprueba: al despertar, quien espera entra en su propio
-  plan aunque su fila haya vencido (va detrás de todos, `query-slots.ts`, `createdAt` de `me`).
-- De dónde salen los tramos lentos no hace falta para cerrar otro cambio: las pruebas ya no dependen de
-  la velocidad, y los pares muestran que no es estado que deja una prueba a la siguiente.
+- A real hang (an `until` that is never met in «nunca para siempre», and the one who waits in the direct
+  queue without waking in "older…"): with the PR, red at 120 s; with main, at 5 s. The message is the same
+  in both, `Test timed out`, and it does not say which wait hung. No following test falls in cascade, and
+  the test's signal cut off whoever was waiting.
+- A bad behavior (the one who waits in the direct queue does not see the held query and takes its place):
+  7 tests red by assertion, in 4 s, with main and with the PR.
+- `maxWaitMs` belongs to the product (`QUERY_QUEUE_WAIT_SECONDS`) and only decides when the waiter gives up:
+  with 120 s, each round of `acquireSlot` does the same as with 2 s. The row of the waiter expiring at 5 s
+  does not change what is checked: on waking, the waiter goes into their own plan even if their row has
+  expired (they go behind everyone, `query-slots.ts`, `createdAt` of `me`).
+- Where the slow stretches come from is not needed to close another change: the tests no longer depend on
+  speed, and the pairs show that it is not state one test leaves to the next.
 
-**Para las tareas que siguen.** Antes de subir el plazo de un grupo, mutar las esperas cortas del
-producto que ese grupo ejercita (los tramos de candado) y ver que el rojo sigue. La regla K2 de la
-compuerta (`scripts/compuerta/reloj.mjs`) deja fuera los `{ timeout: … }` por ser un tope: por ahí
-pasó esto.
+**For the tasks that follow.** Before raising the deadline of a group, mutate the short waits of the product
+that the group exercises (the lock stretches) and see that the red is still there. Rule K2 of the gate
+(`scripts/compuerta/reloj.mjs`) leaves out the `{ timeout: … }` for being a cap: that is how this happened.

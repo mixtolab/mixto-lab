@@ -1,61 +1,61 @@
-# 0008. Idiomas, tema desde la base y armazón que se adapta
+# 0008. Languages, theme from the database and a frame that adapts
 
-Fecha: 2026-11-17. Estado: aceptada. Tareas 8 y D3 de F0.
+Date: 2026-11-17. Status: accepted. Tasks 8 and D3 of F0.
 
-## Decisión
+## Decision
 
-- **Idiomas con next-intl, sin el idioma en la ruta.** Las direcciones son las del plan
-  (`/w/[slug]`, `/setup`, ...). El idioma se elige en cada petición con `pickLocale`
-  (`apps/web/src/i18n/locales.ts`), en este orden: el idioma guardado en la cuenta, la cookie
-  `mixto-locale` de este navegador, el idioma del espacio, la cabecera `Accept-Language` y, al
-  final, el primero de `LOCALES` (`es`, `en`). Los textos viven en `apps/web/messages/es.json`
-  y `en.json`; el español es la referencia de claves y los tipos de next-intl comprueban cada
-  clave al compilar. El idioma del espacio cuenta solo dentro de sus pantallas y solo para quien
-  es miembro: el paso previo a cada ruta (`proxy.ts`) anota la ruta pedida y la elección del
-  idioma lee de ahí el espacio. A quien no es miembro el idioma no le dice si el espacio existe.
-- **El tema guardado se escribe como variables CSS en cada petición.** El servidor lee el tema
-  por defecto del espacio (sin caché) y lo emite en una etiqueta `<style>` como `--mx-*`
-  (`apps/web/src/lib/theme-css.ts`). Tailwind 4 mapea sus clases de color a esas variables y su
-  paleta propia queda borrada (`--color-*: initial`), así que un componente no tiene cómo usar
-  un color que no salga del tema. Cambiar un color en la base se ve en la petición siguiente,
-  sin recompilar.
-- **Claro, oscuro o según el sistema.** La cookie `mixto-mode` guarda la elección; el servidor
-  pone `data-mode` en `<html>` para que la primera pintura ya salga bien. Con `system`, una regla
-  `prefers-color-scheme` elige la variante.
-- **Armazón en tres tamaños (D3).** Escritorio (1024 px o más): barra lateral con texto que se
-  puede plegar a íconos (cookie `mixto-sidebar`). Tableta (768 a 1023 px): riel de íconos.
-  Teléfono: barra superior con el espacio y la cuenta, y barra inferior con las secciones. Las
-  secciones son una lista de datos (`apps/web/src/lib/nav.ts`) con el permiso que pide cada una;
-  el servidor manda al armazón solo las que el rol permite.
-- **Piezas propias sobre Radix.** Los menús usan las primitivas de Radix directamente, con
-  clases que salen del tema. No se usa un generador de componentes: las piezas base llegan con
-  D1 y se cambian aquí sin tocar las pantallas.
-- **Reglas comprobadas por pruebas** (`apps/web/src/ui-rules.test.ts`): los dos idiomas tienen
-  las mismas claves y ninguna vacía; ningún archivo de la app escribe un color (hexadecimal,
-  `rgb()`, `oklch()` u otra función, ni clases de la paleta de Tailwind); ningún componente
-  escribe texto visible fuera de las claves de idioma.
+- **Languages with next-intl, without the language in the route.** The addresses are those of the plan
+  (`/w/[slug]`, `/setup`, ...). The language is chosen on each request with `pickLocale`
+  (`apps/web/src/i18n/locales.ts`), in this order: the language saved in the account, this browser's
+  `mixto-locale` cookie, the space's language, the `Accept-Language` header and, at the
+  end, the first of `LOCALES` (`es`, `en`). The texts live in `apps/web/messages/es.json`
+  and `en.json`; Spanish is the reference for keys and next-intl's types check each
+  key at compile time. The space's language counts only inside its screens and only for whoever
+  is a member: the step before each route (`proxy.ts`) notes the requested route and the choice of
+  language reads the space from there. To whoever is not a member the language does not say whether the space exists.
+- **The saved theme is written as CSS variables on each request.** The server reads the space's default
+  theme (without cache) and emits it in a `<style>` tag as `--mx-*`
+  (`apps/web/src/lib/theme-css.ts`). Tailwind 4 maps its color classes to those variables and its
+  own palette is erased (`--color-*: initial`), so a component has no way of using
+  a color that does not come from the theme. Changing a color in the database is seen on the next request,
+  without recompiling.
+- **Light, dark or according to the system.** The `mixto-mode` cookie saves the choice; the server
+  puts `data-mode` on `<html>` so that the first paint already comes out right. With `system`, a
+  `prefers-color-scheme` rule chooses the variant.
+- **Frame in three sizes (D3).** Desktop (1024 px or more): a sidebar with text that
+  can be folded to icons (`mixto-sidebar` cookie). Tablet (768 to 1023 px): a rail of icons.
+  Phone: a top bar with the space and the account, and a bottom bar with the sections. The
+  sections are a list of data (`apps/web/src/lib/nav.ts`) with the permission each one asks for;
+  the server sends the frame only those the role allows.
+- **Pieces of our own on Radix.** Menus use Radix primitives directly, with
+  classes that come from the theme. A component generator is not used: the base pieces arrive with
+  D1 and are changed here without touching the screens.
+- **Rules checked by tests** (`apps/web/src/ui-rules.test.ts`): both languages have
+  the same keys and none empty; no file of the app writes a color (hexadecimal,
+  `rgb()`, `oklch()` or another function, or classes of Tailwind's palette); no component
+  writes visible text outside the language keys.
 
-## Propuestas (no pedidas en el plan)
+## Proposals (not asked for in the plan)
 
-- Las pantallas que están fuera de un espacio (primer arranque, entrar, aceptar una invitación)
-  usan el tema del primer espacio de la instalación; si no hay ninguno, el de fábrica.
-- Si el tema guardado no se puede abrir (dañado o de una versión desconocida), la pantalla usa
-  el de fábrica y el registro anota `theme.unreadable`. Así un tema roto no deja la app sin
-  colores.
-- El valor de un color se vuelve a revisar antes de escribirlo en la hoja, aunque el esquema ya
-  lo validó, y una tipografía con símbolos que podrían cerrar la etiqueta se cambia por la de
-  fábrica.
-- En tableta la barra lateral queda siempre como riel de íconos, para dar el ancho al contenido.
+- The screens that are outside a space (first startup, sign-in, accepting an invitation)
+  use the theme of the installation's first space; if there is none, the factory one.
+- If the saved theme cannot be opened (damaged or of an unknown version), the screen uses
+  the factory one and the log notes `theme.unreadable`. That way a broken theme does not leave the app without
+  colors.
+- A color's value is checked again before writing it in the sheet, although the schema already
+  validated it, and a typeface with symbols that could close the tag is replaced with the factory
+  one.
+- On tablet the sidebar always stays as a rail of icons, to give the width to the content.
 
-## Ajuste en `@mixto/db`
+## Adjustment in `@mixto/db`
 
-- `MIGRATIONS_DIR` se arma con `join(dirname(fileURLToPath(import.meta.url)), "..", "drizzle")`.
-  La forma anterior, `new URL("../drizzle", import.meta.url)`, hace que el empaquetador de la
-  app intente incluir la carpeta como un archivo y el build falla en cuanto la app importa
+- `MIGRATIONS_DIR` is built with `join(dirname(fileURLToPath(import.meta.url)), "..", "drizzle")`.
+  The previous form, `new URL("../drizzle", import.meta.url)`, makes the app's bundler
+  try to include the folder as a file and the build fails as soon as the app imports
   `@mixto/db`.
-- `@mixto/db/testing` expone `createTestDatabase` para las pruebas de la app.
+- `@mixto/db/testing` exposes `createTestDatabase` for the app's tests.
 
-## Nota del 25-nov-2026
+## Note of 25-Nov-2026
 
-El tema se sigue leyendo en cada petición, pero compilarlo ya tiene caché por versión, y los
-tamaños, pesos, radios y movimiento también salen del tema: ADR 0141.
+The theme is still read on each request, but compiling it now has a cache by version, and the
+sizes, weights, radii and motion also come from the theme: ADR 0141.

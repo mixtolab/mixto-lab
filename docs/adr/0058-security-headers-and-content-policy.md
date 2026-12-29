@@ -1,86 +1,86 @@
-# 0058. Cabeceras de seguridad y política de contenido
+# 0058. Security headers and content policy
 
-Fecha: 2026-11-19. Estado: aceptada, revisada. Arreglo (S2: CN-01, más SR-02,
-SR-05 y CN-02 del comentario del issue). Toca rutas sensibles: `apps/web/src/proxy.ts` y
-`apps/web/src/server/auth/` (`auth.ts`, `actions.ts`, `paths.ts`, `instance.ts`, `oidc-http.ts` y
-la prueba `auth.test.ts`). Lo marcado como propuesta no estaba pedido. Lo que cambió la revisión
-está al final, en "Cambios de la revisión".
+Date: 2026-11-19. Status: accepted, reviewed. Fix (S2: CN-01, plus SR-02,
+SR-05 and CN-02 of the issue's comment). It touches sensitive routes: `apps/web/src/proxy.ts` and
+`apps/web/src/server/auth/` (`auth.ts`, `actions.ts`, `paths.ts`, `instance.ts`, `oidc-http.ts` and
+the test `auth.test.ts`). What is marked as a proposal was not asked for. What the review changed
+is at the end, in "Changes from the review".
 
-## Qué cambia de ADR anteriores
+## What changes from earlier ADRs
 
-Del [ADR 0007](0007-authentication.md), que sigue vigente en lo demás:
+From [ADR 0007](0007-authentication.md), which stays in force in the rest:
 
-- salir era `signOutAction` y ahora es una ruta;
-- por https, la cookie de sesión llevaba el `__Secure-` de la librería y ahora lleva `__Host-`.
+- signing out was `signOutAction` and is now a route;
+- over https, the session cookie carried the library's `__Secure-` and now carries `__Host-`.
 
-Del [ADR 0015](0015-sign-in-with-an-oidc-provider.md), que sigue vigente en lo demás: empezar la
-entrada con el proveedor era `startOidcSignInAction` y ahora es una ruta (revisión).
+From [ADR 0015](0015-sign-in-with-an-oidc-provider.md), which stays in force in the rest: starting the
+sign-in with the provider was `startOidcSignInAction` and is now a route (review).
 
-## Qué faltaba
+## What was missing
 
-La app no mandaba cabeceras de seguridad. No tenía política de contenido. La página con el token
-de una invitación mandaba su dirección a otros sitios y se podía indexar. Las páginas con sesión
-se podían guardar en caché. Salir no limpiaba el navegador. Por https, las cookies de preferencia
-iban sin `Secure` y la de sesión sin `__Host-`.
+The app sent no security headers. It had no content policy. The page with an invitation's
+token sent its address to other sites and could be indexed. Pages with a session could be
+cached. Signing out did not clean the browser. Over https, the preference cookies
+went without `Secure` and the session one without `__Host-`.
 
-## Decisión
+## Decision
 
-### Dónde se ponen
+### Where they are set
 
-Las pone `apps/web/src/proxy.ts`, el paso previo de Next, que corre en **toda** petición
-(`matcher: "/:path*"`): páginas, rutas de API, archivos de la construcción (`/_next/static/…`),
-páginas que no existen y las respuestas que el propio paso previo rechaza. Lo que va en cada
-respuesta lo arma `apps/web/src/server/security-headers.ts`, que no depende del marco y se prueba
-directo.
+They are set by `apps/web/src/proxy.ts`, Next's previous step, which runs on **every** request
+(`matcher: "/:path*"`): pages, API routes, build files (`/_next/static/…`),
+pages that do not exist and the responses the previous step itself rejects. What goes in each
+response is built by `apps/web/src/server/security-headers.ts`, which does not depend on the framework and is tested
+directly.
 
-No van en `next.config` porque:
+They do not go in `next.config` because:
 
-- el nonce cambia en cada petición;
-- y si la app va por https se sabe al arrancar, por `APP_URL`, no al construir. La misma
-  construcción sirve una instalación por http y otra por https.
+- the nonce changes on each request;
+- and whether the app goes over https is known on starting, by `APP_URL`, not on building. The same
+  build serves an installation over http and another over https.
 
-Es igual en los dos modos: en los dos, el cifrado lo pone lo que está delante (Caddy o la
-plataforma), y la app sabe que va por https por su `APP_URL`. Caddy no agrega ninguna de estas
-cabeceras, así que no contradice a la app.
+It is the same in both modes: in both, encryption is put by what is in front (Caddy or the
+platform), and the app knows it goes over https by its `APP_URL`. Caddy adds none of these
+headers, so it does not contradict the app.
 
-### Las cabeceras
+### The headers
 
-| Cabecera                    | Valor                                 | Cuándo                                           |
+| Header                      | Value                                 | When                                             |
 | --------------------------- | ------------------------------------- | ------------------------------------------------ |
-| `Content-Security-Policy`   | la política de abajo                  | siempre                                          |
-| `X-Content-Type-Options`    | `nosniff`                             | siempre                                          |
-| `Referrer-Policy`           | `same-origin`                         | siempre, salvo en las rutas con token            |
-| `Referrer-Policy`           | `no-referrer`                         | `/invite/<token>` y `/reset-password/<token>`    |
-| `X-Robots-Tag`              | `noindex, nofollow`                   | en esas mismas rutas                             |
-| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` | solo si `APP_URL` es https                       |
-| `Cache-Control`             | `no-store`                            | todo, salvo los archivos de `/_next/static/`     |
-| `Clear-Site-Data`           | `"cache", "storage"`                  | la respuesta de salir                            |
-| `Refresh`                   | `0;url=<pantalla del proveedor>`      | la respuesta de empezar la entrada con proveedor |
+| `Content-Security-Policy`   | the policy below                      | always                                           |
+| `X-Content-Type-Options`    | `nosniff`                             | always                                           |
+| `Referrer-Policy`           | `same-origin`                         | always, except on routes with a token            |
+| `Referrer-Policy`           | `no-referrer`                         | `/invite/<token>` and `/reset-password/<token>`  |
+| `X-Robots-Tag`              | `noindex, nofollow`                   | on those same routes                             |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` | only if `APP_URL` is https                       |
+| `Cache-Control`             | `no-store`                            | everything, except the files of `/_next/static/` |
+| `Clear-Site-Data`           | `"cache", "storage"`                  | the sign-out response                            |
+| `Refresh`                   | `0;url=<pantalla del proveedor>`      | the response of starting the provider sign-in    |
 
-- **`same-origin` y no `no-referrer` para toda la app.** Con `no-referrer`, un formulario mandado
-  sin JavaScript sale con `Origin: null`. La guarda del paso previo (`isCrossSiteWrite`) y la del
-  marco lo rechazan como si viniera de otro sitio. Con `same-origin`, afuera no sale nada: ni la
-  ruta (que dice qué espacio y qué dataset se mira) ni el origen.
-- **Las rutas con token** (`isTokenPath`, en `auth/paths.ts`) llevan además la etiqueta
-  `<meta name="referrer">` y la de `robots` en su página. La de reset ya la tenía. Por eso esas
-  dos páginas solo se pueden mandar con JavaScript: sin él, el formulario sale con `Origin: null`.
-  Ya pasaba en main con la de reset.
-- **HSTS** no lleva `preload`: entrar a la lista de los navegadores no tiene vuelta, y lo decide
-  quien opera el dominio. `includeSubDomains` cubre solo los subdominios del nombre de la app
-  (`*.bi.ejemplo.test`), no los del dominio de arriba.
-- **Los archivos de la construcción** conservan su propia caché (`public, max-age=31536000,
-  immutable`). Llevan la política sin nonce (`script-src 'self'`), `nosniff` y, con https, HSTS.
-- En la página de "no encontrado", el marco pone su propio `Cache-Control`
-  (`private, no-cache, no-store, …`), que también lleva `no-store`.
+- **`same-origin` and not `no-referrer` for the whole app.** With `no-referrer`, a form sent
+  without JavaScript goes out with `Origin: null`. The previous step's guard (`isCrossSiteWrite`) and the
+  framework's reject it as if it came from another site. With `same-origin`, nothing goes outside: neither the
+  path (which says which space and which dataset is being looked at) nor the origin.
+- **Routes with a token** (`isTokenPath`, in `auth/paths.ts`) also carry the tag
+  `<meta name="referrer">` and that of `robots` on their page. The reset one already had it. That is why those
+  two pages can only be sent with JavaScript: without it, the form goes out with `Origin: null`.
+  It already happened in main with the reset one.
+- **HSTS** carries no `preload`: entering the browsers' list has no way back, and whoever
+  operates the domain decides it. `includeSubDomains` covers only the subdomains of the app's name
+  (`*.bi.ejemplo.test`), not those of the domain above.
+- **Build files** keep their own cache (`public, max-age=31536000,
+  immutable`). They carry the policy without nonce (`script-src 'self'`), `nosniff` and, with https, HSTS.
+- On the "not found" page, the framework puts its own `Cache-Control`
+  (`private, no-cache, no-store, …`), which also carries `no-store`.
 
-### La política de contenido
+### The content policy
 
-Con nonce (todo lo que no es un archivo estático):
+With nonce (everything that is not a static file):
 
 ```
 default-src 'self';
-script-src 'self' 'nonce-<16 bytes al azar>' 'strict-dynamic' 'report-sample';
-style-src 'self' 'nonce-<el mismo>' 'report-sample';
+script-src 'self' 'nonce-<16 random bytes>' 'strict-dynamic' 'report-sample';
+style-src 'self' 'nonce-<the same>' 'report-sample';
 img-src 'self' data:;
 font-src 'self';
 connect-src 'self';
@@ -88,345 +88,345 @@ object-src 'none';
 base-uri 'none';
 form-action 'self';
 frame-ancestors 'none';
-upgrade-insecure-requests        (solo con https)
+upgrade-insecure-requests        (only with https)
 ```
 
-- **Sin `'unsafe-inline'` ni `'unsafe-eval'`.** Solo corren los scripts que llevan el nonce de la
-  respuesta y lo que esos scripts carguen (`'strict-dynamic'`). `'self'` queda para navegadores
-  que no entienden `'strict-dynamic'`; los que sí, lo ignoran. El paso previo pone el nonce en la
-  petición (`x-nonce` y la cabecera de la política) y pisa lo que traiga quien pide. Next lo lee de
-  ahí y lo pone en sus propios scripts.
-- **Estilos.** Una etiqueta `<style>` necesita el nonce. Un atributo `style` escrito en el HTML no
-  pasa nunca. Lo que React pone en `style` desde el navegador va por el modelo de objetos de CSS y
-  no es un atributo, así que pasa.
-- **`'report-sample'`** no deja pasar nada. Pide que el aviso de lo bloqueado traiga sus primeros
-  40 caracteres. Sirve para saber qué fue, y los recorridos lo usan para reconocer lo que inyectan
-  a propósito.
-- **`form-action 'self'`, sin ningún origen de afuera.** Los formularios solo van a la app, también
-  en una instalación con proveedor de identidad. `form-action` rige además las redirecciones que
-  siguen a un envío, así que entrar con el proveedor no termina en una redirección: ver "Entrar con
-  el proveedor de identidad", más abajo.
-- **En desarrollo** (`next dev`, `NODE_ENV=development`) se suman `'unsafe-eval'` a los scripts y
-  `'unsafe-inline'` a los estilos, sin nonce en estilos (con un nonce en la lista, el navegador no
-  hace caso de `'unsafe-inline'`). El marco los necesita para mostrar sus errores. `next build` y
-  `next start` corren siempre en producción: una prueba lo comprueba.
+- **Without `'unsafe-inline'` or `'unsafe-eval'`.** Only the scripts that carry the response's nonce
+  and what those scripts load (`'strict-dynamic'`) run. `'self'` stays for browsers
+  that do not understand `'strict-dynamic'`; those that do, ignore it. The previous step puts the nonce in the
+  request (`x-nonce` and the policy header) and overwrites what the asker brings. Next reads it from
+  there and puts it on its own scripts.
+- **Styles.** A `<style>` tag needs the nonce. A `style` attribute written in the HTML never
+  passes. What React puts in `style` from the browser goes through the CSS object model and
+  is not an attribute, so it passes.
+- **`'report-sample'`** lets nothing through. It asks that the notice of what was blocked bring its first
+  40 characters. It serves to know what it was, and the walks use it to recognize what they inject
+  on purpose.
+- **`form-action 'self'`, without any outside origin.** Forms only go to the app, also
+  in an installation with an identity provider. `form-action` also governs the redirects that
+  follow a submission, so signing in with the provider does not end in a redirect: see "Signing in with
+  the identity provider", below.
+- **In development** (`next dev`, `NODE_ENV=development`) `'unsafe-eval'` is added to scripts and
+  `'unsafe-inline'` to styles, without nonce in styles (with a nonce in the list, the browser
+  ignores `'unsafe-inline'`). The framework needs them to show its errors. `next build` and
+  `next start` always run in production: a test checks it.
 
-#### Lo único abierto de más: `img-src data:`
+#### The only extra opening: `img-src data:`
 
-Los dibujos de los conectores van como `<img src="data:image/svg+xml,…">` (`ConnectorIcon`). Como
-imagen, un SVG no corre nada ni pide nada a la red. Solo las imágenes abren `data:`, y una prueba
-revisa que ninguna otra directiva lo tenga. Se descartó:
+The connectors' drawings go as `<img src="data:image/svg+xml,…">` (`ConnectorIcon`). As an
+image, an SVG runs nothing and asks nothing of the network. Only images open `data:`, and a test
+checks that no other directive has it. Discarded:
 
-- **Servir el SVG desde una ruta de la app.** Quien abriera esa dirección tendría un documento SVG
-  en el origen de la app, con lo que el SVG traiga. Es más peligroso que una imagen `data:`, que el
-  navegador nunca abre como documento.
-- **Ponerlo en línea en la página.** Correría dentro de la página: la política bloquearía sus
-  scripts, pero también sus atributos `style`.
-- **Un `blob:`.** Es otra apertura y solo existe en el navegador.
+- **Serving the SVG from an app route.** Whoever opened that address would have an SVG document
+  in the app's origin, with whatever the SVG brings. It is more dangerous than a `data:` image, which the
+  browser never opens as a document.
+- **Putting it inline in the page.** It would run inside the page: the policy would block its
+  scripts, but also its `style` attributes.
+- **A `blob:`.** It is another opening and only exists in the browser.
 
-### Lo que la app agrega a la página lleva el nonce del documento
+### What the app adds to the page carries the document's nonce
 
-Al navegar dentro de la app, el documento no se recarga y su política sigue siendo la de la
-primera respuesta. El nonce de las peticiones siguientes no le sirve. Por eso lo que se agrega
-después de cargar usa el nonce del documento (`documentNonce()` en `lib/csp-nonce.ts`). Lo lee de
-la propiedad `nonce` de un script: el navegador esconde el atributo, pero la propiedad lo
-conserva.
+On navigating within the app, the document is not reloaded and its policy is still that of the
+first response. The nonce of following requests does not serve it. That is why what is added
+after loading uses the document's nonce (`documentNonce()` in `lib/csp-nonce.ts`). It reads it from
+the `nonce` property of a script: the browser hides the attribute, but the property
+keeps it.
 
-- **El tema** (`ThemeStyle`): una etiqueta `<style>` que se pinta en el servidor con el nonce de
-  la petición y, en el navegador, con el del documento. Al hidratar son el mismo.
-- **El editor de SQL**: `EditorView.cspNonce`.
-- **Los menús y diálogos de Radix** traban el desplazamiento con una etiqueta `<style>`. La
-  librería que la escribe toma el nonce de `__webpack_nonce__`, la variable que también leen otras
-  librerías de estilos. `components/browser-setup.tsx` la define como una propiedad que devuelve
-  `documentNonce()` en el momento (y que ignora lo que se le escriba). Se descartó sumar `get-nonce`
-  como dependencia directa para llamar a `setNonce`: cambia `pnpm-lock.yaml` y depende igual de que
-  haya una sola copia del módulo. **Lo que supone:** que el empaquetador deja `__webpack_nonce__`
-  como variable global (Turbopack lo hace; se revisó en la construcción). Si un día no la deja, la
-  etiqueta de Radix sale sin nonce, el navegador la bloquea y el vigilante de los recorridos falla.
-  No se pierde ni se corrompe nada.
-- **Zod**, la primera vez que valida un objeto, prueba si puede armar un validador con `Function`.
-  La política no lo deja, y el navegador avisa aunque Zod atrape el error. Con
-  `z.config({ jitless: true })` en el navegador no lo prueba.
-- **El cuadro de color** de Ajustes › Apariencia era un `style={{ background }}` pintado en el
-  servidor, que la política bloquea. Ahora es un SVG con `fill`, un atributo de presentación que no
-  es un estilo.
-  _Nota del 25-nov-2026: además, ese SVG tiene que dibujarlo un componente de cliente. Ver
-  el [ADR 0147](0147-svgs-are-drawn-by-a-client-component.md)._
-- **Escribir sobre una selección del editor.** Chrome, al reemplazar una selección que empieza en
-  una palabra coloreada, pone lo escrito en un elemento con `style="color: …; font-weight: …"`
-  para que se vea como lo borrado. Se probó con `contenteditable="plaintext-only"` y con
-  `-webkit-user-modify`, y lo hace igual. `type-over-selection.ts` cancela ese `beforeinput` y
-  hace el cambio por el editor, pasando por sus manejadores (cerrar paréntesis, autocompletar). Lo
-  que entra por un método de entrada con composición no se puede cancelar y sigue por el
-  navegador.
+- **The theme** (`ThemeStyle`): a `<style>` tag painted on the server with the request's
+  nonce and, in the browser, with the document's. On hydrating they are the same.
+- **The SQL editor**: `EditorView.cspNonce`.
+- **Radix menus and dialogs** lock scrolling with a `<style>` tag. The
+  library that writes it takes the nonce from `__webpack_nonce__`, the variable other
+  styles libraries also read. `components/browser-setup.tsx` defines it as a property that returns
+  `documentNonce()` at the moment (and ignores what is written to it). Adding `get-nonce`
+  as a direct dependency to call `setNonce` was discarded: it changes `pnpm-lock.yaml` and depends the same on
+  there being a single copy of the module. **What it assumes:** that the bundler leaves `__webpack_nonce__`
+  as a global variable (Turbopack does; it was checked in the build). If one day it does not, Radix's
+  tag comes out without nonce, the browser blocks it and the walks' watcher fails.
+  Nothing is lost or corrupted.
+- **Zod**, the first time it validates an object, tries whether it can build a validator with `Function`.
+  The policy does not let it, and the browser warns even if Zod catches the error. With
+  `z.config({ jitless: true })` in the browser it does not try.
+- **The color swatch** of Settings › Appearance was a `style={{ background }}` painted on the
+  server, which the policy blocks. Now it is an SVG with `fill`, a presentation attribute that is not
+  a style.
+  _Note of 25-Nov-2026: besides, that SVG has to be drawn by a client component. See
+  [ADR 0147](0147-svgs-are-drawn-by-a-client-component.md)._
+- **Typing over an editor selection.** Chrome, on replacing a selection that begins in
+  a colored word, puts what is typed in an element with `style="color: …; font-weight: …"`
+  so it looks like what was deleted. It was tried with `contenteditable="plaintext-only"` and with
+  `-webkit-user-modify`, and it does it the same. `type-over-selection.ts` cancels that `beforeinput` and
+  makes the change through the editor, going through its handlers (closing parentheses, autocomplete). What
+  comes in through an input method with composition cannot be canceled and goes on through the
+  browser.
 
-### Salir
+### Signing out
 
-Salir es una ruta (`POST /api/auth/sign-out`, `SIGN_OUT_PATH`), no una acción del servidor. Una
-acción no deja poner cabeceras propias en su respuesta, y salir necesita `Clear-Site-Data`. La
-ruta cierra la sesión, borra sus cookies y responde 303 a `/login` con:
+Signing out is a route (`POST /api/auth/sign-out`, `SIGN_OUT_PATH`), not a server action. An
+action does not let one set headers of its own on its response, and signing out needs `Clear-Site-Data`. The
+route closes the session, deletes its cookies and responds 303 to `/login` with:
 
 - `Clear-Site-Data: "cache", "storage"`;
 - `Cache-Control: no-store`.
 
-Los formularios mandan la petición directo, así que también funcionan sin JavaScript. El menú de
-la cuenta envía un formulario escondido (`SIGN_OUT_FORM_ID`). `signOutAction` ya no existe. La
-guarda del paso previo rechaza una petición de salir que venga de otro sitio.
+The forms send the request directly, so they also work without JavaScript. The account
+menu submits a hidden form (`SIGN_OUT_FORM_ID`). `signOutAction` no longer exists. The
+previous step's guard rejects a sign-out request coming from another site.
 
-- **Sin `"cookies"`.** Ese valor borra las cookies de todo el dominio registrable (`ejemplo.test`
-  y todos sus subdominios): cerraría la sesión de otras aplicaciones del mismo dominio. La cookie
-  de sesión ya la borra la respuesta con su `Set-Cookie`.
-- `"storage"` borra lo que la app guarde en el navegador (hoy no guarda nada) y `"cache"`, sus
-  copias. El navegador solo hace caso de esta cabecera en un contexto seguro (https o `localhost`).
+- **Without `"cookies"`.** That value deletes the cookies of the whole registrable domain (`ejemplo.test`
+  and all its subdomains): it would close the session of other applications of the same domain. The session
+  cookie is already deleted by the response with its `Set-Cookie`.
+- `"storage"` deletes what the app saves in the browser (today it saves nothing) and `"cache"`, its
+  copies. The browser only heeds this header in a secure context (https or `localhost`).
 
-### Entrar con el proveedor de identidad
+### Signing in with the identity provider
 
-Empezar la entrada es una ruta (`POST /api/auth/oidc/start`, `OIDC_START_PATH`), no una acción del
-servidor, y la pantalla de entrada la llama con un formulario normal. La ruta deja la cookie del
-flujo y responde **200, con una página de la app y la cabecera `Refresh`** que lleva a la persona
-a la pantalla del proveedor (`providerHandoff`, en `auth/oidc-http.ts`). No responde una
-redirección.
+Starting the sign-in is a route (`POST /api/auth/oidc/start`, `OIDC_START_PATH`), not a server
+action, and the sign-in screen calls it with a normal form. The route leaves the flow
+cookie and responds **200, with an app page and the `Refresh` header** that takes the person
+to the provider's screen (`providerHandoff`, in `auth/oidc-http.ts`). It does not respond with a
+redirect.
 
-- **Por qué no una redirección.** El navegador aplica `form-action` a cada salto de una navegación
-  que nace de un formulario. Una redirección al proveedor solo pasa si la política nombra el
-  origen de cada salto, y la app no los puede saber: el estándar deja que la pantalla de entrada
-  esté en otro origen que el emisor, y el proveedor puede pasar por otros antes de mostrarla. Una
-  página de la app que después navega es una navegación nueva, y `form-action` no la mira.
-- **Un solo camino.** El envío es del navegador en los tres casos: con la página lista, con un
-  clic antes de que carguen sus scripts y sin JavaScript. No depende de cuánto tarde la página en
-  quedar lista.
-- **La página de paso** lleva un enlace al proveedor, con su texto en los idiomas, por si el
-  navegador no sigue la cabecera. No trae scripts ni estilos. Con espera cero, el navegador la
-  reemplaza en el historial: volver atrás desde el proveedor lleva a la pantalla de entrada, sin
-  mandar el formulario de nuevo.
-- **Solo a direcciones http o https.** Si la descripción del proveedor trae otra cosa, la persona
-  vuelve a la pantalla de entrada con el aviso de siempre y no queda cookie del flujo.
-- La guarda del paso previo rechaza un inicio que venga de otro sitio, como antes.
+- **Why not a redirect.** The browser applies `form-action` to each hop of a navigation
+  born of a form. A redirect to the provider only passes if the policy names the
+  origin of each hop, and the app cannot know them: the standard lets the sign-in screen
+  be on another origin than the issuer, and the provider may go through others before showing it. An
+  app page that then navigates is a new navigation, and `form-action` does not look at it.
+- **A single path.** The submission is the browser's in all three cases: with the page ready, with a
+  click before its scripts load and without JavaScript. It does not depend on how long the page takes to
+  be ready.
+- **The handoff page** carries a link to the provider, with its text in the languages, in case the
+  browser does not follow the header. It brings no scripts or styles. With zero wait, the browser
+  replaces it in the history: going back from the provider leads to the sign-in screen, without
+  sending the form again.
+- **Only to http or https addresses.** If the provider's description brings something else, the person
+  goes back to the sign-in screen with the usual notice and no flow cookie is left.
+- The previous step's guard rejects a start coming from another site, as before.
 
 ### Cookies (CN-02)
 
-Por https, las cuatro cookies (`mixto.session_token`, `mixto-mode`, `mixto-locale`,
-`mixto-sidebar`) llevan `Secure` y el prefijo `__Host-`:
+Over https, the four cookies (`mixto.session_token`, `mixto-mode`, `mixto-locale`,
+`mixto-sidebar`) carry `Secure` and the `__Host-` prefix:
 
-- el navegador solo guarda una cookie `__Host-` si va con `Secure`, con `Path=/` y sin `Domain`;
-- así nadie puede escribirla en lugar de la app, ni desde una conexión sin cifrar ni desde otro
-  subdominio.
+- the browser only saves a `__Host-` cookie if it goes with `Secure`, with `Path=/` and without `Domain`;
+- so nobody can write it in place of the app, neither from an unencrypted connection nor from another
+  subdomain.
 
-Por http (una instalación de prueba en el propio equipo) van sin prefijo: el navegador no
-aceptaría la cookie.
+Over http (a test installation on one's own machine) they go without prefix: the browser would not
+accept the cookie.
 
-- Los nombres salen de `lib/cookie-names.ts` (`cookieName`). Que la app va por https lo dice
-  `servedOverHttps()` en `server/config.ts`, según `APP_URL`; `usesSecureCookies()` la usa.
-- **Las de preferencia**: `__Host-` y `Secure` también, propuesta. CN-02 pedía `Secure`; con el
-  mismo prefijo, una cookie plantada desde otro subdominio tampoco cambia el idioma ni el modo de
-  nadie.
-- **La de sesión.** La librería, con cookies seguras, antepone `__Secure-` y no deja elegir otro
-  prefijo. Por eso se le apaga (`useSecureCookies: false`) y el nombre con `__Host-` y `Secure` se
-  ponen aquí. Va igual para las otras cookies que la librería escribe o borra (`session_data`,
-  `dont_remember`, `account_data`). Las cookies de paso de la entrada con proveedor ya llevaban
+- The names come from `lib/cookie-names.ts` (`cookieName`). That the app goes over https is said by
+  `servedOverHttps()` in `server/config.ts`, according to `APP_URL`; `usesSecureCookies()` uses it.
+- **The preference ones**: `__Host-` and `Secure` too, proposal. CN-02 asked for `Secure`; with the
+  same prefix, a cookie planted from another subdomain does not change anyone's language or mode
+  either.
+- **The session one.** The library, with secure cookies, prepends `__Secure-` and does not let another
+  prefix be chosen. That is why it is turned off (`useSecureCookies: false`) and the name with `__Host-` and `Secure` are
+  set here. It goes the same for the other cookies the library writes or deletes (`session_data`,
+  `dont_remember`, `account_data`). The handoff cookies of the provider sign-in already carried
   `__Host-`.
-- **El cambio de nombre cierra una vez las sesiones abiertas** de una instalación por https. La
-  cookie `__Secure-mixto.session_token` deja de leerse y cada persona vuelve a entrar. Las
-  preferencias (modo, idioma, barra lateral) vuelven una vez a lo de siempre. No se lee el nombre
-  de antes como respaldo, porque eso deshace lo que el prefijo protege. Las cookies viejas quedan
-  en el navegador hasta que vencen, sin que nadie las lea. Las filas de sesión de la base vencen
-  solas.
+- **The name change closes once the open sessions** of an installation over https. The
+  cookie `__Secure-mixto.session_token` stops being read and each person signs in again. The
+  preferences (mode, language, sidebar) go back once to the usual. The previous name is not read
+  as a fallback, because that undoes what the prefix protects. The old cookies stay
+  in the browser until they expire, without anyone reading them. The database's session rows expire
+  by themselves.
 
-### Cómo se comprueba
+### How it is checked
 
-- `e2e/cabeceras.spec.ts` revisa cada cabecera con su valor en cuatro instalaciones: modo servidor
-  y modo serverless, cada una sin https y con https (`FLOWS_HTTPS` y `FLOWS_SERVERLESS_HTTPS`,
-  puertos 3104 y 3105, configuradas con una dirección https y servidas por http). A cada una le
-  pide:
-  - una página (sus scripts llevan el mismo nonce de la política);
-  - una ruta de API;
-  - un archivo estático sacado de la propia página;
-  - una página que no existe;
-  - un envío desde otro sitio;
-  - las dos rutas con token.
+- `e2e/cabeceras.spec.ts` checks each header with its value on four installations: server mode
+  and serverless mode, each without https and with https (`FLOWS_HTTPS` and `FLOWS_SERVERLESS_HTTPS`,
+  ports 3104 and 3105, configured with an https address and served over http). It asks each
+  one for:
+  - a page (its scripts carry the same nonce as the policy);
+  - an API route;
+  - a static file taken from the page itself;
+  - a page that does not exist;
+  - a submission from another site;
+  - the two routes with a token.
 
-  Prueba además:
-  - salir con https (`__Host-`, `Secure`, `Clear-Site-Data`);
-  - `form-action` exactamente `'self'`;
-  - que con https las preferencias solo se leen con `__Host-`;
-  - las páginas con sesión sin copia, también como las pide la app al navegar;
-  - que después de salir, volver atrás no muestra el espacio;
-  - `tick` sin copia, con y sin el secreto.
-- **El vigilante** (`e2e/fixtures.ts`) escucha `securitypolicyviolation` y la consola en cada
-  página de cada contexto, también los que un recorrido abre aparte. Falla el recorrido si ve una
-  violación. `src/e2e-rules.test.ts` exige que cada recorrido use ese `test` y que ninguno abra su
-  propio navegador.
-- **El canario** (`e2e/politica-de-contenido.spec.ts`) inyecta en una respuesta real un script,
-  una etiqueta de estilo y un atributo `style`. Comprueba que no corren y que el vigilante los vio
-  por sus dos caminos, también en un contexto aparte.
-- `e2e/entrar-con-proveedor.spec.ts` (revisión) entra con un proveedor de mentira cuya pantalla
-  está en otro origen que su emisor, en una instalación propia (puerto 3106; el proveedor, en el
-  3126). Llega al proveedor y vuelve en los tres casos: con la página lista, con un clic antes de
-  que carguen sus scripts y sin JavaScript. El primero sigue hasta enlazar la cuenta y entrar.
-- Pruebas unitarias:
-  - la ruta de empezar la entrada con proveedor y su respuesta (`oidc/start/route.test.ts`,
+  It also tests:
+  - signing out with https (`__Host-`, `Secure`, `Clear-Site-Data`);
+  - `form-action` exactly `'self'`;
+  - that with https preferences are only read with `__Host-`;
+  - pages with a session without a copy, also as the app asks for them on navigating;
+  - that after signing out, going back does not show the space;
+  - `tick` without a copy, with and without the secret.
+- **The watcher** (`e2e/fixtures.ts`) listens to `securitypolicyviolation` and the console on each
+  page of each context, also those a walk opens separately. It fails the walk if it sees a
+  violation. `src/e2e-rules.test.ts` requires each walk to use that `test` and none to open its
+  own browser.
+- **The canary** (`e2e/politica-de-contenido.spec.ts`) injects into a real response a script,
+  a style tag and a `style` attribute. It checks they do not run and that the watcher saw them
+  by its two paths, also in a separate context.
+- `e2e/entrar-con-proveedor.spec.ts` (review) signs in with a fake provider whose screen
+  is on another origin than its issuer, on an installation of its own (port 3106; the provider, on
+  3126). It reaches the provider and returns in all three cases: with the page ready, with a click before
+  its scripts load and without JavaScript. The first goes on until linking the account and signing in.
+- Unit tests:
+  - the route that starts the provider sign-in and its response (`oidc/start/route.test.ts`,
     `oidc-http.test.ts`);
-  - la política y las cabeceras (`security-headers.test.ts`);
-  - el paso previo (`proxy.test.ts`);
-  - los nombres y atributos de las cookies (`cookie-names.test.ts`, `preferences.test.ts`, y
-    `auth.test.ts` al entrar, renovar y salir por https);
-  - `tick` sin copia en sus tres salidas;
+  - the policy and the headers (`security-headers.test.ts`);
+  - the previous step (`proxy.test.ts`);
+  - the cookies' names and attributes (`cookie-names.test.ts`, `preferences.test.ts`, and
+    `auth.test.ts` on signing in, renewing and signing out over https);
+  - `tick` without a copy in its three ways out;
   - `isTokenPath`.
-- `e2e/datasets.spec.ts` teclea sobre una selección del editor: reemplaza, un paréntesis la
-  envuelve y deshacer vuelve atrás.
+- `e2e/datasets.spec.ts` types over an editor selection: it replaces, a parenthesis
+  wraps it and undo goes back.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **`no-store` en todo lo que no es un archivo de la construcción**, no solo en `/w/**` y `tick`.
-  Toda respuesta de la app sale de la base o depende de quién pide (sesión, idioma), y en main
-  ninguna ruta pedía guardarse: las que ponían `Cache-Control` ya decían `no-store`.
-- `__Host-` también en las cookies de preferencia.
+- **`no-store` on everything that is not a build file**, not only on `/w/**` and `tick`.
+  Every response of the app comes from the database or depends on who asks (session, language), and in main
+  no route asked to be cached: those that set `Cache-Control` already said `no-store`.
+- `__Host-` also on the preference cookies.
 - `'report-sample'`.
-- `Referrer-Policy: same-origin` en toda la app.
+- `Referrer-Policy: same-origin` across the app.
 
-## Lo que cuesta
+## What it costs
 
-Medido en este equipo, contra la construcción de main y la de la rama, con 3000 pedidos seguidos a
-un archivo estático y 750 a `/login`, en dos vueltas cada una:
+Measured on this machine, against main's build and the branch's, with 3000 consecutive requests to
+a static file and 750 to `/login`, in two rounds each:
 
-| Qué                            | main           | con el arreglo |
-| ------------------------------ | -------------- | -------------- |
-| archivo estático, mediana      | 0,52 a 0,55 ms | 0,62 a 0,63 ms |
-| archivo estático, percentil 95 | 0,80 a 0,91 ms | 1,07 a 1,08 ms |
-| `/login`, mediana              | 8,5 a 9,4 ms   | 9,4 ms         |
-| HTML de `/login`               | 68.422 bytes   | 69.767 bytes   |
-| cabeceras de una respuesta     | 477 bytes      | 863 bytes      |
+| What                         | main            | with the fix    |
+| ---------------------------- | --------------- | --------------- |
+| static file, median          | 0.52 to 0.55 ms | 0.62 to 0.63 ms |
+| static file, 95th percentile | 0.80 to 0.91 ms | 1.07 to 1.08 ms |
+| `/login`, median             | 8.5 to 9.4 ms   | 9.4 ms          |
+| `/login` HTML                | 68,422 bytes    | 69,767 bytes    |
+| headers of a response        | 477 bytes       | 863 bytes       |
 
-- **Los archivos estáticos pasan ahora por el paso previo.** En main los excluía su `matcher`.
-  Cuesta unos 0,1 ms por archivo, sin tocar la base ni la sesión: sale antes.
-- **El nonce no cambia cómo se pinta una página.** En main las 58 rutas ya eran dinámicas (`ƒ` en
-  la salida de `next build`: la raíz lee la cookie de idioma). Con el arreglo son 59, por la ruta
-  de salir. La diferencia en `/login` cae dentro del ruido.
-- **El HTML crece 1,3 KB** (el nonce en cada script y estilo) y **cada respuesta lleva unos 390
-  bytes más** de cabeceras.
-- **Sin copia en caché.** Chrome no guarda en su caché de ida y vuelta una página con `no-store`:
-  volver a la app con el botón de atrás, desde otro sitio, la pide de nuevo. Dentro de la app se
-  navega sin recargar, así que no cambia nada.
-- **Una vez, al publicar en una instalación por https**: se cierran las sesiones y las
-  preferencias vuelven a lo de siempre.
-- **Zod sin JIT** en el navegador valida un poco más lento: datos del tamaño de un formulario.
+- **Static files now go through the previous step.** In main its `matcher` excluded them.
+  It costs some 0.1 ms per file, without touching the database or the session: it goes out early.
+- **The nonce does not change how a page is painted.** In main the 58 routes were already dynamic (`ƒ` in
+  the output of `next build`: the root reads the language cookie). With the fix there are 59, because of the
+  sign-out route. The difference on `/login` falls within the noise.
+- **The HTML grows 1.3 KB** (the nonce on each script and style) and **each response carries some 390
+  more bytes** of headers.
+- **No cached copy.** Chrome does not keep in its back/forward cache a page with `no-store`:
+  going back to the app with the back button, from another site, asks for it again. Inside the app one
+  navigates without reloading, so nothing changes.
+- **Once, on publishing to an installation over https**: sessions are closed and
+  preferences go back to the usual.
+- **Zod without JIT** in the browser validates a bit slower: data the size of a form.
 
-## Lo que queda sin estas cabeceras
+## What remains without these headers
 
-- **Lo que responde Caddy por su cuenta**: el 404 de `/api/internal/*` desde afuera y el 502 o
-  504 cuando ninguna instancia contesta. No llevan datos.
-- **En serverless, si la plataforma sirve `/_next/static/` sin pasar por la app**, esos archivos
-  llevan las cabeceras de la plataforma. Son los scripts y estilos de la construcción, con su tipo
-  correcto. La guía de serverless pide no poner otra política en la plataforma: dos políticas se
-  suman, y una sin el nonce bloquearía la app.
+- **What Caddy answers on its own**: the 404 of `/api/internal/*` from outside and the 502 or
+  504 when no instance answers. They carry no data.
+- **In serverless, if the platform serves `/_next/static/` without going through the app**, those files
+  carry the platform's headers. They are the build's scripts and styles, with their correct
+  type. The serverless guide asks not to put another policy on the platform: two policies
+  add up, and one without the nonce would block the app.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Nada de `style` en lo que se pinta en el servidor**: la política lo bloquea. Para lo que se
-  ve, usar clases, las variables del tema o atributos de SVG. Un `style` que React pone ya en el
-  navegador pasa. _Nota del 25-nov-2026: un `<svg>` o un `<math>` va en un componente de
-  cliente ([ADR 0147](0147-svgs-are-drawn-by-a-client-component.md))._
-- **Una etiqueta `<style>` o `<script>` que se agregue en el navegador** lleva `documentNonce()`.
-- **Un origen de afuera nuevo** (fuentes, imágenes, un servicio) va en `contentSecurityPolicy`, con
-  su razón en este ADR y su prueba.
-- **Cada recorrido nuevo** importa `test` de `./fixtures`. `pnpm test` falla si no lo hace.
-- **Un formulario que termine fuera de la app** no se hace con una redirección ni sumando orígenes
-  a `form-action`: la ruta responde una página de la app que manda a la persona, como
+- **No `style` in what is painted on the server**: the policy blocks it. For what is
+  seen, use classes, the theme variables or SVG attributes. A `style` React puts in the
+  browser passes. _Note of 25-Nov-2026: an `<svg>` or a `<math>` goes in a client
+  component ([ADR 0147](0147-svgs-are-drawn-by-a-client-component.md))._
+- **A `<style>` or `<script>` tag added in the browser** carries `documentNonce()`.
+- **A new outside origin** (fonts, images, a service) goes in `contentSecurityPolicy`, with
+  its reason in this ADR and its test.
+- **Each new walk** imports `test` from `./fixtures`. `pnpm test` fails if it does not.
+- **A form that ends outside the app** is not done with a redirect or by adding origins
+  to `form-action`: the route responds with an app page that sends the person, like
   `providerHandoff`.
-- **Pantalla de la cuenta:** salir es un formulario `POST` a `SIGN_OUT_PATH`, no una
-  acción. Sirve el formulario escondido del shell (`SIGN_OUT_FORM_ID`).
-- **Una cookie nueva** se nombra con `cookieName(base, servedOverHttps())` y lleva `Secure` por
+- **Account screen:** signing out is a `POST` form to `SIGN_OUT_PATH`, not an
+  action. The shell's hidden form serves (`SIGN_OUT_FORM_ID`).
+- **A new cookie** is named with `cookieName(base, servedOverHttps())` and carries `Secure` over
   https.
-- **Una ruta nueva con un token de un solo uso** se suma a `TOKEN_PATHS` (`auth/paths.ts`), y su
-  página lleva `referrer` y `robots` en su `metadata`.
-- **Una respuesta que deba guardarse en caché** (una imagen pública, por ejemplo) se saca a
-  propósito de `no-store` en `securityHeaders`, con prueba.
-- **Mostrar la app dentro de otro sitio** pide cambiar `frame-ancestors 'none'` para esa ruta.
+- **A new route with a single-use token** is added to `TOKEN_PATHS` (`auth/paths.ts`), and its
+  page carries `referrer` and `robots` in its `metadata`.
+- **A response that must be cached** (a public image, for example) is deliberately taken out
+  of `no-store` in `securityHeaders`, with a test.
+- **Showing the app inside another site** asks to change `frame-ancestors 'none'` for that route.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia antes de entrar a main (Fable 5.2, esfuerzo alto). Un hallazgo grave, arreglado
-aquí, y cuatro menores que quedan para un issue. Todo lo de navegador se probó en Chromium, el
-único instalado en el equipo de la revisión.
+A review of its own before going into main (Fable 5.2, high effort). One serious finding, fixed
+here, and four minor ones that stay for an issue. Everything browser-related was tested in Chromium, the
+only one installed on the review's machine.
 
-### Grave: entrar con el proveedor dependía de que la página ya estuviera lista
+### Serious: signing in with the provider depended on the page being ready already
 
-- **Qué pasaba.** El inicio era una acción del servidor que terminaba en una redirección al
-  proveedor, y `form-action` sumaba solo el origen del emisor (`OIDC_ISSUER`). Con la página ya
-  lista, la app iba al proveedor por código y funcionaba. Pero con un clic antes de que cargaran
-  los scripts de la página, o sin JavaScript, el envío era del navegador: si la pantalla del
-  proveedor estaba en otro origen que su emisor, Chromium bloqueaba la redirección y el clic no
-  hacía nada. La pantalla de entrada es la primera que se abre, con la caché vacía: es donde más
-  cabe un clic temprano.
-- **Por qué es grave.** Funcionaba solo si la página quedaba lista antes del clic. El PR afirmaba
-  que con JavaScript funcionaba igual, y no se reproduce. Y dejaba sin cumplir "sirve cualquier
-  proveedor que cumpla el estándar" (ADR 0015). Antes de la política no había bloqueo.
-- **Cómo se reproduce.** `e2e/entrar-con-proveedor.spec.ts` contra el código anterior: fallan los
-  tres casos, los dos últimos con el aviso de Chromium ("Sending form data to … violates …
+- **What was happening.** The start was a server action that ended in a redirect to the
+  provider, and `form-action` added only the issuer's origin (`OIDC_ISSUER`). With the page already
+  ready, the app went to the provider by code and worked. But with a click before the page's
+  scripts loaded, or without JavaScript, the submission was the browser's: if the provider's
+  screen was on another origin than its issuer, Chromium blocked the redirect and the click did
+  nothing. The sign-in screen is the first one opened, with an empty cache: it is where an early click
+  most likely fits.
+- **Why it is serious.** It only worked if the page was ready before the click. The PR claimed
+  that with JavaScript it worked the same, and it does not reproduce. And it left unmet "any
+  provider that meets the standard serves" (ADR 0015). Before the policy there was no blocking.
+- **How it is reproduced.** `e2e/entrar-con-proveedor.spec.ts` against the previous code: all three
+  cases fail, the last two with Chromium's notice ("Sending form data to … violates …
   form-action").
-- **El arreglo.** La sección "Entrar con el proveedor de identidad". `form-action` queda en
-  `'self'` y desaparece lo que la política suponía del proveedor (`formOriginsFor`).
-  `startOidcSignInAction` ya no existe.
-- **Se descartó:**
-  - sumar a `form-action` el origen del `authorization_endpoint` leído del descubrimiento: la
-    primera petición todavía no lo tiene, y no cubre los saltos que el proveedor haga después;
-  - empezar con un enlace (`GET`): la guarda de otro sitio solo mira los envíos que cambian algo,
-    así que otro sitio podría empezar la entrada de alguien;
-  - una redirección a una ruta propia que redirija al proveedor: Chromium revisa cada salto.
-- **Lo que supone.** Que el navegador sigue la cabecera `Refresh`, que es parte del estándar de
-  HTML. Se probó en Chromium; en otros navegadores no se probó. Si alguno no la sigue, la persona
-  ve la página de paso con el enlace al proveedor. No se pierde nada.
+- **The fix.** The section "Signing in with the identity provider". `form-action` stays at
+  `'self'` and what the policy assumed about the provider disappears (`formOriginsFor`).
+  `startOidcSignInAction` no longer exists.
+- **Discarded:**
+  - adding to `form-action` the origin of the `authorization_endpoint` read from discovery: the
+    first request does not have it yet, and it does not cover the hops the provider makes afterwards;
+  - starting with a link (`GET`): the cross-site guard only looks at submissions that change something,
+    so another site could start someone's sign-in;
+  - a redirect to a route of its own that redirects to the provider: Chromium checks each hop.
+- **What it assumes.** That the browser follows the `Refresh` header, which is part of the HTML
+  standard. It was tested in Chromium; in other browsers it was not. If one does not follow it, the person
+  sees the handoff page with the link to the provider. Nothing is lost.
 
-### Comprobado en la revisión, sin hallazgos
+### Checked in the review, without findings
 
-- **Por https de verdad** (un terminador TLS delante de la app, en Chromium): las cuatro cookies
-  quedan con `__Host-` y `Secure`; el primer arranque, entrar, cambiar modo e idioma, plegar la
-  barra, salir y volver atrás funcionan. Una cookie de sesión con el nombre de antes o una
-  preferencia sin prefijo no abren ni cambian nada, y no dejan a nadie sin poder entrar. Los
-  recorridos solo le hacían pedidos directos a la instalación https.
-- **Salir:** 403 desde otro origen, con `Origin: null` y con `Sec-Fetch-Site` ajeno; cierra la
-  sesión en la base (la misma cookie da 307 y 401 después); 303 también sin sesión. La ruta
-  acepta un envío normal, sin JavaScript; dentro del espacio, el único que la dispara es el menú
-  de la cuenta, que sí lo necesita.
-- **Ninguna página trae scripts, estilos ni atributos `style` sin nonce**, y el nonce no se repite:
-  todas las pantallas, con sesión y sin ella, pedidas y abiertas en Chromium. Las 60 rutas de la
-  construcción son dinámicas, así que ninguna guarda su HTML con un nonce fijo.
-- **Las respuestas que no son páginas** (una dirección mal formada, un 405, un 500, `/_next/image`
-  y un archivo estático que no existe) llevan sus cabeceras.
-- **`type-over-selection.ts` hace falta:** sin la extensión, dos recorridos que ya existían
-  (`datasets.spec.ts` y `consultas-largas-editor.spec.ts`) fallan por el vigilante. No se pudo
-  perder ni duplicar texto: doble clic o arrastre y teclear de inmediato, varios caracteres de
-  una vez, pegar, deshacer y rehacer, composición, selección al revés y de varias líneas, y una
-  edición que el navegador no deja cancelar.
-- **Las cookies de la librería de sesión:** no escribe ninguna fuera de las cuatro que llevan el
-  prefijo.
-- **Los 22 recorridos** cambiaron solo su `import`.
+- **Over real https** (a TLS terminator in front of the app, in Chromium): the four cookies
+  are left with `__Host-` and `Secure`; the first start, signing in, changing mode and language, collapsing the
+  sidebar, signing out and going back work. A session cookie with the previous name or a
+  preference without prefix open or change nothing, and leave nobody unable to sign in. The
+  walks only made direct requests to the https installation.
+- **Signing out:** 403 from another origin, with `Origin: null` and with a foreign `Sec-Fetch-Site`; it closes the
+  session in the database (the same cookie gives 307 and 401 afterwards); 303 also without a session. The route
+  accepts a normal submission, without JavaScript; inside the space, the only one that fires it is the account
+  menu, which does need it.
+- **No page brings scripts, styles or `style` attributes without nonce**, and the nonce does not repeat:
+  all screens, with a session and without it, requested and opened in Chromium. The 60 routes of the
+  build are dynamic, so none saves its HTML with a fixed nonce.
+- **Responses that are not pages** (a malformed address, a 405, a 500, `/_next/image`
+  and a static file that does not exist) carry their headers.
+- **`type-over-selection.ts` is needed:** without the extension, two walks that already existed
+  (`datasets.spec.ts` and `consultas-largas-editor.spec.ts`) fail because of the watcher. No text could be
+  lost or duplicated: double click or drag and typing immediately, several characters at
+  once, paste, undo and redo, composition, reversed and multi-line selection, and an
+  edit the browser does not let cancel.
+- **The session library's cookies:** it writes none besides the four that carry the
+  prefix.
+- **The 22 walks** changed only their `import`.
 
-### Menores (quedan para un issue)
+### Minor ones (they stay for an issue)
 
-1. **La guía de despliegue no advierte sobre HSTS.** Una instalación que pasa de https a http deja
-   de abrirse por un año en los navegadores que ya la visitaron, y `includeSubDomains` alcanza a
-   los subdominios del nombre de la app (a todo el dominio, si la app está en su raíz).
-   `docs/deployment/server.md` y `serverless.md` no lo dicen.
-2. **La app no tiene pantalla de error propia** (`error.tsx`, `global-error.tsx`). Con un error
-   500 sale la del marco, en inglés, y su etiqueta de estilo va sin nonce: la política la bloquea
-   y avisa una violación. El texto se lee igual.
-3. **La prueba nueva de `datasets.spec.ts` no falla sin `type-over-selection.ts`.** Teclea sobre
-   una sola palabra, y ahí Chromium no intentó el estilo. Sí lo intenta en los dos recorridos de
-   arriba, que reemplazan todo el texto de una vez: son los que de verdad cubren la extensión.
-4. **`SAFE_FONT` (`lib/theme-css.ts`) deja pasar una comilla sin pareja.** Una fuente del tema con
-   una comilla suelta se traga el resto de la hoja y el espacio queda sin colores. Probado en
-   Chromium con comillas simples y dobles en cada fuente y en las dos: nunca aparece una regla que
-   la app no escribió ni se oculta nada, solo se pierden variables. Hoy nadie puede editar el
-   tema. Es anterior a este PR; va antes de la tarea que deje editarlo.
+1. **The deployment guide does not warn about HSTS.** An installation that goes from https to http stops
+   opening for a year in browsers that already visited it, and `includeSubDomains` reaches
+   the subdomains of the app's name (the whole domain, if the app is at its root).
+   `docs/deployment/server.md` and `serverless.md` do not say it.
+2. **The app has no error screen of its own** (`error.tsx`, `global-error.tsx`). With a
+   500 error the framework's comes out, in English, and its style tag goes without nonce: the policy blocks it
+   and reports a violation. The text reads the same.
+3. **The new test of `datasets.spec.ts` does not fail without `type-over-selection.ts`.** It types over
+   a single word, and there Chromium did not attempt the style. It does attempt it in the two walks
+   above, which replace all the text at once: they are the ones that truly cover the extension.
+4. **`SAFE_FONT` (`lib/theme-css.ts`) lets an unpaired quote through.** A theme font with
+   a loose quote swallows the rest of the sheet and the space is left without colors. Tried in
+   Chromium with single and double quotes in each font and in both: a rule
+   the app did not write never appears and nothing is hidden, only variables are lost. Today nobody can edit the
+   theme. It is prior to this PR; it goes before the task that lets it be edited.
 
-## Nota del 26-nov-2026
+## Note of 26-Nov-2026
 
-El diálogo de `@mixto/ui` usa Radix; un recorrido comprueba que su etiqueta `<style>` lleva el nonce. Las pestañas son propias porque las de Radix escriben `style` en el HTML del servidor. Ver el
+The `@mixto/ui` dialog uses Radix; a walk checks that its `<style>` tag carries the nonce. The tabs are its own because Radix's write `style` in the server's HTML. See
 [ADR 0161](0161-base-components-and-live-catalog.md).
 
-## Nota del 2026-11-26 (tarea 9 de F2)
+## Note of 2026-11-26 (task 9 of F2)
 
-`browser-setup.tsx` ya no importa Zod: pone `jitless` en la configuración global de Zod
-(`lib/zod-jitless.ts`), con el mismo efecto, para que las pantallas que no validan no lo
-descarguen (ADR 0166).
+`browser-setup.tsx` no longer imports Zod: it sets `jitless` in Zod's global configuration
+(`lib/zod-jitless.ts`), with the same effect, so that screens that do not validate do not
+download it (ADR 0166).

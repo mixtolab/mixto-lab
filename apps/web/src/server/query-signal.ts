@@ -446,8 +446,8 @@ const sameList = (a: readonly string[], b: readonly string[]) =>
  * lock. If another wrote it meanwhile, it calculates it again with the row already taken: the last
  * one to write sees what the previous ones left (`read committed`).
  *
- * The family row is created, the first time, only after the connection (ADR 0118, "El orden de los
- * candados"): a new row holds whoever wants to insert it until it is committed, and with it inserted
+ * The family row is created, the first time, only after the connection (ADR 0118, "The order
+ * of the locks"): a new row holds whoever wants to insert it until it is committed, and with it inserted
  * before, whoever runs waited for the connection of the active one while holding the signal, while
  * the request of a refresh waited for the signal with that connection taken.
  */
@@ -544,7 +544,7 @@ export async function refreshSignal(
 
 /**
  * What whoever asked for a long query does, after committing it and without their person lock (ADR
- * 0118, second round, "El pedido y la señal"): in their own transaction, writes the signal of a
+ * 0118, second round, "The request and the signal"): in their own transaction, writes the signal of a
  * family with the wait of whoever runs. It changes the list, not the clock. If it is not written,
  * nothing is lost: each write builds the whole list from the queue, and the next one includes it.
  */

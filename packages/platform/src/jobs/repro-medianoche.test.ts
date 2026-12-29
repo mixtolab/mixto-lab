@@ -298,7 +298,7 @@ describe("dos corridas vivas a la vez, una con la hora de ayer", () => {
     const freshRun = async (): Promise<void> => {
       for (let i = 0; i < rounds; i += 1) {
         // A single read per round, and the clock moves forward before using that time: the `now` of
-        // the close never runs ahead of the database time (ADR 0135, "Lo que se supone"). If
+        // the close never runs ahead of the database time (ADR 0135, "What is assumed, and what happens if it fails"). If
         // midnight passes mid-round, the next round takes it.
         const now = midnight ? nowY : nowX;
         clock.state.at = now;

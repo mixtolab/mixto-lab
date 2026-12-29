@@ -295,7 +295,7 @@ const CASES: readonly Case[] = [
     z.map(z.string(), z.number()).default(new Map()),
     "not_json",
   ),
-  // Serious 2: only approved patterns and formats (ADR 0157, «Cambios después de la revisión»).
+  // Serious 2: only approved patterns and formats (ADR 0157, «Changes after the review»).
   notPlain(
     "un patrón que no está aprobado, que tarda el doble con cada carácter",
     "t",
@@ -1440,7 +1440,7 @@ describe("suite de contrato de widget", () => {
   it("un esquema de 20.000 niveles acaba la pila al leerlo: es un problema, no una caída", () => {
     // It only covers the reading. Without a depth cap, between some 1,500 and 3,000 levels the
     // result depends on the stack, and `register` can still throw `RangeError` at a later step
-    // (measured with 2,400): it stays open in ADR 0157, «Tercera revisión».
+    // (measured with 2,400): it stays open in ADR 0157, «Third review».
     let deep: z.ZodType = z.string();
     for (let n = 0; n < 20_000; n += 1) deep = deep.optional();
     expect(optionProblemsOf(z.strictObject({ a: deep.default("") }))).toEqual([

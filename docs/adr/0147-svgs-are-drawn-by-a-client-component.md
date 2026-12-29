@@ -1,72 +1,71 @@
-# 0147. Los dibujos SVG los hace un componente de cliente
+# 0147. SVG drawings are made by a client component
 
-Fecha: 2026-11-25. Estado: en main, sin revisar. Arreglo.
+Date: 2026-11-25. Status: in main, not reviewed. Fix.
 
-## Qué pasaba
+## What was happening
 
-`/settings/appearance` traía a veces un `style="display:none"` en el HTML, que la política de
-contenido bloquea (ADR 0058). No lo escribe la app: lo escribe React.
+`/settings/appearance` sometimes brought a `style="display:none"` in the HTML, which the content policy blocks
+(ADR 0058). The app does not write it: React writes it.
 
-1. Lo que un componente de servidor escribe viaja en filas (el payload de componentes). Pasados
-   3200 caracteres serializados en una fila, React manda lo que sigue en filas aparte
-   (`deferTask` en `react-server-dom-turbopack-server`, Next 16.4.6). En las dos páginas de
-   apariencia, el `<rect>` de algunas muestras quedaba así: `<svg …>` con `"children":"$L29"`.
-2. Al armar el HTML, esa fila puede no haber llegado todavía. Es cuestión de cómo caigan los
-   pedazos, y por eso pasaba solo a veces.
-3. Si lo que rodea al dibujo ya se envió (hay un límite de carga: `w/[slug]/loading.tsx`), React
-   manda la parte que falta después, dentro de un contenedor oculto. En HTML es `<div hidden>`, que
-   la política deja pasar. Dentro de un `<svg>` es `<svg aria-hidden="true" style="display:none">`,
-   y dentro de un `<math>`, `<math … style="display:none">` (`writeStartSegment` en
-   `react-dom-server`, React 19.3.1).
+1. What a server component writes travels in rows (the component payload). Past 3200 serialized characters in a
+   row, React sends what follows in separate rows (`deferTask` in `react-server-dom-turbopack-server`, Next
+   16.4.6). In the two appearance pages, the `<rect>` of some swatches ended up like this: `<svg …>` with
+   `"children":"$L29"`.
+2. On building the HTML, that row may not have arrived yet. It is a matter of how the pieces fall, and that is
+   why it happened only sometimes.
+3. If what surrounds the drawing was already sent (there is a loading boundary: `w/[slug]/loading.tsx`), React
+   sends the missing part afterwards, inside a hidden container. In HTML it is `<div hidden>`, which the policy
+   lets through. Inside an `<svg>` it is `<svg aria-hidden="true" style="display:none">`, and inside a `<math>`,
+   `<math … style="display:none">` (`writeStartSegment` in `react-dom-server`, React 19.3.1).
 
-A una persona le pasaba lo mismo que al recorrido. Sin su estilo, el contenedor queda a la
-vista hasta que el script de React mueve su contenido: un `<svg>` sin tamaño propio puede ocupar sitio un
-momento. No se pierde ni se muestra ningún dato de más: lo que lleva dentro es la propia muestra.
+The same happened to a person as to the walk. Without its style, the container stays in view until React's
+script moves its content: an `<svg>` without a size of its own can take up space for a moment. No data is lost
+or shown in excess: what it carries inside is the swatch itself.
 
-## Qué se decidió
+## What was decided
 
-**Un `<svg>` o un `<math>` va en un archivo con `"use client"`.** Así al payload viajan solo sus
-datos y el dibujo se arma entero al hacer el HTML: no hay una parte suya que pueda llegar tarde. Si
-lo que llega tarde es el componente entero, se espera en contexto HTML (`<div hidden>`). Las
-muestras de color pasan a `components/color-swatch.tsx`, que usan la página de apariencia y el
-catálogo. Que tenga poco o nada de interactivo no importa: la directiva está por esto.
+**An `<svg>` or a `<math>` goes in a file with `"use client"`.** That way only its data travels in the payload
+and the drawing is built whole on making the HTML: there is no part of it that can arrive late. If what arrives
+late is the whole component, it is waited for in HTML context (`<div hidden>`). The color swatches move to
+`components/color-swatch.tsx`, which the appearance page and the catalog use. That it has little or nothing
+interactive does not matter: the directive is there for this.
 
-La política de contenido no cambia, no hay `unsafe-inline` y las páginas siguen en la revisión de
-avisos de los recorridos.
+The content policy does not change, there is no `unsafe-inline` and the pages stay in the notice check of the
+walks.
 
-Se descartó:
+Discarded:
 
-- **Aflojar la política** (`unsafe-inline` o la huella de `display:none` con `unsafe-hashes`):
-  abre atributos `style` en todas las páginas.
-- **Achicar la página** para que no pase de 3200 caracteres: depende de cuántos tokens haya.
-- **Quitar `loading.tsx`**: React usa el mismo contenedor bajo cualquier otro límite de carga.
-- **Parchar React**: cambia `pnpm-lock.yaml` y hay que sostenerlo en cada versión.
+- **Loosening the policy** (`unsafe-inline` or the hash of `display:none` with `unsafe-hashes`): it opens
+  `style` attributes on all pages.
+- **Shrinking the page** so that it does not go past 3200 characters: it depends on how many tokens there are.
+- **Removing `loading.tsx`**: React uses the same container under any other loading boundary.
+- **Patching React**: it changes `pnpm-lock.yaml` and it has to be kept up in each version.
 
-## Cómo se comprueba
+## How it is checked
 
-- `app/w/[slug]/settings/appearance/partes-tarde.test.tsx` provoca el caso siempre: entrega tarde,
-  de a una tanda y con lo de afuera ya enviado, todo lo que sale de un componente de servidor de las
-  dos páginas reales, con el React de la app. Una prueba de control fija el supuesto sobre React.
-  Qué es de cliente lo dice una lista de la prueba.
-- `e2e/apariencia-en-partes.spec.ts` comprueba en la app construida que las pantallas bajo
-  `w/[slug]/loading.tsx` no mandan en partes ningún `<svg>` ni `<math>`.
-- `src/svg-de-cliente.test.ts` no deja escribir uno en un archivo sin `"use client"`.
+- `app/w/[slug]/settings/appearance/partes-tarde.test.tsx` always provokes the case: it delivers late, one
+  batch at a time and with the outside already sent, everything that comes out of a server component of the two
+  real pages, with the app's React. A control test pins down the assumption about React. What is client is said
+  by a list in the test.
+- `e2e/apariencia-en-partes.spec.ts` checks in the built app that the screens under `w/[slug]/loading.tsx` do
+  not send any `<svg>` or `<math>` in parts.
+- `src/svg-de-cliente.test.ts` does not allow one to be written in a file without `"use client"`.
 
-## Lo que se asume
+## What is assumed
 
-- **Los íconos de `lucide-react` están a salvo** porque la librería dibuja el SVG en un módulo con
-  `"use client"`. Si una versión deja de hacerlo, el recorrido da rojo en las pantallas que mira.
-- **`components/logo.tsx` queda como excepción** de la regla: lo usan el armazón, que es de cliente,
-  y el layout público, que no tiene un límite de carga encima (Next solo pone uno donde hay
-  `loading.tsx`), así que el HTML espera a que llegue entero. La misma prueba da rojo si aparece
-  `app/loading.tsx` o un `Suspense` en el layout raíz. Si fallara, lo que pasa es este mismo aviso.
+- **The `lucide-react` icons are safe** because the library draws the SVG in a module with `"use client"`. If a
+  version stops doing it, the walk goes red on the screens it looks at.
+- **`components/logo.tsx` stays as an exception** to the rule: it is used by the shell, which is client, and the
+  public layout, which has no loading boundary above (Next only puts one where there is a `loading.tsx`), so
+  the HTML waits for it to arrive whole. The same test goes red if `app/loading.tsx` or a `Suspense` shows up in
+  the root layout. If it failed, what happens is this same notice.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Un dibujo nuevo** va en un componente de cliente, y no recibe del servidor elementos
-  (`children`) para meterlos dentro: viajarían en partes igual. La regla de texto no ve ese caso.
-- **Gráficos (F2):** lo que se dibuje en SVG en el servidor cae en esta regla.
-- **El logo:** cuando se pueda tocar, lo más simple es que cumpla la regla y quitar la excepción.
-  Antes hay que ver que `(public)/layout.tsx` lo siga pudiendo dibujar.
-- **Si React deja de usar `style` en esos contenedores**, la prueba de control de
-  `partes-tarde.test.tsx` da rojo, y ahí se puede revisar la regla.
+- **A new drawing** goes in a client component, and does not receive from the server elements (`children`) to
+  put inside them: they would travel in parts all the same. The text rule does not see that case.
+- **Charts (F2):** what is drawn in SVG on the server falls under this rule.
+- **The logo:** when it can be touched, the simplest thing is for it to meet the rule and to remove the
+  exception. First it has to be seen that `(public)/layout.tsx` can still draw it.
+- **If React stops using `style` in those containers**, the control test of `partes-tarde.test.tsx` goes red,
+  and the rule can be reviewed there.

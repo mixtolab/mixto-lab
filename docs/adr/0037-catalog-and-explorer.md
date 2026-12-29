@@ -1,184 +1,184 @@
-# 0037. Catálogo de la conexión y explorador
+# 0037. Connection catalog and explorer
 
-Fecha: 2026-11-18. Estado: propuesta del constructor. Tarea 7 de F1. Lo marcado como propuesta
-no estaba pedido.
+Date: 2026-11-18. Status: the builder's proposal. Task 7 of F1. What is marked as a proposal
+was not asked for.
 
-Lo pedido: lectura del catálogo por el conector, foto del catálogo guardada y explorador con
-búsqueda en la pantalla de la conexión. Queda terminada cuando una fuente con mil tablas se
-explora con fluidez, con las mismas rutas de API que usará el agente y funcionando en teléfono
-en lectura.
+What was asked: reading the catalog through the connector, a saved snapshot of the catalog and an explorer with
+search on the connection's screen. It is finished when a source with a thousand tables is
+explored smoothly, with the same API routes the agent will use and working on a phone
+in reading.
 
-## Decisión
+## Decision
 
-**Dos tiempos: leer la fuente y explorar la foto.** Solo `POST connections/[id]/catalog/refresh`
-va a la fuente: abre una sesión con la bóveda (`openConnectionSession`, el conector va
-envuelto), llama a `introspect` con un tope de recursos y un plazo de 60 segundos, y reemplaza
-la foto de la conexión. Todo lo demás lee solo la foto: explorar no cuesta una consulta, no
-depende de que la fuente esté disponible y no abre sesiones. Pedir la foto de una conexión que
-nunca se leyó responde `catalog: null`; no la lee por su cuenta (un GET no debe tener ese
-efecto ni esa demora).
+**Two times: reading the source and exploring the snapshot.** Only `POST connections/[id]/catalog/refresh`
+goes to the source: it opens a session with the vault (`openConnectionSession`, the connector goes
+wrapped), calls `introspect` with a resource cap and a 60-second deadline, and replaces
+the connection's snapshot. Everything else reads only the snapshot: exploring does not cost a query, does not
+depend on the source being available and opens no sessions. Asking for the snapshot of a connection that
+was never read answers `catalog: null`; it does not read it on its own (a GET must not have that
+effect or that delay).
 
-**Rutas** (`/api/w/[slug]/connections/[id]/catalog...`, todas piden `connection.manage` y
-vuelven a leer a la persona, como las demás de conexiones):
+**Routes** (`/api/w/[slug]/connections/[id]/catalog...`, all ask for `connection.manage` and
+read the person again, like the other connection ones):
 
-| Ruta                   | Qué hace                                                                                |
-| ---------------------- | --------------------------------------------------------------------------------------- |
-| `GET catalog`          | Una página de la lista, sin columnas: `q`, `group`, `offset`, `limit`. `null` sin foto. |
-| `GET catalog/resource` | Un recurso con todas sus columnas. La ruta va en `path`, como lista JSON.               |
-| `POST catalog/refresh` | Lee la fuente y reemplaza la foto. Responde cuándo y cuántos, sin la lista.             |
+| Route                  | What it does                                                                                   |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET catalog`          | A page of the list, without columns: `q`, `group`, `offset`, `limit`. `null` without snapshot. |
+| `GET catalog/resource` | A resource with all its columns. The path goes in `path`, as a JSON list.                      |
+| `POST catalog/refresh` | Reads the source and replaces the snapshot. Answers when and how many, without the list.       |
 
-La lista va por páginas (50 por defecto, 200 como máximo) y no trae columnas: cada recurso
-trae solo cuántas tiene. Las columnas se piden de a un recurso al abrirlo. Así una fuente con
-mil tablas no manda en cada búsqueda decenas de miles de columnas.
+The list goes by pages (50 by default, 200 at most) and brings no columns: each resource
+brings only how many it has. Columns are asked for one resource at a time on opening it. That way a source with
+a thousand tables does not send tens of thousands of columns on each search.
 
-**La foto es un documento guardado** (`catalog-snapshot`, versión 1, en `core`): recursos con
-ruta, clase, comentario, filas aproximadas, cuántas columnas tiene de verdad y las columnas
-(nombre, tipo común, tipo de la fuente, si admite nulos); y si la fuente tenía más recursos que
-los guardados. Va en la tabla `catalog_snapshot` (migración 0017): una por conexión, que se va
-con ella, con su `read_at` y la persona que la leyó. Se guarda en una sola columna jsonb con
-`schemaVersion` y se abre con `catalogSnapshotDocument.parse`, así que una versión futura se
-convierte al leer, o se rechaza con `newer_version` sin guardar encima (ADR 0005).
+**The snapshot is a saved document** (`catalog-snapshot`, version 1, in `core`): resources with
+path, class, comment, approximate rows, how many columns it really has and the columns
+(name, common type, source type, whether it admits nulls); and whether the source had more resources than
+those saved. It goes in the `catalog_snapshot` table (migration 0017): one per connection, which goes
+with it, with its `read_at` and the person who read it. It is saved in a single jsonb column with
+`schemaVersion` and opened with `catalogSnapshotDocument.parse`, so a future version is
+converted on reading, or rejected with `newer_version` without saving over it (ADR 0005).
 
-**La búsqueda es del servidor** (`catalog-search.ts`, lógica pura). Una búsqueda son palabras
-separadas por espacios; un recurso calza si cada una aparece en su nombre, su ruta, su
-comentario o el nombre de alguna columna, sin distinguir mayúsculas ni tildes. Salen primero el
-nombre exacto, luego el que empieza por la palabra, luego el que la contiene, y al final los que
-calzan por columna o comentario; dentro de cada grupo, por ruta. Si calzó por una columna, la
-lista dice cuál (hasta tres). El "grupo" es el primer nivel de la ruta (el esquema, en una base
-SQL): se puede filtrar por él, y la respuesta trae los grupos con su cuenta para lo que calza
-con la búsqueda.
+**Search is the server's** (`catalog-search.ts`, pure logic). A search is words
+separated by spaces; a resource matches if each one appears in its name, its path, its
+comment or the name of some column, without distinguishing capitals or accents. The exact name comes out
+first, then the one that starts with the word, then the one that contains it, and at the end those that
+match by column or comment; within each group, by path. If it matched by a column, the
+list says which (up to three). The "group" is the first level of the path (the schema, in a SQL
+database): one can filter by it, and the response brings the groups with their count for what matches
+the search.
 
-**Para que sea fluido**, la foto leída se deja armada en la memoria del proceso (una por
-conexión, hasta ocho), con la hora de lectura con todos sus dígitos como versión. Cada petición
-revisa esa versión con una consulta pequeña, que no toca el documento, y solo si cambió vuelve a
-leer y validar el contenido. Con dos instancias, cada una arma la suya; una lectura nueva en una
-invalida la de la otra en su siguiente petición. Con mil tablas de ocho columnas, buscar cuesta
-una pasada por mil recursos (milisegundos).
+**To be smooth**, the read snapshot is left built in the process's memory (one per
+connection, up to eight), with the read time with all its digits as version. Each request
+checks that version with a small query, which does not touch the document, and only if it changed does it
+read and validate the content again. With two instances, each builds its own; a new read in one
+invalidates the other's on its following request. With a thousand tables of eight columns, searching costs
+one pass over a thousand resources (milliseconds).
 
-**La pantalla** (`connections/[id]`, sección "Catálogo de la fuente", solo si el conector
-declara `catalog`): botón de leer, búsqueda con espera de 250 ms tras la última tecla, selector
-de grupo, lista de 50 con "Mostrar más", cada recurso con sus columnas al abrirlo, la fecha de
-la lectura, un aviso si la foto está cortada y todos los estados (sin leer, leyendo, sin
-resultados, error por clase). Pide todo con `callApi` a las rutas de arriba, y a nada más. En un
-teléfono la lista es una sola columna con nombres que se parten; no hay desbordes.
+**The screen** (`connections/[id]`, section "Source catalog", only if the connector
+declares `catalog`): read button, search with a 250 ms wait after the last keystroke, group
+selector, list of 50 with "Show more", each resource with its columns on opening it, the date of
+the read, a warning if the snapshot is cut and all the states (not read, reading, without
+results, error by class). It asks for everything with `callApi` to the routes above, and nothing else. On a
+phone the list is a single column with names that wrap; there are no overflows.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **Búsqueda por columna y comentario**, no solo por nombre, y el filtro por grupo.
-- **Páginas de 50 con "Mostrar más"** en lugar de una lista virtualizada: con la búsqueda y el
-  grupo, nadie recorre mil filas a mano, y evita la medición de altura de la virtualización.
-- **La foto en memoria del proceso** validada por la hora de lectura.
-- **Un solo documento** por conexión (la foto anterior no se conserva): ver si hace falta el
-  historial cuando haya aviso de cambio de esquema (tarea 14).
-- **No hay fila de auditoría** al leer el catálogo: es una lectura, no un cambio de
-  configuración, y la lista cerrada de acciones de auditoría es de la tarea 19. Queda en el
-  registro (`catalog.refreshed`, con cuántos y cuánto tardó).
+- **Search by column and comment**, not only by name, and the filter by group.
+- **Pages of 50 with "Show more"** instead of a virtualized list: with search and the
+  group, nobody goes through a thousand rows by hand, and it avoids virtualization's height measuring.
+- **The snapshot in the process's memory** validated by the read time.
+- **A single document** per connection (the previous snapshot is not kept): see whether the
+  history is needed when there is a schema change warning (task 14).
+- **There is no audit row** on reading the catalog: it is a read, not a configuration
+  change, and the closed list of audit actions is task 19's. It remains in the
+  log (`catalog.refreshed`, with how many and how long it took).
 
-## Lo que cuesta
+## What it costs
 
-- El contrato del conector no deja pedir una parte (ADR 0022): `introspect` devuelve todo hasta
-  un tope. El tope de la app es de 20 000 recursos y de 2 000 columnas por recurso; lo que pase
-  no se puede explorar, y la pantalla lo avisa. Una fuente así de grande pide agregar al pedido
-  del conector un filtro por esquema (cambia el contrato; lo decide el equipo).
-- El primer pedido tras una lectura nueva
-  valida el documento entero (para mil tablas, decenas de milisegundos).
-- Leer el catálogo no tiene cola ni límite de concurrencia: dos personas que lo piden a la vez
-  hacen dos lecturas, y gana la última en guardarse.
-- Un editor sin `connection.manage` no puede explorar el catálogo. Cuando el editor de datasets
-  lo necesite para autocompletar, habrá que abrir una ruta de lectura con `query.edit` (tarea
-  13 o la que la siga); la foto ya está lista para eso.
-- Un nombre de la fuente de más de 300 caracteres se corta al guardar.
+- The connector's contract does not allow asking for a part (ADR 0022): `introspect` returns everything up to
+  a cap. The app's cap is 20,000 resources and 2,000 columns per resource; whatever goes over
+  cannot be explored, and the screen warns. A source that large asks for adding to the connector's
+  request a filter by schema (it changes the contract; the team decides it).
+- The first request after a new read
+  validates the whole document (for a thousand tables, tens of milliseconds).
+- Reading the catalog has no queue or concurrency limit: two persons who ask at once
+  do two reads, and the last to be saved wins.
+- An editor without `connection.manage` cannot explore the catalog. When the dataset editor
+  needs it for autocomplete, a read route with `query.edit` will have to be opened (task
+  13 or the one that follows); the snapshot is already ready for that.
+- A source name of more than 300 characters is cut on saving.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 13 (editor).** El autocompletado puede salir de `GET catalog/resource` y de la lista;
-  pide `connection.manage` hoy. Si el editor lo usa con `query.edit`, se agrega una ruta o se
-  abre el permiso de las de lectura (no las de `refresh`). Una vía es `getCatalog` y
-  `getCatalogResource`, que ya son el servicio sin ruta.
-- **Tarea 14 (aviso de cambio de esquema).** La foto guarda los tipos comunes y el tipo de la
-  fuente de cada columna; compararla con el resultado de una consulta es lo que necesita. Hoy no
-  se conserva la foto anterior: si hace falta ver qué cambió entre dos lecturas, hay que guardar
-  la anterior o un resumen.
-- **Tarea 19 (invalidación, retención, auditoría).** Sumar `connection.catalog_refreshed` a la
-  lista de acciones de auditoría si se decide que leer el catálogo se audita, y programar la
-  lectura periódica por la cola (hoy solo a mano).
-- **Conectores nuevos (15, 17, 18).** Cada uno que declare `catalog` se explora solo, sin
-  pantalla propia. Los de archivos y API, que no tienen "esquema", dan rutas de un nivel: caen
-  fuera de los grupos y se listan igual.
-- **El agente.** Las tres rutas son las suyas, con los mismos permisos.
-- **Otro cambio a la foto.** Una versión 2 del documento exige su conversión desde la 1 con su
-  ejemplo (ADR 0005) y subir `CATALOG_*` si cambian los topes.
+- **Task 13 (editor).** Autocomplete can come from `GET catalog/resource` and from the list;
+  it asks for `connection.manage` today. If the editor uses it with `query.edit`, a route is added or the
+  permission of the read ones is opened (not those of `refresh`). One way is `getCatalog` and
+  `getCatalogResource`, which are already the service without route.
+- **Task 14 (schema change warning).** The snapshot saves the common types and the source
+  type of each column; comparing it with a query's result is what it needs. Today the
+  previous snapshot is not kept: if seeing what changed between two reads is needed, the
+  previous one or a summary has to be saved.
+- **Task 19 (invalidation, retention, audit).** Add `connection.catalog_refreshed` to the
+  list of audit actions if it is decided that reading the catalog is audited, and schedule the
+  periodic read through the queue (today only by hand).
+- **New connectors (15, 17, 18).** Each one that declares `catalog` is explored on its own, without
+  a screen of its own. Files and API ones, which have no "schema", give one-level paths: they fall
+  outside the groups and are listed all the same.
+- **The agent.** The three routes are its own, with the same permissions.
+- **Another change to the snapshot.** A version 2 of the document requires its conversion from 1 with its
+  example (ADR 0005) and raising `CATALOG_*` if the caps change.
 
-## Cómo se prueba
+## How it is tested
 
-- `catalog-search.test.ts` (17): tildes y mayúsculas, el orden por cercanía, todas las palabras,
-  columnas y comentarios, caracteres de expresión regular, grupos, páginas sin repetir ni perder,
-  topes y la velocidad de buscar entre mil recursos.
-- `catalog.test.ts` (23, con la base de verdad y la fuente en memoria): leer y guardar, que
-  explorar no abre sesiones (sin conectores instalados igual se explora), reemplazar la foto sin
-  dejar una vieja en memoria, el tope, cancelar, el error de la fuente que deja intacta la foto
-  anterior, `no_catalog`, borrar la conexión, otro espacio, los permisos, la conversión de lo
-  que entrega el conector (nombres largos, rutas vacías, filas que no sirven) y la **prueba de
-  las mil tablas**: se lee una vez y, sin fuente, se busca por nombre, por columna y por varias
-  palabras y se recorre un grupo por páginas. Y la prueba del secreto filtrado para la lectura.
-- `core`: el documento (versiones, claves de más, rutas y tipos), sus esquemas congelados y los
-  dos ejemplos, que corren con la regla del ADR 0005.
-- `catalog-client.test.ts` (8) y la lista de `connection-boundary.test.ts`.
-- `e2e/catalogo.spec.ts` (3 recorridos con el conector de Postgres y mil tablas en diez
-  esquemas): leer, buscar por nombre, por varias palabras y por columna, abrir una tabla, grupo
-  y páginas hasta el final, que toda petición de la pantalla sea una ruta del catálogo y que la
-  lectura de la fuente sea una sola; la misma lista por la API; sin sesión, 401; actualizar trae
-  lo nuevo; y en un teléfono (375 px) sin desbordes.
+- `catalog-search.test.ts` (17): accents and capitals, the order by closeness, all the words,
+  columns and comments, regular expression characters, groups, pages without repeating or losing,
+  caps and the speed of searching among a thousand resources.
+- `catalog.test.ts` (23, with the real database and the in-memory source): reading and saving, that
+  exploring opens no sessions (without installed connectors it is explored all the same), replacing the snapshot without
+  leaving an old one in memory, the cap, canceling, the source's error that leaves the previous snapshot
+  intact, `no_catalog`, deleting the connection, another space, permissions, the conversion of what
+  the connector delivers (long names, empty paths, useless rows) and the **test of
+  the thousand tables**: it is read once and, without the source, searched by name, by column and by several
+  words and a group is walked by pages. And the leaked secret test for the read.
+- `core`: the document (versions, extra keys, paths and types), its frozen schemas and the
+  two examples, which run with the rule of ADR 0005.
+- `catalog-client.test.ts` (8) and the list of `connection-boundary.test.ts`.
+- `e2e/catalogo.spec.ts` (3 walks with the Postgres connector and a thousand tables in ten
+  schemas): read, search by name, by several words and by column, open a table, group
+  and pages to the end, that every request of the screen is a catalog route and that the
+  read of the source is a single one; the same list through the API; without a session, 401; updating brings
+  the new; and on a phone (375 px) without overflows.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión del 2026-11-18, en otra sesión. La tarea se construyó dos veces por separado y la
-revisión comparó las dos sin saber quién hizo cada una. Entró esta. La otra guardaba la foto
-igual, pero mandaba el catálogo entero en cada visita (unos 2,5 MB sin comprimir para mil tablas
-de 30 columnas) y rechazaba la foto completa ante cualquier recurso que no calzara con sus topes
-(una ruta de más de 8 niveles, un recuento de filas con decimales, un nombre vacío o muy largo),
-con un mensaje que mandaba a revisar los datos de la conexión.
+Review of 2026-11-18, in another session. The task was built twice separately and the
+review compared the two without knowing who did each. This one went in. The other saved the snapshot
+the same, but sent the whole catalog on each visit (some 2.5 MB uncompressed for a thousand tables
+of 30 columns) and rejected the whole snapshot at any resource that did not match its caps
+(a path of more than 8 levels, a row count with decimals, an empty or very long name),
+with a message that sent people to check the connection's data.
 
-Medido en esta, con mil tablas de 30 columnas: la lista pesa unos 7 KB por página y la pantalla
-muestra las primeras 50 en menos de un segundo, también en un teléfono con el procesador cuatro
-veces más lento y una red móvil lenta (1,6 Mb/s y 150 ms). Buscar tarda lo que la espera de
-tecleo más una ida y vuelta. La primera petición después de leer, con la foto todavía fuera de
-la memoria, tarda unos 50 ms en el servidor.
+Measured in this one, with a thousand tables of 30 columns: the list weighs some 7 KB per page and the screen
+shows the first 50 in less than a second, also on a phone with a processor four
+times slower and a slow mobile network (1.6 Mb/s and 150 ms). Searching takes the typing wait
+plus a round trip. The first request after reading, with the snapshot still outside
+memory, takes some 50 ms on the server.
 
-Lo que se arregló, cada uno con su prueba:
+What was fixed, each with its test:
 
-- **Una fuente que no contesta dejaba la sesión abierta.** Al vencer el plazo, la lectura
-  respondía `timeout`, pero la sesión solo se cerraba cuando el conector devolvía algo; con uno
-  que no mira la señal, nunca. Ahora se cierra apenas vence el plazo o se cancela, una sola vez.
-- **El plazo se informaba como de una consulta** ("The query did not finish"). Ahora dice que es
-  la lectura del catálogo; la clase sigue siendo `timeout`.
-- **Un conector sin catálogo abría una sesión en la fuente** antes de responder `no_catalog`.
-  Ahora se mira el manifiesto primero y no se toca la fuente.
-- **Un nombre con el carácter nulo, o cortado en el tope justo en medio de un emoji, tumbaba la
-  lectura entera** con un error interno: la base no acepta esos textos en un JSON. Ahora se
-  reemplazan por el carácter de reemplazo y el corte no parte un carácter en dos.
-- **Dos recursos con la misma ruta** (la fuente la repite, o dos nombres largos quedan iguales
-  al cortarlos) se guardaban los dos: no se podían distinguir al abrirlos y la lista repetía la
-  clave. Ahora se guarda el primero y la foto queda marcada como cortada.
-- **El tipo de una columna sin tipo de la fuente se mostraba con su código en inglés**
-  (`integer`). Ahora sale de las claves de idioma (las mismas de la grilla del editor) y la
-  respuesta solo acepta los diez tipos comunes.
-- **La fluidez quedó vigilada por el recorrido**: cada lista que recibe la pantalla pesa menos
-  de 16 KB, y en el teléfono lento la pantalla muestra la lista en menos de 6 segundos y una
-  búsqueda en menos de 4 (hoy, menos de uno en los dos casos).
+- **A source that does not answer left the session open.** When the deadline expired, the read
+  answered `timeout`, but the session was only closed when the connector returned something; with one
+  that does not look at the signal, never. Now it is closed as soon as the deadline expires or it is canceled, only once.
+- **The deadline was reported as a query's** ("The query did not finish"). Now it says it is
+  the catalog read; the class is still `timeout`.
+- **A connector without catalog opened a session in the source** before answering `no_catalog`.
+  Now the manifest is looked at first and the source is not touched.
+- **A name with the null character, or cut at the cap right in the middle of an emoji, brought down the
+  whole read** with an internal error: the database does not accept those texts in a JSON. Now
+  they are replaced with the replacement character and the cut does not split a character in two.
+- **Two resources with the same path** (the source repeats it, or two long names end up equal
+  on cutting them) were both saved: they could not be told apart on opening them and the list repeated the
+  key. Now the first is saved and the snapshot is marked as cut.
+- **The type of a column without a source type was shown with its code in English**
+  (`integer`). Now it comes from the language keys (the same as the editor's grid) and the
+  response only accepts the ten common types.
+- **Smoothness was left watched by the walk**: each list the screen receives weighs less
+  than 16 KB, and on the slow phone the screen shows the list in less than 6 seconds and a
+  search in less than 4 (today, less than one in both cases).
 
-Una precisión a lo dicho arriba: una foto de una versión más nueva que la app no se puede
-explorar (la ruta responde el error `newer_version`), pero leer el catálogo de nuevo sí la
-reemplaza. Se acepta porque la foto es una copia de la fuente que se rehace entera al leer, no
-un dato de nadie.
+A precision to what was said above: a snapshot of a version newer than the app cannot be
+explored (the route answers the `newer_version` error), but reading the catalog again does
+replace it. It is accepted because the snapshot is a copy of the source that is rebuilt whole on reading, not
+anyone's data.
 
-Queda abierto:
+Left open:
 
-- La memoria del proceso guarda hasta ocho fotos armadas sin mirar su tamaño. Con el tope de
-  20 000 recursos y 2 000 columnas por recurso, una foto enorme ocupa mucho. Si aparecen fuentes
-  así, conviene un tope por peso.
-- Si la persona se va de la pantalla mientras se lee el catálogo, la lectura sigue hasta el
-  final: el botón no cancela la petición.
-- Lo que la fuente dice en sus nombres y comentarios se guarda tal cual, igual que las filas de
-  una consulta: si alguien escribe una clave en el comentario de una tabla, sale en el catálogo.
-  No es un secreto de la conexión, pero conviene decirlo en la guía de conectores (tarea 20).
+- The process's memory keeps up to eight built snapshots without looking at their size. With the cap of
+  20,000 resources and 2,000 columns per resource, an enormous snapshot takes a lot. If such sources
+  appear, a cap by weight is advisable.
+- If the person leaves the screen while the catalog is being read, the read goes on to the
+  end: the button does not cancel the request.
+- What the source says in its names and comments is saved as is, the same as a query's
+  rows: if someone writes a key in a table's comment, it comes out in the catalog.
+  It is not a secret of the connection, but it is worth saying in the connector guide (task 20).

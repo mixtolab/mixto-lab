@@ -11,7 +11,7 @@
  * - the current and the expired live under different adapter keys: the usual entry, what
  *   is left of its policy; the copy for whoever asked for the expired, `staleMs` more. Both
  *   edges are counted by the cache service: a process with a slow clock does not receive the expired
- *   as current, nor receives it past its cap (ADR 0111, "Cambios de la revisión");
+ *   as current, nor receives it past its cap (ADR 0111, "Changes from the review");
  * - what is born expired is not saved;
  * - `refresh` takes the same owned claim as readers: at most one computes a key at a
  *   time, be it a refresh or a reader; it waits for nobody; and it leaves nothing saved if it fails.

@@ -300,7 +300,7 @@ describe("la regla del inventario, con cada falla armada a propósito", () => {
   });
 });
 
-// ── What the review found (ADR 0113, "Cambios de la revisión") ─────────────────────
+// ── What the review found (ADR 0113, "Changes from the review") ─────────────────────
 
 describe("la marca de secreto", () => {
   it("se lee aunque después de marcar se encadene transform, optional, default o partial", () => {

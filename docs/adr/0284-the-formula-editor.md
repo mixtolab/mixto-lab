@@ -1,71 +1,71 @@
-# 0284. El editor de fórmulas
+# 0284. The formula editor
 
-Fecha: 2026-12-28. Estado: propuesta, sin revisar. Tarea 27 de F3. Es la pantalla para escribir el lenguaje del
-[ADR 0228](0228-formula-language-contract.md) en una métrica de un modelo de datos y en un campo calculado de un
+Date: 2026-12-28. Status: proposed, not reviewed. Task 27 of F3. It is the screen for writing the language of
+[ADR 0228](0228-formula-language-contract.md) in a metric of a data model and in a calculated field of a
 widget ([ADR 0274](0274-formulas-in-a-widget.md)).
 
-## Contexto
+## Context
 
-Hasta ahora una fórmula se escribía en un cuadro de texto, sin ayuda: el error llegaba al guardar, como «cerca del
-carácter 14», y la lista para agregar columnas las pegaba al final del texto. Un widget no tenía dónde escribirla: había
-que tocar el documento de la página a mano. La tarea pide que una persona escriba una medida sin leer un manual.
+Until now a formula was written in a text box, with no help: the error arrived on saving, as "near
+character 14", and the list for adding columns pasted them at the end of the text. A widget had nowhere to write it: one had
+to touch the page document by hand. The task asks that a person write a measure without reading a manual.
 
-## Decisión
+## Decision
 
-1. **Un solo editor** (`components/formula-editor`) para todos los lugares. Lo que cambia entre uno y otro se le pasa:
-   lo que se puede nombrar, cómo se lee un nombre suelto (modelo o dataset), qué revisión corre y qué funciones no van.
-   La lógica que no dibuja nada está aparte (`lib/formula-editor/assist.ts`) y tiene sus pruebas.
-2. **Mientras se escribe**:
-   - Sugiere funciones y nombres donde está el cursor: dentro de un corchete, los nombres; tras una `@`, las variables;
-     en una palabra, las funciones que empiezan así y los nombres que la contienen, sin mirar tildes ni mayúsculas.
-     Una palabra va entera con sus tildes y eñes, y la sugerencia la reemplaza entera. Dentro de un texto entre
-     comillas no sugiere nada.
-   - Muestra la ayuda de la función en la que está el cursor: cómo se escribe, qué hace, en qué parte se está
-     escribiendo y un ejemplo.
-   - Marca el problema en su lugar, subrayado, y lo dice abajo con el texto donde está. Usa la misma revisión que al
-     guardar: en un modelo, la del modelo entero con la métrica puesta (`checkDataModel` y `checkDataModelDatasets`);
-     en un widget, que cada nombre exista y, cuando la fórmula ya está en el documento, lo que dice la revisión del
-     servidor. El subrayado se calcula en la misma transacción del editor que cambia el texto, no después: si llegara en
-     otra, la tecla siguiente podía caer antes de la anterior (con un nombre de una letra, `[m]` quedaba `[]m]`).
-   - Lo que se agrega desde la lista va donde está el cursor, no al final.
-3. **La ayuda de cada función es texto de la app**, en es y en, bajo `formulaEditor.fn`. Una prueba exige que cada
-   función que se escribe con su nombre tenga la suya en los dos idiomas, y que cada ejemplo se lea como fórmula.
-4. **Los campos calculados de un widget** se escriben en una pestaña nueva del editor de páginas, «Fórmulas». Lo aplicado
-   cambia el documento como si se hubiera escrito en él y se guarda con el resto. `COMPARED` y `CHANGE` solo se ofrecen si
-   el widget se compara con otro período (ADR 0283). Por ahora cubre la forma principal de cada widget, no las de
+1. **A single editor** (`components/formula-editor`) for every place. What changes from one to another is passed in:
+   what can be named, how a loose name is read (model or dataset), which check runs and which functions do not apply.
+   The logic that draws nothing is apart (`lib/formula-editor/assist.ts`) and has its tests.
+2. **While typing**:
+   - It suggests functions and names where the cursor is: inside a bracket, the names; after an `@`, the variables;
+     in a word, the functions that start like that and the names that contain it, ignoring accents and capitals.
+     A word goes whole with its accents and eñes, and the suggestion replaces it whole. Inside a quoted
+     text it suggests nothing.
+   - It shows the help of the function the cursor is in: how it is written, what it does, which part is being
+     written and an example.
+   - It marks the problem in its place, underlined, and says it below with the text where it is. It uses the same check as on
+     saving: in a model, that of the whole model with the metric in place (`checkDataModel` and `checkDataModelDatasets`);
+     in a widget, that each name exists and, when the formula is already in the document, what the server's check
+     says. The underline is computed in the same editor transaction that changes the text, not afterwards: if it arrived in
+     another, the next key could fall before the previous one (with a one-letter name, `[m]` ended up `[]m]`).
+   - What is added from the list goes where the cursor is, not at the end.
+3. **The help of each function is app text**, in es and en, under `formulaEditor.fn`. A test requires that each
+   function written with its name have its own in both languages, and that each example be read as a formula.
+4. **A widget's calculated fields** are written in a new tab of the page editor, "Fórmulas". What is applied
+   changes the document as if it had been written in it and is saved with the rest. `COMPARED` and `CHANGE` are only offered if
+   the widget compares with another period (ADR 0283). For now it covers the main shape of each widget, not those of
    `extra`.
-   - Cada campo lleva su lugar en la lista `calculated` del documento, contando también lo que la pestaña no sabe
-     leer (un calculado a medio escribir en el código). Aplicar cambia solo ese lugar, y solo si ahí sigue una fórmula
-     con ese nombre; si no, no cambia nada.
-   - El documento puede cambiar en el código con una fórmula abierta. Entonces se la vuelve a buscar: en su lugar si
-     ahí sigue su nombre, o la única con ese nombre. Si no se encuentra (se borró, se repite o ya no es una fórmula),
-     lo escrito queda a la vista, pero no se aplica, y la pestaña lo dice.
-5. **Lo guardado no se convierte** (el equipo lo aprobó el 28-dic-2026; deja sin efecto lo que el ADR 0228 decía de convertirlo). Razón, participación y acumulado se muestran con la
-   fórmula que equivale (`[a] / [b]`, `[a] / TOTAL([a])`, `RUNNING([a])`) y siguen guardados como estaban. Los dos ADR
-   aprobados dicen cosas distintas: el 0228 dice que pasan solos a fórmula en esta tarea; el 0274, más nuevo, que siguen
-   valiendo porque cambiarlos tocaría páginas que nadie pidió cambiar. Este sigue al 0274, que no cambia nada que después
-   cueste deshacer.
-6. **La regla de formato y el tipo Fórmula del panel** quedan fuera: dependen del panel y del formato condicional, que
-   todavía no existen, y usarán este mismo editor. El equipo aprobó el 28-dic-2026 moverlas a las tareas 5 y 6 de F3; el plan
-   lo dice desde otro cambio, con el total de tareas igual.
-7. **Escape con las sugerencias abiertas solo las cierra.** El diálogo que contiene al editor (el de la métrica) escucha
-   Escape antes que el editor y se cerraba con lo escrito. El editor atiende ese Escape primero, solo si las
-   sugerencias están abiertas y el foco es suyo; si no, Escape cierra el diálogo como siempre. Lo prueba el recorrido
-   `e2e/editor-de-formulas.spec.ts`, que cae sin este arreglo.
+   - Each field keeps its place in the document's `calculated` list, counting also what the tab cannot
+     read (a calculated one half written in the code). Applying changes only that place, and only if a formula with
+     that name is still there; if not, it changes nothing.
+   - The document can change in the code with a formula open. Then it is looked for again: in its place if
+     its name is still there, or the only one with that name. If it is not found (it was deleted, is repeated or is no longer a formula),
+     what was written stays in view, but is not applied, and the tab says so.
+5. **What is saved is not converted** (the team approved it on 28-Dec-2026; it sets aside what ADR 0228 said about converting it). Ratio, share and running total are shown with the
+   equivalent formula (`[a] / [b]`, `[a] / TOTAL([a])`, `RUNNING([a])`) and stay saved as they were. The two approved
+   ADRs say different things: 0228 says they become formulas by themselves in this task; 0274, newer, that they remain
+   valid because changing them would touch pages nobody asked to change. This one follows 0274, which changes nothing that would later
+   be costly to undo.
+6. **The format rule and the Formula type of the panel** are left out: they depend on the panel and on conditional formatting, which
+   do not exist yet, and will use this same editor. The team approved on 28-Dec-2026 moving them to tasks 5 and 6 of F3; the plan
+   says so since another change, with the total number of tasks unchanged.
+7. **Escape with the suggestions open only closes them.** The dialog that contains the editor (the metric one) listens for
+   Escape before the editor and closed with what had been written. The editor handles that Escape first, only if the
+   suggestions are open and the focus is its own; if not, Escape closes the dialog as always. The walk
+   `e2e/editor-de-formulas.spec.ts` tests it, and fails without this fix.
 
-8. **Se ve como un campo del sistema de diseño (ADR 0222 y 0240).** Bajo el editor, una sola línea: el problema o
-   la ayuda. Que la fórmula se entiende y cómo se maneja con el teclado van para el lector de pantalla. En la pestaña
-   «Fórmulas», los campos son filas separadas por una línea, como la lista de versiones.
+8. **It looks like a field of the design system (ADR 0222 and 0240).** Under the editor, a single line: the problem or
+   the help. That the formula is understood and how it is handled with the keyboard go to the screen reader. In the
+   "Fórmulas" tab, the fields are rows separated by a line, like the list of versions.
 
-## Lo que se supone y qué pasa si falla
+## What is assumed and what happens if it fails
 
-- En un widget, la revisión del servidor llega medio segundo después de aplicar. Mientras tanto se ve «Revisando» y solo
-  lo que se sabe sin preguntar (los nombres). Si lo escrito cambia, lo que dijo el servidor deja de mostrarse, porque era
-  de otro texto. Nunca se guarda nada que la revisión de guardar no deje pasar.
-- Un problema de la revisión del servidor que no trae lugar dentro de la fórmula se marca sobre la fórmula entera.
+- In a widget, the server's check arrives half a second after applying. Meanwhile "Revisando" is shown and only
+  what is known without asking (the names). If what is written changes, what the server said stops being shown, because it was about
+  another text. Nothing that the save check does not let through is ever saved.
+- A problem from the server's check that brings no place inside the formula is marked over the whole formula.
 
-## Alternativas descartadas
+## Alternatives ruled out
 
-- **Un editor por lugar.** Las reglas de nombres son distintas en un modelo y en un widget, pero la ayuda, las sugerencias
-  y el lugar del error son lo mismo: repetirlos haría que se separen.
-- **Escribir la ayuda en el catálogo de `core`.** El texto visible va por las claves de idioma, no en el código.
+- **An editor per place.** The naming rules are different in a model and in a widget, but the help, the suggestions
+  and the place of the error are the same: repeating them would make them drift apart.
+- **Writing the help in the `core` catalog.** Visible text goes through the language keys, not in the code.

@@ -1,84 +1,84 @@
-# 0289. El modelo elige solo la tabla resumen, y lee datasets que leen de otros
+# 0289. The model picks the summary table by itself, and reads datasets that read from others
 
-Fecha: 2026-12-28. Estado: propuesta. Resto de la tarea 7 de F5a. Sigue a los ADR
-[0272](0272-models-read-the-saved-copies.md) (el modelo lee copias) y
-[0275](0275-datasets-that-read-from-others.md) (datasets encadenados y `summaryOf`). Las elecciones de aquí las tomó
-Claude con el valor recomendado; ninguna es una aprobación del equipo.
+Date: 2026-12-28. Status: proposed. Rest of task 7 of F5a. Follows ADR
+[0272](0272-models-read-the-saved-copies.md) (the model reads copies) and
+[0275](0275-datasets-that-read-from-others.md) (chained datasets and `summaryOf`). The choices here were made by
+Claude with the recommended value; none is an approval by the team.
 
-## Contexto
+## Context
 
-La tarea 4 de F4 dejó declarar que un dataset resume a otro: por qué columnas agrupa (una fecha, además, cortada por
-día, semana, mes, trimestre, año u hora) y qué cuenta trae cada columna (suma, menor, mayor, conteo). Faltaba que el
-modelo lo usara sin que nadie lo pida, y que un modelo pudiera tener como tabla un dataset que lee de otros.
+Task 4 of F4 let one declare that a dataset summarizes another: by which columns it groups (a date, besides, cut by
+day, week, month, quarter, year or hour) and which count each column carries (sum, smallest, largest, count). What was missing was for the
+model to use it without anyone asking, and for a model to be able to have as a table a dataset that reads from others.
 
-La condición del plan: «usa el resumen solo si responde la consulta y está al día; la respuesta dice cuál usó». Lo
-que no puede pasar: una cifra distinta de la que da el detalle, un resumen atrasado que pase por vigente, o que alguien
-vea por el resumen o por un encadenado filas que en el detalle no vería.
+The condition of the plan: "it uses the summary only if it answers the query and is up to date; the answer says which one it used". What
+cannot happen: a figure different from the one the detail gives, a stale summary passing for current, or someone
+seeing through the summary or through a chain rows they would not see in the detail.
 
-## Decisión
+## Decision
 
-**1. Un dataset encadenado es una tabla más, y se lee solo de su copia.** Su consulta corre en el almacén con su propia
-credencial (ADR 0275, punto 3), y el motor no la tiene: lee su copia, como las demás en el lugar de las copias. Sin
-copia que valga, responde `needs_saved_copy` y lo nombra. Lo ve entero quien ve enteros todos sus orígenes
-(`sourcesSight`); a quien no, la tabla le llega **cerrada**: cuenta como una política que no deja pasar ninguna fila, y
-la medida sale como `restricted`. La política propia del encadenado se aplica además, como siempre.
+**1. A chained dataset is one more table, and is read only from its copy.** Its query runs in the store with its own
+credential (ADR 0275, point 3), and the engine does not have it: it reads its copy, like the others in the place of the copies. Without
+a valid copy, it answers `needs_saved_copy` and names it. Whoever sees all its sources whole sees it whole
+(`sourcesSight`); for whoever does not, the table arrives **closed**: it counts as a policy that lets no row through, and
+the measure comes out as `restricted`. The chained dataset's own policy applies besides, as always.
 
-**2. El servidor ofrece un resumen solo si está al día por construcción,** sin plazos. Se ofrece cuando:
+**2. The server offers a summary only if it is up to date by construction,** with no time windows. It is offered when:
 
-- es un dataset encadenado que lee solo del detalle, y su `summaryOf` nombra a ese detalle;
-- tiene una copia que vale, y esa copia salió de la copia del detalle que el modelo va a leer ahora
-  (`dataset_copy.inputs` es exactamente esa copia). Si el detalle se refresca, el resumen queda atrás y deja de
-  ofrecerse hasta que se refresque él;
-- quien pregunta ve el detalle entero, y la política propia del resumen no le quita nada;
-- tiene menos filas que la copia del detalle.
+- it is a chained dataset that reads only from the detail, and its `summaryOf` names that detail;
+- it has a valid copy, and that copy came out of the copy of the detail that the model is going to read now
+  (`dataset_copy.inputs` is exactly that copy). If the detail is refreshed, the summary falls behind and stops being
+  offered until it is refreshed;
+- whoever asks sees the detail whole, and the summary's own policy takes nothing away from them;
+- it has fewer rows than the copy of the detail.
 
-**3. El motor lo usa por grupo de sentencia, solo si da lo mismo.** Para cada grupo de medidas sobre una tabla:
+**3. The engine uses it per statement group, only if it gives the same.** For each group of measures over a table:
 
-- la tabla es de filas y no hay comparación con otro período;
-- cada medida sale de las cuentas: la suma de sumas, la suma de conteos, el menor de los menores, el promedio como suma
-  entre conteo. Un conteo distinto solo sobre una columna por la que el resumen agrupa tal cual, o de otra tabla. Sin
-  conversión de moneda ni fórmulas. La suma exacta sale de una suma exacta;
-- cada corte y cada filtro sobre una columna del detalle calza: una columna agrupada tal cual sirve para todo; una fecha
-  cortada sirve para niveles que se arman con sus períodos (el mes arma trimestres y años si el año parte igual) en la
-  misma zona, y para filtros que caen en bordes de período. Las llaves de las relaciones, la vigencia y el calendario
-  necesitan la columna tal cual;
-- entre los que calzan, el de menos filas; a igualdad, por su identificador.
+- the table is of the rows kind and there is no comparison with another period;
+- each measure is computed with these calculations: the sum of sums, the sum of counts, the smallest of the smallest, the average as sum
+  over count. A distinct count only over a column by which the summary groups as is, or from another table. No
+  currency conversion or formulas. An exact sum comes out of an exact sum;
+- each breakdown and each filter over a column of the detail fits: a column grouped as is serves for everything; a cut date
+  serves for levels that are built from its periods (the month builds quarters and years if the year splits the same) in the
+  same zone, and for filters that fall on period edges. The keys of the relationships, validity and the calendar
+  need the column as is;
+- among those that fit, the one with fewer rows; on a tie, by its identifier.
 
-Si algo no calza a mitad de armar la sentencia, se arma con el detalle antes de correr nada.
+If something does not fit halfway through building the statement, it is built with the detail before running anything.
 
-**4. La respuesta dice cuál usó:** `summaries: [{ id, name, tables }]`. A quien no puede abrir el resumen se le entrega
-la cifra y la tabla, con el nombre y el identificador vacíos.
+**4. The answer says which one it used:** `summaries: [{ id, name, tables }]`. Whoever cannot open the summary gets
+the figure and the table, with the name and the identifier empty.
 
-**5. Usarlo no pide permiso sobre el resumen.** Solo trae datos del detalle que quien pregunta ya ve enteros, y la base
-de datos lo hace cumplir con la credencial del resumen (ADR 0275).
+**5. Using it asks for no permission on the summary.** It only brings data of the detail that whoever asks already sees whole, and the
+database enforces it with the summary's credential (ADR 0275).
 
-## Dónde vive
+## Where it lives
 
-- `packages/query/src/model/summary.ts` decide si un resumen responde; `source.ts` lo lee en lugar del detalle;
-  `fact-query.ts` arma las cuentas y vuelve al detalle si no calza.
-- `packages/query/src/model/fact.ts`: una tabla cerrada limita como una política sin filas.
-- `apps/web/src/server/model-query.ts` arma los lugares de los encadenados y los resúmenes que se ofrecen;
-  `data-models.ts` y `model-datasets.ts` aceptan datasets sin conexión.
-- No hay migración. El contrato del modelo no cambia; la respuesta de la ruta suma `summaries`.
+- `packages/query/src/model/summary.ts` decides whether a summary answers; `source.ts` reads it in place of the detail;
+  `fact-query.ts` builds the calculations and goes back to the detail if it does not fit.
+- `packages/query/src/model/fact.ts`: a closed table limits like a policy with no rows.
+- `apps/web/src/server/model-query.ts` builds the places of the chained ones and the summaries that are offered;
+  `data-models.ts` and `model-datasets.ts` accept datasets without a connection.
+- There is no migration. The model's contract does not change; the route's answer adds `summaries`.
 
-## Supuestos, y qué pasa si fallan
+## Assumptions, and what happens if they fail
 
-- **La declaración `summaryOf` dice la verdad.** Si alguien declara una suma que no lo es, el modelo da esa cifra mal.
-  No se pierde ni se corrompe nada: la cifra sale de la consulta que escribió quien declaró. **Propuesta:** comprobarla
-  al refrescar, sumando el detalle por los mismos grupos, queda para otra tarea.
-- **El resumen y el detalle se calculan en el mismo almacén.** Si un día el resumen está en otro lugar, no se ofrece:
-  el motor exige que esté donde va la pregunta.
+- **The `summaryOf` declaration tells the truth.** If someone declares a sum that is not one, the model gives that figure wrong.
+  Nothing is lost or corrupted: the figure comes out of the query written by whoever declared. **Proposal:** checking it
+  on refresh, adding up the detail by the same groups, is left for another task.
+- **The summary and the detail are computed in the same store.** If one day the summary is somewhere else, it is not offered:
+  the engine requires it to be where the question goes.
 
-## Límites que se aceptan
+## Limits that are accepted
 
-- Los conteos distintos y lo que no se suma salen del detalle (lo pide el plan).
-- Con una fecha y hora del detalle cortada por día, la comprobación de si la columna trae instantes o fechas locales
-  se hace igual en el detalle, para que el mensaje sea el mismo con resumen y sin él.
-- Un resumen sobre otro resumen no se usa: tiene que leer directo del detalle.
+- Distinct counts and what does not add up come out of the detail (the plan asks for it).
+- With a date and time of the detail cut by day, the check of whether the column brings instants or local dates
+  is made just the same on the detail, so that the message is the same with a summary and without it.
+- A summary over another summary is not used: it has to read directly from the detail.
 
-## Alternativas descartadas
+## Alternatives ruled out
 
-- **Al día por plazo** (el resumen vale si es más nuevo que el detalle por menos de N minutos): depende de un plazo y
-  de que dos refrescos no se crucen.
-- **Pedir permiso sobre el resumen:** dejaría sin la cifra rápida a quien ve todo el detalle y no tiene por qué ver el
-  resumen; no protege nada que el detalle no proteja ya.
+- **Up to date by time window** (the summary is valid if it is newer than the detail by less than N minutes): it depends on a window
+  and on two refreshes not crossing.
+- **Asking for permission on the summary:** it would leave without the fast figure whoever sees all the detail and has no reason to see the
+  summary; it protects nothing that the detail does not already protect.

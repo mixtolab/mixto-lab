@@ -441,7 +441,7 @@ const base = z.object({
   INSTALLATION_SIZE: z.enum(SIZE_NAMES).default("small"),
   SHAPE_WORKERS: z.coerce.number().int().min(1).max(64).optional(),
   // In MiB. No less than 128: with a small cap for the rows, V8 aborts the whole process instead of
-  // ending the thread (ADR 0175, «Supuestos»).
+  // ending the thread (ADR 0175, «Assumptions»).
   SHAPE_WORKER_MEMORY_MB: z.coerce.number().int().min(128).max(65_536).optional(),
   // In MiB: the most that the rows of the shape requests waiting or running take up, added
   // together.

@@ -1,5 +1,5 @@
 /**
- * The shape memory fits in the size (ADR 0175, «Tercera ronda» and «Cuarta ronda»). It runs the
+ * The shape memory fits in the size (ADR 0175, «Third round» and «Fourth round»). It runs the
  * measurement script (`shape-measure.ts --hilo --talla=<size> --cola`) in a separate process, with
  * the heaviest shape the document admits over the largest factory result (100,000 rows, some 50
  * MiB, each text its own), in as many threads at once as the size has and with its per-thread cap,

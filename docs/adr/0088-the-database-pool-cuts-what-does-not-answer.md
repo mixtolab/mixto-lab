@@ -1,359 +1,359 @@
-# 0088. El pool de la base corta lo que no responde
+# 0088. The database pool cuts what does not respond
 
-Fecha: 2026-11-21. Estado: aceptada, revisada (ver "Cambios de la revisión"). Arreglo
-(nivel N4), que salió de la revisión (ADR 0083, "Cambios de la revisión", 3). Toca dos
-rutas sensibles, `packages/db/src/migrate.ts` y `packages/platform/src/materialization/postgres.ts`,
-y el pool que usa toda la app (`packages/db/src/client.ts` y `pool.ts`): lleva revisión propia.
+Date: 2026-11-21. Status: accepted, reviewed (see "Changes from the review"). Fix
+(level N4), which came out of the review (ADR 0083, "Changes from the review", 3). It touches two
+sensitive routes, `packages/db/src/migrate.ts` and `packages/platform/src/materialization/postgres.ts`,
+and the pool the whole app uses (`packages/db/src/client.ts` and `pool.ts`): it carries a review of its own.
 
-**Nota del 2026-11-24 ([ADR 0134](0134-the-deadline-cut-reaches-the-server.md)).** El
-grave 2 de la revisión quedó arreglado ahí. Al vencer un plazo, quien llama recibe su error como
-antes, y la conexión se retira: el pool le pide a la base que corte la sentencia, con el pedido de
-corte del protocolo, entregado antes de cerrar la conexión, y después se despide. El lugar de la
-conexión vuelve al pool cuando el servidor la soltó, así que el servidor no pasa del tope. La sesión
-de cada conexión lleva `idle_in_transaction_session_timeout` y `tcp_keepalives_*`, para cuando el
-pedido no llega. Lo que este ADR dice de una sentencia cortada que sigue corriendo en el servidor
-vale ahora solo si el pedido de corte no llega. Las frases que cambiaron llevan la fecha.
+**Note of 2026-11-24 ([ADR 0134](0134-the-deadline-cut-reaches-the-server.md)).** The
+serious 2 of the review was fixed there. When a deadline expires, the caller receives their error as
+before, and the connection is withdrawn: the pool asks the database to cut the statement, with the protocol's
+cancel request, delivered before closing the connection, and then says goodbye. The connection's place
+goes back to the pool when the server has released it, so the server does not exceed the cap. The session
+of each connection carries `idle_in_transaction_session_timeout` and `tcp_keepalives_*`, for when the
+request does not arrive. What this ADR says of a cut statement that keeps running on the server
+holds now only if the cancel request does not arrive. The sentences that changed carry the date.
 
-## Qué pasaba
+## What was happening
 
-`createDatabase` abría el pool solo con `max`. Medido el 21-nov-2026 contra el Postgres 16 del
-hilo, con un intermediario TCP en la misma máquina que deja de pasar bytes sin cerrar nada (una red
-cortada sin aviso):
+`createDatabase` opened the pool only with `max`. Measured on 21-Nov-2026 against the thread's
+Postgres 16, with a TCP intermediary on the same machine that stops passing bytes without closing anything (a network
+cut without warning):
 
-1. **Una consulta que no responde se queda con su conexión.** Pool de 2: dos consultas trabadas
-   ocupan las dos conexiones; a los 3 s siguen sin respuesta y sin error.
-2. **Pedir otra conexión con el pool lleno espera sin plazo.** A los 5 s sigue en la fila
-   (`waiting: 1`). Todo se suelta recién cuando el socket se cierra por fuera.
-3. **El `query_timeout` de `pg` no arregla esto: corrompe.** Al vencer, falla la consulta pero no
-   cierra la conexión, que sigue con la consulta en vuelo. En una transacción como la de drizzle,
-   el `rollback` queda detrás de esa consulta y también vence, y drizzle suelta la conexión sin
-   error: vuelve al pool con la transacción abierta. Con la red de vuelta, la siguiente parte de
-   la app que la toma hace `begin`, su escritura y `commit`, y ese `commit` confirma **también las
-   escrituras que la primera dio por fallidas**: la tabla quedó con `[1, 2, 3]` cuando solo la 3
-   debía estar.
-4. **Una conexión prestada que se corta tumba el proceso.** Mientras una transacción de drizzle
-   tiene la conexión, el pool no escucha su aviso de error, y un aviso sin nadie que lo reciba es
-   una excepción sin atrapar (`Connection terminated unexpectedly`). Pasaba ya en main; el
-   `keepAlive` de este arreglo, que convierte una red muerta en un error, lo haría más frecuente.
+1. **A query that does not respond keeps its connection.** Pool of 2: two stuck queries
+   occupy the two connections; at 3 s they are still without response and without error.
+2. **Asking for another connection with the pool full waits without a deadline.** At 5 s it is still in the line
+   (`waiting: 1`). Everything is released only when the socket is closed from outside.
+3. **`pg`'s `query_timeout` does not fix this: it corrupts.** When it expires, the query fails but it does not
+   close the connection, which goes on with the query in flight. In a transaction like drizzle's,
+   the `rollback` is left behind that query and also expires, and drizzle releases the connection without
+   error: it goes back to the pool with the transaction open. With the network back, the next part of
+   the app that takes it does `begin`, its write and `commit`, and that `commit` commits **also the
+   writes the first one gave as failed**: the table was left with `[1, 2, 3]` when only 3
+   should be there.
+4. **A lent connection that is cut brings down the process.** While a drizzle transaction
+   has the connection, the pool does not listen to its error notice, and a notice with nobody to receive it is
+   an uncaught exception (`Connection terminated unexpectedly`). It already happened in main; the
+   `keepAlive` of this fix, which turns a dead network into an error, would make it more frequent.
 
-La reproducción está en la bitácora (F1). Las pruebas de este ADR fallan con el código de main
-(13 de las 16 de `pool.test.ts`, y las dos de tareas y almacén) y con el `query_timeout` de `pg`
-(la de la transacción da `[1, 2, 3]`).
+The reproduction is in the log (F1). This ADR's tests fail with main's code
+(13 of the 16 of `pool.test.ts`, and the two of tasks and store) and with `pg`'s `query_timeout`
+(the transaction one gives `[1, 2, 3]`).
 
-## Decisión
+## Decision
 
-El plazo va en el pool, no en cada llamador. `createDatabase` arma un pool propio (`TimedPool`,
-`packages/db/src/pool.ts`) sobre el de `pg`, y la app le pasa los plazos de su configuración.
+The deadline goes in the pool, not in each caller. `createDatabase` builds its own pool (`TimedPool`,
+`packages/db/src/pool.ts`) over `pg`'s, and the app passes it the deadlines of its configuration.
 
-| Plazo                    | Variable (segundos)                   | Por defecto | Quién lo usa                                                                                                                         | Qué pasa al vencer                                                                                                                                                           |
-| ------------------------ | ------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pedir una conexión       | `DATABASE_CONNECT_TIMEOUT_SECONDS`    | 10          | Todo lo que usa el pool: tomar una libre o abrir una nueva                                                                           | Falla con el error de `pg-pool` (`timeout exceeded when trying to connect`, o `Connection terminated due to connection timeout` al abrir una). No se pidió nada a la base.   |
-| Cada sentencia, lo corto | `DATABASE_QUERY_TIMEOUT_SECONDS`      | 30          | Todo lo que se pide fuera de un alcance: las peticiones, la caché, la cola de consultas largas, la comprobación de migraciones       | La sentencia falla (`AppError` `internal`, motivo `database_statement_timeout`, con `limitMs`). La conexión se cierra y no vuelve al pool. Lo que siga por ella falla igual. |
-| Cada sentencia, lo largo | `DATABASE_LONG_QUERY_TIMEOUT_SECONDS` | 900         | El almacén de materialización (todo lo que pide a la base de la app, lo llame quien lo llame) y las tareas de la cola (`runDueJobs`) | Lo mismo que lo corto.                                                                                                                                                       |
-| Señales de vida          | `DATABASE_KEEPALIVE_SECONDS`          | 30          | Cada conexión del pool: cuánto sin tráfico antes del primer aviso. El intervalo y los intentos son los del sistema                   | Cuando el sistema da la conexión por muerta, lo que corre por ella falla y la conexión no vuelve al pool.                                                                    |
-| Migraciones              | (ninguna)                             | sin plazo   | `runMigrations`, venga de donde venga la base                                                                                        | No hay plazo de sentencia: el turno espera sin plazo a propósito (ADR 0054, punto 4) y las migraciones corren con los plazos de la base. Pedir la conexión sí tiene el suyo. |
+| Deadline                  | Variable (seconds)                    | Default     | Who uses it                                                                                                               | What happens when it expires                                                                                                                                                                         |
+| ------------------------- | ------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Asking for a connection   | `DATABASE_CONNECT_TIMEOUT_SECONDS`    | 10          | Everything that uses the pool: taking a free one or opening a new one                                                     | It fails with `pg-pool`'s error (`timeout exceeded when trying to connect`, or `Connection terminated due to connection timeout` on opening one). Nothing was asked of the database.                 |
+| Each statement, the short | `DATABASE_QUERY_TIMEOUT_SECONDS`      | 30          | Everything asked outside a scope: requests, the cache, the long query queue, the migrations check                         | The statement fails (`AppError` `internal`, reason `database_statement_timeout`, with `limitMs`). The connection is closed and does not go back to the pool. What follows through it fails the same. |
+| Each statement, the long  | `DATABASE_LONG_QUERY_TIMEOUT_SECONDS` | 900         | The materialization store (everything it asks of the app's database, whoever calls it) and the queue tasks (`runDueJobs`) | The same as the short.                                                                                                                                                                               |
+| Keepalives                | `DATABASE_KEEPALIVE_SECONDS`          | 30          | Each pool connection: how long without traffic before the first notice. The interval and the retries are the system's     | When the system gives the connection for dead, what runs through it fails and the connection does not go back to the pool.                                                                           |
+| Migrations                | (none)                                | no deadline | `runMigrations`, wherever the database comes from                                                                         | There is no statement deadline: the turn waits without a deadline on purpose (ADR 0054, point 4) and migrations run with the database's deadlines. Asking for the connection does have its own.      |
 
-Las cuatro se validan al arrancar: enteros, de 1 a 600, 3600, 86400 y 7200. Lo largo no puede tener
-menos plazo que lo corto (`DATABASE_LONG_QUERY_TIMEOUT_SECONDS` ≥ `DATABASE_QUERY_TIMEOUT_SECONDS`,
-también contra el valor por defecto del otro). El total de conexiones que la app tiene abiertas por
-instancia no cambia: no hay pool nuevo (siguen siendo dos veces `DATABASE_POOL_MAX`, ADR 0045). En
-el servidor puede haber más mientras siguen corriendo sentencias ya cortadas (de la revisión: ver
-"Cambios de la revisión", 2). Desde el 2026-11-24 (ADR 0134), solo si el pedido de corte de una
-sentencia cortada no llega: el lugar de la conexión vuelve cuando el servidor la soltó.
+The four are validated on startup: integers, from 1 to 600, 3600, 86400 and 7200. The long one cannot have
+a shorter deadline than the short one (`DATABASE_LONG_QUERY_TIMEOUT_SECONDS` ≥ `DATABASE_QUERY_TIMEOUT_SECONDS`,
+also against the other's default value). The total of connections the app has open per
+instance does not change: there is no new pool (they are still twice `DATABASE_POOL_MAX`, ADR 0045). On
+the server there may be more while already cut statements keep running (from the review: see
+"Changes from the review", 2). Since 2026-11-24 (ADR 0134), only if the cancel request of a
+cut statement does not arrive: the connection's place comes back when the server has released it.
 
-### Un plazo propio, que cierra la conexión
+### A deadline of its own, which closes the connection
 
-Cada sentencia lleva un reloj de este proceso. Al vencer, la sentencia falla, y la conexión se da
-por vencida: `end()` (para que `pg` no tome el cierre como una caída) y el socket se corta sin
-despedirse, porque una red que no responde tampoco respondería a la despedida y, mientras no termina
-de cerrar, `pg-pool` no le pasa su lugar a quien espera. Lo que se pida después por esa conexión
-(el `rollback` de drizzle) falla al tiro con el mismo error, sin llegar a la base, y al soltarla el
-pool la descarta aunque se suelte sin error.
+Each statement carries a clock of this process. When it expires, the statement fails, and the connection is given
+up: `end()` (so that `pg` does not take the closing for a drop) and the socket is cut without
+saying goodbye, because a network that does not respond would not respond to the goodbye either and, while it does not finish
+closing, `pg-pool` does not pass its place to whoever waits. What is asked afterwards through that connection
+(drizzle's `rollback`) fails at once with the same error, without reaching the database, and on releasing it the
+pool discards it even if it is released without error.
 
-Cambió el 2026-11-24 (ADR 0134): al vencer ya no se corta el socket. Primero se entrega el pedido de
-corte, por un socket aparte y con su plazo; después se espera la respuesta de la base y se despide
-con el aviso de cierre. El socket se corta solo si vence el plazo de ese cierre. El lugar de la
-conexión sigue tomado hasta entonces.
+It changed on 2026-11-24 (ADR 0134): on expiry the socket is no longer cut. First the cancel
+request is delivered, through a separate socket and with its deadline; then the database's response is awaited and it says goodbye
+with the closing notice. The socket is cut only if the deadline of that closing expires. The connection's
+place stays taken until then.
 
-**Una transacción cortada no deja nada escrito.** Su `commit` no llega nunca a la base, porque la
-conexión ya está cerrada de este lado y no vuelve a usarse; y la base deshace una transacción
-abierta cuando nota que su conexión se cerró. Es lo que el punto 3 de arriba rompía.
+**A cut transaction leaves nothing written.** Its `commit` never reaches the database, because the
+connection is already closed on this side and is not used again; and the database undoes an open
+transaction when it notices its connection closed. It is what point 3 above broke.
 
-### Lo largo, con un alcance y no con un pool aparte
+### The long, with a scope and not with a separate pool
 
-Un pool aparte para lo largo no se puede garantizar: el cuerpo de una tarea llega a la base por
-dentro (`getDb()`, la caché, la cola de consultas), y habría que revisar cada sentencia para ver
-por qué pool va. Además, uno más para el almacén subiría las conexiones por instancia a tres veces
+A separate pool for the long cannot be guaranteed: the body of a task reaches the database from
+inside (`getDb()`, the cache, the query queue), and each statement would have to be reviewed to see
+through which pool it goes. Besides, one more for the store would raise connections per instance to three times
 `DATABASE_POOL_MAX`.
 
-En vez de eso, quien hace algo largo lo dice: `withQueryDeadline("long" | "none", work)`. Todo lo
-que `work` pida al pool, directo o por varias llamadas y esperas, lleva ese plazo
-(`AsyncLocalStorage`). Lo abren tres lugares:
+Instead, whoever does something long says so: `withQueryDeadline("long" | "none", work)`. Everything
+`work` asks of the pool, directly or through several calls and waits, carries that deadline
+(`AsyncLocalStorage`). Three places open it:
 
-- `runDueJobs`, alrededor del `run` de cada tarea: lo que la tarea pida lleva el plazo largo. Tomar
-  las tareas y cerrar sus corridas sigue siendo corto.
-- El almacén, en cada uno de sus miembros (`onLongDeadline`), también en los de la sesión que abre:
-  antes de leer convierte lo que quede del formato anterior. Uno nuevo del almacén que no se nombre
-  ahí no compila. Lo que la sesión lee va por el pool de lectura, que tiene sus propios plazos.
-- `runMigrations`, con `"none"`.
+- `runDueJobs`, around each task's `run`: what the task asks carries the long deadline. Taking
+  the tasks and closing their runs is still short.
+- The store, in each of its members (`onLongDeadline`), also in those of the session it opens:
+  before reading it converts what remains of the previous format. A new one of the store not named
+  there does not compile. What the session reads goes through the read pool, which has its own deadlines.
+- `runMigrations`, with `"none"`.
 
-Tres cuidados que las pruebas fijan:
+Three precautions the tests fix:
 
-- **El alcance se lee al pedir la conexión, no al entregarla.** `pool.query` de `pg-pool` le pasa la
-  conexión a la sentencia desde la función de vuelta de `connect`, que puede correr en el alcance de
-  quien soltó la conexión que se entrega. Con un pool de 1, lo largo que espera lo que suelta lo
-  corto no se corta, y al revés sí.
-- **`work` se espera adentro del alcance.** Drizzle arma una consulta sin correrla hasta que alguien
-  la espera; esperada por quien llama, correría fuera del alcance. Lo encontró la primera corrida de
-  las pruebas.
-- **El alcance es uno para todo el proceso** (en el objeto global, con `Symbol.for`): la app corre
-  este módulo más de una vez, y una tarea podría abrirlo en otra copia que la del pool.
+- **The scope is read on asking for the connection, not on delivering it.** `pg-pool`'s `pool.query` passes the
+  connection to the statement from `connect`'s callback, which may run in the scope of
+  whoever released the connection being delivered. With a pool of 1, the long that waits for what the
+  short releases is not cut, and the other way round it is.
+- **`work` is awaited inside the scope.** Drizzle builds a query without running it until someone
+  awaits it; awaited by the caller, it would run outside the scope. The first run of
+  the tests found it.
+- **The scope is one for the whole process** (in the global object, with `Symbol.for`): the app runs
+  this module more than once, and a task could open it in another copy than the pool's.
 
-### Lo demás del pool
+### The rest of the pool
 
-- **Cada conexión escucha siempre su aviso de error.** Arregla el punto 4: la falla llega igual a la
-  sentencia en curso, el proceso sigue, y la conexión, que ya no sirve, no vuelve al pool.
-- **Cursores y flujos de filas** (`submit`) se rechazan en una conexión con plazo: llevan la conexión
-  entre varias idas y vueltas que este plazo no cubre. Nada de la app los usa en este pool.
-- **Sin plazos, el pool es el de antes**, con señales de vida del sistema: así lo abren las pruebas
-  y los comandos de consola.
-- No se usa `statement_timeout`: depende de que el servidor responda, y cortaría también lo largo.
+- **Each connection always listens to its error notice.** It fixes point 4: the failure still reaches the
+  statement in course, the process goes on, and the connection, which no longer serves, does not go back to the pool.
+- **Cursors and row streams** (`submit`) are rejected on a connection with a deadline: they carry the connection
+  across several round trips that this deadline does not cover. Nothing in the app uses them on this pool.
+- **Without deadlines, the pool is the previous one**, with the system's keepalives: that is how the tests
+  and the console commands open it.
+- `statement_timeout` is not used: it depends on the server responding, and would also cut the long.
 
-## Qué supone, y qué pasa si falla
+## What it assumes, and what happens if it fails
 
-- **Que una sentencia sana de lo corto tarda menos que su plazo.** Si una tarda más, falla con un
-  error a la vista. Si iba en una transacción, la transacción se deshace entera. Si iba suelta
-  (fuera de una transacción), puede quedar aplicada igual, más tarde: la base no mira si el cliente
-  sigue ahí mientras la sentencia corre o espera un candado, y al terminarla la confirma (de la
-  revisión, medido: "Cambios de la revisión", 2). Más lento o con error, nunca a medias. Desde el
-  2026-11-24 (ADR 0134), una suelta queda aplicada solo si el pedido de corte no llega.
-- **Que nada de lo corto espera un candado más que su plazo dentro de una sola sentencia.** Se
-  revisó el código el 21-nov-2026 (`for update`, `lock table`, candados con llave y `lock_timeout`
-  fuera de las pruebas). Las transacciones con filas tomadas solo tocan la base y son cortas. Lo
-  que puede tardar no se espera con un candado: la cola de consultas sondea con transacciones
-  cortas (`query-slots.ts`), las subidas usan préstamos con vencimiento, una carga marca su fila
-  como "cargando" y carga sin candado, y las tareas, el precalentado y los barridos usan
-  `skip locked`. Las dos esperas de candado que sí son largas ya tienen su alcance: el turno de
-  las migraciones (sin plazo) y el candado del almacén (lo largo, con su `lock_timeout` de 30 s).
-  Si una migración toma una tabla con un candado fuerte mientras otra instancia atiende (un
-  despliegue de a una), lo que espere esa tabla falla a los 30 s con un error a la vista, en vez
-  de esperar sin plazo como antes.
-- **Un corte durante el `commit`.** La base pudo confirmar o no, y quien llama recibe el error sin
-  saber cuál: todo o nada, nunca a medias. Es lo mismo que pasa hoy si la red se corta ahí.
-- **La base puede seguir con la sentencia cortada**, y con sus candados, hasta que nota el cierre.
-  Si la red murió, eso depende de las señales de vida del servidor o de que la sentencia termine y
-  no pueda responder. Mientras tanto, lo que espere esos candados choca con su propio plazo y falla
-  a la vista. La conexión del pool ya está libre. Que la base lo note antes es propuesta (ver
-  "Queda abierto" del PR). La revisión midió lo que eso cuesta y lo dejó como grave abierto
-  ("Cambios de la revisión", 2). Desde el 2026-11-24 (ADR 0134), la base corta la sentencia cuando
-  le llega el pedido de corte. Si no le llega, una sesión quieta (también en una transacción, con sus
-  candados) la suelta la base sola, por el plazo ocioso o las señales de vida de la sesión. Una que
-  sigue corriendo dura hasta que su sentencia termina.
-- **Si el alcance se pierde** (algo que corre fuera de la cadena de esperas, como un reloj o un
-  aviso armado fuera del alcance), cae al plazo corto: error y rollback, nunca datos a medias.
-- **Los comandos de consola** (`migrate`, `reset-link`) abren su propio pool sin los plazos de la
-  configuración: solo leen sus variables de siempre. Tienen una conexión, no atienden peticiones y
-  quien los corre los ve. Las migraciones no tendrían plazo de sentencia igual (punto de arriba).
-  Queda abierto.
-- **El intervalo y los intentos de las señales de vida** son los del sistema; Node solo fija el
-  primer aviso. En una conexión trabada por un intermediario que sigue vivo no sirven: lo cubre el
-  plazo de cada sentencia.
+- **That a healthy short statement takes less than its deadline.** If one takes longer, it fails with a
+  visible error. If it was in a transaction, the whole transaction is undone. If it was loose
+  (outside a transaction), it may be applied anyway, later: the database does not look whether the client
+  is still there while the statement runs or waits for a lock, and on finishing it commits it (from the
+  review, measured: "Changes from the review", 2). Slower or with error, never half done. Since
+  2026-11-24 (ADR 0134), a loose one stays applied only if the cancel request does not arrive.
+- **That nothing short waits for a lock longer than its deadline within a single statement.** The
+  code was reviewed on 21-Nov-2026 (`for update`, `lock table`, keyed locks and `lock_timeout`
+  outside the tests). Transactions with taken rows only touch the database and are short. What
+  may take long is not waited for with a lock: the query queue polls with short
+  transactions (`query-slots.ts`), uploads use loans with expiry, a load marks its row
+  as "loading" and loads without a lock, and tasks, prewarming and sweeps use
+  `skip locked`. The two lock waits that are long already have their scope: the migrations
+  turn (without a deadline) and the store's lock (the long, with its `lock_timeout` of 30 s).
+  If a migration takes a table with a strong lock while another instance is serving (a
+  one-at-a-time deployment), what waits for that table fails at 30 s with a visible error, instead
+  of waiting without a deadline as before.
+- **A cut during the `commit`.** The database could have committed or not, and the caller receives the error without
+  knowing which: all or nothing, never half. It is the same that happens today if the network is cut there.
+- **The database may go on with the cut statement**, and with its locks, until it notices the closing.
+  If the network died, that depends on the server's keepalives or on the statement finishing and
+  not being able to respond. Meanwhile, what waits for those locks hits its own deadline and fails
+  in view. The pool's connection is already free. Having the database notice it sooner is a proposal (see
+  "What remains open" of the PR). The review measured what that costs and left it as an open serious one
+  ("Changes from the review", 2). Since 2026-11-24 (ADR 0134), the database cuts the statement when
+  the cancel request reaches it. If it does not arrive, an idle session (also in a transaction, with its
+  locks) is released by the database itself, by the idle timeout or the session's keepalives. One that
+  keeps running lasts until its statement finishes.
+- **If the scope is lost** (something that runs outside the chain of waits, like a timer or a
+  notice set up outside the scope), it falls to the short deadline: error and rollback, never half data.
+- **The console commands** (`migrate`, `reset-link`) open their own pool without the configuration's
+  deadlines: they only read their usual variables. They have one connection, serve no requests and
+  whoever runs them sees them. Migrations would have no statement deadline anyway (point above).
+  It remains open.
+- **The interval and retries of the keepalives** are the system's; Node only fixes the
+  first notice. On a connection stuck by an intermediary that is still alive they are no use: each statement's
+  deadline covers it.
 
-## Pruebas
+## Tests
 
-`packages/db/src/pool.test.ts`, contra Postgres y con el intermediario de `test-proxy.ts`
-(`startStallingProxy`, exportado en `@mixto/db/testing`): la sentencia trabada que se corta, su
-conexión cerrada y el pool que vuelve a atender; lo que sigue por esa conexión; la transacción
-cortada con la red que vuelve y otro que confirma (queda solo lo del otro); la conexión prestada
-que se corta de golpe, sin excepción sin atrapar; el pool lleno, por `pool.query` y por una
-transacción; la base que acepta y no contesta; las señales de vida; el alcance; lo largo y lo corto
-en un pool de 1, en los dos sentidos; las migraciones que esperan el turno más que el plazo corto y
-el largo del pool. `jobs.test.ts`: una tarea con una sentencia más larga que el plazo corto.
-`postgres.deadline.test.ts`: una carga que espera el candado del almacén más que el plazo corto.
-`config.test.ts`: valores por defecto, reglas y la regla entre los dos plazos.
-`apps/web/src/server/db.test.ts`: el pool de la app (`getDb`), con la configuración armada por
-`loadConfig` desde variables de texto, corta con cada uno de los cuatro plazos que dicen esas
-variables.
+`packages/db/src/pool.test.ts`, against Postgres and with the intermediary of `test-proxy.ts`
+(`startStallingProxy`, exported in `@mixto/db/testing`): the stuck statement that is cut, its
+connection closed and the pool that serves again; what follows through that connection; the transaction
+cut with the network coming back and another one that commits (only the other's stays); the lent connection
+that is cut abruptly, without an uncaught exception; the full pool, through `pool.query` and through a
+transaction; the database that accepts and does not answer; the keepalives; the scope; the long and the short
+in a pool of 1, in both directions; the migrations that wait for the turn longer than the short deadline and
+the pool's long one. `jobs.test.ts`: a task with a statement longer than the short deadline.
+`postgres.deadline.test.ts`: a load that waits for the store's lock longer than the short deadline.
+`config.test.ts`: default values, rules and the rule between the two deadlines.
+`apps/web/src/server/db.test.ts`: the app's pool (`getDb`), with the configuration built by
+`loadConfig` from text variables, cuts with each of the four deadlines those
+variables say.
 
-Donde una prueba pide que algo se corte, lo que se corta es lo que el intermediario trabó y no
-responde nunca: no depende de lo rápida que sea la máquina. Donde pide que algo largo pase, el
-plazo largo es de un minuto y lo largo dura un segundo y medio.
+Where a test asks that something be cut, what is cut is what the intermediary stuck and never
+answers: it does not depend on how fast the machine is. Where it asks that something long pass, the
+long deadline is one minute and the long thing lasts a second and a half.
 
-Cambios al arreglo, de a uno y sin dejarlos en el repo, y la prueba que cae con cada uno: sin el
-oyente de error, la del corte de golpe; leer el alcance al entregar la conexión, las dos del pool
-de 1 y la de las migraciones; al vencer solo rechazar, sin cerrar, la de lo que sigue por esa
-conexión; las migraciones sin `"none"`, la suya; sin el alcance en el corredor de tareas, la de
-tareas; sin `onLongDeadline`, la del almacén; `getDb` sin los plazos de la configuración, las
-cuatro de `db.test.ts`.
+Changes to the fix, one at a time and without leaving them in the repo, and the test that fails with each: without the
+error listener, that of the abrupt cut; reading the scope on delivering the connection, the two of the pool
+of 1 and that of the migrations; on expiry only rejecting, without closing, that of what follows through that
+connection; the migrations without `"none"`, theirs; without the scope in the task runner, the task
+one; without `onLongDeadline`, the store's; `getDb` without the configuration's deadlines, the
+four of `db.test.ts`.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Lo que corra largo sobre el pool de la app va dentro de `withQueryDeadline("long", …)`, si no lo
-  llama ya una tarea o el almacén. Lo que deba esperar sin plazo (solo las migraciones, hoy) va con
-  `"none"`, y su porqué en su ADR.
-- Quien sume un miembro al almacén lo nombra en `onLongDeadline`.
-- Lo corto no espera un candado que otro pueda tener más que el plazo corto: se espera como hoy
-  (sondeos cortos, préstamos, `skip locked`), o la espera va dentro de un alcance con su porqué.
-- Un cursor sobre este pool necesita su propio plazo por lectura: hoy se rechaza.
-- **Tarea 29 (Redis).** Lo mismo del ADR 0083 vale: el cliente de Redis necesita su propio plazo
-  por operación, que cierre lo que la operación tiene tomado. Los plazos de la caché de resultados
-  siguen siendo los del código (ADR 0083, menor 5).
-- Las pruebas que necesiten una base que no responde usan `startStallingProxy`: `stall()` traba lo
-  abierto, `deliver()` entrega lo guardado, `cut()` corta de golpe.
+- What runs long on the app's pool goes inside `withQueryDeadline("long", …)`, unless a task or the store already
+  calls it. What must wait without a deadline (only migrations, today) goes with
+  `"none"`, and its reason in its ADR.
+- Whoever adds a member to the store names it in `onLongDeadline`.
+- The short does not wait for a lock another may hold longer than the short deadline: it is waited for as today
+  (short polls, loans, `skip locked`), or the wait goes inside a scope with its reason.
+- A cursor on this pool needs its own deadline per read: today it is rejected.
+- **Task 29 (Redis).** The same as ADR 0083 holds: the Redis client needs its own deadline
+  per operation, which closes what the operation has taken. The deadlines of the result cache
+  are still those of the code (ADR 0083, minor 5).
+- Tests that need a database that does not respond use `startStallingProxy`: `stall()` sticks what is
+  open, `deliver()` delivers what was saved, `cut()` cuts abruptly.
 
-## Cambios de la revisión (2026-11-21)
+## Changes from the review (2026-11-21)
 
-Revisó Fable 5.2 con esfuerzo alto, desde cero, sobre la rama (cf8ed98), en otro cambio. No pasa sin
-graves: salieron dos, los dos de mantenimiento (ninguno pierde ni corrompe datos ni abre un
-acceso). Uno quedó arreglado aquí y el otro queda abierto, porque arreglarlo cambia la decisión
-central de este ADR.
+Fable 5.2 reviewed with high effort, from scratch, on the branch (cf8ed98), in another change. It does not pass without
+serious ones: two came out, both of maintenance (neither loses or corrupts data or opens an
+access). One was fixed here and the other remains open, because fixing it changes the central
+decision of this ADR.
 
-### 1. Grave, arreglado: en el modo servidor los plazos no se podían configurar
+### 1. Serious, fixed: in server mode the deadlines could not be configured
 
-`deploy/server/compose.yaml` le da a la app solo las variables que nombra, y no nombraba las cuatro
-nuevas. Quien instala en modo servidor podía escribirlas en `.env`, como dice
-`docs/installation.md`, y la app seguía con sus valores por defecto, sin aviso. La condición del
-issue pide que los plazos salgan de la configuración; en el modo servidor no salían.
+`deploy/server/compose.yaml` gives the app only the variables it names, and did not name the four
+new ones. Whoever installs in server mode could write them in `.env`, as
+`docs/installation.md` says, and the app went on with its default values, without warning. The issue's
+condition asks that the deadlines come from the configuration; in server mode they did not.
 
-**Arreglo:** el compose pasa las cuatro (`${X:-}`: vacías, valen las de la app). Prueba en
-`apps/web/src/deploy-config.test.ts`: toda variable `DATABASE_*` de la configuración llega al
-servicio `app` del compose. Falla sin el arreglo (`falta DATABASE_CONNECT_TIMEOUT_SECONDS…`). El
-modo serverless no tiene este problema: ahí las variables las pone la plataforma, todas.
+**Fix:** the compose passes the four (`${X:-}`: empty, the app's hold). Test in
+`apps/web/src/deploy-config.test.ts`: every `DATABASE_*` variable of the configuration reaches the
+compose's `app` service. It fails without the fix (`falta DATABASE_CONNECT_TIMEOUT_SECONDS…`). The
+serverless mode does not have this problem: there the variables are set by the platform, all of them.
 
-### 2. Grave, abierto: lo que se corta sigue corriendo en el servidor
+### 2. Serious, open: what is cut keeps running on the server
 
-**Arreglado el 2026-11-24** en el [ADR 0134](0134-the-deadline-cut-reaches-the-server.md).
-Lo de abajo es lo que la revisión midió con el código de entonces.
+**Fixed on 2026-11-24** in [ADR 0134](0134-the-deadline-cut-reaches-the-server.md).
+What follows is what the review measured with the code of that time.
 
-Al vencer un plazo, la conexión se cierra de este lado y su lugar en el pool queda libre. El
-servidor no se entera mientras la sentencia corre o espera un candado: Postgres solo mira si el
-cliente sigue ahí al terminar. Medido contra el Postgres 16 del hilo, sin intermediario (la red
-está sana; lo lento es la base):
+When a deadline expires, the connection is closed on this side and its place in the pool is left free. The
+server does not find out while the statement runs or waits for a lock: Postgres only looks whether the
+client is still there on finishing. Measured against the thread's Postgres 16, without an intermediary (the network
+is healthy; the database is what is slow):
 
-- **Más conexiones en el servidor que el tope del pool.** Pool de 2 con plazo de 300 ms, y una
-  tabla tomada por otra sesión (`lock table … in access exclusive mode`). Doce `insert` sueltos,
-  uno tras otro: los doce fallan con el error del plazo, el pool queda con 0 conexiones abiertas, y
-  en el servidor hay **12 procesos** esperando el candado. Cada sentencia cortada deja el suyo, y
-  el pool abre otra conexión para la que sigue. Con una base lenta o una tabla tomada un rato largo
-  (una migración en un despliegue de a una instancia, por ejemplo), una instancia puede llegar al
-  `max_connections` del servidor, y ahí dejan de entrar todas las instancias y los comandos. Antes
-  de este arreglo esas peticiones esperaban sin plazo, pero el servidor nunca tenía más conexiones
-  que el tope (ADR 0045).
-- **Una sentencia suelta que dio error queda escrita.** En esa misma medición, al soltarse la
-  tabla, las **12 filas quedaron escritas**, cuando las doce habían respondido con error. Lo mismo
-  con una sola: `insert … select … from pg_sleep(1.5)` suelto con plazo de 300 ms falla, y un
-  segundo y medio después la fila está. Dentro de `db.transaction` no pasa: la base termina la
-  sentencia, no puede responder y deshace la transacción entera (medido: no queda nada).
-- **Con la red muerta** (un intermediario que no le pasa el cierre a la base): la sesión queda
-  `idle in transaction` con sus candados hasta que el servidor la da por muerta. Otro `insert` con
-  la misma llave espera, se corta a su plazo y, cuando la primera sesión por fin se cierra, queda
-  escrito. El PR ya dejaba abierto lo de los candados; el intermediario de las pruebas
-  (`test-proxy.ts`) le corta la conexión a la base apenas el pool cierra la suya, así que ninguna
-  prueba ve este lado.
+- **More connections on the server than the pool's cap.** Pool of 2 with a deadline of 300 ms, and a
+  table taken by another session (`lock table … in access exclusive mode`). Twelve loose `insert`s,
+  one after another: all twelve fail with the deadline's error, the pool is left with 0 open connections, and
+  on the server there are **12 processes** waiting for the lock. Each cut statement leaves its own, and
+  the pool opens another connection for the next one. With a slow database or a table taken for a long while
+  (a migration in a one-instance-at-a-time deployment, for example), an instance may reach the
+  server's `max_connections`, and then all instances and commands stop getting in. Before
+  this fix those requests waited without a deadline, but the server never had more connections
+  than the cap (ADR 0045).
+- **A loose statement that gave an error stays written.** In that same measurement, on releasing the
+  table, the **12 rows were written**, when all twelve had answered with an error. The same
+  with a single one: a loose `insert … select … from pg_sleep(1.5)` with a deadline of 300 ms fails, and a
+  second and a half later the row is there. Inside `db.transaction` it does not happen: the database finishes the
+  statement, cannot respond and undoes the whole transaction (measured: nothing is left).
+- **With the network dead** (an intermediary that does not pass the closing on to the database): the session stays
+  `idle in transaction` with its locks until the server gives it for dead. Another `insert` with
+  the same key waits, is cut at its deadline and, when the first session finally closes, stays
+  written. The PR already left the lock matter open; the tests' intermediary
+  (`test-proxy.ts`) cuts the connection to the database as soon as the pool closes its own, so no
+  test sees this side.
 
-**Por qué es de mantenimiento y no de la fase.** Cada escritura queda entera o no queda, y es una
-que la app pidió; lo que falla es lo que se le dijo a quien llamó. Se buscó un flujo donde una
-escritura tardía rompa algo guardado, y no apareció: `materialize` (marca la carga fallida o lista
-con el número de carga en la condición), el cierre de corridas de `runner.ts` y los estados de
-`query-jobs.ts` (condición por identificador y estado; el archivo de un resultado no se borra al
-fallar el cierre) y la baja de `connections.ts` (transacciones, y pasos que se pueden repetir).
-Tampoco abre un acceso: lo que da acceso se escribe dentro de una transacción, con su auditoría, y
-cortado se deshace entero (los miembros, las invitaciones, las concesiones de `data-access.ts`, el
-cambio de contraseña); las escrituras sueltas de sesiones solo las quitan. Si aparece un flujo que
-se rompa, pasa a ser de la fase.
+**Why it is of maintenance and not of the phase.** Each write stays whole or does not stay, and it is one
+the app asked for; what fails is what the caller was told. A flow where a late
+write breaks something saved was looked for, and none appeared: `materialize` (marks the load failed or ready
+with the load number in the condition), the closing of runs in `runner.ts` and the states of
+`query-jobs.ts` (condition by identifier and state; a result's file is not deleted on
+failing the closing) and the removal in `connections.ts` (transactions, and steps that can be repeated).
+Nor does it open an access: what gives access is written inside a transaction, with its audit, and
+cut it is undone whole (members, invitations, the grants of `data-access.ts`, the
+password change); the loose session writes only remove them. If a flow that
+breaks appears, it becomes of the phase.
 
-**Por qué no se arregló aquí.** Lo robusto es que el corte llegue al servidor, y eso cambia cuándo
-se cierra la conexión y cuándo vuelve su lugar, que es la decisión central de este ADR:
+**Why it was not fixed here.** The robust way is that the cut reach the server, and that changes when
+the connection is closed and when its place comes back, which is the central decision of this ADR:
 
-- La forma simple, pedir el corte a la par del cierre, ya se probó en este repo y la revisión del
-  ADR 0069 la marcó grave: detrás de un intermediario de conexiones el pedido se pierde siempre,
-  porque la conexión se cierra antes. El pedido tiene que quedar entregado antes de cerrar.
-- Con una sentencia en curso, `end()` de `pg` 8.23 corta el socket al instante, y `pg-pool` solo
-  descarta una conexión soltada sin error si ya ve ese cierre pedido. Entregar el pedido primero
-  obliga a decidir quién retiene la conexión mientras tanto y cuándo vuelve su lugar, y suma un
-  plazo (el de entregar el pedido).
+- The simple way, asking for the cut alongside the closing, was already tried in this repo and the review of
+  ADR 0069 marked it serious: behind a connection intermediary the request is always lost,
+  because the connection closes first. The request has to be delivered before closing.
+- With a statement in course, `end()` of `pg` 8.23 cuts the socket instantly, and `pg-pool` only
+  discards a connection released without error if it already sees that closing requested. Delivering the request first
+  forces one to decide who holds the connection meanwhile and when its place comes back, and adds a
+  deadline (that of delivering the request).
 
-**Propuesta**, para un issue propio (N4, toca `packages/db/src/pool.ts`):
+**Proposal**, for an issue of its own (N4, touches `packages/db/src/pool.ts`):
 
-1. Al vencer el plazo, pedirle al servidor que corte lo que corre en esa conexión, con el pedido de
-   corte del protocolo y por un socket aparte, como ya hace el pool de lectura del almacén
-   (`reader-pool.ts`, ADR 0069, punto 4): entregado antes de cerrar, con su propio plazo, y sin
-   fallar si no se puede entregar. Quien llama recibe su error al vencer el plazo, como hoy.
-2. Decidir cuándo vuelve el lugar del pool: al entregar el pedido (o a su plazo), como en el pool
-   de lectura, o al instante, como hoy. Lo primero mantiene el tope del servidor; lo segundo, no.
-3. Para la red muerta, donde el pedido no llega: que el servidor suelte solo al cliente que se fue
-   (`idle_in_transaction_session_timeout` y `tcp_keepalives_*` en la sesión de la app), que es lo
-   que el PR ya proponía.
-4. Pruebas: la medición de arriba (doce cortes con la tabla tomada: el servidor no pasa del tope y
-   no queda ninguna fila), y la del pedido que no llega.
+1. When the deadline expires, ask the server to cut what runs on that connection, with the protocol's
+   cancel request and through a separate socket, as the store's read pool already does
+   (`reader-pool.ts`, ADR 0069, point 4): delivered before closing, with its own deadline, and without
+   failing if it cannot be delivered. The caller receives their error when the deadline expires, as today.
+2. Decide when the pool's place comes back: on delivering the request (or at its deadline), as in the read
+   pool, or instantly, as today. The former keeps the server's cap; the latter does not.
+3. For the dead network, where the request does not arrive: that the server release by itself the client that left
+   (`idle_in_transaction_session_timeout` and `tcp_keepalives_*` in the app's session), which is
+   what the PR already proposed.
+4. Tests: the measurement above (twelve cuts with the table taken: the server does not exceed the cap and
+   no row is left), and that of the request that does not arrive.
 
-Mientras tanto, este ADR y `docs/installation.md` dicen lo que pasa de verdad. Decían que al vencer
-"su transacción se deshace entera" y que "el total de conexiones por instancia no cambia"; las dos
-frases se corrigieron ("Decisión" y "Qué supone").
+Meanwhile, this ADR and `docs/installation.md` say what really happens. They said that on expiry
+"its transaction is undone whole" and that "the total of connections per instance does not change"; the two
+sentences were corrected ("Decision" and "What it assumes").
 
-### Lo que la revisión comprobó
+### What the review checked
 
-- **Las condiciones del issue**, con las pruebas del PR corridas aquí: `pool.test.ts` (16),
-  `jobs.test.ts` y `postgres.deadline.test.ts` (18), `config.test.ts` (44) y, en la app,
-  `db.test.ts` (4) y `deploy-config.test.ts`, en verde.
-- **Una carga del almacén cortada a mitad** (el PR no tenía prueba que cortara el camino largo).
-  Con el plazo largo en 3 s y la red trabada al escribir la tabla de carga, y después dentro de la
-  transacción que cambia la tabla (esperando su candado): la carga falla con el error del plazo, la
-  tabla de antes queda entera, no queda ninguna tabla de carga suelta ni sesión abierta, y la carga
-  siguiente pasa.
-- **La configuración**: vacío vale el valor por defecto; cero, negativos, decimales, texto y
-  valores sobre el tope se rechazan nombrando la variable; el largo menor que el corto se rechaza
-  también contra el valor por defecto del otro. Se comportan igual que `DATABASE_POOL_MAX`.
-- **Con la máquina cargada**, dentro del turno del control: cuatro vueltas de las pruebas del PR con
-  36 procesos de carga, y tres vueltas de las suites enteras de `@mixto/db` y `@mixto/platform` con
-  24 (carga de la máquina entre 30 y 60). Las pruebas de este PR pasaron todas las veces.
-- **Lo que el PR afirma de sus pruebas se reproduce.** Con el pool de main caen 13 de las 16 de
-  `pool.test.ts`, la de tareas y la del almacén. Los siete cambios de "Pruebas" hacen caer lo que
-  dice: sin el oyente de error, la del corte de golpe; leyendo el alcance al entregar la conexión,
-  las dos del pool de 1 y la de las migraciones; al vencer solo rechazar, sin cerrar, la de lo que
-  sigue por esa conexión (y la de la transacción); `runMigrations` sin `"none"`, la suya; el
-  corredor sin alcance, la de tareas; `replaceTable` sin envolver, la del almacén; `getDb` sin los
-  plazos, las cuatro de `db.test.ts`. La revisión sumó nueve cambios más, y cae alguna prueba con
-  siete: el plazo corto ignorado (9 de `pool.test.ts`, 2 de `db.test.ts`, la de tareas y la del
-  almacén), el plazo largo ignorado (solo la de `db.test.ts`), `withQueryDeadline` sin esperar
-  adentro, sin plazo para pedir conexión, sin `end()` al vencer, sin señales de vida y sin la regla
-  entre los dos plazos. Los dos que no hacen caer ninguna son los menores 1 y 2.
-- Ninguna prueba ni plazo que ya existía se aflojó: el PR solo agrega pruebas.
+- **The issue's conditions**, with the PR's tests run here: `pool.test.ts` (16),
+  `jobs.test.ts` and `postgres.deadline.test.ts` (18), `config.test.ts` (44) and, in the app,
+  `db.test.ts` (4) and `deploy-config.test.ts`, in green.
+- **A store load cut halfway** (the PR had no test that cut the long path).
+  With the long deadline at 3 s and the network stuck while writing the load table, and then inside the
+  transaction that changes the table (waiting for its lock): the load fails with the deadline's error, the
+  previous table stays whole, no loose load table or open session is left, and the following
+  load passes.
+- **The configuration**: empty takes the default value; zero, negatives, decimals, text and
+  values over the cap are rejected naming the variable; the long smaller than the short is rejected
+  also against the other's default value. They behave the same as `DATABASE_POOL_MAX`.
+- **With the machine loaded**, inside the turn of the control: four rounds of the PR's tests with
+  36 load processes, and three rounds of the whole suites of `@mixto/db` and `@mixto/platform` with
+  24 (machine load between 30 and 60). This PR's tests passed every time.
+- **What the PR claims of its tests reproduces.** With main's pool, 13 of the 16 of
+  `pool.test.ts`, that of tasks and that of the store fail. The seven changes of "Tests" make fail what
+  it says: without the error listener, that of the abrupt cut; reading the scope on delivering the connection,
+  the two of the pool of 1 and that of the migrations; on expiry only rejecting, without closing, that of what
+  follows through that connection (and that of the transaction); `runMigrations` without `"none"`, theirs; the
+  runner without scope, the task one; `replaceTable` unwrapped, the store's; `getDb` without the
+  deadlines, the four of `db.test.ts`. The review added nine more changes, and some test fails with
+  seven: the short deadline ignored (9 of `pool.test.ts`, 2 of `db.test.ts`, that of tasks and that of the
+  store), the long deadline ignored (only that of `db.test.ts`), `withQueryDeadline` without awaiting
+  inside, without a deadline to ask for a connection, without `end()` on expiry, without keepalives and without the rule
+  between the two deadlines. The two that make none fail are minor ones 1 and 2.
+- No test or deadline that already existed was loosened: the PR only adds tests.
 
-### Menores (van a issue, no se arreglaron aquí)
+### Minor ones (they go to an issue, they were not fixed here)
 
-1. **Solo `replaceTable` tiene prueba del plazo largo en el almacén.** Con `dropTable`,
-   `dropConnection` y `openSession` sin envolver en `onLongDeadline`, compila y las 404 pruebas del
-   almacén pasan. "Uno nuevo que no se nombre no compila" vale para un miembro que falta, no para
-   uno nombrado sin su alcance.
-2. **Cortar el socket a mano en `expire` no lo fija ninguna prueba.** Sin
-   `client.connection.stream.destroy()` pasan todas: con una sentencia en curso, el `end()` de
-   `pg` 8.23 ya corta el socket. La línea protege de un cambio de `pg`; hoy no hace nada.
-3. **Las pruebas ponen a lo sano a correr contra un plazo de 300 ms** (`pool.test.ts`: `select 1`,
-   `begin`, `insert` y abrir una conexión; `jobs.test.ts`: tomar la tarea y cerrar su corrida;
-   `db.test.ts`, con 1 s). No dieron rojo con la máquina cargada (arriba), pero es una holgura, no
-   una garantía: un proceso ocupado 400 ms corta una sentencia sana que ya había respondido,
-   porque al volver Node atiende primero el reloj y después la red (medido). Las pruebas de la
-   revisión del ADR 0083 lo evitan dejando el plazo corto solo para lo que no responde.
-4. **El plazo cuenta desde que la sentencia se pide, no desde que sale.** Dos sentencias a la vez
-   por la misma conexión comparten el reloj: dos de 200 ms con plazo de 300 ms dentro de una
-   transacción, y la segunda se corta (medido). `datasets.ts` pide varias a la vez por una
-   transacción (`Promise.all` sobre `tx`).
-5. **El alcance vale al pedir la conexión, también hacia adentro.** Una conexión o una transacción
-   pedida en lo corto sigue corta aunque después corra algo dentro de
-   `withQueryDeadline("long", …)` (medido), y al revés. Hoy nadie lo hace: el almacén pide sus
-   conexiones adentro de su alcance. Queda como cuidado para "Para las tareas que siguen", sin
-   prueba que lo fije.
-6. **Lo que un alcance largo deja armado sigue largo.** Un reloj armado dentro de una tarea corre
-   con el plazo largo (medido), y la fuente de filas de `replaceTable` también. Hoy son cosas que
-   terminan con su trabajo; algo que quedara vivo en el proceso (un intervalo que parte dentro de
-   una tarea) correría largo para siempre.
-7. **`client.query({ text, callback })`**, con la función de vuelta dentro del pedido, no devuelve
-   promesa y queda sin plazo. Nada de la app lo usa; drizzle y `pool.query` pasan por los caminos
-   con plazo.
-8. **Los comandos de consola** (`migrate`, `reset-link`) siguen sin los plazos de la configuración,
-   y el comentario de `readJournal` (`migrate-check.ts`) dice que el pool no tiene plazo para
-   conectar. Los dos ya estaban en "Queda abierto" del PR.
-9. **`apps/web/.env.example`**: la revisión no lo pudo leer (las sesiones no leen archivos `.env`).
-   `deploy-config.test.ts` comprueba que trae las cuatro variables y que con ellas la app arranca;
-   que sus valores sean los por defecto queda sin comprobar.
+1. **Only `replaceTable` has a test of the long deadline in the store.** With `dropTable`,
+   `dropConnection` and `openSession` not wrapped in `onLongDeadline`, it compiles and the 404 store
+   tests pass. "A new one not named does not compile" holds for a missing member, not for
+   one named without its scope.
+2. **No test fixes cutting the socket by hand in `expire`.** Without
+   `client.connection.stream.destroy()` all pass: with a statement in course, `end()` of
+   `pg` 8.23 already cuts the socket. The line protects from a change of `pg`; today it does nothing.
+3. **The tests put the healthy to run against a deadline of 300 ms** (`pool.test.ts`: `select 1`,
+   `begin`, `insert` and opening a connection; `jobs.test.ts`: taking the task and closing its run;
+   `db.test.ts`, with 1 s). They did not give red with the machine loaded (above), but it is slack, not
+   a guarantee: a process busy 400 ms cuts a healthy statement that had already answered,
+   because on coming back Node serves the timer first and the network afterwards (measured). The tests of the
+   review of ADR 0083 avoid it by leaving the short deadline only for what does not respond.
+4. **The deadline counts from when the statement is asked, not from when it leaves.** Two statements at once
+   through the same connection share the clock: two of 200 ms with a deadline of 300 ms inside a
+   transaction, and the second is cut (measured). `datasets.ts` asks for several at once through a
+   transaction (`Promise.all` over `tx`).
+5. **The scope holds on asking for the connection, also inwards.** A connection or a transaction
+   asked in the short stays short even if afterwards something runs inside
+   `withQueryDeadline("long", …)` (measured), and the other way round. Today nobody does it: the store asks for its
+   connections inside its scope. It is left as a precaution for "For the tasks that follow", without a
+   test that fixes it.
+6. **What a long scope leaves set up stays long.** A timer set up inside a task runs
+   with the long deadline (measured), and `replaceTable`'s row source too. Today they are things that
+   finish with their work; something that stayed alive in the process (an interval that starts inside
+   a task) would run long forever.
+7. **`client.query({ text, callback })`**, with the callback inside the request, returns no
+   promise and is left without a deadline. Nothing in the app uses it; drizzle and `pool.query` go through the paths
+   with a deadline.
+8. **The console commands** (`migrate`, `reset-link`) still lack the configuration's deadlines,
+   and the comment of `readJournal` (`migrate-check.ts`) says the pool has no deadline to
+   connect. Both were already in "What remains open" of the PR.
+9. **`apps/web/.env.example`**: the review could not read it (sessions do not read `.env` files).
+   `deploy-config.test.ts` checks that it brings the four variables and that with them the app starts;
+   that its values are the default ones remains unchecked.

@@ -1,47 +1,47 @@
-# 0224. La marca decimal y el orden de las fechas de un archivo no se suponen
+# 0224. The decimal mark and the date order of a file are not assumed
 
-Fecha: 2026-12-26. Estado: aceptada. Sigue a la regla de no fijar en el código cómo se escriben
-los datos (ADR 0229).
+Date: 2026-12-26. Status: accepted. It follows the rule of not fixing in the code how
+data is written (ADR 0229).
 
-## Contexto
+## Context
 
-Un archivo de texto o un JSON se leía con punto decimal (o coma, si se elegía), sin separador de
-miles y con fechas solo `AAAA-MM-DD`. Un archivo con `1.234.567` o `26/12/2026` quedaba como texto.
-El archivo trae casi siempre lo necesario para saber cómo está escrito.
+A text file or a JSON was read with a decimal point (or comma, if chosen), without a thousands
+separator and with dates only `AAAA-MM-DD`. A file with `1.234.567` or `26/12/2026` stayed as text.
+The file almost always brings what is needed to know how it is written.
 
-## Decisión
+## Decision
 
-- La marca decimal suma **Automático**, que pasa a ser el valor por defecto. Con punto o coma
-  elegidos, la otra marca separa miles (grupos de tres exactos, sin cero adelante).
-- Opción nueva **Orden de las fechas**: automático (por defecto), día-mes-año o mes-día-año. Se leen
-  `31/12/2026` con `/`, `-` o `.`, año de cuatro cifras, con hora opcional. `AAAA-MM-DD` se lee
-  siempre. Un año de dos cifras sigue siendo texto.
-- En automático la evidencia sale de los valores: primero los de la columna (`12,5` solo puede ser
-  coma; `26/12/2026` solo puede ser día primero) y, si ella no alcanza, los de las otras columnas
-  del mismo archivo, porque un archivo escribe todo igual.
-- Para las otras columnas, una marca cuenta solo si la columna la muestra haciendo de decimal
-  (`12,5`, `1.101,5`). Una que solo agrupa de a tres (`1.101.001`, `192.168.100.200`: una cuenta o
-  una dirección) se lee como número, pero no dice cómo escriben las demás: por una de esas, una tasa
-  `1.125` se leía mil ciento veinticinco sin avisar.
-- **Si nada lo dice, o el archivo se contradice, la columna queda como texto.** No se usa el país
-  del espacio ni el idioma de quien sube: un archivo puede venir de cualquier parte. Si alguien
-  elige un tipo numérico o de fecha para esa columna, la carga falla y dice qué elegir.
-- Excel y la hoja de cálculo en línea entregan sus números con punto y sin miles, y así se leen.
-  Los números de JSON sin comillas, también.
-- Lo guardado con una marca elegida la conserva. Los conectores de archivos (versión 4) y de archivo
-  remoto (versión 3) suben su versión de lo guardado; no hay nada que convertir.
+- The decimal mark adds **Automatic**, which becomes the default value. With point or comma
+  chosen, the other mark separates thousands (exact groups of three, without a leading zero).
+- New option **Date order**: automatic (by default), day-month-year or month-day-year.
+  `31/12/2026` is read with `/`, `-` or `.`, a four-digit year, with an optional time. `AAAA-MM-DD` is read
+  always. A two-digit year is still text.
+- In automatic the evidence comes from the values: first those of the column (`12,5` can only be
+  a comma; `26/12/2026` can only be day first) and, if it is not enough, those of the other columns
+  of the same file, because a file writes everything the same.
+- For the other columns, a mark counts only if the column shows it acting as a decimal
+  (`12,5`, `1.101,5`). One that only groups by three (`1.101.001`, `192.168.100.200`: an account or
+  an address) is read as a number, but does not say how the others write: because of one of those, a rate
+  `1.125` was read one thousand one hundred and twenty-five without warning.
+- **If nothing says it, or the file contradicts itself, the column stays as text.** The country
+  of the workspace or the language of whoever uploads is not used: a file can come from anywhere. If someone
+  chooses a numeric or date type for that column, the load fails and says what to choose.
+- Excel and the online spreadsheet deliver their numbers with a point and without thousands, and so they are read.
+  JSON numbers without quotes, too.
+- What was saved with a chosen mark keeps it. The file connectors (version 4) and remote file
+  one (version 3) raise their saved version; there is nothing to convert.
 
-## Qué cuesta
+## What it costs
 
-Con la marca o el orden en automático, leer un archivo con los tipos ya elegidos vuelve a ser de dos
-pasadas cuando hay columnas de números o de fechas: hay que ver los valores antes de entregar la
-primera fila. Con un archivo remoto son dos descargas. Elegir la marca y el orden lo deja en una.
+With the mark or the order in automatic, reading a file with the types already chosen is again two
+passes when there are number or date columns: the values have to be seen before delivering the
+first row. With a remote file it is two downloads. Choosing the mark and the order leaves it at one.
 
-## Lo que se supone
+## What is assumed
 
-- **Un archivo escribe todos sus números y fechas de la misma forma.** Si no, una columna ambigua
-  se lee como la otra. Se ve en la vista previa antes de cargar, y se arregla eligiendo la marca.
-- **Un código escrito como grupos de tres (`1.234.567`) se lee como número**, igual que ya pasa con
-  `1234567`. El valor no se pierde en el archivo: se elige el tipo texto en esa columna.
-- Con punto elegido, `1,234` ahora es el número 1234; antes quedaba como texto. Una columna que ya
-  estaba cargada como texto sigue así, porque su tipo quedó elegido.
+- **A file writes all its numbers and dates the same way.** If not, an ambiguous column
+  is read like the other. It is seen in the preview before loading, and it is fixed by choosing the mark.
+- **A code written as groups of three (`1.234.567`) is read as a number**, as already happens with
+  `1234567`. The value is not lost in the file: the text type is chosen on that column.
+- With a point chosen, `1,234` is now the number 1234; before it stayed as text. A column that was already
+  loaded as text stays so, because its type was chosen.

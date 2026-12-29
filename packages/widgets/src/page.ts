@@ -129,7 +129,7 @@ function optionProblems(
     parsed = registry.parseOptions(widget.type, widget.typeVersion, widget.options);
   } catch (error) {
     // Zod gathers the problems of a part with `push(...list)`: with more than about 125,000 it goes
-    // past the argument limit (ADR 0151, «Segunda revisión»). The schema is written by the type's
+    // past the argument limit (ADR 0151, «Second review»). The schema is written by the type's
     // author; the contract does not trust it to be bounded: the page is rejected and the check does
     // not crash.
     if (!(error instanceof RangeError)) throw error;

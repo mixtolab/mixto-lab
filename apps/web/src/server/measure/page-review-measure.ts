@@ -1,5 +1,5 @@
 /**
- * How long the check of the references of a page takes (ADR 0177, «Costo, medido»). It is not a
+ * How long the check of the references of a page takes (ADR 0177, «Cost, measured»). It is not a
  * test: a time depends on the machine. It is run by hand, from the root:
  *
  * pnpm exec tsx apps/web/src/server/measure/page-review-measure.ts

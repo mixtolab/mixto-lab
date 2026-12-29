@@ -60,7 +60,7 @@ export interface WidgetColumn {
   /**
    * The label of the dataset column, the name the person gave it for whoever looks. It travels with
    * the same rule as the format. Without it, a widget never draws `name`, which is the technical
-   * name: it says a neutral language key or nothing (ADR 0193, «El nombre de una columna»).
+   * name: it says a neutral language key or nothing (ADR 0193, «The name of a column»).
    */
   readonly label?: string | undefined;
   /**

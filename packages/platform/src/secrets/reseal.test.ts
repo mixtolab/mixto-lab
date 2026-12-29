@@ -486,7 +486,7 @@ describe("la rotación queda en la auditoría", () => {
   });
 });
 
-// ── What the review found (ADR 0113, "Cambios de la revisión") ─────────────────────
+// ── What the review found (ADR 0113, "Changes from the review") ─────────────────────
 
 /** Another instance with the turn taken, until released. */
 async function holdTurn(): Promise<() => Promise<void>> {

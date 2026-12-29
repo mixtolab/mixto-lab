@@ -32,8 +32,8 @@ const READ_JOURNAL = `select hash, created_at::text as created_at
 const JOURNAL_MISSING = new Set(["42P01", "3F000"]);
 
 /**
- * How long to wait for the database, between connecting and reading the journal (ADR 0065, "Cambios
- * de la revisión"). The read takes milliseconds; without a cap, a database that accepts the
+ * How long to wait for the database, between connecting and reading the journal (ADR 0065,
+ * "Changes from the review"). The read takes milliseconds; without a cap, a database that accepts the
  * connection and does not answer, or a journal that someone else has taken whole, leaves the app
  * alive without serving and without saying anything. Running out of it lets nothing through: it is
  * "could not be checked", and the app does not serve. A database that takes longer than this to

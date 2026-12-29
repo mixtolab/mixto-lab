@@ -31,7 +31,7 @@ export const READER_ROLE_PREFIX = "mixto_reader_";
  * Test databases carry a mark ("owned") in the name: they say their owner took the lock before
  * creating them. A `mixto_test_*` database without that mark (the format from before the lock,
  * `mixto_test_<time>_<number>`) is not touched: there is no lock to say whether it is in use (ADR
- * 0053, section "Cambios").
+ * 0053, section "Changes").
  */
 const OWNED_DATABASE = /^mixto_test_owned_(\d+)_[0-9a-f]+$/;
 

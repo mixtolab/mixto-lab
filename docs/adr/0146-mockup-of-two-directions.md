@@ -1,234 +1,229 @@
-# 0146. Maqueta del aspecto: dos direcciones, una sola fuente de valores y contraste medido
+# 0146. Mockup of the look: two directions, a single source of values and measured contrast
 
-Fecha: 2026-11-25. Estado: reemplazada en parte por el [0149](0149-tinta-factory-theme.md).
-Revisada. D2 del plan de marca. No toca código de la app ni rutas sensibles: todo
-vive en `docs/brand/mockup/`.
+Date: 2026-11-25. Status: replaced in part by [0149](0149-tinta-factory-theme.md). Reviewed. D2 of the brand
+plan. It does not touch app code or sensitive paths: everything lives in `docs/brand/mockup/`.
 
-Parte reemplazada: la maqueta ya no se monta sobre el tema vivo (el `resolveTheme` del punto 2, el supuesto de que el «hoy» es el de main y la nota), sino sobre la foto congelada `antes-de-tinta.json`; el esquema del tema sigue siendo el de la app.
+Replaced part: the mockup is no longer mounted on the live theme (the `resolveTheme` of point 2, the assumption
+that the "today" is that of main and the note), but on the frozen snapshot `antes-de-tinta.json`; the theme
+schema is still that of the app.
 
-## Qué se decidió
+## What was decided
 
-1. **Dos direcciones distintas en estructura y jerarquía, no solo en color.**
-   - **Tinta**: un informe impreso. Sin color de marca (`primary` es la tinta del texto), grises
-     cálidos, radio 2, densidad cómoda con unidad de espacio 5. La jerarquía la hace la letra: cifras
-     grandes de peso liviano, títulos que se leen como frases, una línea gruesa sobre cada bloque.
-     Sin tarjetas: líneas finas. Menú lateral en texto; gráfico sin leyenda, con la etiqueta al
-     final de cada línea.
-   - **Señal**: un tablero de instrumentos. Un color de marca verde azulado solo para acción, foco y
-     selección; grises fríos; radio 10; densidad compacta. Riel de íconos más panel de secciones,
-     dato en tarjetas con borde, rótulos en mayúsculas, insignias de variación, gráfico con grilla,
-     área, meta escalonada, leyenda y aviso; tabla con filas alternadas y barra de meta.
-   - Las dos usan las mismas zonas del armazón de fábrica, los mismos datos inventados
-     (`datos.js`) y el mismo trato del analista (superficie propia, esquinas redondas, sombra suave,
-     marca y estado), que ya estaba decidido el 17-nov-2026.
-2. **Una sola fuente de valores.** `direcciones.ts` tiene, por dirección, las diferencias del tema
-   v2 (los tokens que ya existen, ADR 0141), lo que pide a las escalas del código y lo que el
-   esquema no tiene. `comprobar.ts` lo valida con `themeTokensV2Schema` de la app, lo combina con
-   `resolveTheme` de la app y genera `temas.js` (lo que cargan los HTML) y `values.md` (la lista
-   «hoy → propuesta» para el tema de fábrica). Con `--comprobar` falla si lo generado quedó viejo.
-3. **El contraste se mide dos veces, con la regla de la app (ADR 0050, 4,5).** Una vez sobre los
-   tokens: los pares se leen de `TEXT_BACKGROUND_PAIRS` en `packages/core/src/theme.test.ts` (no de
-   una copia) más los que la maqueta usa además. Otra vez sobre lo dibujado: `capturar.mts` abre
-   cada pantalla en Chromium y mide cada texto visible contra su fondo real, y da rojo ante un fondo
-   translúcido o una opacidad, en vez de adivinar.
-4. **Ningún archivo de la maqueta escribe un color.** `comprobar.ts` da rojo ante un hexadecimal,
-   `rgb()`, `oklch()` u otro literal en los HTML y JS; todo sale de las variables `--mx-*`, con el
-   mismo nombre que les da la app (`chart1` → `--mx-chart-1`).
-5. **HTML autónomos, sin servidor.** Se abren con `file://`. La letra Outfit va en
-   `letra/Outfit-variable.woff2` con su licencia, bajada del repositorio oficial del proyecto
+1. **Two directions that differ in structure and hierarchy, not only in color.**
+   - **Tinta**: a printed report. No brand color (`primary` is the ink of the text), warm grays, radius 2,
+     comfortable density with spacing unit 5. The typeface makes the hierarchy: large light-weight figures,
+     titles that read as sentences, a thick line over each block. No cards: thin lines. Side menu in text;
+     chart without a legend, with the label at the end of each line.
+   - **Señal**: an instrument dashboard. A teal brand color only for action, focus and selection; cold grays;
+     radius 10; compact density. Icon rail plus section panel, data in cards with a border, labels in capitals,
+     variation badges, chart with grid, area, stepped target, legend and notice; table with alternating rows and
+     a target bar.
+   - Both use the same zones of the factory shell, the same invented data (`datos.js`) and the same treatment of
+     the analyst (own surface, round corners, soft shadow, mark and status), which was already decided on
+     17-Nov-2026.
+2. **A single source of values.** `direcciones.ts` has, per direction, the differences of theme v2 (the tokens
+   that already exist, ADR 0141), what it asks of the code's scales and what the schema does not have.
+   `comprobar.ts` validates it with the app's `themeTokensV2Schema`, combines it with the app's `resolveTheme`
+   and generates `temas.js` (what the HTML files load) and `values.md` (the "today → proposal" list for the
+   factory theme). With `--comprobar` it fails if what was generated got old.
+3. **Contrast is measured twice, with the app's rule (ADR 0050, 4.5).** Once over the tokens: the pairs are
+   read from `TEXT_BACKGROUND_PAIRS` in `packages/core/src/theme.test.ts` (not from a copy) plus those the
+   mockup also uses. Again over what is drawn: `capturar.mts` opens each screen in Chromium and measures each
+   visible text against its real background, and goes red on a translucent background or an opacity, instead of
+   guessing.
+4. **No file of the mockup writes a color.** `comprobar.ts` goes red on a hexadecimal, `rgb()`, `oklch()` or
+   other literal in the HTML and JS; everything comes out of the `--mx-*` variables, with the same name the app
+   gives them (`chart1` → `--mx-chart-1`).
+5. **Standalone HTML, without a server.** They open with `file://`. The Outfit typeface goes in
+   `letra/Outfit-variable.woff2` with its license, downloaded from the project's official repository
    (`Outfitio/Outfit-Fonts`, commit `902773808eb372f70fb34e8946dd1ffe604efc79`, SHA-256
    `d7340c446921781adfcf7c8fbffab32867904caa14cf6170533f5a58e2051e1b`; `OFL.txt`
-   `c676351bf8576b9aba743cd5eaa8c0e7ee0d51f805d720447b4df4ddb6a2e416`). El logo va copiado en
-   `logo.js`, con `currentColor`, para no depender de `docs/brand/logo/`, que otro cambio está
-   cambiando. `capturar.mts` da rojo si una pantalla pide algo fuera de la carpeta.
-6. **Gráficos dibujados en SVG, no con ECharts.** Así la carpeta pesa poco y no copia la librería
-   entera a `docs/`. Cada trato (grilla, área, escalón, etiqueta al final, aviso) es una opción
-   que ECharts tiene; la capa sobre la librería lo fija cuando se elija.
+   `c676351bf8576b9aba743cd5eaa8c0e7ee0d51f805d720447b4df4ddb6a2e416`). The logo goes copied in `logo.js`, with
+   `currentColor`, so as not to depend on `docs/brand/logo/`, which another change is changing. `capturar.mts`
+   goes red if a screen asks for something outside the folder.
+6. **Charts drawn in SVG, not with ECharts.** That way the folder weighs little and does not copy the whole
+   library into `docs/`. Each treatment (grid, area, step, end label, notice) is an option ECharts has; the
+   layer over the library sets it when it is chosen.
 
-**Elección:** la hizo la revisión del PR (decisión del equipo, comentario en otro cambio). Ver «Dirección
-elegida».
+**Choice:** the review of the PR made it (the team's decision, comment in another change). See "Chosen
+direction".
 
-## Dirección elegida: Tinta, con cambios
+## Chosen direction: Tinta, with changes
 
-La revisión (Opus 5.5, esfuerzo alto, 25-nov-2026) elige **Tinta**. Se eligió con las reglas, no
-con el gusto. Señal falla dos reglas y una decisión del equipo. Tinta tiene costos, pero se pagan
-dentro del esquema v2.
+The review (Opus 5.5, high effort, 25-Nov-2026) chooses **Tinta**. It was chosen with the rules, not with
+taste. Señal fails two rules and a decision of the team. Tinta has costs, but they are paid within schema v2.
 
-**Contra las reglas del registro interno:**
+**Against the rules of the internal log:**
 
-- **Regla 3: el dato manda y el armazón es callado.**
-  - En Tinta, ningún color del armazón compite con el dato. `primary` es la tinta del texto, y el
-    color queda para las series, las variaciones y los avisos.
-  - En Señal, `chart1` es el mismo verde azulado que `primary`, en claro y en oscuro. La serie
-    principal tiene el color del botón, del menú elegido, del avatar, de la burbuja de pregunta y
-    de los contadores. El color del dato no se distingue del color de la acción.
-- **Regla 4: un solo sistema.**
-  - Tinta no pide ningún token nuevo.
-  - Señal quedaría mejor con `navigation` y `navigationForeground`, que serían la versión 3 del
-    tema.
-- **Regla 7: claro, oscuro y accesible.**
-  - Las dos pasan el contraste en los dos modos.
-  - Al 150 % de la letra, en teléfono, ninguna de las dos se sale de ancho.
-  - Al 200 % fallaban las dos: Tinta se salía de ancho y Señal corta cifras. A Tinta lo arregla un
-    cambio de grilla, que la revisión hizo. Ver «Cambios de la revisión», punto 4.
-- **Regla 8: pantalla chica primero.**
-  - Las dos dan 44 a todo lo que se toca en teléfono. La diferencia está desde 768 px, donde una
-    tableta también es táctil (regla 9).
-  - Tinta es cómoda: su menú, sus botones y la barra de arriba miden 44. Quedan dos piezas más
-    bajas: los filtros (40, `controlHeight`) y las sugerencias del analista (36).
-  - Señal es compacta: tiene que forzar 44 en teléfono, y desde 768 px deja la mayoría de los
-    controles entre 28 y 36.
-- **Regla 12: nada parecido a otro producto de análisis.**
-  - Señal se parece al tablero genérico de cualquier producto de análisis: riel de íconos, panel
-    de secciones, tarjetas en grilla de 12, rótulos en mayúsculas e insignias.
-  - Tinta se lee como un informe. No se parece a ninguno.
+- **Rule 3: the data rules and the shell is quiet.**
+  - In Tinta, no color of the shell competes with the data. `primary` is the ink of the text, and color is left
+    for series, variations and notices.
+  - In Señal, `chart1` is the same teal as `primary`, in light and in dark. The main series has the color of the
+    button, of the chosen menu, of the avatar, of the question bubble and of the counters. The color of the data
+    cannot be told apart from the color of action.
+- **Rule 4: a single system.**
+  - Tinta asks for no new token.
+  - Señal would look better with `navigation` and `navigationForeground`, which would be version 3 of the
+    theme.
+- **Rule 7: light, dark and accessible.**
+  - Both pass contrast in both modes.
+  - At 150 % text size, on phone, neither of the two overflows in width.
+  - At 200 % both failed: Tinta overflowed in width and Señal cuts figures. Tinta is fixed by a grid change,
+    which the review made. See "Changes from the review", point 4.
+- **Rule 8: small screen first.**
+  - Both give 44 to everything touched on phone. The difference is from 768 px, where a tablet is also touch
+    (rule 9).
+  - Tinta is comfortable: its menu, its buttons and the top bar measure 44. Two lower pieces remain: the
+    filters (40, `controlHeight`) and the analyst's suggestions (36).
+  - Señal is compact: it has to force 44 on phone, and from 768 px it leaves most controls between 28 and 36.
+- **Rule 12: nothing that looks like another analytics product.**
+  - Señal looks like the generic dashboard of any analytics product: icon rail, section panel, cards in a grid
+    of 12, labels in capitals and badges.
+  - Tinta reads like a report. It looks like none.
 
-**Contra las decisiones del equipo:**
+**Against the team's decisions:**
 
-- **El logo va en negro o blanco, sin color de marca.** Tinta tampoco tiene color de marca.
-  Señal agregaría uno que el logo no tiene, y eso es una decisión de marca que no le toca a un tema
-  de fábrica (reglas 2 y 13).
-- **La letra Outfit.** Las dos la usan. Tinta pide además el peso 300 para la cifra grande.
-  Outfit lo trae en el archivo variable, sin otro archivo.
-- **La densidad (respuesta 6 del registro interno).** Tinta es cómoda, así que la
-  respuesta no cambia: cómoda de fábrica y compacta por usuario. La compacta toma las medidas de
-  `componentSizes` (`compact`), con la misma unidad de espacio 5. **La compacta no está dibujada en
-  la maqueta.** Señal habría cambiado la respuesta.
+- **The logo goes in black or white, without brand color.** Tinta has no brand color either. Señal would add
+  one the logo does not have, and that is a brand decision that does not belong to a factory theme (rules 2 and
+  13).
+- **The Outfit typeface.** Both use it. Tinta also asks for weight 300 for the large figure. Outfit brings it
+  in the variable file, without another file.
+- **Density (answer 6 of the internal log).** Tinta is comfortable, so the answer does not change: comfortable
+  from the factory and compact per user. The compact one takes the measures of `componentSizes` (`compact`),
+  with the same spacing unit 5. **The compact one is not drawn in the mockup.** Señal would have changed the
+  answer.
 
-**Contra lo que construye F2 encima** (widgets, tablas, series, la capa de gráficos del ADR 0141):
+**Against what F2 builds on top** (widgets, tables, series, the chart layer of ADR 0141):
 
-- Tinta cabe en el esquema v2 sin tokens nuevos.
-- Sus pedidos son escalas del código: dos pasos de texto, el peso 300 y un radio fijo `panel`.
-  La tarea que pasa el tema a la app los suma a `theme-scales.ts`.
-- Sus tratos de gráfico son opciones de ECharts: etiqueta al final (`endLabel`), línea punteada y
-  grilla horizontal.
+- Tinta fits in schema v2 without new tokens.
+- Its requests are scales of the code: two text steps, weight 300 and a fixed `panel` radius. The task that
+  moves the theme to the app adds them to `theme-scales.ts`.
+- Its chart treatments are ECharts options: end label (`endLabel`), dashed line and horizontal grid.
 
-**Lo que cuesta Tinta, y cómo se paga:**
+**What Tinta costs, and how it is paid:**
 
-- **El radio fijo de 16 del analista y de las hojas no sigue al tema (regla 5).** Un cliente que
-  cambie `radius` no lo mueve. Se acepta porque el trato del analista ya estaba decidido el 17-nov
-  (esquinas redondas en todas las direcciones). Con el radio base de 2, ese trato no se puede
-  lograr de otra forma.
-- **Un widget sin caja no tiene borde en la grilla de la tarea 25.** Se delimita con la raya de
-  2 px sobre el bloque y la línea entre indicadores. En el modo de edición del constructor, el
-  borde lo pone el editor, no el widget.
-- **Dos trazos usan tokens que no son de la paleta de series.**
-  - La serie de comparación va en `chartAxisLabel`.
-  - La chispa va en `mutedForeground`.
-  - Son colores del tema, no valores sueltos. La capa de gráficos necesita una opción «serie de
-    comparación en neutro». Eso no es un token nuevo.
-- **La etiqueta al final no sirve con muchas series.**
-  - Con más de 4 series, leyenda arriba.
-  - Esto es propuesta de la revisión y no está dibujado.
+- **The fixed radius of 16 of the analyst and of the sheets does not follow the theme (rule 5).** A customer who
+  changes `radius` does not move it. It is accepted because the treatment of the analyst was already decided on
+  17-Nov (round corners in all directions). With the base radius of 2, that treatment cannot be achieved any
+  other way.
+- **A widget without a box has no border in the grid of task 25.** It is delimited with the 2 px rule over the
+  block and the line between indicators. In the builder's edit mode, the editor puts the border, not the widget.
+- **Two strokes use tokens that are not of the series palette.**
+  - The comparison series goes in `chartAxisLabel`.
+  - The sparkline goes in `mutedForeground`.
+  - They are theme colors, not loose values. The chart layer needs an option "comparison series in neutral".
+    That is not a new token.
+- **The end label does not work with many series.**
+  - With more than 4 series, legend on top.
+  - This is a proposal of the review and is not drawn.
 
-**La lista final para el tema de fábrica** es la sección «Tinta (elegida)» de
-[`values.md`](../brand/mockup/values.md), generada desde `direcciones.ts`. Esa sección es la
-lista; lo que sigue es solo un resumen y le faltan tokens (por ejemplo `ring`, `shadow` y los de
-oscuro que no se nombran):
+**The final list for the factory theme** is the «Tinta (chosen)» section of
+[`values.md`](../brand/mockup/values.md), generated from `direcciones.ts`. That section is the list; what
+follows is only a summary and tokens are missing from it (for example `ring`, `shadow` and the dark ones that
+are not named):
 
-- **Tokens del tema v2 (resumen):**
-  - claro: `background #faf9f6`, `foreground #1d1b18`, `surface #f2f0ea`, `muted #e9e6de`,
-    `mutedForeground #59544c`, `primary #1d1b18`, `accent #eeebe4`, `border #d9d4c9`,
-    `danger #a3341f`, `warning #865700`, `success #2f6a3b`;
-  - oscuro: `background #151412`, `foreground #ebe7de`, `surface #1d1c19`, `muted #282622`,
-    `mutedForeground #aaa498`, `primary #ebe7de`, `border #38352f`, `danger #ec8b74`,
-    `warning #d9aa4e`, `success #8dbd7e`;
-  - las paletas de gráficos completas, en `values.md`;
+- **Theme v2 tokens (summary):**
+  - light: `background #faf9f6`, `foreground #1d1b18`, `surface #f2f0ea`, `muted #e9e6de`,
+    `mutedForeground #59544c`, `primary #1d1b18`, `accent #eeebe4`, `border #d9d4c9`, `danger #a3341f`,
+    `warning #865700`, `success #2f6a3b`;
+  - dark: `background #151412`, `foreground #ebe7de`, `surface #1d1c19`, `muted #282622`,
+    `mutedForeground #aaa498`, `primary #ebe7de`, `border #38352f`, `danger #ec8b74`, `warning #d9aa4e`,
+    `success #8dbd7e`;
+  - the full chart palettes, in `values.md`;
   - `radius 2`, `spacingUnit 5`, `density comfortable`, `chartFontSize 12`.
-- **Escalas del código:**
-  - pasos de texto `display` 40/44 y `displaySmall` 32/36;
-  - peso 300;
-  - radio `panel` 16;
-  - fila de tabla de `tableRowHeight` + 12;
-  - el armazón en teléfono;
-  - el trato del bloque, del gráfico y de la chispa.
+- **Scales of the code:**
+  - text steps `display` 40/44 and `displaySmall` 32/36;
+  - weight 300;
+  - `panel` radius 16;
+  - table row of `tableRowHeight` + 12;
+  - the shell on phone;
+  - the treatment of the block, of the chart and of the sparkline.
 
-## Cambios de la revisión
+## Changes from the review
 
-1. **El lector de pares ya no salta un par sin decirlo.**
-   - **Antes:** `comprobar.ts` leía `TEXT_BACKGROUND_PAIRS` con una expresión que solo reconocía
-     `["a", "b"]` en una línea, y pedía al menos 10. Un par nuevo partido en líneas, o con un
-     comentario adentro, quedaba fuera, y el control seguía en verde con 24 pares.
-   - **Ahora:** lo lee `pares.ts`. Quita los comentarios, acepta el par partido y falla si queda
-     algo que no pudo leer como par (un `...OTROS`, una variable).
-   - **Prueba:** `pares.test.ts` (`pnpm exec tsx --test docs/brand/mockup/pares.test.ts`). Con el
-     lector de antes, 3 de sus 5 pruebas fallan. Ninguna compuerta la corre: es de la maqueta.
-2. **La lista de la elegida dice lo que dibuja.** `values.md` decía de Tinta algo distinto de lo
-   que mostraba. La comprobación nueva cuida solo el tamaño de letra. Las medidas (fila, barras,
-   sugerencias) se anotaron a mano en `escalas`, y ninguna prueba las ata.
-   - **Lo que faltaba en la lista:**
-     - el título de 40, 32 y 28;
-     - la cifra de 32 en teléfono;
-     - la fila de 44;
-     - el contador de 11 px;
-     - la barra de teléfono.
-   - **Lo que la lista describía mal:** el gráfico. Decía «año anterior punteada» y la punteada
-     es la meta.
-   - **El arreglo:**
-     - `direcciones.ts` tiene ahora `pasosDeTexto`, que salen como variables `--mx-t-*` como los
-       de la app, y `elegida`.
-     - `tinta.html` usa solo esas variables.
-     - `comprobar.ts` da rojo ante cualquier `font-size` de la elegida que no salga de ellas. Con
-       el HTML de antes, dio 7 rojos.
-   - **Lo que cambió en el dibujo:**
-     - el título de una aprobación en teléfono pasa de 28 a 32;
-     - el contador de la barra de teléfono pasa de 11 a 12;
-     - el alto de línea de los títulos pasa de 1,1 a 36/44.
-   - Las capturas se regeneraron.
-3. **`values.md` marca la elegida.** El generador la anota arriba y en su sección, y da rojo si
-   hay más de una.
-4. **Texto agrandado al 200 % en teléfono (regla 7): Tinta se salía de ancho.**
-   - **Lo que pasaba:** con sus propios datos y la letra raíz al 200 %, la página de Tinta se salía
-     86 px. La causa era la segunda columna de indicadores: la cifra «182.430» en `displaySmall` no
-     cabe en media pantalla, y `1fr 1fr` no baja del ancho del contenido.
-   - **Señal, para comparar:** no se sale, pero corta las cifras de dos indicadores (22 y 12 px)
-     sin aviso, por el `overflow: hidden` de su tarjeta.
-   - **Al 150 %**, aun con una cifra de 10 caracteres, ninguna de las dos falla.
-   - **El arreglo en Tinta:** en teléfono, la grilla de indicadores es
-     `repeat(auto-fit, minmax(min(100%, 10rem), 1fr))`. Con letra normal quedan dos columnas, como
-     antes. Cuando no caben dos, pasa a una.
-   - **La prueba:** `capturar.mts` agranda el texto al 200 % en cada pantalla de teléfono de la
-     elegida. Da rojo si la página se sale de ancho o si algo con `overflow` oculto corta un texto.
-     No cuenta como corte el texto con puntos suspensivos: el resumen de filtros corta así a
-     propósito, también al 100 %, y se lee entero en su hoja. En la primera corrida, antes de esta
-     excepción, ese resumen dio el único rojo; el ancho ya pasaba.
-   - **Lo que no se corrió:** la comprobación no se corrió con el HTML de antes. El rojo de antes
-     es la misma medida (`scrollWidth − clientWidth` al 200 %), tomada con un guion suelto sobre
-     ese HTML: 86 px.
+1. **The pair reader no longer skips a pair without saying so.**
+   - **Before:** `comprobar.ts` read `TEXT_BACKGROUND_PAIRS` with an expression that only recognized
+     `["a", "b"]` on one line, and asked for at least 10. A new pair split across lines, or with a comment
+     inside, was left out, and the check stayed green with 24 pairs.
+   - **Now:** `pares.ts` reads it. It removes the comments, accepts the split pair and fails if something is
+     left that it could not read as a pair (a `...OTROS`, a variable).
+   - **Test:** `pares.test.ts` (`pnpm exec tsx --test docs/brand/mockup/pares.test.ts`). With the reader from
+     before, 3 of its 5 tests fail. No gate runs it: it belongs to the mockup.
+2. **The list of the chosen one says what it draws.** `values.md` said of Tinta something different from what
+   it showed. The new check only looks after the text size. The measures (row, bars, suggestions) were noted by
+   hand in `escalas`, and no test ties them.
+   - **What was missing from the list:**
+     - the title of 40, 32 and 28;
+     - the figure of 32 on phone;
+     - the row of 44;
+     - the counter of 11 px;
+     - the phone bar.
+   - **What the list described badly:** the chart. It said "previous year dashed" and the dashed one is the
+     target.
+   - **The fix:**
+     - `direcciones.ts` now has `pasosDeTexto`, which come out as `--mx-t-*` variables like those of the app,
+       and `elegida`.
+     - `tinta.html` uses only those variables.
+     - `comprobar.ts` goes red on any `font-size` of the chosen one that does not come out of them. With the
+       HTML from before, it gave 7 reds.
+   - **What changed in the drawing:**
+     - the title of an approval on phone goes from 28 to 32;
+     - the counter of the phone bar goes from 11 to 12;
+     - the line height of the titles goes from 1.1 to 36/44.
+   - The captures were regenerated.
+3. **`values.md` marks the chosen one.** The generator notes it at the top and in its section, and goes red if
+   there is more than one.
+4. **Text enlarged to 200 % on phone (rule 7): Tinta overflowed in width.**
+   - **What happened:** with its own data and the root text at 200 %, the Tinta page overflowed by 86 px. The
+     cause was the second column of indicators: the figure «182.430» in `displaySmall` does not fit in half a
+     screen, and `1fr 1fr` does not go below the width of the content.
+   - **Señal, to compare:** it does not overflow, but it cuts the figures of two indicators (22 and 12 px)
+     without notice, because of the `overflow: hidden` of its card.
+   - **At 150 %**, even with a figure of 10 characters, neither of the two fails.
+   - **The fix in Tinta:** on phone, the indicator grid is `repeat(auto-fit, minmax(min(100%, 10rem), 1fr))`.
+     With normal text two columns remain, as before. When two do not fit, it goes to one.
+   - **The test:** `capturar.mts` enlarges the text to 200 % on each phone screen of the chosen one. It goes red
+     if the page overflows in width or if something with hidden `overflow` cuts a text. Text with an ellipsis
+     does not count as a cut: the filter summary cuts that way on purpose, also at 100 %, and it reads whole in
+     its sheet. In the first run, before this exception, that summary gave the only red; the width already
+     passed.
+   - **What was not run:** the check was not run with the HTML from before. The red from before is the same
+     measure (`scrollWidth − clientWidth` at 200 %), taken with a loose script over that HTML: 86 px.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que `TEXT_BACKGROUND_PAIRS` sigue escrito como lista de pares literales.** Si cambia de forma,
-  `pares.ts` falla y dice qué no pudo leer (revisión); no sigue con una lista incompleta.
-- **Que el tema de fábrica de main es el «hoy».** Si otro cambio u otra tarea cambia el de fábrica, la
-  columna «hoy» de `values.md` se vuelve vieja y `--comprobar` lo dice; se regenera.
-- **Que Outfit dibuja cifras del mismo ancho** con `font-variant-numeric: tabular-nums`. Se
-  comprobó a mano en Chromium midiendo dos filas de cifras distintas; `capturar.mts` no lo repite.
-  Si fallara, las columnas de números quedarían desalineadas, sin perder ningún dato.
-- **La letra está dos veces** cuando entre otro cambio: aquí y en la app. Es a propósito: la maqueta
-  es un documento que se abre suelto. Si alguna difiere, solo cambia cómo se ve la maqueta.
+- **That `TEXT_BACKGROUND_PAIRS` stays written as a list of literal pairs.** If it changes shape, `pares.ts`
+  fails and says what it could not read (review); it does not go on with an incomplete list.
+- **That the factory theme of main is the "today".** If another change or another task changes the factory one,
+  the "today" column of `values.md` gets old and `--comprobar` says so; it is regenerated.
+- **That Outfit draws figures of the same width** with `font-variant-numeric: tabular-nums`. It was checked by
+  hand in Chromium measuring two rows of different figures; `capturar.mts` does not repeat it. If it failed, the
+  number columns would be misaligned, without losing any data.
+- **The typeface is there twice** when another change comes in: here and in the app. It is on purpose: the
+  mockup is a document that is opened on its own. If one differs, only how the mockup looks changes.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Pasar la elegida a la app**: cambiar `factoryColors` y `factorySettings` en
-  `packages/core/src/theme.ts` por los valores de `values.md`. No cambia el esquema. La foto de la
-  versión 1 no se toca.
-- **Escalas del código que pide cada una** (cajón propio en `values.md`): Tinta pide dos pasos de
-  texto, `display` (40/44) y `displaySmall` (32/36), el peso 300 y un radio fijo de 16 para el
-  analista y las hojas, porque su radio base de 2 daría 3 (lista completa tras la revisión). Señal pide un rótulo de 11/16 en mayúsculas y que el alto
-  táctil no baje de 44 en teléfono aunque el tema sea compacto (regla 9).
-- **La densidad compacta de Señal cambia la respuesta 6** del registro interno
-  (por defecto cómoda). Si se elige Señal, eso se aprueba aparte.
-- **Señal quedaría mejor con un fondo propio para la barra lateral** (`navigation` y
-  `navigationForeground`); sin él usa `surface` con borde. Pedirlo sería la versión 3 del tema.
-- **No hay una regla de paletas distinguibles** en la app. La maqueta mide, como propuesta, cada
-  color de serie y el anillo de foco contra el fondo y la superficie con umbral 3 (WCAG 1.4.11);
-  no inventa una cifra de distancia entre colores.
-- **El velo bajo una hoja** usa `foreground` con opacidad; no hay un token para él. Si el editor de
-  tema lo necesita, sería otro token de la versión 3.
+- **Moving the chosen one to the app**: change `factoryColors` and `factorySettings` in
+  `packages/core/src/theme.ts` to the values of `values.md`. The schema does not change. The snapshot of version
+  1 is not touched.
+- **Scales of the code each one asks for** (its own drawer in `values.md`): Tinta asks for two text steps,
+  `display` (40/44) and `displaySmall` (32/36), weight 300 and a fixed radius of 16 for the analyst and the
+  sheets, because its base radius of 2 would give 3 (full list after the review). Señal asks for a label of
+  11/16 in capitals and that the touch height not go below 44 on phone even if the theme is compact (rule 9).
+- **Señal's compact density changes answer 6** of the internal log (comfortable by default). If Señal is chosen,
+  that is approved separately.
+- **Señal would look better with its own background for the sidebar** (`navigation` and
+  `navigationForeground`); without it, it uses `surface` with a border. Asking for it would be version 3 of the
+  theme.
+- **There is no rule of distinguishable palettes** in the app. The mockup measures, as a proposal, each series
+  color and the focus ring against the background and the surface with threshold 3 (WCAG 1.4.11); it does not
+  invent a figure for the distance between colors.
+- **The veil under a sheet** uses `foreground` with opacity; there is no token for it. If the theme editor needs
+  it, it would be another token of version 3.
 
-## Nota del 25-nov-2026
+## Note of 25-Nov-2026
 
-Tinta ya es el tema de fábrica, con sus escalas. La columna «Hoy» de `values.md` se compara con el
-tema del código, así que `comprobar.ts --comprobar` pide volver a generar. Ver el
+Tinta is now the factory theme, with its scales. The «Today» column of `values.md` is compared with the theme of
+the code, so `comprobar.ts --comprobar` asks to generate again. See
 [ADR 0149](0149-tinta-factory-theme.md).

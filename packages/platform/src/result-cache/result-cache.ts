@@ -20,7 +20,7 @@
  *   `stale`, without computing or claiming anything, and the caller decides how to refresh it
  *   (`refresh`). Without `staleMs`, nothing expired is ever delivered.
  * - **The current and the expired live in different keys, and each one expires in the adapter**
- *   (ADR 0111, "Cambios de la revisión"). The usual entry lives what its policy has left, not an
+ *   (ADR 0111, "Changes from the review"). The usual entry lives what its policy has left, not an
  *   instant more: whoever did not ask for the expired finds nothing past its policy, whatever time
  *   the clock of their process shows, because the cache service counts that term (ADR 0075 and
  *   0097). Whoever stores with `keepStaleMs` (or `staleMs`, in `serve`) also leaves a separate
@@ -630,7 +630,7 @@ export function createResultCache(options: ResultCacheOptions): ResultCache {
 
   /**
    * Whether the computation of `owner` has already published its delivery, looking only at its
-   * entry. It is the first look of whoever arrives (ADR 0130, "Cambios de la revisión"), and it has
+   * entry. It is the first look of whoever arrives (ADR 0130, "Changes from the review"), and it has
    * three answers because on it depends that a new request does not receive a computation that
    * ended before it arrived:
    * - `yes`: the entry is there, whether it can be opened or not (a file that is missing or does

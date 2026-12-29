@@ -926,7 +926,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "/widgets/1/title",
     "control_character",
   ],
-  // From the review (ADR 0151, «Cambios de la revisión»).
+  // From the review (ADR 0151, «Changes from the review»).
   [
     "lista de números con un texto: la ruta es la del elemento que no calza",
     (d) => (obj(d.variables).tiendas = { type: "list", itemType: "number", default: [1, "a"] }),
@@ -1004,7 +1004,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "/widgets/0/options/nota",
     "unstorable_text",
   ],
-  // The reserve of the summary (ADR 0151, «Cambios después de la revisión (reserva)»):
+  // The reserve of the summary (ADR 0151, «Changes after the review (reservation)»):
   // 1. Another shape of the same dataset.
   [
     "un total que nombra un campo que su forma no entrega",
@@ -1593,7 +1593,7 @@ describe("sin código ni SQL", () => {
 });
 
 /**
- * The reserve of the approved summary (ADR 0151, «Cambios después de la revisión (reserva)»): what
+ * The reserve of the approved summary (ADR 0151, «Changes after the review (reservation)»): what
  * the first two batches ask and v1 has to leave nameable. Each has here its valid document; the
  * invalid ones, with their path and reason, are in `CASES`.
  */

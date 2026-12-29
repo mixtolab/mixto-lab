@@ -618,8 +618,7 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     });
 
     it("una instancia con el reloj atrasado no entrega lo vencido sin marca: ni con la opción, ni tras apagarla, ni por la cola, ni al precalentado", async () => {
-      // The expiry is counted by the cache service, not by each process's clock (ADR 0111, «Cambios
-      // de la revisión»). This instance believes there are two minutes left for what already
+      // The expiry is counted by the cache service, not by each process's clock (ADR 0111, «Changes from the review»). This instance believes there are two minutes left for what already
       // expired.
       const late = makeDeps(db, { lagMs: 2 * MINUTE });
       await expired();

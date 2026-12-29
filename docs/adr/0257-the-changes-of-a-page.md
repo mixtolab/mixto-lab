@@ -1,57 +1,57 @@
-# 0257. Los cambios de una página: operaciones con su inversa
+# 0257. Changes to a page: operations with their inverse
 
-Fecha: 27-dic-2026. Estado: vigente. El equipo lo aprobó el 27-dic-2026 con todas sus propuestas,
-incluidas las reglas que agregó la revisión. Es un contrato de una sola vez (F3 tarea 1,
-adelantada a la puerta para agentes por el orden vigente). Lo marcado como **propuesta** no lo
-pedía el plan.
+Date: 27-Dec-2026. Status: in force. The team approved it on 27-Dec-2026 with all its proposals,
+including the rules the review added. It is a one-time contract (F3 task 1,
+brought forward to the door for agents by the order in force). What is marked as **proposal** was not
+asked for by the plan.
 
-## Contexto
+## Context
 
-Una página es un documento JSON (ADR 0151). Hoy se cambia de una sola forma: mandando el documento
-entero. La galería del editor hace eso mismo por dentro (ADR 0236).
+A page is a JSON document (ADR 0151). Today it is changed in a single way: by sending the whole
+document. The editor gallery does that same thing inside (ADR 0236).
 
-El plan pide un solo lenguaje de cambios para todo lo que edita una página: el constructor visual,
-el deshacer, la comparación de versiones y las herramientas de los agentes (F2b tarea 7). Pide
-también que cada operación tenga su inversa, que el resultado sea el mismo por cualquier camino y
-que lo que deja la página inválida se rechace con la ruta y la razón.
+The plan asks for a single change language for everything that edits a page: the visual builder,
+undo, the comparison of versions and the agents' tools (F2b task 7). It also asks
+that each operation have its inverse, that the result be the same by any path and
+that what leaves the page invalid be rejected with the path and the reason.
 
-## Resumen para aprobar
+## Summary to approve
 
-1. **Un cambio es una lista de operaciones que entra completa o no entra.** Mover un widget empuja
-   a otros: son varias operaciones y un solo cambio. La página se revisa al final de la lista, con
-   la misma revisión de guardar. Si algo falla no cambia nada, y la respuesta dice qué operación o
-   qué parte de la página falló y por qué.
-2. **Son trece operaciones.** Agregar, cambiar y quitar para lo que tiene nombre (datasets,
-   variables y widgets), reordenar widgets, y poner o sacar un valor en una parte de la página o
-   de un widget, nombrada por su ruta. Los gestos del plan (duplicar, cambiar de tipo, mover a
-   otro contenedor, conectar un filtro) se arman con ellas. **Propuesta:** el plan listaba unos 35
-   gestos como operaciones; con trece hay menos que aprender y menos donde equivocarse, y una
-   parte nueva del documento queda cubierta sin inventar operaciones.
-3. **Cada cambio aceptado devuelve su inversa**, que es otra lista de las mismas operaciones.
-   Aplicarla deja la página exactamente como estaba. Deshacer es aplicar la inversa, y rehacer, la
-   inversa de la inversa.
-4. **Todo se nombra por su identidad, nunca por su posición:** un widget por su `id`, una variable
-   o un dataset por su nombre. Nada se inventa al aplicar (ni identificadores ni posiciones), así
-   que el mismo cambio sobre la misma página da siempre lo mismo, lo haga una persona, la API o un
-   agente.
-5. **Solo toca el documento.** Con estas operaciones no se puede publicar, borrar la página,
-   cambiarle el nombre ni tocar permisos, conexiones o datos.
-6. **Propuesta: comparar dos versiones sale del mismo lenguaje.** Una función entrega la lista de
-   operaciones que lleva de una página a otra. Sirve para comparar versiones, para revisar lo que
-   hizo un agente y para que editar el código a mano no rompa el deshacer.
-7. **Propuesta: las operaciones no se guardan para repetirlas.** Lo que vale es el documento. Así
-   una versión nueva del documento no obliga a convertir operaciones viejas.
+1. **A change is a list of operations that goes in complete or does not go in.** Moving a widget pushes
+   others: they are several operations and a single change. The page is checked at the end of the list, with
+   the same check as saving. If something fails nothing changes, and the answer says which operation or
+   which part of the page failed and why.
+2. **There are thirteen operations.** Add, change and remove for what has a name (datasets,
+   variables and widgets), reorder widgets, and put or take out a value in a part of the page or
+   of a widget, named by its path. The gestures of the plan (duplicate, change type, move to
+   another container, connect a filter) are built with them. **Proposal:** the plan listed some 35
+   gestures as operations; with thirteen there is less to learn and less to get wrong, and a
+   new part of the document is covered without inventing operations.
+3. **Each accepted change returns its inverse**, which is another list of the same operations.
+   Applying it leaves the page exactly as it was. Undoing is applying the inverse, and redoing, the
+   inverse of the inverse.
+4. **Everything is named by its identity, never by its position:** a widget by its `id`, a variable
+   or a dataset by its name. Nothing is invented on applying (neither identifiers nor positions), so
+   the same change on the same page always gives the same, whether a person, the API or an
+   agent does it.
+5. **It only touches the document.** With these operations one cannot publish, delete the page,
+   rename it or touch permissions, connections or data.
+6. **Proposal: comparing two versions comes out of the same language.** A function delivers the list of
+   operations that takes one page to another. It serves for comparing versions, for reviewing what
+   an agent did and so that editing the code by hand does not break undo.
+7. **Proposal: operations are not saved to be repeated.** What counts is the document. That way
+   a new version of the document does not force converting old operations.
 
-**27-dic-2026 (F5a tarea 6):** la versión 2 de la página suma `models`, así que con la regla de
-los mapas con nombre son dieciséis operaciones: se agregan `model.add`, `model.set` y
-`model.remove`.
+**27-Dec-2026 (F5a task 6):** version 2 of the page adds `models`, so with the rule of
+named maps there are sixteen operations: `model.add`, `model.set` and
+`model.remove` are added.
 
-## Qué se decidió
+## What was decided
 
-El código vive en `packages/core/src/page-operations.ts`. `core` no importa a nadie, así que las
-operaciones no conocen el registro de widgets, la base ni quién las pide.
+The code lives in `packages/core/src/page-operations.ts`. `core` imports nobody, so the
+operations know neither the widget registry, nor the database, nor who asks for them.
 
-### 1. El cambio
+### 1. The change
 
 ```json
 {
@@ -73,114 +73,114 @@ operaciones no conocen el registro de widgets, la base ni quién las pide.
 }
 ```
 
-`applyPageChange(page, change)` devuelve `{ ok: true, page, inverse, warnings }` o
-`{ ok: false, problems }`. No cambia la página que recibe y no lanza errores por una entrada mala.
+`applyPageChange(page, change)` returns `{ ok: true, page, inverse, warnings }` or
+`{ ok: false, problems }`. It does not change the page it receives and does not throw errors for a bad input.
 
-- Las operaciones se aplican en orden, cada una sobre lo que dejó la anterior.
-- Los pasos intermedios pueden no ser una página válida: intercambiar dos widgets pasa por un
-  momento en que se cruzan. Solo se revisa el final.
-- Una lista vacía vale y no cambia nada.
+- The operations are applied in order, each one over what the previous one left.
+- The intermediate steps may not be a valid page: swapping two widgets goes through a
+  moment in which they cross. Only the end is checked.
+- An empty list is valid and changes nothing.
 
-### 2. Las operaciones
+### 2. The operations
 
-| Operación         | Campos                | Qué hace                                                 | Su inversa                                      |
-| ----------------- | --------------------- | -------------------------------------------------------- | ----------------------------------------------- |
-| `page.set`        | `path`, `value`       | Pone un valor de la cabecera (título, descripción, etc.) | `page.set` con lo que había, o `page.unset`     |
-| `page.unset`      | `path`                | Saca un valor de la cabecera                             | `page.set` con lo que había                     |
-| `dataset.add`     | `name`, `value`       | Declara un dataset con un alias que no existe            | `dataset.remove`                                |
-| `dataset.set`     | `name`, `value`       | Cambia a qué dataset apunta un alias que existe          | `dataset.set` con lo que había                  |
-| `dataset.remove`  | `name`                | Quita un alias que existe                                | `dataset.add` con lo que había                  |
-| `model.add`       | `name`, `value`       | Declara un modelo con un alias que no existe             | `model.remove`                                  |
-| `model.set`       | `name`, `value`       | Cambia a qué modelo apunta un alias que existe           | `model.set` con lo que había                    |
-| `model.remove`    | `name`                | Quita un alias de modelo que existe                      | `model.add` con lo que había                    |
-| `variable.add`    | `name`, `value`       | Crea una variable que no existe                          | `variable.remove`                               |
-| `variable.set`    | `name`, `value`       | Cambia entera la definición de una variable que existe   | `variable.set` con lo que había                 |
-| `variable.remove` | `name`                | Quita una variable que existe                            | `variable.add` con lo que había                 |
-| `widget.add`      | `widget`, `before`    | Agrega un widget entero, con un `id` que no existe       | `widget.remove`                                 |
-| `widget.remove`   | `id`                  | Quita un widget que existe                               | `widget.add` con el widget y su lugar           |
-| `widget.reorder`  | `id`, `before`        | Cambia el lugar de un widget en la lista                 | `widget.reorder` con el lugar que tenía         |
-| `widget.set`      | `id`, `path`, `value` | Pone un valor en una parte de un widget                  | `widget.set` con lo que había, o `widget.unset` |
-| `widget.unset`    | `id`, `path`          | Saca una parte opcional de un widget                     | `widget.set` con lo que había                   |
+| Operation         | Fields                | What it does                                          | Its inverse                                         |
+| ----------------- | --------------------- | ----------------------------------------------------- | --------------------------------------------------- |
+| `page.set`        | `path`, `value`       | Puts a value of the header (title, description, etc.) | `page.set` with what there was, or `page.unset`     |
+| `page.unset`      | `path`                | Takes a value out of the header                       | `page.set` with what there was                      |
+| `dataset.add`     | `name`, `value`       | Declares a dataset with an alias that does not exist  | `dataset.remove`                                    |
+| `dataset.set`     | `name`, `value`       | Changes which dataset an existing alias points to     | `dataset.set` with what there was                   |
+| `dataset.remove`  | `name`                | Removes an existing alias                             | `dataset.add` with what there was                   |
+| `model.add`       | `name`, `value`       | Declares a model with an alias that does not exist    | `model.remove`                                      |
+| `model.set`       | `name`, `value`       | Changes which model an existing alias points to       | `model.set` with what there was                     |
+| `model.remove`    | `name`                | Removes an existing model alias                       | `model.add` with what there was                     |
+| `variable.add`    | `name`, `value`       | Creates a variable that does not exist                | `variable.remove`                                   |
+| `variable.set`    | `name`, `value`       | Changes the whole definition of an existing variable  | `variable.set` with what there was                  |
+| `variable.remove` | `name`                | Removes an existing variable                          | `variable.add` with what there was                  |
+| `widget.add`      | `widget`, `before`    | Adds a whole widget, with an `id` that does not exist | `widget.remove`                                     |
+| `widget.remove`   | `id`                  | Removes an existing widget                            | `widget.add` with the widget and its place          |
+| `widget.reorder`  | `id`, `before`        | Changes the place of a widget in the list             | `widget.reorder` with the place it had              |
+| `widget.set`      | `id`, `path`, `value` | Puts a value in a part of a widget                    | `widget.set` with what there was, or `widget.unset` |
+| `widget.unset`    | `id`, `path`          | Takes an optional part out of a widget                | `widget.set` with what there was                    |
 
-- **`add` exige que no exista y `set` y `remove`, que exista.** Un agente que cree estar creando
-  una variable no pisa otra con el mismo nombre: recibe `already_exists`.
-- **`before`** es el `id` del widget que queda después, o `null` para ir al final. Va siempre. El
-  orden de la lista es parte del documento: es el orden en que el visor los pone en la pantalla.
-  Reordenar un widget antes de sí mismo lo deja donde está.
-- **`page.set` y `widget.set` crean o reemplazan.** Para un título o una opción no hay que saber si
-  ya tenía valor.
-- **El `id` de un widget y los nombres no cambian.** Renombrar es agregar el nuevo, apuntar cada
-  uso y quitar el viejo, en un solo cambio (propuesta: queda como receta, punto 9).
-- **Un mapa nuevo en la raíz del documento recibe sus tres operaciones con la misma regla.** La
-  versión 2 de la página, que trae el cubo, sumó `models` con `model.add`, `model.set` y
-  `model.remove`. Lo que esa versión agrega dentro de un widget (`modelData`) lo cubre
+- **`add` requires that it not exist and `set` and `remove`, that it exist.** An agent that thinks it is creating
+  a variable does not step on another with the same name: it receives `already_exists`.
+- **`before`** is the `id` of the widget that is left after it, or `null` to go to the end. It always goes. The
+  order of the list is part of the document: it is the order in which the viewer puts them on the screen.
+  Reordering a widget before itself leaves it where it is.
+- **`page.set` and `widget.set` create or replace.** For a title or an option one does not have to know whether
+  it already had a value.
+- **The `id` of a widget and the names do not change.** Renaming is adding the new one, pointing each
+  use and removing the old one, in a single change (proposal: it is left as a recipe, point 9).
+- **A new map at the root of the document receives its three operations with the same rule.**
+  Version 2 of the page, which brings the cube, added `models` with `model.add`, `model.set` and
+  `model.remove`. What that version adds inside a widget (`modelData`) is covered by
   `widget.set`.
-- **Un mapa con nombre existe siempre, aunque esté vacío** (propuesta). En el esquema vigente es
-  obligatorio, como hoy `datasets` y `variables`. Si pudiera faltar, agregar la primera entrada
-  tendría que crearlo, y quitar la última dejaría `{}` donde antes no había nada: la inversa ya no
-  devolvería la misma página. Para la versión 2, la conversión desde la versión 1 pone
+- **A named map always exists, even if empty** (proposal). In the schema in force it is
+  mandatory, as `datasets` and `variables` are today. If it could be missing, adding the first entry
+  would have to create it, and removing the last one would leave `{}` where there was nothing before: the inverse would no longer
+  return the same page. For version 2, the conversion from version 1 puts
   `models: {}`.
-- **Cada clave de la raíz se cambia de una sola forma.** La cabecera es una lista cerrada
-  (`title`, `description`, `icon` y `settings`); `datasets`, `variables` y `widgets` tienen sus
-  operaciones. Una prueba compara esas listas con el esquema vigente: quien agregue una clave a la
-  raíz no pasa las pruebas hasta decidir con qué operación se cambia. Sin esto, `page.set` habría
-  aceptado `/models` apenas existiera, y darle después sus operaciones le habría cambiado el
-  significado a una que ya estaba en main (punto 11).
+- **Each key of the root is changed in a single way.** The header is a closed list
+  (`title`, `description`, `icon` and `settings`); `datasets`, `variables` and `widgets` have their
+  operations. A test compares those lists with the schema in force: whoever adds a key to the
+  root does not pass the tests until deciding with which operation it is changed. Without this, `page.set` would have
+  accepted `/models` as soon as it existed, and giving it its operations afterwards would have changed the
+  meaning of one that was already in main (point 11).
 
-### 3. Las rutas
+### 3. The paths
 
-Una ruta es un JSON Pointer (RFC 6901), como las de los problemas del ADR 0151. La de `page.*`
-parte de la raíz del documento y la de `widget.*`, del widget: `/title`, `/layout/desktop`,
+A path is a JSON Pointer (RFC 6901), like those of the problems of ADR 0151. That of `page.*`
+starts from the root of the document and that of `widget.*`, from the widget: `/title`, `/layout/desktop`,
 `/data/slots/value`, `/options/columns/2/label`.
 
-- Todos los tramos menos el último tienen que existir. No se crean partes intermedias: para poner
-  `/data/shape/limit` en un widget sin forma, se pone `/data/shape` entera.
-- El último tramo es una clave de objeto o un lugar que ya existe en una lista. `set` crea o
-  reemplaza la clave, o reemplaza el lugar. `unset` quita la clave, que tiene que existir: si
-  falta responde `path_not_found`, porque su inversa tiene que saber qué había.
-- Para agregar o quitar elementos de una lista se pone la lista entera. Vale para las columnas de
-  una tabla, las pestañas, los filtros y las medidas.
-- Una ruta mide a lo más 4.000 caracteres y tiene a lo más 32 tramos, que es lo que anida una
-  página; con más se rechaza con `too_deep`. Una que no es un JSON Pointer se rechaza con
+- All the segments but the last have to exist. Intermediate parts are not created: to put
+  `/data/shape/limit` in a widget without a shape, the whole `/data/shape` is put.
+- The last segment is an object key or a place that already exists in a list. `set` creates or
+  replaces the key, or replaces the place. `unset` removes the key, which has to exist: if it
+  is missing it answers `path_not_found`, because its inverse has to know what there was.
+- To add or remove elements of a list the whole list is put. It holds for the columns of
+  a table, the tabs, the filters and the measures.
+- A path measures at most 4,000 characters and has at most 32 segments, which is what a
+  page nests; with more it is rejected with `too_deep`. One that is not a JSON Pointer is rejected with
   `bad_format`.
-- Lo que no se puede se rechaza antes de tocar nada, y la respuesta dice por qué en `cause`, de
-  una lista cerrada:
+- What cannot be done is rejected before touching anything, and the answer says why in `cause`, from
+  a closed list:
 
-| `cause`           | Qué ruta                                                                            |
-| ----------------- | ----------------------------------------------------------------------------------- |
-| `root`            | La ruta vacía: la página o el widget entero no se reemplazan así                    |
-| `identity`        | `/id` de un widget                                                                  |
-| `other_operation` | En `page.*`, `/widgets`, `/datasets` y `/variables`. `use` dice qué operación sirve |
-| `reserved`        | `/schemaVersion` en `page.*`, y cualquier tramo `__proto__`                         |
-| `list_item`       | Sacar un lugar de una lista: se pone la lista entera                                |
-| `not_header`      | En `page.*`, una clave que no es de la cabecera. `allowed` dice cuáles sí           |
+| `cause`           | Which path                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| `root`            | The empty path: the page or the whole widget are not replaced this way                   |
+| `identity`        | `/id` of a widget                                                                        |
+| `other_operation` | In `page.*`, `/widgets`, `/datasets` and `/variables`. `use` says which operation serves |
+| `reserved`        | `/schemaVersion` in `page.*`, and any `__proto__` segment                                |
+| `list_item`       | Taking a place out of a list: the whole list is put                                      |
+| `not_header`      | In `page.*`, a key that is not of the header. `allowed` says which ones are              |
 
-### 4. La inversa
+### 4. The inverse
 
-- Sale de la página tal como estaba justo antes de cada operación. La del cambio es la lista de
-  inversas en orden contrario.
-- **Vale sobre la página que dejó el cambio.** Aplicada ahí, devuelve una página igual a la
-  original. Igual quiere decir el mismo JSON: el orden de las listas cuenta y el de las claves no,
-  porque la base tampoco lo guarda (`jsonb`).
-- La inversa es un cambio como cualquier otro: pasa por la misma función y la misma revisión, y
-  tiene a su vez inversa. Rehacer da de nuevo la página del cambio.
-- Si la página cambió después por otro lado, la inversa ya no corresponde. Quien guarda no la
-  aplica: el pedido nombra la revisión sobre la que trabaja y una revisión vieja se rechaza
-  (punto 8).
+- It comes out of the page as it was just before each operation. That of the change is the list of
+  inverses in the opposite order.
+- **It holds on the page the change left.** Applied there, it returns a page equal to the
+  original. Equal means the same JSON: the order of the lists counts and that of the keys does not,
+  because the database does not keep it either (`jsonb`).
+- The inverse is a change like any other: it goes through the same function and the same check, and
+  has in turn an inverse. Redoing gives again the page of the change.
+- If the page changed afterwards from elsewhere, the inverse no longer corresponds. Whoever saves does not
+  apply it: the request names the revision it works on and an old revision is rejected
+  (point 8).
 
-### 5. Qué se revisa, y cuándo
+### 5. What is checked, and when
 
-1. El peso del cambio (punto 7) y la forma de cada operación, con un esquema estricto.
-2. Al aplicar cada operación, solo lo suyo: que exista lo que nombra, que no exista lo que agrega y
-   que la ruta se pueda seguir.
-3. Al final, la página entera con `validatePage`: la misma revisión de guardar, con sus topes, sus
-   reglas cruzadas y sus avisos. No hay una segunda revisión escrita para las operaciones.
+1. The weight of the change (point 7) and the shape of each operation, with a strict schema.
+2. On applying each operation, only its own: that what it names exist, that what it adds not exist and
+   that the path can be followed.
+3. At the end, the whole page with `validatePage`: the same check as saving, with its caps, its
+   cross rules and its warnings. There is no second check written for the operations.
 
-Lo que `validatePage` no ve sigue donde estaba (ADR 0159): un tipo de widget que no está instalado
-o una columna que no existe dejan aplicar el cambio y no dejan publicar. Quien guarda responde con
-la misma lista de lo que falta para publicar que al guardar el documento entero.
+What `validatePage` does not see stays where it was (ADR 0159): a widget type that is not installed
+or a column that does not exist let the change be applied and do not let it be published. Whoever saves answers with
+the same list of what is missing for publishing as on saving the whole document.
 
-### 6. Los rechazos
+### 6. The rejections
 
 ```json
 { "scope": "operation", "operation": 1, "path": "/id", "reason": "not_found",
@@ -189,260 +189,260 @@ la misma lista de lo que falta para publicar que al guardar el documento entero.
   "params": { "maximum": 12, "inclusive": true }, "widget": "w3" }
 ```
 
-Cada problema dice de qué es, en `scope`, porque de eso depende dónde se mira su `path`:
+Each problem says what it belongs to, in `scope`, because where its `path` is looked at depends on that:
 
-- **`change`, del cambio como llegó:** no es un objeto, le sobra una clave, pasa el tope, anida
-  demasiado (`too_deep`) o trae algo que no es JSON (`not_json`). `operation` es `null`, y `path`
-  dice dónde, dentro del cambio.
-- **`operation`, de una operación:** `operation` es su lugar en la lista y `path`, la ruta dentro
-  de la operación como llegó. Los problemas de forma se informan todos juntos, hasta cien, y con
-  uno solo no se aplica nada. Al aplicar se informa el primero y se para ahí: las siguientes
-  dependen de esa, y un problema inventado es peor que una segunda vuelta.
-- **`page`, de la página:** casi siempre de la que resultaría. `operation` es `null` y lo demás es
-  el problema de `validatePage`, sin cambios. Si cae dentro de un widget, lleva además su `id`,
-  porque quien manda operaciones piensa en identificadores y no en posiciones. También es `page`
-  lo que impide partir de la página que llegó: trae su número de versión, algo que no es JSON,
-  anida o pesa de más, o repite un `id` de widget.
-- **Solo JSON.** Un valor que no existe en JSON (`undefined`, `NaN`, una fecha, una función, un
-  hueco en una lista) se rechaza con `not_json` y su ruta, en el cambio y en la página que llega.
-  No se descarta en silencio: escrito y vuelto a leer sería otra cosa o desaparecería, y la
-  pantalla y el servidor verían cambios distintos.
-- Las razones salen de listas cerradas. Para la forma de una operación son las del ADR 0151
-  (`required`, `unknown_key`, `wrong_type` y las demás). Las propias son seis:
+- **`change`, of the change as it arrived:** it is not an object, it has an extra key, it exceeds the cap, it nests
+  too much (`too_deep`) or brings something that is not JSON (`not_json`). `operation` is `null`, and `path`
+  says where, inside the change.
+- **`operation`, of an operation:** `operation` is its place in the list and `path`, the path inside
+  the operation as it arrived. The shape problems are all reported together, up to a hundred, and with
+  a single one nothing is applied. On applying, the first one is reported and it stops there: the following ones
+  depend on that one, and an invented problem is worse than a second round.
+- **`page`, of the page:** almost always of the one that would result. `operation` is `null` and the rest is
+  the problem of `validatePage`, unchanged. If it falls inside a widget, it also carries its `id`,
+  because whoever sends operations thinks in identifiers and not in positions. It is also `page`
+  what prevents starting from the page that arrived: it brings its version number, something that is not JSON,
+  it nests or weighs too much, or repeats a widget `id`.
+- **Only JSON.** A value that does not exist in JSON (`undefined`, `NaN`, a date, a function, a
+  gap in a list) is rejected with `not_json` and its path, in the change and in the page that arrives.
+  It is not silently discarded: written and read back it would be something else or would disappear, and the
+  screen and the server would see different changes.
+- The reasons come from closed lists. For the shape of an operation they are those of ADR 0151
+  (`required`, `unknown_key`, `wrong_type` and the others). Its own are six:
 
-| Razón               | Cuándo                                                      | `params`                                     |
-| ------------------- | ----------------------------------------------------------- | -------------------------------------------- |
-| `unknown_operation` | `op` no está en la lista                                    | `op`                                         |
-| `not_found`         | No existe el widget, la variable o el dataset que se nombra | `kind`, `name`                               |
-| `already_exists`    | Ya existe lo que se quiere agregar                          | `kind`, `name`                               |
-| `path_not_found`    | Un tramo de la ruta no existe                               | `missing`: la ruta hasta ese tramo           |
-| `path_not_allowed`  | La ruta nombra algo que no se cambia así                    | `cause` y, según la causa, `use` o `allowed` |
-| `change_too_large`  | El cambio o su inversa pasan el tope                        | `maximum`, `what`                            |
+| Reason              | When                                                  | `params`                                                |
+| ------------------- | ----------------------------------------------------- | ------------------------------------------------------- |
+| `unknown_operation` | `op` is not in the list                               | `op`                                                    |
+| `not_found`         | The widget, variable or dataset named does not exist  | `kind`, `name`                                          |
+| `already_exists`    | What one wants to add already exists                  | `kind`, `name`                                          |
+| `path_not_found`    | A segment of the path does not exist                  | `missing`: the path up to that segment                  |
+| `path_not_allowed`  | The path names something that is not changed this way | `cause` and, depending on the cause, `use` or `allowed` |
+| `change_too_large`  | The change or its inverse exceed the cap              | `maximum`, `what`                                       |
 
-No hay mensajes en texto: como en el ADR 0151, la pantalla traduce razón y parámetros con sus
-claves es y en, y el agente los lee tal cual.
+There are no text messages: as in ADR 0151, the screen translates reason and parameters with its
+es and en keys, and the agent reads them as they are.
 
-### 7. Topes
+### 7. Caps
 
-Un cambio pesa a lo más 4 MiB como JSON, cuatro veces el tope de una página, **y su inversa
-también**. Si alguno pasa, el cambio se rechaza entero. Así todo cambio aceptado se puede deshacer
-por la misma puerta por la que entró, y rehacer.
+A change weighs at most 4 MiB as JSON, four times the cap of a page, **and its inverse
+too**. If either exceeds it, the change is rejected whole. That way every accepted change can be undone
+through the same door it came in by, and redone.
 
-La inversa se lee con el mismo lector que un cambio que llega, antes de aceptar. Medir su peso no
-alcanza: un paso intermedio puede anidar más de lo que se lee, y la inversa guarda lo que había
-ahí. Si no se puede leer, el cambio se rechaza diciendo que es por la inversa (`what: "inverse"`,
-con `change_too_large` o `too_deep`). Lo halló la revisión.
+The inverse is read with the same reader as a change that arrives, before accepting. Measuring its weight is not
+enough: an intermediate step can nest more than what is read, and the inverse keeps what there was
+there. If it cannot be read, the change is rejected saying that it is because of the inverse (`what: "inverse"`,
+with `change_too_large` or `too_deep`). The review found it.
 
-La inversa lleva lo que el cambio sacó: contenido de la página, que nunca pesa más de 1 MiB, y
-contenido que el propio cambio metió y volvió a sacar. Un cambio corriente queda muy lejos del
-tope. Solo se rechaza por la inversa uno que mete y vuelve a sacar megas de contenido, y ese no
-tiene un uso que lo pida.
+The inverse carries what the change took out: content of the page, which never weighs more than 1 MiB, and
+content that the change itself put in and took out again. An ordinary change stays very far from the
+cap. Only one that puts in and takes out again megabytes of content is rejected because of the inverse, and that one has no
+use that asks for it.
 
-**El costo de aplicar un cambio sigue a su peso.** Para eso hay tres reglas más:
+**The cost of applying a change follows its weight.** For that there are three more rules:
 
-- En ningún paso puede haber más de 400 widgets, el doble de los de una página: alcanza para
-  reemplazarlos todos agregando primero y quitando después. La operación que pasa de ahí se rechaza
-  con `too_many`, en ese momento y no al final. Sin este tope, un cambio de 70.000 altas cabía en
-  los 4 MiB y tenía al proceso 30 a 40 segundos sin atender a nadie, porque cada operación
-  recorría una lista que no paraba de crecer (lo halló la revisión).
-- Un widget se busca por su `id` en un índice, no recorriendo la lista.
-- Lo que llega se lee con un presupuesto: lo que pesaría más que el tope se corta sin terminar de
-  leerlo, tenga la forma que tenga.
+- At no step can there be more than 400 widgets, twice those of a page: it is enough for
+  replacing them all by adding first and removing afterwards. The operation that goes over that is rejected
+  with `too_many`, at that moment and not at the end. Without this cap, a change of 70,000 additions fit in
+  the 4 MiB and kept the process 30 to 40 seconds without serving anyone, because each operation
+  walked a list that did not stop growing (the review found it).
+- A widget is looked up by its `id` in an index, not by walking the list.
+- What arrives is read with a budget: what would weigh more than the cap is cut off without finishing
+  reading it, whatever its shape.
 
-No hay tope de cantidad de operaciones: con estas reglas lo da el peso. El peor caso medido es
-0,24 s para un cambio de 3,9 MiB con 90.395 operaciones (quitar y agregar un widget una y otra vez
-con la lista llena). El cambio de 70.000 altas se rechaza en 0,2 s, en la operación 395.
+There is no cap on the number of operations: with these rules the weight gives it. The worst case measured is
+0.24 s for a change of 3.9 MiB with 90,395 operations (removing and adding a widget over and over
+with the list full). The change of 70,000 additions is rejected in 0.2 s, at operation 395.
 
-### 8. Guardar y no pisarse
+### 8. Saving and not stepping on each other
 
-No es de esta tarea, pero el contrato lo necesita dicho:
+It is not of this task, but the contract needs it to be stated:
 
-- Quien aplica un cambio fuera de la memoria nombra la revisión sobre la que trabaja. Si la página
-  ya tiene otra, no se aplica nada y se responde `stale_page`, como hoy al guardar.
-- **Los permisos se revisan sobre la página que resulta, entera,** y no solo sobre lo que el
-  cambio tocó. Hoy guardar una versión pide `page.edit` y poder leer todos los datasets que la
-  página declara (ADR 0183). Nadie aplica operaciones por una puerta que no pase por esa misma
-  revisión.
-- La respuesta, sean los problemas o la inversa, no sale antes de comprobar `page.edit`: la
-  inversa trae contenido de la página.
-- Hoy la revisión es el número de versión (`baseNumber`). Con el borrador de trabajo de la tarea 2
-  será la revisión del borrador. La herramienta de F2b puede partir con lo de hoy.
-- Una pila de deshacer vale solo para la cadena de revisiones que hizo esa misma sesión. Si entra
-  una revisión de otro (una persona o un agente), la pila se vacía y se avisa.
+- Whoever applies a change outside memory names the revision they work on. If the page
+  already has another, nothing is applied and `stale_page` is answered, as today on saving.
+- **Permissions are checked on the resulting page, whole,** and not only on what the
+  change touched. Today saving a version asks for `page.edit` and being able to read all the datasets the
+  page declares (ADR 0183). Nobody applies operations through a door that does not go through that same
+  check.
+- The answer, be it the problems or the inverse, does not go out before checking `page.edit`: the
+  inverse brings content of the page.
+- Today the revision is the version number (`baseNumber`). With the working draft of task 2
+  it will be the draft revision. The F2b tool can start with today's.
+- An undo stack is valid only for the chain of revisions that that same session made. If a
+  revision of another comes in (a person or an agent), the stack is emptied and it is warned.
 
-### 9. Recetas
+### 9. Recipes
 
-Un gesto que necesita varias operaciones es una receta: una función que mira la página y entrega
-un cambio. No es parte del contrato, y agregar una no lo cambia. Cada una vive donde está lo que
-necesita saber: en `core` si solo mira el documento, en `packages/widgets` si necesita el registro
-(cambiar de tipo, subir un widget a la versión instalada de su tipo, renombrar una variable que se
-usa en opciones) y en el motor de disposición si empuja widgets.
+A gesture that needs several operations is a recipe: a function that looks at the page and delivers
+a change. It is not part of the contract, and adding one does not change it. Each one lives where what
+it needs to know is: in `core` if it only looks at the document, in `packages/widgets` if it needs the registry
+(changing type, raising a widget to the installed version of its type, renaming a variable that is
+used in options) and in the layout engine if it pushes widgets.
 
-| Gesto del plan                                       | Con qué operaciones                                                            |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Agregar, quitar un widget                            | `widget.add`, `widget.remove`                                                  |
-| Duplicar                                             | `widget.add` con la copia, su `id` nuevo y su lugar                            |
-| Mover, cambiar tamaño                                | `widget.set` de `/layout/<tamaño de pantalla>`, más los de los que empuja      |
-| Cambiar tipo                                         | `widget.set` de `/type`, `/typeVersion`, `/options` y lo que cambie de `/data` |
-| Cambiar título                                       | `widget.set` o `widget.unset` de `/title`                                      |
-| Elegir dataset                                       | `dataset.add` si falta el alias, y `widget.set` de `/data`                     |
-| Asignar una columna a una ranura                     | `widget.set` de `/data/slots/<ranura>`                                         |
-| Cambiar la forma o la comparación                    | `widget.set` de `/data/shape` o de `/data/compare`                             |
-| Conectar un parámetro                                | `widget.set` de `/data/params/<parámetro>`                                     |
-| Cambiar una opción                                   | `widget.set` o `widget.unset` de `/options/<ruta>`                             |
-| Secciones y pestañas                                 | `widget.add` y `widget.remove` del contenedor; sus pestañas son una opción     |
-| Mover a otro contenedor                              | `widget.set` de `/layout`                                                      |
-| Variables: crear, cambiar, quitar                    | `variable.add`, `variable.set`, `variable.remove`                              |
-| Conectar a un control, selección cruzada, navegación | `widget.set` de `/interactions`                                                |
-| Visibilidad                                          | `widget.set` o `widget.unset` de `/visibleWhen`                                |
-| Título, descripción, icono, ajustes                  | `page.set`, `page.unset`                                                       |
-| Tema de la página                                    | `page.set`, cuando el documento tenga ese campo                                |
+| Gesture of the plan                               | With which operations                                                           |
+| ------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Add, remove a widget                              | `widget.add`, `widget.remove`                                                   |
+| Duplicate                                         | `widget.add` with the copy, its new `id` and its place                          |
+| Move, resize                                      | `widget.set` of `/layout/<screen size>`, plus those of the ones it pushes       |
+| Change type                                       | `widget.set` of `/type`, `/typeVersion`, `/options` and what changes of `/data` |
+| Change title                                      | `widget.set` or `widget.unset` of `/title`                                      |
+| Choose dataset                                    | `dataset.add` if the alias is missing, and `widget.set` of `/data`              |
+| Assign a column to a slot                         | `widget.set` of `/data/slots/<slot>`                                            |
+| Change the shape or the comparison                | `widget.set` of `/data/shape` or of `/data/compare`                             |
+| Connect a parameter                               | `widget.set` of `/data/params/<parameter>`                                      |
+| Change an option                                  | `widget.set` or `widget.unset` of `/options/<path>`                             |
+| Sections and tabs                                 | `widget.add` and `widget.remove` of the container; its tabs are an option       |
+| Move to another container                         | `widget.set` of `/layout`                                                       |
+| Variables: create, change, remove                 | `variable.add`, `variable.set`, `variable.remove`                               |
+| Connect to a control, cross selection, navigation | `widget.set` of `/interactions`                                                 |
+| Visibility                                        | `widget.set` or `widget.unset` of `/visibleWhen`                                |
+| Title, description, icon, settings                | `page.set`, `page.unset`                                                        |
+| Page theme                                        | `page.set`, when the document has that field                                    |
 
-### 10. Comparar dos páginas (propuesta)
+### 10. Comparing two pages (proposal)
 
-`diffPages(from, to)` entrega una lista de operaciones que, aplicada a `from`, da `to`.
+`diffPages(from, to)` delivers a list of operations that, applied to `from`, gives `to`.
 
-- Cabecera, datasets y variables: una operación por cada cosa distinta.
-- Widgets: quita los que ya no están, agrega los nuevos y reordena con la menor cantidad de
+- Header, datasets and variables: one operation for each different thing.
+- Widgets: it removes those that are no longer there, adds the new ones and reorders with the fewest
   `widget.reorder`.
-- Un widget que está en las dos: baja por los objetos clave por clave y trata cada lista como un
-  solo valor. Si necesita más de 20 operaciones, lo reemplaza entero (`widget.remove` y
-  `widget.add` en su lugar): se lee mejor y acota el peso.
-- Dos páginas iguales dan una lista vacía. El resultado es siempre el mismo para las mismas dos
-  páginas, y siempre cabe en el tope.
+- A widget that is in both: it goes down the objects key by key and treats each list as a
+  single value. If it needs more than 20 operations, it replaces it whole (`widget.remove` and
+  `widget.add` in its place): it reads better and bounds the weight.
+- Two equal pages give an empty list. The result is always the same for the same two
+  pages, and always fits under the cap.
 
-Con esto el conjunto de operaciones queda probado como completo: de cualquier página válida se
-llega a cualquier otra.
+With this the set of operations is proven complete: from any valid page one
+gets to any other.
 
-### 11. Cómo cambia este contrato
+### 11. How this contract changes
 
-- Se pueden agregar operaciones. El significado de una que ya está en main no cambia: si hace
-  falta otro, va con otro nombre. Es la regla de las migraciones (ADR 0048).
-- Una operación desconocida se rechaza; nunca se ignora.
-- **Propuesta:** la lista de operaciones y sus campos se guarda como copia congelada, en
-  `packages/core/operations/page-change.json`, y una prueba la compara. La herramienta de F2b
-  describe su entrada con ese mismo esquema (`pageChangeJsonSchema()`), sin escribirlo de nuevo.
-  Las razones propias, las causas y los valores de `scope` son listas cerradas con su prueba.
-- **Propuesta:** las operaciones no son un formato de guardado. Nada las guarda para repetirlas
-  después: la bitácora de auditoría puede anotarlas, pero lo que vale es el documento. Se aplican
-  sobre la página ya convertida a la versión de hoy, y el resultado queda en esa versión.
+- Operations can be added. The meaning of one that is already in main does not change: if
+  another is needed, it goes under another name. It is the rule of the migrations (ADR 0048).
+- An unknown operation is rejected; it is never ignored.
+- **Proposal:** the list of operations and their fields is kept as a frozen copy, in
+  `packages/core/operations/page-change.json`, and a test compares it. The F2b tool
+  describes its input with that same schema (`pageChangeJsonSchema()`), without writing it again.
+  Its own reasons, the causes and the values of `scope` are closed lists with their test.
+- **Proposal:** the operations are not a saving format. Nothing keeps them to repeat them
+  later: the audit log may note them, but what counts is the document. They are applied
+  on the page already converted to today's version, and the result stays in that version.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que la página de partida es válida.** Lo es toda la que se guardó con las reglas de hoy. Si una
-  regla se endureció sin subir la versión (pasó una vez, ADR 0163), una página guardada antes puede
-  no validar. Ahí solo entra un cambio que la arregle, y su inversa se rechaza porque volvería a
-  dejarla inválida. No se pierde nada: la respuesta dice dónde está el problema, y el documento
-  sigue como estaba.
-- **Que edita una persona a la vez y cada pedido nombra su revisión.** Las operaciones no mezclan
-  dos ediciones simultáneas ni lo intentan. Si dos llegan a la vez, la segunda recibe `stale_page`
-  y no se aplica: nunca se pisa en silencio.
-- **Que revisar la página entera en cada cambio alcanza para la fluidez.** En una página corriente
-  son milisegundos; el peor caso medido de `validatePage` es 0,4 s con 1 MiB válido (ADR 0151). Si
-  una página muy grande no cumple el criterio de 200 ms, el arreglo es revisar solo lo tocado,
-  detrás del mismo contrato. Mientras, el cambio se aplica bien y tarda más.
-- **Que quien recibe un cambio por la red limita antes el tamaño del pedido.** Esta función mide
-  el cambio y rechaza el que pasa del tope, pero para medirlo ya lo tiene en memoria. Las rutas de
-  la app ya limitan el cuerpo de un pedido; la herramienta de F2b y la ruta de la tarea 2 tienen
-  que hacerlo igual. Si alguna no lo hace, un pedido enorme gasta memoria de ese proceso antes de
-  rechazarse; no cambia ninguna página.
-- **Que una página que llega salió de `validatePage`.** Si trae algo que no es JSON o repite un
-  `id`, no entra ningún cambio y la respuesta dice dónde. `diffPages` supone lo mismo: con algo que
-  no es JSON lanza un error, porque es una falla de quien llama y no una entrada de una persona.
-- **Que el navegador y el servidor corren el mismo código.** El constructor puede aplicar un cambio
-  en pantalla antes de que el servidor responda. Después de una actualización podrían diferir: vale
-  lo que diga el servidor, y la pantalla recarga.
+- **That the starting page is valid.** Every one that was saved with today's rules is. If a
+  rule was tightened without raising the version (it happened once, ADR 0163), a page saved before may
+  not validate. There only a change that fixes it gets in, and its inverse is rejected because it would
+  leave it invalid again. Nothing is lost: the answer says where the problem is, and the document
+  stays as it was.
+- **That one person edits at a time and each request names its revision.** The operations do not merge
+  two simultaneous edits and do not try to. If two arrive at once, the second receives `stale_page`
+  and is not applied: nothing is ever stepped on silently.
+- **That checking the whole page on each change is enough for fluidity.** On an ordinary page
+  it is milliseconds; the worst case measured of `validatePage` is 0.4 s with 1 MiB valid (ADR 0151). If
+  a very large page does not meet the 200 ms criterion, the fix is to check only what was touched,
+  behind the same contract. Meanwhile, the change is applied correctly and takes longer.
+- **That whoever receives a change over the network limits the size of the request first.** This function measures
+  the change and rejects the one that exceeds the cap, but to measure it, it already has it in memory. The app's
+  routes already limit the body of a request; the F2b tool and the route of task 2 have
+  to do the same. If one does not, an enormous request spends memory of that process before
+  being rejected; it changes no page.
+- **That a page that arrives came out of `validatePage`.** If it brings something that is not JSON or repeats an
+  `id`, no change gets in and the answer says where. `diffPages` assumes the same: with something that
+  is not JSON it throws an error, because it is a failure of the caller and not an input of a person.
+- **That the browser and the server run the same code.** The builder may apply a change
+  on screen before the server answers. After an update they might differ: what the server
+  says holds, and the screen reloads.
 
-## Propuestas: lo que el plan no pedía
+## Proposals: what the plan did not ask for
 
-- Trece operaciones y recetas, en vez de una operación por gesto.
-- El cambio como unidad, revisado al final.
-- Identidad en vez de posición, y nada inventado al aplicar.
-- Que identificadores y nombres no cambien.
-- El tope de 4 MiB para el cambio y para su inversa.
-- `diffPages` dentro de esta tarea, con el reemplazo entero pasadas 20 operaciones.
-- La copia congelada de las operaciones.
-- Que las operaciones no se guarden para repetirlas.
-- El `id` del widget en los problemas de la página, y `scope` en todos.
-- La cabecera como lista cerrada, y que un mapa con nombre exista siempre.
-- El tope de 400 widgets en un paso intermedio y el de 32 tramos en una ruta.
+- Thirteen operations and recipes, instead of one operation per gesture.
+- The change as the unit, checked at the end.
+- Identity instead of position, and nothing invented on applying.
+- That identifiers and names do not change.
+- The cap of 4 MiB for the change and for its inverse.
+- `diffPages` inside this task, with the whole replacement past 20 operations.
+- The frozen copy of the operations.
+- That the operations are not saved to be repeated.
+- The widget `id` in the page problems, and `scope` in all.
+- The header as a closed list, and that a named map always exist.
+- The cap of 400 widgets in an intermediate step and that of 32 segments in a path.
 
-## Alternativas que se dejaron
+## Alternatives left aside
 
-- **Una operación por gesto (unas 35).** Cada una con su inversa escrita a mano y su prueba. Más
-  superficie para un agente y más lugares donde una inversa puede salir mal, y cada parte nueva del
-  documento obliga a operaciones nuevas. Los nombres de los gestos no se pierden: quien muestra un
-  cambio los saca de la operación y de su ruta.
-- **JSON Patch (RFC 6902) tal cual.** Nombra los widgets por su posición en la lista. Agregar uno
-  antes corre las posiciones de los demás, y un cambio armado sobre una lectura anterior tocaría
-  otro widget sin dar error.
-- **Revisar después de cada operación.** No deja intercambiar dos widgets ni quitar una variable y
-  sus usos por pasos.
-- **Calcular siempre la inversa comparando el antes y el después.** Sirve, pero deja una sola pieza
-  (la comparación) sosteniendo el deshacer y el comparar. Con las dos, cada una prueba a la otra.
+- **One operation per gesture (some 35).** Each one with its inverse written by hand and its test. More
+  surface for an agent and more places where an inverse can go wrong, and each new part of the
+  document forces new operations. The names of the gestures are not lost: whoever shows a
+  change takes them from the operation and its path.
+- **JSON Patch (RFC 6902) as is.** It names widgets by their position in the list. Adding one
+  before shifts the positions of the others, and a change built on an earlier read would touch
+  another widget without giving an error.
+- **Checking after each operation.** It does not let one swap two widgets or remove a variable and
+  its uses in steps.
+- **Always computing the inverse by comparing before and after.** It works, but leaves a single piece
+  (the comparison) holding up undo and comparing. With both, each one tests the other.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **F2b tarea 7.** La herramienta de modificar un borrador recibe `{ base, operations }`, llama a
-  `applyPageChange` y guarda por la misma puerta que la ruta de versiones, con sus permisos (punto
-  8). La prueba de paridad compara el mismo cambio por la ruta y por la herramienta, y lleva un
-  caso de permiso: un `dataset.add` de un dataset que quien pide no puede leer se rechaza igual
-  por los dos caminos.
-- **F2b tarea 7, el esquema de la entrada.** La copia congelada usa `oneOf` con trece ramas y
-  `value` sin tipo. Algunos proveedores de modelos aceptan solo una parte de JSON Schema en la
-  entrada de una herramienta (suposición de la revisión, sin probar). Esa tarea lo prueba con los
-  proveedores que se usen. Si alguno no lo acepta, la herramienta describe su entrada de otra
-  forma y la revisa con esta misma función: el contrato es la función, no el dibujo del esquema.
-- **F3 tarea 2 (borrador de trabajo).** La ruta de aplicar operaciones sobre una revisión, y la
-  regla de la pila de deshacer del punto 8.
-- **F3 tarea 3 (disposición).** El empuje entrega operaciones `widget.set` de `/layout/...`; van en
-  el mismo cambio que el gesto.
-- **F3 tareas 4 y 5.** El lienzo y el panel no cambian el documento por su cuenta: arman cambios.
-  Un widget guardado en una versión anterior de su tipo se sube primero con una receta
-  (`upgradeWidget` ya existe en `packages/widgets`), porque el panel sale del esquema de hoy.
-- **F3 tarea 11 y F2b tarea 10.** La comparación se muestra desde `diffPages`. El texto de cada
-  línea sale de la operación y del comienzo de su ruta, con claves es y en; para una opción, de la
-  etiqueta que su tipo declara.
-- **F5a tarea 6 (página versión 2).** Suma `model.add`, `model.set` y `model.remove`, con `models`
-  obligatorio en el esquema (vacío si no hay) y `models: {}` en la conversión desde la versión 1.
-  La prueba que compara la raíz del esquema con las operaciones cae hasta que eso esté.
-- **El editor de hoy (ADR 0236)** sigue guardando el documento entero hasta que la tarea 2 lo pase
-  a cambios.
-- **Mejora posible.** Operaciones para insertar, quitar y mover un elemento de una lista de
-  opciones, si mandar la lista entera resulta incómodo para los agentes. Se agregan sin cambiar las
-  demás.
+- **F2b task 7.** The tool for modifying a draft receives `{ base, operations }`, calls
+  `applyPageChange` and saves through the same door as the versions route, with its permissions (point
+  8). The parity test compares the same change through the route and through the tool, and carries a
+  permission case: a `dataset.add` of a dataset the requester cannot read is rejected the same
+  along both paths.
+- **F2b task 7, the input schema.** The frozen copy uses `oneOf` with thirteen branches and
+  `value` without a type. Some model providers accept only a part of JSON Schema in the
+  input of a tool (an assumption of the review, untested). That task tests it with the
+  providers that are used. If one does not accept it, the tool describes its input in another
+  way and checks it with this same function: the contract is the function, not the drawing of the schema.
+- **F3 task 2 (working draft).** The route for applying operations on a revision, and the
+  rule of the undo stack of point 8.
+- **F3 task 3 (layout).** The push delivers `widget.set` operations of `/layout/...`; they go in
+  the same change as the gesture.
+- **F3 tasks 4 and 5.** The canvas and the panel do not change the document on their own: they build changes.
+  A widget saved in an earlier version of its type is raised first with a recipe
+  (`upgradeWidget` already exists in `packages/widgets`), because the panel comes out of today's schema.
+- **F3 task 11 and F2b task 10.** The comparison is shown from `diffPages`. The text of each
+  line comes out of the operation and the start of its path, with es and en keys; for an option, from the
+  label its type declares.
+- **F5a task 6 (page version 2).** It adds `model.add`, `model.set` and `model.remove`, with `models`
+  mandatory in the schema (empty if there are none) and `models: {}` in the conversion from version 1.
+  The test that compares the root of the schema with the operations fails until that is there.
+- **Today's editor (ADR 0236)** keeps saving the whole document until task 2 moves it
+  to changes.
+- **Possible improvement.** Operations to insert, remove and move an element of a list of
+  options, if sending the whole list turns out to be uncomfortable for agents. They are added without changing the
+  others.
 
-## Cómo se prueba
+## How it is tested
 
-La condición del plan es «las secuencias al azar pasan y la herramienta de F2b usa estas mismas
-operaciones». Las secuencias salen de una semilla fija, parten de los ejemplos de `fixtures/page/`
-y siguen sobre las páginas que ellas mismas van dejando:
+The plan's condition is "the random sequences pass and the F2b tool uses these same
+operations". The sequences come from a fixed seed, start from the examples of `fixtures/page/`
+and continue over the pages they themselves leave behind:
 
-1. Todo cambio termina en una página válida o en un rechazo con problemas de las listas cerradas.
-   Nunca lanza un error y nunca cambia la página que recibió.
-2. Todo cambio aceptado, seguido de su inversa, devuelve la página original; y la inversa de la
-   inversa, la del cambio.
-3. Para pares de páginas válidas, aplicar `diffPages(a, b)` sobre `a` da `b`, y `diffPages(a, a)`
-   es vacío.
-4. La prueba exige que una parte de los cambios se acepte y otra se rechace, y que cada operación y
-   cada razón propia aparezcan.
-5. Rota a propósito cada inversa y cada comprobación, alguna prueba da rojo. Las cifras van en el
+1. Every change ends in a valid page or in a rejection with problems from the closed lists.
+   It never throws an error and never changes the page it received.
+2. Every accepted change, followed by its inverse, returns the original page; and the inverse of the
+   inverse, that of the change.
+3. For pairs of valid pages, applying `diffPages(a, b)` to `a` gives `b`, and `diffPages(a, a)`
+   is empty.
+4. The test requires that a part of the changes be accepted and another rejected, and that each operation and
+   each own reason appear.
+5. With each inverse and each check broken on purpose, some test goes red. The figures go in the
    PR.
 
-Con la semilla de hoy son 4.000 cambios: 1.599 se aceptan (476 con más de una operación) y 2.401 se
-rechazan, por 24 razones distintas; cada operación se acepta al menos 30 veces. La página y la
-inversa viajan escritas como JSON entre un paso y el siguiente, que es como llegan de verdad.
+With today's seed there are 4,000 changes: 1,599 are accepted (476 with more than one operation) and 2,401 are
+rejected, for 24 different reasons; each operation is accepted at least 30 times. The page and the
+inverse travel written as JSON between one step and the next, which is how they really arrive.
 
-El costo se prueba sin plazos: el cambio de 70.000 altas tiene que rechazarse en la operación 395,
-la que pasa el tope, y no al final.
+The cost is tested without deadlines: the change of 70,000 additions has to be rejected at operation 395,
+the one that exceeds the cap, and not at the end.
 
-Con fallas puestas a propósito en el código, una por vez, las pruebas cayeron veintitrés veces de
-veintitrés: doce al escribir el código (la inversa en el mismo orden, un widget quitado que olvida
-su lugar, no revisar la página al final, dejar pasar `__proto__`, no copiar la página que llega, no
-medir la inversa y otras) y once tras la revisión (sin el tope de widgets, la cabecera abierta,
-dejar pasar `undefined` o `NaN`, aceptar el lugar que sigue al último de una lista, no cortar los
-problemas en cien, el umbral de la comparación corrido en uno, leer sin presupuesto y otras). El
-caso de la inversa que anida de más entraba antes del arreglo, y su prueba daba «aceptado».
+With failures put on purpose in the code, one at a time, the tests failed twenty-three times out of
+twenty-three: twelve on writing the code (the inverse in the same order, a removed widget that forgets
+its place, not checking the page at the end, letting `__proto__` through, not copying the page that arrives, not
+measuring the inverse and others) and eleven after the review (without the widget cap, the header open,
+letting `undefined` or `NaN` through, accepting the place that follows the last one of a list, not cutting the
+problems at a hundred, the threshold of the comparison off by one, reading without a budget and others). The
+case of the inverse that nests too much got in before the fix, and its test gave "accepted".
 
-La segunda mitad de la condición, que la herramienta de F2b use estas operaciones, se cierra en F2b
-tarea 7 con su prueba de paridad.
+The second half of the condition, that the F2b tool use these operations, is closed in F2b
+task 7 with its parity test.

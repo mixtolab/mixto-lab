@@ -1,60 +1,60 @@
-# 0197. Los servidores de prueba del Mac son nativos, no contenedores
+# 0197. The test servers on the Mac are native, not containers
 
-Fecha: 2026-11-29. Estado: aceptada. El equipo aprobó el cambio de entorno «en los dos Macs» el
-28-nov-2026, con la condición de validarlo antes. No toca código del producto: cambia cómo corren
-las pruebas en el Mac donde se orquesta (`~/.mixto`, fuera del repo).
+Date: 2026-11-29. Status: accepted. The team approved the change of environment "on the two Macs" on
+28-Nov-2026, on the condition of validating it first. It does not touch product code: it changes how
+the tests run on the Mac where orchestration happens (`~/.mixto`, outside the repo).
 
-## Qué pasaba
+## What was happening
 
-Las pruebas con base de datos caían con la máquina cargada. La causa medida (ADR 0196) es
-el proxy de puertos de Docker Desktop: con carga, un `select 1` por `localhost` subía de 0,21 a
-6,2 ms, y las pruebas que hacen cientos de consultas seguidas pasaban su plazo de 5 s. Dentro del
-contenedor la misma consulta seguía rápida. El problema era el camino, no Postgres.
+Tests with a database failed with the machine loaded. The measured cause (ADR 0196) is
+the port proxy of Docker Desktop: under load, a `select 1` over `localhost` went from 0.21 to
+6.2 ms, and tests that make hundreds of queries in a row went past their 5 s deadline. Inside the
+container the same query was still fast. The problem was the path, not Postgres.
 
-## Qué se decide
+## What is decided
 
-- Las copias y el control local usan Postgres 16 y 17 y Redis nativos, compilados desde sus
-  fuentes en `~/.mixto/nativo`, con su suma comprobada y sin brew (para no tocar bibliotecas de
-  otro trabajo de la máquina). `~/.mixto/servicios.sh` los sube y baja por nombre de copia, con la
-  misma configuración que los contenedores: usuario y contraseña de prueba, scram-sha-256, UTF8,
-  zona Etc/UTC, `max_connections` 100. Las versiones son las de las imágenes de prueba (Postgres
-  16.16 y 17.12) y la de producción (Redis 7.4.12).
-- Postgres se compila con las opciones de la imagen que cambian el SQL: libxml, libxslt, ICU,
-  openssl, lz4, zstd y uuid. Quedan fuera, con su razón en `construir.sh`, las de Linux, las de
-  autenticación, los lenguajes que el repo no usa, JIT (solo cambia el tiempo), los mensajes
-  traducidos (la imagen responde en inglés igual) y dtrace.
-- El control local decide con nativos (`SERVICIOS_DEFECTO=nativo` en `ci-local.sh`).
-  `MIXTO_SERVICIOS=docker` corre una comparación aparte: deja su registro con sufijo y no toca lo
-  que `fusionar.sh` sube a main.
-- La prioridad baja de los hilos pasa a ser `nice 10` al subir sus servidores (`servicios.sh subir
-  --baja`). El tope de 2 CPU de `ceder.sh` queda solo para los contenedores que todavía existan.
-- Las copias que hoy usan contenedores pasan a nativo en su próximo relevo. `entorno-base.sh`
-  acepta los dos, nunca a la vez en una copia.
+- The copies and the local control use native Postgres 16 and 17 and Redis, compiled from their
+  sources in `~/.mixto/nativo`, with their checksum verified and without brew (so as not to touch libraries of
+  other work of the machine). `~/.mixto/servicios.sh` brings them up and down by copy name, with the
+  same configuration as the containers: test user and password, scram-sha-256, UTF8,
+  zone Etc/UTC, `max_connections` 100. The versions are those of the test images (Postgres
+  16.16 and 17.12) and that of production (Redis 7.4.12).
+- Postgres is compiled with the image options that change the SQL: libxml, libxslt, ICU,
+  openssl, lz4, zstd and uuid. Left out, with their reason in `construir.sh`, are the Linux ones, the
+  authentication ones, the languages the repo does not use, JIT (it only changes the time), the translated
+  messages (the image answers in English all the same) and dtrace.
+- The local control decides with native (`SERVICIOS_DEFECTO=nativo` in `ci-local.sh`).
+  `MIXTO_SERVICIOS=docker` runs a separate comparison: it leaves its record with a suffix and does not touch what
+  `fusionar.sh` pushes to main.
+- The low priority of the threads becomes `nice 10` on bringing up their servers (`servicios.sh subir
+  --baja`). The 2 CPU cap of `ceder.sh` remains only for the containers that still exist.
+- The copies that today use containers move to native at their next relay. `entorno-base.sh`
+  accepts both, never at once in one copy.
 
-## Cómo se validó
+## How it was validated
 
-- **Primera comparación (28-nov):** Docker verde, nativo rojo en una prueba de seguridad:
-  `table_to_xml` cortaba con «unsupported XML feature» antes de revisar el permiso. El primer
-  nativo se había compilado sin libxml. Se recompiló con las opciones de arriba y la prueba pasó
-  76 de 76.
-- **Segunda comparación (29-nov), mismo commit sobre el mismo main:** los dos verdes y con
-  lo mismo: 9053 pruebas en vitest, 178 recorridos, ninguno saltado.
-- **Con carga (ADR 0196):** con el nativo nuevo, 0 caídas en 344 pruebas, 10 vueltas de 10
-  con 8 procesos quemando CPU.
-- Una corrida con nativo a carga 31 perdió una prueba por plazo (codificaciones); contra un nativo
-  sin carga pasó 3 de 3 en menos de medio segundo. Es carga, no el servidor.
+- **First comparison (28-Nov):** Docker green, native red on a security test:
+  `table_to_xml` cut with «unsupported XML feature» before checking the permission. The first
+  native had been compiled without libxml. It was recompiled with the options above and the test passed
+  76 of 76.
+- **Second comparison (29-Nov), same commit over the same main:** both green and with
+  the same: 9053 tests in vitest, 178 walks, none skipped.
+- **With load (ADR 0196):** with the new native, 0 failures in 344 tests, 10 rounds of 10
+  with 8 processes burning CPU.
+- A run with native at load 31 lost one test to a deadline (encodings); against a native
+  without load it passed 3 of 3 in less than half a second. It is load, not the server.
 
-## Lo que no es igual
+## What is not the same
 
-- El orden de los textos con signos sale de la biblioteca de macOS: Docker ignora `_` y `-` al
-  ordenar y macOS los pone primero. Producción, sobre alpine, ordena distinto de los dos.
-- Las zonas horarias son las que trae Postgres, no las de Debian; las pruebas fijan UTC.
-- ICU, lz4 y zstd no son las versiones de Debian. ICU puede ordenar distinto en casos raros: no
-  se midió.
-- `~/.mixto/nativo/deps/openssl-*` no se puede borrar: los dos Postgres cargan su `libssl` de ahí.
+- The order of texts with signs comes from the macOS library: Docker ignores `_` and `-` when
+  ordering and macOS puts them first. Production, on alpine, orders differently from both.
+- The time zones are those Postgres brings, not those of Debian; the tests fix UTC.
+- ICU, lz4 and zstd are not the Debian versions. ICU may order differently in rare cases: it was not
+  measured.
+- `~/.mixto/nativo/deps/openssl-*` cannot be deleted: the two Postgres load their `libssl` from there.
 
-## Qué pasa si falla
+## What happens if it fails
 
-Si una prueba cae solo con nativo, se corre la misma con `MIXTO_SERVICIOS=docker` y se compara
-antes de culpar al PR. Volver a Docker es cambiar una línea de `ci-local.sh`; ninguna prueba del
-repo depende de que el servidor sea nativo.
+If a test fails only with native, the same one is run with `MIXTO_SERVICIOS=docker` and compared
+before blaming the PR. Going back to Docker is changing one line of `ci-local.sh`; no test of the
+repo depends on the server being native.

@@ -1,69 +1,69 @@
-# 0222. El sistema de diseño: valores de fábrica
+# 0222. The design system: factory values
 
-Fecha: 2026-12-26. Estado: aceptada. Cambia los valores del
-[ADR 0198](0198-redesign-of-the-page-and-its-widgets.md) y la letra del
-[ADR 0213](0213-the-factory-theme-moves-to-the-new-base.md). Cambia un esquema guardado: el tema
-sube a la versión 4.
+Date: 2026-12-26. Status: accepted. It changes the values of
+[ADR 0198](0198-redesign-of-the-page-and-its-widgets.md) and the type of
+[ADR 0213](0213-the-factory-theme-moves-to-the-new-base.md). It changes a saved schema: the theme
+goes up to version 4.
 
-## Qué pasaba
+## What was happening
 
-El equipo pidió rehacer a fondo el sistema de diseño usando como guía de diagramación, tarjetas y tablas
-un proyecto de licencia MIT, citado en `NOTICE`, con gráficos propios. Aprobó la muestra el 26-dic-2026. Este ADR es la primera entrega:
-colores, letra, esquinas y escala de texto. Los controles y las tarjetas, las tablas y los gráficos
-entran en entregas siguientes.
+The team asked to redo the design system thoroughly using as a guide for layout, cards and tables
+a project with an MIT license, cited in `NOTICE`, with charts of our own. It approved the sample on 26-Dec-2026. This ADR is the first delivery:
+colors, type, corners and text scale. The controls and the cards, the tables and the charts
+come in following deliveries.
 
-## Decisión
+## Decision
 
-### 1. La guía, con su licencia
+### 1. The guide, with its license
 
-La guía se publica con licencia MIT. La regla del repo es escribir Mixto Lab de cero y no copiar el diseño
-de otro producto; el equipo decidió esta excepción. Se toman valores de diseño (la familia de
-neutros cálidos, las esquinas, la escala de letra y la forma de ordenar una pantalla). No se copia
-código, ni su marca, sus textos o su logo. El logo de Mixto Lab no cambia. El aviso de la licencia está
-en `apps/web/src/licenses` y viaja en la imagen, en `licenses`.
+The guide is published with an MIT license. The repo rule is to write Mixto Lab from scratch and not copy the design
+of another product; the team decided this exception. Design values are taken (the family of
+warm neutrals, the corners, the type scale and the way of arranging a screen). No code is
+copied, nor its brand, its texts or its logo. The Mixto Lab logo does not change. The license notice is
+in `apps/web/src/licenses` and travels in the image, in `licenses`.
 
-### 2. Los valores nuevos
+### 2. The new values
 
-- **Colores**: hoja y tarjetas en blanco, neutros cálidos, un acento índigo, y paletas de gráfico
-  propias. Las tarjetas se separan de la hoja por su borde. Lo que se marcaba al pasar el cursor con
-  el color de tarjeta pasa a usar `accent`, que sí se ve sobre blanco.
-- **Letra**: Geist y Geist Mono, con licencia OFL, los archivos del paquete `geist` 1.10.0, servidos
-  desde la app. Solo se precarga la de texto.
-- **Esquinas**: 6 en un control, 9 en una hoja y 3 en una marca de dato.
-- **Escala de texto**: título de página 23, cifra 28, cifra principal 44. Las cifras pesan 600.
+- **Colors**: sheet and cards in white, warm neutrals, an indigo accent, and chart palettes of
+  our own. Cards are separated from the sheet by their border. What was marked on hovering with
+  the card color moves to use `accent`, which is indeed seen on white.
+- **Type**: Geist and Geist Mono, with OFL license, the files of the `geist` 1.10.0 package, served
+  from the app. Only the text one is preloaded.
+- **Corners**: 6 on a control, 9 on a sheet and 3 on a data mark.
+- **Text scale**: page title 23, figure 28, main figure 44. Figures weigh 600.
 
-### 3. El borde de un campo es un color aparte
+### 3. The border of a field is a separate color
 
-La versión 4 del tema suma `inputBorder`. El filo de una tarjeta es suave a propósito; el borde de
-un campo tiene que distinguirse del fondo con 3 a 1, y una prueba lo exige. Lo usan los campos, las casillas y los
-interruptores.
+Version 4 of the theme adds `inputBorder`. The edge of a card is soft on purpose; the border of
+a field has to be told apart from the background with 3 to 1, and a test requires it. Fields, checkboxes and
+switches use it.
 
-### 4. La barra lateral tiene sus colores
+### 4. The sidebar has its colors
 
-En la muestra la barra lateral es gris cálido y la sección en que se está, una pieza blanca con
-filo (en oscuro, más honda que la hoja, y la sección, del color de una tarjeta). La versión 4 suma
-`sidebar`, `sidebarActive` y `sidebarActiveBorder`. Son colores del tema y no de componente porque
-un tema convertido tiene que poder conservar su barra como era.
+In the sample the sidebar is warm gray and the section one is in, a white piece with an
+edge (in dark, deeper than the sheet, and the section, of the color of a card). Version 4 adds
+`sidebar`, `sidebarActive` and `sidebarActiveBorder`. They are theme colors and not component ones because
+a converted theme has to be able to keep its bar as it was.
 
-### 5. La conversión de la 3 a la 4 sigue la regla del ADR 0213
+### 5. The conversion from 3 to 4 follows the rule of ADR 0213
 
-Un tema sin ningún cambio pasa al diseño nuevo. Un tema con algún cambio conserva entero el aspecto
-que tenía: se completa con la base del ADR 0198, que queda como foto fija en `factoryThemeV3`, y se
-guarda todo. Su borde de campo toma el del filo, su barra lateral el de la tarjeta y la sección
-elegida el acento, sin filo propio: es lo que hacía cada uno ese trabajo.
+A theme without any change moves to the new design. A theme with some change keeps whole the look
+it had: it is completed with the base of ADR 0198, which stays as a frozen snapshot in `factoryThemeV3`, and
+everything is saved. Its field border takes that of the edge, its sidebar that of the card and the chosen
+section the accent, without an edge of its own: it is what did each of those jobs.
 
-Lo que no está en el tema (la escala de texto, el peso de las cifras y las medidas de componente)
-cambia para todos, también para un tema convertido.
+What is not in the theme (the text scale, the weight of figures and the component measures)
+changes for everyone, also for a converted theme.
 
-### 6. Outfit deja de precargarse
+### 6. Outfit stops being preloaded
 
-Outfit queda solo para los temas convertidos desde Tinta que la nombran. Precargarla la hacía bajar
-a todas las personas sin usarla.
+Outfit is left only for the themes converted from Tinta that name it. Preloading it made
+everyone download it without using it.
 
-## Consecuencias
+## Consequences
 
-- Con un tema que nombra Outfit, la primera visita de un navegador puede verse con la letra de
-  respaldo; desde la segunda ya la tiene.
-- La regla de agnosticismo admite la carpeta `apps/web/src/fonts/geist`: el aviso de la licencia de
-  la letra nombra una plataforma como titular del derecho de autor y tiene que viajar tal cual.
-- Las capturas de referencia de los recorridos cambian todas y hay que volver a tomarlas.
+- With a theme that names Outfit, the first visit of a browser may be seen with the fallback
+  type; from the second it has it.
+- The agnosticism rule admits the folder `apps/web/src/fonts/geist`: the license notice of
+  the type names a platform as holder of the copyright and has to travel as is.
+- The reference screenshots of the walks all change and have to be taken again.

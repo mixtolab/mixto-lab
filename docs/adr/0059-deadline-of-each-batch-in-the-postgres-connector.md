@@ -1,792 +1,792 @@
-# 0059. El plazo de cada lote en el conector de Postgres
+# 0059. The deadline of each batch in the Postgres connector
 
-Fecha: 2026-11-19. Estado: aceptada, revisada (ver "Cambios de la revisión"). Arreglo (N4). Cambia cómo lee el conector de Postgres ([ADR 0026](0026-postgres-connector.md)). Lo
-marcado como propuesta no estaba pedido.
+Date: 2026-11-19. Status: accepted, reviewed (see "Changes from the review"). Fix (N4). It changes how the Postgres connector reads ([ADR 0026](0026-postgres-connector.md)). What is
+marked as a proposal was not asked for.
 
-El 2026-11-20 se sumó el arreglo (`client_encoding`), al final: "Cambios del arreglo". Esa parte también está revisada: "Cambios de la revisión del arreglo".
+On 2026-11-20 the fix (`client_encoding`) was added, at the end: "Changes from the fix". That part is also reviewed: "Changes from the review of the fix".
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (Fable 5.2, esfuerzo alto, 2026-11-20), contra Postgres 16.16 y
-17.12. Dos hallazgos graves, los dos arreglados con su prueba. Lo demás aguantó: ninguna tanda
-corre sin plazo, lo que no cabe en un cursor no entrega filas ni deja escribir, y las pruebas
-nuevas fallan con el código de main.
+A review of its own (Fable 5.2, high effort, 2026-11-20), against Postgres 16.16 and
+17.12. Two serious findings, both fixed with their test. The rest held: no batch
+runs without a deadline, what does not fit in a cursor hands over no rows or lets write, and the new
+tests fail with main's code.
 
-1. **El texto de quien escribe la consulta viajaba en un pedido simple.** La copia de la consulta
-   (punto 7) iba como comentario `--` al comienzo del pedido de cada lote, y ese pedido aceptaba
-   varias sentencias. Que no se ejecutara dependía de una sola cosa: de cómo lee un comentario el
-   servidor de la fuente.
-   - Hoy no se rompe. Lo que se midió:
-     - en 16.16 y 17.12, por pedido simple, un comentario `--` seguido de cada carácter de ASCII
-       (del 1 al 127) y de los saltos y espacios de Unicode (U+0085, U+2028, U+2029 y otros):
-       solo `\n` y `\r` lo terminan;
-     - las conversiones de codificación que el servidor trae por defecto, con la función
-       `convert`, buscando un salto o un nulo en lo convertido. En 16.16 y 17.12: toda secuencia
-       de uno y de dos bytes de cada conversión, toda secuencia de tres bytes de las trece
-       codificaciones de varios bytes, y cada punto de código desde UTF-8 hacia cada codificación
-       de servidor. Ninguna hace aparecer un salto;
-     - no se probaron las secuencias de cuatro bytes (GB18030, EUC_TW, MULE_INTERNAL).
-   - Pero el ADR decía que, si lo supuesto falla, no se pierden datos, y no era cierto. Con la
-     limpieza de la copia quitada, la prueba dejó la tabla en 0 filas, con la credencial que
-     escribe. Y lo supuesto es de la fuente del cliente, no del Postgres de prueba: otra versión,
-     o un servidor que habla el mismo protocolo con otro analizador.
-   - Había una forma que no depende de eso, así que era un parche donde cabía lo robusto.
+1. **The text of whoever writes the query traveled in a simple query message.** The copy of the query
+   (point 7) went as a `--` comment at the start of each batch's message, and that message accepted
+   several statements. That it did not execute depended on a single thing: how the source's server reads
+   a comment.
+   - Today it does not break. What was measured:
+     - in 16.16 and 17.12, by simple query message, a `--` comment followed by each ASCII character
+       (from 1 to 127) and by Unicode's line breaks and spaces (U+0085, U+2028, U+2029 and others):
+       only `\n` and `\r` end it;
+     - the encoding conversions the server brings by default, with the function
+       `convert`, looking for a line break or a null in what was converted. In 16.16 and 17.12: every sequence
+       of one and of two bytes of each conversion, every sequence of three bytes of the thirteen
+       multibyte encodings, and each code point from UTF-8 to each server
+       encoding. None makes a line break appear;
+     - four-byte sequences (GB18030, EUC_TW, MULE_INTERNAL) were not tested.
+   - But the ADR said that, if what is assumed fails, no data is lost, and it was not true. With the
+     cleaning of the copy removed, the test left the table at 0 rows, with the credential that
+     writes. And what is assumed is about the client's source, not about the test Postgres: another version,
+     or a server that speaks the same protocol with another parser.
+   - There was a way that does not depend on that, so it was a patch where the robust way fitted.
 
-   **Arreglo:** el pedido de un lote ya no es un pedido simple. Son sentencias preparadas, una
-   detrás de otra, en un solo pedido con un solo cierre (`BatchRequest`):
-   - la primera es el `fetch`, con la copia como comentario **al final**. La sesión no escribe
-     nada después del texto de la persona;
-   - las que siguen fijan `transaction_timeout` (donde existe) y el plazo ocioso, como antes.
+   **Fix:** a batch's message is no longer a simple query message. They are prepared statements, one
+   after another, in a single request with a single close (`BatchRequest`):
+   - the first is the `fetch`, with the copy as a comment **at the end**. The session writes
+     nothing after the person's text;
+   - the following ones set `transaction_timeout` (where it exists) and the idle deadline, as before.
 
-   En una sentencia preparada el servidor no acepta más de una sentencia, y lo que siga al `fetch`
-   sin separarse es un error de sintaxis. Con la limpieza quitada, ahora la tabla queda entera en
-   los 24 casos de las pruebas de la copia (el lote falla con error). Quien administra la fuente
-   ve lo mismo en `pg_stat_activity`: `fetch forward n from "mixto_read" -- <consulta>`. Los
-   recorridos de consultas largas no cambiaron y pasan.
-   - **Por qué un solo pedido y no dos.** El plazo ocioso tiene que quedar fijado antes de que el
-     servidor se ponga a esperar. Con el `fetch` en un pedido y el plazo en el siguiente, entre
-     los dos el servidor espera con el que puso la consulta.
-   - Hay una prueba que mira lo que viaja por el cable, con un intermediario entre la sesión y el
-     servidor: ningún pedido simple lleva texto de la consulta, ni al leer por lotes, ni al
-     rechazar lo que no es una lectura, ni al estimar. Con el código anterior falla.
-   - Otra arma a mano una copia sin limpiar (con `\n`, con `\r`, con una y con varias sentencias)
-     y la manda con la credencial que escribe: el servidor rechaza el pedido entero (42601) y la
-     tabla queda entera.
-2. **Si la fuente cortaba la conexión mientras se abría la sesión, se caía el proceso.** Al abrir,
-   la sesión lee dos ajustes de la fuente (punto 4). Esa lectura quedó entre el momento en que la
-   sesión empieza a escuchar los errores de la conexión y el momento en que declara su estado. Si
-   la conexión se caía justo ahí, el aviso tocaba una variable que todavía no existía, y el error
-   (`ReferenceError`) saltaba fuera de todo llamado: eso tumba el proceso entero. Basta una fuente
-   que acepta la conexión y la corta. En main no pasaba: no había ninguna espera entre medio.
-   **Arreglo:** el estado se declara antes de escuchar. La prueba usa un servidor que saluda y
-   corta: abrir falla como `unavailable` y nada salta fuera.
+   In a prepared statement the server accepts no more than one statement, and what follows the `fetch`
+   without being separated is a syntax error. With the cleaning removed, the table now stays whole in
+   the 24 cases of the copy tests (the batch fails with an error). Whoever administers the source
+   sees the same in `pg_stat_activity`: `fetch forward n from "mixto_read" -- <consulta>`. The
+   long query walks did not change and pass.
+   - **Why a single request and not two.** The idle deadline has to be set before the
+     server starts waiting. With the `fetch` in one request and the deadline in the next, between
+     the two the server waits with the one the query set.
+   - There is a test that looks at what travels over the wire, with an intermediary between the session and the
+     server: no simple query message carries query text, neither on reading in batches, nor on
+     rejecting what is not a read, nor on estimating. With the previous code it fails.
+   - Another builds by hand a copy without cleaning (with `\n`, with `\r`, with one and with several statements)
+     and sends it with the credential that writes: the server rejects the whole request (42601) and the
+     table stays whole.
+2. **If the source cut the connection while the session opened, the process fell.** On opening,
+   the session reads two settings of the source (point 4). That read ended up between the moment the
+   session starts listening to the connection's errors and the moment it declares its state. If
+   the connection dropped right there, the notice touched a variable that did not yet exist, and the error
+   (`ReferenceError`) jumped outside every call: that brings down the whole process. A source
+   that accepts the connection and cuts it is enough. In main it did not happen: there was no wait in between.
+   **Fix:** the state is declared before listening. The test uses a server that greets and
+   cuts: opening fails as `unavailable` and nothing jumps out.
 
-**Lo que no se sostenía del texto**, corregido más abajo:
+**What did not hold of the text**, corrected below:
 
-- "En esas codificaciones, ningún segundo byte puede ser un salto de línea." Sí puede. Con
-  `convert`, BIG5 hacia `EUC_TW` y hacia `MULE_INTERNAL` convierte bien 166 secuencias de dos
-  bytes cuyo segundo byte es `\n` o `\r` (medido en 17.12; hacia las demás codificaciones no se
-  encontró ninguna). Se probó en una base `EUC_TW` (16.16), con el pedido como lo armaba el PR: el
-  salto que escribía la sesión quedaba dentro del comentario, el pedido entero era un comentario
-  y el servidor no contestaba ningún `fetch`. No llegaba una lectura corta, pero solo porque
-  `fetchedOf` lo exigía. Con la copia al final no hay nada que tragar: en la misma base, el lote
-  falla con error.
-- Las codificaciones que solo puede usar quien se conecta son siete, no seis: faltaba
-  `SHIFT_JIS_2004`. La prueba la suma.
-- "Siete de nueve fallaron con el código de main; subir el plazo al tope ya pasaba." Fue cierto
-  con las primeras pruebas. Con las de ahora fallan ocho: la de subir el plazo también, porque
-  después se le sumó mirar que el proceso quede `idle` (punto 6). Nada quedó más flojo.
+- "In those encodings, no second byte can be a line break." It can. With
+  `convert`, BIG5 to `EUC_TW` and to `MULE_INTERNAL` converts fine 166 two-byte
+  sequences whose second byte is `\n` or `\r` (measured in 17.12; to the other encodings none
+  was found). It was tried on an `EUC_TW` database (16.16), with the request as the PR built it: the
+  line break the session wrote ended up inside the comment, the whole request was a comment
+  and the server answered no `fetch`. A short read did not arrive, but only because
+  `fetchedOf` required it. With the copy at the end there is nothing to swallow: on the same database, the batch
+  fails with an error.
+- The encodings only whoever connects can use are seven, not six:
+  `SHIFT_JIS_2004` was missing. The test adds it.
+- "Seven of nine failed with main's code; raising the deadline to the cap already passed." It was true
+  with the first tests. With today's, eight fail: that of raising the deadline too, because
+  looking at the process ending `idle` was added to it afterwards (point 6). Nothing got looser.
 
-**Lo que supone el arreglo, y qué pasa si falla.**
+**What the fix assumes, and what happens if it fails.**
 
-- Que el servidor no acepta más de una sentencia en una sentencia preparada. Es lo mismo que ya
-  suponían el `declare`, `estimate` y el catálogo. Si un servidor lo aceptara, se vuelve a
-  depender de la limpieza de la copia, como antes de la revisión.
-- Que el pedido de un lote llega entero o no llega. Sale en una sola escritura. Si la red se
-  cortara en silencio justo a mitad de esa escritura, después del `fetch` y antes del cierre, el
-  servidor quedaría esperando el resto con la transacción abierta y sin plazo ocioso, hasta que
-  el sistema dé la conexión por muerta. Hace falta además que la consulta haya quitado el plazo
-  ocioso en ese mismo lote. No se pierde ni se corrompe ningún dato.
-  - **Es un trueque de la revisión, y va como propuesta.** El pedido simple del PR no tenía esta
-    ventana: el servidor no empieza a correr un mensaje que no llegó entero. A cambio, si fallaba
-    lo que suponía, se escribía en la fuente.
-  - No se provocó: es lo que se deduce de cómo el servidor lee un pedido de varias sentencias
-    preparadas (corre cada una al llegar y recién arma el plazo ocioso con el cierre). Tampoco se
-    comprobó si el cifrado lo evita.
+- That the server accepts no more than one statement in a prepared statement. It is the same
+  `declare`, `estimate` and the catalog already assumed. If a server accepted it, one goes back to
+  depending on the cleaning of the copy, as before the review.
+- That a batch's request arrives whole or does not arrive. It goes out in a single write. If the network were
+  cut silently right in the middle of that write, after the `fetch` and before the close, the
+  server would be left waiting for the rest with the transaction open and without an idle deadline, until
+  the system takes the connection for dead. It is also needed that the query has removed the idle
+  deadline in that same batch. No datum is lost or corrupted.
+  - **It is a trade-off of the review, and goes as a proposal.** The PR's simple query message did not have this
+    window: the server does not start running a message that did not arrive whole. In exchange, if
+    what it assumed failed, it wrote on the source.
+  - It was not provoked: it is what is deduced from how the server reads a request of several prepared
+    statements (it runs each on arriving and only arms the idle deadline with the close). Nor was it
+    checked whether encryption prevents it.
 
-**Menores que quedan** (van a un issue, no se arreglaron aquí):
+**Minor ones that remain** (they go to an issue, they were not fixed here):
 
-- `fetch forward n` acepta hasta 2 147 483 647 (comprobado en 16.16). Con un `maxBatchRows`
-  mayor, el lote falla como `syntax` (`batchRowsOf`, en `session.ts`). El motor pide lotes de
-  1000 filas a lo más (`BATCH_ROWS`, en `packages/query/src/execute.ts`).
-- Lo que queda en la sesión aunque la transacción se deshaga, y ya pasaba en main: los candados
-  de sesión (`select pg_advisory_lock(…)` es una lectura y lo deja tomado para el llamado
-  siguiente) y las sentencias preparadas. Si la fuente tiene `max_prepared_transactions` mayor que
-  0, un `prepare transaction` por el camino de una sola vez dejaría una transacción preparada en
-  la fuente; no se comprobó, porque de fábrica vale 0. El filtro del motor no deja pasar ninguno
-  de los dos.
-- Un corte que llega al servidor antes que un `fetch` ya enviado se pierde, y el llamado cancelado
-  espera hasta su plazo ("Lo que cuesta"). Ya pasaba en main. Lo robusto es repetir el corte
-  mientras el llamado no termine.
-- Un `copy … to stdout` lento, por el camino de una sola vez, se rechaza recién cuando llega su
-  primer trozo, y el servidor los junta antes de mandarlos: en la prueba tardó los 30 s de la
-  consulta, con un plazo de 60. Nunca pasa de su plazo. Ya pasaba en main.
-- El plazo ocioso puede llegar a casi el doble ("Lo que cuesta"). Se podría fijar exacto
-  calculándolo en el servidor al terminar el lote.
-- Las esperas de `withTimeout` no se cancelan cuando la respuesta llega antes: cada apertura deja
-  un temporizador de 15 s y cada cierre uno de 5 s, que no retienen el proceso.
+- `fetch forward n` accepts up to 2 147 483 647 (checked in 16.16). With a larger
+  `maxBatchRows`, the batch fails as `syntax` (`batchRowsOf`, in `session.ts`). The engine asks for batches of
+  at most 1000 rows (`BATCH_ROWS`, in `packages/query/src/execute.ts`).
+- What stays in the session even if the transaction is undone, and already happened in main: session
+  locks (`select pg_advisory_lock(…)` is a read and leaves it taken for the following
+  call) and prepared statements. If the source has `max_prepared_transactions` greater than
+  0, a `prepare transaction` by the one-shot path would leave a prepared transaction on
+  the source; it was not checked, because from the factory it is 0. The engine's filter lets neither
+  of the two through.
+- A cancel that reaches the server before an already sent `fetch` is lost, and the canceled call
+  waits until its deadline ("What it costs"). It already happened in main. The robust way is to repeat the cancel
+  while the call does not finish.
+- A slow `copy … to stdout`, by the one-shot path, is rejected only when its
+  first chunk arrives, and the server gathers them before sending them: in the test it took the 30 s of the
+  query, with a deadline of 60. It never goes past its deadline. It already happened in main.
+- The idle deadline may reach almost double ("What it costs"). It could be set exactly by
+  computing it on the server on finishing the batch.
+- The waits of `withTimeout` are not canceled when the response arrives earlier: each opening leaves
+  a 15 s timer and each close a 5 s one, which do not hold the process.
 
-## Qué pasaba
+## What was happening
 
-Se comprobó primero, con pruebas contra el Postgres de prueba (versión 16) y el código de main.
-Lo de `transaction_timeout` se comprobó a mano contra un Postgres 17.12.
+It was checked first, with tests against the test Postgres (version 16) and main's code.
+The `transaction_timeout` part was checked by hand against a Postgres 17.12.
 
-- **Una consulta podía quitarse el plazo.** La sesión leía con `pg-cursor`: una sola sentencia
-  del protocolo extendido y un `Execute` por lote. El servidor vuelve a mirar `statement_timeout`
-  en cada `Execute`, y si vale 0 apaga el plazo que venía corriendo. Una consulta que en su
-  primera fila hace `set_config('statement_timeout', '0', true)` corría sin plazo desde el
-  segundo lote. En la prueba, con 1,5 segundos de plazo, durmió 30.
-- De las nueve primeras pruebas del bloque "lo que una consulta no puede quitarse", siete
-  fallaron con el código de main:
-  - quitarse el plazo, también cambiando de rol o de `search_path` en la misma fila;
-  - esperar un candado en el lote siguiente, sin plazo de candado ni de sentencia;
-  - un resultado que nadie termina de leer: entre dos `Execute` el servidor no da la transacción
-    por ociosa, así que tampoco la cerraba su plazo ocioso;
-  - cancelar cuando el corte no logra entrar, y cerrar la sesión con un lote en curso. En los dos
-    casos la sesión suelta la conexión, y la consulta seguía en la fuente sin plazo.
-- Dos ya pasaban y quedan como guarda: subir el plazo al tope (el servidor no reinicia un plazo
-  que ya corre) y cancelar a mitad de los lotes (el corte desde otra conexión funciona).
-- **Desde la versión 17, también con `transaction_timeout`.** Mientras ese plazo vale más que 0 y
-  no es mayor que los otros dos, el servidor da por hecho que corta antes, y no arma el de la
-  sentencia ni el de la transacción ociosa. Al cambiarlo dentro de la transacción, lo arma solo si
-  no hay uno corriendo. Una consulta que lo sube al tope (lo arma en casi 25 días) y después lo
-  baja a 1 deja la transacción sin ningún plazo que sirva. Con el primer arreglo, contra 17.12,
-  las dos pruebas nuevas fallaron: el lote siguiente durmió entero, y un resultado que nadie
-  terminaba de leer dejó la transacción abierta.
-- **`estimate` dejaba salir del solo lectura** (encontrado en el punto 4 del encargo). Mandaba el
-  `explain` sin valores por el pedido simple, que acepta varias sentencias. Con la credencial que
-  puede escribir, `select 1; rollback; set default_transaction_read_only = off; commit; delete
-  from …; commit` borró la tabla entera. Por la app no se llegaba, porque el filtro del motor no
-  deja pasar dos sentencias. Pero la sesión del conector es la segunda capa, y no la cumplía.
+- **A query could remove its own deadline.** The session read with `pg-cursor`: a single statement
+  of the extended protocol and one `Execute` per batch. The server looks at `statement_timeout` again
+  on each `Execute`, and if it is 0 it turns off the deadline that was running. A query that on its
+  first row does `set_config('statement_timeout', '0', true)` ran without a deadline from the
+  second batch on. In the test, with 1.5 seconds of deadline, it slept 30.
+- Of the first nine tests of the block "lo que una consulta no puede quitarse", seven
+  failed with main's code:
+  - removing the deadline, also changing role or `search_path` in the same row;
+  - waiting for a lock in the following batch, without a lock or statement deadline;
+  - a result nobody finishes reading: between two `Execute` the server does not take the transaction
+    as idle, so its idle deadline did not close it either;
+  - canceling when the cancel does not manage to get in, and closing the session with a batch in progress. In both
+    cases the session releases the connection, and the query went on in the source without a deadline.
+- Two already passed and stay as a guard: raising the deadline to the cap (the server does not restart a deadline
+  already running) and canceling in the middle of the batches (the cancel from another connection works).
+- **From version 17 on, also with `transaction_timeout`.** While that deadline is greater than 0 and
+  not larger than the other two, the server takes for granted it cuts first, and does not arm the statement
+  one or the idle transaction one. On changing it inside the transaction, it arms it only if
+  there is not one running. A query that raises it to the cap (it arms it at almost 25 days) and then
+  lowers it to 1 leaves the transaction without any useful deadline. With the first fix, against 17.12,
+  the two new tests failed: the following batch slept in full, and a result nobody
+  finished reading left the transaction open.
+- **`estimate` let out of read-only** (found in point 4 of the task). It sent the
+  `explain` without values by the simple query message, which accepts several statements. With the credential that
+  can write, `select 1; rollback; set default_transaction_read_only = off; commit; delete
+  from …; commit` deleted the whole table. Through the app one did not get there, because the engine's filter does not
+  let two statements through. But the connector's session is the second layer, and did not meet it.
 
-## Decisión
+## Decision
 
-1. **Lo que cabe en un cursor se lee con un cursor de la base**, como en el almacén
+1. **What fits in a cursor is read with a database cursor**, as in the store
    ([ADR 0033](0033-materialization-store.md)):
-   - `declare "mixto_read" no scroll cursor for <consulta>`, siempre como sentencia preparada,
-     con los valores aparte;
-   - `fetch forward <n>` por lote.
-2. **Antes de cada lote, un pedido propio fija los plazos** con el tiempo que queda:
-   `set local statement_timeout` y `set local idle_in_transaction_session_timeout`. El `fetch` va
-   solo en el pedido siguiente.
-   - Desde la versión 13, el servidor cuenta el plazo aparte para cada sentencia de un pedido.
-     Antes lo contaba una vez para el pedido entero, desde que empieza, con el valor de ese
-     momento, que puede ser el que puso la consulta (lo dice la documentación de
-     `statement_timeout`).
-   - En pedidos separados vale igual en todas las versiones.
-3. **El pedido del `fetch` termina fijando otra vez el plazo ocioso.** El servidor lo arma con el
-   valor que hay cuando termina de contestar, y la consulta lo pudo cambiar durante el lote. Sin
-   esta línea, una consulta que lo apaga deja la transacción abierta sin plazo mientras nadie
-   lee. Se comprobó: quitándola, la prueba "un resultado que nadie termina de leer" falla.
-   Desde la revisión, el `fetch` y esta línea son sentencias preparadas dentro de un mismo pedido,
-   no un pedido simple con varias sentencias.
-4. **`transaction_timeout` en 0, antes de cada lote y al terminarlo**, solo donde el servidor lo
-   tiene (en uno anterior a la 17, nombrarlo sería un error).
-   - En 0, el servidor desarma ese plazo y arma siempre los otros dos. Va antes que ellos en cada
-     pedido.
-   - Al abrir, antes de que corra ninguna consulta, la sesión lee de `pg_settings` si el servidor
-     lo tiene y cuánto vale. Así sabe el que puso quien administra la fuente.
-   - **Ese plazo no se pierde** (propuesta): la sesión lo cuenta en el suyo. Un llamado nunca
-     tiene más tiempo que el plazo de transacción de la fuente. Antes del arreglo, ese plazo
-     cortaba la conexión (`unavailable`). Ahora lo corta la sesión, como `timeout`, y la sesión
-     sigue sirviendo.
-5. **El plazo corre también en la sesión.** Si no queda tiempo, el lote no se pide y el llamado
-   sale con error de clase `timeout`. Entre el pedido de los plazos y el del `fetch`, la sesión
-   mira si la cancelaron y, si es así, no pide el lote.
-6. **Un lote que falla deshace la transacción en ese momento**, también cuando se cumple su plazo,
-   y no recién cuando quien lee cierra el resultado. Una transacción abortada quedaría esperando
-   con el plazo ocioso que puso la consulta. La prueba mira el servidor: el proceso queda `idle`,
-   no `idle in transaction (aborted)`. Quitando el arreglo, fallan tres pruebas.
-7. **Quien administra la fuente sigue viendo la consulta.** Con el cursor, lo que corre en cada
-   lote es el `fetch`, y `pg_stat_activity` mostraba solo eso: la consulta no se veía, y los
-   recorridos de consultas largas ([ADR 0034](0034-cancellation-queue-and-concurrency.md)) no la
-   encontraban. Ahora cada pedido de lote lleva una copia de la consulta como comentario de línea
-   (`--`), al final del `fetch`.
-   - **Es texto de quien escribe la consulta, y viaja solo dentro de una sentencia preparada**,
-     donde el servidor no acepta más de una sentencia. Cambió en la revisión: antes iba al
-     comienzo de un pedido simple, que acepta varias (ver "Cambios de la revisión").
-   - De la copia salen los saltos de línea (`\n` y `\r`), que terminarían el comentario, y el
-     carácter nulo, que cortaría el pedido. Si algo de ella quedara igual fuera del comentario, el
-     servidor rechaza el pedido entero: no se ejecuta.
-   - Un comentario de bloque no serviría: se anidan, y un `/*` dentro de un texto entre comillas
-     lo dejaría abierto.
-   - Se recorta a lo que muestra el servidor (`track_activity_query_size`, leído al abrir, menos
-     lo que la sesión escribe antes), sin partir un carácter. Mandar más no se vería. Por defecto
-     son 1024 bytes por lote.
-   - La prueba usa la credencial que escribe y una lectura válida cuya segunda línea, si el
-     comentario terminara en el salto, saldría del solo lectura y borraría la tabla. Se corre con
-     `\n`, con `\r` y con los dos: la tabla queda entera y las filas llegan.
-8. **Lo que no cabe en un cursor corre una sola vez, y nunca entrega filas.** Es lo que el
-   servidor rechaza en el `declare` con 42601 o 0A000.
-   - La sesión deshace, abre otra transacción de solo lectura con el tiempo que queda y corre la
-     sentencia tal cual, pidiendo una fila.
-   - Si falla, sale su propio error: una escritura sale como `permission` (la suite de
-     conformidad lo exige) y algo mal escrito, como `syntax`.
-   - Si no falla, sale como `syntax`, con "solo corre una lectura" en el mensaje de la fuente.
-   - Nunca hay un segundo `Execute`, así que todo lo que hace corre dentro del plazo fijado al
-     abrir la transacción. Prueba: un `prepare` en un llamado y su `execute` en el siguiente,
-     con la consulta que se quita el plazo, terminan dentro de él.
-9. **No se fija `lock_timeout`.** La espera por un candado pasa siempre dentro de una sentencia,
-   que ya tiene su plazo, y la documentación de Postgres dice que un `lock_timeout` igual o mayor
-   que `statement_timeout` no sirve de nada. Fijarlo, además, alargaría el que haya puesto quien
-   administra la fuente. El encargo nombraba `lock_timeout` entre los plazos que ninguna tanda
-   puede perder. Lo que pide se cumple igual: ninguna espera de candado corre sin plazo.
-   - Una prueba lo comprueba: con `lock_timeout` de 300 ms puesto en la cuenta, el corte lo da
-     ese, no el minuto de la sesión.
-   - Otra prueba muestra el comportamiento pedido: una consulta que se quita los dos plazos y
-     espera un candado en el lote siguiente sale por plazo.
-10. **Siempre hay plazo** (propuesta). Con `timeoutMs` en 0, negativo o `NaN`, la sesión usa 1 ms;
-    antes, 0 era "sin plazo". El contrato dice que `timeoutMs` es el tiempo que queda, y el motor
-    manda siempre 1 o más.
-11. **`estimate` y el catálogo mandan siempre una sentencia preparada**, también sin valores: así
-    el servidor no acepta dos sentencias. `estimate` corre además con un plazo propio de
-    30 segundos (propuesta); antes no tenía ninguno.
-12. **`cursor_tuple_fraction = 1` al abrir** (propuesta, como el almacén). Por defecto, un cursor
-    se planifica para entregar rápido las primeras filas. Así se planifica como antes, cuando la
-    consulta no iba en un cursor.
+   - `declare "mixto_read" no scroll cursor for <consulta>`, always as a prepared statement,
+     with the values separately;
+   - `fetch forward <n>` per batch.
+2. **Before each batch, a request of its own sets the deadlines** with the time left:
+   `set local statement_timeout` and `set local idle_in_transaction_session_timeout`. The `fetch` goes
+   alone in the following request.
+   - From version 13, the server counts the deadline separately for each statement of a request.
+     Before, it counted it once for the whole request, from when it starts, with the value of that
+     moment, which may be the one the query set (the documentation of
+     `statement_timeout` says so).
+   - In separate requests it holds the same in all versions.
+3. **The `fetch` request ends by setting the idle deadline again.** The server arms it with the
+   value there is when it finishes answering, and the query could have changed it during the batch. Without
+   this line, a query that turns it off leaves the transaction open without a deadline while nobody
+   reads. It was checked: removing it, the test "un resultado que nadie termina de leer" fails.
+   Since the review, the `fetch` and this line are prepared statements inside one same request,
+   not a simple query message with several statements.
+4. **`transaction_timeout` at 0, before each batch and on finishing it**, only where the server has
+   it (on one before 17, naming it would be an error).
+   - At 0, the server disarms that deadline and always arms the other two. It goes before them in each
+     request.
+   - On opening, before any query runs, the session reads from `pg_settings` whether the server
+     has it and how much it is. So it knows the one set by whoever administers the source.
+   - **That deadline is not lost** (proposal): the session counts it in its own. A call never
+     has more time than the source's transaction deadline. Before the fix, that deadline
+     cut the connection (`unavailable`). Now the session cuts it, as `timeout`, and the session
+     keeps serving.
+5. **The deadline also runs in the session.** If no time is left, the batch is not asked for and the call
+   comes out with an error of class `timeout`. Between the deadlines request and that of the `fetch`, the session
+   looks whether it was canceled and, if so, does not ask for the batch.
+6. **A failing batch undoes the transaction at that moment**, also when its deadline expires,
+   and not only when whoever reads closes the result. An aborted transaction would be left waiting
+   with the idle deadline the query set. The test looks at the server: the process ends `idle`,
+   not `idle in transaction (aborted)`. Removing the fix, three tests fail.
+7. **Whoever administers the source still sees the query.** With the cursor, what runs in each
+   batch is the `fetch`, and `pg_stat_activity` showed only that: the query was not seen, and the
+   long query walks ([ADR 0034](0034-cancellation-queue-and-concurrency.md)) did not
+   find it. Now each batch request carries a copy of the query as a line comment
+   (`--`), at the end of the `fetch`.
+   - **It is text of whoever writes the query, and it travels only inside a prepared statement**,
+     where the server accepts no more than one statement. It changed in the review: before it went at the
+     start of a simple query message, which accepts several (see "Changes from the review").
+   - From the copy come out the line breaks (`\n` and `\r`), which would end the comment, and the
+     null character, which would cut the request. If something of it were left outside the comment anyway, the
+     server rejects the whole request: it does not execute.
+   - A block comment would not serve: they nest, and a `/*` inside a quoted text
+     would leave it open.
+   - It is trimmed to what the server shows (`track_activity_query_size`, read on opening, minus
+     what the session writes before), without splitting a character. Sending more would not be seen. By default
+     it is 1024 bytes per batch.
+   - The test uses the credential that writes and a valid read whose second line, if the
+     comment ended at the line break, would get out of read-only and delete the table. It is run with
+     `\n`, with `\r` and with both: the table stays whole and the rows arrive.
+8. **What does not fit in a cursor runs only once, and never hands over rows.** It is what the
+   server rejects in the `declare` with 42601 or 0A000.
+   - The session undoes, opens another read-only transaction with the time left and runs the
+     statement as is, asking for one row.
+   - If it fails, its own error comes out: a write comes out as `permission` (the conformance
+     suite requires it) and something badly written, as `syntax`.
+   - If it does not fail, it comes out as `syntax`, with "only a read runs" in the source's message.
+   - There is never a second `Execute`, so everything it does runs inside the deadline set on
+     opening the transaction. Test: a `prepare` in one call and its `execute` in the next,
+     with the query that removes its deadline, finish within it.
+9. **`lock_timeout` is not set.** The wait for a lock always happens inside a statement,
+   which already has its deadline, and Postgres's documentation says that a `lock_timeout` equal to or larger
+   than `statement_timeout` is of no use. Setting it, besides, would lengthen the one whoever
+   administers the source may have set. The task named `lock_timeout` among the deadlines no batch
+   may lose. What it asks is met anyway: no lock wait runs without a deadline.
+   - A test checks it: with `lock_timeout` of 300 ms set on the account, the cut is given by
+     that one, not by the session's minute.
+   - Another test shows the behavior asked for: a query that removes both deadlines and
+     waits for a lock in the following batch comes out by deadline.
+10. **There is always a deadline** (proposal). With `timeoutMs` at 0, negative or `NaN`, the session uses 1 ms;
+    before, 0 was "no deadline". The contract says `timeoutMs` is the time left, and the engine
+    always sends 1 or more.
+11. **`estimate` and the catalog always send a prepared statement**, also without values: so
+    the server does not accept two statements. `estimate` also runs with a deadline of its own of
+    30 seconds (proposal); before it had none.
+12. **`cursor_tuple_fraction = 1` on opening** (proposal, like the store). By default, a cursor
+    is planned to hand over the first rows fast. So it is planned as before, when the
+    query did not go in a cursor.
 
-## Lo que una consulta puede cambiar en su transacción
+## What a query can change in its transaction
 
-Lo que el encargo pedía probar con `set_config(…, true)`:
+What the task asked to test with `set_config(…, true)`:
 
-- **`statement_timeout`**, a 0 o al tope: se fija antes de cada lote. Hay pruebas.
-- **`idle_in_transaction_session_timeout`**: se fija antes y después de cada lote. Hay prueba.
-- **`lock_timeout`**: ver el punto 9. Hay pruebas.
-- **`transaction_timeout`** (desde la versión 17): ver el punto 4. Hay tres pruebas: subirlo y
-  bajarlo con el lote siguiente durmiendo, lo mismo con un resultado que nadie termina de leer, y
-  el plazo de transacción de la fuente, que sigue valiendo. Donde el servidor no lo tiene, se
-  saltan y el informe lo muestra.
-- **`role`**: solo puede pasar a un rol del que la credencial es miembro. Eso no da más de lo que
-  la credencial ya puede, y los plazos los puede fijar cualquier rol. Hay prueba.
-- **`search_path`**: lo que manda la sesión (`set local`, `fetch`, `rollback`, `select 1`) no
-  nombra tablas, funciones ni operadores, así que no hay nada que redirigir. Lo que lee al abrir
-  (`pg_catalog.pg_settings`) corre antes de cualquier consulta. Hay prueba.
-- **El modo de solo lectura**:
-  - `transaction_read_only` ya no se puede cambiar después del `select 1` del comienzo (25001,
+- **`statement_timeout`**, to 0 or to the cap: it is set before each batch. There are tests.
+- **`idle_in_transaction_session_timeout`**: it is set before and after each batch. There is a test.
+- **`lock_timeout`**: see point 9. There are tests.
+- **`transaction_timeout`** (from version 17): see point 4. There are three tests: raising it and
+  lowering it with the following batch sleeping, the same with a result nobody finishes reading, and
+  the source's transaction deadline, which still holds. Where the server does not have it, they are
+  skipped and the report shows it.
+- **`role`**: it can only move to a role the credential is a member of. That gives no more than what
+  the credential already can, and deadlines can be set by any role. There is a test.
+- **`search_path`**: what the session sends (`set local`, `fetch`, `rollback`, `select 1`) does not
+  name tables, functions or operators, so there is nothing to redirect. What it reads on opening
+  (`pg_catalog.pg_settings`) runs before any query. There is a test.
+- **The read-only mode**:
+  - `transaction_read_only` can no longer be changed after the initial `select 1` (25001,
     `permission`).
-  - `default_transaction_read_only` vale para las transacciones siguientes, y cada una la abre la
-    sesión con `begin read only`.
-  - Por `estimate` sí se salía, con varias sentencias: ver "Qué pasaba".
-- **`idle_session_timeout`** (desde la versión 14): solo cuenta fuera de una transacción, y lo que
-  la consulta le ponga se descarta al deshacer. Hay prueba: con 1 ms puesto para toda la sesión,
-  la sesión sigue sirviendo después de una pausa.
-- Un cambio con `set_config(…, false)` dura lo que la transacción: la sesión siempre termina
-  deshaciendo, y al deshacer el servidor descarta también esos cambios. Hay prueba.
-- **`client_encoding`**: con él, el servidor lee la copia de la consulta (punto 7) con otra
-  codificación, y manda con ella las filas del lote. Hay prueba con las siete codificaciones que
-  solo puede usar quien se conecta (SJIS, SHIFT_JIS_2004, BIG5, GBK, GB18030, UHC, JOHAB), con la
-  credencial que escribe y texto fuera de ASCII antes de cada salto: la copia nunca corre.
-  - Desde el arreglo la sesión fija UTF-8 antes de cada `fetch` y lo lee después, en el
-    mismo pedido: si la consulta lo dejó en otra codificación, el lote no se entrega y el llamado
-    falla. Ver "Cambios del arreglo". Antes de ese arreglo, los textos que la consulta
-    devolvía después del cambio llegaban mal decodificados y sin error (la librería lee siempre
+  - `default_transaction_read_only` holds for following transactions, and the session opens each one
+    with `begin read only`.
+  - Through `estimate` one did get out, with several statements: see "What was happening".
+- **`idle_session_timeout`** (from version 14): it only counts outside a transaction, and what
+  the query puts in it is discarded on undoing. There is a test: with 1 ms set for the whole session,
+  the session keeps serving after a pause.
+- A change with `set_config(…, false)` lasts as long as the transaction: the session always ends
+  undoing, and on undoing the server discards those changes too. There is a test.
+- **`client_encoding`**: with it, the server reads the copy of the query (point 7) with another
+  encoding, and sends the batch's rows with it. There is a test with the seven encodings only
+  whoever connects can use (SJIS, SHIFT_JIS_2004, BIG5, GBK, GB18030, UHC, JOHAB), with the
+  credential that writes and non-ASCII text before each line break: the copy never runs.
+  - Since the fix the session sets UTF-8 before each `fetch` and reads it afterwards, in the
+    same request: if the query left it in another encoding, the batch is not handed over and the call
+    fails. See "Changes from the fix". Before that fix, the texts the query
+    returned after the change arrived badly decoded and without error (the library always reads
     UTF-8).
 
-## Lo que cuesta
+## What it costs
 
-- Una ida y vuelta más por lote, y dos más por llamado: el `declare` y los plazos del primer lote.
-  Con lotes de miles de filas pesa poco. Con una fuente lejana y lotes chicos, se nota. Abrir la
-  sesión cuesta otra, para leer los dos ajustes.
-- Cada pedido de lote lleva la copia de la consulta: hasta `track_activity_query_size` bytes, 1024
-  por defecto.
-- `execute` ya no acepta lo que no es una lectura: `show`, `explain`, `set`, `do`, `call`,
-  `execute`, `listen`. El motor tampoco los dejaba pasar: su filtro acepta `select`, `with` y
-  `values`. La prueba "un cambio de ajustes de la sesión no llega al llamado siguiente" usaba
-  `show` y `set`. Ahora lee con `current_setting`, comprueba que `set` se rechaza y sigue
-  afirmando lo mismo.
-- Lo que no es una lectura corre una vez antes de rechazarse, dentro del plazo. Un `prepare` queda
-  en la sesión, como ya pasaba (ADR 0026), y un `explain analyze` ejecuta su consulta.
-- **El plazo ocioso puede llegar a casi el doble.** Después de un lote cuenta desde que el lote
-  termina, con lo que quedaba al pedirlo. Si quien lee desaparece, la transacción puede quedar
-  abierta hasta casi el doble del plazo, y nunca sin él. Vale también para el plazo de
-  transacción de la fuente: la sesión lo cumple en lo que corre, pero con un lector que
-  desaparece la transacción puede durar hasta casi el doble.
-- **El plazo ocioso corta la conexión**, no solo la transacción: así lo hace el servidor. Una
-  sesión cuyo resultado quedó sin leer hasta el plazo ya no sirve, y su llamado siguiente sale
-  como `unavailable`.
-- **Un corte puede no llegar a tiempo.** Si el pedido de corte llega al servidor antes que un
-  `fetch` ya enviado, el servidor lo descarta, igual que antes del arreglo. Pasa solo si la red
-  demora el `fetch` más de lo que tarda en abrirse una conexión entera. Entonces ese lote termina
-  con su plazo.
-- Un 55P03 (el plazo de candado que puso la fuente) sale como `unavailable`, no como `timeout`.
-  Queda abierto.
-- `pg-cursor` sigue. Lo usa el camino de lo que no cabe en un cursor, que pide una fila y guarda
-  contra `COPY`.
+- One more round trip per batch, and two more per call: the `declare` and the first batch's deadlines.
+  With batches of thousands of rows it weighs little. With a far source and small batches, it shows. Opening the
+  session costs another, to read the two settings.
+- Each batch request carries the copy of the query: up to `track_activity_query_size` bytes, 1024
+  by default.
+- `execute` no longer accepts what is not a read: `show`, `explain`, `set`, `do`, `call`,
+  `execute`, `listen`. The engine did not let them through either: its filter accepts `select`, `with` and
+  `values`. The test "un cambio de ajustes de la sesión no llega al llamado siguiente" used
+  `show` and `set`. Now it reads with `current_setting`, checks that `set` is rejected and still
+  asserts the same.
+- What is not a read runs once before being rejected, within the deadline. A `prepare` stays
+  in the session, as already happened (ADR 0026), and an `explain analyze` executes its query.
+- **The idle deadline may reach almost double.** After a batch it counts from when the batch
+  finishes, with what was left on asking for it. If whoever reads disappears, the transaction may stay
+  open up to almost double the deadline, and never without it. It also holds for the source's
+  transaction deadline: the session meets it in what it runs, but with a reader that
+  disappears the transaction may last up to almost double.
+- **The idle deadline cuts the connection**, not only the transaction: that is what the server does. A
+  session whose result stayed unread until the deadline no longer serves, and its following call comes out
+  as `unavailable`.
+- **A cancel may not arrive in time.** If the cancel request reaches the server before an already sent
+  `fetch`, the server discards it, the same as before the fix. It only happens if the network
+  delays the `fetch` longer than it takes to open a whole connection. Then that batch ends
+  with its deadline.
+- A 55P03 (the lock deadline the source set) comes out as `unavailable`, not as `timeout`.
+  It remains open.
+- `pg-cursor` stays. The path of what does not fit in a cursor uses it, which asks for one row and guards
+  against `COPY`.
 
-## Lo que se supone
+## What is assumed
 
-- **Que el servidor es Postgres 9.6 o posterior**, por `idle_in_transaction_session_timeout`.
-  Con uno anterior, la sesión falla al abrir la primera transacción: no lee nada, y no pierde
-  ni cambia datos.
-- **Que un comentario `--` termina solo en `\n` o `\r`.** Es lo que hace Postgres 16 y 17
-  (comprobado carácter por carácter). Si un servidor lo terminara con otra cosa, el resto de la
-  copia quedaría fuera del comentario, pero dentro de una sentencia preparada: el lote falla con
-  error y nada de la copia se ejecuta.
-- **Que el servidor no acepta más de una sentencia en una sentencia preparada**, y **que el pedido
-  de un lote llega entero o no llega**: ver "Cambios de la revisión".
-- **Que el pedido de un lote contesta con su `fetch` y llega hasta su última sentencia.** Si no,
-  la sesión no toma lo que llegó por un lote vacío: el llamado falla, y la lectura no termina
-  corta.
-- **Que `pg_settings` dice lo que puso quien administra la fuente.** Se lee antes de cualquier
-  consulta, y la consulta no puede cambiar lo que ya se leyó. Si no lo dice, la sesión igual
-  desarma `transaction_timeout` y cumple sus propios plazos. Lo único que se pierde es el plazo
-  más corto de la fuente.
+- **That the server is Postgres 9.6 or later**, because of `idle_in_transaction_session_timeout`.
+  With an earlier one, the session fails on opening the first transaction: it reads nothing, and neither loses
+  nor changes data.
+- **That a `--` comment ends only at `\n` or `\r`.** It is what Postgres 16 and 17 do
+  (checked character by character). If a server ended it with something else, the rest of the
+  copy would be left outside the comment, but inside a prepared statement: the batch fails with
+  an error and nothing of the copy executes.
+- **That the server accepts no more than one statement in a prepared statement**, and **that a batch's
+  request arrives whole or does not arrive**: see "Changes from the review".
+- **That a batch's request answers with its `fetch` and gets to its last statement.** If not,
+  the session does not take what arrived for an empty batch: the call fails, and the read does not end
+  short.
+- **That `pg_settings` says what whoever administers the source set.** It is read before any
+  query, and the query cannot change what was already read. If it does not say it, the session still
+  disarms `transaction_timeout` and meets its own deadlines. The only thing lost is the source's shorter
+  deadline.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Almacén.** La sesión del almacén tiene el mismo hueco del plazo ocioso: fija los
-  plazos solo antes del `fetch`. El arreglo es el punto 3: terminar el pedido del `fetch` con
-  `set local idle_in_transaction_session_timeout`. Desde la versión 17 tiene también el hueco de
-  `transaction_timeout` (punto 4). Ahí sirve también el punto 6: deshacer cuando un lote falla.
-  Las pruebas de este ADR sirven de molde. (Hecho en el [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md): el plazo ocioso al final
-  del `fetch` y deshacer cuando una tanda falla. `transaction_timeout` en 17 sigue abierto.)
-- **Un conector nuevo de la familia SQL que lea por lotes** tiene que fijar el plazo antes de cada
-  lote y el plazo ocioso al terminarlo, y desarmar cualquier plazo que el servidor ponga por
-  encima de esos dos. Se prueba con una consulta que se los quite. Si lee con un cursor de la
-  base, quien administra la fuente deja de ver la consulta: ver el punto 7. El texto de quien
-  escribe la consulta viaja solo en sentencias preparadas, nunca en un pedido que acepte varias
-  sentencias; la prueba que mira el cable sirve de molde.
-- **CI corre Postgres 16.** Las tres pruebas de `transaction_timeout` se saltan ahí. Se
-  comprobaron a mano contra 17.12. Un trabajo de CI con 17 las correría siempre.
-- **`client_encoding`.** Resuelto en otro cambio ("Cambios del arreglo"). Una sesión nueva que
-  lea filas de una consulta de otra persona por un cursor tiene que fijar la codificación antes de
-  cada `fetch` y leerla después, en el mismo pedido. La sesión del almacén no lo hace todavía.
-- **Tarea 24 (prueba de carga).** Medir con la ida y vuelta de más por lote.
-- **Tarea 26 (segunda ronda del contrato).** Si el contrato fija qué clase sale para lo que no es
-  una lectura, mirar el punto 8.
+- **Store.** The store's session has the same gap of the idle deadline: it sets the
+  deadlines only before the `fetch`. The fix is point 3: ending the `fetch` request with
+  `set local idle_in_transaction_session_timeout`. From version 17 it also has the
+  `transaction_timeout` gap (point 4). Point 6 also serves there: undoing when a batch fails.
+  This ADR's tests serve as a mold. (Done in [ADR 0069](0069-cancellation-with-its-row-and-on-the-server.md): the idle deadline at the end
+  of the `fetch` and undoing when a batch fails. `transaction_timeout` in 17 remains open.)
+- **A new connector of the SQL family that reads in batches** has to set the deadline before each
+  batch and the idle deadline on finishing it, and disarm any deadline the server puts
+  above those two. It is tested with a query that removes them. If it reads with a database
+  cursor, whoever administers the source stops seeing the query: see point 7. The text of whoever
+  writes the query travels only in prepared statements, never in a request that accepts several
+  statements; the test that looks at the wire serves as a mold.
+- **CI runs Postgres 16.** The three `transaction_timeout` tests are skipped there. They were
+  checked by hand against 17.12. A CI job with 17 would always run them.
+- **`client_encoding`.** Solved in another change ("Changes from the fix"). A new session that
+  reads rows of another person's query through a cursor has to set the encoding before
+  each `fetch` and read it afterwards, in the same request. The store's session does not do it yet.
+- **Task 24 (load test).** Measure with the extra round trip per batch.
+- **Task 26 (second round of the contract).** If the contract fixes which class comes out for what is not
+  a read, look at point 8.
 
-## Cómo se prueba
+## How it is tested
 
-En `packages/connector-postgres/src/postgres.test.ts`, contra un Postgres de verdad. Se corrió
-contra el de prueba (16) y contra un 17.12.
+In `packages/connector-postgres/src/postgres.test.ts`, against a real Postgres. It was run
+against the test one (16) and against a 17.12.
 
-- **"Lo que una consulta no puede quitarse"**, quince pruebas. Plazo de 1,5 s, lotes de
-  una fila y una consulta que cambia algo en su primera fila y duerme desde la segunda. Cada
-  prueba mira el estado del servidor en `pg_stat_activity`, no solo el reloj. Antes de cancelar o
-  cerrar, espera a que el servidor muestre la consulta durmiendo, sin contar con cuánto tarda en
-  llegar.
-  - Quitarse el plazo, subirlo al tope, cambiar de rol o de `search_path`, y jugar con
-    `transaction_timeout`. Cada una sale como `timeout` antes de 5 s, y el proceso queda `idle`.
-  - Un candado sin plazo de candado ni de sentencia, y el plazo de candado de la fuente, que
-    sigue valiendo. Lo mismo con el plazo de transacción de la fuente.
-  - Un resultado que nadie termina de leer, también con `transaction_timeout`: el servidor
-    cierra la transacción.
-  - Quien administra la fuente ve la consulta mientras corre un lote, y deja de verla al
-    cancelar.
-  - Un `idle_session_timeout` que pone la consulta no llega a la sesión.
-  - Cancelar a mitad de los lotes: la consulta deja de correr en el servidor.
-  - Cancelar cuando el corte no logra entrar, y cerrar la sesión con un lote en curso: la
-    consulta termina en la fuente con su plazo.
-- **La copia de la consulta**: con la credencial que escribe, una lectura con saltos `\n`, `\r` y
-  `\r\n` que serían sentencias fuera del comentario. La tabla queda entera y las filas llegan.
-  Cuando la consulta cambia `client_encoding`, en siete codificaciones y con tres textos, el lote
-  falla (desde otro cambio; antes llegaban las filas).
-  Aparte, la copia no lleva saltos ni nulos y se recorta sin partir un carácter.
-- **De la revisión**:
-  - lo que viaja por el cable: ningún pedido simple lleva texto de la consulta;
-  - una copia sin limpiar, con la credencial que escribe: el servidor rechaza el pedido y la
-    tabla queda entera;
-  - un pedido de lote que no contesta un `fetch`, o que no llega a su última sentencia, no se
-    toma por un lote;
-  - una consulta más larga que lo que muestra el servidor se ve hasta donde cabe;
-  - una fuente que corta la conexión mientras se abre la sesión.
-- **Lo que no es una lectura**: `show`, `explain`, `set`, `do`, `listen`, `commit`, un cursor
-  con el nombre del de la sesión y `select … into`. Ninguno entrega filas y la sesión sigue
-  sirviendo. Además, `prepare` y `execute` en dos llamados.
-- **`estimate`** con varias sentencias: sale `syntax` y la tabla queda entera.
-- **El plazo que se pide al servidor**: el tope, el mínimo cuando no hay tiempo o no hay un
-  número, y `transaction_timeout` nombrado solo donde existe y antes de los otros.
-- La suite de conformidad (`pnpm conformance:connectors`) pasa igual, en 16 y en 17: 21
-  comprobaciones y la de los trabajos se salta, como antes.
-- Los recorridos de consultas largas encuentran otra vez la consulta en la fuente.
+- **"Lo que una consulta no puede quitarse"**, fifteen tests. Deadline of 1.5 s, batches of
+  one row and a query that changes something on its first row and sleeps from the second. Each
+  test looks at the server's state in `pg_stat_activity`, not only the clock. Before canceling or
+  closing, it waits for the server to show the query sleeping, without counting on how long it takes to
+  get there.
+  - Removing the deadline, raising it to the cap, changing role or `search_path`, and playing with
+    `transaction_timeout`. Each comes out as `timeout` before 5 s, and the process ends `idle`.
+  - A lock without a lock or statement deadline, and the source's lock deadline, which
+    still holds. The same with the source's transaction deadline.
+  - A result nobody finishes reading, also with `transaction_timeout`: the server
+    closes the transaction.
+  - Whoever administers the source sees the query while a batch runs, and stops seeing it on
+    canceling.
+  - An `idle_session_timeout` the query sets does not reach the session.
+  - Canceling in the middle of the batches: the query stops running on the server.
+  - Canceling when the cancel does not manage to get in, and closing the session with a batch in progress: the
+    query ends on the source with its deadline.
+- **The copy of the query**: with the credential that writes, a read with line breaks `\n`, `\r` and
+  `\r\n` that would be statements outside the comment. The table stays whole and the rows arrive.
+  When the query changes `client_encoding`, in seven encodings and with three texts, the batch
+  fails (since another change; before, the rows arrived).
+  Separately, the copy carries no line breaks or nulls and is trimmed without splitting a character.
+- **From the review**:
+  - what travels over the wire: no simple query message carries query text;
+  - a copy without cleaning, with the credential that writes: the server rejects the request and the
+    table stays whole;
+  - a batch request that does not answer a `fetch`, or does not get to its last statement, is not
+    taken for a batch;
+  - a query longer than what the server shows is seen as far as it fits;
+  - a source that cuts the connection while the session opens.
+- **What is not a read**: `show`, `explain`, `set`, `do`, `listen`, `commit`, a cursor
+  with the name of the session's and `select … into`. None hands over rows and the session keeps
+  serving. Besides, `prepare` and `execute` in two calls.
+- **`estimate`** with several statements: it comes out `syntax` and the table stays whole.
+- **The deadline asked of the server**: the cap, the minimum when there is no time or there is no
+  number, and `transaction_timeout` named only where it exists and before the others.
+- The conformance suite (`pnpm conformance:connectors`) passes the same, in 16 and in 17: 21
+  checks, and the one for the jobs is skipped, as before.
+- The long query walks find the query in the source again.
 
-## Cambios del arreglo (`client_encoding`)
+## Changes from the fix (`client_encoding`)
 
-Arreglo (N3, toca `packages/connector-postgres/src/`, que es ruta sensible: lleva
-revisión propia). Viene del "Queda abierto" de otro cambio. Estado: aceptada, revisada (ver "Cambios
-de la revisión del arreglo", más abajo). Lo marcado como propuesta no estaba pedido.
+Fix (N3, it touches `packages/connector-postgres/src/`, which is a sensitive route: it carries
+a review of its own). It comes from the "What remains open" of another change. Status: accepted, reviewed (see "Changes
+from the review of the fix", below). What is marked as a proposal was not asked for.
 
-### Qué pasaba
+### What was happening
 
-Una consulta puede cambiar la codificación en la que el servidor le manda los textos a la sesión:
-`select set_config('client_encoding', 'SJIS', true)` en una fila, o una función de la base que
-ejecute un `set`. La librería lee siempre UTF-8, así que `日本` llegaba como `���{`, sin error y
-como si fuera un dato bueno. Un dataset publicado con esa consulta les muestra un dato equivocado a
-los demás.
+A query can change the encoding in which the server sends texts to the session:
+`select set_config('client_encoding', 'SJIS', true)` on a row, or a database function that
+executes a `set`. The library always reads UTF-8, so `日本` arrived as `���{`, without error and
+as if it were a good datum. A dataset published with that query shows a wrong datum to
+others.
 
-Mirar el aviso que manda el servidor no alcanza. Desde la versión 14 lo manda al terminar el
-pedido, y solo si el valor es distinto del último que dijo: un cambio y su vuelta dentro de un mismo
-pedido no se ven. Lo mismo vale para leer el valor al terminar: dice lo que hay en ese momento, no
-lo que hubo antes.
+Looking at the notice the server sends is not enough. From version 14 it sends it on finishing the
+request, and only if the value differs from the last one it said: a change and its return within one same
+request are not seen. The same holds for reading the value on finishing: it says what is there at that moment, not
+what was there before.
 
-### Lo que se midió, y lo que de ahí se deduce
+### What was measured, and what is deduced from it
 
-Se corrió contra Postgres 16.16 y 17.12, con `declare … cursor` y `fetch forward`. Los bytes de
-cada `DataRow` se miraron por pedido simple en las dos versiones, y las pruebas de abajo miran lo
-que entrega la sesión (parse, bind y execute en un solo pedido) con cada codificación:
+It was run against Postgres 16.16 and 17.12, with `declare … cursor` and `fetch forward`. The bytes of
+each `DataRow` were looked at by simple query message in both versions, and the tests below look at what
+the session hands over (parse, bind and execute in a single request) with each encoding:
 
-- **Todas las filas de un `fetch` salen con la codificación que hay cuando el `fetch` termina**,
-  también las que la consulta ya había calculado antes de cambiarla. Con una consulta que la cambia
-  en la fila 3 de 6 y no la devuelve, las seis filas salen en SJIS (`93fa967b`). Con una que la
-  cambia en la fila 3 y la devuelve en la 5, las seis salen en UTF-8. Con un recorrido de tabla, con
-  `order by`, con `values` y con `generate_series` pasa igual.
-- La razón: un `fetch` es una sentencia de utilidad que devuelve filas, y el servidor la corre
-  entera hacia una tabla temporal de filas y recién después las manda (la estrategia
-  `PORTAL_UTIL_SELECT`). No es una coincidencia de tiempos: es lo mismo para cualquier `fetch`, y
-  es lo que miden las pruebas. Al construir no se leyeron las fuentes de Postgres; la revisión sí
-  las leyó y lo confirma ("Cambios de la revisión del arreglo").
-- Una consulta suelta (sin cursor) no se comporta así: manda cada fila al calcularla, y un cambio y
-  su vuelta dentro de ella sí estropearía las filas de en medio. La sesión lee con cursor desde otro
-  cambio, y este arreglo se apoya en eso: un conector que leyera con una consulta suelta no tendría
-  este resguardo.
+- **All the rows of a `fetch` come out with the encoding there is when the `fetch` finishes**,
+  also those the query had already computed before changing it. With a query that changes it
+  on row 3 of 6 and does not return it, the six rows come out in SJIS (`93fa967b`). With one that
+  changes it on row 3 and returns it on 5, the six come out in UTF-8. With a table scan, with
+  `order by`, with `values` and with `generate_series` the same happens.
+- The reason: a `fetch` is a utility statement that returns rows, and the server runs it
+  whole into a temporary row store and only then sends them (the strategy
+  `PORTAL_UTIL_SELECT`). It is not a coincidence of timing: it is the same for any `fetch`, and it
+  is what the tests measure. On building, the Postgres sources were not read; the review did
+  read them and confirms it ("Changes from the review of the fix").
+- A loose query (without a cursor) does not behave so: it sends each row on computing it, and a change and
+  its return within it would spoil the rows in between. The session reads with a cursor since another
+  change, and this fix leans on that: a connector that read with a loose query would not have
+  this safeguard.
 
-De ahí sale que, **para un `fetch`, la codificación que se lee justo después es la de todas sus
-filas**, y que un cambio y su vuelta dentro de un mismo lote no estropean nada: el lote sale en
-UTF-8. Lo que sí estropea un lote es que la consulta deje la codificación cambiada al terminarlo.
+From that it follows that, **for a `fetch`, the encoding read right after is that of all its
+rows**, and that a change and its return within one same batch spoil nothing: the batch comes out in
+UTF-8. What does spoil a batch is that the query leave the encoding changed on finishing it.
 
-### Lo que se eligió
+### What was chosen
 
-**Fijar UTF-8 antes de cada `fetch` y leerla después, en el mismo pedido.** Es la primera salida
-del issue, y las sentencias del pedido de un lote quedan así (`fetchStatements`):
+**Setting UTF-8 before each `fetch` and reading it afterwards, in the same request.** It is the first way out
+of the issue, and the statements of a batch request are left so (`fetchStatements`):
 
 1. `set local client_encoding = 'UTF8'`
-2. el `fetch`, con la copia de la consulta al final (punto 7)
+2. the `fetch`, with the copy of the query at the end (point 7)
 3. `show client_encoding`
-4. lo que ya había: `transaction_timeout` en 0 donde existe y el plazo ocioso
+4. what there already was: `transaction_timeout` at 0 where it exists and the idle deadline
 
-Si la lectura no dice `UTF8`, el lote **no se entrega**: el llamado falla con la clase `syntax`
-("The source could not run the query") y el mensaje de la fuente dice qué pasó. Se deshace la
-transacción, y con ella el cambio.
+If the read does not say `UTF8`, the batch **is not handed over**: the call fails with the class `syntax`
+("The source could not run the query") and the source's message says what happened. The
+transaction is undone, and with it the change.
 
-- **Va en el mismo pedido**, sin nada entre el `fetch` y la lectura: el servidor corre las
-  sentencias en orden y no corre ninguna parte de la consulta entre las dos. La lectura dice con
-  qué codificación salieron las filas. No depende del aviso del servidor.
-- **La fijación va antes del `fetch`** por dos razones: el servidor lee la copia de la consulta (que
-  va en el texto del `fetch`) y escribe los nombres de las columnas con ella, y una consulta puede
-  haber cambiado la codificación al planificarse (`declare` ejecuta lo que el planificador pliega:
-  una función que dice ser inmutable corre ahí, antes de ninguna fila). Hay prueba de las dos.
-- **Es `show`, no `current_setting(…)`.** La consulta puede cambiar el `search_path` de la
-  transacción, y un nombre sin esquema podría resolverse a una función suya que diga `UTF8`. Un
-  `show` no resuelve ningún nombre. Hay prueba con una `current_setting` falsa puesta primera en el
+- **It goes in the same request**, with nothing between the `fetch` and the read: the server runs the
+  statements in order and runs no part of the query between the two. The read says with
+  which encoding the rows came out. It does not depend on the server's notice.
+- **The setting goes before the `fetch`** for two reasons: the server reads the copy of the query (which
+  goes in the `fetch` text) and writes the column names with it, and a query may
+  have changed the encoding on being planned (`declare` executes what the planner folds:
+  a function that says it is immutable runs there, before any row). There is a test of both.
+- **It is `show`, not `current_setting(…)`.** The query can change the transaction's
+  `search_path`, and a name without a schema could resolve to a function of its own that says `UTF8`. A
+  `show` resolves no name. There is a test with a fake `current_setting` put first in the
   `search_path`.
-- **Falla cerrado.** El pedido solo cuenta como lote si el `fetch` y la lectura contestaron lo que
-  se pidió (`FETCH` y `SHOW`), la lectura trajo una sola fila con texto, y el servidor llegó hasta
-  la última sentencia. Las filas de la lectura no se mezclan con las del `fetch`: cada fila se
-  asigna a la sentencia que el servidor está contestando.
-- **Lo que no es UTF-8 se rechaza, aunque sea equivalente.** `SQL_ASCII` (el servidor no convierte)
-  y el alias `UNICODE` (el servidor lo acepta y `show` dice `UNICODE`, no `UTF8`) fallan igual:
-  rechazar es seguro, y aceptarlos exigiría comparar nombres y no preguntarle al servidor. Los
-  alias que el servidor escribe como `UTF8` (`utf8`, `utf-8`) pasan.
+- **It fails closed.** The request only counts as a batch if the `fetch` and the read answered what
+  was asked (`FETCH` and `SHOW`), the read brought a single row with text, and the server got to
+  the last statement. The read's rows do not mix with the `fetch`'s: each row is
+  assigned to the statement the server is answering.
+- **What is not UTF-8 is rejected, even if equivalent.** `SQL_ASCII` (the server does not convert)
+  and the alias `UNICODE` (the server accepts it and `show` says `UNICODE`, not `UTF8`) fail the same:
+  rejecting is safe, and accepting them would require comparing names and not asking the server. The
+  aliases the server writes as `UTF8` (`utf8`, `utf-8`) pass.
 
-### Por qué no la otra salida (rechazar la consulta)
+### Why not the other way out (rejecting the query)
 
-El issue ofrecía "rechazar la consulta que lo cambia, en el filtro del motor o con un rol que no
-pueda fijarlo". No se puede, y por eso no se eligió:
+The issue offered "rejecting the query that changes it, in the engine's filter or with a role that cannot
+set it". It cannot be done, and that is why it was not chosen:
 
-- **El filtro no ve lo que corre.** La consulta puede llamar a una función de la base cuyo cuerpo
-  hace el `set` (hay prueba, y el texto de la consulta no nombra `client_encoding`), armar el nombre
-  del parámetro con otras funciones, o planificarse con una función inmutable. Un filtro sobre el
-  texto dejaría pasar lo que no sabe leer, y lo que deja pasar es el hueco de hoy.
-- **Ningún rol puede dejar de poder fijarlo.** `client_encoding` es un parámetro que cualquier
-  cuenta puede cambiar (no hay nada que quitarle), y la credencial es de quien administra la
-  fuente, no nuestra.
-- Comprobar en la sesión, en cambio, vale para toda consulta, sea cual sea el camino por el que
-  cambió.
+- **The filter does not see what runs.** The query may call a database function whose body
+  does the `set` (there is a test, and the query text does not name `client_encoding`), build the
+  parameter's name with other functions, or be planned with an immutable function. A filter over the
+  text would let through what it does not know how to read, and what it lets through is today's gap.
+- **No role can stop being able to set it.** `client_encoding` is a parameter any
+  account can change (there is nothing to take away from it), and the credential belongs to whoever administers the
+  source, not to us.
+- Checking in the session, on the other hand, holds for every query, whatever path it
+  changed by.
 
-Tampoco se eligió pedir las filas de a una con una lectura entre cada par: dejaría pasar los mismos
-casos, porque el servidor ya manda cada lote con una sola codificación, y costaría una sentencia
-más por fila.
+Asking for rows one by one with a read between each pair was not chosen either: it would let the same
+cases through, because the server already sends each batch with a single encoding, and it would cost one more
+statement per row.
 
-### Con qué se probó
+### What it was tested with
 
-`postgres.encoding.test.ts` (218 pruebas), contra Postgres 16.16 y 17.12. La lista de
-codificaciones se compara en la corrida con la que el servidor acepta del lado del cliente: 41
-(todas las que el servidor nombra, salvo `MULE_INTERNAL`, que el servidor nombra pero no deja como
-`client_encoding`; otra prueba comprueba que es un error de la fuente). Para cada una, un texto que
-la codificación sabe escribir y cuyos bytes en ella no son los de UTF-8 (se lo pregunta al servidor
-con `convert_to`: con un texto que la codificación no tiene, el servidor falla al convertir también
-sin el arreglo, y la prueba no mostraría nada). El texto se arma en el servidor, no escrito en la
-consulta: un literal entra con la codificación que haya y sale con la misma, así que llega intacto
-aunque la sesión esté en otra (se vio con `select '日本'` en SJIS), y no sirve para ver en qué
-codificación está la sesión.
+`postgres.encoding.test.ts` (218 tests), against Postgres 16.16 and 17.12. The list of
+encodings is compared in the run with the one the server accepts on the client side: 41
+(all those the server names, except `MULE_INTERNAL`, which the server names but does not leave as
+`client_encoding`; another test checks that it is a source error). For each one, a text the
+encoding knows how to write and whose bytes in it are not those of UTF-8 (the server is asked
+with `convert_to`: with a text the encoding does not have, the server fails on converting also
+without the fix, and the test would show nothing). The text is built on the server, not written in the
+query: a literal comes in with whatever encoding there is and goes out with the same, so it arrives intact
+even if the session is in another (it was seen with `select '日本'` in SJIS), and does not serve to see which
+encoding the session is in.
 
-Para cada codificación:
+For each encoding:
 
-- la consulta la cambia y la deja, con un solo lote y con un lote por fila: falla, y no llega
-  ninguna fila;
-- la cambia en un lote y la devuelve en el siguiente: falla, y no llega el lote malo;
-- la cambia en un lote de más adelante: los lotes anteriores llegan bien y el que la cambió falla;
-- una función de la base la cambia, sin que el texto de la consulta la nombre: falla;
-- la cambia y la devuelve dentro de un mismo lote, con cuatro formas de plan (`generate_series`,
-  `values`, `order by` y un recorrido de tabla), devolviéndola por un nombre, por un alias y con
-  `null`: los textos salen bien (esta es la guarda del supuesto, ver abajo).
+- the query changes it and leaves it, with a single batch and with one batch per row: it fails, and no
+  row arrives;
+- it changes it in one batch and returns it in the next: it fails, and the bad batch does not arrive;
+- it changes it in a later batch: the earlier batches arrive fine and the one that changed it fails;
+- a database function changes it, without the query text naming it: it fails;
+- it changes it and returns it within one same batch, with four plan shapes (`generate_series`,
+  `values`, `order by` and a table scan), returning it by a name, by an alias and with
+  `null`: the texts come out fine (this is the guard of the assumption, see below).
 
-Y, aparte: el cambio al planificar, la copia con la credencial que escribe (la tabla queda entera),
-la `current_setting` falsa en el `search_path`, los alias, una cuenta con otra codificación por
-defecto (`alter role … set client_encoding = 'SJIS'`: la librería manda UTF-8 al conectar y gana),
-un `set client_encoding` suelto, `set_config(…, false)`, y un error de la consulta después del
-cambio: en todos, la sesión sigue sirviendo y en UTF-8.
+And, separately: the change on planning, the copy with the credential that writes (the table stays whole),
+the fake `current_setting` in the `search_path`, the aliases, an account with another default
+encoding (`alter role … set client_encoding = 'SJIS'`: the library sends UTF-8 on connecting and wins),
+a loose `set client_encoding`, `set_config(…, false)`, and a query error after the
+change: in all, the session keeps serving and in UTF-8.
 
-**Con el código de antes del arreglo fallan** 164 de las 218 pruebas del archivo nuevo, y 11 de las
-21 de la copia de la consulta en `postgres.test.ts`:
+**With the code from before the fix**, 164 of the 218 tests of the new file fail, and 11 of the
+21 of the copy of the query in `postgres.test.ts`:
 
-- por cada codificación que no es UTF8: la que la deja, la del lote siguiente y la del lote de más
-  adelante (40 cada una) y la de la función de la base (39: en SQL_ASCII no se prueba);
-- cinco de las de abajo: el cambio al planificar, la `current_setting` falsa, un alias de otra
-  codificación, `UNICODE` y `set_config(…, false)`.
+- for each encoding that is not UTF8: the one that leaves it, that of the following batch and that of the
+  later batch (40 each) and that of the database function (39: in SQL_ASCII it is not tested);
+- five of those below: the change on planning, the fake `current_setting`, an alias of another
+  encoding, `UNICODE` and `set_config(…, false)`.
 
-**Cuatro de esas 164 fallan solo porque ahora la sesión rechaza más, no porque llegara un texto
-malo**: las tres de SQL_ASCII (el servidor no convierte, y el texto llegaba bien) y la de `UNICODE`
-(es UTF-8). Las otras 160 son textos que llegaban mal decodificados y sin error.
+**Four of those 164 fail only because the session now rejects more, not because a bad
+text arrived**: the three of SQL_ASCII (the server does not convert, and the text arrived fine) and that of `UNICODE`
+(it is UTF-8). The other 160 are texts that arrived badly decoded and without error.
 
-**No fallan** las de "la cambia y la devuelve dentro de un mismo lote": ya llegaban bien, y son la
-guarda del supuesto, no una prueba del arreglo. Las de UTF8 tampoco fallan: no cambian nada.
+**Those of "changes it and returns it within one same batch" do not fail**: they already arrived fine, and are the
+guard of the assumption, not a test of the fix. Those of UTF8 do not fail either: they change nothing.
 
-**Los testigos de "la sesión sigue en UTF-8"** son un texto escrito en la consulta, además de uno
-armado en el servidor y de `current_setting`. Desde que cada lote fija UTF-8 antes del `fetch`, los
-dos últimos salen bien aunque la sesión hubiera quedado en otra codificación. El escrito no: el
-servidor lo lee al declarar el cursor, con la codificación de la sesión, y con SJIS sale como
-`譌･譛ｬ…` (comprobado a mano con una conexión puesta en SJIS).
+**The witnesses of "the session stays in UTF-8"** are a text written in the query, besides one
+built on the server and `current_setting`. Since each batch sets UTF-8 before the `fetch`, the
+last two come out fine even if the session had been left in another encoding. The written one does not: the
+server reads it on declaring the cursor, with the session's encoding, and with SJIS it comes out as
+`譌･譛ｬ…` (checked by hand with a connection set to SJIS).
 
-### Lo que se supone, y qué pasa si falla
+### What is assumed, and what happens if it fails
 
-- **Que el servidor corre el `fetch` entero antes de mandar la primera fila.** Es lo que hace
-  Postgres con toda sentencia de utilidad que devuelve filas (comprobado en 16.16 y 17.12, con cada
-  codificación). Si un servidor mandara las filas a medida que las calcula, una consulta que cambia
-  la codificación y la devuelve dentro de un mismo lote entregaría los textos de en medio mal
-  decodificados, sin error; una que la deja cambiada se seguiría viendo. No se pierde ni se cambia
-  ningún dato guardado. Lo guarda la prueba "la devuelve a UTF8 dentro del mismo lote", que corre
-  con cada codificación y falla si el servidor cambia. No se agregó una comprobación al abrir la
-  sesión: no se puede hacer sin depender de la codificación de la base (un texto que una base
-  `EUC_JP` no tiene no se puede ni escribir), y complicaría lo que se quiere simple.
-- **Que `show client_encoding` dice la codificación en uso.** Lo que dice no es siempre el nombre
-  canónico (con `UNICODE` dice `UNICODE`): se rechaza, y rechazar es seguro.
-- **Que la librería manda UTF-8 al conectar.** `pg-protocol` escribe `client_encoding=UTF8` en el
-  mensaje de arranque; lo que diga la cuenta o la base queda por debajo. Hay prueba con una cuenta
-  en SJIS. Si una versión de la librería dejara de mandarlo, esa prueba falla.
+- **That the server runs the whole `fetch` before sending the first row.** It is what
+  Postgres does with every utility statement that returns rows (checked in 16.16 and 17.12, with each
+  encoding). If a server sent rows as it computes them, a query that changes
+  the encoding and returns it within one same batch would hand over the texts in between badly
+  decoded, without error; one that leaves it changed would still be seen. No saved datum is lost or
+  changed. The test "la devuelve a UTF8 dentro del mismo lote" keeps it, which runs
+  with each encoding and fails if the server changes. A check on opening the
+  session was not added: it cannot be done without depending on the database's encoding (a text an
+  `EUC_JP` database does not have cannot even be written), and it would complicate what is wanted simple.
+- **That `show client_encoding` says the encoding in use.** What it says is not always the canonical
+  name (with `UNICODE` it says `UNICODE`): it is rejected, and rejecting is safe.
+- **That the library sends UTF-8 on connecting.** `pg-protocol` writes `client_encoding=UTF8` in the
+  startup message; what the account or the database say stays below. There is a test with an account
+  in SJIS. If a version of the library stopped sending it, that test fails.
 
-### Lo que cuesta
+### What it costs
 
-- Dos sentencias más por lote, en el mismo pedido: ninguna ida y vuelta más.
-- Una consulta que cambie `client_encoding` y lo deje distinto de UTF8 al terminar un lote ya no
-  corre. Lo que corría ya entregaba sus textos mal.
-- **No cubre el texto de un mensaje de error.** Si la consulta cambió la codificación y después
-  falla, el mensaje de la fuente (`sourceMessage`, que solo ve quien administra la conexión) puede
-  traer sus textos mal leídos. No es un dato. Queda abierto.
-- **No cubre `estimate`**, que corre `explain` sobre la consulta: solo lee números del plan.
-- **La sesión del almacén tiene el mismo hueco** (`packages/platform/src/materialization/`), y
-  queda abierto: ahí pasa lo mismo con la consulta de quien arma el dataset.
+- Two more statements per batch, in the same request: no extra round trip.
+- A query that changes `client_encoding` and leaves it different from UTF8 on finishing a batch no longer
+  runs. What ran already handed over its texts wrong.
+- **It does not cover the text of an error message.** If the query changed the encoding and then
+  fails, the source's message (`sourceMessage`, which only whoever administers the connection sees) may
+  bring its texts badly read. It is not a datum. It remains open.
+- **It does not cover `estimate`**, which runs `explain` on the query: it only reads numbers from the plan.
+- **The store's session has the same gap** (`packages/platform/src/materialization/`), and
+  it remains open: there the same happens with the query of whoever builds the dataset.
 
-### Otros parámetros que cambian cómo llegan los valores
+### Other parameters that change how values arrive
 
-Se corrieron por el conector, con el cambio vigente al terminar el lote (Postgres 16.16 y 17.12):
+They were run through the connector, with the change in force on finishing the batch (Postgres 16.16 and 17.12):
 
-| Parámetro                     | Qué llega                                                         | Sin error                 |
-| ----------------------------- | ----------------------------------------------------------------- | ------------------------- |
-| `standard_conforming_strings` | lo cuida la tarea 26 (la sesión lo fija; el filtro lo lee)        | no aplica                 |
-| `DateStyle` (German, SQL…)    | error: "A connector produced a value that is not a valid date"    | no                        |
-| `bytea_output = escape`       | error: `TypeError` ("did not come in hexadecimal form")           | no                        |
-| `TimeZone`                    | el mismo instante (el conversor lo lleva a UTC)                   | sí, bien                  |
-| `IntervalStyle`               | el intervalo, que llega como texto, con otra escritura (`P1DT2H`) | sí, bien                  |
-| `lc_monetary`                 | el texto de un `money`, que llega como texto                      | sí, bien                  |
-| **`extra_float_digits`**      | **`0.1 + 0.2` llega como `0.3` en vez de `0.30000000000000004`**  | **sí, y cambia el valor** |
+| Parameter                     | What arrives                                                         | Without error                     |
+| ----------------------------- | -------------------------------------------------------------------- | --------------------------------- |
+| `standard_conforming_strings` | task 26 looks after it (the session sets it; the filter reads it)    | does not apply                    |
+| `DateStyle` (German, SQL…)    | error: "A connector produced a value that is not a valid date"       | no                                |
+| `bytea_output = escape`       | error: `TypeError` ("did not come in hexadecimal form")              | no                                |
+| `TimeZone`                    | the same instant (the converter brings it to UTC)                    | yes, right                        |
+| `IntervalStyle`               | the interval, which arrives as text, with another writing (`P1DT2H`) | yes, right                        |
+| `lc_monetary`                 | the text of a `money`, which arrives as text                         | yes, right                        |
+| **`extra_float_digits`**      | **`0.1 + 0.2` arrives as `0.3` instead of `0.30000000000000004`**    | **yes, and it changes the value** |
 
-Solo `extra_float_digits` entrega, sin error, un valor distinto del que la sesión promete (los
-decimales de punto flotante salen completos, `SESSION_OPTIONS`). No es texto mal decodificado: es
-precisión que la consulta pide perder. El arreglo lo dejó abierto; **la revisión lo cerró**, con la
-misma forma (fijarlo antes del `fetch` y leerlo después) y la misma garantía por lote: ver "Cambios
-de la revisión del arreglo". `DateStyle` y `bytea_output` fallan fuerte, pero con un
-`AppError`/`TypeError` que no es un error de la fuente: queda abierto que salgan como `syntax`.
+Only `extra_float_digits` hands over, without error, a value different from what the session promises
+(floating point decimals come out complete, `SESSION_OPTIONS`). It is not badly decoded text: it is
+precision the query asks to lose. The fix left it open; **the review closed it**, with the
+same form (setting it before the `fetch` and reading it afterwards) and the same per-batch guarantee: see "Changes
+from the review of the fix". `DateStyle` and `bytea_output` fail loudly, but with an
+`AppError`/`TypeError` that is not a source error: it remains open that they come out as `syntax`.
 
-### Para las tareas que siguen
+### For the tasks that follow
 
-- Una sesión que lea por lotes con un cursor lo que escribe otra persona fija la codificación antes
-  de cada `fetch` y la lee después, en el mismo pedido, con `show`. La prueba de las codificaciones
-  (`postgres.encoding.test.ts`) sirve de molde, también para el texto que se arma en el servidor.
-- Cualquier parámetro de sesión que cambie cómo llega un valor y que la consulta pueda tocar se
-  trata igual que este: fijarlo antes y leerlo después; no basta fijarlo al abrir.
-- Al subir de versión de Postgres, correr `postgres.encoding.test.ts`: su guarda dice si el
-  servidor sigue mandando un `fetch` entero de una vez.
+- A session that reads in batches with a cursor what another person writes sets the encoding before
+  each `fetch` and reads it afterwards, in the same request, with `show`. The encodings test
+  (`postgres.encoding.test.ts`) serves as a mold, also for the text built on the server.
+- Any session parameter that changes how a value arrives and that the query can touch is
+  treated like this one: set it before and read it afterwards; setting it on opening is not enough.
+- On upgrading Postgres version, run `postgres.encoding.test.ts`: its guard says whether the
+  server still sends a whole `fetch` at once.
 
-## Cambios de la revisión del arreglo
+## Changes from the review of the fix
 
-Revisión propia (Fable 5.2, esfuerzo alto, 2026-11-20), contra Postgres 16.16 y 17.12.
-Encontró un hallazgo grave y lo arregló en otro cambio, sobre la rama de la tarea. Lo marcado como
-propuesta no estaba pedido.
+A review of its own (Fable 5.2, high effort, 2026-11-20), against Postgres 16.16 and 17.12.
+It found a serious finding and fixed it in another change, on the task's branch. What is marked as a
+proposal was not asked for.
 
-### El supuesto se sostiene, y no es de tiempos
+### The assumption holds, and it is not about timing
 
-El arreglo se apoya en que el servidor corre un `fetch` entero antes de mandar su primera fila. La
-revisión lo comprobó de dos maneras.
+The fix leans on the server running a whole `fetch` before sending its first row. The
+review checked it two ways.
 
-**En las fuentes de Postgres** (ramas `REL_16_STABLE` y `REL_17_STABLE`, iguales en este tramo):
+**In the Postgres sources** (branches `REL_16_STABLE` and `REL_17_STABLE`, equal in this stretch):
 
-- `ChoosePortalStrategy` (`tcop/pquery.c`) le da a una sentencia de utilidad que devuelve filas la
-  estrategia `PORTAL_UTIL_SELECT`, y `UtilityReturnsTuples` (`tcop/utility.c`) dice que un `fetch`
-  que no es un `move` las devuelve.
-- Con esa estrategia, `PortalRun` llama primero a `FillPortalStore`, que corre la sentencia entera
-  (aquí, la consulta del cursor por las filas pedidas) hacia un almacén de filas, y recién después
-  a `PortalRunSelect`, que las saca de ese almacén (`RunFromStore`) y las manda. Nada de la
-  consulta corre entre un paso y el otro.
-- Las filas quedan en el almacén como valores, no como texto. `printtup`
-  (`access/common/printtup.c`) pasa cada valor a texto con la función de salida de su tipo y lo
-  convierte a la codificación del cliente (`pq_sendcountedtext`, que llama a
-  `pg_server_to_client`) al mandar la fila. Por eso vale lo mismo para todo ajuste que cambie cómo
-  se escribe un valor, no solo para la codificación: el que cuenta es el que hay cuando el `fetch`
-  termina.
-- Para una consulta suelta la estrategia es `PORTAL_ONE_SELECT`, que manda cada fila al
-  calcularla. Es lo que el arreglo ya decía.
+- `ChoosePortalStrategy` (`tcop/pquery.c`) gives a utility statement that returns rows the
+  strategy `PORTAL_UTIL_SELECT`, and `UtilityReturnsTuples` (`tcop/utility.c`) says that a `fetch`
+  that is not a `move` returns them.
+- With that strategy, `PortalRun` first calls `FillPortalStore`, which runs the whole statement
+  (here, the cursor's query for the rows asked) into a row store, and only then
+  `PortalRunSelect`, which takes them out of that store (`RunFromStore`) and sends them. Nothing of the
+  query runs between one step and the other.
+- Rows stay in the store as values, not as text. `printtup`
+  (`access/common/printtup.c`) turns each value into text with its type's output function and
+  converts it to the client encoding (`pq_sendcountedtext`, which calls
+  `pg_server_to_client`) on sending the row. That is why the same holds for every setting that changes how
+  a value is written, not only for the encoding: what counts is the one there is when the `fetch`
+  finishes.
+- For a loose query the strategy is `PORTAL_ONE_SELECT`, which sends each row on
+  computing it. It is what the fix already said.
 
-**Con una reproducción que busca romperlo**, en 16.16 y 17.12: un solo `fetch` de 200.000 filas
-anchas (unos 120 MB, muy por encima de `work_mem`, así que el almacén de filas va a disco), con el
-cambio en la fila 1.000 y la vuelta en la 150.000, con cursor `no scroll` y con `scroll`, y con el
-cambio y la vuelta en un `fetch` posterior al primero.
+**With a reproduction that seeks to break it**, in 16.16 and 17.12: a single `fetch` of 200,000 wide
+rows (some 120 MB, far above `work_mem`, so the row store goes to disk), with the
+change on row 1,000 and the return on 150,000, with a `no scroll` cursor and with `scroll`, and with the
+change and return in a `fetch` after the first.
 
-- Con cursor, cambia y vuelve: 0 filas mal leídas de 200.000. Cambia y se queda: las 200.000 mal
-  leídas, también las 999 calculadas antes del cambio.
-- La misma consulta sin cursor: 149.000 filas mal leídas (de la 1.000 a la 149.999). Así que la
-  prueba sí delata a un servidor que mande las filas a medida que las calcula.
-- Por la sesión, con un lote de 100.000 filas: lo mismo, 0 mal leídas.
+- With a cursor, changes and returns: 0 rows badly read of 200,000. Changes and stays: all 200,000 badly
+  read, also the 999 computed before the change.
+- The same query without a cursor: 149,000 rows badly read (from 1,000 to 149,999). So the
+  test does give away a server that sends rows as it computes them.
+- Through the session, with a batch of 100,000 rows: the same, 0 badly read.
 
-### Lo demás que se comprobó
+### What else was checked
 
-- **Las corridas que afirma el PR se reproducen.** Las 218 pruebas pasan en 16.16 y en 17.12. Con
-  el `session.ts` de main fallan 164 de las 218 y 11 de las 21 de la copia de la consulta. El
-  paquete entero: 368 pasan y 3 se saltan en 16; 371 en 17.
-- **El pedido de cada lote es uno solo.** Mirando el cable: una escritura y un cierre (`Sync`) por
-  lote, con las fijaciones, el `fetch` y las lecturas adentro. Antes va, como desde otro cambio, el
-  pedido simple que fija los plazos. Ahora hay prueba (la del cable, en `postgres.test.ts`).
-- **El plazo sigue valiendo.** El servidor arma el plazo de cada sentencia de un pedido
-  cuando empieza a leerla y lo desarma cuando termina (`start_xact_command` y
-  `exec_execute_message`, en `tcop/postgres.c`). Las sentencias que ahora van antes del `fetch` son
-  de la sesión, así que el `fetch` se arma con el plazo que la sesión fijó en el pedido anterior.
-  Las pruebas de plazos pasan en las dos versiones.
-- **Un error de este arreglo suelta la conexión** como los demás: deshace la transacción ahí
-  mismo, la fuente queda `idle` y la sesión sirve para el llamado siguiente.
-- **El mensaje** es fijo: no lleva filas, valores ni el texto de la consulta.
-- **Ninguna prueba se aflojó.** Las de la copia de la consulta piden ahora siempre el error, y su
-  testigo (un texto escrito en la consulta) es más fuerte que el anterior.
-- **Los otros parámetros**, corridos de nuevo por la sesión en las dos versiones. `DateStyle` da
-  error con `SQL`, `German` y `Postgres`, en fechas y en instantes, y con `ISO, DMY` entrega el
-  mismo valor. `bytea_output = escape` da error, también con un valor vacío y con uno que empieza
-  con una barra invertida. `TimeZone` entrega el mismo instante, también con un desfase con
-  segundos (una fecha de 1880). Ninguno entregó un valor distinto en silencio en una columna con
-  tipo.
+- **The runs the PR claims are reproduced.** The 218 tests pass in 16.16 and in 17.12. With
+  main's `session.ts`, 164 of the 218 fail and 11 of the 21 of the copy of the query. The
+  whole package: 368 pass and 3 are skipped in 16; 371 in 17.
+- **Each batch's request is a single one.** Looking at the wire: one write and one close (`Sync`) per
+  batch, with the settings, the `fetch` and the reads inside. Before goes, as since another change, the
+  simple query message that sets the deadlines. Now there is a test (the wire one, in `postgres.test.ts`).
+- **The deadline still holds.** The server arms the deadline of each statement of a request
+  when it starts reading it and disarms it when it finishes (`start_xact_command` and
+  `exec_execute_message`, in `tcop/postgres.c`). The statements that now go before the `fetch` are
+  the session's, so the `fetch` is armed with the deadline the session set in the previous request.
+  The deadline tests pass in both versions.
+- **An error of this fix releases the connection** like the others: it undoes the transaction right
+  there, the source stays `idle` and the session serves for the following call.
+- **The message** is fixed: it carries no rows, values or the query text.
+- **No test was loosened.** Those of the copy of the query now always ask for the error, and their
+  witness (a text written in the query) is stronger than the previous one.
+- **The other parameters**, run again through the session in both versions. `DateStyle` gives an
+  error with `SQL`, `German` and `Postgres`, in dates and in instants, and with `ISO, DMY` hands over the
+  same value. `bytea_output = escape` gives an error, also with an empty value and with one that begins
+  with a backslash. `TimeZone` hands over the same instant, also with an offset with
+  seconds (a date of 1880). None handed over a different value silently in a typed
+  column.
 
-### Hallazgo grave: `extra_float_digits` (arreglado; propuesta)
+### Serious finding: `extra_float_digits` (fixed; proposal)
 
-El arreglo lo dejó abierto y a decisión del equipo. La revisión lo clasificó como grave y lo cerró,
-porque es la misma clase de defecto que otro cambio, que el issue declara "no es un menor": un dato
-equivocado, sin aviso, que un dataset publicado les muestra a otros como bueno.
+The fix left it open and to the team's decision. The review classified it as serious and closed it,
+because it is the same class of defect as another change, which the issue declares "is not a minor one": a wrong
+datum, without warning, that a published dataset shows others as good.
 
-- **Qué pasaba.** Una consulta que deja `extra_float_digits` de 0 para abajo (con `set_config`, con
-  una función de la base o al planificarse) recibía sus `float` redondeados. No solo
-  `0.1 + 0.2` como `0.3`: con `-15`, `123456.789` llegaba como `100000` y `pi()` como `3`. Lo mismo
-  dentro de un arreglo. La sesión promete lo contrario (`SESSION_OPTIONS`: los decimales de punto
-  flotante salen completos), y fijarlo al abrir no alcanza, como dice este mismo ADR en "Para las
-  tareas que siguen".
-- **Qué se hizo.** Lo mismo que con la codificación, y con el mismo código. `session.ts` tiene
-  ahora una lista de ajustes (`PINNED_SETTINGS`: `client_encoding` en `UTF8` y
-  `extra_float_digits` en `3`). El pedido de cada lote los fija todos antes del `fetch` y los lee
-  todos después, cada uno con su `show`:
+- **What was happening.** A query that leaves `extra_float_digits` at 0 or below (with `set_config`, with
+  a database function or on being planned) received its `float`s rounded. Not only
+  `0.1 + 0.2` as `0.3`: with `-15`, `123456.789` arrived as `100000` and `pi()` as `3`. The same
+  inside an array. The session promises the opposite (`SESSION_OPTIONS`: floating point
+  decimals come out complete), and setting it on opening is not enough, as this very ADR says in "For the
+  tasks that follow".
+- **What was done.** The same as with the encoding, and with the same code. `session.ts` now has
+  a list of settings (`PINNED_SETTINGS`: `client_encoding` at `UTF8` and
+  `extra_float_digits` at `3`). Each batch's request sets them all before the `fetch` and reads them
+  all afterwards, each with its `show`:
   1. `set local client_encoding = 'UTF8'`
   2. `set local extra_float_digits = '3'`
-  3. el `fetch`, con la copia de la consulta al final
+  3. the `fetch`, with the copy of the query at the end
   4. `show client_encoding`
   5. `show extra_float_digits`
-  6. lo que ya había: `transaction_timeout` en 0 donde existe y el plazo ocioso
+  6. what there already was: `transaction_timeout` at 0 where it exists and the idle deadline
 
-  Si alguna lectura no dice el valor de la sesión, el lote no se entrega y el llamado falla con la
-  clase `syntax`. `BatchRequest` falla cerrado igual que antes, ahora con cada lectura: si falta
-  una sola, o no contesta un valor, o no la contesta un `show`, el pedido no cuenta como lote.
-- **Se fija antes del `fetch`**, aunque para este ajuste no hace falta para leer el pedido: así un
-  cambio hecho al planificar no llega al lote (hay prueba), y el lote no depende de que la fuente
-  haya tomado lo que la sesión le pidió al conectar.
-- **Se rechaza todo lo que no sea `3`**, también `1` y `2`, con los que el servidor escribe lo
-  mismo. Es la misma decisión que con `UNICODE`: rechazar es seguro, y aceptar exigiría saber qué
-  escribe cada versión del servidor con cada valor.
-- **Lo que cambia para quien escribe consultas (propuesta, para el equipo):** una consulta que deja
-  `extra_float_digits` cambiado al terminar un lote ya no corre. Quien quiera menos decimales los
-  pide con `round()` o pasando el número a `numeric`. Si el equipo prefiere que eso se permita, se saca
-  la entrada de `PINNED_SETTINGS` y sus pruebas; la codificación no cambia.
-- **No se sumaron `DateStyle`, `bytea_output`, `IntervalStyle` ni `TimeZone` a la lista.** Los dos
-  primeros ya dan error. `TimeZone` no cambia el instante que llega, y una función de la fuente
-  puede cambiarlo con razón: rechazarlo rompería consultas que hoy entregan lo bueno. Quedan como
-  menores, abajo.
+  If some read does not say the session's value, the batch is not handed over and the call fails with the
+  class `syntax`. `BatchRequest` fails closed the same as before, now with each read: if a
+  single one is missing, or does not answer a value, or a `show` does not answer it, the request does not count as a batch.
+- **It is set before the `fetch`**, although for this setting it is not needed to read the request: so a
+  change made on planning does not reach the batch (there is a test), and the batch does not depend on the source
+  having taken what the session asked of it on connecting.
+- **Everything that is not `3` is rejected**, also `1` and `2`, with which the server writes the
+  same. It is the same decision as with `UNICODE`: rejecting is safe, and accepting would require knowing what
+  each server version writes with each value.
+- **What changes for whoever writes queries (proposal, for the team):** a query that leaves
+  `extra_float_digits` changed on finishing a batch no longer runs. Whoever wants fewer decimals
+  asks for them with `round()` or by casting the number to `numeric`. If the team prefers that be allowed, the
+  entry is removed from `PINNED_SETTINGS` with its tests; the encoding does not change.
+- **`DateStyle`, `bytea_output`, `IntervalStyle` or `TimeZone` were not added to the list.** The first
+  two already give an error. `TimeZone` does not change the instant that arrives, and a source function
+  may change it for a reason: rejecting it would break queries that today hand over the right thing. They remain as
+  minor ones, below.
 
-### Con qué se probó
+### What it was tested with
 
-`postgres.float-digits.test.ts` (31 pruebas), en 16.16 y 17.12, con `float8`, `float4` y un
-`float8` dentro de un arreglo, y con seis valores: cuatro que redondean (`-15`, `-8`, `-1`, `0`) y
-dos que no (`1`, `2`). Una prueba le pregunta al servidor, sin pasar por la sesión, qué escribe con
-cada uno. Para cada valor: lo cambia y lo deja (un lote y un lote por fila), en un lote y lo
-devuelve en el siguiente, en un lote de más adelante, y lo cambia y lo devuelve dentro del mismo
-lote de tres formas. Aparte: una función de la base lo cambia sin que la consulta lo nombre, una
-función que dice ser inmutable lo cambia al planificar, el mensaje del error, un `set` suelto,
-`set_config(…, false)` y el estado de la conexión en la fuente después del error.
+`postgres.float-digits.test.ts` (31 tests), in 16.16 and 17.12, with `float8`, `float4` and a
+`float8` inside an array, and with six values: four that round (`-15`, `-8`, `-1`, `0`) and
+two that do not (`1`, `2`). A test asks the server, without going through the session, what it writes with
+each. For each value: it changes it and leaves it (one batch and one batch per row), in one batch and
+returns it in the next, in a later batch, and changes and returns it within the same
+batch in three ways. Separately: a database function changes it without the query naming it, a
+function that says it is immutable changes it on planning, the error message, a loose `set`,
+`set_config(…, false)` and the connection's state on the source after the error.
 
-- **Sin el arreglo de la revisión fallan 23 de las 31**, en 16 y en 17. En 17 de ellas llegan
-  números redondeados sin error (`[0.3, 100000, 1, 3, '{0.3}']` con `-15`). Las otras 6 son las
-  de `1` y `2`, que fallan solo porque ahora se rechaza más.
-- **No fallan sin el arreglo** las 6 de "lo cambia y lo devuelve dentro de un mismo lote", que son
-  la guarda del supuesto, la que le pregunta al servidor y la del `set` suelto.
-- **El testigo de "la sesión sigue en 3"** es un número pasado a texto con valores fijos
-  (`(0.1::float8 + 0.2::float8)::text`): el servidor lo calcula al planificar, cuando se declara
-  el cursor, con el valor que tenga la sesión y antes de que el lote lo fije. Con una sesión en 0
-  sale `0.3` (comprobado a mano en las dos versiones).
-- En `postgres.test.ts` cambiaron las pruebas que nombraban la forma del pedido: la lista exacta
-  de sentencias, lo que `BatchRequest` no toma por lote (ahora también si falta una de las dos
-  lecturas) y la del cable, que ahora comprueba además que cada lote es un solo pedido.
-- El paquete entero, con el arreglo: 399 pasan y 3 se saltan en 16; 402 en 17. La suite de
-  conformidad pasa en las dos (24 pasan, 0 fallan, 2 se saltan).
+- **Without the review's fix, 23 of the 31 fail**, in 16 and in 17. In 17 of them rounded
+  numbers arrive without error (`[0.3, 100000, 1, 3, '{0.3}']` with `-15`). The other 6 are those
+  of `1` and `2`, which fail only because more is now rejected.
+- **The 6 of "changes it and returns it within one same batch" do not fail without the fix**, which are
+  the guard of the assumption, the one that asks the server and the one of the loose `set`.
+- **The witness of "the session stays at 3"** is a number turned into text with fixed values
+  (`(0.1::float8 + 0.2::float8)::text`): the server computes it on planning, when the cursor is
+  declared, with the value the session has and before the batch sets it. With a session at 0
+  it comes out `0.3` (checked by hand in both versions).
+- In `postgres.test.ts` the tests that named the shape of the request changed: the exact list
+  of statements, what `BatchRequest` does not take for a batch (now also if one of the two
+  reads is missing) and the wire one, which now also checks that each batch is a single request.
+- The whole package, with the fix: 399 pass and 3 are skipped in 16; 402 in 17. The conformance
+  suite passes in both (24 pass, 0 fail, 2 are skipped).
 
-### Lo que se supone, y qué pasa si falla
+### What is assumed, and what happens if it fails
 
-- Lo mismo que el arreglo: que el servidor corre el `fetch` entero antes de escribir la primera
-  fila. Ya no es solo una medición: está en las fuentes, arriba. Si un servidor lo hiciera
-  distinto, un cambio y su vuelta dentro de un lote entregarían valores de en medio mal, sin
-  error. No se pierde ni se cambia ningún dato guardado. Lo guardan las pruebas de "lo devuelve
-  dentro del mismo lote", de los dos archivos.
-- Que `show extra_float_digits` dice `3` cuando vale 3. Si una fuente lo escribiera distinto,
-  todo llamado fallaría con error: se vería en la primera consulta, y no entrega nada malo.
+- The same as the fix: that the server runs the whole `fetch` before writing the first
+  row. It is no longer only a measurement: it is in the sources, above. If a server did it
+  differently, a change and its return within a batch would hand over values in between wrong, without
+  error. No saved datum is lost or changed. The tests of "returns it
+  within the same batch", of both files, keep it.
+- That `show extra_float_digits` says `3` when it is 3. If a source wrote it differently,
+  every call would fail with an error: it would be seen in the first query, and hands over nothing bad.
 
-### Lo que cuesta
+### What it costs
 
-- Dos sentencias más por lote (cuatro contando las del arreglo), en el mismo pedido: ninguna ida
-  y vuelta más.
-- Una consulta que deje `extra_float_digits` distinto de 3 al terminar un lote ya no corre.
+- Two more statements per batch (four counting those of the fix), in the same request: no extra
+  round trip.
+- A query that leaves `extra_float_digits` different from 3 on finishing a batch no longer runs.
 
-### Lo que queda abierto (menores, para un issue)
+### What remains open (minor ones, for an issue)
 
-1. **Dos de las 218 pruebas no afirman nada**: "una función de la base la cambia" termina con
-   `if (trivial) return` para UTF8 y SQL_ASCII y cuenta como pasada
-   (`postgres.encoding.test.ts`). Que se salten a la vista.
-2. **No hay prueba de un nombre de columna fuera de ASCII** con la codificación cambiada al
-   planificar. El ADR dice que la hay; la prueba usa nombres en ASCII. A mano funciona.
-3. **La guarda del supuesto usa lotes de 5 filas.** Sumarle un lote que no quepa en `work_mem`,
-   como el de la reproducción de arriba.
-4. **`estimate` no fija la codificación.** Con una función que la cambia al planificar y un
-   nombre fuera de ASCII en el plan, el JSON del plan llega en otra codificación: falla al leerlo,
-   como `unavailable` ("The source failed") y con un trozo del plan en el mensaje de la fuente. Da
-   error, no un número malo, pero la clase no es la que toca.
-5. **`DateStyle` y `bytea_output`**: dan error, pero como `AppError` y `TypeError`, no como error
-   de la fuente. Además el error nace al convertir, después de entregado el lote: la transacción
-   queda abierta hasta que quien lee cierra el cursor (lo corta el plazo ocioso). Sumarlos a
-   `PINNED_SETTINGS` es una línea cada uno y los vuelve un `syntax` que suelta la conexión ahí.
-6. **Lo que llega como texto cambia de escritura** con `DateStyle`, `IntervalStyle`, `TimeZone` y
-   `lc_monetary`: un arreglo o un rango de fechas (`[01/02/2026,01/03/2026)` con `SQL, DMY`), un
-   intervalo (`P1DT2H`), un `money`. No son valores con tipo y el contrato dice que llegan "como
-   los escribe la fuente", pero ya no dependen solo de la fuente. Decidir si se fijan; con
-   `TimeZone` hay que mirar que una función de la fuente puede cambiarlo con razón.
-7. **El mensaje de la fuente de un error posterior al cambio** puede traer textos mal leídos (ya
-   lo decía el arreglo).
-8. **Falta el texto para la persona** (claves es y en) de por qué falló la consulta (ya lo decía
-   el arreglo).
-9. **Una consulta que baja `statement_timeout` a mitad de un lote** deja con ese plazo a las
-   sentencias de la sesión que siguen al `fetch` en el mismo pedido (el servidor arma el plazo de
-   cada una al empezar a leerla). Con 1 ms no se vio fallar: llegaron las filas. Si alguna vez no
-   alcanzara, el servidor cortaría esa sentencia y el lote saldría como error, no como un dato
-   malo. Ya pasaba desde otro cambio con las que fijan plazos.
+1. **Two of the 218 tests assert nothing**: "una función de la base la cambia" ends with
+   `if (trivial) return` for UTF8 and SQL_ASCII and counts as passed
+   (`postgres.encoding.test.ts`). They should be skipped visibly.
+2. **There is no test of a non-ASCII column name** with the encoding changed on
+   planning. The ADR says there is; the test uses ASCII names. By hand it works.
+3. **The guard of the assumption uses batches of 5 rows.** Add to it a batch that does not fit in `work_mem`,
+   like that of the reproduction above.
+4. **`estimate` does not set the encoding.** With a function that changes it on planning and a
+   non-ASCII name in the plan, the plan's JSON arrives in another encoding: it fails on reading it,
+   as `unavailable` ("The source failed") and with a chunk of the plan in the source's message. It gives an
+   error, not a bad number, but the class is not the right one.
+5. **`DateStyle` and `bytea_output`**: they give an error, but as `AppError` and `TypeError`, not as a source
+   error. Besides, the error is born on converting, after the batch is handed over: the transaction
+   stays open until whoever reads closes the cursor (the idle deadline cuts it). Adding them to
+   `PINNED_SETTINGS` is one line each and turns them into a `syntax` that releases the connection there.
+6. **What arrives as text changes its writing** with `DateStyle`, `IntervalStyle`, `TimeZone` and
+   `lc_monetary`: an array or a date range (`[01/02/2026,01/03/2026)` with `SQL, DMY`), an
+   interval (`P1DT2H`), a `money`. They are not typed values and the contract says they arrive "as
+   the source writes them", but they no longer depend only on the source. Decide whether they are set; with
+   `TimeZone` one has to mind that a source function may change it for a reason.
+7. **The source's message of an error after the change** may bring texts badly read (the
+   fix already said so).
+8. **The text for the person** (keys es and en) of why the query failed is missing (the fix
+   already said so).
+9. **A query that lowers `statement_timeout` in the middle of a batch** leaves with that deadline the
+   session's statements that follow the `fetch` in the same request (the server arms each one's
+   deadline on starting to read it). With 1 ms it was not seen to fail: the rows arrived. If some time it did
+   not suffice, the server would cut that statement and the batch would come out as an error, not as a bad
+   datum. It already happened since another change with those that set deadlines.
 
-**La sesión del almacén** (`packages/platform/src/materialization/postgres-session.ts`) tiene los
-dos huecos: no fija ni lee `client_encoding`, y fija `extra_float_digits` una sola vez, al empezar.
-Es de otro cambio con otro cambio, que se construyen ahora: no se tocó.
+**The store's session** (`packages/platform/src/materialization/postgres-session.ts`) has both
+gaps: it neither sets nor reads `client_encoding`, and sets `extra_float_digits` only once, on starting.
+It belongs to another change along with another change, which are being built now: it was not touched.
 
-### Para las tareas que siguen
+### For the tasks that follow
 
-- Un ajuste nuevo que la consulta pueda cambiar y que entregue un valor distinto sin error se suma
-  a `PINNED_SETTINGS`, con su valor como lo escribe `show`, y con sus pruebas en el molde de
-  `postgres.float-digits.test.ts`. No hay que tocar el pedido ni `BatchRequest`.
-- Para saber con qué valor quedó la sesión después de un llamado no sirve leerlo dentro de un
-  lote: el lote lo fija antes. Sirve algo que el servidor calcule al declarar el cursor: un texto
-  escrito en la consulta (codificación) o una conversión con valores fijos (dígitos).
+- A new setting the query can change and that hands over a different value without error is added
+  to `PINNED_SETTINGS`, with its value as `show` writes it, and with its tests on the mold of
+  `postgres.float-digits.test.ts`. Neither the request nor `BatchRequest` has to be touched.
+- To know with which value the session was left after a call, reading it inside a
+  batch does not serve: the batch sets it before. Something the server computes on declaring the cursor serves: a text
+  written in the query (encoding) or a conversion with fixed values (digits).

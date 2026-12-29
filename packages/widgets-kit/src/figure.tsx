@@ -1,5 +1,5 @@
 /**
- * The figure of an indicator (ADR 0149, «Pasos de texto nuevos»): large and in a thin weight, with
+ * The figure of an indicator (ADR 0149, «Text steps»): large and in a thin weight, with
  * its unit (`M`, `%`, the currency that goes behind) smaller beside it. The text arrives already
  * written by the format function (ADR 0164); here only what goes after the last digit is separated
  * to give it another size. What is read and what a screen reader hears is the same text, whole.
@@ -16,7 +16,7 @@ export function splitFigure(text: string): { figure: string; unit: string } | nu
 }
 
 /**
- * The figure of a card or of a row: the base's «Cifra» (30/36), at every screen size. `display` is
+ * The figure of a card or of a row: the base's «Figure» (30/36), at every screen size. `display` is
  * the main figure, only one per page: the widget that has it asks for it.
  */
 export const FIGURE_ON_PAGE = "text-display-small";
@@ -57,7 +57,7 @@ export function Figure({
 }
 
 /**
- * The figure of the base of ADR 0198 («Cifra» and «Cifra principal»): the unit goes at the same
+ * The figure of the base of ADR 0198 («Figure» and «Main figure»): the unit goes at the same
  * size and weight as the digits (`48,2 M`). They are 30/36 and 56/60 at weight 650: `displaySmall`
  * and `display`.
  */

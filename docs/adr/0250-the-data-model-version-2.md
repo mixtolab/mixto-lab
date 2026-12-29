@@ -1,73 +1,73 @@
-# 0250. El modelo de datos, versión 2: medidas por fórmula y la fecha de la tasa
+# 0250. The data model, version 2: formula measures and the date of the rate
 
-Fecha: 2026-12-27. Estado: construido, sin revisar. F3 tarea 23. Aplica los ADR
-[0225](0225-data-model-contract.md) y [0228](0228-formula-language-contract.md) (contratos,
-aprobados por el equipo) y sigue al [0227](0227-data-model-schema.md). No cambia ninguna de sus
-decisiones. Lo marcado como **propuesta** no estaba pedido.
+Date: 2026-12-27. Status: built, not reviewed. F3 task 23. It applies ADR
+[0225](0225-data-model-contract.md) and [0228](0228-formula-language-contract.md) (contracts,
+approved by the team) and follows [0227](0227-data-model-schema.md). It changes none of their
+decisions. What is marked as **proposal** was not asked for.
 
-## Qué cambia en el documento
+## What changes in the document
 
-- **Una medida puede ser una fórmula.** `value: { kind: "formula", formula, currency? }`. La fórmula es la
-  estructura del ADR 0228, nunca un texto. La medida no dice su tabla: puede juntar dos de hechos, y desde
-  cuál se ve cada resumen sale de las columnas que nombra.
-- **`rates.dateUsed`**, optativo: con qué fecha de cada fila se busca su tasa cuando la pregunta corta por otra.
-  `default`, la de su tabla, que es lo que vale si no se dice; `asked`, la que pide la pregunta. Es la elección
-  que el ADR 0237 dejó para esta versión. El motor la lee del modelo y ya no la recibe aparte.
-- **De la 1 a la 2 no cambia nada.** Todo lo nuevo es optativo: la conversión devuelve lo mismo.
+- **A measure can be a formula.** `value: { kind: "formula", formula, currency? }`. The formula is the
+  structure of ADR 0228, never a text. The measure does not say its table: it can join two fact ones, and from
+  which one each aggregation is seen comes out of the columns it names.
+- **`rates.dateUsed`**, optional: with which date of each row its rate is looked up when the question breaks down by another.
+  `default`, that of its table, which is what holds if not said; `asked`, the one the question asks for. It is the choice
+  that ADR 0237 left for this version. The engine reads it from the model and no longer receives it apart.
+- **From 1 to 2 nothing changes.** All that is new is optional: the conversion returns the same.
 
-La forma congelada (`data-model.v2.json`) dice solo la estructura. Los topes de una fórmula se miran antes del
-esquema, sin recorrerla, y después se mira que se pueda escribir y volver a leer igual.
+The frozen shape (`data-model.v2.json`) says only the structure. The caps of a formula are looked at before the
+schema, without walking it, and then it is looked at that it can be written and read back the same.
 
-## Lo que se revisa
+## What is checked
 
-Con el documento solo (`validateDataModel`): que cada nombre exista, que no haya ciclos, que cada resumen se vea
-desde una sola tabla (`many_to_many`, `ambiguous_path`), que una foto diga cómo se junta en el tiempo, y que no
-use variables de página.
+With the document alone (`validateDataModel`): that each name exists, that there are no cycles, that each aggregation is seen
+from a single table (`many_to_many`, `ambiguous_path`), that a snapshot says how it is put together over time, and that it does not
+use page variables.
 
-Con los datasets (`checkDataModelDatasets`): tipos, niveles, monedas y unidades. Cada problema trae la ruta de la
-pieza que falla (`/measures/margen/value/formula/args/0`). Una medida que usa a otra con problemas sale como
-`broken_measure`: el problema de verdad va una sola vez, donde está.
+With the datasets (`checkDataModelDatasets`): types, levels, currencies and units. Each problem brings the path of the
+piece that fails (`/measures/margen/value/formula/args/0`). A measure that uses another with problems comes out as
+`broken_measure`: the real problem goes only once, where it is.
 
-## Decisiones
+## Decisions
 
-1. **La moneda de una fórmula.** Una columna de montos que nombra su moneda (ADR 0223) se queda con ella.
-   `value.currency` dice en cuál están las demás: una fija, la del espacio o la que traiga otra columna. Sin
-   ella se toma la del espacio y sale el aviso `currency_not_declared`, igual que en una medida que junta una columna.
-   Si la dice y ninguna columna la toma, se rechaza (`currency_not_used`): lo normal es que falte marcar la columna como
-   monto en su dataset, y sin eso se sumarían varias monedas como si fueran un número.
-2. **La moneda que cambia por fila** (ADR 0228, punto 7.5) se sigue como parte de la moneda. Un monto así no se
-   suma ni se compara con un número escrito, salvo el cero.
-3. **Con tasas en el modelo, un total no se junta con un número escrito**, aunque hoy esté en una moneda fija:
-   la pregunta puede pedirlo en otra y el número quedaría en la de antes. Dentro del resumen sí se puede, porque
-   se convierte el resultado de la fila. Por lo mismo, dos totales en monedas distintas sí se juntan: llegan
-   convertidos. Si la pregunta no pide moneda, quien calcula tiene que rechazarlo (`mixed_units`).
-4. **Un corte de `TOTAL` es una dimensión del modelo**, no una columna: `TOTAL([venta], [zona])`. Es por lo que se
-   corta una pregunta. Al leer el texto de una fórmula de modelo ese nombre se tomaba por una medida y no había
-   cómo escribirlo; quedó corregido.
-5. **Propuesta: el formato.** La moneda y la unidad salen de la fórmula y no se repiten en `format`. `unit` le pone
-   nombre a lo que no lo tiene (unidades por existencia: `vueltas`), y desde ahí vale para quien la use. Pedir como
-   porcentaje un monto, o como monto una cantidad, se rechaza.
-6. **Entradas propias**: `@mixto/core/data-model` y `@mixto/query/model`. El modelo trae ahora el lenguaje de fórmulas
-   entero, y ni el navegador ni los hilos que dibujan gráficos lo usan. El índice de cada paquete no los carga.
-7. **Lo ya guardado** ([ADR 0239](0239-saving-publishing-and-verifying-the-model.md)) se abre, se edita y se publica igual.
-   Una versión guardada no se reescribe: sigue en la 1 y se convierte al leerla. Lo que se guarde desde ahora queda en
-   la 2. Guardar sin cambios no crea una versión, y una marca de verificada no cae por el cambio de forma. De una
-   medida por fórmula depende todo lo de las medidas que usa, y las dimensiones de sus `TOTAL`.
+1. **The currency of a formula.** A column of amounts that names its currency (ADR 0223) keeps it.
+   `value.currency` says in which the others are: a fixed one, that of the workspace or the one another column brings. Without
+   it that of the workspace is taken and the warning `currency_not_declared` comes out, the same as in a measure that aggregates a column.
+   If it says it and no column takes it, it is rejected (`currency_not_used`): normally what is missing is marking the column as
+   an amount in its dataset, and without that several currencies would be added up as if they were a number.
+2. **The currency that changes per row** (ADR 0228, point 7.5) is followed as part of the currency. An amount like that is not
+   added up or compared with a written number, save zero.
+3. **With rates in the model, a total is not joined with a written number**, even if today it is in a fixed currency:
+   the question may ask for it in another and the number would stay in the previous one. Inside the aggregation it can, because
+   the result of the row is converted. For the same reason, two totals in different currencies are joined: they arrive
+   converted. If the question does not ask for a currency, whoever computes has to reject it (`mixed_units`).
+4. **A breakdown of `TOTAL` is a dimension of the model**, not a column: `TOTAL([venta], [zona])`. It is what a
+   question is broken down by. On reading the text of a model formula that name was taken for a measure and there was no
+   way of writing it; it was fixed.
+5. **Proposal: the format.** The currency and the unit come out of the formula and are not repeated in `format`. `unit` gives
+   a name to what does not have one (units per stock: `vueltas`), and from then on it holds for whoever uses it. Asking for an
+   amount as a percentage, or for a quantity as an amount, is rejected.
+6. **Own entry points**: `@mixto/core/data-model` and `@mixto/query/model`. The model now brings the whole formula
+   language, and neither the browser nor the threads that draw charts use it. The index of each package does not load them.
+7. **What is already saved** ([ADR 0239](0239-saving-publishing-and-verifying-the-model.md)) is opened, edited and published the same.
+   A saved version is not rewritten: it stays at 1 and is converted on reading it. What is saved from now on stays at 2.
+   Saving without changes does not create a version, and a verified mark does not fall because of the change of shape. On a
+   formula measure depends everything of the measures it uses, and the dimensions of its `TOTAL`s.
 
-## Lo que todavía no
+## What not yet
 
-No hay pantalla para escribir una medida por fórmula. Calcularla es del motor:
+There is no screen for writing a formula measure. Computing it belongs to the engine:
 [ADR 0251](0251-the-engine-computes-formula-measures.md).
 
-Para quien siga:
+For whoever follows:
 
-- Lo que cada persona puede ver de una medida por fórmula sale de `expandFormula(...).names`, con las medidas de por
-  medio, no de las columnas que nombra ella misma.
-- Renombrar una medida cambia las fórmulas que la usan (punto 7.8): es del editor, que guarda las dos juntas.
+- What each person can see of a formula measure comes out of `expandFormula(...).names`, with the measures in
+  between, not of the columns it names itself.
+- Renaming a measure changes the formulas that use it (point 7.8): it belongs to the editor, which saves the two together.
 
-## Supuestos, y qué pasa si fallan
+## Assumptions, and what happens if they fail
 
-- **Que `workspaceCurrency` llegue a la revisión.** Sin ella, un monto que nadie nombra cuenta como otra moneda y no
-  se junta con ninguna: se rechaza de más, nunca de menos.
-- **Que las tasas estén para las dos monedas** lo dicen los datos: lo que no se pudo convertir sale en el aviso
-  `rate_missing`, como hoy.
+- **That `workspaceCurrency` reaches the check.** Without it, an amount nobody names counts as another currency and is not
+  joined with any: too much is rejected, never too little.
+- **That the rates exist for the two currencies** the data say: what could not be converted comes out in the warning
+  `rate_missing`, as today.

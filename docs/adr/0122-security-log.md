@@ -1,257 +1,257 @@
-# 0122. Registro de seguridad: entradas, salidas, intentos fallidos y permisos negados
+# 0122. Security log: sign-ins, sign-outs, failed attempts and denied permissions
 
-Fecha: 2026-11-23. Estado: aceptada, revisada. Arreglo (SR-07 de la
-[lista de control](../security/checklist.md)). Toca rutas sensibles:
-`apps/web/src/server/auth/` (`service.ts`, `throttle.ts`, `auth.ts`, `instance.ts`, `policy.ts`, y
-`security-log.ts` y `denied.ts` nuevos). Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-23. Status: accepted, reviewed. Fix (SR-07 of the
+[control list](../security/checklist.md)). It touches sensitive paths:
+`apps/web/src/server/auth/` (`service.ts`, `throttle.ts`, `auth.ts`, `instance.ts`, `policy.ts`, and
+`security-log.ts` and `denied.ts` new). What is marked as a proposal was not asked for.
 
-## Qué cambia de ADR anteriores
+## What changes from earlier ADRs
 
-- [ADR 0003](0003-configuration-errors-and-logging.md): el registro técnico gana cuatro eventos y un
-  límite de volumen para los de seguridad. El formato (una línea JSON, secretos tapados por
-  `redact`) no cambia.
-- [ADR 0011](0011-audit-log.md): no cambia. Aquí se dice por qué ninguno de estos eventos va a
+- [ADR 0003](0003-configuration-errors-and-logging.md): the technical log gains four events and a
+  volume limit for the security ones. The format (one JSON line, secrets covered by
+  `redact`) does not change.
+- [ADR 0011](0011-audit-log.md): does not change. Here it is said why none of these events goes to
   `audit_log`.
-- [ADR 0007](0007-authentication.md): el bloqueo (`auth.sign_in_blocked`) y el aviso de dirección
-  sin resolver (`auth.address_unresolved`) ya no dejan una línea por petición: pasan por el límite
-  de este ADR (el segundo, desde la revisión). Topes, llaves y respuestas del límite de intentos no
-  cambian.
+- [ADR 0007](0007-authentication.md): the block (`auth.sign_in_blocked`) and the unresolved address
+  warning (`auth.address_unresolved`) no longer leave one line per request: they go through the limit
+  of this ADR (the second, since the review). Caps, keys and answers of the attempt limit do not
+  change.
 
-## Decisión
+## Decision
 
-### Los eventos
+### The events
 
-Cuatro eventos nuevos en el registro técnico. Los de antes (`auth.sign_in_blocked`,
+Four new events in the technical log. The earlier ones (`auth.sign_in_blocked`,
 `auth.oidc.signed_in`, `auth.oidc.rejected`, `request.cross_site_rejected`,
-`jobs.tick_unauthorized`, …) conservan su nombre.
+`jobs.tick_unauthorized`, …) keep their names.
 
-| Evento                | Nivel | Cuándo                                                                                                                                                                                          |
-| --------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auth.signed_in`      | info  | Entró una persona: con contraseña (`method: password`) o con una sesión abierta sin contraseña (`method: session_start`: primer arranque, invitación, vuelta del proveedor).                    |
-| `auth.signed_out`     | info  | Salió una persona con sesión. Salir sin sesión no es una salida.                                                                                                                                |
-| `auth.sign_in_failed` | warn  | Un intento con contraseña que no entró (`invalid_credentials`), o una entrada que la librería dio por buena pero que dejó de valer porque la contraseña cambió a la vez (`session_superseded`). |
-| `authz.denied`        | warn  | Un permiso negado: un `403` de una ruta (`via: api`), de una acción del servidor (`via: action`) o la pantalla de "sin permiso" (`via: page`).                                                  |
+| Event                 | Level | When                                                                                                                                                                                                             |
+| --------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth.signed_in`      | info  | A person signed in: with a password (`method: password`) or with a session opened without a password (`method: session_start`: first startup, invitation, the provider's callback).                              |
+| `auth.signed_out`     | info  | A person with a session signed out. Signing out without a session is not a sign-out.                                                                                                                             |
+| `auth.sign_in_failed` | warn  | An attempt with a password that did not get in (`invalid_credentials`), or a sign-in the library took as good but that stopped being valid because the password changed at the same time (`session_superseded`). |
+| `authz.denied`        | warn  | A denied permission: a `403` of a route (`via: api`), of a server action (`via: action`) or the "no permission" screen (`via: page`).                                                                            |
 
-Campos: `userId` (el id de la cuenta; nunca el correo), `workspaceId` y `slug` (solo en
-`authz.denied`: una entrada o un fallo no son de un espacio), `action` y `reason` (el permiso y el
-motivo de la decisión), `httpMethod` (el de la petición), `route`, `requestId` y `address`. La dirección sale solo si la
-instalación dijo de qué cabecera sale (`CLIENT_IP_HEADER`), igual que en la auditoría y el límite
-de intentos: sin eso cualquiera la inventa. En `auth.sign_in_failed`, `known` dice si el correo
-escrito tenía cuenta; si la tiene, va su `userId`.
+Fields: `userId` (the account's id; never the email), `workspaceId` and `slug` (only in
+`authz.denied`: a sign-in or a failure do not belong to a workspace), `action` and `reason` (the permission and the
+reason of the decision), `httpMethod` (that of the request), `route`, `requestId` and `address`. The address comes out only if the
+installation said which header it comes from (`CLIENT_IP_HEADER`), the same as in the audit and the attempt
+limit: without that anyone invents it. In `auth.sign_in_failed`, `known` says whether the email
+typed had an account; if it does, its `userId` goes.
 
-**Para contar todas las entradas se mira `auth.signed_in`.** `auth.oidc.signed_in` sigue existiendo
-y lleva algo que aquel no (`linked`), pero cada entrada con el proveedor deja las dos: una por la
-vuelta del proveedor, otra porque se abrió la sesión. No es un error contarlas aparte.
+**To count all sign-ins look at `auth.signed_in`.** `auth.oidc.signed_in` still exists
+and carries something that one does not (`linked`), but each sign-in with the provider leaves both: one for the
+provider's callback, another because the session was opened. It is not a mistake to count them separately.
 
-### Nunca un secreto (la regla y su prueba)
+### Never a secret (the rule and its test)
 
-- **Lista cerrada de campos.** Cada evento se arma con los campos de arriba y nada más. No se vuelca
-  la petición, ni el cuerpo, ni las cabeceras, ni `error.message`. `action` y `reason` pasan solo si
-  tienen forma de código (letras, números y `._:-`, hasta 80): un texto libre en los detalles de un
-  error no llega al registro.
-- **El correo que escribe quien falla no se anota, ni su huella.** Una huella sin sal de un secreto
-  pegado por error en ese campo se adivina fuera de línea. En su lugar se busca la cuenta por correo
-  (siempre, exista o no) y solo se anota su `userId` si existe. Un fallo con un correo que no existe
-  dice `known: false` y nada más.
-- **La ruta**: sin parámetros de la dirección; las rutas de un solo uso (`/invite/…`,
-  `/reset-password/…`) con su token tapado (`pathForLog`); y un segmento que no tiene forma de
-  identificador o de nombre (largo o con signos) se reemplaza por `[x]`. El resto sigue pasando por
-  `redact`. Lo que queda: un segmento corto de letras y números que alguien escriba en una dirección
-  se anota. Solo se anota si la persona es miembro del espacio (si no, es un `404` y no hay evento).
-- **Pruebas**: en `security-events.test.ts` una contraseña pegada en el campo del correo, la
-  contraseña, el token de la sesión y el correo nunca aparecen en el registro, ni su `sha256`; en
-  `security-denied.test.ts` el cuerpo, la cookie, la cabecera de autorización y los parámetros de la
-  dirección tampoco; en `security-log.test.ts` un error con detalles de texto libre.
+- **A closed list of fields.** Each event is built with the fields above and nothing more. The request, the body, the headers or `error.message` are not dumped.
+  `action` and `reason` pass only if
+  they have the shape of a code (letters, numbers and `._:-`, up to 80): a free text in the details of an
+  error does not reach the log.
+- **The email typed by whoever fails is not noted, nor its fingerprint.** An unsalted fingerprint of a secret
+  pasted by mistake in that field is guessed offline. Instead the account is looked up by email
+  (always, whether it exists or not) and only its `userId` is noted if it exists. A failure with an email that does not exist
+  says `known: false` and nothing more.
+- **The route**: without address parameters; the single-use routes (`/invite/…`,
+  `/reset-password/…`) with their token covered (`pathForLog`); and a segment that does not have the shape of
+  an identifier or a name (long or with symbols) is replaced by `[x]`. The rest keeps going through
+  `redact`. What remains: a short segment of letters and numbers that someone types in an address
+  is noted. It is noted only if the person is a member of the workspace (if not, it is a `404` and there is no event).
+- **Tests**: in `security-events.test.ts` a password pasted in the email field, the
+  password, the session token and the email never appear in the log, nor their `sha256`; in
+  `security-denied.test.ts` the body, the cookie, the authorization header and the address
+  parameters neither; in `security-log.test.ts` an error with free-text details.
 
-### Dónde nacen: un solo punto por evento
+### Where they are born: a single point per event
 
-- `auth.signed_in`, `auth.sign_in_failed`, `auth.signed_out`: en `service.ts`, no en el gancho de la
-  librería. La librería ve una entrada buena que `stillValid` puede invalidar después; el servicio
-  ve el resultado final. La librería no se publica (no hay `/api/auth`), así que toda entrada y toda
-  salida pasan por el servicio. Entrar con el proveedor pide la contraseña por el mismo
-  `signIn` (`confirmLink`) o abre sesión por `startSession`: sin duplicar.
-- `auth.sign_in_blocked`: sigue naciendo en el límite de intentos (`throttle.ts`), pero ahora pasa
-  por el mismo registro y su tope.
-- `authz.denied`: donde el `403` **se vuelve respuesta o aviso**, no donde se lanza (`core` lanza
-  `forbidden` desde diez sitios, y algunos los captura el propio servicio y los trata: serían
-  falsos `403`). Tres fronteras, una función: `SecurityLog.registerDenied` marca el error y, si el
-  mismo error pasa por dos fronteras, queda una sola línea.
-  - Las rutas de la API: `handleApi`, en `api.ts`.
-  - Las acciones del servidor: `registerActionDenied` (`denied.ts`), llamada desde el mapeo de
-    errores de las acciones de ajustes y desde la acción de aceptar una invitación.
-  - Las pantallas: el componente `Forbidden` es el único lugar donde se dibuja "sin permiso" y
-    anota antes de dibujar. Cada página le pasa `ctx` y el `permission` que faltó. No se anota en
-    `ctx.allowed`, porque también lo usa el menú para ocultar entradas, y eso no es un permiso
-    negado. Una página que se dibuja dos veces en la misma petición anota una.
-> **Nota del 2026-11-26 (ADR 0162).** Hay una cuarta frontera: `runComparedQuery`
-> (`query-compare.ts`) devuelve un `403` como aviso de una forma dentro de una respuesta que sí llega,
-> y eso no pasa por `handleApi`. Lo anota ahí, con la razón del problema, una línea por razón y por
-> pedido, y con `via: api`.
+- `auth.signed_in`, `auth.sign_in_failed`, `auth.signed_out`: in `service.ts`, not in the library's
+  hook. The library sees a good sign-in that `stillValid` can invalidate afterwards; the service
+  sees the final result. The library is not published (there is no `/api/auth`), so every sign-in and every
+  sign-out goes through the service. Signing in with the provider asks for the password through the same
+  `signIn` (`confirmLink`) or opens a session through `startSession`: without duplicating.
+- `auth.sign_in_blocked`: it is still born in the attempt limit (`throttle.ts`), but now it goes
+  through the same log and its cap.
+- `authz.denied`: where the `403` **becomes an answer or a notice**, not where it is thrown (`core` throws
+  `forbidden` from ten places, and some are caught by the service itself, which handles them: they would be
+  false `403`s). Three boundaries, one function: `SecurityLog.registerDenied` marks the error and, if the
+  same error goes through two boundaries, a single line remains.
+  - The API routes: `handleApi`, in `api.ts`.
+  - The server actions: `registerActionDenied` (`denied.ts`), called from the error mapping
+    of the settings actions and from the action of accepting an invitation.
+  - The screens: the `Forbidden` component is the only place where "no permission" is drawn and
+    it notes before drawing. Each page passes it `ctx` and the `permission` that was missing. It is not noted in
+    `ctx.allowed`, because the menu also uses it to hide entries, and that is not a denied
+    permission. A page drawn twice in the same request notes once.
+> **Note of 2026-11-26 (ADR 0162).** There is a fourth boundary: `runComparedQuery`
+> (`query-compare.ts`) returns a `403` as a notice of a shape inside an answer that does arrive,
+> and that does not go through `handleApi`. It notes it there, with the problem's reason, one line per reason and per
+> request, and with `via: api`.
 
-- **La prueba guarda** (`security-log.guard.test.ts`) falla si: un nombre de evento se escribe fuera
-  de `security-log.ts` y `policy.ts`; un archivo trata un `"forbidden"` sin llamar a `registerDenied`;
-  una ruta de la API de un espacio no usa `handleApi`; `errorResponse` se llama desde otro archivo;
-  una ruta fuera de la API de un espacio devuelve un `403` por su cuenta; se escribe la clave de
-  idioma de "sin permiso" fuera de `Forbidden`; o una página usa `<Forbidden />` sin `ctx` y
+- **The guard test** (`security-log.guard.test.ts`) fails if: an event name is written outside
+  `security-log.ts` and `policy.ts`; a file handles a `"forbidden"` without calling `registerDenied`;
+  an API route of a workspace does not use `handleApi`; `errorResponse` is called from another file;
+  a route outside a workspace's API returns a `403` on its own; the language key of
+  "no permission" is written outside `Forbidden`; or a page uses `<Forbidden />` without `ctx` and
   `permission`.
 
-### El volumen
+### The volume
 
-Quien prueba miles de contraseñas o tantea miles de rutas generaría miles de líneas. El límite es
-**por proceso y en memoria**, sin tabla ni escrituras a la base en el camino caliente de quien ataca
-(`SECURITY_LOG_LIMITS` en `policy.ts`, constantes, no configuración):
+Whoever tries thousands of passwords or gropes thousands of routes would generate thousands of lines. The limit is
+**per process and in memory**, without a table or writes to the database on the attacker's hot path
+(`SECURITY_LOG_LIMITS` in `policy.ts`, constants, not configuration):
 
-- Por evento, en ventanas de 60 s: cada sujeto (el `userId`; si no hay, la dirección; si no, un
-  sujeto común) tiene un cupo de líneas con detalle (10; para `auth.sign_in_blocked`, 1), y el
-  evento tiene un tope global (200; 1000 para las entradas y salidas; 100 para los bloqueos).
-- Cada evento tiene el suyo: una rociada de uno no gasta el cupo de los demás.
-- Lo que pasa del tope no se escribe: se cuenta. La primera línea suprimida de la ventana deja una
-  línea `security_log.limited` (qué evento, por qué cupo y cuánto vale); al cerrar la ventana sale
-  **una** línea `security_log.summary` con cuántas se escribieron y cuántas se suprimieron, por
-  sujeto y por tope global. El resumen sale con el siguiente evento de ese nombre o, si no llega
-  ninguno, con un reloj que no mantiene vivo el proceso.
-- La memoria no crece con quien tantea: se recuerdan hasta 10 000 sujetos por ventana; los demás
-  comparten una cubeta común con su propio cupo.
+- Per event, in windows of 60 s: each subject (the `userId`; if there is none, the address; if not, a
+  common subject) has a quota of lines with detail (10; for `auth.sign_in_blocked`, 1), and the
+  event has a global cap (200; 1000 for sign-ins and sign-outs; 100 for blocks).
+- Each event has its own: a spray of one does not spend the quota of the others.
+- What goes past the cap is not written: it is counted. The first suppressed line of the window leaves a
+  `security_log.limited` line (which event, by which quota and its value); on closing the window
+  **one** `security_log.summary` line comes out with how many were written and how many suppressed, by
+  subject and by global cap. The summary comes out with the next event of that name or, if none
+  arrives, with a clock that does not keep the process alive.
+- Memory does not grow with whoever probes: up to 10,000 subjects are remembered per window; the others
+  share a common bucket with its own quota.
 
-**Lo que esto no da, dicho claro:**
+**What this does not give, said clearly:**
 
-- **Una rociada que llena el tope global de un evento tapa el detalle de los demás sujetos de ese
-  evento en esa ventana.** Quedan contados (el resumen dice cuántos), no detallados. Para no perder
-  el rastro de una cuenta concreta, el bloqueo por intentos (`auth.sign_in_blocked`) y las entradas
-  tienen su propio tope, y el límite por correo y por dirección de la entrada (10 y 30 en 15 minutos)
-  acota los fallos por cuenta: los cinco intentos por debajo del bloqueo de una cuenta caen dentro
-  del cupo de su sujeto. Pero con una rociada de miles de correos desde direcciones distintas, el
-  intento de otra persona en esa ventana queda contado y no detallado. Es la elección: acotar el
-  disco por encima de detallar todo.
-- **El tope es por proceso.** Con varios procesos, el máximo de líneas por ventana es el tope por el
-  número de procesos. Es un acotado, no una exactitud.
-- **El resumen de la última ventana puede no escribirse** si el proceso muere antes de que se cierre.
-  La línea `security_log.limited` ya dejó dicho que se empezó a limitar.
+- **A spray that fills the global cap of an event covers the detail of the other subjects of that
+  event in that window.** They are counted (the summary says how many), not detailed. So as not to lose
+  the trace of a specific account, the attempt block (`auth.sign_in_blocked`) and the sign-ins
+  have their own cap, and the sign-in limit per email and per address (10 and 30 in 15 minutes)
+  bounds the failures per account: the five attempts below an account's block fall within
+  the quota of its subject. But with a spray of thousands of emails from different addresses, another
+  person's attempt in that window is counted and not detailed. That is the choice: bounding the
+  disk above detailing everything.
+- **The cap is per process.** With several processes, the maximum of lines per window is the cap times the
+  number of processes. It is a bound, not an exactness.
+- **The summary of the last window may not be written** if the process dies before it closes.
+  The `security_log.limited` line already said that limiting had started.
 
-### `audit_log`: ninguno
+### `audit_log`: none
 
-- `audit_log` es una fila por **cambio**, escrita en la misma transacción que el cambio, con lista
-  cerrada de acciones, por espacio, y la ve quien tiene `audit.view` (ADR 0011). Una entrada, una
-  salida o un `403` no cambian nada.
-- Una entrada y un fallo con un correo desconocido no pertenecen a ningún espacio.
-- La tabla es solo de agregar (los disparadores impiden borrar y podar). Miles de filas de quien
-  prueba contraseñas llenarían una tabla que no se puede limpiar y que ve el administrador.
-- Los avisos de seguridad de F4 (S8) leerán del registro técnico o decidirán su propia tabla, con su
-  retención.
+- `audit_log` is one row per **change**, written in the same transaction as the change, with a closed
+  list of actions, per workspace, and whoever has `audit.view` sees it (ADR 0011). A sign-in, a
+  sign-out or a `403` change nothing.
+- A sign-in and a failure with an unknown email belong to no workspace.
+- The table is append-only (triggers prevent deleting and pruning). Thousands of rows from whoever
+  tries passwords would fill a table that cannot be cleaned and that the administrator sees.
+- The security alerts of F4 (S8) will read from the technical log or decide on their own table, with its
+  retention.
 
-### Lo que no entra
+### What does not go in
 
-- **Los `404`** de quien no es miembro de un espacio: no se confirma que exista, y tampoco se anota.
-- **Las pruebas de quién se es** desde una sesión abierta (la contraseña al volver a identificarse o
-  al cambiarla) y los intentos de recuperar la contraseña no son entradas: quedan como están.
-- **`auth.address_unresolved`** (la instalación pidió limitar por dirección y la petición no la
-  trae) quedaba una vez por petición, sin tope. La revisión lo pasó por el mismo límite (ver
-  "Cambios de la revisión", punto 3).
+- **The `404`s** of whoever is not a member of a workspace: its existence is not confirmed, and it is not noted either.
+- **The proofs of who one is** from an open session (the password when identifying again or
+  when changing it) and the attempts to recover the password are not sign-ins: they stay as they are.
+- **`auth.address_unresolved`** (the installation asked to limit by address and the request does not
+  bring it) was left once per request, without a cap. The review passed it through the same limit (see
+  "Changes from the review", point 3).
 
-## Pruebas de main que cambian por diseño
+## Main's tests that change by design
 
-Ninguna. El bloqueo (`auth.sign_in_blocked`) ya no escribe una línea por cada petición bloqueada,
-sino una por cuenta y ventana más el resumen; la prueba de main que busca esa línea sigue pasando
-(la primera sale). Las pruebas de main que construyen `createAuthService(auth, db)` o
-`createAuth({...})` sin el registro siguen igual: crean uno propio. Las 1838 pruebas del paquete
-`web`, con las de main sin tocar, pasan.
+None. The block (`auth.sign_in_blocked`) no longer writes one line for each blocked request,
+but one per account and window plus the summary; main's test that looks for that line still passes
+(the first one comes out). Main's tests that build `createAuthService(auth, db)` or
+`createAuth({...})` without the log are unchanged: they create one of their own. The 1838 tests of the
+`web` package, with main's untouched, pass.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Otro cambio** (límite de intentos en la vuelta del proveedor y al probar conexiones) toca
-  `auth/` y probablemente `throttle.ts`: un bloqueo nuevo se anota con
-  `securityLog.signInBlocked` (no con `logger.warn`), con su sujeto, y suma su tope a
-  `SECURITY_LOG_LIMITS` si es un evento nuevo. Un fallo nuevo de entrada se anota con
+- **Another change** (attempt limit on the provider's callback and on connection tests) touches
+  `auth/` and probably `throttle.ts`: a new block is noted with
+  `securityLog.signInBlocked` (not with `logger.warn`), with its subject, and adds its cap to
+  `SECURITY_LOG_LIMITS` if it is a new event. A new sign-in failure is noted with
   `signInFailed`.
-- **Un 403 nuevo** no necesita nada si pasa por `handleApi`, por el mapeo de errores de una acción
-  que llame a `registerActionDenied` o por `<Forbidden ctx permission>`. La prueba guarda avisa si
-  se trata un `403` en un archivo sin pasar por ahí.
-- **Los avisos de seguridad de F4 (S8)** parten de `auth.signed_in`, `auth.sign_in_failed`,
-  `auth.sign_in_blocked` y `authz.denied`, y de `security_log.summary` para saber cuánto no se
-  detalló.
-- **Un evento de seguridad nuevo** se suma a `SECURITY_LOG_LIMITS` y a `SecurityLog`; nada se
-  escribe con `logger.warn` suelto.
+- **A new 403** needs nothing if it goes through `handleApi`, through the error mapping of an action
+  that calls `registerActionDenied` or through `<Forbidden ctx permission>`. The guard test warns if
+  a `403` is handled in a file without going through there.
+- **The security alerts of F4 (S8)** start from `auth.signed_in`, `auth.sign_in_failed`,
+  `auth.sign_in_blocked` and `authz.denied`, and from `security_log.summary` to know how much was not
+  detailed.
+- **A new security event** is added to `SECURITY_LOG_LIMITS` and to `SecurityLog`; nothing is
+  written with a loose `logger.warn`.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Fable 5.2, esfuerzo alto, el 23-nov-2026 (PR de revisión sobre `claude/arreglo-162`). No
-pasaba sin graves: tres, los tres arreglados, cada uno con una prueba que falla sin el arreglo. La
-vara fue la promesa del encargo (seis frases); otro pendiente no tiene comentarios con otra.
+Reviewed by: Fable 5.2, high effort, on 23-Nov-2026 (review PR on `claude/arreglo-162`). It did not
+pass without serious ones: three, all three fixed, each with a test that fails without the fix. The
+yardstick was the promise of the assignment (six sentences); another pending item has no comments with another.
 
-1. **Una salida que no cerró la sesión quedaba anotada como salida (de mantenimiento).** `signOut`
-   leía la sesión, llamaba a la librería y anotaba `auth.signed_out` si la lectura había
-   encontrado a alguien. La librería atrapa el error de su borrado y sigue como si hubiera salido
-   bien, así que con una base que lee pero no borra quedaba la línea de salida y la sesión
-   viva. Reproducido con un disparador que rechaza el borrado en `session`. Ahora, después de la
-   librería, el servicio mira en la base si la fila de ese token sigue: se anota solo si ya no
-   está, y si no se puede saber (la base no responde) no se anota. **Lo que no cambia aquí:** la
-   respuesta a la persona (sigue recibiendo el 303 y la cookie borrada) y sus textos son de otro cambio.
-   (Cerrado después por el [ADR 0245](0245-without-deleting-the-session-there-is-no-sign-out.md): si el borrado
-   falla, no hay cookie borrada ni salida, y la persona lo ve.)
-   Mientras tanto, de una salida que no cerró queda la línea `auth.library` con el error del
-   borrado, no un evento propio. Dos salidas a la vez con la misma cookie pueden dejar dos líneas:
-   las dos pidieron salir con una sesión válida y las dos terminaron con la sesión cerrada.
-2. **Repetir el `x-request-id` servía para esconderse (de la fase: un 403 que no deja evento).**
-   Para no anotar dos veces una pantalla dibujada dos veces en la misma petición, `denied`
-   recordaba `requestId|ruta|permiso` y descartaba lo repetido **sin contarlo**. Pero `proxy.ts`
-   conserva el `x-request-id` que mande quien pide. Con un identificador fijo, quien tantea una
-   pantalla 25 veces dejaba una línea y ningún resumen; y la llave no llevaba a la persona: otra
-   persona con el mismo identificador, ruta y permiso no dejaba ninguna línea. Ahora el descarte
-   vive en `registerPageDenied` (`denied.ts`) y su llave es el objeto de cabeceras que el marco
-   entrega, uno solo por petición y que nadie de afuera elige (se guarda en un `WeakMap`: se va
-   con la petición, sin memoria que acotar). `SecurityLog.denied` ya no descarta nada: lo que no se
-   escribe pasó del cupo y queda contado. **Suposición, en sus dos direcciones:** el marco
-   entrega un objeto de cabeceras por petición, el mismo en toda ella y distinto entre peticiones
-   (Next 16.4.6: `createRequestStore` lo arma una vez por petición y `headers()` resuelve siempre a
-   ese; leído en su código). Si dejara de ser el mismo dentro de una petición, una pantalla
-   dibujada dos veces se anotaría dos veces, que pasan por el cupo: no se pierde nada. Si dos
-   peticiones llegaran a compartirlo, la segunda negación igual de la misma persona se descartaría
-   sin contar, que es la falla de este punto: al subir de versión del marco hay que volver a
-   mirarlo. En los recorridos, contra el servidor de verdad, la visita de quien no puede ver
-   miembros dejó una sola línea.
-3. **Quien prueba miles de contraseñas seguía dejando una línea por intento (de mantenimiento).**
-   El tope de `auth.sign_in_failed` no acotaba el registro: por cada intento fallido la librería
-   escribe su propia línea (`auth.library`, "User not found" o "Invalid password", nivel `warn`),
-   sin tope, y con `CLIENT_IP_HEADER` puesta y sin la cabecera en la petición salía además
-   `auth.address_unresolved`. Medido: 305 intentos, 626 líneas. Los dos pasan ahora por
-   `SecurityLog`, con su fila en `SECURITY_LOG_LIMITS`: `auth.library` con un cupo por mensaje
-   (10 por ventana; 100 en total; la llave es el comienzo del mensaje, hasta 120 caracteres) y
-   `auth.address_unresolved` con un solo cupo común (10). Lo suprimido sale en
-   `security_log.summary`, como lo demás. Los mismos 305 intentos dejan 43 líneas. `throttle.ts`
-   ya no recibe el `logger`: todo lo que escribe va por `SecurityLog`. Topes, llaves y respuestas
-   del límite de intentos no cambian. **Prueba de main:** ninguna cambia. La de `auth.test.ts` que
-   cuenta diez avisos de dirección en diez peticiones sigue pasando porque el cupo es diez; si
-   alguien baja ese cupo, esa prueba cambia por diseño y hay que declararlo.
+1. **A sign-out that did not close the session was noted as a sign-out (of maintenance).** `signOut`
+   read the session, called the library and noted `auth.signed_out` if the reading had
+   found someone. The library catches the error of its delete and goes on as if it had gone
+   well, so with a database that reads but does not delete, the sign-out line remained and the session
+   stayed alive. Reproduced with a trigger that rejects the delete on `session`. Now, after the
+   library, the service looks in the database whether the row of that token is still there: it is noted only if it is
+   no longer there, and if it cannot be known (the database does not answer) it is not noted. **What does not change here:** the
+   answer to the person (they still receive the 303 and the deleted cookie) and its texts belong to another change.
+   (Closed afterwards by [ADR 0245](0245-without-deleting-the-session-there-is-no-sign-out.md): if the delete
+   fails, there is no deleted cookie or sign-out, and the person sees it.)
+   Meanwhile, of a sign-out that did not close what remains is the `auth.library` line with the error of the
+   delete, not an event of its own. Two sign-outs at once with the same cookie can leave two lines:
+   both asked to sign out with a valid session and both ended with the session closed.
+2. **Repeating the `x-request-id` served to hide (of the phase: a 403 that leaves no event).**
+   So as not to note twice a screen drawn twice in the same request, `denied`
+   remembered `requestId|ruta|permiso` and discarded what was repeated **without counting it**. But `proxy.ts`
+   keeps the `x-request-id` sent by whoever asks. With a fixed identifier, whoever probes a
+   screen 25 times left one line and no summary; and the key did not carry the person: another
+   person with the same identifier, route and permission left no line at all. Now the discard
+   lives in `registerPageDenied` (`denied.ts`) and its key is the headers object that the framework
+   delivers, a single one per request and that nobody outside chooses (it is kept in a `WeakMap`: it goes
+   with the request, without memory to bound). `SecurityLog.denied` no longer discards anything: what is not
+   written went past the quota and is counted. **Assumption, in both directions:** the framework
+   delivers one headers object per request, the same throughout it and different between requests
+   (Next 16.4.6: `createRequestStore` builds it once per request and `headers()` always resolves to
+   that one; read in its code). If it stopped being the same within one request, a screen
+   drawn twice would be noted twice, which go through the quota: nothing is lost. If two
+   requests got to share it, the second equal denial of the same person would be discarded
+   without counting, which is the fault of this point: on upgrading the framework's version it has to be
+   looked at again. In the walks, against the real server, the visit of whoever cannot see
+   members left a single line.
+3. **Whoever tries thousands of passwords still left a line per attempt (of maintenance).**
+   The cap of `auth.sign_in_failed` did not bound the log: for each failed attempt the library
+   writes its own line (`auth.library`, "User not found" or "Invalid password", level `warn`),
+   without a cap, and with `CLIENT_IP_HEADER` set and without the header in the request
+   `auth.address_unresolved` also came out. Measured: 305 attempts, 626 lines. Both now go through
+   `SecurityLog`, with their row in `SECURITY_LOG_LIMITS`: `auth.library` with a quota per message
+   (10 per window; 100 in total; the key is the start of the message, up to 120 characters) and
+   `auth.address_unresolved` with a single common quota (10). What is suppressed comes out in
+   `security_log.summary`, like the rest. The same 305 attempts leave 43 lines. `throttle.ts`
+   no longer receives the `logger`: everything it writes goes through `SecurityLog`. Caps, keys and answers
+   of the attempt limit do not change. **Main's test:** none changes. The one of `auth.test.ts` that
+   counts ten address warnings in ten requests still passes because the quota is ten; if
+   someone lowers that quota, that test changes by design and it has to be declared.
 
-Comprobado sin hallazgo: la búsqueda de la cuenta al fallar hace la misma consulta exista o no el
-correo, y la respuesta es la misma; la cabecera de dirección pasa por la regla de la librería, que
-solo deja direcciones bien formadas (un texto armado no llega al campo `address` ni a la llave del
-cupo); `throttle.ts` conserva topes, llaves y respuestas; las páginas de conexiones y de datasets
-vuelven a pedir el mismo permiso que ya miraron, así que solo alcanzan un `forbidden` si el permiso
-cambia entre dos lecturas; y la cola revisa al aceptar lo mismo que al correr.
+Checked without a finding: looking up the account on failure makes the same query whether the
+email exists or not, and the answer is the same; the address header goes through the library's rule, which
+only lets well-formed addresses through (a built text does not reach the `address` field or the key of the
+quota); `throttle.ts` keeps caps, keys and answers; the connections and datasets pages
+ask again for the same permission they already looked at, so they only reach a `forbidden` if the permission
+changes between two readings; and the queue checks on accepting the same as on running.
 
-Queda abierto (menores y lo que no es de esta tarea; el orquestador los vuelve issue):
+What remains open (minor ones and what is not from this task; the orchestrator turns them into issues):
 
-- Cerrado después: `request.cross_site_rejected` (el `403` de `proxy.ts`) pasa por `SecurityLog`,
-  con un solo cupo de 20 líneas por ventana para todos los orígenes, y la cabecera `Origin` se corta
-  en 200 caracteres.
-- Con `LOG_LEVEL=warn` las entradas y las salidas (nivel `info`) no se escriben, y el límite las
-  cuenta igual como escritas.
-- El resumen lo cierra un reloj que mira la hora de la máquina: si esa hora retrocede dentro de la
-  ventana, el reloj no la cierra y el resumen espera al siguiente evento de seguridad.
-- Una entrada correcta cuya sesión se cerró antes de quedar vigente se anota como
-  `invalid_credentials`, no como `session_superseded`.
-- Si la relectura de la contraseña falla después de que la librería abrió la sesión, la entrada
-  lanza y no queda `auth.signed_in` (no reproducido).
-- `auth.previous_session_closed`, `auth.sessions_evicted` y `auth.password_rehashed` salen una por
-  entrada, sin tope: los alcanza solo quien tiene una contraseña válida.
-- La ruta de un `authz.denied` de una acción es la dirección a la que se mandó el envío, que elige
-  quien llama (dentro de lo que deja `routeForLog`); lo que identifica lo negado es `action`.
-- La prueba guarda se esquiva con un `"use server"` que no esté al comienzo del archivo (tras un
-  comentario o dentro de una función), con un `status === 403` escrito a mano o desde
-  `components/` y `lib/`. Hoy nada se escapa por ahí.
-- De las pruebas nuevas, cuatro de la guarda pasan también con el código de main (lo dice la
-  compuerta: 50 nuevas, 46 fallan con main): cuidan algo que ya se cumplía.
-- Lo que el PR ya dejaba abierto sigue igual: el trabajo de la cola que falla con `forbidden` al
-  correr (`query-jobs.ts`), un `403` que lance una página sin pasar por `<Forbidden>` y los `404`
-  de quien no es miembro.
+- Closed afterwards: `request.cross_site_rejected` (the `403` of `proxy.ts`) goes through `SecurityLog`,
+  with a single quota of 20 lines per window for all origins, and the `Origin` header is cut
+  at 200 characters.
+- With `LOG_LEVEL=warn` sign-ins and sign-outs (level `info`) are not written, and the limit
+  counts them as written all the same.
+- The summary is closed by a clock that looks at the machine's time: if that time goes back within the
+  window, the clock does not close it and the summary waits for the next security event.
+- A correct sign-in whose session was closed before becoming current is noted as
+  `invalid_credentials`, not as `session_superseded`.
+- If re-reading the password fails after the library opened the session, the sign-in
+  throws and no `auth.signed_in` remains (not reproduced).
+- `auth.previous_session_closed`, `auth.sessions_evicted` and `auth.password_rehashed` come out one per
+  sign-in, without a cap: only whoever has a valid password reaches them.
+- The route of an `authz.denied` of an action is the address the submission was sent to, chosen by
+  whoever calls (within what `routeForLog` allows); what identifies what was denied is `action`.
+- The guard test is dodged with a `"use server"` that is not at the start of the file (after a
+  comment or inside a function), with a `status === 403` written by hand or from
+  `components/` and `lib/`. Today nothing escapes that way.
+- Of the new tests, four of the guard also pass with main's code (the
+  gate says so: 50 new, 46 fail with main): they look after something that was already met.
+- What the PR already left open is still the same: the queue job that fails with `forbidden` when
+  running (`query-jobs.ts`), a `403` thrown by a page without going through `<Forbidden>` and the `404`s
+  of whoever is not a member.

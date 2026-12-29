@@ -4,7 +4,7 @@
  *
  * The library always reads UTF-8. The server sends the rows of a `fetch` only when it has finished
  * it, with the encoding there is then: the session fixes it before each batch and reads it
- * afterwards, in the same request (ADR 0059, "Cambios del arreglo"). What it delivers, then, is the
+ * afterwards, in the same request (ADR 0059, "Changes from the fix"). What it delivers, then, is the
  * good thing or an error: never a badly decoded text.
  *
  * How to read the tests:

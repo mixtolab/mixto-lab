@@ -1,420 +1,420 @@
-# 0189. El motor de forma trabaja por columnas
+# 0189. The shape engine works by columns
 
-Fecha: 2026-11-27. Estado: aceptada, revisada. Arreglo (lo dejó escrito otro cambio, ADR
-0175, «Cuarta ronda»). Lo marcado como propuesta no lo pedía el issue.
+Date: 2026-11-27. Status: accepted, reviewed. Fix (another change left it written, ADR
+0175, "Fourth round"). What is marked as a proposal was not asked for by the issue.
 
-## Contexto
+## Context
 
-La forma más pesada que el documento admite, sobre el resultado más grande de fábrica (100.000
-filas, 49,8 MiB de JSON, cada texto suyo), llevaba al proceso a unos 765 MiB: unas 15 veces sus
-filas. Eso obligó a darle a la app 1.152 MiB en la talla chica. El issue pide medir cada etapa,
-bajar la causa y dejar una regla.
+The heaviest shape the document admits, over the largest factory result (100,000
+rows, 49.8 MiB of JSON, each text its own), took the process to some 765 MiB: some 15 times its
+rows. That forced giving the app 1,152 MiB in the small size. The issue asks to measure each stage,
+lower the cause and leave a rule.
 
-## Cuánto pesa cada etapa, medido
+## How much each stage weighs, measured
 
-`shape-measure.ts` suma `--etapas`: corre cada etapa en su propio proceso (la memoria residente
-máxima es de toda la vida del proceso), cada una con las anteriores, tres veces, y la diferencia es
-lo que suma la etapa. Después mide en el mismo proceso, con el recolector a mano, lo que queda vivo,
-corre las variantes del peor caso y busca el tope de hilo más chico con el que cabe (de 8 en 8 MiB).
+`shape-measure.ts` adds `--etapas`: it runs each stage in its own process (the maximum resident
+memory is for the whole life of the process), each with the previous ones, three times, and the difference is
+what the stage adds. Afterwards it measures in the same process, with the collector by hand, what stays alive,
+runs the variants of the worst case and looks for the smallest thread cap it fits in (in 8-by-8 MiB steps).
 
 ```
 pnpm exec tsx packages/query/src/measure/shape-measure.ts Etc/GMT+3 --etapas --talla=small --relleno=430
 ```
 
-M1 Pro, Node 24.22.3, tope del hilo 384 MiB (el de entonces), mediana de 3 corridas. «Por byte» es
-MiB del proceso por MiB de JSON de las filas. Lo de main se midió con este mismo guion sobre el
-motor de main (una copia de main con solo el guion nuevo).
+M1 Pro, Node 24.22.3, thread cap 384 MiB (the one then), median of 3 runs. "Per byte" is
+MiB of the process per MiB of JSON of the rows. That of main was measured with this same script over the
+main engine (a copy of main with only the new script).
 
-| Etapa                                            | Main: suma (por byte) | Columnas: suma (por byte) |
-| ------------------------------------------------ | --------------------- | ------------------------- |
-| `filas`: armarlas y pesarlas en el proceso       | 240 (4,8)             | 243 (4,9)                 |
-| `hilo`: arrancar el hilo, sin mandarle filas     | 40 (0,8)              | 35 (0,7)                  |
-| `copia`: el clon al hilo, que responde sin forma | 119 (2,4)             | 119 (2,4)                 |
-| `motor`: aplicar la forma, sin devolver filas    | 363 (7,3)             | 304 (6,1)                 |
-| `salida`: devolver las filas de salida           | 9 (0,2)               | 5 (0,1)                   |
-| **El proceso entero**                            | **771 (15,5)**        | **706 (14,2)**            |
+| Stage                                                           | Main: adds (per byte) | Columns: adds (per byte) |
+| --------------------------------------------------------------- | --------------------- | ------------------------ |
+| `filas`: building them and weighing them in the process         | 240 (4.8)             | 243 (4.9)                |
+| `hilo`: starting the thread, without sending it rows            | 40 (0.8)              | 35 (0.7)                 |
+| `copia`: the clone to the thread, which answers without a shape | 119 (2.4)             | 119 (2.4)                |
+| `motor`: applying the shape, without returning rows             | 363 (7.3)             | 304 (6.1)                |
+| `salida`: returning the output rows                             | 9 (0.2)               | 5 (0.1)                  |
+| **The whole process**                                           | **771 (15.5)**        | **706 (14.2)**           |
 
-Por qué pesa cada una:
+Why each one weighs:
 
-- **`filas`** (4,8 veces): las filas viven 70,5 MiB en el montón (`vivo en el montón`), pero el
-  montón del proceso llega a 216 MiB: V8 no limpia mientras tiene lugar, y lo que sobra de armarlas
-  queda reservado. No es del motor: en la app es lo que trae la consulta o la caché, y pasa antes de
-  pedir la forma.
-- **`hilo`** (0,7): el hilo con Node, el cargador y el motor ya cargados; su montón, 33 MiB.
-- **`copia`** (2,4): el clon que viaja pesa 49,7 MiB (está a la vez en el proceso y en el hilo
-  mientras se copia) y la copia vive 70,2 MiB en el hilo, cuyo montón llega a 197 MiB.
-- **`motor`** (7,3 en main): lo que el motor arma por dentro. Con el motor de main, el peor caso
-  necesitaba un hilo de 312 MiB (con 304 no cabe): 100.000 filas de trabajo de 103 valores cada una
-  (las 50 medidas y las 50 participaciones, cada número en su caja), un texto JSON por grupo que
-  repetía los valores de la fila (el `producto` largo, unos 490 bytes por grupo) y la copia de
-  cada fila del resultado en el camino sin agrupar. Las variantes lo confirman: con una sola medida
-  y una participación, el proceso suma 603 MiB en vez de 766; sin participaciones, 648; sin el texto
-  largo en los grupos, 763 (en main la llave larga pesaba poco frente a las columnas).
-- **`salida`** (0,2): el peor caso devuelve 3 columnas (8,6 MiB vivos, 3,1 de clon). Los casos que
-  devuelven las 100.000 filas enteras (`--variante=sin-forma` y `orden-por-dos-textos`) suman 513 y
-  516 MiB con el motor de columnas: menos que el peor caso, así que la forma más pesada sigue siendo
-  esa.
+- **`filas`** (4.8 times): the rows live 70.5 MiB in the heap (`vivo en el montón`), but the
+  process heap reaches 216 MiB: V8 does not clean while it has room, and what is left over from building them
+  stays reserved. It does not belong to the engine: in the app it is what the query or the cache brings, and it happens before
+  asking for the shape.
+- **`hilo`** (0.7): the thread with Node, the loader and the engine already loaded; its heap, 33 MiB.
+- **`copia`** (2.4): the clone that travels weighs 49.7 MiB (it is in the process and in the thread at once
+  while it is copied) and the copy lives 70.2 MiB in the thread, whose heap reaches 197 MiB.
+- **`motor`** (7.3 in main): what the engine builds inside. With main's engine, the worst case
+  needed a thread of 312 MiB (with 304 it does not fit): 100,000 work rows of 103 values each
+  (the 50 measures and the 50 participations, each number in its box), a JSON text per group that
+  repeated the values of the row (the long `producto`, some 490 bytes per group) and the copy of
+  each row of the result on the path without grouping. The variants confirm it: with a single measure
+  and one participation, the process adds up to 603 MiB instead of 766; without participations, 648; without the long
+  text in the groups, 763 (in main the long key weighed little against the columns).
+- **`salida`** (0.2): the worst case returns 3 columns (8.6 MiB alive, 3.1 of clone). The cases that
+  return the whole 100,000 rows (`--variante=sin-forma` and `orden-por-dos-textos`) add up to 513 and
+  516 MiB with the column engine: less than the worst case, so the heaviest shape is still
+  that one.
 
-## Qué se decidió
+## What was decided
 
-**1. El motor trabaja con una tabla por columnas** (`packages/query/src/shape.ts`):
+**1. The engine works with a table by columns** (`packages/query/src/shape.ts`):
 
-- Una fila de trabajo por grupo, o por fila que pasó el filtro, sin copiar las filas de origen: una
-  columna de agrupación o del resultado se lee de su fila de origen.
-- Cada medida y cada calculado se guarda en su columna (`StoredColumn`): los números en un arreglo
-  solo de números, que V8 guarda sin caja, y un bit por fila para el nulo. Pasa a una lista de
-  valores la primera vez que recibe otra cosa (el texto de una suma exacta, un `min` de textos).
-  **Todo vive en el montón de V8**: así el tope del hilo lo cuenta. Un `Float64Array` quedaría
-  fuera del tope (`resourceLimits` no cuenta los `ArrayBuffer`), y el tope dejaría de acotar al
-  motor.
-- Los grupos se buscan por números: cada llave (`valueKey`) se cambia por su número dentro de su
-  columna, y el grupo, por esos números. Las filas de cada grupo van en un solo `Int32Array`, cada
-  grupo en su trozo (12 bytes por fila, fuera del montón, acotados por las filas).
-- Cada columna guardada se suelta después de su último lector (el último calculado que la lee),
-  salvo las que se leen después: las del orden, las que viajan y las de los acumulados. La fila del
-  resto guarda sus celdas aparte, así soltar una columna no le quita la suya. Leer una columna
-  soltada es un error del motor, no un nulo.
-- **Se calcula todo, en el mismo orden de antes**: grupo por grupo y medida por medida, y los
-  calculados en su orden, también los que nadie lee. Así un resultado con un valor fuera de tipo
-  falla con el mismo error. Solo cambia dónde se guarda lo calculado y cuándo se suelta.
+- One work row per group, or per row that passed the filter, without copying the source rows: a
+  grouping or result column is read from its source row.
+- Each measure and each calculated one is kept in its column (`StoredColumn`): the numbers in an array
+  of numbers only, which V8 keeps without a box, and one bit per row for the null. It turns into a list of
+  values the first time it receives something else (the text of an exact sum, a `min` of texts).
+  **Everything lives in the V8 heap**: that way the thread cap counts it. A `Float64Array` would be
+  outside the cap (`resourceLimits` does not count `ArrayBuffer`s), and the cap would stop bounding the
+  engine.
+- The groups are looked up by numbers: each key (`valueKey`) is changed for its number inside its
+  column, and the group, for those numbers. The rows of each group go in a single `Int32Array`, each
+  group in its stretch (12 bytes per row, outside the heap, bounded by the rows).
+- Each stored column is released after its last reader (the last calculated one that reads it),
+  except those read afterwards: those of the order, those that travel and those of the running totals. The row of the
+  rest keeps its cells apart, so releasing a column does not take its own away. Reading a released
+  column is an engine error, not a null.
+- **Everything is computed, in the same order as before**: group by group and measure by measure, and the
+  calculated ones in their order, also those nobody reads. That way a result with a value out of type
+  fails with the same error. Only where what is computed is kept and when it is released changes.
 
-**2. El hilo de la chica baja de 384 a 256 MiB** (`SIZE_MACHINES`, `docs/size-targets.md`). El
-tope es lo que acota la memoria del hilo: V8 deja crecer su montón hasta cerca del tope antes de
-limpiar (con 384, el montón del hilo llega a 388 MiB aunque la forma necesite 200). El peor caso
-necesita ahora un hilo de 200 MiB (con 192 no cabe); un pedido no puede pesar más que los 96 MiB de
-`SHAPE_ROWS_MB` (el peor caso pesa 90), y 256 le deja un 28 % de margen. Con el motor de main, 256
-no alcanza: el hilo cae por su tope (`antes chica sola 256` abajo). La mediana y la grande quedan en
-1.024: no es lo que pide el issue y no se midió más que con su cola llena.
+**2. The thread of the small one goes down from 384 to 256 MiB** (`SIZE_MACHINES`, `docs/size-targets.md`). The
+cap is what bounds the thread memory: V8 lets its heap grow until near the cap before
+cleaning (with 384, the thread heap reaches 388 MiB even if the shape needs 200). The worst case
+now needs a thread of 200 MiB (with 192 it does not fit); a request cannot weigh more than the 96 MiB of
+`SHAPE_ROWS_MB` (the worst case weighs 90), and 256 leaves it a 28% margin. With main's engine, 256
+is not enough: the thread falls at its cap (`antes chica sola 256` below). The medium and the large one stay at
+1,024: it is not what the issue asks and it was not measured other than with their queue full.
 
-**3. La regla** (`shape-measure.test.ts`, «la memoria por byte de filas no vuelve a subir»):
+**3. The rule** (`shape-measure.test.ts`, «la memoria por byte de filas no vuelve a subir»):
 
-- El peor caso cabe en un hilo de 4,5 veces los MiB de JSON de sus filas (224 MiB). No depende de
-  la carga de la máquina: es lo que el motor necesita vivo, y V8 limpia todo antes de rendirse.
-  Necesita 4,0 (200 MiB); el motor de main, 6,3 (312).
-- Con los valores de fábrica de la chica y sin cola, el proceso suma a lo más 14,5 veces. Mide
-  13,4 a 13,5; el margen, un 7 %, es para la máquina cargada (la tercera ronda del ADR 0175 midió
-  hasta un 6 % más con carga).
+- The worst case fits in a thread of 4.5 times the MiB of JSON of its rows (224 MiB). It does not depend on
+  the machine load: it is what the engine needs alive, and V8 cleans everything before giving up.
+  It needs 4.0 (200 MiB); main's engine, 6.3 (312).
+- With the factory values of the small one and without a queue, the process adds up to at most 14.5 times. It measures
+  13.4 to 13.5; the margin, 7%, is for the loaded machine (the third round of ADR 0175 measured
+  up to 6% more under load).
 
-**La meta, y su porqué.** Lo que el issue llama «las 15 veces» tiene dos partes. La del motor (lo
-que arma por dentro) se puede bajar aquí, y bajó: de 312 a 200 MiB de hilo, un 36 % menos, y el
-motor tarda 1,5 s en vez de 2,2. La otra parte son las filas: las del proceso (4,9 veces) y su copia
-en el hilo (2,4 veces), que este PR no cambia. Por eso la meta se fija en lo que el motor necesita
-(4,5 veces) y en lo que suma el proceso con el tope nuevo (14,5), y no en las 15 veces enteras.
+**The target, and its why.** What the issue calls "the 15 times" has two parts. The engine's (what
+it builds inside) can be lowered here, and it went down: from 312 to 200 MiB of thread, 36% less, and the
+engine takes 1.5 s instead of 2.2. The other part is the rows: those of the process (4.9 times) and their copy
+in the thread (2.4 times), which this PR does not change. That is why the target is set in what the engine needs
+(4.5 times) and in what the process adds up to with the new cap (14.5), and not in the whole 15 times.
 
-## Medido después del arreglo (primera ronda; la segunda, más abajo)
+## Measured after the fix (first round; the second, further below)
 
-Con la cola llena (`… --hilo --talla=<talla> --relleno=430 --cola`, `--memoria=256` antes de cambiar
-`SIZE_MACHINES`; es el mismo valor):
+With the queue full (`… --hilo --talla=<talla> --relleno=430 --cola`, `--memoria=256` before changing
+`SIZE_MACHINES`; it is the same value):
 
-| Caso                                    | Suman las formas     | Presupuesto |
-| --------------------------------------- | -------------------- | ----------- |
-| Chica, tope 256, cola llena, 3 corridas | 691, 671 y 673       | 896         |
-| Chica, tope 256, sin cola, 3 corridas   | 665, 667 y 673       | 896         |
-| Chica, tope 224, cola llena             | 674                  | 896         |
-| Mediana, cola llena                     | 1.745                | 2.816       |
-| Main, chica, tope 384, cola llena       | 766                  | 896         |
-| Main, chica, tope 256, sin cola         | el hilo cae por tope | 896         |
+| Case                                  | The shapes add up to    | Budget |
+| ------------------------------------- | ----------------------- | ------ |
+| Small, cap 256, queue full, 3 runs    | 691, 671 and 673        | 896    |
+| Small, cap 256, without queue, 3 runs | 665, 667 and 673        | 896    |
+| Small, cap 224, queue full            | 674                     | 896    |
+| Medium, queue full                    | 1,745                   | 2,816  |
+| Main, small, cap 384, queue full      | 766                     | 896    |
+| Main, small, cap 256, without queue   | the thread falls at cap | 896    |
 
-Antes, en el ADR 0175: chica con la cola llena, 775 a 780; mediana, 1.995 y 2.019.
+Before, in ADR 0175: small with the queue full, 775 to 780; medium, 1,995 and 2,019.
 
-**La hipótesis de 1.152 MiB para la app en la chica se sostiene**: con la cola llena, la app suma
-671 a 691 MiB contra 896, 205 MiB de margen. **Podría bajar a 1.024** (768 para las formas), pero el
-margen quedaría en 77 MiB sin carga, tan corto como el de la tercera ronda del ADR 0175. No se baja
-hasta medir con la máquina cargada y el lado de Postgres, en la medición de cierre de F2.
+**The hypothesis of 1,152 MiB for the app in the small size holds**: with the queue full, the app adds up to
+671 to 691 MiB against 896, 205 MiB of margin. **It could go down to 1,024** (768 for the shapes), but the
+margin would be left at 77 MiB without load, as short as that of the third round of ADR 0175. It is not lowered
+until measuring with the machine loaded and the Postgres side, in the closing measurement of F2.
 
-**No todo resultado de fábrica admite formas en la chica.** 100.000 filas de 50 números ocupan 37,2
-MiB de JSON y pesan 151,4 MiB según `resultMemoryBytes` (cada número cuenta su caja):
+**Not every factory result admits shapes in the small one.** 100,000 rows of 50 numbers take up 37.2
+MiB of JSON and weigh 151.4 MiB according to `resultMemoryBytes` (each number counts its box):
 
 ```
 pnpm exec tsx -e 'import { resultMemoryBytes } from "./packages/query/src/result-memory.ts"; const rows = Array.from({ length: 100000 }, (_, i) => Array.from({ length: 50 }, (_, j) => ((i * 50 + j) % 1000000) / 100)); const json = rows.reduce((s, r) => s + JSON.stringify(r).length + 1, 1); console.log((json / 2 ** 20).toFixed(1), (resultMemoryBytes({ rows }) / 2 ** 20).toFixed(1))'
 ```
 
-Pasan los 96 MiB de `SHAPE_ROWS_MB`: sus formas salen con `shape_too_heavy` (`limit: "rows"`). En
-la chica entran unas 63.000 filas de ese ancho. `docs/installation.md` lo dice.
+They go over the 96 MiB of `SHAPE_ROWS_MB`: their shapes come out with `shape_too_heavy` (`limit: "rows"`). In
+the small one some 63,000 rows of that width fit. `docs/installation.md` says so.
 
-## Cómo se comprobó que ninguna forma cambia lo que entrega
+## How it was checked that no shape changes what it delivers
 
-- La suite del motor (`shape.test.ts`, `shape-page.test.ts`, `shape-cost.test.ts`,
-  `compare.test.ts`) y la prueba que ata la revisión al publicar (`page-shape-check.test.ts`, ADR
-  0177) pasan sin tocarlas.
-- Una comparación al azar del motor nuevo con el de main (un guion fuera del repo, en el cuerpo del
-  PR): 240.000 casos (semillas 5 a 16, 20.000 cada una) con filas, formas y ranuras al azar,
-  valores nulos y fuera de tipo; 61.696 dan un resultado y el resto un error. Los dos motores dan lo
-  mismo en todos, también el mismo error.
+- The engine suite (`shape.test.ts`, `shape-page.test.ts`, `shape-cost.test.ts`,
+  `compare.test.ts`) and the test that ties the check on publishing (`page-shape-check.test.ts`, ADR
+  0177) pass without touching them.
+- A random comparison of the new engine with that of main (a script outside the repo, in the body of the
+  PR): 240,000 cases (seeds 5 to 16, 20,000 each) with rows, shapes and slots at random,
+  null and out-of-type values; 61,696 give a result and the rest an error. The two engines give the
+  same in all, also the same error.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- Que V8 guarde sin caja un arreglo armado con `push` que solo tiene números. Si no, la columna
-  ocupa más (una caja de 16 bytes por número), dentro del montón: el tope la cuenta y la forma que no
-  cabe sale con `shape_too_heavy`. La regla de 4,5 veces daría rojo.
-- Que cada columna se suelte solo después de su último lector. Si una se leyera después, el motor
-  falla con un error interno (el pedido sale con `shape_worker_failed`), nunca con un número a medias.
-  La comparación al azar con ranuras parciales no encontró ninguno.
-- Que el tope de 256 alcance para cualquier pedido que entra en los 96 MiB de filas. Uno que no
-  cabe sale con `shape_too_heavy` (`limit: "memory"`), como antes con 384.
+- That V8 keep without a box an array built with `push` that only has numbers. If not, the column
+  takes up more (a box of 16 bytes per number), inside the heap: the cap counts it and the shape that does not
+  fit comes out with `shape_too_heavy`. The rule of 4.5 times would give red.
+- That each column be released only after its last reader. If one were read afterwards, the engine
+  fails with an internal error (the request comes out with `shape_worker_failed`), never with a half number.
+  The random comparison with partial slots found none.
+- That the cap of 256 be enough for any request that fits in the 96 MiB of rows. One that does not
+  fit comes out with `shape_too_heavy` (`limit: "memory"`), as before with 384.
 
-## Segunda ronda: las filas viajan al hilo en una tabla por columnas
+## Second round: the rows travel to the thread in a table by columns
 
-Después de la primera ronda, lo que más pesaba eran las filas: las del proceso y su clon en el
-hilo. Esta ronda cambia cómo viajan, no cómo se leen.
+After the first round, what weighed most was the rows: those of the process and their clone in the
+thread. This round changes how they travel, not how they are read.
 
-### Las filas se miden como las lee la app
+### The rows are measured as the app reads them
 
-`shape-measure.ts` arma ahora las filas como las lee `result-cache.ts` (`--generador=json`, por
-omisión). El archivo de la caché se arma comprimido antes de medir, y se lee con `gunzipSync`,
-`toString` y `JSON.parse`. Así cada texto es suyo y el montón queda como en la app. `--generador=guion`
-es el de la primera ronda.
+`shape-measure.ts` now builds the rows as `result-cache.ts` reads them (`--generador=json`, by
+default). The cache file is built compressed before measuring, and is read with `gunzipSync`,
+`toString` and `JSON.parse`. That way each text is its own and the heap ends up as in the app. `--generador=guion`
+is that of the first round.
 
-### Qué se decidió
+### What was decided
 
-**1. Las filas viajan en una tabla por columnas** (`packages/query/src/packed-rows.ts`):
+**1. The rows travel in a table by columns** (`packages/query/src/packed-rows.ts`):
 
-- Es un solo `ArrayBuffer`. Cada columna guarda, por fila, una marca del valor (nulo, falso,
-  verdadero, número, texto u otro) y el número en un `Float64Array`, que conserva `-0` y `NaN`.
-- Cada texto distinto se guarda una vez (un diccionario), en latin1 si cabe en un byte por letra y si
-  no en UTF-16 tal cual, con sus sustitutos sueltos.
-- Una columna cuyos textos distintos pasan de `max(256, filas / 4)` deja el diccionario y guarda cada
-  texto en el orden de las filas. Con textos casi todos distintos, el `Map` del diccionario pesaría
-  tanto como los textos.
-- Lo que no es texto, número, booleano ni nulo (un objeto o una lista de una columna `json`) va
-  aparte, en `others`, y viaja con el clon estructurado.
-- El motor lee la tabla celda por celda (`shapePacked`) por el mismo camino que las filas
-  (`shapeResult`): comparten `shapeOf`.
+- It is a single `ArrayBuffer`. Each column keeps, per row, a mark of the value (null, false,
+  true, number, text or other) and the number in a `Float64Array`, which keeps `-0` and `NaN`.
+- Each distinct text is kept once (a dictionary), in latin1 if it fits in one byte per letter and if
+  not in UTF-16 as it is, with its loose surrogates.
+- A column whose distinct texts go over `max(256, filas / 4)` drops the dictionary and keeps each
+  text in the order of the rows. With almost all texts distinct, the `Map` of the dictionary would weigh
+  as much as the texts.
+- What is not text, number, boolean or null (an object or a list of a `json` column) goes
+  apart, in `others`, and travels with the structured clone.
+- The engine reads the table cell by cell (`shapePacked`) by the same path as the rows
+  (`shapeResult`): they share `shapeOf`.
 
-**2. El hilo recibe en cada tramo una copia de la tabla, transferida, y la desprende al terminar**
-(`copyForTurn`, `releasePacked`, `worker-serve.ts`). Un búfer desprendido (`transfer(0)`) se libera
-en el acto, sin esperar al recolector del hilo. El pedido se arma recién cuando le toca el hilo
-(`TurnRequest`, `worker-pool.ts`); si no se llega a mandar, el grupo desprende sus búferes.
+**2. The thread receives in each turn a copy of the table, transferred, and detaches it on finishing**
+(`copyForTurn`, `releasePacked`, `worker-serve.ts`). A detached buffer (`transfer(0)`) is freed
+at once, without waiting for the thread's collector. The request is built only when its turn at the thread comes
+(`TurnRequest`, `worker-pool.ts`); if it does not get sent, the group detaches its buffers.
 
-No se usó un `SharedArrayBuffer` (una sola tabla para todos los tramos): un hilo ocioso no limpia, y
-la memoria de un búfer compartido vuelve recién cuando todos los que lo tienen lo sueltan. Se probó en
-la segunda ronda con un guion suelto que no quedó en el repo, así que sus cifras no van aquí.
-`worker-pool.test.ts` prueba que la copia se desprende, también cuando el tramo falla o no llega a
-mandarse.
+A `SharedArrayBuffer` (a single table for all turns) was not used: an idle thread does not clean, and
+the memory of a shared buffer only comes back when all who have it release it. It was tested in
+the second round with a loose script that did not stay in the repo, so its figures do not go here.
+`worker-pool.test.ts` tests that the copy is detached, also when the turn fails or does not get
+sent.
 
-**3. La tabla se arma por tandas que ceden el turno** (`packRowsInTurns`). Armarla de una vez tardaba
-145 a 152 ms y pasaba el tope de 150 ms del temporizador. Cada tanda corre a lo más `PACK_SLICE_MS`
-(8 ms) más un bloque de 512 filas. Todos los armados del proceso comparten un turno (`SharedTurns`):
-en cada vuelta del bucle corre la tanda de uno solo. Si cada armado cediera con su propio
-`setImmediate`, Node correría en la misma vuelta las tandas de todos los que esperan. Una sonda con 20
-armados de 30.000 filas a la vez y un temporizador de 10 ms (`zz-turnos.mts`, en el cuerpo del PR) lo
-muestra: sin el turno compartido, el temporizador esperó 151 ms de más; con él, 6. Con la máquina
-ocupada por un control local, 153 a 297 ms contra 23 a 60 (tres corridas de cada una). Esa sonda no
-quedó guardada; la del cuerpo del PR se rehizo en la tercera ronda con `yieldTurn` (`pnpm exec tsx
-zz-turnos.mts <compartido|propio>`, fuera del turno, con una carga de 12 a 15): 142 a 154 ms de más
-con un `setImmediate` propio, 8 a 19 con el turno compartido.
+**3. The table is built in batches that yield the turn** (`packRowsInTurns`). Building it in one go took
+145 to 152 ms and went over the 150 ms cap of the timer. Each batch runs at most `PACK_SLICE_MS`
+(8 ms) plus a block of 512 rows. All the builds of the process share one turn (`SharedTurns`):
+in each loop iteration the batch of only one runs. If each build yielded with its own
+`setImmediate`, Node would run in the same iteration the batches of all those waiting. A probe with 20
+builds of 30,000 rows at once and a timer of 10 ms (`zz-turnos.mts`, in the body of the PR)
+shows it: without the shared turn, the timer waited 151 ms extra; with it, 6. With the machine
+busy with a local control, 153 to 297 ms against 23 to 60 (three runs of each). That probe did not
+stay saved; that of the body of the PR was redone in the third round with `yieldTurn` (`pnpm exec tsx
+zz-turnos.mts <compartido|propio>`, outside the turn, with a load of 12 to 15): 142 to 154 ms extra
+with its own `setImmediate`, 8 to 19 with the shared turn.
 
-**4. Lo que pesa un pedido** (`packedWeight`) es lo más entre lo que pesan sus filas
-(`resultMemoryBytes`, la cuenta de siempre) y su tabla más `others`. Nunca cuenta menos que antes,
-así que los topes de la talla siguen valiendo. El pedido se abre con el peso de sus filas en el acto
-(`rate_limited` sigue saliendo sin esperar). Si la tabla pesa más, crece (`grow`, `worker-pool.ts`):
-lanza `shape_rows_full` si no cabe ahora, y si no cabría ni solo, sus formas salen con
+**4. What a request weighs** (`packedWeight`) is the most between what its rows weigh
+(`resultMemoryBytes`, the usual calculation) and its table plus `others`. It never counts less than before,
+so the size caps still hold. The request is opened with the weight of its rows at once
+(`rate_limited` still comes out without waiting). If the table weighs more, it grows (`grow`, `worker-pool.ts`):
+it throws `shape_rows_full` if it does not fit now, and if it would not fit even alone, its shapes come out with
 `shape_too_heavy` (`limit: "rows"`).
 
-**5. El pedido no guarda las filas.** `ShapeRunner.run` arma la tabla y ninguna función que espera
-nombra el pedido. `runShapedQuery` devuelve las formas sin `await`, así no guarda las filas mientras
-esperan. La prueba «no quedan guardadas mientras el pedido espera su hilo» (`shape-runner.test.ts`)
-lo comprueba con una referencia débil y el recolector, y da rojo si `run` nombra el pedido en la
-clausura que sigue al armado.
+**5. The request does not keep the rows.** `ShapeRunner.run` builds the table and no function that waits
+names the request. `runShapedQuery` returns the shapes without `await`, so it does not keep the rows while
+they wait. The test «no quedan guardadas mientras el pedido espera su hilo» (`shape-runner.test.ts`)
+checks it with a weak reference and the collector, and gives red if `run` names the request in the
+closure that follows the build.
 
-### Medido
+### Measured
 
-M1 Pro, Node 24.22.3, talla chica (un hilo de 256 MiB), commit `2b2a9f29`. Etapas, con tres corridas
-por etapa, mediana:
+M1 Pro, Node 24.22.3, small size (one thread of 256 MiB), commit `2b2a9f29`. Stages, with three runs
+per stage, median:
 
 ```
 pnpm exec tsx packages/query/src/measure/shape-measure.ts Etc/GMT+3 --hilo --talla=small --relleno=430 --etapas --viaje=<tabla|filas> [--variante=textos-distintos]
 ```
 
-| Etapa (suma del proceso, por byte) | Filas, como antes | Tabla          | Tabla, textos distintos |
-| ---------------------------------- | ----------------- | -------------- | ----------------------- |
-| `filas`                            | 206 (4,1)         | 224 (4,5)      | 267 (5,4)               |
-| `hilo`                             | 244 (4,9)         | 262 (5,3)      | 303 (6,1)               |
-| `copia`                            | 365 (7,3)         | 271 (5,4)      | 325 (6,5)               |
-| `motor`                            | 641 (12,9)        | 574 (11,5)     | 622 (12,5)              |
-| `salida`: el proceso entero        | **654 (13,1)**    | **582 (11,7)** | **619 (12,4)**          |
-| Montón del hilo en `copia`         | 196               | 32             | 33                      |
-| Tope de hilo más chico que alcanza | 208               | 136            | 184                     |
+| Stage (adds to the process, per byte) | Rows, as before | Table          | Table, distinct texts |
+| ------------------------------------- | --------------- | -------------- | --------------------- |
+| `filas`                               | 206 (4.1)       | 224 (4.5)      | 267 (5.4)             |
+| `hilo`                                | 244 (4.9)       | 262 (5.3)      | 303 (6.1)             |
+| `copia`                               | 365 (7.3)       | 271 (5.4)      | 325 (6.5)             |
+| `motor`                               | 641 (12.9)      | 574 (11.5)     | 622 (12.5)            |
+| `salida`: the whole process           | **654 (13.1)**  | **582 (11.7)** | **619 (12.4)**        |
+| Thread heap at `copia`                | 196             | 32             | 33                    |
+| Smallest thread cap that is enough    | 208             | 136            | 184                   |
 
-Por qué cambia cada una:
+Why each one changes:
 
-- **`filas`** sube 18 MiB con la tabla: mientras se arma conviven las filas y la tabla (10,7 MiB, o
-  51,4 con textos distintos, fuera del montón). Las filas viven 68 MiB en el montón.
-- **`copia`** baja de 121 MiB (2,4 por byte) a 9 (0,2), o 22 con textos distintos. El hilo ya no
-  arma 70 MiB de filas en su montón: recibe la tabla fuera de él.
-- **`motor`** pesa lo mismo (unos 300 MiB): el hilo deja crecer su montón hasta cerca del tope antes
-  de limpiar. Pero necesita menos tope, porque las filas no están en su montón.
+- **`filas`** goes up 18 MiB with the table: while it is built the rows and the table live together (10.7 MiB, or
+  51.4 with distinct texts, outside the heap). The rows live 68 MiB in the heap.
+- **`copia`** goes down from 121 MiB (2.4 per byte) to 9 (0.2), or 22 with distinct texts. The thread no longer
+  builds 70 MiB of rows in its heap: it receives the table outside it.
+- **`motor`** weighs the same (some 300 MiB): the thread lets its heap grow until near the cap before
+  cleaning. But it needs less cap, because the rows are not in its heap.
 
-Cada caso, tres corridas sueltas (`… --hilo --talla=small --relleno=430 --viaje=<tabla|filas>
+Each case, three loose runs (`… --hilo --talla=small --relleno=430 --viaje=<tabla|filas>
 --variante=<completo|textos-distintos> [--cola]`):
 
-| Caso (suman las formas)      | Filas, como antes | Tabla      | Presupuesto |
-| ---------------------------- | ----------------- | ---------- | ----------- |
-| Sin cola                     | 654 a 656         | 572 a 575  | 896         |
-| Sin cola, textos distintos   | 656 a 676         | 611 a 636  | 896         |
-| Cola llena                   | 645 a 677         | 568 a 600  | 896         |
-| Cola llena, textos distintos | 674 a 689         | 630 a 638  | 896         |
-| Temporizador, de más         | 22 a 41 ms        | 15 a 25 ms | 150 ms      |
+| Case (the shapes add up to)   | Rows, as before | Table       | Budget |
+| ----------------------------- | --------------- | ----------- | ------ |
+| Without queue                 | 654 to 656      | 572 to 575  | 896    |
+| Without queue, distinct texts | 656 to 676      | 611 to 636  | 896    |
+| Queue full                    | 645 to 677      | 568 to 600  | 896    |
+| Queue full, distinct texts    | 674 to 689      | 630 to 638  | 896    |
+| Timer, extra                  | 22 to 41 ms     | 15 to 25 ms | 150 ms |
 
-Con textos distintos, el pedido pesa lo mismo (90,0 MiB contra 89,9): su tabla de 51,4 MiB pesa menos
-que sus filas, y el pedido cuenta lo que pesan ellas.
+With distinct texts, the request weighs the same (90.0 MiB against 89.9): its table of 51.4 MiB weighs less
+than its rows, and the request counts what they weigh.
 
-### La meta, y su porqué
+### The target, and its why
 
-La regla (`shape-measure.test.ts`, «la memoria por byte de filas no vuelve a subir») corre las dos
-variantes con la talla chica:
+The rule (`shape-measure.test.ts`, «la memoria por byte de filas no vuelve a subir») runs the two
+variants with the small size:
 
-| Meta                                         | Textos repetidos | Textos distintos | Filas, como antes |
-| -------------------------------------------- | ---------------- | ---------------- | ----------------- |
-| El hilo cabe en un tope de N veces sus filas | 3 (necesita 2,7) | 4 (necesita 3,7) | necesita 4,2      |
-| Montón del hilo y tabla, recién copiados     | 2 (mide 0,9)     | 2 (mide 1,7)     | 3,9               |
-| El proceso entero, sin cola                  | 12,5 (mide 11,5) | 13,5 (mide 12,8) | 12,7 a 13,6       |
+| Target                                       | Repeated texts       | Distinct texts       | Rows, as before |
+| -------------------------------------------- | -------------------- | -------------------- | --------------- |
+| The thread fits in a cap of N times its rows | 3 (needs 2.7)        | 4 (needs 3.7)        | needs 4.2       |
+| Thread heap and table, just copied           | 2 (measures 0.9)     | 2 (measures 1.7)     | 3.9             |
+| The whole process, without queue             | 12.5 (measures 11.5) | 13.5 (measures 12.8) | 12.7 to 13.6    |
 
-- **El hilo y la copia** son lo que esta ronda bajó, y no dependen de la carga de la máquina: V8 limpia
-  todo antes de rendirse, y la copia es lo que el hilo tiene vivo. Las dos dan rojo con
+- **The thread and the copy** are what this round lowered, and they do not depend on the machine load: V8 cleans
+  everything before giving up, and the copy is what the thread has alive. Both give red with
   `--viaje=filas`.
-- **El proceso** baja de 13,1 a 11,7 veces con textos repetidos, y de 13,2 a 12,4 con distintos. La
-  meta deja un 8 % de margen para la máquina cargada (la tercera ronda del ADR 0175 midió hasta un 6 %
-  más). Con textos repetidos da rojo con `--viaje=filas`, pero por poco: en la corrida de la regla,
-  las filas de antes midieron 12,7 contra 12,5. Con textos distintos, no da rojo: el margen se come
-  la diferencia. Esa meta solo cuida que no suba de lo de hoy.
-- La meta no es lo que pedía el issue entero («unas 15 veces» a «bastante menos»). Lo medido queda
-  en 11,7 veces; la regla que lo cuida (`VARIANT_RULES` en `shape-measure.test.ts`) da rojo desde
-  12,5 (13,5 con textos distintos), con margen para el ruido de la medición.
-  Lo que falta es leer las filas, que esta ronda no toca (abajo).
+- **The process** goes down from 13.1 to 11.7 times with repeated texts, and from 13.2 to 12.4 with distinct ones. The
+  target leaves an 8% margin for the loaded machine (the third round of ADR 0175 measured up to 6%
+  more). With repeated texts it gives red with `--viaje=filas`, but by little: in the run of the rule,
+  the rows of before measured 12.7 against 12.5. With distinct texts, it does not give red: the margin eats
+  the difference. That target only takes care that it not go up from today's.
+- The target is not what the whole issue asked ("some 15 times" to "quite less"). What is measured ends
+  at 11.7 times; the rule that takes care of it (`VARIANT_RULES` in `shape-measure.test.ts`) gives red from
+  12.5 (13.5 with distinct texts), with margin for the noise of the measurement.
+  What is missing is reading the rows, which this round does not touch (below).
 
-La tabla vive fuera del montón del hilo, así que `resourceLimits` no la cuenta. La acota el peso del
-pedido: la tabla es a lo más lo que pesa el pedido, y los pedidos en curso suman a lo más
+The table lives outside the thread heap, so `resourceLimits` does not count it. It is bounded by the weight of the
+request: the table is at most what the request weighs, and the requests in progress add up to at most
 `SHAPE_ROWS_MB`.
 
-### Cuánto bajaría el proceso si las filas se leyeran directo a columnas
+### How much the process would go down if the rows were read directly into columns
 
-`--viaje=directo` arma la tabla antes de empezar a medir, suelta las filas y suma a mano los bytes de
-la tabla. Es como si el archivo de la caché se leyera directo a la tabla, sin filas:
+`--viaje=directo` builds the table before starting to measure, releases the rows and adds by hand the bytes of
+the table. It is as if the cache file were read directly into the table, without rows:
 
-| `--viaje=directo`, tres corridas | Suman las formas | Por byte |
-| -------------------------------- | ---------------- | -------- |
-| Textos repetidos                 | 318 a 325        | 6,5      |
-| Textos distintos                 | 422 a 428        | 8,5      |
+| `--viaje=directo`, three runs | The shapes add up to | Per byte |
+| ----------------------------- | -------------------- | -------- |
+| Repeated texts                | 318 to 325           | 6.5      |
+| Distinct texts                | 422 to 428           | 8.5      |
 
-Bajaría unos 250 MiB con textos repetidos y unos 200 con distintos. Es un piso: no cuenta lo que gaste
-leer el archivo (en la app, el archivo descomprimido y su texto, unos 100 MiB que hoy también están).
-Pide cambiar `result-cache.ts` (`packages/platform`) y, para lo que llega de la fuente, el contrato
-del conector (`rows: Row[]`). Es una decisión del equipo: no se hizo aquí.
+It would go down some 250 MiB with repeated texts and some 200 with distinct ones. It is a floor: it does not count what
+reading the file spends (in the app, the decompressed file and its text, some 100 MiB that today are there too).
+It asks for changing `result-cache.ts` (`packages/platform`) and, for what arrives from the source, the contract
+of the connector (`rows: Row[]`). It is a decision of the team: it was not done here.
 
-### La talla chica, con la cola llena
+### The small size, with the queue full
 
-Suma 568 a 600 MiB, o 630 a 638 con textos distintos, contra 896. **La hipótesis de 1.152 MiB para
-la app se sostiene**, con 258 MiB de margen en el peor caso. **Podría bajar a 1.024** (768 para las
-formas): el margen quedaría en 130 MiB, un 17 %. No se baja aquí: la medición de cierre de F2 mide
-con la máquina cargada y el lado de Postgres, y es la que decide.
+It adds up to 568 to 600 MiB, or 630 to 638 with distinct texts, against 896. **The hypothesis of 1,152 MiB for
+the app holds**, with 258 MiB of margin in the worst case. **It could go down to 1,024** (768 for the
+shapes): the margin would be left at 130 MiB, 17%. It is not lowered here: the closing measurement of F2 measures
+with the machine loaded and the Postgres side, and it is the one that decides.
 
-La mediana, con la cola llena, suma 1.397 MiB contra 2.816 (en la primera ronda, 1.745):
-`… --hilo --talla=medium --relleno=430 --cola`, una corrida.
+The medium one, with the queue full, adds up to 1,397 MiB against 2,816 (in the first round, 1,745):
+`… --hilo --talla=medium --relleno=430 --cola`, one run.
 
-### Lo que se supone, y qué pasa si falla
+### What is assumed, and what happens if it fails
 
-- **Lo que dura solo un rato no se cuenta en el peso del pedido**, como no se contaba el clon de las
-  filas antes. Mientras se arma la tabla conviven las filas y la tabla; mientras corre un tramo, la
-  tabla y su copia en el hilo. Cada una es a lo más lo que el pedido ya reserva. Así que lo de los
-  pedidos en curso es a lo más el doble de lo reservado. La medida con la cola llena muestra que cabe:
-  638 MiB contra 896. Si no cupiera, el proceso pasaría la memoria de su talla y el sistema lo
-  terminaría. Se pierden los pedidos en curso, que quien pide reintenta; no se pierde ni se corrompe
-  ningún dato guardado.
-- **Las filas no cambian mientras se arma la tabla** (las de un resultado no se tocan después de
-  leerlas). Si cambiaran, el llenado lo nota y el pedido falla con «The rows changed while they were
-  being packed», en vez de escribir fuera de su lugar (`packed-rows.test.ts`).
-- **Un bloque de 512 filas arma en mucho menos que 150 ms.** Con 100.000 filas, todo el armado tarda
-  65 a 152 ms repartido en tandas (lo dice cada corrida). Si un bloque tardara más, el temporizador lo
-  mostraría en `shape-measure.ts`, y el proceso tardaría más en atender; no se pierde nada.
-- `tsconfig.base.json` y `apps/web/tsconfig.json` suman `ES2024.ArrayBuffer` al `lib`, para
-  `ArrayBuffer.prototype.transfer`. Node 24 lo tiene: lo usan `releasePacked` y sus pruebas, que
-  corren con el Node del repo.
+- **What lasts only a while is not counted in the weight of the request**, as the clone of the
+  rows was not counted before. While the table is built the rows and the table live together; while a turn runs, the
+  table and its copy in the thread. Each is at most what the request already reserves. So that of the
+  requests in progress is at most double what is reserved. The measure with the queue full shows that it fits:
+  638 MiB against 896. If it did not fit, the process would go over the memory of its size and the system would
+  terminate it. The requests in progress are lost, which whoever asks retries; no saved data is
+  lost or corrupted.
+- **The rows do not change while the table is built** (those of a result are not touched after
+  reading them). If they changed, the filling notices and the request fails with «The rows changed while they were
+  being packed», instead of writing out of its place (`packed-rows.test.ts`).
+- **A block of 512 rows builds in much less than 150 ms.** With 100,000 rows, the whole build takes
+  65 to 152 ms spread in batches (each run says it). If a block took longer, the timer would
+  show it in `shape-measure.ts`, and the process would take longer to attend; nothing is lost.
+- `tsconfig.base.json` and `apps/web/tsconfig.json` add `ES2024.ArrayBuffer` to `lib`, for
+  `ArrayBuffer.prototype.transfer`. Node 24 has it: `releasePacked` and its tests use it, which
+  run with the repo's Node.
 
-## Tercera ronda: la revisión de una página, tan rápida como antes
+## Third round: the check of a page, as fast as before
 
-La compuerta de la segunda ronda dio rojo por una prueba que el PR no toca:
-`page-review-pool.test.ts`, «mientras revisa, el proceso sigue atendiendo». No era la carga: era el
-motor.
+The gate of the second round gave red for a test the PR does not touch:
+`page-review-pool.test.ts`, «mientras revisa, el proceso sigue atendiendo». It was not the load: it was the
+engine.
 
-### Lo medido
+### What was measured
 
-La revisión de la página de esa prueba (60 widgets de 11 formas, 50 candidatos por variable, 400
-columnas, sin filas) llama a `shapeResult` unas 33.000 veces. En cada llamada, `shapeOf` armaba una
-columna de trabajo por columna de origen, cada una con su propio cierre. Con tsx, que es como corren
-las pruebas y el hilo de las pruebas, cada cierre pasa además por `__name`, el ayudante que conserva
-los nombres de las funciones (lo mostró el perfil de CPU).
+The check of the page of that test (60 widgets of 11 shapes, 50 candidates per variable, 400
+columns, without rows) calls `shapeResult` some 33,000 times. In each call, `shapeOf` built one
+work column per source column, each with its own closure. With tsx, which is how the
+tests and the thread of the tests run, each closure also goes through `__name`, the helper that keeps
+function names (the CPU profile showed it).
 
-Dentro del turno, con una copia de main (19d7f792), la rama antes del arreglo (a1965954) y la rama
-después (0b5c0e12), alternadas. El guion (`todo.sh`), la revisión sin hilos (`zz-bench-683.ts`) y la
-sonda de la prueba están en el cuerpo del PR:
+Inside the turn, with a copy of main (19d7f792), the branch before the fix (a1965954) and the branch
+after (0b5c0e12), alternated. The script (`todo.sh`), the check without threads (`zz-bench-683.ts`) and the
+probe of the test are in the body of the PR:
 
-| Revisión de esa página                    | main                | Antes               | Después             |
-| ----------------------------------------- | ------------------- | ------------------- | ------------------- |
-| Sin hilos, con tsx (5 corridas de 3)      | 1,34 a 1,76 s       | 4,06 a 4,65 s       | 1,47 a 1,98 s       |
-| Sin hilos, compilada sin nombres (3 de 3) | 1,31 a 1,54 s       | 1,54 a 1,75 s       | 1,39 a 1,56 s       |
-| La prueba, sin carga (8 corridas)         | 8 de 8, 1,7 a 1,8 s | 8 de 8, 4,4 a 4,6 s | 8 de 8, 1,8 a 2,0 s |
-| La prueba, un quemador por núcleo (6)     | 6 de 6, 2,4 a 2,8 s | 0 de 6              | 6 de 6, 2,7 a 2,9 s |
-| La prueba, dos quemadores por núcleo (6)  | 1 de 6              | 0 de 6              | 1 de 6              |
+| Check of that page                               | main                 | Before               | After                |
+| ------------------------------------------------ | -------------------- | -------------------- | -------------------- |
+| Without threads, with tsx (5 runs of 3)          | 1.34 to 1.76 s       | 4.06 to 4.65 s       | 1.47 to 1.98 s       |
+| Without threads, compiled without names (3 of 3) | 1.31 to 1.54 s       | 1.54 to 1.75 s       | 1.39 to 1.56 s       |
+| The test, without load (8 runs)                  | 8 of 8, 1.7 to 1.8 s | 8 of 8, 4.4 to 4.6 s | 8 of 8, 1.8 to 2.0 s |
+| The test, one burner per core (6)                | 6 of 6, 2.4 to 2.8 s | 0 of 6               | 6 of 6, 2.7 to 2.9 s |
+| The test, two burners per core (6)               | 1 of 6               | 0 of 6               | 1 of 6               |
 
-La prueba cae por el plazo de 5 s de vitest, no por su aserción: cuenta cientos de miles de vueltas
-del bucle, y pide más de 100. Compilada como en producción, la rama antes era un 12 a 17 % más lenta
-que main; con tsx, casi tres veces.
+The test fails by vitest's 5 s deadline, not by its assertion: it counts hundreds of thousands of loop
+iterations, and asks for more than 100. Compiled as in production, the branch before was 12 to 17% slower
+than main; with tsx, almost three times.
 
-### Qué se decidió
+### What was decided
 
-Sin agrupar, las columnas de origen no tienen columna de trabajo: `cellOf` las lee de su fila de
-origen (`kept`) cuando se piden. En `cells` quedan, desde la posición `fromRows`, las de agrupación
-(`SourceColumn`, una clase con `get` en el prototipo), las medidas y los calculados. Una llamada sin
-filas ya no arma nada por columna, como el motor de antes. La suite del motor, `page-shape-check` y
-`packed-rows` pasan sin tocarlas.
+Without grouping, the source columns have no work column: `cellOf` reads them from their source
+row (`kept`) when they are asked for. In `cells` remain, from position `fromRows`, those of grouping
+(`SourceColumn`, a class with `get` on the prototype), the measures and the calculated ones. A call without
+rows no longer builds anything per column, like the engine of before. The engine suite, `page-shape-check` and
+`packed-rows` pass without touching them.
 
-Con dos quemadores por núcleo, la prueba cae también en main: le quedan 4,6 a 5,0 s contra un plazo
-de 5. Eso no es de este PR: es de las pruebas que caen con la máquina cargada.
+With two burners per core, the test fails in main too: it takes it 4.6 to 5.0 s against a deadline
+of 5. That is not from this PR: it belongs to the tests that fail with the machine loaded.
 
-## Cambios de la revisión (2026-11-28)
+## Changes from the review (2026-11-28)
 
-La revisión propia (Opus 5.5, esfuerzo alto) no encontró graves y no cambió código. Lo que corrió:
+The own review (Opus 5.5, high effort) found nothing serious and did not change code. What it ran:
 
-- Una comparación al azar más ancha que la del constructor: el motor de main contra el nuevo, sobre
-  las filas y sobre la tabla (`shapePacked(packRows(…))`), con `keep`, `compare`, celdas `json`,
-  celdas que faltan, filas cortas y largas, nombres de columna repetidos, textos fuera de latin1 y
-  sustitutos sueltos, calculados que leen calculados y tablas de 300 a 1.200 filas (dejan el
-  diccionario). Siete semillas de 20.000 casos: 0 distintos, en los resultados y en los errores.
-- La suite de `@mixto/query` (714) y `shape-runner`, `worker-pool`, `page-review-pool` y
-  `query-shape` (71), en verde dentro del turno.
-- La regla nueva de `shape-measure.test.ts` con `--viaje=filas`: 5 de las 6 dan rojo, como dice el
-  PR. La del proceso con textos repetidos da rojo por poco (12,7 contra 12,5).
-- Esta sección, la cabecera y la línea de la bitácora son lo único que cambió.
+- A random comparison wider than the builder's: main's engine against the new one, over
+  the rows and over the table (`shapePacked(packRows(…))`), with `keep`, `compare`, `json` cells,
+  missing cells, short and long rows, repeated column names, texts outside latin1 and
+  loose surrogates, calculated ones that read calculated ones and tables of 300 to 1,200 rows (they drop the
+  dictionary). Seven seeds of 20,000 cases: 0 differing, in the results and in the errors.
+- The suite of `@mixto/query` (714) and `shape-runner`, `worker-pool`, `page-review-pool` and
+  `query-shape` (71), green inside the turn.
+- The new rule of `shape-measure.test.ts` with `--viaje=filas`: 5 of the 6 give red, as the
+  PR says. That of the process with repeated texts gives red by little (12.7 against 12.5).
+- This section, the header and the log line are the only things that changed.
 
-«La meta queda en 11,7» decía lo medido como si fuera la regla, que es 12,5 veces: lo corrigió el
-orquestador antes del control, en «La meta, y su porqué». Y ninguna prueba compara `shapePacked`
-con `shapeResult` sobre las mismas filas: lo cuida que las dos compartan `shapeOf` y que
-`packed-rows.test.ts` compare celda por celda.
+"The target stays at 11.7" said what was measured as if it were the rule, which is 12.5 times: the
+orchestrator corrected it before the control, in "The target, and its why". And no test compares `shapePacked`
+with `shapeResult` over the same rows: what takes care of it is that both share `shapeOf` and that
+`packed-rows.test.ts` compare cell by cell.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Lo que más pesa ahora es leer las filas**: `filas` es 4,5 de las 11,7 veces. Leerlas directo a la
-  tabla bajaría el proceso a unas 6,5 veces (8,5 con textos distintos), según `--viaje=directo`.
-  Pide cambiar `result-cache.ts` y el contrato del conector: la decide el equipo.
-- Mandar al hilo solo las columnas que las formas nombran (en el peor caso, 4 de 8) achicaría la
-  copia. Con la tabla, la copia ya es chica (0,2 a 0,4 veces), así que ayudaría poco.
-- El peor caso cabe en un hilo de 184 MiB (textos distintos). El de la chica podría bajar de 256 a
-  unos 224: con tope 200, el proceso suma 542 MiB en vez de 582 (`--etapas`, la última línea). Se
-  mide con la máquina cargada antes de bajarlo.
-- Con menos memoria por pedido, la chica podría subir `SHAPE_ROWS_MB` (entrarían los 151 MiB de 50
-  números) o bajar la memoria de la app a 1.024. Las dos cosas se miden con la máquina cargada.
-- La mediana y la grande podrían bajar su tope de 1.024 con la misma bisección (`--etapas
+- **What weighs most now is reading the rows**: `filas` is 4.5 of the 11.7 times. Reading them directly into the
+  table would lower the process to some 6.5 times (8.5 with distinct texts), according to `--viaje=directo`.
+  It asks for changing `result-cache.ts` and the connector contract: the team decides it.
+- Sending the thread only the columns the shapes name (in the worst case, 4 of 8) would shrink the
+  copy. With the table, the copy is already small (0.2 to 0.4 times), so it would help little.
+- The worst case fits in a thread of 184 MiB (distinct texts). That of the small one could go down from 256 to
+  some 224: with cap 200, the process adds up to 542 MiB instead of 582 (`--etapas`, the last line). It is
+  measured with the machine loaded before lowering it.
+- With less memory per request, the small one could raise `SHAPE_ROWS_MB` (the 151 MiB of 50
+  numbers would fit) or lower the app memory to 1,024. Both things are measured with the machine loaded.
+- The medium and the large one could lower their cap of 1,024 with the same bisection (`--etapas
   --talla=medium`).
-- Pesar las filas (`resultMemoryBytes`) sigue siendo sincrónico, como en main: unos 24 ms por pedido
-  de 100.000 filas, antes de abrirlo. Una página con muchos pedidos grandes a la vez los suma. Leer
-  las filas directo a la tabla lo quitaría también.
+- Weighing the rows (`resultMemoryBytes`) is still synchronous, as in main: some 24 ms per request
+  of 100,000 rows, before opening it. A page with many large requests at once adds them up. Reading
+  the rows directly into the table would remove it too.
 
-## Corrección de la medida de la copia (27-dic-2026)
+## Correction of the measure of the copy (27-Dec-2026)
 
-La meta de la copia contaba también lo que el hilo ocupa al cargar su código. V8 dobla de un salto la parte
-joven del montón (de 16 a 32 MiB), y bastaba 0,1 MiB más de código, de cualquier paquete que el hilo
-importe, para que el salto cayera a veces antes de medir: el montón leía 33 o 52 MiB y la meta daba rojo
-sin que la copia hubiera cambiado. Apareció con las fórmulas (ADR 0228). Ahora la etapa `copia` cuenta
-solo lo que el montón crece desde que el código está cargado. Aun con el salto adentro mide hasta 0,6
-y 1,4 veces, y con las filas de antes, 3,7: la meta de 2 sigue separando las dos.
+The target of the copy also counted what the thread takes up on loading its code. V8 doubles in one jump the young
+part of the heap (from 16 to 32 MiB), and 0.1 MiB more of code, of any package the thread
+imports, was enough for the jump to sometimes fall before measuring: the heap read 33 or 52 MiB and the target gave red
+without the copy having changed. It appeared with the formulas (ADR 0228). Now the `copia` stage counts
+only what the heap grows since the code is loaded. Even with the jump inside it measures up to 0.6
+and 1.4 times, and with the rows of before, 3.7: the target of 2 still separates the two.

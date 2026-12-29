@@ -1,137 +1,137 @@
-# 0210. El gráfico declarativo: una gramática cerrada que se compila a la capa
+# 0210. The declarative chart: a closed grammar that compiles to the layer
 
-Fecha: 2026-11-29. Estado: aceptada, revisada (26-dic-2026). El equipo confirmó el 26-dic-2026 la
-gramática propia, sin Vega-Lite. Tarea 16 de F2. No
-cambia la capa de gráficos (`packages/charts`), ni el contrato de widget, ni el documento de
-página. Suma el paquete `packages/widget-declarative-chart` y sus claves de idioma.
+Date: 2026-11-29. Status: accepted, reviewed (26-Dec-2026). The team confirmed on 26-Dec-2026 the
+own grammar, without Vega-Lite. F2 task 16. It does not
+change the chart layer (`packages/charts`), or the widget contract, or the page
+document. It adds the package `packages/widget-declarative-chart` and its language keys.
 
-## Qué hay que resolver
+## What has to be solved
 
-El gráfico declarativo es la puerta por donde una persona o un agente escribe un gráfico que el
-catálogo no trae. Lo que escriba no puede ejecutar código, cargar nada de fuera, pedirle funciones
-a la librería (formateadores, `rich`, plantillas), ni saltarse el tema, la función de formato única
-o los topes de tamaño. Una especificación inválida o peligrosa se rechaza con un error que dice qué
-campo y por qué.
+The declarative chart is the door through which a person or an agent writes a chart the
+catalog does not bring. What they write cannot execute code, load anything from outside, ask the library
+for functions (formatters, `rich`, templates), or skip the theme, the single format function
+or the size caps. An invalid or dangerous specification is rejected with an error that says which
+field and why.
 
-El ADR 0137 dejó abierta la gramática ("se toma cuando se construya"; Vega-Lite era la candidata).
-Se toma aquí.
+ADR 0137 left the grammar open ("it is taken when it is built"; Vega-Lite was the candidate).
+It is taken here.
 
-## Decisión
+## Decision
 
-### 1. La especificación son las opciones del widget, con un esquema cerrado
+### 1. The specification is the widget options, with a closed schema
 
-No es una opción de la librería ni Vega-Lite. Es un objeto estricto de Zod, llano como pide el
-ADR 0157, en las `options` del widget `declarative-chart`:
+It is not an option of the library or Vega-Lite. It is a strict Zod object, plain as
+ADR 0157 asks, in the `options` of the `declarative-chart` widget:
 
-| Opción                                                   | Qué es                                                                                                     |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `layers`                                                 | Una capa por cada columna de la ranura `values`, en su orden. De una a seis.                               |
-| capa                                                     | `{ kind: "line" }`, `{ kind: "area", stack }` o `{ kind: "bar", stack }`, cada una con su `name`.          |
-| `stack`                                                  | El nombre de una pila (la forma de los nombres de página) o `null`. Solo en área y barras.                 |
-| `format`, `decimals`, `abbreviate`                       | La forma del eje de valores, con las listas de la función única (`FORM_FIELDS`).                           |
-| `references`, `valueBands`, `periodBands`, `annotations` | Las marcas de los widgets de series (`MARK_OPTIONS`, ADR 0192), con las referencias más estrictas (abajo). |
+| Option                                                   | What it is                                                                                       |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `layers`                                                 | One layer for each column of the `values` slot, in its order. From one to six.                   |
+| layer                                                    | `{ kind: "line" }`, `{ kind: "area", stack }` or `{ kind: "bar", stack }`, each with its `name`. |
+| `stack`                                                  | The name of a stack (the form of page names) or `null`. Only in area and bars.                   |
+| `format`, `decimals`, `abbreviate`                       | The form of the value axis, with the lists of the single function (`FORM_FIELDS`).               |
+| `references`, `valueBands`, `periodBands`, `annotations` | The marks of the series widgets (`MARK_OPTIONS`, ADR 0192), with stricter references (below).    |
 
-Cada lista tiene su tope (seis capas, seis marcas por clase, nombres de hasta 60 caracteres), y
-ningún campo lleva una dirección, un color, una letra, una función ni una plantilla: no hay dónde
-escribirlos.
+Each list has its cap (six layers, six marks per class, names of up to 60 characters), and
+no field carries an address, a color, a typeface, a function or a template: there is nowhere to
+write them.
 
-**Las referencias son más estrictas que en los widgets de series.** Ahí una línea de valor
-escrito sin número se acepta y no dibuja nada, y un número junto a un cálculo se ignora. Aquí las
-dos se rechazan al guardar: `kind` se escribe siempre, `value` es obligatorio si es `value` y no
-existe si es `average`, `median`, `min` o `max`. Los widgets de series no cambian: su esquema ya
-tiene páginas guardadas y apretarlo pide una versión nueva con conversión.
+**The references are stricter than in the series widgets.** There a value line
+written without a number is accepted and draws nothing, and a number next to a calculation is ignored. Here
+both are rejected on saving: `kind` is always written, `value` is mandatory if it is `value` and does not
+exist if it is `average`, `median`, `min` or `max`. The series widgets do not change: their schema already
+has saved pages and tightening it asks for a new version with a conversion.
 
-**Los nombres son texto libre.** Un nombre, una pila o una marca que se llame como una clave de
-`Object.prototype` (`__proto__`, `constructor`) se guarda y se dibuja como cualquier otro. La
-causa se cerró en la capa de gráficos (ADR 0218), que también da a cada serie su color por su
-lugar; este esquema no veta textos.
+**The names are free text.** A name, a stack or a mark called like a key of
+`Object.prototype` (`__proto__`, `constructor`) is saved and drawn like any other. The
+cause was closed in the chart layer (ADR 0218), which also gives each series its color by its
+place; this schema vetoes no texts.
 
-**Lo que no es opción, por la base del ADR 0198.** Las reglas de los gráficos de la base
-(`docs/brand/rediseno/sistema.html`) dicen «un solo eje vertical por gráfico» y «con dos series o
-más siempre hay leyenda». Por eso no hay segundo eje ni una opción para apagar la leyenda: una
-especificación que los pida se rechaza como cualquier clave que no existe. El grosor de la línea,
-el ancho de la barra, sus esquinas y el aire entre barras son de la capa y del tema, no de la
-especificación.
+**What is not an option, because of the base of ADR 0198.** The chart rules of the base
+(`docs/brand/rediseno/sistema.html`) say "a single vertical axis per chart" and "with two series or
+more there is always a legend". That is why there is no second axis or an option to turn off the legend: a
+specification that asks for them is rejected like any key that does not exist. The thickness of the line,
+the width of the bar, its corners and the air between bars belong to the layer and the theme, not to the
+specification.
 
-**Por qué no la opción de la librería.** `checkChartOption` es una lista de lo que no se acepta:
-cuida que un widget del catálogo no se salte el tema por descuido, no resiste a quien escribe para
-romperla. Con los módulos que hoy registra la capa, una opción escrita por un agente todavía
-podría, por ejemplo, poner `link` en un dato de un árbol de rectángulos con `nodeClick: "link"`, y
-la librería abre esa dirección en una ventana (también una `javascript:`); o mandar listas sin
-tope. Cerrar eso en la capa sería otra lista de lo prohibido que crece con cada versión de la
-librería. Además, el contrato no deja guardar una opción así: un esquema de opciones no admite
+**Why not the library's option.** `checkChartOption` is a list of what is not accepted:
+it takes care that a catalog widget does not skip the theme by carelessness, it does not withstand whoever writes to
+break it. With the modules the layer registers today, an option written by an agent still
+could, for example, put `link` on a piece of data of a treemap with `nodeClick: "link"`, and
+the library opens that address in a window (also a `javascript:` one); or send lists without
+a cap. Closing that in the layer would be another list of what is forbidden that grows with each version of the
+library. Besides, the contract does not let such an option be saved: an options schema does not admit
 `z.unknown()` (ADR 0157).
 
-**Por qué no Vega-Lite.** Sería una segunda librería y una segunda puerta al dibujo, sin el tema,
-la función única ni las pruebas de la capa. Compila expresiones con `Function`, que la política de
-contenido de la app prohíbe; con `vega-interpreter` la cumple, pero en la prueba del ADR 0137
-dibujó 50.000 puntos en 283 ms contra 67 ms de ECharts.
+**Why not Vega-Lite.** It would be a second library and a second door to drawing, without the theme,
+the single function or the tests of the layer. It compiles expressions with `Function`, which the content
+policy of the app forbids; with `vega-interpreter` it complies, but in the test of ADR 0137
+it drew 50,000 points in 283 ms against 67 ms of ECharts.
 
-### 2. Una sola puerta al dibujo
+### 2. A single door to drawing
 
-La especificación se compila a un `SeriesPlan` y de ahí a una `ChartOption` con `seriesOption`, la
-misma pieza de los widgets de series (`@mixto/widgets-kit/series`). Se dibuja con `WidgetChart`,
-que pasa por `drawableOption` y `checkChartOption`. El widget no escribe ninguna clave de la
-librería: lo que la capa no acepta tampoco llega por aquí, y lo que la capa promete (tema, forma
-única, marcas declaradas) vale igual.
+The specification compiles to a `SeriesPlan` and from there to a `ChartOption` with `seriesOption`, the
+same piece of the series widgets (`@mixto/widgets-kit/series`). It is drawn with `WidgetChart`,
+which goes through `drawableOption` and `checkChartOption`. The widget writes no key of the
+library: what the layer does not accept does not arrive through here either, and what the layer promises (theme, single
+form, declared marks) holds the same.
 
-### 3. Dos momentos de rechazo
+### 3. Two moments of rejection
 
-- **Al guardar la página.** El esquema rechaza todo lo que se ve sin datos: una clave que no
-  existe (`formatter`, `rich`, `color`, `link`, `series`, cualquier clave de la librería), un tipo
-  equivocado, un valor fuera de su lista, un texto o una lista sobre su tope, una pila en una
-  línea. El error es el del documento de página (ADR 0151): la ruta en JSON Pointer y una razón de
-  una lista cerrada, igual para una persona que para un agente. La pantalla la traduce por sus
-  claves de idioma. Como todo problema de las opciones de un widget (ADR 0157 y 0159), el
-  borrador se guarda con el problema en su revisión y no se puede publicar: publicar se niega con
-  `page_not_publishable` y el mismo problema, así que nunca llega al visor. Lo prueba el recorrido
-  `apps/web/e2e/declarativo.spec.ts`.
-- **Al dibujar.** Lo que depende de varias opciones o de las columnas que llegaron: que haya una
-  capa por cada columna de la ranura, que cada anotación nombre una capa que existe y que una pila
-  junte capas de una sola clase. La celda lo dice con el estado de error del catálogo (D5,
-  `DataState`), en es y en, con el campo y el porqué, y no dibuja nada. Si aun así la capa
-  rechazara la opción compilada (sería un defecto de este widget), la celda nombra la ruta que
-  rechazó.
+- **On saving the page.** The schema rejects everything that is seen without data: a key that does not
+  exist (`formatter`, `rich`, `color`, `link`, `series`, any key of the library), a wrong
+  type, a value outside its list, a text or a list over its cap, a stack in a
+  line. The error is that of the page document (ADR 0151): the path in JSON Pointer and a reason from
+  a closed list, the same for a person and for an agent. The screen translates it through its
+  language keys. Like every problem of a widget's options (ADR 0157 and 0159), the
+  draft is saved with the problem in its check and cannot be published: publishing is refused with
+  `page_not_publishable` and the same problem, so it never reaches the viewer. The walk
+  `apps/web/e2e/declarativo.spec.ts` tests it.
+- **On drawing.** What depends on several options or on the columns that arrived: that there be one
+  layer for each column of the slot, that each annotation name a layer that exists and that a stack
+  join layers of a single class. The cell says it with the error state of the catalog (D5,
+  `DataState`), in es and en, with the field and the why, and draws nothing. If even so the layer
+  rejected the compiled option (it would be a defect of this widget), the cell names the path it
+  rejected.
 
-**Lo que queda pendiente, sin parche.** Las reglas del segundo momento se podrían revisar al
-guardar, porque las columnas de cada ranura están en el documento (`data.slots`). El contrato de
-widget (tarea 4) no tiene dónde declarar una revisión de varias opciones, y sumarla es cambiar un
-contrato aprobado: es decisión del equipo. Mientras, el error llega al dibujar.
+**What is left pending, without a patch.** The rules of the second moment could be checked on
+saving, because the columns of each slot are in the document (`data.slots`). The widget
+contract (task 4) has nowhere to declare a check of several options, and adding it is changing an
+approved contract: it is a decision of the team. Meanwhile, the error arrives on drawing.
 
-### 4. Qué no trae la versión 1
+### 4. What version 1 does not bring
 
-Un eje de categorías o de tiempo y uno de valores, con líneas, áreas y barras. No trae barras de
-lado, proyección, dona, dispersión ni los demás módulos de la capa: el catálogo ya los tiene, y
-cada uno entra después como versión nueva del tipo, con su conversión, sin tocar lo guardado.
+A category or time axis and a value one, with lines, areas and bars. It does not bring horizontal
+bars, projection, donut, scatter or the other modules of the layer: the catalog already has them, and
+each one comes in later as a new version of the type, with its conversion, without touching what is saved.
 
-## Cómo se comprueba
+## How it is checked
 
-- `packages/widget-declarative-chart/src/spec.test.ts`: cada forma peligrosa (función, plantilla,
-  `formatter`, `rich`, color, letra, imagen, dirección, `link`, la opción de la librería entera,
-  claves de `__proto__`, listas y textos sobre su tope, números no finitos) se rechaza con su ruta
-  y su razón, contra el esquema que arma el registro desde la copia congelada.
-- `compile.test.ts`: lo que el esquema acepta compila a una opción que `checkChartOption` acepta, y
-  las reglas del dibujo dan su error.
-- `component.test.tsx`: la celda dibuja el gráfico o el error, en es y en.
-- `hostile-names.test.ts`: cada clave de `Object.prototype` como nombre, pila, marca, columna y
-  categoría pasa por el esquema, la lectura y la compilación sin cambiar nada global.
-- `apps/web/e2e/declarativo.spec.ts`: en la app, un nombre `__proto__` se dibuja y la pestaña queda
-  igual. Sin los parches del ADR 0218 este caso cae.
-- `widget.test.ts`: la suite del contrato de widget.
+- `packages/widget-declarative-chart/src/spec.test.ts`: each dangerous form (function, template,
+  `formatter`, `rich`, color, typeface, image, address, `link`, the whole library option,
+  `__proto__` keys, lists and texts over their cap, non-finite numbers) is rejected with its path
+  and its reason, against the schema the registry builds from the frozen copy.
+- `compile.test.ts`: what the schema accepts compiles to an option that `checkChartOption` accepts, and
+  the drawing rules give their error.
+- `component.test.tsx`: the cell draws the chart or the error, in es and en.
+- `hostile-names.test.ts`: each key of `Object.prototype` as a name, stack, mark, column and
+  category goes through the schema, the reading and the compilation without changing anything global.
+- `apps/web/e2e/declarativo.spec.ts`: in the app, a `__proto__` name is drawn and the tab stays
+  the same. Without the patches of ADR 0218 this case fails.
+- `widget.test.ts`: the suite of the widget contract.
 
-**Que caen si se afloja (medido el 29-nov-2026).** Con la capa de barras como objeto que deja
-pasar claves, cae la suite del contrato y `spec.test.ts` no carga (el registro rechaza el esquema).
-Con el nombre sin tope caen dos casos de `spec.test.ts`, uno de ellos la guarda de fondo. Sin la
-revisión de las pilas caen sus dos casos de `compile.test.ts`.
+**That they fail if it is loosened (measured on 29-Nov-2026).** With the bar layer as an object that lets
+keys through, the contract suite fails and `spec.test.ts` does not load (the registry rejects the schema).
+With the name without a cap two cases of `spec.test.ts` fail, one of them the background guard. Without the
+check of the stacks its two cases of `compile.test.ts` fail.
 
-## Cambios de la revisión (26-dic-2026)
+## Changes from the review (26-Dec-2026)
 
-- **`pnpm lint` fallaba** en la punta revisada: faltaba el formato de la tabla de arriba y de la
-  bitácora. Se aplicó; no cambia ningún texto.
-- **El motivo contra Vega-Lite estaba incompleto:** decía que la política de contenido la prohíbe,
-  y el ADR 0137 midió que con `vega-interpreter` la cumple. Queda corregido arriba.
-- **Decidido por el equipo (26-dic-2026):** se queda la gramática propia y Vega-Lite no entra, aunque
-  las decisiones cerradas del proyecto lo nombraban. Si algún día se quiere, entra como otro tipo
-  de widget o como versión nueva de este, con su conversión.
-- El código no cambió. Ninguna de las pruebas rotas a propósito pasó (pila, relleno, leyenda, capa
-  rara, pila inválida, topes, anotación y pila mezclada).
+- **`pnpm lint` failed** on the reviewed tip: the format of the table above and of the
+  log was missing. It was applied; it changes no text.
+- **The reason against Vega-Lite was incomplete:** it said the content policy forbids it,
+  and ADR 0137 measured that with `vega-interpreter` it complies. It is corrected above.
+- **Decided by the team (26-Dec-2026):** the own grammar stays and Vega-Lite does not come in, although
+  the closed decisions of the project named it. If it is wanted some day, it comes in as another widget
+  type or as a new version of this one, with its conversion.
+- The code did not change. None of the tests broken on purpose passed (stack, fill, legend, odd
+  layer, invalid stack, caps, annotation and mixed stack).

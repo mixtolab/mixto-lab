@@ -143,7 +143,7 @@ describe("un error de consulta de verdad se imprime sin sus valores", () => {
     });
   });
 
-  // Review (ADR 0123, "Cambios de la revisión").
+  // Review (ADR 0123, "Changes from the review").
 
   it("un valor con forma de paso de traza no saca por la traza la contraseña que le sigue", async () => {
     // The first value is a free multi-line text; the second, the secret. `printed` checks that the

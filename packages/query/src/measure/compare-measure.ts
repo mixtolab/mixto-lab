@@ -1,5 +1,5 @@
 /**
- * How much the period comparison adds to the shapes already calculated (ADR 0162, «Costo, medido»).
+ * How much the period comparison adds to the shapes already calculated (ADR 0162, «Cost, measured»).
  * It is not a test: a time depends on the machine. It is run by hand:
  *
  * pnpm exec tsx packages/query/src/measure/compare-measure.ts <zone> [rows]

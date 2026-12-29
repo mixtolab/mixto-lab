@@ -1,61 +1,61 @@
-# 0277. Ningún commit sale con un correo que no va
+# 0277. No commit goes out with the wrong email
 
-Fecha: 2026-12-28. Estado: propuesta, sin revisar.
+Date: 2026-12-28. Status: proposed, not reviewed.
 
-## Contexto
+## Context
 
-El trabajo diario pasa a un repo público. Un commit lleva el nombre y el correo de quien lo escribió y
-de quien lo guardó, y git los toma de la configuración general del equipo, que suele ser la de otro
-trabajo. Una vez subido a un repo público, ese correo ya se pudo copiar: borrarlo después no sirve.
-`check-agnostic.mjs` no lo ve, porque mira archivos y no commits.
+Daily work moves to a public repo. A commit carries the name and email of whoever wrote it and
+of whoever saved it, and git takes them from the machine's general configuration, which is usually that of another
+job. Once pushed to a public repo, that email could already be copied: deleting it afterwards is of no use.
+`check-agnostic.mjs` does not see it, because it looks at files and not commits.
 
-## Decisión
+## Decision
 
-Dos controles, cada uno en su lugar.
+Two checks, each in its place.
 
-**Un freno en el clon, antes de subir.** `scripts/install-authorship-guard.mjs` guarda en ese clon, y
-solo en él, el nombre y el correo elegidos, y pone un gancho `pre-push`. El gancho mira cada commit y
-cada etiqueta anotada que el destino no tiene, y corta la subida entera si alguno lleva un correo que
-no está permitido: en el autor, en quien lo guardó o en el mensaje.
+**A brake in the clone, before pushing.** `scripts/install-authorship-guard.mjs` stores in that clone, and
+only in it, the name and email chosen, and puts a `pre-push` hook. The hook looks at each commit and
+each annotated tag that the destination does not have, and cuts off the whole push if any carries an email that
+is not allowed: in the author, in whoever saved it or in the message.
 
-- Es una lista de lo permitido y no de lo prohibido: así no hay que escribir en ninguna parte el correo
-  que se quiere cuidar, y frena también uno en el que nadie pensó. Se permiten el correo elegido, los
-  de `scripts/hooks/allowed.json` y los dominios reservados para ejemplos.
-- El gancho se copia a la carpeta de git. Si corriera desde los archivos del repo, una rama anterior a
-  este cambio no lo traería y subiría sin freno.
-- Lo que el destino ya tiene se le pregunta al destino, en la dirección a la que git va a subir. Lo que
-  el clon recuerda de ese nombre no sirve: el nombre pudo apuntar antes a otro repo, privado por
-  ejemplo, y su historia pasaría por publicada. Si el destino no contesta, se revisa toda la historia.
-- Mira también un correo escrito donde va el nombre. Un nombre en sí no lo juzga: eso lo hace el
-  control de GitHub.
-- Si algo falta (node, la lista, un objeto), la subida se corta.
-- No se instala encima de otro gancho `pre-push`, ni si git mira otra carpeta de ganchos
-  (`core.hooksPath`): quedaría puesto sin correr.
+- It is a list of what is allowed and not of what is forbidden: that way the email to be protected does not have to be written
+  anywhere, and it also stops one nobody thought of. The chosen email, those
+  of `scripts/hooks/allowed.json` and the domains reserved for examples are allowed.
+- The hook is copied to the git folder. If it ran from the repo files, a branch from before
+  this change would not bring it and would push without a brake.
+- What the destination already has is asked of the destination, at the address git is going to push to. What
+  the clone remembers of that name is of no use: the name may have pointed before to another repo, a private one for
+  example, and its history would pass as published. If the destination does not answer, the whole history is checked.
+- It also looks at an email written where the name goes. A name in itself it does not judge: the
+  GitHub check does that.
+- If something is missing (node, the list, an object), the push is cut off.
+- It is not installed on top of another `pre-push` hook, nor if git looks at another hooks folder
+  (`core.hooksPath`): it would be left in place without running.
 
-**Un control en GitHub, con la lista privada.** `scripts/check-commits.mjs` busca las palabras
-prohibidas (ADR 0216) en los nombres, los correos y el mensaje de los commits de cada PR y de cada
-subida a main. No usa la lista de correos permitidos, porque quien aporta desde afuera publica el
-correo que quiera. Exige la lista donde ya la exige el ADR 0260.
+**A check in GitHub, with the private list.** `scripts/check-commits.mjs` looks for the forbidden
+words (ADR 0216) in the names, the emails and the message of the commits of each PR and of each
+push to main. It does not use the list of allowed emails, because whoever contributes from outside publishes the
+email they like. It requires the list where ADR 0260 already requires it.
 
-Ningún aviso repite el correo ni la palabra, tampoco si git falla a medias. En un equipo dicen el commit
-y el campo. En GitHub el control dice solo cuántos commits: ese registro es público, y con el commit y el
-campo se adivina qué palabra está en la lista privada.
+No warning repeats the email or the word, not even if git fails halfway. On a machine they say the commit
+and the field. In GitHub the check says only how many commits: that log is public, and with the commit and the
+field one can guess which word is in the private list.
 
-## Lo que se supone
+## What is assumed
 
-- **Que el freno se instala en cada clon del que se sube.** git no deja que un repo ponga ganchos solo.
-  Si falta, el control de GitHub impide que el commit entre a main por un PR, pero ya se subió a su rama.
-- **Que nadie lo salta a propósito.** `git push --no-verify` no corre ganchos.
-- **Que nadie cambia después la carpeta de ganchos** (`core.hooksPath`), como hacen los gestores de
-  ganchos. git dejaría de llamar al freno sin decirlo. El instalador lo detecta si se vuelve a correr.
-  El correo del clon sigue siendo el elegido, así que saldría solo un commit guardado con otro a mano.
-- **Que quien elige el correo elige uno publicable.** Con la lista privada el instalador rechaza uno
-  prohibido; sin ella avisa que no pudo comprobarlo.
-- **Que las etiquetas salen de un clon con freno.** El control de GitHub mira commits, no etiquetas.
-- **Que lo fusionado en GitHub lleva un correo publicable.** Ese correo lo pone la cuenta de quien
-  fusiona («Keep my email addresses private»). El freno no lo ve, y el control lo mira cuando ya está
-  en main.
-- **Que el clon está al día con el destino.** Si no, no puede seguir lo que el destino dice tener: revisa
-  de más y puede frenar un commit que ya está afuera. Se arregla con `git fetch`.
+- **That the brake is installed in each clone that is pushed from.** git does not let a repo put in hooks by itself.
+  If it is missing, the GitHub check keeps the commit from getting into main through a PR, but it was already pushed to its branch.
+- **That nobody skips it on purpose.** `git push --no-verify` does not run hooks.
+- **That nobody changes the hooks folder afterwards** (`core.hooksPath`), as hook managers
+  do. git would stop calling the brake without saying so. The installer detects it if it is run again.
+  The clone's email is still the chosen one, so only a commit saved with another by hand would go out.
+- **That whoever chooses the email chooses a publishable one.** With the private list the installer rejects a
+  forbidden one; without it, it warns that it could not check it.
+- **That the tags come out of a clone with the brake.** The GitHub check looks at commits, not tags.
+- **That what is merged in GitHub carries a publishable email.** That email is put by the account of whoever
+  merges ("Keep my email addresses private"). The brake does not see it, and the check looks at it when it is already
+  in main.
+- **That the clone is up to date with the destination.** If not, it cannot follow what the destination says it has: it checks
+  more than needed and may stop a commit that is already out. It is fixed with `git fetch`.
 
-En un repo cuya historia ya lleva el correo no la limpia: el control mira solo lo que entra desde ahora.
+In a repo whose history already carries the email it does not clean it: the check looks only at what comes in from now on.

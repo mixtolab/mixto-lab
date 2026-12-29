@@ -1,155 +1,155 @@
-# 0093. La prueba de la imagen corre salvo que todo lo cambiado se sepa exento
+# 0093. The image test runs unless everything that changed is known to be exempt
 
-Fecha: 2026-11-21. Estado: aceptada, revisada (frontera F1-2; ver "Cambios de la revisión", al final). Arreglo (nivel N2, grave 1 de la
-revisión de la frontera F1-2). Corrige el ADR 0087. Toca `scripts/image-affected.mjs` y su prueba.
+Date: 2026-11-21. Status: accepted, reviewed (boundary F1-2; see "Changes from the review", at the end). Fix (level N2, serious 1 of the
+review of boundary F1-2). It corrects ADR 0087. It touches `scripts/image-affected.mjs` and its test.
 
-## Contexto
+## Context
 
-El ADR 0087 decidía si corría la prueba de la imagen con una lista de archivos que la afectan, y
-suponía que la lista era completa y que lo de fuera lo cubrían `pnpm build` y los recorridos. No era
-cierto. El Dockerfile corre tres cosas que nadie más corre: `build:migrate` (empaqueta
-`packages/db/src/cli/migrate.ts` y todo lo que importa), `build:ops` y la salida `standalone` de
-Next dentro de una imagen sola. Mover la constante de la carpeta de migraciones a
-`packages/db/src/migrations/folder.ts` funciona en el repo, deja a `ops/migrate.mjs` sin
-sus migraciones (`Can't find meta/_journal.json file`), y el guion decía `no`.
+ADR 0087 decided whether the image test ran with a list of files that affect it, and
+assumed that the list was complete and that what was outside was covered by `pnpm build` and the walks. It was not
+true. The Dockerfile runs three things nobody else runs: `build:migrate` (bundles
+`packages/db/src/cli/migrate.ts` and everything it imports), `build:ops` and Next's `standalone`
+output inside an image on its own. Moving the constant of the migrations folder to
+`packages/db/src/migrations/folder.ts` works in the repo, leaves `ops/migrate.mjs` without
+its migrations (`Can't find meta/_journal.json file`), and the script said `no`.
 
-## Decisión
+## Decision
 
-**Camino 1 del issue: la lista al revés.** La prueba corre siempre, salvo que _todo_ lo que cambió
-esté en la lista de exentos, que vive solo en `scripts/image-affected.mjs`:
+**Way 1 of the issue: the list the other way round.** The test always runs, unless _everything_ that changed
+is in the list of exempt ones, which lives only in `scripts/image-affected.mjs`:
 
-- documentos: `docs/` y cualquier `*.md`;
-- pruebas y recorridos: `*.test.*`, `*.spec.*`, `apps/web/e2e/`;
-- código de la app: `apps/web/src/` salvo `apps/web/src/ops/` (lo empaqueta `build-ops.mjs`); otro
-  cambio pide dejarlo fuera;
-- `.github/`, salvo `.github/workflows/ci.yml` (define el trabajo de la imagen);
-- `deploy/` nunca se exime, ni sus pruebas ni sus documentos.
+- documents: `docs/` and any `*.md`;
+- tests and walks: `*.test.*`, `*.spec.*`, `apps/web/e2e/`;
+- app code: `apps/web/src/` except `apps/web/src/ops/` (`build-ops.mjs` bundles it); another
+  change asks to leave it out;
+- `.github/`, except `.github/workflows/ci.yml` (it defines the image's job);
+- `deploy/` is never exempted, neither its tests nor its documents.
 
-Todo lo demás —cualquier `packages/*/src`, `build-ops.mjs`, `next.config.ts`, `ci.yml`, un archivo de
-un tipo que nadie previó— corre la prueba. El guion sigue diciendo `si` ante la duda; `ci.yml` y el
-control local siguen llamándolo igual (`node scripts/image-affected.mjs <base> <punta>`).
+Everything else —any `packages/*/src`, `build-ops.mjs`, `next.config.ts`, `ci.yml`, a file of
+a kind nobody foresaw— runs the test. The script still says `si` when in doubt; `ci.yml` and the
+local control still call it the same (`node scripts/image-affected.mjs <base> <punta>`).
 
-**Por qué este y no el camino 2** (cubrir en `pnpm test` lo que solo ve la imagen y dejar la lista
-corta): el camino 2 sigue siendo una lista de lo que afecta; cada pieza que la imagen arme mañana
-(otro `build:*`, otro archivo que copie) vuelve a depender de que alguien la sume. La causa
-es esa dependencia. Con la lista al revés, el error de omitir un archivo se paga con una prueba de
-más; con la lista directa, con una imagen rota en main.
+**Why this one and not way 2** (covering in `pnpm test` what only the image sees and keeping the
+list short): way 2 is still a list of what affects; each piece the image builds tomorrow
+(another `build:*`, another file it copies) again depends on someone adding it. The cause
+is that dependency. With the list the other way round, the mistake of omitting a file is paid with one test
+too many; with the direct list, with a broken image in main.
 
-## Lo que supone, y qué pasa si falla
+## What it assumes, and what happens if it fails
 
-- **Supone que lo exento no entra a lo que la imagen arma.** Los documentos y las pruebas no los
-  lee ningún paso del Dockerfile; `apps/web/src/` fuera de `ops/` entra solo por `next build`, y un
-  cambio ahí que dependa de un paquete nuevo cambia también un `package.json` (que corre la
-  prueba). Si falla —por ejemplo, un cambio de `apps/web/src/` que haga que `standalone` omita un
-  archivo—, la imagen no se prueba en ese PR y la prueba salta en el siguiente PR que toque cualquier
-  otra cosa y en el push a `main`. No se pierden ni se corrompen datos: la migración o el arranque
-  fallan con un error visible.
-- **Cuesta más CI**: la mayoría de los PR que toquen `packages/` ahora arman la imagen (~30 min de
-  tope en el trabajo `imagen`). Es el precio de la robustez; si pesa, se reduce con exentos
-  nuevos escritos aquí, con su prueba, no volviendo a la lista directa.
+- **It assumes that what is exempt does not enter what the image builds.** No Dockerfile step
+  reads the documents and tests; `apps/web/src/` outside `ops/` enters only through `next build`, and a
+  change there that depends on a new package also changes a `package.json` (which runs the
+  test). If it fails —for example, a change in `apps/web/src/` that makes `standalone` omit a
+  file—, the image is not tested in that PR and the test fails on the next PR that touches anything
+  else and on the push to `main`. No data is lost or corrupted: the migration or the startup
+  fail with a visible error.
+- **It costs more CI**: most PRs that touch `packages/` now build the image (~30 min
+  cap in the `imagen` job). It is the price of robustness; if it weighs, it is reduced with new
+  exemptions written here, with their test, not by going back to the direct list.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Agregar un exento es una decisión: se escribe en `EXENTOS` con su motivo, su prueba en
-  `scripts/image-affected.test.mjs`, y se dice por qué ese archivo no entra a lo que la imagen arma.
-- Un `build:*` o un `COPY` nuevo en el Dockerfile no exige tocar el guion: ya corre.
-- El control local (`~/.mixto/ci-local.sh`) no cambia: se llama igual.
-- Pendiente propuesto (no hecho): una prueba en `pnpm test` que arme `migrate.mjs` y migre una base
-  vacía, para ver antes de la imagen el daño de otro cambio. Es adicional, no sustituye al guion.
+- Adding an exemption is a decision: it is written in `EXENTOS` with its reason, its test in
+  `scripts/image-affected.test.mjs`, and it is said why that file does not enter what the image builds.
+- A new `build:*` or `COPY` in the Dockerfile does not require touching the script: it already runs.
+- The local control (`~/.mixto/ci-local.sh`) does not change: it is called the same.
+- Proposed pending (not done): a test in `pnpm test` that builds `migrate.mjs` and migrates an empty
+  database, to see before the image the damage of another change. It is additional, it does not replace the script.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia del 2026-11-21 (Fable 5.2, esfuerzo alto), sobre la punta (`e501a39`).
-Encontró un grave, que arregló con su prueba, y cinco menores. Es también la comprobación del
-grave 1 de la frontera F1-2, que queda resuelto (el registro interno, "Graves
-resueltos").
+A review of its own on 2026-11-21 (Fable 5.2, high effort), on the tip (`e501a39`).
+It found one serious one, which it fixed with its test, and five minor ones. It is also the check of
+serious 1 of boundary F1-2, which is left solved (the internal log, "Solved
+serious ones").
 
-**El grave, arreglado: sin cambios, el guion decía `no`.** Si `git` no mostraba ningún archivo
-entre la base y la punta, `decidir([])` respondía `no` y la prueba se saltaba. Eso pasa cuando de
-verdad no cambió nada, pero también cuando quien llama pasa dos veces el mismo commit o la base y
-la punta al revés: con un cambio real en `packages/db/src/`, `image-affected.mjs <punta> <base>`
-decía `no`. El guion promete que ante la duda corre, y ahí solo cumplía si lo llamaban bien. Venía
-de otro cambio, y esta revisión lo había dejado pasar en la frontera. Ahora, sin archivos cambiados, dice
-`si` y da el motivo. Cinco pruebas lo fijan, con commits de verdad y por la línea de comandos; sin
-el arreglo fallan las cinco. Dos pruebas que ya existían pedían `no` en ese caso ("sin archivos" y
-"la base y la punta iguales"): cambiaron a `si`, que pide más. El costo es correr la prueba de la
-imagen en un PR que no cambia nada.
+**The serious one, fixed: without changes, the script said `no`.** If `git` showed no file
+between the base and the tip, `decidir([])` answered `no` and the test was skipped. That happens when
+nothing really changed, but also when the caller passes the same commit twice or the base and
+the tip reversed: with a real change in `packages/db/src/`, `image-affected.mjs <punta> <base>`
+said `no`. The script promises that in doubt it runs, and there it only kept it if called well. It came
+from another change, and this review had let it pass at the boundary. Now, without changed files, it says
+`si` and gives the reason. Five tests fix it, with real commits and through the command line; without
+the fix all five fail. Two tests that already existed asked for `no` in that case ("sin archivos" and
+"la base y la punta iguales"): they changed to `si`, which asks for more. The cost is running the image
+test in a PR that changes nothing.
 
-**Lo que se comprobó.**
+**What was checked.**
 
-- La reproducción (mover la constante de la carpeta de migraciones a
-  `packages/db/src/migrations/folder.ts`), sobre esta rama: el guion dice `si`; el paso de `ci.yml`
-  que decide, corrido con su mismo texto, deja `corre=si` como PR y como push; y el paso del control
-  local, con sus mismas líneas, corre la prueba de la imagen, que termina en rojo (`node
-  ops/migrate.mjs`: `Can't find meta/_journal.json file`). Sobre la punta sin ese cambio, la prueba
-  de la imagen da 6 de 6.
-- Ante la duda dice `si`: sin argumentos, con uno solo, con una base o una punta que no existen, con
-  un argumento que empieza con `-`, en un clon sin historia y, desde esta revisión, sin cambios.
-- Los nombres no lo engañan. Da `si` un archivo de un paquete renombrado hacia `docs/` o hacia
-  `*.test.ts`, uno movido de `apps/web/src/server/` a `apps/web/src/ops/`, uno borrado, uno al que
-  solo le cambia el modo, y uno cuya ruta trae espacios, comillas o acentos. Con un salto de línea
-  en la ruta decide por la ruta entera: `packages/x⏎docs/a.ts` da `si`. Lo que termina en `.md` da
-  `no` esté donde esté (menor 3).
-- La lista vive solo en el guion. `ci.yml` no cambió y el control local lo llama igual que antes.
-- No se aflojó ninguna prueba: las que cambiaron de lado pasaron de `no` a `si`.
+- The reproduction (moving the constant of the migrations folder to
+  `packages/db/src/migrations/folder.ts`), on this branch: the script says `si`; the `ci.yml` step
+  that decides, run with its same text, leaves `corre=si` as a PR and as a push; and the local
+  control step, with its same lines, runs the image test, which ends in red (`node
+  ops/migrate.mjs`: `Can't find meta/_journal.json file`). On the tip without that change, the image
+  test gives 6 of 6.
+- In doubt it says `si`: without arguments, with a single one, with a base or a tip that do not exist, with
+  an argument that starts with `-`, in a clone without history and, since this review, without changes.
+- Names do not fool it. A file of a package renamed to `docs/` or to
+  `*.test.ts`, one moved from `apps/web/src/server/` to `apps/web/src/ops/`, a deleted one, one whose
+  only change is the mode, and one whose path has spaces, quotes or accents give `si`. With a newline
+  in the path it decides by the whole path: `packages/x⏎docs/a.ts` gives `si`. What ends in `.md` gives
+  `no` wherever it is (minor 3).
+- The list lives only in the script. `ci.yml` did not change and the local control calls it the same as before.
+- No test was loosened: those that changed sides went from `no` to `si`.
 
-**Lo que este ADR decía de más o de menos.** Queda corregido aquí; el texto de arriba no se tocó.
+**What this ADR said too much or too little.** It is corrected here; the text above was not touched.
 
-- "`apps/web/src/` fuera de `ops/` entra solo por `next build`" no es exacto. También entra por
-  `build:ops`: `apps/web/src/ops/reset-link.ts` importa `../server/auth/password-reset`, así que
-  `ops/reset-link.mjs` lleva código de `apps/web/src/server/`. No abre un hueco, porque ese archivo
-  armado sí se prueba fuera de la imagen. Lo provoqué: con una ruta relativa al archivo puesta en
-  `apps/web/src/server/auth/password-reset.ts`, que existe en el repo y no al lado del archivo
-  armado, el guion dice `no` y `pnpm test` da rojo en `apps/web/src/ops/reset-link.test.ts`, "el
+- "`apps/web/src/` outside `ops/` enters only through `next build`" is not exact. It also enters through
+  `build:ops`: `apps/web/src/ops/reset-link.ts` imports `../server/auth/password-reset`, so
+  `ops/reset-link.mjs` carries code from `apps/web/src/server/`. It opens no gap, because that built
+  file is tested outside the image. I provoked it: with a path relative to the file placed in
+  `apps/web/src/server/auth/password-reset.ts`, which exists in the repo and not next to the built
+  file, the script says `no` and `pnpm test` goes red in `apps/web/src/ops/reset-link.test.ts`, "el
   archivo armado para la imagen: corre solo con Node, lejos del código y sus dependencias".
-- "Un cambio ahí que dependa de un paquete nuevo cambia también un `package.json`" es cierto, pero
-  no es el único camino. Un cambio solo en `apps/web/src/` puede romper solo la imagen con un
-  paquete que la app **ya declara**, si lo carga de una forma que el empaquetado no sigue.
-  Reproducido: en `apps/web/src/app/api/health/route.ts`, cargar `zod` por su nombre con un
-  `import()` que el empaquetador no toca. El guion dice `no`. Los 72 recorridos pasan sin ningún
-  error en el registro de la app, aunque piden esa ruta: corren la salida `standalone` dentro del
-  repo, y Node encuentra el paquete subiendo de carpeta hasta `apps/web/node_modules`. Y la prueba
-  de la imagen termina en rojo (`Cannot find package 'zod' imported from
-  /app/apps/web/.next/server/chunks/…`, la app nunca queda saludable). Es el ejemplo que este ADR
-  ya ponía como supuesto ("que `standalone` omita un archivo"), y es un riesgo aceptado a
-  sabiendas: tanto otro cambio como otro cambio piden en su condición de terminada que un PR que solo
-  cambia código de la app no corra la prueba. Por eso es un menor y no el hueco del grave 1.
-  **Propuesta** para cerrarlo sin correr la imagen en cada PR de la app: que los recorridos sirvan
-  la salida `standalone` desde una copia fuera del repo, como la deja el Dockerfile. Con eso los
-  recorridos verían lo mismo que la imagen y la exención dejaría de ser un supuesto.
-- "La prueba salta en el siguiente PR que toque cualquier otra cosa y en el push a `main`": el
-  push a `main` del mismo PR no la corre, porque el guion mira los mismos archivos. La corre el
-  siguiente cambio que no sea exento, y el rojo cae en ese PR, que no tiene la culpa.
+- "A change there that depends on a new package also changes a `package.json`" is true, but
+  it is not the only way. A change only in `apps/web/src/` can break only the image with a
+  package the app **already declares**, if it loads it in a way the bundling does not follow.
+  Reproduced: in `apps/web/src/app/api/health/route.ts`, loading `zod` by its name with an
+  `import()` the bundler does not touch. The script says `no`. The 72 walks pass without any
+  error in the app's log, although they ask for that route: they run the `standalone` output inside the
+  repo, and Node finds the package by going up folders to `apps/web/node_modules`. And the image
+  test ends in red (`Cannot find package 'zod' imported from
+  /app/apps/web/.next/server/chunks/…`, the app never becomes healthy). It is the example this ADR
+  already gave as an assumption ("that `standalone` omits a file"), and it is a knowingly accepted
+  risk: both another change and another change ask in their done condition that a PR that only
+  changes app code not run the test. That is why it is a minor one and not the gap of serious 1.
+  **Proposal** to close it without running the image in every app PR: have the walks serve
+  the `standalone` output from a copy outside the repo, as the Dockerfile leaves it. With that the
+  walks would see the same as the image and the exemption would stop being an assumption.
+- "The test fails on the next PR that touches anything else and on the push to `main`": the
+  push to `main` of the same PR does not run it, because the script looks at the same files. The
+  next change that is not exempt runs it, and the red falls on that PR, which is not to blame.
 
-**El costo, medido.** Desde que rige, a main solo entró un cambio de documentos: `no` con la
-regla anterior y `no` con esta. Por eso medí las dos reglas sobre los 117 PR fusionados a main: la
-anterior habría corrido la prueba de la imagen en 46 y esta en 80. En los últimos 40: 16 antes y 32
-ahora. De los 16 que pasan a correrla, 11 traen código de un paquete (varios, además, una migración
-o `next.config.ts`), que es lo que se quería. Los otros 5 la corren sin necesidad clara: uno por un
-archivo de apoyo de pruebas (`packages/db/src/test-database-cleanup.ts`), uno por
-`apps/web/playwright.config.ts`, uno por un guion del control (`scripts/`), uno solo
-por textos (`apps/web/messages/`) y uno por textos y `playwright.config.ts`. No es un
-hallazgo: es el lado seguro. Si pesa, son los primeros candidatos a exentos nuevos, cada uno con su
-porqué y su prueba.
+**The cost, measured.** Since it rules, only one documentation change entered main: `no` with the
+previous rule and `no` with this one. That is why I measured the two rules over the 117 PRs merged into main: the
+previous one would have run the image test in 46 and this one in 80. In the last 40: 16 before and 32
+now. Of the 16 that go on to run it, 11 bring package code (several, besides, a migration
+or `next.config.ts`), which is what was wanted. The other 5 run it without a clear need: one for a
+test support file (`packages/db/src/test-database-cleanup.ts`), one for
+`apps/web/playwright.config.ts`, one for a control script (`scripts/`), one only
+for texts (`apps/web/messages/`) and one for texts and `playwright.config.ts`. It is not a
+finding: it is the safe side. If it weighs, they are the first candidates for new exemptions, each with its
+reason and its test.
 
-**Menores que deja la revisión** (van a un issue; no se arreglaron aquí):
+**Minor ones the review leaves** (they go to an issue; they were not fixed here):
 
-1. El riesgo aceptado de `apps/web/src/`, con su reproducción y la propuesta de arriba.
-2. La guía (`docs/connectors/guide.md:411`, paso 9, "Cuándo corre") todavía describe la lista
-   anterior.
-3. `*.md` y `*.spec.*` se eximen por el nombre, en cualquier carpeta, también dentro de
-   `packages/*/src/`. Hoy ningún código lee un `.md`. El día que un paquete lea uno al correr (un
-   texto que viaja con el producto), un cambio ahí no corre la prueba. Propuesta: eximir `*.md` solo
-   fuera de `packages/*/src/`.
-4. `.github/` se exime salvo `ci.yml`, por su nombre. Si el trabajo de la imagen pasa a otro
-   archivo de `.github/workflows/`, o a una acción propia, un cambio ahí queda exento. Propuesta:
-   no eximir `.github/workflows/`.
-5. El comentario del guion y este ADR dicen que `build-ops.mjs` empaqueta `apps/web/src/ops/`.
-   Empaqueta también lo que `ops/` importa de `apps/web/src/server/` (primer punto de arriba).
+1. The accepted risk of `apps/web/src/`, with its reproduction and the proposal above.
+2. The guide (`docs/connectors/guide.md:411`, step 9, "Cuándo corre") still describes the previous
+   list.
+3. `*.md` and `*.spec.*` are exempted by name, in any folder, also inside
+   `packages/*/src/`. Today no code reads an `.md`. The day a package reads one at run time (a
+   text that travels with the product), a change there does not run the test. Proposal: exempt `*.md` only
+   outside `packages/*/src/`.
+4. `.github/` is exempt except `ci.yml`, by its name. If the image's job moves to another
+   file of `.github/workflows/`, or to an action of its own, a change there stays exempt. Proposal:
+   do not exempt `.github/workflows/`.
+5. The script's comment and this ADR say that `build-ops.mjs` bundles `apps/web/src/ops/`.
+   It also bundles what `ops/` imports from `apps/web/src/server/` (first point above).
 
-Lo que el guion no puede ver: si quien lo llama invierte la base y la punta y además main avanzó,
-`git` muestra lo que cambió main, no el PR, y la respuesta sale de ahí. `ci.yml` y el control local
-las pasan en el orden correcto.
+What the script cannot see: if the caller reverses the base and the tip and main moreover advanced,
+`git` shows what main changed, not the PR, and the answer comes from there. `ci.yml` and the local control
+pass them in the right order.
 
-Lo que el PR dejó abierto (una prueba en `pnpm test` que arme `migrate.mjs` y migre una base
-vacía) sigue siendo una propuesta: no hace falta para cerrar otro cambio.
+What the PR left open (a test in `pnpm test` that builds `migrate.mjs` and migrates an empty
+database) is still a proposal: it is not needed to close another change.

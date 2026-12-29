@@ -1,241 +1,241 @@
-# 0025. Destinos de red de los conectores
+# 0025. Connector network destinations
 
-Fecha: 2026-11-18. Estado: propuesta del constructor, revisada en otra sesión el mismo día
-(ver "Cambios de la revisión", al final). Tarea 4 de F1. Lo marcado como propuesta no estaba
-pedido. Puesto al día el 2026-11-23 con la regla 3 del plan (ADR 0121): ver "Los servicios
-de la propia instalación", al final.
+Date: 2026-11-18. Status: the builder's proposal, reviewed in another session on the same day
+(see "Changes from the review", at the end). Task 4 of F1. What is marked as a proposal was not
+asked for. Brought up to date on 2026-11-23 with rule 3 of the plan (ADR 0121): see "The
+installation's own services", at the end.
 
-Lo pedido: validar el destino de red después de resolver el nombre y antes de conectar.
-Las direcciones de metadatos de nube y las de enlace local se bloquean siempre. Las redes
-privadas se permiten o no según un ajuste de la instalación, y por defecto se permiten
-(decisión cerrada del plan: quien instala para sí mismo suele tener sus bases en su red). Queda
-terminada cuando las direcciones de metadatos se bloquean siempre, también tras una redirección
-o un nombre que resuelve a ellas.
+What was asked: validating the network destination after resolving the name and before connecting.
+Cloud metadata addresses and link-local ones are always blocked. Private
+networks are allowed or not according to a setting of the installation, and by default they are allowed
+(a closed decision of the plan: whoever installs for themselves usually has their databases on their network). It is
+finished when metadata addresses are always blocked, also after a redirect
+or a name that resolves to them.
 
-## Decisión
+## Decision
 
-**Una sola puerta a la red** (`@mixto/connectors/network`, `createGuardedNetwork`). Es la
-`ConnectorNetwork` del contrato (ADR 0022) con sus dos caminos:
+**A single door to the network** (`@mixto/connectors/network`, `createGuardedNetwork`). It is the
+`ConnectorNetwork` of the contract (ADR 0022) with its two paths:
 
-- `endpoint({ host, port })`, para los controladores que abren su propio socket (una base de
-  datos). Resuelve el nombre a **todas** sus direcciones, revisa cada una y devuelve la primera
-  dirección revisada, escrita de nuevo a partir de lo que se leyó, junto con el nombre escrito
-  (`serverName`), que es contra el que se comprueba el certificado. El conector se conecta a esa dirección, no al nombre: un nombre que
-  cambia de dirección entre la revisión y la conexión no salta la regla.
-- `fetch(url, init)`, para las fuentes por HTTP. Revisa el destino igual que `endpoint` y se
-  conecta a la dirección revisada. **Sigue las redirecciones por su cuenta**, y cada salto pasa
-  por la misma revisión que el primero. Si un nombre resuelve a varias direcciones y una sola
-  está prohibida, no se usa. La conexión sale directo de este proceso, con agentes propios: no
-  usa el agente global de Node ni un intermediario que el entorno le haya puesto.
+- `endpoint({ host, port })`, for drivers that open their own socket (a database).
+  It resolves the name to **all** its addresses, checks each one and returns the first
+  checked address, written again from what was read, together with the written name
+  (`serverName`), which is what the certificate is checked against. The connector connects to that address, not to the name: a name that
+  changes address between the check and the connection does not skip the rule.
+- `fetch(url, init)`, for HTTP sources. It checks the destination the same as `endpoint` and
+  connects to the checked address. **It follows redirects on its own**, and each hop goes
+  through the same check as the first. If a name resolves to several addresses and a single one
+  is forbidden, it is not used. The connection goes out directly from this process, with agents of its own: it does not
+  use Node's global agent or a proxy the environment may have set.
 
-**Clases de direcciones** (`addresses.ts`). La revisión mira la dirección ya resuelta, nunca el
-texto escrito: `2130706433`, `0x7f.1` o un nombre que apunta a una dirección interna terminan
-en la misma revisión. Una IPv6 que lleva una IPv4 adentro (IPv4 escrita como IPv6, NAT64,
-6to4, ISATAP) vale la más restrictiva de las dos.
+**Classes of addresses** (`addresses.ts`). The check looks at the address already resolved, never at the
+written text: `2130706433`, `0x7f.1` or a name pointing to an internal address end up
+in the same check. An IPv6 that carries an IPv4 inside (IPv4 written as IPv6, NAT64,
+6to4, ISATAP) counts as the more restrictive of the two.
 
-| Clase                                  | Qué cae ahí                                                                                                                      | Regla                                                                                       |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `metadata`                             | Las direcciones conocidas donde una nube entrega credenciales, también las que caen en rangos privados, compartidos o públicos   | Bloqueada siempre                                                                           |
-| `link_local`                           | `169.254.0.0/16`, `fe80::/10` y toda IPv6 con zona                                                                               | Bloqueada siempre                                                                           |
-| `unspecified`, `multicast`, `reserved` | `0.0.0.0/8`, `::`, multidifusión, documentación, pruebas de rendimiento, difusión, `240.0.0.0/4`, y la IPv6 fuera de lo asignado | Bloqueada siempre                                                                           |
-| `loopback`, `private`, `shared`        | Esta máquina, `10/8`, `172.16/12`, `192.168/16`, `fc00::/7`, `100.64.0.0/10`                                                     | Según `CONNECTOR_PRIVATE_NETWORKS`, salvo los servicios de la instalación (ADR 0121)        |
-| `public`                               | Todo lo demás                                                                                                                    | Permitida, salvo `CONNECTOR_BLOCKED_NETWORKS` y los servicios de la instalación, por nombre |
+| Class                                  | What falls there                                                                                                       | Rule                                                                                     |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `metadata`                             | The known addresses where a cloud hands out credentials, also those that fall in private, shared or public ranges      | Always blocked                                                                           |
+| `link_local`                           | `169.254.0.0/16`, `fe80::/10` and every IPv6 with zone                                                                 | Always blocked                                                                           |
+| `unspecified`, `multicast`, `reserved` | `0.0.0.0/8`, `::`, multicast, documentation, benchmarking, broadcast, `240.0.0.0/4`, and IPv6 outside what is assigned | Always blocked                                                                           |
+| `loopback`, `private`, `shared`        | This machine, `10/8`, `172.16/12`, `192.168/16`, `fc00::/7`, `100.64.0.0/10`                                           | According to `CONNECTOR_PRIVATE_NETWORKS`, except the installation's services (ADR 0121) |
+| `public`                               | Everything else                                                                                                        | Allowed, except `CONNECTOR_BLOCKED_NETWORKS` and the installation's services, by name    |
 
-**El ajuste de la instalación** (`core`, `config.ts`):
+**The installation's setting** (`core`, `config.ts`):
 
-- `CONNECTOR_PRIVATE_NETWORKS`: `allow` (por defecto), `deny`, o una lista de direcciones o
-  rangos privados que sí se alcanzan.
-- `CONNECTOR_BLOCKED_NETWORKS`: rangos que se bloquean además, públicos o privados.
+- `CONNECTOR_PRIVATE_NETWORKS`: `allow` (by default), `deny`, or a list of private addresses or
+  ranges that are reached.
+- `CONNECTOR_BLOCKED_NETWORKS`: ranges that are blocked besides, public or private.
 
-La configuración revisa la forma al arrancar, y el arranque arma la regla de una vez: si un
-rango no se puede leer, la app no arranca y el error nombra la variable.
+The configuration checks the form on starting, and startup builds the rule at once: if a
+range cannot be read, the app does not start and the error names the variable.
 
-**Los conectores no salen a la red por su cuenta.** `scripts/check-deps.mjs` suma la regla 5:
-el código de `@mixto/connectors` (fuera de `src/network/`) y de todo paquete `@mixto/connector-*`
-no importa `net`, `tls`, `http`, `https`, `http2`, `dns`, `dgram` ni `undici`, ni llama al
-`fetch` global, `WebSocket`, `XMLHttpRequest` o `EventSource`. Pide la red a su contexto. No
-vale para los archivos de prueba (`*.test.*`), que levantan servidores de mentira en la propia
-máquina (propuesta de la revisión de la tarea 5, ADR 0026).
+**Connectors do not go out to the network on their own.** `scripts/check-deps.mjs` adds rule 5:
+the code of `@mixto/connectors` (outside `src/network/`) and of every package `@mixto/connector-*`
+does not import `net`, `tls`, `http`, `https`, `http2`, `dns`, `dgram` or `undici`, or call the
+global `fetch`, `WebSocket`, `XMLHttpRequest` or `EventSource`. It asks its context for the network. It does not
+hold for test files (`*.test.*`), which bring up fake servers on the machine
+itself (proposal of the review of task 5, ADR 0026).
 
-**La app arma una red por proceso** (`apps/web/src/server/connector-network.ts`,
-`getConnectorNetwork`), con la regla de la configuración. Es la que reciben el servicio de
-conexiones (ADR 0024) y las tareas que abran una sesión.
+**The app builds one network per process** (`apps/web/src/server/connector-network.ts`,
+`getConnectorNetwork`), with the configuration's rule. It is the one the connections
+service (ADR 0024) and the tasks that open a session receive.
 
-**Ningún error escribe la dirección entera.** Una dirección puede traer una credencial (en el
-usuario, en la ruta o en un parámetro como `?token=`), y el ADR 0024 dejó esa regla para esta
-tarea. La puerta no escribe nada en el registro, y sus errores nombran solo el servidor: una
-dirección que no se puede leer, una con usuario, un destino prohibido, un nombre que no existe,
-un servidor que no atiende o una redirección que no se puede leer no traen ni la ruta ni los
-parámetros. El error de `URL`, que sí trae la dirección entera, no se guarda como causa.
+**No error writes the whole address.** An address can bring a credential (in the
+user, in the path or in a parameter like `?token=`), and ADR 0024 left that rule for this
+task. The door writes nothing in the log, and its errors name only the server: an
+address that cannot be read, one with a user, a forbidden destination, a name that does not exist,
+a server that does not answer or a redirect that cannot be read bring neither the path nor the
+parameters. `URL`'s error, which does bring the whole address, is not saved as cause.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **Se bloquean siempre también las direcciones que no se enrutan** (documentación, pruebas de
-  rendimiento, difusión, multidifusión, la IPv6 sin asignar), no solo metadatos y enlace local.
-  Ninguna base de verdad vive ahí, y algunas sirven para llegar a lugares raros.
-- **Las direcciones de metadatos conocidas se nombran una por una**, porque varias no son de
-  enlace local (caen en rangos privados, compartidos o públicos) y un ajuste que abre esas redes
-  no debe abrirlas.
-- **La lista de rangos bloqueados** (`CONNECTOR_BLOCKED_NETWORKS`), para quien quiere dejar
-  afuera una parte de su red, o la base de la propia instalación, sin cerrar todo.
-- **Las redirecciones**: a lo más 5; `303`, y `301`/`302` de un `POST`, siguen como `GET` sin
-  cuerpo; `307` y `308` repiten el método y el cuerpo. Al pasar a otro origen no se lleva
-  `authorization`, `cookie` ni `proxy-authorization`. `redirect: "manual"` devuelve la
-  redirección sin seguirla y `redirect: "error"` falla.
-- **`fetch` acepta solo `http` y `https`, sin usuario ni contraseña en la dirección**, y corta
-  una petición sin respuesta a los 30 segundos.
-- **Un destino prohibido es un error de configuración de la fuente** (`SourceError` de clase
-  `configuration`, "That destination is not allowed"). El mensaje de la fuente dice el nombre y
-  la clase de dirección, nunca la dirección a la que resolvió.
-- **La regla de `check-deps`** contra la salida a la red por fuera de la puerta.
+- **Addresses that are not routed are also always blocked** (documentation, benchmarking,
+  broadcast, multicast, unassigned IPv6), not only metadata and link-local.
+  No real database lives there, and some serve to reach odd places.
+- **The known metadata addresses are named one by one**, because several are not
+  link-local (they fall in private, shared or public ranges) and a setting that opens those networks
+  must not open them.
+- **The list of blocked ranges** (`CONNECTOR_BLOCKED_NETWORKS`), for whoever wants to leave
+  out a part of their network, or the installation's own database, without closing everything.
+- **Redirects**: at most 5; `303`, and `301`/`302` of a `POST`, go on as `GET` without
+  body; `307` and `308` repeat the method and the body. On moving to another origin
+  `authorization`, `cookie` and `proxy-authorization` are not carried over. `redirect: "manual"` returns the
+  redirect without following it and `redirect: "error"` fails.
+- **`fetch` accepts only `http` and `https`, without user or password in the address**, and cuts
+  a request without response after 30 seconds.
+- **A forbidden destination is a configuration error of the source** (`SourceError` of class
+  `configuration`, "That destination is not allowed"). The source's message says the name and
+  the class of address, never the address it resolved to.
+- **The rule of `check-deps`** against going out to the network outside the door.
 
-## Lo que cuesta
+## What it costs
 
-- **La lista de direcciones de metadatos no puede ser completa.** Están las conocidas, pero hay
-  nubes que entregan los metadatos en una dirección cualquiera de su red privada (la del
-  enrutador de la red, por ejemplo). Quien instala ahí la suma a `CONNECTOR_BLOCKED_NETWORKS`;
-  la guía de instalación lo dice.
-- **Los conectores no salen por el intermediario del entorno.** En una red que solo deja salir
-  por un intermediario, las fuentes de afuera no se alcanzan. Pasar por él es un transporte, y
-  si se suma debe revisar el destino del otro lado.
-- Las clases que se bloquean siempre no tienen ajuste que las abra. Una instalación con una
-  base en un rango de esos (hay redes internas armadas sobre `198.18.0.0/15` o `240.0.0.0/4`)
-  no puede conectarla. Si aparece el caso, ese rango pasa a la clase privada.
-- De un nombre con varias direcciones se usa la primera. Si esa no atiende, no se prueba la
-  siguiente.
-- Con el valor por defecto, una conexión puede apuntar a cualquier cosa de la red privada que no
-  sea un servicio de la propia instalación (desde otro cambio, ver al final). Para entrar necesita sus
-  credenciales, pero puede saber si un puerto responde. La guía de instalación dice cuándo usar
-  `deny` o una lista.
-- Un nombre que resuelve a una dirección permitida y a otra prohibida no se usa, aunque la
-  permitida sea la buena.
-- La revisión de `check-deps` lee el texto: no ve un `fetch` guardado en otra variable o
-  traído por una dependencia de terceros. Es una barrera para los errores, no para alguien que
-  quiere saltarla; el resto lo cubre la revisión de cada conector.
-- `fetch` arma la respuesta a partir de `node:http`: no habla HTTP/2 y no descomprime solo.
+- **The list of metadata addresses cannot be complete.** The known ones are there, but there are
+  clouds that hand out metadata at any address of their private network (that of the
+  network's router, for example). Whoever installs there adds it to `CONNECTOR_BLOCKED_NETWORKS`;
+  the installation guide says so.
+- **Connectors do not go out through the environment's proxy.** On a network that only lets traffic out
+  through a proxy, outside sources are not reached. Going through it is a transport, and
+  if added it must check the destination on the other side.
+- The classes that are always blocked have no setting that opens them. An installation with a
+  database in one of those ranges (there are internal networks built on `198.18.0.0/15` or `240.0.0.0/4`)
+  cannot connect it. If the case appears, that range moves to the private class.
+- Of a name with several addresses the first is used. If that one does not answer, the
+  next is not tried.
+- With the default value, a connection can point to anything on the private network that
+  is not a service of the installation itself (since another change, see at the end). To get in it needs its
+  credentials, but it can know whether a port answers. The installation guide says when to use
+  `deny` or a list.
+- A name that resolves to an allowed address and to a forbidden one is not used, even if the
+  allowed one is the good one.
+- The check of `check-deps` reads the text: it does not see a `fetch` saved in another variable or
+  brought by a third-party dependency. It is a barrier for mistakes, not for someone who
+  wants to skip it; the rest is covered by the review of each connector.
+- `fetch` builds the response from `node:http`: it does not speak HTTP/2 and does not decompress on its own.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 6 (rutas y pantallas).** Arma el servicio de conexiones con `getConnectorNetwork()`.
-  Un destino prohibido llega como el diagnóstico de la prueba, con su mensaje de la fuente.
-- **Tareas de conectores (9 y las de cada fuente).** El controlador pide `endpoint` y se conecta
-  a `host` con `serverName` para el certificado; no resuelve el nombre por su cuenta. Las de
-  HTTP usan `context.network.fetch`.
-  - Un controlador que descubre servidores por su cuenta (los nodos de un grupo, un registro de
-    nombres, una dirección que entrega la propia fuente) se salta la puerta: eso se apaga, o
-    cada servidor descubierto pasa por `endpoint` antes de conectar.
-  - Al pasar a otro origen, `fetch` quita `authorization`, `cookie` y `proxy-authorization`,
-    pero no conoce una credencial que viaje en otra cabecera o en el cuerpo, y `307` y `308`
-    repiten el cuerpo. La petición que lleve una credencial así va con `redirect: "error"`.
+- **Task 6 (routes and screens).** It builds the connections service with `getConnectorNetwork()`.
+  A forbidden destination arrives as the test's diagnosis, with its source message.
+- **Connector tasks (9 and those of each source).** The driver asks for `endpoint` and connects
+  to `host` with `serverName` for the certificate; it does not resolve the name on its own. The HTTP
+  ones use `context.network.fetch`.
+  - A driver that discovers servers on its own (the nodes of a cluster, a name
+    registry, an address the source itself delivers) skips the door: that is switched off, or
+    each discovered server goes through `endpoint` before connecting.
+  - On moving to another origin, `fetch` removes `authorization`, `cookie` and `proxy-authorization`,
+    but does not know of a credential that travels in another header or in the body, and `307` and `308`
+    repeat the body. A request that carries such a credential goes with `redirect: "error"`.
 
-## Cómo se prueba
+## How it is tested
 
-- **La condición de la tarea**, en `guarded-network.test.ts`: las direcciones de metadatos se
-  bloquean en todas sus formas (IPv4, IPv6, IPv4 dentro de IPv6, NAT64, 6to4), por un nombre que
-  resuelve a ellas, tras una redirección con cada código, tras una cadena de redirecciones, con
-  un nombre que cambia de dirección entre la revisión y la conexión, y con las redes privadas
-  abiertas de par en par.
-- `guarded-network.test.ts` (24 pruebas tras la revisión) usa un servidor HTTP local y un
-  resolvedor de mentira. Tres de ellas buscan una credencial puesta en la dirección en todo el
-  texto de cada error, causas incluidas, en cada camino de falla y tras una redirección;
-  `addresses.test.ts` (14) cubre leer direcciones, escribirlas de nuevo, sus clases y la regla.
-- `guarded-network.tls.test.ts` (3): por una conexión segura, con un certificado de prueba.
-- `connector-network.test.ts` en la app: la red armada desde las variables, con `allow`,
-  `deny`, una lista y rangos bloqueados. `config.test.ts` y `instrumentation-node.test.ts`:
-  el ajuste mal escrito no deja arrancar.
-- `check-deps.test.mjs`: un conector que importa `node:net` o llama al `fetch` global no pasa.
+- **The task's condition**, in `guarded-network.test.ts`: metadata addresses are
+  blocked in all their forms (IPv4, IPv6, IPv4 inside IPv6, NAT64, 6to4), through a name that
+  resolves to them, after a redirect with each code, after a chain of redirects, with
+  a name that changes address between the check and the connection, and with private
+  networks wide open.
+- `guarded-network.test.ts` (24 tests after the review) uses a local HTTP server and a
+  fake resolver. Three of them look for a credential put in the address in the whole
+  text of each error, causes included, on each failure path and after a redirect;
+  `addresses.test.ts` (14) covers reading addresses, writing them again, their classes and the rule.
+- `guarded-network.tls.test.ts` (3): through a secure connection, with a test certificate.
+- `connector-network.test.ts` in the app: the network built from the variables, with `allow`,
+  `deny`, a list and blocked ranges. `config.test.ts` and `instrumentation-node.test.ts`:
+  a badly written setting does not let it start.
+- `check-deps.test.mjs`: a connector that imports `node:net` or calls the global `fetch` does not pass.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión en frío del 2026-11-18, en otra sesión, con el modelo revisor del plan. La condición
-de la tarea se cumplía para todo lo que su prueba conocía: las formas raras de escribir una
-dirección (un número, hexadecimal, octal, IPv4 dentro de IPv6), un nombre que resuelve a una
-dirección prohibida, cada redirección y el cambio de DNS entre revisar y conectar quedan
-cerrados por diseño, porque se revisa la dirección resuelta y se conecta a esa. La revisión
-buscó por dónde la conexión podía no ir a la dirección revisada y qué direcciones faltaban.
-Lo que encontró quedó cerrado y con prueba que falla con el código de antes.
+Cold review of 2026-11-18, in another session, with the plan's reviewer model. The task's
+condition was met for everything its test knew: the odd ways of writing an
+address (a number, hexadecimal, octal, IPv4 inside IPv6), a name that resolves to a
+forbidden address, each redirect and the DNS change between checking and connecting are
+closed by design, because the resolved address is checked and that one is connected to. The review
+looked for where the connection could fail to go to the checked address and which addresses were missing.
+What it found was closed, with a test that fails with the previous code.
 
-**La revisión se podía saltar**
+**The check could be skipped**
 
-- **Con un intermediario del entorno, la conexión no iba a la dirección revisada.** `fetch`
-  usaba el agente global de Node. Si la instalación manda a Node salir por un intermediario
-  (`NODE_USE_ENV_PROXY` con `HTTP_PROXY`), ese agente entrega la petición al intermediario con
-  el nombre, y es el intermediario quien lo resuelve y conecta: la revisión miraba una
-  dirección y la conexión iba a otra, justo lo que la tarea pide evitar. Ahora cada puerta tiene
-  sus agentes y sale directo. De paso, no comparte conexiones abiertas por otro código.
-- **Faltaban direcciones de metadatos en IPv6.** Solo estaba una dirección del bloque
-  `fd00:ec2::/32`; en ese bloque está también la que entrega credenciales a cada contenedor
-  (`fd00:ec2::23`), y por ser de una red privada pasaba con el valor por defecto. Ahora se
-  bloquea el bloque entero, y se suman `fd00:42::42`, `fd00:a9fe:a9fe::1` y
-  `fd00:c1::a9fe:a9fe`, que usan otras nubes.
-- **Las formas retiradas de llevar una IPv4** (`::a.b.c.d` y `::ffff:0:a.b.c.d`) salían como
-  públicas cuando la IPv4 lo era. Ningún sistema las usa para llegar a esa IPv4: ahora son
-  reservadas. Se reconoce además ISATAP, donde la IPv4 va al final de una dirección de
-  cualquier red, y `2001:2::/48` (pruebas de rendimiento) queda reservada.
-- **Se entregaba el texto recibido, no la dirección revisada.** `endpoint` devolvía lo que
-  escribió la persona o lo que dio el resolvedor. Si quien lee después ese texto lo entiende
-  distinto, se conecta a otra parte. Ahora se entrega la dirección escrita de nuevo desde lo
-  que se leyó (`formatIp`). Y una IPv4 con puntos solo se acepta al final de una IPv6
-  (`1.2.3.4::` se leía como dirección).
+- **With an environment proxy, the connection did not go to the checked address.** `fetch`
+  used Node's global agent. If the installation tells Node to go out through a proxy
+  (`NODE_USE_ENV_PROXY` with `HTTP_PROXY`), that agent hands the request to the proxy with
+  the name, and it is the proxy that resolves it and connects: the check looked at one
+  address and the connection went to another, exactly what the task asks to prevent. Now each door has
+  its agents and goes out directly. It also does not share connections opened by other code.
+- **IPv6 metadata addresses were missing.** There was only one address of the block
+  `fd00:ec2::/32`; in that block is also the one that hands out credentials to each container
+  (`fd00:ec2::23`), and being of a private network it passed with the default value. Now the whole
+  block is blocked, and `fd00:42::42`, `fd00:a9fe:a9fe::1` and
+  `fd00:c1::a9fe:a9fe`, which other clouds use, are added.
+- **The retired forms of carrying an IPv4** (`::a.b.c.d` and `::ffff:0:a.b.c.d`) came out as
+  public when the IPv4 was. No system uses them to reach that IPv4: now they are
+  reserved. ISATAP is also recognized, where the IPv4 goes at the end of an address of
+  any network, and `2001:2::/48` (benchmarking) is left reserved.
+- **The text received was delivered, not the checked address.** `endpoint` returned what
+  the person wrote or what the resolver gave. If whoever reads that text afterwards understands it
+  differently, it connects somewhere else. Now the address is delivered written again from what
+  was read (`formatIp`). And a dotted IPv4 is only accepted at the end of an IPv6
+  (`1.2.3.4::` was read as an address).
 
-**Fallas que no cortaban o salían mal**
+**Failures that did not cut or came out wrong**
 
-- **Un nombre que no se resuelve dejaba esperando** (lo marcó el revisor automático): la
-  pregunta por el nombre no tenía plazo ni miraba la cancelación. Ahora entra en el mismo plazo
-  que la petición y se corta al cancelar. Es un error de clase `timeout`.
-- **Varias fallas de red salían como falla del conector**, o sea como error interno sin
-  detalle: red inalcanzable, sin IPv6, una conexión segura pedida a un puerto que no la habla,
-  una respuesta que no es HTTP, un estado fuera de rango. Ahora son errores de la fuente de
-  clase `unavailable`, y nombran solo el servidor. El error de una respuesta ilegible trae
-  pegados los bytes que mandó el servidor: no se guarda como causa.
-- Al quitar el cuerpo en una redirección se van también las otras cabeceras que lo describen.
+- **A name that does not resolve left things waiting** (the automatic reviewer marked it): the
+  question for the name had no deadline or looked at cancellation. Now it goes into the same deadline
+  as the request and is cut on canceling. It is an error of class `timeout`.
+- **Several network failures came out as a failure of the connector**, that is, as an internal error without
+  detail: network unreachable, without IPv6, a secure connection asked of a port that does not speak it,
+  a response that is not HTTP, a status out of range. Now they are source errors of
+  class `unavailable`, and name only the server. The error of an unreadable response brings
+  attached the bytes the server sent: it is not saved as cause.
+- On removing the body in a redirect the other headers that describe it go too.
 
-**Propuestas de la revisión** (no estaban pedidas, van por defecto): bloquear entero
-`fd00:ec2::/32` y las tres direcciones nuevas; tratar como reservadas las formas retiradas;
-reconocer ISATAP; que los conectores no salgan por el intermediario del entorno; la regla 5 de
-`check-deps` ve también una llamada suelta (`fetch(url).then(...)`, `void fetch(url)`).
+**Proposals of the review** (they were not asked for, they go by default): blocking
+`fd00:ec2::/32` whole and the three new addresses; treating the retired forms as reserved;
+recognizing ISATAP; that connectors not go out through the environment's proxy; rule 5 of
+`check-deps` also sees a loose call (`fetch(url).then(...)`, `void fetch(url)`).
 
-**Lo que se revisó y quedó igual**: que no se escribe ninguna dirección entera (la puerta no
-escribe en el registro; el arranque anota solo `allow`, `deny` o `list`; los errores nombran el
-servidor y, en la causa, a lo más la dirección numérica y el puerto, nunca la ruta ni los
-parámetros); las reglas de las redirecciones; el certificado comprobado contra el nombre
-escrito (ahora con prueba); el ajuste y su lectura al arrancar.
+**What was reviewed and stayed the same**: that no whole address is written (the door does not
+write in the log; startup notes only `allow`, `deny` or `list`; errors name the
+server and, in the cause, at most the numeric address and the port, never the path or the
+parameters); the rules of redirects; the certificate checked against the written
+name (now with a test); the setting and its reading on starting.
 
-**Queda abierto**
+**Left open**
 
-- La lista de metadatos sigue siendo una lista: ver "Lo que cuesta".
-- Con `allow`, esta máquina queda al alcance, salvo los puertos de los servicios de la
-  instalación. En una plataforma que entrega credenciales por un puerto de la propia
-  máquina, eso las deja a la vista de quien administra conexiones: ese puerto se declara en
-  `CONNECTOR_INSTALLATION_SERVICES`. La guía recomienda `deny` o una lista cuando la usan personas
-  que no deberían ver la red.
-- Una traducción NAT64 con prefijo propio de la red (no el conocido) no se reconoce: ahí una
-  IPv6 pública podría llevar a una IPv4 interna.
-- No hay plazo para la descarga entera de una respuesta, solo para el silencio; quien llama
-  pone el suyo con su señal.
+- The metadata list is still a list: see "What it costs".
+- With `allow`, this machine is within reach, except the ports of the installation's
+  services. On a platform that hands out credentials through a port of the machine
+  itself, that leaves them in view of whoever administers connections: that port is declared in
+  `CONNECTOR_INSTALLATION_SERVICES`. The guide recommends `deny` or a list when it is used by persons
+  who should not see the network.
+- A NAT64 translation with a prefix of the network's own (not the known one) is not recognized: there a
+  public IPv6 could lead to an internal IPv4.
+- There is no deadline for the whole download of a response, only for silence; the caller
+  puts its own with its signal.
 
-## Los servicios de la propia instalación (2026-11-23)
+## The installation's own services (2026-11-23)
 
-La regla 3 del plan (el registro interno) dice ahora: las redes privadas vienen abiertas,
-pero los servicios de la propia instalación se bloquean siempre. El detalle está en el ADR 0121;
-aquí, lo que cambia de este:
+Rule 3 of the plan (the internal log) now says: private networks come open,
+but the installation's own services are always blocked. The detail is in ADR 0121;
+here, what changes in this one:
 
-- **Una excepción a `allow`.** La base de la app (`DATABASE_URL`), su almacén (`S3_ENDPOINT`), su
-  caché (`REDIS_URL`), la app (`APP_URL` y el `PORT` en que escucha) y lo que la instalación
-  declara en `CONNECTOR_INSTALLATION_SERVICES` (en el compose, `app,proxy`) no se alcanzan desde
-  una conexión, con ningún valor de `CONNECTOR_PRIVATE_NETWORKS`. Lo que se bloquea siempre sigue
-  primero; después van los servicios de la instalación; después, los rangos bloqueados y las redes
-  privadas.
-- **La salida, `CONNECTOR_INSTALLATION_ALLOW`** (`database`, `files`, `cache`, `app`), para quien
-  tiene sus datos a propósito en el mismo servidor que la app. Nunca abre el puerto de la app ni lo
-  declarado.
-- **Cómo se compara (decisión del equipo).** Un destino con alguna dirección privada o de esta
-  máquina se compara por dirección resuelta y puerto, y esta máquina es un solo destino. Uno con
-  todas sus direcciones públicas se compara por nombre (en una sola forma) y puerto, más las IP
-  escritas en la configuración: en una dirección pública caben muchos sitios. La revisión sumó que por nombre se compara siempre, también el destino privado: así el nombre de un
-  servicio se rechaza aunque el DNS le conteste otra dirección a la lista.
-- **Lo que se supone.** Una IP de una base pública dedicada que solo acepta a la app sí se
-  alcanza, si la conexión la escribe en lugar del nombre. Necesita su clave, y otro cambio limitará
-  los intentos. Quien quiera cerrarla escribe esa IP en `CONNECTOR_INSTALLATION_SERVICES`.
-- **Un nombre de la lista que no resuelve** rechaza el intento (`unavailable`) diciendo de qué
-  variable sale; cuál es, lo dice solo el registro: no se adivina.
+- **An exception to `allow`.** The app's database (`DATABASE_URL`), its store (`S3_ENDPOINT`), its
+  cache (`REDIS_URL`), the app (`APP_URL` and the `PORT` it listens on) and what the installation
+  declares in `CONNECTOR_INSTALLATION_SERVICES` (in the compose, `app,proxy`) are not reached from
+  a connection, with any value of `CONNECTOR_PRIVATE_NETWORKS`. What is always blocked still goes
+  first; then the installation's services; then the blocked ranges and private
+  networks.
+- **The way out, `CONNECTOR_INSTALLATION_ALLOW`** (`database`, `files`, `cache`, `app`), for whoever
+  has their data on purpose on the same server as the app. It never opens the app's port or what is
+  declared.
+- **How it is compared (the team's decision).** A destination with some private address or of this
+  machine is compared by resolved address and port, and this machine is a single destination. One with
+  all its addresses public is compared by name (in a single form) and port, plus the IPs
+  written in the configuration: many sites fit in one public address. The review added that it is always compared by name, also the private destination: that way a service's
+  name is rejected even if the DNS answers the list with another address.
+- **What is assumed.** An IP of a dedicated public database that only accepts the app is indeed
+  reached, if the connection writes it instead of the name. It needs its password, and another change will limit
+  the attempts. Whoever wants to close it writes that IP in `CONNECTOR_INSTALLATION_SERVICES`.
+- **A name of the list that does not resolve** rejects the attempt (`unavailable`) saying which
+  variable it comes from; which one it is, only the log says: it is not guessed.

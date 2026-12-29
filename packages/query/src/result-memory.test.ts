@@ -1,6 +1,6 @@
 /**
  * `resultMemoryBytes` is a ceiling: with rows of each shape, the count does not fall below what
- * they take in the heap (ADR 0175, «Cambios de la revisión (tercera)»). What is looked at is
+ * they take in the heap (ADR 0175, «Changes from the review (third)»). What is looked at is
  * memory, not time: each case cleans the heap before and after building its rows and compares the
  * difference. The data is made up.
  */

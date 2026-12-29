@@ -1,398 +1,398 @@
-# 0040. Referencia de la familia archivos, con pantalla de carga
+# 0040. Reference of the files family, with upload screen
 
-Fecha: 2026-11-18. Estado: propuesta del constructor, revisada (ver "Cambios de la revisión", al
-final). **La ampliación del ADR 0032 la aprobó el equipo el 18-nov-2026** (ver "Acceso a datos" y "Para
-el equipo"). Queda por decidir el resto de "Para el equipo". Tarea 17 de F1. Lo marcado como propuesta no
-estaba pedido.
+Date: 2026-11-18. Status: the builder's proposal, reviewed (see "Changes from the review", at the
+end). **The team approved the extension of ADR 0032 on 18-Nov-2026** (see "Data access" and "For
+the team"). The rest of "For the team" remains to be decided. Task 17 of F1. What is marked as a proposal was not
+asked for.
 
-> **Nota (ADR 0064).** La ampliación ya no rige: el equipo eligió después la alternativa.
-> Cada conexión de archivos tiene su esquema y su rol en el almacén, su acceso se mide sola y
-> `connectionsSharingData` ya no existe. Lo que este ADR dice sobre "una conexión de archivos ve
-> las demás" vale para el formato anterior.
+> **Note (ADR 0064).** The extension no longer governs: the team later chose the alternative.
+> Each files connection has its schema and its role in the store, its access is measured alone and
+> `connectionsSharingData` no longer exists. What this ADR says about "a files connection sees
+> the others" holds for the previous format.
 
-Lo pedido: la implementación de referencia de la familia archivos, con su pantalla de carga: subir
-un archivo, ver el avance, elegir encabezados y tipos si corresponde y ver errores claros, en es y
-en, usable en un teléfono. Queda terminada cuando un archivo de un millón de filas se carga y se
-consulta con SQL, con prueba, y cuando la suite de conformidad pasa por comando. Se construye
-encima del almacén de materialización (ADR 0033) sin cambiar su contrato.
+What was asked: the reference implementation of the files family, with its upload screen: upload
+a file, see the progress, choose headers and types if applicable and see clear errors, in es and
+en, usable on a phone. It is finished when a file of one million rows is loaded and
+queried with SQL, with a test, and when the conformance suite passes by command. It is built
+on top of the materialization store (ADR 0033) without changing its contract.
 
-## Decisión
+## Decision
 
-### Un conector que solo lee, y una app que lo orquesta
+### A connector that only reads, and an app that orchestrates it
 
-`@mixto/connector-files` (`packages/connector-files`, id `files`) es de la familia `tabular`. No
-sale a la red, no guarda nada y no ve la base: recibe el contenido en cada lectura (`upload`, del
-contrato) y entrega las filas por lotes, con el tipo de cada columna. Se anota en un solo lugar de
-la app (`server/connectors.ts`).
+`@mixto/connector-files` (`packages/connector-files`, id `files`) is of the `tabular` family. It does
+not go out to the network, saves nothing and does not see the database: it receives the content on each read (`upload`, of the
+contract) and delivers the rows in batches, with the type of each column. It is registered in a single place of
+the app (`server/connectors.ts`).
 
-| Parte       | Valor                                                                         |
-| ----------- | ----------------------------------------------------------------------------- |
-| Conexión    | Sin campos: no hay servidor ni credencial. El formulario trae solo el nombre. |
-| Recurso     | `delimiter`, `header`, `encoding`, `decimalSeparator`, `nullText`             |
-| Subida      | `csv`, `tsv`, `txt`                                                           |
-| Capacidades | `streaming`, `cancel`                                                         |
-| Requisitos  | Ninguno                                                                       |
-| No declara  | `catalog`: las tablas que quedan cargadas las lleva la app, no el conector    |
+| Part             | Value                                                                       |
+| ---------------- | --------------------------------------------------------------------------- |
+| Connection       | No fields: there is no server or credential. The form brings only the name. |
+| Resource         | `delimiter`, `header`, `encoding`, `decimalSeparator`, `nullText`           |
+| Upload           | `csv`, `tsv`, `txt`                                                         |
+| Capabilities     | `streaming`, `cancel`                                                       |
+| Requirements     | None                                                                        |
+| Does not declare | `catalog`: the tables left loaded are kept by the app, not the connector    |
 
-Quién hace qué:
+Who does what:
 
-- **El conector** lee el CSV a medida que llega (sin tener el archivo entero en memoria), averigua
-  los tipos y convierte cada valor a la forma única de su tipo.
-- **La app** (`server/files.ts`) guarda el archivo, lo carga con `materialize` (ADR 0033) y lleva
-  la cuenta. Nada de esto vive en el conector.
-- **El motor** consulta la tabla cargada. `runQuery` abre `store.openSession` cuando la conexión
-  es de la familia `tabular`, y pasa `store.dialect` y `store.capabilities` a `executeQuery`. Lo
-  demás de los nueve pasos queda igual: límites, filtro de solo lectura, decisión de acceso.
+- **The connector** reads the CSV as it arrives (without holding the whole file in memory), finds out
+  the types and converts each value to the single form of its type.
+- **The app** (`server/files.ts`) saves the file, loads it with `materialize` (ADR 0033) and keeps
+  the account. None of this lives in the connector.
+- **The engine** queries the loaded table. `runQuery` opens `store.openSession` when the connection
+  is of the `tabular` family, and passes `store.dialect` and `store.capabilities` to `executeQuery`. The
+  rest of the nine steps stays the same: limits, read-only filter, access decision.
 
-### Subir por trozos
+### Uploading in parts
 
-Un archivo se sube en trozos de 4 MB, cada uno en su petición (`PUT .../parts/<n>`). Así:
+A file is uploaded in 4 MB parts, each in its request (`PUT .../parts/<n>`). That way:
 
-- el avance de la subida es real, byte por byte;
-- una petición nunca es grande, y funciona donde una plataforma limita el cuerpo;
-- ni el navegador ni el servidor tienen el archivo entero en memoria al subir;
-- el almacén de archivos de la instalación (disco o S3, ADR 0012) se usa tal cual, sin tocar su
-  contrato.
+- the upload's progress is real, byte by byte;
+- a request is never large, and it works where a platform limits the body;
+- neither the browser nor the server holds the whole file in memory while uploading;
+- the installation's file store (disk or S3, ADR 0012) is used as is, without touching its
+  contract.
 
-El orden: `POST .../files` anuncia nombre y tamaño y responde cuántos trozos son; cada trozo tiene
-que pesar exactamente lo que toca (así se sabe que no falta nada); `POST .../complete` comprueba
-que estén todos, calcula la huella (`sha256`) y deja el archivo listo. Los trozos viven en
-`uploads/<espacio>/<subida>/part-000000.bin` y la cuenta en la tabla `file_upload` (migración
+The order: `POST .../files` announces name and size and answers how many parts there are; each part has
+to weigh exactly what it should (that way it is known nothing is missing); `POST .../complete` checks
+that all are there, computes the fingerprint (`sha256`) and leaves the file ready. The parts live in
+`uploads/<espacio>/<subida>/part-000000.bin` and the account in the `file_upload` table (migration
 0023).
 
-El archivo se conserva mientras exista la tabla que alimentó: así se puede cargar de nuevo con
-otras opciones sin subirlo otra vez. Un archivo que no se terminó de subir o no se cargó se borra
-a las 24 horas, al subir otro a la misma conexión (la limpieza programada llega con la tarea 19).
+The file is kept while the table it fed exists: that way it can be loaded again with
+other options without uploading it again. A file that did not finish uploading or was not loaded is deleted
+after 24 hours, on uploading another to the same connection (the scheduled cleanup arrives with task 19).
 
-### Los tipos se miran en todo el archivo, y la persona los confirma
+### Types are looked at in the whole file, and the person confirms them
 
-La vista previa (`POST .../preview`) pide al conector las primeras 20 filas, y para saber el tipo
-de cada columna el conector recorre **todo** el archivo, no una muestra: un valor que aparece en
-la fila un millón no puede romper la carga después. Un millón de filas de cinco columnas tarda
-0,6 segundos.
+The preview (`POST .../preview`) asks the connector for the first 20 rows, and to know the type
+of each column the connector walks **the whole** file, not a sample: a value that appears in
+row one million cannot break the load afterwards. A million rows of five columns takes
+0.6 seconds.
 
-Lo que se infiere, solo si todos los valores de la columna lo cumplen: `boolean` (`true` o
-`false`), `integer` (hasta 18 dígitos, sin ceros a la izquierda), `decimal`, `date`
-(`AAAA-MM-DD`), `datetime` (con zona o sin ella, no mezcladas) y `time`; todo lo demás es `text`.
-Un código como `007` queda como texto, y un entero de 25 dígitos como decimal: nada se pierde.
-`float`, `json` y `binary` no se infieren: los elige una persona.
+What is inferred, only if all the values of the column meet it: `boolean` (`true` or
+`false`), `integer` (up to 18 digits, without leading zeros), `decimal`, `date`
+(`AAAA-MM-DD`), `datetime` (with a zone or without, not mixed) and `time`; everything else is `text`.
+A code like `007` stays as text, and a 25-digit integer as decimal: nothing is lost.
+`float`, `json` and `binary` are not inferred: a person chooses them.
 
-Un número bien escrito que no cabe como decimal (más de mil cifras, o un exponente que las daría)
-queda como texto.
+A well-written number that does not fit as a decimal (more than a thousand digits, or an exponent that would give them)
+stays as text.
 
-La vista previa es una muestra: un texto de más de 500 caracteres llega recortado, con puntos
-suspensivos. Al cargar no se recorta nada.
+The preview is a sample: a text of more than 500 characters arrives cut, with an
+ellipsis. On loading nothing is cut.
 
-La persona ve el tipo de cada columna y puede cambiarlo. Al cargar, la pantalla manda el tipo de
-**todas** las columnas en `typeOverrides`: el conector ya no infiere nada, recorre el archivo una
-sola vez, y se carga exactamente lo que se vio. Si un valor no cabe en su tipo, la carga falla con
-la fila y la columna (`row 3, column "monto" cannot be read as integer`, nunca el valor) y la
-persona elige otro tipo.
+The person sees the type of each column and can change it. On loading, the screen sends the type of
+**all** the columns in `typeOverrides`: the connector no longer infers anything, walks the file a
+single time, and exactly what was seen is loaded. If a value does not fit its type, the load fails with
+the row and the column (`row 3, column "monto" cannot be read as integer`, never the value) and the
+person chooses another type.
 
-Los valores vacíos: sin comillas y vacío es `null`; entre comillas y vacío (`""`) es un texto
-vacío en `text` y `binary`, y `null` en los demás. Un texto que la persona elige (`NA`, `-`) se
-lee como vacío en cualquier tipo.
+Empty values: without quotes and empty is `null`; in quotes and empty (`""`) is an empty
+text in `text` and `binary`, and `null` in the others. A text the person chooses (`NA`, `-`) is
+read as empty in any type.
 
-### Nombres
+### Names
 
-- **Las columnas** se limpian en el conector para que el almacén las acepte: sin caracteres de
-  control, sin espacios en los bordes, a lo más 63 bytes sin partir un carácter, y los vacíos y
-  repetidos reciben un nombre propio (`column_3`, `ventas_2`). Sin encabezado, se llaman
-  `column_1`, `column_2`. Lo que el almacén no admite por ser de la base (`xmin`, `ctid`...) falla
-  al cargar con `invalid_columns` y no deja una tabla vacía a la vista.
-- **La tabla** se escribe sin comillas: minúsculas, dígitos y guion bajo, sin empezar con un
-  número ni con `pg_`, y sin ser una palabra que SQL reserva (`order` daría un error y `user`
-  devolvería otra cosa sin avisar). Se propone a partir del nombre del archivo
-  (`Ventas de mayo.csv` → `ventas_de_mayo`, `user.csv` → `t_user`). Cada espacio tiene sus
-  nombres: otra conexión no puede tomar uno ajeno (`table_taken`).
+- **Columns** are cleaned in the connector so the store accepts them: without control
+  characters, without spaces at the edges, at most 63 bytes without splitting a character, and empty and
+  repeated ones get a name of their own (`column_3`, `ventas_2`). Without a header, they are called
+  `column_1`, `column_2`. What the store does not admit because it belongs to the database (`xmin`, `ctid`...) fails
+  on loading with `invalid_columns` and does not leave an empty table in view.
+- **The table** is written without quotes: lowercase, digits and underscore, not starting with a
+  number or with `pg_`, and not being a word SQL reserves (`order` would give an error and `user`
+  would return something else without warning). It is proposed from the file name
+  (`Ventas de mayo.csv` → `ventas_de_mayo`, `user.csv` → `t_user`). Each space has its
+  names: another connection cannot take someone else's (`table_taken`).
 
-### Cargar, con su avance
+### Loading, with its progress
 
-`POST .../load` responde con una línea de JSON por avance (`application/x-ndjson`): `progress`
-(fase, bytes leídos del archivo, filas cargadas), y al final `done` con la tabla o `error` con la
-clase y el detalle de la fuente. No guarda nada entre peticiones, así que sirve igual con varias
-instancias o en serverless. Lo que falla antes de empezar (permiso, nombre, archivo) sale como
-cualquier otra ruta, con su código; lo que falla después, como la última línea.
+`POST .../load` answers with one line of JSON per progress (`application/x-ndjson`): `progress`
+(phase, bytes read from the file, rows loaded), and at the end `done` with the table or `error` with the
+class and detail of the source. It saves nothing between requests, so it works the same with several
+instances or in serverless. What fails before starting (permission, name, file) comes out like
+any other route, with its code; what fails afterwards, as the last line.
 
-Si quien pide corta la petición, la carga se cancela y la tabla anterior queda como estaba. Una
-primera carga que falla no deja una tabla vacía a la vista: el error ya le llegó a quien cargó.
-Una carga que falla sobre una tabla con datos los deja, con su error.
+If the requester cuts the request, the load is canceled and the previous table stays as it was. A
+first load that fails does not leave an empty table in view: the error already reached whoever loaded.
+A load that fails on a table with data leaves them, with its error.
 
-### Acceso a datos: una conexión de archivos ve las demás
+### Data access: a files connection sees the others
 
-> Ya no es así desde el ADR 0064: cada conexión ve solo sus tablas y se mide sola.
+> It is no longer so since ADR 0064: each connection sees only its tables and is measured alone.
 
-Una sesión sobre el almacén ve **todas** las tablas del espacio, no solo las de una conexión. Con
-el acceso por conexión del ADR 0032, quien ve toda una conexión de archivos sin políticas habría
-leído, con SQL libre o con un dataset que publica, la tabla de otra conexión de archivos que sí
-las tiene. Se probó: pasaba.
+A session on the store sees **all** the tables of the space, not only those of one connection. With
+the per-connection access of ADR 0032, whoever sees a whole files connection without policies would have
+read, with free SQL or with a dataset they publish, the table of another files connection that does
+have them. It was tried: it happened.
 
-Ahora `connectionAccess` (en `server/data-access.ts`) mide una conexión cuyo conector no es de la
-familia `sql` (hoy, las de archivos) contra los datasets de todas las conexiones de ese tipo del
-espacio, no solo contra los suyos.
-Lo decide la familia del conector y no si hoy tiene tablas: una conexión recién creada también
-llega a las demás. Sirve igual para el SQL libre, publicar, mover y borrar, que usan la misma
-función. La vista previa de un archivo también lo pide (`assertFullConnectionAccess`): muestra filas,
-y administrar conexiones no exime de una política. Cargar un archivo lo pide igual (de la
-revisión): un archivo guardado es una copia de las filas de su tabla, y quien lo cargara encima
-de otra tabla lo leería por un dataset abierto. Una conexión de la familia `sql` se sigue
-midiendo por sí sola. **Esto amplía un contrato que
-aprobó el equipo** (ADR 0032): la ampliación la aprobó él mismo el 18-nov-2026 (todas las
-conexiones de archivos de un espacio cuentan como una sola para el acceso, y la carga exige ver
-todo); el ADR 0032 la anota en "Ampliación aprobada: archivos (tarea 17)".
+Now `connectionAccess` (in `server/data-access.ts`) measures a connection whose connector is not of the
+`sql` family (today, the files ones) against the datasets of all the connections of that type of the
+space, not only against its own.
+The connector's family decides it and not whether it has tables today: a newly created connection also
+reaches the others. It works the same for free SQL, publishing, moving and deleting, which use the same
+function. A file's preview also asks for it (`assertFullConnectionAccess`): it shows rows,
+and managing connections does not exempt from a policy. Loading a file asks for it the same (from the
+review): a saved file is a copy of the rows of its table, and whoever loaded it over
+another table would read it through an open dataset. A connection of the `sql` family is still
+measured by itself. **This extends a contract the team
+approved** (ADR 0032): the team itself approved the extension on 18-Nov-2026 (all the
+file connections of a space count as a single one for access, and loading requires seeing
+everything); ADR 0032 notes it in "Approved extension: files (task 17)".
 
-### La suite de conformidad: sin credencial ni red
+### The conformance suite: no credential or network
 
-La suite exigía una credencial equivocada (`wrongCredential`) y un servidor al que no se llega
-(`unreachable`). Un conector de archivos no tiene ninguna de las dos. Ahora la fuente de prueba
-puede omitirlas, pero solo si el conector no tiene campos secretos (`wrong_credential`) o no
-declara `outbound_network` (`unreachable`); si no, la comprobación falla. Con ella el conector de
-archivos pasa 9 comprobaciones y salta 13, cada una con su motivo. Va al ADR 0023 como un cambio
-de la suite, sin tocar el contrato del conector.
+The suite required a wrong credential (`wrongCredential`) and a server that cannot be reached
+(`unreachable`). A files connector has neither. Now the test source
+can omit them, but only if the connector has no secret fields (`wrong_credential`) or does not
+declare `outbound_network` (`unreachable`); otherwise, the check fails. With it the files
+connector passes 9 checks and skips 13, each with its reason. It goes into ADR 0023 as a change
+of the suite, without touching the connector's contract.
 
-### Borrar una conexión
+### Deleting a connection
 
-`deleteConnection` comprueba primero que ningún dataset la usa y que ninguna tabla se está
-cargando; solo entonces quita sus tablas del almacén y los trozos de sus archivos, y al final
-borra la conexión. Si algo lo impide, no se quita nada.
+`deleteConnection` checks first that no dataset uses it and that no table is being
+loaded; only then does it remove its tables from the store and the parts of its files, and at the end
+it deletes the connection. If something prevents it, nothing is removed.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- Subir por trozos en vez de una sola petición.
-- Mirar todo el archivo para inferir tipos, y mandar los tipos confirmados al cargar.
-- La respuesta de la carga como líneas de avance.
-- Las opciones de lectura `decimalSeparator` (coma decimal) y `nullText`, y la codificación
-  `windows-1252`.
-- Ampliar el acceso a datos a las conexiones que comparten el almacén.
-- Hacer opcionales `wrongCredential` y `unreachable` en la suite, con las dos condiciones.
-- Los topes `UPLOAD_MAX_MB` (200) y `MATERIALIZATION_MAX_ROWS` (5.000.000) en la configuración.
-- El documento `file-load` (con su versión de esquema): cómo se leyó cada archivo la última vez,
-  para cargar de nuevo con lo mismo.
+- Uploading in parts instead of a single request.
+- Looking at the whole file to infer types, and sending the confirmed types on loading.
+- The load's response as progress lines.
+- The read options `decimalSeparator` (decimal comma) and `nullText`, and the `windows-1252`
+  encoding.
+- Extending data access to the connections that share the store.
+- Making `wrongCredential` and `unreachable` optional in the suite, with the two conditions.
+- The caps `UPLOAD_MAX_MB` (200) and `MATERIALIZATION_MAX_ROWS` (5,000,000) in the configuration.
+- The `file-load` document (with its schema version): how each file was read the last time,
+  to load again with the same.
 
-## Lo que cuesta
+## What it costs
 
-- **Excel no entra.** El plan lo nombra ("CSV y Excel"), pero leer un `.xlsx` pide abrir un zip,
-  leer XML grande y decidir qué es una fecha según el formato de la celda: o una dependencia nueva
-  o un lector propio, y esa decisión es del equipo. `upload.extensions` lista solo lo que se lee de
-  verdad (`csv`, `tsv`, `txt`).
-- **Las fechas son ISO.** `31/12/2031` queda como texto. Un orden día-mes-año como opción del
-  recurso cabe sin tocar el contrato.
-- **Sin cifrado propio del archivo.** Los trozos quedan en el almacén de archivos de la
-  instalación como cualquier otro archivo (el cifrado en reposo es el de ese almacén).
-- **Las celdas se guardan tal como vienen.** Una que empiece con `=` o `+` no se toca; quien
-  exporte a una planilla (F4) tiene que escaparlas.
-- **Un trozo y un lote en memoria a la vez**, no el archivo. Pero el almacén de archivos entrega
-  cada trozo entero (`get`): 4 MB por lectura. Un lote son 5.000 filas o 8 MB de texto, lo que
-  llegue primero, y una fila trae a lo más 1.000 valores (el ancho de la tabla más ancha).
-  Desde otro cambio los 8 MB se miden dos veces, con el valor ya convertido y con el texto del
-  archivo, y una fila tampoco pasa de 8 MB
+- **Excel does not go in.** The plan names it ("CSV and Excel"), but reading an `.xlsx` requires opening a zip,
+  reading large XML and deciding what is a date according to the cell's format: either a new dependency
+  or a reader of our own, and that decision is the team's. `upload.extensions` lists only what is really
+  read (`csv`, `tsv`, `txt`).
+- **Dates are ISO.** `31/12/2031` stays as text. A day-month-year order as a resource
+  option fits without touching the contract.
+- **No encryption of the file of its own.** The parts stay in the installation's file
+  store like any other file (encryption at rest is that store's).
+- **Cells are saved as they come.** One that starts with `=` or `+` is not touched; whoever
+  exports to a spreadsheet (F4) has to escape them.
+- **One part and one batch in memory at a time**, not the file. But the file store delivers
+  each part whole (`get`): 4 MB per read. A batch is 5,000 rows or 8 MB of text, whatever
+  comes first, and a row brings at most 1,000 values (the width of the widest table).
+  Since another change the 8 MB are measured twice, with the already converted value and with the file's
+  text, and a row does not go over 8 MB either
   ([ADR 0055](0055-batches-bounded-by-the-converted-value.md)).
-- **La vista previa lee el archivo entero** para inferir. Con 200 MB son unos 3 segundos; con un
-  archivo más grande, más. Se hace en cada "Actualizar la vista previa".
-- **Una subida que se cortó** deja sus trozos hasta las 24 horas.
-- **Un trozo que llega justo mientras la subida se cierra** puede quedar guardado sin entrar en
-  la huella, y uno que llega justo mientras se descarta queda sin dueña en el almacén de
-  archivos. Sale de leer el código (el estado se mira sin tomar la fila); no se provocó con una
-  prueba. Solo lo puede hacer quien administra la conexión, con dos pedidos a la vez. Se arregla
-  tomando la fila de la subida mientras se guarda el trozo; va con la limpieza de la tarea 19.
-- **Sin tope de subidas por conexión ni por persona** (tarea 24): cada una pesa a lo más
-  `UPLOAD_MAX_MB`, pero se pueden anunciar muchas.
-- **En la vista previa, el error no trae el detalle de la fuente** (qué probar); en la carga, sí.
-- **El error de la fuente va en inglés** (`row 3, column "monto"…`): el contrato dice que el
-  mensaje original es de la fuente. La pantalla lo muestra a quien administra la conexión, bajo un
-  texto en su idioma que dice qué clase de error es.
-- **La tabla propia del almacén** hereda lo de la 16: los nombres y los tamaños de las tablas del
-  espacio se ven desde el catálogo de la base, los datos no.
+- **The preview reads the whole file** to infer. With 200 MB it is some 3 seconds; with a
+  larger file, more. It is done on each "Update the preview".
+- **An upload that was cut off** leaves its parts until the 24 hours.
+- **A part that arrives just while the upload is closing** can be saved without going into
+  the fingerprint, and one that arrives just while it is discarded is left without an owner in the file
+  store. It comes from reading the code (the state is looked at without taking the row); it was not provoked with a
+  test. Only whoever manages the connection can do it, with two requests at once. It is fixed
+  by taking the upload's row while the part is saved; it goes with task 19's cleanup.
+- **No cap on uploads per connection or per person** (task 24): each weighs at most
+  `UPLOAD_MAX_MB`, but many can be announced.
+- **In the preview, the error does not bring the source's detail** (what to try); in the load, it does.
+- **The source's error is in English** (`row 3, column "monto"…`): the contract says the
+  original message is the source's. The screen shows it to whoever manages the connection, under a
+  text in their language saying what class of error it is.
+- **The store's own table** inherits what 16 has: the names and sizes of the tables of the
+  space are seen from the database's catalog, the data is not.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **22 (archivo remoto) y 23 (planilla en línea):** sacar las filas con su conector y llamar a
-  `materialize` igual que `loadUpload`. Si leen de afuera, el conector lleva `outbound_network` y
-  pide la red a `context.network`. La pantalla de carga sale del manifiesto: si el conector no
-  declara `resource.upload`, hace falta otra (elegir la carpeta o la hoja).
-- **19 (retención):** limpiar las subidas viejas por la cola en vez de al subir otra, y el mensaje
-  de error de `materialization` guarda el de la fuente (que nombra fila y columna, no valores;
-  desde la revisión, tampoco cuando es la base la que rechaza el valor).
-- **11 (cola):** una carga de varios minutos hoy es una petición larga con su avance. Con la cola,
-  la respuesta sería el número de la carga y el avance se leería de ella.
-- **24 (límites):** tope de tablas y de bytes por espacio en el almacén; y de archivos subidos por
-  persona.
-- **F4 (refresco programado):** el archivo y sus opciones (`file_upload.load`) ya están guardados.
-  Un archivo nuevo es otra subida a la misma tabla. Desde la revisión de la tarea 28 (ADR 0091,
-  "Cambios de la revisión", punto 4) cargar sobre una tabla que ya existe pide decirlo: la carga
-  manda el id de la tabla que reemplaza (`replaces`); sin él, y con el nombre de una tabla ya
-  cargada, responde `conflict` con motivo `table_exists` y la pantalla ofrece reemplazarla o
-  elegir otro nombre.
+- **22 (remote file) and 23 (online spreadsheet):** get the rows with their connector and call
+  `materialize` the same as `loadUpload`. If they read from outside, the connector carries `outbound_network` and
+  asks `context.network` for the network. The upload screen comes from the manifest: if the connector does not
+  declare `resource.upload`, another is needed (choosing the folder or the sheet).
+- **19 (retention):** clean up old uploads through the queue instead of on uploading another, and the error
+  message of `materialization` saves the source's (which names row and column, not values;
+  since the review, also not when it is the database that rejects the value).
+- **11 (queue):** a load of several minutes is today a long request with its progress. With the queue,
+  the response would be the load's number and the progress would be read from it.
+- **24 (limits):** cap of tables and bytes per space in the store; and of files uploaded per
+  person.
+- **F4 (scheduled refresh):** the file and its options (`file_upload.load`) are already saved.
+  A new file is another upload to the same table. Since task 28's review (ADR 0091,
+  "Changes from the review", point 4) loading over a table that already exists requires saying so: the load
+  sends the id of the table it replaces (`replaces`); without it, and with the name of an already
+  loaded table, it answers `conflict` with reason `table_exists` and the screen offers to replace it or
+  choose another name.
 
-## Cómo se prueba
+## How it is tested
 
-- **La condición de terminada** (`apps/web/src/server/files-million.test.ts`): un CSV inventado
-  de un millón de filas y cinco columnas (43,4 MB) se sube por trozos, se mira, se carga al
-  almacén con su rol aislado y se consulta con el motor: contar, agrupar con suma por región,
-  filtrar por fecha, una fila por id, y el tope de filas de la instalación. Las cuentas se
-  comparan con lo calculado por fuera; los tiempos se imprimen. Lo mismo, por HTTP contra la app
-  construida, en `e2e/archivos.spec.ts`.
-- **La suite de conformidad por comando:**
-  `pnpm conformance packages/connector-files/src/testing/harness.ts#filesHarness`, también en el
+- **The finishing condition** (`apps/web/src/server/files-million.test.ts`): a made-up CSV
+  of one million rows and five columns (43.4 MB) is uploaded in parts, looked at, loaded into the
+  store with its isolated role and queried with the engine: count, group with sum by region,
+  filter by date, one row by id, and the installation's row cap. The results are
+  compared with what is computed outside; the times are printed. The same, over HTTP against the
+  built app, in `e2e/archivos.spec.ts`.
+- **The conformance suite by command:**
+  `pnpm conformance packages/connector-files/src/testing/harness.ts#filesHarness`, also in
   CI.
-- **El conector** (`packages/connector-files`, 47 pruebas): el lector de CSV cortado en cualquier
-  parte, el separador, los tipos de cada caso, los nombres, las codificaciones, los valores que no
-  caben, los límites, cancelar, la velocidad y los archivos armados para hacer daño (millones de
-  columnas, filas enormes, números que no caben).
-- **El servicio** (`files.test.ts`, 31 pruebas, con la base y el almacén de verdad): subir,
-  rechazos, permisos, otra conexión u otro espacio, cargas que fallan, reemplazar, cancelar,
-  quitar, borrar la conexión, los nombres de tabla, y la respuesta con avance.
-- **El acceso** (`files-access.test.ts`, 9 pruebas): una persona que ve el norte no lee la tabla
-  protegida por la conexión de al lado, ni publica una consulta que la lea, ni trae una ya
-  publicada desde otra conexión, ni borra un dataset de archivos, ni mira ni carga el archivo
-  que alimenta la tabla. Sin cada cambio, falla.
-- **La pantalla** (`e2e/archivos.spec.ts`): subir, revisar, corregir un tipo, cargar, consultar
-  desde el editor, cargar de nuevo, quitar; el avance y la cancelación de la subida y de la carga;
-  y un teléfono de 375 px sin desplazamiento horizontal en ningún estado.
+- **The connector** (`packages/connector-files`, 47 tests): the CSV reader cut at any
+  part, the delimiter, the types of each case, the names, the encodings, the values that do not
+  fit, the limits, canceling, speed and files built to do harm (millions of
+  columns, enormous rows, numbers that do not fit).
+- **The service** (`files.test.ts`, 31 tests, with the real database and store): upload,
+  rejections, permissions, another connection or another space, loads that fail, replace, cancel,
+  remove, delete the connection, table names, and the response with progress.
+- **Access** (`files-access.test.ts`, 9 tests): a person who sees the north does not read the table
+  protected by the connection next door, nor publishes a query that reads it, nor brings one already
+  published from another connection, nor deletes a files dataset, nor looks at or loads the file
+  that feeds the table. Without each change, it fails.
+- **The screen** (`e2e/archivos.spec.ts`): upload, review, fix a type, load, query
+  from the editor, load again, remove; the progress and canceling of the upload and the load;
+  and a 375 px phone without horizontal scroll in any state.
 
-## Para el equipo
+## For the team
 
-1. **Excel.** ¿Un lector propio de `.xlsx` (sin dependencia) o una librería? Mientras tanto la
-   referencia lee CSV, TSV y TXT.
-2. **Acceso a datos entre conexiones de archivos** (amplía el ADR 0032). **Aprobada por el equipo el
-   18-nov-2026.** La propuesta de arriba
-   las trata como un solo conjunto, también para la vista previa y, desde la revisión, para
-   cargar. La salida si no sirve es un esquema y un rol por conexión dentro del mismo almacén,
-   que cambia el contrato de la 16. En llano, con lo que cuesta cada camino y la recomendación
-   de la revisión: "Cambios de la revisión", al final.
-3. **Los topes** `UPLOAD_MAX_MB` (200) y `MATERIALIZATION_MAX_ROWS` (5.000.000) por defecto.
-4. **Un cambio a la suite de conformidad** (tarea 2, N4): la credencial equivocada y el servidor
-   caído pueden omitirse, con dos condiciones. No toca el contrato del conector.
-5. **La regla de "una sola puerta"** (`connection-boundary.test.ts`) ahora deja que
-   `server/files.ts` llame a `session.read` (leer el archivo subido) y a `openConnectionSession`.
-   La prueba comprueba además que los dos lugares que abren un archivo, la vista previa y la
-   carga, pidan antes ver todo el almacén.
-6. **`apps/web/.env.example`** no trae los dos topes nuevos: esta sesión no tiene permiso para
-   editarlo. Están en `deploy/` y en `docs/installation.md`.
+1. **Excel.** A reader of our own for `.xlsx` (without dependency) or a library? Meanwhile the
+   reference reads CSV, TSV and TXT.
+2. **Data access between file connections** (extends ADR 0032). **Approved by the team on
+   18-Nov-2026.** The proposal above
+   treats them as a single set, also for the preview and, since the review, for
+   loading. The way out if it does not work is a schema and a role per connection inside the same store,
+   which changes 16's contract. In plain words, with what each path costs and the review's
+   recommendation: "Changes from the review", at the end.
+3. **The caps** `UPLOAD_MAX_MB` (200) and `MATERIALIZATION_MAX_ROWS` (5,000,000) by default.
+4. **A change to the conformance suite** (task 2, N4): the wrong credential and the server
+   down can be omitted, with two conditions. It does not touch the connector's contract.
+5. **The "single door" rule** (`connection-boundary.test.ts`) now lets
+   `server/files.ts` call `session.read` (read the uploaded file) and `openConnectionSession`.
+   The test also checks that the two places that open a file, the preview and the
+   load, ask first to see the whole store.
+6. **`apps/web/.env.example`** does not bring the two new caps: this session has no permission to
+   edit it. They are in `deploy/` and in `docs/installation.md`.
 
-## Cambios de la revisión (2026-11-18)
+## Changes from the review (2026-11-18)
 
-Otra sesión revisó la tarea desde cero, tratando de romperla: leer filas protegidas por algún
-camino del almacén, subir archivos armados para tumbar el proceso, y quitar cada defensa para
-ver si alguna prueba lo notaba. Cada arreglo tiene su prueba, escrita antes y vista fallar.
+Another session reviewed the task from scratch, trying to break it: reading protected rows by some
+path of the store, uploading files built to bring down the process, and removing each defense to
+see whether some test noticed. Each fix has its test, written before and seen to fail.
 
-### Lo que resistió
+### What held up
 
-- Con SQL libre, publicando, moviendo o borrando un dataset, una persona con alcance limitado
-  no llega a una tabla protegida de otra conexión de archivos ni de la suya. Probado con una
-  persona que administra conexiones y ve solo el norte: cada intento se rechaza, y quitando la
-  ampliación fallan cuatro pruebas. Mover no tenía prueba sobre archivos: la revisión la sumó
-  (publicar en una conexión de SQL una consulta que lee la tabla protegida y mudarla después a
-  una de archivos).
-- Los trucos dentro de la consulta (esquemas, comillas, mayúsculas, vistas del catálogo,
-  `search_path`, nombres adivinados) no se probaron uno por uno, y no hace falta: se leyó el
-  código y todos los que deciden por conexión llaman a `connectionAccess` (el motor, publicar,
-  mover, borrar, la vista previa y la carga). A quien no ve todo se le rechaza antes de que su
-  texto llegue al almacén, y a quien sí ve todo le corre entero, como en cualquier conexión.
-- Un trozo no se usa en otra subida, otra conexión ni otro espacio. Los nombres de archivo no
-  llegan a ninguna ruta, y los de tabla y de columna no llegan sin comillas a ninguna sentencia.
-- La condición: la prueba del millón sube por trozos, mira, carga con el rol aislado y consulta
-  por el motor; las cuentas se calculan por fuera de la base, y sin base de pruebas falla en vez
-  de saltarse.
-- El cambio a la suite: los otros tres conectores siguen pasando `wrong_credential` y
-  `unreachable` por comando (no se saltan), y quitar cualquiera de las dos condiciones hace
-  fallar una prueba.
-- La caché (tarea 10) no está en main: no aplica todavía. Cuando entre, la regla del ADR 0032
-  (la decisión va en la llave, y el SQL libre pregunta antes de buscar) vale igual sobre el
-  almacén. La tarea 10 ya la integró: la llave de las conexiones de archivos
-  suma lo que hay cargado en el espacio (ADR 0041, "Integración con las tareas 11 y 17").
+- With free SQL, publishing, moving or deleting a dataset, a person with limited scope
+  does not reach a protected table of another files connection or of their own. Tested with a
+  person who manages connections and sees only the north: each attempt is rejected, and removing the
+  extension four tests fail. Moving had no test on files: the review added it
+  (publishing in a SQL connection a query that reads the protected table and moving it later to
+  a files one).
+- Tricks inside the query (schemas, quotes, capitals, catalog views,
+  `search_path`, guessed names) were not tested one by one, and there is no need: the
+  code was read and everyone that decides per connection calls `connectionAccess` (the engine, publishing,
+  moving, deleting, the preview and the load). Whoever does not see everything is rejected before their
+  text reaches the store, and whoever does see everything has it run whole, as in any connection.
+- A part is not used in another upload, another connection or another space. File names do not
+  reach any path, and table and column names do not reach any statement without quotes.
+- The condition: the million test uploads in parts, looks, loads with the isolated role and queries
+  through the engine; the expected results are computed outside the database, and without a test database it fails instead
+  of being skipped.
+- The change to the suite: the other three connectors still pass `wrong_credential` and
+  `unreachable` by command (they are not skipped), and removing either of the two conditions makes
+  a test fail.
+- The cache (task 10) is not in main: it does not apply yet. When it goes in, the rule of ADR 0032
+  (the decision goes in the key, and free SQL asks before searching) holds the same on
+  the store. Task 10 has already integrated it: the key of file connections
+  adds what is loaded in the space (ADR 0041, "Integration with tasks 11 and 17").
 
-### Graves, arreglados
+### Serious ones, fixed
 
-- **Cargar no pedía ver todo el almacén.** Quien administra conexiones pero ve solo el norte
-  tomaba el archivo guardado de la tabla protegida (su número sale en la lista de tablas) y lo
-  cargaba encima de otra tabla de la misma conexión que un dataset abierto deja leer: leyó las
-  tres filas, las del sur también. Además podía tantear valores sin cargar nada: con la región
-  como entero y "norte" como texto vacío, el error dice la primera fila que no es del norte.
-  Ahora cargar exige lo mismo que la vista previa, antes de abrir el archivo, y la prueba de una
-  sola puerta revisa los dos lugares.
-- **Una fila no tenía tope de ancho.** Una línea de 30 MB de puros separadores llevó el proceso
-  a 2,4 GB de memoria y lo tuvo diez segundos sin atender a nadie, y terminó con un error sin
-  clase. Un archivo de menos de 1 MB (un encabezado de 200.000 columnas y 2.000 filas) lo tuvo
-  25 minutos ocupado en la vista previa. Ahora una fila trae a lo más 1.000 valores: lo demás es
-  un error de `configuration` que dice que se revise el separador, y sale apenas se pasa el tope.
+- **Loading did not require seeing the whole store.** Whoever manages connections but sees only the north
+  took the saved file of the protected table (its number comes out in the list of tables) and
+  loaded it over another table of the same connection that an open dataset lets read: they read the
+  three rows, the south ones too. They could also probe values without loading anything: with the region
+  as integer and "norte" as empty text, the error says the first row that is not from the north.
+  Now loading requires the same as the preview, before opening the file, and the single
+  door test checks both places.
+- **A row had no width cap.** A 30 MB line of pure delimiters took the process
+  to 2.4 GB of memory and kept it ten seconds without serving anyone, and ended with an error without
+  class. A file of less than 1 MB (a header of 200,000 columns and 2,000 rows) kept it
+  25 minutes busy in the preview. Now a row brings at most 1,000 values: anything more is
+  a `configuration` error that says to check the delimiter, and comes out as soon as the cap is passed.
 
-### Menores, arreglados
+### Minor ones, fixed
 
-- **Con filas muy largas, un lote era el archivo entero**: con 200 MB de filas de 40 KB, 276 MB
-  de memoria de una vez. Los lotes se cortan también a los 8 MB.
-- **Un número que no cabe como decimal se infería decimal** y la vista previa fallaba sin dejar
-  elegir otro tipo. Queda como texto.
-- **El detalle del error repetía el valor que la base no aceptó** (un entero de más de 64 bits
-  con el tipo `integer` elegido a mano): `value "999…" is out of range`. Ese detalle se guarda en
-  la cuenta de la tabla. Se arregló en el almacén (código de la tarea 16): ahora dice la clase de
-  la falla por su código, sin el mensaje de la base.
-- **El nombre de tabla propuesto podía no servir** (un archivo de nombre largo que empieza con un
-  número daba 65 caracteres), y **una palabra reservada se aceptaba como tabla**: `order` no se
-  podía consultar sin comillas y `select * from user` devolvía el nombre del rol de la base, no
-  la tabla. Ahora la propuesta lleva `t_` y la palabra se rechaza con su mensaje. Una prueba
-  compara la lista con las que reserva la base del almacén.
-- **La vista previa mandaba los valores enteros**: veinte filas de valores de un mega eran
-  decenas de megas. Se recortan a 500 caracteres.
-- **La pantalla**: quien administra la conexión pero no ve todas las filas leía "no tienes
-  permiso para administrar esta conexión"; ahora lee por qué no puede mirar ni cargar. El campo
-  del nombre de tabla no quedaba marcado como inválido para un lector de pantalla. El campo de
-  archivo, que no se ve, recibía el foco del teclado antes que el botón.
-- **Seis defensas no tenían prueba que las cuidara** (se quitaron de a una, 39 en total, y nada
-  fallaba): que una subida sea de su espacio, el número de trozo, el permiso al poner un trozo,
-  cerrar o quitar, que la limpieza no se lleve un archivo en uso, que una conexión con una tabla
-  cargándose no se borre a medias, y el tope de bytes al leer un trozo. Ahora cada una tiene la
-  suya. Al borrar una conexión las tablas se quitan en orden de nombre, para que el resultado
-  sea siempre el mismo.
+- **With very long rows, a batch was the whole file**: with 200 MB of 40 KB rows, 276 MB
+  of memory at once. Batches are also cut at 8 MB.
+- **A number that does not fit as a decimal was inferred decimal** and the preview failed without letting
+  another type be chosen. It stays as text.
+- **The error detail repeated the value the database did not accept** (an integer of more than 64 bits
+  with the `integer` type chosen by hand): `value "999…" is out of range`. That detail is saved in
+  the table's account. It was fixed in the store (task 16's code): now it says the class of
+  the failure by its code, without the database's message.
+- **The proposed table name could be unusable** (a long-named file that starts with a
+  number gave 65 characters), and **a reserved word was accepted as a table**: `order` could not be
+  queried without quotes and `select * from user` returned the name of the database role, not
+  the table. Now the proposal carries `t_` and the word is rejected with its message. A test
+  compares the list with those reserved by the store's database.
+- **The preview sent the values whole**: twenty rows of one-mega values were
+  tens of megas. They are cut to 500 characters.
+- **The screen**: whoever manages the connection but does not see all the rows read "you do not have
+  permission to manage this connection"; now they read why they cannot look or load. The table name
+  field was not marked as invalid for a screen reader. The file
+  field, which is not seen, received keyboard focus before the button.
+- **Six defenses had no test looking after them** (they were removed one by one, 39 in total, and nothing
+  failed): that an upload be of its space, the part number, the permission on putting a part,
+  closing or removing, that the cleanup does not take a file in use, that a connection with a table
+  loading is not half deleted, and the byte cap on reading a part. Now each one has
+  its own. On deleting a connection the tables are removed in name order, so the result
+  is always the same.
 
-### Anotado, sin cambio
+### Noted, without change
 
-- La carrera de un trozo con el cierre o el descarte de su subida, el tope de subidas y el
-  detalle del error en la vista previa: en "Lo que cuesta".
-- Si la persona cambia una opción (por ejemplo, quita el encabezado) y carga sin actualizar la
-  vista previa, los tipos que confirmó van con los nombres de antes: los que no calzan se
-  ignoran y se infieren. No se pierde nada, pero no es "exactamente lo que se vio".
-- Qué conexiones comparten el almacén se decide en dos lugares: `data-access.ts` (toda familia
-  que no es `sql`, con el registro de la instalación) y `query-run.ts` (la familia `tabular`).
-  En una instalación es el mismo registro, y la diferencia solo restringe de más (una conexión
-  de la familia `api` entra al conjunto aunque no se consulte). (Ya no hay conjunto: ADR 0064.)
-- La suite cuenta como credencial solo los campos `secret`. Un conector que se identifique de
-  otra forma (las tareas 22 y 23, con permisos de un proveedor) tiene que entregar igual su
-  credencial equivocada: conviene que su revisión lo mire.
-- Al borrar un espacio, los trozos de sus archivos quedan en el almacén de archivos (F6).
+- The race of a part with the close or discard of its upload, the cap on uploads and the
+  error detail in the preview: in "What it costs".
+- If the person changes an option (for example, removes the header) and loads without updating the
+  preview, the types they confirmed go with the previous names: those that do not match are
+  ignored and inferred. Nothing is lost, but it is not "exactly what was seen".
+- Which connections share the store is decided in two places: `data-access.ts` (every family
+  that is not `sql`, with the installation's registry) and `query-run.ts` (the `tabular` family).
+  In an installation it is the same registry, and the difference only restricts more (a connection
+  of the `api` family goes into the set even if it is not queried). (There is no set any more: ADR 0064.)
+- The suite counts as credential only `secret` fields. A connector that identifies itself
+  another way (tasks 22 and 23, with a provider's permissions) has to deliver its
+  wrong credential all the same: its review should look at it.
+- On deleting a space, the parts of its files stay in the file store (F6).
 
-### La ampliación del ADR 0032, para el equipo
+### The extension of ADR 0032, for the team
 
-Aprobada por el equipo el 18-nov-2026, tal como la recomendaba la revisión. Después, con otro pendiente,
-el equipo eligió la alternativa de abajo (un esquema y un rol por conexión): está hecha en el ADR 0064.
+Approved by the team on 18-Nov-2026, as the review recommended it. Later, with another pending item,
+the team chose the alternative below (a schema and a role per connection): it is done in ADR 0064.
 
-En llano. Todas las tablas de archivos de un espacio viven en un mismo lugar, y una consulta
-sobre cualquier conexión de archivos las ve todas. El PR resuelve el acceso tratando a todas las
-conexiones de archivos del espacio como una sola: basta que un dataset de archivos tenga una
-política para que nadie sin "ver todo" pueda escribir SQL libre, publicar, mirar ni cargar un
-archivo en ninguna conexión de archivos de ese espacio. Con el arreglo de la carga, la revisión
-no encontró camino por donde se lea de más.
+In plain words. All the file tables of a space live in the same place, and a query
+on any files connection sees them all. The PR solves access by treating all the
+file connections of the space as a single one: it is enough that a files dataset has a
+policy for nobody without "see all" to be able to write free SQL, publish, look at or load a
+file in any files connection of that space. With the load fix, the review
+found no path by which more is read.
 
-Lo que cuesta: separar archivos en varias conexiones no separa quién los ve (no se puede tener
-"archivos de personal" protegidos y "archivos de marketing" abiertos al SQL libre de alguien con
-alcance limitado), y las fuentes de las tareas 22 y 23 entran al mismo conjunto. Y la garantía es
-de la app, no de la base: cada camino nuevo que abra el almacén tiene que acordarse de preguntar.
+What it costs: splitting files into several connections does not split who sees them (one cannot have
+protected "staff files" and "marketing files" open to the free SQL of someone with
+limited scope), and the sources of tasks 22 and 23 go into the same set. And the guarantee is
+the app's, not the database's: each new path that opens the store has to remember to ask.
 
-La alternativa es un esquema y un rol de base por conexión dentro del mismo almacén: cada
-conexión de archivos se comportaría igual que una de SQL, la base misma impediría el cruce y el
-ADR 0032 no se tocaría. Cuesta cambiar el contrato de la tarea 16 (abrir la sesión por conexión
-y no por espacio), un rol y un grupo de conexiones a la base por cada conexión de archivos, y
-una consulta ya no podría juntar tablas de dos conexiones de archivos.
+The alternative is a schema and a database role per connection inside the same store: each
+files connection would behave the same as a SQL one, the database itself would prevent the crossing and
+ADR 0032 would not be touched. It costs changing task 16's contract (opening the session per connection
+and not per space), a role and a group of database connections for each files connection, and
+a query could no longer join tables of two file connections.
 
-Recomendación de la revisión: aprobar la ampliación para F1. Es correcta, es chica y no toca el
-almacén. Si se quiere que dos grupos de archivos de un mismo espacio tengan públicos distintos,
-conviene decidirlo antes de que haya instalaciones con datos (pasar tablas de un esquema a otro
-después es una conversión), como tarea propia sobre el almacén.
+The review's recommendation: approve the extension for F1. It is correct, it is small and does not touch the
+store. If two groups of files of the same space are wanted to have different audiences,
+it should be decided before there are installations with data (moving tables from one schema to another
+later is a conversion), as a task of its own on the store.
 
-### Comprobado
+### Checked
 
-Sin caché de turbo: `pnpm lint`, `pnpm typecheck`, `pnpm test` (682 pruebas en web, 47 en el
-conector, 178 en platform), `pnpm build`, `pnpm check:agnostic` y
-`node scripts/check-migrations.mjs`. La suite de conformidad por comando para los cuatro
-conectores (archivos: 9 pasan, 13 se saltan, 0 fallan; los otros tres pasan `wrong_credential`
-y `unreachable`). Los 30 recorridos, con los cinco de `e2e/archivos.spec.ts`.
+Without turbo cache: `pnpm lint`, `pnpm typecheck`, `pnpm test` (682 tests in web, 47 in the
+connector, 178 in platform), `pnpm build`, `pnpm check:agnostic` and
+`node scripts/check-migrations.mjs`. The conformance suite by command for the four
+connectors (files: 9 pass, 13 are skipped, 0 fail; the other three pass `wrong_credential`
+and `unreachable`). The 30 walks, with the five of `e2e/archivos.spec.ts`.

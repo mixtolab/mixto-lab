@@ -1,60 +1,60 @@
-# 0225. Contrato del modelo de datos
+# 0225. Contract of the data model
 
-Fecha: 2026-12-26. Estado: **aprobado por el equipo** (26-dic-2026), sin construir. Es un contrato de
-una sola vez (F5a tarea 1). Lo marcado como **propuesta** no estaba pedido. Las reglas de cálculo
-pedidas están en el registro interno, "Reglas de cálculo del modelo".
+Date: 2026-12-26. Status: **approved by the team** (26-Dec-2026), not built. It is a one-time
+contract (F5a task 1). What is marked as **proposal** was not asked for. The computation rules
+asked for are in the internal record, "Computation rules of the model".
 
-El equipo aprobó las cinco recomendaciones de su resumen: agrupar donde están los datos; el permiso
-sigue las uniones y lo que no se puede limitar no se muestra; una misma fecha de foto para todos;
-tasa anterior hasta 7 días; y uniones con vigencia en la versión 1. El cambio al contrato del
-conector que nombra el punto 5 no entra en esta aprobación.
+The team approved the five recommendations of its summary: grouping where the data is; the permission
+follows the joins and what cannot be limited is not shown; one same snapshot date for all;
+earlier rate up to 7 days; and joins with validity periods in version 1. The change to the connector
+contract that point 5 names does not go into this approval.
 
-Una revisión en frío (26-dic-2026) sumó reglas que faltaban y cerró dos caminos de fuga. No cambia
-ninguna de las cinco recomendaciones.
+A cold review (26-Dec-2026) added rules that were missing and closed two leak paths. It changes
+none of the five recommendations.
 
-## Contexto
+## Context
 
-Un modelo dice una vez cómo se relacionan las tablas y qué significa cada medida. Con él, una
-persona, el editor visual y un agente piden lo mismo ("venta y presupuesto por cadena y mes") y
-reciben la misma cifra, con los permisos de quien pregunta. Nada viene fijo: ni rubro, ni moneda,
-ni idioma, ni zona horaria, ni calendario. El motor puede sugerir; solo vale lo que una persona
-guarda en el modelo.
+A model says once how the tables relate and what each measure means. With it, a
+person, the visual editor and an agent ask for the same thing ("sales and budget by chain and month") and
+receive the same figure, with the permissions of whoever asks. Nothing comes fixed: not line of business, or currency,
+or language, or time zone, or calendar. The engine can suggest; only what a person
+saves in the model holds.
 
-## Decisión
+## Decision
 
-### 1. El documento del modelo (`data-model`, versión 1)
+### 1. The model document (`data-model`, version 1)
 
-Es un documento guardado, con versión de esquema y conversión probada (ADR 0005). Tiene versiones
-publicadas e inmutables, como un dataset (ADR 0028).
+It is a saved document, with a schema version and a tested conversion (ADR 0005). It has published
+and immutable versions, like a dataset (ADR 0028).
 
-| Pieza                        | Qué declara                                                                                                                                                                                                                                                                                                                                                                                                |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tables`                     | Qué datasets entran. De cada uno: su llave (`key`; en una foto es obligatoria y va sin la fecha), si es de movimientos o de fotos (`kind: rows \| snapshot`), su fecha por defecto (`date`) y otras con nombre (`otherDates`), cada una con su columna, su tipo (`local` o `instant`) y su detalle (día, mes u otro), los valores fijos de sus parámetros (`params`) y, en una foto, `gaps: none \| carry` |
-| `relations`                  | De muchos a uno o uno a uno (`cardinality`): pares de columnas (`on`), nombre, si es la de por defecto (punto 3) y vigencia (`desde` y `hasta` contra una fecha del origen)                                                                                                                                                                                                                                |
-| `dimensions` y `hierarchies` | Columnas por las que se puede cortar, y sus niveles en orden                                                                                                                                                                                                                                                                                                                                               |
-| `measures`                   | Qué se calcula (abajo), formato, moneda o unidad y, en tablas de fotos, cómo se junta en el tiempo (`overTime: last \| first \| average`, obligatorio; el editor propone `last`)                                                                                                                                                                                                                           |
-| `time`                       | Zona, primer día de la semana, mes en que parte el año y, si el negocio lo tiene, su tabla de calendario                                                                                                                                                                                                                                                                                                   |
-| `rates`                      | Tabla de tasas (fecha, moneda, valor en la moneda base), moneda base y cuántos días atrás se puede buscar una tasa                                                                                                                                                                                                                                                                                         |
-| `openTables`                 | Tablas que quien administra el acceso declaró sin restricción para un atributo (punto 4)                                                                                                                                                                                                                                                                                                                   |
+| Piece                          | What it declares                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tables`                       | Which datasets go in. Of each one: its key (`key`; in a snapshot it is mandatory and goes without the date), whether it is of movements or of snapshots (`kind: rows \| snapshot`), its default date (`date`) and other named ones (`otherDates`), each with its column, its type (`local` or `instant`) and its grain (day, month or other), the fixed values of its parameters (`params`) and, in a snapshot, `gaps: none \| carry` |
+| `relations`                    | Many-to-one or one-to-one (`cardinality`): pairs of columns (`on`), name, whether it is the default one (point 3) and validity period (`desde` and `hasta` against a date of the origin)                                                                                                                                                                                                                                              |
+| `dimensions` and `hierarchies` | Columns by which one can break down, and their levels in order                                                                                                                                                                                                                                                                                                                                                                        |
+| `measures`                     | What is computed (below), format, currency or unit and, in snapshot tables, how it is put together over time (`overTime: last \| first \| average`, mandatory; the editor proposes `last`)                                                                                                                                                                                                                                            |
+| `time`                         | Zone, first day of the week, month in which the year starts and, if the business has it, its calendar table                                                                                                                                                                                                                                                                                                                           |
+| `rates`                        | Rate table (date, currency, value in the base currency), base currency and how many days back a rate can be looked for                                                                                                                                                                                                                                                                                                                |
+| `openTables`                   | Tables that whoever administers access declared without restriction for an attribute (point 4)                                                                                                                                                                                                                                                                                                                                        |
 
-Las columnas se nombran como en el dataset (ADR 0038). Si una columna que el modelo usa
-desaparece o cambia de tipo, lo que depende de ella no se entrega. Un dataset de una tabla del
-modelo no puede usar variables de la persona ni pedir parámetros sin valor fijo.
+Columns are named as in the dataset (ADR 0038). If a column the model uses
+disappears or changes type, what depends on it is not delivered. A dataset of a table of the
+model cannot use variables of the person or ask for parameters without a fixed value.
 
-Una tabla con varias fechas (venta y despacho) usa la de por defecto; otra se pide por su nombre en
-`relations`, haya o no calendario, y comparte los nombres con las relaciones. Un calendario es una
-tabla del modelo con su columna de día y sus niveles en orden; se llega a él por la fecha de cada
-tabla, nunca por una relación. Las equivalencias («quorva » es Quorva) no van escritas dentro
-del modelo: son un dataset más, que escribe una persona, con dos relaciones (del texto a la
-equivalencia y de ahí a la cadena).
+A table with several dates (sale and dispatch) uses the default one; another is asked for by its name in
+`relations`, whether or not there is a calendar, and shares the names with the relationships. A calendar is a
+table of the model with its day column and its levels in order; it is reached through the date of each
+table, never through a relationship. Equivalences («quorva » is Quorva) are not written inside
+the model: they are one more dataset, which a person writes, with two relationships (from the text to the
+equivalence and from there to the chain).
 
-Una medida se escribe con el lenguaje de fórmulas de F3 tarea 23, que todavía no existe. Por eso en
-la versión 1 del documento una medida es una agregación de la lista del ADR 0151 sobre una columna;
-la fórmula entra en la versión 2, con su conversión probada.
+A measure is written with the formula language of F3 task 23, which does not exist yet. That is why in
+version 1 of the document a measure is an aggregation from the list of ADR 0151 over a column;
+the formula comes in with version 2, with its conversion tested.
 
-### 2. La pregunta y la respuesta
+### 2. The question and the answer
 
-La misma forma para la pantalla, la API y las herramientas de un agente:
+The same shape for the screen, the API and an agent's tools:
 
 ```json
 {
@@ -70,196 +70,196 @@ La misma forma para la pantalla, la API y las herramientas de un agente:
 }
 ```
 
-Filtros, orden, límite y agregaciones usan los mismos nombres y reglas que la forma de un widget
-(ADR 0151 y 0160). `compare` nombra una regla de comparación que ya existe (ADR 0162).
+Filters, order, limit and aggregations use the same names and rules as the shape of a widget
+(ADR 0151 and 0160). `compare` names a comparison rule that already exists (ADR 0162).
 
-La respuesta trae columnas (tipo, moneda, unidad), filas y **avisos** con código estable:
-`photo_date` (de qué día es la foto), `photo_missing` (llaves sin foto ese día), `unmatched_rows`
-(cuánto quedó «sin dato»), `rate_fallback`, `rate_missing` (cuántas filas y cuánto, por moneda de
-origen), `currency_missing` (filas sin moneda), `measure_not_available` (y por qué), `restricted`,
-`truncated`, `source_freshness`. Los avisos se calculan **después** de los permisos: ninguno nombra
-llaves ni montos que la persona no puede ver.
+The answer brings columns (type, currency, unit), rows and **warnings** with a stable code:
+`photo_date` (which day the snapshot is of), `photo_missing` (keys without a snapshot that day), `unmatched_rows`
+(how much was left "without data"), `rate_fallback`, `rate_missing` (how many rows and how much, per currency of
+origin), `currency_missing` (rows without a currency), `measure_not_available` (and why), `restricted`,
+`truncated`, `source_freshness`. The warnings are computed **after** the permissions: none names
+keys or amounts the person cannot see.
 
-Errores, también con código: `unknown_name`, `ambiguous_path` (nombra los caminos),
+Errors, also with a code: `unknown_name`, `ambiguous_path` (names the paths),
 `many_to_many`, `relation_key_not_unique`, `grain_not_available`, `not_additive_over_time`,
 `date_type_mismatch`, `mixed_units`, `needs_saved_copy`, `access_policy_not_applicable`.
 
-### 3. Reglas del compilador
+### 3. Compiler rules
 
-1. **Cada tabla de hechos se agrega sola**, con sus filtros y permisos, y después se juntan los
-   resultados por las columnas del corte. Nunca se unen dos tablas de hechos fila a fila.
-2. **Lo que no encuentra pareja** va a un grupo nulo («sin dato»). El total con corte es el total.
-3. **Relaciones.** Si entre dos tablas hay un solo camino, vale, con marca o sin ella. Si hay
-   varios, vale el de por defecto; otro se pide por nombre. Si ninguno es por defecto, se rechaza
-   nombrándolos. Muchos a muchos se rechaza.
-4. **Sin repetidos.** La llave de destino de una relación es única y las vigencias no se pisan.
-   Tampoco se repite (fecha, moneda) en `rates`, la fecha en el calendario ni (llave, fecha) en una
-   foto. Se comprueba al publicar, en cada refresco y en cada ejecución (dentro de la misma
-   sentencia o de la misma foto de la base, no en una consulta previa); si no se cumple, lo que
-   depende de eso no se entrega. Una sola fila de producto repetida en el ensayo infló la venta
-   total en 180.381,74.
-5. **Detalle y filtros.** Una tabla no se corta más fino que su fecha, ni por un período que no
-   contenga períodos enteros suyos (una semanal no se corta por mes), ni por una dimensión a la que
-   no llega. Con los filtros pasa lo mismo: si uno no la alcanza (por región, y no tiene región; o
-   de fechas que parten su mes), su medida sale vacía, no entera. En los dos casos va con su aviso;
-   si era la única medida, es error. Nada se reparte.
-6. **Lo que no se suma** (distintos, razones, porcentajes) se calcula desde el detalle en cada
-   corte, en el total y en la fila del resto, nunca sumando filas ya agregadas. El resultado del
-   modelo no se vuelve a agrupar.
-7. **Fotos por fecha.** La fecha de la foto es, para todos, la última del período en que la tabla
-   tiene alguna fila; los filtros y permisos se aplican después de elegirla. Siempre se calcula primero
-   cada fecha: `last` toma esa, `first` la primera del período que tiene filas y `average` promedia
-   las fechas que tienen filas. Con `gaps: carry` (saldos que se anotan solo cuando cambian) vale,
-   por llave, la última conocida hasta el fin del período, aunque sea anterior al rango pedido.
-   Sobre una foto no hay acumulado ni participación a lo largo del tiempo, porque sumarían días
+1. **Each fact table is aggregated alone**, with its filters and permissions, and afterwards the
+   results are joined by the breakdown columns. Two fact tables are never joined row by row.
+2. **What does not find a match** goes to a null group ("without data"). The total with a breakdown is the total.
+3. **Relationships.** If between two tables there is a single path, it holds, with or without a mark. If there are
+   several, the default one holds; another is asked for by name. If none is the default, it is rejected
+   naming them. Many-to-many is rejected.
+4. **Without repeats.** The target key of a relationship is unique and validity periods do not overlap.
+   Nor is (date, currency) repeated in `rates`, the date in the calendar or (key, date) in a
+   snapshot. It is checked on publishing, on each refresh and on each execution (inside the same
+   statement or the same snapshot of the database, not in a previous query); if it is not met, what
+   depends on it is not delivered. A single repeated product row in the trial inflated the total
+   sales by 180,381.74.
+5. **Grain and filters.** A table is not broken down finer than its date, or by a period that does not
+   contain whole periods of its own (a weekly one is not broken down by month), or by a dimension it does
+   not reach. The same happens with filters: if one does not reach it (by region, and it has no region; or
+   of dates that split its month), its measure comes out empty, not whole. In both cases it goes with its warning;
+   if it was the only measure, it is an error. Nothing is apportioned.
+6. **What does not add up** (distinct counts, ratios, percentages) is computed from the detail on each
+   breakdown, in the total and in the rest row, never by adding already aggregated rows. The result of the
+   model is not grouped again.
+7. **Snapshots by date.** The snapshot date is, for everyone, the last one of the period in which the table
+   has some row; filters and permissions are applied after choosing it. Each date is always computed first:
+   `last` takes that one, `first` the first one of the period that has rows and `average` averages
+   the dates that have rows. With `gaps: carry` (balances that are noted only when they change) what holds,
+   per key, is the last known one up to the end of the period, even if it is earlier than the requested range.
+   Over a snapshot there is no running total or share over time, because they would add days
    (`not_additive_over_time`).
-8. **Fechas.** Una columna de fecha es `local` (un día, o fecha y hora sin zona: se usa tal cual,
-   ADR 0160) o `instant` (se convierte con la zona del modelo). Lo declara una persona, porque el
-   tipo del dataset puede ser el mismo para los dos; si los valores no calzan (traen zona o no la
-   traen), lo que usa esa fecha no se entrega (`date_type_mismatch`). «Hoy», «este mes» y las
-   comparaciones usan la zona del modelo. Una vigencia incluye sus dos extremos. Una zona distinta
-   por fila queda fuera de la versión 1.
-9. **Monedas y unidades.** La moneda de una columna es fija, sale de otra columna (con un respaldo
-   que declara el usuario, por ejemplo la de la sucursal) o es la del espacio. No se suman monedas
-   distintas: sin moneda elegida las cifras salen separadas, con totales, participaciones y orden
-   por moneda; las filas sin moneda no se suman ni entre sí (`currency_missing`), y una fórmula no
-   junta monedas distintas. Con moneda elegida se convierte fila por fila con la tasa de su fecha o
-   la anterior dentro del plazo del modelo. Lo que ya está en esa moneda no necesita tasa; lo que
-   está en otra que no es la base necesita la suya y la de la pedida. Lo que no tenga tasa queda
-   fuera del total **y se informa**. Unidades distintas no se suman; no hay conversión de unidades.
-10. **Textos.** En uniones, grupos, distintos y llaves únicas un texto es igual letra por letra,
-    como en los permisos, por los dos caminos del punto 5.
-11. **Orden y cortes.** Se aplican donde se agrupa. Si algo se cortó, va el aviso `truncated`, y no
-    hay totales ni N primeros calculados sobre un resultado cortado.
+8. **Dates.** A date column is `local` (a day, or date and time without a zone: it is used as is,
+   ADR 0160) or `instant` (it is converted with the model's zone). A person declares it, because the
+   dataset type may be the same for both; if the values do not fit (they bring a zone or do not
+   bring it), what uses that date is not delivered (`date_type_mismatch`). "Today", "this month" and the
+   comparisons use the model's zone. A validity period includes its two ends. A different zone
+   per row is left out of version 1.
+9. **Currencies and units.** The currency of a column is fixed, comes from another column (with a fallback
+   the user declares, for example that of the branch) or is that of the workspace. Different
+   currencies are not added: without a chosen currency the figures come out separated, with totals, shares and order
+   per currency; rows without a currency are not added even among themselves (`currency_missing`), and a formula does not
+   join different currencies. With a chosen currency it is converted row by row with the rate of its date or
+   the earlier one within the term of the model. What is already in that currency needs no rate; what
+   is in another that is not the base needs its own and that of the requested one. What has no rate is left
+   out of the total **and it is reported**. Different units are not added; there is no unit conversion.
+10. **Texts.** In joins, groups, distinct counts and unique keys a text is equal letter by letter,
+    as in permissions, along both paths of point 5.
+11. **Order and cuts.** They are applied where one groups. If something was cut, the warning `truncated` goes, and there are no
+    totals or first N computed over a cut result.
 
-### 4. Permisos
+### 4. Permissions
 
-Se apoya en el ADR 0032; no crea permisos por fila nuevos.
+It rests on ADR 0032; it creates no new row permissions.
 
-1. Las políticas de fila de cada dataset valen dentro del modelo **y siguen las relaciones**: la
-   política sobre tiendas limita también las ventas de esas tiendas, se corte o no por tienda.
-2. **Cerrado por defecto.** Para cada atributo que usa alguna política del modelo, toda tabla de la
-   pregunta que entrega cifras o valores (también contar clientes o tiendas desde su propia tabla)
-   tiene que quedar limitada, por su propia política o por una tabla a la que llega. Si no puede,
-   su medida no se entrega a quien no tiene el comodín de ese atributo, salvo que esté en
+1. The row policies of each dataset hold inside the model **and follow the relationships**: the
+   policy on stores limits also the sales of those stores, whether or not it is broken down by store.
+2. **Closed by default.** For each attribute some policy of the model uses, every table of the
+   question that delivers figures or values (also counting customers or stores from their own table)
+   has to be limited, by its own policy or by a table it reaches. If it cannot,
+   its measure is not delivered to whoever does not have the wildcard of that attribute, unless it is in
    `openTables`.
-3. La política viaja por la relación que vale por defecto. Si la pregunta usa otra hacia una tabla
-   con política, se exigen **las dos a la vez**: elegir otra relación nunca muestra más. Para los
-   permisos cuentan todas las relaciones, con o sin marca: sin una por defecto, se exigen todas.
-   Así no se pierde una política ni `openTables` abre una tabla que sí tiene camino.
-4. Una fila sin pareja no pasa un filtro de permiso.
-5. **`openTables`** la declara quien administra el acceso (`data_access.manage`) y queda en la
-   auditoría. Nunca quita una política que la tabla tiene o a la que llega: solo cubre el caso sin
-   camino. Una fórmula que mezcla una tabla limitada con una abierta lo dice en `restricted`.
-6. Una columna oculta no sirve de medida, corte ni filtro. Una sensible, solo con el permiso. Las
-   columnas de una relación toman, al cortar o filtrar, la clase más estricta de sus dos puntas
-   (usarlas solo para unir sigue permitido).
-7. **Quién puede preguntar** (**propuesta**, igual que hoy): quien tiene `query.edit` en cada
-   dataset que participa, o quien lee una página publicada que hace esa pregunta, lo que no le abre
-   el resto del modelo. Explorar libre es F3 tarea 33.
-8. El camino del modelo cumple el ADR 0032 entero: sin una decisión por dataset no corre, queda en
-   el historial y, si hay política, el mensaje de la fuente no sale ni se guarda.
-9. La llave de caché lleva la versión del modelo, la pregunta, lo que se toma del espacio (zona,
-   moneda, idioma), lo que pide el ADR 0041 de cada dataset que participa (conexión y su estado,
-   versión o copia, límites y generaciones) y el `accessKey` de **todos los datasets del modelo**,
-   participen o no: la regla 2 niega según las políticas de todo el modelo.
-10. Publicar un modelo que toca datasets con política pide acceso completo a sus conexiones, igual
-    que publicar un dataset. **Correr o previsualizar un borrador** de ese modelo, y pedir
-    sugerencias que miran filas, también: una relación falsa mostraría filas ajenas.
-11. Un dataset sin política sigue abierto fuera del modelo (límite que ya tiene el ADR 0032). El
-    editor lo avisa.
+3. The policy travels through the default relationship. If the question uses another towards a table
+   with a policy, **both at once** are required: choosing another relationship never shows more. For
+   permissions all relationships count, with or without a mark: without a default one, all are required.
+   That way no policy is lost and `openTables` does not open a table that does have a path.
+4. A row without a match does not pass a permission filter.
+5. **`openTables`** is declared by whoever administers access (`data_access.manage`) and stays in the
+   audit. It never removes a policy the table has or reaches: it only covers the case without a
+   path. A formula that mixes a limited table with an open one says so in `restricted`.
+6. A hidden column does not serve as a measure, breakdown or filter. A sensitive one, only with the permission. The
+   columns of a relationship take, on breaking down or filtering, the strictest class of its two ends
+   (using them only for joining is still allowed).
+7. **Who can ask** (**proposal**, the same as today): whoever has `query.edit` on each
+   dataset that takes part, or whoever reads a published page that asks that question, which does not open to them
+   the rest of the model. Free exploration is F3 task 33.
+8. The model path complies with ADR 0032 entirely: without a decision per dataset it does not run, it stays in
+   the history and, if there is a policy, the source's message does not go out and is not saved.
+9. The cache key carries the model version, the question, what is taken from the workspace (zone,
+   currency, language), what ADR 0041 asks of each dataset that takes part (connection and its state,
+   version or copy, limits and generations) and the `accessKey` of **all the datasets of the model**,
+   whether they take part or not: rule 2 denies according to the policies of the whole model.
+10. Publishing a model that touches datasets with a policy asks for full access to their connections, the same
+    as publishing a dataset. **Running or previewing a draft** of that model, and asking for
+    suggestions that look at rows, too: a false relationship would show other people's rows.
+11. A dataset without a policy stays open outside the model (a limit ADR 0032 already has). The
+    editor warns of it.
 
-### 5. Dónde se calcula
+### 5. Where it is computed
 
-**Siempre agrupando donde están los datos. Nunca se traen filas sueltas a la app para agruparlas.**
+**Always grouping where the data is. Loose rows are never brought to the app to be grouped.**
 
-| Caso                                                          | Dónde                                                                                                                                       |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Todas las tablas de la pregunta son de una misma conexión SQL | En la fuente: una sola sentencia en su dialecto, con la consulta de cada dataset como subconsulta. Sin copia y sin tope de filas de entrada |
-| Cruza conexiones, o alguna es archivo o API                   | En el almacén de Mixto Lab, sobre copias guardadas (F4 tareas 3 y 4). Sin copia: `needs_saved_copy`                                         |
+| Case                                                          | Where                                                                                                                                          |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| All the tables of the question are of one same SQL connection | At the source: a single statement in its dialect, with the query of each dataset as a subquery. Without a copy and without a cap of input rows |
+| It crosses connections, or some is a file or API              | In the Mixto Lab store, over saved copies (F4 tasks 3 and 4). Without a copy: `needs_saved_copy`                                               |
 
-- Es **el mismo camino** que el agrupado de widgets sobre tablas grandes (ADR 0226, en
-  construcción en tarea aparte). Ese trabajo propone que el conector declare
-  `SqlDialect.grouping = { exactText }` (cómo comparar un texto letra por letra); un dialecto que
-  no lo declara no agrupa en la fuente. Cambia el contrato del conector (ADR 0022) y el equipo todavía
-  no lo aprueba. El emisor recibe la consulta de origen como parámetro, sin suponer una sola
-  tabla; las uniones y la suma por tabla de hechos son del modelo.
-- Forma probada en Postgres: `select … from (\n<consulta sin el ; final>\n) as datos group by …`,
-  con parámetros ligados. El salto antes del paréntesis evita que un comentario `--` final se lo
-  trague. No todo dialecto admite `order by` o `with` dentro de una subconsulta (**supuesto**, no
-  probado): donde no, se usa la copia.
-- Con política de fila, el filtro va dentro de la sentencia. La comparación tiene que ser la del
-  ADR 0032 (texto exacto, número por valor, nulo no pasa). Una intercalación que ignore
-  mayúsculas abriría de más: hasta que un dialecto pase la prueba de comparación exacta, sus
-  datasets con política se calculan sobre la copia, o se niegan.
-- La copia se escribe por tandas. Tiene un tope configurable (hoy `MATERIALIZATION_MAX_ROWS`,
-  5 millones de fábrica para archivos); pasarlo hace fallar el refresco, nunca deja media copia.
-- El almacén es Postgres hoy. Otro motor detrás del mismo contrato es la tarea 60 (**propuesta**):
-  tiene que pasar la misma batería.
+- It is **the same path** as the grouping of widgets over large tables (ADR 0226, under
+  construction in a separate task). That work proposes that the connector declare
+  `SqlDialect.grouping = { exactText }` (how to compare a text letter by letter); a dialect that
+  does not declare it does not group at the source. It changes the connector contract (ADR 0022) and the team does not
+  approve it yet. The emitter receives the source query as a parameter, without assuming a single
+  table; the joins and the sum per fact table belong to the model.
+- Shape tested in Postgres: `select … from (\n<query without the final ;>\n) as datos group by …`,
+  with bound parameters. The line break before the parenthesis prevents a final `--` comment from
+  swallowing it. Not every dialect admits `order by` or `with` inside a subquery (**assumption**, not
+  tested): where not, the copy is used.
+- With a row policy, the filter goes inside the statement. The comparison has to be that of
+  ADR 0032 (exact text, number by value, null does not pass). A collation that ignores
+  capitals would open too much: until a dialect passes the exact comparison test, its
+  datasets with a policy are computed over the copy, or are refused.
+- The copy is written in batches. It has a configurable cap (today `MATERIALIZATION_MAX_ROWS`,
+  5 million by default for files); going over it makes the refresh fail, it never leaves half a copy.
+- The store is Postgres today. Another engine behind the same contract is task 60 (**proposal**):
+  it has to pass the same battery.
 
-- Una copia vale solo si salió de la versión publicada vigente del dataset y del estado actual de
-  su conexión; si no, `needs_saved_copy`. En el almacén nunca va como subconsulta el texto de un
-  dataset, y el rol solo lee copias de su espacio.
-- Agrupar por semana o mes en la fuente pide además que el dialecto sepa cortar fechas por período
-  y zona. Mientras no lo declare, esa pregunta usa la copia.
-- El emisor de SQL es uno solo (F3 tarea 23 y ADR 0226): es lo que la tarea 2 del plan llama
-  traducir a la definición de consulta de F3. Una tabla de resumen (F5a tarea 7) solo se usa si da
-  lo mismo con los permisos puestos.
+- A copy holds only if it came from the published version in force of the dataset and from the current state of
+  its connection; if not, `needs_saved_copy`. In the store the text of a dataset never goes as a subquery,
+  and the role only reads copies of its workspace.
+- Grouping by week or month at the source asks besides that the dialect know how to cut dates by period
+  and zone. While it does not declare it, that question uses the copy.
+- There is only one SQL emitter (F3 task 23 and ADR 0226): it is what task 2 of the plan calls
+  translating to the F3 query definition. A summary table (F5a task 7) is only used if it gives
+  the same with the permissions in place.
 
-La comparación de resultados entre los dos caminos es parte de la batería del compilador.
+Comparing results between the two paths is part of the compiler's battery.
 
-## Cómo se prueba al construir
+## How it is tested when built
 
-- Cada fila de "Reglas de cálculo del modelo" (F5a), con dos configuraciones distintas.
-- Preguntas al azar contra un cálculo hecho aparte, con y sin permisos, por los dos caminos.
-- El banco tiene que caer al estropear a propósito cada regla.
-- Fugas: dos personas, políticas en una dimensión, tablas sin camino, relaciones alternativas, una
-  política nueva sobre una tabla que la pregunta no usa (con caché) y un borrador con una relación
-  falsa.
+- Each row of "Computation rules of the model" (F5a), with two different configurations.
+- Random questions against a computation done apart, with and without permissions, along both paths.
+- The bench has to fail on breaking each rule on purpose.
+- Leaks: two people, policies on a dimension, tables without a path, alternative relationships, a
+  new policy on a table the question does not use (with cache) and a draft with a false
+  relationship.
 
-## Qué se midió (26-dic-2026, ensayo desechable)
+## What was measured (26-Dec-2026, throwaway trial)
 
-Datos inventados del generador, Postgres 16 local, 4 núcleos. El ensayo es un
-compilador de juguete en Python; el cálculo aparte usa pandas sobre los CSV. Los escribió la
-misma sesión, así que no reemplaza la batería del compilador de verdad.
+Invented data from the generator, local Postgres 16, 4 cores. The trial is a
+toy compiler in Python; the separate computation uses pandas over the CSVs. The
+same session wrote them, so it does not replace the battery of the real compiler.
 
-| Prueba                                                                                           | Resultado                                                                                                                                 |
-| ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| 300 preguntas al azar (venta, unidades, boletas, clientes, presupuesto, stock), 104 con permiso  | 20.167 cifras, 0 diferencias                                                                                                              |
-| Sumar las fotos entre días / descartar filas sin pareja / ignorar el permiso donde no hay camino | 95, 225 y 15 de 300 preguntas fallan                                                                                                      |
-| Dos caminos de venta a marca                                                                     | Rechazado, nombrando ambos                                                                                                                |
-| Venta vista por alguien de una sola región                                                       | 1.596.754,87 de 22.278.692,49. El presupuesto (sin región) se niega: eran 14.920.007,97                                                   |
-| Foto de abril 2025: misma fecha / última de cada tienda / sumar días                             | 573 / 638 / 18.559 (la segunda arrastra una tienda cerrada)                                                                               |
-| Foto de junio 2024, mismas tres                                                                  | 498 / 573 / 18.550 (una tienda dejó de informar el día 22)                                                                                |
-| Pedidos del exterior sin tasa el día exacto                                                      | 6.791 de 22.936. Solo tasa exacta suma 6.915.626,64; con la anterior, 9.942.059,24 (30 % más). 79 pedidos no tienen moneda ni de respaldo |
-| Sumar sin convertir                                                                              | 543.191.688,11 (cifra sin sentido)                                                                                                        |
-| Pedidos del exterior: día local contra día UTC                                                   | 5.261 cambian de día y 184 de mes                                                                                                         |
-| Tiendas propias: zona del modelo contra fecha del negocio                                        | Coinciden las 65.568                                                                                                                      |
-| Presupuesto unido por el texto del nombre (escrito distinto)                                     | 100 % queda «sin dato»; con una tabla de equivalencias escrita a mano, calza                                                              |
-| Venta agrupada sobre 117.791 filas, por el conector de verdad                                    | Hoy: se cortan en 100.000 y la forma falla (`truncated_input`). Agrupando en la fuente: 5 filas, iguales al cálculo aparte                |
-| Lo mismo con 4,1 millones                                                                        | 7,9 s con `order by` del autor y conteo de distintos; 0,4 s una suma sin ellos                                                            |
-| Preguntas del modelo sobre copias, 4,1 millones de líneas                                        | Entre 0,2 y 2,1 s, sin tablas de resumen                                                                                                  |
+| Test                                                                                                            | Result                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 300 random questions (sales, units, receipts, customers, budget, stock), 104 with a permission                  | 20,167 figures, 0 differences                                                                                                                            |
+| Adding snapshots across days / discarding rows without a match / ignoring the permission where there is no path | 95, 225 and 15 of 300 questions fail                                                                                                                     |
+| Two paths from sales to brand                                                                                   | Rejected, naming both                                                                                                                                    |
+| Sales seen by someone of a single region                                                                        | 1,596,754.87 of 22,278,692.49. The budget (without a region) is refused: it was 14,920,007.97                                                            |
+| Snapshot of April 2025: same date / last of each store / adding days                                            | 573 / 638 / 18,559 (the second drags a closed store along)                                                                                               |
+| Snapshot of June 2024, the same three                                                                           | 498 / 573 / 18,550 (a store stopped reporting on the 22nd)                                                                                               |
+| Orders from abroad without a rate on the exact day                                                              | 6,791 of 22,936. Only an exact rate adds up 6,915,626.64; with the earlier one, 9,942,059.24 (30% more). 79 orders have no currency, not even a fallback |
+| Adding without converting                                                                                       | 543,191,688.11 (a meaningless figure)                                                                                                                    |
+| Orders from abroad: local day against UTC day                                                                   | 5,261 change day and 184 month                                                                                                                           |
+| Own stores: model zone against business date                                                                    | The 65,568 match                                                                                                                                         |
+| Budget joined by the text of the name (written differently)                                                     | 100% is left "without data"; with a table of equivalences written by hand, it fits                                                                       |
+| Grouped sales over 117,791 rows, through the real connector                                                     | Today: they are cut at 100,000 and the shape fails (`truncated_input`). Grouping at the source: 5 rows, equal to the separate computation                |
+| The same with 4.1 million                                                                                       | 7.9 s with the author's `order by` and a distinct count; 0.4 s a sum without them                                                                        |
+| Model questions over copies, 4.1 million lines                                                                  | Between 0.2 and 2.1 s, without summary tables                                                                                                            |
 
-## Supuestos y lo no probado
+## Assumptions and what was not tested
 
-- Solo se probó Postgres. Los demás dialectos, no.
-- No se midió traer los datos de una fuente a la copia por un conector, ni memoria ni
-  concurrencia, ni el tamaño `completo`.
-- Las fórmulas son las de F3 tarea 23, que todavía no existe (entran en la versión 2 del
-  documento); el ensayo usó sumas y conteos.
-- La relación con vigencia se probó solo con la cadena de una tienda.
-- Las reglas que sumó la revisión en frío no se probaron en el ensayo.
+- Only Postgres was tested. The other dialects, not.
+- Bringing the data of a source to the copy through a connector was not measured, nor memory or
+  concurrency, nor the `completo` size.
+- The formulas are those of F3 task 23, which do not exist yet (they come in with version 2 of the
+  document); the trial used sums and counts.
+- The relationship with a validity period was tested only with the chain of a store.
+- The rules the cold review added were not tested in the trial.
 
-## Fuera de la versión 1
+## Outside version 1
 
-Muchos a muchos, zona distinta por fila, conversión de unidades, modelos que leen de otros
-modelos, relaciones que se aplican solas.
+Many-to-many, a different zone per row, unit conversion, models that read from other
+models, relationships that are applied by themselves.
 
-## Contratos que toca
+## Contracts it touches
 
-ADR 0005 (documentos), 0022 (conector: capacidad de agrupar en la fuente), 0032 (acceso: se suma
-la herencia por relaciones y el filtro dentro de la sentencia), 0033 y 0064 (almacén: las
-consultas del modelo leen copias de varias conexiones con un rol propio que solo corre SQL armado
-por Mixto Lab, nunca texto de una persona), 0041 (caché), 0151 y 0160 (forma), 0162 (comparación)
-y el ADR de moneda y
-unidad por columna, que todavía no está en main.
+ADR 0005 (documents), 0022 (connector: capability of grouping at the source), 0032 (access: the
+inheritance through relationships and the filter inside the statement are added), 0033 and 0064 (store: the
+model queries read copies of several connections with a role of their own that only runs SQL built
+by Mixto Lab, never text of a person), 0041 (cache), 0151 and 0160 (shape), 0162 (comparison)
+and the ADR of currency and
+unit per column, which is not in main yet.

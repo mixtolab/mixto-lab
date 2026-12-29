@@ -1,212 +1,212 @@
-# 0191. Los widgets de tablas: la tabla y la lista de ranking
+# 0191. The table widgets: the table and the ranking list
 
-Fecha: 2026-11-27. Estado: en main, sin revisar. Tarea 13 de F2 (N3), primera tanda de
-Tablas (el registro interno, «Objetos»): la tabla completa y la lista de ranking. La tabla dinámica
-va en un segundo PR, que cierra otro cambio. No toca rutas sensibles ni agrega migraciones. Fuera de
-`packages/widget-table` y `packages/widget-ranking-list` cambian `pnpm-lock.yaml`, los textos
-`widgets.table` y `widgets.rankingList`, la pieza común (`packages/widgets-kit/src/bar.tsx`, punto
-6, y `check-menu.tsx`, punto 9), los recorridos, la receta de tablas del mapa de funcionalidades
-(`.claude/skills/verify-mixto/features/pages.md`) y estos documentos.
+Date: 2026-11-27. Status: in main, not reviewed. F2 task 13 (N3), first batch of
+Tables (the internal record, "Objects"): the complete table and the ranking list. The pivot table
+goes in a second PR, which closes another change. It touches no sensitive paths and adds no migrations. Outside
+`packages/widget-table` and `packages/widget-ranking-list`, what changes is `pnpm-lock.yaml`, the texts
+`widgets.table` and `widgets.rankingList`, the common piece (`packages/widgets-kit/src/bar.tsx`, point
+6, and `check-menu.tsx`, point 9), the walks, the tables recipe of the feature map
+(`.claude/skills/verify-mixto/features/pages.md`) and these documents.
 
-## Qué se decide
+## What is decided
 
-### 1. Solo se dibuja lo visible
+### 1. Only what is visible is drawn
 
-Una tabla con desplazamiento dibuja una ventana de filas: las que se ven, más un margen
-(`OVERSCAN`, 12 filas por lado) y un paso de 6 filas (`WINDOW_STEP`) para no cambiar la ventana en
-cada píxel. Lo que queda arriba y abajo lo ocupan dos espaciadores.
+A table with scrolling draws a window of rows: those that are seen, plus a margin
+(`OVERSCAN`, 12 rows per side) and a step of 6 rows (`WINDOW_STEP`) so as not to change the window on
+each pixel. What is left above and below is taken up by two spacers.
 
-- **El alto del espaciador sale del alto de fila del tema, sin `style` ni medida escrita.** Es un
-  dibujo vacío (`<svg viewBox="0 0 1 n">`) de ancho `--mx-table-row-height`: el navegador le da
-  `n` veces ese alto. La regla de los widgets (ADR 0058 y 0186) prohíbe el atributo `style` y las
-  medidas a mano, y un alto en píxeles calculado en el componente sería las dos cosas.
-- **El mismo dibujo, de 1 × 1, mide el alto de fila** para saber qué fila toca según el
-  desplazamiento. No se lee la variable ni se supone un número.
-- **Una fila oculta en el encabezado fija el ancho de cada columna:** lleva, sin alto y fuera de
-  la lectura, la celda más ancha de cada columna (`columnStats`: el número de mayor tamaño y el
-  texto más largo). Así una columna mide lo mismo se dibuje la fila que se dibuje, y la tabla no
-  baila al desplazarse.
-- **La zona va sin anclaje de desplazamiento** (`[overflow-anchor:none]`, `NO_SCROLL_ANCHOR` en
-  `grid.tsx`). Al desplazar, la ventana cambia: el espaciador de arriba crece y el de abajo se
-  achica. Chromium y WebKit, por su cuenta, corren la zona para que el elemento que se veía (el
-  espaciador de abajo) quede donde estaba: la zona salta al final y la fila que toca queda millones
-  de píxeles fuera de lugar. Era el rojo del relevo: la fila 50.001 quedaba 2.199.567 px arriba
-  del encabezado. Medido fuera de la app, con la misma ventana armada a mano
-  (`node docs/brand/widgets/tablas/medir/ancla.mjs $PWD/apps/web chromium`, y `webkit`): con
-  anclaje, `scrollTop` pasa de 2.200.000 a 4.399.472 y la fila queda a −2.199.472 px; sin él, se
-  queda en 2.200.000 y la fila en 0, en los dos navegadores. El espaciador no tenía la culpa: el
-  svg de 49.988 filas mide 2.199.472 px, justo 49.988 × 44, en los dos
+- **The height of the spacer comes out of the theme row height, without `style` or a written measure.** It is an
+  empty drawing (`<svg viewBox="0 0 1 n">`) of width `--mx-table-row-height`: the browser gives it
+  `n` times that height. The widgets rule (ADR 0058 and 0186) forbids the `style` attribute and
+  measures by hand, and a height in pixels computed in the component would be both things.
+- **The same drawing, of 1 × 1, measures the row height** to know which row is due according to the
+  scroll. The variable is not read and a number is not assumed.
+- **A hidden row in the header fixes the width of each column:** it carries, without height and outside
+  the reading, the widest cell of each column (`columnStats`: the number of largest size and the
+  longest text). That way a column measures the same whichever row is drawn, and the table does not
+  jitter on scrolling.
+- **The zone goes without scroll anchoring** (`[overflow-anchor:none]`, `NO_SCROLL_ANCHOR` in
+  `grid.tsx`). On scrolling, the window changes: the spacer above grows and the one below
+  shrinks. Chromium and WebKit, on their own, move the zone so that the element that was seen (the
+  spacer below) stays where it was: the zone jumps to the end and the row that is due is left millions
+  of pixels out of place. It was the red of the relay: row 50,001 was 2,199,567 px above
+  the header. Measured outside the app, with the same window built by hand
+  (`node docs/brand/widgets/tablas/medir/ancla.mjs $PWD/apps/web chromium`, and `webkit`): with
+  anchoring, `scrollTop` goes from 2,200,000 to 4,399,472 and the row is left at −2,199,472 px; without it, it
+  stays at 2,200,000 and the row at 0, in both browsers. The spacer was not to blame: the
+  svg of 49,988 rows measures 2,199,472 px, exactly 49,988 × 44, in both
   (`medir/svg.mjs`).
-- **Por qué no una librería de filas virtuales:** las que hay posicionan cada fila con `style`
-  (`transform` o `top`), que aquí no se puede, y la tabla dejaría de ser una `<table>` con
-  encabezado y pie fijos por CSS.
+- **Why not a library of virtual rows:** those there are position each row with `style`
+  (`transform` or `top`), which cannot be done here, and the table would stop being a `<table>` with
+  header and footer fixed by CSS.
 
-**Qué se supone:** que cada fila dibujada mide exactamente el alto de fila del tema. Si una fila
-midiera más (un contenido más alto que la fila), la ventana se correría: se vería una fila
-distinta de la que toca, nunca un dato cambiado ni perdido. No se supone a ciegas: el recorrido
-`tablas.spec.ts` lo mide en el navegador (punto 7).
+**What is assumed:** that each drawn row measures exactly the theme row height. If a row
+measured more (content taller than the row), the window would shift: a row
+different from the one due would be seen, never a data item changed or lost. It is not assumed blindly: the walk
+`tablas.spec.ts` measures it in the browser (point 7).
 
-### 2. Tope de 100.000 filas por tramo
+### 2. Cap of 100,000 rows per stretch
 
-La zona con desplazamiento lleva a lo más 100.000 filas (`MAX_WINDOW_ROWS`). Con más, la tabla
-pagina en tramos de ese tamaño, con la paginación de `@mixto/ui`.
+The scrolling zone carries at most 100,000 rows (`MAX_WINDOW_ROWS`). With more, the table
+paginates in stretches of that size, with the pagination of `@mixto/ui`.
 
-**El alto máximo de una caja, medido:** 33.554.428 px en Chromium y en WebKit (una caja de
-34.000.000 px o más mide eso; el svg se queda en 33.554.432, que es 2²⁵). Comando:
-`node docs/brand/widgets/tablas/medir/svg.mjs $PWD/apps/web chromium` (y `webkit`, con el WebKit de
-Playwright: `pnpm --filter @mixto/web exec playwright install webkit`). Pasado ese alto el
-espaciador deja de crecer y el final de la tabla no se alcanza. El alto de fila del tema es 44 px
-(cómodo) o 40 (compacto) (`packages/core/src/theme-scales.ts`), así que 100.000 filas son
-4.400.000 px: una octava parte del tope, y cabrían unas 762.000 filas de 44. El tope se deja en
-100.000 porque es lo que el plan pide recorrer y lo que se midió (abajo), no porque el navegador no
-dé para más. Es de filas y no de píxeles porque el alto de fila es del tema.
+**The maximum height of a box, measured:** 33,554,428 px in Chromium and in WebKit (a box of
+34,000,000 px or more measures that; the svg stays at 33,554,432, which is 2²⁵). Command:
+`node docs/brand/widgets/tablas/medir/svg.mjs $PWD/apps/web chromium` (and `webkit`, with Playwright's
+WebKit: `pnpm --filter @mixto/web exec playwright install webkit`). Past that height the
+spacer stops growing and the end of the table is not reached. The theme row height is 44 px
+(comfortable) or 40 (compact) (`packages/core/src/theme-scales.ts`), so 100,000 rows are
+4,400,000 px: an eighth part of the cap, and some 762,000 rows of 44 would fit. The cap is left at
+100,000 because it is what the plan asks to walk and what was measured (below), not because the browser does not
+give for more. It is of rows and not of pixels because the row height belongs to the theme.
 
-### 3. La tabla en teléfono (D4)
+### 3. The table on phone (D4)
 
-De fábrica, **una tarjeta por fila** (`phone: "cards"`): la primera columna es el título de la
-tarjeta y las demás van como pares de nombre y valor, con texto que se parte en renglones. Ninguna
-columna se pierde ni se corta, que es lo que pide D4 («una tabla de 12 columnas se lee en teléfono
-sin perder datos»). Las tarjetas van por páginas y no en una zona con desplazamiento propio: en
-un teléfono la página ya se desplaza, y una zona dentro de otra atrapa el dedo.
+By default, **one card per row** (`phone: "cards"`): the first column is the title of the
+card and the others go as pairs of name and value, with text that breaks into lines. No
+column is lost or cut, which is what D4 asks ("a table of 12 columns reads on phone
+without losing data"). The cards go by pages and not in a zone with its own scrolling: on
+a phone the page already scrolls, and a zone inside another traps the finger.
 
-La opción `phone: "pinned"` deja la tabla, con la primera columna fija. Sirve cuando comparar
-filas importa más que leer una entera.
+The option `phone: "pinned"` leaves the table, with the first column fixed. It serves when comparing
+rows matters more than reading a whole one.
 
-El teléfono se detecta con el punto de quiebre `md` del tema (una marca con `hidden md:block` que
-el componente lee), no con un ancho escrito.
+The phone is detected with the theme's `md` breakpoint (a mark with `hidden md:block` that
+the component reads), not with a written width.
 
-### 4. El widget no suma
+### 4. The widget does not add
 
-Los totales, los subtotales de los grupos y el minigráfico de cada fila llegan del servidor por
-las formas adicionales `totals`, `groups` y `trend`, y se emparejan con las columnas **por
-nombre**. La razón: el widget puede tener un resultado cortado o paginado, y un total sumado en el
-navegador sobre lo que llegó sería un número falso. Además sumar decimales con `Number` pierde
-cifras, y la regla es que un valor se escribe como llegó.
+The totals, the subtotals of the groups and the sparkline of each row arrive from the server through
+the additional shapes `totals`, `groups` and `trend`, and are matched with the columns **by
+name**. The reason: the widget may have a cut or paginated result, and a total added in the
+browser over what arrived would be a false number. Besides, adding decimals with `Number` loses
+figures, and the rule is that a value is written as it arrived.
 
-### 5. Columnas fijas: solo la primera
+### 5. Fixed columns: only the first
 
-`pinFirst` fija la primera columna. Fijar varias pide saber el ancho de cada una para correr la
-siguiente, y eso es una medida escrita en el componente. Queda como idea (abajo).
+`pinFirst` fixes the first column. Fixing several asks for knowing the width of each one to shift the
+next, and that is a measure written in the component. It stays as an idea (below).
 
-### 6. La barra pasa a la pieza común
+### 6. The bar moves to the common piece
 
-La barra de un valor contra el mayor de su grupo la usan la celda con barra de la tabla y cada
-renglón de la lista de ranking. Por la regla del ADR 0184 (lo que usa un segundo widget va a la
-pieza, no se copia) vive en `@mixto/widgets-kit/bar`: `Bar`, `barShare`, `maxAbsOf` y
-`ACCENT_FILL`, con su prueba (`bar.test.tsx`).
+The bar of a value against the largest of its group is used by the bar cell of the table and each
+line of the ranking list. By the rule of ADR 0184 (what a second widget uses goes to the
+piece, it is not copied) it lives in `@mixto/widgets-kit/bar`: `Bar`, `barShare`, `maxAbsOf` and
+`ACCENT_FILL`, with its test (`bar.test.tsx`).
 
-### 7. La imagen en la celda no entra en este PR
+### 7. The image in the cell does not come in this PR
 
-El catálogo de F2 nombra la imagen dentro de la celda. La política de contenido solo deja
-`img-src 'self' data:` (`apps/web/src/lib/security-headers.ts`, ruta sensible), así que una imagen
-de otro origen no carga. Decisión del orquestador (27-nov-2026): no se abre la política. Las
-imágenes que vienen en los datos se cargarán por una ruta de la app que las trae del servidor
-(con revisión propia). Cuando otro cambio entre a main, la tabla suma `display: "image"`.
+The F2 catalog names the image inside the cell. The content policy only leaves
+`img-src 'self' data:` (`apps/web/src/lib/security-headers.ts`, sensitive path), so an image
+from another origin does not load. Decision of the orchestrator (27-Nov-2026): the policy is not opened. The
+images that come in the data will be loaded through an app route that brings them from the server
+(with its own review). When another change enters main, the table adds `display: "image"`.
 
-### 8. La lista de ranking
+### 8. The ranking list
 
-`packages/widget-ranking-list`: una fila del resultado por renglón, **en el orden en que llega**
-(el orden y el límite son de la forma de datos, no del widget), con su lugar, su nombre, su valor,
-la barra contra el mayor de los que se muestran y la variación frente a la ranura `against`.
+`packages/widget-ranking-list`: one row of the result per line, **in the order it arrives**
+(the order and the limit belong to the data shape, not to the widget), with its place, its name, its value,
+the bar against the largest of those shown and the variation against the `against` slot.
 
-| Opción                             | De fábrica                                  | Por qué                                                                                             |
-| ---------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `limit`                            | 10                                          | Lo que se lee de una mirada; de 3 a 50. Lo que pasa del tope se dice («Y 3 más que no se muestran») |
-| `format`, `decimals`, `abbreviate` | los de la columna, abreviar desde un millón | Igual que los indicadores (ADR 0173)                                                                |
-| `showPosition`                     | sí                                          | El lugar es lo que hace de una lista un ranking                                                     |
-| `showBar`                          | sí                                          | Compara de una mirada; el valor va siempre escrito al lado                                          |
-| `showChange`                       | sí                                          | Solo se ve si la ranura `against` trae con qué comparar                                             |
-| `goodWhen`                         | que suba                                    | Igual que los indicadores                                                                           |
-| `accent`                           | `chart1`                                    | Dentro de la paleta del tema, nunca un color libre                                                  |
+| Option                             | Default                                        | Why                                                                                                   |
+| ---------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `limit`                            | 10                                             | What is read at a glance; from 3 to 50. What goes over the cap is said ("Y 3 más que no se muestran") |
+| `format`, `decimals`, `abbreviate` | those of the column, abbreviate from a million | Same as the indicators (ADR 0173)                                                                     |
+| `showPosition`                     | yes                                            | The place is what makes a ranking out of a list                                                       |
+| `showBar`                          | yes                                            | It compares at a glance; the value always goes written beside it                                      |
+| `showChange`                       | yes                                            | It is only seen if the `against` slot brings something to compare with                                |
+| `goodWhen`                         | going up                                       | Same as the indicators                                                                                |
+| `accent`                           | `chart1`                                       | Within the theme palette, never a free color                                                          |
 
-La fila del «resto» (`restRow`) no compite: va al final, sin lugar ni barra, y no cuenta para el
-mayor.
+The row of the "rest" (`restRow`) does not compete: it goes at the end, without place or bar, and does not count for the
+largest.
 
-### 9. El menú de columnas es un menú de verdad, no un `<details>`
+### 9. The column menu is a real menu, not a `<details>`
 
-La primera versión de «Columnas» era un `<details>` con casillas. Funcionaba con el ratón, pero no
-se cerraba con Escape ni con un clic afuera, se quedaba abierto encima de la tabla y no devolvía el
-foco al botón: no cumple el criterio de Accesibilidad de F2. Además tapaba la tabla: en
-`verify-mixto` (28-nov, evidencia `2026-11-28T14-50-12-594Z-ADSE4e`, paso 55), con «Columnas»
-abierto, el clic en el encabezado «Venta» para ordenar no llegaba, porque la lista de casillas
-quedaba encima del botón. El hilo de la tarea lo cambió al pausar (28-nov) y el relevo lo
-terminó, en vez de descartarlo:
+The first version of "Columnas" was a `<details>` with checkboxes. It worked with the mouse, but it did not
+close with Escape or with a click outside, it stayed open on top of the table and did not return the
+focus to the button: it does not meet the Accessibility criterion of F2. Besides it covered the table: in
+`verify-mixto` (28-Nov, evidence `2026-11-28T14-50-12-594Z-ADSE4e`, step 55), with "Columnas"
+open, the click on the header "Venta" to sort did not arrive, because the list of checkboxes
+was on top of the button. The task thread changed it on pausing (28-Nov) and the relay
+finished it, instead of discarding it:
 
-- **`CheckMenu` en `@mixto/widgets-kit/check-menu`**: el mismo menú de Radix de `Menu` en
-  `@mixto/ui` (`@radix-ui/react-dropdown-menu` 2.2.1, la versión que ya usa el repo: no entra un
-  paquete externo nuevo, solo la línea del paquete en `pnpm-lock.yaml`), con `CheckboxItem`
-  (`role="menuitemcheckbox"`). Se recorre con las flechas, se cierra con Escape o con un clic
-  afuera y devuelve el foco. Marcar no lo cierra, para cambiar varias seguidas.
-- **Va en la pieza común y no en `@mixto/ui`** porque la tarea no toca `@mixto/ui` (la condición
-  de terminada del encargo); si otra pantalla lo pide, pasa a `@mixto/ui` junto a `Menu`.
-- **La última columna a la vista sigue sin poder esconderse** (casilla desactivada, que el teclado
-  salta).
-- **Prueba:** `tablas.spec.ts`, «el menú de columnas…» (ratón, teclado, Escape, foco, clic afuera
-  y la casilla desactivada). La de `component.test.tsx` solo ve el botón: el menú cerrado no se
-  dibuja en el servidor. **La guarda, probada:** con `onSelect={() => undefined}` (marcar cierra el
-  menú), armado con `MIXTO_BUILD_TEST_WIDGETS=1 pnpm build` y
-  `~/.mixto/e2e-con-turno.sh e2e/tablas.spec.ts -g "menú de columnas"`, da rojo en la línea 143:
-  el segundo clic no encuentra la casilla «Tickets». Con la guarda, verde 5 de 5
+- **`CheckMenu` in `@mixto/widgets-kit/check-menu`**: the same Radix menu as `Menu` in
+  `@mixto/ui` (`@radix-ui/react-dropdown-menu` 2.2.1, the version the repo already uses: no new external
+  package comes in, only the line of the package in `pnpm-lock.yaml`), with `CheckboxItem`
+  (`role="menuitemcheckbox"`). It is walked with the arrows, closed with Escape or with a click
+  outside and returns the focus. Checking does not close it, to change several in a row.
+- **It goes in the common piece and not in `@mixto/ui`** because the task does not touch `@mixto/ui` (the
+  done condition of the assignment); if another screen asks for it, it moves to `@mixto/ui` next to `Menu`.
+- **The last column in sight still cannot be hidden** (disabled checkbox, which the keyboard
+  skips).
+- **Test:** `tablas.spec.ts`, «el menú de columnas…» (mouse, keyboard, Escape, focus, click outside
+  and the disabled checkbox). That of `component.test.tsx` only sees the button: the closed menu is not
+  drawn on the server. **The guard, tested:** with `onSelect={() => undefined}` (checking closes the
+  menu), built with `MIXTO_BUILD_TEST_WIDGETS=1 pnpm build` and
+  `~/.mixto/e2e-con-turno.sh e2e/tablas.spec.ts -g "menú de columnas"`, it gives red on line 143:
+  the second click does not find the checkbox "Tickets". With the guard, green 5 of 5
   (`--repeat-each=5`).
 
-## Lo que se midió
+## What was measured
 
-Comando, en los dos casos: `MIXTO_BUILD_TEST_WIDGETS=1 pnpm build` y
-`~/.mixto/e2e-con-turno.sh e2e/tablas.spec.ts e2e/tablas-telefono.spec.ts` (los recorridos imprimen
-las líneas `MEDIDA`). Chromium de Playwright, M1 Pro, tema de fábrica, 100.000 filas inventadas
-(`fuenteDeTablas`). Escritorio a 1280 × 720; teléfono a 390 × 844. Los tiempos van desde la acción
-hasta el cuadro en que lo esperado ya está dibujado (`tiempoHasta`, `apps/web/e2e/tablas.ts`).
-Solo se miden: ninguna prueba los compara contra un plazo.
+Command, in both cases: `MIXTO_BUILD_TEST_WIDGETS=1 pnpm build` and
+`~/.mixto/e2e-con-turno.sh e2e/tablas.spec.ts e2e/tablas-telefono.spec.ts` (the walks print
+the `MEDIDA` lines). Playwright's Chromium, M1 Pro, factory theme, 100,000 invented rows
+(`fuenteDeTablas`). Desktop at 1280 × 720; phone at 390 × 844. The times go from the action
+to the frame in which what is expected is already drawn (`tiempoHasta`, `apps/web/e2e/tablas.ts`).
+They are only measured: no test compares them against a deadline.
 
-| Qué                                                          | Escritorio (2 corridas) | Teléfono (3 corridas) |
-| ------------------------------------------------------------ | ----------------------- | --------------------- |
-| Saltar a la fila 50.001 (tabla con desplazamiento)           | 21,6 y 28,0 ms          | 4,9 a 17,8 ms         |
-| Cuadro al desplazar 6 filas por cuadro, 120 cuadros: mediana | 16,4 y 16,7 ms          | 15,5 a 16,7 ms        |
-| Lo mismo, el peor cuadro                                     | 24,3 y 29,3 ms          | 24,1 a 25,1 ms        |
-| Ordenar 100.000 filas por un clic en el encabezado           | 23,4 y 24,6 ms          | 27,2 a 34,9 ms (fija) |
-| Ordenar 100.000 tarjetas desde «Ordenar por»                 | —                       | 22,1 a 30,9 ms        |
-| Pasar a la página siguiente de tarjetas                      | —                       | 1,5 a 3,6 ms          |
+| What                                                    | Desktop (2 runs) | Phone (3 runs)          |
+| ------------------------------------------------------- | ---------------- | ----------------------- |
+| Jumping to row 50,001 (table with scrolling)            | 21.6 and 28.0 ms | 4.9 to 17.8 ms          |
+| Frame on scrolling 6 rows per frame, 120 frames: median | 16.4 and 16.7 ms | 15.5 to 16.7 ms         |
+| The same, the worst frame                               | 24.3 and 29.3 ms | 24.1 to 25.1 ms         |
+| Sorting 100,000 rows by a click on the header           | 23.4 and 24.6 ms | 27.2 to 34.9 ms (fixed) |
+| Sorting 100,000 cards from "Ordenar por"                | —                | 22.1 to 30.9 ms         |
+| Going to the next page of cards                         | —                | 1.5 to 3.6 ms           |
 
-En teléfono el desplazamiento se mide en la tabla de
-primera columna fija (`phone: "pinned"`): con tarjetas no hay zona propia, se pasa de página.
+On phone the scrolling is measured in the table with the
+first column fixed (`phone: "pinned"`): with cards there is no zone of its own, one goes by pages.
 
-- **Cada fila mide el alto del tema:** 44 px, y se dibujan 29 filas de 100.000 en escritorio. El
-  alto total de la zona es 4.400.045 px: 100.000 × 44 más el encabezado y medio píxel de borde.
-- **El espaciador de abajo mide 0,5 px más que sus filas,** una sola vez: la media línea del borde
-  que lo une a la última fila dibujada (bordes unidos). Con espaciador arriba, la fila que toca
-  queda corrida exactamente lo que ese espaciador mide de más (`sobraArriba`), menos de un píxel;
-  el recorrido lo compara exacto.
-- **La ventana no se corre:** a la mitad la fila 50.001 queda bajo el encabezado, y en los 120
-  cuadros de desplazamiento seguido la fila que toca estuvo en su lugar en todos (`corridas` = 0).
-  Sin la guarda del punto 1 (`NO_SCROLL_ANCHOR` vacío, la app armada de nuevo), los recorridos
-  dan rojo (ver «La guarda, probada»).
-- **Un cuadro de unos 16 ms de mediana es el ritmo de la pantalla** (60 por segundo): la tabla no
-  lo frena. El peor, de 24 a 29 ms, es un cuadro perdido de 120.
+- **Each row measures the theme height:** 44 px, and 29 rows of 100,000 are drawn on desktop. The
+  total height of the zone is 4,400,045 px: 100,000 × 44 plus the header and half a pixel of border.
+- **The spacer below measures 0.5 px more than its rows,** only once: the half line of the border
+  that joins it to the last drawn row (collapsed borders). With a spacer above, the row that is due
+  is shifted exactly what that spacer measures in excess (`sobraArriba`), less than a pixel;
+  the walk compares it exactly.
+- **The window does not shift:** halfway, row 50,001 is under the header, and in the 120
+  frames of continuous scrolling the row that was due was in its place in all of them (`corridas` = 0).
+  Without the guard of point 1 (`NO_SCROLL_ANCHOR` empty, the app built again), the walks
+  give red (see "The guard, tested").
+- **A frame of some 16 ms of median is the rhythm of the screen** (60 per second): the table does not
+  slow it. The worst, 24 to 29 ms, is one frame lost out of 120.
 
-### La guarda, probada
+### The guard, tested
 
-Con `NO_SCROLL_ANCHOR` vacío en `grid.tsx`:
+With `NO_SCROLL_ANCHOR` empty in `grid.tsx`:
 
-- `pnpm --filter @mixto/widget-table test`: 1 de 32 en rojo, «con 100.000 filas dibuja solo las
-  primeras y deja el resto en un espaciador» (la aserción de la clase).
-- Con la app armada así (`MIXTO_BUILD_TEST_WIDGETS=1 pnpm build`) y
-  `~/.mixto/e2e-con-turno.sh e2e/tablas.spec.ts e2e/tablas-telefono.spec.ts`: 2 de 4 en rojo, los
-  dos de 100.000 filas (escritorio y teléfono), en «la fila 50.001 llega justo bajo el
-  encabezado». Los otros dos no desplazan.
+- `pnpm --filter @mixto/widget-table test`: 1 of 32 in red, «con 100.000 filas dibuja solo las
+  primeras y deja el resto en un espaciador» (the assertion of the class).
+- With the app built that way (`MIXTO_BUILD_TEST_WIDGETS=1 pnpm build`) and
+  `~/.mixto/e2e-con-turno.sh e2e/tablas.spec.ts e2e/tablas-telefono.spec.ts`: 2 of 4 in red, the
+  two of 100,000 rows (desktop and phone), in «la fila 50.001 llega justo bajo el
+  encabezado». The other two do not scroll.
 
-Con la guarda de vuelta, 32 de 32 y 4 de 4.
+With the guard back, 32 of 32 and 4 of 4.
 
-## Supresión de lint
+## Lint suppression
 
-`packages/widget-table/src/grid.tsx` lleva un `biome-ignore lint/a11y/noNoninteractiveTabindex`:
-la zona con desplazamiento tiene `tabIndex={0}` para que se pueda recorrer con el teclado. Es la
-misma supresión, con la misma razón, de la `Table` de `@mixto/ui`.
+`packages/widget-table/src/grid.tsx` carries a `biome-ignore lint/a11y/noNoninteractiveTabindex`:
+the scrolling zone has `tabIndex={0}` so that it can be walked with the keyboard. It is the
+same suppression, with the same reason, as that of the `Table` of `@mixto/ui`.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Un widget con muchas filas** copia la ventana de `grid.tsx` y `rowWindow` (`rows.ts`). Si un
-  segundo widget la necesita (la tabla dinámica de otro cambio), pasa a `@mixto/widgets-kit`.
-- **La barra** de un valor: `@mixto/widgets-kit/bar`.
-- **Ideas, no defectos:** fijar más de una columna; la imagen en la celda; el alto de fila
-  de la maqueta Tinta (`values.md`: `tableRowHeight` + 12), que hoy la tabla no usa: usa el alto
-  de fila del tema tal cual, como la `Table` de `@mixto/ui`.
+- **A widget with many rows** copies the window of `grid.tsx` and `rowWindow` (`rows.ts`). If a
+  second widget needs it (the pivot table of another change), it moves to `@mixto/widgets-kit`.
+- **The bar** of a value: `@mixto/widgets-kit/bar`.
+- **Ideas, not defects:** fixing more than one column; the image in the cell; the row height
+  of the Tinta mockup (`values.md`: `tableRowHeight` + 12), which the table today does not use: it uses the
+  theme row height as it is, like the `Table` of `@mixto/ui`.

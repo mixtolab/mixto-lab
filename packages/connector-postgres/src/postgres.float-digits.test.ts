@@ -5,8 +5,7 @@
  * 0 and below the server rounds them on writing them: `123456.789` comes out as `100000`, without
  * error and as if it were the data. The server writes the rows of a `fetch` only when it has
  * finished it, with the value there is then, just as with `client_encoding`: the session fixes it
- * before each batch and reads it afterwards, in the same request (ADR 0059, "Cambios de la revisión
- * del arreglo"). What it delivers is the full number or an error: never a rounded one.
+ * before each batch and reads it afterwards, in the same request (ADR 0059, "Changes from the review of the fix"). What it delivers is the full number or an error: never a rounded one.
  *
  * How to read the tests:
  * - those that change it and leave it fail without the review's fix (they deliver the numbers

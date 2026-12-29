@@ -134,7 +134,7 @@ export interface TableLoad {
    */
   readonly loadId?: string;
   /**
-   * What the ledger does with the load (ADR 0069, "El paso de la cuenta al cargar"): leaving its
+   * What the ledger does with the load (ADR 0069, "The account's step on loading"): leaving its
    * row `ready` with the columns, the row count, the time and the origin. The store runs it in the
    * same transaction in which it swaps the table, at the end and with the connection lock, and the
    * transaction is committed only if the step finishes. If it fails, the previous table is still

@@ -1,270 +1,270 @@
-# 0177. Publicar corre el motor de forma sobre las columnas del dataset
+# 0177. Publishing runs the shape engine over the columns of the dataset
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Arreglo. Lo marcado como propuesta no lo
-pedía el issue.
+Date: 2026-11-26. Status: accepted, reviewed. Fix. What is marked as a proposal was not
+asked for by the issue.
 
-## Contexto
+## Context
 
-«Documento sólido» pide que ninguna página que no se pueda ver se publique. `validatePage` no
-conoce las columnas (ADR 0163) y la revisión al publicar (ADR 0159) solo miraba que existieran y,
-por la ranura, su tipo. Quedaban cuatro clases que el motor de forma (ADR 0160) rechaza y que se
-publicaban: valores incompatibles en un filtro, el mismo campo pedido con dos tipos, un calculado
-con el nombre de una columna, y el tipo de una columna que no sirve a una medida, un calculado o el
-orden. Además, la revisión calculaba por su cuenta el tipo que sale de una forma (`outputType`), y
-no decía lo mismo que el motor: daba `decimal` a una razón y a una participación, que el motor
-entrega como `float`.
+"Solid document" asks that no page that cannot be seen be published. `validatePage` does not
+know the columns (ADR 0163) and the check on publishing (ADR 0159) only looked that they existed and,
+through the slot, their type. Four classes were left that the shape engine (ADR 0160) rejects and that
+were published: incompatible values in a filter, the same field asked with two types, a calculated one
+with the name of a column, and the type of a column that does not serve a measure, a calculated one or the
+order. Besides, the check computed on its own the type that comes out of a shape (`outputType`), and
+it did not say the same as the engine: it gave `decimal` to a ratio and to a share, which the engine
+delivers as `float`.
 
-## Qué se decidió
+## What was decided
 
-**1. La revisión no tiene reglas de tipos: corre el motor.** `apps/web/src/server/page-shape-check.ts`
-corre `shapeResult` sobre las columnas de la versión publicada del dataset, sin filas, con el idioma
-y la zona del espacio. Lo que el motor rechaza no se publica. `outputType` se borró: los tipos que
-miran las ranuras (`wrong_column_type`) son las columnas que entrega el motor. No lee datos y no
-puede: solo importa `core` y `query`, y `connection-boundary.test.ts` lo comprueba al sumarlo a
-quienes llaman a `shapeResult`.
+**1. The check has no type rules: the engine runs.** `apps/web/src/server/page-shape-check.ts`
+runs `shapeResult` over the columns of the published version of the dataset, without rows, with the language
+and the zone of the workspace. What the engine rejects is not published. `outputType` was deleted: the types the
+slots look at (`wrong_column_type`) are the columns the engine delivers. It reads no data and cannot:
+it only imports `core` and `query`, and `connection-boundary.test.ts` checks it on adding it to
+those that call `shapeResult`.
 
-Una forma con una columna que falta, que viene repetida o que no está medida no se corre: ya tiene
-su problema (`unknown_column`, `ambiguous_column`, `dataset_not_measured`) y el motor diría lo
-mismo otra vez. Sus problemas de tipo salen al arreglar la columna.
+A shape with a column that is missing, that comes repeated or that is not measured is not run: it already has
+its problem (`unknown_column`, `ambiguous_column`, `dataset_not_measured`) and the engine would say the
+same again. Its type problems come out on fixing the column.
 
-**2. La ruta la pone la revisión.** El motor se detiene en el primer problema y no dice dónde está.
-Cuando rechaza, la revisión corre la forma por partes: cada filtro solo, cada medida sola, los
-calculados de a uno más y cada orden solo. Si la forma entera falla y ninguna parte lo explica, sale
-`shape_not_applicable` sobre la forma, con `params.problem`. **Publicar nunca queda en verde con el
-motor en rojo.** Salen todos los filtros, medidas u órdenes que fallan; de los calculados, el
-primero, porque los siguientes pueden depender de él. El motor no se tocó.
+**2. The check puts the path.** The engine stops at the first problem and does not say where it is.
+When it rejects, the check runs the shape by parts: each filter alone, each measure alone, the
+calculated ones one more at a time and each order alone. If the whole shape fails and no part explains it,
+`shape_not_applicable` comes out on the shape, with `params.problem`. **Publishing is never left green with the
+engine red.** All the filters, measures or orders that fail come out; of the calculated ones, the
+first, because the following ones may depend on it. The engine was not touched.
 
-| Razón nueva                                                                       | Qué dice                                                                                          | Ruta, bajo `…/shape`                                                            |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `wrong_type`                                                                      | El tipo de la columna no sirve a la operación                                                     | `filters/<i>/value`, `measures/<i>/field`, `calculated/<i>/…`, `sort/<j>/field` |
-| `invalid_value`                                                                   | El valor de un filtro no es del tipo de su columna                                                | `filters/<i>/value`                                                             |
-| `duplicate_field`                                                                 | La forma entregaría dos campos con el mismo nombre                                                | `calculated/<i>/name`                                                           |
-| `shape_not_applicable`                                                            | El motor rechaza y no se pudo ubicar                                                              | la forma                                                                        |
-| `against_not_numeric`                                                             | La columna contra la que se compara no es número                                                  | `…/compare/against/field`                                                       |
-| `nothing_to_compare`                                                              | No queda otra medida numérica que comparar                                                        | `…/compare`                                                                     |
-| `range_param_missing`, `range_param_ambiguous`                                    | Contra otro período: el dataset no tiene un rango de fechas, o tiene varios y no se dice cuál     | `…/compare`                                                                     |
-| `date_filter_not_comparable`                                                      | Contra otro período: un filtro sobre una fecha recortaría el otro período                         | `…/compare`                                                                     |
-| `date_dimension_ambiguous`, `date_dimension_unproven`, `date_dimension_not_range` | Contra otro período: la fecha por la que agrupa no es, o no se sabe si es, la que filtra el rango | `…/compare`                                                                     |
-| `no_common_value`                                                                 | Una variable filtra columnas sin valor en común                                                   | `filters/<i>/value` del primer filtro que no admite lo de los anteriores        |
-| `review_incomplete`                                                               | La revisión no terminó dentro de sus topes, o al guardar el grupo no pudo revisar                 | `/widgets`                                                                      |
+| New reason                                                                        | What it says                                                                                                      | Path, under `…/shape`                                                                 |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `wrong_type`                                                                      | The type of the column does not serve the operation                                                               | `filters/<i>/value`, `measures/<i>/field`, `calculated/<i>/…`, `sort/<j>/field`       |
+| `invalid_value`                                                                   | The value of a filter is not of the type of its column                                                            | `filters/<i>/value`                                                                   |
+| `duplicate_field`                                                                 | The shape would deliver two fields with the same name                                                             | `calculated/<i>/name`                                                                 |
+| `shape_not_applicable`                                                            | The engine rejects and it could not be located                                                                    | the shape                                                                             |
+| `against_not_numeric`                                                             | The column it is compared against is not a number                                                                 | `…/compare/against/field`                                                             |
+| `nothing_to_compare`                                                              | No other numeric measure is left to compare                                                                       | `…/compare`                                                                           |
+| `range_param_missing`, `range_param_ambiguous`                                    | Against another period: the dataset has no date range, or has several and does not say which                      | `…/compare`                                                                           |
+| `date_filter_not_comparable`                                                      | Against another period: a filter on a date would trim the other period                                            | `…/compare`                                                                           |
+| `date_dimension_ambiguous`, `date_dimension_unproven`, `date_dimension_not_range` | Against another period: the date it groups by is not, or it is not known whether it is, the one the range filters | `…/compare`                                                                           |
+| `no_common_value`                                                                 | A variable filters columns with no value in common                                                                | `filters/<i>/value` of the first filter that does not admit that of the previous ones |
+| `review_incomplete`                                                               | The check did not end within its caps, or on saving the group could not check                                     | `/widgets`                                                                            |
 
-`params.name` es el campo; en un filtro van además `actual` (el tipo de la columna) y `variable`.
-Los nombres son los del motor, como en el ADR 0163. La tabla `REASONS` obliga a clasificar un
-problema nuevo del motor: sin eso no compila.
+`params.name` is the field; in a filter there go besides `actual` (the type of the column) and `variable`.
+The names are those of the engine, as in ADR 0163. The `REASONS` table forces classifying a
+new problem of the engine: without that it does not compile.
 
-**3. Las variables de campo** se prueban con cada candidato: la persona puede elegir cualquiera. No
-se cruzan entre sí, porque el motor revisa cada campo elegido por su cuenta.
+**3. Field variables** are tried with each candidate: the person can choose any. They are not
+crossed among themselves, because the engine checks each chosen field on its own.
 
-**4. Un filtro por una variable se rechaza si ningún valor de su tipo sirve** (propuesta). El valor
-llega al mirar. La revisión prueba con una lista corta de valores de cada tipo de variable y le
-pregunta al motor: si alguno pasa, el filtro vale. Así una variable booleana sobre una columna
-decimal, o cualquier variable sobre una columna `json`, no se publica; una de texto sobre un número
-o una fecha, sí. Sin elegir, ese filtro no se aplica y la página se vería, pero el filtro no podría
-servir nunca.
+**4. A filter by a variable is rejected if no value of its type serves** (proposal). The value
+arrives on viewing. The check tries with a short list of values of each variable type and asks
+the engine: if any passes, the filter holds. That way a boolean variable on a decimal
+column, or any variable on a `json` column, is not published; a text one on a number
+or a date, yes. Without choosing, that filter is not applied and the page would be seen, but the filter could never
+serve.
 
-**Con un valor por defecto escrito se prueba ese** (propuesta): es el que ve quien abre la página.
-Vale para texto, opción, número, sí o no, granularidad y lista. Los de fecha son relativos y se
-prueban con una fecha cualquiera.
+**With a written default value that one is tried** (proposal): it is the one seen by whoever opens the page.
+It holds for text, choice, number, yes or no, granularity and list. Date ones are relative and are
+tried with any date.
 
-**5. Una fila inventada, solo para `datetime`.** Un `datetime` llega como instante (con `Z`) o como
-hora de reloj, y el motor solo los distingue al leer una fila (`invalid_value`). Sin filas,
-`gte "…T00:00:00Z"` más `lt "…T00:00:00"` sobre el mismo campo se publicaba. Por eso cada filtro
-sobre un `datetime` se corre además con una fila de cada forma, y los filtros de una misma
-columna tienen que admitir una misma en toda la página: en cualquier widget o resultado, y por el id
-del dataset, no por su alias (revisión). Quien decide si un filtro admite una fila sigue siendo el motor.
+**5. An invented row, only for `datetime`.** A `datetime` arrives as an instant (with `Z`) or as a
+clock time, and the engine only tells them apart on reading a row (`invalid_value`). Without rows,
+`gte "…T00:00:00Z"` plus `lt "…T00:00:00"` on the same field was published. That is why each filter
+on a `datetime` is run besides with a row of each form, and the filters of one same
+column have to admit one same form on the whole page: in any widget or result, and by the id
+of the dataset, not by its alias (review). Who decides whether a filter admits a row is still the engine.
 
-**6. La comparación contra otra medida.** Si una forma compara así, la revisión corre además
-`compareMeasure`, también sin filas, con cada candidato de las variables de campo y con lo que
-viaja además de las ranuras (el punto elegido y las opciones, ADR 0160): la comparación cuenta como
-medida cada columna que viaja, así que sin eso rechazaría una página que se ve. La comparación
-**contra otro período** no se revisa así: ver «Lo que queda sin revisar».
+**6. The comparison against another measure.** If a shape compares so, the check runs besides
+`compareMeasure`, also without rows, with each candidate of the field variables and with what
+travels besides the slots (the chosen point and the options, ADR 0160): the comparison counts as a
+measure each column that travels, so without that it would reject a page that is seen. The comparison
+**against another period** is not checked so: see "What remains unchecked".
 
-**7. Una variable, un valor.** Una variable es una sola en toda la página. Cada filtro que la usa
-dice qué valores de prueba admite su columna, y tiene que quedar alguno que admitan todos, sean del
-mismo widget o de dos. La lista de valores depende solo de la variable; por eso las listas de prueba
-tienen dos elementos, que es lo que pide `between` y que `in` admite. No se mira `visibleWhen`: dos
-widgets que nunca se ven a la vez con columnas sin valor en común tampoco se publican, porque la
-variable conserva su valor al pasar de uno a otro.
+**7. One variable, one value.** A variable is a single one on the whole page. Each filter that uses it
+says which test values its column admits, and some value admitted by all has to be left, be they of
+the same widget or of two. The list of values depends only on the variable; that is why the test lists
+have two elements, which is what `between` asks for and `in` admits. `visibleWhen` is not looked at: two
+widgets that are never seen at once with columns with no value in common are not published either, because the
+variable keeps its value on passing from one to the other.
 
-**8. La revisión corre en el grupo de hilos de las formas** (ADR 0175). Los datos de cada widget se
-revisan con `ShapeRunner.review`: los mismos hilos que las formas, el mismo reparto por persona (a
-nombre de quien guarda o publica), una parte por widget con turno entre una y otra, el plazo de cada
-parte (`SHAPE_STEP_MS`, 30 s), el plazo total del pedido (`SHAPE_DEADLINE_MS`, 60 s), la espera del
-primer turno (`SHAPE_WAIT_MS`, 15 s) y los topes de la cola. Al hilo van la página, lo que la base
-dice de lo que nombra y las ranuras de cada tipo: **ninguna fila**. En el proceso quedan
-`validatePage`, `validatePageWidgets`, leer la base, lo que no mira datos (`checkPageOutline`) y el
-cruce final.
+**8. The check runs in the thread group of the shapes** (ADR 0175). The data of each widget is
+checked with `ShapeRunner.review`: the same threads as the shapes, the same sharing by person (in the
+name of whoever saves or publishes), a part per widget with a turn between one and another, the deadline of each
+part (`SHAPE_STEP_MS`, 30 s), the total deadline of the request (`SHAPE_DEADLINE_MS`, 60 s), the wait for the
+first turn (`SHAPE_WAIT_MS`, 15 s) and the caps of the queue. To the thread go the page, what the database
+says of what it names and the slots of each type: **no row**. In the process stay
+`validatePage`, `validatePageWidgets`, reading the database, what does not look at data (`checkPageOutline`) and the
+final crossing.
 
-- **Una revisión que no termina no vale.** Pasado un tope (`time`, `memory` o `rows`), sale
-  `review_incomplete` y la página no es publicable. Guardar la guarda igual, como cualquier página
-  con algo pendiente.
-- **Si no hay lugar** (cola llena, 15 s sin hilo, memoria de filas llena) **o el hilo no arranca**,
-  crear y guardar guardan igual, con `review_incomplete` y `params: { limit: "unavailable", cause }`
-  (`cause` es la razón del grupo, o `shape_worker_failed`): guardar no se niega por falta de
-  recursos (ADR 0159, punto 2). Validar y publicar responden `rate_limited` con la razón del grupo,
-  o `internal`; no cambian nada y se reintentan. Publicar revisa siempre de nuevo: lo guardado así
-  se publica cuando el grupo puede revisarlo. Ronda 3 (propuesta): que validar responda el error y
-  no `review_incomplete`, porque es una pregunta que se puede repetir.
-- **Cortar la petición corta la revisión** (ADR 0175). Las cuatro rutas le pasan `request.signal`;
-  quien se va suelta su lugar en el grupo, la llamada termina en `cancelled` y no guarda ni publica
-  nada. Un corte nunca se vuelve `review_incomplete`.
-- **Pesa en `SHAPE_ROWS_MB`** lo que ocupa copiar su trabajo al hilo (`v8.serialize`), junto con
-  las filas de los pedidos de datos.
+- **A check that does not end does not count.** Past a cap (`time`, `memory` or `rows`),
+  `review_incomplete` comes out and the page is not publishable. Saving saves it all the same, like any page
+  with something pending.
+- **If there is no room** (full queue, 15 s without a thread, full row memory) **or the thread does not start**,
+  creating and saving save all the same, with `review_incomplete` and `params: { limit: "unavailable", cause }`
+  (`cause` is the reason of the group, or `shape_worker_failed`): saving is not denied for lack of
+  resources (ADR 0159, point 2). Validating and publishing answer `rate_limited` with the reason of the group,
+  or `internal`; they change nothing and are retried. Publishing always checks again: what was saved so
+  is published when the group can check it. Round 3 (proposal): that validating answer the error and
+  not `review_incomplete`, because it is a question that can be repeated.
+- **Cutting the request cuts the check** (ADR 0175). The four routes pass it `request.signal`;
+  whoever leaves releases their place in the group, the call ends in `cancelled` and saves or publishes
+  nothing. A cut never becomes `review_incomplete`.
+- **It weighs in `SHAPE_ROWS_MB`** what copying its job to the thread takes up (`v8.serialize`), together with
+  the rows of the data requests.
 
-**9. La revisión corre sin transacción ni candados.** Esperar un hilo dentro de una transacción
-tendría las filas de la página y de sus datasets tomadas hasta más de un minuto. Crear y guardar
-revisan antes de su transacción: lo que dice la revisión es un aviso. Publicar revisa antes y,
-dentro de la transacción, con la página, sus reglas y sus datasets tomados, **vuelve a leer lo que
-la página nombra y solo publica si es exactamente lo que revisó**. La versión es inmutable y los
-tipos de widget son los del proceso, así que con los mismos hechos la revisión da lo mismo. Si
-cambió, revisa de nuevo, hasta `PUBLISH_REVIEW_ATTEMPTS` (3) veces; después responde 409
-`page_references_changed` sin cambiar nada. Los grupos y las páginas de destino no se toman con
-candado, como antes.
+**9. The check runs without a transaction or locks.** Waiting for a thread inside a transaction
+would have the rows of the page and of its datasets taken for up to more than a minute. Creating and saving
+check before their transaction: what the check says is a warning. Publishing checks before and,
+inside the transaction, with the page, its rules and its datasets taken, **reads again what
+the page names and only publishes if it is exactly what it checked**. The version is immutable and the
+widget types are those of the process, so with the same facts the check gives the same. If it
+changed, it checks again, up to `PUBLISH_REVIEW_ATTEMPTS` (3) times; after that it answers 409
+`page_references_changed` without changing anything. Groups and destination pages are not taken with a
+lock, as before.
 
-## La prueba que ata la revisión con el motor
+## The test that ties the check to the engine
 
-`apps/web/src/server/page-shape-check.test.ts`. Las formas salen de las listas cerradas de `core`:
-una columna de cada tipo de `DATASET_COLUMN_TYPES`, cada agregación, cada operación de calculado y
-de filtro, y cada tipo de variable que un filtro admite. Para cada una que `validatePage` acepta,
-afirma que **la revisión la marca si y solo si el motor la rechaza con filas**, que ningún rechazo
-queda sin ubicar y que cada uno sale con una ruta de la tabla. El motor se corre ahí con filas de
-cada tipo (un dataset con instantes y otro con horas de reloj) y con valores propios para las
-variables, distintos de los de la revisión.
+`apps/web/src/server/page-shape-check.test.ts`. The shapes come out of the closed lists of `core`:
+a column of each type of `DATASET_COLUMN_TYPES`, each aggregation, each calculated and filter
+operation, and each type of variable a filter admits. For each one `validatePage` accepts,
+it asserts that **the check marks it if and only if the engine rejects it with rows**, that no rejection
+is left unlocated and that each one comes out with a path of the table. The engine is run there with rows of
+each type (a dataset with instants and another with clock times) and with its own values for the
+variables, different from those of the check.
 
-**Qué regla nueva da rojo y cuál no.** Una regla de tipos que el motor vea sin filas la hereda la
-revisión sola: la prueba queda verde y está bien, porque publicar ya la conoce. Dan rojo las que no
-puede heredar: una que solo salte con filas, una que la revisión no sepa ubicar, y un
-`ShapeProblem` nuevo, que no compila. Las mutaciones están en la bitácora.
+**Which new rule gives red and which not.** A type rule the engine sees without rows the
+check inherits alone: the test stays green and it is fine, because publishing already knows it. Those it
+cannot inherit give red: one that only fires with rows, one the check does not know how to locate, and a
+new `ShapeProblem`, which does not compile. The mutations are in the log.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-Salvo donde dice otra cosa, lo que falla es una página publicada con un widget que muestra su error
-al mirarla. No se pierde ni se cambia nada guardado.
+Except where it says otherwise, what fails is a published page with a widget that shows its error
+on viewing it. Nothing saved is lost or changed.
 
-- **Que una regla que solo salte con filas se note en las filas de la prueba.** Son pocas y fijas
-  (con los extremos de cada tipo ordenable). Una que dependa de un valor que no está no se nota.
-- **Que la lista de valores de prueba de las variables alcance.** Si falta una forma de valor, el
-  error va al otro lado: se rechaza publicar un filtro que un valor sí haría servir. La prueba lo
-  busca con su propia lista, por cada tipo de columna.
-- **Que el dataset no cambie después de publicar.** Una versión nueva del dataset puede cambiar un
-  tipo (ADR 0159, «Tarea 8»): lo responde la ruta de datos.
-- **Que la plataforma tenga hilos.** Sin ellos, publicar una página con widgets de datos falla con
-  `internal`, como las formas (ADR 0175). No se publica nada sin revisar.
-- **Que el empaquetador lleve el hilo a la app armada.** Ver «La app armada».
+- **That a rule that only fires with rows is noticed in the rows of the test.** They are few and fixed
+  (with the extremes of each sortable type). One that depends on a value that is not there is not noticed.
+- **That the list of test values of the variables is enough.** If a form of value is missing, the
+  error goes the other way: publishing a filter a value would indeed make serve is rejected. The test looks
+  for it with its own list, for each column type.
+- **That the dataset does not change after publishing.** A new version of the dataset can change a
+  type (ADR 0159, "Task 8"): the data route answers it.
+- **That the platform has threads.** Without them, publishing a page with data widgets fails with
+  `internal`, like the shapes (ADR 0175). Nothing is published without checking.
+- **That the bundler takes the thread to the built app.** See "The built app".
 
-## Costo, medido
+## Cost, measured
 
-La revisión corre al validar, al guardar y al publicar. Cifras de
-`pnpm exec tsx apps/web/src/server/measure/page-review-measure.ts` (mediana de 5 corridas, Node
-24.22.3, máquina de desarrollo de 12 núcleos, con carga de otros trabajos: `sysctl -n vm.loadavg`
-daba 2 en el último minuto y 9 en los últimos 15). 1.000 columnas es el tope de un dataset. «Total»
-es la revisión entera; «en el proceso», lo que de ella queda en el hilo del proceso (lo que no mira
-datos, pesar el trabajo, las dos copias entre hilos y el cruce final). No incluye `validatePage`,
-`validatePageWidgets` ni las lecturas a la base, que ya estaban.
+The check runs on validating, on saving and on publishing. Figures of
+`pnpm exec tsx apps/web/src/server/measure/page-review-measure.ts` (median of 5 runs, Node
+24.22.3, development machine of 12 cores, with load from other jobs: `sysctl -n vm.loadavg`
+gave 2 in the last minute and 9 in the last 15). 1,000 columns is the cap of a dataset. "Total"
+is the whole check; "in the process", what of it stays in the thread of the process (what does not look at
+data, weighing the job, the two copies between threads and the final crossing). It does not include `validatePage`,
+`validatePageWidgets` or the reads of the database, which were already there.
 
-| Página, con 1.000 columnas                                   | Total    | En el proceso |
-| ------------------------------------------------------------ | -------- | ------------- |
-| Corriente: 20 widgets con una suma                           | 2 ms     | 1 ms          |
-| 200 widgets con 11 formas simples (2.200)                    | 299 ms   | 4 ms          |
-| 2.200 formas ordenadas por una variable de campo de 50       | 5.942 ms | 5 ms          |
-| 220 formas con 50 filtros por variable de texto (`datetime`) | 1.792 ms | 24 ms         |
-| 220 formas que fallan en el calculado 50                     | 697 ms   | 6 ms          |
-| 220 formas que fallan en el orden 10, tras 49 calculados     | 853 ms   | 7 ms          |
+| Page, with 1,000 columns                                 | Total    | In the process |
+| -------------------------------------------------------- | -------- | -------------- |
+| Ordinary: 20 widgets with a sum                          | 2 ms     | 1 ms           |
+| 200 widgets with 11 simple shapes (2,200)                | 299 ms   | 4 ms           |
+| 2,200 shapes sorted by a field variable of 50            | 5,942 ms | 5 ms           |
+| 220 shapes with 50 filters by text variable (`datetime`) | 1,792 ms | 24 ms          |
+| 220 shapes that fail at calculated 50                    | 697 ms   | 6 ms           |
+| 220 shapes that fail at order 10, after 49 calculated    | 853 ms   | 7 ms           |
 
-Una página que compara contra otro período (ronda 3) suma por cada candidato de las variables de
-campo una corrida de `pickRangeParam` y `comparePeriod` sin filas. Su costo lo midió la revisión: ver
-«Cambios de la revisión».
+A page that compares against another period (round 3) adds for each candidate of the field
+variables a run of `pickRangeParam` and `comparePeriod` without rows. Its cost was measured by the review: see
+"Changes from the review".
 
-El peor caso medido, 6 s, corre en un hilo del grupo: el proceso sigue atendiendo, y quien pide
-datos de otra persona recibe el hilo entre un widget y otro (después de `SHAPE_SLICE_MS`, 1 s).
-Mientras tanto ocupa uno de los hilos de la talla. El arranque de un hilo no está en las cifras. No
-se midieron otras combinaciones. Cada filtro se prueba contra su sola columna; un filtro por
-variable se prueba con todos los valores de prueba de su tipo, porque hace falta saber cuáles
-admite.
+The worst case measured, 6 s, runs in a thread of the group: the process keeps serving, and whoever asks for
+data of another person receives the thread between one widget and another (after `SHAPE_SLICE_MS`, 1 s).
+Meanwhile it takes up one of the threads of the size. The startup of a thread is not in the figures. Other
+combinations were not measured. Each filter is tried against its column alone; a filter by
+variable is tried with all the test values of its type, because it is necessary to know which
+ones it admits.
 
-## La app armada
+## The built app
 
-Las rutas de páginas son las primeras que arrancan un hilo del grupo. Los recorridos corren sobre la
-salida `standalone`, la que se despliega (`apps/web/e2e/serve.ts`), y los del visor publican una
-página con widgets de datos: `~/.mixto/e2e-con-turno.sh visor.spec.ts visor-telefono.spec.ts`, sobre
-un armado con `MIXTO_BUILD_TEST_WIDGETS=1`, dio 8 de 8. No se probó en un proveedor sin servidor de
-verdad.
+The page routes are the first that start a thread of the group. The walks run on the
+`standalone` output, the one that is deployed (`apps/web/e2e/serve.ts`), and those of the viewer publish a
+page with data widgets: `~/.mixto/e2e-con-turno.sh visor.spec.ts visor-telefono.spec.ts`, on
+a build with `MIXTO_BUILD_TEST_WIDGETS=1`, gave 8 of 8. It was not tried on a real serverless
+provider.
 
-## Lo que queda sin revisar
+## What remains unchecked
 
-Desde la ronda 3, la comparación **contra otro período** (`previous_period`, `previous_year`, un
-desplazamiento, una regla o una variable de comparación) también corre su motor sin filas:
-`pickRangeParam` elige el rango con los parámetros de la versión publicada y `comparePeriod` se corre
-con los dos lados vacíos y un plan de prueba (`PROBE_RANGE`). Así salen las siete reglas de columnas
-de la tabla. Dos propuestas que el plan no fijaba: una variable de comparación cuenta como elegida
-(todo valor suyo es otro período), y un filtro por una variable sobre una fecha cuenta con un valor
-elegido, como lo haría quien mira, así que no se publica.
+Since round 3, the comparison **against another period** (`previous_period`, `previous_year`, a
+shift, a rule or a comparison variable) also runs its engine without rows:
+`pickRangeParam` chooses the range with the parameters of the published version and `comparePeriod` is run
+with both sides empty and a test plan (`PROBE_RANGE`). That way the seven column rules
+of the table come out. Two proposals the plan did not fix: a comparison variable counts as chosen
+(every value of it is another period), and a filter by a variable on a date counts with a chosen
+value, as whoever views would do it, so it is not published.
 
-Quedan sin revisar porque dependen de las filas, de lo que elige quien mira o de la fuente:
-`range_not_chosen` (el rango sin valor al mirar), `range_param_not_applied` (la consulta no aplica el
-rango), `comparison_range_rejected` (la fuente no admite el rango desplazado),
-`date_dimension_outside_range` y `date_dimension_other_zone` (las fechas que llegan),
-`duplicate_key`, `comparison_truncated` y `calendar_not_contiguous` (el calendario de la regla salta
-fechas). Cuando una falla, el widget muestra sus datos actuales y el error de la comparación (ADR
+What is left unchecked because it depends on the rows, on what the viewer chooses or on the source:
+`range_not_chosen` (the range without a value on viewing), `range_param_not_applied` (the query does not apply the
+range), `comparison_range_rejected` (the source does not admit the shifted range),
+`date_dimension_outside_range` and `date_dimension_other_zone` (the dates that arrive),
+`duplicate_key`, `comparison_truncated` and `calendar_not_contiguous` (the calendar of the rule skips
+dates). When one fails, the widget shows its current data and the error of the comparison (ADR
 0162).
 
-## Queda abierto
+## What remains open
 
-Nada de lo que traía este cambio: los dos defectos de la primera vuelta (guardar dependía del grupo
-y cortar no cortaba el hilo) se arreglaron en la ronda 3, con su prueba.
+Nothing of what this change brought: the two defects of the first pass (saving depended on the group
+and cutting did not cut the thread) were fixed in round 3, with their test.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 8 (ruta de datos), `keep`.** Al mirar, lo que viaja además de las ranuras se arma con la
-  misma regla que usa la revisión (`widgetFields` y `outputNames` en `page-references.ts`). Si se
-  arma de otra forma, la comparación puede decir una cosa al publicar y otra al mirar.
-- **Quien cambie el motor de forma** corre `page-shape-check.test.ts`. Un rechazo nuevo que pueda
-  darse en una parte de la forma que hoy no se aísla (`groupBy`, `limit`) sale sin ubicar y la
-  prueba lo marca: se le agrega su paso en `locate`.
-- **Un tipo de variable nuevo** no compila hasta tener sus valores de prueba (`variableCandidates`).
-- **Tarea 8 (ruta de datos).** Al resolver las variables, un valor que no sirva a su columna sigue
-  siendo `invalid_value` del motor: la revisión solo asegura que algún valor sirve.
-- **Tarea 22 y F3.** Las razones nuevas, y `page_references_changed`, piden su clave es y en, como las demás de
+- **Task 8 (data route), `keep`.** On viewing, what travels besides the slots is built with the
+  same rule the check uses (`widgetFields` and `outputNames` in `page-references.ts`). If it is
+  built another way, the comparison can say one thing on publishing and another on viewing.
+- **Whoever changes the shape engine** runs `page-shape-check.test.ts`. A new rejection that can
+  happen in a part of the shape that today is not isolated (`groupBy`, `limit`) comes out unlocated and the
+  test marks it: its step is added in `locate`.
+- **A new variable type** does not compile until it has its test values (`variableCandidates`).
+- **Task 8 (data route).** On resolving the variables, a value that does not serve its column is still
+  `invalid_value` of the engine: the check only ensures that some value serves.
+- **Task 22 and F3.** The new reasons, and `page_references_changed`, ask for their es and en key, like the others of
   `PAGE_REFERENCE_REASONS`.
 
-## Cambios de la revisión (2026-11-27)
+## Changes from the review (2026-11-27)
 
-Revisó: Opus, esfuerzo alto.
+Reviewed by: Opus, high effort.
 
-- **La forma de fila de un `datetime` se cruza en toda la página.** La revisión pedía una misma
-  forma (instante u hora de reloj) solo a los filtros de un mismo resultado. Dos widgets sobre el
-  mismo dataset, uno con `gte "…T10:00:00Z"` y otro con `gte "…T10:00:00"`, se publicaban, y con
-  cualquier fila del dataset uno de los dos mostraba `invalid_value`: es el caso 2 de otro cambio («el
-  mismo campo con tipos incompatibles») repartido en dos lugares. Ahora `checkShape` entrega los
-  filtros sobre un `datetime` con las formas que admiten (`rowForms`), `checkData` les suma el id del
-  dataset y `assembleReferences` los cruza (`rowFormProblems`), como a las variables con
-  `no_common_value`: el problema es `invalid_value` en el primer filtro que no admite lo que admiten
-  los anteriores. Vale entre widgets, entre dos alias del mismo dataset, entre el resultado
-  principal y uno extra, y con un filtro por variable de valor escrito. Dos datasets distintos no se
-  cruzan: cada uno entrega su forma.
-- **La prueba que ata suma páginas con dos lectores** (`page-shape-check.test.ts`, «en toda la
-  página, una columna `datetime` entrega una sola forma de fila»): publicar marca la página si y
-  solo si el motor, con las filas de un mismo dataset, rechaza algún resultado. Sin el arreglo, 2
-  pruebas en rojo.
-- **El costo de revisar contra otro período, medido.** Con 1.000 columnas, un rango de fechas y
-  `previous_period`. Cifras de
-  `pnpm exec tsx apps/web/src/server/measure/page-review-period-measure.ts pesado` (y `plano`,
-  `liviano`), una corrida en el turno con `vm.loadavg` en 2,4; otra, con 5,2, dio lo mismo con un 5 %
-  de diferencia.
+- **The row form of a `datetime` is crossed on the whole page.** The check asked for one same
+  form (instant or clock time) only from the filters of one same result. Two widgets on the
+  same dataset, one with `gte "…T10:00:00Z"` and another with `gte "…T10:00:00"`, were published, and with
+  any row of the dataset one of the two showed `invalid_value`: it is case 2 of another change ("the
+  same field with incompatible types") split into two places. Now `checkShape` delivers the
+  filters on a `datetime` with the forms they admit (`rowForms`), `checkData` adds to them the id of the
+  dataset and `assembleReferences` crosses them (`rowFormProblems`), like the variables with
+  `no_common_value`: the problem is `invalid_value` on the first filter that does not admit what the
+  previous ones admit. It holds between widgets, between two aliases of the same dataset, between the
+  main result and an extra one, and with a filter by variable of a written value. Two different datasets are not
+  crossed: each one delivers its form.
+- **The test that ties adds pages with two readers** (`page-shape-check.test.ts`, «en toda la
+  página, una columna `datetime` entrega una sola forma de fila»): publishing marks the page if and
+  only if the engine, with the rows of one same dataset, rejects some result. Without the fix, 2
+  tests red.
+- **The cost of checking against another period, measured.** With 1,000 columns, a date range and
+  `previous_period`. Figures of
+  `pnpm exec tsx apps/web/src/server/measure/page-review-period-measure.ts pesado` (and `plano`,
+  `liviano`), one run in the turn with `vm.loadavg` at 2.4; another, with 5.2, gave the same with a 5%
+  difference.
 
-  `pesado`: cada resultado con 50 filtros por variable, 50 medidas, 50 calculados y 10 órdenes por
-  una variable de campo de 50, agrupando por la fecha del rango.
-  `plano`: lo mismo sin agrupar ni medir. `liviano`: solo el orden por la variable y la comparación.
+  `pesado`: each result with 50 filters by variable, 50 measures, 50 calculated ones and 10 orders by
+  a field variable of 50, grouping by the date of the range.
+  `plano`: the same without grouping or measuring. `liviano`: only the order by the variable and the comparison.
 
-  | Página                                                   | Total     | La parte más larga |
-  | -------------------------------------------------------- | --------- | ------------------ |
-  | 1 widget pesado y 10 extra                               | 228 ms    | 210 ms             |
-  | Widgets pesados hasta el tope de 1 MiB (11)              | 2.229 ms  | 210 ms             |
-  | Lo mismo sin agrupar ni medir (15 widgets)               | 3.385 ms  | 211 ms             |
-  | 200 widgets y 10 extra, ordenados por una variable de 50 | 18.783 ms | 90 ms              |
+  | Page                                                 | Total     | The longest part |
+  | ---------------------------------------------------- | --------- | ---------------- |
+  | 1 heavy widget and 10 extra                          | 228 ms    | 210 ms           |
+  | Heavy widgets up to the cap of 1 MiB (11)            | 2,229 ms  | 210 ms           |
+  | The same without grouping or measuring (15 widgets)  | 3,385 ms  | 211 ms           |
+  | 200 widgets and 10 extra, sorted by a variable of 50 | 18,783 ms | 90 ms            |
 
-  Cabe en los topes: la parte más larga queda lejos de los 30 s (y de los 15 s de espera del primer
-  turno de otra persona), y el total, en un tercio de los 60 s. El último caso es tres veces el peor
-  sin comparar (5,9 s): con varias personas pidiendo hilos a la vez, su tiempo de reloj crece con los
-  turnos que cede, y puede pasar los 60 s; entonces guarda con `review_incomplete` y no publica hasta
-  que haya lugar.
+  It fits in the caps: the longest part stays far from the 30 s (and from the 15 s of waiting for the first
+  turn of another person), and the total, at a third of the 60 s. The last case is three times the worst
+  without comparing (5.9 s): with several people asking for threads at once, its clock time grows with the
+  turns it yields, and can pass the 60 s; then it saves with `review_incomplete` and does not publish until
+  there is room.

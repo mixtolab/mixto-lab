@@ -1,235 +1,235 @@
-# 0024. Conexiones y sus secretos
+# 0024. Connections and their secrets
 
-Fecha: 2026-11-18. Estado: propuesta del constructor, revisada en otra sesión el mismo día
-(ver "Cambios de la revisión", al final). Tarea 3 de F1. Lo marcado como propuesta no estaba
-pedido.
+Date: 2026-11-18. Status: the builder's proposal, reviewed in another session on the same day
+(see "Changes from the review", at the end). Task 3 of F1. What is marked as a proposal was not
+asked for.
 
-Lo pedido: las tablas de conexión y de secreto, con cifrado y redacción de secretos. Queda
-terminada cuando pasa la prueba del secreto filtrado y ninguna ruta devuelve un secreto. Además,
-por el ADR 0022: quitar de errores y registros los secretos de la conexión por su valor, antes
-de que salgan a cualquier parte, y que eso cubra también una contraseña escrita como
-`clave=valor` en el mensaje de la fuente.
+What was asked: the connection and secret tables, with encryption and redaction of secrets. It is
+finished when the leaked secret test passes and no route returns a secret. Besides,
+because of ADR 0022: removing from errors and logs the connection's secrets by their value, before
+they go out anywhere, and that this also cover a password written as
+`clave=valor` in the source's message.
 
-## Decisión
+## Decision
 
-**Dos tablas** (migración 0009):
+**Two tables** (migration 0009):
 
-| Tabla               | Qué guarda                                                                                                                                                                                         |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `connection`        | Nombre (único en el espacio sin importar mayúsculas), conector, versión de lo guardado (`settings_version`), los datos legibles (`config`), la última prueba y quién la creó.                      |
-| `connection_secret` | Un secreto por campo, sellado con la caja de los secretos guardados (ADR 0014). La base solo acepta la forma `mxs1.<llave>.<número>.<datos>`, y `key_id` tiene que ser la llave que dice el sello. |
+| Table               | What it stores                                                                                                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connection`        | Name (unique in the space regardless of capitals), connector, version of what is saved (`settings_version`), the readable data (`config`), the last test and who created it.             |
+| `connection_secret` | One secret per field, sealed with the box of saved secrets (ADR 0014). The database only accepts the form `mxs1.<llave>.<número>.<datos>`, and `key_id` has to be the key the seal says. |
 
-- El secreto apunta a su conexión junto con su espacio: no puede quedar colgando de una conexión
-  de otro espacio. Se va con la conexión y con el espacio.
-- Cada secreto se sella con el contexto `workspace/<espacio>/connection/<conexión>/<campo>`
-  (`connectionSecretContext`): copiado a otro campo, otra conexión u otro espacio, no abre.
-- Los datos legibles y los secretos se separan con `splitSecrets`, según lo que el manifiesto
-  marca como secreto. Lo guardado se lee con `readStoredConfig`, que lo convierte a la versión
-  de hoy del conector.
+- The secret points to its connection together with its space: it cannot be left hanging from a connection
+  of another space. It goes away with the connection and with the space.
+- Each secret is sealed with the context `workspace/<espacio>/connection/<conexión>/<campo>`
+  (`connectionSecretContext`): copied to another field, another connection or another space, it does not open.
+- The readable data and the secrets are separated with `splitSecrets`, according to what the manifest
+  marks as secret. What is saved is read with `readStoredConfig`, which converts it to the connector's
+  version of today.
 
-**Quitar los secretos por su valor** (`@mixto/connectors`, `redaction.ts`). `secretRedactor`
-busca el valor de cada secreto de la conexión y sus formas de siempre: tal cual, escrito para
-una dirección (`%40`) o para un formulario (`+`), dentro de un texto JSON (`\"`), con las
-comillas simples dobladas como en SQL y, si tiene varias líneas (una llave), cada línea de 16
-caracteres o más. Lo cambia por `[redacted]` en textos, objetos, listas y errores, a cualquier
-profundidad, causas incluidas. Una contraseña escrita como `password=...` o `pwd=...` queda
-cubierta porque se busca el valor, no el nombre. La revisión sumó más formas; la lista completa
-está en "Cambios de la revisión".
+**Removing secrets by their value** (`@mixto/connectors`, `redaction.ts`). `secretRedactor`
+looks for the value of each secret of the connection and its usual forms: as is, written for
+an address (`%40`) or for a form (`+`), inside a JSON text (`\"`), with
+single quotes doubled as in SQL and, if it has several lines (a key), each line of 16
+characters or more. It replaces it with `[redacted]` in texts, objects, lists and errors, at any
+depth, causes included. A password written as `password=...` or `pwd=...` is
+covered because the value is looked for, not the name. The review added more forms; the complete list
+is in "Changes from the review".
 
-**El conector se llama siempre envuelto** (`guardConnector`). Cada llamado toma los secretos de
-los datos que recibe y los quita de:
+**The connector is always called wrapped** (`guardConnector`). Each call takes the secrets of
+the data it receives and removes them from:
 
-- el diagnóstico de la prueba (mensaje fijo y mensaje de la fuente de cada paso, versión);
-- todo lo que el conector escribe en el registro;
-- todo error que lanza `test`, `open`, un método de la sesión o un resultado (también lo que
-  informa con `stats`), rearmado con su misma clase: un `SourceError` sigue siendo de su clase
-  y un error de la app conserva su código;
-- y rechaza un comprobante de trabajo (`start`) que traiga un secreto, porque se guarda legible.
+- the test's diagnosis (fixed message and source message of each step, version);
+- everything the connector writes in the log;
+- every error thrown by `test`, `open`, a method of the session or a result (also what it
+  reports with `stats`), rebuilt with its same class: a `SourceError` is still of its class
+  and an app error keeps its code;
+- and it rejects a job receipt (`start`) that brings a secret, because it is saved readable.
 
-Las filas, las columnas y el catálogo no se tocan: son datos de la fuente.
+Rows, columns and the catalog are not touched: they are the source's data.
 
-**Lo único que abre los secretos es `apps/web/src/server/connection-vault.ts`.** El servicio
-de conexiones (`connections.ts`) lo usa y no devuelve nada que los traiga: de un secreto dice
-solo que está guardado (`storedSecrets`). Una prueba que lee el código
-(`connection-boundary.test.ts`) exige que solo ese módulo toque la tabla de secretos, que lo
-importen solo los módulos del servidor de una lista (hoy, el servicio) y que el servicio no
-vuelva a exportar lo que abre. Así **ninguna ruta devuelve un secreto, porque ninguna llega a
-tenerlo**: las rutas de la tarea 6 usan el servicio, y lo que el servicio devuelve lo cubre la
-prueba del secreto filtrado.
+**The only thing that opens secrets is `apps/web/src/server/connection-vault.ts`.** The connections
+service (`connections.ts`) uses it and returns nothing that brings them: of a secret it says
+only that it is saved (`storedSecrets`). A test that reads the code
+(`connection-boundary.test.ts`) requires that only that module touch the secrets table, that only
+the server modules of a list import it (today, the service) and that the service not
+re-export what it opens. That way **no route returns a secret, because none ever
+gets to have it**: task 6's routes use the service, and what the service returns is covered by the
+leaked secret test.
 
-**El servicio** (`connections.ts`): listar, ver, crear, cambiar, borrar, probar una guardada y
-probar sin guardar. Todo pide `connection.manage`. Cada cambio deja su fila de auditoría en la
-misma transacción (`connection.created`, `connection.updated`, `connection.deleted`), con los
-datos legibles y los nombres de los campos cifrados, nunca sus valores.
+**The service** (`connections.ts`): listing, seeing, creating, changing, deleting, testing a saved one and
+testing without saving. Everything asks for `connection.manage`. Each change leaves its audit row in the
+same transaction (`connection.created`, `connection.updated`, `connection.deleted`), with the
+readable data and the names of the encrypted fields, never their values.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **Al cambiar una conexión, un secreto que no se escribe se conserva.** Así la pantalla no
-  necesita tenerlo ni para mostrarlo ni para guardarlo de nuevo. Un secreto optativo se borra
-  pidiéndolo (`clearSecrets`); uno obligatorio no se puede borrar. La revisión le puso un
-  límite: solo mientras los datos legibles no cambien (ver "Cambios de la revisión").
-- **Probar sin guardar** (`testConnectionDraft`), también sobre una conexión guardada: sus
-  secretos completan lo que no se escribió, con el mismo límite. No anota nada. La prueba de
-  una conexión guardada anota cuándo y si pasó.
-- **Ver una conexión la convierte a la versión de hoy.** Para eso abre sus secretos (la
-  conversión los recibe) y devuelve solo los datos legibles, pasados además por el ocultador
-  por si una conversión dejó un secreto en un campo legible. Si no se puede leer entera, la
-  muestra igual con el motivo (`problem`): conector no instalado, un secreto que no abre (se
-  arregla escribiéndolo de nuevo), versión más nueva, campos que no calzan, conversión rota.
-- **Cambiar una conexión la vuelve a sellar entera** con la versión de hoy: si una conversión
-  renombró un campo secreto, el sello nuevo lleva el nombre nuevo.
-- **Borrar es borrar**, con los secretos en cascada, sin papelera. Cuando haya datasets que
-  usen una conexión (tarea 12), esa tabla impedirá borrar una conexión en uso.
-- **Listar y ver piden `connection.manage`**, igual que cambiar. Quien edita consultas
-  necesitará elegir una conexión (tareas 12 y 13): esa tarea suma una lista corta, sin datos.
-- **Nuevo sellado al rotar la llave** (`resealConnectionSecrets`, `@mixto/platform`). Cada
-  llamada al punto de entrada de tareas, si la llave de la instalación es la correcta, vuelve a
-  sellar con la de hoy hasta 200 secretos sellados con una llave anterior que la caja todavía
-  sabe abrir. Para eso la caja dice qué llaves conoce (`SecretBox.keyIds`, nuevo en `core`). No
-  pisa un secreto que alguien cambió mientras tanto. Lo sellado con una llave que ya no está no
-  se toca y se cuenta (`remaining`); lo que no abre se cuenta como fallido y se avisa en el
-  registro.
-- **La prueba de conexión se corta a los 30 segundos** (`CONNECTION_TEST_TIMEOUT_MS`), mire o
-  no el conector la señal.
-- **Un conector de mentira que filtra a propósito** (`createLeakyConnector` en
-  `@mixto/connectors/testing`) y `leaksIn`, que busca un secreto en todo el texto de un valor.
-  Los usa la prueba del secreto filtrado, y le sirven a cualquier tarea que abra una conexión.
-- **Los nombres de los campos cifrados se anotan como `encrypted` y `encryptedChanged`**: el
-  registro oculta toda clave cuyo nombre sugiere un secreto (`secrets` saldría como
+- **On changing a connection, a secret that is not written is kept.** That way the screen does not
+  need to have it either to show it or to save it again. An optional secret is deleted
+  by asking for it (`clearSecrets`); a required one cannot be deleted. The review put a
+  limit on it: only while the readable data do not change (see "Changes from the review").
+- **Testing without saving** (`testConnectionDraft`), also on a saved connection: its
+  secrets complete what was not written, with the same limit. It records nothing. The test of a
+  saved connection records when it ran and whether it passed.
+- **Seeing a connection converts it to today's version.** For that it opens its secrets (the
+  conversion receives them) and returns only the readable data, passed besides through the redactor
+  in case a conversion left a secret in a readable field. If it cannot be read whole, it
+  shows it all the same with the reason (`problem`): connector not installed, a secret that does not open (it is
+  fixed by writing it again), newer version, fields that do not fit, broken conversion.
+- **Changing a connection seals it whole again** with today's version: if a conversion
+  renamed a secret field, the new seal carries the new name.
+- **Deleting is deleting**, with secrets in cascade, without trash. When there are datasets that
+  use a connection (task 12), that table will prevent deleting a connection in use.
+- **Listing and seeing ask for `connection.manage`**, the same as changing. Whoever edits queries
+  will need to choose a connection (tasks 12 and 13): that task adds a short list, without data.
+- **Resealing on rotating the key** (`resealConnectionSecrets`, `@mixto/platform`). Each
+  call to the task entry point, if the installation's key is the right one, seals again
+  with today's up to 200 secrets sealed with a previous key the box still
+  knows how to open. For that the box says which keys it knows (`SecretBox.keyIds`, new in `core`). It does not
+  step on a secret someone changed meanwhile. What is sealed with a key that is no longer there is
+  not touched and is counted (`remaining`); what does not open is counted as failed and is warned of in the
+  log.
+- **The connection test is cut at 30 seconds** (`CONNECTION_TEST_TIMEOUT_MS`), whether or not
+  the connector looks at the signal.
+- **A fake connector that leaks on purpose** (`createLeakyConnector` in
+  `@mixto/connectors/testing`) and `leaksIn`, which looks for a secret in the whole text of a value.
+  The leaked secret test uses them, and they serve any task that opens a connection.
+- **The names of the encrypted fields are noted as `encrypted` and `encryptedChanged`**: the
+  log hides every key whose name suggests a secret (`secrets` would come out as
   `[redacted]`).
 
-## Lo que cuesta
+## What it costs
 
-- Rearmar cada error del conector pierde las propiedades que no son del contrato (por ejemplo,
-  los campos propios de un error del controlador). Se conservan nombre, mensaje, traza, causa y
-  código.
-- Un secreto muy corto (una o dos letras) tapa ese texto en todo mensaje de esa conexión. Se
-  prefiere eso a dejarlo pasar.
-- Una parte suelta de un secreto de una línea no se busca: solo el valor entero y sus formas
-  (y lo que la revisión sumó: su resto tras el registro y su principio cortado por el tope).
-- Ver una conexión abre sus secretos en el servidor, aunque no los devuelva.
-- Un secreto alterado con una llave que la caja conoce se vuelve a intentar en cada llamada.
-  Con más de 200 así, el lote se llenaría de ellos; hoy no hay cómo alterar uno sin acceso a la
-  base.
+- Rebuilding each error of the connector loses the properties that are not of the contract (for example,
+  the driver's own fields of an error). Name, message, trace, cause and
+  code are kept.
+- A very short secret (one or two letters) covers that text in every message of that connection. That is
+  preferred to letting it through.
+- A loose part of a one-line secret is not looked for: only the whole value and its forms
+  (and what the review added: its remainder after the log and its beginning cut by the cap).
+- Seeing a connection opens its secrets on the server, although it does not return them.
+- A secret tampered with a key the box knows is retried on each call.
+  With more than 200 like that, the batch would fill with them; today there is no way to tamper with one without access to the
+  database.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 6 (rutas y pantallas).** Usa solo `connections.ts`. Un error de validación trae
-  `details.problems` con el campo y el problema, nunca el valor. El campo secreto se muestra
-  vacío con la marca de guardado (`storedSecrets`); dejarlo vacío conserva el guardado
-  mientras no cambie ningún dato legible. Si cambia alguno, guardar o probar falla con
-  `secrets_required` y en `problems` vienen los secretos guardados que hay que escribir de
-  nuevo (o borrar con `clearSecrets`): la pantalla los pide ahí. Con `problem` distinto de
-  nulo pasa lo mismo con todos, y con `newer_version` solo se puede cambiar el nombre. El
-  diagnóstico de la prueba trae el mensaje de la fuente: es para quien administra la
-  conexión, que es quien puede probarla. Una prueba que pasa su plazo falla con un error de la
-  fuente de clase `timeout`.
-- **Tareas 7 y 9 (catálogo y motor).** Abren una sesión con `openConnectionSession` del
-  módulo de los secretos, que entrega el conector y la sesión envueltos. Cada una se suma a la
-  lista de `connection-boundary.test.ts` y repite la prueba del secreto filtrado con
-  `createLeakyConnector` para lo suyo. Quien envuelva un conector por su cuenta le pasa a
-  `guardConnector` los secretos guardados que abrió (`OpenedConfig.secrets`).
-- **Conectores (5, 15, 17, 18).** El destino de la conexión (servidor, puerto, dirección) va
-  en campos legibles, no en uno secreto: la regla que pide escribir de nuevo los secretos mira
-  los legibles. Un conector que consigue otro secreto con la credencial (una ficha de acceso)
-  no debe escribirlo en errores ni en el registro: la envoltura no lo conoce.
-- **Tarea 4 (destinos de red).** El servicio recibe la red (`ConnectorNetwork`) como
-  dependencia; la tarea 4 entrega la de verdad.
-- **Tarea 12 (datasets).** Su tabla apunta a `connection` con borrado restringido.
+- **Task 6 (routes and screens).** It uses only `connections.ts`. A validation error brings
+  `details.problems` with the field and the problem, never the value. The secret field is shown
+  empty with the saved mark (`storedSecrets`); leaving it empty keeps the saved one
+  while no readable datum changes. If any changes, saving or testing fails with
+  `secrets_required` and in `problems` come the saved secrets that have to be written
+  again (or deleted with `clearSecrets`): the screen asks for them there. With `problem` other than
+  null the same happens with all, and with `newer_version` only the name can be changed. The
+  test's diagnosis brings the source's message: it is for whoever administers the
+  connection, who is who can test it. A test that goes over its deadline fails with a source
+  error of class `timeout`.
+- **Tasks 7 and 9 (catalog and engine).** They open a session with `openConnectionSession` of the
+  secrets module, which delivers the connector and the session wrapped. Each one is added to the
+  list of `connection-boundary.test.ts` and repeats the leaked secret test with
+  `createLeakyConnector` for its part. Whoever wraps a connector on their own passes
+  `guardConnector` the saved secrets they opened (`OpenedConfig.secrets`).
+- **Connectors (5, 15, 17, 18).** The connection's destination (server, port, address) goes
+  in readable fields, not in a secret one: the rule that asks to write the secrets again looks at
+  the readable ones. A connector that obtains another secret with the credential (an access token)
+  must not write it in errors or in the log: the wrapper does not know it.
+- **Task 4 (network destinations).** The service receives the network (`ConnectorNetwork`) as a
+  dependency; task 4 delivers the real one.
+- **Task 12 (datasets).** Its table points to `connection` with restricted delete.
 
-## Cómo se prueba
+## How it is tested
 
-- `connections.test.ts` (26 pruebas tras la revisión): guardar, validar, nombre único,
-  permisos, otro espacio, lista, cambiar con y sin contraseña, borrar un secreto, probar con y
-  sin guardar, borrar, lo guardado con la versión 1, un secreto que no abre y un conector no
-  instalado.
-- **La prueba del secreto filtrado**: el conector que filtra pasa por cada función del servicio
-  y por una sesión abierta como lo hará el motor, con la credencial buena, rechazada y con el
-  conector roto, con datos mal escritos y con un cambio de contraseña. Ningún secreto aparece
-  en lo que devuelve, en lo que lanza, en la forma pública de esos errores, en el registro ni
-  en la base (conexión, secretos y auditoría); los secretos guardados abren a lo esperado. Sin
-  la envoltura, la misma prueba falla.
-- `connection-boundary.test.ts`: la regla de que ninguna ruta llega a los secretos.
-- `redaction.test.ts` (33 pruebas tras la revisión) en `packages/connectors`,
-  `reseal.test.ts` (5) en `packages/platform`, y cinco pruebas de la base para las tablas
-  nuevas.
+- `connections.test.ts` (26 tests after the review): saving, validating, unique name,
+  permissions, another space, list, changing with and without password, deleting a secret, testing with and
+  without saving, deleting, what is saved with version 1, a secret that does not open and a connector not
+  installed.
+- **The leaked secret test**: the leaking connector goes through each function of the service
+  and through a session opened as the engine will do it, with the good credential, rejected and with the
+  broken connector, with badly written data and with a password change. No secret appears
+  in what it returns, in what it throws, in the public form of those errors, in the log or
+  in the database (connection, secrets and audit); the saved secrets open to what is expected. Without
+  the wrapper, the same test fails.
+- `connection-boundary.test.ts`: the rule that no route reaches the secrets.
+- `redaction.test.ts` (33 tests after the review) in `packages/connectors`,
+  `reseal.test.ts` (5) in `packages/platform`, and five database tests for the new
+  tables.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión en frío del 2026-11-18, en otra sesión, con el modelo revisor del plan. La tarea
-cumplía su condición con las formas que su propia prueba conocía. La revisión armó conectores
-rotos nuevos y buscó el secreto de otra manera, y encontró caminos por donde salía. Todos
-quedaron cerrados y con prueba.
+Cold review of 2026-11-18, in another session, with the plan's reviewer model. The task
+met its condition with the forms its own test knew. The review built new broken
+connectors and looked for the secret in another way, and found paths by which it came out. All
+were closed, with a test.
 
-**Secretos que salían**
+**Secrets that came out**
 
-- **Un secreto largo salía entero en un error.** El ocultador armaba una sola expresión regular
-  con todas las formas. Con un secreto de unas decenas de miles de caracteres (un campo puede
-  declarar hasta 100.000) la expresión no cabía, y el error de armarla trae escrita la
-  expresión, o sea el secreto. Ahora se busca texto por texto, sin expresión regular.
-- **Lo que el registro deja a medias.** Al crear un error de la fuente, `scrub` de `core` tapa
-  la contraseña de una dirección antes de que el ocultador la vea. Con una contraseña con
-  arroba y barra o espacio escrita tal cual (`fuente://usuario:P@ss/w0rd@servidor`), tapaba
-  hasta la arroba y dejaba el resto, que ya no calzaba con el secreto entero. Lo mismo con un
-  `&` en un parámetro (`?api_key=ab&cd`). Ahora se busca también ese resto, preguntándole a
-  `scrub` qué deja.
-- **Un mensaje cortado en medio del secreto.** El mensaje de la fuente se corta a los 4.000
-  caracteres; si el corte caía dentro de un secreto, quedaba su principio. Ahora se tapa.
-- **Signos escritos con `%` a medias.** Solo se buscaba la forma de `encodeURIComponent`. Una
-  dirección armada de otro modo escribe con `%` unos signos y deja otros, o usa minúsculas.
-  Ahora lo escrito con `%` se lee y se busca, en cualquier mezcla. (La revisión del ADR 0039
-  sumó: una llave de varias líneas escrita así se tapa entera, también su línea corta.)
-- **Sin los espacios de los extremos**, como queda un secreto pegado con un espacio de más
-  cuando el conector lo recorta.
-- **Campos fuera del contrato.** Lo que un conector sumaba al informe de la prueba o a un paso
-  pasaba sin revisar. Ahora el informe se copia entero por el ocultador.
-- **`stats` de un resultado** lanzaba su error sin limpiar (lo marcó también el revisor
-  automático).
-- **Un secreto guardado que una conversión pasó a un campo legible** (lo marcó el revisor
-  automático): el manifiesto de hoy ya no lo marca y la envoltura no lo buscaba. Ahora quien
-  abre lo guardado le pasa a `guardConnector` los secretos que abrió.
-- Además: citado con barras invertidas, y la llave ya leída de un secreto que es un documento
-  JSON (el archivo de una cuenta de servicio).
+- **A long secret came out whole in an error.** The redactor built a single regular expression
+  with all the forms. With a secret of some tens of thousands of characters (a field can
+  declare up to 100,000) the expression did not fit, and the error of building it has the
+  expression written in it, that is, the secret. Now it is searched text by text, without a regular expression.
+- **What the log leaves half done.** On creating a source error, `scrub` of `core` covers
+  the password of an address before the redactor sees it. With a password with
+  an at sign and a slash or space written as is (`fuente://usuario:P@ss/w0rd@servidor`), it covered
+  up to the at sign and left the rest, which no longer matched the whole secret. The same with an
+  `&` in a parameter (`?api_key=ab&cd`). Now that remainder is also looked for, by asking
+  `scrub` what it leaves.
+- **A message cut in the middle of the secret.** The source's message is cut at 4,000
+  characters; if the cut fell inside a secret, its beginning remained. Now it is covered.
+- **Signs written with `%` halfway.** Only the form of `encodeURIComponent` was looked for. An
+  address built another way writes some signs with `%` and leaves others, or uses lowercase.
+  Now what is written with `%` is read and looked for, in any mix. (The review of ADR 0039
+  added: a multi-line key written that way is covered whole, also its short line.)
+- **Without the spaces at the ends**, as a secret pasted with an extra space is left
+  when the connector trims it.
+- **Fields outside the contract.** What a connector added to the test's report or to a step
+  passed unchecked. Now the report is copied whole through the redactor.
+- **`stats` of a result** threw its error without cleaning (the automatic reviewer marked it
+  too).
+- **A saved secret a conversion moved to a readable field** (the automatic reviewer
+  marked it): today's manifest no longer marks it and the wrapper did not look for it. Now whoever
+  opens what is saved passes `guardConnector` the secrets they opened.
+- Besides: quoted with backslashes, and the already read key of a secret that is a JSON
+  document (a service account's file).
 
-**La prueba miraba con el mismo ocultador que probaba.** `leaksIn` usaba `secretRedactor` para
-decidir si algo se había filtrado: lo que al ocultador se le escapaba, a la prueba también.
-Ahora busca además, por su cuenta, cualquier trozo corrido de 8 caracteres del secreto. El
-conector que filtra a propósito suma las formas nuevas. Con el ocultador de antes, la prueba
-del secreto filtrado ahora falla.
+**The test looked with the same redactor it tested.** `leaksIn` used `secretRedactor` to
+decide whether something had leaked: what escaped the redactor, escaped the test too.
+Now it also looks, on its own, for any run of 8 characters of the secret. The
+connector that leaks on purpose adds the new forms. With the previous redactor, the leaked
+secret test now fails.
 
-**El servicio**
+**The service**
 
-- **Propuesta de la revisión: un secreto guardado se vuelve a usar solo si los datos legibles
-  no cambian.** Antes, quien administra conexiones podía cambiar el servidor de una conexión
-  ajena, sin escribir la contraseña, y probarla: la contraseña guardada iba al servidor que
-  eligiera. Con "probar sin guardar" ni siquiera quedaba anotado. La app nunca muestra un
-  secreto guardado; esto lo entregaba por otro camino. Ahora, si cambia algún dato legible,
-  cada secreto guardado se escribe de nuevo o se borra pidiéndolo; si no, falla con
-  `secrets_required`. Cambiar el nombre, cambiar un secreto dejando los demás, o guardar los
-  mismos datos sigue sin pedir nada. Cuesta comodidad: cambiar el puerto pide la contraseña.
-- **Un dato legible igual a un secreto se mostraba como `[redacted]`** (un usuario igual a su
-  contraseña), y borrar un secreto optativo guardaba esa marca como dato. Ahora lo que ya
-  estaba guardado legible se muestra tal cual, y solo lo que arma una conversión pasa por el
-  ocultador.
-- **Lo guardado con una versión más nueva del conector se guardaba encima** al cambiar la
-  conexión, contra el ADR 0022. Ahora se rechaza (`newer_version`); el nombre sí se cambia.
-- **Si lo guardado no se lee entero, nada guardado se usa ni se pierde solo.** Antes, un
-  secreto optativo que no abría se borraba al guardar cualquier cambio. Ahora cada secreto
-  guardado se escribe de nuevo o se pide borrarlo.
-- **El plazo de la prueba se cumple** aunque el conector no mire la señal, y **probar no cambia
-  la hora del último cambio** de la conexión.
+- **Proposal of the review: a saved secret is used again only if the readable data
+  do not change.** Before, whoever administers connections could change the server of someone else's
+  connection, without writing the password, and test it: the saved password went to the server they
+  chose. With "test without saving" it was not even noted. The app never shows a
+  saved secret; this delivered it by another path. Now, if any readable datum changes,
+  each saved secret is written again or deleted by asking for it; if not, it fails with
+  `secrets_required`. Changing the name, changing one secret leaving the others, or saving the
+  same data still asks nothing. It costs convenience: changing the port asks for the password.
+- **A readable datum equal to a secret was shown as `[redacted]`** (a user equal to their
+  password), and deleting an optional secret saved that mark as a datum. Now what already
+  was saved readable is shown as is, and only what a conversion builds goes through the
+  redactor.
+- **What was saved with a newer version of the connector was saved over** on changing the
+  connection, against ADR 0022. Now it is rejected (`newer_version`); the name is changed.
+- **If what is saved is not read whole, nothing saved is used or lost on its own.** Before, an
+  optional secret that did not open was deleted on saving any change. Now each saved
+  secret is written again or its deletion is asked for.
+- **The test's deadline is met** even if the connector does not look at the signal, and **testing does not change
+  the time of the last change** of the connection.
 
-**Queda abierto**
+**Left open**
 
-- Formas que no se buscan: el secreto en base64 (la cabecera de una entrada básica), con
-  entidades de HTML, con `\u00f1` en un JSON, escrito dos veces para una dirección, o como
+- Forms that are not looked for: the secret in base64 (the header of a basic entry), with
+  HTML entities, with `\u00f1` in a JSON, written twice for an address, or as
   bytes.
-- Un secreto que el conector consigue con la credencial (una ficha de acceso) no lo conoce la
-  envoltura. Para dárselo haría falta un cambio al contrato.
-- La red de la tarea 4 recibe direcciones que pueden traer un secreto: no debe escribirlas
-  enteras en el registro por su cuenta. (Lo cumple la tarea 4: ver el ADR 0025.)
-- Un conector cuyo destino sea un campo secreto queda fuera de la regla de los datos legibles.
-- La suite de conformidad no comprueba que una conversión no deje un secreto en un campo
-  legible.
-- Sigue en pie lo anotado en "Lo que cuesta" sobre el nuevo sellado: un lote lleno de secretos
-  alterados.
+- A secret the connector obtains with the credential (an access token) is not known by the
+  wrapper. Giving it to it would need a change to the contract.
+- Task 4's network receives addresses that may bring a secret: it must not write them
+  whole in the log on its own. (Task 4 meets it: see ADR 0025.)
+- A connector whose destination is a secret field is outside the readable data rule.
+- The conformance suite does not check that a conversion does not leave a secret in a readable
+  field.
+- What is noted in "What it costs" about resealing still stands: a batch full of tampered
+  secrets.

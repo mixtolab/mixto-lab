@@ -1,70 +1,70 @@
-# 0244. Crear o cambiar una conexión cuenta en el límite de pruebas
+# 0244. Creating or changing a connection counts towards the test limit
 
-Fecha: 2026-12-27. Estado: construida y revisada. Arreglo (mantenimiento de F1;
-ES-07 de la [lista de control](../security/checklist.md)). Toca rutas sensibles:
-`apps/web/src/server/auth/rate-limit.ts`, `apps/web/src/server/connection-test-limit.ts` y
-`apps/web/src/server/connections.ts`. Lo marcado como propuesta no lo aprobó el equipo.
+Date: 2026-12-27. Status: built and reviewed. Fix (F1 maintenance;
+ES-07 of the [checklist](../security/checklist.md)). Touches sensitive paths:
+`apps/web/src/server/auth/rate-limit.ts`, `apps/web/src/server/connection-test-limit.ts` and
+`apps/web/src/server/connections.ts`. What is marked as proposal was not approved by the team.
 
-## El problema
+## The problem
 
-El [ADR 0125](0125-rate-limit-for-oidc-and-connection-tests.md) puso tope a "Probar
-conexión", pero la app abre la red hacia una fuente también por el catálogo, las cargas y las
-consultas, con lo que esté guardado. Quien administra conexiones podía cambiar la clave de una
-conexión guardada y abrir su catálogo tantas veces como quisiera, o crear una conexión por destino
-y abrirla: adivinar una clave o sondear destinos sin ningún tope.
+[ADR 0125](0125-rate-limit-for-oidc-and-connection-tests.md) put a cap on "Test
+connection", but the app opens the network towards a source also through the catalog, the loads and the
+queries, with what is saved. Whoever administers connections could change the password of a
+saved connection and open its catalog as many times as they wanted, or create a connection per destination
+and open it: guess a password or probe destinations without any cap.
 
-## Decisión
+## Decision
 
-**El límite se cobra al escribir a dónde o con qué clave se conecta, no en cada camino que abre
-la fuente** (propuesta: otro cambio hablaba de contar las aperturas). Para probar otra clave u otro
-destino hay que escribirlos, y escribirlos es crear una conexión o cambiarla. Cada par nuevo de
-destino y clave cuesta una unidad; abrir de nuevo el mismo no enseña nada más.
+**The limit is charged on writing where one connects or with what password, not on each path that opens
+the source** (proposal: another change spoke of counting the openings). To try another password or another
+destination one has to write them, and writing them is creating a connection or changing it. Each new pair of
+destination and password costs one unit; opening the same one again teaches nothing more.
 
-- **Cuenta crear** una conexión cuyo conector pide datos de configuración. Va a `ct:u:{persona}`,
-  la misma llave de las pruebas (60 por hora de fábrica).
-- **Cuenta cambiar** el destino, cualquier otro dato legible o una clave. Va a las tres llaves de
-  una prueba guardada: `ct:u`, `ct:pc` (20) y `ct:c` (60).
-- **No cuenta** cambiar el nombre, las credenciales de usuario, los límites o la caché, ni guardar
-  el formulario sin escribir una clave.
-- **Se decide por lo escrito, nunca comparando una clave con la guardada.** Si escribir la clave
-  correcta no contara, con el cupo agotado se sabría cuál es porque esa escritura pasa y las demás
-  no.
-- **Se cuenta sin transacción abierta.** `updateConnection` mira la fila tomada; si hay que contar,
-  no escribe nada, cuenta y vuelve a empezar. Lo que se escribe es lo que se contó aunque otra
-  persona cambie la conexión entre medio.
-- **El rechazo** es `rate_limited` (429) con `reason: "connection_change_limit"` y los minutos; no
-  se guarda nada. La pantalla de la conexión tiene su texto (`connections.errors.changeLimited`).
-  El registro de seguridad lo anota con `scope: "connection_write"`.
+- **Creating counts**, for a connection whose connector asks for configuration data. It goes to `ct:u:{persona}`,
+  the same key as the tests (60 per hour by default).
+- **Changing counts**: the destination, any other readable piece of data or a password. It goes to the three keys of
+  a saved test: `ct:u`, `ct:pc` (20) and `ct:c` (60).
+- **It does not count** to change the name, the user credentials, the limits or the cache, or to save
+  the form without writing a password.
+- **It is decided by what is written, never by comparing a password with the saved one.** If writing the correct
+  password did not count, with the quota used up one would know which it is because that write goes through and the others
+  do not.
+- **It is counted without an open transaction.** `updateConnection` looks at the row taken; if it has to count,
+  it writes nothing, counts and starts again. What is written is what was counted even if another
+  person changes the connection in between.
+- **The rejection** is `rate_limited` (429) with `reason: "connection_change_limit"` and the minutes; nothing
+  is saved. The connection screen has its text (`connections.errors.changeLimited`).
+  The security log notes it with `scope: "connection_write"`.
 
-### Por qué no en cada apertura
+### Why not on each opening
 
-Cobrar en el catálogo, la carga, la vista previa y la consulta obligaba a saber cuándo una clave
-ya está "comprobada" (una columna y una migración), a cobrarle a quien solo mira una página, y a
-cubrir también las tareas de fondo. Cada camino nuevo que abriera una fuente habría que
-acordarse de cobrarlo. Cobrando al escribir hay dos lugares, y ambos piden la guarda en sus
-dependencias: olvidarla no compila.
+Charging on the catalog, the load, the preview and the query forced one to know when a password
+is already "verified" (a column and a migration), to charge whoever only looks at a page, and to
+cover also the background tasks. Each new path that opened a source would have to
+remember to charge it. Charging on writing there are two places, and both ask for the guard in their
+dependencies: forgetting it does not compile.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que la misma configuración lleva a la misma fuente.** Un nombre de servidor cuyo DNS cambia
-  puede llevar la misma configuración guardada a otra dirección, y abrirla no cuenta. El puerto
-  queda fijo y las redes privadas siguen bloqueadas (ADR 0026): sirve para preguntar por un puerto
-  en muchas direcciones públicas, no para adivinar una clave en una fuente elegida.
-- **Que la base responde.** Igual que en el ADR 0125: si no se puede contar, no se guarda.
-- **Que un fallo después de contar deja la cuenta de más.** Un nombre repetido o un dato que la
-  base rechaza gastan una unidad sin guardar nada: el lado seguro.
+- **That the same configuration leads to the same source.** A server name whose DNS changes
+  can take the same saved configuration to another address, and opening it does not count. The port
+  stays fixed and private networks remain blocked (ADR 0026): it serves to ask for a port
+  at many public addresses, not to guess a password on a chosen source.
+- **That the database answers.** The same as in ADR 0125: if it cannot be counted, it is not saved.
+- **That a failure after counting leaves one count too many.** A repeated name or a piece of data the
+  database rejects spend a unit without saving anything: the safe side.
 
-## Lo que cambia para quien usa la app
+## What changes for whoever uses the app
 
-- Crear y cambiar conexiones gasta el mismo cupo que probarlas. Con los valores de fábrica, dar de
-  alta una conexión probándola tres veces gasta cuatro de 60.
-- Cambiar una opción que no es destino ni clave (por ejemplo, el separador de un archivo) también
-  cuenta: la app no distingue qué dato de un conector apunta a dónde.
+- Creating and changing connections spends the same quota as testing them. With the default values, registering
+  a connection testing it three times spends four of 60.
+- Changing an option that is neither destination nor password (for example, the separator of a file) also
+  counts: the app does not tell which piece of data of a connector points where.
 
-## Lo que no cubre
+## What it does not cover
 
-Las consultas y cargas sobre una conexión ya guardada siguen sin tope propio: no prueban nada
-nuevo. El tope de consultas por persona es otra cosa.
+Queries and loads over an already saved connection are still without a cap of their own: they test nothing
+new. The cap of queries per person is another thing.
 
-Crear gasta solo el tope por persona (60 por hora de fábrica), no los de borradores (30 por
-persona y 90 por espacio): es la vía más holgada para probar una clave, y tiene tope.
+Creating spends only the per-person cap (60 per hour by default), not the draft ones (30 per
+person and 90 per workspace): it is the roomiest way of testing a password, and it has a cap.

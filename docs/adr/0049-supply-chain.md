@@ -1,154 +1,154 @@
-# 0049. Cadena de dependencias en el control (S4)
+# 0049. Dependency chain in the check (S4)
 
-Fecha: 2026-11-19. Estado: aceptada, revisada (frontera F1-1). Arreglo (línea S4 del
-registro interno y requisito `DE-01` de `docs/security/checklist.md`). Lo marcado
-como propuesta no estaba pedido por el plan.
+Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (line S4 of the
+internal log and requirement `DE-01` of `docs/security/checklist.md`). What is marked
+as a proposal was not asked for by the plan.
 
-## Qué pasaba
+## What was happening
 
-El repositorio ya usaba `pnpm-lock.yaml` y `pnpm install --frozen-lockfile` en `.github/workflows/ci.yml`
-y `deploy/server/Dockerfile`, pero la cadena de dependencias tenía cuatro huecos abiertos (anotados en
-el registro interno, `DE-01`):
+The repository already used `pnpm-lock.yaml` and `pnpm install --frozen-lockfile` in `.github/workflows/ci.yml`
+and `deploy/server/Dockerfile`, but the dependency chain had four open gaps (noted in
+the internal log, `DE-01`):
 
-1. En los `package.json` del monorepo, 39 dependencias externas usaban rangos (`^`) y solo 6 estaban
-   fijadas a una versión exacta.
-2. Ningún paso del control revisaba fallas conocidas en dependencias directas ni transitivas, ni
-   existía política de umbral, plazos de corrección o manejo de excepciones con vencimiento.
-3. Ningún paso revisaba las licencias de las dependencias instaladas frente a la licencia de Mixto Lab
+1. In the monorepo's `package.json`s, 39 external dependencies used ranges (`^`) and only 6 were
+   pinned to an exact version.
+2. No step of the check reviewed known flaws in direct or transitive dependencies, and there was
+   no policy of threshold, fix deadlines or handling of exceptions with expiry.
+3. No step reviewed the licenses of installed dependencies against Mixto Lab's license
    (ADR 0002).
-4. No existía generación de lista de componentes (SBOM) por versión.
+4. There was no generation of a list of components (SBOM) per version.
 
-## Decisión
+## Decision
 
-### 1. Versiones fijadas
+### 1. Pinned versions
 
-No basta con confiar solo en `pnpm-lock.yaml`:
+Trusting only `pnpm-lock.yaml` is not enough:
 
-- **Todas las dependencias externas** de todos los `package.json` del monorepo (raíz, `apps/*` y
-  `packages/*`, en `dependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies` y
-  `overrides`) deben declarar una **versión SemVer exacta** (sin `^`, `~`, `*`, `latest`, rangos ni
-  URLs sin fijar). Solo las referencias internas `@mixto/*` usan `workspace:*`.
-- `packageManager` en `package.json` raíz lleva versión exacta (`pnpm@10.28.0`).
-- **Propuesta:** `.npmrc` fija `save-exact=true` para que `pnpm add` escriba versiones exactas por
-  defecto.
-- Se mantiene `pnpm-lock.yaml` como verdad de todo el árbol (directas y transitivas, con hashes de
-  integridad SHA-512) y `--frozen-lockfile` en el control y en `deploy/server/Dockerfile`.
-- `pnpm check:supply` (y las pruebas de guiones) comprueban esta regla en cada cambio y fallan si
-  aparece cualquier rango.
+- **All external dependencies** of all the monorepo's `package.json`s (root, `apps/*` and
+  `packages/*`, in `dependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies` and
+  `overrides`) must declare an **exact SemVer version** (without `^`, `~`, `*`, `latest`, ranges or
+  unpinned URLs). Only the internal `@mixto/*` references use `workspace:*`.
+- `packageManager` in the root `package.json` carries an exact version (`pnpm@10.28.0`).
+- **Proposal:** `.npmrc` sets `save-exact=true` so that `pnpm add` writes exact versions by
+  default.
+- `pnpm-lock.yaml` is kept as the truth of the whole tree (direct and transitive, with SHA-512
+  integrity hashes) and `--frozen-lockfile` in the check and in `deploy/server/Dockerfile`.
+- `pnpm check:supply` (and the script tests) check this rule on each change and fail if
+  any range appears.
 
-### 2. Fallas conocidas: umbral, plazos, excepciones y comportamiento sin red
+### 2. Known flaws: threshold, deadlines, exceptions and behavior without network
 
-El comando `pnpm check:supply` (`scripts/check-supply.mjs`) ejecuta `pnpm audit --json`, que cubre
-todas las dependencias directas y transitivas del monorepo.
+The command `pnpm check:supply` (`scripts/check-supply.mjs`) runs `pnpm audit --json`, which covers
+all the monorepo's direct and transitive dependencies.
 
-- **Umbral de bloqueo:** **alta (`high`) y crítica (`critical`)**, además de cualquier gravedad
-  desconocida (fallo cerrado). El umbral sale de la política de riesgo —evitar bloqueos por avisos
-  de herramientas de desarrollo sin impacto en producción— y no se sube para que `main` pase.
-- **Plazos máximos de corrección por gravedad:**
+- **Blocking threshold:** **high (`high`) and critical (`critical`)**, plus any unknown
+  severity (fail closed). The threshold comes from the risk policy —avoiding blocks by advisories
+  of development tools without impact in production— and is not raised so that `main` passes.
+- **Maximum fix deadlines by severity:**
 
-| Gravedad              | Efecto en el control | Plazo de corrección | Excepción temporal máxima                                   |
-| --------------------- | -------------------- | ------------------- | ----------------------------------------------------------- |
-| Crítica (`critical`)  | Bloquea el cambio    | 48 horas            | 7 días (solo si no hay parche o el código no es alcanzable) |
-| Alta (`high`)         | Bloquea el cambio    | 7 días              | 14 días                                                     |
-| Moderada (`moderate`) | Avisa en la salida   | 30 días             | No bloquea; se sigue en issue si depende de un tercero      |
-| Baja (`low`)          | Informativa          | 90 días             | Se corrige en actualizaciones planificadas                  |
+| Severity              | Effect on the check | Fix deadline | Maximum temporary exception                                         |
+| --------------------- | ------------------- | ------------ | ------------------------------------------------------------------- |
+| Critical (`critical`) | Blocks the change   | 48 hours     | 7 days (only if there is no patch or the code is not reachable)     |
+| High (`high`)         | Blocks the change   | 7 days       | 14 days                                                             |
+| Moderate (`moderate`) | Warns in the output | 30 days      | Does not block; followed in an issue if it depends on a third party |
+| Low (`low`)           | Informative         | 90 days      | Fixed in planned upgrades                                           |
 
-- **Excepciones en el repositorio:** viven en `scripts/supply-exceptions.json` (**propuesta:**
-  documento con `schemaVersion: 1` y validación estricta). Cada excepción de falla exige `id`
-  (`GHSA-...`, `CVE-...` o identificador del aviso), `package`, `reason` y `expires` (`YYYY-MM-DD`,
-  fecha real del calendario).
-  - La excepción vale hasta el día `expires` inclusive (en UTC). A partir del día siguiente
-    (`hoy > expires`), la excepción queda vencida y **vuelve a fallar**.
-  - **Propuesta:** una excepción vencida falla incluso si el aviso ya desapareció, para impedir que
-    queden excepciones muertas en el repositorio.
-- **Dependencia de red (fallo cerrado):** `pnpm audit --json` necesita acceso al registro npm. Si
-  falta la red, hay corte de DNS, tiempo agotado o error del registro, `pnpm check:supply` **falla**
-  con un mensaje explícito indicando que no se pudo consultar la base de fallas y que **eso no
-  significa que no haya fallas**. Nunca devuelve verde sin respuesta válida del registro.
+- **Exceptions in the repository:** they live in `scripts/supply-exceptions.json` (**proposal:**
+  a document with `schemaVersion: 1` and strict validation). Each flaw exception requires `id`
+  (`GHSA-...`, `CVE-...` or identifier of the advisory), `package`, `reason` and `expires` (`YYYY-MM-DD`,
+  a real calendar date).
+  - The exception holds until the `expires` day inclusive (in UTC). From the following day
+    (`hoy > expires`), the exception is expired and **fails again**.
+  - **Proposal:** an expired exception fails even if the advisory has already disappeared, to prevent
+    dead exceptions staying in the repository.
+- **Network dependency (fail closed):** `pnpm audit --json` needs access to the npm registry. If
+  the network is missing, there is a DNS outage, a timeout or a registry error, `pnpm check:supply` **fails**
+  with an explicit message saying that the flaws database could not be queried and that **that does not
+  mean there are no flaws**. It never returns green without a valid response from the registry.
 
-### 3. Licencias permitidas y excepciones
+### 3. Allowed licenses and exceptions
 
-Según el ADR 0002, el código se publica bajo Apache 2.0. Las licencias de dependencias deben ser
-compatibles con ella sin introducir obligaciones de copyleft fuerte.
+According to ADR 0002, the code is published under Apache 2.0. Dependency licenses must be
+compatible with it without introducing strong copyleft obligations.
 
-- **Lista de licencias permitidas sin excepción:** `MIT`, `MIT-0`, `Apache-2.0`, `BSD-2-Clause`,
-  `BSD-3-Clause`, `0BSD`, `ISC`, `Unlicense`, `CC0-1.0`, `BlueOak-1.0.0` y `Zlib`.
-- **Propuesta:** `scripts/check-supply.mjs` incluye un evaluador propio de expresiones SPDX (sin
-  librerías de terceros) con precedencia estándar (`WITH` > `AND` > `OR` y paréntesis). Por ejemplo,
-  `MIT OR Apache-2.0` y `MIT OR GPL-3.0-only` pasan porque podemos acogernos a `MIT`; `Apache-2.0 AND
-  MIT` pasa porque ambas están permitidas; `MIT AND GPL-3.0-only`, `Unknown`, `UNLICENSED`, `SEE
-  LICENSE IN ...` o cualquier licencia desconocida o mal formada **fallan**.
-- **Excepciones de licencia:** en `scripts/supply-exceptions.json`, cada entrada declara `package`
-  (nombre exacto o prefijo específico terminado en `-*`, nunca `*` ni `@ambito/*`), `license` exacta
-  y `reason` (más `version` y `expires` opcionales; si lleva `expires` y vence, falla). Si un
-  paquete cambia de licencia, deja de calzar y vuelve a fallar.
-- **Excepciones vigentes en `main`:**
-  1. `@img/sharp-libvips-*` (`LGPL-3.0-or-later`): biblioteca nativa precompilada enlazada
-     dinámicamente por `sharp` (dependencia de `next`), sin modificaciones nuestras. Se mantiene
-     fuera de la lista general y se revisa en la tarea legal L3 y en F6 para asegurar el aviso de
-     licencia y enlace dinámico en la imagen.
-  2. `lightningcss` y `lightningcss-*` (`MPL-2.0`): copyleft débil por archivo usada sin modificar
-     solo en compilación y pruebas (vía `@tailwindcss/postcss` y `vite`), no se distribuye en el
-     servidor.
-  3. `caniuse-lite` (`CC-BY-4.0`): tabla de datos de soporte de navegadores traída por `next`; no es
-     código copyleft, solo exige mantener atribución.
+- **List of licenses allowed without exception:** `MIT`, `MIT-0`, `Apache-2.0`, `BSD-2-Clause`,
+  `BSD-3-Clause`, `0BSD`, `ISC`, `Unlicense`, `CC0-1.0`, `BlueOak-1.0.0` and `Zlib`.
+- **Proposal:** `scripts/check-supply.mjs` includes its own evaluator of SPDX expressions (without
+  third-party libraries) with standard precedence (`WITH` > `AND` > `OR` and parentheses). For example,
+  `MIT OR Apache-2.0` and `MIT OR GPL-3.0-only` pass because we can take `MIT`; `Apache-2.0 AND
+  MIT` passes because both are allowed; `MIT AND GPL-3.0-only`, `Unknown`, `UNLICENSED`, `SEE
+  LICENSE IN ...` or any unknown or malformed license **fail**.
+- **License exceptions:** in `scripts/supply-exceptions.json`, each entry declares `package`
+  (exact name or specific prefix ending in `-*`, never `*` or `@ambito/*`), exact `license`
+  and `reason` (plus optional `version` and `expires`; if it carries `expires` and it expires, it fails). If a
+  package changes license, it stops matching and fails again.
+- **Exceptions in force in `main`:**
+  1. `@img/sharp-libvips-*` (`LGPL-3.0-or-later`): precompiled native library linked
+     dynamically by `sharp` (a dependency of `next`), without modifications of ours. It is kept
+     outside the general list and reviewed in the legal task L3 and in F6 to ensure the license
+     notice and dynamic linking in the image.
+  2. `lightningcss` and `lightningcss-*` (`MPL-2.0`): weak per-file copyleft used unmodified
+     only in compilation and tests (via `@tailwindcss/postcss` and `vite`), it is not distributed on the
+     server.
+  3. `caniuse-lite` (`CC-BY-4.0`): browser support data table brought by `next`; it is not
+     copyleft code, it only requires keeping attribution.
 
-### 4. Lista de componentes por versión (SBOM)
+### 4. List of components per version (SBOM)
 
-- **Formato:** **CycloneDX 1.5 en JSON**, elegido por su adopción en seguridad de aplicaciones,
-  soporte nativo de `purl`, hashes `SHA-512`, expresiones de licencia SPDX y grafo de dependencias.
-- **Sin herramientas de terceros:** `pnpm sbom` (`scripts/sbom.mjs`) lee directamente
-  `pnpm-lock.yaml` (secciones `importers`, `packages` y `snapshots`) y cruza las licencias y
-  metadatos de los paquetes instalados (`pnpm licenses list --json`, completamente fuera de línea).
-  No se agrega ninguna dependencia nueva a la cadena.
-- **Cobertura:** incluye cada paquete resuelto en `pnpm-lock.yaml` con nombre, versión, `purl`,
-  hash `SHA-512` del lockfile, referencia de origen (`distribution` con la URL del tarball o
-  repositorio), licencia (para los instalados en la plataforma donde se genera) y el grafo de
-  dependencias (`dependencies`).
-- **Cuándo se genera y dónde queda:**
-  - **En la imagen del modo servidor (propuesta):** `deploy/server/Dockerfile` ejecuta
-    `pnpm sbom --version "${MIXTO_VERSION}" --out /src/sbom.cdx.json` en la etapa de compilación
-    (sin necesitar red) y copia el archivo final a `/app/sbom.cdx.json` dentro de la imagen de
-    ejecución (fuera de los activos servidos por HTTP).
-  - **Al publicar una versión:** se genera con `pnpm sbom --version <etiqueta> --out <ruta>` y se
-    adjunta junto a la imagen publicada (en F6/S6 se firma junto a la imagen).
-  - **En desarrollo y CI:** `pnpm sbom` escribe por defecto en `dist/sbom.cdx.json` (ignorado por
-    git), y el trabajo `supply` de `.github/workflows/ci.yml` corre `pnpm check:supply` y
-    `pnpm sbom` en cada cambio.
+- **Format:** **CycloneDX 1.5 in JSON**, chosen for its adoption in application security,
+  native support of `purl`, `SHA-512` hashes, SPDX license expressions and dependency graph.
+- **Without third-party tools:** `pnpm sbom` (`scripts/sbom.mjs`) reads directly
+  `pnpm-lock.yaml` (sections `importers`, `packages` and `snapshots`) and crosses the licenses and
+  metadata of the installed packages (`pnpm licenses list --json`, completely offline).
+  No new dependency is added to the chain.
+- **Coverage:** it includes each package resolved in `pnpm-lock.yaml` with name, version, `purl`,
+  `SHA-512` hash of the lockfile, origin reference (`distribution` with the URL of the tarball or
+  repository), license (for those installed on the platform where it is generated) and the dependency
+  graph (`dependencies`).
+- **When it is generated and where it stays:**
+  - **In the server mode image (proposal):** `deploy/server/Dockerfile` runs
+    `pnpm sbom --version "${MIXTO_VERSION}" --out /src/sbom.cdx.json` in the build stage
+    (without needing network) and copies the final file to `/app/sbom.cdx.json` inside the runtime
+    image (outside the assets served over HTTP).
+  - **On publishing a version:** it is generated with `pnpm sbom --version <etiqueta> --out <ruta>` and
+    attached next to the published image (in F6/S6 it is signed next to the image).
+  - **In development and CI:** `pnpm sbom` writes by default to `dist/sbom.cdx.json` (ignored by
+    git), and the `supply` job of `.github/workflows/ci.yml` runs `pnpm check:supply` and
+    `pnpm sbom` on each change.
 
-### 5. Integración en CI
+### 5. Integration in CI
 
-`.github/workflows/ci.yml` suma el trabajo propio `supply` ("Cadena de dependencias"), que instala
-con `pnpm install --frozen-lockfile`, corre `pnpm check:supply` y comprueba la generación del SBOM
-con `pnpm sbom`.
+`.github/workflows/ci.yml` adds its own job `supply` ("Cadena de dependencias"), which installs
+with `pnpm install --frozen-lockfile`, runs `pnpm check:supply` and checks the generation of the SBOM
+with `pnpm sbom`.
 
-## Lo que cuesta
+## What it costs
 
-- `pnpm check:supply` requiere conexión al registro npm para consultar fallas conocidas. En entornos
-  sin red falla a propósito (fallo cerrado); las pruebas automáticas de `scripts/check-supply.test.mjs`
-  y `scripts/sbom.test.mjs` corren sin red ni `node_modules` pasándole datos inventados al comando.
-- `pnpm licenses list --json` inspecciona únicamente los paquetes instalados en la plataforma donde
-  corre el comando. El CI en Linux (`ubuntu-latest`) y el armado de la imagen del modo servidor
-  cubren todos los paquetes que llegan a producción; en el SBOM los binarios nativos de otras
-  plataformas aparecen listados del lockfile marcados como `mixto:installed = false` y `scope =
-  optional` sin inventarles licencia.
-- Fijar las 45 dependencias directas obliga a actualizar la versión explícitamente en `package.json`
-  y `pnpm-lock.yaml` en cada subida de versión, a cambio de que cada cambio de dependencia quede
-  visible en el PR.
+- `pnpm check:supply` requires a connection to the npm registry to query known flaws. In environments
+  without network it fails on purpose (fail closed); the automated tests of `scripts/check-supply.test.mjs`
+  and `scripts/sbom.test.mjs` run without network or `node_modules` by passing made-up data to the command.
+- `pnpm licenses list --json` inspects only the packages installed on the platform where
+  the command runs. CI on Linux (`ubuntu-latest`) and the build of the server mode image
+  cover all the packages that reach production; in the SBOM the native binaries of other
+  platforms appear listed from the lockfile marked as `mixto:installed = false` and `scope =
+  optional` without inventing a license for them.
+- Pinning the 45 direct dependencies forces updating the version explicitly in `package.json`
+  and `pnpm-lock.yaml` on each version upgrade, in exchange for each dependency change being
+  visible in the PR.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Control local (`~/.mixto/ci-local.sh`):** sumar `pnpm check:supply` (y `pnpm sbom`) como paso
-  propio después de fusionar este PR, mientras GitHub Actions siga detenido por facturación.
-- **Aviso moderado `GHSA-67mh-4wv8-2f99` (resuelto en el ADR 0051 con un `override` de `esbuild`):** `esbuild@0.18.20` entra solo como
-  dependencia transitiva de desarrollo bajo `drizzle-kit@0.31.11` (afecta únicamente al servidor de
-  desarrollo de `esbuild`, que Mixto Lab no ejecuta ni lleva a producción). Queda anotado en «Queda
-  abierto» para actualizar `drizzle-kit` cuando deje `@esbuild-kit/*`, dentro del plazo de 30 días
-  fijado para gravedad moderada.
-- **F6 (empaquetado y S6, imagen firmada):** firmar `/app/sbom.cdx.json` junto con la imagen al
-  publicar cada versión y pasar `MIXTO_VERSION` desde la etiqueta de la versión al construir el
+- **Local check (`~/.mixto/ci-local.sh`):** add `pnpm check:supply` (and `pnpm sbom`) as its own
+  step after merging this PR, while GitHub Actions is still stopped by billing.
+- **Moderate advisory `GHSA-67mh-4wv8-2f99` (solved in ADR 0051 with an `esbuild` `override`):** `esbuild@0.18.20` comes in only as
+  a transitive development dependency under `drizzle-kit@0.31.11` (it affects only `esbuild`'s
+  development server, which Mixto Lab neither runs nor takes to production). It is noted in "What remains
+  open" to upgrade `drizzle-kit` when it leaves `@esbuild-kit/*`, within the 30-day deadline
+  set for moderate severity.
+- **F6 (packaging and S6, signed image):** sign `/app/sbom.cdx.json` together with the image on
+  publishing each version and pass `MIXTO_VERSION` from the version tag on building the
   `Dockerfile`.
-- **Tarea legal L3 y F6:** confirmar el manejo de avisos de licencia para `@img/sharp-libvips-*`
-  (`LGPL-3.0-or-later`) y `caniuse-lite` (`CC-BY-4.0`) al distribuir la imagen a clientes.
-- **Cierre de F1 (S3, `DE-01`):** al volver a recorrer `docs/security/checklist.md`,
-  revisar las excepciones de `scripts/supply-exceptions.json` y comprobar que no haya vencidas.
+- **Legal task L3 and F6:** confirm the handling of license notices for `@img/sharp-libvips-*`
+  (`LGPL-3.0-or-later`) and `caniuse-lite` (`CC-BY-4.0`) on distributing the image to customers.
+- **F1 close (S3, `DE-01`):** on walking `docs/security/checklist.md` again,
+  review the exceptions of `scripts/supply-exceptions.json` and check there are no expired ones.

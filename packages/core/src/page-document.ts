@@ -11,7 +11,7 @@
  * What it cannot contain: code or SQL. No field is run or interpreted as code: objects are strict,
  * the operations on data are a closed list and references are names. That is the guarantee.
  * `scanForCode` only warns about texts shaped like SQL, script or markup: it is a heuristic, and a
- * heuristic does not decide which page is valid (ADR 0151, «Cambios de la revisión»).
+ * heuristic does not decide which page is valid (ADR 0151, «Changes from the review»).
  *
  * The schemas are plain (rule of `documents.contract.ts`): what cannot be said without functions
  * (repeated names, references, the grid) is checked by `checkPage`.
@@ -563,7 +563,7 @@ const interactionSchema = z.discriminatedUnion("action", [
  *
  * Lists and objects go first: a valid value passes in the first branch that fits. With the loose
  * value first, each list created four problems before fitting: a 1 MiB document with 16-level
- * chains took 2.3 s, and now the whole validation takes about 0.36 s (ADR 0151, «Costo, medido»).
+ * chains took 2.3 s, and now the whole validation takes about 0.36 s (ADR 0151, «Cost, measured»).
  * The same schema, rule by rule, is checked first by `optionProblems`, which is cheap: Zod only
  * sees the options that already passed.
  */

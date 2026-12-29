@@ -1,63 +1,63 @@
-# 0202. `activeWork()` del arnés de Postgres cuenta solo lo que corre el conector
+# 0202. `activeWork()` of the Postgres harness counts only what the connector runs
 
-Fecha: 2026-11-29. Estado: propuesta. Toca solo el arnés de pruebas de `connector-postgres`.
+Date: 2026-11-29. Status: proposed. It touches only the test harness of `connector-postgres`.
 
-## Contexto
+## Context
 
-`activeWork()` dice cuántas consultas siguen corriendo en la fuente. La suite de conformidad y las
-pruebas del conector la usan para comprobar que cancelar soltó el trabajo en el servidor: esperan 0.
-Hasta ahora contaba todo proceso `active` de la base de la prueba. En esa base también trabaja el
-servidor: un trabajador de autovacuum aparece `active` mientras analiza o limpia una tabla. El control lo midió (de 5 a 17 por corrida) y con eso «cortar una consulta que corre en el servidor…»
-puede dar `expected 1 to be +0` sin que el conector tenga nada que ver.
+`activeWork()` says how many queries are still running in the source. The conformance suite and the
+connector tests use it to check that cancelling released the work on the server: they expect 0.
+Until now it counted every `active` process of the test database. In that database the
+server also works: an autovacuum worker appears `active` while it analyzes or cleans a table. The control measured it (from 5 to 17 per run) and with that «cortar una consulta que corre en el servidor…»
+can give `expected 1 to be +0` without the connector having anything to do with it.
 
-## Decisión
+## Decision
 
-Se cuentan los procesos `active` de la base que cumplen las dos cosas:
+The `active` processes of the database that meet both things are counted:
 
-- `backend_type = 'client backend'`: una conexión de un cliente, no un proceso del servidor
-  (autovacuum, sus trabajadores en paralelo y los de una consulta en paralelo, que son parte de una
-  consulta ya contada).
-- `usename` es una de las cuatro cuentas que el arnés le crea a la fuente (lectora, editora,
-  parcial y sin permisos): las únicas con que se conecta el conector. Lo que una prueba corre con la
-  cuenta que administra, y la consulta que cuenta, no son trabajo del conector.
+- `backend_type = 'client backend'`: a connection of a client, not a process of the server
+  (autovacuum, its parallel workers and those of a parallel query, which are part of a
+  query already counted).
+- `usename` is one of the four accounts the harness creates for the source (reader, editor,
+  partial and without permissions): the only ones the connector connects with. What a test runs with the
+  administering account, and the query that counts, are not work of the connector.
 
-Ninguna de las dos sola alcanza. Con solo la cuenta lectora, como corta `stopLeftovers`, no se verían
-las consultas de las otras cuentas de la fuente, que la suite también usa. Con solo `client backend`
-se contaría lo que la prueba corre con la cuenta que administra.
+Neither of the two alone is enough. With only the reader account, as `stopLeftovers` cuts, the
+queries of the other accounts of the source would not be seen, which the suite also uses. With only `client backend`
+what the test runs with the administering account would be counted.
 
-## Cómo se prueba
+## How it is tested
 
-El filtro es `CONNECTOR_WORK`, en `harness.ts`, y se prueba de dos maneras, ninguna de las cuales
-espera a que el servidor decida algo:
+The filter is `CONNECTOR_WORK`, in `harness.ts`, and it is tested in two ways, neither of which
+waits for the server to decide something:
 
-- `src/testing/harness-filter.test.ts` corre el filtro sobre filas con la forma de
-  `pg_stat_activity`: el autovacuum (`autovacuum worker` y `autovacuum launcher`, sin cuenta, como lo
-  muestra el Postgres 16 de prueba), un trabajador en paralelo, la cuenta que administra, filas
-  `idle` y otra base. Solo cuentan las consultas de las cuentas de la fuente.
-- `src/testing/harness.test.ts`, contra el servidor: cuentan las consultas de las cuentas de la
-  fuente, y no cuentan las de la cuenta que administra ni el trabajador de una consulta en paralelo.
-  Ese trabajador es un proceso del servidor que la prueba sí controla: con
-  `debug_parallel_query = on`, `select pg_sleep(30)` corre en un trabajador aparte. La prueba
-  comprueba que el trabajador existe antes de contar y que seguía después.
+- `src/testing/harness-filter.test.ts` runs the filter over rows with the shape of
+  `pg_stat_activity`: the autovacuum (`autovacuum worker` and `autovacuum launcher`, without an account, as
+  the test Postgres 16 shows it), a parallel worker, the administering account, `idle`
+  rows and another database. Only the queries of the source accounts count.
+- `src/testing/harness.test.ts`, against the server: the queries of the source accounts
+  count, and those of the administering account and the worker of a parallel query do not.
+  That worker is a server process the test does control: with
+  `debug_parallel_query = on`, `select pg_sleep(30)` runs in a separate worker. The test
+  checks that the worker exists before counting and that it was still there after.
 
-Con el arnés de main, los dos casos que miran el filtro sobre filas fallan, porque el filtro no
-existe. También caen los dos casos del servidor que miran lo que no se debe contar: los dos dan
+With main's harness, the two cases that look at the filter over rows fail, because the filter does not
+exist. The two server cases that look at what must not be counted also fail: both give
 `expected 2 to be 1`.
 
-### Lo que se descartó: forzar un autovacuum de verdad
+### What was ruled out: forcing a real autovacuum
 
-La primera versión de la prueba creaba una tabla con umbrales en 0 y esperaba a que el autovacuum
-la tomara (hasta 150 s). Sola pasaba, de 14 a 60 s. En el control, con la suite entera y
-carga 10, no llegó en 150 s. Cuándo visita una base lo decide el lanzador, y con decenas de bases de
-prueba compitiendo por pocos trabajadores no hay plazo que alcance siempre. Subir el plazo no la
-hacía determinista, y bajar `autovacuum_naptime` cambia la configuración de un servidor compartido.
-Por eso el autovacuum queda probado por la forma de sus filas, y el proceso del servidor que se
-prueba en vivo es el trabajador en paralelo.
+The first version of the test created a table with thresholds at 0 and waited for the autovacuum
+to take it (up to 150 s). Alone it passed, in 14 to 60 s. In the control, with the whole suite and
+load 10, it did not arrive in 150 s. When it visits a database is decided by the launcher, and with dozens of test
+databases competing for few workers there is no deadline that is always enough. Raising the deadline did not make
+it deterministic, and lowering `autovacuum_naptime` changes the configuration of a shared server.
+That is why the autovacuum is tested by the shape of its rows, and the server process that is
+tested live is the parallel worker.
 
-## Lo que se supone
+## What is assumed
 
-- **La forma del autovacuum.** Se supone que sus filas siguen siendo `autovacuum worker` sin cuenta.
-  Si una versión de Postgres le pusiera una cuenta, `backend_type` lo deja fuera igual.
-- **Un trabajador en paralelo libre.** El caso en paralelo necesita uno (`max_parallel_workers`, 8
-  de fábrica). Si no hay ninguno, la consulta corre sin trabajador y la prueba lo dice
-  (`nothing active … matched backend_type = 'parallel worker'`) en vez de pasar sin probar nada.
+- **The shape of the autovacuum.** It is assumed that its rows are still `autovacuum worker` without an account.
+  If a version of Postgres put an account on it, `backend_type` leaves it out all the same.
+- **A free parallel worker.** The parallel case needs one (`max_parallel_workers`, 8
+  by default). If there is none, the query runs without a worker and the test says so
+  (`nothing active … matched backend_type = 'parallel worker'`) instead of passing without testing anything.

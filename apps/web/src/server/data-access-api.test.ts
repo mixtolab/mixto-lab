@@ -459,7 +459,7 @@ describe("marcar y desmarcar una columna", () => {
 
   it("una columna que la fuente entrega sin nombre no se alcanza con el nombre que le pone el dataset", async () => {
     // The dataset saves that column with a name of its own and the policy looks for the source's
-    // (ADR 0273, "Lo que queda abierto"). Marking it fails closed: nobody receives anything, and it
+    // (ADR 0273, "What remains open"). Marking it fails closed: nobody receives anything, and it
     // is fixed by unmarking or giving it an alias in the query.
     const saved = normalizeResultColumns(UNNAMED.columns)?.columns ?? [];
     expect(saved.map((column) => column.name)).toEqual([`${UNNAMED_COLUMN_PREFIX}1`, "region"]);

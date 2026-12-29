@@ -6,7 +6,7 @@
  * - **One reservation per test file, all or nothing.** Each file asks for its whole reservation
  *   (`size` slots) before starting and asks for nothing more until finishing. Whoever waits holds no
  *   slots, so nobody can be waiting for what another waits for: there is no way for
- *   two to deadlock (see the ADR, "Por qué no se traba").
+ *   two to deadlock (see the ADR, "Why it does not deadlock").
  * - **One gets in at a time.** An admission lock lets only one process at a time look and take
  *   slots. Without it, two processes could each take half of what they need and release it.
  * - **Admission cuts itself.** The admission lock (and the "first" one) is a transaction one, and
@@ -68,7 +68,7 @@ const DEFAULT_WAIT_MS = 15 * 60_000;
  * How long whoever holds admission can be silent before the database takes it away. A healthy
  * attempt talks every few milliseconds (the first of the queue, every 40 to 100 ms), so this only
  * decides how long the rest wait when someone stopped; it does not decide whether the result is
- * correct (see "Lo que pasa si se pasa", ADR 0098). Changed with `MIXTO_TEST_GATE_STALL_MS`.
+ * correct (see "What it assumes, and what happens if it fails", ADR 0098). Changed with `MIXTO_TEST_GATE_STALL_MS`.
  */
 export const DEFAULT_STALL_MS = 30_000;
 

@@ -1,147 +1,145 @@
-# 0165. Las pruebas van sin caché de turbo
+# 0165. Tests run without the turbo cache
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Arreglo (G1 de la revisión de la frontera
-F2-1). Reemplaza la entrada que otro cambio puso en `packages/core/turbo.json` (ADR 0149).
+Date: 2026-11-26. Status: accepted, reviewed. Fix (G1 of the review of boundary F2-1). It replaces the
+entry that another change put in `packages/core/turbo.json` (ADR 0149).
 
-## Contexto
+## Context
 
-Turbo guarda el resultado de una tarea y lo repite mientras no cambien sus entradas declaradas. Una
-prueba puede leer cualquier archivo del repo. Cuando lee uno que no está entre sus entradas, un
-cambio en ese archivo sale verde desde la caché sin que la prueba corra. Pasaba con
-`apps/chart-gallery/src/apart.test.ts` (lee el código de los paquetes) y con
-`apps/web/src/verificar-mixto.test.ts` (lee `.claude/skills/verify-mixto/`). Otro cambio había
-declarado a mano su archivo, y las otras dos siguieron.
+Turbo keeps the result of a task and repeats it as long as its declared inputs do not change. A test can
+read any file of the repo. When it reads one that is not among its inputs, a change in that file comes out
+green from the cache without the test running. It happened with `apps/chart-gallery/src/apart.test.ts`
+(it reads the code of the packages) and with `apps/web/src/verificar-mixto.test.ts` (it reads
+`.claude/skills/verify-mixto/`). Another change had declared its file by hand, and the other two stayed.
 
-## Decisión
+## Decision
 
-`"cache": false` en la tarea `test` del `turbo.json` de la raíz. La revisión lo extendió a `typecheck`
-y `build` (ver «Cambios de la revisión»). Se sacan las dos declaraciones por paquete que ya no hacen falta:
-`packages/core/turbo.json` (la de otro cambio) y `packages/connector-plantilla/turbo.json` (propuesta:
-también apagaba a mano la caché de sus pruebas).
+`"cache": false` in the `test` task of the root `turbo.json`. The review extended it to `typecheck` and
+`build` (see "Changes from the review"). The two per-package declarations that are no longer needed are
+removed: `packages/core/turbo.json` (the one from another change) and
+`packages/connector-plantilla/turbo.json` (proposal: it also turned off by hand the cache of its tests).
 
-`scripts/turbo-tests.test.mjs` (propuesta) lo comprueba con turbo de verdad
-(`turbo run test --dry=json`): cada paquete con script `test` está en el plan y su tarea resuelve
-`cache: false`. Así da rojo si se quita la línea, si el `turbo.json` de un paquete la vuelve a
-encender o si el de la raíz suma un `paquete#test` sin ella. También exige que `pnpm test` le pida
-a turbo solo la tarea `test`. Corre con `node --test`, que no pasa por la caché.
+`scripts/turbo-tests.test.mjs` (proposal) checks it with real turbo (`turbo run test --dry=json`): each
+package with a `test` script is in the plan and its task resolves `cache: false`. So it goes red if the
+line is removed, if a package's `turbo.json` turns it on again or if the root one adds a `paquete#test`
+without it. It also requires that `pnpm test` ask turbo only for the `test` task. It runs with
+`node --test`, which does not go through the cache.
 
-## Por qué no una comprobación de entradas
+## Why not a check of inputs
 
-La otra forma era un guion en `pnpm lint` que exigiera declarar cada lectura de fuera del paquete.
-No quita la clase, porque mirando el texto no ve:
+The other way was a script in `pnpm lint` that required declaring each read from outside the package. It
+does not remove the class, because by looking at the text it does not see:
 
-- una ruta que se arma en marcha: `apart.test.ts` recorre `packages/` con `readdirSync` y lee lo que
-  encuentra;
-- lo que lee un ayudante fuera de las pruebas, o un proceso hijo: `huellaDeFuentes`
-  (`apps/web/e2e/verificar/instancia.ts`) pide a `git ls-files` la lista de lo que lee;
-- lo que no es un archivo: las variables de `passThroughEnv` no entran al hash, así que un resultado
-  hecho sin un servicio se podía repetir con él puesto (ADR 0107).
+- a path that is built while running: `apart.test.ts` walks `packages/` with `readdirSync` and reads what
+  it finds;
+- what a helper outside the tests reads, or a child process: `huellaDeFuentes`
+  (`apps/web/e2e/verificar/instancia.ts`) asks `git ls-files` for the list of what it reads;
+- what is not a file: the variables of `passThroughEnv` do not go into the hash, so a result made without
+  a service could be repeated with the service present (ADR 0107).
 
-Con las pruebas sin caché las tres dejan de importar, así que no se suma además la comprobación.
+With the tests without cache the three stop mattering, so the check is not added on top.
 
-## Lo que cuesta
+## What it costs
 
-Medido el 26-nov-2026 sobre main en `044fe039` (antes de juntar la tarea 25, otro cambio, que suma
-`packages/ui`), en un Mac de 12 núcleos compartido con otros hilos, **una corrida de cada
-una**, dentro del turno (`lockf -k ~/.mixto/ci-local.turno /usr/bin/time -p <comando>`, así que la
-espera del turno no cuenta), con `TURBO_CACHE_DIR` en una carpeta propia y vacía al empezar. La
-carga de la máquina varió mucho entre corridas (`uptime`, de 6 a 65): sirven para el tamaño de la
-diferencia, no para el segundo exacto. «Total» es el `real` de `time`; «turbo», su línea `Time:`;
-«de la caché», su línea `Cached:` (cuenta también `typecheck`).
+Measured on 26-Nov-2026 on main at `044fe039` (before merging task 25, another change, which adds
+`packages/ui`), on a 12-core Mac shared with other threads, **one run of each**, inside the turn
+(`lockf -k ~/.mixto/ci-local.turno /usr/bin/time -p <comando>`, so the wait for the turn does not count),
+with `TURBO_CACHE_DIR` in a folder of its own, empty at the start. The machine's load varied a lot between
+runs (`uptime`, from 6 to 65): they serve for the size of the difference, not for the exact second.
+"Total" is `time`'s `real`; "turbo", its `Time:` line; "from the cache", its `Cached:` line (it also
+counts `typecheck`).
 
-| Caso                       | Comando                                                                                   | Con caché (main)                      | Pruebas sin caché                  |
-| -------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------- |
-| En frío                    | `pnpm test` con `TURBO_FORCE=true`; sin caché, `pnpm turbo run test` con la carpeta vacía | total 261,5 s; turbo 2m4s; 0 de 29    | turbo 2m17s; 0 de 29               |
-| Repetida sin cambios       | `pnpm test`                                                                               | total 154,9 s; turbo 20,0 s; 27 de 29 | total 276,8 s; turbo 2m8s; 9 de 29 |
-| Cambio en `packages/core`  | `pnpm turbo run test`                                                                     | turbo 2m10s; 0 de 29                  | turbo 2m10s; 0 de 29               |
-| Cambio en `packages/agent` | `pnpm turbo run test --continue`                                                          | turbo 1m28s; 25 de 29                 | no se midió                        |
+| Case                       | Command                                                                                         | With cache (main)                     | Tests without cache                |
+| -------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------- |
+| Cold                       | `pnpm test` with `TURBO_FORCE=true`; without cache, `pnpm turbo run test` with the folder empty | total 261.5 s; turbo 2m4s; 0 of 29    | turbo 2m17s; 0 of 29               |
+| Repeated without changes   | `pnpm test`                                                                                     | total 154.9 s; turbo 20.0 s; 27 of 29 | total 276.8 s; turbo 2m8s; 9 of 29 |
+| Change in `packages/core`  | `pnpm turbo run test`                                                                           | turbo 2m10s; 0 of 29                  | turbo 2m10s; 0 of 29               |
+| Change in `packages/agent` | `pnpm turbo run test --continue`                                                                | turbo 1m28s; 25 of 29                 | not measured                       |
 
-El resto de `pnpm test` son las pruebas de guiones (`node --test`), que nunca tuvieron caché: 137 s y
-148 s según su línea `duration_ms` en la corrida en frío y en la repetida sin caché de pruebas.
+The rest of `pnpm test` is the script tests (`node --test`), which never had a cache: 137 s and 148 s
+according to their `duration_ms` line in the cold run and in the repeated one without test cache.
 
-En resumen: repetir `pnpm test` sin cambios cuesta unos dos minutos más (154,9 s contra 276,8 s).
-Al cambiar `core` no cambia nada. Un cambio que toca pocos paquetes pierde menos: con el de `agent`
-la caché dejaba la parte de turbo en 1m28s, y sin ella correr todas las pruebas tomó entre 2m8s y
-2m17s en las otras corridas (ese caso no se midió). El control local ya corre sin caché
-(`TURBO_FORCE=true` en `~/.mixto/ci-local.sh`).
+In short: repeating `pnpm test` without changes costs some two minutes more (154.9 s against 276.8 s). On
+changing `core` nothing changes. A change that touches few packages loses less: with the `agent` one the
+cache left the turbo part at 1m28s, and without it running all the tests took between 2m8s and 2m17s in
+the other runs (that case was not measured). The local control already runs without cache
+(`TURBO_FORCE=true` in `~/.mixto/ci-local.sh`).
 
-## Comprobado
+## Checked
 
-Con la caché caliente, también sobre `044fe039`:
+With a warm cache, also on `044fe039`:
 
-- Con el `turbo.json` de main, el comentario `// chart-gallery` en `packages/agent/src/index.ts` deja
-  `chart-gallery:test` en `cache hit` y `pnpm turbo run test --continue` termina en 0. Con
-  `.claude/skills/verify-mixto/SKILL.md` vacío, `web:test` queda en `cache hit` y también termina
-  en 0.
-- Una tercera prueba de mentira en `packages/reference-data`, que arma en marcha la ruta de un
-  archivo de `docs/`: con el `turbo.json` de main, al cambiar el archivo da `cache hit` y verde.
-- Con la decisión, las tres roturas a la vez y `pnpm test --continue`: sale 1 y fallan
-  `chart-gallery`, `web` y `reference-data`, una prueba cada uno, por su aserción. La prueba de
-  mentira se borró después; nadie la declaró.
-- La guarda: sin la línea de la raíz lista las tareas con caché; con `"cache": true` en
-  `packages/query/turbo.json`, o con una entrada `@mixto/db#test` sin la línea en la raíz, nombra esa
-  tarea; con `pnpm test` pidiendo `turbo run test typecheck` falla; y si su filtro deja de encontrar
-  las tareas, falla en vez de pasar con una lista vacía.
+- With main's `turbo.json`, the comment `// chart-gallery` in `packages/agent/src/index.ts` leaves
+  `chart-gallery:test` in `cache hit` and `pnpm turbo run test --continue` ends in 0. With
+  `.claude/skills/verify-mixto/SKILL.md` empty, `web:test` stays in `cache hit` and it also ends in 0.
+- A third mock test in `packages/reference-data`, which builds while running the path of a file of
+  `docs/`: with main's `turbo.json`, on changing the file it gives `cache hit` and green.
+- With the decision, the three breakages at once and `pnpm test --continue`: it exits with 1 and
+  `chart-gallery`, `web` and `reference-data` fail, one test each, by its assertion. The mock test was
+  deleted afterward; nobody declared it.
+- The guard: without the root line it lists the tasks with cache; with `"cache": true` in
+  `packages/query/turbo.json`, or with a `@mixto/db#test` entry without the line in the root one, it names
+  that task; with `pnpm test` asking for `turbo run test typecheck` it fails; and if its filter stops
+  finding the tasks, it fails instead of passing with an empty list.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que `"cache": false` impide que turbo repita un resultado.** Lo comprueban las roturas de
-  arriba contra turbo 2.11.11, la versión del repo.
-- **Que `pnpm test` llega a las pruebas por turbo.** La guarda exige que pida solo la tarea `test`.
-  Desde la revisión exige además que ninguna tarea de turbo use la caché, también una que corra
-  pruebas y llegue por un `dependsOn`.
-- Si algo de esto falla, lo peor es un verde de caché en la copia de quien desarrolla; no se pierden
-  datos, y el control local sigue corriendo sin caché.
+- **That `"cache": false` stops turbo from repeating a result.** The breakages above check it against turbo
+  2.11.11, the repo's version.
+- **That `pnpm test` reaches the tests through turbo.** The guard requires that it ask only for the `test`
+  task. Since the review it also requires that no turbo task use the cache, including one that runs tests
+  and arrives through a `dependsOn`.
+- If any of this fails, the worst is a green from the cache in the developer's copy; no data is lost, and
+  the local control keeps running without cache.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Una prueba nueva puede leer cualquier archivo del repo sin declarar nada. No se agrega
-  `"cache": true` a ninguna tarea en ningún `turbo.json`.
-- Las entradas de `apps/web/turbo.json` (ADR 0081) ya no deciden si una tarea corre. Se dejan:
-  `scripts/turbo-connectors.test.mjs` exige que el hash de cada tarea cambie con los conectores.
-- Si los dos minutos llegan a pesar, lo que corta tiempo sin volver a la clase es filtrar a mano
-  mientras se trabaja (`pnpm turbo run test --filter=<paquete>`) y correr todo al final.
+- A new test can read any file of the repo without declaring anything. `"cache": true` is not added to any
+  task in any `turbo.json`.
+- The inputs of `apps/web/turbo.json` (ADR 0081) no longer decide whether a task runs. They are left:
+  `scripts/turbo-connectors.test.mjs` requires that the hash of each task change with the connectors.
+- If the two minutes come to weigh, what cuts time without going back to the class is filtering by hand
+  while working (`pnpm turbo run test --filter=<paquete>`) and running everything at the end.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión (Opus 5.5, 26-nov-2026). Las mediciones son de una corrida cada una, dentro del
-turno, con `TURBO_CACHE_DIR` propio, y con la máquina compartida (`uptime`, de 6 a 16).
+Review (Opus 5.5, 26-Nov-2026). The measurements are of one run each, inside the turn, with a
+`TURBO_CACHE_DIR` of its own, and with the machine shared (`uptime`, from 6 to 16).
 
-- **`typecheck` y `build` tenían el mismo hueco, y ahora también van con `"cache": false`.** Todos
-  los `tsconfig.json` extienden `tsconfig.base.json` de la raíz, y ningún paquete lo declara. Se
-  cambió la base con `"noPropertyAccessFromIndexSignature": true`. Primero se corrió
-  `turbo run typecheck --filter=@mixto/core`. La segunda corrida dio `cache hit` y salida 0; con
-  `--force` dio rojo (TS4111). Con la base cambiada, ninguna de las 22 tareas `typecheck` y `build`
-  cambió de hash (`--dry=json`). Con `build` pasó lo mismo. Con la configuración de otro cambio, `pnpm build`
-  repetido con la base cambiada dio `cache hit` en la app y en la galería, y salida 0. Con
-  `--force` dio rojo: el `next build` de la app revisa los tipos con esa base (TS4111). A `build` se le quitó `outputs`, que sin caché no se usa. Con el arreglo, la misma
-  rotura da rojo en la segunda corrida.
-- **La guarda miraba solo la tarea `test`.** Quedaba en verde en dos casos. Uno: una tarea
-  `test:unit` con caché que corre las pruebas y llega por `dependsOn` a una `test` sin caché. Otro:
-  un `typecheck` con caché que corre `vitest`. Ahora exige que toda tarea que nombra algún
-  `turbo.json` resuelva `cache: false` en el plan de turbo. Cuenta el de la raíz, también con
-  entradas `paquete#tarea`, y el de cada paquete. Exige además que el plan traiga cada paquete que
-  tiene ese script. Contra el `turbo.json` de otro cambio da rojo y lista 22 tareas con caché. También da
-  rojo con cada uno de estos cambios:
-  - la tarea `test:unit` de arriba;
-  - `"cache": true` en el `typecheck` de un paquete;
-  - `build` sin la línea;
-  - un `turbo.jsonc`, que turbo también lee y que la lista de tareas no miraría.
-- **`--cache=local:rw` y `TURBO_CACHE=local:rw` no vuelven a encender la caché** de una tarea con
-  `"cache": false`. En turbo 2.11.11 dieron `cache bypass` las dos veces, en dos corridas seguidas.
-- **El costo de sumar `typecheck` y `build` es chico:**
-  - `pnpm typecheck` completo tarda de 4 a 6 s sin caché.
-  - `pnpm build` repetido sin cambios pasa de 0,7 s a 7,0 s. En frío tarda 13,0 s.
-  - `pnpm test` repetido sin cambios:
-    - con la configuración de otro cambio: 277,0 s (turbo 2m12,8s; 10 de 31 de la caché, todas de
-      `typecheck`). Se reproduce lo de arriba.
-    - con la de la revisión: 258,0 s (turbo 1m58,3s; 0 de 31).
+- **`typecheck` and `build` had the same hole, and now they also go with `"cache": false`.** All the
+  `tsconfig.json` files extend the root `tsconfig.base.json`, and no package declares it. The base was
+  changed with `"noPropertyAccessFromIndexSignature": true`. First
+  `turbo run typecheck --filter=@mixto/core` was run. The second run gave `cache hit` and exit 0; with
+  `--force` it gave red (TS4111). With the base changed, none of the 22 `typecheck` and `build` tasks
+  changed hash (`--dry=json`). The same happened with `build`. With the configuration of another change,
+  `pnpm build` repeated with the base changed gave `cache hit` in the app and in the gallery, and exit 0.
+  With `--force` it gave red: the app's `next build` checks the types with that base (TS4111). `outputs`
+  was removed from `build`, as it is not used without cache. With the fix, the same breakage gives red on
+  the second run.
+- **The guard looked only at the `test` task.** It stayed green in two cases. One: a `test:unit` task with
+  cache that runs the tests and is reached by `dependsOn` from a `test` without cache. Another: a
+  `typecheck` with cache that runs `vitest`. Now it requires every task that any `turbo.json` names to
+  resolve `cache: false` in turbo's plan. The root one counts, also with `paquete#tarea` entries, and that
+  of each package. It also requires the plan to bring each package that has that script. Against the
+  `turbo.json` of another change it goes red and lists 22 tasks with cache. It also goes red with each of
+  these changes:
+  - the `test:unit` task above;
+  - `"cache": true` in a package's `typecheck`;
+  - `build` without the line;
+  - a `turbo.jsonc`, which turbo also reads and which the list of tasks would not look at.
+- **`--cache=local:rw` and `TURBO_CACHE=local:rw` do not turn the cache back on** for a task with
+  `"cache": false`. In turbo 2.11.11 they gave `cache bypass` both times, in two consecutive runs.
+- **The cost of adding `typecheck` and `build` is small:**
+  - full `pnpm typecheck` takes 4 to 6 s without cache.
+  - `pnpm build` repeated without changes goes from 0.7 s to 7.0 s. Cold it takes 13.0 s.
+  - `pnpm test` repeated without changes:
+    - with the configuration of another change: 277.0 s (turbo 2m12.8s; 10 of 31 from the cache, all of
+      `typecheck`). The above is reproduced.
+    - with that of the review: 258.0 s (turbo 1m58.3s; 0 of 31).
 
-  La diferencia entre las dos es la carga de la máquina, no el arreglo.
-- **La mitad de `pnpm test` son las pruebas de guiones** (`node --test`, de 136 a 144 s), que nunca
-  tuvieron caché.
-- **Recuperar la caché de `test` sin volver a la clase** pide saber qué lee de verdad cada prueba:
-  también los procesos hijos (`git ls-files`) y lo que no es un archivo (`passThroughEnv`). En macOS
-  eso pide rastrear el sistema de archivos con permisos de administrador, o envolver `fs` y
-  `child_process` en cada suite. No se hace: es una tarea propia, y lo que gana es como mucho la
-  parte de turbo (unos dos minutos).
+  The difference between the two is the machine's load, not the fix.
+- **Half of `pnpm test` is the script tests** (`node --test`, 136 to 144 s), which never had a cache.
+- **Getting back the cache of `test` without going back to the class** requires knowing what each test
+  really reads: also the child processes (`git ls-files`) and what is not a file (`passThroughEnv`). On
+  macOS that requires tracing the file system with administrator permissions, or wrapping `fs` and
+  `child_process` in each suite. It is not done: it is a task of its own, and what it gains is at most the
+  turbo part (some two minutes).

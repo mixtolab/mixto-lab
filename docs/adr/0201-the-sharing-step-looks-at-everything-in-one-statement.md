@@ -1,64 +1,64 @@
-# 0201. El paso del reparto mira todo en una sola sentencia
+# 0201. The allocation step looks at everything in a single statement
 
-Fecha: 2026-11-29. Estado: aceptada, sin revisar. Arreglo. Toca solo
-`apps/web/src/server/query-slots.ts` y una prueba de `query-signal.test.ts`. Sin migraciones. No
-cambia lo que prometen los ADR 0034, 0114 y 0118: los topes, el orden de los candados, quién recibe
-el lugar ni los errores.
+Date: 2026-11-29. Status: accepted, not reviewed. Fix. It touches only
+`apps/web/src/server/query-slots.ts` and a test of `query-signal.test.ts`. No migrations. It does not
+change what ADRs 0034, 0114 and 0118 promise: the caps, the order of the locks, who receives
+the slot or the errors.
 
-## Qué pasaba
+## What was happening
 
-Cada paso del reparto (`attempt`) toma la fila de la persona (`query_person_lock`) y la tiene tomada
-hasta confirmar. Con ese candado tomado hacía seis idas y vueltas con Node cuando no tomaba lugar, y
-siete cuando lo tomaba: tomar la conexión, limpiar lo vencido, leer la señal, leer las filas de la
-conexión, leer lo que tienen las personas, escribir y confirmar. Entre una y otra la transacción
-queda `idle in transaction` esperando a Node. Todos los pedidos de una persona hacen fila sobre ese
-candado. Con la CPU llena, cada ida y vuelta tarda más y la fila entera se alarga.
+Each allocation step (`attempt`) takes the person's row (`query_person_lock`) and holds it
+until committing. With that lock held it made six round trips with Node when it took no slot, and
+seven when it took it: taking the connection, cleaning what had expired, reading the signal, reading the rows of the
+connection, reading what the people have, writing and committing. Between one and another the transaction
+stays `idle in transaction` waiting for Node. All the requests of a person queue on that
+lock. With the CPU full, each round trip takes longer and the whole queue lengthens.
 
-## Decisión
+## Decision
 
-La limpieza, la señal, las filas vigentes de la conexión y lo de primer plano de las personas
-implicadas se leen en **una sola sentencia** (`lookStatement`), después de tomar la conexión. Con el
-candado de la persona tomado quedan tres idas y vueltas cuando no toma lugar y cuatro cuando lo toma.
+The cleanup, the signal, the live rows of the connection and the foreground work of the people
+involved are read in **a single statement** (`lookStatement`), after taking the connection. With the
+person's lock held, three round trips remain when it takes no slot and four when it takes it.
 
-- La sentencia de la señal (`signalStatement`) va adentro sin cambios, como una subconsulta. Sigue
-  anotando la versión leída en `mixto.signal_seen`.
-- Todo sale de la misma foto. La limpieza no se ve en lo leído y no hace falta: borra filas vencidas,
-  y lo leído filtra `expires_at >= now()`.
-- Las personas cuyo uso se cuenta son las mismas de antes: quien pide, quienes esperan en la cola
-  directa de la conexión y las de la señal en esa conexión.
-- La conexión se sigue tomando en su propia sentencia, antes de leer. Si se tomara en la misma, lo
-  leído podría ser de una foto de antes de esperar ese candado y no ver lo que escribió quien lo
-  tenía.
-- Una prueba mira que el costo estimado de la sentencia nueva quede bajo `jit_above_cost`, como ya se
-  hacía con la de la señal.
+- The signal statement (`signalStatement`) goes inside unchanged, as a subquery. It still
+  records the version read in `mixto.signal_seen`.
+- Everything comes from the same snapshot. The cleanup is not seen in what is read and need not be: it deletes expired rows,
+  and what is read filters `expires_at >= now()`.
+- The people whose use is counted are the same as before: whoever asks, those waiting in the direct queue
+  of the connection and those of the signal on that connection.
+- The connection is still taken in its own statement, before reading. If it were taken in the same one, what
+  is read could be from a snapshot from before waiting for that lock and not see what whoever
+  held it wrote.
+- A test looks that the estimated cost of the new statement stay below `jit_above_cost`, as was already
+  done with that of the signal.
 
-## Lo que se midió
+## What was measured
 
-`query-slots-person.test.ts` solo, la prueba «en el borde» (24 pedidos a la vez, 3 rondas), con 8
-quemadores de CPU. «Tomado» es el tiempo con el candado de la persona tomado en cada paso.
+`query-slots-person.test.ts` alone, the test «en el borde» (24 requests at once, 3 rounds), with 8
+CPU burners. "Held" is the time with the person's lock held in each step.
 
-| Servidores           | Código  | Pasan    | Duración de la prueba | Reintentos | Tomado (mediana) |
-| -------------------- | ------- | -------- | --------------------- | ---------- | ---------------- |
-| Prioridad normal     | antes   | 10 de 10 | 348 a 450 ms          | 0          | 3,4 a 4,1 ms     |
-| Prioridad normal     | después | 10 de 10 | 294 a 405 ms          | 0          | sin medir        |
-| `--baja` (`nice` 10) | antes   | 10 de 10 | 2381 a 4370 ms        | 3 a 21     | 21 a 47 ms       |
-| `--baja` (`nice` 10) | después | 10 de 10 | 1922 a 3462 ms        | 2 a 17     | 13 a 38 ms       |
+| Servers              | Code   | Pass     | Test duration   | Retries | Held (median) |
+| -------------------- | ------ | -------- | --------------- | ------- | ------------- |
+| Normal priority      | before | 10 of 10 | 348 to 450 ms   | 0       | 3.4 to 4.1 ms |
+| Normal priority      | after  | 10 of 10 | 294 to 405 ms   | 0       | not measured  |
+| `--baja` (`nice` 10) | before | 10 of 10 | 2381 to 4370 ms | 3 to 21 | 21 to 47 ms   |
+| `--baja` (`nice` 10) | after  | 10 of 10 | 1922 to 3462 ms | 2 to 17 | 13 to 38 ms   |
 
-Con el tope roto (la fila de la persona leída sin `for no key update`), la prueba cae 10 de 10,
-con carga y sin ella: sigue cuidando el tope.
+With the cap broken (the person's row read without `for no key update`), the test fails 10 of 10,
+with load and without it: it still guards the cap.
 
-Las pruebas corrieron dentro del turno, con `nice` 5 para la prueba y los quemadores. Con `--baja`,
-Postgres quedó en `nice` 15, es decir, 10 por debajo de los dos, como en la medición.
+The tests ran inside the turn, with `nice` 5 for the test and the burners. With `--baja`,
+Postgres was left at `nice` 15, that is, 10 below both, as in the measurement.
 
-Lo que más pesa es la prioridad de los servidores, no el código. Con `--baja`, Postgres corre detrás
-de los quemadores y cada paso tarda unas diez veces más. La sentencia única baja la duración media
-de 3,2 s a 2,9 s con `--baja`. Ayuda, pero no lo resuelve sola.
+What weighs most is the priority of the servers, not the code. With `--baja`, Postgres runs behind
+the burners and each step takes about ten times longer. The single statement lowers the average duration
+from 3.2 s to 2.9 s with `--baja`. It helps, but it does not solve it alone.
 
-## Lo que queda abierto
+## What remains open
 
-- Mientras haya varias idas y vueltas con el candado tomado, la fila depende de cuánto tarda Node en
-  mandar la sentencia siguiente. Para que no dependa, el paso entero tendría que correr en la base,
-  en una sola llamada. Eso exige escribir `planSeats` en SQL y mantenerlo igual que en TypeScript.
-  Es un cambio más largo y no se hizo aquí.
-- Los controles que corren las pruebas con servidores `--baja` bajo carga miden sobre todo cómo
-  reparte la CPU el sistema.
+- While there are several round trips with the lock held, the queue depends on how long Node takes to
+  send the next statement. For it not to depend, the whole step would have to run in the database,
+  in a single call. That requires writing `planSeats` in SQL and keeping it the same as in TypeScript.
+  It is a longer change and was not done here.
+- The controls that run the tests with `--baja` servers under load measure above all how
+  the system allocates the CPU.

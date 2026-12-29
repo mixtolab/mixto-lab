@@ -1,70 +1,70 @@
-# 0246. Los widgets preguntan al modelo
+# 0246. Widgets ask the model
 
-Fecha: 2026-12-27. Estado: propuesto. Construye F5a tarea 6 sobre los ADR 0225, 0237 y 0239. Cambia
-el documento de página (versión 2), que es un contrato: está marcado como **propuesta** hasta que se
-apruebe.
+Date: 2026-12-27. Status: proposed. It builds F5a task 6 on ADR 0225, 0237 and 0239. It changes
+the page document (version 2), which is a contract: it is marked as **proposal** until it is
+approved.
 
-## Contexto
+## Context
 
-Una métrica es una medida de un modelo publicado. La misma métrica tiene que dar la misma cifra en un
-widget, al explorar y en una respuesta, y los widgets que ya existen tienen que quedar igual.
+A metric is a measure of a published model. The same metric has to give the same figure in a
+widget, on exploring and in an answer, and the widgets that already exist have to stay the same.
 
-## Decisión
+## Decision
 
-1. **Una sola puerta.** `askDataModel` responde una pregunta sobre lo publicado de un modelo. La usan
-   la ruta `POST /api/w/[slug]/models/[modelId]/query` y los datos de una página. Cada sentencia del
-   motor corre por `runQuery`, como cualquier consulta: límites de la conexión, turno, historial y
-   confirmación de lectura. La sentencia ya lleva las políticas escritas dentro; no se vuelven a
-   aplicar. Con una política de por medio, el mensaje de la fuente va solo a quien ve toda la
-   conexión.
-2. **El documento de página, versión 2.** La página declara `models` (alias → id), como `datasets`
-   (siempre presente, vacío si no hay: los cambios sobre la página, ADR 0257, lo piden así), y
-   un widget puede tener `modelData` en vez de `data`: medidas, cortes (`by`), filtros (con valor
-   fijo o de una variable), relaciones, moneda, orden, tope y ranuras. `data` no cambia: la
-   conversión desde la 1 solo agrega `models: {}`.
-3. **Quién ve qué.** Preguntar directo pide `query.edit` en cada dataset del modelo. Por una página
-   publicada que declara el modelo basta `page.view`, como con sus datasets (ADR 0183). En los dos
-   casos se aplica la política de cada dataset a quien pregunta. Quien guarda o publica una página
-   con un modelo tiene que poder leer cada dataset de lo publicado del modelo.
-4. **Publicar una página revisa la pregunta** contra lo publicado del modelo: que exista, que tenga
-   versión publicada y que nombre medidas, dimensiones y niveles que tiene. Un modelo que usa una
-   página publicada no se borra.
-5. **Lo que la cifra tiene de particular se dice en el widget** (filas sin moneda, tasas que faltan,
-   permisos que recortan). Viajan solo los códigos.
-6. **En el editor, un modelo es una fuente más.** La galería ofrece los modelos publicados junto a
-   los datasets; en cada ranura se eligen métricas y cortes, y las fechas, cada cuánto. No se elige
-   cómo sumar. Se ofrece solo a los tipos que piden métricas y les basta un resultado.
-7. **Cada tabla del modelo arma su consulta.** Dos tablas pueden leer el mismo dataset con valores
-   distintos de un parámetro; el motor ahora pide la consulta por tabla y no solo por dataset.
+1. **A single door.** `askDataModel` answers a question about what is published of a model. It is used by
+   the route `POST /api/w/[slug]/models/[modelId]/query` and the data of a page. Each statement of the
+   engine runs through `runQuery`, like any query: connection limits, turn, history and
+   read confirmation. The statement already carries the policies written inside; they are not applied
+   again. With a policy involved, the source's message goes only to whoever sees the whole
+   connection.
+2. **The page document, version 2.** The page declares `models` (alias → id), like `datasets`
+   (always present, empty if there are none: the changes to the page, ADR 0257, ask for it that way), and
+   a widget can have `modelData` instead of `data`: measures, breakdowns (`by`), filters (with a fixed
+   value or one from a variable), relationships, currency, order, cap and slots. `data` does not change: the
+   conversion from 1 only adds `models: {}`.
+3. **Who sees what.** Asking directly asks for `query.edit` on each dataset of the model. Through a published
+   page that declares the model `page.view` is enough, as with its datasets (ADR 0183). In both
+   cases the policy of each dataset is applied to whoever asks. Whoever saves or publishes a page
+   with a model has to be able to read each dataset of what is published of the model.
+4. **Publishing a page checks the question** against what is published of the model: that it exist, that it have
+   a published version and that it name measures, dimensions and levels it has. A model that a
+   published page uses is not deleted.
+5. **What is particular about the figure is said on the widget** (rows without a currency, missing rates,
+   permissions that trim). Only the codes travel.
+6. **In the editor, a model is one more source.** The gallery offers the published models next to
+   the datasets; in each slot metrics and breakdowns are chosen, and for dates, how often. How
+   to add up is not chosen. It is offered only to the types that ask for metrics and for which one result is enough.
+7. **Each table of the model builds its query.** Two tables can read the same dataset with different
+   values of a parameter; the engine now asks for the query per table and not only per dataset.
 
-8. **La respuesta dice cómo se escribe cada columna.** El formato y los decimales son los del
-   modelo y, en lo que el modelo no dice, los de la columna del dataset (una suma, un promedio, un
-   mínimo, un máximo o un corte). El widget los copia, igual que con un dataset.
+8. **The answer says how each column is written.** The format and the decimals are those of the
+   model and, in what the model does not say, those of the dataset column (a sum, an average, a
+   minimum, a maximum or a breakdown). The widget copies them, the same as with a dataset.
 
-9. **Un widget todavía no compara períodos.** Una métrica con `COMPARED` o `CHANGE` (ADR 0255) no
-   se ofrece en el editor, y publicar una página que la nombra la rechaza: saldría vacía.
+9. **A widget does not compare periods yet.** A metric with `COMPARED` or `CHANGE` (ADR 0255) is not
+   offered in the editor, and publishing a page that names it rejects it: it would come out empty.
 
-## Lo que se supone
+## What is assumed
 
-- **Publicar el modelo autoriza sus cambios.** Si se publica otra versión del modelo, las páginas
-  muestran la definición nueva sin publicarse de nuevo, también si la medida pasa a leer otro dataset.
-  Publicar un modelo ya pide acceso completo a sus conexiones. Si lo nuevo ya no tiene algo que un
-  widget pide, ese widget muestra un error y los demás siguen.
+- **Publishing the model authorizes its changes.** If another version of the model is published, the pages
+  show the new definition without being published again, also if the measure comes to read another dataset.
+  Publishing a model already asks for full access to its connections. If the new one no longer has something a
+  widget asks for, that widget shows an error and the others continue.
 
-## Las reglas de comparación guardadas
+## The saved comparison rules
 
-Una pregunta a un modelo puede comparar con una regla con nombre del espacio (ADR 0162 y 0255). La
-lee quien responde, y el calendario propio de la regla se lee con los permisos de quien pregunta,
-por el mismo camino que en la comparación de un dataset. Los widgets todavía no piden comparar: hoy
-solo llega por la ruta de preguntas.
+A question to a model can compare with a named rule of the workspace (ADR 0162 and 0255). Whoever
+answers reads it, and the own calendar of the rule is read with the permissions of whoever asks,
+along the same path as in the comparison of a dataset. Widgets do not ask to compare yet: today
+it only arrives through the questions route.
 
-## Lo que queda pendiente
+## What is left pending
 
-- **Sin caché.** Lo de un modelo va a la fuente en cada apertura. Guardarlo pide una llave con la
-  decisión de acceso de todos los datasets que entran y sus versiones.
-- **Varias monedas en un widget.** Sin moneda elegida, una medida con varias llega en varias columnas
-  y el widget no la dibuja: hay que elegir una en su enlace.
-- Comparar períodos (tarea 4), formas adicionales (totales aparte) y elegir la medida con una
+- **Without cache.** What belongs to a model goes to the source on each opening. Saving it asks for a key with the
+  access decision of all the datasets that go in and their versions.
+- **Several currencies in a widget.** Without a chosen currency, a measure with several arrives in several columns
+  and the widget does not draw it: one has to be chosen in its binding.
+- Comparing periods (task 4), additional shapes (totals apart) and choosing the measure with a
   variable.
-- Desde el editor todavía no se ponen filtros, orden ni tope en un widget de un modelo: se escriben
-  en el código de la página.
+- From the editor, filters, order or cap are not yet set on a model widget: they are written
+  in the page's code.

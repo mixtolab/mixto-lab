@@ -1,57 +1,57 @@
-# 0076. El `override` vuelve a estar vigilado: `pnpm-workspace.yaml` se lee con cierre
+# 0076. Watched `override` in the workspace: `pnpm-workspace.yaml` is read fail-closed
 
-Fecha: 2026-11-20. Estado: aceptada, revisada (frontera F1-1).
+Date: 2026-11-20. Status: accepted, reviewed (boundary F1-1).
 
-Otros pendientes (graves de la revisión de frontera F1-1). Toca `scripts/check-supply.mjs`, que
-vigila la cadena de dependencias (ADR 0049, regla 1).
+Other pending items (serious ones of the review of boundary F1-1). It touches `scripts/check-supply.mjs`, which
+watches the supply chain (ADR 0049, rule 1).
 
-## Qué estaba mal
+## What was wrong
 
-1. Otro cambio movió el `override` de `package.json` a `pnpm-workspace.yaml`, que es
-   donde pnpm 10.28 lo lee. `check:supply` seguía mirando solo `package.json`: un `override` con
-   rango (`^0.25.0`) en el archivo nuevo pasaba en verde. La regla 1 del ADR 0049 quedaba sin
-   cubrir justo en el sitio donde pnpm aplica el valor.
-2. En `package.json`, `pkg.pnpm?.overrides ?? pkg.overrides` miraba solo el primero de los dos
-   sitios que existieran, y no miraba `resolutions`, que pnpm también lee.
-3. La entrada de la tarea 16 en el registro interno había perdido el encabezado
-   `### Revisión` y la primera línea del párrafo. Se restauró copiándolos de `b70324b`.
+1. Another change moved the `override` from `package.json` to `pnpm-workspace.yaml`, which is
+   where pnpm 10.28 reads it. `check:supply` still looked only at `package.json`: an `override` with a
+   range (`^0.25.0`) in the new file passed green. Rule 1 of ADR 0049 was left uncovered
+   precisely where pnpm applies the value.
+2. In `package.json`, `pkg.pnpm?.overrides ?? pkg.overrides` looked only at the first of the two
+   places that existed, and did not look at `resolutions`, which pnpm also reads.
+3. The entry of task 16 in the internal log had lost the heading
+   `### Revisión` and the first line of the paragraph. It was restored by copying them from `b70324b`.
 
-## Decisión
+## Decision
 
-`check:supply` revisa `pnpm-workspace.yaml` con un lector propio, sin dependencia nueva (una
-dependencia nueva cambia `pnpm-lock.yaml`, y el lector necesario es chico).
+`check:supply` checks `pnpm-workspace.yaml` with a reader of its own, without a new dependency (a
+new dependency changes `pnpm-lock.yaml`, and the reader needed is small).
 
-**Cómo se lee.** `parseWorkspaceYaml` entiende solo lo que ese archivo usa: mapas por sangría,
-listas con guion, claves y valores con comillas simples o dobles o sin ellas, y comentarios (de
-línea o al final). **Lo que no entiende lo rechaza con un error y el control falla**: llaves o
-corchetes en línea, anclas y alias, bloques `|` y `>`, etiquetas, tabuladores, valores en varias
-líneas, claves repetidas, comillas sin cerrar, elementos de lista anidados. Por eso es robusto
-ante un cambio de forma del YAML: nunca interpreta mal en silencio. Una forma nueva rompe el
-control (rojo, con el número de línea), no lo deja ciego. Los comentarios y las comillas no
-cambian lo que se lee.
+**How it is read.** `parseWorkspaceYaml` understands only what that file uses: maps by indentation,
+lists with a dash, keys and values with single or double quotes or without them, and comments (whole
+line or at the end). **What it does not understand it rejects with an error and the control fails**: inline braces or
+brackets, anchors and aliases, `|` and `>` blocks, tags, tabs, values on several
+lines, repeated keys, unclosed quotes, nested list items. That is why it is robust
+against a change of shape of the YAML: it never misreads silently. A new shape breaks the
+control (red, with the line number), it does not leave it blind. Comments and quotes do not
+change what is read.
 
-**Qué se exige.**
+**What is required.**
 
-- `overrides`, `catalog` y cada catálogo de `catalogs`: toda versión debe ser exacta (la misma
-  regla de siempre, `EXACT_SEMVER`). El mensaje dice el archivo, el campo, el paquete y lo que
-  encontró.
-- Cualquier otro campo de primer nivel falla con "no está revisado por check:supply", salvo
-  `packages` y las listas de compilaciones (`onlyBuiltDependencies`, `ignoredBuiltDependencies`,
-  `neverBuiltDependencies`), que no fijan versiones. Así un campo nuevo que pnpm aplique
-  (`patchedDependencies`, `packageExtensions`, etc.) no pasa sin que alguien lo revise y lo
-  agregue al control.
-- En `package.json` se miran los tres sitios que pnpm lee: `pnpm.overrides`, `overrides` y
-  `resolutions`, todos, no el primero que exista.
+- `overrides`, `catalog` and each catalog of `catalogs`: every version must be exact (the same
+  rule as always, `EXACT_SEMVER`). The message says the file, the field, the package and what it
+  found.
+- Any other first-level field fails with "is not checked by check:supply", except
+  `packages` and the build lists (`onlyBuiltDependencies`, `ignoredBuiltDependencies`,
+  `neverBuiltDependencies`), which fix no versions. So a new field pnpm applies
+  (`patchedDependencies`, `packageExtensions`, etc.) does not pass without someone reviewing it and
+  adding it to the control.
+- In `package.json` the three places pnpm reads are looked at: `pnpm.overrides`, `overrides` and
+  `resolutions`, all of them, not the first that exists.
 
-## Qué se supone y qué pasa si falla
+## What is assumed and what happens if it fails
 
-Se supone que `pnpm-workspace.yaml` seguirá siendo simple. Si deja de serlo, el control se pone
-rojo y pide revisarlo; no pierde ni corrompe datos. El costo es que un campo legítimo nuevo
-exige tocar `check-supply.mjs`: es el propósito.
+It is assumed that `pnpm-workspace.yaml` will stay simple. If it stops being so, the control turns
+red and asks to review it; it does not lose or corrupt data. The cost is that a new legitimate field
+requires touching `check-supply.mjs`: that is the purpose.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Quien agregue un campo a `pnpm-workspace.yaml` lo agrega también a `check-supply.mjs` (a
-  `WORKSPACE_PLAIN_KEYS` si no fija versiones, o con su regla si las fija) y a su prueba.
-- Si la forma del archivo crece mucho (anclas, listas anidadas), conviene pasar a una biblioteca
-  de YAML fijada en el lock, con aviso al equipo por el cambio de `pnpm-lock.yaml`.
+- Whoever adds a field to `pnpm-workspace.yaml` adds it to `check-supply.mjs` too (to
+  `WORKSPACE_PLAIN_KEYS` if it fixes no versions, or with its rule if it does) and to its test.
+- If the file's shape grows a lot (anchors, nested lists), it is worth moving to a YAML
+  library fixed in the lock, with a warning to the team about the change of `pnpm-lock.yaml`.

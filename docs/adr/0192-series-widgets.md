@@ -1,189 +1,189 @@
-# 0192. Widgets de series: línea y área, barras y combinado de dos ejes
+# 0192. Series widgets: line and area, bars and a dual-axis combo
 
-Fecha: 2026-11-27. Estado: propuesto, sin revisar. Tarea 14 de F2, primera tanda de Series.
-Va sobre el PR base otro cambio (ADR 0194), ya en main. No toca rutas sensibles ni agrega migraciones. Cambia
-`pnpm-lock.yaml` (tres paquetes nuevos, y la pieza común declara `zod`).
+Date: 2026-11-27. Status: proposed, not reviewed. F2 task 14, first batch of Series.
+It goes over the base PR of another change (ADR 0194), already in main. It touches no sensitive paths and adds no migrations. It changes
+`pnpm-lock.yaml` (three new packages, and the common piece declares `zod`).
 
-## Qué se hizo
+## What was done
 
-Tres tipos de widget, cada uno en su paquete, que se descubren al instalar (ADR 0166):
+Three widget types, each in its package, which are discovered on install (ADR 0166):
 
-| Tipo          | Paquete                       | Ranuras                                                           |
-| ------------- | ----------------------------- | ----------------------------------------------------------------- |
-| `line-chart`  | `packages/widget-line-chart`  | `axis` (1), `values` (1 a 6), `projection` (0 a 6)                |
-| `bar-chart`   | `packages/widget-bar-chart`   | `axis` (1), `values` (1 a 6)                                      |
-| `combo-chart` | `packages/widget-combo-chart` | `axis` (1), `bars` (1 a 6), `lines` (1 a 6), `projection` (0 a 6) |
+| Type          | Package                       | Slots                                                                |
+| ------------- | ----------------------------- | -------------------------------------------------------------------- |
+| `line-chart`  | `packages/widget-line-chart`  | `axis` (1), `values` (1 to 6), `projection` (0 to 6)                 |
+| `bar-chart`   | `packages/widget-bar-chart`   | `axis` (1), `values` (1 to 6)                                        |
+| `combo-chart` | `packages/widget-combo-chart` | `axis` (1), `bars` (1 to 6), `lines` (1 to 6), `projection` (0 to 6) |
 
-El eje admite `date`, `datetime`, `text` e `integer`. La proyección, las líneas de referencia, las
-bandas y las anotaciones son **capacidades** de cada tipo, no tipos aparte (el registro interno,
-«Catálogo de widgets de F2»).
+The axis admits `date`, `datetime`, `text` and `integer`. The projection, the reference lines, the
+bands and the annotations are **capabilities** of each type, not separate types (the internal record,
+"Catalog of F2 widgets").
 
-## Decisión
+## Decision
 
-### 1. Lo común va a la pieza (`@mixto/widgets-kit/series` y `series-schema`)
+### 1. What is common goes to the piece (`@mixto/widgets-kit/series` and `series-schema`)
 
-Los tres widgets leen el resultado igual y arman la misma clase de opción: cambia qué series van y
-de qué tipo. Eso vive en la pieza común, no copiado en tres paquetes (ADR 0184):
+The three widgets read the result the same and build the same kind of option: what changes is which series go and
+of what type. That lives in the common piece, not copied into three packages (ADR 0184):
 
-- `series.ts` (lo lee el navegador, sin Zod): `seriesOption(result, plan)` arma la opción del
-  gráfico desde un `SeriesPlan` (qué ranura es el eje, qué series van, en qué eje de valores, si
-  se apilan o rellenan, si van de lado y qué marcas llevan). También `partsOf`, `readNames`,
-  `readMarks` y los topes.
-- `series-schema.ts` (solo la definición, con Zod): `MARK_OPTIONS`, `NAMES`, `FORM_FIELDS`,
-  `AXIS_SLOT`, `measuresSlot`, `SERIES_SIZE` y las etiquetas de las opciones.
+- `series.ts` (read by the browser, without Zod): `seriesOption(result, plan)` builds the chart
+  option from a `SeriesPlan` (which slot is the axis, which series go, on which value axis, whether
+  they are stacked or filled, whether they go sideways and which marks they carry). Also `partsOf`, `readNames`,
+  `readMarks` and the caps.
+- `series-schema.ts` (only the definition, with Zod): `MARK_OPTIONS`, `NAMES`, `FORM_FIELDS`,
+  `AXIS_SLOT`, `measuresSlot`, `SERIES_SIZE` and the labels of the options.
 
-Cada widget queda en su plan (`linePlan`, `barPlan`, `comboPlan`) y su componente.
+Each widget is left with its plan (`linePlan`, `barPlan`, `comboPlan`) and its component.
 
-### 2. Cómo va el eje
+### 2. How the axis goes
 
-- **`date`**: eje de categorías con la forma `date` del ADR 0164. La capa escribe cada fecha como
-  viene, sin pasarla por una zona.
-- **`datetime`**: eje de tiempo. Cada punto va en milisegundos (`Date.parse` del texto ISO): la
-  capa no admite un texto que se pueda leer de dos maneras (`time-axis.ts`), y las marcas del eje
-  las pone la capa en la zona del espacio (ADR 0169 y 0187).
-- **`text` e `integer`**: categorías, como vienen. Un año (`2026`) no se escribe «2.026».
-- **Una fila sin valor en el eje** va como «sin dato» (`-`, que la capa escribe con la razón
-  `missing`). No se pierde.
-- **El orden** es el de las filas: lo decide la forma (`sort`), no el widget.
+- **`date`**: category axis with the `date` form of ADR 0164. The layer writes each date as it
+  comes, without passing it through a zone.
+- **`datetime`**: time axis. Each point goes in milliseconds (`Date.parse` of the ISO text): the
+  layer does not admit a text that can be read two ways (`time-axis.ts`), and the axis ticks
+  are put by the layer in the zone of the workspace (ADR 0169 and 0187).
+- **`text` and `integer`**: categories, as they come. A year (`2026`) is not written "2.026".
+- **A row without a value on the axis** goes as "no data" (`-`, which the layer writes with the reason
+  `missing`). It is not lost.
+- **The order** is that of the rows: the shape decides it (`sort`), not the widget.
 
-### 3. Los números
+### 3. The numbers
 
-- El eje de valores toma la forma de la primera columna de su ranura, con lo que la persona fije
-  (`format`, `decimals`). Se abrevia como la cifra de un indicador (`writers.value`): con `auto`,
-  desde un millón; y abreviado, sin los decimales de la columna salvo que la persona los fije.
-- El aviso de cada serie va con la forma de su columna, entera, sin abreviar.
-- En el combinado cada eje tiene su forma (`leftFormat`…, `rightFormat`…).
+- The value axis takes the form of the first column of its slot, with what the person fixes
+  (`format`, `decimals`). It is abbreviated like the figure of an indicator (`writers.value`): with `auto`,
+  from a million; and abbreviated, without the decimals of the column unless the person fixes them.
+- The tooltip of each series goes with the form of its column, whole, without abbreviating.
+- In the combo each axis has its form (`leftFormat`…, `rightFormat`…).
 
-### 4. La proyección
+### 4. The projection
 
-Una columna de `projection` continúa la de `values` (o `lines`) que ocupa su mismo lugar. Es la
-receta del ADR 0194: dos series con el mismo nombre, la real y la proyectada con `projected: true`,
-que empieza en el último punto real para que el trazo no se corte. Un valor sin pareja va sin
-proyección. Como el punteado no se lee sin ver el trazo, el widget lo dice con texto sobre el
-gráfico («Punteada: proyección.»).
+A column of `projection` continues that of `values` (or `lines`) that takes its same place. It is the
+recipe of ADR 0194: two series with the same name, the real one and the projected one with `projected: true`,
+which starts at the last real point so that the stroke is not cut. A value without a partner goes without
+a projection. Since the dotted line cannot be read without seeing the stroke, the widget says it with text above the
+chart ("Punteada: proyección.").
 
-### 5. Las marcas
+### 5. The marks
 
-Cuatro listas en las opciones, de hasta seis cada una (`MAX_MARKS`):
+Four lists in the options, of up to six each (`MAX_MARKS`):
 
-| Opción        | Qué es                                                                                             | Cómo se dibuja                                            |
-| ------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `references`  | Línea de referencia: un valor escrito o el promedio, la mediana, el mínimo o el máximo de la serie | `markLine` sobre la primera serie del eje de la izquierda |
-| `valueBands`  | Banda sobre los valores (`from`, `to`)                                                             | `markArea` con `yAxis` (o `xAxis` de lado)                |
-| `periodBands` | Banda sobre el eje (`from`, `to`, como vienen en el resultado)                                     | `markArea` con el valor del eje de su fila                |
-| `annotations` | Un texto sobre el punto de una serie (`at`, `series` por lugar)                                    | `markPoint` con `coord`                                   |
+| Option        | What it is                                                                                           | How it is drawn                                    |
+| ------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `references`  | Reference line: a written value or the average, the median, the minimum or the maximum of the series | `markLine` on the first series of the left axis    |
+| `valueBands`  | Band over the values (`from`, `to`)                                                                  | `markArea` with `yAxis` (or `xAxis` when sideways) |
+| `periodBands` | Band over the axis (`from`, `to`, as they come in the result)                                        | `markArea` with the axis value of its row          |
+| `annotations` | A text over the point of a series (`at`, `series` by place)                                          | `markPoint` with `coord`                           |
 
-**En una pila** (el área apilada, las barras apiladas), la anotación va donde termina el tramo de
-su serie, no a la altura de su valor: la suma que arma la librería (`samesign`, cada valor sobre la
-serie anterior de su pila cuyo total tiene su signo). Lo mismo decide si el eje se abrevia: lo que
-alcanza la pila, no una serie sola. Y las proyecciones de una pila se apilan entre ellas, en una
-pila aparte (`<pila>:projection`): sobre la real, el último punto se contaba dos veces.
+**In a stack** (the stacked area, the stacked bars), the annotation goes where the segment of
+its series ends, not at the height of its value: the sum the library builds (`samesign`, each value over the
+previous series of its stack whose total has its sign). The same decides whether the axis is abbreviated: what
+the stack reaches, not a series alone. And the projections of a stack are stacked among themselves, in a
+separate stack (`<pila>:projection`): over the real one, the last point was counted twice.
 
-Una banda o una anotación que nombra un valor del eje que el resultado no trae **no se dibuja**:
-no se inventa dónde iría. Las marcas nunca van sobre la proyección. El estilo y la etiqueta los pone
-la capa (ADR 0194, punto 4).
+A band or an annotation that names a value of the axis the result does not bring **is not drawn**:
+where it would go is not invented. The marks never go over the projection. The style and the label are put by
+the layer (ADR 0194, point 4).
 
-### 6. Opciones y su valor de fábrica
+### 6. Options and their default value
 
-| Opción                           | De fábrica     | Por qué                                                                 |
-| -------------------------------- | -------------- | ----------------------------------------------------------------------- |
-| `area` (línea)                   | `none`         | La línea sola es la de Tinta; el área se pide (`filled`, `stacked`).    |
-| `stacked` (barras, combinado)    | `false`        | Agrupadas se comparan entre sí; apiladas, solo el total.                |
-| `horizontal` (barras)            | `false`        | De lado es para un ranking con nombres largos: se pide.                 |
-| `names`, `barNames`, `lineNames` | `[]`           | Vacío es el nombre de la columna, como en la fila de indicadores.       |
-| `showLegend`                     | `true`         | Con una sola serie la leyenda no se pone igual: el título ya la nombra. |
-| `format`, `decimals`             | `auto`, `null` | Los de la columna (ADR 0038).                                           |
-| `abbreviate`                     | `auto`         | Desde un millón, como los indicadores.                                  |
-| Las cuatro listas de marcas      | `[]`           | Ninguna marca es de fábrica.                                            |
+| Option                           | Default        | Why                                                                                  |
+| -------------------------------- | -------------- | ------------------------------------------------------------------------------------ |
+| `area` (line)                    | `none`         | The line alone is that of Tinta; the area is asked for (`filled`, `stacked`).        |
+| `stacked` (bars, combo)          | `false`        | Grouped, they compare among themselves; stacked, only the total.                     |
+| `horizontal` (bars)              | `false`        | Sideways is for a ranking with long names: it is asked for.                          |
+| `names`, `barNames`, `lineNames` | `[]`           | Empty is the name of the column, as in the indicator row.                            |
+| `showLegend`                     | `true`         | With a single series the legend is not put all the same: the title already names it. |
+| `format`, `decimals`             | `auto`, `null` | Those of the column (ADR 0038).                                                      |
+| `abbreviate`                     | `auto`         | From a million, like the indicators.                                                 |
+| The four lists of marks          | `[]`           | No mark is by default.                                                               |
 
-### 7. La comparación de período: lo que necesitan estos widgets (para otro cambio)
+### 7. The period comparison: what these widgets need (for another change)
 
-Hoy no llega: `WidgetData` no tiene dónde llevarla (ADR 0183, punto 9), y cambiarlo es del contrato
-de widget y de `page-data.ts`, que entran en otro cambio después de la tarea 17 (decisión del
-orquestador, 27-nov-2026). Los tres tipos declaran `compare: false` en su versión 1. Lo que van a
-necesitar:
+Today it does not arrive: `WidgetData` has nowhere to carry it (ADR 0183, point 9), and changing it belongs to the widget
+contract and to `page-data.ts`, which come in another change after task 17 (decision of the
+orchestrator, 27-Nov-2026). The three types declare `compare: false` in their version 1. What they will
+need:
 
-- **Qué reciben.** Junto a `main`, por cada fila de `main` y cada columna de `values`, `bars` o
-  `lines`: el valor de comparación y la variación (`ComparedRow` de `@mixto/query`: `comparedWith`
-  y `values[]` con `comparison` y `variation`). También las filas que solo están en el período de
-  comparación (`comparisonOnly`), con la fecha actual con que se emparejan.
-- **Cómo lo dibujan.** Cada serie suma una serie de comparación, con el nombre
-  «<serie> (comparación)» desde las claves de idioma y una declaración nueva de la capa
-  (`series[i].compared: true`) que la pinta como dice Tinta: `chartAxisLabel`, 1,5 px, continua.
-  En las barras, una barra apagada al lado. El aviso de cada punto suma la variación con
-  `writers.change`. Un punto de `comparisonOnly` va en la categoría de su fecha actual, con la serie
-  actual vacía ahí.
-- **Cómo entra.** La versión 2 de cada tipo con `compare: true` y su conversión
-  (`upgrades[1]`, sin cambiar las opciones). `seriesOption` suma la serie de comparación; los planes
-  de cada widget no cambian.
+- **What they receive.** Next to `main`, for each row of `main` and each column of `values`, `bars` or
+  `lines`: the comparison value and the variation (`ComparedRow` of `@mixto/query`: `comparedWith`
+  and `values[]` with `comparison` and `variation`). Also the rows that are only in the comparison
+  period (`comparisonOnly`), with the current date they are paired with.
+- **How they draw it.** Each series adds a comparison series, with the name
+  "<serie> (comparación)" from the language keys and a new declaration of the layer
+  (`series[i].compared: true`) that paints it as Tinta says: `chartAxisLabel`, 1.5 px, solid.
+  In bars, a muted bar beside it. The tooltip of each point adds the variation with
+  `writers.change`. A point of `comparisonOnly` goes in the category of its current date, with the current
+  series empty there.
+- **How it comes in.** Version 2 of each type with `compare: true` and its conversion
+  (`upgrades[1]`, without changing the options). `seriesOption` adds the comparison series; the plans
+  of each widget do not change.
 
-### 8. El clic en un punto o en una categoría (ADR 0205), en la versión 1
+### 8. The click on a point or on a category (ADR 0205), in version 1
 
-Los tres tipos declaran `select` en su versión 1 con `SELECT_EVENT_DECLARATION` (ADR 0195, punto
-7): el clic entró a la capa antes que estos tipos a main, así que no necesitan una versión 2 solo
-para sumarlo. Las copias congeladas de la versión 1 lo llevan.
+The three types declare `select` in their version 1 with `SELECT_EVENT_DECLARATION` (ADR 0195, point
+7): the click entered the layer before these types did main, so they do not need a version 2 only
+to add it. The frozen copies of version 1 carry it.
 
-- **Cada dato lleva su fila** (`{ value, row }`; en un eje de tiempo `{ value: [instante, cifra],
-  row }`), también los de la proyección y los que no tienen valor. La fila es su lugar en
-  `data.main.rows`: en un eje de tiempo una fila sin instante no se dibuja, y el lugar del punto ya
-  no es la fila. Cada categoría tiene una sola fila (una por valor del eje), así que la categoría
-  entera también se elige.
-- **El `value` del evento.** Sobre un punto, el campo de su serie (`seriesFields`, en el orden de
-  la opción): el nombre de la columna que dibuja, como los indicadores. Una proyección dice el de
-  la serie que continúa: la persona ve una sola serie con su tramo punteado, y lo que elige es esa
-  medida. Sobre una categoría (`series: null`), ninguno: solo la fila (ADR 0205, punto 3).
-- **Solo con interacciones.** `seriesPick` devuelve `undefined` si el documento no le da
-  interacciones a `select`, y entonces la capa no escucha. Una serie que no está en la lista no
-  elige nada: no se escribe un campo que no se sabe.
-- **El nombre del gráfico lo dice.** Con interacciones, la figura suma «Se elige un punto o una
-  categoría con un clic o un toque; con el teclado, todavía no» (`widgets.shared.pickByPointer`).
-  El teclado y la tabla son de la tarea 22; la marca del elegido queda pendiente (ADR 0205,
-  «Lo que no hace»).
+- **Each data item carries its row** (`{ value, row }`; on a time axis `{ value: [instante, cifra],
+  row }`), also those of the projection and those that have no value. The row is its place in
+  `data.main.rows`: on a time axis a row without an instant is not drawn, and the place of the point is
+  no longer the row. Each category has a single row (one per value of the axis), so the whole
+  category is also chosen.
+- **The `value` of the event.** On a point, the field of its series (`seriesFields`, in the order of
+  the option): the name of the column it draws, like the indicators. A projection says that of
+  the series it continues: the person sees a single series with its dotted segment, and what they choose is that
+  measure. On a category (`series: null`), none: only the row (ADR 0205, point 3).
+- **Only with interactions.** `seriesPick` returns `undefined` if the document does not give
+  interactions to `select`, and then the layer does not listen. A series that is not in the list chooses
+  nothing: a field that is not known is not written.
+- **The name of the chart says it.** With interactions, the figure adds "Se elige un punto o una
+  categoría con un clic o un toque; con el teclado, todavía no" (`widgets.shared.pickByPointer`).
+  The keyboard and the table belong to task 22; the mark of the chosen one is left pending (ADR 0205,
+  "What it does not do").
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Un punto del gráfico es un número de la librería.** `toNumber` pasa el valor a doble: un valor
-  por encima de 2^53 se dibuja y se escribe en el aviso redondeado a ese doble. La cifra exacta es
-  la de la tabla (la alternativa en tabla es de la tarea 22). No se pierde ni se guarda nada.
-- **La librería reparte la paleta por nombre de serie.** La leyenda HTML (`ChartLegend`) pinta por
-  el lugar de cada nombre. Si dos series se llaman igual, la librería les da un color y la leyenda
-  dos. Lo dice el ADR 0194; aquí solo se repite el nombre si la persona lo escribe igual.
+- **A point of the chart is a number of the library.** `toNumber` turns the value into a double: a value
+  above 2^53 is drawn and written in the tooltip rounded to that double. The exact figure is
+  that of the table (the table alternative belongs to task 22). Nothing is lost or saved.
+- **The library shares out the palette by series name.** The HTML legend (`ChartLegend`) paints by
+  the place of each name. If two series are called the same, the library gives them one color and the legend
+  two. ADR 0194 says it; here a name is only repeated if the person writes it the same.
 
-## Topes
+## Caps
 
-No hay colas, listas ni cachés en memoria nuevas. Las listas de la opción tienen tope en el
-esquema y en la lectura (seis series, seis marcas por lista, 40 letras por nombre de marca y 60
-por nombre de serie); al pasarlo, el esquema rechaza y la lectura deja las primeras. No hay
-esperas nuevas.
+There are no new queues, lists or caches in memory. The lists of the option have a cap in the
+schema and in the reading (six series, six marks per list, 40 letters per mark name and 60
+per series name); on going over it, the schema rejects and the reading leaves the first ones. There are no
+new waits.
 
-## Cómo se comprueba
+## How it is checked
 
-- `packages/widgets-kit/src/series.test.ts`: el eje (fecha, instante, categoría, sin dato), la
-  proyección, dos ejes, de lado, el abreviado y las marcas; cada opción armada pasa
-  `checkChartOption` de la capa. Y la lectura de las marcas contra el esquema.
-- Por widget: `widget.test.ts` (la suite del contrato), `options.test.ts` (la lectura contra el
-  esquema) y `component.test.tsx` (en es y en en, con los textos reales).
-- Las reglas del código de un widget las mira `packages/widgets-kit/src/rules.test.ts`.
-- `apps/web/e2e/series.spec.ts` y `series-telefono.spec.ts`: la página con los tres widgets, con
-  datos que llegan por la ruta de datos de verdad, en es y en en, en claro y en oscuro; sacan las
-  capturas de `docs/brand/widgets/series/`.
-- `apps/web/e2e/series-clic.spec.ts` (ratón) y `series-clic-telefono.spec.ts` (toques): en las
-  barras, la línea y el combinado, un punto escribe la variable de su celda y la medida de su
-  serie, y una categoría solo la de su celda; elegir otra vez la región la quita. Es la prueba del
-  paso por React (`WidgetChart` le pasa `onPick` a `ChartCanvas`) que el ADR 0205 dejó para aquí.
-  Las barras y las categorías se ubican leyendo los píxeles del lienzo.
-- `series.test.ts`, «el clic en un widget de series»: la fila en un eje de tiempo con una fila sin
-  instante, el campo de cada serie (la proyección, el de la suya) y lo que emite cada clic.
+- `packages/widgets-kit/src/series.test.ts`: the axis (date, instant, category, no data), the
+  projection, two axes, sideways, the abbreviation and the marks; each built option passes
+  `checkChartOption` of the layer. And the reading of the marks against the schema.
+- Per widget: `widget.test.ts` (the contract suite), `options.test.ts` (the reading against the
+  schema) and `component.test.tsx` (in es and in en, with the real texts).
+- The rules of a widget's code are looked at by `packages/widgets-kit/src/rules.test.ts`.
+- `apps/web/e2e/series.spec.ts` and `series-telefono.spec.ts`: the page with the three widgets, with
+  data that arrives through the real data route, in es and in en, in light and in dark; they take the
+  screenshots of `docs/brand/widgets/series/`.
+- `apps/web/e2e/series-clic.spec.ts` (mouse) and `series-clic-telefono.spec.ts` (touches): on
+  bars, the line and the combo, a point writes the variable of its cell and the measure of its
+  series, and a category only that of its cell; choosing the region again removes it. It is the test of
+  the pass through React (`WidgetChart` passes `onPick` to `ChartCanvas`) that ADR 0205 left for here.
+  The bars and the categories are located by reading the pixels of the canvas.
+- `series.test.ts`, «el clic en un widget de series»: the row on a time axis with a row without an
+  instant, the field of each series (the projection, that of its own) and what each click emits.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **La segunda tanda (cascada y calendario de calor)** va en el PR que cierra otro cambio. La cascada
-  usa `spacer` (ADR 0194). El calendario pide registrar el sistema de coordenadas de calendario en
-  la capa, con su tema y los nombres de mes y de día desde la función de formato con la zona y el
-  primer día de semana del espacio (habilitado por el orquestador, 27-nov-2026).
-- **Desglose por una dimensión** (una serie por cada región, en vez de una por columna): no lo pide
-  el plan. Es una ranura `split` y armar las series desde las filas en `seriesOption`.
-- **Etiqueta al final de cada línea en vez de leyenda** (Tinta, «Gráfico de series»): pide que la
-  capa dibuje `endLabel` con su estilo; hoy va la leyenda arriba.
-- **Elegir una banda o una anotación con un control** (y no escribiendo el valor del eje) es del
-  editor (tarea 21).
+- **The second batch (waterfall and calendar heat map)** goes in the PR that closes another change. The waterfall
+  uses `spacer` (ADR 0194). The calendar asks to register the calendar coordinate system in
+  the layer, with its theme and the names of month and day from the format function with the zone and the
+  first day of the week of the workspace (enabled by the orchestrator, 27-Nov-2026).
+- **Breakdown by a dimension** (one series per region, instead of one per column): the plan does not
+  ask for it. It is a `split` slot and building the series from the rows in `seriesOption`.
+- **A label at the end of each line instead of a legend** (Tinta, "Series chart"): it asks that the
+  layer draw `endLabel` with its style; today the legend goes on top.
+- **Choosing a band or an annotation with a control** (and not by writing the axis value) belongs to the
+  editor (task 21).

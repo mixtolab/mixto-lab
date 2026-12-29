@@ -1,389 +1,389 @@
-# 0035. Conector de bodega en la nube con costo por lectura
+# 0035. Cloud warehouse connector with cost per read
 
-Fecha: 2026-11-18. Estado: propuesta del constructor, revisada en otra sesión el mismo día (ver
-"Cambios de la revisión", al final). Tarea 15 de F1. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-18. Status: the builder's proposal, reviewed in another session on the same day (see
+"Changes from the review", at the end). Task 15 of F1. What is marked as a proposal was not asked for.
 
-Lo pedido: la implementación de referencia de la familia bodega en la nube con costo por
-lectura. Pone a prueba la estimación de costo, los trabajos que se recogen después, una
-credencial que es un archivo y el tope de bytes. Queda terminada cuando pasa la suite de
-conformidad y una consulta sobre el límite de bytes se rechaza antes de ejecutarse.
+What was asked: the reference implementation of the cloud warehouse family with cost per
+read. It tests cost estimation, jobs that are collected later, a
+credential that is a file and the byte cap. It is finished when it passes the conformance
+suite and a query over the byte limit is rejected before running.
 
-No hay credencial real: se prueba contra una fuente simulada que habla el mismo protocolo, con
-datos inventados. Nada del contrato del conector cambió.
+There is no real credential: it is tested against a simulated source that speaks the same protocol, with
+made-up data. Nothing of the connector contract changed.
 
-## Decisión
+## Decision
 
-**Un paquete propio, `@mixto/connector-bigquery`** (`packages/connector-bigquery`), igual que el
-de Postgres. Todo lo que nombra a la fuente vive ahí. Se anota en el registro de la app con
-`createBigQueryConnector()` (una línea en `server/connectors.ts`, su paquete en `package.json`
-y en `next.config.ts`).
+**A package of its own, `@mixto/connector-bigquery`** (`packages/connector-bigquery`), the same as
+the Postgres one. Everything that names the source lives there. It is added to the app's registry with
+`createBigQueryConnector()` (a line in `server/connectors.ts`, its package in `package.json`
+and in `next.config.ts`).
 
-**Sin librería de la fuente.** Una librería trae su propia red y se saltaría la puerta que
-revisa los destinos (ADR 0025) sin que `check-deps` lo viera. El conector habla REST a mano
-sobre `context.network.fetch` y firma el pedido de la ficha de acceso con `node:crypto`. No
-suma ninguna dependencia de terceros.
+**Without the source's library.** A library brings its own network and would skip the door that
+checks destinations (ADR 0025) without `check-deps` seeing it. The connector speaks REST by hand
+over `context.network.fetch` and signs the access token request with `node:crypto`. It
+adds no third-party dependency.
 
-**Qué declara el manifiesto.** Familia `sql`, `settingsVersion` 1.
+**What the manifest declares.** `sql` family, `settingsVersion` 1.
 
-| Parte       | Valor                                                                                                 |
-| ----------- | ----------------------------------------------------------------------------------------------------- |
-| Campos      | `credentials` (secreto, varias líneas), `projectId`, `location`, `apiUrl`, `tokenUrl`                 |
-| Dialecto    | Nombres con comillas invertidas y barra invertida como escape; parámetros `?`; `LIMIT`                |
-| Capacidades | `catalog`, `estimate`, `cancel`, `streaming`, `async_jobs` (sin `read_only_session`, ver la revisión) |
-| Requisitos  | `outbound_network`                                                                                    |
+| Part         | Value                                                                                                    |
+| ------------ | -------------------------------------------------------------------------------------------------------- |
+| Fields       | `credentials` (secret, several lines), `projectId`, `location`, `apiUrl`, `tokenUrl`                     |
+| Dialect      | Names with backticks and backslash as escape; parameters `?`; `LIMIT`                                    |
+| Capabilities | `catalog`, `estimate`, `cancel`, `streaming`, `async_jobs` (without `read_only_session`, see the review) |
+| Requirements | `outbound_network`                                                                                       |
 
-**La credencial es el archivo JSON de una cuenta de servicio**, pegado entero en un campo
-secreto de varias líneas. Con su llave se firma (RS256) un pedido que la fuente cambia por una
-ficha de acceso de una hora. La ficha vive solo en la sesión, se renueva sola cuando faltan
-menos de 60 segundos y, si la fuente contesta 401, se pide otra y se repite el pedido una vez.
-Un archivo que no se lee sale como error de clase `configuration` con un mensaje fijo: los
-errores de lectura de JSON y de llaves repiten lo que se les dio, así que se descartan.
+**The credential is the JSON file of a service account**, pasted whole in a multi-line
+secret field. With its key a request is signed (RS256) that the source exchanges for a
+one-hour access token. The token lives only in the session, renews itself when less than
+60 seconds are left and, if the source answers 401, another is asked for and the request is repeated once.
+A file that cannot be read comes out as a `configuration` class error with a fixed message: the
+JSON and key reading errors repeat what they were given, so they are discarded.
 
-**Los destinos de red son campos legibles, no van dentro del archivo** (ADR 0024). `apiUrl` y
-`tokenUrl` (avanzados, vacíos = direcciones públicas del servicio) se piden a la puerta a la
-red. El `token_uri` que trae el archivo se ignora: así cambiar un destino obliga a escribir de
-nuevo la credencial y una llave guardada nunca se manda a donde otra persona eligió. El pedido
-de la ficha va con `redirect: "error"`, igual que todos los demás.
+**Network destinations are readable fields, they do not go inside the file** (ADR 0024). `apiUrl` and
+`tokenUrl` (advanced, empty = the service's public addresses) are asked of the network
+door. The `token_uri` the file brings is ignored: that way changing a destination requires writing
+the credential again and a saved key is never sent where another person chose. The token
+request goes with `redirect: "error"`, like all the others.
 
-**Cada consulta es un trabajo con un nombre que elegimos nosotros antes de lanzarlo**
-(`mixto_<uuid>`). Así se puede cortar en cualquier momento, también si el pedido que lo creó
-todavía no volvió. El comprobante de un trabajo es `{ jobId, location }`: sirve desde otra
-sesión y no lleva nada secreto. `execute` es `start` más esperar más leer; `start`, `check`,
-`collect` y `stop` son los cuatro métodos de `async_jobs`.
+**Each query is a job with a name we choose before launching it**
+(`mixto_<uuid>`). That way it can be cut at any moment, also if the request that created it
+has not come back yet. A job's receipt is `{ jobId, location }`: it works from another
+session and carries nothing secret. `execute` is `start` plus waiting plus reading; `start`, `check`,
+`collect` and `stop` are the four methods of `async_jobs`.
 
-**El tope de bytes se hace cumplir en cuatro sitios**, de más lejos a más cerca de la fuente
-(el segundo lo sumó la revisión):
+**The byte cap is enforced at four places**, from farthest to closest to the source
+(the second one the review added):
 
-1. El motor (ADR 0031, paso 6) llama a `estimate` y rechaza lo que se pasa del tope antes de
-   ejecutar. `estimate` es un ensayo (`dryRun`) de la fuente: no cuesta nada ni crea trabajo.
-2. `execute` y `start` hacen su propio ensayo (el de la barrera de `SELECT`) y no lanzan el
-   trabajo si dice que se pasa del tope, pase o no la consulta por el motor.
-3. `execute` y `start` mandan el mismo tope a la fuente (`maximumBytesBilled`), que rechaza por
-   su cuenta lo que lo pasaría si el ensayo se quedó corto.
-4. El motor mira lo que informa la fuente (`totalBytesProcessed`) después de cada lote.
+1. The engine (ADR 0031, step 6) calls `estimate` and rejects what goes over the cap before
+   running. `estimate` is a dry run (`dryRun`) of the source: it costs nothing and creates no job.
+2. `execute` and `start` do their own dry run (that of the `SELECT` barrier) and do not launch the
+   job if it says it goes over the cap, whether or not the query goes through the engine.
+3. `execute` and `start` send the same cap to the source (`maximumBytesBilled`), which rejects on
+   its own what would pass it if the dry run fell short.
+4. The engine looks at what the source reports (`totalBytesProcessed`) after each batch.
 
-**Cancelar** manda el corte del trabajo con una señal propia y un plazo propio (5 segundos),
-porque la del llamado ya está cancelada, y espera la respuesta antes de devolver el error. Un
-llamado que parte cancelado no llega a la fuente. El plazo del motor viaja además a la fuente
+**Canceling** sends the cut of the job with a signal of its own and a deadline of its own (5 seconds),
+because the call's one is already canceled, and waits for the answer before returning the error. A
+call that starts canceled does not reach the source. The engine's deadline also travels to the source
 (`jobTimeoutMs`).
 
-**Los resultados** se piden por páginas (`getQueryResults`), con espera larga mientras el
-trabajo corre. Los instantes se piden como microsegundos enteros para no perder la fracción.
-Un arreglo o un registro llega como `json`; lo que no tiene tipo común (geografía, intervalos)
-llega como `text`. Los enteros, los decimales y las fechas llegan como texto de la fuente y se
-convierten con `toCommonValue`, sin pasar por un número de máquina.
+**Results** are asked for by pages (`getQueryResults`), with long waiting while the
+job runs. Instants are asked for as whole microseconds so as not to lose the fraction.
+An array or a record arrives as `json`; what has no common type (geography, intervals)
+arrives as `text`. Integers, decimals and dates arrive as text from the source and are
+converted with `toCommonValue`, without going through a machine number.
 
-| Tipo de la fuente                                  | Tipo común                                   |
-| -------------------------------------------------- | -------------------------------------------- |
-| `INT64`                                            | `integer`                                    |
-| `FLOAT64`                                          | `float` (`NaN` e infinitos llegan como nulo) |
-| `NUMERIC`, `BIGNUMERIC`                            | `decimal`                                    |
-| `BOOL`                                             | `boolean`                                    |
-| `DATE`, `TIME`                                     | `date`, `time`                               |
-| `DATETIME`, `TIMESTAMP`                            | `datetime` (con `Z` solo el instante)        |
-| `JSON`, `ARRAY`, `STRUCT`                          | `json`                                       |
-| `BYTES`                                            | `binary`                                     |
-| el resto (`STRING`, geografía, intervalos, rangos) | `text`                                       |
+| Source type                                       | Common type                                   |
+| ------------------------------------------------- | --------------------------------------------- |
+| `INT64`                                           | `integer`                                     |
+| `FLOAT64`                                         | `float` (`NaN` and infinities arrive as null) |
+| `NUMERIC`, `BIGNUMERIC`                           | `decimal`                                     |
+| `BOOL`                                            | `boolean`                                     |
+| `DATE`, `TIME`                                    | `date`, `time`                                |
+| `DATETIME`, `TIMESTAMP`                           | `datetime` (with `Z` only the instant)        |
+| `JSON`, `ARRAY`, `STRUCT`                         | `json`                                        |
+| `BYTES`                                           | `binary`                                      |
+| the rest (`STRING`, geography, intervals, ranges) | `text`                                        |
 
-Un parámetro viaja con su tipo: `decimal` es `NUMERIC` si cabe (29 enteros y 9 decimales) y
-`BIGNUMERIC` si no; `datetime` con `Z` es `TIMESTAMP` y sin ella `DATETIME`.
+A parameter travels with its type: `decimal` is `NUMERIC` if it fits (29 integer digits and 9 decimals) and
+`BIGNUMERIC` if not; `datetime` with `Z` is `TIMESTAMP` and without it `DATETIME`.
 
-**El catálogo** sale del catálogo REST de la fuente (sin costo): conjuntos de datos, sus tablas
-y la ficha de cada una (columnas, filas, comentario), de a ocho a la vez. Una tabla que la
-credencial no puede leer no se lista. La ruta de un recurso es `[conjunto, tabla]`, del proyecto
-de la conexión.
+**The catalog** comes from the source's REST catalog (without cost): datasets, their tables
+and each one's record (columns, rows, comment), eight at a time. A table the
+credential cannot read is not listed. A resource's path is `[conjunto, tabla]`, of the connection's
+project.
 
-**La prueba de conexión.** `resolve` (la puerta a la red revisa la dirección de la API y la de
-la ficha), `connect` (pedir la ficha: si no hay respuesta, falla aquí), `authenticate` (la fuente
-contestó y rechazó la credencial), `read` (listar datos y ensayar `SELECT 1`, que es poder
-lanzar consultas) y `write_check`. Un archivo de credencial que no se lee falla en
-`authenticate`; una dirección mal escrita, en `resolve`. Abrir la sesión también pide la ficha:
-una credencial mala o un servidor sin nadie fallan al abrir, no en la primera consulta.
+**The connection test.** `resolve` (the network door checks the address of the API and that of
+the token), `connect` (asking for the token: if there is no answer, it fails here), `authenticate` (the source
+answered and rejected the credential), `read` (listing data and dry running `SELECT 1`, which is being able to
+launch queries) and `write_check`. A credential file that cannot be read fails at
+`authenticate`; a badly written address, at `resolve`. Opening the session also asks for the token:
+a bad credential or a server with nobody there fail on opening, not on the first query.
 
-**La suite.** `testing/harness.ts` (`bigQueryHarness`) la corre contra la fuente simulada.
-Pasan 20 de 22; se saltan `identifier_names`, con su razón a la vista (ver "Lo que cuesta"), y
-`read_only_session`, que el conector no declara desde la revisión.
-Corre también por la puerta a la red de verdad, con sockets (`bigquery.http.test.ts`).
+**The suite.** `testing/harness.ts` (`bigQueryHarness`) runs it against the simulated source.
+20 of 22 pass; `identifier_names` is skipped, with its reason in view (see "What it costs"), and
+`read_only_session`, which the connector does not declare since the review.
+It also runs through the real network door, with sockets (`bigquery.http.test.ts`).
 
-### La fuente simulada
+### The simulated source
 
-`testing/simulated-source.ts` es una función `(Request) => Response`: ficha de acceso con
-firma, ensayo, trabajos con nombre elegido, esperas largas, cortes, páginas, catálogo y permisos
-por tabla. Rechaza lo que la fuente de verdad rechaza (una firma que no es de la cuenta, un
-destinatario que no calza, una ficha vencida, una cuenta sin permiso, un proyecto que no existe,
-un tope de bytes que se pasa, nombres de tabla con comillas) y cuenta lo que pasa (`stats`) para
-afirmar, por ejemplo, que una consulta rechazada por su costo nunca lanzó un trabajo. Entiende
-el poco de SQL que arma la suite (`SELECT ... FROM ... WHERE col = ? LIMIT n` y `DELETE`).
+`testing/simulated-source.ts` is a `(Request) => Response` function: access token with
+signature, dry run, jobs with a chosen name, long waits, cuts, pages, catalog and permissions
+per table. It rejects what the real source rejects (a signature that is not the account's, a
+recipient that does not match, an expired token, an account without permission, a project that does not exist,
+a byte cap that is passed, table names with quotes) and counts what happens (`stats`) to
+assert, for example, that a query rejected for its cost never launched a job. It understands
+the little SQL the suite builds (`SELECT ... FROM ... WHERE col = ? LIMIT n` and `DELETE`).
 
-Es una función y no un servidor porque los archivos de ayuda de prueba (`testing/`) no pueden
-importar `node:http` (regla 5 de `check-deps`, que el ADR 0026 mantuvo para ellos). El arnés
-la conecta a una red del proceso; una prueba (`*.test.ts`, que sí puede) la pone detrás de un
-servidor local y la alcanza por `createGuardedNetwork`. Las llaves se generan en cada corrida:
-no hay ninguna guardada en el repositorio.
+It is a function and not a server because the test helper files (`testing/`) cannot
+import `node:http` (rule 5 of `check-deps`, which ADR 0026 kept for them). The harness
+connects it to a network of the process; a test (`*.test.ts`, which can) puts it behind a
+local server and reaches it through `createGuardedNetwork`. The keys are generated on each run:
+none is saved in the repository.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **`read_only_session` sin sesión de solo lectura en la fuente** (la revisión no la aceptó:
-  la barrera se queda y la capacidad no se declara; ver "Cambios de la revisión"). El ADR 0022 define la
-  capacidad como "abre la sesión en solo lectura", y esta fuente no tiene tal cosa: la barrera
-  está en el conector, no en la fuente. Es una lectura más amplia del contrato, y la decide la
-  revisión. La fuente no la tiene. Antes
-  de ejecutar o lanzar, un ensayo dice qué tipo de sentencia es, y solo pasa `SELECT`: un
-  `DELETE`, un `CALL`, un script o una respuesta sin tipo se rechazan como `permission`, también
-  con una cuenta que puede escribir. Cuesta un ensayo más por consulta (sin costo en bytes, con
-  su latencia). Si la revisión prefiere no declararla, se quita de las capacidades y la
-  comprobación se salta; la credencial sigue siendo la garantía real y la prueba de conexión
-  sigue advirtiendo si puede escribir.
-- **Fuente simulada propia, en vez de un emulador con imagen fija.** No se probó ningún
-  emulador de terceros. La condición de la tarea pide afirmar que no se lanzó ningún trabajo, y
-  eso exige contar lo que llega a la fuente, además de firmas por cuenta, permisos por cuenta,
-  un trabajo que sigue corriendo y los bytes de un ensayo: cosas que se escriben y se ven mejor
-  en una fuente propia de 700 líneas que en una imagen de la que no se conoce el detalle.
-  Si la revisión conoce un emulador fiable que lo cubra, se suma como segunda corrida.
-- **Paquete `connector-bigquery` y su carpeta permitida en `agnostic.config.json`.** Las
-  direcciones públicas de la fuente (`bigquery.googleapis.com`, `oauth2.googleapis.com`) llevan
-  una palabra de la lista de plataformas. El ADR 0022 dice que cada conector nombra su
-  plataforma solo dentro de su carpeta, pero la regla solo dejaba `deploy/examples` y `docs`.
-  Se suma `packages/connector-bigquery` a `platformAllowedDirs`: es el único cambio fuera de
-  la carpeta del conector, además de registrarlo y del ajuste del recorrido de conexiones
-  (abajo). Nada de la app, el motor ni la interfaz nombra la plataforma.
-- **Un recorrido de punta a punta ajustado** (`e2e/conexiones.spec.ts`). Con dos conectores
-  instalados, "Nueva conexión" muestra primero la lista para elegir, y el recorrido suponía un
-  solo conector. Ahora elige la tarjeta de Postgres (y comprueba que está la de la bodega) y
-  los demás van directo con `?connector=postgres`. Lo mismo le tocará a los recorridos de las
-  tareas 17 y 18 al registrarse.
-- **Los destinos como campos legibles y el `token_uri` del archivo ignorado** (arriba).
-- **Un campo de ubicación y uno de proyecto.** Si el proyecto queda vacío se usa el del archivo.
-- **`write_check` con los permisos de una tabla.** Se le pregunta a la fuente qué permisos
-  tiene la cuenta sobre la primera tabla que haya (`updateData`, `delete`). Sin tablas, queda
-  `unknown`. La suite ve `detected` con una cuenta que escribe y `not_detected` con una que
-  solo lee.
-- **El mensaje de la fuente se limpia de la ficha, del pedido firmado y de la llave** antes de
-  guardarlo en el error (`createScrubber`), además de lo que ya hace la envoltura del ADR 0024:
-  la envoltura no conoce la ficha, que la consigue el propio conector.
-- **Una prueba de secretos propia** (`bigquery.test.ts`): busca el cuerpo de la llave, el pedido
-  firmado y la ficha, en errores, registros y comprobantes, además de lo que ya busca la suite
-  (el archivo entero). Un secreto de la suite se busca solo entero; estos, por trozos.
+- **`read_only_session` without a read-only session in the source** (the review did not accept it:
+  the barrier stays and the capability is not declared; see "Changes from the review"). ADR 0022 defines the
+  capability as "opens the session read-only", and this source has no such thing: the barrier
+  is in the connector, not in the source. It is a broader reading of the contract, and the
+  review decides it. The source does not have it. Before
+  running or launching, a dry run says what type of statement it is, and only `SELECT` passes: a
+  `DELETE`, a `CALL`, a script or a response without type are rejected as `permission`, also
+  with an account that can write. It costs one more dry run per query (without cost in bytes, with
+  its latency). If the review prefers not to declare it, it is removed from the capabilities and the
+  check is skipped; the credential is still the real guarantee and the connection test
+  still warns if it can write.
+- **A simulated source of our own, instead of an emulator with a fixed image.** No third-party
+  emulator was tried. The task's condition asks to assert that no job was launched, and
+  that requires counting what reaches the source, besides signatures per account, permissions per account,
+  a job that keeps running and the bytes of a dry run: things that are written and seen better
+  in a source of our own of 700 lines than in an image whose detail is not known.
+  If the review knows a reliable emulator that covers it, it is added as a second run.
+- **Package `connector-bigquery` and its allowed folder in `agnostic.config.json`.** The
+  source's public addresses (`bigquery.googleapis.com`, `oauth2.googleapis.com`) carry
+  a word of the list of platforms. ADR 0022 says that each connector names its
+  platform only inside its folder, but the rule only allowed `deploy/examples` and `docs`.
+  `packages/connector-bigquery` is added to `platformAllowedDirs`: it is the only change outside
+  the connector's folder, besides registering it and the adjustment of the connections walk
+  (below). Nothing of the app, the engine or the interface names the platform.
+- **An adjusted end-to-end walk** (`e2e/conexiones.spec.ts`). With two connectors
+  installed, "New connection" first shows the list to choose from, and the walk assumed a
+  single connector. Now it chooses the Postgres card (and checks the warehouse one is there) and
+  the others go straight with `?connector=postgres`. The same will happen to the walks of
+  tasks 17 and 18 on registering.
+- **Destinations as readable fields and the file's `token_uri` ignored** (above).
+- **A location field and a project one.** If the project is left empty the file's is used.
+- **`write_check` with a table's permissions.** The source is asked what permissions
+  the account has on the first table there is (`updateData`, `delete`). Without tables, it stays
+  `unknown`. The suite sees `detected` with an account that writes and `not_detected` with one that
+  only reads.
+- **The source's message is cleaned of the token, of the signed request and of the key** before
+  saving it in the error (`createScrubber`), besides what the wrapper of ADR 0024 already does:
+  the wrapper does not know the token, which the connector itself obtains.
+- **A secrets test of its own** (`bigquery.test.ts`): it looks for the key's body, the signed
+  request and the token, in errors, logs and receipts, besides what the suite already looks for
+  (the whole file). A secret of the suite is looked for only whole; these, by pieces.
 
-## Lo que cuesta
+## What it costs
 
-- **Nada de esto se probó contra la fuente de verdad.** No hay credencial. La forma de los
-  pedidos y las respuestas sale de la documentación de la fuente. Lo que debe confirmar quien
-  tenga una credencial, corriendo la suite a mano (queda como pendiente: falta un arnés contra
-  la fuente real, que cree y borre un conjunto de datos de prueba):
-  - **lo primero que hay que probar con una credencial**: que el ensayo de un `SELECT` devuelve
-    `statistics.query.statementType` (la documentación dice que las estadísticas se llenan en un
-    ensayo). La barrera falla cerrada: si la fuente no lo trae, toda consulta se rechaza como
-    `permission`. Lo mismo para un `DELETE` o un script, que deben traer su tipo;
-  - que un parámetro nulo se acepta como `{ value: null }`;
-  - que `maximumBytesBilled` por debajo del mínimo que la fuente cobra por consulta no
-    rechaza consultas pequeñas;
-  - que el motivo de un trabajo que pasó su tiempo se reconoce (hoy, cualquier motivo que
-    contenga `timeout`);
-  - que el permiso `bigquery` (el que piden `jobs.insert` y su corte) es el mínimo, y que
-    `testIamPermissions` sobre una tabla trae los permisos que se le piden;
-  - que `identifierEscape: "backslash"`, declarado de la documentación léxica de la fuente,
-    es el que la fuente aplica. **La suite no lo prueba**: según la documentación de la fuente, un
-    nombre de tabla admite solo letras, marcas, números, conectores, guiones y espacios, y uno de
-    columna no admite comillas dobles, comillas invertidas, corchetes ni barras invertidas, así
-    que `identifier_names` se salta con su razón escrita. Lo único que sustenta el escape es `quoteIdentifier`, que con
-    `"backslash"` deja encerrado cualquier nombre.
-- Un ensayo más por consulta (la barrera de solo lectura), además del que hace el motor al
-  estimar. Si más adelante el contrato deja que `estimate` devuelva también el tipo de
-  sentencia, el motor y el conector pueden compartirlo.
-- **Huecos del contrato** que esta tarea encontró, sin cambiarlo (los decide el equipo):
-  - un conector HTTP no puede separar `resolve` de `connect`: `fetch` hace las dos cosas juntas.
-    Se resolvió pidiendo `network.endpoint` antes, como sonda del paso `resolve`, con una
-    resolución más por prueba;
-  - `estimate` no puede devolver el tipo de sentencia, por eso hay dos ensayos por consulta;
-  - si una fuente no admite nombres raros, `identifier_names` se salta y el escape declarado
-    queda sin probar (ya anotado en el ADR 0023).
-- El catálogo pide una ficha por tabla (de a ocho a la vez): para una fuente con mil tablas son
-  mil pedidos. La tarea 7 puede pedir menos si el contrato deja pedir una parte.
-- Una tabla de otro proyecto se alcanza escribiendo el nombre completo en la consulta, pero el
-  catálogo solo lista el proyecto de la conexión.
-- No hay esquema de `settingsVersion` anterior que convertir: es la versión 1.
+- **None of this was tested against the real source.** There is no credential. The shape of the
+  requests and responses comes from the source's documentation. What whoever has a
+  credential must confirm, running the suite by hand (it remains pending: a harness against
+  the real source is missing, one that creates and deletes a test dataset):
+  - **the first thing to try with a credential**: that the dry run of a `SELECT` returns
+    `statistics.query.statementType` (the documentation says statistics are filled in a
+    dry run). The barrier fails closed: if the source does not bring it, every query is rejected as
+    `permission`. The same for a `DELETE` or a script, which must bring their type;
+  - that a null parameter is accepted as `{ value: null }`;
+  - that `maximumBytesBilled` below the minimum the source charges per query does not
+    reject small queries;
+  - that the reason of a job that went over its time is recognized (today, any reason that
+    contains `timeout`);
+  - that the `bigquery` permission (the one `jobs.insert` and its cut ask for) is the minimum, and that
+    `testIamPermissions` on a table brings the permissions asked of it;
+  - that `identifierEscape: "backslash"`, declared from the source's lexical documentation,
+    is what the source applies. **The suite does not test it**: according to the source's documentation, a
+    table name admits only letters, marks, numbers, connectors, hyphens and spaces, and a
+    column one does not admit double quotes, backticks, brackets or backslashes, so
+    `identifier_names` is skipped with its reason written. The only thing that supports the escape is `quoteIdentifier`, which with
+    `"backslash"` leaves any name enclosed.
+- One more dry run per query (the read-only barrier), besides the one the engine does on
+  estimating. If later the contract lets `estimate` also return the statement
+  type, the engine and the connector can share it.
+- **Gaps of the contract** this task found, without changing it (the team decides them):
+  - an HTTP connector cannot separate `resolve` from `connect`: `fetch` does both things together.
+    It was solved by asking for `network.endpoint` first, as a probe of the `resolve` step, with one
+    more resolution per test;
+  - `estimate` cannot return the statement type, so there are two dry runs per query;
+  - if a source does not admit odd names, `identifier_names` is skipped and the declared escape
+    remains untested (already noted in ADR 0023).
+- The catalog asks for one record per table (eight at a time): for a source with a thousand tables it is
+  a thousand requests. Task 7 can ask for less if the contract allows asking for a part.
+- A table of another project is reached by writing the full name in the query, but the
+  catalog only lists the connection's project.
+- There is no schema of a previous `settingsVersion` to convert: it is version 1.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 6 (formulario).** `credentials` es un secreto de varias líneas: el campo acepta pegar
-  el archivo (el formulario lo dibuja como un cuadro de texto, `connection-form.tsx`). Un cuadro
-  de varias líneas no enmascara lo escrito, a diferencia del secreto de una línea: mientras se
-  pega, la llave se ve en pantalla. No se cambió aquí. `location`, `apiUrl` y `tokenUrl` son avanzados y quedan plegados. Cambiar
-  `apiUrl` o `tokenUrl` obliga a escribir de nuevo la credencial (ADR 0024).
-- **Tarea 9 (motor), ya en main.** Con `estimate` declarada, un tope de bytes rechaza sin
-  ejecutar (recorrido en `bigquery.test.ts`). Con `async_jobs`, la tarea 11 puede mantener una
-  consulta de varios minutos fuera de la petición.
-- **Tarea 11 (cola y cancelación).** `start` devuelve el comprobante `{ jobId, location }`;
-  `stop` es idempotente. Un trabajo que sigue corriendo en la fuente al cortar la espera se
-  detiene con `stop`, no cerrando la sesión.
-- **Tarea 16, 17 y 18.** Un arnés que necesita un servidor simulado y no puede importar
-  `node:http` hace lo mismo: una función `(Request) => Response` detrás de una red del proceso
-  para el arnés, y una prueba `*.test.ts` que la pone en un servidor local (`bigquery.http.test.ts`).
-- **Tarea 20 (guía).** Este paquete es el ejemplo de un conector HTTP con credencial de archivo:
-  `api.ts` (pedidos y ficha), `errors.ts` (traducción a las siete clases), `values.ts` (tipos).
+- **Task 6 (form).** `credentials` is a multi-line secret: the field accepts pasting
+  the file (the form draws it as a text box, `connection-form.tsx`). A
+  multi-line box does not mask what is written, unlike the one-line secret: while it is
+  pasted, the key is seen on screen. It was not changed here. `location`, `apiUrl` and `tokenUrl` are advanced and stay folded. Changing
+  `apiUrl` or `tokenUrl` requires writing the credential again (ADR 0024).
+- **Task 9 (engine), already in main.** With `estimate` declared, a byte cap rejects without
+  running (walk in `bigquery.test.ts`). With `async_jobs`, task 11 can keep a
+  query of several minutes outside the request.
+- **Task 11 (queue and cancellation).** `start` returns the receipt `{ jobId, location }`;
+  `stop` is idempotent. A job that keeps running in the source when the wait is cut is
+  stopped with `stop`, not by closing the session.
+- **Task 16, 17 and 18.** A harness that needs a simulated server and cannot import
+  `node:http` does the same: a `(Request) => Response` function behind a network of the process
+  for the harness, and a `*.test.ts` test that puts it on a local server (`bigquery.http.test.ts`).
+- **Task 20 (guide).** This package is the example of an HTTP connector with a file credential:
+  `api.ts` (requests and token), `errors.ts` (translation to the seven classes), `values.ts` (types).
 
-## Cómo se prueba
+## How it is tested
 
-- `conformance.test.ts` y `pnpm conformance packages/connector-bigquery/src/testing/harness.ts#bigQueryHarness`:
-  21 comprobaciones pasan y se salta `identifier_names`, con la razón en el informe (20 y dos
-  saltadas desde la revisión).
-- `bigquery.http.test.ts` (2): la misma suite por `createGuardedNetwork` y sockets; un destino
-  que la instalación no permite falla en `resolve` como `configuration`.
+- `conformance.test.ts` and `pnpm conformance packages/connector-bigquery/src/testing/harness.ts#bigQueryHarness`:
+  21 checks pass and `identifier_names` is skipped, with the reason in the report (20 and two
+  skipped since the review).
+- `bigquery.http.test.ts` (2): the same suite through `createGuardedNetwork` and sockets; a destination
+  the installation does not allow fails at `resolve` as `configuration`.
 - `bigquery.test.ts` (24):
-  - **La condición de la tarea**: con `executeQuery` del motor y una sesión real contra la
-    fuente simulada, una consulta que leería 50 MB con un tope de 1 MB se rechaza con
-    `limit_exceeded` y `limit: "bytes_read"`, el contador de la fuente muestra uno o más
-    ensayos y **cero trabajos lanzados**; con el tope por encima corre y lanza uno.
-  - El tope viaja a la fuente: `execute` y `start` sin pasar por el motor se rechazan
+  - **The task's condition**: with the engine's `executeQuery` and a real session against the
+    simulated source, a query that would read 50 MB with a 1 MB cap is rejected with
+    `limit_exceeded` and `limit: "bytes_read"`, the source's counter shows one or more
+    dry runs and **zero jobs launched**; with the cap above it runs and launches one.
+  - The cap travels to the source: `execute` and `start` without going through the engine are rejected
     (`limit_exceeded`).
-  - Solo lectura: un `DELETE` por `execute` y por `start`, con una cuenta que puede escribir,
-    se rechaza antes de lanzarse y ninguna fila cambia.
-  - Cortar: a medio camino el trabajo deja de correr en la fuente; un llamado que parte
-    cancelado no hace ni un pedido; detener dos veces no falla; el plazo del motor corta por
-    tiempo; un comprobante dañado se rechaza sin llegar a la fuente.
-  - La ficha: se renueva cuando está por vencer, se repite el pedido si la fuente la revoca y
-    una sola sirve a varias consultas.
-  - La credencial: archivos que no se leen no repiten nada de lo escrito; sin proyecto en la
-    conexión se usa el del archivo; direcciones mal escritas salen como paso fallido.
-  - Secretos: ni el cuerpo de la llave, ni el pedido firmado, ni la ficha aparecen en errores,
-    registros ni resultados, y un error de la fuente que repite la ficha no la deja pasar.
-- `values.test.ts` (14) y `errors.test.ts` (5): cada tipo, los nulos, lo anidado, los
-  parámetros, y cada motivo de error a su clase.
-- Cada prueba clave se comprobó rompiendo el código: sin la barrera de `SELECT`, sin el tope en
-  la fuente o sin limpiar la ficha del mensaje, la prueba correspondiente falla.
+  - Read-only: a `DELETE` through `execute` and through `start`, with an account that can write,
+    is rejected before being launched and no row changes.
+  - Cutting: halfway the job stops running in the source; a call that starts
+    canceled does not make a single request; stopping twice does not fail; the engine's deadline cuts by
+    time; a damaged receipt is rejected without reaching the source.
+  - The token: it is renewed when about to expire, the request is repeated if the source revokes it and
+    a single one serves several queries.
+  - The credential: files that cannot be read repeat nothing of what is written; without a project in the
+    connection the file's is used; badly written addresses come out as a failed step.
+  - Secrets: neither the key's body, nor the signed request, nor the token appear in errors,
+    logs or results, and a source error that repeats the token does not let it through.
+- `values.test.ts` (14) and `errors.test.ts` (5): each type, nulls, nesting,
+  parameters, and each error reason to its class.
+- Each key test was checked by breaking the code: without the `SELECT` barrier, without the cap in
+  the source or without cleaning the token from the message, the corresponding test fails.
 
-## Cambios de la revisión (2026-11-18)
+## Changes from the review (2026-11-18)
 
-Revisión en frío, en otra sesión, con el modelo revisor del nivel. Se corrió todo en local sin
-la caché de turbo y se rompió el código a propósito para ver qué prueba fallaba. No hubo
-hallazgos graves: ninguna consulta corre sobre el tope, no se puede escribir, ningún secreto
-sale por errores, registros ni resultados, y ningún destino interno se alcanza. La condición de
-la tarea se cumple y su prueba la defiende: si `estimate` no devuelve los bytes, la prueba de
-50 MB falla (la fuente lanza un trabajo).
+Cold review, in another session, with the level's reviewer model. Everything was run locally without
+the turbo cache and the code was broken on purpose to see which test failed. There were no
+serious findings: no query runs over the cap, it is not possible to write, no secret
+comes out through errors, logs or results, and no internal destination is reached. The task's
+condition is met and its test defends it: if `estimate` does not return the bytes, the 50 MB
+test fails (the source launches a job).
 
-### Las dos decisiones que pidió el constructor
+### The two decisions the builder asked for
 
-- **`read_only_session` ya no se declara; la barrera se queda.** La barrera es buena: la
-  fuente misma dice qué es la sentencia (su analizador, no un texto que leemos nosotros), solo
-  pasa lo que dice exactamente `SELECT` y falla cerrada (sin tipo, otro tipo, otras mayúsculas
-  o un guion de varias sentencias se rechazan sin lanzar nada). Pero declararla como esta
-  capacidad cambia lo que el contrato aprobado por el equipo promete: el ADR 0022 y `manifest.ts`
-  dicen "abre cada sesión en modo de solo lectura en la fuente", y el plan pone la sesión de
-  solo lectura en la referencia de Postgres, no en la de la bodega. La comprobación de la suite
-  (un `DELETE` con una cuenta que escribe) no distingue una sesión de la fuente de un filtro
-  del conector, y este paquete es el molde de la tarea 20: si una barrera propia basta para
-  declararla, el próximo conector puede declararla con un filtro de texto. Lo que la capacidad
-  prometa lo decide el equipo. Mientras tanto, la suite se salta `read_only_session` para este
-  conector (pasan 20, se saltan 2) y la barrera tiene sus propias pruebas.
-  - **Propuesta para el equipo** (contrato, sin cambiarlo aquí): que la capacidad diga "la sesión no
-    ejecuta nada que no sea lectura: la fuente la abre en solo lectura, o la fuente clasifica
-    cada sentencia y el conector rechaza, sin lanzarla, la que no es lectura", o una capacidad
-    aparte para lo segundo. Con eso esta barrera se puede declarar.
-  - Qué no cubre la barrera, de la documentación pública de la fuente: una consulta federada
-    (`EXTERNAL_QUERY`) es de solo lectura según la fuente, pero una función remota llamada
-    dentro de un `SELECT` puede tener efectos fuera de la bodega. Es el mismo caso que una
-    función propia en Postgres (ADR 0026): la credencial es la garantía real.
-- **La carpeta del conector en `platformAllowedDirs` se queda.** Es lo que dice el ADR 0022
-  (cada conector nombra su plataforma solo en su carpeta) y no abre la puerta afuera: la regla
-  compara con la carpeta más `/`, y una prueba nueva con la configuración de verdad
-  (`check-agnostic.test.mjs`) lo comprueba con una carpeta de nombre parecido, la app, el motor
-  y otro conector. Lo que cuesta, para la tarea 20: libera todas las plataformas de la lista
-  dentro de toda la carpeta, cuando solo `manifest.ts` necesita `googleapis`; y cada conector
-  nuevo que nombre una plataforma tiene que tocar este archivo, contra el criterio de "agregar
-  un conector no modifica ningún archivo fuera de su carpeta". Una salida: que cada carpeta
-  declare la palabra que necesita y la regla la lea de ahí.
+- **`read_only_session` is no longer declared; the barrier stays.** The barrier is good: the
+  source itself says what the statement is (its analyzer, not a text we read), only
+  what says exactly `SELECT` passes and it fails closed (without type, another type, other capitals
+  or a script of several statements are rejected without launching anything). But declaring it as this
+  capability changes what the contract approved by the team promises: ADR 0022 and `manifest.ts`
+  say "it opens each session in read-only mode in the source", and the plan puts the read-only
+  session in the Postgres reference, not in the warehouse one. The suite's check
+  (a `DELETE` with an account that writes) does not distinguish a session of the source from a filter
+  of the connector, and this package is task 20's mold: if a barrier of our own is enough to
+  declare it, the next connector can declare it with a text filter. What the capability
+  promises is for the team to decide. Meanwhile, the suite skips `read_only_session` for this
+  connector (20 pass, 2 are skipped) and the barrier has its own tests.
+  - **Proposal for the team** (contract, without changing it here): that the capability say "the session does not
+    run anything that is not a read: the source opens it read-only, or the source classifies
+    each statement and the connector rejects, without launching it, the one that is not a read", or a separate
+    capability for the second. With that this barrier can be declared.
+  - What the barrier does not cover, from the source's public documentation: a federated query
+    (`EXTERNAL_QUERY`) is read-only according to the source, but a remote function called
+    inside a `SELECT` can have effects outside the warehouse. It is the same case as a
+    custom function in Postgres (ADR 0026): the credential is the real guarantee.
+- **The connector's folder in `platformAllowedDirs` stays.** It is what ADR 0022 says
+  (each connector names its platform only in its folder) and it does not open the door outside: the rule
+  compares with the folder plus `/`, and a new test with the real configuration
+  (`check-agnostic.test.mjs`) checks it with a similarly named folder, the app, the engine
+  and another connector. What it costs, for task 20: it frees all the platforms of the list
+  inside the whole folder, when only `manifest.ts` needs `googleapis`; and each new
+  connector that names a platform has to touch this file, against the criterion of "adding
+  a connector does not modify any file outside its folder". A way out: that each folder
+  declare the word it needs and the rule read it from there.
 
-### Arreglos (cada uno con una prueba que falla con el código de antes)
+### Fixes (each with a test that fails with the previous code)
 
-- **`execute` y `start` no lanzan un trabajo que el ensayo dice que se pasa del tope.** Antes
-  solo el motor lo rechazaba antes de lanzar; `start` (el camino de la tarea 11) lanzaba el
-  trabajo y lo frenaba la fuente. Ahora el ensayo que ya se hacía para la barrera compara los
-  bytes con el tope y corta con `limit_exceeded`. El tope sigue viajando a la fuente, por si el
-  ensayo se queda corto (prueba con una tabla cuyo ensayo dice cero, como una externa).
-- **Cancelar mientras se lanza corta el trabajo también en una región sola.** Si la conexión no
-  dice la ubicación, el corte salía sin ella, y la documentación del corte dice que hay que
-  darla para un trabajo de una sola región o fuera de `US` y `EU`. El corte no llegaba al
-  trabajo (la fuente simulada contesta que no existe, y el conector lo callaba) y el trabajo
-  seguía hasta su plazo. Ahora se usa la ubicación que trae el ensayo.
-- **Un corte que la fuente no acepta queda en el registro** (`warn`, con el trabajo y la clase
-  del error, sin el mensaje). Antes se perdía en silencio.
-- **Un comprobante tiene que nombrar un trabajo del producto** (prefijo `mixto_`) y una
-  ubicación bien formada. Antes `check`, `collect` y `stop` aceptaban cualquier nombre: con un
-  comprobante armado se podía leer o cortar un trabajo que el producto no lanzó.
-- **La ficha compartida:** si el llamado que la pidió se cancela, los demás la piden de nuevo
-  con su señal. El comentario lo decía; el código les pasaba la cancelación del otro (con un
-  corte a la vez, el corte podía fallar).
-- **Una tabla o un conjunto de datos que se llama `Project`** ya no se toma por un proyecto que
-  no existe: se mira el comienzo del mensaje (`Not found: Project`).
-- El tipo de sentencia que dice la fuente se copiaba tal cual al mensaje de la fuente: ahora se
-  limpia de la ficha y se corta a 64 caracteres.
+- **`execute` and `start` do not launch a job the dry run says goes over the cap.** Before
+  only the engine rejected it before launching; `start` (the path of task 11) launched the
+  job and the source stopped it. Now the dry run already done for the barrier compares the
+  bytes with the cap and cuts with `limit_exceeded`. The cap still travels to the source, in case the
+  dry run falls short (test with a table whose dry run says zero, like an external one).
+- **Canceling while launching cuts the job also in a single region.** If the connection does not
+  say the location, the cut went out without it, and the cut's documentation says it has to
+  be given for a job in a single region or outside `US` and `EU`. The cut did not reach the
+  job (the simulated source answers that it does not exist, and the connector kept quiet about it) and the job
+  went on until its deadline. Now the location the dry run brings is used.
+- **A cut the source does not accept remains in the log** (`warn`, with the job and the class
+  of the error, without the message). Before it was lost silently.
+- **A receipt has to name a job of the product** (prefix `mixto_`) and a
+  well-formed location. Before `check`, `collect` and `stop` accepted any name: with a
+  built receipt one could read or cut a job the product did not launch.
+- **The shared token:** if the call that asked for it is canceled, the others ask for it again
+  with their signal. The comment said so; the code passed them the other's cancellation (with one
+  cut at a time, the cut could fail).
+- **A table or a dataset called `Project`** is no longer taken for a project that
+  does not exist: the start of the message is looked at (`Not found: Project`).
+- The statement type the source says was copied as is to the source's message: now it is
+  cleaned of the token and cut to 64 characters.
 
-### Pruebas nuevas de lo que ya funcionaba
+### New tests of what already worked
 
-- La barrera falla cerrada con lo que la fuente diga que no es exactamente `SELECT`: `SCRIPT`,
+- The barrier fails closed with whatever the source says that is not exactly `SELECT`: `SCRIPT`,
   `CALL`, `CREATE_TABLE_AS_SELECT`, `CREATE_TABLE`, `INSERT`, `MERGE`, `UPDATE`,
-  `EXPORT_DATA`, `select`, ` SELECT`, vacío y sin tipo; y un guion `SELECT 1; DELETE ...` con
-  una cuenta que escribe no borra nada ni lanza trabajo.
-- Por la puerta a la red de verdad: una dirección de metadatos (IPv4 e IPv6) en `tokenUrl` o en
-  `apiUrl` falla en `resolve` al probar y como `configuration` al abrir o consultar, con las
-  redes privadas abiertas, y el motivo es que es de metadatos (no un nombre que no se pudo
-  resolver: la puerta quita los corchetes de la IPv6); y una redirección de la ficha o de la API no se sigue: el otro
-  servidor no recibe nada (si se cambia `redirect: "error"` por seguirla, la prueba falla).
-- La fuente simulada suma lo que hacía falta para eso: la ubicación de una sola región (pide la
-  ubicación como la de verdad), los bytes del ensayo aparte, lo que dice que es cada consulta y
-  los guiones de varias sentencias.
+  `EXPORT_DATA`, `select`, ` SELECT`, empty and without type; and a script `SELECT 1; DELETE ...` with
+  an account that writes deletes nothing and launches no job.
+- Through the real network door: a metadata address (IPv4 and IPv6) in `tokenUrl` or in
+  `apiUrl` fails at `resolve` on testing and as `configuration` on opening or querying, with the
+  private networks open, and the reason is that it is a metadata one (not a name that could not be
+  resolved: the door removes the IPv6's brackets); and a redirect of the token or the API is not followed: the other
+  server receives nothing (if `redirect: "error"` is changed to follow it, the test fails).
+- The simulated source adds what was needed for that: the single-region location (it asks for the
+  location like the real one), the dry run's bytes apart, what each query is said to be and
+  multi-statement scripts.
 
-### Lo que quedó abierto
+### What was left open
 
-- **El campo secreto de varias líneas se ve en pantalla.** Confirmado: `connection-form.tsx`
-  (tarea 6, formulario común) dibuja un secreto `multiline` como `<textarea>` sin enmascarar,
-  mientras que el de una línea va como contraseña. Mientras se pega el archivo, la llave se ve
-  entera. No viaja a ninguna parte (no se guarda en el navegador ni se corrige la ortografía),
-  pero es de todos los conectores: queda para el orquestador, fuera de esta tarea.
-- **Huecos del contrato que anotó el constructor, confirmados:** `fetch` no separa `resolve` de
-  `connect` (la sonda con `endpoint` funciona); `estimate` no puede devolver el tipo de
-  sentencia, así que hay dos ensayos por consulta cuando la pide el motor (se podría reusar el
-  del motor dentro de la sesión; no se hizo); con `identifier_names` saltada, el escape
-  declarado queda sin probar. Se suman: lo que promete `read_only_session` (arriba), y que
-  registrar un conector toca tres archivos de la app, la regla de agnosticismo y un recorrido,
-  contra el criterio de la fase (el patrón viene de Postgres; para la tarea 20).
-- **Para confirmar con una credencial**, además de la lista de "Lo que cuesta": que el ensayo
-  trae `jobReference.location` (si no, el corte durante el lanzamiento vuelve a depender del
-  campo de ubicación); y si un `maximumBytesBilled` por debajo del mínimo que cobra la fuente
-  por consulta rechaza toda consulta que lea una tabla (de memoria, no confirmado en la
-  documentación): si es así, un tope de la instalación bajo ese mínimo deja la conexión sin
-  poder leer.
-- `apiUrl` y `tokenUrl` aceptan `http`: la ficha y el pedido firmado viajarían sin cifrar si
-  quien administra lo escribe así. Se dejó para poder probar contra un servidor local; una
-  regla que exija `https` fuera de las redes privadas es una propuesta para el equipo.
-- `write_check` pregunta por los permisos de una tabla. Una cuenta que puede crear tablas en un
-  conjunto de datos sin tablas queda como `unknown`.
+- **The multi-line secret field is seen on screen.** Confirmed: `connection-form.tsx`
+  (task 6, common form) draws a `multiline` secret as a `<textarea>` without masking,
+  while the one-line one goes as a password. While the file is pasted, the key is seen
+  whole. It does not travel anywhere (it is not saved in the browser or spell checked),
+  but it belongs to all connectors: it remains for the orchestrator, outside this task.
+- **Gaps of the contract the builder noted, confirmed:** `fetch` does not separate `resolve` from
+  `connect` (the probe with `endpoint` works); `estimate` cannot return the statement
+  type, so there are two dry runs per query when the engine asks for it (the engine's could be
+  reused inside the session; it was not done); with `identifier_names` skipped, the declared
+  escape remains untested. Added: what `read_only_session` promises (above), and that
+  registering a connector touches three app files, the agnosticism rule and a walk,
+  against the phase's criterion (the pattern comes from Postgres; for task 20).
+- **To confirm with a credential**, besides the list in "What it costs": that the dry run
+  brings `jobReference.location` (if not, the cut during launching depends again on the
+  location field); and whether a `maximumBytesBilled` below the minimum the source charges
+  per query rejects every query that reads a table (from memory, not confirmed in the
+  documentation): if so, an installation cap under that minimum leaves the connection unable to
+  read.
+- `apiUrl` and `tokenUrl` accept `http`: the token and the signed request would travel unencrypted if
+  the administrator writes it so. It was left to be able to test against a local server; a
+  rule that requires `https` outside private networks is a proposal for the team.
+- `write_check` asks for a table's permissions. An account that can create tables in a
+  dataset without tables remains as `unknown`.
 
-### Cómo se probó
+### How it was tested
 
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` y `pnpm check:agnostic` en verde, sin
-  la caché de turbo; `pnpm conformance ...#bigQueryHarness`: 20 pasan, 0 fallan, 2 se saltan; y
-  los recorridos con `e2e-con-turno.sh`.
-- El paquete pasa de 46 a 57 pruebas: siete en `bigquery.test.ts` (tope en `execute` y `start`,
-  tope en la fuente con un ensayo corto, barrera que falla cerrada, guion, capacidad no
-  declarada, corte en una región sola, corte que falla anotado, tipo de sentencia limpio y
-  corto; una se reescribió), dos en
-  `api.test.ts` (la ficha compartida) y dos en `bigquery.http.test.ts` (metadatos y
-  redirecciones). `errors.test.ts` y la prueba de comprobantes suman casos. Una más en
-  `scripts/check-agnostic.test.mjs`. Cada arreglo se comprobó volviendo al código de antes:
-  su prueba falla.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` and `pnpm check:agnostic` green, without
+  the turbo cache; `pnpm conformance ...#bigQueryHarness`: 20 pass, 0 fail, 2 are skipped; and
+  the walks with `e2e-con-turno.sh`.
+- The package goes from 46 to 57 tests: seven in `bigquery.test.ts` (cap in `execute` and `start`,
+  cap in the source with a short dry run, barrier that fails closed, script, capability not
+  declared, cut in a single region, failed cut noted, statement type clean and
+  short; one was rewritten), two in
+  `api.test.ts` (the shared token) and two in `bigquery.http.test.ts` (metadata and
+  redirects). `errors.test.ts` and the receipts test add cases. One more in
+  `scripts/check-agnostic.test.mjs`. Each fix was checked by going back to the previous code:
+  its test fails.
 
-## Cambio de la tarea 26 (ADR 0066, 2026-11-20)
+## Change of task 26 (ADR 0066, 2026-11-20)
 
-- **`read_only_session` se declara.** El equipo aprobó que la capacidad prometa el efecto y que
-  decida la fuente, de una de dos formas. La barrera de este conector es la segunda: la fuente
-  clasifica cada sentencia y la sesión rechaza lo que no es un `SELECT`. La suite pasa 24
-  comprobaciones y salta 2 (`read_options` e `identifier_names`).
-- **`write_check` mira todas las tablas.** Antes miraba la primera, y una cuenta que escribía en
-  otra salía `not_detected`. Ahora pregunta por todas, de a ocho y hasta 500: `detected` apenas
-  encuentra una, `not_detected` solo si las miró todas, `unknown` si quedó a medias.
-- El dialecto declara `stringEscape: "backslash"` y `statementSeparator: "semicolon"`, de la
-  documentación léxica de la fuente. No declara `parameterTypes`: el tipo viaja por el protocolo.
+- **`read_only_session` is declared.** The team approved that the capability promise the effect and that the
+  source decide, in one of two ways. This connector's barrier is the second: the source
+  classifies each statement and the session rejects what is not a `SELECT`. The suite passes 24
+  checks and skips 2 (`read_options` and `identifier_names`).
+- **`write_check` looks at all tables.** Before it looked at the first, and an account that wrote in
+  another came out `not_detected`. Now it asks about all, eight at a time and up to 500: `detected` as soon as
+  it finds one, `not_detected` only if it looked at all, `unknown` if it was left halfway.
+- The dialect declares `stringEscape: "backslash"` and `statementSeparator: "semicolon"`, from the
+  source's lexical documentation. It does not declare `parameterTypes`: the type travels through the protocol.
 
-El detalle, en el [ADR 0066](0066-second-round-of-the-connector-contract.md).
+The detail, in [ADR 0066](0066-second-round-of-the-connector-contract.md).

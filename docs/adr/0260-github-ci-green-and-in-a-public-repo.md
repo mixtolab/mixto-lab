@@ -1,93 +1,93 @@
-# 0260. El CI de GitHub, en verde y listo para un repo público
+# 0260. The GitHub CI, green and ready for a public repo
 
-Fecha: 2026-12-26. Estado: propuesta, sin revisar. Cierra otro cambio. Toca rutas sensibles
-(`.github/workflows/`), así que pasa por revisión propia.
+Date: 2026-12-26. Status: proposed, not reviewed. It closes another change. Touches sensitive paths
+(`.github/workflows/`), so it goes through its own review.
 
-## Qué pasaba
+## What was happening
 
-El CI estaba en rojo en main (9934499) y lo tapaba todo: dos pruebas de guiones fallaban antes de
-que `pnpm test` llegara a las pruebas de los paquetes, que por eso no corrían nunca en GitHub.
+The CI was red on main (9934499) and it covered everything: two script tests failed before
+`pnpm test` got to the package tests, which because of that never ran on GitHub.
 
-1. Las pruebas que instalan una copia del repo resolvían sin red (`pnpm install --offline`). Resolver
-   de nuevo pide el índice de versiones de cada paquete, que una máquina recién instalada no tiene.
-2. Las capturas de referencia de los componentes eran solo de macOS.
-3. El recorrido de variables del visor leía la vista antes de que la app atendiera «atrás».
-4. En `en-IN` la marca de la tarde depende de los datos de idioma del Node: «pm» en el Node oficial
-   (CLDR 48: la imagen que se entrega y CI) y «PM» en el de Homebrew (CLDR 49).
-5. Con un paquete corriendo al lado de otro, pruebas de medio segundo pasaban los 5 s de su plazo.
+1. The tests that install a copy of the repo resolved without network (`pnpm install --offline`). Resolving
+   again asks for the version index of each package, which a freshly installed machine does not have.
+2. The reference captures of the components were only for macOS.
+3. The viewer's variables walk read the view before the app had handled "back".
+4. In `en-IN` the afternoon mark depends on the language data of Node: "pm" in the official Node
+   (CLDR 48: the image that is delivered and CI) and "PM" in that of Homebrew (CLDR 49).
+5. With one package running next to another, tests of half a second went past the 5 s of their deadline.
 
-## Decisión
+## Decision
 
-- **Esas instalaciones usan `--prefer-offline`**: el índice guardado y la red solo para lo que falta.
-  Lo que comprueban (que se instala sin la carpeta de un conector o con un widget nuevo) no cambia.
-- **El navegador de los recorridos corre en la imagen oficial de Playwright**, con la versión del
-  repo y fijada por su huella (`scripts/e2e-browser.mjs`). La app, la base y los
-  recorridos siguen en el equipo y el navegador llega a ellos por su conexión (`exposeNetwork`). Las
-  capturas de Linux se dibujan ahí, en CI y al regenerarlas, también desde un Mac. Las de macOS
-  siguen como estaban.
-- **Se retoman con `pnpm capturas:linux`** (pide Docker y el Postgres de los recorridos): arma la
-  app, levanta el navegador, corre los recorridos con capturas y lo apaga. Reescribe solo las de
-  Linux que cambiaron o faltan, y cada diferencia se mira antes de guardarla. Una prueba comprueba
-  que no haya capturas en un recorrido que el comando no corra.
-- **El texto esperado de `en-IN` sale de la versión de CLDR** del Node que corre. Cada versión sigue
-  exigiendo el texto exacto. Corrige lo que el ADR 0164 decía: el Node oficial 24.22.3 trae CLDR 48,
-  no 49.
-- **En CI las pruebas corren un paquete a la vez** (`TURBO_CONCURRENCY=1`, `COMPUERTA_PARALELO=1`).
-  Cada vitest ya usa todos los núcleos. El trabajo «Pruebas» pasa de 30 a 120 minutos de tope: en 4
-  núcleos la compuerta sola tardó 35.
-- **«Flujos» pasa de 20 a 45 minutos de tope.** En 4 núcleos solo los recorridos tardaron entre 12
-  y 13 minutos; con instalar, armar y bajar la imagen del navegador se acercaba a los 20, y con el
-  repo privado la máquina es de 2 núcleos.
-- **Dos plazos suben porque el trabajo es el que la prueba necesita** (ADR 0207): arrancar dos
-  procesos con la app (`query-run-prune.test.ts`, 60 s) y borrar la copia del repo con todo
-  instalado (`crear-conector.test.ts`, 120 s). Ninguna de las dos mira el tiempo.
-- **Para un repo público**: el flujo corre con `pull_request` (nunca `pull_request_target`) y con
-  permiso de solo lectura. El único secreto es `MIXTO_BLOCKED_HASHES`, la lista privada de palabras
-  prohibidas (ADR 0216): solo lo lee el paso de esa regla y un PR desde un fork no lo recibe. Ahora
-  además las acciones van fijadas por su commit y el `checkout` no deja el token guardado en el repo.
-- **La lista privada es obligatoria en main.** Como los PR de fuera no la reciben, la corrida sobre
-  main es la que los vigila: en un push a main de un repo que no es fork el control falla sin ella
-  (`MIXTO_REQUIRE_BLOCKED_HASHES`). En los demás casos avisa. Antes salía en verde sin vigilar nada.
-- **El control corre también si se llama por un enlace.** Resuelve la ruta con que lo llaman antes
-  de compararla: sin eso, en macOS (la carpeta temporal está tras un enlace) salía en verde sin
-  revisar nada.
+- **Those installs use `--prefer-offline`**: the saved index and the network only for what is missing.
+  What they check (that it installs without a connector's folder or with a new widget) does not change.
+- **The browser of the walks runs in the official Playwright image**, with the version of the
+  repo and pinned by its digest (`scripts/e2e-browser.mjs`). The app, the database and the
+  walks stay on the machine and the browser reaches them through its connection (`exposeNetwork`). The
+  Linux captures are drawn there, in CI and on regenerating them, also from a Mac. The macOS ones
+  stay as they were.
+- **They are retaken with `pnpm capturas:linux`** (it asks for Docker and the Postgres of the walks): it builds the
+  app, raises the browser, runs the walks with captures and switches it off. It rewrites only the
+  Linux ones that changed or are missing, and each difference is looked at before saving it. A test checks
+  that there are no captures in a walk that the command does not run.
+- **The expected text of `en-IN` comes from the CLDR version** of the Node that runs. Each version still
+  requires the exact text. It corrects what ADR 0164 said: the official Node 24.22.3 brings CLDR 48,
+  not 49.
+- **In CI the tests run one package at a time** (`TURBO_CONCURRENCY=1`, `COMPUERTA_PARALELO=1`).
+  Each vitest already uses all the cores. The "Pruebas" job goes from a cap of 30 to 120 minutes: on 4
+  cores the gate alone took 35.
+- **"Flujos" goes from a cap of 20 to 45 minutes.** On 4 cores the walks alone took between 12
+  and 13 minutes; with installing, building and downloading the browser image it came close to 20, and with the
+  private repo the machine has 2 cores.
+- **Two deadlines go up because the work is what the test needs** (ADR 0207): starting two
+  processes with the app (`query-run-prune.test.ts`, 60 s) and deleting the copy of the repo with everything
+  installed (`crear-conector.test.ts`, 120 s). Neither of the two looks at time.
+- **For a public repo**: the workflow runs with `pull_request` (never `pull_request_target`) and with
+  read-only permission. The only secret is `MIXTO_BLOCKED_HASHES`, the private list of forbidden
+  words (ADR 0216): only the step of that rule reads it and a PR from a fork does not receive it. Now
+  besides the actions are pinned by their commit and `checkout` does not leave the token stored in the repo.
+- **The private list is mandatory on main.** As PRs from outside do not receive it, the run on
+  main is the one that watches them: on a push to main of a repo that is not a fork the check fails without it
+  (`MIXTO_REQUIRE_BLOCKED_HASHES`). In the other cases it warns. Before it came out green without watching anything.
+- **The check runs also if it is called through a link.** It resolves the path it is called with before
+  comparing it: without that, on macOS (the temporary folder is behind a link) it came out green without
+  checking anything.
 
-## La imagen del servidor no repite la revisión de tipos
+## The server image does not repeat the type check
 
-En un Mac con 4 GB para Docker, armar la imagen se quedaba sin memoria en la revisión de tipos.
-Medido en 4 núcleos, sumando lo que no se puede liberar (`rss` y `shmem` del contenedor):
+On a Mac with 4 GB for Docker, building the image ran out of memory in the type check.
+Measured on 4 cores, adding up what cannot be freed (`rss` and `shmem` of the container):
 
-| Armado                | Lo más alto | Con tope de 3 GB | Con tope de 2 GB |
-| --------------------- | ----------- | ---------------- | ---------------- |
-| Con revisión de tipos | 3,5 GB      | se corta         | se corta         |
-| Sin ella              | 2,2 GB      | pasa             | se corta         |
+| Build           | Highest | With a 3 GB cap | With a 2 GB cap |
+| --------------- | ------- | --------------- | --------------- |
+| With type check | 3.5 GB  | it is cut       | it is cut       |
+| Without it      | 2.2 GB  | it passes       | it is cut       |
 
-El Dockerfile pone `MIXTO_BUILD_SKIP_TYPECHECK=1` y la configuración de Next no revisa los tipos
-solo en ese caso. Los siguen revisando los trabajos «Tipos» y «Build» de CI, y una prueba
-(`deploy/dockerfile.test.mjs`) falla si se quitan. Quien arme la imagen con código propio (un
-conector suyo) tiene que correr `pnpm typecheck`: un error de tipos ya no detiene la imagen.
+The Dockerfile puts `MIXTO_BUILD_SKIP_TYPECHECK=1` and the Next configuration does not check types
+only in that case. The CI jobs "Tipos" and "Build" still check them, and a test
+(`deploy/dockerfile.test.mjs`) fails if they are removed. Whoever builds the image with code of their own (a
+connector of theirs) has to run `pnpm typecheck`: a type error no longer stops the image.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que la misma imagen dibuja igual en cualquier máquina amd64.** Si no, el recorrido da rojo y
-  muestra la diferencia.
-- **Que al subir Playwright se cambia la imagen.** Una prueba compara las dos versiones.
-- **Que las acciones fijadas se suben a mano** cuando haga falta: no reciben arreglos solas.
-- Nada de esto guarda ni toca datos.
+- **That the same image draws the same on any amd64 machine.** If not, the walk goes red and
+  shows the difference.
+- **That on raising Playwright the image is changed.** A test compares the two versions.
+- **That the pinned actions are raised by hand** when needed: they do not receive fixes by themselves.
+- Nothing of this stores or touches data.
 
-## Queda abierto
+## Left open
 
-- **`NODE_OPTIONS=--max-old-space-size` anula el tope de memoria de los hilos de formas** (ADR 0175):
-  con esa opción, `resourceLimits` no rige y un hilo crece hasta ese valor. Lo muestran tres pruebas
-  de `shape-runner` y `worker-pool`, que dan rojo en un equipo con esa variable puesta (las sesiones
-  en la nube). CI y la imagen no la ponen. Es del producto y no se arregla aquí.
-- Otros guiones comparan su ruta sin resolver el enlace y, llamados por uno, salen sin hacer nada.
-- Ajustes del repo que no viven en el código: pedir aprobación para correr el CI de quien aporta por
-  primera vez, y marcar los trabajos como obligatorios en main.
+- **`NODE_OPTIONS=--max-old-space-size` cancels the memory cap of the shape threads** (ADR 0175):
+  with that option, `resourceLimits` does not apply and a thread grows up to that value. Three tests
+  of `shape-runner` and `worker-pool` show it, which go red on a machine with that variable set (the sessions
+  in the cloud). CI and the image do not set it. It belongs to the product and is not fixed here.
+- Other scripts compare their path without resolving the link and, called through one, exit without doing anything.
+- Repo settings that do not live in the code: asking for approval to run the CI of whoever contributes for
+  the first time, and marking the jobs as required on main.
 
-> **Nota del 2026-12-27.** Los demás guiones ya preguntan lo mismo en un solo sitio,
-> `deploy/direct-call.mjs`, que resuelve los enlaces; el programador de la imagen lo lleva a su
-> lado. Una prueba falla si un guion vuelve a comparar `argv[1]` por su cuenta. No se usa
-> `import.meta.main`: no existe antes de Node 24.2 y ahí el guion tampoco haría nada, y el repo
-> admite desde el 24. El generador de la lista de contraseñas, dentro de `apps/web`, no puede
-> importar fuera de su paquete y resuelve la ruta él mismo.
+> **Note of 2026-12-27.** The other scripts already ask the same in a single place,
+> `deploy/direct-call.mjs`, which resolves links; the image's scheduler carries it at its
+> side. A test fails if a script goes back to comparing `argv[1]` on its own. `import.meta.main`
+> is not used: it does not exist before Node 24.2 and there the script would do nothing either, and the repo
+> admits from 24. The generator of the password list, inside `apps/web`, cannot
+> import from outside its package and resolves the path itself.

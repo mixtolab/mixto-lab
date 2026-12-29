@@ -1,169 +1,169 @@
-# 0020. Recuperación de contraseña y envío de correo mínimo
+# 0020. Password recovery and minimal email sending
 
-Fecha: 2026-11-18. Estado: aceptada. Tarea 20 de F0. Lo marcado como propuesta no estaba pedido.
-Desde el [ADR 0060](0060-account-screen.md), usar el enlace cierra las sesiones con
-`closeSessions`, que las toma con candado en el orden de su identificador. Desde el
-[ADR 0096](0096-common-passwords-and-hash-cost.md), la contraseña nueva tampoco puede ser
-común ni estar hecha casi solo del correo o el nombre de la persona. Lo demás no cambia.
+Date: 2026-11-18. Status: accepted. Task 20 of F0. What is marked as a proposal was not asked for.
+Since [ADR 0060](0060-account-screen.md), using the link closes the sessions with
+`closeSessions`, which takes them with a lock in the order of their identifier. Since
+[ADR 0096](0096-common-passwords-and-hash-cost.md), the new password also cannot be
+common or be made almost only of the person's email or name. The rest does not change.
 
-El equipo aprobó dos cosas: el enlace es de un solo uso y vale 30 minutos, y hay un camino sin
-correo, en el que un administrador genera el enlace.
+The team approved two things: the link is single-use and valid for 30 minutes, and there is a path without
+email, in which an administrator generates the link.
 
-## Decisión
+## Decision
 
-- **Dos caminos, un mismo enlace.** Con correo configurado, la persona lo pide en la pantalla de
-  entrada y le llega por correo. Sin correo, quien administra el espacio lo genera en Ajustes,
-  Miembros, y lo entrega por su cuenta. En los dos casos el enlace abre la misma pantalla.
-- **El enlace.** Lleva un token de 32 bytes al azar. En la base se guarda solo su hash
-  (SHA-256), en la tabla nueva `password_reset` (migración 0007). Vence a los 30 minutos. Cada
-  persona tiene a lo más un enlace: pedir otro reemplaza al anterior. Los vencidos los borra la
-  limpieza de cada hora.
-- **Abrir el enlace no lo gasta.** Los filtros de correo y las vistas previas abren los enlaces
-  antes que la persona. El enlace se gasta al cambiar la contraseña, no al mirarlo.
-- **Usarlo es una sola transacción** que toma la fila del enlace con candado: cambia la
-  contraseña, borra el enlace, cierra **todas** las sesiones de la persona y olvida sus intentos
-  fallidos de entrada. Usado desde dos pestañas a la vez, sirve una sola vez. Después nadie
-  queda dentro: la persona entra con la contraseña nueva.
-- **La respuesta no dice si la cuenta existe.** La pantalla responde lo mismo para cualquier
-  correo bien escrito. Y tarda lo mismo: el tope se cuenta antes de mirar si hay cuenta, y
-  buscarla, crear el enlace y mandar el correo ocurre después de responder. Si el correo no
-  sale, lo sabe quien opera (queda en el registro), no quien pidió.
-- **Tope de pedidos**, con la misma tabla `auth_throttle` de la entrada y claves aparte: 3
-  pedidos por correo y 20 por dirección de red, por hora. Pasado el tope, el pedido se rechaza
-  durante una hora. La dirección de red solo cuenta si la instalación dijo en qué cabecera
-  viene (`CLIENT_IP_HEADER`), igual que en la entrada.
-- **El enlace sale de `APP_URL`**, nunca de la dirección con que llegó la petición: así una
-  petición con otro nombre de servidor no consigue un correo con un enlace hacia otro sitio.
-- **Auditoría.** Tres acciones nuevas: `password_reset.requested` (pedido por correo, sin
-  autor porque no se sabe quién pidió), `password_reset.link_created` (lo generó un
-  administrador, con su nombre) y `password_reset.completed` (la persona cambió su contraseña;
-  dice por qué camino llegó el enlace, quién lo generó y cuántas sesiones se cerraron). El
-  pedido y el cambio quedan en cada espacio de la persona; el enlace generado, en el espacio
-  desde el que se generó. En las filas nunca va el token ni su hash. Un pedido por un correo
-  sin cuenta no deja fila: no hay espacio donde anotarlo.
-- **El token no queda escrito.** No va al registro ni a la auditoría, la página pide al
-  navegador no mandar su dirección a otros sitios, y el registro de peticiones rechazadas
-  cambia el token de la ruta por una marca (también el de las invitaciones).
-- **Envío de correo mínimo.** Un adaptador SMTP en `@mixto/platform`, que F4 reutiliza. Se
-  configura con `SMTP_HOST` y `MAIL_FROM` (los dos o ninguno), y opcionales `SMTP_PORT` (587),
-  `SMTP_SECURITY` (`starttls`, `tls` o `none`), `SMTP_USER` y `SMTP_PASSWORD`. Con `starttls` y
-  `tls` el cifrado es obligatorio y el certificado se comprueba: si el servidor no ofrece
-  cifrado, el correo no sale. `none` manda en claro y no admite usuario ni contraseña. Los
-  correos van en texto plano y su texto sale de las claves de idioma, en el idioma de la
-  persona.
-- **Librería del protocolo.** `nodemailer`, fijada en la versión exacta 10.6.0. Hablar SMTP con
-  sus cifrados y codificaciones no se escribe a mano. Se le cierra el acceso a archivos y a
-  direcciones, y toda llamada tiene un tope de 15 segundos.
+- **Two paths, one same link.** With email configured, the person asks for it on the sign-in
+  screen and it arrives by email. Without email, whoever administers the space generates it in Settings,
+  Members, and delivers it on their own. In both cases the link opens the same screen.
+- **The link.** It carries a random 32-byte token. Only its hash
+  (SHA-256) is saved in the database, in the new table `password_reset` (migration 0007). It expires in 30 minutes. Each
+  person has at most one link: asking for another replaces the previous one. Expired ones are deleted by the
+  hourly cleanup.
+- **Opening the link does not spend it.** Email filters and previews open links
+  before the person does. The link is spent on changing the password, not on looking at it.
+- **Using it is a single transaction** that takes the link's row with a lock: it changes the
+  password, deletes the link, closes **all** the person's sessions and forgets their failed
+  sign-in attempts. Used from two tabs at once, it serves only once. Afterwards nobody
+  is left inside: the person signs in with the new password.
+- **The response does not say whether the account exists.** The screen answers the same for any
+  well-written email. And it takes the same time: the cap is counted before looking whether there is an account, and
+  searching for it, creating the link and sending the email happens after answering. If the email does not
+  go out, whoever operates knows (it stays in the log), not whoever asked.
+- **Request cap**, with the same `auth_throttle` table as sign-in and separate keys: 3
+  requests per email and 20 per network address, per hour. Past the cap, the request is rejected
+  for an hour. The network address only counts if the installation said which header it
+  comes in (`CLIENT_IP_HEADER`), the same as in sign-in.
+- **The link comes from `APP_URL`**, never from the address the request arrived with: that way a
+  request with another server name does not get an email with a link to another site.
+- **Audit.** Three new actions: `password_reset.requested` (request by email, without
+  author because it is not known who asked), `password_reset.link_created` (an
+  administrator generated it, with their name) and `password_reset.completed` (the person changed their password;
+  it says by which path the link arrived, who generated it and how many sessions were closed). The
+  request and the change are recorded in each of the person's spaces; the generated link, in the space
+  it was generated from. Rows never carry the token or its hash. A request for an email
+  without an account leaves no row: there is no space to note it in.
+- **The token is not written anywhere.** It does not go to the log or to the audit, the page asks the
+  browser not to send its address to other sites, and the log of rejected requests
+  replaces the route's token with a mark (also that of invitations).
+- **Minimal email sending.** An SMTP adapter in `@mixto/platform`, which F4 reuses. It is
+  configured with `SMTP_HOST` and `MAIL_FROM` (both or neither), and optional `SMTP_PORT` (587),
+  `SMTP_SECURITY` (`starttls`, `tls` or `none`), `SMTP_USER` and `SMTP_PASSWORD`. With `starttls` and
+  `tls` encryption is mandatory and the certificate is checked: if the server does not offer
+  encryption, the email does not go out. `none` sends in clear and does not admit user or password. The
+  emails go in plain text and their text comes from the language keys, in the person's
+  language.
+- **Protocol library.** `nodemailer`, pinned at the exact version 10.6.0. Speaking SMTP with
+  its encryptions and encodings is not written by hand. Its access to files and
+  addresses is closed, and every call has a cap of 15 seconds.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **Un administrador solo genera el enlace de alguien si podría hacerlo en todos los espacios
-  de esa persona.** La cuenta es una sola para toda la instalación: quien elige su contraseña
-  entra a todos sus espacios. Sin esta regla, administrar un espacio serviría para entrar a
-  otro. Si la persona también está en un espacio que quien pide no administra, no hay botón y
-  la acción se rechaza.
-- **Nadie se genera un enlace a sí mismo.** Quien tuviera abierta la sesión de otra persona
-  podría quedarse con la cuenta. Tampoco a alguien con un rol más alto que el propio (la misma
-  regla que ya rige para cambiar a un miembro).
-- **El enlace de un administrador vale mientras él siga pudiendo generarlo.** Se vuelve a
-  comprobar al abrirlo y al usarlo: si a quien lo generó lo quitaron o le bajaron el rol, o la
-  persona entró a otro espacio, el enlace que quedó hecho ya no sirve.
-- **A quien puede entrar con el proveedor de identidad no se le genera enlace** (revisión de la
-  tarea). Vale para quien ya tiene una identidad enlazada y para quien tiene el correo
-  comprobado, porque a esa persona el proveedor la enlaza sin pedirle la contraseña (ADR 0015).
-  No le hace falta el enlace: entra con el proveedor. Y si un administrador le cambiara la
-  contraseña, ella seguiría entrando como siempre sin notarlo, mientras él guarda una
-  contraseña de su cuenta para cuando ella tenga más permisos o entre a otro espacio. Con eso
-  la regla de todos los espacios dejaría de valer con el tiempo. Solo rige si la instalación
-  tiene un proveedor configurado, y se vuelve a comprobar al abrir y al usar el enlace.
-- **Con correo configurado, el camino del administrador se cierra.** La persona pide su enlace
-  sola, y un enlace que pasa de mano en mano es más débil que uno que llega a la casilla.
-- **Aviso de "tu contraseña cambió"** a la casilla de la cuenta, cuando hay correo. Si no fue
-  su dueño, se entera.
-- **Cambiar la contraseña con un enlace que llegó por correo deja el correo como comprobado.**
-  Quien lo abrió demostró que la casilla es suya. Eso afecta a la entrada con proveedor (ADR
-  0015): a una cuenta con el correo comprobado ya no se le pide la contraseña para enlazarla.
-- **Una cuenta sin contraseña** (entraba solo con el proveedor) queda con una al usar el enlace.
-- **Los números del tope**: 3 por correo y 20 por dirección de red, por hora.
-- **El contrato de permisos (ADR 0006) suma un cambio de miembro**, `resetAccess`, y un motivo
-  de rechazo, `self_target`. Las reglas que ya estaban no cambian.
-- **`password_reset` es la tabla 17 de F0.**
+- **An administrator only generates someone's link if they could do it in all the spaces
+  of that person.** The account is a single one for the whole installation: whoever chooses their password
+  gets into all their spaces. Without this rule, administering a space would serve to get into
+  another. If the person is also in a space the asker does not administer, there is no button and
+  the action is rejected.
+- **Nobody generates a link for themselves.** Whoever had another person's session open
+  could keep the account. Nor for someone with a role higher than their own (the same
+  rule that already applies to changing a member).
+- **An administrator's link holds while they can still generate it.** It is checked again
+  on opening and on using it: if whoever generated it was removed or had their role lowered, or the
+  person joined another space, the link already made no longer serves.
+- **For whoever can sign in with the identity provider no link is generated** (review of the
+  task). It holds for whoever already has a linked identity and for whoever has a verified
+  email, because the provider links that person without asking for the password (ADR 0015).
+  They do not need the link: they sign in with the provider. And if an administrator changed their
+  password, they would keep signing in as always without noticing, while the administrator keeps a
+  password of their account for when they have more permissions or join another space. With that
+  the all-spaces rule would stop holding over time. It only applies if the installation
+  has a provider configured, and it is checked again on opening and using the link.
+- **With email configured, the administrator's path is closed.** The person asks for their link
+  on their own, and a link passed from hand to hand is weaker than one that reaches the mailbox.
+- **A "your password changed" notice** to the account's mailbox, when there is email. If it was not
+  its owner, they find out.
+- **Changing the password with a link that arrived by email leaves the email as verified.**
+  Whoever opened it proved the mailbox is theirs. That affects sign-in with a provider (ADR
+  0015): an account with a verified email is no longer asked for the password to link it.
+- **An account without a password** (signed in only with the provider) gets one on using the link.
+- **The cap's numbers**: 3 per email and 20 per network address, per hour.
+- **The permissions contract (ADR 0006) adds a member change**, `resetAccess`, and a
+  rejection reason, `self_target`. The rules that were already there do not change.
+- **`password_reset` is table 17 of F0.**
 
-## Lo que cuesta
+## What it costs
 
-- Una dependencia nueva (`nodemailer`) y seis variables de entorno opcionales.
-- Los recorridos de punta a punta levantan una segunda instalación, con correo, además de la
-  de siempre: que una instalación mande correos se decide al arrancar. Son 2 recorridos más
-  (9 pruebas en total) y unos segundos más de arranque.
-- En modo serverless, mandar el correo después de responder depende de que la plataforma deje
-  terminar ese trabajo. La guía lo pide como requisito cuando se configura el correo.
+- A new dependency (`nodemailer`) and six optional environment variables.
+- The end-to-end walks bring up a second installation, with email, besides the
+  usual one: whether an installation sends emails is decided on starting. It is 2 more walks
+  (9 tests in total) and a few more seconds of startup.
+- In serverless mode, sending the email after answering depends on the platform letting
+  that work finish. The guide asks for it as a requirement when email is configured.
 
-## Queda abierto
+## Left open
 
-- **La única persona propietaria de una instalación sin correo no tiene quién le genere el
-  enlace**, y lo mismo quien está en espacios sin un administrador en común. Resuelto en la
-  tarea 21 (ADR 0021): un comando de consola para quien opera la instalación, que genera el
-  enlace con su fila de auditoría. Sirve también para quien perdió su casilla en una
-  instalación con correo, donde los administradores ya no generan enlaces.
-- Con correo y con proveedor de identidad a la vez, quien entra solo con el proveedor puede
-  crearse una contraseña pidiendo el enlace. Si una instalación quiere que se entre solo con
-  el proveedor, hace falta un ajuste que apague la entrada con contraseña; hoy no existe.
-- Sin `CLIENT_IP_HEADER` no hay tope por dirección de red, solo por correo: alguien puede pedir
-  enlaces para muchos correos distintos. A cada casilla le llegan a lo más 3 por hora. El
-  límite general por origen le corresponde a la línea base web (S2).
-- Una persona sin ningún espacio puede recuperar su contraseña por correo, pero no queda fila
-  de auditoría: las filas viven en un espacio.
-- No se comprueba si la contraseña nueva aparece en filtraciones conocidas. Rige la misma regla
-  de largo que al crear la cuenta. (Desde el [ADR 0096](0096-common-passwords-and-hash-cost.md)
-  se rechazan además las comunes de una lista que viaja con la app; revisar filtraciones en línea
-  sigue abierto.)
+- **The only owner of an installation without email has nobody to generate the
+  link**, and the same for whoever is in spaces without a common administrator. Solved in
+  task 21 (ADR 0021): a console command for whoever operates the installation, which generates the
+  link with its audit row. It also serves whoever lost their mailbox in an
+  installation with email, where administrators no longer generate links.
+- With email and with an identity provider at once, whoever signs in only with the provider can
+  create a password by asking for the link. If an installation wants sign-in only with
+  the provider, a setting that switches off password sign-in is needed; today it does not exist.
+- Without `CLIENT_IP_HEADER` there is no cap per network address, only per email: someone can ask for
+  links for many different emails. At most 3 per hour reach each mailbox. The
+  general limit per origin belongs to the web baseline (S2).
+- A person without any space can recover their password by email, but no audit
+  row remains: rows live in a space.
+- It is not checked whether the new password appears in known leaks. The same length
+  rule as on creating the account applies. (Since [ADR 0096](0096-common-passwords-and-hash-cost.md)
+  common ones from a list that travels with the app are also rejected; checking leaks online
+  is still open.)
 
-## Revisión (2026-11-18)
+## Review (2026-11-18)
 
-Otra sesión revisó la tarea con foco en seguridad. Las propuestas de arriba se aceptan: cada
-una cierra un camino concreto para quedarse con una cuenta ajena o para saber si existe. Tres
-cosas cambiaron:
+Another session reviewed the task with a focus on security. The proposals above are accepted: each
+one closes a concrete path to keeping someone else's account or to knowing whether it exists. Three
+things changed:
 
-- **Entrar con la contraseña de antes justo mientras cambia ya no deja una sesión viva.**
-  Comprobar una contraseña tarda una fracción de segundo. Una entrada que empezaba antes del
-  cambio y terminaba después dejaba una sesión abierta con la contraseña vieja, porque nacía
-  cuando el cambio ya había borrado las demás. Quien conociera la contraseña vieja y probara
-  entrar sin parar podía sobrevivir al cambio. Ahora la entrada mira la contraseña guardada
-  antes y después de comprobarla, esperando a un cambio que esté en curso, y si cambió anula
-  su propia sesión. Rige para toda entrada con contraseña (`signIn` en `server/auth/service`).
-  Quien cambie una contraseña tiene que tocar la fila de la cuenta antes de borrar las sesiones.
-- **A quien puede entrar con el proveedor de identidad no se le genera enlace** (ver las
-  propuestas).
-- **La limpieza de cada hora borra las cuentas de intentos sin uso** (`auth_throttle`). Antes
-  solo se borraban después de una entrada buena, y la pantalla pública de recuperación deja una
-  fila por cada correo distinto que alguien escriba: la tabla podía crecer sin tope. Se borran
-  las filas sin bloqueo vigente y sin intentos en las últimas 2 horas, el doble de la ventana
-  más larga; una prueba cuida que ese plazo nunca quede más corto que una ventana.
+- **Signing in with the previous password just while it changes no longer leaves a live session.**
+  Checking a password takes a fraction of a second. A sign-in that started before the
+  change and finished after left a session open with the old password, because it was born
+  when the change had already deleted the others. Whoever knew the old password and kept trying
+  to sign in could survive the change. Now sign-in looks at the saved password
+  before and after checking it, waiting for a change in progress, and if it changed it annuls
+  its own session. It holds for every password sign-in (`signIn` in `server/auth/service`).
+  Whoever changes a password has to touch the account's row before deleting the sessions.
+- **For whoever can sign in with the identity provider no link is generated** (see the
+  proposals).
+- **The hourly cleanup deletes unused attempt counts** (`auth_throttle`). Before
+  they were only deleted after a good sign-in, and the public recovery screen leaves a
+  row for each different email someone writes: the table could grow without cap. Rows
+  without an active block and without attempts in the last 2 hours, double the longest window,
+  are deleted; a test makes sure that deadline is never left shorter than a window.
 
-Lo que se miró y quedó como estaba: el enlace no se puede reusar ni adivinar; la respuesta y
-su demora no dicen si la cuenta existe; el enlace sale de `APP_URL`; el token no llega al
-registro ni a la auditoría; un administrador no gana con el enlace nada que no tuviera ya en
-ese momento; y marcar el correo como comprobado solo ocurre con un enlace que llegó a la
-casilla, después de cerrar las sesiones y cambiar la contraseña de quien estuviera dentro.
+What was looked at and stayed as it was: the link cannot be reused or guessed; the response and
+its delay do not say whether the account exists; the link comes from `APP_URL`; the token does not reach the
+log or the audit; an administrator gains with the link nothing they did not already have at
+that moment; and marking the email as verified only happens with a link that reached the
+mailbox, after closing the sessions and changing the password of whoever was inside.
 
-Riesgo que queda, anotado: quien genera un enlace puede usarlo él mismo. En una cuenta que
-solo entra con contraseña eso se nota, porque su dueña ya no puede entrar y tiene que pedir
-otro enlace, que cierra todo otra vez. Queda en la auditoría de cada espacio de la persona.
-Un aviso dentro de la app al entrar ("tu contraseña cambió con un enlace que generó tal
-persona") lo haría visible antes; es propuesta para las pantallas de cuenta.
+Remaining risk, noted: whoever generates a link can use it themselves. In an account that
+only signs in with a password that shows, because its owner can no longer sign in and has to ask for
+another link, which closes everything again. It is recorded in the audit of each of the person's spaces.
+A notice inside the app on signing in ("your password changed with a link such
+person generated") would make it visible earlier; it is a proposal for the account screens.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Roles a medida.** La regla de todos los espacios decide hoy con los roles de fábrica. Cuando
-  un espacio tenga roles a medida, `decideResetAccess` tiene que recibir los de cada espacio:
-  sin ellos, un rol que no conoce cuenta como un rol sin permisos.
-- **Cambiar el correo de una cuenta** (pantallas de cuenta) tiene que borrar su enlace de
-  recuperación pendiente y dejar el correo como no comprobado.
-- **Cualquier otro cambio de contraseña** toca primero la fila de la cuenta y después borra las
-  sesiones, dentro de una transacción, para que valga el cuidado de la entrada.
+- **Custom roles.** The all-spaces rule decides today with the factory roles. When
+  a space has custom roles, `decideResetAccess` has to receive those of each space:
+  without them, a role it does not know counts as a role without permissions.
+- **Changing an account's email** (account screens) has to delete its pending recovery
+  link and leave the email as not verified.
+- **Any other password change** first touches the account's row and then deletes the
+  sessions, inside a transaction, so that the care of sign-in holds.
 
-- **F4 (avisos y envíos)** usa `createMailerFromConfig` y `Mailer` de `@mixto/platform`, y las
-  mismas variables. El texto de cada correo va en las claves de idioma, bajo `mail`.
-- El servidor de correo de prueba (`@mixto/platform/testing/smtp`) sirve para probar cualquier
-  envío sin salir de la máquina.
-- Quien agregue otra ruta con un token en la dirección la suma a `pathForLog`.
+- **F4 (alerts and sends)** uses `createMailerFromConfig` and `Mailer` of `@mixto/platform`, and the
+  same variables. The text of each email goes in the language keys, under `mail`.
+- The test email server (`@mixto/platform/testing/smtp`) serves to test any
+  send without leaving the machine.
+- Whoever adds another route with a token in the address adds it to `pathForLog`.

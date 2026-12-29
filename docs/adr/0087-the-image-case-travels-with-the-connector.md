@@ -1,63 +1,63 @@
-# 0087. El caso de la imagen viaja con el conector, y la prueba corre cuando el cambio la afecta
+# 0087. The image case travels with the connector, and the test runs when the change affects it
 
-Fecha: 2026-11-21. Estado: aceptada, revisada (frontera F1-2). Arreglo (nivel N2, frontera F1-2).
-Toca `deploy/server/image-connectors.test.mjs`, `.github/workflows/ci.yml`, `scripts/new-connector.mjs`
-y la carpeta de cada conector (fuera de `src/`, así que no es una ruta sensible).
+Date: 2026-11-21. Status: accepted, reviewed (boundary F1-2). Fix (level N2, boundary F1-2).
+It touches `deploy/server/image-connectors.test.mjs`, `.github/workflows/ci.yml`, `scripts/new-connector.mjs`
+and each connector's folder (outside `src/`, so it is not a sensitive route).
 
-## Contexto
+## Context
 
-La prueba de la imagen del modo servidor construye la imagen real, la levanta y comprueba que cada
-conector instalado carga y abre una conexión. Tenía **escrita en el archivo** la lista de los cuatro
-conectores y el caso de cada uno. Desde la tarea 27 (ADR 0081) sumar un conector solo cambia su
-carpeta y el lockfile, pero esa prueba habría pedido tocar `deploy/` y el criterio "sumar un
-conector no modifica nada fuera de su carpeta" (F1-2) no se habría cumplido. Además la prueba no
-corría en ningún control: ni el CI ni el local.
+The server mode image test builds the real image, brings it up and checks that each
+installed connector loads and opens a connection. It had **written in the file** the list of the four
+connectors and each one's case. Since task 27 (ADR 0081) adding a connector only changes its
+folder and the lockfile, but that test would have asked to touch `deploy/` and the criterion "adding a
+connector modifies nothing outside its folder" (F1-2) would not have been met. Besides, the test did not
+run in any control: neither CI nor the local one.
 
-## Decisión
+## Decision
 
-- **El caso viaja con el conector**: `packages/connector-<id>/imagen/caso.mjs` (obligatorio) y
-  `imagen/fuente-simulada.mjs` (opcional). Van fuera de `src/` porque no son código del producto: no
-  se transpilan, no los ve la regla de rutas sensibles de `connector-*/src/` ni los tipos.
-- **Se descubren como el registro**: `scripts/image-cases.mjs` usa `scripts/connectors-installed.cjs`,
-  la misma regla de qué es un conector (ADR 0081). No hay lista en `deploy/`. Un conector instalado
-  sin caso, un caso sin `connectorId` o `run`, o dos con el mismo `connectorId` hacen fallar la
-  prueba con un mensaje que nombra al conector, antes de construir la imagen. Además se compara con
-  lo que la imagen en marcha anuncia: un conector de la imagen sin caso, o un caso de uno que la
-  imagen no trae, también falla.
-- **Un contrato pequeño para el caso**: exporta `connectorId` (el `id` del manifiesto) y
-  `run(ctx)`. `ctx` da `api` (la app, en el espacio de la prueba), `db` y `psql` (un Postgres
-  temporal para sembrar) y `fuenteUrl(id)`. La fuente simulada es un módulo sin imports cuyo
-  `default` atiende peticiones; la prueba junta las de todos los conectores en **un solo** servidor
-  de mentira, que no sabe de ninguno, y cada una atiende bajo `/<id>/`. Los módulos viajan al
-  contenedor en base64 por una variable de entorno y se cargan con `import("data:…")`: sin carpetas
-  montadas, que no valen igual en todas las máquinas.
-- **La plantilla trae el caso** y `pnpm connector:new` lo copia con el `id` cambiado. Trae el piso
-  (la imagen lleva el conector y lo anuncia) y un `TODO` para llegar a abrir una conexión y leer. La
-  prueba de creación de la plantilla comprueba que el conector nuevo trae su caso y que se descubre.
-- **Cuándo corre la prueba lo decide un guion**: `scripts/image-affected.mjs <base> <punta>` escribe
-  `si` o `no`. Lo usan `ci.yml` (job `imagen`) y el control local. _Corregido (ADR 0093):_ la
-  lista que traía este ADR (lo que fija dependencias, el registro de conectores y `packages/connector-*`)
-  no era completa y dejó pasar un cambio que rompía la migración de la imagen. Hoy la lista va al
-  revés: corre siempre salvo que todo lo cambiado sea documento, prueba, recorrido o código de
-  `apps/web/src/` fuera de `ops/`. Ver el ADR 0093.
-- **Ante la duda, `si`**: un commit que no existe, argumentos que faltan, un argumento que git leería
-  como opción, un error del propio guion o cualquier salida que no sea exactamente `no`. El que lo
-  llama corre la prueba salvo que lea `no`. _(Corregido, ADR 0093: el supuesto «la lista de archivos es
-  completa» era falso; el guion ya no lo necesita.)_
+- **The case travels with the connector**: `packages/connector-<id>/imagen/caso.mjs` (required) and
+  `imagen/fuente-simulada.mjs` (optional). They go outside `src/` because they are not product code: they are not
+  transpiled, neither the sensitive-routes rule of `connector-*/src/` nor the types see them.
+- **They are discovered like the registry**: `scripts/image-cases.mjs` uses `scripts/connectors-installed.cjs`,
+  the same rule of what a connector is (ADR 0081). There is no list in `deploy/`. An installed connector
+  without a case, a case without `connectorId` or `run`, or two with the same `connectorId` make the
+  test fail with a message that names the connector, before building the image. Besides it is compared with
+  what the running image announces: a connector of the image without a case, or a case of one the
+  image does not bring, also fails.
+- **A small contract for the case**: it exports `connectorId` (the manifest's `id`) and
+  `run(ctx)`. `ctx` gives `api` (the app, in the test's space), `db` and `psql` (a temporary
+  Postgres to seed) and `fuenteUrl(id)`. The simulated source is a module without imports whose
+  `default` serves requests; the test gathers those of all connectors into **a single** fake
+  server, which knows of none, and each serves under `/<id>/`. The modules travel to the
+  container in base64 through an environment variable and are loaded with `import("data:…")`: without mounted
+  folders, which do not work the same on all machines.
+- **The template brings the case** and `pnpm connector:new` copies it with the `id` changed. It brings the floor
+  (the image carries the connector and announces it) and a `TODO` to get to opening a connection and reading. The
+  template's creation test checks that the new connector brings its case and that it is discovered.
+- **When the test runs is decided by a script**: `scripts/image-affected.mjs <base> <punta>` writes
+  `si` or `no`. `ci.yml` (job `imagen`) and the local control use it. _Corrected (ADR 0093):_ the
+  list this ADR brought (what fixes dependencies, the connector registry and `packages/connector-*`)
+  was not complete and let through a change that broke the image's migration. Today the list goes the
+  other way round: it always runs unless everything changed is a document, test, walk or code of
+  `apps/web/src/` outside `ops/`. See ADR 0093.
+- **In doubt, `si`**: a commit that does not exist, missing arguments, an argument git would read
+  as an option, an error of the script itself or any output that is not exactly `no`. The
+  caller runs the test unless it reads `no`. _(Corrected, ADR 0093: the assumption "the list of files is
+  complete" was false; the script no longer needs it.)_
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **El control local** (`~/.mixto/ci-local.sh`, fuera del repo) corre la prueba solo si
+- **The local control** (`~/.mixto/ci-local.sh`, outside the repo) runs the test only if
   `[ "$(node scripts/image-affected.mjs "$base" "$punta" 2>/dev/null)" = "no" ] || node --test
-  deploy/server/image-connectors.test.mjs`, con Docker, `base` el main de ese momento y `punta` la
-  rama juntada.
-- **La imagen se arma con `COPY . .`**: todo el repo la afecta. _Corregido (ADR 0093):_ ya no se
-  dice que `pnpm build` y los recorridos cubren lo que la lista deja fuera; no es cierto para
-  `build:migrate`, `build:ops` ni la salida `standalone`, que solo corre la imagen. Lo que queda fuera
-  hoy es solo lo del ADR 0093 (documentos, pruebas, recorridos y `apps/web/src/` salvo `ops/`).
-- **Un caso puede quedarse en el piso**: la plantilla deja un `TODO` y nada exige que el caso llegue
-  a leer de la fuente. La guía (paso 9) dice que tiene que llegar; revisarlo queda en la revisión del
-  conector. Un piso de más comprobaciones del que hoy se pide puede ir a la suite de conformidad.
-- Un conector nuevo con fuente que no corre en un contenedor escribe `imagen/fuente-simulada.mjs`
-  (sin imports); si necesita algo que el contrato de `ctx` no da, se suma a `ctx` en la prueba de la
-  imagen y a la guía, no a un archivo suelto.
+  deploy/server/image-connectors.test.mjs`, with Docker, `base` the main of that moment and `punta` the
+  merged branch.
+- **The image is built with `COPY . .`**: the whole repo affects it. _Corrected (ADR 0093):_ it is no longer
+  said that `pnpm build` and the walks cover what the list leaves out; it is not true for
+  `build:migrate`, `build:ops` or the `standalone` output, which only the image runs. What is left out
+  today is only that of ADR 0093 (documents, tests, walks and `apps/web/src/` except `ops/`).
+- **A case may stay at the floor**: the template leaves a `TODO` and nothing requires the case to get
+  to reading from the source. The guide (step 9) says it has to get there; checking it is left to the review of the
+  connector. A floor of more checks than today's can go to the conformance suite.
+- A new connector whose source does not run in a container writes `imagen/fuente-simulada.mjs`
+  (without imports); if it needs something the contract of `ctx` does not give, it is added to `ctx` in the image
+  test and to the guide, not to a loose file.

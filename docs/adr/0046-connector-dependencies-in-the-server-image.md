@@ -1,79 +1,79 @@
-# 0046. Dependencias de los conectores en la imagen del modo servidor
+# 0046. Connector dependencies in the server mode image
 
-Fecha: 2026-11-19. Estado: aceptada, revisada (frontera F1-1). Arreglo (hallazgo 13 de la revisión
-de F1 tarea 20). Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (finding 13 of the review
+of F1 task 20). What is marked as a proposal was not asked for.
 
-## Qué pasaba
+## What was happening
 
-`deploy/server/Dockerfile` copiaba a mano solo siete archivos `package.json` (`apps/web` y seis
-paquetes de `packages/`) antes de correr `pnpm install --frozen-lockfile`. Al construirse la imagen
-del modo servidor (`docker build -f deploy/server/Dockerfile .`), `pnpm` veía solo 8 de los 14
-proyectos del workspace y dejaba fuera a `@mixto/query`, los cuatro conectores instalados
-(`connector-api`, `connector-bigquery`, `connector-files`, `connector-postgres`) y la plantilla.
+`deploy/server/Dockerfile` copied by hand only seven `package.json` files (`apps/web` and six
+packages of `packages/`) before running `pnpm install --frozen-lockfile`. On building the server
+mode image (`docker build -f deploy/server/Dockerfile .`), `pnpm` saw only 8 of the workspace's 14
+projects and left out `@mixto/query`, the four installed connectors
+(`connector-api`, `connector-bigquery`, `connector-files`, `connector-postgres`) and the template.
 
-Al correr `pnpm --filter @mixto/web build` (`next build` con Turbopack), el armado fallaba con 40
-errores `Module not found`:
+On running `pnpm --filter @mixto/web build` (`next build` with Turbopack), the build failed with 40
+`Module not found` errors:
 
-- `Can't resolve '@mixto/connectors'` (23 veces, en los cuatro conectores y en `@mixto/query`).
-- `Can't resolve '@mixto/core'` (15 veces, en los conectores y en `@mixto/query`).
-- `Can't resolve 'pg'` y `Can't resolve 'pg-cursor'` (en `packages/connector-postgres`).
+- `Can't resolve '@mixto/connectors'` (23 times, in the four connectors and in `@mixto/query`).
+- `Can't resolve '@mixto/core'` (15 times, in the connectors and in `@mixto/query`).
+- `Can't resolve 'pg'` and `Can't resolve 'pg-cursor'` (in `packages/connector-postgres`).
 
-El conector de la bodega (`@mixto/connector-bigquery`) no tiene librería externa de la fuente
-(habla HTTP directo sobre `context.network.fetch`, ADR 0035), pero fallaba igual por no tener
-enlazados `@mixto/connectors` ni `@mixto/core`.
+The warehouse connector (`@mixto/connector-bigquery`) has no external library of the source
+(it speaks HTTP directly over `context.network.fetch`, ADR 0035), but it failed the same for not having
+`@mixto/connectors` or `@mixto/core` linked.
 
-## Decisión
+## Decision
 
-1. **Descargar el lockfile completo con `pnpm fetch` antes de copiar el código** (`deploy/server/Dockerfile`):
-   - Se copian solo `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` y `.npmrc`, y se corre
-     `RUN pnpm fetch`. `pnpm fetch` lee únicamente el lockfile y llena el almacén local de pnpm con
-     todas las dependencias del monorepo (sin conocer ni listar las carpetas del workspace).
-   - Luego se copia el repositorio (`COPY . .`) y se corre
-     `RUN pnpm install --frozen-lockfile --offline`, que enlaza los 14 proyectos del workspace
-     (incluidos todos los conectores) y sus dependencias propias desde el almacén local en menos
-     de un segundo, sin volver a bajar paquetes.
-   - Se descartó copiar cada `package.json` a mano (obligaría a tocar el `Dockerfile` cada vez que
-     se agrega un conector, rompiendo el criterio de la tarea 27 / otro cambio) y también usar
-     `# syntax=docker/dockerfile:1` con `COPY --parents` (obliga a descargar la imagen del
-     intérprete de sintaxis desde Docker Hub, lo que rompe instalaciones con registro propio o con
-     límite de descargas, ADR 0016).
-2. **Prueba rápida de la estructura del Dockerfile** (`deploy/dockerfile.test.mjs`, propuesta):
-   corre dentro de `pnpm test` y del trabajo `agnostic` sin necesidad de Docker. Exige que el
-   `Dockerfile` no liste `package.json` por carpeta, no use `# syntax=`, y mantenga el orden
+1. **Downloading the whole lockfile with `pnpm fetch` before copying the code** (`deploy/server/Dockerfile`):
+   - Only `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` and `.npmrc` are copied, and
+     `RUN pnpm fetch` is run. `pnpm fetch` reads only the lockfile and fills pnpm's local store with
+     all the monorepo's dependencies (without knowing or listing the workspace's folders).
+   - Then the repository is copied (`COPY . .`) and
+     `RUN pnpm install --frozen-lockfile --offline` is run, which links the workspace's 14 projects
+     (including all connectors) and their own dependencies from the local store in less
+     than a second, without downloading packages again.
+   - Copying each `package.json` by hand was discarded (it would force touching the `Dockerfile` each time
+     a connector is added, breaking the criterion of task 27 / another change) and also using
+     `# syntax=docker/dockerfile:1` with `COPY --parents` (it forces downloading the syntax
+     frontend's image from Docker Hub, which breaks installations with their own registry or with
+     a download limit, ADR 0016).
+2. **Quick test of the Dockerfile's structure** (`deploy/dockerfile.test.mjs`, proposal):
+   runs inside `pnpm test` and the `agnostic` job without needing Docker. It requires that the
+   `Dockerfile` not list `package.json` per folder, not use `# syntax=`, and keep the order
    `pnpm fetch` -> `COPY . .` -> `pnpm install --frozen-lockfile --offline`.
-3. **Prueba real de la imagen del modo servidor con todos los conectores**
-   (`deploy/server/image-connectors.test.mjs` y guion `pnpm test:server-image`, propuesta):
-   construye la imagen desde `deploy/server/Dockerfile`, levanta un Postgres temporal y un
-   servidor HTTP mínimo en la misma red Docker (usando la propia imagen recién construida, sin
-   bajar imágenes extra de Node), corre `node ops/migrate.mjs` de la imagen, arranca el servidor
-   autónomo y verifica que cada conector que anuncia `GET /api/w/<slug>/connectors` esté cubierto y
-   funcione dentro del contenedor:
-   - `postgres`: prueba de conexión, alta y consulta real (`SELECT`) contra Postgres (ejercita
-     `pg` y `pg-cursor`).
-   - `http-json`: prueba de conexión, alta y reprueba guardada contra el servicio HTTP local.
-   - `bigquery`: no existe una bodega real local, así que se levanta un servidor HTTP que habla el
-     protocolo REST de la bodega en la misma red Docker; la prueba genera una llave RSA en
-     memoria, firma el JWT, intercambia la ficha, prueba la conexión y ejecuta una consulta real
-     (`SELECT 42 AS n`) dentro de la imagen.
-   - `files`: prueba de conexión, alta, subida de un CSV al almacén en disco (`/data/files`), carga
-     al almacén de materialización y consulta SQL sobre la tabla cargada.
-   - Si se instala un conector nuevo sin agregar su caso en esta prueba, la primera comprobación
-     falla nombrándolo.
+3. **Real test of the server mode image with all connectors**
+   (`deploy/server/image-connectors.test.mjs` and script `pnpm test:server-image`, proposal):
+   it builds the image from `deploy/server/Dockerfile`, brings up a temporary Postgres and a
+   minimal HTTP server on the same Docker network (using the newly built image itself, without
+   downloading extra Node images), runs the image's `node ops/migrate.mjs`, starts the standalone
+   server and verifies that each connector announced by `GET /api/w/<slug>/connectors` is covered and
+   works inside the container:
+   - `postgres`: connection test, creation and a real query (`SELECT`) against Postgres (it exercises
+     `pg` and `pg-cursor`).
+   - `http-json`: connection test, creation and saved retest against the local HTTP service.
+   - `bigquery`: there is no real local warehouse, so an HTTP server is brought up that speaks the
+     warehouse's REST protocol on the same Docker network; the test generates an RSA key in
+     memory, signs the JWT, exchanges the token, tests the connection and runs a real query
+     (`SELECT 42 AS n`) inside the image.
+   - `files`: connection test, creation, upload of a CSV to the disk store (`/data/files`), load
+     into the materialization store and SQL query on the loaded table.
+   - If a new connector is installed without adding its case to this test, the first check
+     fails naming it.
 
-## Lo que cuesta
+## What it costs
 
-- `pnpm fetch` se repite solo cuando cambia `package.json`, `pnpm-lock.yaml`,
-  `pnpm-workspace.yaml` o `.npmrc`. Al cambiar solo código fuente,
-  `pnpm install --frozen-lockfile --offline` vuelve a enlazar desde el almacén local (~0,5 s), en
-  lugar de saltar esa capa por completo.
-- `pnpm test:server-image` necesita Docker en la máquina y no corre en `pnpm test` por defecto (el
-  trabajo `agnostic` del CI no usa Docker).
+- `pnpm fetch` is repeated only when `package.json`, `pnpm-lock.yaml`,
+  `pnpm-workspace.yaml` or `.npmrc` change. On changing only source code,
+  `pnpm install --frozen-lockfile --offline` links again from the local store (~0.5 s), instead
+  of skipping that layer entirely.
+- `pnpm test:server-image` needs Docker on the machine and does not run in `pnpm test` by default (the
+  CI's `agnostic` job does not use Docker).
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **F1 tarea 27 (descubrimiento automático de conectores):** sumar un conector nuevo ya no
-  exige tocar `deploy/server/Dockerfile`. Cuando un conector nuevo se instale en la app,
-  `deploy/server/image-connectors.test.mjs` avisará si falta su caso de prueba contra la imagen.
-- **Control local y CI:** conviene decidir si `pnpm test:server-image` entra como paso propio en
-  `~/.mixto/ci-local.sh` y en `.github/workflows/ci.yml` cuando vuelva GitHub Actions (queda
-  anotado como propuesta abierta en el PR).
+- **F1 task 27 (automatic discovery of connectors):** adding a new connector no longer
+  requires touching `deploy/server/Dockerfile`. When a new connector is installed in the app,
+  `deploy/server/image-connectors.test.mjs` will warn if its test case against the image is missing.
+- **Local check and CI:** it is worth deciding whether `pnpm test:server-image` comes in as its own step in
+  `~/.mixto/ci-local.sh` and in `.github/workflows/ci.yml` when GitHub Actions returns (it is
+  noted as an open proposal in the PR).

@@ -1,66 +1,66 @@
-# 0172. Los recorridos del visor no suponen dónde está la página
+# 0172. The viewer walks do not assume where the page is
 
-Fecha: 2026-11-26. Estado: en main, sin revisar. Arreglo, sobre la tarea 9 (ADR 0166).
-Solo cambia recorridos: `apps/web/e2e/visor.ts`, `visor-telefono.spec.ts` y `visor.spec.ts`.
+Date: 2026-11-26. Status: in main, not reviewed. Fix, on task 9 (ADR 0166).
+It only changes walks: `apps/web/e2e/visor.ts`, `visor-telefono.spec.ts` and `visor.spec.ts`.
 
-## Qué pasaba
+## What was happening
 
-`visor-telefono.spec.ts` fallaba a veces después de `page.reload()`: «Tiendas listas», el primer
-widget, se quedaba en «Cargando datos» y la prueba no encontraba la celda «Norte».
+`visor-telefono.spec.ts` sometimes failed after `page.reload()`: "Tiendas listas", the first
+widget, stayed at "Cargando datos" and the test did not find the "Norte" cell.
 
-La causa está en la prueba, no en el visor. Antes de recargar, la prueba bajaba hasta el último
-widget. Al recargar, el navegador **vuelve adonde estaba la página** (restauración del
-desplazamiento). En la página de prueba eso es el final, a unos 2.164 px. El visor no dibuja ni
-baja el código de un widget hasta que se acerca a la pantalla, con un margen de media pantalla
-(ADR 0166, punto 4). El primer widget quedaba a −2.016 px, fuera de ese margen, y la prueba no
-subía antes de buscarlo.
+The cause is in the test, not in the viewer. Before reloading, the test went down to the last
+widget. On reloading, the browser **goes back to where the page was** (scroll
+restoration). On the test page that is the end, at some 2,164 px. The viewer neither draws nor
+downloads the code of a widget until it comes near the screen, with a margin of half a screen
+(ADR 0166, point 4). The first widget was at −2,016 px, outside that margin, and the test did not
+go up before looking for it.
 
-Si la página vuelve al final o no depende del orden en que llegan las cosas:
+Whether the page goes back to the end or not depends on the order in which things arrive:
 
-- **Pasa** si, cuando el navegador restaura, la página todavía mide 874 px. La restauración queda
-  topada en 30 px (874 − 844) y el primer widget está en pantalla.
-- **Falla** si para entonces la página ya mide sus 3.102 px. La restauración lleva al final.
+- **It passes** if, when the browser restores, the page still measures 874 px. The restoration is
+  capped at 30 px (874 − 844) and the first widget is on screen.
+- **It fails** if by then the page already measures its 3,102 px. The restoration takes it to the end.
 
-Medido con un recorrido de diagnóstico que anota `scrollY`, el alto, el evento `load` y cada
-`scroll` después de recargar (10 corridas: 8 pasaron así, 2 fallaron así). En una de las que
-pasaron, el desplazamiento cambió 8 ms después de `load`. Por eso no se puede contar con que la
-restauración termine antes de `load`, ni corregir la prueba desplazándose después de recargar.
+Measured with a diagnostic walk that notes `scrollY`, the height, the `load` event and each
+`scroll` after reloading (10 runs: 8 passed so, 2 failed so). In one of those that
+passed, the scroll changed 8 ms after `load`. That is why one cannot count on the
+restoration ending before `load`, or fix the test by scrolling after reloading.
 
-**El visor no tiene defecto.** Con los guiones retrasados, la página vuelve al final siempre. Ahí,
-subir hasta cada celda las dibuja todas: 5 de 5, con «Tiendas listas» dibujada. Es la conducta del
-ADR 0166: lo lejano se dibuja al acercarse.
+**The viewer has no defect.** With the scripts delayed, the page always goes back to the end. There,
+going up to each cell draws them all: 5 of 5, with "Tiendas listas" drawn. It is the behavior of
+ADR 0166: what is far is drawn as it comes near.
 
-## Decisión
+## Decision
 
-1. **Para volver a dibujar la página en otro idioma, los recorridos del visor usan una navegación
-   nueva (`page.goto(page.url())`), no `page.reload()`.** Una navegación nueva no restaura el
-   desplazamiento: la página parte arriba. En 10 de 10 corridas `scrollY` fue 0, también cuando la
-   página ya medía 3.102 px al llegar `load`. Lo que se prueba es el idioma y no la recarga, y el
-   servidor vuelve a dibujar con la cookie nueva igual que al recargar.
-2. **`comprobarEstados` mira cada celda con ella en pantalla.** Antes de comprobar el estado de un
-   widget, lo trae a la vista (`scrollIntoViewIfNeeded`) y lo comprueba ahí, como lo haría una
-   persona. Así no depende de que quien la llama haya recorrido antes la página, ni de dónde esté.
-   El recorrido del teléfono ya no recorre la página antes de comprobar.
+1. **To draw the page again in another language, the viewer walks use a new
+   navigation (`page.goto(page.url())`), not `page.reload()`.** A new navigation does not restore the
+   scroll: the page starts at the top. In 10 of 10 runs `scrollY` was 0, also when the
+   page already measured 3,102 px on `load` arriving. What is tested is the language and not the reload, and the
+   server draws again with the new cookie the same as on reloading.
+2. **`comprobarEstados` looks at each cell with it on screen.** Before checking the state of a
+   widget, it brings it into view (`scrollIntoViewIfNeeded`) and checks it there, as a
+   person would. That way it does not depend on whoever calls it having walked the page before, or on where it is.
+   The phone walk no longer walks the page before checking.
 
-No se apaga `history.scrollRestoration`: escondería lo que hace un navegador de verdad. Tampoco se
-subió ningún plazo.
+`history.scrollRestoration` is not turned off: it would hide what a real browser does. Nor was
+any deadline raised.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que una navegación nueva no restaura el desplazamiento.** Se midió con el Chromium de los
-  recorridos: 10 de 10 con `goto` partieron en 0, y 5 de 5 también con los guiones retrasados, que
-  con `reload()` volvían al final 5 de 5. Los comandos y el diagnóstico están en el PR. Si
-  una versión nueva del navegador lo cambiara, no daría un rojo fijo: `comprobarEstados` sube hasta
-  cada celda, así que la falla volvería a veces, solo cuando la restauración llegue después de que
-  el recorrido trajo una celda a la vista. La señal sería la de este issue: una captura con la
-  página al final y una celda de arriba en «Cargando datos». Solo toca pruebas: no se pierde ni se
-  corrompe ningún dato.
+- **That a new navigation does not restore the scroll.** It was measured with the Chromium of the
+  walks: 10 of 10 with `goto` started at 0, and 5 of 5 also with the scripts delayed, which
+  with `reload()` went back to the end 5 of 5. The commands and the diagnosis are in the PR. If
+  a new version of the browser changed it, it would not give a fixed red: `comprobarEstados` goes up to
+  each cell, so the failure would come back sometimes, only when the restoration arrives after
+  the walk brought a cell into view. The signal would be that of this issue: a screenshot with the
+  page at the end and a top cell at "Cargando datos". It only touches tests: no data is lost or
+  corrupted.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un recorrido que recarga una página del visor no puede suponer que se ve la parte de arriba. Si
-  lo que prueba no es la recarga, conviene una navegación nueva. Si es la recarga, hay que subir
-  hasta cada celda antes de mirarla y contar con que la restauración puede llegar después de
+- A walk that reloads a viewer page cannot assume the top part is seen. If
+  what it tests is not the reload, a new navigation is better. If it is the reload, it has to go up
+  to each cell before looking at it and count on the restoration possibly arriving after
   `load`.
-- Los recorridos de las tareas 8, 10 y 12, que van a dibujar más widgets, pueden usar
-  `comprobarEstados` o el mismo patrón: traer la celda a la vista y comprobarla ahí.
+- The walks of tasks 8, 10 and 12, which are going to draw more widgets, can use
+  `comprobarEstados` or the same pattern: bring the cell into view and check it there.

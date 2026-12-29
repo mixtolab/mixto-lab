@@ -1,144 +1,144 @@
-# 0067. El turno del primer arranque
+# 0067. The turn of the first start
 
-Fecha: 2026-11-20. Estado: aceptada, revisada (frontera F1-1). Arreglo (N3). Lo marcado como
-propuesta no estaba pedido.
+Date: 2026-11-20. Status: accepted, reviewed (boundary F1-1). Fix (N3). What is marked as a
+proposal was not asked for.
 
-## Qué pasaba
+## What was happening
 
-`createFirstOwner` (`apps/web/src/server/setup.ts`) tomaba `pg_advisory_xact_lock(7216530915)` antes
-de mirar si ya había usuarios, también con el arranque cerrado. Un candado de número suelto no es
-de nadie: cualquier sesión de la misma base que repita el número lo toma, también la consulta de una
-persona por el almacén (ADR 0033, ADR 0054). Mientras lo tenía, cada envío del formulario de
-`/setup` esperaba, y cada espera ocupaba una conexión del pool de la app. Es el mismo defecto que otro
-cambio cerró en las migraciones.
+`createFirstOwner` (`apps/web/src/server/setup.ts`) took `pg_advisory_xact_lock(7216530915)` before
+looking whether there were already users, also with the start closed. A loose numbered lock belongs
+to nobody: any session of the same database that repeats the number takes it, also a person's
+query through the store (ADR 0033, ADR 0054). While they held it, each submission of the
+`/setup` form waited, and each wait occupied a connection of the app's pool. It is the same defect another
+change closed in the migrations.
 
-## Decisión
+## Decision
 
-1. **El turno es un candado sobre una tabla sin datos, en un esquema que es solo de la app:**
-   `lock table "mixto_turns"."first_owner_turn" in exclusive mode`, tomado dentro de la misma
-   transacción que crea al primer usuario. La tabla nunca tiene filas; existe para que se la tome.
-   Migración `0028_turno_primer_arranque` (esquema y tabla; sin permisos para nadie más).
-   - **Por qué no la tabla `user`**, que era lo que decía el issue como ejemplo, y es lo primero que
-     se probó: está en `public`, y cualquier rol que conecte a la base puede nombrarla. Medido con un
-     rol sin ningún permiso: `prepare p as delete from "user"` (o `update`, o `select … for
-     update`) toma `row exclusive` (o `row share`) sobre la tabla al analizar la sentencia, antes de
-     revisar el permiso, y la tiene hasta que acaba su transacción. `exclusive` espera a ese rol. El
-     almacén de materialización no deja pasar `prepare` (solo lecturas, ADR 0033), pero otra sesión
-     con otro rol sí podría, y el defecto seguiría: alguien ajeno hace esperar al
-     formulario. Hay prueba de esto (ver "Cómo se prueba").
-   - **Por qué un esquema propio.** Igual que el diario de las migraciones (ADR 0054): un rol sin
-     uso del esquema no puede nombrar la tabla, así que `lock table` en cualquier modo, `prepare`
-     de una escritura o de un `for update`, y `comment` fallan por permiso (42501) _antes_ de tomar
-     nada. Un esquema nuevo no da permisos a nadie de fábrica. La comprobación del almacén
-     (`isolation.ts`) mira los permisos de su rol sobre tablas fuera de su esquema, no existencia:
-     un esquema sin permisos no la afecta (la suite del almacén sigue verde).
-   - Por su número interno sí se alcanzan funciones como `pg_relation_size(oid)`, que toman un
-     candado liviano (`access share`) mientras corren y lo sueltan; `exclusive` no choca con él. Hay
-     prueba de que no deja nada.
-   - **Qué bloquea, mientras dura la transacción:** solo a otro primer arranque. Ninguna otra
-     escritura de la app toca esa tabla. Las lecturas de `user` (la página de `/setup`, el inicio de
-     sesión, la mirada de abajo) siguen andando.
-   - **Qué escrituras sobre `user` no espera, y por qué no importa.** El turno no es de `user`, así
-     que no frena a nadie que escriba ahí. Mientras el arranque está abierto no hay usuarios, y las
-     únicas formas de crear uno son `/setup` (este turno) y aceptar una invitación, que exige una
-     invitación, que exige un espacio y su propietario: no existe antes del primer arranque. El
-     registro abierto está apagado (`disableSignUp`, `auth.ts`).
-2. **Antes de tomar nada, se mira si el arranque ya está cerrado.** `hasAnyUser(db)` corre como una
-   lectura suelta, fuera de la transacción. Con un usuario, lanza `not_found` (motivo
-   `setupClosed`) sin abrir transacción ni tomar un candado más que la lectura de esa sentencia.
-   Es lo normal: el arranque se cierra una vez y se queda cerrado.
-3. **Dentro del turno se vuelve a mirar.** Dos envíos a la vez pasan la mirada del punto 2 (la base
-   está vacía para los dos). El primero toma el turno y crea; el segundo espera en `lock table`, y
-   cuando el primero confirma, su segunda lectura (cada sentencia ve lo ya confirmado, en
-   `read committed`) ve al usuario y responde "cerrado". Queda un solo primer usuario. Sin el
-   turno, dos envíos con correos distintos crearían dos propietarios: nada en la base lo impide, y
-   el correo único solo frena el mismo correo.
-4. **La espera por el turno no tiene plazo propio.** Quien lo tiene es otro envío del mismo
-   formulario (una transacción que dura lo que tarda en calcular la contraseña) o quien opera la
-   base. Poner un `lock_timeout` convertiría una espera legítima en un error al azar; con la
-   transacción cortada, la base suelta el turno sola. Valen los plazos que ya tenga la base.
-5. **`createFirstOwner` recibe un `DatabaseExecutor`** y no un `Database` (propuesta, para la
-   prueba): lo único que usa es `transaction`, y así la prueba puede darle una transacción abierta
-   y mirar en `pg_locks` lo que tomó.
-6. **Ningún candado suelto de número fijo en el producto.** `scripts/check-advisory-locks.mjs`
-   recorre el código y el SQL de `apps/`, `packages/` y `deploy/`, quita los comentarios (un
-   comentario que explica por qué no se usa uno no es un uso; también sabe que una expresión
-   regular como `/\/*$/` no abre un comentario) y falla si encuentra `pg_advisory_*`. Lo corre su
-   prueba (`scripts/check-advisory-locks.test.mjs`) sobre el repo entero, dentro de
-   `node --test scripts/*.test.mjs`, que ya corre en `pnpm test` y en el CI: no toca `ci.yml`.
-   También se puede correr aparte: `pnpm check:locks`.
-   - No mira las pruebas: sus compuertas y sus casos de contención las arma cada prueba.
-   - Una sola excepción, escrita en el guion con su razón: `packages/db/src/test-database-cleanup.ts`,
-     apoyo de las pruebas que toma una llave sacada del nombre de una base de prueba (ADR 0053).
-     Ahí el guion exige que la llave llegue como parámetro (`$1`): un número escrito falla.
-   - Es una búsqueda en el texto, no un análisis: no ve un `pg_advisory` armado juntando pedazos de
-     texto. Quien lo arme así lo hace a propósito, y la revisión lo ve.
+1. **The turn is a lock on a table without data, in a schema that is the app's alone:**
+   `lock table "mixto_turns"."first_owner_turn" in exclusive mode`, taken inside the same
+   transaction that creates the first user. The table never has rows; it exists to be taken.
+   Migration `0028_turno_primer_arranque` (schema and table; without permissions for anyone else).
+   - **Why not the `user` table**, which was what the issue said as an example, and is the first thing
+     tried: it is in `public`, and any role that connects to the database can name it. Measured with a
+     role without any permission: `prepare p as delete from "user"` (or `update`, or `select … for
+     update`) takes `row exclusive` (or `row share`) on the table on analyzing the statement, before
+     checking the permission, and holds it until its transaction ends. `exclusive` waits for that role. The
+     materialization store does not let `prepare` through (only reads, ADR 0033), but another session
+     with another role could, and the defect would go on: an outsider makes the
+     form wait. There is a test of this (see "How it is tested").
+   - **Why a schema of its own.** The same as the migrations journal (ADR 0054): a role without
+     usage of the schema cannot name the table, so `lock table` in any mode, `prepare`
+     of a write or of a `for update`, and `comment` fail by permission (42501) _before_ taking
+     anything. A new schema gives nobody permissions by factory. The store's check
+     (`isolation.ts`) looks at its role's permissions on tables outside its schema, not existence:
+     a schema without permissions does not affect it (the store's suite stays green).
+   - By its internal number functions such as `pg_relation_size(oid)` can be reached, which take a
+     light lock (`access share`) while running and release it; `exclusive` does not clash with it. There is
+     a test that it leaves nothing.
+   - **What it blocks, while the transaction lasts:** only another first start. No other
+     write of the app touches that table. Reads of `user` (the `/setup` page, signing
+     in, the look below) keep working.
+   - **Which writes on `user` it does not wait for, and why it does not matter.** The turn is not of `user`, so
+     it holds back nobody who writes there. While the start is open there are no users, and the
+     only ways to create one are `/setup` (this turn) and accepting an invitation, which requires an
+     invitation, which requires a space and its owner: it does not exist before the first start. Open
+     sign-up is off (`disableSignUp`, `auth.ts`).
+2. **Before taking anything, it looks whether the start is already closed.** `hasAnyUser(db)` runs as a
+   loose read, outside the transaction. With a user, it throws `not_found` (reason
+   `setupClosed`) without opening a transaction or taking any lock beyond that statement's read.
+   It is the normal case: the start closes once and stays closed.
+3. **Inside the turn it looks again.** Two submissions at once pass the look of point 2 (the database
+   is empty for both). The first takes the turn and creates; the second waits at `lock table`, and
+   when the first commits, its second read (each statement sees what is already committed, in
+   `read committed`) sees the user and responds "closed". A single first user is left. Without the
+   turn, two submissions with different emails would create two owners: nothing in the database prevents it, and
+   the unique email only stops the same email.
+4. **The wait for the turn has no deadline of its own.** Whoever holds it is another submission of the same
+   form (a transaction that lasts what it takes to compute the password) or whoever operates the
+   database. Setting a `lock_timeout` would turn a legitimate wait into a random error; with the
+   transaction cut, the database releases the turn by itself. Whatever deadlines the database already has hold.
+5. **`createFirstOwner` receives a `DatabaseExecutor`** and not a `Database` (proposal, for the
+   test): the only thing it uses is `transaction`, and so the test can give it an open transaction
+   and look in `pg_locks` at what it took.
+6. **No loose fixed-number lock in the product.** `scripts/check-advisory-locks.mjs`
+   walks the code and SQL of `apps/`, `packages/` and `deploy/`, strips comments (a
+   comment explaining why one is not used is not a use; it also knows that a regular
+   expression like `/\/*$/` does not open a comment) and fails if it finds `pg_advisory_*`. Its
+   test runs it (`scripts/check-advisory-locks.test.mjs`) on the whole repo, inside
+   `node --test scripts/*.test.mjs`, which already runs in `pnpm test` and in CI: it does not touch `ci.yml`.
+   It can also be run separately: `pnpm check:locks`.
+   - It does not look at tests: their gates and contention cases are built by each test.
+   - A single exception, written in the script with its reason: `packages/db/src/test-database-cleanup.ts`,
+     test support that takes a key derived from the name of a test database (ADR 0053).
+     There the script requires that the key arrive as a parameter (`$1`): a written number fails.
+   - It is a text search, not an analysis: it does not see a `pg_advisory` built by joining pieces of
+     text. Whoever builds it so does it on purpose, and review sees it.
 
-## Lo que se supone
+## What is assumed
 
-- **La app usa para migrar y para correr la misma cuenta de la base** (`DATABASE_URL`, como dicen
-  `docs/installation.md` y el compose): es dueña de la tabla del turno. Si una instalación corre con
-  otra cuenta sin permisos sobre ese esquema, el primer arranque falla con 42501 y el formulario
-  muestra su error genérico: no se crea nada ni se pierde nada.
-- **Nadie con permisos sobre el esquema toma la tabla por fuera.** Si lo hace (un superusuario,
-  quien opera la base), el primer arranque espera hasta que suelte. Es quien opera.
-- **Mientras el arranque está abierto, ninguna otra ruta crea usuarios.** Si un día se suma otra
-  forma de crear usuarios sin invitación, esa forma tiene que tomar el mismo turno.
-- **No corren a la vez la versión anterior (número fijo) y esta (tabla).** Los dos turnos no se
-  excluyen entre sí, y no se vuelve a tomar el número: eso reabriría otro cambio (igual que en el ADR
-  0054). Si en una base sin usuarios un envío llega a cada versión a la vez, los dos ven la base
-  vacía y quedan dos propietarios, cada uno con su espacio (medido en la prueba "supuesto"; el
-  espacio y el correo distintos lo permiten). No se pierde ni se mezcla nada: quien opera deja una
-  de las dos cuentas. Lo evita lo que ya manda para actualizar: detener antes toda instancia con
-  el código anterior (ADR 0064, "Actualizar exige detener antes las instancias anteriores"), y
-  aquí solo cuenta una instalación nueva, sin usuarios, que se actualiza justo mientras alguien
-  llena `/setup`.
-- **Quien tiene el turno está vivo y avanza, o murió.** Si el proceso queda detenido sin morir
-  (como en "Lo que queda" del ADR 0054 y otro cambio), los demás envíos esperan hasta que quien opera
-  corte esa conexión. Va en "Queda abierto" del PR.
-- **Si algo de esto falla**, lo peor es una espera o un error del formulario. Nunca dos primeros
-  usuarios mientras el turno se respete.
+- **The app uses the same database account for migrating and for running** (`DATABASE_URL`, as
+  `docs/installation.md` and the compose say): it owns the turn's table. If an installation runs with
+  another account without permissions on that schema, the first start fails with 42501 and the form
+  shows its generic error: nothing is created or lost.
+- **Nobody with permissions on the schema takes the table from outside.** If they do (a superuser,
+  whoever operates the database), the first start waits until they release it. It is whoever operates.
+- **While the start is open, no other path creates users.** If one day another way of
+  creating users without an invitation is added, that way has to take the same turn.
+- **The previous version (fixed number) and this one (table) do not run at once.** The two turns do not
+  exclude each other, and the number is not taken again: that would reopen another change (as in ADR
+  0054). If in a database without users one submission reaches each version at once, both see the database
+  empty and two owners are left, each with their space (measured in the "assumption" test; the
+  different space and email allow it). Nothing is lost or mixed: whoever operates keeps one
+  of the two accounts. What already rules for upgrading avoids it: stopping every instance with
+  the previous code first (ADR 0064, "Upgrading requires stopping the previous instances first"), and
+  here only a new installation counts, without users, upgraded just while someone
+  fills in `/setup`.
+- **Whoever holds the turn is alive and advancing, or died.** If the process is left stopped without dying
+  (as in "What is left" of ADR 0054 and another change), the other submissions wait until whoever operates
+  cuts that connection. It goes in "Remains open" of the PR.
+- **If any of this fails**, the worst is a wait or a form error. Never two first
+  users while the turn is respected.
 
-## Lo que cuesta
+## What it costs
 
-- Una migración, un esquema y una tabla sin filas más.
-- Un primer arranque en curso hace esperar a los demás envíos de ese formulario. Dura lo que tarda
-  en calcular una contraseña.
-- La prueba que mira `pg_locks` dentro de una transacción abierta (en vez de después) existe
-  porque un error deshace lo que se tomó: mirar después no vería nada.
+- One more migration, one schema and one table without rows.
+- A first start in progress makes the other submissions of that form wait. It lasts what it takes
+  to compute a password.
+- The test that looks at `pg_locks` inside an open transaction (instead of afterwards) exists
+  because an error undoes what was taken: looking afterwards would see nothing.
 
-## Cómo se prueba
+## How it is tested
 
-`apps/web/src/server/setup.test.ts`, con conexiones de verdad al Postgres de prueba:
+`apps/web/src/server/setup.test.ts`, with real connections to the test Postgres:
 
-- Con otra sesión que tiene tomado `pg_advisory_lock(7216530915)` y `pg_advisory_xact_lock(7216530915)`,
-  el envío crea al primer usuario sin esperar; con el arranque ya cerrado responde "cerrado".
-- Dos envíos a la vez, cada uno con su conexión: el primero queda dentro con el turno tomado, la
-  prueba espera a que `pg_locks` muestre al segundo esperando el turno (no un plazo) y entonces
-  suelta al primero. Uno crea, el otro responde "cerrado", y queda un usuario, un espacio y una
-  membresía. Se conserva además la prueba anterior de dos envíos con `Promise.allSettled`.
-- Con el arranque cerrado, el envío no abre transacción y, en `pg_locks`, no tiene nada más que el
-  `access share` de la lectura.
-- Con el arranque abierto, lo que toma es `exclusive` sobre la tabla del turno y ningún `advisory`.
-- Un rol sin permisos no puede tomar el turno en cuatro modos, ni con `prepare` de una escritura o
-  de un `for update`, ni con `comment`: todo da 42501; por su número interno llega al tamaño y no
-  deja nada tomado.
-- Un rol sin permisos que deja tomadas `user` y `workspace` con `prepare` (medido: las toma) no
-  hace esperar al formulario. Con el turno sobre `user`, esta prueba falla.
-- El supuesto de arriba, medido: una versión anterior y esta a la vez dejan dos propietarios.
-- Con el `setup.ts` anterior (medido sobre el archivo final) fallan cinco de las once: las que miden
-  el turno nuevo y la del supuesto.
+- With another session holding `pg_advisory_lock(7216530915)` and `pg_advisory_xact_lock(7216530915)`,
+  the submission creates the first user without waiting; with the start already closed it responds "closed".
+- Two submissions at once, each with its connection: the first stays inside with the turn taken, the
+  test waits until `pg_locks` shows the second waiting for the turn (not a deadline) and then
+  releases the first. One creates, the other responds "closed", and one user, one space and one
+  membership are left. The previous test of two submissions with `Promise.allSettled` is also kept.
+- With the start closed, the submission opens no transaction and, in `pg_locks`, holds nothing more than the
+  read's `access share`.
+- With the start open, what it takes is `exclusive` on the turn's table and no `advisory`.
+- A role without permissions cannot take the turn in four modes, nor with `prepare` of a write or
+  of a `for update`, nor with `comment`: all give 42501; by its internal number it reaches the size and
+  leaves nothing taken.
+- A role without permissions that leaves `user` and `workspace` taken with `prepare` (measured: it takes them) does not
+  make the form wait. With the turn on `user`, this test fails.
+- The assumption above, measured: a previous version and this one at once leave two owners.
+- With the previous `setup.ts` (measured on the final file) five of the eleven fail: those that measure
+  the new turn and that of the assumption.
 
-`scripts/check-advisory-locks.test.mjs`: el repo no tiene ninguno; un comentario no cuenta; un uso
-en una cadena, una plantilla o SQL sí, con su línea; una expresión regular con `/*` adentro no se
-traga el resto; el archivo de apoyo pasa con llave por parámetro y falla con un número.
+`scripts/check-advisory-locks.test.mjs`: the repo has none; a comment does not count; a use
+in a string, a template or SQL does, with its line; a regular expression with `/*` inside does not
+swallow the rest; the support file passes with a key by parameter and fails with a number.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Quien agregue otra forma de crear usuarios sin invitación toma antes
-  `lock table "mixto_turns"."first_owner_turn" in exclusive mode` y vuelve a mirar si ya hay
-  usuarios.
-- Quien necesite un turno nuevo lo pone sobre una tabla de `mixto_turns` (migración nueva), nunca
-  sobre un número ni sobre una tabla de `public`: `pnpm check:locks` falla si aparece un
-  `pg_advisory_*`. Si de verdad hace falta uno en el apoyo de las pruebas, va a `PERMITIDOS` con su
-  razón, y su llave sale de un parámetro.
+- Whoever adds another way of creating users without an invitation first takes
+  `lock table "mixto_turns"."first_owner_turn" in exclusive mode` and looks again whether there are already
+  users.
+- Whoever needs a new turn puts it on a table of `mixto_turns` (new migration), never
+  on a number or on a table of `public`: `pnpm check:locks` fails if a
+  `pg_advisory_*` appears. If one is really needed in test support, it goes to `PERMITIDOS` with its
+  reason, and its key comes from a parameter.

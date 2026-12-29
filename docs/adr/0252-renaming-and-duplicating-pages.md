@@ -1,42 +1,42 @@
-# 0252. Cambiar el nombre, duplicar y borrar una página
+# 0252. Renaming, duplicating and deleting a page
 
-Fecha: 27-dic-2026. Estado: vigente. Propuesta elegida por la coordinación, no por el equipo.
+Date: 27-Dec-2026. Status: in force. Proposal chosen by the coordination, not by the team.
 
-## Contexto
+## Context
 
-Una página se podía crear, editar y publicar, pero no cambiarle el nombre ni la carpeta, ni
-copiarla (tarea 37 propuesta). El nombre vive en la fila de la página y el título que se lee
-en la página, en el documento de cada versión.
+A page could be created, edited and published, but not renamed or moved to another folder, nor
+copied (task 37, proposed). The name lives in the page row and the title read
+on the page, in the document of each version.
 
-## Decisión
+## Decision
 
-- **Renombrar** (`PATCH` de la página, permiso `page.edit`) cambia nombre y carpeta. La dirección
-  corta no cambia: los enlaces y marcadores siguen sirviendo.
-- **El título sigue al nombre solo si eran iguales.** En ese caso se guarda una versión nueva, sin
-  publicar, con la misma revisión y los mismos permisos que al guardar. Lo publicado no cambia y la
-  pantalla lo dice. Un título escrito aparte se deja como está.
-- **Se cambia lo que se veía.** El pedido lleva el nombre y la carpeta de partida; si la página ya
-  tiene otros, se rechaza con `stale_page`, no cambia nada y la pantalla muestra cómo quedó.
-- **Duplicar** crea otra página con lo último guardado, sin publicar, por las mismas rutas de leer
-  y crear: no hay una ruta nueva y los permisos son los de crear. Si la dirección está ocupada, se
-  prueba con `-2`, `-3` y así hasta 50.
-- Queda anotado en la auditoría como `page.renamed`; la copia, como `page.created`.
+- **Renaming** (`PATCH` of the page, permission `page.edit`) changes name and folder. The short
+  address does not change: links and bookmarks keep working.
+- **The title follows the name only if they were equal.** In that case a new version is saved, unpublished,
+  with the same check and the same permissions as on saving. What is published does not change and the
+  screen says so. A title written apart is left as it is.
+- **What is changed is what was seen.** The request carries the starting name and folder; if the page already
+  has others, it is rejected with `stale_page`, changes nothing and the screen shows how it was left.
+- **Duplicating** creates another page with the last saved one, unpublished, through the same routes as reading
+  and creating: there is no new route and the permissions are those of creating. If the address is taken, it is
+  tried with `-2`, `-3` and so on up to 50.
+- It is noted in the audit as `page.renamed`; the copy, as `page.created`.
 
-- **Borrar** (`DELETE` de la página, permiso `page.edit`) pide confirmar y marca la fila con
-  `deleted_at`: no quita nada. Desde ese momento la página no se abre, no da datos, no deja correr
-  sus datasets a quien solo la veía y no aparece en listas, destinos ni usos. Una prueba recorre
-  todas sus rutas, también las que se agreguen.
-- **Restaurar** vuelve a dejarla como estaba, con versiones y publicación. Se ofrece «Deshacer» al
-  borrar y queda en «Borradas», bajo la lista, para quien edita. Si la versión publicada declara
-  datasets, pide poder leerlos, como al publicar (ADR 0183, punto 3).
-- **La dirección es única entre las no borradas.** Una borrada la deja libre; si al restaurar ya
-  está tomada, vuelve con `-2`.
+- **Deleting** (`DELETE` of the page, permission `page.edit`) asks to confirm and marks the row with
+  `deleted_at`: it removes nothing. From that moment the page does not open, gives no data, does not let
+  whoever only saw it run its datasets and does not appear in lists, destinations or usages. A test goes through
+  all its routes, also those that are added.
+- **Restoring** leaves it as it was again, with versions and publication. "Deshacer" is offered on
+  deleting and it stays in "Borradas", under the list, for whoever edits. If the published version declares
+  datasets, it asks to be able to read them, as on publishing (ADR 0183, point 3).
+- **The address is unique among the non-deleted ones.** A deleted one leaves it free; if on restoring it is already
+  taken, it comes back with `-2`.
 
-## Consecuencias
+## Consequences
 
-No cambia ningún documento guardado. La base suma `page.deleted_at` y el índice único de la
-dirección pasa a ser parcial. Toda lectura nueva de la tabla `page` tiene que dejar fuera las
-borradas. La copia no lleva el historial de versiones ni lo publicado. Mientras una página está
-borrada no retiene sus datasets ni reglas: se pueden borrar, y al restaurarla se ve el aviso de lo
-que falta. Los enlaces de otras páginas hacia ella dejan de funcionar mientras esté borrada. No hay
-borrado definitivo. Exportar e importar páginas siguen sin decidir.
+No saved document changes. The database adds `page.deleted_at` and the unique index of the
+address becomes partial. Every new read of the `page` table has to leave out the
+deleted ones. The copy does not take the version history or what is published. While a page is
+deleted it does not hold on to its datasets or rules: they can be deleted, and on restoring it one sees the warning of what
+is missing. Links from other pages to it stop working while it is deleted. There is no
+definitive deletion. Exporting and importing pages are still undecided.

@@ -487,7 +487,7 @@ export const REFRESH_LOCK_WAIT_MS = 250;
 
 /**
  * How many refreshes of what expired a connection can have queued or running at once (ADR 0111,
- * "Cambios de la revisión"): the same as those that can wait their turn in the short queue of the
+ * "Changes from the review"): the same as those that can wait their turn in the short queue of the
  * connection (`QUERY_QUEUE_MAX`). At least one: with zero the option would deliver the expired
  * without ever refreshing it.
  */
@@ -601,7 +601,7 @@ export async function enqueue(
             return insert(tx);
           });
     // The signal of its family, after committing the query and outside the person lock (ADR 0118,
-    // second round, "El pedido y la señal"): if this query goes ahead of the one the signal had (a
+    // second round, "The request and the signal"): if this query goes ahead of the one the signal had (a
     // foreground one ahead of a refresh, ADR 0111), the other stops holding here. The signal row is
     // one per family in the whole installation: waiting for it with the person taken left their other
     // requests behind the signal, and a request with quota came out `person_busy`. If it is not
@@ -676,7 +676,7 @@ export async function enqueue(
       }, SLOT_ISOLATION);
     } catch (error) {
       // The whole transaction was undone: neither the query nor the signal were left halfway. A
-      // lock not released in time or a deadlock (ADR 0118, "El orden de los candados") answer
+      // lock not released in time or a deadlock (ADR 0118, "The order of the locks") answer
       // `busy`, never a raw error.
       if (isLockTimeout(error) || isDeadlock(error)) return { kind: "busy" };
       throw error;
@@ -828,8 +828,8 @@ export async function getQueryJob(
     });
   }
   // The result was built with the access decision of that moment. If the rule changed since then,
-  // the person does not receive what was saved: they have to run again (ADR 0032, "Para las tareas
-  // que siguen", task 11: whoever collects the result goes through the same decision).
+  // the person does not receive what was saved: they have to run again (ADR 0032, "For the tasks
+  // that follow", task 11: whoever collects the result goes through the same decision).
   if (!(await sameAccessToday(deps, current, workspaceId, stored.access))) {
     throw new AppError("conflict", "The access rules changed since this query ran", {
       details: { reason: "access_changed" },
@@ -868,7 +868,7 @@ export async function cancelQueryJob(
   if (row.status !== "queued" && row.status !== "running") return viewOf(row, null);
   // Not started and with nobody holding it: it is closed right here. If the signal had it, the list is
   // cut on its own at it (it is no longer pending) until whoever runs writes it again (ADR 0118). In
-  // `read committed`, like all the queue transactions (ADR 0118, "El orden de los candados"): not the
+  // `read committed`, like all the queue transactions (ADR 0118, "The order of the locks"): not the
   // level the database brings by default.
   const closed = await deps.db.transaction(async (tx) => {
     const [done] = await closeAndRelease(
@@ -1089,7 +1089,7 @@ async function failAbandoned(deps: QueryJobDeps): Promise<number> {
   // with their lock: the slot released is the one they have noted on closing, not the one they had on
   // asking.
   //
-  // It skips those another has taken (ADR 0118, "El orden de los candados"): it takes several rows,
+  // It skips those another has taken (ADR 0118, "The order of the locks"): it takes several rows,
   // and two calls at once (two instances) could take them in different orders and wait for each
   // other. A lost one another has (whoever closes it, or another call that gives it as lost) is
   // looked at on the next call. In `read committed`, like all the queue transactions.
@@ -1239,7 +1239,7 @@ async function claim(
 ): Promise<Claimed[]> {
   const asyncIds = asyncConnectorIds(deps);
   if (want.limit <= 0 || (want.family === "async" && asyncIds.length === 0)) return [];
-  // In `read committed`, like all the queue transactions (ADR 0118, "El orden de los candados"):
+  // In `read committed`, like all the queue transactions (ADR 0118, "The order of the locks"):
   // each statement sees what the others committed, and `skip locked` skips what is taken.
   return deps.db.transaction(async (tx) => {
     const clock = await tx.execute<{ now: Date | string }>(sql`select now() as now`);
@@ -1267,7 +1267,7 @@ async function claim(
       );
       // The order of the taking (`takeOrder`, the same with which the signal is written): by turns
       // between people (ADR 0114), and what a person asked for before the refreshes of what expired
-      // (ADR 0111, "Cambios de la revisión"). "Has gone longest without one of theirs being taken" is
+      // (ADR 0111, "Changes from the review"). "Has gone longest without one of theirs being taken" is
       // measured with the last taking (`claimed_at`), whether it found a slot or not: with the first
       // one, a query that goes back to the queue without a slot kept its place forever (review).
       // `for update` does not admit a window in the same query: the candidates are chosen first, with

@@ -1,108 +1,108 @@
-# 0269. Datasets guardados: una copia que cambia de una vez
+# 0269. Saved datasets: a copy that changes all at once
 
-Fecha: 2026-12-27. Estado: propuesta. Tarea 3 de F4. Usa el almacén de los ADR
-[0033](0033-materialization-store.md) y 0064, el motor del ADR 0031 y el acceso a datos del ADR 0032.
-Lo marcado **propuesta** no lo pidió el equipo: es una elección de esta tarea.
+Date: 2026-12-27. Status: proposed. Task 3 of F4. It uses the store of ADR
+[0033](0033-materialization-store.md) and 0064, the engine of ADR 0031 and the data access of ADR 0032.
+What is marked **proposal** the team did not ask for: it is a choice of this task.
 
-## Contexto
+## Context
 
-Hasta aquí un dataset es una consulta que va a la fuente, con caché. El plan pide una segunda forma: guardar su
-resultado en el almacén propio y leer la copia. Pide tres cosas de esa copia: que cambie de una vez, que tenga
-límites y que declare cada cuánto debería estar al día. Lo que no puede pasar: que un refresco a medias se vea, o que
-la copia muestre a alguien una fila que en vivo no vería.
+Up to here a dataset is a query that goes to the source, with cache. The plan asks for a second way: saving its
+result in the own store and reading the copy. It asks three things of that copy: that it change all at once, that it have
+limits and that it declare how often it should be up to date. What cannot happen: that a half-done refresh be seen, or that
+the copy show someone a row that live they would not see.
 
-## Decisión
+## Decision
 
-**1. Dos modos, elegidos en el editor del dataset.** En vivo, como siempre, o guardado. Se guarda solo la versión
-publicada. Las páginas no se enteran: piden el dataset igual que antes. El refresco es a mano; el programado llega con
-la tarea 1 de F4.
+**1. Two modes, chosen in the dataset editor.** Live, as always, or saved. Only the published version is
+saved. The pages do not notice: they ask for the dataset the same as before. The refresh is by hand; the scheduled one arrives with
+task 1 of F4.
 
-**2. Cada refresco escribe una tabla nueva y la pone en una sola transacción.** En esa transacción la tabla queda a la
-vista, se anota la copia, se cambia cuál es la del dataset y se retira la anterior. Si algo falla antes (la fuente, un
-límite, el almacén, el proceso), nada cambió: se sigue leyendo la de antes y la pestaña dice por qué falló.
+**2. Each refresh writes a new table and puts it in place in a single transaction.** In that transaction the table comes into
+view, the copy is noted, which one is the dataset's is changed and the previous one is retired. If something fails before (the source, a
+limit, the store, the process), nothing changed: the previous one is still read and the tab says why it failed.
 
-**3. Una copia vale solo si salió de lo mismo que se correría hoy.** Se compara una huella de la versión publicada, el
-estado de la conexión y las variables del espacio que la consulta usa. Es la regla del ADR 0225. Publicar otra versión
-o guardar la conexión (también si solo cambió la clave) deja la copia fuera sin que nadie tenga que acordarse.
+**3. A copy is valid only if it came out of the same thing that would run today.** A fingerprint of the published version, the
+state of the connection and the workspace variables the query uses is compared. It is the rule of ADR 0225. Publishing another version
+or saving the connection (also if only the key changed) leaves the copy out without anyone having to remember.
 
-**4. Sin copia que valga, decide quien edita el dataset** (**propuesta**): ir a la fuente (valor inicial) o no mostrar
-datos hasta refrescar, para una fuente que no puede recibir las consultas de las páginas. En ese caso la página dice que
-falta refrescar.
+**4. Without a valid copy, whoever edits the dataset decides** (**proposal**): go to the source (initial value) or show no
+data until a refresh, for a source that cannot receive the queries of the pages. In that case the page says that
+a refresh is missing.
 
-**5. La copia se lee por la misma puerta que todo lo demás** (`runQuery`). El acceso se decide con las políticas de hoy
-de la conexión de origen, no con las del día en que se copió, y las filas y columnas se filtran igual. La copia guarda
-todas las filas, por eso refrescar pide poder editar el dataset y ver toda la conexión.
+**5. The copy is read through the same door as everything else** (`runQuery`). Access is decided with today's policies
+of the source connection, not with those of the day it was copied, and rows and columns are filtered the same. The copy keeps
+all the rows, that is why refreshing asks to be able to edit the dataset and see the whole connection.
 
-Elegir el modo pide lo mismo, como publicar o borrar (ADR 0032): cambia lo que reciben todos. Sin esa regla, quien ve
-solo una parte podría volver a en vivo un dataset, perder la copia y no poder rehacerla. Lo decidió Claude con el valor
-recomendado; no es una aprobación del equipo.
+Choosing the mode asks the same, like publishing or deleting (ADR 0032): it changes what everyone receives. Without that rule, whoever sees
+only a part could turn a dataset back to live, lose the copy and not be able to redo it. Claude decided it with the recommended
+value; it is not an approval by the team.
 
-A quien no recibe todas las filas de un dataset no se le dice cuántas tiene la copia ni cuánto ocupa, y tampoco cuánto
-usa el espacio si alguna de sus copias está en ese caso. Se le dice que no se muestra. Es la regla del historial
-(ADR 0090). La auditoría anota qué versión se copió, sin esos números.
+Whoever does not receive all the rows of a dataset is not told how many the copy has or how much it takes, nor how much
+the workspace uses if any of its copies is in that case. They are told that it is not shown. It is the rule of the history
+(ADR 0090). The audit notes which version was copied, without those numbers.
 
-**6. Lo que cambia por persona no se puede guardar.** Una consulta con parámetros o con variables de quien mira no
-entra en modo guardado, y el editor nombra cuáles se lo impiden. Si se publica después una así, no se bloquea la
-publicación: la copia deja de valer y rige el punto 4.
+**6. What changes per person cannot be saved.** A query with parameters or with variables of whoever looks does not
+enter saved mode, and the editor names which ones prevent it. If one like that is published afterwards, the publication is not
+blocked: the copy stops being valid and point 4 applies.
 
-**7. Un refresco a la vez por dataset.** Quien refresca toma un turno que vence solo, con el reloj de la base. El turno
-se vuelve a comprobar dentro de la transacción del punto 2: uno que se atrasó y perdió el turno termina en
-`refresh_superseded` y no pisa al que siguió. El plazo decide cuándo se puede empezar otro, nunca qué copia queda.
+**7. One refresh at a time per dataset.** Whoever refreshes takes a turn that expires by itself, with the database clock. The turn
+is checked again inside the transaction of point 2: one that fell behind and lost the turn ends in
+`refresh_superseded` and does not step on the one that followed. The deadline decides when another can be started, never which copy stays.
 
-En esa misma transacción se vuelve a armar la huella del punto 3, con el espacio, la conexión y el dataset tomados para
-que no cambien. Si ya no es la que se copió, el refresco termina en `refresh_outdated` y la copia de antes queda: puede
-volver a valer, por ejemplo si publicaron de nuevo su versión.
+In that same transaction the fingerprint of point 3 is built again, with the workspace, the connection and the dataset held so
+that they do not change. If it is no longer the one that was copied, the refresh ends in `refresh_outdated` and the previous copy stays: it can
+become valid again, for example if its version was published again.
 
-**8. Límites.** Filas y tamaño por dataset, y tamaño por espacio. La instalación pone el techo (`SAVED_DATASET_MAX_ROWS`,
-`SAVED_DATASET_MAX_MB`, `SAVED_DATASETS_WORKSPACE_MAX_MB`) y cada dataset puede pedir menos. El tamaño es el que mide
-la base. Pasarse hace fallar el refresco: nunca se guarda una parte. El del espacio se decide al poner la copia, con el
-candado del almacén, para que dos refrescos juntos no lo pasen.
+**8. Limits.** Rows and size per dataset, and size per workspace. The installation puts the ceiling (`SAVED_DATASET_MAX_ROWS`,
+`SAVED_DATASET_MAX_MB`, `SAVED_DATASETS_WORKSPACE_MAX_MB`) and each dataset can ask for less. The size is the one the database
+measures. Going over makes the refresh fail: a part is never saved. That of the workspace is decided on putting the copy, with the
+store lock, so that two refreshes together do not go over it.
 
-El código no pone otro tope: la base solo exige números desde 1.
+The code puts no other cap: the database only requires numbers from 1.
 
-**9. Frescura esperada.** Cada dataset puede declararla, del largo que quiera. Pasado ese tiempo la copia se sigue leyendo, y el editor y la
-página la marcan como atrasada. Vacía, no avisa: no hay un plazo de fábrica. Las alertas de la tarea 9 leerán este dato.
+**9. Expected freshness.** Each dataset can declare it, as long as wanted. Past that time the copy is still read, and the editor and the
+page mark it as stale. Empty, it does not warn: there is no factory deadline. The alerts of task 9 will read this piece of data.
 
-**10. Limpieza.** La copia retirada se borra al terminar el refresco. Si alguien la está leyendo, la quita una tarea que
-corre cada cinco minutos, que también borra las de datasets eliminados. Las toma al azar, para que unas que no se
-pueden borrar no dejen sin turno a las demás.
+**10. Cleanup.** The retired copy is deleted when the refresh ends. If someone is reading it, a task that
+runs every five minutes removes it, which also deletes those of removed datasets. It takes them at random, so that some that cannot
+be deleted do not leave the others without a turn.
 
-## Dónde vive
+## Where it lives
 
-- `dataset_saved` (lo elegido, el turno y la última falla) y `dataset_copy` (cada copia), migración 0047.
-- `apps/web/src/server/saved-datasets.ts` elige y refresca; `saved-copy.ts` dice si una copia vale; el motor lee.
-- Todas las copias de un espacio comparten esquema y rol de solo lectura en el almacén, para que la tarea 4 pueda unir
-  unas con otras.
-- `packages/query/src/stream.ts` lee un resultado por lotes, sin tenerlo entero en memoria.
-- `apps/web/src/server/saved-*.ts` entra a la lista de rutas sensibles (**propuesta**): decide qué datos se sirven.
+- `dataset_saved` (what was chosen, the turn and the last failure) and `dataset_copy` (each copy), migration 0047.
+- `apps/web/src/server/saved-datasets.ts` chooses and refreshes; `saved-copy.ts` says whether a copy is valid; the engine reads.
+- All the copies of a workspace share a schema and a read-only role in the store, so that task 4 can join
+  some with others.
+- `packages/query/src/stream.ts` reads a result in batches, without holding it whole in memory.
+- `apps/web/src/server/saved-*.ts` enters the list of sensitive paths (**proposal**): it decides what data is served.
 
-## Límites que se aceptan
+## Limits that are accepted
 
-- **Lo que se guarda no es idéntico letra por letra en dos casos.** Un valor JSON pierde el orden de sus claves, y una
-  hora con más de seis decimales de segundo se redondea. El resto de los tipos da lo mismo, probado con valores raros.
-- **Una columna con nombre repetido, vacío o de más de 63 bytes no se guarda:** el refresco falla y lo dice.
-- **Si la consulta usa la hora actual, la copia tiene la hora en que se leyó.** Es lo que significa guardar.
-- **Al refrescar, la copia nueva y la anterior ocupan disco a la vez.** Está avisado en la guía de instalación.
-- **Copiar no obedece el tope de filas por consulta de la conexión,** que es para pantallas: obedece los del punto 8. El
-  tope de datos leídos de la fuente sí vale, y también el aviso antes de una lectura grande.
-- **Cerrar la página corta el refresco** y deja la copia anterior, como en el ADR 0091. En un armado serverless además
-  lo corta el plazo de la plataforma.
-- **El tope por espacio es uno para toda la instalación.** Elegir uno distinto por espacio es de los topes de F4.
-- **El historial dice qué ejecución fue un refresco,** pero no cuáles leyeron la copia y cuáles la fuente.
-- **Borrar un espacio dejaría sus copias en el almacén.** Hoy la app no borra espacios.
+- **What is saved is not identical letter by letter in two cases.** A JSON value loses the order of its keys, and a
+  time with more than six decimals of a second is rounded. The rest of the types give the same, tested with odd values.
+- **A column with a repeated or empty name, or of more than 63 bytes, is not saved:** the refresh fails and says so.
+- **If the query uses the current time, the copy has the time at which it was read.** That is what saving means.
+- **On refreshing, the new copy and the previous one take disk space at once.** It is warned in the installation guide.
+- **Copying does not obey the connection's cap of rows per query,** which is for screens: it obeys those of point 8. The
+  cap of data read from the source does hold, and so does the warning before a large read.
+- **Closing the page cuts the refresh** and leaves the previous copy, as in ADR 0091. In a serverless setup the
+  platform's deadline cuts it too.
+- **The cap per workspace is one for the whole installation.** Choosing a different one per workspace belongs to the caps of F4.
+- **The history says which run was a refresh,** but not which ones read the copy and which the source.
+- **Deleting a workspace would leave its copies in the store.** Today the app does not delete workspaces.
 
-## Lo que sigue
+## What follows
 
-- **Tarea 4:** el rol de lectura ve todas las copias del espacio. La tarea tiene que armar ella las referencias entre
-  datasets y comprobar el acceso de cada uno; el rol no la protege de una referencia a una copia ajena.
-- **Los modelos de datos** leen las copias desde el ADR [0272](0272-models-read-the-saved-copies.md).
-- **Tarea 9:** avisar por una copia atrasada y marcarla en la página tienen que ser dos elecciones aparte. Hoy el plazo
-  solo la marca.
+- **Task 4:** the read role sees all the copies of the workspace. The task has to build the references between
+  datasets itself and check the access of each one; the role does not protect it from a reference to someone else's copy.
+- **Data models** read the copies since ADR [0272](0272-models-read-the-saved-copies.md).
+- **Task 9:** warning about a stale copy and marking it on the page have to be two separate choices. Today the deadline
+  only marks it.
 
-## Alternativas
+## Alternatives
 
-- **Vaciar y llenar la misma tabla en una transacción.** Una tabla grande retendría el candado de todos los que leen
-  mientras se copia.
-- **Marcar la copia como vencida al publicar o al editar la conexión.** Depende de que cada camino se acuerde de marcar.
-- **Una copia por persona.** Repite los mismos datos y deja de valer al cambiar una política.
-- **Guardar en la caché de resultados.** Puede botar una entrada en cualquier momento y guarda resultados enteros, no millones de filas.
+- **Emptying and filling the same table in a transaction.** A large table would hold the lock of all those who read
+  while it is being copied.
+- **Marking the copy as expired on publishing or on editing the connection.** It depends on each path remembering to mark.
+- **One copy per person.** It repeats the same data and stops being valid on changing a policy.
+- **Saving in the result cache.** It can throw out an entry at any moment and it stores whole results, not millions of rows.

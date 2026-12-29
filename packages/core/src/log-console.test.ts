@@ -306,7 +306,7 @@ describe("la consola pasa por el registro", () => {
 });
 
 /**
- * Review (ADR 0123, "Cambios de la revisión"): what arrives through the console was chosen by
+ * Review (ADR 0123, "Changes from the review"): what arrives through the console was chosen by
  * someone else and can be huge. Node's console cuts it (100 elements, 10,000 characters, the first
  * bytes of a binary); the changed one too, or a `console.log` of a byte array leaves the process
  * out of memory.

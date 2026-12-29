@@ -954,7 +954,7 @@ describe("cargar una materialización", () => {
    * The window between the store changing the table and the row becoming `ready` (from before, with
    * file tables, and task 28 extended it to API ones: ADR 0091). They were two transactions: if the
    * second did not run (the process dies), the table was the new one and the row described the
-   * previous one. Since ADR 0069 ("El paso de la cuenta al cargar") the row is marked inside the
+   * previous one. Since ADR 0069 ("The account's step on loading") the row is marked inside the
    * transaction in which `replaceTable` changes the table. This is the issue's reproduction, as is:
    * it removes every transaction of the account after taking the name. Those that kill the process
    * inside the store transaction are in "la fila de una carga y su tabla se confirman juntas",

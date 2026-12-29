@@ -1,80 +1,80 @@
-# 0278. MongoDB: se carga al almacén, y a cada servidor se llega por la puerta a la red
+# 0278. MongoDB is loaded into the store, and each server is reached through the network gateway
 
-Fecha: 2026-12-28. Tarea 5 de F1b. Estado: **propuesta**. No cambia el contrato de conectores, la app
-ni la base. Lo marcado como propuesta no estaba pedido.
+Date: 2026-12-28. Task 5 of F1b. Status: **proposed**. It does not change the connector contract, the app
+or the database. What is marked as a proposal was not asked for.
 
-## Qué se pide
+## What is asked
 
-Leer una colección, cargarla al almacén y consultarla con SQL, por el mismo camino que un recurso de
-una API (ADR 0091). Terminada cuando una colección con documentos anidados se carga, se consulta y
-se refresca a mano.
+Read a collection, load it into the store and query it with SQL, along the same path as a resource of
+an API (ADR 0091). Finished when a collection with nested documents is loaded, queried and
+refreshed by hand.
 
-## Decisiones
+## Decisions
 
-1. **La colección se nombra en las opciones; no hay catálogo.** La pantalla de cargas es la de los
-   conectores que leen por opciones, y un catálogo pide las columnas de cada recurso, que en MongoDB
-   no existen hasta leer los documentos. Si el nombre está mal, el error dice cuáles hay.
-2. **Las columnas salen de mirar documentos.** Por defecto 10.000: la mitad desde el comienzo y la
-   mitad desde los más recientes, porque los campos nuevos están ahí. De una vista o de una serie de
-   tiempo, solo desde el comienzo: ordenarlas costaría leerlas enteras. Con 0 se miran todos y tarda
-   cerca del doble. No se guarda ninguno en memoria.
-   - **Un campo que no estaba en los que se miraron detiene la lectura y dice cuál es.** Perder una
-     columna sin aviso es peor que una carga que falla, y la anterior queda entera. Quien prefiera
-     otra cosa elige «Dejarlo fuera».
-   - Un documento dentro de otro se vuelve columnas (`cliente.nombre`), hasta tres niveles por
-     defecto. Las listas y lo más profundo quedan como JSON.
-   - MongoDB sí dice el tipo de cada valor: un texto con forma de fecha se queda como texto, y la
-     persona lo corrige en la vista previa. Un entero largo junto a uno con coma flotante pasa a
-     decimal, para no perder cifras. Un valor que no cabe en su columna es un error que nombra la
-     columna, nunca el valor. Vale también para un número que perdería cifras en una columna flotante,
-     la haya elegido la persona o haya salido de mirar: el error dice que se elija decimal.
-   - El tope de bytes se cuenta por pasada, y son dos (mirar y entregar): de la fuente se puede leer hasta
-     el doble del tope. Lo entregado nunca lo pasa. Contarlas juntas rechazaría una colección que cabe.
-3. **El controlador no busca servidores solo.** El controlador oficial sabe encontrar los servidores de
-   un conjunto de réplicas y conectarse con los nombres que ellos anuncian. Esos nombres los dice la
-   fuente: una fuente podría anunciar un servicio interno, y seguirla se saltaría la revisión de
-   destinos. Aquí cada servidor, lo haya escrito la persona o lo anuncie otro, se pide a
-   `context.network.endpoint`, y el controlador recibe una sola dirección ya revisada. Hay prueba: a
-   un servidor anunciado que la puerta no permite no se le abre ninguna conexión.
-   - Una lectura usa un servidor y no cambia. Si ese servidor deja de atender, la lectura falla y se
-     vuelve a pedir: un cursor tampoco sobrevive a ese cambio.
-   - El certificado se compara con el nombre escrito o anunciado, antes de mandar la credencial.
-4. **Solo lectura por construcción.** Al servidor se le pide `find` con una condición en JSON. Las
-   condiciones que corren código en el servidor (`$where`, `$function`, `$accumulator`) se rechazan.
-   La prueba de conexión lee los permisos de la cuenta y avisa si puede escribir, o si el servidor
-   tiene apagado el control de acceso.
-5. **Cancelar mata la sesión en el servidor (`killSessions`).** Se midió con una lectura lenta: cerrar
-   la conexión, o la cancelación propia del controlador, dejan al servidor trabajando. Matar la sesión lo
-   detiene de inmediato y lo puede hacer una cuenta que solo lee. Además cada pedido lleva su plazo,
-   por si el corte no llega.
-6. **Controlador `mongodb` 7.10.1 (Apache-2.0).** La 8.0.0 tenía siete días al elegir. Sus paquetes
-   optativos (Kerberos, compresión, cifrado de campos) no se instalan.
-7. **El servidor de las pruebas es `mongo:8.0`**, la edición comunitaria, con licencia SSPL. Solo se usa
-   para probar: no viaja con el producto. La compuerta lo exige desde este PR.
+1. **The collection is named in the options; there is no catalog.** The loads screen is that of the
+   connectors that read by options, and a catalog asks for the columns of each resource, which in MongoDB
+   do not exist until the documents are read. If the name is wrong, the error says which ones there are.
+2. **The columns come from looking at documents.** By default 10,000: half from the start and
+   half from the most recent ones, because the new fields are there. Of a view or a time
+   series, only from the start: sorting them would cost reading them whole. With 0 all are looked at and it takes
+   about twice as long. None is kept in memory.
+   - **A field that was not in the ones looked at stops the read and says which one it is.** Losing a
+     column without warning is worse than a load that fails, and the previous one stays whole. Whoever prefers
+     something else chooses "Dejarlo fuera".
+   - A document inside another becomes columns (`cliente.nombre`), up to three levels by
+     default. Lists and what is deeper stay as JSON.
+   - MongoDB does say the type of each value: a text shaped like a date stays as text, and the
+     person corrects it in the preview. A long integer next to a floating point one becomes
+     decimal, so as not to lose digits. A value that does not fit in its column is an error that names the
+     column, never the value. It also applies to a number that would lose digits in a floating column,
+     whether the person chose it or it came out of looking: the error says to choose decimal.
+   - The byte cap is counted per pass, and there are two (looking and delivering): up to
+     twice the cap can be read from the source. What is delivered never exceeds it. Counting them together would reject a collection that fits.
+3. **The driver does not look for servers on its own.** The official driver knows how to find the servers of
+   a replica set and connect with the names they announce. Those names are said by the
+   source: a source could announce an internal service, and following it would skip the destination
+   check. Here each server, whether the person wrote it or another announces it, is requested from
+   `context.network.endpoint`, and the driver receives a single address already checked. There is a test: to
+   an announced server that the gateway does not allow no connection is opened.
+   - A read uses one server and does not change. If that server stops serving, the read fails and is
+     requested again: a cursor does not survive that change either.
+   - The certificate is compared with the written or announced name, before sending the credential.
+4. **Read only by construction.** The server is asked for `find` with a condition in JSON. The
+   conditions that run code on the server (`$where`, `$function`, `$accumulator`) are rejected.
+   The connection test reads the account's permissions and warns if it can write, or if the server
+   has access control off.
+5. **Cancelling kills the session on the server (`killSessions`).** It was measured with a slow read: closing
+   the connection, or the driver's own cancellation, leave the server working. Killing the session
+   stops it at once and an account that only reads can do it. Besides, each request carries its deadline,
+   in case the cut does not arrive.
+6. **Driver `mongodb` 7.10.1 (Apache-2.0).** 8.0.0 was seven days old when choosing. Its optional
+   packages (Kerberos, compression, field encryption) are not installed.
+7. **The test server is `mongo:8.0`**, the community edition, with the SSPL license. It is only used
+   for testing: it does not travel with the product. The gate requires it since this PR.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que `_id` crece con el tiempo**, como hace el identificador que MongoDB pone solo. Si no, los «más
-  recientes» son otros documentos cualquiera, y un campo que no se vio detiene la lectura con su nombre.
-- **Que nadie cambia la colección mientras se lee.** MongoDB no da una foto fija a un cursor común: un
-  documento que cambia de lugar puede faltar o venir dos veces. Pasa lo mismo con cualquier lectura
-  larga de MongoDB y se corrige al refrescar.
-- **Que el servidor informa los permisos** (`connectionStatus`). Un servicio compatible que no los
-  diga queda como «no se sabe si puede escribir», y se lee igual.
+- **That `_id` grows with time**, as the identifier that MongoDB puts by itself does. If not, the "most
+  recent" are any other documents, and a field that was not seen stops the read with its name.
+- **That nobody changes the collection while it is read.** MongoDB does not give a fixed snapshot to a common cursor: a
+  document that changes place can be missing or come twice. The same happens with any long
+  read of MongoDB and it is corrected on refreshing.
+- **That the server reports the permissions** (`connectionStatus`). A compatible service that does not
+  say them is left as "it is not known whether it can write", and is read the same.
 
-## Lo que no entra
+## What is not in
 
-- Las direcciones `mongodb+srv://`, que es lo que entrega MongoDB Atlas al copiar. Entraron después, con
-  el [ADR 0293](0293-the-network-gateway-asks-which-servers-are-behind-a-name.md).
-- Entrar con certificado, con directorio de la empresa o con la identidad de una nube.
-- Consultar MongoDB directo, sin cargar.
-- Un nombre de columna de más de 63 bytes no cabe en el almacén y la carga falla. Se evita aplanando
-  menos niveles.
+- The `mongodb+srv://` addresses, which is what MongoDB Atlas hands over on copying. They came in later, with
+  [ADR 0293](0293-the-network-gateway-asks-which-servers-are-behind-a-name.md).
+- Signing in with a certificate, with the company directory or with a cloud identity.
+- Querying MongoDB directly, without loading.
+- A column name of more than 63 bytes does not fit in the store and the load fails. It is avoided by flattening
+  fewer levels.
 
-## Comprobado
+## Verified
 
-Contra MongoDB 8.0.40: la suite de conformidad (17 pasan, 11 no le tocan), los tipos, los campos
-que aparecen después, los topes, la cancelación, los permisos y el cifrado; los datos de referencia
-dan las respuestas anunciadas; y en la app, cargar, consultar y refrescar, con cinco fallas distintas
-que dejan entera la carga anterior. A mano, un conjunto de réplicas de verdad con tres servidores. **Sin
-probar:** MongoDB Atlas, un conjunto repartido (`mongos`), Amazon DocumentDB y Azure Cosmos DB.
+Against MongoDB 8.0.40: the conformance suite (17 pass, 11 do not apply), the types, the fields
+that appear later, the caps, cancellation, permissions and encryption; the reference data
+give the announced answers; and in the app, loading, querying and refreshing, with five different failures
+that leave the previous load whole. By hand, a real replica set with three servers. **Not
+tested:** MongoDB Atlas, a sharded cluster (`mongos`), Amazon DocumentDB and Azure Cosmos DB.

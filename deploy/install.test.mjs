@@ -1,7 +1,7 @@
 // Tests of `deploy/server/install.sh` when updating, without Docker or git: `docker` and `git` are
 // swapped for test commands put first on the PATH. What they look at is what the script says
 // when the version does not start: which backup it names and which version it leaves noted in `.env`
-// (ADR 0061, "Cambios de la revisión"); and that it does not go on if another container reaches the database or if
+// (ADR 0061, "Changes from the review"); and that it does not go on if another container reaches the database or if
 // something else is still connected to it (ADR 0064, decision of 20-Nov-2026).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

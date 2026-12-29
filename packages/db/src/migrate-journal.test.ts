@@ -184,7 +184,7 @@ describe("MigrationJournalError", () => {
 /**
  * The fingerprint comes from the file bytes: the same on every machine, or a good database stops
  * matching. A clone that converts line endings (`core.autocrlf`) would leave each `.sql` with CRLF
- * and another fingerprint; `.gitattributes` prevents it (ADR 0061, "Cambios de la revisión").
+ * and another fingerprint; `.gitattributes` prevents it (ADR 0061, "Changes from the review").
  */
 describe("los bytes de las migraciones", () => {
   const sqlFiles = readdirSync(MIGRATIONS_DIR).filter((file) => file.endsWith(".sql"));

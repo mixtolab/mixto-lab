@@ -40,7 +40,7 @@ export const widget: WidgetDefinition = {
       size: SERIES_SIZE,
       data: {
         required: true,
-        // Period comparison arrives with another change (ADR 0192, «La comparación»).
+        // Period comparison arrives with another change (ADR 0192, «The period comparison»).
         compare: false,
         slots: {
           axis: AXIS_SLOT,

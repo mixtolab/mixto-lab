@@ -688,7 +688,7 @@ describe("errores de Postgres", () => {
 });
 
 /**
- * Review (ADR 0123, "Cambios de la revisión"): the trace of an error whose message is rebuilt
+ * Review (ADR 0123, "Changes from the review"): the trace of an error whose message is rebuilt
  * cannot bring a piece of the original message, and a `RAISE` does not write its text even if it
  * uses a code on the list.
  */

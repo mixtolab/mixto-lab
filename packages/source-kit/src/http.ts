@@ -4,7 +4,7 @@
  * to one of the seven error classes.
  *
  * It is the essence of the client the API connector and the online spreadsheet one already had (ADR
- * 0095, "Cliente HTTP común"), in a single place for the connectors to come. The remote file one
+ * 0095, "Common HTTP client"), in a single place for the connectors to come. The remote file one
  * uses it (task 22, ADR 0108); the other two keep theirs until they are moved to this one.
  *
  * Rules:

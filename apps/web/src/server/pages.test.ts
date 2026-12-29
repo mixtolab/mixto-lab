@@ -983,7 +983,7 @@ describe("la revisión corre fuera de la transacción", () => {
   });
 });
 
-// ── Saving without threads and cutting the request (ADR 0177, «Queda abierto» of the first round)
+// ── Saving without threads and cutting the request (ADR 0177, «What remains open» of the first round)
 // ──
 
 /** A group of the test's own, which is closed at the end. */

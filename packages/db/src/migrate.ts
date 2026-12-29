@@ -37,7 +37,7 @@ const CREATE_JOURNAL = `CREATE TABLE IF NOT EXISTS "drizzle"."__drizzle_migratio
 const JOURNAL = `"drizzle"."__drizzle_migrations"`;
 
 /**
- * A migration is noted only once (ADR 0054, "Cambios de la revisión"). The turn orders those who
+ * A migration is noted only once (ADR 0054, "Changes from the review"). The turn orders those who
  * take it, but not whoever migrates another way: the previous version was ordered with a standalone
  * lock, and the two ways do not exclude each other. The statements of a migration and its journal
  * row go in the same transaction, in this version and in that one; with this index, the transaction
@@ -76,7 +76,7 @@ const SETTING_NOT_SUPPORTED = new Set(["22023", "42704"]);
 
 /**
  * The migration transaction sets its isolation level and does not take the one the database has by
- * default (ADR 0061, "Cambios de la revisión"). With `repeatable read` or `serializable`, the
+ * default (ADR 0061, "Changes from the review"). With `repeatable read` or `serializable`, the
  * transaction looks at the database as it was at its first statement, which goes before waiting for
  * the turn: on receiving it, it would read the journal from before the other instance noted. It
  * would accept a journal that is no longer that one, and would apply again what the other already

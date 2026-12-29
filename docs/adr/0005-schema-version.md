@@ -1,71 +1,71 @@
-# 0005. Versión de esquema en los documentos guardados
+# 0005. Schema version in saved documents
 
-Fecha: 2026-11-17. Estado: aceptada. Ajustada en la revisión del 2026-11-17.
+Date: 2026-11-17. Status: accepted. Adjusted in the review of 2026-11-17.
 
-## Decisión
+## Decision
 
-Todo documento que la app guarda en JSON (tema; después páginas, conjuntos de datos y modelo)
-lleva `schemaVersion` en la raíz. Es una clave reservada: ningún esquema la declara. Los
-documentos se definen en `@mixto/core` con `defineDocument` y se anotan en
+Every document the app saves in JSON (theme; later pages, datasets and model)
+carries `schemaVersion` at the root. It is a reserved key: no schema declares it. The
+documents are defined in `@mixto/core` with `defineDocument` and noted in
 `packages/core/src/registry.ts`.
 
-Una versión publicada queda congelada: su esquema se guarda como JSON Schema en
-`packages/core/schemas/<tipo>.v<N>.json`. Cambiar la forma exige una versión nueva con su
-conversión desde la anterior. Una versión cuenta como publicada desde que entra a la rama
-principal.
+A published version is frozen: its schema is saved as JSON Schema in
+`packages/core/schemas/<tipo>.v<N>.json`. Changing the shape requires a new version with its
+conversion from the previous one. A version counts as published once it enters the main
+branch.
 
-### Al leer
+### On reading
 
-- Un documento de una versión anterior se convierte en memoria, paso a paso, hasta la actual.
-  Cada paso se valida contra el esquema de la versión a la que llega.
-- Un documento de una versión más nueva que la app se rechaza con el motivo `newer_version`.
-  No se adivina ni se recorta. No es un documento dañado: se arregla actualizando la app, y
-  quien lo lee no debe guardar encima.
-- Un documento sin versión, o con una que no es un entero desde 1, se rechaza
-  (`missing_version`). Uno que no calza con la versión que declara, también
-  (`schema_mismatch`). Una clave desconocida no se descarta en silencio: se rechaza.
-- Si el documento era válido y la conversión falla, el error es de la app (`internal`,
-  motivo `upgrade_failed`), no del documento.
+- A document of a previous version is converted in memory, step by step, up to the current one.
+  Each step is validated against the schema of the version it arrives at.
+- A document of a version newer than the app is rejected with the reason `newer_version`.
+  It is not guessed or trimmed. It is not a damaged document: it is fixed by updating the app, and
+  whoever reads it must not save over it.
+- A document without a version, or with one that is not an integer from 1, is rejected
+  (`missing_version`). One that does not fit the version it declares, too
+  (`schema_mismatch`). An unknown key is not silently discarded: it is rejected.
+- If the document was valid and the conversion fails, the error is the app's (`internal`,
+  reason `upgrade_failed`), not the document's.
 
-El motivo va en `details.reason` del error y se lee con `documentErrorReason`.
+The reason goes in the error's `details.reason` and is read with `documentErrorReason`.
 
-### La regla automática
+### The automatic rule
 
-Corre en "Pruebas" (`documents.contract.test.ts`) y exige, para cada documento registrado:
+It runs in "Tests" (`documents.contract.test.ts`) and requires, for each registered document:
 
-1. Esquemas llanos: sin validaciones hechas con funciones, sin reescribir el valor, sin
-   expresiones regulares con banderas, sin valores por defecto y con objetos que rechazan las
-   claves desconocidas. Nada de eso queda escrito en la copia congelada, así que podría
-   cambiar sin que la regla lo note.
-2. El esquema de cada versión es igual a su copia congelada.
-3. Cada versión tiene al menos un ejemplo en `packages/core/fixtures/<tipo>/v<N>-<nombre>.json`.
-4. Cada ejemplo de una versión anterior tiene su par en la versión siguiente, con el mismo
-   nombre, y ese par es exactamente lo que entrega la conversión. El resultado de cada
-   conversión queda escrito, se revisa al agregarlo y no puede cambiar después.
-5. Todo ejemplo se abre en la versión actual; abrir y guardar un documento actual lo deja igual.
-6. No sobran copias congeladas ni ejemplos, y todo `defineDocument` del repo está registrado.
+1. Plain schemas: without validations made with functions, without rewriting the value, without
+   regular expressions with flags, without default values and with objects that reject unknown
+   keys. None of that is written in the frozen copy, so it could
+   change without the rule noticing.
+2. Each version's schema is equal to its frozen copy.
+3. Each version has at least one example in `packages/core/fixtures/<tipo>/v<N>-<nombre>.json`.
+4. Each example of a previous version has its pair in the next version, with the same
+   name, and that pair is exactly what the conversion delivers. The result of each
+   conversion is written down, checked on adding it and cannot change afterwards.
+5. Every example opens in the current version; opening and saving a current document leaves it equal.
+6. There are no extra frozen copies or examples, and every `defineDocument` of the repo is registered.
 
-`UPDATE_SCHEMAS=1 pnpm --filter @mixto/core test` escribe las copias y los pares que falten.
-Nunca sobrescribe un archivo. La regla tiene su propia prueba con documentos inventados
+`UPDATE_SCHEMAS=1 pnpm --filter @mixto/core test` writes the missing copies and pairs.
+It never overwrites a file. The rule has its own test with made-up documents
 (`documents.contract-rule.test.ts`).
 
-## Por qué
+## Why
 
-Quien usa su instalación desde F1 no puede perder lo que guardó cuando cambia un esquema.
+Whoever uses their installation since F1 cannot lose what they saved when a schema changes.
 
-## Lo que esto implica
+## What this implies
 
-- Volver a una versión anterior de la app: los documentos guardados después de actualizar
-  quedan en la versión nueva y la app anterior los rechaza. Volver atrás exige restaurar el
-  respaldo (tareas 14 y 19). Con dos instancias, todas deben quedar en la misma versión antes
-  de que alguien guarde.
-- Reescribir los documentos viejos en la base es trabajo de F6 (tareas 4, 5 y 34).
-- La regla compara contra lo que Zod escribe como JSON Schema. Si una versión nueva de Zod lo
-  escribe distinto, las copias fallan sin que el esquema haya cambiado: se resuelve en el
-  mismo cambio que sube Zod, mostrando que la diferencia es solo de escritura.
+- Going back to a previous version of the app: documents saved after updating
+  remain in the new version and the previous app rejects them. Going back requires restoring the
+  backup (tasks 14 and 19). With two instances, all must be on the same version before
+  someone saves.
+- Rewriting the old documents in the database is F6's work (tasks 4, 5 and 34).
+- The rule compares against what Zod writes as JSON Schema. If a new version of Zod writes it
+  differently, the copies fail without the schema having changed: it is solved in the
+  same change that raises Zod, showing that the difference is only one of writing.
 
-## Pendiente (propuestas)
+## Pending (proposals)
 
-- Que la revisión automática rechace un cambio que modifique o borre archivos ya publicados
-  de `schemas` y `fixtures`. Hoy eso se ve en la revisión del cambio, no lo bloquea una regla.
-- Que la base exija `schemaVersion` en las columnas que guardan documentos (hoy `theme.tokens`).
+- That the automatic check reject a change that modifies or deletes already published files
+  of `schemas` and `fixtures`. Today that is seen in the change's review, no rule blocks it.
+- That the database require `schemaVersion` on the columns that store documents (today `theme.tokens`).

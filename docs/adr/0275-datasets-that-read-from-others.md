@@ -1,124 +1,124 @@
-# 0275. Datasets que leen de otros datasets guardados
+# 0275. Datasets that read from other saved datasets
 
-Fecha: 2026-12-27. Estado: propuesta. Tarea 4 de F4. Sigue al ADR [0269](0269-saved-datasets.md) y al
-acceso a datos del ADR [0032](0032-data-access-contract.md). Lo marcado **propuesta** no lo pidió el equipo.
+Date: 2026-12-27. Status: proposed. Task 4 of F4. Follows ADR [0269](0269-saved-datasets.md) and the
+data access of ADR [0032](0032-data-access-contract.md). What is marked **proposal** the team did not ask for.
 
-## Contexto
+## Context
 
-La tarea 3 dejó copias de datasets en el almacén. Ahora un dataset se puede armar sobre ellas, también cruzando
-conexiones distintas. Lo que no puede pasar: que así alguien vea filas o columnas que no vería en cada origen,
-que alguien llegue a una copia que no le toca, que la cadena se muerda la cola, o que una cifra armada con
-datos atrasados parezca al día.
+Task 3 left copies of datasets in the store. Now a dataset can be built on them, also crossing
+different connections. What cannot happen: that this way someone sees rows or columns they would not see in each source,
+that someone reaches a copy that is not theirs, that the chain bites its own tail, or that a figure built with
+stale data looks up to date.
 
-## Decisión
+## Decision
 
-**1. Un dataset sin conexión lee de otros.** Se crea con «Datos guardados de otros datasets». Su definición
-(versión 5) nombra cada origen con el nombre de la tabla con que se escribe en la consulta:
-`references: [{ name, datasetId }]`. Cada origen tiene que estar publicado y en modo guardado. La consulta se
-escribe en el SQL del almacén y se envuelve: `with "ventas" as (select <columnas> from <copia>), … (consulta)`.
+**1. A dataset without a connection reads from others.** It is created with "Datos guardados de otros datasets". Its definition
+(version 5) names each source with the table name with which it is written in the query:
+`references: [{ name, datasetId }]`. Each source has to be published and in saved mode. The query is
+written in the store's SQL and is wrapped: `with "ventas" as (select <columns> from <copy>), … (query)`.
 
-**2. Acceso cerrado por defecto, decidido en cada lectura.** Ve el dataset encadenado solo quien ve enteros
-todos sus orígenes, directos e indirectos: todas las filas y ninguna columna vacía. Se comprueba al leer, al
-probar, al refrescar, al publicar y al cambiar el modo, no solo al refrescar: si después se quita un acceso o
-se marca una columna sensible, deja de entregarlo desde la consulta siguiente, aunque la copia sea vieja. El
-aviso no nombra los orígenes. La política propia del dataset encadenado se aplica además sobre su resultado.
+**2. Access closed by default, decided on each read.** Only whoever sees all its sources whole, direct and
+indirect, sees the chained dataset: all the rows and no empty column. It is checked on reading, on
+testing, on refreshing, on publishing and on changing the mode, not only on refreshing: if later an access is removed or
+a sensitive column is marked, it stops delivering it from the next query, even if the copy is old. The
+warning does not name the sources. The chained dataset's own policy applies besides on its result.
 
-La columna oculta de un origen no se lee: no entra en la consulta ni en los permisos con que corre. Ocultar una
-columna deja vieja la copia del que la usaba.
+The hidden column of a source is not read: it does not enter the query or the permissions it runs with. Hiding a
+column leaves old the copy of whoever used it.
 
-**3. La base de datos lo hace cumplir.** Cada dataset encadenado corre con su propia credencial de solo
-lectura, con permiso de `SELECT` solo sobre las columnas nombradas de las copias que usa. Una consulta que
-nombra otra tabla u otra columna la rechaza la base, no la app. La limpieza quita las credenciales de datasets
-borrados y las que ya no leen nada.
+**3. The database enforces it.** Each chained dataset runs with its own read-only
+credential, with `SELECT` permission only on the named columns of the copies it uses. A query that
+names another table or another column is rejected by the database, not by the app. The cleanup removes the credentials of deleted
+datasets and those that no longer read anything.
 
-**4. Una copia atrasada se hereda.** La copia del encadenado anota de qué copias salió
-(`dataset_copy.inputs`, migración 0049). Si alguna de ellas pasó su plazo, la que salió de ella está atrasada;
-si hay una más nueva de un origen, la copia lo dice. Su «leída» es la más antigua de las que usó.
+**4. A stale copy is inherited.** The chained copy notes which copies it came out of
+(`dataset_copy.inputs`, migration 0049). If any of them passed its deadline, the one that came out of it is stale;
+if there is a newer one of a source, the copy says so. Its "read at" is the oldest of those it used.
 
-**Quitar una copia no espera a quien la lee.** Refrescar un encadenado lee la copia de su origen y, con esa
-lectura abierta, pide el candado de las copias del espacio para poner la suya. El refresco del origen quita la
-copia anterior con ese mismo candado: si esperaba a los lectores, los dos quedaban trabados hasta el plazo, y
-la base no lo veía. Ahora el almacén toma la tabla sin esperar (`nowait`); si la están leyendo, no cambia nada
-y la limpieza la quita después.
+**Removing a copy does not wait for whoever is reading it.** Refreshing a chained one reads the copy of its source and, with that
+read open, asks for the lock of the workspace's copies to put its own. The refresh of the source removes the
+previous copy with that same lock: if it waited for the readers, the two were stuck until the deadline, and
+the database did not see it. Now the store takes the table without waiting (`nowait`); if it is being read, it changes nothing
+and the cleanup removes it later.
 
-**La huella de una copia sale de lo que esa copia leyó.** Al refrescar un encadenado, de cada origen se anota la
-huella guardada de la copia que se eligió y las columnas ocultas que se dejaron fuera, en el mismo paso en que se
-eligen. Antes se averiguaba después: si en medio alguien ocultaba una columna o publicaba otra versión del origen,
-la copia salía con lo viejo y anotaba lo nuevo, así que pasaba por estar al día. Al poner la copia se compara con
-la huella de hoy, con los candados tomados; si algo cambió, el refresco falla con su motivo y queda la copia de
-antes. No depende de plazos ni de que dos cosas no pasen a la vez.
+**The fingerprint of a copy comes from what that copy read.** On refreshing a chained one, of each source are noted the
+saved fingerprint of the copy that was chosen and the hidden columns that were left out, in the same step in which they are
+chosen. Before, it was found out afterwards: if in between someone hid a column or published another version of the source,
+the copy came out with the old and noted the new, so it passed as up to date. On putting the copy it is compared with
+today's fingerprint, with the locks taken; if something changed, the refresh fails with its reason and the previous
+copy stays. It does not depend on deadlines or on two things not happening at once.
 
-**Cada dataset de la cadena se averigua una vez por recorrido.** La huella de hoy recorría cada camino: en una
-cadena en capas, el doble de consultas por capa. Ahora se recuerda lo ya averiguado mientras dura ese recorrido, y
-el costo crece con la cantidad de datasets. No se guarda entre peticiones: cada lectura vuelve a mirar cómo está
-todo hoy.
+**Each dataset of the chain is found out once per traversal.** Today's fingerprint walked every path: in a
+layered chain, twice the queries per layer. Now what was already found out is remembered while that traversal lasts, and
+the cost grows with the number of datasets. It is not kept between requests: each read looks again at how
+everything is today.
 
-**5. Sin ciclos.** Guardar una versión y publicar recorren el mapa de dependencias; un ciclo se rechaza con el
-camino por sus nombres. Publicar lo que lee de otros toma el candado del espacio, para que dos publicaciones a
-la vez no cierren entre las dos un ciclo que ninguna ve.
+**5. No cycles.** Saving a version and publishing walk the dependency map; a cycle is rejected with the
+path by its names. Publishing what reads from others takes the workspace lock, so that two publications at
+once do not close between them a cycle that neither sees.
 
-Cambiar cómo se guarda un encadenado o refrescarlo pide además verlo entero a él, como publicarlo o borrarlo.
+Changing how a chained one is saved or refreshing it also asks to see it whole, as publishing or deleting it does.
 
-El nombre de tabla de un origen lleva las letras de cualquier idioma («año» vale), sin mayúsculas, hasta los 63
-bytes que admite la base.
+The table name of a source takes the letters of any language ("año" is valid), without capitals, up to the 63
+bytes the database admits.
 
-**6. Refrescar la cadena.** En la pestaña «Guardado» se elige qué refrescar: solo este, este y lo que necesita,
-o además lo que depende de él (el valor inicial, **propuesta**). La pantalla pide cada uno por su ruta, fuentes
-primero, con sus permisos, límites y avisos; una falla detiene solo a los que dependen del que falló. El orden y
-lo que se salta salen de `core/dataset-graph.ts`, probado con mapas al azar. El refresco programado de la tarea
-1 usará las mismas funciones.
+**6. Refreshing the chain.** In the "Guardado" tab one chooses what to refresh: only this one, this one and what it needs,
+or also what depends on it (the initial value, **proposal**). The screen asks for each one through its route, sources
+first, with its permissions, limits and warnings; a failure stops only those that depend on the one that failed. The order and
+what is skipped come from `core/dataset-graph.ts`, tested with random maps. The scheduled refresh of task
+1 will use the same functions.
 
-**7. «Resumen de» (propuesta del plan).** Cualquier dataset puede declarar qué dataset resume, por qué columnas
-agrupa (una fecha, además, cómo se cortó: hora, día, semana, mes, trimestre o año, con su zona, el día en que
-parte la semana y el mes en que parte el año) y qué cuenta trae cada una: suma, mínimo, máximo o conteo. El
-promedio no se guarda: se guardan suma y conteo. Publicar comprueba que las columnas del detalle existan y sean
-del tipo que se declaró. Aquí solo se declara; lo usa F5a tarea 7.
+**7. "Resumen de" (proposal of the plan).** Any dataset can declare which dataset it summarizes, by which columns it
+groups (a date, besides, how it was cut: hour, day, week, month, quarter or year, with its zone, the day the
+week starts and the month the year starts) and which count each one carries: sum, minimum, maximum or count. The
+average is not saved: sum and count are saved. Publishing checks that the detail columns exist and are
+of the type that was declared. Here it is only declared; F5a task 7 uses it.
 
-**8. Para un agente, los orígenes se miran como él los ve.** A un agente una columna sensible le llega vacía
-(ADR 0271), así que un origen con una columna sensible no lo ve entero: el encadenado queda cerrado para él
-aunque la persona sí lo vea. La columna oculta no se lee para nadie. La política propia del encadenado vale
-también para el agente.
+**8. For an agent, the sources are looked at as the agent sees them.** For an agent a sensitive column arrives empty
+(ADR 0271), so a source with a sensitive column it does not see whole: the chained one is closed for it
+even if the person does see it. The hidden column is not read for anyone. The chained one's own policy holds
+also for the agent.
 
-El nivel de salida sale de las conexiones de las que viene, directas e indirectas, **como estén hoy** y no como
-estaban al hacer la copia: vale **lo más estricto** de todas. Si una no le da nada, tampoco el encadenado; si la
-más cerrada da «Solo cifras resumidas», el mínimo de filas es el más alto entre las que lo piden y el menor y el
-mayor, lo menos que alguna dé. Si algún origen no se puede determinar (borrado, sin publicar o con su conexión
-quitándose), no se entrega nada. Un encadenado no tiene un nivel propio.
+The output level comes from the connections it comes from, direct and indirect, **as they are today** and not as
+they were when the copy was made: **the strictest** of all holds. If one gives it nothing, neither does the chained one; if the
+most closed one gives "Solo cifras resumidas", the minimum of rows is the highest among those that ask for it and the smallest and the
+largest, the least that any gives. If some source cannot be determined (deleted, unpublished or with its connection
+being removed), nothing is delivered. A chained one has no level of its own.
 
-El mínimo cuenta las filas del encadenado, igual que en un dataset de una conexión cuenta las de su consulta.
-Una consulta que antes junta o repite filas cambia cuántas de la fuente hay detrás de cada una; quien la
-escribe ve los orígenes enteros. Contar las filas de la fuente detrás de cada cifra queda como **propuesta**.
+The minimum counts the rows of the chained one, just as in a dataset of one connection it counts those of its query.
+A query that first joins or repeats rows changes how many of the source are behind each one; whoever
+writes it sees the sources whole. Counting the rows of the source behind each figure stays as a **proposal**.
 
-**9. La ficha de «Acceso» vale igual.** Las columnas de un encadenado se marcan como las de cualquiera (ADR
-0273). Como no tiene conexión, la ficha trae `connection: null` y no ofrece la «primera protección» ni la lista
-de datasets abiertos de una conexión.
+**9. The "Acceso" tab holds the same.** The columns of a chained one are marked like those of any (ADR
+0273). Since it has no connection, the tab brings `connection: null` and does not offer the "first protection" or the list
+of open datasets of a connection.
 
-## Lo que queda fuera
+## What is left out
 
-- **Filas recortadas por persona (propuesta pendiente).** Hoy quien ve solo una parte de un origen no ve nada del
-  encadenado. Filtrar en cada lectura las filas de cada origen antes de cruzarlas es posible, pero cambia el
-  resultado de las cuentas según quién mira; queda para decidirlo aparte.
-- **Consultas largas, estimación y caché de resultados** no valen para un dataset encadenado.
-- **Los modelos de datos** no lo admiten todavía. Ya leen las copias de los datasets con conexión (ADR 0272); falta
-  ajustar cómo leen las de uno que no la tiene (F5a tarea 7), y la pestaña «Guardado» de un encadenado lo dice.
-- **Acceso al declarar un resumen.** Publicar compara «Resumen de» con las columnas publicadas del detalle,
-  también las ocultas, sin mirar si quien publica las ve: el rechazo deja saber si una existe y su tipo. Hoy
-  solo se declara; F5a tarea 7 decide con qué acceso se responde con un resumen.
-- **Apagar el modo guardado de un origen** que otros leen no avisa (borrarlo sí pregunta); quedan sin datos, con
-  su motivo.
+- **Rows trimmed per person (pending proposal).** Today whoever sees only a part of a source sees nothing of the
+  chained one. Filtering on each read the rows of each source before crossing them is possible, but changes the
+  result of the calculations depending on who looks; it is left to be decided apart.
+- **Long queries, estimation and result cache** do not apply to a chained dataset.
+- **Data models** do not admit it yet. They already read the copies of the datasets with a connection (ADR 0272); what is missing is
+  adjusting how they read those of one that does not have it (F5a task 7), and the "Guardado" tab of a chained one says so.
+- **Access on declaring a summary.** Publishing compares "Resumen de" with the published columns of the detail,
+  also the hidden ones, without looking at whether whoever publishes sees them: the rejection lets one know whether one exists and its type. Today
+  it is only declared; F5a task 7 decides with what access one answers with a summary.
+- **Turning off the saved mode of a source** that others read does not warn (deleting it does ask); they are left without data, with
+  their reason.
 
-## Supuestos
+## Assumptions
 
-- **Las tablas de las copias tienen las columnas que dice su registro.** Si el almacén no las tiene, la
-  consulta falla; no entrega de más.
-- **Una política que no calza con su resultado cierra el acceso** también por aquí. Con un origen publicado sin
-  columnas medidas, se comprueba contra las de su copia al leer.
+- **The copy tables have the columns their record says.** If the store does not have them, the
+  query fails; it does not deliver more than it should.
+- **A policy that does not fit its result closes access** also this way. With a source published without
+  measured columns, it is checked against those of its copy on reading.
 
-## Alternativas
+## Alternatives
 
-- **Un rol que lea todas las copias del espacio.** Es el de la tarea 3; bastaría una consulta mal armada para leer
-  una copia ajena.
-- **Guardar la lista de números de copias en la huella.** Dejaría vieja la copia a cada refresco del origen, y con
-  «no mostrar datos hasta refrescar» la apagaría sin que nada haya cambiado.
-- **Un solo pedido que refresque toda la cadena en el servidor.** Alarga una petición sin límite y duplica los
-  permisos y avisos que ya tiene el refresco de cada uno.
+- **A role that reads all the copies of the workspace.** It is that of task 3; one badly built query would be enough to read
+  someone else's copy.
+- **Keeping the list of copy numbers in the fingerprint.** It would leave the copy old at each refresh of the source, and with
+  "no mostrar datos hasta refrescar" it would switch it off without anything having changed.
+- **A single request that refreshes the whole chain on the server.** It lengthens a request without limit and duplicates the
+  permissions and warnings that the refresh of each one already has.

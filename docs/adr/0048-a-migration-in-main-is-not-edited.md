@@ -1,86 +1,86 @@
-# 0048. Una migración que ya está en main no se edita
+# 0048. A migration already in main is not edited
 
-Fecha: 2026-11-19. Estado: aceptada, revisada (frontera F1-1). Lo decidió el equipo el 19-nov-2026, a partir de la
-comprobación de los hallazgos de Codex (hilos 4 y 5, otro cambio; ver
-el registro interno).
+Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). The team decided it on 19-Nov-2026, from the
+check of Codex's findings (threads 4 and 5, another change; see
+the internal log).
 
-## Qué pasaba
+## What was happening
 
-Drizzle aplica las migraciones según la fecha que anota el diario (`packages/db/drizzle/meta/_journal.json`).
-Lee la última fila de `__drizzle_migrations` y aplica cada migración con fecha posterior: es la
-función `migrate` de `drizzle-orm/pg-core/dialect.js`, que usa `packages/db/src/migrate.ts`. Guarda
-el hash de cada archivo, pero no lo compara. Si alguien edita una migración que ya se aplicó:
+Drizzle applies migrations according to the date the journal notes (`packages/db/drizzle/meta/_journal.json`).
+It reads the last row of `__drizzle_migrations` and applies each migration with a later date: it is the
+function `migrate` of `drizzle-orm/pg-core/dialect.js`, which `packages/db/src/migrate.ts` uses. It saves
+the hash of each file, but does not compare it. If someone edits an already applied migration:
 
-- una base que ya la aplicó no ve el cambio, y no hay error;
-- una base nueva aplica la versión editada;
-- las dos quedan con esquemas distintos, y nada lo avisa.
+- a database that already applied it does not see the change, and there is no error;
+- a new database applies the edited version;
+- the two are left with different schemas, and nothing warns of it.
 
-Ya pasó una vez: la revisión de la tarea 9 corrigió la migración 0011 en su lugar (el registro interno,
-"Cuidados al fusionar"). Otro cambio también reescribió la 0006, pero en una rama que todavía no
-estaba en main, así que nunca llegó a una base. No había ninguna regla escrita.
+It already happened once: the review of task 9 corrected migration 0011 in place (the internal log,
+"Cares when merging"). Another change also rewrote 0006, but on a branch that was not yet
+in main, so it never reached a database. There was no written rule.
 
-Con la revisión por frontera, lo de nivel N1 a N3 entra a main antes de que nadie lo revise
-(el registro interno, "Cómo se construye"). Si la revisión de frontera encuentra una migración mal
-hecha, esa migración ya está en main.
+With review by boundary, what is level N1 to N3 goes into main before anyone reviews it
+(the internal log, "How it is built"). If the boundary review finds a badly made
+migration, that migration is already in main.
 
-## Decisión
+## Decision
 
-1. **Una migración que ya está en main no se edita, no se borra y no se renombra.** Si está mal,
-   el arreglo va en una migración nueva, con su número y su entrada al final del diario.
-2. **Antes de entrar a main, una migración sí se puede corregir en su rama.** Por ejemplo, en la
-   revisión propia, que fusiona en la rama y no en main. También se puede renumerar si choca con
-   otra (el registro interno, "Cómo se trabaja", paso 5).
-3. **El diario solo crece al final.** Las entradas que ya están en main no cambian ni se mueven.
-   Las fotos del esquema de migraciones viejas (`meta/NNNN_snapshot.json`) no se tocan a mano;
-   una versión nueva de drizzle-kit puede reescribirlas, y eso no cambia lo que se aplica.
-4. **La regla se escribe donde la leen todos:** `CLAUDE.md`, el encargo del constructor y las dos
-   plantillas de revisión.
-5. **La comprobación vive en el repo**: `scripts/check-migrations-fixed.mjs <commit base>`, con su
-   prueba en `scripts/check-migrations-fixed.test.mjs`. La corre el trabajo de migraciones de
-   `.github/workflows/ci.yml` y el control local antes de fusionar. A mano, desde cualquier
-   carpeta del repo: `node scripts/check-migrations-fixed.mjs origin/main`. Falla si:
-   - un `.sql` de `packages/db/drizzle/` se cambió, se borró o se renombró;
-   - cambió o se movió una entrada del diario que ya estaba en la base.
+1. **A migration already in main is not edited, deleted or renamed.** If it is wrong,
+   the fix goes in a new migration, with its number and its entry at the end of the journal.
+2. **Before entering main, a migration can be corrected on its branch.** For example, in the
+   review of its own, which merges into the branch and not into main. It can also be renumbered if it clashes with
+   another (the internal log, "How one works", step 5).
+3. **The journal only grows at the end.** Entries already in main do not change or move.
+   The schema snapshots of old migrations (`meta/NNNN_snapshot.json`) are not touched by hand;
+   a new version of drizzle-kit may rewrite them, and that does not change what is applied.
+4. **The rule is written where everyone reads it:** `CLAUDE.md`, the builder's task and the two
+   review templates.
+5. **The check lives in the repo**: `scripts/check-migrations-fixed.mjs <commit base>`, with its
+   test in `scripts/check-migrations-fixed.test.mjs`. The migrations job of
+   `.github/workflows/ci.yml` and the local check run it before merging. By hand, from any
+   folder of the repo: `node scripts/check-migrations-fixed.mjs origin/main`. It fails if:
+   - a `.sql` of `packages/db/drizzle/` was changed, deleted or renamed;
+   - a journal entry that was already in the base changed or moved.
 
-   Dice qué archivo o qué entrada rompió la regla. Si el commit base no existe en la copia, falla
-   y lo dice: nunca pasa en silencio. Compara contra el árbol de trabajo, no solo contra `HEAD`.
-   Que las fechas del diario crezcan ya lo miraba `scripts/check-migrations.mjs`.
-6. **El commit base en CI.** En un PR es `github.event.pull_request.base.sha`, la punta de main
-   contra la que se calcula la fusión. En un push a main es `github.event.before`. El primer push
-   de una ref nueva no tiene commit anterior (`before` son ceros): se compara contra el árbol
-   vacío, donde todo cuenta como agregado. Un `before` que ya no existe (push forzado) hace
-   fallar el paso con su mensaje. El `actions/checkout` del trabajo usa `fetch-depth: 0`, porque
-   la copia de un solo commit no trae la base.
+   It says which file or which entry broke the rule. If the base commit does not exist in the copy, it fails
+   and says so: it never passes silently. It compares against the working tree, not only against `HEAD`.
+   That the journal's dates grow `scripts/check-migrations.mjs` already looked at.
+6. **The base commit in CI.** In a PR it is `github.event.pull_request.base.sha`, the head of main
+   against which the merge is computed. In a push to main it is `github.event.before`. The first push
+   of a new ref has no previous commit (`before` is zeros): it is compared against the empty
+   tree, where everything counts as added. A `before` that no longer exists (forced push) makes
+   the step fail with its message. The job's `actions/checkout` uses `fetch-depth: 0`, because
+   the single-commit copy does not bring the base.
 
-Cómo se prueba el paso, sobre un repo de git armado en un directorio temporal, con un commit por
-caso (`scripts/check-migrations-fixed.test.mjs`, que suma el commit base que no existe, la falta de
-base y los cambios sin guardar):
+How the step is tested, on a git repo built in a temporary directory, with one commit per
+case (`scripts/check-migrations-fixed.test.mjs`, which adds the base commit that does not exist, the lack of
+a base and the unsaved changes):
 
-| Caso                                        | Resultado         |
-| ------------------------------------------- | ----------------- |
-| Sin cambios                                 | Pasa              |
-| Editar un `.sql`                            | Falla             |
-| Borrar un `.sql`                            | Falla             |
-| Renombrar un `.sql`                         | Falla             |
-| Cambiar la fecha de una entrada del diario  | Falla             |
-| Meter una entrada a mitad del diario        | Falla             |
-| Quitar la última entrada del diario         | Falla             |
-| Borrar el diario                            | Falla             |
-| Migración nueva, su foto y entrada al final | Pasa              |
-| Tocar la foto de una migración vieja        | Pasa, a propósito |
+| Case                                             | Result             |
+| ------------------------------------------------ | ------------------ |
+| Without changes                                  | Passes             |
+| Editing a `.sql`                                 | Fails              |
+| Deleting a `.sql`                                | Fails              |
+| Renaming a `.sql`                                | Fails              |
+| Changing the date of a journal entry             | Fails              |
+| Putting an entry in the middle of the journal    | Fails              |
+| Removing the last journal entry                  | Fails              |
+| Deleting the journal                             | Fails              |
+| New migration, its snapshot and entry at the end | Passes             |
+| Touching the snapshot of an old migration        | Passes, on purpose |
 
-## Lo que cuesta
+## What it costs
 
-- Arreglar una migración mal hecha deja dos archivos en vez de uno.
-- El trabajo de migraciones de CI baja toda la historia (`fetch-depth: 0`).
-- Si una migración de main falla al aplicarse en alguna base, esta regla no lo resuelve: se le
-  lleva al equipo.
+- Fixing a badly made migration leaves two files instead of one.
+- The CI migrations job downloads all the history (`fetch-depth: 0`).
+- If a main migration fails on being applied on some database, this rule does not resolve it: it is
+  taken to the team.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- El control local (`~/.mixto/ci-local.sh`) llama a `scripts/check-migrations-fixed.mjs` en vez
-  de a `~/.mixto/migraciones-fijas.sh`.
-- Toda tarea que cambie el esquema agrega una migración nueva con
-  `pnpm --filter @mixto/db db:generate` y no toca las anteriores.
-- Otro cambio (el candado de las migraciones), y cualquier cambio a cómo se aplican las migraciones
-  (`packages/db/src/migrate*`, ruta sensible), leen este ADR antes de partir.
+- The local check (`~/.mixto/ci-local.sh`) calls `scripts/check-migrations-fixed.mjs` instead
+  of `~/.mixto/migraciones-fijas.sh`.
+- Every task that changes the schema adds a new migration with
+  `pnpm --filter @mixto/db db:generate` and does not touch the previous ones.
+- Another change (the migrations lock), and any change to how migrations are applied
+  (`packages/db/src/migrate*`, a sensitive route), read this ADR before starting.
