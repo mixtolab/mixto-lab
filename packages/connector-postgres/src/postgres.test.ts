@@ -1420,7 +1420,22 @@ describe("permiso dado columna por columna", () => {
     const report = await connector.test({ ...source.config, user: account() }, contextOf());
     expect(report.ok).toBe(true);
     expect(report.steps.find((step) => step.step === "read")?.status).toBe("passed");
+    expect(report.writeAccess).toBe("not_detected");
   });
+
+  it.each(["insert", "update"])(
+    "with %s on a single column, it says it can write",
+    async (verb) => {
+      const table = `"${CONFORMANCE_SCHEMA}"."reservada"`;
+      await owner.query(`grant ${verb} (publico) on ${table} to "${account()}"`);
+      try {
+        const report = await connector.test({ ...source.config, user: account() }, contextOf());
+        expect(report.writeAccess).toBe("detected");
+      } finally {
+        await owner.query(`revoke ${verb} (publico) on ${table} from "${account()}"`);
+      }
+    },
+  );
 
   it("el catálogo lista la tabla con las columnas que puede leer, y esas se leen", async () => {
     const session = await open({ ...source.config, user: account() });
