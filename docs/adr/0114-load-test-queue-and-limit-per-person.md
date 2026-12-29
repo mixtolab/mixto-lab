@@ -1,9 +1,9 @@
 # 0114. Load test, queue and limit per person
 
-Date: 2026-11-22. Status: accepted, reviewed. Task 24 of F1 (N3). It carries a review
-of its own: it touches `apps/web/src/server/query-run.ts` (the engine) and `packages/platform/src/materialization/`
-(the store with an isolated role), two paths of `docs/templates/sensitive-routes.md`. What is marked as a
-proposal was not asked for.
+Date: 2026-11-22. Status: accepted, reviewed. Task 24 of F1 (N3). It carries a review of its own: it
+touches `apps/web/src/server/query-run.ts` (the engine) and `packages/platform/src/materialization/`
+(the store with an isolated role), two paths of `docs/templates/sensitive-routes.md`. Anything marked as
+a proposal was not requested.
 
 The task asked: with the people at once of the large size (500, `docs/size-targets.md`),
 queries go into a queue with a limit per person and per connection; a heavy query does not slow down the
@@ -255,167 +255,161 @@ with a test that fails without its fix, and one of design that was not fixed and
 
 ### Serious, of the phase: a long query without a place slowed down those of the other connections
 
-`claim` ordered each turn by "who has gone longest without one being taken", measured with `started_at`. That
-time is set on the first claim and does not change. A query that was taken, found no place in its
-connection and returned to the queue kept the first position of its turn forever. Each task
-call takes a single whole query (`WHOLE_RUNS_PER_TICK`), and between one call and the next more
-time passes than the wait of the one that found no place (3 s against a minute): each call took the same one, and
-the long queries of the other people, in free connections, were not taken until that
-query got a place or expired (`QUERY_JOB_TIMEOUT_SECONDS` since it was asked for, 900 s from the
-factory), and endlessly if others kept arriving at the full connection. It broke promise 4 ("the other connections keep running"). In main it did not happen:
-it ordered by `run_after`, and the one that returned to the queue went to the back.
+`claim` ordered each turn by "who has gone longest without one being taken", measured with `started_at`.
+That time is set on the first claim and does not change. A query that was taken, found no place in its
+connection and returned to the queue kept the first position of its turn forever. Each task call takes a
+single whole query (`WHOLE_RUNS_PER_TICK`), and more time passes between calls than the wait of the one
+that found no place (3 s against a minute): every call took the same one, and other people's long
+queries, on free connections, were not taken until that query got a place or expired
+(`QUERY_JOB_TIMEOUT_SECONDS` after being requested, 900 s by default), and endlessly if others kept
+arriving at the full connection. It broke promise 4 ("the other connections keep running"). This did not
+happen in main: it ordered by `run_after`, and a query returning to the queue went to the back.
 
-Fix: `query_job.claimed_at`, the last time a call took the query, whether it found a place
-or not. The turn is ordered by the person's last claim: whoever had their attempt goes to the end. Only
-those of the same family are looked at (whole queries, or sources that launch jobs): a job launched at
-the source is taken on each call while it runs, and that does not take away the turn of their
-person's whole queries. The column and its index (`query_job_user_claimed_idx`, instead of
-`query_job_user_started_idx`) go in migration 0034, corrected in place because it was not in main.
+Fix: `query_job.claimed_at`, the last time a call took the query, whether or not it found a place. Turns
+are ordered by the person's last claim: whoever had their attempt goes to the end. Only the same family
+counts (whole queries, or sources that launch jobs): a job launched at the source is taken on every call
+while it runs, and that does not cost its owner the turn for their whole queries. The column and its
+index (`query_job_user_claimed_idx`, instead of `query_job_user_started_idx`) go in migration 0034,
+fixed in place because it was not in main yet.
 
-### Serious, of maintenance: one claim left the one running at the same time without work
+### Serious, maintenance-level: one claim left a concurrent one with no work
 
-To choose by turns, `claim` read up to `max(4·limit, limit+20)` candidates, locked them
-all and kept `limit`. Another call at the same time (another instance, or the one that starts when a
-query is asked for in server mode) skipped them all and took nothing, even though there was work: that query
-waited for the following call. In main the lock went only on what was taken. Fix: the
-lock is put in batches, in turn order, of as many rows as are missing.
+To pick by turns, `claim` read up to `max(4·limit, limit+20)` candidates, locked them all and kept
+`limit`. A concurrent call (another instance, or the one triggered when a query is requested in server
+mode) skipped them all and took nothing despite pending work: that query waited for the next call. In
+main only the taken rows were locked. Fix: locks are taken in batches, in turn order, of as many rows as
+still needed.
 
-### Serious, of the phase, not fixed: the long query queue with a full connection (it is of design)
+### Serious, phase-level, not fixed: the long query queue with a full connection (a design issue)
 
-**Note of 27-Dec-2026:** it is now fixed, in
-[ADR 0118](0118-a-long-query-takes-its-turn-in-its-connection-queue.md). What follows describes how it
-was then.
+**Note of 27-Dec-2026:** now fixed, in [ADR
+0118](0118-a-long-query-takes-its-turn-in-its-connection-queue.md). What follows describes the state at
+the time.
 
-Two sentences of the promise do not hold in the long query queue when a connection is full:
-"a heavy query does not slow down the others" (promise 4) and "it never stays without running forever"
-(promise 8). The three faces come from main (ADR 0034 and ADR 0111); this PR reduced them, it did not close them.
-They do not lose data or open an access. They were not patched: fixing them changes earlier decisions.
+Two sentences of the promise do not hold in the long query queue when a connection is full: "a heavy
+query does not slow down the others" (promise 4) and "it never stays without running forever" (promise
+8). All three facets come from main (ADR 0034 and ADR 0111); this PR reduced them but did not close
+them. They lose no data and open no access. They were not patched: fixing them changes earlier
+decisions.
 
-1. **Whoever waits in the direct queue does not see the long query** (`query-slots.ts:443` and `:498`). The
-   long query asks for its place without waiting and leaves nothing written in the connection's queue. Its arrival
-   time (`arrivedAt`) only holds at the instant it looks. Whoever waits in the direct queue looks
-   every 25 to 250 ms; the long query, every 3 s at least and in practice on each task
-   call. When a place is released, whoever is waiting takes it, even if the long query arrived
-   earlier: it only gets in if it looks right in that gap. Refreshes and prewarming of the queue go by the
-   same path. The test that looked after it (`query-slots-person.test.ts:470`) passes because it puts whoever
-   waits to sleep by hand. Reproduction, run: six people who arrive later get in one after another,
-   and the long query, ten minutes older, looks twelve times (always with the place already taken) and does not
-   get in. What it proves is that the order depends on who looks first, not that it never gets in: if the direct
-   queue is empty when it looks, it gets in.
-2. **A refresh is not taken while there is a long query without a place** (`query-jobs.ts:1063`). The
-   queries a person asked for always go before refreshes (ADR 0111), and each call takes
-   a single whole query. With a foreground long query without a place, which can be taken on
-   each call, the refreshes of all connections wait until that query gets a place or
-   expires (`QUERY_JOB_TIMEOUT_SECONDS` since it was asked for, 900 s from the factory, `query-jobs.ts:1348`); endlessly
-   only if others keep arriving. Reproduction, run: in eight calls in a row the refresh of
-   another, free, connection was not taken a single time (the reproduction brings forward the queue wait, not the
-   query's deadline, so it does not get to that expiry).
-3. **An attempt without a place spends the call.** With K long queries without a place, that of another connection
-   waits up to K calls (one per minute). With the fix above it is no longer forever: whoever had
-   their attempt goes to the end. It comes from reading the code; the test of the first serious one shows it with K = 1.
+1. **Waiters in the direct queue do not see the long query** (`query-slots.ts:443` and `:498`). The long
+   query asks for its place without waiting and writes nothing to the connection's queue. Its arrival
+   time (`arrivedAt`) only applies at the instant it looks. Direct-queue waiters look every 25 to 250
+   ms; the long query every 3 s at least, in practice on each task call. When a place frees, a waiter
+   takes it even if the long query arrived earlier: it only gets in if it looks exactly in that gap.
+   Queued refreshes and prewarming take the same path. The test guarding it
+   (`query-slots-person.test.ts:470`) passes because it puts the waiter to sleep by hand. Reproduction,
+   run: six people arriving later get in one after another, and the long query, ten minutes older, looks
+   twelve times (each with the place already taken) and does not get in. It proves that order depends on
+   who looks first, not that it never gets in: if the direct queue is empty when it looks, it gets in.
+2. **No refresh is taken while a long query lacks a place** (`query-jobs.ts:1063`). User-requested
+   queries always go before refreshes (ADR 0111), and each call takes one whole query. With a foreground
+   long query without a place, which can be taken on every call, refreshes on all connections wait until
+   it gets a place or expires (`QUERY_JOB_TIMEOUT_SECONDS` after being requested, 900 s by default,
+   `query-jobs.ts:1348`); endlessly only if others keep arriving. Reproduction, run: in eight
+   consecutive calls the refresh on another, free connection was not taken once (the reproduction
+   advances the queue wait, not the query's deadline, so it never reaches that expiry).
+3. **An attempt without a place uses up the call.** With K long queries without a place, one on another
+   connection waits up to K calls (one per minute). With the fix above it is no longer forever: whoever
+   had their attempt goes to the end. From reading the code; the first serious finding's test shows it
+   with K = 1.
 
-The two reproductions assert what happens today (that is why they pass) and are not merged; they go in full in the review
-PR.
+Both reproductions assert current behavior (which is why they pass) and are not merged; they are
+included in full in the review PR.
 
 Proposal, for the orchestrator to decide:
 
-- **For 2 and 3:** that an attempt without a place does not count as the call's whole query. The call
-  goes on with the next candidate, in the order of the turns, until one runs or its cap of jobs
-  runs out (`JOBS_PER_TICK`), and refreshes have their own attempt when no foreground one
-  could run. It changes "one whole query per call" of ADR 0034.
+- **For 2 and 3:** an attempt without a place should not count as the call's whole query. The call moves
+  to the next candidate, in turn order, until one runs or its job cap runs out (`JOBS_PER_TICK`), and
+  refreshes get their own attempt when no foreground query could run. It changes ADR 0034's "one whole
+  query per call".
 - **For 1**, one of two:
-  - that the long query's turn be written in the queue (a row with its arrival time, which it
-    renews while still pending): those waiting see it and yield the place. Cost: the place stays
-    empty until the long query looks again, up to a minute if only the task call wakes
-    it;
-  - or that the long query wait for its place inside the call that took it, as one more of the direct
-    queue and with its arrival time. Cost: that call is busy while it waits, and it contradicts
-    "there is no waiting inside the call" of ADR 0034.
+  - record the long query's turn in the queue (a row with its arrival time, renewed while pending):
+    waiters see it and yield the place. Cost: the place stays empty until the long query looks again, up
+    to a minute if only the task call wakes it;
+  - or have the long query wait for its place inside the call that took it, as another direct-queue
+    waiter with its arrival time. Cost: that call is tied up while waiting, and it contradicts ADR
+    0034's "there is no waiting inside the call".
 
-### Changes a test that was already in main
+### A change to a test already in main
 
-`packages/db/src/migration-0033.test.ts` compares the whole row of `query_job` after applying all
-the migrations. 0034 adds `claimed_at` to it: the column is taken out of that comparison and it is checked
-separately that it stays empty in a row that was already there. Nothing else was loosened.
+`packages/db/src/migration-0033.test.ts` compares the whole `query_job` row after applying all
+migrations. 0034 adds `claimed_at`: the column is excluded from that comparison and checked separately
+to be empty in a pre-existing row. Nothing else was loosened.
 
-### Migration 0034 changed in place
+### Migration 0034 was edited in place
 
-It was not in main. A database that already applied the previous version of 0034 (that of a working copy or
-that of the walks) has to be created again: the hash does not match.
+It was not in main. A database that already applied the previous 0034 (a working copy's or the
+walkthroughs') must be recreated: the hash does not match.
 
 ### What was checked
 
-- Main's tests on the PR's code: 32 fail, those the PR declares (20 of
-  `query-slots.test.ts`, 8 of `query-jobs.test.ts`, 2 of `query-cache.test.ts`, 2 of `schema.test.ts`),
-  and each one is only missing the person or the number of migrations. No deadline or check changed.
-  The whole list is in the review PR.
-- The load test, 20 times in a row with the machine loaded (system load from 22 to 32 on 12
-  cores, plus 8 load processes of my own), on the tip of the PR: 20 of 20. And again on the
-  fixes (load from 2 to 51 at the start of each run, almost all between 13 and 25, plus the same 8
-  processes): 20 of 20, between 13 and 21 s each.
-- The 500 people are there at once: 591 requests in progress at once from 481 people in the first test
-  (the 19 of long queries ask afterwards, on purpose) and 500 of 500 in the second. The test
-  notes it but does not assert it (minor 3).
-- The clock: every expiry is written and compared with the database's `now()`.
-- An old instance against the migrated database: main's share-out fails with the constraint of
-  `query_slot.user_id`. It is not an app error, so it comes out as `internal` (500). Nothing is left
-  corrupted (minor 1).
-- Defenses broken on purpose against the tests of each piece: 29 of the PR, 28 with red; one survived
-  (minor 5). And the 3 of the fixes, all with red.
-- Defenses broken on purpose against the load test, already with the fixes: six, all six with red
-  (the person's row without a lock, without a per-person cap, the long queue without turns, the connection that
-  lets one more through, without a cap of long queries per person, and a place that does not expire).
-- The suites of the touched packages, with the fixes: `@mixto/web`, 111 files and 1,684 tests
-  green, 1 skipped (it is not of this task), inside the turn; `@mixto/db`, 229 of 229 with the machine
-  without load (with load `test-gate.test.ts` failed, minor 13); `@mixto/core`, 642 of 642; and the two of the store's pool, 26 of 26.
-  `pnpm lint`, `typecheck` of `db` and `web`, `check:agnostic` and the migration drift, green.
-- Strange values in the five caps: 0, negatives, letters, decimals, `Infinity` and what exceeds the
-  maximum are rejected. `1e2` and `0x10` get in as 100 and 16, same as in the other variables.
+- Main's tests on the PR's code: 32 fail, the ones the PR declares (20 of `query-slots.test.ts`, 8 of
+  `query-jobs.test.ts`, 2 of `query-cache.test.ts`, 2 of `schema.test.ts`), and each only lacks the
+  person or the migration count. No timeout or assertion changed. The full list is in the review PR.
+- The load test, 20 consecutive times on a loaded machine (system load 22 to 32 on 12 cores, plus 8 load
+  processes of my own), on the PR's head: 20 of 20. Again with the fixes (load 2 to 51 at the start of
+  each run, almost all 13 to 25, same 8 processes): 20 of 20, 13 to 21 s each.
+- The 500 people really are concurrent: 591 requests in flight from 481 people in the first test (the 19
+  long-query ones ask afterwards, on purpose) and 500 of 500 in the second. The test records but does
+  not assert it (minor 3).
+- Clock: every expiry is written and compared using the database's `now()`.
+- An old instance against the migrated database: main's slot allocation fails on the
+  `query_slot.user_id` constraint. It is not an app error, so it comes out as `internal` (500). Nothing
+  gets corrupted (minor 1).
+- Defenses deliberately broken against each piece's tests: 29 from the PR, 28 red; one survived (minor
+  5). Plus the 3 from the fixes, all red.
+- Defenses deliberately broken against the load test, with the fixes: six, all red (person row unlocked,
+  no per-person cap, long queue without turns, a connection letting one extra through, no per-person
+  long-query cap, and a place that never expires).
+- Suites of the touched packages, with the fixes: `@mixto/web`, 111 files and 1,684 tests green, 1
+  skipped (unrelated to this task), inside the turn; `@mixto/db`, 229 of 229 on an idle machine (under
+  load `test-gate.test.ts` failed, minor 13); `@mixto/core`, 642 of 642; and the two store pool files,
+  26 of 26. `pnpm lint`, `typecheck` of `db` and `web`, `check:agnostic` and the migration drift, green.
+- Odd values in the five caps: 0, negatives, letters, decimals, `Infinity` and anything above the
+  maximum are rejected. `1e2` and `0x10` are accepted as 100 and 16, as in other variables.
 
-### Minor ones, for a maintenance issue
+### Minor findings, for a maintenance issue
 
-It says of each whether it was run or comes from reading the code.
+Each says whether it was run or comes from reading the code.
 
-1. **Fixed (before going into main).** `docs/installation.md` and "Migration 0034" of this ADR
-   said that an old instance "would fail with a clear error". An `internal` (500) comes out in
-   direct queries (run) and the long ones it takes would be left interrupted (by reading). It is the
-   old code and cannot be changed: both texts now say what really happens and that what
-   avoids it is stopping them all first.
-2. **Fixed (before going into main).** `0034_query_person_limits.sql` emptied `query_slot` and
-   then added a mandatory column: an old instance that inserted between the two
-   statements made the whole migration fail. Now the migration takes the table on starting
-   (`lock table … access exclusive`), and a test provokes the insert in between (red without the lock).
-3. `e2e/carga/instance.ts:96` notes `inFlightPeak` and `query-load.test.ts` does not assert it; its title says
-   500 at once when they are 481 and 19. Run.
-4. The load test has no background (promise 8) or store reads (promise 9). By
-   reading.
-5. `reader-pool.ts:186`: letting the cap per space be 0 does not give red. `postgres.ts` and
+1. **Fixed (before going into main).** `docs/installation.md` and "Migration 0034" of this ADR said an
+   old instance "would fail with a clear error". Direct queries get an `internal` (500) (run) and long
+   ones it takes would be left interrupted (by reading). It is old code and cannot be changed: both
+   texts now say what really happens and that stopping all instances first avoids it.
+2. **Fixed (before going into main).** `0034_query_person_limits.sql` emptied `query_slot` and then
+   added a mandatory column: an old instance inserting between the two statements made the whole
+   migration fail. The migration now locks the table at the start (`lock table … access exclusive`), and
+   a test provokes the in-between insert (red without the lock).
+3. `e2e/carga/instance.ts:96` notes `inFlightPeak` and `query-load.test.ts` does not assert it; its
+   title says 500 concurrent when it is 481 and 19. Run.
+4. The load test includes neither background work (promise 8) nor store reads (promise 9). By reading.
+5. `reader-pool.ts:186`: allowing a per-space cap of 0 does not go red. `postgres.ts` and
    `concurrency-limits.ts` cover it. Run.
-6. `query-slots.ts:461`: the share-out also orders background by the foreground places of
-   its person. A refresh of whoever has a query running in the connection goes behind whoever
-   waits without any, even if it arrived earlier. Run.
-7. `query-slots.ts:406`: with per-person caps differing between instances, a waiting turn can
-   look free from one and blocked from the other, and that connection's queue stops until that
-   turn expires. By reading.
-8. `query-slots.ts:410`: the reservation of the cap minus 1 does not count the same person's background.
-   With cap 3, two queries of theirs and a refresh of theirs occupy the whole connection. Run.
-9. `query-slots.ts:138`: `slotExists` does not look at whether the place already expired. Run.
-10. `query-jobs.ts:1348`: a long query without a place is given up as expired by comparing the app's clock
-    with a database time. It comes from main. By reading.
-11. The cost of ordering by turns is still not measured, and now the subquery joins the connection
+6. `query-slots.ts:461`: allocation also orders background work by its owner's foreground places. A
+   refresh by someone with a query running on the connection goes behind waiters with none, even if it
+   arrived earlier. Run.
+7. `query-slots.ts:406`: with per-person caps differing between instances, a waiting turn can look free
+   from one and blocked from another, stalling that connection's queue until the turn expires. By
+   reading.
+8. `query-slots.ts:410`: the cap-minus-1 reservation does not count the same person's background work.
+   With cap 3, two of their queries and one of their refreshes fill the connection. Run.
+9. `query-slots.ts:138`: `slotExists` does not check whether the place has expired. Run.
+10. `query-jobs.ts:1348`: a long query without a place is declared expired by comparing the app clock
+    with a database time. Pre-existing in main. By reading.
+11. The cost of turn ordering is still unmeasured, and the subquery now joins the connection
     (`query-jobs.ts:1034`).
-12. The five points of "What remains open" of the PR are minor: the cap of long queries per space
-    that ADR 0034 asked for (the approved promise does not include it; today the per-person cap and the
-    connection's bound it); the two measurements of ADR 0034; the cost of ordering by turns (11); moving the
-    five variables to `config.ts` with their lines of `.env.example` when another change goes in; and the source
-    that ignores canceling and closing, which is what the ADR assumes and says, and goes with task 21.
-13. `packages/db/src/test-gate.test.ts` failed twice out of six with the machine loaded, in two
-    different tests, and passed with the machine without load. It is not of this task: it belongs to other changes.
-14. `e2e/carga/world.ts`: the watchers (`zz_peak_*`) are not cleaned between one test and the next.
-    When the first load test fails on a cap, the other two fail after a few milliseconds
-    with the same message, even though they have done nothing. Run.
-15. Breakages that go red only when the test's deadline expires, and not by an assertion:
-    `query-load.test.ts`, if a place never expired (5 minutes); in `query-slots-person.test.ts` and
-    `query-jobs.test.ts`, the next by arrival, without a queue cap per person and the background of
-    the queue as foreground (5 s); and in `reader-pool-space.test.ts`, the two of the cap per space
-    (30 to 35 s). Run.
+12. The PR's five "What remains open" points are minor: the per-space long-query cap ADR 0034 asked for
+    (not part of the approved promise; today the per-person and connection caps bound it); ADR 0034's
+    two measurements; the cost of turn ordering (11); moving the five variables to `config.ts` with
+    their `.env.example` lines when another change lands; and a source that ignores cancel and close,
+    which the ADR assumes and states, and belongs to task 21.
+13. `packages/db/src/test-gate.test.ts` failed twice out of six on a loaded machine, in two different
+    tests, and passed on an idle one. Not part of this task: it belongs to other changes.
+14. `e2e/carga/world.ts`: the watchers (`zz_peak_*`) are not reset between tests. When the first load
+    test fails on a cap, the other two fail within milliseconds with the same message, having done
+    nothing. Run.
+15. Breakages that go red only on test timeout, not via an assertion: `query-load.test.ts`, if a place
+    never expired (5 minutes); in `query-slots-person.test.ts` and `query-jobs.test.ts`,
+    next-by-arrival, no per-person queue cap and queue background treated as foreground (5 s); and in
+    `reader-pool-space.test.ts`, the two per-space cap tests (30 to 35 s). Run.

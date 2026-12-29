@@ -2,18 +2,17 @@
 
 Date: 2026-11-19. Status: accepted, reviewed (see "Changes from the review"). Fix (two Codex findings
 on task 17: P1 of another change and P2 of another change). It touches `packages/connector-files/src/`, a
-sensitive route. What is marked as a proposal was not asked for.
+sensitive route. Anything marked as a proposal was not requested.
 
 ## What was happening
 
-1. **The batch was measured with the file's raw text.** `reader.ts` added the length of the cells
-   as they come and cut the batch at `MAX_BATCH_CHARS` (8 Mi characters). But a `1e999`
-   cell is five raw characters and, already converted to `decimal`, a thousand digits. A 1.2 MB CSV
-   (100 columns by 2000 rows of `1e999`) added up a million raw characters, never reached the
-   cap, and handed over a single batch of **200 million characters**. With 1000 columns and the batch of
-   5000 rows of the load, a file of a few megabytes goes past 1 GB. Measured before the fix: 2000
-   rows of 1000 columns of `1e999` brought the heap to **between 1500 and 2000 MB** (1548 and 1965 in
-   two runs).
+1. **The batch was measured by the file's raw text.** `reader.ts` added up the length of the cells as
+   they come and cut the batch at `MAX_BATCH_CHARS` (8 Mi characters). But a `1e999` cell is five raw
+   characters and, already converted to `decimal`, a thousand digits. A 1.2 MB CSV (100 columns by 2000
+   rows of `1e999`) added up a million raw characters, never reached the cap, and handed over a single
+   batch of **200 million characters**. With 1000 columns and the batch of 5000 rows of the load, a file
+   of a few megabytes goes past 1 GB. Measured before the fix: 2000 rows of 1000 columns of `1e999`
+   brought the heap to **between 1500 and 2000 MB** (1548 and 1965 in two runs).
 2. **`detectDelimiter` did not finish reading the sample.** It did `push` and never `end()`: the last
    row, if the file does not end in a line break, was not counted. `"a\tb\tc"` gave comma and was read
    as a single column.
@@ -26,7 +25,7 @@ sensitive route. What is marked as a proposal was not asked for.
   (`{ values, chars }`), and `reader.ts` adds that. The cut stays where it was: after adding the
   row, on reaching `MAX_BATCH_CHARS` or the batch's rows. A batch then weighs at most
   `MAX_BATCH_CHARS` plus a row.
-- `valueChars` says how much a value weighs, in characters, according to how it travels:
+- `valueChars` says how much a value weighs, in characters, depending on how it travels:
 
   | Value                                                           | Weight                 |
   | --------------------------------------------------------------- | ---------------------- |
@@ -66,21 +65,20 @@ JSON: if tomorrow one grew, the cap catches it without anyone needing to remembe
 
 ### How much a batch and a row can weigh
 
-This part was left as the review left it (see "Changes from the review"):
+This section reads as the review left it (see "Changes from the review"):
 
 - **An already converted cell**: at most `MAX_CELL_CHARS`, 1,000,000 characters.
-- **A row**: at most `MAX_ROW_CHARS` (8.388.608, the same number as `MAX_BATCH_CHARS`), both
-  in the file (with its separators, quotes and line break) and once converted. A longer row is
-  a `configuration` error. The normal is much less: a row of 1000 decimals of `1e999`
-  weighs 10⁶.
-- **A batch**: it is cut when what its already converted values weigh **or** what its rows occupy
-  in the file reaches `MAX_BATCH_CHARS`, whichever happens first, and at the rows the
-  caller asks for (`maxBatchRows`; the load asks for 5000). It then weighs at most `MAX_BATCH_CHARS` plus a
-  row: less than twice `MAX_BATCH_CHARS`, both ways.
-- **What waits without converting** (the raw text): a raw batch goes out at 2000 rows or at
+- **A row**: at most `MAX_ROW_CHARS` (8.388.608, the same number as `MAX_BATCH_CHARS`), both in the file
+  (with its separators, quotes and line break) and once converted. A longer row is a `configuration`
+  error. Typical rows are far smaller: a row of 1000 decimals of `1e999` weighs 10⁶.
+- **A batch**: it is cut when what its already converted values weigh **or** what its rows occupy in the
+  file reaches `MAX_BATCH_CHARS`, whichever happens first, or at the number of rows the caller asks for
+  (`maxBatchRows`; the load asks for 5000). It then weighs at most `MAX_BATCH_CHARS` plus a row: less
+  than twice `MAX_BATCH_CHARS`, both ways.
+- **What waits to be converted** (the raw text): a raw batch goes out at 2000 rows or at
   `MAX_BATCH_CHARS` of text read, and that is looked at every 64 KB of text (`PUSH_CHARS`), not every
-  chunk. At most that cap plus a 64 KB piece and a row wait, whatever size the chunks the file
-  arrives in.
+  chunk. At most that cap plus a 64 KB piece and a row wait, whatever size the chunks the file arrives
+  in.
 
 Checked with the issue's file: with 100 columns by 2000 rows of `1e999`, the largest batch
 dropped from 200,000,000 characters to 8.4 million, and with 1000 columns by 2000 rows the heap
@@ -95,24 +93,24 @@ so `"a\tb\tc"` gives tab. Two cares:
 - `end()` goes in its own `try`, apart from that of `push`. If the file ends with unclosed quotes,
   `end()` throws, and that does not discard the separator: the earlier rows already spoke. Mixed, a
   `;` file whose end has a loose quote would have turned into comma.
-- If the sample is only the start of the file (cut at 64 KB), `reader.ts` passes
-  `complete = false`: its last chunk may be halfway and does not count, as before. With one
-  exception: if the sample brings no whole row (a first row longer than 64 KB, of
-  a single line), the half row is the only thing to decide with, and it is counted. Without that exception, the
-  issue's defect remained in a one-row file of more than 64 KB.
+- If the sample is only the start of the file (cut at 64 KB), `reader.ts` passes `complete = false`: its
+  last chunk may be incomplete and does not count, as before. With one exception: if the sample brings
+  no whole row (a first row longer than 64 KB, of a single line), the half row is the only thing to
+  decide with, and it is counted. Without that exception, the issue's defect remained in a one-row file
+  of more than 64 KB.
 
-**What it assumes, and what happens if it fails.** It assumes that the file's first rows (up to 30, of the
-first 64 KB) say the separator of everything. If they do not, the file is read with the wrong
-separator: almost always a single wide column, or a value that does not fit its type, and the load
-fails with a `configuration` error that asks to check the separator. The person chooses it by hand in
-the preview. Nothing is lost or corrupted: no table is saved until the load finishes.
+**What it assumes, and what happens if it fails.** It assumes that the file's first rows (up to 30, of
+the first 64 KB) tell the separator of the whole file. If they do not, the file is read with the wrong
+separator: almost always a single wide column, or a value that does not fit its type, and the load fails
+with a `configuration` error that asks to check the separator. The person chooses it by hand in the
+preview. Nothing is lost or corrupted: no table is saved until the load finishes.
 
-## Proposals (they were not asked for)
+## Proposals (not requested)
 
-- That the cap check hold for all types, not only JSON.
+- Having the cap check apply to all types, not only JSON.
 - Fixed weights for number (24) and boolean (5), instead of measuring the text.
-- From the review: that the cap of a row be the same number as that of a batch (8.388.608). A
-  row of more than 8 MB stops loading; before it loaded.
+- From the review: making a row's cap the same number as a batch's (8.388.608). A row of more than 8 MB
+  no longer loads; before, it did.
 
 ## What it costs
 
@@ -141,8 +139,8 @@ the preview. Nothing is lost or corrupted: no table is saved until the load fini
 
 ## Changes from the review
 
-A review of its own (Fable 5.2, high effort, 2026-11-19). Three serious findings, all
-three fixed with their test; what was measured is live memory after collecting.
+A review of its own (Fable 5.2, high effort, 2026-11-19). Three serious findings, all three fixed with
+their test; the measurements are of live memory after garbage collection.
 
 1. **A row had no cap.** It could weigh `MAX_ROW_CELLS` times `MAX_CELL_CHARS`, 10⁹ characters, and
    "the cap plus a row" bounded nothing: the only thing that stopped it was `UPLOAD_MAX_MB`, which is
@@ -179,7 +177,7 @@ whole chunk, and whoever hands over the file sets the chunk size: 4 MB in the ap
 **What it assumes, and what happens if it fails.** That a real row does not occupy more than 8 MB. If one
 exceeds them, the load fails with a `configuration` error that says so; nothing half done is saved.
 
-**Minor ones that remain** (they go to an issue, they were not fixed here):
+**Minor ones that remain** (left for an issue, not fixed here):
 
 - The weight of a JSON is the length of its text, and alive it occupies some 20 times more: a JSON batch at
   the cap (16 Mi characters) reached **383 MB** alive. It is bounded and does not depend on the file or on

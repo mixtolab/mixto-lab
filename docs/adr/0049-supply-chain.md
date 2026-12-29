@@ -1,8 +1,8 @@
 # 0049. Dependency chain in the check (S4)
 
-Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (line S4 of the
-internal log and requirement `DE-01` of `docs/security/checklist.md`). What is marked
-as a proposal was not asked for by the plan.
+Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (line S4 of the internal log and
+requirement `DE-01` of `docs/security/checklist.md`). Anything marked as a proposal was not requested by
+the plan.
 
 ## What was happening
 
@@ -28,7 +28,7 @@ Trusting only `pnpm-lock.yaml` is not enough:
   `packages/*`, in `dependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies` and
   `overrides`) must declare an **exact SemVer version** (without `^`, `~`, `*`, `latest`, ranges or
   unpinned URLs). Only the internal `@mixto/*` references use `workspace:*`.
-- `packageManager` in the root `package.json` carries an exact version (`pnpm@10.28.0`).
+- `packageManager` in the root `package.json` has an exact version (`pnpm@10.28.0`).
 - **Proposal:** `.npmrc` sets `save-exact=true` so that `pnpm add` writes exact versions by
   default.
 - `pnpm-lock.yaml` is kept as the truth of the whole tree (direct and transitive, with SHA-512
@@ -41,9 +41,9 @@ Trusting only `pnpm-lock.yaml` is not enough:
 The command `pnpm check:supply` (`scripts/check-supply.mjs`) runs `pnpm audit --json`, which covers
 all the monorepo's direct and transitive dependencies.
 
-- **Blocking threshold:** **high (`high`) and critical (`critical`)**, plus any unknown
-  severity (fail closed). The threshold comes from the risk policy —avoiding blocks by advisories
-  of development tools without impact in production— and is not raised so that `main` passes.
+- **Blocking threshold:** **high (`high`) and critical (`critical`)**, plus any unknown severity (fail
+  closed). The threshold comes from the risk policy —avoiding blocks from advisories on development
+  tools with no production impact— and is not raised just so that `main` passes.
 - **Maximum fix deadlines by severity:**
 
 | Severity              | Effect on the check | Fix deadline | Maximum temporary exception                                         |
@@ -75,13 +75,13 @@ compatible with it without introducing strong copyleft obligations.
   `BSD-3-Clause`, `0BSD`, `ISC`, `Unlicense`, `CC0-1.0`, `BlueOak-1.0.0` and `Zlib`.
 - **Proposal:** `scripts/check-supply.mjs` includes its own evaluator of SPDX expressions (without
   third-party libraries) with standard precedence (`WITH` > `AND` > `OR` and parentheses). For example,
-  `MIT OR Apache-2.0` and `MIT OR GPL-3.0-only` pass because we can take `MIT`; `Apache-2.0 AND
-  MIT` passes because both are allowed; `MIT AND GPL-3.0-only`, `Unknown`, `UNLICENSED`, `SEE
-  LICENSE IN ...` or any unknown or malformed license **fail**.
-- **License exceptions:** in `scripts/supply-exceptions.json`, each entry declares `package`
-  (exact name or specific prefix ending in `-*`, never `*` or `@ambito/*`), exact `license`
-  and `reason` (plus optional `version` and `expires`; if it carries `expires` and it expires, it fails). If a
-  package changes license, it stops matching and fails again.
+  `MIT OR Apache-2.0` and `MIT OR GPL-3.0-only` pass because we can choose `MIT`; `Apache-2.0 AND MIT`
+  passes because both are allowed; `MIT AND GPL-3.0-only`, `Unknown`, `UNLICENSED`, `SEE LICENSE IN ...`
+  or any unknown or malformed license **fail**.
+- **License exceptions:** in `scripts/supply-exceptions.json`, each entry declares `package` (exact name
+  or specific prefix ending in `-*`, never `*` or `@ambito/*`), exact `license` and `reason` (plus
+  optional `version` and `expires`; if it has `expires` and that date passes, it fails). If a package
+  changes license, it stops matching and fails again.
 - **Exceptions in force in `main`:**
   1. `@img/sharp-libvips-*` (`LGPL-3.0-or-later`): precompiled native library linked
      dynamically by `sharp` (a dependency of `next`), without modifications of ours. It is kept
@@ -107,9 +107,9 @@ compatible with it without introducing strong copyleft obligations.
   graph (`dependencies`).
 - **When it is generated and where it stays:**
   - **In the server mode image (proposal):** `deploy/server/Dockerfile` runs
-    `pnpm sbom --version "${MIXTO_VERSION}" --out /src/sbom.cdx.json` in the build stage
-    (without needing network) and copies the final file to `/app/sbom.cdx.json` inside the runtime
-    image (outside the assets served over HTTP).
+    `pnpm sbom --version "${MIXTO_VERSION}" --out /src/sbom.cdx.json` in the build stage (without
+    needing the network) and copies the final file to `/app/sbom.cdx.json` inside the runtime image
+    (outside the assets served over HTTP).
   - **On publishing a version:** it is generated with `pnpm sbom --version <etiqueta> --out <ruta>` and
     attached next to the published image (in F6/S6 it is signed next to the image).
   - **In development and CI:** `pnpm sbom` writes by default to `dist/sbom.cdx.json` (ignored by
@@ -132,23 +132,23 @@ with `pnpm sbom`.
   cover all the packages that reach production; in the SBOM the native binaries of other
   platforms appear listed from the lockfile marked as `mixto:installed = false` and `scope =
   optional` without inventing a license for them.
-- Pinning the 45 direct dependencies forces updating the version explicitly in `package.json`
-  and `pnpm-lock.yaml` on each version upgrade, in exchange for each dependency change being
-  visible in the PR.
+- Pinning the 45 direct dependencies means updating the version explicitly in `package.json` and
+  `pnpm-lock.yaml` on each version upgrade, in exchange for each dependency change being visible in the
+  PR.
 
 ## For the tasks that follow
 
 - **Local check (`~/.mixto/ci-local.sh`):** add `pnpm check:supply` (and `pnpm sbom`) as its own
   step after merging this PR, while GitHub Actions is still stopped by billing.
-- **Moderate advisory `GHSA-67mh-4wv8-2f99` (solved in ADR 0051 with an `esbuild` `override`):** `esbuild@0.18.20` comes in only as
-  a transitive development dependency under `drizzle-kit@0.31.11` (it affects only `esbuild`'s
-  development server, which Mixto Lab neither runs nor takes to production). It is noted in "What remains
-  open" to upgrade `drizzle-kit` when it leaves `@esbuild-kit/*`, within the 30-day deadline
-  set for moderate severity.
+- **Moderate advisory `GHSA-67mh-4wv8-2f99` (resolved in ADR 0051 with an `esbuild` `override`):**
+  `esbuild@0.18.20` comes in only as a transitive development dependency under `drizzle-kit@0.31.11` (it
+  affects only `esbuild`'s development server, which Mixto Lab neither runs nor takes to production). It
+  is noted in "What remains open" to upgrade `drizzle-kit` when it leaves `@esbuild-kit/*`, within the
+  30-day deadline set for moderate severity.
 - **F6 (packaging and S6, signed image):** sign `/app/sbom.cdx.json` together with the image on
   publishing each version and pass `MIXTO_VERSION` from the version tag on building the
   `Dockerfile`.
 - **Legal task L3 and F6:** confirm the handling of license notices for `@img/sharp-libvips-*`
   (`LGPL-3.0-or-later`) and `caniuse-lite` (`CC-BY-4.0`) on distributing the image to customers.
-- **F1 close (S3, `DE-01`):** on walking `docs/security/checklist.md` again,
-  review the exceptions of `scripts/supply-exceptions.json` and check there are no expired ones.
+- **F1 close (S3, `DE-01`):** when going through `docs/security/checklist.md` again, review the
+  exceptions of `scripts/supply-exceptions.json` and check there are no expired ones.

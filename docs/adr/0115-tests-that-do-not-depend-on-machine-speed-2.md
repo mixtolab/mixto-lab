@@ -1,35 +1,32 @@
-# 0115. Tests that do not depend on how long the machine takes (2): the cleanups, the big reservation and the pool's deadlines
+# 0115. Tests that do not depend on machine speed (2): cleanups, the large reservation and pool deadlines
 
-Date: 2026-11-22. Status: in main, not reviewed. Fix of other pending items and of point 3
-of another change (N3, maintenance). It follows [ADR 0092](0092-tests-that-do-not-depend-on-machine-speed.md)
-(wait for the fact, not the clock) and [ADR 0042](0042-test-deadlines.md) (no deadline goes up).
-It touches no sensitive route: the product files it changes are test support
-(`packages/db/src/test-*`) and the harness of the walks (`apps/web/e2e/limpieza.ts`). What is marked
-as a proposal was not asked for.
+Date: 2026-11-22. Status: in main, not reviewed. Fix for other pending items and point 3 of another
+change (N3, maintenance). It follows [ADR 0092](0092-tests-that-do-not-depend-on-machine-speed.md) (wait
+for the fact, not the clock) and [ADR 0042](0042-test-deadlines.md) (no deadline is raised). It touches
+no sensitive route: the product files it changes are test support (`packages/db/src/test-*`) and the
+walkthrough harness (`apps/web/e2e/limpieza.ts`). Anything marked as a proposal was not requested.
 
 ## What was happening
 
-Three tests went red in the local control of a PR that did not touch them, with the machine
-busy:
+Three tests went red in the local control of a PR that did not touch them, on a busy machine:
 
-1. **Two cleanups at once failed with `tuple concurrently updated`.** The cleanup of the
-   walks (`apps/web/e2e/limpieza.ts`, ADR 0110) promised that two at once do not get in each other's way.
-2. **A big reservation of the gate did not get in.** The test assumed that while the
-   big one waited its 200 ms, the small ones went round in 80 ms: with the process busy, it did not happen.
-3. **What is healthy ran against a deadline of 300 ms (point 3).** The tests of the pool, of the
-   job runner and of the app's `db.ts` gave the pool a short deadline and ran through
-   it opening a connection, `begin`, an `insert`, `select 1` and closing the run. A process
-   busier than the deadline cuts a statement that had already answered, because on returning Node
-   attends first to the clock and then to the network (measured in the review).
+1. **Two concurrent cleanups failed with `tuple concurrently updated`.** The walkthrough cleanup
+   (`apps/web/e2e/limpieza.ts`, ADR 0110) promised two concurrent ones would not interfere.
+2. **A large gate reservation never got in.** The test assumed that while the large one waited its 200
+   ms, the small ones cycled in 80 ms: on a busy process, they did not.
+3. **Healthy work ran against a 300 ms deadline (point 3).** The pool, job runner and app `db.ts` tests
+   gave the pool a short deadline and then, through it, opened a connection, ran `begin`, an `insert`,
+   `select 1` and closed the run. A process stalled longer than the deadline cuts a statement that had
+   already answered, because Node handles timers before network on resuming (measured in the review).
 
 ## Decision
 
-### 1. The cleanups do not run at once: a server lock
+### 1. Cleanups do not run concurrently: a server lock
 
-**The cause, measured** (the issue said it was not checked). An open transaction with a
-cleanup statement and another session with the following one: if the second waits for the first and the
-first commits, the second fails with `tuple concurrently updated` (XX000); if it does not wait, they do not
-share a row. Against Postgres 16, in pairs:
+**The measured cause** (the issue said it was unchecked). An open transaction running one cleanup
+statement and another session running the next: if the second waits and the first commits, the second
+fails with `tuple concurrently updated` (XX000); if it does not wait, they share no row. Against
+Postgres 16, in pairs:
 
 | Pair of statements                                                       | Do they share a row? |
 | ------------------------------------------------------------------------ | -------------------- |
@@ -41,125 +38,118 @@ share a row. Against Postgres 16, in pairs:
 | `drop owned by` of different roles in two databases                      | no                   |
 | `drop owned by` of the same role with permissions in two databases       | yes (XX000)          |
 
-What they share is the database's row in `pg_database` (the `connect` permissions of each read
-role are in it) and the role's row in `pg_authid`. With the cleanup reading the list of roles
-before deleting, the other one also fails with `role "…" does not exist` (42704). Reproduced with 30
-rounds of 4 cleanups at once on 6 roles: 45 of the 120 cleanups failed, 32 of them with
-XX000 and the rest with 42704.
+What they share is the database's row in `pg_database` (which holds each read role's `connect` grant)
+and the role's row in `pg_authid`. Since cleanup reads the role list before deleting, the other also
+fails with `role "…" does not exist` (42704). Reproduced with 30 rounds of 4 concurrent cleanups over 6
+roles: 45 of 120 failed, 32 with XX000 and the rest with 42704.
 
-**The lock.** Each cleanup (`dropReaderStoresIn`) takes, before opening anything or reading the list,
-a Postgres session lock (`pg_advisory_lock`) and releases it on finishing (`withServerLock`, in
-`packages/db/src/test-database-cleanup.ts`, next to the locks of ADR 0053). Two cleanups at
-once queue up: the second starts when the first has finished, and finds deleted what it was going
-to delete.
+**The lock.** Each cleanup (`dropReaderStoresIn`) takes, before opening anything or reading the list, a
+Postgres session lock (`pg_advisory_lock`) and releases it when done (`withServerLock`, in
+`packages/db/src/test-database-cleanup.ts`, next to the locks of ADR 0053). Two concurrent cleanups
+queue: the second starts after the first finishes and finds its targets already deleted.
 
-- **Scope: the server, not the database.** Roles belong to the server, and permissions on a database
-  are in a row of a shared catalog, not in the database. With one lock per database it would be enough today
-  (the table above: two databases with different roles do not touch), but only because the name of
-  each role carries its database (`roleOf` of the store): an assumption about names that the lock has no
-  reason to make. The server one works even if two databases share a role, and costs nothing: a
-  cleanup lasts a few seconds and the walks do them one at a time.
-- **Where the lock lives.** Advisory locks belong to the database in which they are taken. All
-  cleanups take it in the administration database (`postgres`) of the server of the database they clean
-  (`serverLockUrl`: the same URL with another database), not in the one they clean: so it also holds between
-  cleanups of different databases and does not depend on the walks' variable.
-- **The lock's connection is its own** and stays open while the cleanup lasts: it does not come from anyone's
-  pool. A pool closes its idle connections at 10 s and the session lock would go
-  silently with it.
-- **No wait deadline.** How long whoever holds it takes is how long it takes; whoever waits cannot
-  know it, and a deadline would make the second fail because of how slow the first is. If whoever holds it
-  dies, or its connection drops, Postgres releases it on its own.
-- **What it does not cover.** Someone who changes permissions of those rows without going through the cleanup (the
-  app, using the installation while it is cleaned) stays outside. It is the assumption of ADR 0110: nobody
-  uses the installation while it is cleaned.
+- **Scope: the server, not the database.** Roles are server-wide, and grants on a database live in a
+  shared-catalog row, not in the database. A per-database lock would suffice today (per the table, two
+  databases with different roles do not collide), but only because each role's name includes its
+  database (the store's `roleOf`): a naming assumption the lock need not make. A server lock works even
+  if two databases share a role, at no cost: a cleanup takes a few seconds and walkthroughs run them one
+  at a time.
+- **Where the lock lives.** Advisory locks belong to the database where they are taken. All cleanups
+  take it in the administration database (`postgres`) of the server of the database they clean
+  (`serverLockUrl`: the same URL with another database), not in the one they clean: so it also holds
+  across cleanups of different databases and does not depend on the walkthroughs' variable.
+- **The lock has its own connection**, open for the cleanup's duration and from no pool. A pool closes
+  idle connections after 10 s and the session lock would silently go with it.
+- **No wait timeout.** The holder takes as long as it takes; the waiter cannot know how long, and a
+  timeout would fail the second because of the first's slowness. If the holder dies or its connection
+  drops, Postgres releases the lock.
+- **What it does not cover.** Anyone changing grants on those rows outside cleanup (the app, using the
+  installation during cleanup) is not covered. That is ADR 0110's assumption: nobody uses the
+  installation while it is cleaned.
 
-### 2. The big reservation waits for facts
+### 2. The large reservation waits for facts
 
-The test no longer sleeps or counts rounds. Eight small ones ask two at a time and each one releases its place
-**only** when the cap is full and the one that released before has already been replaced by another that was waiting, or
-when the big one is already first in line (it is seen in the database: it holds the "first" lock,
-`lockHolder`, which only whoever passed to the front takes; the admission does not work to see it, because every common
-attempt also takes it, for a few milliseconds), or when the test is over. So there is never more than one
-free place at once: without the rule of passing to the front, the big one cannot gather the whole cap and the
-test goes red regardless of the machine. With the rule, the small ones bounce at the admission, release and
-the big one gets in. What this test does not see is a big one that passes to the front but does not keep the
-admission: the admission tests of the same gate see that (three go red with the change).
-It checks the same as before: the big one gets in with all the places, no small one gets in while
-it is inside (the fact of eight rejections of the small ones while it is inside is waited for), and on releasing it the
-small ones go on.
+The test no longer sleeps or counts rounds. Eight small ones request two at a time, and each releases
+its place **only** when the cap is full and the previous releaser has already been replaced by a waiter,
+or when the large one is first in line (visible in the database: it holds the "first" lock,
+`lockHolder`, which only the one moved to the front takes; admission cannot be used to see it, because
+every ordinary attempt also takes it for a few milliseconds), or when the test is over. So there is
+never more than one free place: without the move-to-the-front rule, the large one cannot collect the
+whole cap and the test goes red on any machine. With the rule, the small ones bounce at admission,
+release, and the large one gets in. This test does not catch a large one that moves to the front but
+does not keep the admission: the same gate's admission tests do (three go red with that change). It
+checks what it did before: the large one gets all the places, no small one gets in while it is inside
+(it waits for eight small-one rejections while inside), and once released the small ones proceed.
 
-The only time left is that of the big one's wait (30 s, `waitMs`): it cuts what has already failed,
-it decides nothing of what happens.
+The only remaining duration is the large one's wait (30 s, `waitMs`): it cuts off what has already
+failed and decides nothing.
 
-On repeating the whole file with the machine loaded another test of the same class came out and was
-fixed here: "la comprobación de después de detenerlo dice qué faltaba" stopped the child with an
-admission deadline of 500 ms, and two later checks assumed they reached them before the
-database took it away (2 red of 20). Now the deadline is an hour: what the test looks at (what is missing
-when the case is not set up) does not change, and it does not depend on the machine.
+Rerunning the whole file on a loaded machine exposed another test of the same kind, fixed here: "la
+comprobación de después de detenerlo dice qué faltaba" stopped the child with a 500 ms admission
+deadline, and two later checks assumed they would run before the database revoked it (2 red out of 20).
+The deadline is now an hour: what the test checks (what is missing when the case is not set up) is
+unchanged and no longer depends on the machine.
 
-### 3. What is healthy runs against no deadline (point 3)
+### 3. Healthy work runs against no deadline (point 3)
 
-The tests of the pool (`pool.test.ts`), of the runner (`jobs.test.ts`) and of `db.ts`
-(`db.test.ts`) do not set what is healthy to run against a short deadline: there is no short deadline anymore. They give the
-pool deadlines of hours (the longest the configuration admits, in `db.test.ts`) and the test's
-clock (`controlDeadlines`, `packages/db/src/test-deadlines.ts`) takes the timers the pool
-sets with them and does not let them run. What is healthy (opening a connection, `begin`, `insert`, `select 1`,
-closing the run) is never cut. What the intermediary stalled (`startStallingProxy`) is only ended
-by its deadline: the test waits for the fact that the pool set it, **looks with which deadline**, and
-releases it.
+The pool (`pool.test.ts`), runner (`jobs.test.ts`) and `db.ts` (`db.test.ts`) tests no longer run
+healthy work against a short deadline: there is none. They give the pool deadlines of hours (the longest
+the configuration allows, in `db.test.ts`) and the test clock (`controlDeadlines`,
+`packages/db/src/test-deadlines.ts`) captures the timers the pool sets with them and never lets them
+run. Healthy work (opening a connection, `begin`, `insert`, `select 1`, closing the run) is never cut.
+What the intermediary stalled (`startStallingProxy`) only ends through its deadline: the test waits for
+the pool to set it, **checks which deadline it set**, and releases it.
 
-This is what each test takes care of, and why it now does it better:
+What each test guards, and why it now does it better:
 
-- Before: "the long one survives 1.5 s with a short deadline of 300 ms". Now: the deadline the pool sets
-  for what runs inside a task is the long one, and if that rule is broken, it is the short one and the
-  test goes red at once (before it went red only if the statement exceeded the short deadline).
-- Two statements of a transaction share the connection's deadline: `begin`, the first `insert` and
-  the one that stalls could not be separated with a scope. With deadlines that do not run, the `begin` and the
-  first `insert` are truly healthy.
-- Asking for a connection (`connectTimeoutMs`) sets its timer also when opening the connection that fills the
-  pool; now it does not run.
+- Before: "the long one survives 1.5 s with a 300 ms short deadline". Now: the deadline the pool sets
+  for work inside a task is the long one; if that rule breaks it is the short one and the test goes red
+  immediately (before, only if the statement exceeded the short deadline).
+- A transaction's statements share the connection's deadline: a scope could not separate `begin`, the
+  first `insert` and the stalling one. With deadlines that never run, `begin` and the first `insert` are
+  truly healthy.
+- Requesting a connection (`connectTimeoutMs`) also sets its timer when opening the connection that
+  fills the pool; now it does not run.
 
-The clock only takes the timers whose deadline is one of those it was given (Vitest's and the others
-pass as they are) and does not run on its own even with the thread busy (there is a test, with the thread stopped 500 ms).
+The clock only captures timers whose delay is one it was given (Vitest's and others pass through) and
+never runs on its own, even with a busy thread (there is a test with the thread blocked 500 ms).
 
 ## What is assumed, and what happens if it fails
 
-- **Whoever changes the shared catalog does it through the cleanup.** If not (the app, a test that
-  creates or deletes roles at the same time), the error is the previous one: `tuple concurrently updated` or
-  `role does not exist`, which reaches whoever did it. Nothing is lost or corrupted: they are test
-  databases.
-- **The lock's connection does not drop mid-cleanup.** If it drops, Postgres releases the lock and
-  another cleanup can get in at once: the clash is again the error above.
-- **Whoever holds the lock does not stop without dying** (a `SIGSTOP`). Whoever waits waits until
-  it continues or dies, up to the deadline of whatever runs it (Playwright, or the test). Nothing is lost.
-- **A captured deadline never runs on its own.** If a test forgets to release it, whatever waits stays
-  waiting until the test's deadline: it fails because of that, it does not pass vacuously.
-- **The pool and `pg-pool` set their deadlines with the global `setTimeout`**, which is what the test's
-  clock replaces. If a change in `pg` kept its own reference to the clock, the deadlines
-  would run for real again and the test would hang until its deadline (each one waits for the fact
-  that the pool set its own): it never stays falsely green.
-- **The `postgres` database exists and the walks' user can get into it.** It is the administration
-  database of the tests and the walks (`ADMIN_DATABASE_URL`, ADR 0071), and the user
-  does not need to be a superuser. If it does not exist or cannot get in, the cleanup fails on connecting with
-  Postgres's error, before touching anything.
-- **Cleanups wait behind others in `pnpm test`.** The tests of
-  `e2e-limpieza.test.ts` and of `e2e-limpieza-carrera.test.ts` run in different Vitest threads and
-  share the server lock: a cleanup can wait for the rounds of the other. It is the cost
-  of the server scope; no deadline is raised for it (ADR 0042).
+- **Shared-catalog changes go through cleanup.** Otherwise (the app, a test creating or deleting roles
+  concurrently) the old error appears: `tuple concurrently updated` or `role does not exist`, raised to
+  whoever did it. Nothing is lost or corrupted: these are test databases.
+- **The lock connection does not drop mid-cleanup.** If it does, Postgres releases the lock and another
+  cleanup can start: the collision produces the error above.
+- **The holder does not freeze without dying** (a `SIGSTOP`). The waiter waits until it resumes or dies,
+  up to its runner's timeout (Playwright or the test). Nothing is lost.
+- **A captured deadline never fires on its own.** If a test forgets to release it, the waiter waits
+  until the test timeout: it fails, never passing vacuously.
+- **The pool and `pg-pool` set their deadlines with the global `setTimeout`**, which the test clock
+  replaces. If a `pg` change kept its own timer reference, deadlines would run for real again and the
+  test would hang until its timeout (each waits for the pool to set its deadline): never a false green.
+- **The `postgres` database exists and the walkthroughs' user can connect to it.** It is the
+  administration database of the tests and the walkthroughs (`ADMIN_DATABASE_URL`, ADR 0071), and the
+  user need not be a superuser. If it does not exist or the user cannot connect, cleanup fails on
+  connecting with Postgres's error, before touching anything.
+- **Cleanups wait behind others in `pnpm test`.** The `e2e-limpieza.test.ts` and
+  `e2e-limpieza-carrera.test.ts` tests run in separate Vitest threads and share the server lock: a
+  cleanup may wait for the other's rounds. That is the cost of server scope; no timeout is raised for it
+  (ADR 0042).
 
 ## For the tasks that follow
 
-- A walk or a test that changes roles or permissions of the server (`create role`, `drop role`,
-  `grant`, `revoke`, `drop owned`) at the same time as another takes the server lock
-  (`withServerLock`), with a name of its own; or runs one at a time.
-- A test of a pool deadline gives it deadlines that no clock reaches and uses `controlDeadlines`:
-  not a short deadline with what is healthy inside. If what it tests is which deadline a statement carries, it looks at
-  the deadline set, not at how long it lasts.
-- `controlDeadlines` takes the deadline by its number: each test uses numbers that no other timer of
-  its file uses (those of `pool.test.ts` are 3 000 001 and 6 000 002 ms).
-- The other eight points of another change are left out of this ADR.
+- A walkthrough or test that changes server roles or grants (`create role`, `drop role`, `grant`,
+  `revoke`, `drop owned`) concurrently with another takes the server lock (`withServerLock`), with its
+  own name; or runs one at a time.
+- A pool-deadline test gives deadlines no clock will reach and uses `controlDeadlines`: never a short
+  deadline around healthy work. If it tests which deadline a statement carries, it checks the deadline
+  set, not the duration.
+- `controlDeadlines` identifies a deadline by its number: each test uses numbers no other timer in its
+  file uses (those of `pool.test.ts` are 3 000 001 and 6 000 002 ms).
+- The other change's remaining eight points are out of scope for this ADR.
 
 ## How it was checked
 
-See the PR (and the entry in the internal log): what was broken on purpose and the red of each
-thing, main's tests against this code and the twenty runs with the machine loaded.
+See the PR (and the internal log entry): the deliberate breakages and what went red, main's tests
+against this code and the twenty runs on a loaded machine.
