@@ -106,6 +106,13 @@
       "datasets": "Datasets",
       "pages": "Páginas publicadas"
     },
+    "sample": {
+      "title": "Mira cómo funciona con datos de ejemplo",
+      "body": "Crea una página lista, con gráficos, tabla y filtros, sobre ventas inventadas. Puedes cambiarla o borrarla.",
+      "action": "Ver con datos de ejemplo",
+      "creating": "Preparando…",
+      "failed": "No se pudo crear el ejemplo. Intenta de nuevo en un momento."
+    },
     "stepsTitle": "Primeros pasos",
     "newConnection": "Nueva conexión",
     "newDataset": "Nuevo dataset",

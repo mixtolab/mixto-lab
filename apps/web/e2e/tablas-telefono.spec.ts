@@ -13,6 +13,7 @@ import { ESPACIO } from "./helpers";
 import { prepararVentas } from "./indicadores";
 import { lupaDentroDelCampo } from "./lupa";
 import {
+  COMPARED_TABLE,
   FILAS_GRANDE,
   fuenteDeTablas,
   medirZona,
@@ -157,4 +158,22 @@ test("teléfono (390 px): 100.000 filas se ordenan y pasan de página en tarjeta
   console.log(
     `MEDIDA teléfono: ordenar 100.000 tarjetas=${resumen([orden ?? -1]).mediana}ms; página siguiente=${resumen([pagina ?? -1]).mediana}ms; salto a la fila 50.001=${resumen([salto ?? -1]).mediana}ms; cuadro al desplazar: mediana=${cuadro.mediana}ms, peor=${cuadro.peor}ms; ordenar la tabla fija=${resumen([ordenFija ?? -1]).mediana}ms`,
   );
+});
+
+test("phone: a long amount with its bar and its change stays inside its card", async ({ page }) => {
+  const dataset = await prepararVentas(page);
+  await crearPagina(page, dataset, "comparada", [COMPARED_TABLE]);
+  await fuenteDeTablas(page);
+  await page.goto(`/w/${ESPACIO.direccion}/p/comparada`);
+  const card = celda(page, "Venta comparada").locator("li[data-row]").first();
+  await expect(card).toContainText("+15,8 %");
+  // What sticks out is measured in every part of the card, not only in the page.
+  const sticksOut = await card.evaluate((element) => {
+    const edge = element.getBoundingClientRect().right;
+    return [...element.querySelectorAll("*")].filter(
+      (part) => part.getBoundingClientRect().right > edge,
+    ).length;
+  });
+  expect(sticksOut).toBe(0);
+  await sinDesbordeHorizontal(page, "tabla comparada");
 });

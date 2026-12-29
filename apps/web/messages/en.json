@@ -106,6 +106,13 @@
       "datasets": "Datasets",
       "pages": "Published pages"
     },
+    "sample": {
+      "title": "See how it works with sample data",
+      "body": "Creates a ready page, with charts, a table and filters, over made-up sales. You can change it or delete it.",
+      "action": "See it with sample data",
+      "creating": "Getting it ready…",
+      "failed": "The sample could not be created. Try again in a moment."
+    },
     "stepsTitle": "First steps",
     "newConnection": "New connection",
     "newDataset": "New dataset",

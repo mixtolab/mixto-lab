@@ -1024,6 +1024,12 @@ export function tolerantFormatter(environment: FormatEnvironment): Formatter {
 
 // ── The number as it ends up written ───────────────────────────────────────────────────
 
+/** How many decimals an amount of that currency is written with: 2 in USD, 0 in JPY. */
+export function currencyDecimals(currency: string): number {
+  const written = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions();
+  return written.maximumFractionDigits ?? 2;
+}
+
 /** A writer without a language per number of decimals: at most one for each value from 0 to 100. */
 const roundingWriters = new Map<number, Intl.NumberFormat>();
 

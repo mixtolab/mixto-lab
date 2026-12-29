@@ -322,6 +322,16 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     },
   },
 
+  // ── El ejemplo ─────────────────────────────────────────────────────────────────────────
+  "api/w/[slug]/sample": {
+    POST: {
+      call: () => ({ body: { locale: "es" } }),
+      ok: 201,
+      showsNothing:
+        "Crea una conexión, un dataset y una página con datos inventados y devuelve la dirección de la página: no lee nada que ya esté guardado en el espacio.",
+    },
+  },
+
   // ── Datasets ───────────────────────────────────────────────────────────────────────────
   "api/w/[slug]/datasets": {
     GET: shows200(() => ({})),

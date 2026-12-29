@@ -13,7 +13,8 @@ import { GroupToggle, type GroupView, type TotalRow } from "./grid";
 const CARD =
   "flex min-w-0 flex-col gap-2 rounded-theme border-(length:--mx-border-thin) bg-card p-3";
 const PAIRS = "m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1";
-const VALUE = "m-0 min-w-0 break-words text-right text-body";
+// A value with its bar and its change also breaks between them, and does not leave the card.
+const VALUE = "m-0 min-w-0 break-words text-right text-body *:max-w-full *:flex-wrap";
 
 function Pairs({
   cols,
