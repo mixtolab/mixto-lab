@@ -58,6 +58,17 @@ describe("how the work is handed out", () => {
     assert.equal(ran.length, units.length, "joining ran something again");
   });
 
+  it("what each machine says of itself is read from all of them", async () => {
+    const target = join(folder, "machines");
+    for (const k of [1, 2]) {
+      const split = createSplit({ parte: `${k}/2`, "dejar-en": target }, REVISIONS);
+      split.leave("machine", { number: k });
+    }
+    const joined = createSplit({ juntar: target }, REVISIONS);
+    assert.deepEqual(joined.fromEachPart("machine"), [{ number: 1 }, { number: 2 }]);
+    assert.throws(() => joined.fromEachPart("other"), /No part left the result of part 1\/2/);
+  });
+
   it("without parts, everything runs here", async () => {
     const ran = [];
     const split = createSplit({}, REVISIONS);

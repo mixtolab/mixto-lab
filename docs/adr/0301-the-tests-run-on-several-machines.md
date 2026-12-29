@@ -37,10 +37,13 @@ Option 4.
 - `suite` runs `pnpm test` in three jobs: the app, everything but the app, and the scripts with the
   conformance suite. The second is defined by exclusion, so a new package is always in one of them.
 - The gate runs in parts. `gate-part` (five jobs) runs the long units: the list of the tests of each
-  package, the run of each package and each script test file. The app is cut in slices with
-  `--shard`. Each part leaves its results in a file per unit.
-- `gate` joins them, runs what is left (the new tests against the code of main, and under load) and
-  judges with the same code as before. It does not run again what the parts ran.
+  package, the run of each package and each script test file. It also runs the two repeats of the new
+  or changed tests: against the code of main, and with the machine loaded. A package with many files
+  is cut in slices with `--shard`. Each part leaves its results in a file per unit.
+- The run under load goes last in each part. Each machine loads itself and looks at what was left
+  behind, and leaves both answers. One that could not load, or that finds something, is red for all.
+- `gate` joins them, does what is left (the lint and the lists of walks) and judges with the same code
+  as before. It does not run again what the parts ran.
 - `Flujos`, the walks in the browser, runs in three jobs with the `--shard` of Playwright. Each walk
   starts with an empty installation, so none depends on another.
 - `Pruebas` and `Flujos` are still the required checks. Each is green only if every one of its jobs
@@ -60,6 +63,9 @@ gate still comes from main, in the parts too.
   before it can: the pull request that brings this change still runs it whole.
 - Measured on the first pull request that used the parts (41): 20 minutes from start to end, before
   the walks were split and the parts evened out.
+- The two repeats were in `gate` at first. In pull request 45, which changes 76 test files, they took
+  22 of its 23 minutes, on a single machine. One that touches 500 would not have fitted in the time a
+  package is given. That is why the parts run them too.
 - A pull request uses up to 18 jobs, and the account runs 20 at a time: with three open at once,
   some wait.
 - The seconds of each package in `reparto.mjs` only balance the parts. If they grow old, one part

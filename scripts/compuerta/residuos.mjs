@@ -268,27 +268,72 @@ export async function watchLeftovers({ tree, env, withDatabase, roots }) {
         before.postgres.size === POSTGRES.length &&
         POSTGRES.every((variable) => !failedOnes.has(`the Postgres of ${variable}`));
       const filesChecked = failedOnes.has("the tree's files") ? [] : ["files"];
-      if (!hadRun) {
-        return {
-          reds,
-          findings,
-          report:
-            "No leftovers: no test of the PR ran after the snapshot, so what its processes, containers " +
-            "and databases leave was not looked at (what the rest of the suite leaves is not looked at); " +
-            `looked at ${filesChecked.join(", ") || "nothing"}; ${findings.length} kind(s) remained`,
-        };
-      }
-      const checksDone = [
-        ...(failedOnes.has("the processes") || groups.errors.length > 0 ? [] : ["processes"]),
-        ...(before.containers && !failedOnes.has("the containers") ? ["containers"] : []),
-        ...filesChecked,
-        ...(wholePostgres ? ["databases", "roles", "sessions"] : []),
-      ];
-      const report =
-        `No leftovers: looked at ${checksDone.join(", ")}; ${findings.length} kind(s) remained` +
-        (withDatabase ? "" : "; main does not declare `pg`, so there are no databases to look at") +
-        (before.containers === null ? "; there is no docker, so there are no containers" : "");
-      return { reds, findings, report };
+      const looked = {
+        hadRun,
+        withDatabase,
+        withDocker: before.containers !== null,
+        checksDone: [
+          ...(!hadRun || failedOnes.has("the processes") || groups.errors.length > 0
+            ? []
+            : ["processes"]),
+          ...(hadRun && before.containers && !failedOnes.has("the containers")
+            ? ["containers"]
+            : []),
+          ...filesChecked,
+          ...(hadRun && wholePostgres ? ["databases", "roles", "sessions"] : []),
+        ],
+      };
+      return { reds, findings, looked, report: reportOf(looked, findings) };
     },
+  };
+}
+
+function reportOf({ hadRun, withDatabase, withDocker, checksDone }, findings) {
+  const what = checksDone.join(", ");
+  if (!hadRun) {
+    return (
+      "No leftovers: no test of the PR ran after the snapshot, so what its processes, containers " +
+      "and databases leave was not looked at (what the rest of the suite leaves is not looked at); " +
+      `looked at ${what || "nothing"}; ${findings.length} kind(s) remained`
+    );
+  }
+  return (
+    `No leftovers: looked at ${what}; ${findings.length} kind(s) remained` +
+    (withDatabase ? "" : "; main does not declare `pg`, so there are no databases to look at") +
+    (withDocker ? "" : "; there is no docker, so there are no containers")
+  );
+}
+
+/**
+ * What each machine that ran a share of the PR's tests found (ADR 0301), as one single look: any red
+ * or leftover of one of them stands, and something counts as looked at only if every machine that ran
+ * tests looked at it.
+ */
+export function joinLeftovers(each) {
+  const byKind = new Map();
+  for (const finding of each.flatMap((e) => e.findings)) {
+    const same = byKind.get(finding.key);
+    byKind.set(
+      finding.key,
+      same === undefined
+        ? finding
+        : { ...same, message: `${same.message}\n    ${finding.message}` },
+    );
+  }
+  const findings = [...byKind.values()];
+  const ran = each.filter((e) => e.looked.hadRun);
+  const from = ran.length > 0 ? ran : each;
+  const looked = {
+    ...from[0].looked,
+    withDocker: from.every((e) => e.looked.withDocker),
+    checksDone: from[0].looked.checksDone.filter((sort) =>
+      from.every((e) => e.looked.checksDone.includes(sort)),
+    ),
+  };
+  return {
+    reds: [...new Set(each.flatMap((e) => e.reds))],
+    findings,
+    looked,
+    report: reportOf(looked, findings),
   };
 }
